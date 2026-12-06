@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn requests_have_no_row_their_items_and_parts_do_at_the_left_edge() {
-    let list = list_of(
+    let mut list = list_of(
         Vec::new(),
         vec![
             part("p", "r", R),
@@ -13,6 +13,7 @@ fn requests_have_no_row_their_items_and_parts_do_at_the_left_edge() {
             ),
         ],
     );
+    list.open_every_plan();
     assert_eq!(shape(&list), ["=Earlier", "-No Plan", "x", "y", "@p"]);
     assert!(
         list.rows().iter().all(|row| row.depth() == 0),
@@ -28,7 +29,7 @@ fn a_request_with_nothing_to_list_adds_no_rows() {
 
 #[test]
 fn an_agents_list_is_merged_across_its_requests_newest_state_wins() {
-    let list = list_of(
+    let mut list = list_of(
         Vec::new(),
         vec![
             request(
@@ -47,6 +48,7 @@ fn an_agents_list_is_merged_across_its_requests_newest_state_wins() {
             ),
         ],
     );
+    list.open_every_plan();
     assert_eq!(shape(&list), ["=Earlier", "-No Plan", "a", "b", "c"]);
     let TaskRow::Item { task, item, .. } = list.rows()[3] else {
         panic!("an item row");
@@ -56,13 +58,14 @@ fn an_agents_list_is_merged_across_its_requests_newest_state_wins() {
 
 #[test]
 fn the_agent_last_at_work_comes_first() {
-    let list = list_of(
+    let mut list = list_of(
         Vec::new(),
         vec![
             request("new", "b", vec![item("b's", Todo, None)]),
             request("old", "a", vec![item("a's", Todo, None)]),
         ],
     );
+    list.open_every_plan();
     assert_eq!(shape(&list), ["=Earlier", "-No Plan", "b's", "a's"]);
 }
 
@@ -82,7 +85,8 @@ fn a_task_sits_one_level_under_the_item_it_does_even_after_the_list_moves_on() {
             vec![item("x", Todo, Some("p1")), item("y", Todo, None)],
         ),
     ];
-    let list = list_of(Vec::new(), tasks);
+    let mut list = list_of(Vec::new(), tasks);
+    list.open_every_plan();
     assert_eq!(
         shape(&list),
         ["=Earlier", "-No Plan", "-x", "  @p1", "y", "@p2"],
@@ -92,7 +96,7 @@ fn a_task_sits_one_level_under_the_item_it_does_even_after_the_list_moves_on() {
 
 #[test]
 fn a_tasks_own_parts_nest_under_it_and_its_items_are_not_listed() {
-    let list = list_of(
+    let mut list = list_of(
         Vec::new(),
         vec![
             part("q", "p", R),
@@ -100,6 +104,7 @@ fn a_tasks_own_parts_nest_under_it_and_its_items_are_not_listed() {
             request("r", "lead", Vec::new()),
         ],
     );
+    list.open_every_plan();
     assert_eq!(shape(&list), ["=Earlier", "-No Plan", "-@p", "  @q"]);
 }
 
@@ -112,6 +117,7 @@ fn done_items_fold_their_tasks_and_folds_stick() {
         ]
     };
     let mut app = app_on_tasks(Vec::new(), tasks());
+    app.task_list.open_every_plan();
     assert_eq!(shape(app.task_list()), ["=Earlier", "-No Plan", "+x"]);
 
     toggle_row(&mut app, 2);
@@ -148,6 +154,7 @@ fn a_new_request_keeps_the_highlight_on_its_item() {
             vec![item("x", Todo, None), item("y", Todo, None)],
         )],
     );
+    app.task_list.open_every_plan();
     app.task_list.select(usize::MAX);
     assert_eq!(selected_shape(&app), "y");
     app.process_command(UiCommand::UpsertTask(request(

@@ -114,7 +114,11 @@ fn the_chat_tab_menu_still_only_copies() {
     let at = cell_of(&mut app, "hello there");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Right), at);
     let menu = app.context_menu().expect("the text menu opened");
-    assert!(matches!(menu.target, MenuTarget::Text(_)), "{menu:?}");
+    // A message the user sent has its own menu, which copies too.
+    assert!(
+        matches!(menu.target, MenuTarget::Text(_) | MenuTarget::Sent { .. }),
+        "{menu:?}"
+    );
     let screen = render_rows(&mut app, 120).join("\n");
     assert!(screen.contains("Copy"), "{screen}");
     assert!(!screen.contains("Paste"), "{screen}");

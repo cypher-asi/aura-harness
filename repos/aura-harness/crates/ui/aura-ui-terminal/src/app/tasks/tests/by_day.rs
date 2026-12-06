@@ -51,8 +51,7 @@ fn groups_go_under_the_day_they_last_moved_on_newest_first() {
             "=2026-03-04",
             "+b",
             "=2026-03-03",
-            "-No Plan",
-            "x",
+            "+No Plan",
             "=2026-03-02",
             "+a",
             "=Earlier",
@@ -76,7 +75,7 @@ fn within_a_day_the_plan_being_worked_on_comes_first_then_the_last_moved() {
     list.set_current_plan(Some(&changed(on(4) - hour, plan("built", &[Done]))));
     assert_eq!(
         shape(&list),
-        ["=2026-03-04", "+built", "+late", "+early", "-No Plan", "x"]
+        ["=2026-03-04", "+built", "+late", "+early", "+No Plan"]
     );
 }
 
@@ -95,6 +94,7 @@ fn an_agents_list_carried_over_goes_under_its_newest_day_and_folds_by_day() {
             at(on(1), lead("r0", &["w"])),
         ],
     );
+    list.open_every_plan();
     assert_eq!(
         shape(&list),
         [
@@ -136,13 +136,15 @@ fn an_agents_list_carried_over_goes_under_its_newest_day_and_folds_by_day() {
 
 /// An app on TASKS with work of no plan on March 4 and on March 2.
 fn two_days() -> App {
-    app_on_tasks(
+    let mut app = app_on_tasks(
         Vec::new(),
         vec![
             at(on(4), request("new", "lead", vec![item("n", Todo, None)])),
             at(on(2), request("old", "lead", vec![item("o", Todo, None)])),
         ],
-    )
+    );
+    app.task_list.open_every_plan();
+    app
 }
 
 #[test]
@@ -203,6 +205,7 @@ fn selecting_a_task_opens_the_no_plan_group_of_its_day() {
             ),
         ],
     );
+    list.open_every_plan();
     list.select(4);
     list.toggle_selected();
     assert_eq!(

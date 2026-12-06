@@ -14,15 +14,18 @@
 //!   runner's panel; on an entry's (in its branch's box, a leaf's, the
 //!   runner's or among the target's landings) that entry as QUEUE opens
 //!   it; on the target's, the repo's page. A press on the rest of the
-//!   canvas starts a drag that pans it. The wheel pans
-//!   it up and down, and sideways with Shift held or on a wheel that
-//!   tilts.
+//!   canvas starts a drag that pans it. The wheel pans it as it pans the
+//!   GRAPH tab's canvas (`canvas::viewport::wheel_pan`): up and down,
+//!   and sideways with Shift held or on a wheel that tilts. A front end
+//!   that works canvases itself pans and clicks it through
+//!   `App::pointer_canvas` instead.
 
 use super::graph::model::SlotFill;
 use super::rows::SwarmRow;
 use super::view::SwarmView;
 use crate::animation::AURA_WIDTH;
 use crate::app::{contains, App, HoverTarget};
+use crate::canvas::viewport::wheel_pan;
 use crate::components::ROW_INSET;
 use crossterm::event::{KeyModifiers, MouseEventKind};
 
@@ -32,9 +35,6 @@ const LEVEL_COLUMNS: usize = AURA_WIDTH + 2;
 
 /// Rows a wheel notch moves SWARM, as it does every list.
 const WHEEL_ROWS: isize = 3;
-
-/// Columns a sideways wheel notch pans the graph.
-const WHEEL_COLUMNS: f32 = 4.0;
 
 impl App {
     /// The index of the SWARM row drawn at a screen cell last frame.
@@ -125,6 +125,15 @@ impl App {
             self.swarm.graph.start_drag(column, row);
             return true;
         };
+        self.open_swarm_slot(at);
+        true
+    }
+
+    /// Work slot `at` of the graph's layout, as a click on it does: an
+    /// agent's opens its chat, the runner's its panel, an entry's that
+    /// entry, the target's the repo's page; a note or an empty slot
+    /// nothing.
+    pub(crate) fn open_swarm_slot(&mut self, at: usize) {
         match self.swarm.graph.fill_of(at).cloned() {
             Some(SlotFill::Node(node)) => {
                 let id = self.swarm.tree.nodes.get(node).map(|node| node.id.clone());
@@ -144,29 +153,29 @@ impl App {
             }
             Some(SlotFill::Note { .. } | SlotFill::Empty) | None => {}
         }
-        true
     }
 
     /// The wheel over SWARM: the list's rows scroll a row a notch; the
-    /// graph pans, sideways with Shift held or on a wheel that tilts.
+    /// graph pans as the GRAPH tab's canvas does, sideways with Shift held
+    /// or on a wheel that tilts.
     pub(crate) fn wheel_swarm(&mut self, kind: MouseEventKind, modifiers: KeyModifiers) {
-        let sideways = modifiers.contains(KeyModifiers::SHIFT);
-        let graph = self.swarm.view == SwarmView::Graph;
+        if self.swarm.view == SwarmView::Graph {
+            let sideways = modifiers.contains(KeyModifiers::SHIFT);
+            #[allow(clippy::cast_precision_loss)] // three rows
+            let rows = WHEEL_ROWS as f32;
+            let Some((dx, dy)) = wheel_pan(kind, sideways, rows) else {
+                return;
+            };
+            self.swarm.graph.pan_by(dx, dy);
+            self.ticks.redraw = true;
+            return;
+        }
         match kind {
-            MouseEventKind::ScrollUp if graph && sideways => self.pan_swarm(-WHEEL_COLUMNS),
-            MouseEventKind::ScrollDown if graph && sideways => self.pan_swarm(WHEEL_COLUMNS),
-            MouseEventKind::ScrollLeft if graph => self.pan_swarm(-WHEEL_COLUMNS),
-            MouseEventKind::ScrollRight if graph => self.pan_swarm(WHEEL_COLUMNS),
             MouseEventKind::ScrollUp => self.swarm.scroll_by(-WHEEL_ROWS),
             MouseEventKind::ScrollDown => self.swarm.scroll_by(WHEEL_ROWS),
             _ => return,
         }
         self.ticks.redraw = true;
-    }
-
-    /// Pan the graph `dx` columns.
-    fn pan_swarm(&mut self, dx: f32) {
-        self.swarm.graph.pan_by(dx, 0.0);
     }
 
     /// The pointer moved with the button down. Returns whether a drag of

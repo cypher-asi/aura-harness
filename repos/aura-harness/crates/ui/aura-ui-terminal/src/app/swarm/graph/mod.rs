@@ -6,12 +6,19 @@
 //! has one, the queue's runner and the target, wired in that order.
 //!
 //! [`model`] groups the tree's agents by where they run, [`pipeline`]
-//! adds the stops of the merge queue, [`layout`] puts the boxes on a
-//! canvas of cells and [`route`] wires them. Both are rebuilt from what the app
-//! holds each time the tab is drawn ([`App::refresh_swarm_graph`]), as
-//! the list is, so the graph follows members as they start, move and
-//! finish. The canvas is drawn on the grid at zoom 1 (never hosted), and
-//! the wheel and a drag pan it when it overflows the panel.
+//! adds the stops of the merge queue, [`text`] measures what each box
+//! and slot says, [`layout`] puts the boxes on a canvas of cells and
+//! [`route`] wires them. All are rebuilt from what the app holds each
+//! time the tab is drawn ([`App::refresh_swarm_graph`]), as the list is,
+//! so the graph follows members as they start, move and finish.
+//!
+//! The canvas is drawn on the grid at zoom 1 and looked at through a
+//! [`Viewport`], as the GRAPH tab's canvas is. Until the user pans it the
+//! view stays home: the graph's top, centred across it. Once panned it
+//! goes wherever it is taken, on the canvas or off it, as GRAPH's does,
+//! until the graph is shown again. A front end that works canvases
+//! itself pans and clicks it as it does GRAPH's (`App::pointer_canvas`),
+//! within the cells nothing was drawn over ([`GraphState::clip`]).
 
 pub mod layout;
 pub mod model;
@@ -19,15 +26,18 @@ pub mod pipeline;
 mod route;
 #[cfg(test)]
 pub(crate) mod tests;
+pub mod text;
 
 use super::super::App;
-use crate::canvas::viewport::{CanvasView, Viewport};
+use crate::canvas::viewport::{cell_runs, CanvasView, Viewport};
 use crate::events::{MergeStateView, ProgrammedAgent};
 use crate::host::PlacementView;
 use layout::GraphLayout;
 use model::{GraphSources, Place, RunnerSource, SlotFill, SwarmGraph};
 use pipeline::PipelineSources;
+use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::Rect;
+use text::BoxText;
 
 /// The graph as last built and laid out, where it is looked at, and
 /// where its slots were drawn.
@@ -36,9 +46,15 @@ pub struct GraphState {
     graph: SwarmGraph,
     layout: GraphLayout,
     viewport: Viewport,
+    /// The user moved the view: it stays where they took it
+    detached: bool,
     /// Each slot on screen last frame: where, and its index in the
     /// layout's slots
     drawn: Vec<(Rect, usize)>,
+    /// The cells the graph was drawn in this frame, as it left them
+    painted: Option<(Rect, Vec<Cell>)>,
+    /// The parts of where it was drawn nothing was drawn over since
+    clip: Vec<Rect>,
 }
 
 impl GraphState {
@@ -54,53 +70,67 @@ impl GraphState {
         &self.layout
     }
 
-    /// Replace the graph with `graph`, laid out `width` columns wide.
-    pub(crate) fn rebuild(&mut self, graph: SwarmGraph, width: u16) {
-        self.layout = GraphLayout::new(&graph, width);
+    /// Replace the graph with `graph`; it is laid out once its words are
+    /// measured ([`Self::lay_out`]).
+    pub(crate) fn rebuild(&mut self, graph: SwarmGraph) {
         self.graph = graph;
-        self.clamp();
     }
 
-    /// The graph is drawn in `area` this frame: keep the view on it, and
-    /// return the canvas cell at the area's top left.
-    pub(crate) fn place(&mut self, area: Rect) -> (u16, u16) {
-        let pan = self.viewport.pan();
-        self.viewport
-            .set_view(Some(CanvasView { area, pan }), false);
-        self.clamp();
+    /// Lay the graph out, its words measured as `texts`, for a panel
+    /// `width` columns wide.
+    pub(crate) fn lay_out(&mut self, texts: &[BoxText], width: u16) {
+        self.layout = GraphLayout::new(&self.graph, texts, width);
+    }
+
+    /// The graph is drawn in `area` this frame: keep the view home until
+    /// the user moves it, and return the canvas cell at the area's top
+    /// left, which may be left of or above the graph.
+    pub(crate) fn place(&mut self, area: Rect) -> (i32, i32) {
+        if !self.detached {
+            self.viewport.set_pan(self.home(area));
+        }
         let pan = self.viewport.pan();
         self.viewport
             .set_view(Some(CanvasView { area, pan }), false);
         (whole(pan.0), whole(pan.1))
     }
 
-    /// Whether the graph is larger than where it was drawn.
-    #[must_use]
-    pub fn overflows(&self) -> bool {
-        let (width, height) = self.layout.size;
-        self.viewport
-            .view()
-            .is_some_and(|view| width > view.area.width || height > view.area.height)
+    /// Where the view rests in `area` before the user pans it: the
+    /// graph's top, centred across it.
+    fn home(&self, area: Rect) -> (f32, f32) {
+        let spare = self.layout.size.0.saturating_sub(area.width);
+        (f32::from(spare / 2), 0.0)
     }
 
-    /// Keep the view on the graph.
-    fn clamp(&mut self) {
-        let Some(view) = self.viewport.view() else {
-            return;
-        };
-        let (width, height) = self.layout.size;
-        let content = (f32::from(width), f32::from(height));
-        let seen = (f32::from(view.area.width), f32::from(view.area.height));
-        self.viewport.clamp_pan(content, seen);
-    }
-
-    /// Move the view `dx` × `dy` cells, as far as the graph goes. Returns
+    /// Move the view `dx` × `dy` cells, on the canvas or off it any
+    /// distance; it stays there until the graph is shown again. Returns
     /// whether it moved.
     pub(crate) fn pan_by(&mut self, dx: f32, dy: f32) -> bool {
-        let before = self.viewport.pan();
-        self.viewport.pan_by(dx, dy);
-        self.clamp();
-        self.viewport.pan() != before
+        if (dx == 0.0 && dy == 0.0) || !self.viewport.pan_by(dx, dy) {
+            return false;
+        }
+        self.detached = true;
+        true
+    }
+
+    /// The canvas cell at the top left of the view, whole, as it is
+    /// drawn.
+    #[must_use]
+    pub fn pan(&self) -> (f32, f32) {
+        let (x, y) = self.viewport.pan();
+        (x.floor(), y.floor())
+    }
+
+    /// Where the graph was drawn this frame, if it was.
+    #[must_use]
+    pub fn area(&self) -> Option<Rect> {
+        self.viewport.view().map(|view| view.area)
+    }
+
+    /// The parts of [`Self::area`] nothing was drawn over this frame.
+    #[must_use]
+    pub fn clip(&self) -> &[Rect] {
+        &self.clip
     }
 
     /// Remember where each slot on screen was drawn, with its index in
@@ -109,11 +139,45 @@ impl GraphState {
         self.drawn = drawn;
     }
 
-    /// Forget where anything was drawn: the graph is off screen.
-    pub(crate) fn forget_drawn(&mut self) {
+    /// Keep the cells of `area` as the graph left them, to tell once the
+    /// frame is drawn which nothing covered ([`Self::take_clip`]).
+    pub(crate) fn keep_painted(&mut self, buffer: &Buffer, area: Rect) {
+        let area = area.intersection(buffer.area);
+        let cells = (area.top()..area.bottom())
+            .flat_map(|y| (area.left()..area.right()).map(move |x| (x, y)))
+            .map(|at| buffer[at].clone())
+            .collect();
+        self.painted = Some((area, cells));
+    }
+
+    /// Once the frame is drawn: the cells the graph was drawn in that
+    /// nothing was drawn over since become its clip.
+    pub(crate) fn take_clip(&mut self, buffer: &Buffer) {
+        self.clip.clear();
+        let Some((area, cells)) = self.painted.take() else {
+            return;
+        };
+        let width = usize::from(area.width);
+        self.clip = cell_runs(area, |x, y| {
+            let at = usize::from(y - area.y) * width + usize::from(x - area.x);
+            cells.get(at) == Some(&buffer[(x, y)])
+        });
+    }
+
+    /// Not drawn this frame (yet): forget where it was, keeping the view.
+    pub(crate) fn hide(&mut self) {
         self.drawn.clear();
         self.viewport.set_view(None, false);
+        self.painted = None;
+        self.clip.clear();
+    }
+
+    /// The graph went off screen: forget where it was drawn, and bring
+    /// the view home for when it shows again.
+    pub(crate) fn forget_drawn(&mut self) {
+        self.hide();
         self.viewport.end_drag();
+        self.detached = false;
     }
 
     /// The index of the slot drawn at a screen cell last frame.
@@ -122,6 +186,18 @@ impl GraphState {
         (self.drawn.iter())
             .find(|(area, _)| area.contains((column, row).into()))
             .map(|&(_, at)| at)
+    }
+
+    /// The index of the slot at canvas point `(x, y)`, in cells.
+    #[must_use]
+    pub(crate) fn slot_at_point(&self, x: f32, y: f32) -> Option<usize> {
+        let reach = 0.0..f32::from(u16::MAX);
+        if !(reach.contains(&x) && reach.contains(&y)) {
+            return None;
+        }
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // checked above
+        let at = (x.floor() as u16, y.floor() as u16);
+        (self.layout.slots.iter()).position(|(_, _, rect)| rect.contains(at.into()))
     }
 
     /// Whether a screen cell is on the graph as last drawn.
@@ -156,11 +232,11 @@ impl GraphState {
     }
 }
 
-/// The whole cells of a pan that is never negative once clamped.
-fn whole(value: f32) -> u16 {
-    // Clamped to 0..=content, which is at most u16::MAX cells.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let cells = value.max(0.0).floor().min(f32::from(u16::MAX)) as u16;
+/// The whole cells of a pan, which may be negative.
+fn whole(value: f32) -> i32 {
+    // A pan is finite; one past i32's reach draws nothing either way.
+    #[allow(clippy::cast_possible_truncation)]
+    let cells = value.floor().clamp(-1.0e9, 1.0e9) as i32;
     cells
 }
 
@@ -176,9 +252,9 @@ impl App {
     }
 
     /// Build the graph again from the tree as last built, where the app
-    /// says each agent runs and what the channel's merge queue holds,
-    /// laid out `width` columns wide.
-    pub(crate) fn refresh_swarm_graph(&mut self, width: u16) {
+    /// says each agent runs and what the channel's merge queue holds. It
+    /// is laid out once its words are measured ([`GraphState::lay_out`]).
+    pub(crate) fn refresh_swarm_graph(&mut self) {
         let place_of = |id: &str| self.swarm_place_of(id);
         let agent_of = |label: &str| self.agent_link_target(label);
         let branch_of = |id: &str| self.swarm_branch_of(id);
@@ -194,7 +270,19 @@ impl App {
                 branch_of: &branch_of,
             }),
         });
-        self.swarm.graph.rebuild(graph, width);
+        self.swarm.graph.rebuild(graph);
+    }
+
+    /// SWARM's graph, when it is drawn this frame, nothing covers the tab
+    /// and no dialog takes the pointer.
+    pub(crate) fn swarm_graph_shown(&self) -> Option<&GraphState> {
+        let graph = &self.swarm.graph;
+        let shown = self.swarm.is_open()
+            && self.swarm.view == super::view::SwarmView::Graph
+            && self.detail.view.is_none()
+            && self.modal().is_none()
+            && graph.area().is_some();
+        shown.then_some(graph)
     }
 
     /// The branch the open channel's member `id` has checked out, as the

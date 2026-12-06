@@ -154,3 +154,18 @@ fn its_view_names_classes_and_states_only() {
 fn its_rules_name_only_the_kits_tokens() {
     assert!(theme().check().is_empty());
 }
+
+#[test]
+fn the_count_is_secondary_terminal_text() {
+    use zui::style::token::{COLOR_TEXT_MUTED, TYPE_CODE};
+    use zui::style::{ComputedStyle, TextStyle};
+    let theme = theme();
+    let count = theme.resolve(
+        &["list-heading-count"],
+        &[],
+        zui::StateSet::EMPTY,
+        &ComputedStyle::default(),
+    );
+    assert_eq!(Some(count.type_style), theme.token::<TextStyle>(TYPE_CODE));
+    assert_eq!(Some(count.text), theme.token(COLOR_TEXT_MUTED));
+}

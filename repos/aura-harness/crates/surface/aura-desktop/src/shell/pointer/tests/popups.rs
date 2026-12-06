@@ -16,7 +16,7 @@ const REPLY: &str = "A reply long enough to wrap over several rows of the chat, 
                      window sets in its own proportional face, one after another.";
 
 /// The seeded stage with replies filling the chat down to the input.
-fn chatting() -> Stage {
+pub(super) fn chatting() -> Stage {
     let mut stage = stage();
     stage.seed(false);
     let replies =
@@ -41,7 +41,7 @@ fn frame(stage: &mut Stage) -> Vec<u8> {
 
 /// The window point at the middle of grid cell `(col, row)` as the grid
 /// draws it, a cell tall: where the menu is painted.
-fn plain_point(stage: &Stage, col: u16, row: u16) -> Point {
+pub(super) fn plain_point(stage: &Stage, col: u16, row: u16) -> Point {
     let (cell, area) = (stage.shell.metrics.cell, stage.shell.grid_area());
     let origin = stage.shell.metrics.origin(area, stage.shell.cols);
     let bar = tab_bar::height(&stage.shell.metrics);
@@ -53,7 +53,7 @@ fn plain_point(stage: &Stage, col: u16, row: u16) -> Point {
 
 /// The window point at the middle of a right-click menu's item painted
 /// for grid cell `(col, row)`, else of the cell as the grid draws it.
-fn item_point(stage: &Stage, col: u16, row: u16) -> Point {
+pub(super) fn item_point(stage: &Stage, col: u16, row: u16) -> Point {
     let (cell, area) = (stage.shell.metrics.cell, stage.shell.grid_area());
     let origin = stage.shell.metrics.origin(area, stage.shell.cols);
     let bar = tab_bar::height(&stage.shell.metrics);

@@ -14,14 +14,14 @@ use crate::{App, PaneTab, RecordsTab, Theme};
 use ratatui::{layout::Rect, text::Line, Frame};
 use unicode_width::UnicodeWidthStr;
 
-/// The header's info cell: `AGENT/ASK`, muted.
+/// The header's info cell: `AGENT/ASK`, secondary terminal text.
 pub(super) fn header_info(app: &App, theme: &Theme) -> Option<HeaderInfo> {
     let view = app.policies()?;
-    Some(HeaderInfo {
-        text: format!("{}/{}", view.mode.name(), view.approval.name()).to_ascii_uppercase(),
-        short: view.approval.name().to_ascii_uppercase(),
-        color: theme.colors.muted,
-    })
+    Some(HeaderInfo::fact(
+        format!("{}/{}", view.mode.name(), view.approval.name()).to_ascii_uppercase(),
+        view.approval.name().to_ascii_uppercase(),
+        theme,
+    ))
 }
 
 /// Draw the policy into `inner`, the body below the tab bar of the panel

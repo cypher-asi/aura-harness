@@ -252,6 +252,65 @@ RUNNER row shows the build: `build 0cc721d3a1e4`, or `build
 another build than the hub's (the supervisor upgrades it, as Status at
 the top says); `build unknown` from a node that doesn't say.
 
+### Cloud build cache
+
+A new cloud machine whose snapshot has an older aura than the hub's
+cloud build gets the hub's before its first claim. Uploaded from the
+user's computer, that is about 57 MiB at the user's few MB/s: about 18
+of a 26-second boot. The runner keeps a cache of aura builds instead,
+inside boxd's network, and new machines fetch theirs from it
+(`aura_engine_cloud::build_cache`).
+
+- **Publishing.** While it hosts a runner, the node ticks a publisher
+  every 30 s (`build_cache/publish.rs`, `aura-node`
+  `handlers/cloud/builds.rs`). When the tip of the target in the
+  runner's clone is new and its `.aura/merge-queue.toml` names
+  `cloud_build` (the folder whose `scripts/build-cloud-binary.sh`
+  builds aura; this repo sets `repos/aura-harness`, other repos never
+  build aura), it builds that commit in a clone of its own
+  (`builds/src`, fetched by path from the runner's clone, so the
+  queue's refs and worktrees are never touched), with `nice -n 19`, half
+  the CPUs and a 45-minute limit. Only the newest tip is built: a burst
+  of landings is one build. A tip is tried once.
+- **Where and how it is keyed.** On the runner's disk, next to its
+  clone: `/home/boxd/aura-queue/<repo tag>/builds`. Each build is kept
+  gzipped as `<build>.gz`, keyed by its build id (the first 16 hex of
+  its blake3 hash, the id the hub and nodes already compare), and
+  `index.json` names each build's commit, folder, sha256, sizes and
+  times, and the commit being built.
+- **Adoption.** A build made on the runner is never byte-identical to
+  one made on the user's computer, and a machine may only run the hub's
+  build. So when the hub's cloud build is stale (older than the hub)
+  and its source tree is clean at a commit the runner built, the hub
+  downloads that build through boxd and installs it as its cloud build
+  (`snapshots/adopt.rs`), after checking its digest is its id and its
+  sha256 is the index's. It waits up to 10 minutes when the runner is
+  building that very commit. A dirty tree, a branch, a commit not built,
+  or a runner asleep or off builds here as before.
+- **Fetching.** With an adopted build, the hub keeps a sidecar next to
+  it (`<build>.cache.json`: id, commit, sha256, runner, capability). A
+  new machine then runs one command (`build_cache/fetch.rs`): curl
+  `GET /v1/builds/<build>/packed` from the runner's domain (3 s to
+  connect, 60 s in all), unpack it where an upload would leave it, and
+  check its sha256 against the one the hub computed from its own copy.
+  The install, restart and claim after it are the upload's. Anything
+  else (no sidecar, another build, the runner asleep, a 404, a failed
+  download, a hash mismatch) is shown on the boot and the build is
+  uploaded as before (`fleet/build_fetch.rs`): a boot never fails or
+  runs another build because of the cache. The boot fact `build source`
+  says `runner cache` or `upload`.
+- **Authentication.** Publishing only writes the runner's own disk, so
+  no publishing credential exists. The hub reads the cache with its
+  boxd key. A machine gets only the build's capability, the cache key's
+  keyed blake3 hash of the build id, which opens
+  `GET /v1/builds/<build>/packed` for that build alone and no other
+  route; it reaches the machine on the fetch command's stdin and is
+  never written to its disk. The key (`builds/key`, mode 0600) never
+  leaves the runner except through boxd to the hub.
+- **Pruning.** After each publish, the least recently used builds
+  beyond 40, or beyond 3 GiB packed, are deleted; the newest stays.
+  Serving a build marks it used.
+
 ## 4. The hub as a client
 
 With the runner on, the hub:
@@ -367,8 +426,15 @@ Design choices, each one the user can revisit:
   aura-db's live tests, what each project builds and tests), with cargo
   commands said plainly; cargo's `Compiling x` becomes the status;
   nextest's `Starting N tests` and its `PASS`/`FAIL` lines become the
-  test count, and each failure a red line. The status and count go out
-  at most once a second.
+  test count, and each failure a red line. A plain `cargo test` (no
+  cargo-nextest on the machine) is read too (`live/log_tail/libtest.rs`):
+  its `Running …` and `Doc-tests …` lines name the binary under test and
+  each `test … ok` counts, as the status `testing aura_ui_terminal: 812
+  tests run` (libtest prints no total up front, so the bar's test count
+  stays empty); a `FAILED` test, a test running past 60 s and a failed
+  `test result:` are lines. Before, such a run said nothing for its whole
+  test step and read as stuck while it worked (r110, 2026-12-06). The
+  status and count go out at most once a second.
 - **Pushed, not polled.** The runner's node serves its feed on
   `WS /v1/queue/live` (what it sent so far first, then each event; a
   ping every 20 s). The hub follows it (`RunnerLink::follow_live`) while
@@ -1071,6 +1137,7 @@ batch = 4                # this repo's; the default 1 is one at a time; up to 8 
 | boxd reboots the runner's machine (to resize it from the base snapshot's size, or to start it from stopped) | It comes back without the node the snapshot had running, but with that node's claim socket on disk, so a claim is refused (`Connection refused`). Before claiming, the hub asks the machine whether its node answers and starts it when it doesn't (`VmFleet::start_node_unless_up`). |
 | boxd's bot check is on for the runner's machine (boxd's default) | boxd's proxy answers every call the hub makes to the node with a challenge page (a 503 with `x-boxd-proxy: challenge`), read as `node not reachable`, so the runner never starts. The hub turns the check off each time it makes, wakes or finds the runner (`queue_runner::ensure_runner`), as it does for agent machines. |
 | Lease renewal due during the landing push | The fenced push holds the lease's lock until git answers, and a renewal takes the same lock. The processor used to await the renewal in place of the run, so a renewal due during the push waited for a lock only the unpolled run could free: main and the lease moved on GitHub, but the runner never saw its push end, never renewed again, never deleted the branch and kept reporting the entry running (q824 on 2026-12-03). The run and the renewals are now polled side by side (`Processor::step_renewing_every`), so the renewal waits until the push lets go. q844 on 2026-12-04 was the same hang: the fix reached main as q854 at 00:10Z, landed by a runner started from a build before it, and the runner landed q56 and q831 to q844 without a break, so it was never idle and never took the hub's build. Since roadmap item 5 (RUS312) the fenced push doesn't hold the lease's lock while git talks to GitHub, and a renewal made during the push answers from the lease the queue holds, so a renewal never waits on a push at all (`lease/fenced.rs`, `tests/it/lease_push.rs`). |
+| A build or test hangs (a test waiting forever, a deadlock, a call that never answers) | The check is cut off once its log stays the same size for `check_silence_secs` (10 minutes; `checks/silence.rs`), well before its whole limit, `check_timeout_secs` (this repo: 40 minutes). Cargo prints a line per crate and libtest one per test, and one for a test past 60 s, so a working check is never that quiet. Its process group is killed and it fails as a timeout: a batch lands nothing and is halved until the silent entry runs alone (the others land), and an entry alone fails once, saying `check printed nothing for 10 min`, without the diagnosis rerun. Before, only the 60 minute check limit ended it, and the queue waited that long. |
 | A run hangs outside its checks (a git call, the landing push, a GitHub call that never answers) | The processor's watchdog (`processor/lease.rs`) cuts the run off once one step that isn't a build or a test lasted `Limits::stall` (30 minutes): the run ends as `QueueError::Stalled`, the processor recovers (the entry goes back in its place, charged one attempt) and goes on, so a hung call can't stop the queue. Builds and tests have their own timeouts and are never cut off this way. |
 | A run holds the lease's lock for good | The same watchdog times each lease renewal (`processor/watchdog.rs`): one still waiting after 10 minutes (the lease's ttl; a push is killed by its own 5 minute git timeout before that) means the run will never let go of the lock, in whatever step, so it is cut off as above, 20 minutes before the step limit and without needing the run to report its steps. Its git children are killed, the lock is freed, and its entry runs again; one whose push had landed is found on the target and recorded merged without a second push. A long run between renewals is never flagged, only a renewal that waits. Since roadmap item 5 a renewal no longer waits for the push, so this is a backstop for anything else that could hold the lock. |
 | A runner start hangs | It fails after 60 s (`QueueError::TimedOut`), so the node's queue routes never hang behind it; the hub starts it again 2 minutes later. A whole start or recycle from the hub fails after 60 minutes (`CloudError::Timeout`), so the app's poll and supervisor go on. |

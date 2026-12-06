@@ -46,6 +46,7 @@ impl App {
                 channel_id,
                 reviews,
             } => self.set_plan_reviews(channel_id, reviews),
+            ChannelCommand::Moved { text, at_ms, to } => self.mark_moved(&text, at_ms, to),
             ChannelCommand::SlugRefused {
                 channel_id,
                 slug,

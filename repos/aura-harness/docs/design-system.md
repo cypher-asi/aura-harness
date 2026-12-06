@@ -50,7 +50,7 @@ which re-exports the rest.
 | `button_hover` | `list_primary` on `surface_hover` | A button under the pointer. |
 | `button_done` | `success` | A button that just worked, such as a copy button's check. |
 | `attachment_token` | `success`, underlined as a chip | An attachment token in the chat input: an `[image N]` or `[file N]` whose attachment waits under it. A chip typed with nothing under it stays the text color. The desktop paints the colour the App hands it, on the chip shade. |
-| `terminal_text` | `secondary`, terminal face (`TERMINAL_MARK`) | Inline code and identifiers in chat prose: agent codes and names, paths, branches, commit hashes, queue ids, PR numbers. No shade and no accent; `is_terminal_text` reads the mark. Also a merge run's supporting detail (verbs, versions, paths, times, flags) beside its `text` tier (`run_output::OutputLook`). |
+| `terminal_text` | `secondary`, terminal face (`TERMINAL_MARK`) | Inline code and identifiers in chat prose: agent codes and names, paths, branches, commit hashes, queue ids, PR numbers. No shade and no accent; `is_terminal_text` reads the mark. Also a merge run's supporting detail (verbs, versions, paths, times, flags) beside its `text` tier (`run_output::OutputLook`), and every header's far-right count or fact, `design::header_fact`: a list heading's count, a panel bar's info cell (`128 LINES`, `AGENT/ASK`); its title keeps its own look. |
 | `card_fill` | `surface` | A card's inside, a shade lighter than the chat: the plan card. |
 | `card_hover` | `surface_hover` | A card's inside under the pointer, the fill a button lights with. |
 | `card_border` | `faint` | A card's rounded border. |
@@ -170,12 +170,19 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
 - **`MemberCard`** (`ui/aura-ui/src/member_card.rs`, drawn by
   `renderer/member_card.rs`): what a channel member is doing. Its code
   in `muted` and its permanent agent (else its name) in `text`; its task
-  title in bold `text` (after a `✓`, `DONE_MARK`, in a completed todo's
-  `marker_color` once the member reported it finished) with what was
-  asked in `muted` under it, at most 4 rows ending in `…`; `Todos · 1 of 3 done` in `muted` with each todo's
+  title whole, wrapped onto as many rows as it takes and never cut, in
+  bold `text` (after a `✓`, `DONE_MARK`, in a completed todo's
+  `marker_color` once the member reported it finished, its later rows
+  hanging under the title's first word) with what was asked in
+  `list_secondary` under it, at most 4 rows ending in `…`; `Todos · 1 of 3 done` in `muted` with each todo's
   marker in its state's color (`plans::marker`, `marker_color`) and its
   text in `todo_style`, at most `MAX_TODOS` and a muted `+N more`; then
   how many messages wait in its queue. A blank row parts each section.
+  Its prose (the title, the description and each todo's text) is on the
+  content face (`chat_content`, `list_secondary`), so the desktop sets
+  it in the proportional face; its data (the code and kind, the
+  `Todos ·` and queue lines, the markers, the placeholders and the
+  facts) stays on the terminal face, so the facts' columns line up.
   With nothing to show it says `No task`, `No todos` and `Nothing
   queued`, in `muted`. The task comes from the member's row
   (`MemberTaskView` on `AgentSummary::task`), its title by the one rule
@@ -784,7 +791,7 @@ These were open questions, settled here. Change them here first.
   and shared by every desktop tab.
 
 - Header text is the secondary gray (`list_secondary`), in capitals, on
-  the content face at item size. A heading's count stays `muted`.
+  the content face at item size. A heading's count is secondary terminal text (`design::header_fact`).
 - Headings, items and the search row share one leading
   column: the desktop centres a one-column mark (an agent's dot, the
   spinner, `#`, `@`) across the two-cell icon column, where it draws the
@@ -970,7 +977,12 @@ These were open questions, settled here. Change them here first.
   whenever it leaves entries out, as QUEUE does, in the rows it already
   takes; it has no scrollbar.
 - A queued message's actions are small `Button`s; Send Now reads
-  `→ Send Now`, icon first, as every icon-and-label button does.
+  `→ Send Now`, icon first, as every icon-and-label button does. Its
+  words are `item_text` (`list_primary`, content face), as the headline
+  beside them is, `on_selection` on a selected row; its icon and padding
+  keep the button's colours and mark, so it lights and takes the click
+  as one button (`renderer/queue_panel/actions.rs`). The desktop takes a
+  text button's content-face cells as its own (`paint/brush/buttons.rs`).
 - The benchmark panel keeps its tab strip, which is the tabs
   component's (and keeps each picked tab's `✕`); only its fold toggle
   is a `Button`. The plan bar is an item row with no heading, so it is

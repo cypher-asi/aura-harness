@@ -75,5 +75,6 @@ mod compaction;
 mod end_turn;
 mod input_and_cancel;
 mod iteration_effort;
+mod long_turn;
 mod run;
 mod turn_control;

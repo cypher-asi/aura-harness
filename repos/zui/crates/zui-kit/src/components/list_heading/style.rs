@@ -1,6 +1,7 @@
 //! The list heading's default rules: a muted row, the body colour under
 //! the pointer or focused; the label in the heading type style, which
-//! sets it in capitals; a faint count and chevron.
+//! sets it in capitals; the count at its right in secondary terminal
+//! text, the code type style in the muted colour; a faint chevron.
 
 use zui::style::token::*;
 use zui::style::{Declarations as D, Selector as S, State, StyleSheet};
@@ -33,7 +34,7 @@ pub fn rules() -> StyleSheet {
         )
         .rule(
             S::class("list-heading-count"),
-            D::new().text(COLOR_TEXT_FAINT).type_style(TYPE_LABEL),
+            D::new().text(COLOR_TEXT_MUTED).type_style(TYPE_CODE),
         )
         .rule(
             S::class("list-heading-chevron"),
