@@ -31,7 +31,7 @@
 //! empty part have menus of their own (see `groups.rs`).
 //!
 //! On INTEGRATIONS a click or a right click on a row opens the
-//! integration's menu: "Connect…", "Settings", whose submenu lists its
+//! integration's menu: "Connect", "Settings", whose submenu lists its
 //! settings, "Test" and "Disconnect", each only where it applies (see
 //! `apps/integrations.rs`).
 //!

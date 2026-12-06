@@ -1,7 +1,7 @@
 //! Each channel's target branch: the branch its merge queue lands on, its
 //! members ship to and start from, and the local git agent keeps the
 //! user's checkout on. The user sets it in the channel form ("Target
-//! branch", when making a channel or with "Edit channel…"). It is kept on
+//! branch", when making a channel or with "Edit channel"). It is kept on
 //! the channel's record (`ChannelRecord::target_branch`); empty detects
 //! it.
 //!

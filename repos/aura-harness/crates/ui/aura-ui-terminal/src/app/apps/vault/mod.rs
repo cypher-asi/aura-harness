@@ -5,7 +5,7 @@
 //! - **The list** has a row per entry: its state's dot and its name,
 //!   then what it is, who may use it, how it reaches cloud machines and
 //!   its fingerprint, muted. The search row's "+" opens
-//!   the vault's menu: Add, Audit, Rekey vault… and back to the
+//!   the vault's menu: Add, Audit, Rekey vault and back to the
 //!   integrations.
 //! - **An entry's menu** ([`menu`]) rotates it, sets its integrations,
 //!   access and cloud delivery, shows its audit, copies its value after

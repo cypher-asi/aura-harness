@@ -251,7 +251,7 @@ fn the_only_project_listed_is_offered_no_new_workspace() {
     let open_submenu = |app: &mut App| {
         let rows = screen(app, 30);
         press(app, MouseButton::Right, cell_of(&rows, "BB"));
-        // Open, Archive, Move to workspace, Remove project…
+        // Open, Archive, Move to workspace, Remove project
         app.handle_key(key(KeyCode::End));
         app.handle_key(key(KeyCode::Up));
         app.handle_key(key(KeyCode::Right));

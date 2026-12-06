@@ -111,7 +111,7 @@ impl App {
             })
             .count()
     }
-    /// `items` with "Move to workspace" before "Remove project…", when
+    /// `items` with "Move to workspace" before "Remove project", when
     /// the host has a workspace `target` can move to.
     pub(super) fn with_workspace_item(
         &self,

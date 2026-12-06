@@ -175,7 +175,7 @@ impl App {
         let (label, on) = match pick {
             VaultPick::Integrations => {
                 let named = entry.map(|entry| entry.integrations.join(", "));
-                return ("Integrations…".to_string(), mark_text(named));
+                return ("Integrations".to_string(), mark_text(named));
             }
             VaultPick::AllAgents => ("All agents".to_string(), access == Some(&Access::AllAgents)),
             VaultPick::NoAgents => (
@@ -199,7 +199,7 @@ impl App {
                 cloud == Some(&VaultCloud::Proxy),
             ),
             VaultPick::CloudHostBound => (
-                "Host-bound…".to_string(),
+                "Host-bound".to_string(),
                 matches!(cloud, Some(VaultCloud::HostBound { .. })),
             ),
         };

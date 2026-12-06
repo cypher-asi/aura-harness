@@ -1,6 +1,6 @@
 //! The one host of every dialog that makes or changes something: the
 //! search rows' `+` (a channel, a project, a permanent agent, a workflow,
-//! a vault secret) and the channel menu's "Edit channel…". Each is a
+//! a vault secret) and the channel menu's "Edit channel". Each is a
 //! [`CreateForm`] shown through zui-kit's [`zui_kit::Modal`], so they all
 //! look and behave alike: the keys, the focus order, the buttons and the
 //! checks are the modal's (`zui_kit::modal`).
