@@ -105,7 +105,9 @@ impl Shell {
     /// that agent's menu instead, and on a message the user sent or a plan
     /// card's to-do the menu with "Send to channel".
     fn open_chat_menu(&mut self, in_grid: Point) {
-        let cell = self.cell_at(in_grid);
+        // The menu goes where the pointer is painted, not on the slid
+        // line under it.
+        let cell = self.painted_cell(in_grid);
         if let Some(agent) = self.chat_agent_at(in_grid) {
             let tui = &mut self.tabs.front_mut().tui;
             if tui.open_agent_menu(&agent, cell.x, cell.y) {

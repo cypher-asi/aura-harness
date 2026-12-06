@@ -14,7 +14,9 @@
 
 use super::hud::truncate;
 use crate::app::{ContextMenu, MenuTarget, SubmenuEntry, WorkspaceTarget};
-use crate::components::menu::{place_menu, place_submenu, render_menu, row_y, MenuHosting};
+use crate::components::menu::{
+    place_hosted_menu, place_menu, place_submenu, render_menu, row_y, MenuHosting,
+};
 use crate::components::MenuRow;
 use crate::{App, Theme};
 use ratatui::{layout::Rect, Frame};
@@ -36,8 +38,14 @@ pub(super) fn render_context_menu(frame: &mut Frame, app: &mut App, theme: &Them
     let (anchor, selected) = (menu.anchor, menu.selected);
     // A submenu is only open beside the highlighted item.
     let parent = menu.submenu.is_some().then_some(menu.selected);
-    let area = place_menu(anchor, frame.area(), &rows);
-    render_menu(frame, area, &rows, (selected, menu_hosting(app)), theme);
+    let hosting = menu_hosting(app);
+    // A card painted by the pixel is taller than its cells.
+    let area = if hosting.frame {
+        place_hosted_menu(anchor, frame.area(), &rows)
+    } else {
+        place_menu(anchor, frame.area(), &rows)
+    };
+    render_menu(frame, area, &rows, (selected, hosting), theme);
     app.set_context_menu_area(area);
     let submenu =
         parent.and_then(|parent| render_submenu(frame, app, theme, area, row_y(area, parent)));

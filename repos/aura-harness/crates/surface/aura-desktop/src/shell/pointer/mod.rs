@@ -468,7 +468,13 @@ impl Shell {
             return false;
         };
         let modifiers = super::keys::modifiers(self.modifiers);
-        let changed = self.tabs.front_mut().tui.handle_mouse(MouseEvent {
+        let painted = self
+            .pointer
+            .on_grid
+            .map(|in_grid| self.painted_cell(in_grid));
+        let tui = &mut self.tabs.front_mut().tui;
+        tui.set_pointer_painted_at(painted);
+        let changed = tui.handle_mouse(MouseEvent {
             kind,
             column: at.x,
             row: at.y,
