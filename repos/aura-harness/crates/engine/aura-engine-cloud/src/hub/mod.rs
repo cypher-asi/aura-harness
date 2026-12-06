@@ -66,6 +66,7 @@ mod credit;
 mod disk_full;
 mod follow;
 mod integration_calls;
+mod kept;
 mod lifecycle;
 mod links;
 mod machine_files;

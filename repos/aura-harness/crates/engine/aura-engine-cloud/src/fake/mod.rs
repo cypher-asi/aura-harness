@@ -56,6 +56,8 @@ struct State {
     named_proxies: HashMap<String, BTreeMap<String, u16>>,
     /// Whether pinning a domain fails ([`FakeProvider::refuse_proxy_pins`]).
     refuse_pins: bool,
+    /// Calls that fail, by op name ([`FakeProvider::refuse`]).
+    refused: std::collections::HashSet<String>,
     /// How long each upload takes ([`FakeProvider::upload_slowly`]).
     upload_time: Option<std::time::Duration>,
     /// Uploads under way.
@@ -198,6 +200,17 @@ impl FakeProvider {
             info.status = status.to_string();
             info.version = version;
         }
+    }
+
+    /// Make every later `op` call (`RenameVm`, `UpdateVmLabels`,
+    /// `SetDeleteAfter`, `Hibernate`) fail.
+    pub fn refuse(&self, op: &str) {
+        self.state.lock().refused.insert(op.to_string());
+    }
+
+    /// Whether `op` calls fail.
+    fn refuses(&self, op: &str) -> bool {
+        self.state.lock().refused.contains(op)
     }
 
     /// Add a machine as if made elsewhere (for orphan sweeps).

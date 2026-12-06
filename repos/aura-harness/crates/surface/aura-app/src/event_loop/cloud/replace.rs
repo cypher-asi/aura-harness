@@ -161,6 +161,7 @@ impl ReplaceJob {
             ui: ui.clone(),
             shared: Arc::clone(&shared),
             workspace,
+            end: crate::event_loop::checkpoints::machine_end(&agents, said.member),
         };
         let placing = Placing {
             hub,

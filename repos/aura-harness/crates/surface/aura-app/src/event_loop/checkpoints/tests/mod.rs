@@ -262,3 +262,52 @@ fn the_book_keeps_the_last_tip_it_read() {
         Some("2222222222")
     );
 }
+
+#[test]
+fn a_machine_left_without_a_copy_is_kept_when_its_work_isnt_saved() {
+    use super::config::{machine_end, KeepMachines};
+    use aura_engine_cloud::fleet::MachineEnd;
+    let week = MachineEnd::Keep(std::time::Duration::from_secs(7 * 24 * 3600));
+    let with = |keep_machines, keep_days| CheckpointConfig {
+        keep_machines,
+        keep_days,
+        ..CheckpointConfig::default()
+    };
+    let cases = [
+        (
+            "unsaved, not covered",
+            with(KeepMachines::Unsaved, 7),
+            false,
+            week,
+        ),
+        (
+            "unsaved, covered",
+            with(KeepMachines::Unsaved, 7),
+            true,
+            MachineEnd::Destroy,
+        ),
+        ("all, covered", with(KeepMachines::All, 7), true, week),
+        (
+            "none",
+            with(KeepMachines::None, 7),
+            false,
+            MachineEnd::Destroy,
+        ),
+        (
+            "no window",
+            with(KeepMachines::All, 0),
+            false,
+            MachineEnd::Destroy,
+        ),
+    ];
+    for (what, config, covered, end) in cases {
+        assert_eq!(machine_end(&config, covered), end, "{what}");
+    }
+    let parsed = CheckpointConfig::parse("keep_machines = \"all\"\n").unwrap();
+    assert_eq!(parsed.keep_machines, KeepMachines::All);
+    assert_eq!(
+        CheckpointConfig::default().keep_machines,
+        KeepMachines::Unsaved
+    );
+    assert!(CheckpointConfig::parse("keep_machines = \"some\"\n").is_err());
+}

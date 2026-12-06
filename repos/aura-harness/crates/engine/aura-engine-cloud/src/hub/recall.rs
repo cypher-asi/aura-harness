@@ -11,6 +11,7 @@ use super::node_client::NodeClient;
 use super::store::record_placement;
 
 use super::{CloudHub, PatchOutcome, PlacedAgent, PullOutcome};
+use crate::fleet::{Ended, KeptMachine, MachineEnd};
 
 impl CloudHub {
     /// Bring `agent`'s single writer back here: seal it on its node,
@@ -68,7 +69,8 @@ impl CloudHub {
             ),
         )?;
         self.forget_placement(&hex, &placed.project);
-        self.destroy_recalled(&hex, &placed, reason, boot).await?;
+        self.destroy_recalled(&hex, &placed, (reason, MachineEnd::Destroy), boot)
+            .await?;
         Ok(outcome)
     }
 
@@ -191,21 +193,22 @@ impl CloudHub {
         PullOutcome { patch, commits }
     }
 
-    /// Destroy the recalled agent's machine and settle its usage.
+    /// End the recalled agent's machine as `end` says: destroyed with its
+    /// usage settled, or kept for recovery.
     pub(super) async fn destroy_recalled(
         &self,
         hex: &str,
         placed: &PlacedAgent,
-        reason: &str,
+        (reason, end): (&str, MachineEnd),
         boot: &BootReporter,
     ) -> CloudResult<()> {
-        let destroyed = boot
+        let ended = boot
             .run(BootStage::Destroy, async {
-                Ok::<_, CloudError>(self.fleet.destroy(hex, reason).await)
+                Ok::<_, CloudError>(self.fleet.end(hex, reason, end).await)
             })
             .await?;
-        match destroyed {
-            Ok(Some(id)) => {
+        match ended {
+            Ok(Ended::Destroyed(Some(id))) => {
                 let fleet = Arc::clone(&self.fleet);
                 let ledger = names::machine_ledger(&placed.zns);
                 let machine = placed.machine.clone();
@@ -215,7 +218,12 @@ impl CloudHub {
                         .await;
                 });
             }
-            Ok(None) => {}
+            Ok(Ended::Destroyed(None)) => {}
+            Ok(Ended::Kept(kept)) => {
+                let note = kept_note(&kept);
+                boot.log(BootStage::Destroy, false, note.clone());
+                boot.fact("kept for recovery", note);
+            }
             Err(err) => {
                 tracing::warn!(agent = %hex, error = %err, "could not destroy the machine; the orphan sweep will");
                 boot.log(
@@ -243,4 +251,19 @@ impl CloudHub {
         self.tracks.lock().remove(hex);
         self.forget_quiet(hex);
     }
+}
+
+/// What the console says of a machine kept for recovery.
+pub(super) fn kept_note(kept: &KeptMachine) -> String {
+    let until = i64::try_from(kept.until_ms)
+        .ok()
+        .and_then(chrono::DateTime::from_timestamp_millis)
+        .map_or_else(
+            || "its window ends".to_string(),
+            |at| at.format("%Y-%m-%d %H:%M UTC").to_string(),
+        );
+    format!(
+        "kept, hibernated, as {} until {until}: `recover_work` can save its work",
+        kept.name
+    )
 }
