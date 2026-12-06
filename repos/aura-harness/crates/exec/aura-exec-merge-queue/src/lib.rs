@@ -101,7 +101,10 @@ pub mod union_files;
 mod waiting;
 
 pub use batch::{BatchOutcome, DEFAULT_BATCH, DEFAULT_PIPELINE, MAX_BATCH, MAX_PIPELINE};
-pub use checks::{run_check_on, CheckFailure, BASE_ENV, BATCH_ENV, TESTS_ENV, TIP_ENV};
+pub use checks::{
+    run_check_on, CheckFailure, CheckLimits, BASE_ENV, BATCH_ENV, DEFAULT_CHECK_SILENCE, TESTS_ENV,
+    TIP_ENV,
+};
 pub use config::{
     preship_in, target_in, Landing, QueueConfig, CONFIG_PATH, DEFAULT_TARGET, GIT_TIMEOUT,
 };

@@ -10,6 +10,13 @@ test = "bash .aura/queue-check.sh test"
 # instead (repos/aura-harness/docs/merge-queue-runner.md §7, "Pre-ship
 # check"). Read from main, never from the branch.
 preship = "bash .aura/queue-check.sh test"
+# A check that prints nothing for 10 minutes (a test waiting forever, a
+# deadlock) is cut off and handled as a timeout: a batch is halved and
+# its entries retried, an entry alone fails once. A whole check may run
+# 40 minutes: a usual one takes 2 to 6, a cold full build fits in 40
+# (repos/aura-harness/docs/merge-queue-runner.md, failure table).
+check_silence_secs = 600
+check_timeout_secs = 2400
 # Test up to 4 waiting entries as one merge and land them together at the
 # tested commit; a failing batch lands nothing and is halved until its
 # culprit fails alone (repos/aura-harness/docs/merge-queue-runner.md §7).
