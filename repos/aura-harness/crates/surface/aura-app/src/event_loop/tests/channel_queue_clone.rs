@@ -94,6 +94,7 @@ async fn channel_on(
         project_id: Some(project_id),
         placement: aura_ui::host::PlacementView::Local,
         target_branch: None,
+        repo: aura_ui::events::ChannelRepoSetup::None,
     };
     handle_ui_event(state, create, links).await;
     hub.channels

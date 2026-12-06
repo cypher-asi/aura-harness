@@ -209,15 +209,6 @@ impl App {
         Some(id)
     }
 
-    /// The agent on screen when the user left the agents for CHANNELS,
-    /// else the one on screen now (empty when none is).
-    pub(in crate::app) fn agent_before_channels(&self) -> &str {
-        self.apps
-            .chat_tab_before
-            .as_ref()
-            .map_or(self.active_agent_id.as_str(), |(agent, _)| agent.as_str())
-    }
-
     /// Ask to confirm archiving channel `id`, as deleting a permanent
     /// agent asks: the next key is `y` to go ahead, anything else cancels.
     pub(in crate::app) fn request_archive_channel(&mut self, id: String) {
