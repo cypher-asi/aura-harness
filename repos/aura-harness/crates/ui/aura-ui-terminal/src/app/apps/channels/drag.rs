@@ -78,6 +78,7 @@ impl App {
                 (state.list.get(*at)).map(|channel| Pressed::Channel(channel.id.clone()))
             }
             ChannelRow::Group(id) => Some(Pressed::Group(id.clone())),
+            ChannelRow::Setup(_) => None,
         }
     }
 

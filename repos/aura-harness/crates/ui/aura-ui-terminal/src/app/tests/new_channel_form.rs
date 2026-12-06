@@ -43,3 +43,24 @@ fn test_keys_make_a_cloud_channel_on_an_existing_repo() {
     ));
     assert!(rx.try_recv().is_err(), "exactly one event");
 }
+
+#[test]
+fn test_a_slug_whose_repo_is_being_set_up_is_refused() {
+    use super::super::channel_form::{taken_reason, ChannelField};
+    use crate::events::{ChannelCommand, ChannelSetupView};
+    let (mut app, mut rx) = app_with_channel();
+    app.process_command(alpha_and_beta());
+    app.process_command(UiCommand::Channel(ChannelCommand::RepoSetups(vec![
+        ChannelSetupView {
+            slug: "site".to_string(),
+            folder: "/work/site".to_string(),
+        },
+    ])));
+    app.start_new_channel();
+    type_keys(&mut app, "site");
+    let form = app.channel_form().expect("open");
+    assert_eq!(form.slug_refusal(), Some(taken_reason("site")));
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
+    assert!(rx.try_recv().is_err(), "nothing sent");
+    assert_eq!(form_focus(&app), Some(ChannelField::Slug));
+}

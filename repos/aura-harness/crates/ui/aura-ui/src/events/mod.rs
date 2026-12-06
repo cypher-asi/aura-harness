@@ -29,7 +29,7 @@ pub use crate::run_log::{
     LogField, LogRequest, LogRunView, LogSection, LogStatus, LogStepView, LogTurnView, LogView,
 };
 pub use channel_command::ChannelCommand;
-pub use channel_repo::{parse_repo_url, ChannelRepoSetup, RepoUrlError};
+pub use channel_repo::{parse_repo_url, ChannelRepoSetup, ChannelSetupView, RepoUrlError};
 pub use command::UiCommand;
 pub use condense::CondenseRequest;
 pub use event::UiEvent;
