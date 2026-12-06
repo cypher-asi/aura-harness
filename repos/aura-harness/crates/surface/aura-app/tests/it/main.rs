@@ -3,6 +3,7 @@
 //! module, not as a file of its own in `tests/`.
 
 mod agent_list_perf;
+mod channel_terminal;
 mod chat_load_perf;
 mod cloud_live;
 mod highlight_priority;

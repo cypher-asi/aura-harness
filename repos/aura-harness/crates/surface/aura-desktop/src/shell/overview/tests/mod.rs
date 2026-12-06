@@ -16,12 +16,19 @@ mod zoom;
 use super::super::keys::Press;
 use super::super::tests::{stage, Stage};
 use super::layout::Spot;
+use super::ZOOM_MOTION;
 use crate::geom::{Point, Rectangle};
 use crate::tab_bar::Hit;
 use aura_ui::events::{AgentSummary, UiCommand};
 use std::time::Duration;
 use winit::event::MouseButton;
 use winit::keyboard::{ModifiersState, NamedKey};
+
+/// Long enough for the zoom, and a glide, to finish and the frame after
+/// to be drawn.
+const SETTLE: Duration = ZOOM_MOTION
+    .duration
+    .saturating_add(Duration::from_millis(50));
 
 fn agent(id: &str, name: &str) -> AgentSummary {
     AgentSummary {
@@ -76,7 +83,7 @@ impl Stage {
     fn open_overview(&mut self) {
         self.click(Hit::Overview, MouseButton::Left);
         assert!(self.shell.overview.is_open());
-        self.frames_for(Duration::from_millis(300));
+        self.frames_for(SETTLE);
     }
 
     fn slot(&self, index: usize) -> Rectangle {
@@ -123,7 +130,7 @@ fn the_box_opens_the_overview_and_closes_it_again() {
         stage.shell.overview.shown(),
         "still on screen as it zooms in"
     );
-    stage.frames_for(Duration::from_millis(300));
+    stage.frames_for(SETTLE);
     assert!(!stage.shell.overview.shown());
     assert_eq!(stage.front(), 0, "the desktop it opened on");
 }
@@ -135,7 +142,7 @@ fn escape_and_enter_close_the_overview() {
         stage.open_overview();
         stage.press_key(key);
         assert!(!stage.shell.overview.is_open(), "{key:?}");
-        stage.frames_for(Duration::from_millis(300));
+        stage.frames_for(SETTLE);
         assert!(!stage.shell.overview.shown(), "{key:?}");
     }
 }
@@ -154,7 +161,7 @@ fn keys_go_to_the_overview_not_the_desktop_behind_it() {
     stage.open_overview();
     stage.type_text("hidden");
     stage.press_key(NamedKey::Escape);
-    stage.frames_for(Duration::from_millis(300));
+    stage.frames_for(SETTLE);
     assert!(!stage.shell.shown_text().contains("hidden"));
 }
 

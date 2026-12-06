@@ -202,6 +202,7 @@ pub fn seed(h: &mut Stage) {
             agent("a2", "Reviewer", 1, None),
         ]),
         UiCommand::SetActiveAgent("a1".into()),
+        UiCommand::SetPlan(None),
         UiCommand::SetAgentDefinitions(vec![AgentDefinitionSummary {
             name: "reviewer".into(),
             description: "Reviews a diff for bugs and missing tests.".into(),

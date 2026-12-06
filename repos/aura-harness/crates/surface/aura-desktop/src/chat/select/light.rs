@@ -5,6 +5,7 @@ use super::super::hits::{columns_of, Spot, SpotKind};
 use super::Mark;
 use crate::scene::{Fill, Quad};
 use crate::text::RichLayout;
+use crate::zui_paint;
 
 /// The selected bytes of a spot's text, and whether the selection goes
 /// on past it.
@@ -51,7 +52,11 @@ pub fn light(
         };
         let (x, y) = (spot.rect[0], top + spot.rect[1]);
         let mut shade = |x0: f32, y0: f32, x1: f32, y1: f32| {
-            out.extend(Quad::solid(x + x0, y + y0, x + x1, y + y1, color));
+            out.extend(zui_paint::rgba_quad(
+                [x + x0, y + y0, x + x1, y + y1],
+                color,
+                0,
+            ));
         };
         match &spot.kind {
             SpotKind::Text { layout, .. } => lines(layout, &stretch, &mut shade),

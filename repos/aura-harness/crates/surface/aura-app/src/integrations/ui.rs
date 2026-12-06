@@ -4,10 +4,10 @@
 //! check comes back ([`super::panel`]).
 
 use super::{write, Integrations};
-use aura_engine_integrations::{AuthKind, Check, Manifest, Registry, Secret, Status};
+use aura_engine_integrations::{AuthKind, Check, FieldKind, Manifest, Registry, Secret, Status};
 use aura_ui::events::{
-    IntegrationAction, IntegrationFieldView, IntegrationNote, IntegrationState, IntegrationView,
-    LoginLabels,
+    IntegrationAction, IntegrationFieldKind, IntegrationFieldView, IntegrationNote,
+    IntegrationState, IntegrationView, LoginLabels,
 };
 use aura_ui::UiCommand;
 use std::sync::Arc;
@@ -69,6 +69,7 @@ impl Integrations {
                 .configure(id, &key, &value)
                 .await
                 .map(|()| format!("{key} saved")),
+            IntegrationAction::Save { changes } => self.save(id, changes).await,
         };
         info!(integration = %id, ok = said.is_ok(), "Integration action done");
         Some(match said {
@@ -125,6 +126,7 @@ pub(super) fn view(
                 key: field.key.clone(),
                 label: field.label.clone(),
                 value: value.clone(),
+                kind: field_kind(&field.kind),
             })
             .collect(),
         tools: manifest
@@ -134,6 +136,23 @@ pub(super) fn view(
             .collect(),
         access: registry.access(&manifest.id).describe(),
         note,
+    }
+}
+
+/// What values a setting takes, as the view says it.
+pub(super) fn field_kind(kind: &FieldKind) -> IntegrationFieldKind {
+    match kind {
+        FieldKind::Text => IntegrationFieldKind::Text,
+        FieldKind::Url => IntegrationFieldKind::Url,
+        FieldKind::Bool => IntegrationFieldKind::Bool,
+        FieldKind::Choice(choices) => IntegrationFieldKind::Choice {
+            choices: choices.clone(),
+        },
+        FieldKind::Number { min, max, integer } => IntegrationFieldKind::Number {
+            min: *min,
+            max: *max,
+            integer: *integer,
+        },
     }
 }
 

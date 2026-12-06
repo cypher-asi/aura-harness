@@ -6,7 +6,8 @@
 //!    in `list_primary` (the branch's last segment: the view has no PR
 //!    title), and at the right end, against the row's inset, the code of
 //!    the agent that pushed it (`RUS376`, its name `rust-engineer #376`
-//!    read as its code), the chat's agent link when the app can open that
+//!    read as its code by `App::queue_owner`, even for an archived or
+//!    unknown agent), the chat's agent link when the app can open that
 //!    agent. Nothing covers it when the entry is lit: the entry's actions
 //!    are in its right-click menu and its detail, never on the row. A
 //!    narrow row drops the code;
@@ -174,31 +175,33 @@ fn end_of(
         width: 0,
         links: Vec::new(),
     };
-    let label = entry
-        .agent
-        .as_deref()
-        .filter(|label| !label.trim().is_empty());
-    if let Some(label) = label {
+    if let Some(owner) = super::agents::owner_of(ctx.look.agents, entry) {
         end.push(" ", fill);
-        code(ctx, &mut end, (index, label), plain);
+        code(ctx, &mut end, (index, owner), plain);
     }
     end.push(" ", fill);
     end
 }
 
 /// The agent's code on the first row (`RUS376`, not `rust-engineer
-/// #376`): the chat's agent link ([`design::agent_link_style`]) when the
-/// app can open the agent; else the label as the queue gave it, plain.
-fn code(ctx: &RowCtx<'_>, end: &mut End, (index, label): (usize, &str), plain: Style) {
-    let Some(agent) = ctx.look.agents.and_then(|agents| agents.get(label)) else {
-        end.push(label.trim(), plain);
+/// #376`, [`super::agents::owner_of`]): the chat's agent link
+/// ([`design::agent_link_style`]) when the app can open the agent; else
+/// plain.
+fn code(
+    ctx: &RowCtx<'_>,
+    end: &mut End,
+    (index, (shown, id)): (usize, (&str, Option<&str>)),
+    plain: Style,
+) {
+    let Some(id) = id else {
+        end.push(shown, plain);
         return;
     };
     let key = QueueLink::Entry(index, 0);
     let hovered = ctx.look.hovered_link == Some(key);
     let style = design::agent_link_style(ctx.theme, plain, hovered);
-    let url = format!("{AGENT_LINK_SCHEME}{}", agent.id);
-    end.link(key, agent.shown(label), style, url);
+    let url = format!("{AGENT_LINK_SCHEME}{id}");
+    end.link(key, shown, style, url);
 }
 
 /// The first row's right end ([`end_of`]) when it leaves the title its

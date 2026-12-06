@@ -199,7 +199,7 @@ fn the_card_closes_off_the_code_out_of_the_window_and_under_a_modal() {
     // On its name, at the row's other end: the row is lit, the card shut.
     let name = cell_of(&mut app, "rust-engineer");
     mouse_at(&mut app, MouseEventKind::Moved, name);
-    assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberRow(1)));
+    assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberName(1)));
     assert!(!open(&mut app));
     // On the row under the code, what it does.
     mouse_at(&mut app, MouseEventKind::Moved, (code.0, code.1 + 1));

@@ -55,23 +55,38 @@ fn is_source(name: &str) -> bool {
     !(stem == "tests" || stem.ends_with("_tests") || stem.starts_with("tests_"))
 }
 
-/// Whether `source` paints, outside comments and its tests.
+/// Whether `source` paints, outside comments and its inline tests: it
+/// makes a painting call, or brings ratatui's widget traits into scope,
+/// so a widget's `render` writes cells.
 pub fn paints(source: &str) -> bool {
     let mut lines = source.lines().peekable();
     while let Some(line) = lines.next() {
         let code = line.split("//").next().unwrap_or_default();
-        if code.trim() == "#[cfg(test)]"
-            && lines
-                .peek()
-                .is_some_and(|next| next.trim_start().starts_with("mod tests"))
-        {
+        if code.trim() == "#[cfg(test)]" && lines.peek().is_some_and(|next| opens_tests(next)) {
             return false;
         }
-        if ANYWHERE.iter().any(|call| calls_anywhere(code, call)) || calls_a_function(code) {
+        if ANYWHERE.iter().any(|call| calls_anywhere(code, call))
+            || calls_a_function(code)
+            || uses_widget_traits(code)
+        {
             return true;
         }
     }
     false
+}
+
+/// Whether `line` opens an inline module of tests, which runs to the
+/// file's end; `mod tests;` names a file of its own and ends nothing.
+fn opens_tests(line: &str) -> bool {
+    let line = line.trim();
+    line.starts_with("mod tests") && !line.ends_with(';')
+}
+
+/// Whether `code` names ratatui's `Widget` or `StatefulWidget` trait,
+/// whose `render` writes into a buffer.
+fn uses_widget_traits(code: &str) -> bool {
+    code.split(|c: char| !(c.is_alphanumeric() || c == '_'))
+        .any(|word| word == "Widget" || word == "StatefulWidget")
 }
 
 /// Whether `code` holds `call`, other than defining a function of that

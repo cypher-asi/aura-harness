@@ -53,8 +53,7 @@ fn a_wire_joins_an_out_pin_to_an_in_pin_or_just_left_of_it() {
 fn an_invalid_drop_changes_nothing_and_says_nothing() {
     let (_, a_in) = editor().index().pins(1).unwrap();
     let (_, b_in) = editor().index().pins(2).unwrap();
-    let drops: [(&str, usize, (u16, u16)); 6] = [
-        ("on a node's body", 1, (85, 3)),
+    let drops: [(&str, usize, (u16, u16)); 5] = [
         ("on empty canvas", 1, (70, 20)),
         ("on its own in-pin", 1, a_in),
         ("into the ignition", 1, (2, 4)),
@@ -73,10 +72,13 @@ fn an_invalid_drop_changes_nothing_and_says_nothing() {
         assert!(editor.take_edits().is_empty(), "{why}");
         assert_eq!(editor.refused(), None, "{why}: no notice");
     }
-    // The valid drop next to them does make the edge.
-    let mut editor = editor();
-    wire(&mut editor, 1, b_in);
-    assert_eq!(editor.graph().edges.len(), 2);
+    // The valid drops next to them do make the edge: on the in-pin, and
+    // anywhere on the node's card.
+    for at in [b_in, (85, 3)] {
+        let mut editor = editor();
+        wire(&mut editor, 1, at);
+        assert_eq!(editor.graph().edges.last(), Some(&edge("a", "b")), "{at:?}");
+    }
 }
 
 #[test]

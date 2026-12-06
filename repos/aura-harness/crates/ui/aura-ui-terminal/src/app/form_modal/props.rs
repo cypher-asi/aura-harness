@@ -3,7 +3,7 @@
 //! from where it started last frame while the caret stays in view, as
 //! every line of the app does (`components::line_view::window`).
 
-use super::{FormKind, FORM_KEY};
+use super::{FormKind, OpenForm, FORM_KEY};
 use crate::app::line_select::{selected, LineSelection};
 use crate::app::{App, FieldId};
 use std::ops::Range;
@@ -69,7 +69,10 @@ fn windowed_props(
         let caret = (value.cursor, value.selection.as_ref());
         field.value = input_state(&value.text, caret, shown);
     }
-    let props = ModalProps::new(FORM_KEY, form.title(), fields, form.confirm_label());
+    let props = ModalProps {
+        status: form.status(),
+        ..ModalProps::new(FORM_KEY, form.title(), fields, form.confirm_label())
+    };
     (props, starts)
 }
 
@@ -78,11 +81,22 @@ impl App {
     /// it started last frame; whole without a `room`.
     pub(crate) fn form_view(&self, room: Option<usize>) -> Option<FormView> {
         let open = self.form.as_ref()?;
+        Some(self.view_of(open, FieldId::Form, room))
+    }
+
+    /// `open` with each text shown in `room` columns, from where its
+    /// field, named by `id`, started last frame; whole without a `room`.
+    pub(crate) fn view_of(
+        &self,
+        open: &OpenForm,
+        id: fn(usize) -> FieldId,
+        room: Option<usize>,
+    ) -> FormView {
         let (props, starts) = windowed_props(&open.kind, |index, text, cursor| match room {
-            Some(room) => self.field_window(FieldId::Form(index), (text, cursor), room),
+            Some(room) => self.field_window(id(index), (text, cursor), room),
             None => 0..text.len(),
         });
-        Some(FormView { props, starts })
+        FormView { props, starts }
     }
 
     /// The modal's state, for the view.

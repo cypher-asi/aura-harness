@@ -327,6 +327,7 @@ impl App {
         let incoming = self.switching.drafts.remove(agent_id).unwrap_or_default();
         let outgoing = self.take_draft(String::new());
         self.restore_draft(incoming);
+        self.swap_channel_picks(previous, agent_id);
         if !outgoing.is_empty() {
             self.switching.drafts.insert(previous.to_string(), outgoing);
         }

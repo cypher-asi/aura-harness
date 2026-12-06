@@ -14,6 +14,7 @@ use crate::geom::Point;
 use crate::grid::{Metrics, Palette};
 use crate::scene::{Layers, Quad};
 use crate::text::{RichLayout, RichMetrics, RichSpan, TextSystem};
+use crate::zui_paint;
 use aura_ui_terminal::view::chat::{BlockRole, ChatBlock, Element, Span};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -172,7 +173,12 @@ impl Pen<'_> {
         let mut row_y = y;
         for line in lines {
             let mut buffer = Buffer::empty(Rect::new(0, 0, cols, 1));
-            buffer.set_line(0, 0, line, cols);
+            aura_ui_terminal::zui_look::cell_lines::paragraph(
+                &mut buffer,
+                Rect::new(0, 0, cols, 1),
+                line.clone(),
+                (0, false),
+            );
             let mut row = Layers::default();
             crate::paint::paint_cells(
                 self.text,
@@ -240,10 +246,9 @@ impl Cursor<'_, '_> {
             }
             Element::Notice(view) => self.notice(view),
             Element::Error(spans) => self.marked(ERROR_MARK, spans, colors.error),
-            Element::Meta(meta) => {
-                self.y += self.pen.space.line / 2.0;
-                self.prose(0, &[plain(meta, SANS, colors.muted)], 0.0);
-            }
+            // The doc puts a `Space` over it, a line as the terminal's
+            // blank row is.
+            Element::Meta(meta) => self.prose(0, &[plain(meta, SANS, colors.muted)], 0.0),
             Element::Mono(lines) => self.mono_rows(lines),
             Element::PlanCard(card) => self.plan_card(card),
             Element::Inbox { open, spans } => self.inbox_row(*open, spans),
@@ -374,19 +379,17 @@ impl Cursor<'_, '_> {
         self.prose(0, spans, f32::from(depth) * step);
         for level in 0..depth {
             let x = self.pen.left + f32::from(level) * step;
-            let bar = Quad::solid(x, top, x + 2.0, self.y, self.pen.colors.faint);
+            let bar = zui_paint::rgba_quad([x, top, x + 2.0, self.y], self.pen.colors.faint, 0);
             self.out.under.extend(bar);
         }
     }
 
     fn rule(&mut self) {
         let y = (self.y + self.pen.space.line / 2.0).round();
-        let rule = Quad::solid(
-            self.pen.left,
-            y,
-            self.pen.left + self.pen.width,
-            y + 1.0,
+        let rule = zui_paint::rgba_quad(
+            [self.pen.left, y, self.pen.left + self.pen.width, y + 1.0],
             self.pen.colors.faint,
+            0,
         );
         self.out.under.extend(rule);
         self.y += self.pen.space.line;

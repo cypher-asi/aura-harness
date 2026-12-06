@@ -66,8 +66,10 @@ fn digits(n: usize) -> usize {
 /// Output lines shown in an expanded tool block.
 const MAX_RESULT_LINES: usize = 200;
 
-/// Lines of a running command's output shown in its open block.
-const LIVE_OUTPUT_LINES: usize = 20;
+/// Lines of a running command's output shown in its open block: as many
+/// as of a finished call's result, so the block reads the same once it
+/// ends. What is kept of the output is capped apart (`LiveOutput`).
+const LIVE_OUTPUT_LINES: usize = MAX_RESULT_LINES;
 
 /// Streaming tool input at least this large shows its size in the header.
 const STREAMING_SIZE_MIN_BYTES: usize = 1024;

@@ -78,13 +78,14 @@ impl Shell {
             self.clear_chat_selection();
             let done = self.tabs.front_mut().tui.chat_action(action);
             // A block that opened or closed folds with the motion: a group
-            // of steps, an inbox message, a plan card or the running
-            // thought's block.
+            // of steps, an inbox message, a plan card, or the block of the
+            // running thought or tool call.
             if let (
                 true,
                 ChatAction::ToggleGroup { block }
                 | ChatAction::TogglePlan { block }
-                | ChatAction::ToggleThought { block },
+                | ChatAction::ToggleThought { block }
+                | ChatAction::ToggleRunningTool { block },
             ) = (done, action)
             {
                 self.painter.chat_mut().fold(block);
@@ -139,6 +140,10 @@ impl Shell {
         let view = self.tabs.front().tui.chat_view()?;
         let block = view.doc.blocks.iter().find(|shown| shown.id == block)?;
         let url = block.links.get(link)?;
+        // A channel's mention opens its channel; its link is not an address.
+        if aura_ui::channel_mention::channel_id(url).is_some() {
+            return None;
+        }
         Some(aura_ui_terminal::link_copy_text(url))
     }
 
@@ -184,6 +189,21 @@ impl Shell {
         self.copy_chat_selection();
         self.pointer.left_down = false;
         true
+    }
+
+    /// After a drag the chat took is let go: what is under the pointer
+    /// is worked out again, as a move there would, so it lights and sets
+    /// the cursor (a link's hand, a tab, an edge) without waiting for the
+    /// next motion.
+    pub(super) fn rehover(&mut self) {
+        // Off the chat nothing of it is under the pointer any more.
+        self.dirty |= lit(self.pointer.chat_hover.take()).is_some();
+        let Some(in_grid) = self.pointer.on_grid else {
+            return;
+        };
+        // The terminal UI hears of the cell anew, to light what is there.
+        self.pointer.cell = None;
+        self.pointer_moved(self.chat_point(in_grid));
     }
 
     /// The link of the chat the window draws under the pointer, by its

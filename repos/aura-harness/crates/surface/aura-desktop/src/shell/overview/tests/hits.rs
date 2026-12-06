@@ -23,9 +23,8 @@ fn the_drawn_row_is_hit_where_its_layout_hits() {
         ids: &ids,
         front: 0,
         open: 1.0,
-        at: 0.0,
     };
-    let node = view::row(&look, &row, None, &|_| false);
+    let node = view::row(&look, &row, None, &[]);
     let window = zui::Rect::new(0.0, 0.0, 1320.0, 860.0);
     let frame = crate::text::with(|text| {
         let mut out = Layers::default();

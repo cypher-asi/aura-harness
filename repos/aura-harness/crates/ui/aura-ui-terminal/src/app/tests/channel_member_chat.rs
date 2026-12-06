@@ -45,7 +45,8 @@ fn test_the_coordinators_row_asks_nothing_while_its_chat_is_on_screen() {
     assert_eq!(switch_request(&mut rx), None, "it is on screen already");
     assert!(app.member_chat().is_none());
 
-    app.click_channel_member(88, 8);
+    // Its second row: a click on its name opens its card instead.
+    app.click_channel_member(88, 9);
     assert_eq!(app.active_agent_id(), "re");
     assert_eq!(switch_request(&mut rx).as_deref(), Some("re"));
     assert!(app.channel_open(), "the channel stays open");
@@ -58,8 +59,8 @@ fn test_the_coordinators_row_asks_nothing_while_its_chat_is_on_screen() {
 fn test_clicking_a_member_opens_its_chat_and_the_coordinators_row_goes_back() {
     let (_dir, mut app, mut rx) = app_in_channel_with_events("co");
     lay_out_member_rows(&mut app);
-    // On its name, past `re`'s fold marker.
-    app.click_channel_member(88, 8);
+    // On its second row, under its name: the name opens its card.
+    app.click_channel_member(88, 9);
     assert_eq!(switch_request(&mut rx).as_deref(), Some("re"));
     assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("re"));
     assert!(app.channel_open());
