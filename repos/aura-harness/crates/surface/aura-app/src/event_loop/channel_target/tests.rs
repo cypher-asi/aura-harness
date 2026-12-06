@@ -93,6 +93,7 @@ fn new_channel(slug: &str, project_id: &str, target: Option<&str>) -> NewChannel
 
 fn retarget(project_id: &str, target: Option<&str>) -> ChannelEdit {
     ChannelEdit {
+        slug: String::new(),
         title: String::new(),
         description: String::new(),
         project_id: Some(project_id.to_string()),

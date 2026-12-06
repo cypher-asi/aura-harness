@@ -63,7 +63,10 @@ async fn invalid_and_taken_slugs_are_rejected_without_registering_anyone() {
     let error = create_channel(&fixture.hub, new_channel("site"))
         .await
         .unwrap_err();
-    assert!(format!("{error:#}").contains("already exists"), "{error:#}");
+    assert!(
+        format!("{error:#}").contains("is another channel's slug"),
+        "{error:#}"
+    );
 
     assert_eq!(agent_count(&fixture), before);
     assert_eq!(store(&fixture).list().unwrap().len(), 1);

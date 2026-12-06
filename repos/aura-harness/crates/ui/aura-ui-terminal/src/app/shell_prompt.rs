@@ -2,15 +2,32 @@
 //! terminal prompt.
 
 use std::path::Path;
+use std::sync::OnceLock;
 
 /// Build the prompt for the current user, host and working directory.
 pub(super) fn detect() -> String {
     let cwd = std::env::current_dir().ok();
-    let dir = cwd.as_deref().map_or_else(
-        || "?".to_string(),
-        |cwd| dir_label(cwd, dirs::home_dir().as_deref()),
-    );
-    format_prompt(&user(), &host(), &dir)
+    match cwd {
+        Some(cwd) => for_dir(&cwd),
+        None => {
+            let (user, host) = user_and_host();
+            format_prompt(user, host, "?")
+        }
+    }
+}
+
+/// The prompt of a terminal in `dir`, for the current user and host.
+pub(super) fn for_dir(dir: &Path) -> String {
+    let (user, host) = user_and_host();
+    format_prompt(user, host, &dir_label(dir, dirs::home_dir().as_deref()))
+}
+
+/// The user and short host name, read once: neither changes while the
+/// app runs, and the host is read from a file.
+fn user_and_host() -> (&'static str, &'static str) {
+    static NAMES: OnceLock<(String, String)> = OnceLock::new();
+    let (user, host) = NAMES.get_or_init(|| (user(), host()));
+    (user, host)
 }
 
 fn format_prompt(user: &str, host: &str, dir: &str) -> String {
@@ -56,8 +73,15 @@ fn non_empty_env(key: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{dir_label, format_prompt, short_host};
+    use super::{dir_label, for_dir, format_prompt, short_host};
     use std::path::Path;
+
+    #[test]
+    fn a_terminals_prompt_names_its_folder() {
+        let prompt = for_dir(Path::new("/home/n3o/code/zer0"));
+        assert!(prompt.starts_with('['), "{prompt:?}");
+        assert!(prompt.ends_with(" zer0]$ "), "{prompt:?}");
+    }
 
     #[test]
     fn formats_like_bash() {

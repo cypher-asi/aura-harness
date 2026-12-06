@@ -62,8 +62,12 @@ pub(super) enum Task {
         /// Where the prompt's attachments are kept
         uploads: UploadStore,
     },
-    /// A typed shell command.
-    Command { command: String, cols: u16 },
+    /// A typed shell command, run in the chat's terminal of `terminals`.
+    Command {
+        command: String,
+        cols: u16,
+        terminals: Arc<super::user_terminal::Terminals>,
+    },
     /// A summary of the older history, written by `agent_loop`'s model.
     Compact {
         agent_loop: Box<AgentLoop>,
@@ -168,8 +172,12 @@ async fn run(
             };
             run_prompt(&mut session, *prompt, planning, turn).await
         }
-        Task::Command { command, cols } => {
-            run_user_command(&mut session, &command, cols, &ui).await;
+        Task::Command {
+            command,
+            cols,
+            terminals,
+        } => {
+            run_user_command(&mut session, &terminals, &command, cols, &ui).await;
             Outcome::default()
         }
         Task::Compact { agent_loop, focus } => {
