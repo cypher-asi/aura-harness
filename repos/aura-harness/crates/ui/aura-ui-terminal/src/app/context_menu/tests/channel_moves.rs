@@ -132,7 +132,12 @@ fn a_running_message_offers_stop_and_moves_only_once_stopped() {
     assert!(app.open_chat_message_menu(id, (2, 2), None));
     assert_eq!(
         items(&app),
-        [MenuItem::Copy, MenuItem::Stop, MenuItem::SendToChannel]
+        [
+            MenuItem::Reply,
+            MenuItem::Copy,
+            MenuItem::Stop,
+            MenuItem::SendToChannel
+        ]
     );
     let menu = app.context_menu().unwrap();
     assert!(menu.is_disabled(MenuItem::Copy), "nothing is selected");
@@ -152,7 +157,12 @@ fn a_running_message_offers_stop_and_moves_only_once_stopped() {
     app.process_command(UiCommand::Complete);
 
     assert!(app.open_chat_message_menu(id, (2, 2), None));
-    assert_eq!(items(&app), [MenuItem::Copy, MenuItem::SendToChannel]);
+    assert_eq!(
+        items(&app),
+        [MenuItem::Reply, MenuItem::Copy, MenuItem::SendToChannel]
+    );
+    // Down passes the greyed Copy, from Reply to "Send to channel".
+    app.handle_key(key(KeyCode::Down));
     app.handle_key(key(KeyCode::Right));
     app.handle_key(key(KeyCode::Down));
     app.handle_key(key(KeyCode::Enter));
@@ -173,7 +183,12 @@ fn an_older_message_offers_stop_while_the_agent_works() {
     assert!(app.open_chat_message_menu(older, (2, 2), None));
     assert_eq!(
         items(&app),
-        [MenuItem::Copy, MenuItem::Stop, MenuItem::SendToChannel],
+        [
+            MenuItem::Reply,
+            MenuItem::Copy,
+            MenuItem::Stop,
+            MenuItem::SendToChannel
+        ],
         "the greyed item's own menu stops what blocks it"
     );
     app.pick_menu_item(MenuItem::Stop);
@@ -230,7 +245,27 @@ fn a_right_click_on_a_sent_message_in_the_grid_opens_its_menu() {
         MouseButton::Right,
         cell_of(&rows, "ship the release"),
     );
-    assert_eq!(items(&app), [MenuItem::Copy, MenuItem::SendToChannel]);
+    assert_eq!(
+        items(&app),
+        [MenuItem::Reply, MenuItem::Copy, MenuItem::SendToChannel]
+    );
+}
+
+#[test]
+fn reply_on_the_users_own_sent_message_starts_a_reply_quoting_it() {
+    let (mut app, _rx) = channel_app();
+    user_says(&mut app, "ship the release notes");
+    let rows = screen(&mut app, 40);
+    press(
+        &mut app,
+        MouseButton::Right,
+        cell_of(&rows, "ship the release"),
+    );
+    assert_eq!(items(&app).first(), Some(&MenuItem::Reply));
+    app.pick_menu_item(MenuItem::Reply);
+    assert!(app.context_menu().is_none());
+    let reply = app.shown_reply().expect("the reply card");
+    assert_eq!(reply.quote, "ship the release notes");
 }
 
 fn todo(id: &str, content: &str, state: TodoState) -> TodoView {

@@ -65,15 +65,23 @@ impl App {
         copy: Option<super::ChatCopy>,
         at: Position,
     ) -> bool {
-        // Copy is there as in the chat's text menu, greyed with nothing
-        // selected.
+        // Reply and Copy are there as in the chat's text menu, Reply
+        // first and Copy greyed with nothing selected.
         let disabled = copy
             .is_none()
             .then_some(MenuItem::Copy)
             .into_iter()
             .collect();
-        let items = (vec![MenuItem::Copy], disabled);
-        self.open_move_menu(MenuTarget::Sent { message, copy }, items, at)
+        let reply = self.reply_to_block(message);
+        let items = (reply.as_ref().map(|_| MenuItem::Reply).into_iter())
+            .chain([MenuItem::Copy])
+            .collect();
+        let target = MenuTarget::Sent {
+            message,
+            copy,
+            reply,
+        };
+        self.open_move_menu(target, (items, disabled), at)
     }
 
     /// The menu of to-do `todo` of message `message`'s plan card.
@@ -93,7 +101,7 @@ impl App {
 
     /// A right click on block `block` of the chat a front end draws
     /// itself, at screen cell `column`, `row`: the menu of the message the
-    /// user sent there (Copy of `selected`, Stop, Send to channel).
+    /// user sent there (Reply, Copy of `selected`, Stop, Send to channel).
     /// Returns whether one opened; on any other block the front end opens
     /// the chat's text menu.
     pub fn open_chat_message_menu(

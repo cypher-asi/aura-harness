@@ -52,7 +52,8 @@ pub(super) fn headline(item: &QueuedItemView) -> String {
         return folded.summary.to_string();
     }
     let Some(notice) = item.text.strip_prefix(inbox::HARNESS_LABEL) else {
-        return first_line(&item.text).to_string();
+        // A reply reads as the user's words, past its quote.
+        return first_line(aura_ui::reply::body(&item.text)).to_string();
     };
     let line = first_line(notice);
     line.strip_prefix(HEADS_UP)
@@ -75,15 +76,17 @@ pub(super) fn detail(item: &QueuedItemView) -> String {
         Kind::Work if item.text.starts_with('!') => "command".to_string(),
         Kind::Work => "work".to_string(),
         Kind::Users => {
-            let lines = item
-                .text
-                .lines()
-                .filter(|line| !line.trim().is_empty())
-                .count();
+            let replied = aura_ui::reply::split(&item.text);
+            let what = replied.as_ref().map_or_else(
+                || "your message".to_string(),
+                |r| format!("your reply to {}", r.author),
+            );
+            let body = replied.map_or(item.text.as_str(), |r| r.body);
+            let lines = body.lines().filter(|line| !line.trim().is_empty()).count();
             if lines > 1 {
-                format!("your message · {lines} lines")
+                format!("{what} · {lines} lines")
             } else {
-                "your message".to_string()
+                what
             }
         }
     }
@@ -125,4 +128,30 @@ fn upper_first(text: &str) -> String {
     chars.next().map_or_else(String::new, |first| {
         first.to_uppercase().chain(chars).collect()
     })
+}
+
+#[cfg(test)]
+mod reply_tests {
+    use super::*;
+    use aura_ui::reply::ReplyTo;
+
+    fn users(text: &str) -> QueuedItemView {
+        QueuedItemView {
+            id: 1,
+            text: text.to_string(),
+            editable: true,
+            urgent: false,
+        }
+    }
+
+    #[test]
+    fn a_queued_reply_reads_as_the_users_words_and_says_to_whom() {
+        let reply = ReplyTo::new("RUS561", None, "The queue is green.\nMore");
+        let item = users(&reply.wrap("Thanks!"));
+        assert_eq!(headline(&item), "Thanks!");
+        assert_eq!(detail(&item), "your reply to RUS561");
+        let item = users(&reply.wrap("one\ntwo"));
+        assert_eq!(detail(&item), "your reply to RUS561 · 2 lines");
+        assert_eq!(detail(&users("plain")), "your message");
+    }
 }

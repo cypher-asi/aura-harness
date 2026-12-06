@@ -14,7 +14,7 @@ impl App {
         const TRAILING: &[char] = &[',', '.', ':', ';', '!', '?', ')', '"', '\''];
         let channel = self.coordinated_channel()?;
         let mut codes: Vec<String> = Vec::new();
-        for word in text.split_whitespace() {
+        for word in aura_ui::reply::body(text).split_whitespace() {
             let Some(name) = word.strip_prefix('@') else {
                 continue;
             };

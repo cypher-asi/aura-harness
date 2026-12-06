@@ -13,6 +13,9 @@
 //! to-do works, the item shows disabled with "stop it first", and the
 //! same menu offers Stop, which stops that agent's turn alone (the rest
 //! of its channel goes on). An item already moved offers no move.
+//!
+//! A sent message's menu starts as the chat's text menu does, with Reply
+//! (`app/reply/`) and Copy, so a message that can move keeps them.
 
 mod marker;
 mod open;
@@ -212,8 +215,15 @@ impl App {
     /// Run `item` of the menu of a sent message or a plan card's to-do.
     pub(super) fn run_move_target_item(&mut self, item: MenuItem, target: MenuTarget) {
         match (item, target) {
+            (
+                MenuItem::Reply,
+                MenuTarget::Sent {
+                    reply: Some(reply), ..
+                },
+            ) => self.start_reply(*reply),
             (MenuItem::Copy, MenuTarget::Sent { copy, .. }) => {
-                self.run_text_item(MenuItem::Copy, super::TextTarget::Chat(copy));
+                let target = super::TextTarget::Chat { copy, reply: None };
+                self.run_text_item(MenuItem::Copy, target);
             }
             (MenuItem::Stop, target) => self.stop_moving_item(&target),
             _ => {}
