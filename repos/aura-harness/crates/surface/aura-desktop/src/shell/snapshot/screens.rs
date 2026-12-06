@@ -390,7 +390,7 @@ fn repo_event(
 fn conversation() {
     let mut h = stage();
     session(&mut h);
-    assert!(h.screen().contains("Here's what I found"));
+    assert!(h.screen().contains("Both UIs share one event loop"));
     snapshot("conversation", &mut h);
 }
 

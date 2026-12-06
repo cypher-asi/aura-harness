@@ -37,6 +37,15 @@ const PROSE_EM: f32 = 1.1;
 /// the code rather than filling the row.
 const CODE_ABOVE_EM: f32 = 0.85;
 const CODE_BELOW_EM: f32 = 0.26;
+/// Room the chat's inline code box leaves above the code's capitals and
+/// below its baseline at [`DEFAULT_FONT_SIZE`], in pixels: the user asked
+/// for more room around `inline code` than a box hugging the glyphs.
+const CODE_PAD_PX: f32 = 4.0;
+/// Room the box leaves left and right of the code at the default size.
+const CODE_SIDE_PX: f32 = 2.0;
+/// Geist Mono's cap height (710 of 1000 units), where the box's top
+/// padding is measured from.
+const MONO_CAP_EM: f32 = 0.71;
 
 const BUNDLED: [&[u8]; 7] = [
     include_bytes!("../assets/fonts/GeistMono-Regular.ttf"),
@@ -117,9 +126,74 @@ pub fn code_reach(font_size: f32) -> (f32, f32) {
     (font_size * CODE_ABOVE_EM, font_size * CODE_BELOW_EM)
 }
 
+/// How far the native chat's inline code box reaches from the code's
+/// baseline when the grid is at `font_size`: above it (the capitals
+/// plus the padding), below it (the padding, which descenders sit in)
+/// and past each side, in pixels. The code is set at the prose size.
+pub fn inline_code_box(font_size: f32) -> (f32, f32, f32) {
+    let scale = font_size / DEFAULT_FONT_SIZE;
+    let pad = CODE_PAD_PX * scale;
+    let above = MONO_CAP_EM * prose_size(font_size) + pad;
+    (above, pad, CODE_SIDE_PX * scale)
+}
+
+/// The line height of the chat's message prose at `font_size`, in whole
+/// pixels: the grid's row, or the least that keeps inline code boxes on
+/// adjacent lines a pixel apart. A box's edges round to whole pixels on
+/// their own, so it is at most `ceil` of its height tall.
+pub fn chat_line(font_size: f32) -> f32 {
+    let (above, below, _) = inline_code_box(font_size);
+    cell_size(font_size)
+        .height
+        .max((above + below).ceil() + 1.0)
+}
+
 /// How thick an underline is when the grid is at `font_size`, in whole
 /// pixels: one at the default size, so the grid's underlines and the
 /// chat's match.
 pub fn underline_thickness(font_size: f32) -> f32 {
     (font_size / DEFAULT_FONT_SIZE).round().max(1.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inline_code_has_four_pixels_of_room_at_the_default_size() {
+        let (above, below, side) = inline_code_box(DEFAULT_FONT_SIZE);
+        let caps = MONO_CAP_EM * prose_size(DEFAULT_FONT_SIZE);
+        assert!((above - caps - 4.0).abs() < 1e-4, "{above}");
+        assert!((below - 4.0).abs() < 1e-4, "{below}");
+        assert!((side - 2.0).abs() < 1e-4, "{side}");
+        assert_eq!(
+            chat_line(DEFAULT_FONT_SIZE),
+            20.0,
+            "two pixels past the row"
+        );
+    }
+
+    #[test]
+    fn the_padding_scales_with_the_font_size() {
+        let (_, small, _) = inline_code_box(DEFAULT_FONT_SIZE);
+        let (_, large, _) = inline_code_box(DEFAULT_FONT_SIZE * 2.0);
+        assert!((large - small * 2.0).abs() < 1e-4, "{small} {large}");
+    }
+
+    #[test]
+    fn boxes_on_adjacent_lines_never_touch_and_the_line_grows_no_more() {
+        let mut size = MIN_FONT_SIZE;
+        while size <= MAX_FONT_SIZE {
+            let (above, below, _) = inline_code_box(size);
+            let line = chat_line(size);
+            assert_eq!(line, line.round(), "whole pixels at {size}");
+            assert!(line - (above + below).ceil() >= 1.0, "a gap at {size}");
+            let row = cell_size(size).height;
+            assert!(
+                line == row || line - (above + below).ceil() < 2.0,
+                "no more than needed at {size}"
+            );
+            size += 0.5;
+        }
+    }
 }

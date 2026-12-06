@@ -101,10 +101,10 @@ fn parse_with(text: &str, base: Style, (theme, identifiers): (&Theme, bool)) -> 
     }
 }
 
-/// Inline code is terminal text, as identifiers are: the terminal face
-/// in the secondary gray, with no shade.
+/// Inline code is terminal text, as identifiers are, on the code box's
+/// gray (`design::inline_code`); identifiers keep no shade.
 fn code_style(base: Style, theme: &Theme) -> Style {
-    crate::design::terminal_text(theme, base)
+    crate::design::inline_code(theme, base)
 }
 
 /// Emphasis is italic only. Bold is not used, so a strong span keeps the
