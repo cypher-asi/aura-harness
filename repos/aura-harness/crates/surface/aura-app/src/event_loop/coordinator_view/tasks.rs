@@ -26,6 +26,9 @@ pub(crate) struct MemberStage {
     /// follows them for a cloud member; `None` leaves it to the task
     /// building the plan
     pub progress: Option<(usize, usize)>,
+    /// Its unshipped work: commits ahead, dirty files, last checkpoint,
+    /// at risk (`checkpoints::work_json`)
+    pub work: Option<Value>,
 }
 
 /// What a stage is called.
@@ -81,6 +84,7 @@ pub(crate) fn channel_tasks(tasks: &[TaskView], members: &[MemberStage], limit: 
                 "stage": stage_name(member.stage),
                 "plan": member.plan,
                 "progress": progress,
+                "work": member.work,
             })
         })
         .collect();

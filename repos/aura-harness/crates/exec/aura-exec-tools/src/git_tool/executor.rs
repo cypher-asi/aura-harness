@@ -38,7 +38,8 @@ use crate::sandbox::strip_unc_prefix;
 /// a commit the hub's uncommitted work a cloud machine was seeded with
 /// ([`super::seed`]); it never moves a branch or touches the worktree.
 /// `update-ref` only ever runs as `update-ref -d refs/aura/base`, to
-/// retire that seed once the workspace moved off it.
+/// retire that seed once the workspace moved off it, or on
+/// `refs/aura/wip/*` and `refs/aura/displaced/*` ([`super::checkpoint`]).
 ///
 /// `show` only ever runs as `show FETCH_HEAD:.aura/merge-queue.toml`, to
 /// read the fetched target's pre-ship check ([`super::preship`]).
@@ -59,6 +60,17 @@ pub(crate) const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "merge-base",
     "update-ref",
     "show",
+    // The checkpoint plumbing ([`super::checkpoint`]): a snapshot commit
+    // built in a scratch index and pushed to `refs/aura/wip/*`, and its
+    // restore. `log` and the `*-tree`/`*-file`/`for-each-ref` reads take
+    // only fixed arguments and checked ids.
+    "write-tree",
+    "commit-tree",
+    "read-tree",
+    "ls-files",
+    "cat-file",
+    "for-each-ref",
+    "log",
 ];
 
 fn ensure_allowed(subcmd: &str) -> Result<(), GitToolError> {
@@ -101,9 +113,23 @@ pub(crate) async fn spawn_git(
     timeout: Duration,
     op_label: &'static str,
 ) -> Result<std::process::Output, GitToolError> {
+    spawn_git_env(workspace, subcmd, args, &[], timeout, op_label).await
+}
+
+/// [`spawn_git`] with `env` set for git: the checkpoint's scratch index
+/// (`GIT_INDEX_FILE`) and the identity of its commits.
+pub(crate) async fn spawn_git_env(
+    workspace: &std::path::Path,
+    subcmd: &str,
+    args: &[&str],
+    env: &[(&str, &str)],
+    timeout: Duration,
+    op_label: &'static str,
+) -> Result<std::process::Output, GitToolError> {
     ensure_allowed(subcmd)?;
 
     let mut cmd = git_in(workspace);
+    cmd.envs(env.iter().copied());
     // Merges carry a folder moved on one side, files and all, as the
     // queue's do (`aura_exec_merge_queue::MERGE_ACROSS_MOVES`).
     if subcmd == "merge" {

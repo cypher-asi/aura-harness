@@ -430,6 +430,12 @@ pub(crate) fn remove_member_worktree(worktree: &Path) -> Result<Removal, Isolati
     Ok(Removal::Removed)
 }
 
+/// Whether the checkout at `worktree` has an `origin` to keep
+/// checkpoints on.
+pub(crate) fn has_origin(worktree: &Path) -> bool {
+    git_out(worktree, &["remote", "get-url", "origin"]).is_some()
+}
+
 /// Standard output of `git <args>` in `dir`, trimmed, when it succeeds.
 fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
     git_ok(dir, args).ok().filter(|out| !out.is_empty())

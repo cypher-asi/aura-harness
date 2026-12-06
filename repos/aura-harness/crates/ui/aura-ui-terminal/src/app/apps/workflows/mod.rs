@@ -135,7 +135,7 @@ impl App {
     /// A workflow was made: the next list shows it, highlighted.
     pub(in crate::app) fn workflow_created(&mut self, id: &str) {
         self.workflows.created = Some(id.to_string());
-        self.show_workflow_notice(Ok("Workflow created".to_string()));
+        self.show_workflow_notice(Ok("Flow created".to_string()));
     }
 
     pub(in crate::app) fn set_workflows(&mut self, rows: Vec<WorkflowView>) {
