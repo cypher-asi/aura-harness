@@ -204,6 +204,7 @@ impl App {
                 screen.row = 0;
             }
         }
+        self.show_billing();
         self.request_redraw();
     }
 

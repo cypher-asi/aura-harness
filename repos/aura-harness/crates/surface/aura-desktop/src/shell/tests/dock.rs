@@ -213,3 +213,58 @@ fn profile_plans_in_the_window_show_each_plan_with_its_token_masked() {
         assert!(text.contains(shown), "{shown} missing:\n{text}");
     }
 }
+
+#[test]
+fn profile_billing_in_the_window_shows_the_balance_the_session_sent() {
+    use aura_ui::events::{
+        BillingSnapshot, BillingUpdate, CreditsView, PaymentsView, SubscriptionView,
+    };
+    let mut stage = stage();
+    stage.seed(false);
+    stage.shell.modifiers = ModifiersState::ALT | ModifiersState::SHIFT;
+    stage
+        .shell
+        .key_pressed(&Press::chord("p", "P", "P"), stage.now);
+    stage.shell.modifiers = ModifiersState::empty();
+    // Billing is the area after Overview and Plans; reaching it asks.
+    for _ in 0..2 {
+        stage
+            .shell
+            .key_pressed(&Press::of(NamedKey::ArrowDown), stage.now);
+    }
+    stage.shell.frame(stage.now);
+    assert!(stage.shell.text().contains("Loading your billing"));
+    let snapshot = BillingSnapshot {
+        credits: CreditsView {
+            balance_cents: 123_456,
+            ..CreditsView::default()
+        },
+        subscription: SubscriptionView {
+            plan: "mortal".into(),
+            monthly_credits: 2500,
+            ..SubscriptionView::default()
+        },
+        usage: None,
+        transactions: Vec::new(),
+        transactions_more: false,
+        payments: PaymentsView::Listed {
+            payments: Vec::new(),
+            more: false,
+        },
+    };
+    stage
+        .shell
+        .commands([aura_ui::UiCommand::Billing(BillingUpdate::Loaded(
+            Box::new(snapshot),
+        ))]);
+    stage.shell.frame(stage.now);
+    let text = stage.shell.text();
+    for shown in [
+        "CREDITS",
+        "123,456 credits",
+        "$1,234.56",
+        "No payments yet.",
+    ] {
+        assert!(text.contains(shown), "{shown} missing:\n{text}");
+    }
+}

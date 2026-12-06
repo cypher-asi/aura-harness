@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::auth::AuthUser;
 use crate::error::ApiError;
 use crate::state::AppState;
+use z_billing_core::SubscriptionStatus;
 
 // ============================================================================
 // Types
@@ -37,6 +38,15 @@ pub struct SubscriptionStatusResponse {
     pub is_subscribed: bool,
     /// Monthly credit allowance for the current plan.
     pub monthly_credits: i64,
+    /// The current plan's monthly price in cents (0 for the free tier).
+    pub monthly_price_cents: i64,
+    /// The subscription's status (`active`, `cancelled` until the period
+    /// ends, `past_due`). Absent without a subscription.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<SubscriptionStatus>,
+    /// Start of the current billing period. Absent for the free tier.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub current_period_start: Option<String>,
     /// End of current billing period (next renewal date). Null for free tier.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current_period_end: Option<String>,
@@ -188,10 +198,14 @@ pub async fn status(
         .as_ref()
         .map(|s| s.current_period_end.to_rfc3339());
 
+    let subscription = account.subscription.as_ref();
     Ok(Json(SubscriptionStatusResponse {
         plan: format!("{plan:?}").to_lowercase(),
         is_subscribed,
         monthly_credits: plan.monthly_credits(),
+        monthly_price_cents: plan.monthly_price_cents(),
+        status: subscription.map(|s| s.status.clone()),
+        current_period_start: subscription.map(|s| s.current_period_start.to_rfc3339()),
         current_period_end: period_end,
     }))
 }

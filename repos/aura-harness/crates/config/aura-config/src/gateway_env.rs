@@ -16,6 +16,9 @@
 /// The gateway's base URL: the new name, then the old.
 pub const GATEWAY_URL: [&str; 2] = ["AURA_GATEWAY_URL", "AURA_ROUTER_URL"];
 
+/// The gateway's base URL when neither [`GATEWAY_URL`] name is set.
+pub const DEFAULT_GATEWAY_URL: &str = "https://aura-router.onrender.com";
+
 /// The JWT a terminal or CLI session signs in to the gateway with: the
 /// new name, then the old.
 pub const GATEWAY_JWT: [&str; 2] = ["AURA_GATEWAY_JWT", "AURA_ROUTER_JWT"];
@@ -25,6 +28,14 @@ pub const GATEWAY_JWT: [&str; 2] = ["AURA_GATEWAY_JWT", "AURA_ROUTER_JWT"];
 #[must_use]
 pub fn gateway_var(names: &[&str]) -> Option<String> {
     first_set(names, |name| std::env::var(name).ok())
+}
+
+/// The gateway's base URL: [`GATEWAY_URL`], else
+/// [`DEFAULT_GATEWAY_URL`]. Every reader that talks to the gateway takes
+/// it here, so they all reach the same one.
+#[must_use]
+pub fn gateway_url() -> String {
+    gateway_var(&GATEWAY_URL).unwrap_or_else(|| DEFAULT_GATEWAY_URL.to_string())
 }
 
 /// The name of the first of `names` [`gateway_var`] would read, for
