@@ -4,4 +4,11 @@
  * Payload for `turn_input`: text for the turn under way, as the model
  * is to see it.
  */
-export type TurnInput = { content: string, };
+export type TurnInput = { content: string, 
+/**
+ * Cut short the foreground commands the turn's tool calls run, so
+ * the turn's next step reads the text instead of waiting for them:
+ * set for a message of the user, not for notices or other agents'
+ * follow-ups. A node that predates the field ignores it.
+ */
+stop_commands: boolean, };

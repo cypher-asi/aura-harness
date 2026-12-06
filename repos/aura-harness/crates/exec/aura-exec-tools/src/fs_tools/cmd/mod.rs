@@ -27,8 +27,9 @@ use policy::enforce_command_policy;
 use run::execute_run_command;
 pub use spawn::cmd_spawn;
 pub use stop::{
-    command_was_stopped, commands_past_deadline, kill_commands, register_past_deadline,
-    stop_commands, OverdueCommand, PastDeadline,
+    command_was_interrupted, command_was_stopped, commands_past_deadline, has_running_command,
+    interrupt_commands, kill_commands, register_past_deadline, register_tool_command,
+    stop_commands, OverdueCommand, PastDeadline, RegisteredCommand,
 };
 pub use tags::{ProcessTags, AGENT_ID_VAR, HARNESS_PID_VAR, TOOL_USE_ID_VAR};
 pub use user_terminal::{run_user_command, UserCommand, UserCommandRun};
@@ -85,7 +86,10 @@ impl Tool for CmdRunTool {
                  Shell scripts require allow_shell=true; the optional allowed_shell_scripts list \
                  pins a specific set when non-empty (empty = all scripts allowed). \
                  For directory listings prefer the dedicated `list_files` tool over shelling out; \
-                 on Windows the binary allowlist intentionally omits `ls` (use `dir` or `list_files`)."
+                 on Windows the binary allowlist intentionally omits `ls` (use `dir` or `list_files`). \
+                 A foreground command stops early when the user stops it or sends you a message, \
+                 and you then read the message; to wait for other agents, end your turn instead \
+                 of sleeping, as their replies start your next turn."
                 .into(),
             input_schema: run_command_input_schema(),
             cache_control: None,

@@ -47,7 +47,27 @@ fn prompt(content: &str) -> InboundMessage {
 fn input(content: &str) -> InboundMessage {
     InboundMessage::TurnInput(TurnInput {
         content: content.into(),
+        stop_commands: false,
     })
+}
+
+/// Input of `content` from the user, which cuts the turn's commands short.
+fn stopping_input(content: &str) -> InboundMessage {
+    InboundMessage::TurnInput(TurnInput {
+        content: content.into(),
+        stop_commands: true,
+    })
+}
+
+/// Wait until the turn's first model call is under way.
+async fn asked(provider: &Recording) {
+    for _ in 0..250 {
+        if !provider.requests.lock().is_empty() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the turn never called its model");
 }
 
 async fn stop(handle: &ChatRunHandle, registry: &ChatRunRegistry) {
@@ -87,12 +107,7 @@ async fn input_sent_into_a_turn_is_taken_recorded_and_checkpointed() {
 
     let (handle, registry) = start(node(dir.path(), &store, &provider), agent).await;
     send(&handle, prompt("Fix the build.")).await;
-    for _ in 0..250 {
-        if !provider.requests.lock().is_empty() {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    asked(&provider).await;
     send(&handle, input(INPUT)).await;
     // Fails on a refusal such as `turn_in_progress`.
     wait_for_turn_end(&handle).await;
@@ -139,4 +154,36 @@ async fn input_with_no_turn_under_way_starts_none_and_is_dropped() {
         !said.iter().any(|(_, text)| text.contains(INPUT)),
         "{said:?}"
     );
+}
+
+/// While a command `agent`'s tool call runs, send its turn `message`;
+/// returns whether that cut the command short.
+async fn cuts_the_command(agent: AgentId, message: InboundMessage) -> bool {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = Arc::new(RocksStore::open(dir.path().join("db"), false).expect("store"));
+    let provider = slow(&["Waiting."]);
+    let command = aura_exec_tools::register_tool_command(&agent.to_hex());
+
+    let (handle, registry) = start(node(dir.path(), &store, &provider), agent).await;
+    send(&handle, prompt("Wait for the build.")).await;
+    asked(&provider).await;
+    send(&handle, message).await;
+    wait_for_turn_end(&handle).await;
+    stop(&handle, &registry).await;
+
+    let cut = aura_exec_tools::command_was_interrupted(&agent.to_hex());
+    drop(command);
+    cut
+}
+
+#[tokio::test]
+async fn a_user_s_input_cuts_the_turn_s_running_command_short() {
+    let agent = AgentId::new([11; 32]);
+    assert!(cuts_the_command(agent, stopping_input("Stop and commit.")).await);
+}
+
+#[tokio::test]
+async fn a_notice_into_the_turn_leaves_its_running_command_alone() {
+    let agent = AgentId::new([12; 32]);
+    assert!(!cuts_the_command(agent, input(INPUT)).await);
 }
