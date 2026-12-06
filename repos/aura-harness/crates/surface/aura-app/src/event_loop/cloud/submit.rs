@@ -44,7 +44,7 @@ pub(in crate::event_loop) async fn submit(
             start_before(state, agent, work).await;
             return None;
         }
-        return Some(work);
+        return restore_first(state, agent, work).await;
     }
     let hub = state.cloud.hub()?;
     if let Some(refusal) = foreign_owner(state, &hub, agent) {
@@ -58,6 +58,25 @@ pub(in crate::event_loop) async fn submit(
         return None;
     }
     run(state, hub, agent, work).await;
+    None
+}
+
+/// `work` for local `agent`, unless its member worktree is checked for a
+/// checkpoint to restore first (once each app run): then the work waits
+/// in its queue until the restore is done.
+async fn restore_first(state: &mut LoopState<'_>, agent: AgentId, work: Work) -> Option<Work> {
+    use crate::event_loop::checkpoints::restore::{local_to_restore, restore_local};
+    if state.hub.is_running(agent) {
+        return Some(work);
+    }
+    let Some(root) = local_to_restore(&state.hub, agent) else {
+        return Some(work);
+    };
+    super::moving::hold_for_restore(state, agent, async move {
+        restore_local(&root, agent).await;
+    });
+    state.queued.push_back(agent, work);
+    crate::event_loop::hud::send_queued(state, agent).await;
     None
 }
 
@@ -224,9 +243,14 @@ async fn run_prompt(
     super::board::begin(&state.hub, agent, &prompt).await;
     crate::event_loop::swarm_log::turn_started(&state.hub, agent, &prompt, true);
     let attachments = node_attachments(state, agent, &prompt).await;
+    // Its work was restored on this machine: it hears so first (R3.2).
+    let text = match crate::event_loop::checkpoints::restore::take_note(agent) {
+        Some(note) => format!("{note}\n\n{}", prompt.text),
+        None => prompt.text,
+    };
     let ask = TurnAsk {
         attachments,
-        prompt: prompt.text,
+        prompt: text,
         model,
         title_model,
         auth_jwt: zos_token(state),

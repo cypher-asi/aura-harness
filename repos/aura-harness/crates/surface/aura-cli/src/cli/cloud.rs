@@ -50,4 +50,22 @@ pub enum NodeSubcommand {
     /// Print the node protocol this build speaks; the hub refuses to put
     /// a build older than itself on its machines.
     Protocol,
+    /// Save the work in this folder (the machine's workspace) as a
+    /// checkpoint on `origin` under `refs/aura/wip/<member>/<branch>`, and
+    /// print one `aura-checkpoint:` line saying how it went.
+    Checkpoint {
+        /// The member's agent id, hex.
+        #[arg(long)]
+        member: String,
+        /// Size limit of the uncommitted files it carries, in MB.
+        #[arg(long, default_value_t = 100)]
+        max_mb: u64,
+    },
+    /// Restore the member's newest checkpoint from `origin` into this
+    /// folder, and print one `aura-checkpoint:` line saying how it went.
+    Restore {
+        /// The member's agent id, hex.
+        #[arg(long)]
+        member: String,
+    },
 }

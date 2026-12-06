@@ -46,7 +46,7 @@ pub(in crate::event_loop) async fn handle_set_placement(
                 return;
             }
             set_project_default(state, &hub, agent, Placement::Local);
-            recall(state, &hub, agent, "returned to local", mark);
+            super::recall_home::recall(state, &hub, agent, "returned to local", mark);
         }
     }
 }
@@ -142,7 +142,20 @@ pub(super) fn place(
     state.idle.remove(&agent);
     state.hub.traces.close(agent);
     let ui = AgentUi::new(state.commands.clone(), agent);
+    let carry = (start == Start::Move).then(|| super::carry_work::CarryWork {
+        agents: Arc::clone(&state.hub),
+        accept_loss: shared
+            .confirms
+            .take(agent, move_anyway::Confirm::MoveUnsaved),
+    });
     tokio::spawn(async move {
+        if let Some(carry) = carry {
+            if let Err(refusal) = carry.save(&shared, agent).await {
+                console.end(false, refusal).await;
+                drop(mark);
+                return;
+            }
+        }
         let (boot, events) = BootReporter::channel();
         let shown = console.pump(events);
         let placing = Placing {
@@ -204,6 +217,9 @@ pub(super) async fn place_reported(
     if result.is_ok() {
         let root = PathBuf::from(aura_engine_cloud::machine_env::WORKSPACE_DIR);
         ui.send(UiCommand::SetSandboxRemote(root)).await;
+        // Last, after every script the placement ran, while the move
+        // still holds its work: no reset comes after it.
+        crate::event_loop::checkpoints::restore::restore_cloud(&hub, agent).await;
     }
     let (ok, note) = match result {
         Ok(view) => (true, format!(
@@ -220,60 +236,6 @@ pub(super) async fn place_reported(
     };
     info!(%agent, %note, "placement");
     (ok, note)
-}
-
-/// Bring `agent` back to this machine, holding its `mark` until it is.
-fn recall(
-    state: &LoopState<'_>,
-    hub: &Arc<CloudHub>,
-    agent: AgentId,
-    reason: &'static str,
-    mark: MoveMark,
-) {
-    let shared = Arc::clone(&state.cloud.shared);
-    let hub = Arc::clone(hub);
-    let ui = AgentUi::new(state.commands.clone(), agent);
-    let console = BootConsoleUi::new(ui.clone(), BootKind::Recall)
-        .about(&state.hub)
-        .cause(reason);
-    let workspace = lock(&state.hub.registry).project_folder(agent);
-    tokio::spawn(async move {
-        console.begin().await;
-        let (boot, events) = BootReporter::channel();
-        let shown = console.pump(events);
-        let result = console.within(hub.recall(agent, reason, &boot)).await;
-        drop(boot);
-        let _ = shown.await;
-        let (ok, note) = match result {
-            Ok(outcome) => {
-                shared.stale.lock().insert(agent);
-                shared.plans.lock().remove(&agent);
-                if let Some(workspace) = workspace {
-                    ui.send(UiCommand::SetSandboxRoot(workspace)).await;
-                }
-                (
-                    true,
-                    format!("Back on this machine: {}.", outcome.describe()),
-                )
-            }
-            Err(err) => match move_anyway::unreachable_note(&err) {
-                Some(note) => {
-                    shared
-                        .confirms
-                        .warned(agent, move_anyway::Confirm::MoveAnyway);
-                    (false, note)
-                }
-                None => (
-                    false,
-                    format!(
-                        "Could not bring the agent back (it keeps running in the cloud): {err}"
-                    ),
-                ),
-            },
-        };
-        console.end(ok, note).await;
-        drop(mark);
-    });
 }
 
 /// What placing `agent` asks of `hub`. A channel member's start is
@@ -322,7 +284,7 @@ pub(in crate::event_loop) fn on_archive(state: &LoopState<'_>, agents: &[AgentId
         .filter(|agent| hub.is_placed(*agent) && !starts.holds(*agent))
     {
         let mark = MoveMark::take(&state.cloud.shared, agent);
-        recall(state, &hub, agent, "agent archived", mark);
+        super::recall_home::recall(state, &hub, agent, "agent archived", mark);
     }
 }
 

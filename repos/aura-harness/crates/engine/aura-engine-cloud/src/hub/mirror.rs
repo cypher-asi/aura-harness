@@ -149,7 +149,10 @@ impl CloudHub {
         for due in self.fleet.idle_machines() {
             let copied = if due.awake {
                 match AgentId::from_hex(&due.agent) {
-                    Ok(agent) => Some(self.copy_before_sleep(agent).await),
+                    Ok(agent) => {
+                        self.checkpoint_before_sleep(agent).await;
+                        Some(self.copy_before_sleep(agent).await)
+                    }
                     Err(_) => Some(false),
                 }
             } else {
