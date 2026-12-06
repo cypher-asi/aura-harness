@@ -1,6 +1,7 @@
 //! The chat's input box drawn natively (phase 9 of
 //! `docs/desktop-native-chat.md`): the rows the App wrapped, each set in
-//! the prose face (decision 3) on its grid row, `[image N]`, `[file N]`
+//! the prose face (decision 3) on its grid row, or in the terminal's own
+//! face at the TERMINAL tab's prompt (decision 28), `[image N]`, `[file N]`
 //! and `@path` chips shaded (an attachment token in the accent, the
 //! App's colour for it), the selection filled with the accent as the
 //! chat's is, the caret, an IME's text being composed,
@@ -10,14 +11,14 @@
 
 use super::attach::image_quad;
 use super::layout::{content_of, ChatLayouts, ElementId, LayoutKey};
-use super::look::{plain, ChatColors, Spacing, SANS};
+use super::look::{plain, ChatColors, Spacing, TypedLook};
 use super::pixels::{clip_into, pixels_of};
 use super::select::ink_selected;
 use super::thumbs::Thumbs;
 use crate::geom::{Point, Rectangle, Size};
 use crate::grid::Metrics;
 use crate::scene::Layers;
-use crate::text::{RichLayout, RichSpan, TextSystem};
+use crate::text::{RichLayout, RichMetrics, RichSpan, TextSystem};
 use crate::zui_paint;
 use aura_ui_terminal::view::chat::{HostedInput, InputRow, PendingThumb};
 use aura_ui_terminal::InputDragPoint;
@@ -232,17 +233,15 @@ fn paint_row(
     let caret_byte = (canvas.input.caret)
         .filter(|(at, _)| *at == index)
         .map(|(_, byte)| byte);
-    let text = pen.colors.text;
-    let mut spans: Vec<RichSpan<'_>> = (row.spans.iter())
-        .map(|span| plain(&span.text, SANS, ChatColors::term(span.style.fg, text)))
-        .collect();
+    let look = TypedLook::of(canvas.input.face, &Spacing::of(&pen.metrics), &pen.colors);
+    let mut spans: Vec<RichSpan<'_>> = row.spans.iter().map(|span| look.span(span)).collect();
     // What an input method composes is shaded like a chip.
     let chips = row.chips.iter().chain(&row.composing);
     let placeholder = canvas.input.placeholder.as_ref();
     if let Some(placeholder) = placeholder.filter(|_| empty && index == 0) {
-        spans = vec![plain(placeholder, SANS, pen.colors.muted)];
+        spans = vec![plain(placeholder, look.regular(), pen.colors.muted)];
     }
-    let layout = lay(pen, index, &spans, Spacing::of(&pen.metrics));
+    let layout = lay(pen, index, &spans, look.metrics);
     let origin = Point::new(left, y);
     for chip in chips {
         shade(&layout, chip.clone(), origin, pen.colors.surface, drawn);
@@ -267,12 +266,13 @@ fn paint_row(
     (layout, caret)
 }
 
-/// Row `index` laid out on one line, kept while it reads the same.
+/// Row `index` laid out on one line in `metrics`, kept while it reads
+/// the same.
 fn lay(
     pen: &mut InputPen<'_>,
     index: usize,
     spans: &[RichSpan<'_>],
-    space: Spacing,
+    metrics: RichMetrics,
 ) -> Arc<RichLayout> {
     let element = ElementId {
         block: INPUT_BLOCK,
@@ -281,7 +281,7 @@ fn lay(
         element: index,
         part: 0,
     };
-    let key = LayoutKey::new(element, space.prose(f32::INFINITY), 0);
+    let key = LayoutKey::new(element, metrics, 0);
     pen.layouts.layout(key, || spans.to_vec())
 }
 

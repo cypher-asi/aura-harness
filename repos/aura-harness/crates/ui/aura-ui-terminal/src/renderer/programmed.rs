@@ -33,11 +33,11 @@ pub(super) fn instance_header(
         return (code.to_string(), None);
     };
     let place = instance.place.label();
-    let info = HeaderInfo {
-        text: format!("{code} · programmed · {place}").to_uppercase(),
-        short: code.to_string(),
-        color: theme.colors.muted,
-    };
+    let info = HeaderInfo::fact(
+        format!("{code} · programmed · {place}").to_uppercase(),
+        code.to_string(),
+        theme,
+    );
     (instance.agent.name().to_uppercase(), Some(info))
 }
 
