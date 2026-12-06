@@ -2,9 +2,9 @@
 
 ##### Changed
 
-- Menus and dialogs (batch 8) and the close-out (batch 11) land on main
-  together, merged with the context menu at the pointer, Send Now in
-  the content face and the member card's title.
+- The zui close-out (batch 11) lands on main, merged with the menus
+  and dialogs (batch 8, q1272), Send Now in the content face, the member
+  card's title and SWARM's graph.
 - Send Now's words take the content face through the new public
   `components::in_content_face`, as the cell marks are private now; the
   desktop reads them as a content run. SWARM's slot dots are marked for
