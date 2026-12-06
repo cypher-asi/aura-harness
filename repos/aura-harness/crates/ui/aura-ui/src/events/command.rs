@@ -472,7 +472,6 @@ pub enum UiCommand {
         agent_id: String,
         state: crate::host::PlacementState,
     },
-
     /// The HOST tab of the agent on screen
     SetHost(Box<crate::host::HostView>),
     /// The REPO tab of an agent; dropped unless it is the one on screen
