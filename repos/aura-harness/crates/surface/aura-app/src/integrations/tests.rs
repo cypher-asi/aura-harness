@@ -5,6 +5,7 @@ use aura_engine_integrations::{
     Manifest, MemorySecrets, ToolEffect, ToolSpec,
 };
 use aura_exec_tools::ToolConfig;
+use aura_ui::events::IntegrationAction;
 
 /// A connected-by-key integration with one tool, `echo`.
 struct Echo(Manifest);
@@ -128,7 +129,7 @@ async fn a_stored_github_token_is_kept_for_the_repo_tab() {
 
 #[tokio::test]
 async fn the_panel_shows_each_actions_result_and_a_failure_as_failed() {
-    use aura_ui::events::{IntegrationAction, IntegrationState};
+    use aura_ui::events::IntegrationState;
     let service = service(Arc::default());
     let connect = IntegrationAction::Connect {
         secret: "k".to_string(),
@@ -219,5 +220,138 @@ fn runpod_reads_are_invocations_and_the_rest_network_calls() {
         "runpod_terminate_pod",
     ] {
         assert_eq!(classes[risky], ToolModeClass::Network, "{risky}");
+    }
+}
+
+/// The service over a registry whose settings live in `file`.
+fn service_on(file: &std::path::Path, secrets: Arc<MemorySecrets>) -> Integrations {
+    let mut registry = Registry::new(secrets)
+        .with_settings_file(file.to_path_buf())
+        .unwrap();
+    registry.add(Arc::new(Echo::new())).unwrap();
+    Integrations::with_registry(registry, BuiltinOptions::default())
+}
+
+fn set(key: &str, value: &str) -> aura_ui::events::IntegrationFieldValue {
+    aura_ui::events::IntegrationFieldValue {
+        key: key.to_string(),
+        value: value.to_string(),
+    }
+}
+
+fn save(config: Vec<aura_ui::events::IntegrationFieldValue>) -> IntegrationAction {
+    IntegrationAction::Save {
+        changes: aura_ui::events::IntegrationChanges {
+            config,
+            credentials: None,
+        },
+    }
+}
+
+/// Setting `key` of integration `id` as the panel shows it.
+async fn shown(service: &Integrations, id: &str, key: &str) -> Option<String> {
+    let panel = service.panel().await;
+    let view = panel.iter().find(|view| view.id == id)?;
+    let field = view.config.iter().find(|field| field.key == key)?;
+    field.value.clone()
+}
+
+#[tokio::test]
+async fn a_save_persists_its_settings_for_the_next_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("config.json");
+    let service = service_on(&file, Arc::default());
+    let changes = vec![set("max_hourly_usd", "3.5"), set("max_gpu_count", "2")];
+    let said = service.run("runpod", save(changes)).await.unwrap();
+    assert_eq!(said, (true, "saved".to_string()));
+
+    let again = service_on(&file, Arc::default());
+    let value = shown(&again, "runpod", "max_hourly_usd").await;
+    assert_eq!(value.as_deref(), Some("3.5"));
+    let value = shown(&again, "runpod", "max_gpu_count").await;
+    assert_eq!(value.as_deref(), Some("2"));
+}
+
+#[tokio::test]
+async fn a_save_with_a_key_checks_and_stores_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = Arc::new(MemorySecrets::default());
+    let service = service_on(&dir.path().join("config.json"), Arc::clone(&secrets));
+    let action = IntegrationAction::Save {
+        changes: aura_ui::events::IntegrationChanges {
+            config: Vec::new(),
+            credentials: Some(aura_ui::events::IntegrationCredentials::Key {
+                secret: "k-1".to_string(),
+            }),
+        },
+    };
+    let said = service.run("echo-svc", action).await.unwrap();
+    assert_eq!(said, (true, "saved; connected: ok".to_string()));
+    let echo = IntegrationId::new("echo-svc").unwrap();
+    let stored = secrets.get(&echo).unwrap().unwrap();
+    assert_eq!(stored.expose(), "k-1");
+}
+
+#[tokio::test]
+async fn a_refused_value_stops_the_save_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let service = service_on(&dir.path().join("config.json"), Arc::default());
+    let changes = vec![
+        set("max_hourly_usd", "4"),
+        set("max_gpu_count", "1.5"),
+        set("max_running_pods", "9"),
+    ];
+    let (ok, said) = service.run("runpod", save(changes)).await.unwrap();
+    assert!(!ok);
+    assert!(said.contains("must be a whole number"), "{said}");
+    let kept = shown(&service, "runpod", "max_hourly_usd").await;
+    assert_eq!(kept.as_deref(), Some("4"), "what came before is kept");
+    let gpus = shown(&service, "runpod", "max_gpu_count").await;
+    assert_ne!(gpus.as_deref(), Some("1.5"));
+}
+
+#[test]
+fn the_views_check_says_what_the_engines_says() {
+    use aura_engine_integrations::FieldKind;
+    let number = |min, max, integer| FieldKind::Number { min, max, integer };
+    let kinds = [
+        FieldKind::Text,
+        FieldKind::Url,
+        FieldKind::Bool,
+        FieldKind::Choice(vec!["off".into(), "co-author".into()]),
+        number(None, None, false),
+        number(Some(0.0), Some(8.0), true),
+        number(Some(0.5), None, false),
+    ];
+    let values = [
+        "x",
+        "https://a",
+        "http://b",
+        "ftp://c",
+        "true",
+        "false",
+        "yes",
+        "off",
+        "co-author",
+        "0",
+        "0.25",
+        "2",
+        "2.5",
+        "9",
+        "-1",
+        "NaN",
+        "inf",
+        " 3 ",
+    ];
+    for kind in &kinds {
+        let view = super::ui::field_kind(kind);
+        for value in values {
+            let trimmed = value.trim();
+            assert_eq!(
+                view.reject(value),
+                kind.reject(trimmed),
+                "{kind:?} {value:?}"
+            );
+        }
     }
 }

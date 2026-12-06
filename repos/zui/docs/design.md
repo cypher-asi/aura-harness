@@ -45,7 +45,7 @@ project.
 | Crate | What it holds |
 |---|---|
 | `zui` (`crates/zui`) | The core: `geom`, `style`, `motion`, `behavior`, `component`, `layout`, `paint`, `event` |
-| `zui-kit` (`crates/zui-kit`) | The standard components, one folder each, and the default theme: `button`, `icon_button`, `copy_button`, `collapsible`, `divider`, `list_row`, `list_heading`, `list`, `menu`, `panel`, `tabs`, `popup`, `tooltip`, `text_input`, `modal` |
+| `zui-kit` (`crates/zui-kit`) | The standard components, one folder each, and the default theme: `button`, `icon_button`, `copy_button`, `collapsible`, `divider`, `list_row`, `list_heading`, `list`, `menu`, `panel`, `tabs`, `popup`, `tooltip`, `text_input`, `modal`, `form_panel` |
 
 The merge queue (`.aura/queue-check.sh`) checks a change under
 `repos/zui/` with `cargo fmt --check` and zui's own build or test, and,
@@ -423,6 +423,43 @@ share and the popups' layer.
 - **Goldens skip the clock.** A witnessed screen that shows the time of
   day or a time since a fixed moment is not recorded or compared: the
   minute it was drawn in is not the design's.
+
+Batch 9 landed (q1222). Batch 10 moves the chat: the chat panel's rows,
+prose, avatars, copy buttons, links, waiting line and the row below,
+the input box and its ring, the channel welcome, the hosted chat and
+panel views and the selection in the terminal; on the desktop the
+native chat's blocks, code boxes, quotes and rules, fold rows, avatars,
+links, the input, selections, attachments and plan card, the caret,
+a notice's ground and a status line's slide.
+
+- **The scan reads every file.** `zui_only` read no further than a
+  `#[cfg(test)] mod tests;` line, and missed a ratatui widget drawn with
+  `Widget::render`; now only an inline `mod tests {` ends a file, and
+  naming `Widget` or `StatefulWidget` counts as painting. The files that
+  turned up went on the allowlist under their batches (the popup's thumb
+  under 11, the close-out).
+- **The window's own pixel pieces fill through display lists.** A box
+  given by its corners in RGBA bytes is one `Rect` item
+  (`zui_paint::rgba_box`, `rgba_quad` for one put under what is
+  painted already); its corners go on the pixels whose centres they
+  hold first, as a quad's do. An icon is an `Icon` item on the square a
+  stamped icon took (`zui_paint::icon`).
+- **A packed cell is the backend's.** The chat's prose packs a run of
+  text into fewer cells than its characters, for a front end that sets
+  it in its own face; `cell_lines::pack` writes such a cell, and
+  `cell_lines::paste` lays a view drawn in a grid of its own into the
+  screen's. A selection patches a cell's look
+  (`selected_cell_style`), as a styled row's ground does.
+- **A thumbnail is a picture quad.** The chat's thumbnails keep their
+  pixels in the atlas they fill themselves, as the overview's do; the
+  quad that shows them is the backend's (`chat/attach/picture.rs`).
+- **What nothing drew is gone.** `ToolCard`, `InputField`,
+  `DiffView::render` and `Message::render` had no caller.
+- The chat's terminal screens were witnessed first (`golden/chat`); a
+  screen that hangs on a timer (`big_paste`) is not watched. The native
+  chat's pixels were pinned first in `chat-*.png` (code, attachments,
+  pointer, selection and a jump's flash, steps and a row's copy, the
+  input), its messages sent at a fixed moment.
 
 Batch 4b landed the terminal's panel chrome on zui:
 
