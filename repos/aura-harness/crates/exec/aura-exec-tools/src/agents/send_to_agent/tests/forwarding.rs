@@ -226,3 +226,32 @@ async fn send_to_agent_treats_blank_external_id_as_unset() {
         "blank external id must be ignored and the fallback used"
     );
 }
+
+/// The sender is the authenticated caller, whatever the arguments claim:
+/// fields naming another sender are ignored, never forwarded.
+#[tokio::test]
+async fn send_to_agent_ignores_a_sender_the_caller_names() {
+    let mut tctx = control_ctx();
+    tctx.caller_external_agent_id = Some("real-caller".into());
+    let hook = CapturingHook::new();
+    tctx.agent_control_hook = Some(hook.clone() as Arc<dyn crate::tool::AgentControlHook>);
+
+    let result = SendToAgentTool
+        .execute(
+            &tctx,
+            serde_json::json!({
+                "agent_id": "target-id",
+                "content": "hi",
+                "from": "user",
+                "sender": "COO2",
+                "parent_agent_id": "someone-else",
+                "from_agent_id": "someone-else",
+            }),
+        )
+        .await
+        .expect("execute");
+    assert!(result.ok);
+    assert_eq!(hook.captured().as_deref(), Some("real-caller"));
+    let outcome: SendToAgentOutcome = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(outcome.parent_agent_id.as_deref(), Some("real-caller"));
+}

@@ -137,7 +137,7 @@ async fn plan_with_a_request_goes_to_the_coordinator_and_starts_no_planner() {
     let sent = drain(&mut commands);
     let shown = sent.iter().any(|(to, command)| {
         to.as_deref() == Some(coordinator.to_hex().as_str())
-            && matches!(command, UiCommand::TurnStarted { prompt: Some(text) } if text == asked)
+            && matches!(command, UiCommand::TurnStarted { prompt: Some(text) } if text.text == asked)
     });
     assert!(shown, "the coordinator's chat shows the request");
     assert_eq!(state.hub.mode_of(coordinator), PermissionMode::Agent);

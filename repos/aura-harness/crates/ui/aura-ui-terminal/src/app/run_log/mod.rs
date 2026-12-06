@@ -130,11 +130,16 @@ pub const FADE_IN: Duration = Duration::from_millis(180);
 /// Agents whose tab state is kept while another is on screen.
 const PARKED_AGENTS: usize = 8;
 
-/// How far something that came on screen at `revealed_at` has faded in,
-/// as milliseconds of [`FADE_IN`], while it still is. Shared by the LOG
-/// tab and the chat so both fade alike.
-pub(crate) fn fade_progress(revealed_at: Option<Instant>) -> Option<(usize, usize)> {
-    let elapsed = revealed_at?.elapsed();
+/// How far something that came on screen at `revealed_at` has faded in
+/// by `now`, the time of the frame being drawn ([`App::frame_now`]), as
+/// milliseconds of [`FADE_IN`], while it still is. Shared by the LOG tab
+/// and the chat so both fade alike.
+///
+/// The fade runs on the frame's clock, not the system's: a frame shows
+/// the same colours however long it took to draw, and a frame timed at
+/// or before the arrival shows the start of the fade.
+pub(crate) fn fade_progress(revealed_at: Option<Instant>, now: Instant) -> Option<(usize, usize)> {
+    let elapsed = now.saturating_duration_since(revealed_at?);
     (elapsed < FADE_IN).then(|| {
         let whole = usize::try_from(FADE_IN.as_millis()).unwrap_or(usize::MAX);
         let part = usize::try_from(elapsed.as_millis()).unwrap_or(whole);
@@ -176,7 +181,7 @@ impl App {
         if !self.log.is_open() {
             return false;
         }
-        if self.log.fading().is_some() {
+        if self.log.fading(self.frame_now()).is_some() {
             return true;
         }
         match self.log.shown(&self.active_agent_id) {

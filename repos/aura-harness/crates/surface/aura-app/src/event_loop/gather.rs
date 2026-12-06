@@ -178,12 +178,25 @@ pub(super) fn take_next(state: &mut LoopState<'_>, agent: AgentId) -> Option<Wor
         text = format!("{}\n\n{text}", member_header(&fold.texts));
     }
     Some(Work::Prompt {
-        prompt: Prompt {
-            urgent: fold.urgent,
-            ..Prompt::notice(text)
-        },
+        prompt: digest_prompt(text, fold.urgent),
         shown: false,
     })
+}
+
+/// The prompt of the digest `text`: the harness's own message, labelled
+/// as one (once), so neither the model nor a chat takes it for the
+/// user's; each message in it keeps its sender's header.
+fn digest_prompt(text: String, urgent: bool) -> Prompt {
+    let label = SteerSource::Harness.prefix();
+    let text = if text.starts_with(label) {
+        text
+    } else {
+        format!("{label}{text}")
+    };
+    Prompt {
+        urgent,
+        ..Prompt::notice(text)
+    }
 }
 
 /// The messages a turn folds, as they are taken from the queue.
@@ -336,6 +349,31 @@ mod tests {
             shown: false,
         };
         assert!(merged_text(&new).is_none(), "an assignment starts alone");
+    }
+
+    #[test]
+    fn a_digest_is_the_harnesss_labelled_once_and_never_the_users() {
+        use aura_core_types::PromptOrigin;
+        let texts = vec![request("COO7", "PQ"), request("COO2", "Footer")];
+        let member = format!("{}\n\n{}", member_header(&texts), texts.join("\n\n"));
+        let prompt = digest_prompt(member, true);
+        assert!(
+            prompt
+                .text
+                .starts_with("Harness notice:\n2 messages arrived while you worked."),
+            "{}",
+            prompt.text
+        );
+        assert_eq!(prompt.origin, PromptOrigin::Harness);
+        assert!(prompt.urgent);
+        assert!(!prompt.mentions, "a digest attaches no files");
+
+        let labelled = format!("Harness notice:\nMerged.\n\n{}", texts[0]);
+        let prompt = digest_prompt(labelled.clone(), false);
+        assert_eq!(prompt.text, labelled, "no doubled label");
+        let coordinator = digest_prompt(texts.join("\n\n"), false);
+        assert!(coordinator.text.starts_with("Harness notice:\nCOO7: PQ"));
+        assert_eq!(coordinator.origin, PromptOrigin::Harness);
     }
 
     #[test]

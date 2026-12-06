@@ -17,6 +17,7 @@
 //! [`QueueState::release`]: crate::QueueState::release
 //! [`Limits::entry_timeout`]: super::Limits::entry_timeout
 
+use super::stop::Recording;
 use super::{Processor, QueueEvent};
 use crate::entry::{EntryId, MergeEntry};
 use crate::error::QueueError;
@@ -48,10 +49,11 @@ impl Processor {
         }
         let places = planned.places(&self.forest());
         self.place(places).await?;
-        let outcome = if planned.round.is_empty() {
-            RoundOutcome::untested(&planned.round)
+        let (outcome, recording) = if planned.round.is_empty() {
+            (RoundOutcome::untested(&planned.round), None)
         } else {
-            self.run_round(&planned.round).await
+            let (outcome, recording) = self.run_round(&planned.round).await;
+            (outcome, Some(recording))
         };
         let applied = self.forest().apply(&planned, &outcome);
         let alone = std::mem::take(&mut planned.alone);
@@ -71,6 +73,8 @@ impl Processor {
             return self.batch_held(ids, hold).await.map(Some);
         }
         let mut finished = self.round_ended(applied, planned.idle).await?;
+        // The round's end is saved; each entry alone is a run of its own.
+        drop(recording);
         for entry in alone {
             finished.extend(self.run_one(entry).await?);
         }
@@ -84,8 +88,9 @@ impl Processor {
     }
 
     /// Run `round`, cut off at [`super::Limits::entry_timeout`], and
-    /// record it.
-    async fn run_round(&self, round: &Round) -> RoundOutcome {
+    /// record it. Returns how it ended, and the guard that keeps a stop
+    /// waiting until the caller has saved that ([`super::stop::Recording`]).
+    async fn run_round(&self, round: &Round) -> (RoundOutcome, Recording<'_>) {
         self.queue.announce(QueueEvent::Changed);
         let ids: Vec<&str> = round.entries().map(|entry| entry.id.as_str()).collect();
         tracing::info!(entries = %ids.join(", "), groups = round.root.len(), leaves = round.leaves.len(), "Running a round of the tree");
@@ -100,10 +105,11 @@ impl Processor {
                 (RoundOutcome::untested(round), true)
             }
         };
+        let recording = self.queue.recording();
         let verdict = attribute::round(&outcome, timed_out);
         let steps = self.steps_of(entries.iter().map(|entry| &entry.id));
         self.end_run(run, verdict, self.facts(), steps).await;
-        outcome
+        (outcome, recording)
     }
 
     /// The forest planned nothing for `claimed`: run the oldest on its

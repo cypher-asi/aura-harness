@@ -231,16 +231,13 @@ async fn a_prompt_program_in_the_repos_config_is_never_run_and_the_queue_holds()
     // answers held a push until git's timeout (q853).
     let asked = world.root.path().join("askpass-asked");
     let askpass = world.root.path().join("askpass.sh");
-    std::fs::write(
-        &askpass,
-        format!("#!/bin/sh\necho \"$1\" >> '{}'\necho me\n", asked.display()),
-    )
-    .unwrap();
+    let script = format!("#!/bin/sh\necho \"$1\" >> '{}'\necho me\n", asked.display());
+    // On Unix written from a child process, so no fork here holds it
+    // open ("Text file busy").
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&askpass, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    aura_core_types::test_support::write_executable(&askpass, &script).unwrap();
+    #[cfg(not(unix))]
+    std::fs::write(&askpass, script).unwrap();
     let program = askpass.display().to_string();
     git(&world.hub, &["config", "core.askPass", &program]);
 

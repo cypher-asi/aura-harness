@@ -173,8 +173,9 @@ pub(crate) const fn failure_color(theme: &Theme) -> ratatui::style::Color {
 /// as the main panel.
 pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     app.note_theme(theme);
-    app.stage_notification();
+    // The frame's time first: the notice and the tab bars run on it.
     app.begin_tab_frame();
+    app.stage_notification();
     app.begin_side_frame();
     app.begin_copy_frame();
     app.begin_text_fields();

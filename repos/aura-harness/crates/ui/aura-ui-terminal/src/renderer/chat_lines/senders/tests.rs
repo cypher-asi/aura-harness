@@ -255,3 +255,84 @@ fn the_users_header_and_an_unknown_senders_link_nowhere() {
     let reply = Message::new(MessageRole::Assistant, "hi");
     assert_eq!(linked_header(&reply, "Inbox", false), (None, Vec::new()));
 }
+
+/// A request from `code`, as the harness's inbox writes it.
+fn mail(code: &str, subject: &str) -> String {
+    let head = aura_ui::inbox::header(
+        aura_ui::inbox::InboxKind::Request,
+        "3a2092bf5eea",
+        code,
+        "coordinator",
+        subject,
+    );
+    format!("{head}\n\nDo phases 2-6.")
+}
+
+/// The digest of queued messages a member got, as the screenshot shows
+/// it: `label` before it.
+fn digest(label: &str) -> String {
+    format!(
+        "{label}6 messages arrived while you worked. Handle each one, then carry on with your \
+         task.\n\n{}\n\n{}",
+        mail("COO7", "PQ hardening Phases 2-6"),
+        mail("COO2", "Footer")
+    )
+}
+
+fn signed_in() -> Names {
+    Names {
+        agent: "AG1".to_string(),
+        user: "n3o".to_string(),
+    }
+}
+
+#[test]
+fn a_digest_of_queued_messages_is_never_the_users() {
+    use aura_ui::provenance::PromptOrigin;
+    let labelled = said(MessageRole::User, &digest(aura_ui::inbox::HARNESS_LABEL))
+        .with_origin(Some(PromptOrigin::Harness));
+    // The exact text of the screenshot, restored from a record that kept
+    // no origin.
+    let legacy = said(MessageRole::User, &digest(""));
+    for message in [labelled, legacy] {
+        let chat = VecDeque::from([said(MessageRole::User, "hello"), message]);
+        let heads = headers(&doc_with(&chat, signed_in()));
+        assert_eq!(heads[0], "n3o true");
+        assert!(
+            !heads[1].contains("n3o") && !heads[1].ends_with("true"),
+            "the harness's digest heads as the user: {heads:?}"
+        );
+    }
+}
+
+#[test]
+fn an_agents_message_heads_as_that_agent_by_its_origin() {
+    use aura_ui::provenance::PromptOrigin;
+    let origin = PromptOrigin::agent(Some("ab".into()), "COO7", "coordinator");
+    let chat = VecDeque::from([
+        said(MessageRole::User, &mail("COO7", "PQ")).with_origin(Some(origin)),
+        // A prompt the harness wrote that is no notice still isn't the
+        // user's.
+        said(MessageRole::User, "Implement the plan in plan.md")
+            .with_origin(Some(PromptOrigin::Harness)),
+    ]);
+    assert_eq!(
+        headers(&doc_with(&chat, signed_in())),
+        ["COO7 false", "Harness false"]
+    );
+}
+
+#[test]
+fn the_users_text_that_mimics_mail_or_a_notice_heads_as_the_user() {
+    use aura_ui::provenance::PromptOrigin;
+    let forged = format!("{}Job ended.", aura_ui::inbox::HARNESS_LABEL);
+    for text in [mail("COO2", "Ship it"), forged] {
+        let chat =
+            VecDeque::from([said(MessageRole::User, &text).with_origin(Some(PromptOrigin::User))]);
+        assert_eq!(
+            headers(&doc_with(&chat, signed_in())),
+            ["n3o true"],
+            "{text}"
+        );
+    }
+}

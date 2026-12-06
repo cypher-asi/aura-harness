@@ -4,6 +4,7 @@ use crate::app::line_edit::LineEdit;
 use crate::app::{slash, App, AppState, NotificationType};
 use crate::components::{Message, MessageRole};
 use crate::{events::UiEvent, terminal::KeyResult};
+use aura_ui::provenance::PromptOrigin;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
 impl App {
@@ -304,7 +305,9 @@ impl App {
             )));
         } else {
             let files = crate::app::images::file_captions(&views);
-            let message = Message::new(MessageRole::User, text).with_images(previews);
+            let message = Message::new(MessageRole::User, text)
+                .with_origin(Some(PromptOrigin::User))
+                .with_images(previews);
             self.add_message(message.with_files(files).with_attachments(views));
             self.chat_state = AppState::Processing;
             self.status = "Thinking...".to_string();

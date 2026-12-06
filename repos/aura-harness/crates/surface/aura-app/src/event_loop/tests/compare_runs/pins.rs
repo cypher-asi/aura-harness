@@ -57,9 +57,10 @@ fn chat_of(shown: &[(Option<String>, UiCommand)], agent_id: AgentId) -> Vec<Stri
             UiCommand::ShowMessage(m) if m.role == MessageRole::System => Some(m.content.clone()),
             UiCommand::ShowWarning(warning) => Some(format!("warning: {warning}")),
             UiCommand::ShowError(error) => Some(format!("error: {error}")),
-            UiCommand::TurnStarted { prompt } => {
-                Some(format!("turn: {}", prompt.as_deref().unwrap_or_default()))
-            }
+            UiCommand::TurnStarted { prompt } => Some(format!(
+                "turn: {}",
+                prompt.as_ref().map_or("", |p| p.text.as_str())
+            )),
             UiCommand::Complete => Some("complete".to_string()),
             _ => None,
         })

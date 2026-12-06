@@ -30,6 +30,8 @@ impl Processor {
             Ok(outcome) => (outcome, false),
             Err(_) => (self.timed_out(&entry, limit).await, true),
         };
+        // Its end is known: a stop from here on waits until it is saved.
+        let _recording = queue.recording();
         let id = entry.id.clone();
         let held = match &outcome {
             RunOutcome::Held(hold) => Some(hold.clone()),

@@ -175,7 +175,8 @@ impl Layout<'_> {
             && members.len() == 1
             && members[0].role() == MessageRole::User
             && members[0].inbox_fold().is_none()
-            && members[0].harness_notice().is_none();
+            && members[0].harness_notice().is_none()
+            && members[0].sender_origin().is_user();
         if !self.terminal {
             let grid = self.measure.is_grid();
             super::codes::link_agent_codes(&mut laid, self.codes, (self.theme, grid));
