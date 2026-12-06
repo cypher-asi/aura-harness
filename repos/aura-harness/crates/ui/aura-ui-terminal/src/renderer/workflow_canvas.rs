@@ -23,7 +23,7 @@ use ratatui::{
 pub(super) fn render_workflow(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     let block = body_block(app.host_chrome(), theme);
     let inner = block.inner(area);
-    frame.render_widget(block, area);
+    block.draw(frame.buffer_mut(), area, theme);
     // Nothing of the conversation is on screen to click or select.
     app.set_chat_layout(Vec::new(), 0);
     app.set_chat_images(Vec::new());

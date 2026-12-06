@@ -113,7 +113,7 @@ pub(super) fn render_run_log(frame: &mut Frame, area: Rect, app: &mut App, theme
 fn reset_chat(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> Rect {
     let block = body_block(app.host_chrome(), theme);
     let inner = block.inner(area);
-    frame.render_widget(block, area);
+    block.draw(frame.buffer_mut(), area, theme);
     app.set_chat_layout(Vec::new(), 0);
     app.set_chat_images(Vec::new());
     app.set_chat_code_copies(Vec::new());

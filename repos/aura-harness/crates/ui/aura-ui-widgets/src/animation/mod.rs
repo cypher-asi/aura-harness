@@ -4,9 +4,8 @@ mod aura;
 mod fade;
 mod shimmer;
 mod spinner;
-mod swipe;
 
-pub use swipe::{swipe_progress, AccentSpan, TabSwipe, TAB_SWIPE};
+pub use zui_kit::{AccentSpan, TabsAccent, ACCENT_MOTION, ACCENT_SWIPE};
 
 pub use aura::{aura_ring, AURA_WIDTH};
 pub use fade::{fade_area, fade_color, fade_in};

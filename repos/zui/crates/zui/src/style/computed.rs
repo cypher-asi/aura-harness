@@ -19,11 +19,77 @@ pub enum TextAlign {
     End,
 }
 
+/// Which sides of a box its border runs along. A side reaches the
+/// box's corner unless the side it meets there is drawn too, as CSS's
+/// borders do; in a terminal two sides meeting make a corner (`┌`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Sides {
+    pub top: bool,
+    pub right: bool,
+    pub bottom: bool,
+    pub left: bool,
+}
+
+impl Sides {
+    /// Every side: a box's whole outline.
+    pub const ALL: Self = Self {
+        top: true,
+        right: true,
+        bottom: true,
+        left: true,
+    };
+    /// No side.
+    pub const NONE: Self = Self {
+        top: false,
+        right: false,
+        bottom: false,
+        left: false,
+    };
+    /// The top alone: a rule across the box.
+    pub const TOP: Self = Self {
+        top: true,
+        ..Self::NONE
+    };
+    /// The bottom alone.
+    pub const BOTTOM: Self = Self {
+        bottom: true,
+        ..Self::NONE
+    };
+    /// The left alone: a rule down the box.
+    pub const LEFT: Self = Self {
+        left: true,
+        ..Self::NONE
+    };
+
+    /// `self` without the top side.
+    #[must_use]
+    pub const fn open_top(self) -> Self {
+        Self { top: false, ..self }
+    }
+
+    /// `self` without the bottom side.
+    #[must_use]
+    pub const fn open_bottom(self) -> Self {
+        Self {
+            bottom: false,
+            ..self
+        }
+    }
+}
+
+impl Default for Sides {
+    fn default() -> Self {
+        Self::ALL
+    }
+}
+
 /// A resolved border.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Border {
     pub width: f32,
     pub color: Color,
+    /// The sides it runs along; all four unless a rule says otherwise
+    pub sides: Sides,
 }
 
 /// A node's look, resolved.
@@ -93,6 +159,7 @@ impl ComputedStyle {
             Some(Border {
                 width: b.width.resolve(tokens)?,
                 color: b.color.resolve(tokens)?,
+                sides: declarations.border_sides.unwrap_or_default(),
             })
         });
         out.radius = r(declarations.radius).unwrap_or(0.0);

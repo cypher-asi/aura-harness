@@ -75,11 +75,29 @@ fn grid(out: &mut Vec<Quad>, rect: Rectangle, (ink, line): (Color, f32)) {
 
 /// A box outline `line` pixels thick, on whole pixels inside `rect`.
 pub fn outline(out: &mut Vec<Quad>, rect: Rectangle, color: Color, line: f32) {
+    outline_sides(out, (rect, zui::style::Sides::ALL), color, line);
+}
+
+/// The `sides` of [`outline`]: a rule is one of them.
+pub fn outline_sides(
+    out: &mut Vec<Quad>,
+    (rect, sides): (Rectangle, zui::style::Sides),
+    color: Color,
+    line: f32,
+) {
     let (x, y, w, h) = (rect.x, rect.y, rect.width, rect.height);
-    fill(out, x, y, w, line, color);
-    fill(out, x, y + h - line, w, line, color);
-    fill(out, x, y, line, h, color);
-    fill(out, x + w - line, y, line, h, color);
+    if sides.top {
+        fill(out, x, y, w, line, color);
+    }
+    if sides.bottom {
+        fill(out, x, y + h - line, w, line, color);
+    }
+    if sides.left {
+        fill(out, x, y, line, h, color);
+    }
+    if sides.right {
+        fill(out, x + w - line, y, line, h, color);
+    }
 }
 
 /// An `×` centered on `middle`, `arm` pixels to each end, strokes `line`

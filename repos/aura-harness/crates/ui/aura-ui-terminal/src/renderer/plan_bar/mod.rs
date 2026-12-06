@@ -28,8 +28,7 @@
 //! one border line to the other and from the stroke above to the one
 //! below. In a terminal nothing is recorded and every line is a row.
 
-use super::chrome::stacked_block;
-use super::input::join_divider;
+use super::chrome::{join_above, stacked_block, Scene};
 use super::list_drawer::DockPitch;
 use crate::components::{
     cell_style, content_text, detail_row, list_secondary, wrap_name, wrapped_list_row, CellState,
@@ -37,13 +36,8 @@ use crate::components::{
 };
 use crate::events::PlanView;
 use crate::{App, Theme};
-use ratatui::{
-    layout::Rect,
-    style::Style,
-    text::Line,
-    widgets::{Clear, Paragraph},
-    Frame,
-};
+use ratatui::{layout::Rect, text::Line, Frame};
+use zui::{Node, State};
 
 /// Rows the border adds: only the bottom one, since the Chat body's
 /// bottom border sits on top.
@@ -92,27 +86,25 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
         (hovered, app.host_icons()),
     );
     let path = plan.path.clone();
-    frame.render_widget(Clear, area);
-    frame.render_widget(block, area);
-    join_divider(frame, area, theme);
-    let lit = hovered.then(|| Style::default().bg(theme.colors.surface_hover));
-    let mut drawn = 0;
-    for (line, y) in lines.into_iter().zip(inner.y..inner.bottom()) {
-        let paragraph = Paragraph::new(line);
-        let paragraph = match lit {
-            Some(bg) => paragraph.style(bg),
-            None => paragraph,
+    let drawn = u16::try_from(lines.len())
+        .unwrap_or(u16::MAX)
+        .min(inner.height);
+    let mut scene = Scene::new(area, theme);
+    scene.place(area, Node::column().class("ground"));
+    block.place(&mut scene, area);
+    if hovered {
+        let lit = Rect {
+            height: drawn,
+            ..inner
         };
-        frame.render_widget(
-            paragraph,
-            Rect {
-                y,
-                height: 1,
-                ..inner
-            },
+        scene.place(
+            lit,
+            Node::column().class("ground").state(State::Hover, true),
         );
-        drawn += 1;
     }
+    scene.lines(inner, &lines);
+    scene.draw(frame.buffer_mut());
+    join_above(frame.buffer_mut(), area, theme);
     app.set_plan_bar_row(Some((inner, path)));
     app.dock_band(frame.buffer_mut(), (area, inner), (drawn, Vec::new()));
 }

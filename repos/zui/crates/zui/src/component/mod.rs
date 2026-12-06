@@ -3,9 +3,11 @@
 //! from another without copying it).
 
 mod node;
+mod run;
 mod specialize;
 
 pub use node::{Animated, Content, CrossAlign, Cursor, Direction, Justify, Key, Node, Sizing};
+pub use run::{Marks, Run};
 pub use specialize::{Extended, Specialize, Specialized};
 
 use crate::event::Event;

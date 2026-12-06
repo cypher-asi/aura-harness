@@ -104,6 +104,13 @@ fn paint_box(laid: &LaidOut<'_>, list: &mut DisplayList) {
             rect: inner,
             id: *id,
         }),
+        Content::Rich(runs) => list.items.push(Item::Runs {
+            rect: inner,
+            runs: runs.clone(),
+            style: style.type_style,
+            align: style.text_align,
+            color: style.text,
+        }),
     }
 }
 
