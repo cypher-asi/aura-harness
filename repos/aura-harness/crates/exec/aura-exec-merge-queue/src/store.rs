@@ -12,7 +12,9 @@
 //!   same repo runs, in this process or another. The lock is the
 //!   operating system's ([`FileLock`]): it lasts as long as its holder
 //!   and goes with it, so nothing refreshes it and no one takes it over
-//!   from a live holder, however long a merge runs.
+//!   from a live holder, however long a merge runs. It goes the moment
+//!   its holder drops it, even while a process spawned meanwhile still
+//!   has a copy of the lock file's descriptor.
 //! - Finished entries past the newest few move to the history file
 //!   under the same lock ([`QueueStore::update_archiving`]): appended and
 //!   synced first, then the queue file saved without them and with the
