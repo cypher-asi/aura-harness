@@ -58,6 +58,23 @@ impl App {
         true
     }
 
+    /// The pointer, held on a node of the open workflow's canvas, moved
+    /// to `at` in screen cells that may be fractions, as a front end that
+    /// knows the pixel sends it: the node follows it smoothly and its
+    /// edges with it. Returns whether a node was held, so the canvas
+    /// may look different.
+    pub fn drag_workflow_node(&mut self, at: (f32, f32)) -> bool {
+        if !self.workflow_on_screen() || self.context_menu.is_some() {
+            return false;
+        }
+        let Some(workflow) = self.workflow.as_mut() else {
+            return false;
+        };
+        let held = workflow.editor.drag_node_to(at);
+        self.ticks.redraw |= held;
+        held
+    }
+
     /// The pointer on the canvas's tools, before the editor: the run
     /// bar's button takes a left press and lights under the pointer, and
     /// a right press opens the canvas's menu. Returns whether one took

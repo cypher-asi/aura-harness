@@ -35,7 +35,7 @@ const WORDS_AT: f32 = ICON_AT + (ICON_COLUMNS + ICON_GAP) as f32;
 const ROOM: usize = NODE_W as usize - 2 - ICON_COLUMNS - ICON_GAP - 2;
 
 impl Pen<'_, '_> {
-    /// Node `index`: at its cell, or under the pointer while it is dragged.
+    /// Node `index`: at its cell, or where it is held while it is dragged.
     pub(super) fn node(&mut self, index: usize) {
         let editor = self.canvas.hosted.editor;
         let Some(node) = editor.graph().nodes.get(index) else {
@@ -44,22 +44,14 @@ impl Pen<'_, '_> {
         let Some(rect) = editor.index().rect(index) else {
             return;
         };
-        let (mut left, mut top) = (self.x(f32::from(rect.x)), self.y(f32::from(rect.y)));
-        if let (
-            Some(Gesture::Move {
-                index: moving,
-                grip,
-                ..
-            }),
-            Some(pointer),
-        ) = (editor.gesture(), self.canvas.pointer)
-        {
-            if *moving == index {
-                // Smoothly under the pointer, held where it was grabbed.
-                left = pointer.x - (f32::from(grip.0) + 0.5) * self.size.0;
-                top = pointer.y - (f32::from(grip.1) + 0.5) * self.size.1;
-            }
-        }
+        // Held, it is drawn where the editor holds it, fractions and all.
+        let corner = match editor.gesture() {
+            Some(&Gesture::Move {
+                index: held, pos, ..
+            }) if held == index => pos,
+            _ => (f32::from(rect.x), f32::from(rect.y)),
+        };
+        let (left, top) = (self.x(corner.0), self.y(corner.1));
         let width = (f32::from(rect.width) * self.size.0).round();
         let height = (f32::from(rect.height) * self.size.1).round();
         let (left, top) = (left.round(), top.round());
