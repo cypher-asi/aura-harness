@@ -48,7 +48,7 @@ impl Pen {
     /// Put `symbol` at canvas cell `at`, when it is on screen.
     pub(super) fn put(self, buf: &mut Buffer, at: (u16, u16), symbol: &str, style: Style) {
         if let Some((column, row)) = self.screen(at) {
-            buf[(column, row)].set_symbol(symbol).set_style(style);
+            aura_ui_widgets::zui_look::cell_lines::plot(buf, (column, row), symbol, style);
         }
     }
 

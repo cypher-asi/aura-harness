@@ -95,12 +95,8 @@ fn draw_hint(buf: &mut Buffer, strip: Rect, end: u16, theme: &Theme) {
         return;
     }
     let x = strip.right().saturating_sub(width + 1);
-    buf.set_string(
-        x,
-        strip.y,
-        PAN_HINT,
-        Style::default().fg(theme.colors.muted),
-    );
+    let hint = Style::default().fg(theme.colors.muted);
+    aura_ui_widgets::zui_look::cell_lines::write(buf, (x, strip.y), PAN_HINT, u16::MAX, hint);
 }
 
 /// The strip's row as it was just drawn, one span per cell.

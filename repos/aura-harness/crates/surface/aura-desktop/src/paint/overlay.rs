@@ -15,9 +15,10 @@ use super::brush::{content_columns, Brush, Row};
 use super::menu_card::{menu_frames, paint_menu};
 use super::{Painter, View};
 use crate::geom::Size;
-use crate::scene::{fill, Layers};
+use crate::scene::Layers;
 use crate::tab_bar;
 use crate::text::{self, TextSystem};
+use crate::zui_paint::solid;
 use aura_ui_terminal::{ContentRun, NoticeLift, Overlay};
 use ratatui::buffer::{Buffer, Cell};
 use ratatui::layout::{Position, Rect};
@@ -199,7 +200,12 @@ impl Painter {
         let y0 = top + i32::from(area.y) * height;
         let rows = i32::from(area.height) * height;
         let under = &mut self.scratch.under;
-        fill(under, x0, y0 as f32, x1 - x0, rows as f32, brush.palette.bg);
+        solid(
+            under,
+            (x0, y0 as f32, x1 - x0, rows as f32),
+            brush.palette.bg,
+            0.0,
+        );
         for y in area.y..area.bottom() {
             let Some(cells) = layer.row(y) else {
                 continue;
