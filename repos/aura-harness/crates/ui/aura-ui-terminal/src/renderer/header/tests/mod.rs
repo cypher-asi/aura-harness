@@ -1,5 +1,6 @@
 use super::*;
 use crate::renderer::tabs::IconTab;
+use crate::Theme;
 use ratatui::{backend::TestBackend, buffer::Buffer, style::Modifier, Terminal};
 
 const TABS: [&str; 2] = ["CHAT", "TERMINAL"];
