@@ -348,7 +348,7 @@ impl App {
     }
 
     /// Whether a spinner turns for an agent, task, process or merge at
-    /// work.
+    /// work, or a new channel's repo set-up.
     pub(super) fn spinners_turning(&self) -> bool {
         // A cloud start's row shows its step's time and a spinner, which
         // must move while it starts.
@@ -378,5 +378,6 @@ impl App {
             || self
                 .open_channel_queue()
                 .is_some_and(|queue| !queue.running().is_empty())
+            || self.channel_setups_running()
     }
 }
