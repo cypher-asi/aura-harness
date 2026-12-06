@@ -103,7 +103,7 @@ pub(super) fn begin_replace(state: &mut LoopState<'_>, ask: ReplaceAsk) {
 }
 
 /// What the loop knows of `member` for a replace.
-fn facts_of(state: &LoopState<'_>, hub: &CloudHub, member: AgentId) -> ReplaceFacts {
+pub(super) fn facts_of(state: &LoopState<'_>, hub: &CloudHub, member: AgentId) -> ReplaceFacts {
     ReplaceFacts {
         placed: hub.is_placed(member),
         foreign_owner: foreign_owner(state, hub, member),
