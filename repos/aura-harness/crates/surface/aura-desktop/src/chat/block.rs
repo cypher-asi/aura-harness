@@ -240,10 +240,9 @@ impl Cursor<'_, '_> {
             }
             Element::Notice(view) => self.notice(view),
             Element::Error(spans) => self.marked(ERROR_MARK, spans, colors.error),
-            Element::Meta(meta) => {
-                self.y += self.pen.space.line / 2.0;
-                self.prose(0, &[plain(meta, SANS, colors.muted)], 0.0);
-            }
+            // The doc puts a `Space` over it, a line as the terminal's
+            // blank row is.
+            Element::Meta(meta) => self.prose(0, &[plain(meta, SANS, colors.muted)], 0.0),
             Element::Mono(lines) => self.mono_rows(lines),
             Element::PlanCard(card) => self.plan_card(card),
             Element::Inbox { open, spans } => self.inbox_row(*open, spans),
