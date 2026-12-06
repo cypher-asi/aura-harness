@@ -81,6 +81,12 @@ pub(crate) struct PaymentWire {
     pub(crate) created_at: String,
 }
 
+/// A Stripe page's link: checkout's and the portal's answer.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct LinkWire {
+    pub(crate) url: String,
+}
+
 /// The error body z-billing and the gateway both answer with:
 /// `{"error": {"code": ..., "message": ...}}`.
 #[derive(Debug, Clone, Deserialize)]

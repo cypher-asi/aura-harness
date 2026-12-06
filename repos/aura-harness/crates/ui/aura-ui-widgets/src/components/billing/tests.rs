@@ -10,18 +10,18 @@ use zui::layout::MonoMeasure;
 use zui::style::Tokens;
 use zui::Rect;
 
-const WIDTH: usize = 80;
+pub(super) const WIDTH: usize = 80;
 
-fn look() -> zui::Theme {
+pub(super) fn look() -> zui::Theme {
     crate::zui_look::theme(&Theme::default()).extend("billing", &Tokens::new(), &rules())
 }
 
-fn tree(props: &BillingProps) -> Node {
+pub(super) fn tree(props: &BillingProps) -> Node {
     let look = look();
     Billing::view(props, &(), &ViewCx::new(Instant::now(), &look))
 }
 
-fn laid(props: &BillingProps) -> zui::Frame {
+pub(super) fn laid(props: &BillingProps) -> zui::Frame {
     let look = look();
     let width = f32::from(u16::try_from(props.width).unwrap_or(u16::MAX));
     zui::render(
@@ -32,7 +32,7 @@ fn laid(props: &BillingProps) -> zui::Frame {
     )
 }
 
-fn texts(node: &Node) -> Vec<String> {
+pub(super) fn texts(node: &Node) -> Vec<String> {
     node.walk()
         .filter_map(|n| match &n.content {
             zui::component::Content::Text(text) => Some(text.clone()),
@@ -48,7 +48,7 @@ fn shown(body: BillingBody) -> String {
     texts(&tree(&BillingProps { body, width: WIDTH })).join("|")
 }
 
-fn summary() -> BillingSummary {
+pub(super) fn summary() -> BillingSummary {
     BillingSummary {
         credits: vec![
             Fact::new("Balance", "12,345 credits").detail("$123.45"),
@@ -59,6 +59,7 @@ fn summary() -> BillingSummary {
             state: Some(("active".into(), Tone::Success)),
             facts: vec![Fact::new("Renews", "Jul 15, 2025")],
             note: None,
+            actions: PlanActions::default(),
         },
         history: vec![HistoryRow {
             date: "Jun 20, 2025".into(),
@@ -79,7 +80,7 @@ fn summary() -> BillingSummary {
     }
 }
 
-fn loaded(summary: BillingSummary) -> BillingBody {
+pub(super) fn loaded(summary: BillingSummary) -> BillingBody {
     BillingBody::Loaded(Box::new(summary))
 }
 
@@ -143,12 +144,12 @@ fn unavailable_payments_show_why_and_the_rest_of_the_page() {
 }
 
 #[test]
-fn the_plan_keeps_an_empty_actions_row_for_subscribing() {
+fn a_plan_without_actions_has_an_empty_actions_column() {
     let node = tree(&BillingProps {
         body: loaded(summary()),
         width: WIDTH,
     });
-    let actions = node.find(&actions_key()).expect("the actions row");
+    let actions = node.find(&actions_key()).expect("the actions column");
     assert!(actions.children.is_empty());
 }
 

@@ -983,16 +983,20 @@ as a whole can't be ignored):
 
 | Workflow | Runs from | Runs when these change |
 |---|---|---|
-| `ci.yml` | `repos/aura-harness` | the harness, `repos/aura-db` (used by path), `rust-toolchain.toml` |
+| `ci.yml` | `repos/aura-harness`; its MSRV job runs `cargo +1.88.0` | the harness, `repos/aura-db` and `repos/zui` (used by path), `rust-toolchain.toml` |
 | `invariants.yml` | the harness; the file-size job from the top, as it covers every project | `repos/**` |
 | `security.yml` | the harness's manifest, lockfile and `deny.toml` | those files and aura-db's manifests; plus weekly |
 | `publish-ghcr.yml` | context the repo's top, `repos/aura-harness/Dockerfile.render` | the harness, aura-db, the toolchain on `main`; every `v*` tag |
 | `eval-live.yml` | the harness, `AURA_GATEWAY_JWT` from the `AURA_ROUTER_JWT` secret | run by hand only |
 | `gateway.yml` (new) | `repos/aura-gateway`; fmt, clippy with `-D warnings`, and tests | the gateway, the toolchain |
 | `aura-db.yml` (new) | `repos/aura-db`, `SQLX_OFFLINE=true`; live tests skip without `AURA_DB_TEST_URL` | aura-db, the toolchain |
-| `z-billing.yml` (new) | `repos/z-billing`; fmt, clippy with `-D warnings` and tests, all with `--all-features`; installs clang for RocksDB | z-billing, the toolchain |
+| `z-billing.yml` (new) | `repos/z-billing`; fmt, clippy with `-D warnings` and tests, with a `postgres:17` service for the store's live tests | z-billing, the toolchain |
+| `zui.yml` (new) | `repos/zui`; fmt, clippy with `-D warnings`, and tests | zui, the toolchain |
 
-Each workflow also runs when its own file changes. The image builds
+Each workflow also runs when its own file changes, and each installs
+the compiler the top's `rust-toolchain.toml` pins (`rustup toolchain
+install`, run from the top), the one the merge queue builds and lints
+with, so a new Rust release changes nothing until the pin is bumped. The image builds
 from the repo's top, not `repos/aura-harness` as D18 first said:
 `Dockerfile.render` needs the top's `rust-toolchain.toml` and
 `repos/aura-db`, which the harness uses by path. Its builder copies

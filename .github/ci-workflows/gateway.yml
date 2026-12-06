@@ -43,9 +43,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libssl-dev pkg-config
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      # The toolchain the top's rust-toolchain.toml pins, with its
+      # components: the queue lints with the same one.
+      - name: Install the pinned toolchain
+        working-directory: .
+        run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
         with:

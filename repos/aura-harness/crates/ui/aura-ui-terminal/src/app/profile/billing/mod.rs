@@ -13,18 +13,24 @@
 //!   page is in view.
 //! * While a load is under way the last page loaded stays on screen; an
 //!   answer that comes when no load is under way is dropped.
+//!
+//! The plan's subscribe, manage and cancel buttons are [`actions`].
 
+pub(crate) mod actions;
 mod keys;
 pub(crate) mod summary;
 
 #[cfg(test)]
+mod action_tests;
+#[cfg(test)]
 pub(crate) mod tests;
 
 use super::BILLING_AREA;
-use crate::app::shell::ShellApp;
+use crate::app::shell::{ScreenFocus, ShellApp, ShellHover};
 use crate::app::App;
 use crate::components::billing::BillingBody;
 use crate::events::{BillingRequest, BillingSnapshot, BillingUpdate, UiEvent, ZosAccountView};
+use actions::PlanActionsState;
 use std::time::{Duration, Instant};
 
 /// How old a loaded page may be before coming into view loads it again.
@@ -78,6 +84,8 @@ pub(crate) struct BillingPage {
     pub(crate) state: BillingState,
     /// Rows scrolled off the top; the renderer keeps it in range
     pub(crate) scroll: u16,
+    /// The plan's subscribe, manage and cancel buttons
+    pub(crate) actions: PlanActionsState,
 }
 
 impl App {
@@ -103,6 +111,10 @@ impl App {
 
     /// The session's answer to a load; dropped when none is under way.
     pub(crate) fn billing_update(&mut self, update: BillingUpdate) {
+        if let BillingUpdate::Action { action, outcome } = update {
+            self.billing_action_update(action, outcome);
+            return;
+        }
         if !matches!(self.shell.billing.state, BillingState::Loading(_)) {
             return;
         }
@@ -113,6 +125,8 @@ impl App {
             }),
             BillingUpdate::SignedOut => BillingState::SignedOut,
             BillingUpdate::Failed { message } => BillingState::Failed(message),
+            // Taken above.
+            BillingUpdate::Action { .. } => return,
         };
         self.request_redraw();
     }
@@ -133,12 +147,29 @@ impl App {
         self.show_billing();
     }
 
+    /// The snapshot on screen, if a page shows.
+    pub(crate) fn shown_billing(&self) -> Option<&BillingSnapshot> {
+        self.shell
+            .billing
+            .state
+            .shown()
+            .map(|loaded| &*loaded.snapshot)
+    }
+
     /// What the page shows now.
     pub(crate) fn billing_body(&self) -> BillingBody {
         match &self.shell.billing.state {
             BillingState::Idle | BillingState::Loading(None) => BillingBody::Loading,
             BillingState::Loading(Some(loaded)) | BillingState::Loaded(loaded) => {
-                BillingBody::Loaded(Box::new(summary::summary(&loaded.snapshot)))
+                let mut page = summary::summary(&loaded.snapshot);
+                let focused = self.shell.profile.focus == ScreenFocus::Page;
+                let hovered = match self.shell.hover {
+                    Some(ShellHover::Row(index)) => Some(index),
+                    _ => None,
+                };
+                page.plan.actions =
+                    self.billing_plan_actions(&loaded.snapshot.subscription, focused, hovered);
+                BillingBody::Loaded(Box::new(page))
             }
             BillingState::SignedOut => BillingBody::SignedOut,
             BillingState::Failed(why) => BillingBody::Failed(why.clone()),

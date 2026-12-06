@@ -17,6 +17,7 @@
  │                          │ │ Renews             Jul 15, 2025                                                       │ 
  │                          │ │ Monthly credits    5,000 credits                                                      │ 
  │                          │ │ Price              $20.00 a month                                                     │ 
+ │                          │ │ Manage in Stripe   Cancel plan                                                        │ 
  │                          │ │                                                                                       │ 
  │                          │ │ HISTORY 2                                                                             │ 
  │                          │ │ Jun 20, 2025 usage       claude-sonnet-5-5                            −250  1,234,567 │ 
@@ -24,7 +25,6 @@
  │                          │ │                                                                                       │ 
  │                          │ │ PAYMENTS                                                                              │ 
  │                          │ │ Payments could not be read right now.                                                 │ 
- │                          │ │                                                                                       │ 
  │                          │ │                                                                                       │ 
  │                          │ │                                                                                       │ 
  │                          │ │                                                                                       │ 
@@ -156,21 +156,18 @@
 19 1..2 Rgb(90, 90, 90) Reset NONE Reset
 19 28..29 Rgb(90, 90, 90) Reset NONE Reset
 19 30..31 Rgb(90, 90, 90) Reset NONE Reset
+19 32..48 Rgb(128, 128, 128) Reset NONE Reset
+19 51..62 Rgb(128, 128, 128) Reset NONE Reset
 19 118..119 Rgb(90, 90, 90) Reset NONE Reset
 20 1..2 Rgb(90, 90, 90) Reset NONE Reset
 20 28..29 Rgb(90, 90, 90) Reset NONE Reset
 20 30..31 Rgb(90, 90, 90) Reset NONE Reset
-20 32..39 Rgb(128, 128, 128) Reset NONE Reset
-20 40..41 Rgb(128, 128, 128) Reset NONE Reset
 20 118..119 Rgb(90, 90, 90) Reset NONE Reset
 21 1..2 Rgb(90, 90, 90) Reset NONE Reset
 21 28..29 Rgb(90, 90, 90) Reset NONE Reset
 21 30..31 Rgb(90, 90, 90) Reset NONE Reset
-21 32..44 Rgb(90, 90, 90) Reset NONE Reset
-21 45..56 Rgb(128, 128, 128) Reset NONE Reset
-21 57..95 Rgb(179, 179, 179) Reset NONE Reset
-21 96..106 Rgb(179, 179, 179) Reset NONE Reset
-21 107..117 Rgb(128, 128, 128) Reset NONE Reset
+21 32..39 Rgb(128, 128, 128) Reset NONE Reset
+21 40..41 Rgb(128, 128, 128) Reset NONE Reset
 21 118..119 Rgb(90, 90, 90) Reset NONE Reset
 22 1..2 Rgb(90, 90, 90) Reset NONE Reset
 22 28..29 Rgb(90, 90, 90) Reset NONE Reset
@@ -178,26 +175,31 @@
 22 32..44 Rgb(90, 90, 90) Reset NONE Reset
 22 45..56 Rgb(128, 128, 128) Reset NONE Reset
 22 57..95 Rgb(179, 179, 179) Reset NONE Reset
-22 96..106 Rgb(1, 244, 203) Reset NONE Reset
+22 96..106 Rgb(179, 179, 179) Reset NONE Reset
 22 107..117 Rgb(128, 128, 128) Reset NONE Reset
 22 118..119 Rgb(90, 90, 90) Reset NONE Reset
 23 1..2 Rgb(90, 90, 90) Reset NONE Reset
 23 28..29 Rgb(90, 90, 90) Reset NONE Reset
 23 30..31 Rgb(90, 90, 90) Reset NONE Reset
+23 32..44 Rgb(90, 90, 90) Reset NONE Reset
+23 45..56 Rgb(128, 128, 128) Reset NONE Reset
+23 57..95 Rgb(179, 179, 179) Reset NONE Reset
+23 96..106 Rgb(1, 244, 203) Reset NONE Reset
+23 107..117 Rgb(128, 128, 128) Reset NONE Reset
 23 118..119 Rgb(90, 90, 90) Reset NONE Reset
 24 1..2 Rgb(90, 90, 90) Reset NONE Reset
 24 28..29 Rgb(90, 90, 90) Reset NONE Reset
 24 30..31 Rgb(90, 90, 90) Reset NONE Reset
-24 32..40 Rgb(128, 128, 128) Reset NONE Reset
 24 118..119 Rgb(90, 90, 90) Reset NONE Reset
 25 1..2 Rgb(90, 90, 90) Reset NONE Reset
 25 28..29 Rgb(90, 90, 90) Reset NONE Reset
 25 30..31 Rgb(90, 90, 90) Reset NONE Reset
-25 32..69 Rgb(128, 128, 128) Reset NONE Reset
+25 32..40 Rgb(128, 128, 128) Reset NONE Reset
 25 118..119 Rgb(90, 90, 90) Reset NONE Reset
 26 1..2 Rgb(90, 90, 90) Reset NONE Reset
 26 28..29 Rgb(90, 90, 90) Reset NONE Reset
 26 30..31 Rgb(90, 90, 90) Reset NONE Reset
+26 32..69 Rgb(128, 128, 128) Reset NONE Reset
 26 118..119 Rgb(90, 90, 90) Reset NONE Reset
 27 1..2 Rgb(90, 90, 90) Reset NONE Reset
 27 28..29 Rgb(90, 90, 90) Reset NONE Reset

@@ -3,8 +3,9 @@
 Profile's third area, between Plans and Activity, shows the signed-in
 user's billing from z-billing (`repos/z-billing`): their credits
 (balance and usage), their plan and current billing period, their
-credit history and their card payments. It shows in the terminal UI and,
-because the desktop paints the same `App`, in the window.
+credit history and their card payments. From the plan they subscribe to
+a paid plan, manage it in Stripe or cancel it. It shows in the terminal
+UI and, because the desktop paints the same `App`, in the window.
 
 ## Data path
 
@@ -80,11 +81,15 @@ down) is a muted line in Payments and the rest of the page shows.
 
 ## Keys and pointer
 
-Billing has nothing to pick. Enter, Right or Tab move into the page,
-where Up and Down scroll a row, Page Up and Page Down ten, Home and End
-to the top and bottom, and Esc, Tab or `q` go back to the list. The
-wheel over the page scrolls three rows. The scroll is kept so the
-page's last row never rises above the body's bottom.
+Enter, Right or Tab move into the page, which picks the plan's first
+button. There Up and Down scroll a row, Page Up and Page Down ten, Home
+and End to the top and bottom; Left and Right (or `h` and `l`) move the
+pick among the plan's buttons and Enter or Space press it; Esc, Tab or
+`q` go back to the list. While Cancel plan asks to confirm, `y` cancels
+and `n` or Esc keep the plan. The wheel over the page scrolls three
+rows, the pointer lights a button it is over and a click presses it.
+The scroll is kept so the page's last row never rises above the body's
+bottom.
 
 ## Decisions
 
@@ -111,32 +116,120 @@ page's last row never rises above the body's bottom.
   (`app/profile/billing/summary.rs`) and uses zui-kit's `ListHeading`
   for its section headings.
 
-## Subscribing and cancelling (next)
+## Subscribing and cancelling
 
-The page leaves room for them; nothing is wired yet:
+The plans are z-billing's (`z-billing-core/src/account.rs`):
 
-- **Where:** the empty row keyed `billing/plan/actions` under the plan's
-  facts (`components::billing::actions_key`). Its buttons become the
-  page's first pickable targets, and the component's `Message` (now
-  `()`) says which was pressed.
-- **Requests:** new `BillingRequest` variants (subscribe to a plan,
-  cancel), answered with the updated `Loaded` page or `Failed`.
-- **Gateway:** `POST` routes beside the reads, forwarding to z-billing's
-  `/v1/subscriptions/checkout` (a Stripe Checkout URL the app opens in
-  the browser), `/v1/subscriptions/portal` and the cancel endpoint, with
-  the user's token as the reads do.
-- **States:** a cancelled subscription already reads `cancelled` with
-  `Ends <date>`, so cancelling needs no new look.
+| Plan | Price | Credits a month | How |
+|------|-------|-----------------|-----|
+| Mortal | free | 2,500 | everyone without a subscription |
+| Pro | $20 a month | 5,000 | Stripe Checkout |
+| Crusader | $60 a month | 12,000 | Stripe Checkout |
+| Sage | $200 a month | 40,000 | Stripe Checkout |
+
+```mermaid
+sequenceDiagram
+    participant UI as Profile › Billing
+    participant S as Session (event_loop/billing/actions.rs)
+    participant G as aura-gateway
+    participant Z as z-billing
+    participant B as Browser (Stripe)
+    UI->>S: Act(Subscribe(Pro))
+    S->>G: POST /v1/billing/subscription/checkout {"plan":"pro"}
+    G->>Z: POST /v1/subscriptions/checkout (user's token)
+    Z-->>S: {"url"}
+    S->>B: open the https link
+    S-->>UI: Action(Opened)
+    B->>Z: user pays; Stripe's webhook sets the subscription
+    loop every 5 s, at most 30 min
+        S->>G: GET /v1/billing/subscription
+    end
+    S-->>UI: Action(Done)
+    UI->>S: Load (the page reloads)
+```
+
+- **Where:** the plan's actions (`components::billing::PlanActions`,
+  keyed `billing/plan/actions`), under its facts and note. A free account
+  gets a row per paid plan, its price and credits and a Subscribe
+  button. An active or past-due plan gets Manage in Stripe and Cancel
+  plan; a cancelled one Manage in Stripe alone (resuming and changing
+  plans are the portal's).
+- **Requests:** `BillingRequest::Act(BillingAction)`: `Subscribe(plan)`,
+  `Manage` or `Cancel`, answered by `BillingUpdate::Action` with an
+  `ActionOutcome`: `Opened { url, opened }`, `Done`, `NotYet` or
+  `Failed(why)`.
+- **Subscribe:** the gateway's checkout route gives a Stripe Checkout
+  link, which the session opens in the browser, then reads the
+  subscription every 5 s for up to 30 min until one exists (`Done`),
+  else `NotYet`.
+- **Manage:** the portal route gives the Stripe Customer Portal's link,
+  opened the same way; nothing is watched, `r` reloads after changes.
+- **Cancel:** asks in the page first, then posts the cancel, which ends
+  the plan with its period, and reads the subscription every 2 s for up
+  to 2 min until it reads cancelled or gone (`Done`), else `NotYet`.
+- **Watching ends** on `Done`, on time running out, on a refused token or
+  a gateway without the route (`Failed`), or when a newer action aborts
+  it: one action runs at a time (`LoopState::billing_watch`). Other read
+  failures are passing and the watch goes on.
+- `Done` loads the page again, so the buttons follow the new plan.
+
+### States
+
+| Stage | Buttons | Line |
+|-------|---------|------|
+| Idle | as the plan gets them | none |
+| Confirming | Keep plan (picked), Cancel plan | `Cancel your Pro plan? It stays on until Jul 15, 2025, then does not renew. Nothing is charged.` |
+| Pending | the same, disabled | `Opening Stripe Checkout for Pro…`, `Opening the Stripe billing portal…` or `Cancelling your plan…`, muted |
+| Opened | as the plan gets them | `Finish subscribing to Pro in Stripe Checkout in your browser. …`, or the link when no browser started; the portal's says press r after changes |
+| Done | the reloaded plan's | `You are subscribed to Pro.` or `Your plan is cancelled. It stays on until …`, in the success colour |
+| NotYet | as the plan gets them | Stripe has not reported it yet; press r to reload, in the warning colour |
+| Failed | as the plan gets them | why, in the failure colour: z-billing's own words (`You already have a subscription. …`), a refused token, billing unavailable |
+
+An answer is taken only while the page waits for that same action; any
+other is dropped. `r` clears an outcome already shown. A change of who
+is signed in forgets the stage with the page.
+
+### Decisions
+
+- **Nothing charges money without the user confirming in Stripe.**
+  Subscribing goes only through Stripe Checkout and plan changes through
+  the Stripe Customer Portal, both opened in the browser. zOS's inline
+  `POST /api/subscriptions/zero-pro`, which charges a card with no
+  Stripe page, is not used; it sells the same Pro price.
+- **Cancelling asks first, in the page,** with Keep plan picked, so a
+  stray Enter never cancels. It ends the plan with its period, which
+  charges nothing, through z-billing's existing
+  `/api/subscriptions/cancel`.
+- **No z-billing change.** z-billing marks a subscription cancelled when
+  Stripe's webhook arrives. Writing the status itself would race that
+  webhook (and RUS612's review of z-billing), so the session watches
+  the subscription until it shows the change, for both actions.
+- **The page updates on its own** after a change: the watch's `Done`
+  reloads it.
+- **Prices in the app are a display copy** of z-billing-core's
+  constants (`PaidPlan`); Stripe Checkout shows the price that is
+  charged.
+- **Only plain `https` links are opened** (no blank, quote, angle
+  bracket or control character, at most 4,096 bytes); when no browser
+  can be started the page shows the link.
+- **A missing token fails the action** (`Sign in to zOS first`) rather
+  than answering `SignedOut`, so the page keeps what it shows.
+- **The gateway builds checkout's body** from a plan it knows, so a plan
+  z-billing does not sell is `400` there and nothing else the app sends
+  reaches z-billing.
 
 ## Where it lives
 
 - `z-billing`: `handlers/subscriptions.rs` (`status`).
-- `aura-gateway`: `crates/server/src/handlers/billing/`.
-- `aura-ui`: `events/views/billing.rs`, `UiEvent::Billing`,
-  `UiCommand::Billing`.
+- `aura-gateway`: `crates/server/src/handlers/billing/` (`actions.rs`
+  for the `POST` routes).
+- `aura-ui`: `events/views/billing.rs` and `billing_actions.rs`,
+  `UiEvent::Billing`, `UiCommand::Billing`.
 - `aura-config`: `gateway_env::gateway_url`.
-- `aura-app`: `event_loop/billing/` (`client.rs`, `wire.rs`, `map.rs`).
-- `aura-ui-widgets`: `components/billing/`.
-- `aura-ui-terminal`: `app/profile/billing/` (state, keys, summary) and
-  `renderer/shell/billing.rs`; goldens in
-  `src/app/tests/golden/profile/`.
+- `aura-app`: `event_loop/billing/` (`client.rs`, `wire.rs`, `map.rs`,
+  `actions.rs`).
+- `aura-ui-widgets`: `components/billing/` (`actions.rs` the plan's
+  actions).
+- `aura-ui-terminal`: `app/profile/billing/` (state, actions, keys,
+  summary) and `renderer/shell/billing.rs`; goldens in
+  `src/app/tests/golden/profile/` (`billing.*`).

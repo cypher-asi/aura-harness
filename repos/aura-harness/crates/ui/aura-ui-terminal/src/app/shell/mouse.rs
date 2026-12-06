@@ -89,6 +89,11 @@ impl App {
             Some(ShellHover::Row(index)) if self.shell.app == ShellApp::Dev => {
                 self.pick_feed_entry(index);
             }
+            Some(ShellHover::Row(index)) if self.is_billing_page() => {
+                // Billing's page spots are the plan's buttons.
+                self.shell.profile.focus = ScreenFocus::Page;
+                self.press_billing(index);
+            }
             Some(ShellHover::Row(index)) => self.work_shell_row(index, Step::Next),
             Some(ShellHover::Dock(app)) => self.switch_shell_app(app),
             None => {}

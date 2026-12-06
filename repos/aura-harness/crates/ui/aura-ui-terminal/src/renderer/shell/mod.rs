@@ -193,8 +193,8 @@ fn render_page_panel(
         return (panel.1, spots);
     }
     if app.is_billing_page() {
-        billing::draw(frame, panel.1, app, theme);
-        return (panel.1, Vec::new());
+        let spots = billing::draw(frame, panel.1, app, theme);
+        return (panel.1, spots);
     }
     let rows = app.shell_page_rows();
     let picked = (screen.focus == ScreenFocus::Page).then_some(screen.row);
