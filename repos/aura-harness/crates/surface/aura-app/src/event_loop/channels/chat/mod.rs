@@ -79,13 +79,15 @@ struct PendingReply {
 /// punctuation ignored), in the order first mentioned, and whether it
 /// mentions `@coordinator`. Other `@words` are not mentions of members:
 /// they stay for the file mentions of [`crate::event_loop::attachments`].
+/// Only the user's own words count: a reply's quote of another message
+/// (`aura_ui::reply`) never routes it.
 pub(crate) fn parse_member_mentions(
     text: &str,
     members: &[(AgentId, Option<String>)],
 ) -> (Vec<AgentId>, bool) {
     let mut mentioned = Vec::new();
     let mut coordinator = false;
-    for word in text.split_whitespace() {
+    for word in aura_ui::reply::body(text).split_whitespace() {
         let Some(name) = word.strip_prefix('@') else {
             continue;
         };

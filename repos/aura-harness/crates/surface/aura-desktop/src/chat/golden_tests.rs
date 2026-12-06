@@ -1,6 +1,7 @@
 //! The native chat's look, pinned in pixel goldens (`crate::golden`),
 //! recorded before batch 10 of the zui migration moved what paints it:
-//! a reply with code, a quote, a table and a rule; a message with
+//! a reply with code, a quote, a table and a rule; a reply the user sent,
+//! its quote on one line; a message with
 //! attachments; the code's copy button just copied; a link and an image
 //! under the pointer; a selection; steps' rows with a row's copy button
 //! just copied; and the input with its caret.
@@ -150,6 +151,27 @@ fn block_with(view: &HostedChat, has: impl Fn(&[Element]) -> bool) -> u64 {
 fn a_reply_with_code_a_quote_a_table_and_a_rule() {
     let app = code_chat();
     golden("chat-code", &app, &view(&app), &Pointing::default());
+}
+
+/// A reply the user sent to the agent's message, its quote folded to one
+/// line over their words.
+fn reply_chat() -> App {
+    let mut app = App::new();
+    let said = "The merge queue is green; shipping the fix now.\nSecond line.";
+    app.add_message(message(MessageRole::Assistant, said));
+    let quote = aura_ui::reply::ReplyTo::new("Agent", Some("2026-06-01 10:00 UTC".into()), said);
+    app.add_message(message(
+        MessageRole::User,
+        &quote.wrap("Thanks, looks good."),
+    ));
+    hosted(&mut app);
+    app
+}
+
+#[test]
+fn a_reply_shows_its_quote_on_one_line() {
+    let app = reply_chat();
+    golden("chat-reply-quote", &app, &view(&app), &Pointing::default());
 }
 
 #[test]

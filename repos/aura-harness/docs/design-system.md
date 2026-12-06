@@ -211,6 +211,21 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   over it, and not at all while a modal is open. The CHANNELS card of
   agents at work and the MEMBERS card of a member use it; the desktop
   shows its cells over the chat.
+- **Reply card** (`aura-ui-terminal` `renderer/reply_card/`): while the
+  user writes a reply to a chat message (Reply in the chat's right-click
+  menu, `app/reply/`), a part stacked under the chat body right above the
+  input, or above the to-do drawer while it has rows. Inside the part's
+  borders, a blank column in, is a card in the hover card's frame (the
+  popup's edges in `card_border` round `card_fill`, hosted edges where
+  the front end draws them): `↩ Replying to` in `muted` and the author
+  in bold `text`, the small close button (`Icon::Close`, lit under the
+  pointer) at the end of the line, which cancels the reply, then the
+  quote's first words in `muted`, cut with `…`. A zui tree (`view.rs`,
+  `style.rs`) painted by the cell painter. The message sent carries the
+  quote as markdown at its start (`aura_ui::reply`, whose doc gives the
+  format the agent reads); the chat folds it to one quoted line,
+  `↩ **author** · first words` (`chat_lines/reply_quote.rs`), in the
+  grid and in the desktop's doc alike.
 - **`MemberCard`** (`ui/aura-ui/src/member_card/`, drawn by
   `renderer/member_card.rs`): what a channel member is doing. Its code
   in `muted` and its permanent agent (else its name) in `text`; its task

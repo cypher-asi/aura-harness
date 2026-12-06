@@ -332,7 +332,9 @@ fn body(
     let Some(message) = members.first() else {
         return text;
     };
-    let content = message.content();
+    // A reply the user sent shows its quote on one line, as in the grid.
+    let content = super::reply_quote::shown(message.content(), message.role());
+    let content = content.as_ref();
     let style = |color, breaks| TextStyle {
         base: Style::default().fg(color),
         theme,

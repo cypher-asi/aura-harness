@@ -229,17 +229,20 @@ impl App {
     }
 
     /// Show `text` in the chat (or queue it while `busy`) and send it to
-    /// `agent_id`, with any attached images it names.
+    /// `agent_id`, with any attached images it names, after the quote of
+    /// the reply being written in its chat (`app/reply`).
     fn send_user_message(&mut self, text: String, busy: bool, agent_id: String) -> KeyResult {
         let (images, previews) = self.take_images(&text);
         // The message comes to the top of the chat once it shows, with
         // the reply below it.
         self.pin_sent_message();
+        let routed = self.routed_members(&text);
+        let text = self.with_reply(&agent_id, text);
 
         // A message to channel members, not the coordinator: the app posts
         // it to the channel, which shows it here, and the members answer.
         // Nothing waits for the coordinator, busy or not.
-        if let Some(codes) = self.routed_members(&text) {
+        if let Some(codes) = routed {
             self.notifications.show(Some((
                 format!("Sent to {}", codes.join(", ")),
                 NotificationType::Success,

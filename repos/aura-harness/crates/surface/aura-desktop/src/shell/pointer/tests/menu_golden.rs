@@ -1,14 +1,15 @@
 //! The right-click menu's card as the window paints it, pinned in pixel
 //! goldens (`crate::golden`): a channel's menu at rest, the pointer on
 //! its "Move to group" row with the submenu open beside it, and the
-//! chat's text menu, whose Copy does nothing with nothing selected. Recorded before
+//! chat's text menu on a message, Reply over a Copy that does nothing
+//! with nothing selected (re-recorded when Reply joined it). Recorded before
 //! batch 8 of the zui migration (`repos/zui/docs/design.md` §7) moved
 //! `paint/menu_card.rs` onto zui; each golden holds only the cards'
 //! own pixels, so nothing under them or elsewhere in the window is part
 //! of it.
 
 use super::popups::{chatting, item_point, plain_point};
-use super::support::{cell_of, cell_point};
+use super::support::{cell_of, cell_point, row_of};
 use super::todo_rows_open_agent::channel_with_todos;
 use super::*;
 use crate::golden::check_crop;
@@ -96,5 +97,8 @@ fn the_text_menus_row_that_does_nothing_looks_as_ever() {
     let body = tui.chat_view().expect("the window draws the chat").body;
     let at = plain_point(&stage, body.x + 6, body.y + body.height / 3);
     right_click(&mut stage, at);
+    let menu = stage.shell.text();
+    let (reply, copy) = (row_of(&stage, " Reply "), row_of(&stage, " Copy "));
+    assert_eq!(copy, reply + 1, "Reply over the greyed Copy:\n{menu}");
     check_cards(&mut stage, "menu-disabled");
 }
