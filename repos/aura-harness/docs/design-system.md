@@ -970,7 +970,12 @@ These were open questions, settled here. Change them here first.
   whenever it leaves entries out, as QUEUE does, in the rows it already
   takes; it has no scrollbar.
 - A queued message's actions are small `Button`s; Send Now reads
-  `→ Send Now`, icon first, as every icon-and-label button does.
+  `→ Send Now`, icon first, as every icon-and-label button does. Its
+  words are `item_text` (`list_primary`, content face), as the headline
+  beside them is, `on_selection` on a selected row; its icon and padding
+  keep the button's colours and mark, so it lights and takes the click
+  as one button (`renderer/queue_panel/actions.rs`). The desktop takes a
+  text button's content-face cells as its own (`paint/brush/buttons.rs`).
 - The benchmark panel keeps its tab strip, which is the tabs
   component's (and keeps each picked tab's `✕`); only its fold toggle
   is a `Button`. The plan bar is an item row with no heading, so it is
