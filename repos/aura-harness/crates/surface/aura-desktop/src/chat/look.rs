@@ -6,7 +6,7 @@ use crate::grid::{color, Metrics, Palette};
 use crate::text::{Face, Family, RichMetrics, RichSpan};
 use crate::theme;
 use aura_ui_terminal::components::TaskMark;
-use aura_ui_terminal::view::chat::{Span, SpanStyle};
+use aura_ui_terminal::view::chat::{InputFace, Span, SpanStyle};
 use aura_ui_terminal::Theme;
 use ratatui::style::Color as TermColor;
 
@@ -163,3 +163,105 @@ pub const SANS: Face = Face {
     bold: false,
     italic: false,
 };
+
+/// How the input's typed text is set: its family, its size and line
+/// height, and the ink of a span with no color of its own.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TypedLook {
+    pub family: Family,
+    pub metrics: RichMetrics,
+    pub ink: [u8; 4],
+}
+
+impl TypedLook {
+    /// The look of text typed in `face`. Terminal text takes the grid
+    /// brush's own: the monospace face at the grid's size and row, and
+    /// the palette's foreground as the default ink, as the prompt, the
+    /// commands and their output around it are painted
+    /// (`paint::paint_cells`), so what is typed looks like what the
+    /// terminal prints. Prose is the chat's, on one unwrapped line.
+    pub const fn of(face: InputFace, space: &Spacing, colors: &ChatColors) -> Self {
+        match face {
+            InputFace::Prose => Self {
+                family: Family::Sans,
+                metrics: space.prose(f32::INFINITY),
+                ink: colors.text,
+            },
+            InputFace::Terminal => Self {
+                family: Family::Mono,
+                metrics: space.mono(),
+                ink: colors.fg,
+            },
+        }
+    }
+
+    /// `span` as rich text in this look. Terminal text keeps a span's
+    /// bold and italic, as the brush does a cell's; prose stays regular.
+    pub fn span<'s>(&self, span: &'s Span) -> RichSpan<'s> {
+        let face = match self.family {
+            Family::Mono => Face {
+                family: Family::Mono,
+                bold: span.style.bold,
+                italic: span.style.italic,
+            },
+            Family::Sans => SANS,
+        };
+        plain(&span.text, face, ChatColors::term(span.style.fg, self.ink))
+    }
+
+    /// The regular face of this look's family, for the placeholder.
+    pub const fn regular(&self) -> Face {
+        Face {
+            family: self.family,
+            bold: false,
+            italic: false,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grid::Metrics;
+
+    fn look(face: InputFace) -> (TypedLook, Metrics, Palette) {
+        let theme = Theme::by_name("cyber");
+        let palette = Palette::from_theme(&theme);
+        let metrics = Metrics::new(14.0);
+        let colors = ChatColors::of(&theme, palette);
+        (
+            TypedLook::of(face, &Spacing::of(&metrics), &colors),
+            metrics,
+            palette,
+        )
+    }
+
+    #[test]
+    fn terminal_text_is_set_as_the_grid_brush_sets_the_terminals_output() {
+        let (look, metrics, palette) = look(InputFace::Terminal);
+        assert_eq!(look.family, Family::Mono);
+        assert_eq!(look.metrics.size, metrics.font_size);
+        assert_eq!(look.metrics.line_height, metrics.cell.height);
+        assert_eq!(look.ink, rgba(palette.fg), "the brush's default ink");
+        let span = Span {
+            text: "ls".to_string(),
+            style: SpanStyle {
+                bold: true,
+                ..SpanStyle::default()
+            },
+            link: None,
+        };
+        let rich = look.span(&span);
+        assert_eq!(rich.face, Face::mono(true));
+        assert_eq!(rich.color, look.ink);
+    }
+
+    #[test]
+    fn prose_text_keeps_the_chats_face() {
+        let (look, metrics, palette) = look(InputFace::Prose);
+        assert_eq!(look.family, Family::Sans);
+        assert_eq!(look.metrics.size, theme::prose_size(metrics.font_size));
+        assert_eq!(look.ink, rgba(palette.text));
+        assert_eq!(look.regular(), SANS);
+    }
+}
