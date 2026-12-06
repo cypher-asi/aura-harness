@@ -168,7 +168,7 @@ async fn run(state: &mut LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, work
 /// Show `prompt` in `agent`'s chat `ui` unless it is `shown` already.
 async fn show_prompt(ui: &AgentUi, prompt: &Prompt, shown: bool) {
     if !shown {
-        let mut message = MessageData::new(MessageRole::User, prompt.text.clone());
+        let mut message = MessageData::prompt(prompt.text.clone(), prompt.origin.clone());
         message.attachments = prompt.attachments.iter().map(Into::into).collect();
         ui.send(UiCommand::ShowMessage(message)).await;
     }
@@ -243,13 +243,10 @@ async fn run_prompt(
     super::board::begin(&state.hub, agent, &prompt).await;
     crate::event_loop::swarm_log::turn_started(&state.hub, agent, &prompt, true);
     let attachments = node_attachments(state, agent, &prompt).await;
-    // Its work was restored on this machine: it hears so first (R3.2).
-    let text = match crate::event_loop::checkpoints::restore::take_note(agent) {
-        Some(note) => format!("{note}\n\n{}", prompt.text),
-        None => prompt.text,
-    };
+    let text = with_restore_note(agent, prompt.text);
     let ask = TurnAsk {
         attachments,
+        origin: Some(prompt.origin),
         prompt: text,
         model,
         title_model,
@@ -257,6 +254,15 @@ async fn run_prompt(
         ..state.hub.cloud_turn(agent)
     };
     start_turn(state, &hub, agent, ui, ask, extras).await;
+}
+
+/// `text` for `agent`, after the note that its work was restored on this
+/// machine when it was: it hears so first (R3.2).
+fn with_restore_note(agent: AgentId, text: String) -> String {
+    match crate::event_loop::checkpoints::restore::take_note(agent) {
+        Some(note) => format!("{note}\n\n{text}"),
+        None => text,
+    }
 }
 
 /// Start `ask` on cloud agent `agent`'s machine and show it in `ui`'s

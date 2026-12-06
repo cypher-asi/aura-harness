@@ -325,7 +325,7 @@ async fn init_asks_the_agent_to_improve_an_existing_agents_md() {
     assert!(
         commands.iter().any(|(_, c)| matches!(
             c,
-            UiCommand::TurnStarted { prompt: Some(p) } if p.contains("improve it")
+            UiCommand::TurnStarted { prompt: Some(p) } if p.text.contains("improve it")
         )),
         "the chat shows the request"
     );

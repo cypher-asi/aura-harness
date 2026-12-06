@@ -55,7 +55,7 @@ pub(in crate::event_loop) fn steered(
         return false;
     };
     let wrapped = format!("{}{text}", source.prefix());
-    if !hub.send_into_turn(agent, wrapped.clone()) {
+    if !hub.send_into_turn(agent, wrapped.clone(), Some(source.origin(text))) {
         return false;
     }
     state

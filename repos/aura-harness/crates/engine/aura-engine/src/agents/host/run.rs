@@ -6,13 +6,15 @@ use std::time::Duration;
 
 use aura_agent::{AgentLoopEvent, AgentLoopResult};
 use aura_core_types::time::now_ms;
-use aura_core_types::{AgentId, SubagentExit, SubagentResult, Transaction};
+use aura_core_types::{
+    AgentId, PromptOrigin, PromptPayload, SubagentExit, SubagentResult, Transaction,
+};
 use aura_model::Message;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
-use crate::agents::inbox::MessageKind;
+use crate::agents::inbox::{one_line, quoted, MessageKind};
 use crate::agents::mail::{MailMessage, ThreadId};
 use crate::agents::observer::HostedTurn;
 use crate::scheduler::ScheduleOverrides;
@@ -80,6 +82,7 @@ impl HostInner {
             model,
             parent,
         } = turn;
+        let origin = envelope_origin(&envelope);
         let (answer, handles) = TurnAnswer::split(envelope, name);
         let hosted = HostedTurn {
             agent_id,
@@ -90,6 +93,7 @@ impl HostInner {
         };
         let input = TurnInput {
             prompt: &prompt,
+            origin,
             history,
             setup: &setup,
             workspace,
@@ -250,7 +254,8 @@ impl HostInner {
         if setup.timeout == Some(Duration::ZERO) {
             return Err(Box::new(ended(agent_id, SubagentExit::Timeout)));
         }
-        let tx = Transaction::user_prompt(agent_id, input.prompt.to_string());
+        let prompt = PromptPayload::new(input.prompt).from_origin(Some(input.origin));
+        let tx = Transaction::user_prompt_with(agent_id, &prompt);
         if let Err(err) = self.store.enqueue_tx(&tx) {
             return Err(Box::new(failed(agent_id, format!("enqueue prompt: {err}"))));
         }
@@ -295,6 +300,8 @@ impl HostInner {
 /// What [`HostInner::execute`] needs to run one turn.
 struct TurnInput<'a> {
     prompt: &'a str,
+    /// Who the prompt is from, as the envelope the host queued says
+    origin: PromptOrigin,
     history: Vec<Message>,
     setup: &'a RunSetup,
     workspace: Option<(PathBuf, bool)>,
@@ -397,22 +404,36 @@ fn reply_route(
     }
 }
 
+/// Who the turn `envelope` starts is from: the agent that sent it, named
+/// by the host's own record of it, else the user.
+fn envelope_origin(envelope: &Envelope) -> PromptOrigin {
+    match envelope.from {
+        Some(from) => {
+            let name = one_line(&envelope.from_name);
+            PromptOrigin::agent(Some(from.to_hex()), &name, &name)
+        }
+        None => PromptOrigin::User,
+    }
+}
+
 /// The prompt a hosted agent sees for `envelope`. Its parent talks to it
-/// directly; anyone else is introduced, with the thread's subject.
+/// directly; anyone else is introduced, with the thread's subject, and
+/// its words quoted where they open like that introduction.
 fn render_for_hosted(envelope: &Envelope, parent: Option<AgentId>) -> String {
     let Some(from) = envelope.from else {
         return envelope.text.clone();
     };
+    let name = one_line(&envelope.from_name);
+    let subject = one_line(&envelope.subject);
+    let text = quoted(&envelope.text);
     match envelope.kind {
         MessageKind::Request if Some(from) == parent => envelope.text.clone(),
         MessageKind::Request => format!(
-            "Message from agent {} ({from}):\nSubject: {}\n\n{}\n\nYour final answer is sent \
-             back to {}.",
-            envelope.from_name, envelope.subject, envelope.text, envelope.from_name
+            "Message from agent {name} ({from}):\nSubject: {subject}\n\n{text}\n\nYour final \
+             answer is sent back to {name}."
         ),
-        MessageKind::Reply => format!(
-            "Agent {} ({from}) reported back:\nSubject: {}\n\n{}",
-            envelope.from_name, envelope.subject, envelope.text
-        ),
+        MessageKind::Reply => {
+            format!("Agent {name} ({from}) reported back:\nSubject: {subject}\n\n{text}")
+        }
     }
 }

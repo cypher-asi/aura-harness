@@ -16,14 +16,14 @@ pub(super) const CODE: &str = "Here is **the** plan:\n\n- read `main.rs`\n- [x] 
 
 /// `app` drawn with the chat hosted, 120 by 40 cells.
 pub(super) fn hosted(app: &mut App) {
-    hosted_at(app, 120);
+    hosted_at(app, (120, 40));
 }
 
-/// `app` drawn with the chat hosted, `width` by 40 cells.
-pub(super) fn hosted_at(app: &mut App, width: u16) {
+/// `app` drawn with the chat hosted, `width` by `height` cells.
+pub(super) fn hosted_at(app: &mut App, (width, height): (u16, u16)) {
     app.set_host_chat(true);
     let theme = Theme::by_name("cyber");
-    let mut terminal = Terminal::new(TestBackend::new(width, 40)).unwrap();
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal
         .draw(|frame| aura_ui_terminal::render(frame, app, &theme))
         .unwrap();
@@ -130,7 +130,8 @@ fn a_hosted_chat_paints_its_text_boxes_and_attachments_inside_the_body() {
         ]);
     app.add_message(sent);
     app.add_message(Message::new(MessageRole::Assistant, CODE));
-    hosted(&mut app);
+    // Tall enough that both messages are on screen.
+    hosted_at(&mut app, (120, 60));
     let mut painter = ChatPainter::default();
     let (out, body) = paint(&app, &mut painter);
     assert_eq!(painter.laid(), 2);
@@ -187,7 +188,7 @@ fn the_agents_text_keeps_to_the_grids_column() {
     for width in [120, 70] {
         let mut app = App::new();
         app.add_message(Message::new(MessageRole::Assistant, &words));
-        hosted_at(&mut app, width);
+        hosted_at(&mut app, (width, 40));
         let (out, _) = paint(&app, &mut ChatPainter::default());
         let view = app.chat_view().unwrap();
         let cell = Metrics::new(14.0).cell;

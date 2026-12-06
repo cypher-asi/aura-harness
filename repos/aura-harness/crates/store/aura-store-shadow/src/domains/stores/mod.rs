@@ -42,6 +42,8 @@ pub mod vault;
 pub mod spend;
 // 40-41: merge queue
 pub mod merge_queue;
+// 42: release feed
+pub mod release_feed;
 // 110-112: traces
 pub mod traces;
 
@@ -62,6 +64,7 @@ pub const ALL: &[&Store] = &[
     &vault::STORE,
     &spend::STORE,
     &merge_queue::STORE,
+    &release_feed::STORE,
     &traces::STORE,
 ];
 

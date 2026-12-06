@@ -26,7 +26,7 @@ fn planned(args: &str, width: u16) -> (App, u64) {
         result: "Plan saved: .aura/plans/p1.plan.md".into(),
         success: true,
     });
-    hosted_at(&mut app, width);
+    hosted_at(&mut app, (width, 40));
     let doc = &app.chat_view().expect("handed over").doc;
     let block = (doc.blocks.iter())
         .find(

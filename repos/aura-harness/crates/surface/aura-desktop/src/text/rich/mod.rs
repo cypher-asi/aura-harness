@@ -33,6 +33,8 @@ pub struct RichSpan<'a> {
     pub color: [u8; 4],
     /// The link it belongs to, by its index in the block, if any
     pub link: Option<usize>,
+    /// Inline code drawn on a box of its own (see `chat/inline_code.rs`)
+    pub boxed: bool,
 }
 
 /// The size text is set at and the width it wraps to, in pixels.
@@ -51,6 +53,7 @@ pub struct LaidSpan {
     pub face: Face,
     pub color: [u8; 4],
     pub link: Option<usize>,
+    pub boxed: bool,
 }
 
 /// One line on screen of a laid out paragraph.
@@ -122,6 +125,7 @@ impl RichLayout {
                 face: span.face,
                 color: span.color,
                 link: span.link,
+                boxed: span.boxed,
             });
         }
         // The lines cosmic-text broke the text into, as it breaks them.

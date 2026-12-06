@@ -381,6 +381,8 @@ pub(super) struct TurnPrompt {
     request: RuntimeRequest,
     /// Sent with the prompt, again when a full disk makes it go again
     attachments: Vec<aura_core_protocol::MessageAttachment>,
+    /// Who the prompt is from ([`TurnAsk::origin`])
+    origin: Option<aura_core_types::PromptOrigin>,
 }
 
 impl TurnPrompt {
@@ -390,6 +392,7 @@ impl TurnPrompt {
             content: self.prompt.clone(),
             tool_hints: None,
             attachments: (!self.attachments.is_empty()).then(|| self.attachments.clone()),
+            origin: self.origin.clone().map(Into::into),
         });
         serde_json::to_string(&message).unwrap_or_default()
     }
@@ -413,6 +416,7 @@ impl TurnPrompt {
             request: chat_request(agent, &ask),
             prompt: ask.prompt,
             attachments: ask.attachments,
+            origin: ask.origin,
         }
     }
 }

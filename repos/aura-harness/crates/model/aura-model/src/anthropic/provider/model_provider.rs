@@ -152,6 +152,10 @@ impl ModelProvider for AnthropicProvider {
         self.check_base_url_reachable().await
     }
 
+    fn drop_connections(&self) {
+        self.renew_clients();
+    }
+
     #[tracing::instrument(level = "debug", skip(self, request), fields(model = %request.model))]
     async fn complete_streaming(
         &self,

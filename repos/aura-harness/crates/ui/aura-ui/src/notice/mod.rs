@@ -59,7 +59,13 @@ const BARE: &str = "Harness notice";
 /// agent; `None` when `text` is no harness notice.
 #[must_use]
 pub fn readable(text: &str) -> Option<Vec<String>> {
-    let body = text.strip_prefix(HARNESS_LABEL)?;
+    let body = match text.strip_prefix(HARNESS_LABEL) {
+        Some(body) => body,
+        // A digest of queued messages an older build wrote without the
+        // label is the harness's too.
+        None if crate::provenance::is_legacy_digest(text) => text,
+        None => return None,
+    };
     let mut lines: Vec<String> = Vec::new();
     for part in parts(body) {
         match part {

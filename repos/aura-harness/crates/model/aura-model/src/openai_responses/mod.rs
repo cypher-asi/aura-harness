@@ -19,6 +19,7 @@ use bytes::Bytes;
 use futures_util::{Stream, StreamExt};
 use serde_json::Value;
 
+use crate::fresh_client::ClientSlot;
 use crate::{
     ContentBlock, ModelProvider, ModelRequest, ModelResponse, ReasonerError, StreamAccumulator,
     StreamEvent, StreamEventStream,
@@ -66,7 +67,7 @@ fn reasoning_items(signature: &str) -> Option<Vec<Value>> {
 
 /// Streams `POST {base}/responses`.
 pub struct OpenAiResponsesProvider {
-    client: reqwest::Client,
+    client: ClientSlot,
     base_url: String,
 }
 
@@ -75,10 +76,12 @@ impl OpenAiResponsesProvider {
     ///
     /// Returns an error if the HTTP client cannot be built.
     pub fn new(base_url: impl Into<String>) -> Result<Self, ReasonerError> {
-        let client = reqwest::Client::builder()
-            .connect_timeout(Duration::from_secs(30))
-            .build()
-            .map_err(|e| ReasonerError::Internal(format!("http client: {}", ErrorChain(&e))))?;
+        let client = ClientSlot::new(|| {
+            reqwest::Client::builder()
+                .connect_timeout(Duration::from_secs(30))
+                .build()
+        })
+        .map_err(|e| ReasonerError::Internal(format!("http client: {}", ErrorChain(&e))))?;
         Ok(Self {
             client,
             base_url: base_url.into().trim_end_matches('/').to_string(),
@@ -104,6 +107,7 @@ impl OpenAiResponsesProvider {
             })?;
         let mut builder = self
             .client
+            .get()
             .post(format!("{}/responses", self.base_url))
             .bearer_auth(token)
             .header("accept", "text/event-stream")
@@ -266,5 +270,9 @@ impl ModelProvider for OpenAiResponsesProvider {
 
     async fn health_check(&self) -> bool {
         true
+    }
+
+    fn drop_connections(&self) {
+        self.client.renew();
     }
 }

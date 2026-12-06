@@ -335,7 +335,7 @@ impl CloudNode {
         if aura_auth_kit::bearer::check_bearer(headers, &claim.node_token).is_ok() {
             return Ok(Caller::Hub);
         }
-        if path.starts_with("/v1/mesh")
+        if path == "/v1/mesh/mail"
             && aura_auth_kit::bearer::check_bearer(headers, &claim.mesh_token).is_ok()
         {
             return Ok(Caller::Peer);

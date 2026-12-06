@@ -6,6 +6,7 @@ use super::start::Started;
 use super::TurnOutcome;
 use crate::event_loop::gate::followup::{ended_signal, failure_text};
 use crate::event_loop::handlers::record_response;
+use crate::event_loop::steering::SteerSource;
 use crate::event_loop::turns::record_prompt;
 use crate::event_loop::AgentSession;
 use crate::headless::output::ExitReason;
@@ -106,7 +107,7 @@ impl Driving<'_> {
         outcome: &mut TurnOutcome,
         result: Ended,
         limit: Option<ExitReason>,
-        seen: &[String],
+        seen: &[(SteerSource, String)],
     ) {
         match result {
             Some(Ok(result)) => {
@@ -181,11 +182,16 @@ fn turn_stop(limit: Option<ExitReason>, result: &AgentLoopResult) -> Option<Stop
 
 /// Keep what a turn produced: its conversation, todo list, the notices
 /// the model got mid-turn, and its reply, then checkpoint the session.
-async fn commit(session: &mut AgentSession, result: &AgentLoopResult, seen: &[String]) {
+async fn commit(
+    session: &mut AgentSession,
+    result: &AgentLoopResult,
+    seen: &[(SteerSource, String)],
+) {
     session.messages.clone_from(&result.messages);
     session.todos.clone_from(&result.todos);
-    for text in seen {
-        if let Err(problem) = record_prompt(session, &PromptPayload::new(text.as_str())).await {
+    for (source, text) in seen {
+        let prompt = PromptPayload::new(text.as_str()).from_origin(Some(source.origin(text)));
+        if let Err(problem) = record_prompt(session, &prompt).await {
             warn!(%problem, "Failed to record a mid-turn notice");
         }
     }

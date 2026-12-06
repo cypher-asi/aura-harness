@@ -74,7 +74,7 @@ pub use views::merge_queue::{
 };
 pub use views::merge_runner::{MergeRunnerLogs, RunOutput, RunOutputView, RUN_LINES};
 pub use views::messages::{
-    ActivityData, FileDiffData, MessageData, MessageRole, ModelOptionView, ToolData,
+    ActivityData, FileDiffData, MessageData, MessageRole, ModelOptionView, ShownPrompt, ToolData,
 };
 pub use views::plan_review::{
     is_plan_request, plan_request, plan_request_body, PlanDecision, PlanReviewAnswer,

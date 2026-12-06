@@ -85,6 +85,9 @@ pub struct Spacing {
     pub prose: f32,
     /// A line of prose
     pub line: f32,
+    /// A line of a message's prose: taller than [`Self::line`] when it
+    /// must be to keep inline code boxes on adjacent lines apart
+    pub message_line: f32,
     /// Between two blocks
     pub gap: f32,
 }
@@ -98,6 +101,7 @@ impl Spacing {
             mono: metrics.font_size,
             prose: theme::prose_size(metrics.font_size),
             line: cell_h,
+            message_line: theme::chat_line(metrics.font_size).max(cell_h),
             gap: cell_h,
         }
     }
@@ -108,6 +112,14 @@ impl Spacing {
             size: self.prose,
             line_height: self.line,
             width,
+        }
+    }
+
+    /// A message's prose wrapped to `width`, on [`Self::message_line`].
+    pub const fn message(&self, width: f32) -> RichMetrics {
+        RichMetrics {
+            line_height: self.message_line,
+            ..self.prose(width)
         }
     }
 
@@ -134,7 +146,9 @@ pub const fn face_of(style: &SpanStyle) -> Face {
     }
 }
 
-/// `spans` as rich text, `default` the color of spans with none.
+/// `spans` as rich text, `default` the color of spans with none. Inline
+/// code with a shade (`design::inline_code`) is boxed; identifiers, which
+/// are code with none, are not.
 pub fn rich_spans(spans: &[Span], default: [u8; 4]) -> Vec<RichSpan<'_>> {
     spans
         .iter()
@@ -143,6 +157,7 @@ pub fn rich_spans(spans: &[Span], default: [u8; 4]) -> Vec<RichSpan<'_>> {
             face: face_of(&span.style),
             color: ChatColors::term(span.style.fg, default),
             link: span.link,
+            boxed: span.style.code && span.style.bg.is_some(),
         })
         .collect()
 }
@@ -154,6 +169,7 @@ pub const fn plain(text: &str, face: Face, color: [u8; 4]) -> RichSpan<'_> {
         face,
         color,
         link: None,
+        boxed: false,
     }
 }
 
@@ -263,5 +279,45 @@ mod tests {
         assert_eq!(look.metrics.size, theme::prose_size(metrics.font_size));
         assert_eq!(look.ink, rgba(palette.text));
         assert_eq!(look.regular(), SANS);
+    }
+
+    #[test]
+    fn only_inline_code_with_a_shade_is_boxed() {
+        let gray = Some(TermColor::Rgb(36, 36, 36));
+        let code = SpanStyle {
+            code: true,
+            bg: gray,
+            ..SpanStyle::default()
+        };
+        let identifier = SpanStyle {
+            code: true,
+            ..SpanStyle::default()
+        };
+        let shaded_prose = SpanStyle {
+            bg: gray,
+            ..SpanStyle::default()
+        };
+        let spans = [
+            Span::plain("gh auth login", code),
+            Span::plain("src/lib.rs", identifier),
+            Span::plain("words", shaded_prose),
+            Span::plain("plain", SpanStyle::default()),
+        ];
+        let boxed: Vec<bool> = rich_spans(&spans, [0; 4])
+            .iter()
+            .map(|span| span.boxed)
+            .collect();
+        assert_eq!(boxed, [true, false, false, false]);
+        assert!(!plain("x", SANS, [0; 4]).boxed);
+    }
+
+    #[test]
+    fn a_messages_line_is_never_shorter_than_the_grids() {
+        for size in [8.0, 14.0, 21.0, 40.0] {
+            let space = Spacing::of(&Metrics::new(size));
+            assert!(space.message_line >= space.line, "{size}");
+            assert_eq!(space.message(100.0).line_height, space.message_line);
+            assert_eq!(space.message(100.0).size, space.prose);
+        }
     }
 }

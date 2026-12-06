@@ -166,6 +166,7 @@ async fn hub_turn(ctx: WsContext, agent: AgentId, run_id: &str, prompt: &str) {
             content: prompt.into(),
             tool_hints: None,
             attachments: None,
+            origin: None,
         }))
         .await
         .expect("send");
@@ -418,6 +419,7 @@ async fn a_turn_asked_for_a_title_titles_the_chat_through_the_agent_s_kernel() {
             content: "the build fails".into(),
             tool_hints: None,
             attachments: None,
+            origin: None,
         }))
         .await
         .expect("send");

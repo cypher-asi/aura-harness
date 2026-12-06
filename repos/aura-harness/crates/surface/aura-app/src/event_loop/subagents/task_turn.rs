@@ -48,6 +48,8 @@ pub(super) struct TaskTurn<'a> {
     pub(super) cancel: &'a CancellationToken,
     pub(super) limits: LongRunSettings,
     pub(super) recorder: Option<Arc<RunRecorder>>,
+    /// Who the prompt is from: the parent agent that gave the task
+    pub(super) origin: aura_core_types::PromptOrigin,
 }
 
 /// Record `turn`'s prompt on `session` as its label says and run one
@@ -84,7 +86,7 @@ impl TaskTurn<'_> {
                 return Err(Box::new(TaskEnd::failed(problem.clone())));
             }
         };
-        let recorded = match label.record(session).await {
+        let recorded = match label.record(session, &self.origin).await {
             Ok(recorded) => recorded,
             Err(problem) => {
                 let problem = format!("recording prompt: {problem}");
@@ -94,7 +96,10 @@ impl TaskTurn<'_> {
         session.messages.push(Message::user(self.prompt));
         self.ui
             .send(UiCommand::TurnStarted {
-                prompt: Some(self.prompt.to_string()),
+                prompt: Some(aura_ui::events::ShownPrompt::new(
+                    self.prompt,
+                    self.origin.clone(),
+                )),
             })
             .await;
         if let Some(line) = &label.shown {

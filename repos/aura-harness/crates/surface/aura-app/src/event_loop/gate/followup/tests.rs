@@ -300,6 +300,7 @@ fn a_takeover_is_the_harnesss_and_recorded_with_route_reason_escalate() {
         category: Some(PromptCategory::Debugging),
         classifier: HAIKU.to_string(),
         route: Route::turn(OPUS, RouteReason::Escalate).at_effort("high"),
+        origin: Some(aura_core_types::PromptOrigin::Harness),
         ..PromptPayload::new(format!("Harness notice:\n{}", takeover.text))
     };
     let prompt = takeover.prompt(PromptCategory::Debugging, HAIKU.to_string());

@@ -17,6 +17,7 @@ fn span(text: &str, face: Face, link: Option<usize>) -> RichSpan<'_> {
         face,
         color: WHITE,
         link,
+        boxed: false,
     }
 }
 

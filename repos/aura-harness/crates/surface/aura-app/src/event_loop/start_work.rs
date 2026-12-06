@@ -12,7 +12,7 @@ use aura_agent_trace::RunRecorder;
 use aura_core_types::{AgentId, RouteReason};
 use aura_model::model_catalog::local_model_name;
 use aura_model::ToolDefinition;
-use aura_ui::events::ProcessSummary;
+use aura_ui::events::{ProcessSummary, ShownPrompt};
 use aura_ui::{PermissionMode, UiCommand};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -182,7 +182,7 @@ async fn turn_task(
     state.hub.standing.started(agent_id);
     prompt.preamble = turn_preamble(state, session, &prompt).await;
     ui.send(UiCommand::TurnStarted {
-        prompt: (!shown).then(|| prompt.text.clone()),
+        prompt: (!shown).then(|| ShownPrompt::new(prompt.text.clone(), prompt.origin.clone())),
     })
     .await;
     let (agent_loop, tools, recorder, lead) = prepare_turn(state, session).await;

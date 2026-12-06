@@ -105,6 +105,8 @@ pub(crate) fn takeover_prompt(
         category: Some(category),
         classifier,
         route: next.route(RouteLevel::Turn),
+        // Gate's own message to the model: the harness wrote it.
+        origin: Some(aura_core_types::PromptOrigin::Harness),
         ..PromptPayload::new(text)
     }
 }

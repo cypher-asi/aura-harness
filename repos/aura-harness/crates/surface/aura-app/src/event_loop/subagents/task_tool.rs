@@ -83,7 +83,8 @@ pub(super) fn task_notice(
             to: parent,
             shown: format!("{name} finished its background task"),
             prompt: format!(
-                "{name} finished the task you gave it in the background. Its reply:\n\n{reply}{}",
+                "{name} finished the task you gave it in the background. Its reply:\n\n{}{}",
+                aura_ui::inbox::quote_body(&reply),
                 report(true)
             ),
             inbox: None,
