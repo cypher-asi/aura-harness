@@ -66,7 +66,37 @@ const WATCHED: &[(&str, &str)] = &[
     ("app::tests::attached_files", "popups"),
     ("app::tests::notices", "popups"),
     ("app::tests::pasted_images", "popups"),
+    ("renderer::chat_panel::", "chat"),
+    ("renderer::input::", "chat"),
+    ("renderer::channel_welcome::", "chat"),
+    ("renderer::tests::chat_", "chat"),
+    ("renderer::tests::channel_welcome", "chat"),
+    ("renderer::tests::code_colors", "chat"),
+    ("renderer::tests::copy_buttons", "chat"),
+    ("renderer::tests::input_", "chat"),
+    ("renderer::tests::live_tail_scroll", "chat"),
+    ("renderer::tests::sender_links", "chat"),
+    ("renderer::tests::text_layout", "chat"),
+    ("renderer::tests::reply_footer", "chat"),
+    ("renderer::tests::thinking_", "chat"),
+    ("renderer::tests::turn_activity", "chat"),
+    ("renderer::tests::lines_below_clear", "chat"),
+    ("app::host_chat", "chat"),
+    ("app::selection", "chat"),
+    ("app::panel_input", "chat"),
+    ("app::tests::chat_waiting", "chat"),
+    ("app::tests::chat_scrollbar", "chat"),
+    ("app::tests::input_", "chat"),
+    ("app::tests::multi_line_input", "chat"),
+    ("app::tests::activity_blocks", "chat"),
+    ("app::tests::reply_interrupted", "chat"),
+    ("app::tests::image_tokens", "chat"),
 ];
+
+/// Watched tests whose first screen hangs on a timer (a flash, a slide)
+/// rather than the clock's face: drawn a moment later, it differs.
+const TIMED: &[&str] =
+    &["renderer::tests::copy_buttons::clicking_copy_log_copies_the_log_and_says_so"];
 
 thread_local! {
     /// Whether this test's first screen was witnessed already.
@@ -82,7 +112,7 @@ pub(crate) fn witness(buf: &Buffer) {
     let Some((_, folder)) = WATCHED.iter().find(|(module, _)| test.starts_with(module)) else {
         return;
     };
-    if WITNESSED.replace(true) {
+    if WITNESSED.replace(true) || TIMED.contains(&test) {
         return;
     }
     let rows = rows(buf);

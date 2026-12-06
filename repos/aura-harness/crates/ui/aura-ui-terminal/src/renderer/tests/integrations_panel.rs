@@ -33,6 +33,7 @@ fn views() -> Vec<IntegrationView> {
                 key: "console_url".to_string(),
                 label: "Console URL".to_string(),
                 value: None,
+                ..IntegrationFieldView::default()
             }],
             ..IntegrationView::default()
         },
@@ -160,13 +161,18 @@ fn each_integration_is_one_row_of_its_dot_and_name() {
     assert_eq!(buffer[(column, github)].fg, theme.colors.success);
 }
 
-/// Click the name of integration `name`'s row.
-fn click_row(app: &mut crate::App, name: &str) {
+/// Click the name of integration `name`'s row with `button`.
+fn press_row(app: &mut crate::App, name: &str, button: MouseButton) {
     let buffer = render_buffer(app, 140);
     let row = row_of(&buffer, name);
     let (column, _) = find_cell(&buffer, row, name).unwrap();
-    mouse_at(app, MouseEventKind::Down(MouseButton::Left), (column, row));
-    mouse_at(app, MouseEventKind::Up(MouseButton::Left), (column, row));
+    mouse_at(app, MouseEventKind::Down(button), (column, row));
+    mouse_at(app, MouseEventKind::Up(button), (column, row));
+}
+
+/// Right-click the name of integration `name`'s row: its menu.
+fn click_row(app: &mut crate::App, name: &str) {
+    press_row(app, name, MouseButton::Right);
 }
 
 #[test]
@@ -274,7 +280,25 @@ fn names_start_where_the_other_lists_names_do() {
 }
 
 #[test]
-fn a_click_on_a_row_opens_that_integrations_menu() {
+fn a_click_on_a_row_shows_its_page_and_selects_it() {
+    let mut app = integrations_app();
+    press_row(&mut app, "boxd", MouseButton::Left);
+    assert_eq!(app.integration_page_id(), Some("boxd"));
+    assert!(app.context_menu().is_none());
+    let rows = render_rows(&mut app, 140);
+    assert!(line_with(&rows, "Console URL") > 0, "{rows:#?}");
+    let buffer = render_buffer(&mut app, 140);
+    let row = row_of(&buffer, "boxd");
+    let (column, _) = find_cell(&buffer, row, "boxd").unwrap();
+    assert_ne!(
+        buffer[(column, row)].bg,
+        buffer[(column, row + 1)].bg,
+        "its row is lit as picked"
+    );
+}
+
+#[test]
+fn a_right_click_on_a_row_opens_that_integrations_menu() {
     let mut app = integrations_app();
     click_row(&mut app, "boxd");
     assert!(

@@ -19,6 +19,7 @@ use crate::{
     app::{ChannelWelcome, ProseRow},
     Theme,
 };
+use aura_ui_widgets::zui_look::cell_lines;
 use font::Size;
 use ratatui::{
     buffer::Buffer,
@@ -187,11 +188,11 @@ fn draw_lines(
             ..area
         };
         if index < words_start || line.width() == 0 {
-            buffer.set_line(row.x, y, line, row.width);
+            cell_lines::paragraph(buffer, row, line.clone(), (0, false));
             continue;
         }
         let (width, code) = if measure.is_grid() {
-            buffer.set_line(row.x, y, line, row.width);
+            cell_lines::paragraph(buffer, row, line.clone(), (0, false));
             prose_columns(line, row)
         } else {
             pack_prose(buffer, line, (row, 0), measure)

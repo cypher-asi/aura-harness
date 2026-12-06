@@ -31,7 +31,7 @@ pub(super) fn render(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme
     // What the popups hide, before any of them is drawn over it.
     let under = frame.buffer_mut().clone();
     let mut areas = Vec::new();
-    let home = app.shell_app().is_home();
+    let home = !app.page_in_chat_column();
     let card = home
         .then(|| context_popup::render(frame, chat, app, theme))
         .flatten();

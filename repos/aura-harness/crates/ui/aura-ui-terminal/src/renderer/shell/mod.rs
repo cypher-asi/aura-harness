@@ -61,8 +61,9 @@ pub(super) fn render_shell_screen(
 }
 
 /// The bar of `pane`, covering `area`, titled `title`; returns the
-/// bordered body under the bar and the inside of its border.
-fn titled_panel(
+/// bordered body under the bar and the inside of its border. An
+/// integration's page is titled the same way (`integration_page`).
+pub(super) fn titled_panel(
     frame: &mut Frame,
     (pane, area): (Pane, Rect),
     title: &str,

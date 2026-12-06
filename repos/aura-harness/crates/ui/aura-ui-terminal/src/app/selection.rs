@@ -1,5 +1,7 @@
 //! Mouse text selection over the rendered screen.
 
+mod text_cursor;
+
 use std::collections::BTreeMap;
 
 use ratatui::{
@@ -9,7 +11,7 @@ use ratatui::{
 use unicode_width::UnicodeWidthStr;
 
 use super::{App, Pane};
-use crate::components::select_cell;
+use crate::components::selected_cell_style;
 use crate::Theme;
 
 /// A drag selection inside one panel. Like a terminal selection it runs
@@ -163,13 +165,14 @@ impl Selection {
     }
 
     /// Draw the part of the selection in view in the text-selection
-    /// colors ([`select_cell`]). Cells marked `skip` are left alone: a
-    /// front end paints those (a hosted panel or chat) and draws the
-    /// selection over what it paints.
+    /// colors ([`selected_cell_style`]). Cells marked `skip` are left
+    /// alone: a front end paints those (a hosted panel or chat) and draws
+    /// the selection over what it paints.
     pub fn highlight(&self, buffer: &mut Buffer, theme: &Theme) {
+        let style = selected_cell_style(theme);
         for at in self.cells() {
-            if let Some(cell) = buffer.cell_mut(at).filter(|cell| !cell.skip) {
-                select_cell(cell, theme);
+            if buffer.cell(at).is_some_and(|cell| !cell.skip) {
+                buffer.set_style(Rect::new(at.x, at.y, 1, 1), style);
             }
         }
     }
