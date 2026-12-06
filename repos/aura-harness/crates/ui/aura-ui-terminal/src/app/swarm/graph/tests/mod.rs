@@ -4,10 +4,13 @@
 pub(crate) mod app;
 mod layout;
 mod model;
+mod pan;
 mod pipeline;
+mod text;
 
 use super::super::tree::tests::{by_code, channel};
 use super::super::tree::{AgentLive, SwarmTree, TreeSources};
+use super::layout::GraphLayout;
 use super::model::{GraphSources, Place, RunnerSource, SwarmGraph};
 use super::pipeline::PipelineSources;
 use crate::events::{AgentSummary, ChannelSummary, InstancePlace, InstanceState, MergeQueueView};
@@ -108,4 +111,10 @@ pub(super) fn piped(
             branch_of: &branch_of,
         }),
     })
+}
+
+/// `graph` laid out for a panel `width` columns wide, its agents saying
+/// nothing of what they do.
+pub(super) fn laid(graph: &SwarmGraph, width: u16) -> GraphLayout {
+    GraphLayout::new(graph, &super::text::measure(graph, &|_| None), width)
 }

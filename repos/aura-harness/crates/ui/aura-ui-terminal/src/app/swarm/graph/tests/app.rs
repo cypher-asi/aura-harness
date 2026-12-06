@@ -1,5 +1,5 @@
 //! The graph in the app: the strip switches to it and back, the choice
-//! is kept with the selection, the wheel pans it, its slots open chats,
+//! is kept with the selection, its slots open chats,
 //! entries, the runner's panel and the repo's page, and it follows the
 //! channel as it changes.
 
@@ -9,7 +9,6 @@ use crate::app::swarm::tree::tests::channel;
 use crate::app::{App, ChatTab, LastSelection, SwarmView};
 use crate::events::{ChannelCommand, MergeQueueView, MergeStateView, UiCommand};
 use crate::host::{PlacementState, PlacementView};
-use crossterm::event::{KeyModifiers, MouseEventKind};
 use ratatui::backend::TestBackend;
 use ratatui::layout::Rect;
 use ratatui::Terminal;
@@ -40,7 +39,7 @@ pub(crate) fn placed_app() -> App {
     app
 }
 
-fn draw_sized(app: &mut App, (width, height): (u16, u16)) {
+pub(super) fn draw_sized(app: &mut App, (width, height): (u16, u16)) {
     let theme = crate::Theme::cyber();
     let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
     terminal
@@ -57,7 +56,7 @@ fn chip(app: &App, view: SwarmView) -> Rect {
 }
 
 /// Where the slot of node `id` was drawn.
-fn slot_of(app: &App, id: &str) -> Rect {
+pub(super) fn slot_of(app: &App, id: &str) -> Rect {
     let node = app.swarm.tree.nodes.iter().position(|n| n.id == id);
     let graph = &app.swarm.graph;
     (graph.drawn.iter())
@@ -100,63 +99,6 @@ fn the_view_is_kept_with_the_selection() {
 }
 
 #[test]
-fn the_wheel_pans_the_graph_and_stops_at_its_edges() {
-    let mut app = placed_app();
-    app.set_swarm_view(SwarmView::Graph);
-    draw_sized(&mut app, (90, 18));
-    let graph = &app.swarm.graph;
-    let area = graph.viewport.view().expect("drawn").area;
-    let (width, height) = graph.layout().size;
-    let most = (
-        width.saturating_sub(area.width),
-        height.saturating_sub(area.height),
-    );
-    assert!(
-        most.1 > 0,
-        "taller than the panel: {height} in {}",
-        area.height
-    );
-    for _ in 0..50 {
-        app.wheel_swarm(MouseEventKind::ScrollDown, KeyModifiers::NONE);
-        app.wheel_swarm(MouseEventKind::ScrollDown, KeyModifiers::SHIFT);
-    }
-    let pan = app.swarm.graph.viewport.pan();
-    assert_eq!(
-        pan,
-        (f32::from(most.0), f32::from(most.1)),
-        "at the far edges"
-    );
-    app.scroll_up(1000);
-    app.wheel_swarm(MouseEventKind::ScrollLeft, KeyModifiers::NONE);
-    for _ in 0..50 {
-        app.wheel_swarm(MouseEventKind::ScrollUp, KeyModifiers::SHIFT);
-    }
-    assert_eq!(
-        app.swarm.graph.viewport.pan(),
-        (0.0, 0.0),
-        "back at the top left"
-    );
-}
-
-#[test]
-fn a_drag_on_the_canvas_pans_it() {
-    let mut app = placed_app();
-    app.set_swarm_view(SwarmView::Graph);
-    draw_sized(&mut app, (90, 18));
-    let area = app.swarm.graph.viewport.view().expect("drawn").area;
-    let (x, y) = (area.x..area.right())
-        .rev()
-        .flat_map(|x| (area.y + 6..area.bottom()).rev().map(move |y| (x, y)))
-        .find(|&(x, y)| app.swarm_slot_at(x, y).is_none())
-        .expect("a cell off every slot");
-    assert!(app.click_swarm(x, y), "the canvas takes the press");
-    assert!(app.drag_swarm(x, y - 3));
-    assert!(app.swarm.graph.viewport.pan().1 > 0.0);
-    assert!(app.release_swarm());
-    assert!(!app.drag_swarm(x, y - 6), "the drag ended");
-}
-
-#[test]
 fn a_click_on_a_members_slot_opens_its_chat() {
     let mut app = placed_app();
     let (tx, _rx) = tokio::sync::mpsc::channel(64);
@@ -191,7 +133,7 @@ fn a_member_starting_work_shows_on_its_slot_at_the_next_draw() {
 
 /// The placed app on the graph, its queue landing `r1`'s `q1` on `main`
 /// of `o/r`, drawn on a screen tall enough for the whole pipeline.
-fn pipeline_app() -> App {
+pub(super) fn pipeline_app() -> App {
     let mut app = placed_app();
     let entry = crate::app::swarm::tree::tests::entry;
     app.process_command(UiCommand::Channel(ChannelCommand::SetMergeQueue {

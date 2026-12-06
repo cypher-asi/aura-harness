@@ -24,10 +24,12 @@
 //! | `POST /v1/queue/log` | hub | part of a run's whole log, from a byte on |
 //! | `POST /v1/queue/release` | hub | stop landing, give the lease up and drop the kept spec |
 //! | `POST /v1/queue/restart` | hub | replace a stuck runner with a fresh one, keeping its lease |
+//! | `GET /v1/builds/:build/packed` | hub, a machine with the build's capability | a cached cloud build, gzipped ([`builds`]) |
 //!
 //! Every route sits behind the cloud-node token check
 //! ([`crate::cloud_node::CloudNode::authorize`]) and answers `404` on a
-//! node that is not a cloud node.
+//! node that is not a cloud node. A packed build also opens with its own
+//! capability ([`builds::opens_build`]).
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -58,6 +60,7 @@ use tokio::sync::mpsc;
 use crate::cloud_node::CloudNode;
 use crate::gateway::RouterState;
 
+mod builds;
 mod keepalive;
 mod mesh;
 mod patch;
@@ -71,6 +74,9 @@ mod sync;
 mod tests;
 mod watch;
 
+pub(in crate::gateway) use builds::{
+    builds_packed_handler, opens_build, publish_builds, BuildCacheSlot,
+};
 pub(in crate::gateway) use keepalive::keep_awake;
 pub(in crate::gateway) use mesh::{mesh_mail_handler, mesh_ws_handler};
 pub(in crate::gateway) use patch::workspace_patch_handler;
