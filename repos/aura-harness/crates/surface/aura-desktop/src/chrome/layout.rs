@@ -6,7 +6,7 @@ use super::{Band, BarLayout, Boxed, Divider, Hit, Info, Layout, Model, PLAN, SID
 use crate::geom::{Point, Rectangle, Size};
 use crate::grid;
 use crate::tab_bar::unit;
-use aura_ui_terminal::{Pane, PaneChrome, SideScope, TitleStyle};
+use aura_ui_terminal::{BarEnd, Pane, PaneChrome, SideScope, TitleStyle};
 use ratatui::layout::Rect;
 use unicode_width::UnicodeWidthStr;
 
@@ -134,7 +134,9 @@ impl Layout {
         if bar.scope.is_some_and(|(scope, _)| scope.contains(at)) {
             return Some(Hit::Scope(bar.pane));
         }
-        if bar.plan.is_some_and(|plan| plan.contains(at)) {
+        // A PLAN box held back is not there to press.
+        let plan = bar.plan.filter(|_| bar.end != BarEnd::Hidden);
+        if plan.is_some_and(|plan| plan.contains(at)) {
             return Some(Hit::Plan(bar.pane));
         }
         Some(bar.tabs.hit(at).map_or(Hit::Bar(bar.pane), Hit::Tab))
@@ -315,7 +317,9 @@ fn info(model: &Model, pane: &PaneChrome, row: &Row, rect: Rectangle, after: f32
 }
 
 /// The boxes of one bar, packed from the left; short labels when the
-/// long ones don't fit, and boxes that still don't fit left out.
+/// long ones don't fit, and boxes that still don't fit left out. The
+/// bar's end goes where it will stay however it shows ([`BarEnd`]), so
+/// once it fades in nothing on it moves.
 pub(super) fn bar_layout(model: &Model, pane: &PaneChrome) -> BarLayout {
     let rect = bar_rect(model, pane.bar);
     let mut row = row(model, rect);
@@ -339,5 +343,6 @@ pub(super) fn bar_layout(model: &Model, pane: &PaneChrome) -> BarLayout {
         expand,
         scope,
         plan,
+        end: pane.end,
     }
 }

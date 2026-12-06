@@ -63,6 +63,8 @@ struct TodoArg {
     content: Option<String>,
     #[serde(default)]
     status: Option<TodoStatus>,
+    #[serde(default)]
+    phase: Option<String>,
 }
 
 fn todo_args(args: &serde_json::Value) -> Result<Vec<TodoArg>, ToolError> {
@@ -180,11 +182,13 @@ fn planned_todo(todo: TodoArg, previous: Option<&PlanFile>) -> Result<PlanTodo, 
         .status
         .unwrap_or_else(|| existing.map_or(TodoStatus::Pending, |t| t.status));
     let assignee = existing.and_then(|t| t.assignee.clone());
+    let phase = (todo.phase.map(|phase| phase.trim().to_string())).filter(|p| !p.is_empty());
     Ok(PlanTodo {
         id: todo.id,
         content,
         status,
         assignee,
+        phase,
     })
 }
 
@@ -265,7 +269,13 @@ fn create_plan_input_schema() -> serde_json::Value {
                     "type": "object",
                     "properties": {
                         "id": { "type": "string", "description": "Short stable id, e.g. `add-parser`" },
-                        "content": { "type": "string", "description": "What to do" }
+                        "content": { "type": "string", "description": "What to do" },
+                        "phase": {
+                            "type": "string",
+                            "description": "The phase or group this step belongs to, such as \
+                                            `Phase 2: Storage`. Steps of one phase share it. \
+                                            Leave it out when the plan has no phases"
+                        }
                     },
                     "required": ["id", "content"]
                 }

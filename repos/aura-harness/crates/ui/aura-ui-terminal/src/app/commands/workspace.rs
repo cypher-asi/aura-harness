@@ -68,5 +68,6 @@ impl App {
         }
         self.task_list.set_current_plan(plan.as_ref());
         self.account.active_plan = plan;
+        self.note_plan();
     }
 }

@@ -2,6 +2,7 @@
 //! pulse and HOST's computer as icon tabs, then the `*` and `⤢` buttons.
 
 use super::*;
+use crate::Theme;
 
 /// Where the side panel's bar `width` columns wide puts its buttons,
 /// PROCESSES' and HOST's icons among them.
