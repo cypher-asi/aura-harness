@@ -7,6 +7,10 @@
 //! a node or an edge builds it again ([`Index::new`] is linear). While a
 //! node is dragged, [`Index::move_node`] moves just it and re-routes just
 //! its edges, so they follow it live at the cost of what it touches.
+//!
+//! Tests measure that cost by the bucket entries the index reads or
+//! writes (`work`, compiled into tests only), which a loaded machine does
+//! not change, rather than by the clock.
 
 use super::graph::Graph;
 use super::route::{route, Route};
@@ -17,6 +21,28 @@ use std::collections::{BTreeSet, HashMap};
 const BUCKET_W: u16 = 32;
 /// A bucket's height, in canvas cells.
 const BUCKET_H: u16 = 16;
+
+#[cfg(test)]
+thread_local! {
+    /// The bucket entries this thread's indexes have read or written.
+    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Count `entries` bucket entries read or written, for tests.
+#[cfg(test)]
+fn touched(entries: usize) {
+    WORK.with(|work| work.set(work.get().saturating_add(entries)));
+}
+
+#[cfg(not(test))]
+const fn touched(_entries: usize) {}
+
+/// The bucket entries this thread's indexes have read or written so
+/// far: what tests measure an operation's cost by.
+#[cfg(test)]
+pub(crate) fn work() -> usize {
+    WORK.with(std::cell::Cell::get)
+}
 
 /// What a canvas cell holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,6 +97,7 @@ impl Index {
         };
         for (i, rect) in rects.iter().enumerate() {
             for bucket in buckets(*rect) {
+                touched(1);
                 index.nodes.entry(bucket).or_default().push(i);
             }
         }
@@ -109,10 +136,12 @@ impl Index {
         }
         for bucket in buckets(old) {
             if let Some(list) = self.nodes.get_mut(&bucket) {
+                touched(list.len());
                 list.retain(|&i| i != node);
             }
         }
         for bucket in buckets(rect) {
+            touched(1);
             self.nodes.entry(bucket).or_default().push(node);
         }
         self.rects[node] = rect;
@@ -135,6 +164,7 @@ impl Index {
             .cells()
             .flat_map(|cell| buckets(CanvasRect::node(cell).at_cell()))
         {
+            touched(1);
             let list = self.edges.entry(bucket).or_default();
             if list.last() != Some(&edge) {
                 list.push(edge);
@@ -142,6 +172,7 @@ impl Index {
         }
         for node in [from, to] {
             let list = &mut self.node_edges[node];
+            touched(list.len());
             if !list.contains(&edge) {
                 list.push(edge);
             }
@@ -160,6 +191,7 @@ impl Index {
             .collect();
         for bucket in cells {
             if let Some(list) = self.edges.get_mut(&bucket) {
+                touched(list.len());
                 list.retain(|&i| i != edge);
             }
         }
@@ -207,6 +239,7 @@ impl Index {
     pub fn nodes_in(&self, area: CanvasRect) -> Vec<usize> {
         let found: BTreeSet<usize> = buckets(area)
             .filter_map(|bucket| self.nodes.get(&bucket))
+            .inspect(|list| touched(list.len()))
             .flatten()
             .copied()
             .filter(|&i| self.rects[i].overlaps(&area))
@@ -219,6 +252,7 @@ impl Index {
     pub fn edges_in(&self, area: CanvasRect) -> Vec<usize> {
         let found: BTreeSet<usize> = buckets(area)
             .filter_map(|bucket| self.edges.get(&bucket))
+            .inspect(|list| touched(list.len()))
             .flatten()
             .copied()
             .filter(|&i| self.routes[i].cells().any(|cell| area.contains(cell)))

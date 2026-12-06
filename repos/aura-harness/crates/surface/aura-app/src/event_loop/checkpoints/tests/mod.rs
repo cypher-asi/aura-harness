@@ -8,6 +8,8 @@ use super::restore::note_of;
 use aura_core_types::AgentId;
 use aura_exec_tools::git_tool::checkpoint::{FailKind, Failed, Restore, RestoreState, Saved};
 
+mod archive;
+
 const MIN: u64 = 60_000;
 
 fn failed(kind: FailKind, read: bool) -> Failed {

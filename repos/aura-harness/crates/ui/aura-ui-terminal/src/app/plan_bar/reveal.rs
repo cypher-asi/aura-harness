@@ -14,6 +14,12 @@
 //! While a front end's tests hold the waits (`App::hold_loading_waits`)
 //! the end shows at once when the plan comes, with no fade, and the wait
 //! never gives up, so frames drawn on a made-up clock stay alike.
+//!
+//! Its times are the frame clock's: the wait starts and the end is
+//! revealed at the input's time (`App::input_now`), gives up as of the
+//! next frame's (`App::next_frame_time`) and is drawn as of the frame's
+//! own (`App::frame_now`). A test that holds that clock sees no time pass
+//! but what it moves the clock by.
 
 use super::super::run_log::FADE_IN;
 use super::super::App;
@@ -90,7 +96,8 @@ impl App {
     /// Hold the chat bar's end back until the plan of the agent just put
     /// on screen comes.
     pub(in crate::app) fn wait_for_plan(&mut self) {
-        self.plan_bar.reveal.wait(Instant::now());
+        let now = self.input_now();
+        self.plan_bar.reveal.wait(now);
     }
 
     /// The plan of the agent on screen came, or changed: show the bar's
@@ -99,7 +106,8 @@ impl App {
     pub(in crate::app) fn note_plan(&mut self) {
         let has_plan = self.header_plan().is_some();
         let held = self.switching.waits_held;
-        if self.plan_bar.reveal.note(Instant::now(), has_plan, held) {
+        let now = self.input_now();
+        if self.plan_bar.reveal.note(now, has_plan, held) {
             self.ticks.redraw = true;
         }
     }
@@ -109,7 +117,8 @@ impl App {
     pub(in crate::app) fn reveal_plan_end(&mut self) {
         let has_plan = self.header_plan().is_some();
         let held = self.switching.waits_held;
-        self.plan_bar.reveal.reveal(Instant::now(), has_plan, held);
+        let now = self.input_now();
+        self.plan_bar.reveal.reveal(now, has_plan, held);
         self.ticks.redraw = true;
     }
 
@@ -117,7 +126,8 @@ impl App {
     /// [`PLAN_WAIT_LIMIT`]. Returns whether it was shown, which the
     /// screen draws.
     pub(in crate::app) fn take_plan_wait_due(&mut self) -> bool {
-        let due = (self.plan_bar.reveal).wait_over(Instant::now(), self.switching.waits_held);
+        let now = self.next_frame_time();
+        let due = (self.plan_bar.reveal).wait_over(now, self.switching.waits_held);
         if due {
             self.reveal_plan_end();
         }
@@ -131,7 +141,7 @@ impl App {
         if self.no_agent_on_screen() {
             return BarEnd::Shown;
         }
-        self.plan_bar.reveal.end_at(Instant::now())
+        self.plan_bar.reveal.end_at(self.frame_now())
     }
 
     /// Whether the chat bar's end is fading in, which takes a frame each

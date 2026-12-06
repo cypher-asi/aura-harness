@@ -228,6 +228,9 @@ fn scroll_requests_move_the_chat() {
 #[test]
 fn the_anchor_says_how_far_into_its_block_the_top_is_and_a_jump_lights_its_block() {
     let mut app = App::new();
+    // On a held clock: the jump lands at the last frame's time, and the
+    // next frame draws its flash however long the machine takes.
+    app.hold_frame_time();
     for i in 0..60 {
         let text = format!("reply {i}\n\nwith a second paragraph\n\nand a third");
         app.add_message(Message::new(MessageRole::Assistant, &text));

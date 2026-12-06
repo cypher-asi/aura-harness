@@ -118,6 +118,12 @@ ignored files are never checkpointed and a planted fake key is flagged;
 `refs/aura/wip/...` refs are removed; (7) an archived member's worktree
 can be restored with `recover_work` within the 7-day window.
 
+## Archiving members on old cloud machines
+
+After restarting the hub on a build that supports old-node checkpoints, retry `manage_members` with `action: archive`. A previous `checkpoint_failed` is a record of the last attempt, not a veto: archive checks the workspace again. If the machine's installed Aura does not recognize `node checkpoint`, the hub runs a compatible cloud build beside it. There is no per-machine update or node restart. A successful checkpoint clears the failure and lets the archive proceed without `accept_loss`, including when the remote checkpoint holds work not yet shipped.
+
+If the hub cannot supply that build, or the provider reports `VM not found`, the reply explains why Aura could not read the workspace. A merged branch does not prove that the machine held no later edits, so the archive is still refused by default.
+
 ## How it was before
 
 Only `cloud_replace` looked for unsaved work (`CloudHub::unsaved_work`,

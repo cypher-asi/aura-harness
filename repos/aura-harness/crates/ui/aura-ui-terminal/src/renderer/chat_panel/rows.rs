@@ -240,7 +240,7 @@ fn layout_rows(
     tail: &LiveTail,
 ) -> RowLayout {
     let jump = app.pending_chat_jump();
-    let lit = app.chat_flash().map(|flash| flash.block);
+    let lit = app.chat_flash_at(app.frame_now()).map(|flash| flash.block);
     let (reflowed, gap) = update_cache(app, padded, (measure, spinner), theme);
     let (_, cache, _) = app.chat_line_cache();
     let jump = jump.and_then(|key| cache.row_of(key, gap).map(|(row, _)| (key, row)));

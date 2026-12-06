@@ -234,6 +234,9 @@ fn the_terminal_draws_the_docs_vectors_as_half_blocks() {
 #[test]
 fn a_header_due_to_change_draws_the_screen_again_once() {
     let (mut app, _) = answered_channel_chat();
+    // On a held clock: nothing else falls due between the ticks (the
+    // bar's wait for a plan never sent), however long the machine takes.
+    app.hold_frame_time();
     render_rows(&mut app, 120);
     // Today's times take their date at midnight.
     let due = app.chat.time_due.expect("a header on screen that changes");
