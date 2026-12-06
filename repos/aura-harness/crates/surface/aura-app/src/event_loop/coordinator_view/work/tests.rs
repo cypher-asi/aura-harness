@@ -189,9 +189,13 @@ async fn recovers_into_another_member(
     assert!(ok, "{said}");
     assert_eq!(listing["checkpoints"][0]["sha"], sha, "{said}");
     assert_eq!(listing["checkpoints"][0]["uncommitted_files"], 1, "{said}");
+    assert_eq!(listing["kept_machines"], json!([]), "no cloud: {said}");
 
     let (ok, _, said) = recover(json!({"member": member.to_hex(), "pick": "ffffffff"})).await;
-    assert!(!ok && said.contains("no checkpoint ffffffff"), "{said}");
+    assert!(
+        !ok && said.contains("no checkpoint or kept machine ffffffff"),
+        "{said}"
+    );
 
     let pick = json!({"member": member.to_hex(), "pick": &sha[..10], "into": other.to_hex()});
     let (ok, recovered, said) = recover(pick).await;
@@ -205,5 +209,122 @@ async fn recovers_into_another_member(
         newest.first().map(|l| l.sha.as_str()),
         recovered["recovered"].as_str(),
         "the pick is the other member's newest checkpoint"
+    );
+}
+
+/// `member`'s machine of `install`, kept for recovery and hibernated.
+fn kept_info(member: AgentId, install: &str) -> aura_engine_cloud::MachineInfo {
+    use aura_engine_cloud::names::{
+        LABEL_AGENT, LABEL_INSTALL, LABEL_KEPT_FROM, LABEL_KEPT_UNTIL, LABEL_ROLE, ROLE_KEPT,
+    };
+    use aura_engine_cloud::{MachineInfo, MachineStatus};
+    let labels = [
+        (LABEL_INSTALL, install),
+        (LABEL_ROLE, ROLE_KEPT),
+        (LABEL_AGENT, &member.to_hex()),
+        (LABEL_KEPT_FROM, "aura-rev1-abcd"),
+        (LABEL_KEPT_UNTIL, "4102444800"),
+    ];
+    MachineInfo {
+        id: "m-kept".into(),
+        name: "aura-rev1-abcd-kept-1".into(),
+        status: MachineStatus::Hibernated,
+        region: String::new(),
+        vcpu: 2,
+        memory_bytes: 0,
+        disk_bytes: 0,
+        domain: String::new(),
+        public_ip: String::new(),
+        ssh_port: 0,
+        isolated: false,
+        labels: labels
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect(),
+        source: None,
+        created_ms: 0,
+        boot_ms: 0,
+        last_connected_ms: 0,
+    }
+}
+
+/// A cloud hub on fake boxd holding `member`'s machine kept for
+/// recovery, whose `aura node checkpoint` answers with `saved`.
+fn kept_machine_of(
+    member: AgentId,
+    saved: &aura_exec_tools::git_tool::checkpoint::Saved,
+    dir: &Path,
+) -> (
+    Arc<aura_engine_cloud::hub::CloudHub>,
+    aura_engine_cloud::FakeProvider,
+) {
+    use aura_engine_cloud::{ExecOutput, FakeProvider};
+    use aura_exec_tools::git_tool::checkpoint::Report;
+    let store: Arc<dyn aura_store_db::Store> =
+        Arc::new(aura_store_db::RocksStore::open(dir.join("db"), false).unwrap());
+    let fake = FakeProvider::new();
+    let cloud = aura_engine_cloud::hub::CloudHub::new(
+        aura_config::CloudConfig::defaults(),
+        store,
+        dir.join("cloud"),
+        Arc::new(fake.clone()),
+        aura_engine_cloud::snapshots::AuraBinary::Installed,
+    )
+    .unwrap();
+    let install = cloud.fleet().settings().install.clone();
+    fake.insert_machine(kept_info(member, &install));
+    let line = Report::Saved(saved.clone()).line();
+    fake.on_exec(Arc::new(move |_, _, _| ExecOutput {
+        exit_code: 0,
+        stdout: line.as_bytes().to_vec(),
+        stderr: Vec::new(),
+    }));
+    (cloud, fake)
+}
+
+#[tokio::test]
+async fn recover_work_lists_a_kept_machine_and_saves_its_work_into_a_member() {
+    if !has_git() {
+        return;
+    }
+    let fixture = fixture("unused");
+    let root = tempfile::tempdir().unwrap();
+    let (repo, _origin) = project_with_origin(root.path());
+    let (project_id, _) = open_project(&fixture.hub, &repo);
+    let site = create_channel(&fixture.hub, channel("site", Some(project_id)))
+        .await
+        .unwrap();
+    let hub = &fixture.hub;
+    let member = add_agent(hub, site.coordinator, "reviewer")
+        .unwrap()
+        .agent_id();
+    let saved = aura_exec_tools::git_tool::checkpoint::Saved {
+        sha: "c".repeat(40),
+        branch: "aura/rev1-task".into(),
+        ..Default::default()
+    };
+    let (cloud, fake) = kept_machine_of(member, &saved, root.path());
+    checkpoints::attach_cloud(hub, &cloud);
+    let recover = |args: Value| call(hub, WorkKind::RecoverWork, site.coordinator, args);
+
+    let (ok, listing, said) = recover(json!({"member": member.to_hex()})).await;
+    assert!(ok, "{said}");
+    let kept = &listing["kept_machines"][0];
+    assert_eq!(kept["name"], "aura-rev1-abcd-kept-1", "{said}");
+    assert_eq!(kept["was"], "aura-rev1-abcd");
+    assert_eq!(kept["kept_until_ms"], 4_102_444_800_000_u64);
+
+    let pick = json!({"member": member.to_hex(), "pick": "aura-rev1-abcd-kept-1"});
+    let (ok, recovered, said) = recover(pick).await;
+    assert!(ok, "{said}");
+    assert_eq!(recovered["recovered"], saved.sha.as_str());
+    let calls = fake.calls();
+    assert!(
+        calls.contains(&"Wake(aura-rev1-abcd-kept-1)".to_string()),
+        "{calls:?}"
+    );
+    assert!(
+        calls.contains(&"Hibernate(aura-rev1-abcd-kept-1)".to_string()),
+        "{calls:?}"
     );
 }

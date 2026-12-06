@@ -18,6 +18,7 @@
 
 use super::*;
 use crate::event_loop::inbox;
+use aura_engine_cloud::fleet::MachineEnd;
 use std::collections::HashMap;
 
 /// What a cancelled start's console and logs say.
@@ -249,7 +250,7 @@ impl LettingGo {
             Err(err) => {
                 info!(%agent, error = %err, "Recalling a cancelled start failed; moving it without a copy");
                 self.hub
-                    .recall_anyway(agent, CANCELLED, &boot)
+                    .recall_anyway(agent, CANCELLED, MachineEnd::Destroy, &boot)
                     .await
                     .map(|_| ())
             }

@@ -19,6 +19,14 @@ pub const LABEL_OWNER: &str = "aura.owner";
 pub const LABEL_ROLE: &str = "aura.role";
 /// [`LABEL_ROLE`] of agent machines.
 pub const ROLE_AGENT: &str = "agent";
+/// [`LABEL_ROLE`] of a member's machine kept for recovery after its
+/// agent left it: no orphan sweep or claim takes it.
+pub const ROLE_KEPT: &str = "kept";
+/// Label of a kept machine: until when, Unix seconds (boxd deletes it
+/// then).
+pub const LABEL_KEPT_UNTIL: &str = "aura.kept-until";
+/// Label of a kept machine: the name it had while in use.
+pub const LABEL_KEPT_FROM: &str = "aura.kept-from";
 /// [`LABEL_ROLE`] of snapshot builders.
 pub const ROLE_BUILDER: &str = "builder";
 
@@ -267,6 +275,17 @@ pub fn machine_name(code: Option<&str>, agent_id: &AgentId) -> String {
     label(&["aura", &code, short])
 }
 
+/// The name machine `name` is kept under from `now_ms` on, leaving
+/// `name` free for a new machine of its agent:
+/// `<name>-kept-<hex seconds>`, `name` cut so it stays a DNS label.
+#[must_use]
+pub fn kept_name(name: &str, now_ms: u64) -> String {
+    let suffix = format!("kept-{:x}", now_ms / 1000);
+    let room = MAX_LABEL.saturating_sub(suffix.len() + 1);
+    let base: String = name.chars().take(room).collect();
+    format!("{}-{suffix}", base.trim_end_matches('-'))
+}
+
 /// Name of a snapshot builder machine.
 #[must_use]
 pub fn builder_name(snapshot: &str, nonce: &str) -> String {
@@ -312,6 +331,19 @@ mod tests {
         let name = machine_name(Some(&long), &id);
         assert!(name.len() <= 63, "{name}");
         assert!(!name.ends_with('-'));
+    }
+
+    #[test]
+    fn a_kept_machine_frees_its_name_and_stays_a_dns_label() {
+        assert_eq!(
+            kept_name("aura-re36-3f3f", 0x10_000 * 1000),
+            "aura-re36-3f3f-kept-10000"
+        );
+        let long = format!("{}-", "x".repeat(70));
+        let kept = kept_name(&long, 1_700_000_000_000);
+        assert!(kept.len() <= 63, "{kept}");
+        assert!(kept.ends_with("-kept-6553f100"), "{kept}");
+        assert!(!kept.contains("--"), "{kept}");
     }
 
     #[test]

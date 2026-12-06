@@ -17,6 +17,10 @@ const ANYWHERE: &[&str] = &[
     "set_span(",
     "cell_mut(",
     "set_symbol(",
+    // Restyling a buffer's cells, which `zui_look::cell_lines::ground` does.
+    "buffer.set_style(",
+    "buf.set_style(",
+    "buffer_mut().set_style(",
 ];
 
 /// Every `.rs` file under `dir` of `root` that is not a test, by its path

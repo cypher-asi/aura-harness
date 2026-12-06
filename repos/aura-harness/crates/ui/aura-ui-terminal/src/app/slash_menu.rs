@@ -33,6 +33,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     command("help", "Show help"),
     command("home", "Bring the Home app to the front"),
     command("profile", "Show your profile: account, plans and activity"),
+    command("dev", "Show the Dev app: the release feed of what shipped"),
     SlashCommand {
         name: "settings",
         args: "[area]",

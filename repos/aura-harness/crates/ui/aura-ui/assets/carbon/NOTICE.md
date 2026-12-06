@@ -22,7 +22,8 @@ strings in `src/icon/carbon.rs`:
 `chevron--right`, `chevron--down`, `laptop`, `pause`, `play`,
 `trash-can`, `checkmark`, `activity`, `arrow--up-right`, `branch`,
 `flash`, `in-progress`, `checkmark--outline`, `misuse--outline`,
-`pending`, `circle-dash`, `dot-mark`, `caret--right` and `arrow--left`.
+`pending`, `circle-dash`, `dot-mark`, `caret--right`, `arrow--left` and
+`code`.
 
 ## Changes (Apache-2.0 section 4(b))
 
@@ -31,8 +32,9 @@ icon's path data, with runs of whitespace collapsed to one space, and
 nothing else: the `<svg>` wrapper and its attributes are dropped, and a
 `<circle>` becomes path data drawing the same circle as two arcs. A
 `translate` of a hundredth of a unit or less on a path (`laptop` has one
-of .005) is dropped, as it moves nothing at the sizes drawn. The
-path data itself is unchanged. The `logo--*` icons, which show other
+of .005) is dropped, as it moves nothing at the sizes drawn. A
+polygon path under a `rotate` (`code`'s slash) is kept as its points
+turned by it, to three decimals. Other path data is unchanged. The `logo--*` icons, which show other
 companies' trademarks, are not used.
 
 To update, change `VERSION` or the list in the script and run
