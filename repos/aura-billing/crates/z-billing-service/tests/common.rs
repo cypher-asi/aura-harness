@@ -19,7 +19,7 @@ pub struct TestHarness {
     /// The backing store for direct setup and assertions.
     pub store: Arc<RocksStore>,
     /// Temporary directory for the database (kept alive for test duration).
-    pub _temp_dir: TempDir,
+    pub temp_dir: TempDir,
     /// A test user ID for authenticated requests.
     pub test_user_id: UserId,
     /// The service API key for service-to-service requests.
@@ -30,6 +30,11 @@ pub struct TestHarness {
 
 impl TestHarness {
     /// Create a new test harness with a fresh database.
+    ///
+    /// # Panics
+    ///
+    /// When the temporary directory, the store or the test server can't
+    /// be created.
     #[must_use]
     pub fn new() -> Self {
         let temp_dir = TempDir::new().expect("Failed to create temp directory");
@@ -73,7 +78,7 @@ impl TestHarness {
         Self {
             server,
             store,
-            _temp_dir: temp_dir,
+            temp_dir,
             test_user_id,
             service_api_key,
             admin_api_key,

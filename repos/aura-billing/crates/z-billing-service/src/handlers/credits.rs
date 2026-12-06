@@ -533,7 +533,7 @@ pub async fn signup_grant(
     let mut updated = state.store.get_account(&user_id)?.unwrap_or(account);
     updated.signup_grant_at = Some(chrono::Utc::now());
     updated.is_zero_pro = body.is_zero_pro;
-    updated.referred_by = body.referred_by.clone();
+    updated.referred_by.clone_from(&body.referred_by);
     updated.updated_at = chrono::Utc::now();
     state.store.put_account(&updated)?;
 
@@ -571,18 +571,17 @@ pub async fn signup_grant(
 fn daily_grant_amount(plan: &z_billing_core::Plan) -> i64 {
     let normalized = plan.normalized();
     let env_key = match normalized {
-        z_billing_core::Plan::Mortal => "DAILY_GRANT_MORTAL",
         z_billing_core::Plan::Pro => "DAILY_GRANT_PRO",
         z_billing_core::Plan::Crusader => "DAILY_GRANT_CRUSADER",
         z_billing_core::Plan::Sage => "DAILY_GRANT_SAGE",
+        // Mortal, and anything `normalized()` leaves unmapped.
         _ => "DAILY_GRANT_MORTAL",
     };
     let default = match normalized {
-        z_billing_core::Plan::Mortal => 50,    // $0.50
         z_billing_core::Plan::Pro => 100,      // $1.00
         z_billing_core::Plan::Crusader => 200, // $2.00
         z_billing_core::Plan::Sage => 400,     // $4.00
-        _ => 50,
+        _ => 50,                               // Mortal: $0.50
     };
     std::env::var(env_key)
         .ok()
@@ -832,6 +831,10 @@ pub struct ReferralGrantRequest {
 /// Both parties receive a flat 5,000 credits ($50) regardless of tier.
 ///
 /// Requires service-to-service auth via `X-API-Key` header.
+#[allow(
+    clippy::similar_names,
+    reason = "inviter and invitee are the referral's own names"
+)]
 pub async fn referral_grant(
     State(state): State<Arc<AppState>>,
     _auth: crate::auth::ServiceAuth,

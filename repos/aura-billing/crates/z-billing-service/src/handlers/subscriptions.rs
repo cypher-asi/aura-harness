@@ -204,42 +204,58 @@ pub async fn status(
 /// Request body for zos Zero Pro subscription.
 #[derive(Debug, Deserialize)]
 pub struct ZosSubscribeRequest {
+    /// The cardholder's billing details.
     #[serde(rename = "billingDetails")]
     pub billing_details: ZosBillingDetails,
+    /// The Stripe payment method the frontend's card form created.
     #[serde(rename = "paymentMethodId")]
     pub payment_method_id: String,
 }
 
+/// Billing details sent with a zos subscribe request.
 #[derive(Debug, Deserialize)]
 pub struct ZosBillingDetails {
+    /// The cardholder's email.
     pub email: Option<String>,
+    /// The cardholder's name.
     pub name: Option<String>,
+    /// The billing address, as Stripe takes it.
     pub address: Option<serde_json::Value>,
 }
 
 /// Response for zos subscribe.
 #[derive(Debug, Serialize)]
 pub struct ZosSubscribeResponse {
+    /// The Stripe subscription's ID.
     #[serde(rename = "subscriptionId")]
     pub subscription_id: String,
+    /// The client secret the frontend confirms the first payment with,
+    /// when one is due.
     #[serde(rename = "clientSecret")]
     pub client_secret: Option<String>,
+    /// The Stripe subscription's status.
     pub status: String,
 }
 
 /// Response for zos status.
 #[derive(Debug, Serialize)]
 pub struct ZosStatusResponse {
+    /// The user's subscription, if they have one.
     pub subscription: Option<ZosSubscriptionInfo>,
 }
 
+/// A subscription as the zos frontend shows it.
 #[derive(Debug, Serialize)]
 pub struct ZosSubscriptionInfo {
+    /// Its status, such as `active` or `cancelled`.
     pub status: String,
+    /// The kind of subscription.
     #[serde(rename = "type")]
     pub sub_type: String,
+    /// The Stripe subscription's ID.
     #[serde(rename = "stripeSubscriptionId")]
     pub stripe_subscription_id: String,
+    /// When the current billing period ends, if known.
     #[serde(rename = "currentPeriodEnd")]
     pub current_period_end: Option<String>,
 }
@@ -247,6 +263,7 @@ pub struct ZosSubscriptionInfo {
 /// Response for zos cancel.
 #[derive(Debug, Serialize)]
 pub struct ZosCancelResponse {
+    /// Whether the subscription is set to cancel at the period's end.
     pub cancelled: bool,
 }
 

@@ -1,8 +1,8 @@
-/// Fire-and-forget Mixpanel event tracking.
-///
-/// Sends events to the Mixpanel Track API. Silently returns if the token
-/// is `None` or empty. Errors are logged but never propagated — analytics
-/// must never break webhook processing or billing operations.
+//! Fire-and-forget Mixpanel event tracking.
+//!
+//! Sends events to the Mixpanel Track API. Silently returns if the token
+//! is `None` or empty. Errors are logged but never propagated — analytics
+//! must never break webhook processing or billing operations.
 
 /// Track an event to Mixpanel. Fire-and-forget via `tokio::spawn`.
 pub fn track(token: Option<&str>, event: &str, distinct_id: &str, extra: serde_json::Value) {

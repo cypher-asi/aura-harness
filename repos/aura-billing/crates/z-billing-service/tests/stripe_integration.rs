@@ -262,9 +262,10 @@ async fn test_stripe_webhook_signature_verification() {
 fn compute_test_signature(secret: &str, message: &str) -> String {
     use sha2::{Digest, Sha256};
 
+    const BLOCK_SIZE: usize = 64;
+
     let key = secret.as_bytes();
     let message = message.as_bytes();
-    const BLOCK_SIZE: usize = 64;
 
     let key = if key.len() > BLOCK_SIZE {
         let mut hasher = Sha256::new();
@@ -305,9 +306,7 @@ fn compute_test_signature(secret: &str, message: &str) -> String {
 #[tokio::test]
 #[ignore = "requires Stripe API credentials"]
 async fn test_full_account_creation_with_stripe() {
-    let (server, _temp_dir, user_id, _service_key) = if let Some(h) = create_stripe_test_harness() {
-        h
-    } else {
+    let Some((server, _temp_dir, user_id, _service_key)) = create_stripe_test_harness() else {
         println!("Skipping test - Stripe credentials not found");
         return;
     };
@@ -339,9 +338,7 @@ async fn test_full_account_creation_with_stripe() {
 #[tokio::test]
 #[ignore = "requires Stripe API credentials"]
 async fn test_full_purchase_credits_flow() {
-    let (server, _temp_dir, user_id, _service_key) = if let Some(h) = create_stripe_test_harness() {
-        h
-    } else {
+    let Some((server, _temp_dir, user_id, _service_key)) = create_stripe_test_harness() else {
         println!("Skipping test - Stripe credentials not found");
         return;
     };
@@ -404,10 +401,12 @@ async fn test_full_purchase_credits_flow() {
 /// Run with: cargo test --test `stripe_integration` `test_full_payment_flow` -- --ignored --nocapture
 #[tokio::test]
 #[ignore = "requires Stripe API credentials"]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one scripted payment flow, step by step"
+)]
 async fn test_full_payment_flow() {
-    let (server, _temp_dir, user_id, _service_key) = if let Some(h) = create_stripe_test_harness() {
-        h
-    } else {
+    let Some((server, _temp_dir, user_id, _service_key)) = create_stripe_test_harness() else {
         println!("Skipping test - Stripe credentials not found");
         return;
     };
@@ -555,6 +554,7 @@ async fn test_full_payment_flow() {
 /// Run with: cargo test --test `stripe_integration` `list_recent_sessions` -- --ignored --nocapture
 #[tokio::test]
 #[ignore = "manual test"]
+#[allow(clippy::cast_precision_loss, reason = "prints cents as dollars")]
 async fn list_recent_sessions() {
     let config = StripeTestConfig::load().expect("Stripe credentials not found");
 

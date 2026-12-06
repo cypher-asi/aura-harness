@@ -171,6 +171,10 @@ pub async fn quote_usage(
 }
 
 /// Report a single usage event.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one usage event's checks, charge and side effects, in order"
+)]
 pub async fn report_usage(
     State(state): State<Arc<AppState>>,
     auth: ServiceAuth,

@@ -82,7 +82,7 @@ async fn list_transactions_empty() {
 
     response.assert_status_ok();
     let body: serde_json::Value = response.json();
-    assert!(body["transactions"].as_array().unwrap().is_empty());
+    assert_eq!(body["transactions"], json!([]));
 }
 
 #[tokio::test]

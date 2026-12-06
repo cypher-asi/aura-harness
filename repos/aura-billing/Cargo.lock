@@ -3407,7 +3407,6 @@ dependencies = [
  "axum",
  "axum-test",
  "chrono",
- "futures",
  "hex",
  "hmac",
  "jsonwebtoken",

@@ -8,7 +8,6 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use z_billing_core::{CreditTransaction, Plan, Subscription, SubscriptionStatus};
-use z_billing_store::Store;
 
 use crate::crypto::{constant_time_eq, hmac_sha256_hex};
 use crate::error::ApiError;
@@ -205,7 +204,11 @@ pub async fn lago_webhook(
 
 // Stripe webhook handlers
 
-#[allow(clippy::cast_precision_loss)]
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::too_many_lines,
+    reason = "one checkout event's effects, in order; cents shown as dollars"
+)]
 async fn handle_checkout_completed(
     state: &AppState,
     data: &serde_json::Value,
@@ -470,6 +473,11 @@ fn extract_user_id(data: &serde_json::Value, state: &AppState) -> Option<z_billi
 ///
 /// Updates the z-billing Account to mirror Stripe subscription state.
 /// Handles new subscriptions, plan changes, cancellation pending, and status changes.
+#[allow(
+    clippy::too_many_lines,
+    clippy::similar_names,
+    reason = "one Stripe event's effects, in order; inviter and invitee are the referral's names"
+)]
 async fn handle_subscription_update(
     state: &AppState,
     data: &serde_json::Value,
@@ -485,9 +493,7 @@ async fn handle_subscription_update(
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false);
 
-    let user_id = if let Some(uid) = extract_user_id(data, state) {
-        uid
-    } else {
+    let Some(user_id) = extract_user_id(data, state) else {
         tracing::warn!(subscription_id = %subscription_id, "Subscription update — no user_id in metadata or customer lookup, skipping");
         return Ok(());
     };
@@ -668,9 +674,7 @@ async fn handle_subscription_deleted(
 ) -> Result<(), ApiError> {
     let subscription_id = data.get("id").and_then(|v| v.as_str()).unwrap_or("unknown");
 
-    let user_id = if let Some(uid) = extract_user_id(data, state) {
-        uid
-    } else {
+    let Some(user_id) = extract_user_id(data, state) else {
         tracing::warn!(subscription_id = %subscription_id, "Subscription deleted — no user_id, skipping");
         return Ok(());
     };
@@ -736,21 +740,16 @@ fn prorated_upgrade_credits(
 #[allow(clippy::cast_precision_loss, clippy::too_many_lines)]
 async fn handle_invoice_paid(state: &AppState, data: &serde_json::Value) -> Result<(), ApiError> {
     // Only process subscription invoices
-    let subscription_id = match data.get("subscription").and_then(|v| v.as_str()) {
-        Some(id) => id,
-        None => return Ok(()),
+    let Some(subscription_id) = data.get("subscription").and_then(|v| v.as_str()) else {
+        return Ok(());
     };
 
-    let user_id = if let Some(uid) = extract_user_id(data, state) {
-        uid
-    } else {
+    let Some(user_id) = extract_user_id(data, state) else {
         tracing::warn!(subscription_id = %subscription_id, "invoice.paid — no user_id, skipping credit grant");
         return Ok(());
     };
 
-    let account = if let Some(a) = state.store.get_account(&user_id)? {
-        a
-    } else {
+    let Some(account) = state.store.get_account(&user_id)? else {
         tracing::warn!(user_id = %user_id, "invoice.paid — account not found");
         return Ok(());
     };
@@ -969,11 +968,10 @@ async fn handle_lago_subscription_started(
 
     // Determine plan from plan_code
     let plan = match plan_code {
-        Some("pro" | "plan_pro") => Plan::Pro,
+        // `standard` is the legacy name of Pro.
+        Some("pro" | "plan_pro" | "standard" | "plan_standard") => Plan::Pro,
         Some("crusader" | "plan_crusader") => Plan::Crusader,
         Some("sage" | "plan_sage") => Plan::Sage,
-        // Legacy mappings
-        Some("standard" | "plan_standard") => Plan::Pro,
         Some(code) => {
             tracing::warn!(plan_code = %code, "Unknown plan code, treating as Mortal");
             Plan::Mortal

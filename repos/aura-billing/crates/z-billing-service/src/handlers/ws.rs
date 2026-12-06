@@ -14,11 +14,14 @@ use crate::state::AppState;
 
 const PING_INTERVAL: Duration = Duration::from_secs(30);
 
+/// Query parameters of the balance WebSocket.
 #[derive(Debug, Deserialize)]
 pub struct WsQuery {
+    /// The user's JWT; browsers can't set headers on a WebSocket upgrade.
     pub token: Option<String>,
 }
 
+/// Upgrade to a WebSocket that pushes the user's balance when it changes.
 pub async fn ws_balance(
     State(state): State<Arc<AppState>>,
     Query(query): Query<WsQuery>,
@@ -65,7 +68,6 @@ async fn handle_ws(mut socket: WebSocket, mut rx: broadcast::Receiver<String>, u
             result = socket.recv() => {
                 match result {
                     Some(Ok(Message::Close(_))) | None => break,
-                    Some(Ok(Message::Pong(_))) => {}
                     _ => {}
                 }
             }

@@ -31,7 +31,6 @@ tower-http = { version = "0.5", features = ["cors", "trace", "limit", "timeout"]
 
 # Async runtime
 tokio.workspace = true
-futures.workspace = true
 
 # Serialization
 serde.workspace = true

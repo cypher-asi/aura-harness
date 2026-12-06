@@ -14,7 +14,7 @@ z-billing is the billing service for AURA. It handles credit accounts, usage-bas
 
 ### Prerequisites
 
-- Rust 1.88+
+- Rust 1.91+
 - PostgreSQL 15+
 
 ### Setup

@@ -3,7 +3,7 @@
 //! These tests run against a real running z-billing service instance.
 //! Set the `Z_BILLING_URL` environment variable to the service URL.
 //!
-//! Run with: cargo test --test live_api -- --nocapture --ignored
+//! Run with: `cargo test --test live_api -- --nocapture --ignored`
 
 use reqwest::Client;
 use serde_json::json;
@@ -26,7 +26,7 @@ fn user_auth_header(user_id: &str) -> String {
 // ============================================================================
 
 #[tokio::test]
-#[ignore] // Run with --ignored flag
+#[ignore = "needs a running z-billing service at Z_BILLING_URL"]
 async fn live_health_check() {
     let client = Client::new();
     let base_url = get_base_url();
@@ -63,7 +63,7 @@ async fn live_health_check() {
 // ============================================================================
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs a running z-billing service at Z_BILLING_URL"]
 async fn live_create_and_get_account() {
     let client = Client::new();
     let base_url = get_base_url();
@@ -120,7 +120,7 @@ async fn live_create_and_get_account() {
 // ============================================================================
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs a running z-billing service at Z_BILLING_URL"]
 async fn live_credits_flow() {
     let client = Client::new();
     let base_url = get_base_url();
@@ -194,7 +194,7 @@ async fn live_credits_flow() {
     let body: serde_json::Value = response.json().await.unwrap();
     let transactions = body["transactions"].as_array().unwrap();
     println!("5. Transactions count: {}", transactions.len());
-    assert!(!transactions.is_empty());
+    assert_ne!(transactions.len(), 0);
 
     println!("\n✓ Credits flow test passed!");
 }
@@ -204,7 +204,7 @@ async fn live_credits_flow() {
 // ============================================================================
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs a running z-billing service at Z_BILLING_URL"]
 async fn live_usage_flow() {
     let client = Client::new();
     let base_url = get_base_url();
@@ -326,7 +326,7 @@ async fn live_usage_flow() {
 // ============================================================================
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs a running z-billing service at Z_BILLING_URL"]
 async fn live_batch_usage() {
     let client = Client::new();
     let base_url = get_base_url();
@@ -347,7 +347,7 @@ async fn live_batch_usage() {
         .post(format!("{base_url}/v1/credits/add"))
         .json(&json!({
             "user_id": user_id,
-            "amount_cents": 100000,
+            "amount_cents": 100_000,
             "reason": "Batch test funding"
         }))
         .send()
@@ -418,7 +418,12 @@ async fn live_batch_usage() {
 // ============================================================================
 
 #[tokio::test]
-#[ignore]
+#[ignore = "needs a running z-billing service at Z_BILLING_URL"]
+#[allow(
+    clippy::too_many_lines,
+    clippy::cast_precision_loss,
+    reason = "a scripted end-to-end walk that prints cents as dollars"
+)]
 async fn live_full_e2e_flow() {
     let client = Client::new();
     let base_url = get_base_url();

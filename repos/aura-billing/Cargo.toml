@@ -6,7 +6,7 @@ resolver = "2"
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.88.0"
+rust-version = "1.91.0"
 license = "MIT"
 authors = ["Zero Tech"]
 
@@ -18,7 +18,6 @@ ciborium = "0.2"
 
 # Async runtime
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "fs"] }
-futures = "0.3"
 async-trait = "0.1"
 
 # HTTP client
