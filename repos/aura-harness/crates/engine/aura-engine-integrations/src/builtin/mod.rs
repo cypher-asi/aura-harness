@@ -9,6 +9,7 @@
 
 mod boxd;
 mod github;
+mod hosting;
 mod render_network;
 mod runpod;
 
@@ -45,6 +46,8 @@ pub fn builtin(options: BuiltinOptions) -> Vec<Arc<dyn Integration>> {
         Arc::new(Boxd::new()),
         Arc::new(Runpod::new()),
         Arc::new(render_network(options.dir, options.render_transfers)),
+        Arc::new(hosting::Hosting::render()),
+        Arc::new(hosting::Hosting::vercel()),
     ]
 }
 
