@@ -17,6 +17,8 @@ mod code;
 #[cfg(test)]
 mod flash_tests;
 mod fold;
+#[cfg(test)]
+mod footer_gap_tests;
 mod header;
 pub mod hits;
 mod hover;

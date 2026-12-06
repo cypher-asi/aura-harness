@@ -15,7 +15,8 @@
 //! icon ([`Icon::Ignition`], in the accent) and by having no in-pin, since
 //! nothing leads into it. A pin ([`Icon::Pin`]) sits on the border's
 //! middle row, muted, and lights in the accent under the pointer, as the
-//! source of a wire being drawn, and as the in-pin that wire may end on.
+//! source of a wire being drawn, and as the in-pin that wire may end on;
+//! the card that wire would end on lights its border in the accent too.
 
 use super::{Color, Pen, Point};
 use crate::canvas::pen::fit;
@@ -68,12 +69,17 @@ impl Pen<'_, '_> {
         self.pins(index, node.is_ignition(), (left, top, width));
     }
 
-    /// The border's color: the accent when selected, `muted` under the
-    /// pointer, else the card's.
+    /// The border's color: the accent when selected or when the wire
+    /// being drawn would end on it, `muted` under the pointer, else the
+    /// card's.
     fn border_color(&self, index: usize) -> Color {
         let editor = self.canvas.hosted.editor;
         let colors = self.canvas.colors;
-        if editor.selected() == Some(Selected::Node(index)) {
+        let target = matches!(
+            editor.gesture(),
+            Some(&Gesture::Connect { target: Some(t), .. }) if t == index
+        );
+        if target || editor.selected() == Some(Selected::Node(index)) {
             colors.primary
         } else if hovers(editor.hover(), index) {
             colors.muted
