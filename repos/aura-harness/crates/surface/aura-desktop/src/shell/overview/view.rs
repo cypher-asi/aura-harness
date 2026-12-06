@@ -1,12 +1,12 @@
 //! The overview's node trees: the row (a thumbnail, or a numbered
 //! placeholder, per desktop with its number under it, and the `+` card),
-//! faded as far as the overview is open; and over it the rings and the
-//! tab bar's backdrop, never faded. Every piece is placed where the
-//! row's layout ([`Row`]) put it, so a click lands on what is drawn.
+//! faded as far as the overview is open; and over it the hover ring and
+//! the tab bar's backdrop, never faded. Every piece is placed where the
+//! row's layout ([`Row`]) put it, so a click lands on what is drawn. No
+//! ring marks the desktop in front: it is the larger one.
 
 use super::compose::Look;
 use super::layout::{Row, Spot};
-use super::style::ring;
 use crate::geom::{Point, Rectangle, Size};
 use crate::shapes::icon::line_width;
 use crate::zui_paint::icon_square;
@@ -15,6 +15,18 @@ use zui::{Key, Node, Rect, State};
 
 /// The name of the `+` card's icon ([`aura_ui::zui_look::icon_name`]).
 const ADD: &str = "add";
+
+/// How a desktop's slot of the row shows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shown {
+    /// Its thumbnail, kept at the slot's size
+    Thumbnail,
+    /// Its thumbnail at another size, scaled into the slot by the scene
+    /// ([`super::compose`]): the row leaves the slot empty
+    Scaled,
+    /// A card with its number, until it has a thumbnail to show
+    Placeholder,
+}
 
 fn rect(rect: Rectangle) -> Rect {
     Rect::new(rect.x, rect.y, rect.width, rect.height)
@@ -28,18 +40,19 @@ pub fn key(spot: Spot) -> Key {
     }
 }
 
-/// The row, faded as far as the overview is open. `thumbed` says which
-/// desktops, by id, have a thumbnail to show; while zoomed the one in
-/// front is the live desktop instead.
-pub fn row(look: &Look<'_>, row: &Row, hover: Option<Spot>, thumbed: &dyn Fn(u64) -> bool) -> Node {
+/// The row, faded as far as the overview is open. `shown` says how each
+/// desktop's slot shows it, by index; one it doesn't name shows a
+/// placeholder. While zoomed the one in front is the live desktop
+/// instead.
+pub fn row(look: &Look<'_>, row: &Row, hover: Option<Spot>, shown: &[Shown]) -> Node {
     let mut out = Node::stack().class("overview-row").opacity(look.open);
     for (index, (slot, id)) in row.slots.iter().zip(look.ids).enumerate() {
         if !(look.zoomed() && index == look.front) {
-            out = out.child(if thumbed(*id) {
-                Node::image(*id).place(rect(*slot))
-            } else {
-                placeholder(*slot, index)
-            });
+            match shown.get(index).copied().unwrap_or(Shown::Placeholder) {
+                Shown::Thumbnail => out = out.child(Node::image(*id).place(rect(*slot))),
+                Shown::Scaled => {}
+                Shown::Placeholder => out = out.child(placeholder(*slot, index)),
+            }
         }
         let under = Rect::new(slot.x, slot.y + slot.height + 2.0, slot.width, row.label);
         out = out.child(
@@ -85,18 +98,11 @@ fn placeholder(slot: Rectangle, index: usize) -> Node {
         )
 }
 
-/// The rings and the tab bar's backdrop: the accent ring round the
-/// desktop in front, from the whole area while closed to its slot
-/// `anchor` while open, and a faint one round the desktop under the
-/// pointer once open.
-pub fn top(
-    look: &Look<'_>,
-    (row, hover): (&Row, Option<Spot>),
-    anchor: Option<Rectangle>,
-    width: f32,
-) -> Node {
-    let line = line_width(&look.metrics);
-    let reach = ring(line) + line;
+/// What is drawn over the row: a faint ring round the desktop under the
+/// pointer once open, unless it is the one in front, and the tab bar's
+/// backdrop.
+pub fn top(look: &Look<'_>, (row, hover): (&Row, Option<Spot>), width: f32) -> Node {
+    let reach = hover_reach(line_width(&look.metrics));
     let mut out = Node::stack();
     if let Some(Spot::Desktop(index)) = hover.filter(|_| look.open >= 1.0) {
         if let Some(slot) = row.slots.get(index).filter(|_| index != look.front) {
@@ -107,17 +113,18 @@ pub fn top(
             );
         }
     }
-    if let Some(slot) = anchor {
-        let target = grow(slot, reach);
-        let at = snap(mix_rect(look.area, target, look.open));
-        out = out.child(Node::stack().class("overview-ring").place(rect(at)));
-    }
     let bar = crate::tab_bar::height(&look.metrics);
     out.child(
         Node::stack()
             .class("overview-bar-backdrop")
             .place(Rect::new(0.0, 0.0, width, bar)),
     )
+}
+
+/// How far out of a slot the hover ring is drawn, for strokes `line`
+/// thick: clear of the thumbnail by a stroke and a bit.
+fn hover_reach(line: f32) -> f32 {
+    (2.0 * line).max(2.0) + line
 }
 
 /// `rect` grown by `by` on every side.
@@ -136,16 +143,5 @@ pub fn mix_rect(from: Rectangle, to: Rectangle, t: f32) -> Rectangle {
         y: mix(from.y, to.y),
         width: mix(from.width, to.width),
         height: mix(from.height, to.height),
-    }
-}
-
-/// `rect` on whole pixels.
-fn snap(rect: Rectangle) -> Rectangle {
-    let (left, top) = (rect.x.round(), rect.y.round());
-    Rectangle {
-        x: left,
-        y: top,
-        width: (rect.x + rect.width).round() - left,
-        height: (rect.y + rect.height).round() - top,
     }
 }
