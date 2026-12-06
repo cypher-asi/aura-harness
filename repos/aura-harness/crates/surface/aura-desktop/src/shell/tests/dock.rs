@@ -77,12 +77,14 @@ fn the_dock_sits_in_the_footer_lane_under_the_agents_panel() {
     assert!(!lane.contains(['┌', '└', '│', '─']), "{lane:?}");
 }
 
-#[test]
-fn alt_shift_d_opens_dev_and_its_features_show_the_feed_newest_first() {
-    use aura_core_types::release_feed::{
-        Classification, ReleaseFeedPage, ReleaseFeedQuery, ReleaseKind, ReleaseRecord,
-    };
-    let record = |commit: &str, landed_ms: u64, kind: ReleaseKind| ReleaseRecord {
+/// A landed change, `landed_ms` after the epoch, as the release feed
+/// keeps it.
+fn landed(
+    commit: &str,
+    landed_ms: u64,
+    kind: aura_core_types::release_feed::ReleaseKind,
+) -> aura_core_types::release_feed::ReleaseRecord {
+    aura_core_types::release_feed::ReleaseRecord {
         merge_commit: commit.into(),
         landed_ms,
         repo: "aura".into(),
@@ -95,11 +97,16 @@ fn alt_shift_d_opens_dev_and_its_features_show_the_feed_newest_first() {
         branch: None,
         author: None,
         entry: None,
-        classified: Classification::Fallback {
+        classified: aura_core_types::release_feed::Classification::Fallback {
             reason: "backfill".into(),
         },
         reclassify: None,
-    };
+    }
+}
+
+#[test]
+fn alt_shift_d_opens_dev_and_its_features_show_the_feed_newest_first() {
+    use aura_core_types::release_feed::{ReleaseFeedPage, ReleaseFeedQuery, ReleaseKind};
     let mut stage = stage();
     stage.seed(false);
     stage.shell.modifiers = ModifiersState::ALT | ModifiersState::SHIFT;
@@ -117,8 +124,8 @@ fn alt_shift_d_opens_dev_and_its_features_show_the_feed_newest_first() {
             query: ReleaseFeedQuery::newest(None),
             page: ReleaseFeedPage {
                 records: vec![
-                    record("aaa1111", 1_000, ReleaseKind::Fix),
-                    record("bbb2222", 2_000, ReleaseKind::Feature),
+                    landed("aaa1111", 1_000, ReleaseKind::Fix),
+                    landed("bbb2222", 2_000, ReleaseKind::Feature),
                 ],
                 next: None,
             },
@@ -129,7 +136,10 @@ fn alt_shift_d_opens_dev_and_its_features_show_the_feed_newest_first() {
     let (newer, older) = (text.find("Shipped bbb2222"), text.find("Shipped aaa1111"));
     assert!(newer.is_some() && older.is_some(), "{text}");
     assert!(newer < older, "newest first:\n{text}");
-    assert!(text.contains("bug fix") && text.contains("feature"), "{text}");
+    assert!(
+        text.contains("bug fix") && text.contains("feature"),
+        "{text}"
+    );
 }
 
 #[test]

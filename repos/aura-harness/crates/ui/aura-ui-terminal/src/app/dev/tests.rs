@@ -47,7 +47,9 @@ fn commits(state: &ReleaseFeedState) -> Vec<&str> {
 fn loaded(records: Vec<ReleaseRecord>, more: bool) -> ReleaseFeedState {
     let mut state = ReleaseFeedState::default();
     let query = state.open().expect("the first page is asked");
-    let next = more.then(|| records.last().map(ReleaseRecord::cursor)).flatten();
+    let next = more
+        .then(|| records.last().map(ReleaseRecord::cursor))
+        .flatten();
     state.apply(ReleaseFeedUpdate::Page {
         query,
         page: ReleaseFeedPage { records, next },
@@ -66,15 +68,39 @@ fn a_live_record_takes_its_place_newest_first() {
     };
     // (the record, older pages left, the order after)
     let cases: [(ReleaseRecord, bool, Vec<&str>); 6] = [
-        (record("d", 400, ReleaseKind::Perf), true, vec!["d", "c", "b", "a"]),
-        (record("m", 250, ReleaseKind::Chore), true, vec!["c", "m", "b", "a"]),
-        (record("z", 50, ReleaseKind::Tests), false, vec!["c", "b", "a", "z"]),
+        (
+            record("d", 400, ReleaseKind::Perf),
+            true,
+            vec!["d", "c", "b", "a"],
+        ),
+        (
+            record("m", 250, ReleaseKind::Chore),
+            true,
+            vec!["c", "m", "b", "a"],
+        ),
+        (
+            record("z", 50, ReleaseKind::Tests),
+            false,
+            vec!["c", "b", "a", "z"],
+        ),
         // Older than the last read, with its page still to come: dropped.
-        (record("z", 50, ReleaseKind::Tests), true, vec!["c", "b", "a"]),
+        (
+            record("z", 50, ReleaseKind::Tests),
+            true,
+            vec!["c", "b", "a"],
+        ),
         // The same commit, reclassified: replaced in place.
-        (record("b", 200, ReleaseKind::Feature), true, vec!["c", "b", "a"]),
+        (
+            record("b", 200, ReleaseKind::Feature),
+            true,
+            vec!["c", "b", "a"],
+        ),
         // Landed at the same time: the merge commit orders them.
-        (record("bb", 200, ReleaseKind::Fix), true, vec!["c", "bb", "b", "a"]),
+        (
+            record("bb", 200, ReleaseKind::Fix),
+            true,
+            vec!["c", "bb", "b", "a"],
+        ),
     ];
     for (changed, more, want) in cases {
         let mut state = loaded(first(), more);
@@ -240,7 +266,10 @@ fn coming_to_dev_asks_once_and_the_answer_shows_newest_first() {
     let (newer, older) = (drawn.find("Change newer"), drawn.find("Change older"));
     assert!(newer.is_some() && older.is_some(), "{drawn}");
     assert!(newer < older, "newest first:\n{drawn}");
-    assert!(drawn.contains("feature") && drawn.contains("docs"), "{drawn}");
+    assert!(
+        drawn.contains("feature") && drawn.contains("docs"),
+        "{drawn}"
+    );
 }
 
 #[test]

@@ -31,7 +31,12 @@ use zui::{Component, ViewCx};
 
 /// Draw the feed inside `inner`, the page panel's border, and return
 /// where each entry went with its index.
-pub(super) fn draw(frame: &mut Frame, inner: Rect, app: &mut App, theme: &Theme) -> Vec<(Rect, usize)> {
+pub(super) fn draw(
+    frame: &mut Frame,
+    inner: Rect,
+    app: &mut App,
+    theme: &Theme,
+) -> Vec<(Rect, usize)> {
     if inner.width == 0 || inner.height == 0 {
         return Vec::new();
     }
@@ -122,7 +127,11 @@ mod tests {
             ((0, None, 10, 20), 0),
         ];
         for ((was, picked, height, rows), want) in cases {
-            assert_eq!(scroll_top(was, picked, height, rows), want, "{was} {picked:?}");
+            assert_eq!(
+                scroll_top(was, picked, height, rows),
+                want,
+                "{was} {picked:?}"
+            );
         }
     }
 }

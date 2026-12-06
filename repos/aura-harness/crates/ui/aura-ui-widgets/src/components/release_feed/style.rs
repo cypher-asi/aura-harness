@@ -37,7 +37,10 @@ fn tag_rules() -> StyleSheet {
             D::new().width(tag_width()).type_style(TYPE_LABEL),
         ),
         |sheet, (variant, color)| {
-            sheet.rule(S::class("release-tag").variant(variant), D::new().text(color))
+            sheet.rule(
+                S::class("release-tag").variant(variant),
+                D::new().text(color),
+            )
         },
     )
 }

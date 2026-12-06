@@ -122,7 +122,10 @@ fn entries_run_down_newest_first_a_blank_row_apart() {
     // The feed is as tall as its entries, whatever room it is given.
     let feed = frame.bounds(&feed_key());
     let last = frame.bounds(&entry_key(3));
-    assert!((feed.bottom() - last.bottom()).abs() < f32::EPSILON, "{feed:?}");
+    assert!(
+        (feed.bottom() - last.bottom()).abs() < f32::EPSILON,
+        "{feed:?}"
+    );
 }
 
 #[test]
@@ -130,9 +133,12 @@ fn the_title_is_cut_to_leave_the_date_room_and_the_summary_wraps() {
     let long = "A title far too long to sit beside the date on one line of the page";
     let node = tree(&listed(vec![entry("feature", TagTone::Accent, long)]));
     let shown = texts(&node);
-    let title = shown.iter().find(|t| t.starts_with("A title")).expect("title");
+    let title = shown
+        .iter()
+        .find(|t| t.starts_with("A title"))
+        .expect("title");
     assert!(title.ends_with('…'), "{title}");
-    assert!(title.chars().count() <= text_columns(WIDTH) - "Jun 15, 2025".len() - 1);
+    assert!(title.chars().count() < text_columns(WIDTH) - "Jun 15, 2025".len());
     let summary = summary_lines(&mixed()[0].summary, WIDTH);
     assert!(summary.len() > 1, "{summary:?}");
     for line in &summary {
@@ -148,11 +154,18 @@ fn the_loading_empty_and_failed_bodies_say_so() {
     for (body, said, error) in [
         (FeedBody::Loading, LOADING, false),
         (FeedBody::Empty, EMPTY, false),
-        (FeedBody::Failed("Could not read it".into()), "Could not read it", true),
+        (
+            FeedBody::Failed("Could not read it".into()),
+            "Could not read it",
+            true,
+        ),
     ] {
         let node = tree(&props(body));
         assert_eq!(texts(&node), vec![said.to_string()]);
-        let line = node.walk().find(|n| n.has_class("release-note")).expect("note");
+        let line = node
+            .walk()
+            .find(|n| n.has_class("release-note"))
+            .expect("note");
         assert_eq!(line.variants.contains(&"error"), error, "{said}");
     }
 }
@@ -161,7 +174,10 @@ fn the_loading_empty_and_failed_bodies_say_so() {
 fn the_line_under_the_entries_says_an_older_page_is_loading_or_failed() {
     for (more, said) in [
         (FeedMore::Loading, Some(LOADING_MORE)),
-        (FeedMore::Failed("store closed".into()), Some("store closed")),
+        (
+            FeedMore::Failed("store closed".into()),
+            Some("store closed"),
+        ),
         (FeedMore::Nothing, None),
     ] {
         let node = tree(&props(FeedBody::Entries(FeedList {

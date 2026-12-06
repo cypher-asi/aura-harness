@@ -119,7 +119,8 @@ impl ReleaseFeedState {
             .last()
             .is_some_and(|last| newest_first(&record, last) == Ordering::Greater);
         if self.next.is_some() && older_than_loaded {
-            self.records.retain(|r| r.merge_commit != record.merge_commit);
+            self.records
+                .retain(|r| r.merge_commit != record.merge_commit);
             return;
         }
         self.place(record);

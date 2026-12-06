@@ -116,7 +116,10 @@ fn each_body_matches_its_golden() {
     }));
     let buffer = render_buffer(&mut failed, WIDTH);
     let text = shown(&buffer);
-    assert!(text.contains("store closed · press r to try again"), "{text}");
+    assert!(
+        text.contains("store closed · press r to try again"),
+        "{text}"
+    );
     crate::golden_tests::check_in("lists", "dev_features.failed", &buffer);
 
     let mut feed = dev_app();
@@ -148,8 +151,15 @@ fn tags_take_their_tones_and_the_titles_line_up() {
         assert_eq!(title_x - x, 10, "{tag}");
         title_columns.push(title_x);
     }
-    assert!(title_columns.windows(2).all(|w| w[0] == w[1]), "{title_columns:?}");
-    for date in ["Jun 19, 2025", "Jun 18, 2025", "PR #304 · f00d123 · desktop"] {
+    assert!(
+        title_columns.windows(2).all(|w| w[0] == w[1]),
+        "{title_columns:?}"
+    );
+    for date in [
+        "Jun 19, 2025",
+        "Jun 18, 2025",
+        "PR #304 · f00d123 · desktop",
+    ] {
         assert!(text.contains(date), "{date} missing:\n{text}");
     }
     // Newest first, top to bottom.
@@ -166,7 +176,11 @@ fn a_click_on_an_entry_picks_it_and_lights_it() {
     let y = row_of(&buffer, "Lists draw");
     let (x, _) = find_cell(&buffer, y, "Lists draw").expect("the title");
     // A summary line of the entry takes the click as its head does.
-    mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), (x, y + 1));
+    mouse_at(
+        &mut app,
+        MouseEventKind::Down(MouseButton::Left),
+        (x, y + 1),
+    );
     assert_eq!(app.feed_picked(), Some(2));
     let buffer = render_buffer(&mut app, WIDTH);
     assert_eq!(buffer[(x, y)].bg, theme.colors.surface_hover);
