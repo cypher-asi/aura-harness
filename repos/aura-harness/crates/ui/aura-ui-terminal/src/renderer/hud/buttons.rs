@@ -8,6 +8,7 @@
 use crate::app::padded_button;
 use crate::components::{Button, ButtonContent};
 use crate::design::ButtonSize;
+use crate::zui_look::cell_lines;
 use crate::{App, Theme};
 use ratatui::{layout::Rect, style::Style, Frame};
 
@@ -84,14 +85,12 @@ fn draw(frame: &mut Frame, row: Rect, button: &TextButton<'_>) -> Option<Rect> {
     };
     let cells = padded_button(rect).intersection(frame.area());
     if let Some(lit) = button.lit {
-        frame.buffer_mut().set_style(cells, lit);
+        cell_lines::ground(frame.buffer_mut(), cells, lit);
     }
     let mark = Button::new(
         ButtonContent::Label(button.label.to_owned()),
         ButtonSize::Small,
     );
-    frame
-        .buffer_mut()
-        .set_style(cells, mark.marked(Style::default()));
+    cell_lines::ground(frame.buffer_mut(), cells, mark.marked(Style::default()));
     Some(cells)
 }
