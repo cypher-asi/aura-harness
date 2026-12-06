@@ -138,7 +138,12 @@ impl App {
             }
             return;
         }
-        self.close_dialog();
+        // Only the selector it was picked in closes: a model whose
+        // sign-in finished comes in with the session's model list, and
+        // whatever dialog the user opened since stays theirs.
+        if self.dialog() == Some(Dialog::ModelSelector) {
+            self.close_dialog();
+        }
         if id != self.account.current_model {
             if let Some(tx) = &self.link.event_tx {
                 let _ = tx.try_send(UiEvent::SelectModel(id.to_string()));
