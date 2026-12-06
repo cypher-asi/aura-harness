@@ -10,7 +10,6 @@
 //! had: there a missing target is far more likely a setting to fix than a
 //! new repo, and a target made next to real history would split it.
 
-use super::batch::BATCH_REF;
 use super::{GitIntegrator, Step, Stop, ENTRY_REF, TARGET_REF};
 use crate::entry::MergeEntry;
 use crate::error::QueueError;
@@ -72,66 +71,6 @@ impl GitIntegrator {
         ))
     }
 
-    /// Fetch the target and each of `entries`' branches into
-    /// `<BATCH_REF>/<index>`. One fetch takes them all, and fails whole
-    /// when one branch is missing, so a branch the remote no longer has
-    /// (its commit landed and its PR's branch was deleted) is left out:
-    /// its ref is dropped, and the chain ends at its entry instead of the
-    /// batch ending before it is built.
-    pub(super) async fn fetch_batch_refs(
-        &self,
-        remote: &str,
-        entries: &[MergeEntry],
-    ) -> Result<(), QueueError> {
-        let all: Vec<usize> = (0..entries.len()).collect();
-        let error = match self.fetch_batch_of(remote, entries, &all).await {
-            Ok(()) => return Ok(()),
-            Err(error) => error,
-        };
-        let QueueError::Git { reason, .. } = &error else {
-            return Err(error);
-        };
-        let gone = |entry: &MergeEntry| {
-            super::trouble::lacks_ref(reason, &format!("refs/heads/{}", entry.branch))
-        };
-        if !entries.iter().any(gone) {
-            return Err(error);
-        }
-        let mut args = vec!["ls-remote".to_string(), remote.to_string()];
-        args.extend(entries.iter().map(|e| format!("refs/heads/{}", e.branch)));
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let listed = self.remote_ok(&args).await?;
-        let present: Vec<usize> = (0..entries.len())
-            .filter(|&index| listed_branch(&listed, &entries[index].branch))
-            .collect();
-        for index in (0..entries.len()).filter(|index| !present.contains(index)) {
-            let name = format!("{BATCH_REF}/{index}");
-            let dropped = ["update-ref", "-d", &name];
-            let _ = git::run(&self.repo.top, &dropped, self.config.git_timeout).await;
-            tracing::info!(entry = %entries[index].id, branch = %entries[index].branch, "Its branch is gone from the remote; the batch ends at it");
-        }
-        self.fetch_batch_of(remote, entries, &present).await
-    }
-
-    /// Fetch the target and the branches of `entries` at `indices`.
-    async fn fetch_batch_of(
-        &self,
-        remote: &str,
-        entries: &[MergeEntry],
-        indices: &[usize],
-    ) -> Result<(), QueueError> {
-        let target = &self.config.target;
-        let mut specs = vec![format!("+refs/heads/{target}:{TARGET_REF}")];
-        for &index in indices {
-            let branch = &entries[index].branch;
-            specs.push(format!("+refs/heads/{branch}:{BATCH_REF}/{index}"));
-        }
-        let mut args: Vec<&str> = git::FETCH_ARGS.to_vec();
-        args.push(remote);
-        args.extend(specs.iter().map(String::as_str));
-        self.remote_ok(&args).await.map(drop)
-    }
-
     /// Whether the fetch from `remote` failed with `error` because the
     /// target is missing on a remote that is unstarted (see the module
     /// docs). A failure for any other reason is `false`, left to
@@ -147,15 +86,6 @@ impl GitIntegrator {
         let listed = self.remote_ok(&["ls-remote", "--heads", remote]).await?;
         Ok(only_agent_branches(&listed, &self.config.target))
     }
-}
-
-/// Whether `ls-remote` output `listed` names `branch`.
-fn listed_branch(listed: &str, branch: &str) -> bool {
-    let name = format!("refs/heads/{branch}");
-    listed
-        .lines()
-        .filter_map(|line| line.split_once('\t'))
-        .any(|(_, listed)| listed.trim() == name)
 }
 
 /// Whether `ls-remote --heads` output `listed` names no branch but

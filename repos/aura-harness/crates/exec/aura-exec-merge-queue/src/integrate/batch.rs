@@ -2,8 +2,7 @@
 //! ([`crate::batch`], `docs/merge-queue-runner.md` §7).
 //!
 //! 1. Fetch the target and every entry's branch, each into a ref of its
-//!    own under `refs/aura-queue/batch/`. A branch the remote no longer
-//!    has gets no ref, so the chain ends at its entry.
+//!    own under `refs/aura-queue/batch/`.
 //! 2. Build the chain on the target's tip in the queue's worktree: one
 //!    merge commit per entry, made as a single landing makes it
 //!    ([`GitIntegrator::merge_commit`], generated files resolved). An
@@ -36,7 +35,7 @@ use crate::live::{Stage, Tone};
 use crate::state::RunOutcome;
 
 /// Where each entry's branch is fetched to: `<BATCH_REF>/<index>`.
-pub(super) const BATCH_REF: &str = "refs/aura-queue/batch";
+const BATCH_REF: &str = "refs/aura-queue/batch";
 
 /// One entry joined to the chain.
 pub(super) struct Link {
@@ -170,7 +169,14 @@ impl GitIntegrator {
             None => (format!("refs/heads/{target}"), ""),
         };
         if !remote.is_empty() {
-            if let Err(error) = self.fetch_batch_refs(remote, entries).await {
+            let mut specs = vec![format!("+refs/heads/{target}:{TARGET_REF}")];
+            for (index, entry) in entries.iter().enumerate() {
+                specs.push(format!("+refs/heads/{}:{BATCH_REF}/{index}", entry.branch));
+            }
+            let mut args: Vec<&str> = git::FETCH_ARGS.to_vec();
+            args.push(remote);
+            args.extend(specs.iter().map(String::as_str));
+            if let Err(error) = self.remote_ok(&args).await {
                 return Err(batch_fetch_failed(error, target));
             }
         }

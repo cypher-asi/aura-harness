@@ -120,10 +120,6 @@ impl Integrator for TargetFollower {
         self.now().landed(entry).await
     }
 
-    async fn already_landed(&self, entries: &[MergeEntry]) -> Vec<crate::entry::EntryId> {
-        self.now().already_landed(entries).await
-    }
-
     async fn target_tip(&self, remote: Option<&str>) -> Option<String> {
         self.now().target_tip(remote).await
     }

@@ -57,7 +57,7 @@ impl Processor {
         match claimed.len() {
             0 => Ok(None),
             1 => self.step_one(claimed).await.map(Some),
-            _ => self.run_claimed(claimed, size).await.map(Some),
+            _ => self.run_batch(claimed, size).await.map(Some),
         }
     }
 
@@ -97,10 +97,7 @@ impl Processor {
     }
 
     /// Run the one claimed entry on its own, and tell the planner.
-    pub(super) async fn step_one(
-        &self,
-        claimed: Vec<MergeEntry>,
-    ) -> Result<Vec<MergeEntry>, QueueError> {
+    async fn step_one(&self, claimed: Vec<MergeEntry>) -> Result<Vec<MergeEntry>, QueueError> {
         let Some(entry) = claimed.into_iter().next() else {
             return Ok(Vec::new());
         };
@@ -115,7 +112,7 @@ impl Processor {
 
     /// Run the claimed `entries` as one batch, or as a pipeline of
     /// batches of `segment` when there are more, and record how it ended.
-    pub(super) async fn run_batch(
+    async fn run_batch(
         &self,
         entries: Vec<MergeEntry>,
         segment: usize,
@@ -251,7 +248,7 @@ impl Processor {
 
     /// Put the running entries `ids` back, uncharged, saying `why`; their
     /// steps so far are no run's.
-    pub(super) async fn put_back(
+    async fn put_back(
         &self,
         ids: Vec<EntryId>,
         why: String,

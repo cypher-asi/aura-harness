@@ -42,7 +42,7 @@
 use crate::batch::BatchOutcome;
 use crate::config::{Landing, QueueConfig};
 use crate::credentials::GitCredentials;
-use crate::entry::{EntryId, MergeEntry};
+use crate::entry::MergeEntry;
 use crate::error::QueueError;
 use crate::forge::Forge;
 use crate::lease::{Ownership, RemoteLease};
@@ -89,12 +89,6 @@ pub trait Integrator: Send + Sync {
     /// entry landed; `None` when it doesn't or that can't be told.
     async fn landed(&self, _entry: &MergeEntry) -> Option<String> {
         None
-    }
-
-    /// The ids of those of `entries` (one remote's) whose commit the
-    /// target holds: each landed already. None unless it can tell.
-    async fn already_landed(&self, _entries: &[MergeEntry]) -> Vec<EntryId> {
-        Vec::new()
     }
 
     /// The target's tip now, read from `remote` (else the local branch);
@@ -401,10 +395,6 @@ impl Integrator for GitIntegrator {
                 self.holds(&branch, &entry.head).await
             }
         }
-    }
-
-    async fn already_landed(&self, entries: &[MergeEntry]) -> Vec<EntryId> {
-        self.landed_among(entries).await
     }
 
     async fn target_tip(&self, remote: Option<&str>) -> Option<String> {
