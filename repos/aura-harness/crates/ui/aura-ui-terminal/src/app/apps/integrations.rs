@@ -2,7 +2,7 @@
 //! row each with its status dot and name.
 //!
 //! What can be done with one is in its menu (see `context_menu`), which
-//! a click or a right click on its row opens there: "Connect…" asks for
+//! a click or a right click on its row opens there: "Connect" asks for
 //! a key, "Settings" lists the
 //! settings in a submenu and asks for the one picked, "Test" runs the
 //! health check and "Disconnect" removes the stored key. What an action

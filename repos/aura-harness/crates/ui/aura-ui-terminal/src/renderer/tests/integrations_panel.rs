@@ -176,7 +176,7 @@ fn connect_from_the_menu_asks_for_the_key_masked() {
     let rows = render_rows(&mut app, 140);
     let boxd = line_with(&rows, "boxd");
     assert!(
-        rows[boxd + 2].contains("Connect…"),
+        rows[boxd + 2].contains("Connect"),
         "the menu hangs below it"
     );
     app.handle_key(KeyEvent::from(KeyCode::Enter));

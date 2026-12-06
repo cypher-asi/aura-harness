@@ -1,4 +1,4 @@
-//! The menus of CHANNELS' groups: a group heading's ("Rename…", "New
+//! The menus of CHANNELS' groups: a group heading's ("Rename", "New
 //! group", "Remove group"), a channel's "Move to group" with its submenu
 //! of the other groups and a new one, and "Remove from group", and the
 //! list's own ("New group") on its empty part or the search row's "+".

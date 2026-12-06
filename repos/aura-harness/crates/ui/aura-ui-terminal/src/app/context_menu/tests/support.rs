@@ -146,7 +146,7 @@ pub(super) fn open_submenu_over_the_menu(app: &mut App) -> (Rect, Rect) {
     press(app, MouseButton::Right, (column, parent + 1));
     let menu = app.context_menu().expect("the menu opened");
     assert_eq!(menu.target, MenuTarget::Agent("bb".into()));
-    // Open, Archive, Move to workspace, Remove project…
+    // Open, Archive, Move to workspace, Remove project
     app.handle_key(key(KeyCode::End));
     app.handle_key(key(KeyCode::Up));
     app.handle_key(key(KeyCode::Right));

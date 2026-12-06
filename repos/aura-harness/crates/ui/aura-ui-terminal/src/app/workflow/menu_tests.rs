@@ -116,7 +116,6 @@ fn a_node_offers_edit_duplicate_disconnect_and_delete() {
     for label in ["Edit", "Duplicate", "Disconnect", "Delete"] {
         assert!(shown.contains(label), "{label}: {shown}");
     }
-    assert!(!shown.contains("Delete…"), "nothing asks first");
 
     app.pick_menu_item(MenuItem::Duplicate);
     assert_eq!(ids(&app), ["start", "review", "reviewer"]);

@@ -66,7 +66,7 @@ fn the_menu_offers_the_three_choices_at_the_top_right() {
     assert_eq!(app.modal(), Some(crate::app::ModalKind::Power));
     let terminal = draw(&mut app);
     let text = screen_text(&terminal);
-    for label in ["Shut down", "Restart", "Force quit…"] {
+    for label in ["Shut down", "Restart", "Force quit"] {
         assert!(text.contains(label), "{label} in\n{text}");
     }
     let area = app.power.area.expect("the menu was drawn");

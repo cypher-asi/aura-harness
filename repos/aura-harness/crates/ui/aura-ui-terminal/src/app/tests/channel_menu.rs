@@ -12,7 +12,7 @@ fn right_click_on_channel_row(app: &mut App) {
     right_click_on_where(app, "#  zode", |row| !row.contains("Zode release"));
 }
 
-/// Right-click `#zode`'s row and run "Edit channel…", the first item.
+/// Right-click `#zode`'s row and run "Edit channel", the first item.
 fn open_edit_form(app: &mut App) {
     right_click_on_channel_row(app);
     app.handle_key(key(KeyCode::Enter));
@@ -33,9 +33,28 @@ fn test_a_channels_menu_offers_edit_and_archive() {
             ]
         );
         let text = drawn_text(&mut app);
-        for label in ["Edit channel…", "Archive channel…"] {
+        for label in ["Edit channel", "Archive channel"] {
             assert!(text.contains(label), "{label}:\n{text}");
         }
+        let menu = app.context_menu_areas();
+        assert_eq!(menu.len(), 1, "{menu:?}");
+        let area = menu[0];
+        let least = crate::components::menu::look::MIN_WIDTH + 2;
+        assert!(usize::from(area.width) >= least, "{area:?}");
+        let rows: Vec<String> = text
+            .lines()
+            .skip(usize::from(area.y))
+            .take(usize::from(area.height))
+            .map(|line| {
+                let cells = line.chars().skip(usize::from(area.x));
+                cells.take(usize::from(area.width)).collect()
+            })
+            .collect();
+        assert!(
+            rows.iter().any(|row| row.contains("Edit channel")),
+            "{rows:?}"
+        );
+        assert!(rows.iter().all(|row| !row.contains('…')), "{rows:?}");
     }
 }
 
@@ -180,6 +199,6 @@ fn test_right_click_on_the_channel_side_panel_opens_its_menu() {
     app.handle_key(key(KeyCode::Enter));
     assert!(
         app.channel_form().is_some_and(|form| form.is_edit()),
-        "Edit channel… opens the edit form"
+        "Edit channel opens the edit form"
     );
 }

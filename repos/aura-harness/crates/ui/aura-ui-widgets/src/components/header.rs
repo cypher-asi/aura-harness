@@ -1,11 +1,11 @@
 //! Header bar component.
 
 use crate::themes::Theme;
+use crate::zui_look::frame::{draw_box, BoxLook, Outline};
 use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{Block, Borders, Paragraph},
     Frame,
 };
 
@@ -58,13 +58,11 @@ impl HeaderBar {
     /// Render the header bar.
     pub fn render(&self, frame: &mut Frame, area: Rect, theme: &Theme) {
         let line = Line::from(self.spans(theme));
-        let block = Block::default()
-            .borders(Borders::ALL)
-            .border_type(theme.border_style.to_border_type())
-            .border_style(Style::default().fg(theme.colors.primary));
-
-        let paragraph = Paragraph::new(line).block(block);
-        frame.render_widget(paragraph, area);
+        let look = BoxLook {
+            outline: Some(Outline::of(theme.border_style, theme.colors.primary)),
+            covers: false,
+        };
+        draw_box(frame.buffer_mut(), area, look, &[line]);
     }
 
     /// The app name, the agent and session ids, then the connection status.

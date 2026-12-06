@@ -43,15 +43,7 @@ pub fn fade_area(buf: &mut Buffer, area: Rect, progress: (usize, usize), theme: 
     let Some(from) = rgb(theme.colors.background) else {
         return;
     };
-    let area = area.intersection(buf.area);
-    for y in area.top()..area.bottom() {
-        for x in area.left()..area.right() {
-            if let Some(cell) = buf.cell_mut((x, y)) {
-                cell.fg = toward(from, cell.fg, progress);
-                cell.bg = toward(from, cell.bg, progress);
-            }
-        }
-    }
+    crate::zui_look::cells::fade(buf, area, |color| toward(from, color, progress));
 }
 
 #[cfg(test)]

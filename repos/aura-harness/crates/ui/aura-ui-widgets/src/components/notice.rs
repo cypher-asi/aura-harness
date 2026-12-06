@@ -7,12 +7,11 @@
 
 use crate::components::content_text;
 use crate::themes::Theme;
+use crate::zui_look::frame::{draw_box, BoxLook, Outline};
 use ratatui::{
     layout::Rect,
     style::{Color, Style},
-    symbols::border,
     text::{Line, Span},
-    widgets::{Block, Clear, Paragraph},
     Frame,
 };
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
@@ -96,17 +95,11 @@ pub fn render_notice_box(frame: &mut Frame, area: Rect, notice: NoticeBox<'_>, t
     if area.width == 0 || area.height == 0 {
         return;
     }
-    frame.render_widget(Clear, area);
-    let lines = if notice.outlined {
-        border::PLAIN
-    } else {
-        border::EMPTY
+    let look = BoxLook {
+        outline: notice.outlined.then_some(Outline::light(notice.border)),
+        covers: true,
     };
-    let block = Block::bordered()
-        .border_set(lines)
-        .border_style(Style::default().fg(notice.border));
-    let inner = block.inner(area);
-    frame.render_widget(block, area);
+    let inner = draw_box(frame.buffer_mut(), area, look, &[]);
     let lead = format!("{} ", notice.icon);
     let lead_width = display_width(&lead);
     let text_width = usize::from(inner.width).saturating_sub(PAD.len() * 2 + lead_width);
@@ -130,7 +123,7 @@ pub fn render_notice_box(frame: &mut Frame, area: Rect, notice: NoticeBox<'_>, t
             Line::from(vec![Span::raw(PAD), head, Span::styled(line, words)])
         })
         .collect();
-    frame.render_widget(Paragraph::new(lines), inner);
+    crate::zui_look::lines::draw(frame.buffer_mut(), inner, &lines);
 }
 
 fn display_width(text: &str) -> usize {

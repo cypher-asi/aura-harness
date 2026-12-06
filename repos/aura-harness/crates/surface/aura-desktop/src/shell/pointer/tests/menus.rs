@@ -1,4 +1,5 @@
 use super::*;
+use aura_ui_terminal::components::menu::look::MIN_WIDTH;
 
 #[test]
 #[allow(clippy::cast_precision_loss)]
@@ -30,7 +31,17 @@ fn right_clicking_a_project_opens_its_menu() {
     stage.draw();
     let text = stage.shell.text();
     assert!(text.contains("Add agent"), "{text}");
-    assert!(text.contains("Remove project…"), "{text}");
+    assert!(text.contains("Remove project"), "{text}");
+    assert!(!text.contains("Remove project…"), "no label ends in …");
+    // The painted card is as wide as the menu's cells: at least the
+    // menu's least width and its frame.
+    let (cell, area) = (stage.shell.metrics.cell, stage.shell.grid_area());
+    let origin = stage.shell.metrics.origin(area, stage.shell.cols);
+    let cards = (stage.shell.painter.overlay()).menu_cards(origin, cell, area.height);
+    assert_eq!(cards.len(), 1, "one card painted");
+    let [left, _, right, _] = cards[0].1;
+    let least = (MIN_WIDTH + 2) as f32 * cell.width;
+    assert!(right - left >= least - 1.0, "{} < {least}", right - left);
 }
 
 #[test]

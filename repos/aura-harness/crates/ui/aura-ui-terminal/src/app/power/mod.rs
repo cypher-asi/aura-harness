@@ -54,7 +54,7 @@ impl PowerItem {
         match self {
             Self::Shutdown => "Shut down",
             Self::Restart => "Restart",
-            Self::ForceQuit => "Force quit…",
+            Self::ForceQuit => "Force quit",
         }
     }
 }
