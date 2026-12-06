@@ -111,7 +111,7 @@ fn each_workflow_is_its_name_and_node_count_then_its_last_run() {
     );
     let failed = &rows[broken + 1].1;
     assert!(failed.contains("last run failed · 3 h ago"), "{failed}");
-    assert!(list_line(&rows, "Search workflows").0 < nightly);
+    assert!(list_line(&rows, "Search flows").0 < nightly);
 
     // The dots: enabled, disabled (hollow) and failed, on rows not lit.
     let colors = test_theme().colors;
@@ -142,7 +142,7 @@ fn the_first_workflow_opens_with_the_app_and_its_row_is_lit() {
     assert_ne!(bg("nightly"), bg("deploy"), "the open one is lit");
     let screen = render_rows(&mut app, 200);
     assert!(
-        screen.iter().all(|r| !r.contains("Pick a workflow")),
+        screen.iter().all(|r| !r.contains("Pick a flow")),
         "nothing to pick: {}",
         screen.join("\n")
     );

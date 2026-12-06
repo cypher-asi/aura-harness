@@ -16,11 +16,11 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[serde(rename_all = "snake_case", tag = "problem")]
 pub enum GraphError {
-    #[error("the workflow has no ignition")]
+    #[error("the flow has no ignition")]
     NoIgnition,
-    #[error("the workflow has more than one ignition")]
+    #[error("the flow has more than one ignition")]
     ManyIgnitions { nodes: Vec<NodeId> },
-    #[error("the workflow has no agent node")]
+    #[error("the flow has no agent node")]
     NoAgentNode,
     #[error("two nodes are called {node}")]
     DuplicateNode { node: NodeId },
@@ -38,7 +38,7 @@ pub enum GraphError {
     Cycle { nodes: Vec<NodeId> },
     #[error("{node} can't be reached from the ignition")]
     Unreachable { node: NodeId },
-    #[error("{node} branches; workflows are sequences for now")]
+    #[error("{node} branches; flows are sequences for now")]
     Branching { node: NodeId },
     #[error("{node} has no permanent agent")]
     NoDefinition { node: NodeId },

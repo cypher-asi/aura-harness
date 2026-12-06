@@ -50,7 +50,7 @@ impl SearchList {
             Self::Channels => "Search channels",
             Self::Projects => "Search projects",
             Self::Roster => "Search agents",
-            Self::Workflows => "Search workflows",
+            Self::Workflows => "Search flows",
             Self::Bench => "Search benchmarks",
             Self::Integrations => "Search integrations",
             Self::Archive => "Search archive",

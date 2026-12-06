@@ -23,12 +23,9 @@ fn the_agents_bar_ends_in_benchs_wrench_instead_of_its_label() {
             .unwrap_or_else(|| panic!("no wrench in:\n{}", rows.join("\n")));
         let bar = &rows[tabs];
         assert!(!bar.contains("BENCH") && !bar.contains("BEN "), "{bar}");
-        let labels_end = bar.find("WFL").or_else(|| bar.find("WORKFLOWS")).unwrap();
+        let labels_end = bar.find("FLW").or_else(|| bar.find("FLOWS")).unwrap();
         let wrench = bar.find("🔧").unwrap();
-        assert!(
-            labels_end < wrench,
-            "the wrench comes after WORKFLOWS: {bar}"
-        );
+        assert!(labels_end < wrench, "the wrench comes after FLOWS: {bar}");
         // Nothing but its second column, its cell's padding and the frame
         // between the wrench and the panel's right border.
         // The cells are padded at roomier widths and tight at others.

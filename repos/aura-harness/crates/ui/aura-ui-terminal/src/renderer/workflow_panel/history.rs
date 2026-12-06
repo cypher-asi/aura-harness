@@ -24,7 +24,7 @@ use ratatui::{layout::Rect, Frame};
 
 /// What HISTORY says before the workflow has run.
 pub(in crate::renderer) const NO_RUNS: &str =
-    "No runs yet. Each run of this workflow is listed here, newest first; pick one to see how it went.";
+    "No runs yet. Each run of this flow is listed here, newest first; pick one to see how it went.";
 
 /// Draw the runs into `inner`, the body below the tab bar of the panel
 /// bordered by `area`.
