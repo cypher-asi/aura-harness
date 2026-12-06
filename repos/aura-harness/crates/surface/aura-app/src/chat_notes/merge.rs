@@ -8,7 +8,7 @@ use aura_ui::events::MessageData;
 pub(super) fn single(note: &Note) -> Option<FoldedKind> {
     Some(match note {
         Note::Notice { text } => FoldedKind::Notice(text.clone()),
-        Note::Command { command } => FoldedKind::Command(command.clone()),
+        Note::Command { command, dir } => FoldedKind::Command(command.clone(), dir.clone()),
         Note::Moved {
             text,
             to,

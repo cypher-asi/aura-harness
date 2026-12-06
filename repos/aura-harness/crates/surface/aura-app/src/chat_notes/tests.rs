@@ -317,12 +317,37 @@ fn a_typed_command_comes_back_as_a_command() {
     let dir = tempfile::tempdir().unwrap();
     let agent = AgentId::generate();
     let notes = ChatNotes::new(dir.path());
-    notes.record_command(agent, "cd .. && ls");
+    notes.record_command(agent, "cd .. && ls", Path::new("/p/zer0/docs"));
 
     let chat = ChatNotes::new(dir.path()).chat(agent);
 
     assert_eq!(chat.len(), 1);
     assert_eq!(chat[0].command.as_deref(), Some("cd .. && ls"));
+    assert_eq!(
+        chat[0].command_dir.as_deref(),
+        Some(Path::new("/p/zer0/docs")),
+        "for the prompt it was typed at"
+    );
     assert_eq!(chat[0].role, MessageRole::User);
     assert!(chat[0].timestamp_ms.is_some());
+}
+
+/// A command kept before its folder was still reads, without one.
+#[test]
+fn a_command_kept_without_its_folder_still_comes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let agent = AgentId::generate();
+    let file = dir.path().join("sessions").join(agent.to_hex()).join(FILE);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(
+        &file,
+        "{\"ts_ms\":5,\"kind\":\"command\",\"command\":\"ls\"}\n",
+    )
+    .unwrap();
+
+    let chat = ChatNotes::new(dir.path()).chat(agent);
+
+    assert_eq!(chat.len(), 1);
+    assert_eq!(chat[0].command.as_deref(), Some("ls"));
+    assert_eq!(chat[0].command_dir, None);
 }

@@ -323,7 +323,7 @@ pub(crate) async fn send_sandbox_root(state: &LoopState<'_>) {
             warn!(path = %workspace.display(), error = %e, "Failed to create agent workspace");
         }
     }
-    let shell_dir = state.terminals.dir(state.active, &workspace);
+    let shell_dir = state.terminals.dir(state.active, &workspace).await;
     let _ = state.commands.send(UiCommand::SetShellDir(shell_dir)).await;
     let _ = state
         .commands

@@ -214,7 +214,7 @@ impl App {
             )));
             return KeyResult::continue_running();
         }
-        self.add_message(Message::shell(&command));
+        self.add_message(Message::shell_at(&command, &self.shell_prompt));
         self.chat_state = AppState::Processing;
         self.status = "Running...".to_string();
         let cols = self.command_columns();
