@@ -6,6 +6,12 @@
 //! ([`App::dock_band`]), its header and fold rows as headings, and copies
 //! its cells there and then, so only what is drawn over it later (a menu,
 //! a notice) reads as covered.
+//!
+//! The list right under the chat's bottom line starts under that line's
+//! row, never on its stroke ([`App::clear_chat_line`]): the line holds
+//! `↓ N lines below` while the chat is scrolled up, and the list keeps
+//! the same gap under it whether or not the label shows, so the label
+//! coming or going moves neither the list nor its rows.
 
 use super::{App, ListBand, ListPitch};
 use ratatui::buffer::Buffer;
@@ -43,5 +49,22 @@ impl App {
         band.lead = (band.heads.first() == Some(&0)).then(|| pitch.tall(1));
         band.capture(buffer);
         self.panels.list_bands.bands.push(band);
+    }
+
+    /// Have the band right under the bottom line of `chat` (the chat
+    /// panel, borders included) start under that line's row
+    /// ([`ListBand::clears_top`]), whether or not it holds the chat's
+    /// `↓ N lines below`. Without a band there, as in a terminal,
+    /// nothing changes.
+    pub(crate) fn clear_chat_line(&mut self, chat: Rect) {
+        let columns = chat.x..chat.right();
+        let under = self.panels.list_bands.bands.iter_mut().filter(|band| {
+            band.rows.start == chat.bottom()
+                && band.columns.start < columns.end
+                && columns.start < band.columns.end
+        });
+        for band in under {
+            band.clears_top = true;
+        }
     }
 }

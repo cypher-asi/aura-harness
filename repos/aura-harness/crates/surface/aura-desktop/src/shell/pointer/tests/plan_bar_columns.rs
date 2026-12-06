@@ -2,7 +2,8 @@
 //! the drawer's dots and chevrons are, its title and its `plan · …` row
 //! start in the columns of an item's text and detail, and under the
 //! pointer its fill runs from one side border line to the other and from
-//! the stroke above it to the one below, at every window width.
+//! under the chat's line's row (the list under the chat keeps that gap)
+//! to the stroke below, at every window width.
 
 use super::drawer_columns::{borders_beside, icon_cell, icon_centre, Shot};
 use super::support::{cell_of, cell_point};
@@ -119,9 +120,11 @@ fn the_hovered_plan_fills_the_panel_from_line_to_line() {
                 .collect();
             assert!(gap.is_empty(), "{window:?}: the {side} edge leaves {gap:?}");
         }
-        // Down the blank inset cells, from the chat's bottom line to the
-        // bar's own, all fill.
-        let above = cell_point(&stage, left + 1, title.y - 1).y;
+        // Down the blank inset cells, from under the chat's bottom line's
+        // row (the gap the list under the chat keeps, label or not) to
+        // the bar's own line, all fill.
+        let line_row = cell_point(&stage, left + 1, title.y - 1).y;
+        let above = line_row + stage.shell.metrics.cell.height / 2.0;
         let border = (title.y + 1..stage.shell.rows)
             .find(|&row| stage.shell.shown_row(row)[usize::from(left)].symbol() == "├")
             .expect("the bar's bottom border");
