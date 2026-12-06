@@ -7,7 +7,6 @@ use aura_ui::events::{CallUsage, FileDiffData, MessageRole, SourceUsage};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod files;
-mod render;
 
 use files::Attached;
 

@@ -2,6 +2,7 @@
 //! `cargo test --release -p aura-desktop -- --ignored --nocapture timings_overview`.
 
 use super::super::keys::Press;
+use super::super::overview::ZOOM_MOTION;
 use super::{report, seed, stage, steps, Stage};
 use crate::raster;
 use crate::scene::Quad;
@@ -68,12 +69,14 @@ struct Zooming {
 }
 
 /// The frames of opening or closing, timed, each also painted on the
-/// CPU and compared with the frame before.
+/// CPU and compared with the frame before: as many as the zoom
+/// ([`ZOOM_MOTION`]) takes, and one more.
 fn zoom_frames(stage: &mut Stage, zooming: &mut Zooming) -> Vec<Duration> {
     let mut frames = Vec::new();
     let mut last: Vec<Quad> = stage.shell.frame(stage.now).quads.clone();
     let mut pixels = Vec::new();
-    for _ in 0..10 {
+    let count = ZOOM_MOTION.duration.as_millis() / FRAME.as_millis() + 1;
+    for _ in 0..count {
         stage.now += FRAME;
         stage.shell.advance(stage.now);
         let t = Instant::now();
@@ -97,7 +100,7 @@ fn zoom_frames(stage: &mut Stage, zooming: &mut Zooming) -> Vec<Duration> {
 
 /// Opening, settling (the desktops behind rendered offscreen, one a
 /// frame), a frame of the overview at rest, switching with the arrows
-/// (the desktop brought forward rendered and shrunk, the outline
+/// (the desktop brought forward rendered and shrunk, the large size
 /// gliding) and closing, with four desktops.
 #[test]
 #[ignore = "benchmark"]

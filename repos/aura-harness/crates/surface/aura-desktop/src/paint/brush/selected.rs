@@ -1,6 +1,6 @@
 //! What a text selection changes on a row: its colors, never its layout.
 //!
-//! A drag over the grid marks the cells it selects ([`select_cell`]):
+//! A drag over the grid marks the cells it selects ([`selected_cell_style`]):
 //! the accent behind them under `REVERSED`. A content-face run or a prose
 //! row is laid out in the proportional face, so its glyphs do not sit on
 //! their cells. Were the selection's backgrounds to decide that layout, a
@@ -11,7 +11,7 @@
 //! the selection is filled behind the glyphs it took, where they are set
 //! ([`super::content`]).
 //!
-//! [`select_cell`]: aura_ui_terminal::components::select_cell
+//! [`selected_cell_style`]: aura_ui_terminal::components::selected_cell_style
 
 use super::{Look, Row};
 use crate::geom::Color;
@@ -19,9 +19,9 @@ use ratatui::buffer::Cell;
 use ratatui::style::Modifier;
 use std::ops::Range;
 
-/// Whether `cell` is selected text: [`select_cell`] marks it `REVERSED`.
+/// Whether `cell` is selected text: [`selected_cell_style`] marks it `REVERSED`.
 ///
-/// [`select_cell`]: aura_ui_terminal::components::select_cell
+/// [`selected_cell_style`]: aura_ui_terminal::components::selected_cell_style
 pub(in crate::paint) fn is_selected(cell: &Cell) -> bool {
     cell.modifier.contains(Modifier::REVERSED)
 }

@@ -11,6 +11,7 @@
 use crate::app::{CodeCopyHit, CopyKey, HoverTarget};
 use crate::components::CODE_COPY;
 use crate::{App, Theme};
+use aura_ui_widgets::zui_look::cell_lines;
 use ratatui::{buffer::Buffer, layout::Rect, style::Style};
 
 /// Paint the copy buttons of `hits` that are lit or just copied, those
@@ -50,6 +51,12 @@ pub(super) fn paint_code_copies(
         .intersection(padded);
         let button = CODE_COPY.with_copied(copied).with_hover(lit);
         let span = button.span(theme, hosted, Style::default());
-        buffer.set_span(area.x, area.y, &span, area.width);
+        cell_lines::write(
+            buffer,
+            (area.x, area.y),
+            &span.content,
+            area.width,
+            span.style,
+        );
     }
 }

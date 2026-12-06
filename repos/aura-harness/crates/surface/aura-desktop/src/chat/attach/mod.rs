@@ -14,17 +14,19 @@
 //!
 //! [`Thumbs::dimensions`]: super::thumbs::Thumbs::dimensions
 
+mod picture;
 #[cfg(test)]
 mod tests;
+
+pub(super) use picture::image_quad;
 
 use super::block::Pen;
 use super::hits::{Spot, SpotKind};
 use super::layout::{ElementId, LayoutKey};
 use super::look::{plain, ChatColors, SANS};
 use crate::geom::{Point, Rectangle, Size};
-use crate::scene::{Fill, Motion};
 use crate::scene::{Layers, Quad};
-use crate::text::{Bitmap, Pixels, ShapeKey};
+use crate::zui_paint;
 use aura_ui::events::UploadState;
 use aura_ui::icon::Icon;
 use aura_ui_terminal::view::chat::AttachmentItem;
@@ -154,7 +156,9 @@ pub(in crate::chat) fn border(rect: Rectangle, color: [u8; 4]) -> impl Iterator<
         (x1, y0, x1 + BORDER, y1),
     ]
     .into_iter()
-    .filter_map(move |(left, top, right, bottom)| Quad::solid(left, top, right, bottom, color))
+    .filter_map(move |(left, top, right, bottom)| {
+        zui_paint::rgba_quad([left, top, right, bottom], color, 0)
+    })
 }
 
 /// The light of an image under the pointer, its spot at `rect` in the
@@ -165,92 +169,41 @@ pub(in crate::chat) fn light_image(rect: [f32; 4], colors: ChatColors, out: &mut
     let at = Rectangle::new(Point::new(x0, y0), Size::new(x1 - x0, y1 - y0));
     out.under.extend(border(at, colors.muted));
     let [r, g, b, _] = colors.text;
-    out.over
-        .extend(Quad::solid(x0, y0, x1, y1, [r, g, b, HOVER_ALPHA]));
+    out.over.extend(zui_paint::rgba_quad(
+        [x0, y0, x1, y1],
+        [r, g, b, HOVER_ALPHA],
+        0,
+    ));
 }
-
-/// The quad that draws `thumb`, image `id`, centered in `rect`, from
-/// the atlas.
-pub(super) fn image_quad(
-    text: &mut crate::text::TextSystem,
-    id: u64,
-    thumb: &super::thumbs::Thumb,
-    rect: Rectangle,
-) -> Option<Quad> {
-    #[allow(clippy::cast_possible_truncation)]
-    let key = ShapeKey {
-        shape: THUMB_SHAPE | (id as u32 & !THUMB_SHAPE),
-        width: thumb.width,
-        height: thumb.height,
-        phase: [0, 0],
-    };
-    let slot = text.atlas_mut().shape(key, || {
-        Some(Bitmap {
-            dx: 0,
-            dy: 0,
-            width: thumb.width,
-            height: thumb.height,
-            pixels: Pixels::Rgba(thumb.rgba.to_vec()),
-        })
-    });
-    let slot = slot?;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
-    let (x, y) = (
-        (rect.x + (rect.width - thumb.width as f32) / 2.0).round() as i32,
-        (rect.y + (rect.height - thumb.height as f32) / 2.0).round() as i32,
-    );
-    Some(Quad {
-        x,
-        y,
-        w: slot.w,
-        h: slot.h,
-        color: [255; 4],
-        fill: Fill::Image,
-        u: slot.u,
-        v: slot.v,
-        radius: 0,
-        motion: Motion::Still,
-    })
-}
-
-/// The bit that keeps thumbnails' atlas keys apart from drawn shapes',
-/// which are keyed by a character.
-const THUMB_SHAPE: u32 = 1 << 31;
 
 /// Where a thumbnail goes, before its pixels are there: its border and
 /// the image icon, nothing behind them.
 fn placeholder(pen: &mut Pen<'_>, rect: Rectangle, out: &mut Layers) {
     out.under.extend(border(rect, pen.colors.faint));
     let size = (pen.space.cell_h * 1.5).round().min(rect.height);
-    crate::shapes::icon::icon_in(
-        &mut out.over,
-        pen.text.atlas_mut(),
+    zui_paint::icon(
+        (&mut *pen.text, &mut out.over),
         Icon::Image,
-        rect,
-        size,
+        (rect, size),
         pen.colors.muted,
     );
 }
 
 /// A file's card: its icon, its name and its size.
 fn card(pen: &mut Pen<'_>, item: &AttachmentItem, rect: Rectangle, out: &mut Layers) {
-    let fill = Quad::solid(
-        rect.x,
-        rect.y,
-        rect.x + rect.width,
-        rect.y + rect.height,
+    let fill = zui_paint::rgba_quad(
+        [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height],
         pen.colors.card,
+        0,
     );
     out.under.extend(fill.map(|quad| quad.rounded(6)));
     let side = rect.height;
     let icon = Rectangle::new(Point::new(rect.x, rect.y), Size::new(side, side));
     let size = (pen.space.cell_h * 0.9).round();
-    crate::shapes::icon::icon_in(
-        &mut out.over,
-        pen.text.atlas_mut(),
+    zui_paint::icon(
+        (&mut *pen.text, &mut out.over),
         Icon::File,
-        icon,
-        size,
+        (icon, size),
         pen.colors.muted,
     );
     let label = match item.chip() {

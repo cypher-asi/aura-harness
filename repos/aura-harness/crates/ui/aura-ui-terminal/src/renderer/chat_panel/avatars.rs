@@ -13,6 +13,7 @@
 
 use crate::Theme;
 use aura_ui::avatar::{Avatar, Shade, Tier, POOLED};
+use aura_ui_widgets::zui_look::cell_lines;
 use ratatui::{buffer::Buffer, layout::Rect, style::Color, style::Style};
 
 /// Columns the avatar takes: four cells by two rows is as near a square
@@ -100,9 +101,7 @@ pub(crate) fn paint_avatars(
         let y = column.y.saturating_add(offset);
         for (x, cell_x) in (0..POOLED).zip(left..left + AVATAR_COLUMNS) {
             let style = cell_style(&avatar, (edge, x), theme);
-            if let Some(cell) = buffer.cell_mut((cell_x, y)) {
-                cell.set_symbol(HALF_BLOCK).set_style(style);
-            }
+            cell_lines::plot(buffer, (cell_x, y), HALF_BLOCK, style);
         }
     }
 }

@@ -3,8 +3,15 @@
 //! its slot (zoom 0), and the row scaled with it so the slot it shrinks
 //! into is where the desktop is (zoom 1); at rest a thumbnail (or a
 //! numbered placeholder until there is one) per desktop with its number
-//! under it, and the `+` card. Then, never scaled, the accent outline on
-//! the desktop in front and the tab bar on top.
+//! under it, and the `+` card. Then, never scaled, the hover ring and
+//! the tab bar on top.
+//!
+//! A slot shows its desktop's thumbnail as one quad when the thumbnail
+//! is the slot's size. The two slots the large size glides between are
+//! sizes no thumbnail is kept at: at rest the zooms are free, so each of
+//! those is its thumbnail scaled into the slot on a zoom of its own
+//! (the larger one when it has it). A slot with nothing to show at its
+//! size otherwise, as during the zoom, shows its placeholder.
 //!
 //! The row and what is over it are the overview's views ([`view`]),
 //! painted through zui; here they are put in the scene. The zooms are
@@ -20,10 +27,11 @@
 
 use super::super::Shell;
 use super::cache::Thumbs;
-use super::{view, Overview};
-use crate::geom::{rgba, Color, Rectangle};
+use super::view::{self, Shown};
+use super::Overview;
+use crate::geom::{rgba, Color, Point, Rectangle, Size};
 use crate::grid::{Metrics, Palette};
-use crate::scene::{Quad, Scene, Zoom};
+use crate::scene::{Quad, Scene, Zoom, MOST_ZOOMS};
 use crate::tab_bar::Bar;
 use crate::text::{self, TextSystem};
 use crate::zui_paint::{draw, draw_with, Images};
@@ -40,8 +48,6 @@ pub(super) struct Look<'a> {
     pub front: usize,
     /// How far open, 0 to 1
     pub open: f32,
-    /// The slot the accent outline is on, between two while it glides
-    pub at: f32,
 }
 
 impl Look<'_> {
@@ -64,7 +70,6 @@ impl Shell {
             ids: &ids,
             front: self.tabs.front_index(),
             open: self.overview.openness(now),
-            at: self.overview.glide_at(now),
         };
         let (overview, bar, live) = (&mut self.overview, &self.bar, self.painter.scene());
         let started_over = text::with(|text| overview.draw(&look, live, bar, text));
@@ -74,26 +79,24 @@ impl Shell {
     }
 }
 
-/// The thumbnails, by desktop id, as the row draws them: each laid out
-/// at its slot, in the atlas's generation `generation`.
+/// The thumbnails, by desktop id, as the row draws them: each at its
+/// slot, at the slot's size, in the atlas's generation `generation`.
 struct ThumbImages<'a> {
     thumbs: &'a Thumbs,
-    size: (u32, u32),
     generation: u64,
-}
-
-impl ThumbImages<'_> {
-    fn quad_at(&self, id: u64, (x, y): (f32, f32)) -> Option<Quad> {
-        let at = (x.round() as i32, y.round() as i32);
-        (self.thumbs).quad(id, self.size, at, u8::MAX, self.generation)
-    }
 }
 
 impl Images for ThumbImages<'_> {
     fn quad(&mut self, id: u64, rect: zui::Rect) -> Option<Quad> {
-        self.quad_at(id, (rect.x, rect.y))
+        let size = (rect.w.round() as u32, rect.h.round() as u32);
+        let at = (rect.x.round() as i32, rect.y.round() as i32);
+        self.thumbs.quad(id, size, at, self.generation)
     }
 }
+
+/// A thumbnail scaled into its slot: the quad, at the slot's corner at
+/// its own size, and the slot.
+type Scaled = (Quad, Rectangle);
 
 impl Overview {
     /// Draw the frame `look` describes over `live`, the desktop in front
@@ -106,7 +109,8 @@ impl Overview {
         bar: &Bar,
         text: &mut TextSystem,
     ) -> bool {
-        let started_over = self.thumbs.upload(text.atlas_mut(), self.row.thumb);
+        let sizes = (self.row.thumb, self.row.front_thumb);
+        let started_over = self.thumbs.upload(text.atlas_mut(), sizes);
         let mut row = std::mem::take(&mut self.row_layers);
         let mut top = std::mem::take(&mut self.top_layers);
         row.clear();
@@ -117,24 +121,21 @@ impl Overview {
         if let Some(to) = zoom {
             self.live_zoom(look.area, to, live);
         }
+        let generation = text.atlas().generation();
+        let scaled = self.choose_shown(look, generation);
         let window = zui::Rect::new(0.0, 0.0, live.width as f32, live.height as f32);
         let colors = (&look.palette, &look.metrics);
         let mut images = ThumbImages {
             thumbs: &self.thumbs,
-            size: self.row.thumb,
-            generation: text.atlas().generation(),
+            generation,
         };
-        let thumbed = |id: u64| images.quad_at(id, (0.0, 0.0)).is_some();
-        let row_view = view::row(look, &self.row, self.hover, &thumbed);
+        let row_view = view::row(look, &self.row, self.hover, &self.shown);
         draw_with(&row_view, window, colors, (text, &mut images), &mut row);
-        // At rest every quad is in one list, as it always was.
-        let over_row = if zoom.is_some() { &mut top } else { &mut row };
-        let hover = (&self.row, self.hover);
-        let top_view = view::top(look, hover, self.anchor(look), window.w);
+        let top_view = view::top(look, (&self.row, self.hover), window.w);
         // The tab bar, on the page as ever, over the live frame's.
-        draw(&top_view, window, colors, text, over_row);
-        bar.quads(text, over_row);
-        let row_zoom = zoom.zip(self.anchor(look));
+        draw(&top_view, window, colors, text, &mut top);
+        bar.quads(text, &mut top);
+        let row_zoom = zoom.zip(self.row.anchor(look.front));
         let scene = &mut self.scene;
         let first = scene.quads.len();
         scene.quads.extend_from_slice(&row.under);
@@ -143,26 +144,53 @@ impl Overview {
             let run = first..scene.quads.len();
             scene.zooms[1] = Some(Zoom::new(run, anchor, to, look.area));
         }
+        for (zoom, (quad, slot)) in scene.zooms.iter_mut().zip(scaled) {
+            *zoom = Some(scale_into(&mut scene.quads, quad, slot));
+        }
         scene.quads.extend_from_slice(&top.under);
         scene.quads.extend_from_slice(&top.over);
         (self.row_layers, self.top_layers) = (row, top);
         started_over
     }
 
-    /// The front desktop's slot at the outline's place in the row.
-    fn anchor(&self, look: &Look<'_>) -> Option<Rectangle> {
-        let first = self.row.slots.first()?;
-        Some(Rectangle {
-            x: first.x + look.at * self.row.pitch,
-            ..*first
-        })
+    /// How each desktop's slot shows it, into [`Overview::shown`], and
+    /// the thumbnails to scale into theirs: at most one a zoom, and only
+    /// while nothing else is zoomed.
+    fn choose_shown(&mut self, look: &Look<'_>, generation: u64) -> Vec<Scaled> {
+        let mut scaled = Vec::new();
+        self.shown.clear();
+        for (slot, id) in self.row.slots.iter().zip(look.ids) {
+            let size = (slot.width as u32, slot.height as u32);
+            let at = (slot.x as i32, slot.y as i32);
+            let shown = if self.thumbs.quad(*id, size, at, generation).is_some() {
+                Shown::Thumbnail
+            } else if let Some(quad) = self
+                .thumbs
+                .scalable(*id, generation)
+                .filter(|_| !look.zoomed() && scaled.len() < MOST_ZOOMS)
+            {
+                scaled.push((
+                    Quad {
+                        x: at.0,
+                        y: at.1,
+                        ..quad
+                    },
+                    *slot,
+                ));
+                Shown::Scaled
+            } else {
+                Shown::Placeholder
+            };
+            self.shown.push(shown);
+        }
+        scaled
     }
 
     /// While opening or closing, where the desktop in front is drawn:
     /// `open` of the way from the whole area to its slot, on fractions
     /// of a pixel so it moves smoothly.
     fn zoom_of(&self, look: &Look<'_>) -> Option<Rectangle> {
-        let anchor = self.anchor(look)?;
+        let anchor = self.row.anchor(look.front)?;
         look.zoomed()
             .then(|| view::mix_rect(look.area, anchor, look.open.clamp(0.0, 1.0)))
     }
@@ -183,7 +211,19 @@ impl Overview {
     }
 }
 
+/// Put `quad`, a thumbnail at its own size, in `quads`, and the zoom
+/// that draws it into `slot`, cut to it.
+fn scale_into(quads: &mut Vec<Quad>, quad: Quad, slot: Rectangle) -> Zoom {
+    let first = quads.len();
+    quads.push(quad);
+    let laid = Rectangle::new(
+        Point::new(quad.x as f32, quad.y as f32),
+        Size::new(quad.w as f32, quad.h as f32),
+    );
+    Zoom::new(first..first + 1, laid, slot, slot)
+}
+
 /// The backdrop behind the row: the page, toward the front tab's fill.
-fn backdrop(palette: Palette) -> Color {
+pub(super) fn backdrop(palette: Palette) -> Color {
     palette.bg.mix(palette.selection, 0.6)
 }
