@@ -123,6 +123,13 @@ pub(crate) fn members_now(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
         .iter()
         .filter_map(|member| Some((member.agent_id, hub.standing.queued(member.agent_id)?)))
         .collect();
+    let at_risk: HashMap<AgentId, String> = members
+        .iter()
+        .filter_map(|member| {
+            let line = crate::event_loop::checkpoints::at_risk_line(hub, member.agent_id)?;
+            Some((member.agent_id, line))
+        })
+        .collect();
     let registry = lock(&hub.registry);
     let mut lines = String::new();
     for member in top_level_members(&registry, &members) {
@@ -131,6 +138,7 @@ pub(crate) fn members_now(hub: &AgentHub, agent_id: AgentId) -> Option<String> {
                 state: states.get(&member.agent_id).copied(),
                 account: crate::event_loop::recover::account::held_account(hub, member.agent_id),
                 queued: queued.get(&member.agent_id).copied().unwrap_or(0),
+                work: at_risk.get(&member.agent_id).cloned(),
                 team: teams
                     .is_lead(member.agent_id)
                     .then(|| super::leads::team_note(&teams, &registry, member.agent_id, &states)),
@@ -183,6 +191,8 @@ struct Now {
     account: Option<String>,
     /// How much waits in its queue
     queued: usize,
+    /// What it holds unsaved, when that is at risk
+    work: Option<String>,
     /// For a lead, what its line says of its team
     team: Option<Option<String>>,
 }
@@ -223,6 +233,9 @@ fn member_line(
     }
     if let Some(Some(team)) = &now.team {
         out.push_str(team);
+    }
+    if let Some(work) = &now.work {
+        let _ = write!(out, ", {work}");
     }
     out.push('\n');
 }

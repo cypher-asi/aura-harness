@@ -241,6 +241,7 @@ fn ack_error(frame: MeshFrame) -> Option<String> {
 mod accrued;
 mod after_update;
 mod boundaries;
+mod checkpoint;
 mod cloud_binary;
 mod disk_full;
 mod domain_moved;

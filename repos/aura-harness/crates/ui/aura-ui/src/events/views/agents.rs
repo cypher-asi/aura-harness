@@ -144,6 +144,12 @@ pub struct AgentSummary {
     /// warns of it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub low_disk: Option<String>,
+    /// Set while a channel member's unshipped work is at risk: changes no
+    /// confirmed checkpoint covers for too long, or its checkpoints keep
+    /// failing ("work at risk: 2 commit(s), 3 file(s) unsaved, ..."); its
+    /// row warns of it
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work_at_risk: Option<String>,
     /// Set while its Claude plan's limit is reached and its `claude/*`
     /// calls continue on their aura-router twins, billed to zOS, until the
     /// plan resets: what its row says of it

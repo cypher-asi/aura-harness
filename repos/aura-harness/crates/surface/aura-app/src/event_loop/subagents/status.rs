@@ -333,6 +333,7 @@ impl AgentHub {
         // Beside what it does: an old node still runs its turns.
         row.update_failed = self.status.update_failed(agent_id);
         row.low_disk = self.status.low_disk(agent_id);
+        row.work_at_risk = crate::event_loop::checkpoints::at_risk_line(self, agent_id);
         row.plan_fallback = self
             .status
             .plan_fallbacks
