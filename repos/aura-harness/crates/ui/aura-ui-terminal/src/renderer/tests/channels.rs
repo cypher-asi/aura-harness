@@ -181,13 +181,15 @@ fn test_the_new_channel_form_draws_the_project_chooser() {
     let rows = render_rows(&mut app, 140);
     let screen = rows.join("\n");
     assert!(screen.contains("┌ NEW CHANNEL ─"), "{screen}");
-    let label = info_row(&rows, "Project");
-    let chooser = info_row(&rows, "‹ None ›");
+    let label = info_row(&rows, "Folder");
+    let chooser = info_row(&rows, "‹ Choose a folder ›");
     assert!(label < chooser, "{label} {chooser}");
-    let placement = info_row(&rows, "‹ Locally ›");
-    assert!(chooser < placement, "{chooser} {placement}");
+    let repo = info_row(&rows, "‹ None ›");
+    assert!(chooser < repo, "{chooser} {repo}");
+    let placement = info_row(&rows, "‹ In the cloud ›");
+    assert!(repo < placement, "{repo} {placement}");
     assert!(
-        rows[placement + 1].contains("New members run on this computer"),
+        rows[placement + 1].contains("on a cloud machine of its own"),
         "{}",
         rows[placement + 1]
     );
@@ -207,7 +209,7 @@ fn test_the_form_shows_a_chosen_project_and_its_folder() {
     app.handle_key(KeyEvent::from(KeyCode::Right));
     let rows = render_rows(&mut app, 140);
     let chooser = info_row(&rows, "‹ alpha ›");
-    assert!(rows[chooser - 1].contains("› Project"), "focused");
+    assert!(rows[chooser - 1].contains("› Folder"), "focused");
     assert!(
         rows[chooser + 1].contains("/src/alpha"),
         "{}",
