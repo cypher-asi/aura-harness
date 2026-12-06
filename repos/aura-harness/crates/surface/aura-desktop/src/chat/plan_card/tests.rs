@@ -37,7 +37,7 @@ fn planned(saved: bool) -> (App, u64) {
 }
 
 /// The card of block `id` as `painter` last painted it, in the window.
-fn card_rect(painter: &ChatPainter, id: u64) -> [f32; 4] {
+pub(super) fn card_rect(painter: &ChatPainter, id: u64) -> [f32; 4] {
     let top = painter.top_of(id).expect("on screen").round();
     let spots = painter.painted_spots();
     let (_, spots) = spots.iter().find(|(block, _)| *block == id).unwrap();
@@ -55,7 +55,7 @@ fn within(quad: &Quad, [x0, y0, x1, y1]: [f32; 4]) -> bool {
     (x0..x1).contains(&x) && (y0..y1).contains(&y)
 }
 
-fn colors() -> ChatColors {
+pub(super) fn colors() -> ChatColors {
     let theme = Theme::by_name("cyber");
     ChatColors::of(&theme, Palette::from_theme(&theme))
 }
