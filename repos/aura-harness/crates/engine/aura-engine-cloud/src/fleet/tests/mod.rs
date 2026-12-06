@@ -142,6 +142,7 @@ fn fact<'a>(events: &'a [BootEvent], wanted: &str) -> Option<&'a str> {
     })
 }
 
+mod build_cache;
 mod cancelled_create;
 mod claims;
 mod domain;

@@ -1,15 +1,20 @@
 //! Where SWARM's graph puts each box, slot and wire, in canvas cells.
-//! Pure: from a [`SwarmGraph`] and the panel's width.
+//! Pure: from a [`SwarmGraph`], its words measured ([`BoxText`]) and the
+//! panel's width.
 //!
 //! The machines agents run on are layered by a breadth-first walk along
 //! the edges between them: the machines nothing runs into first, then
 //! the machines their agents run, and so on. Under them come the bands of
 //! the merge pipeline, each a layer when it holds a box: the branches,
 //! the leaves, the runner, the target. Every box is as wide as the widest
-//! layer lets it be in the panel, within [`MIN_BOX_W`] and [`MAX_BOX_W`];
-//! a box is two rows of frame and [`SLOT_ROWS`] a slot. The wires run in
-//! the gaps between layers, and down a gutter right of the boxes where an
-//! edge skips layers ([`super::route`]).
+//! words of any box ask, within [`MIN_BOX_W`] and [`MAX_BOX_W`], whatever
+//! the panel's width: a graph wider than the panel pans rather than cut
+//! its words. A slot is a row for its code and agent, a row for its
+//! state's word when it has one, then what it does wrapped to the box
+//! (at most [`DETAIL_ROWS`]); a blank row parts two slots, and a box is
+//! its slots in a frame. The wires run in the gaps between layers, under
+//! each layer's tallest box, and down a gutter right of the boxes where
+//! an edge skips layers ([`super::route`]).
 //!
 //! # Invariants
 //!
@@ -17,20 +22,26 @@
 //!   an earlier one.
 //! - A band of the pipeline is below every machine, and the bands keep
 //!   their order.
+//! - Each slot is inside its box's frame, and slots never overlap.
 //! - [`GraphLayout::size`] covers every box and wire.
 
 use super::model::{MachineKind, SwarmGraph};
 use super::route::{centre, Routes};
+use super::text::{wrap, BoxText, SlotText, DETAIL_ROWS, WORDS_AT};
 use ratatui::layout::Rect;
 use std::collections::{HashMap, VecDeque};
+use unicode_width::UnicodeWidthStr;
 
 /// The narrowest and widest a machine's box is drawn.
-pub const MIN_BOX_W: u16 = 24;
-pub const MAX_BOX_W: u16 = 40;
+pub const MIN_BOX_W: u16 = 36;
+pub const MAX_BOX_W: u16 = 64;
 /// Columns between two boxes of a layer.
 pub const GAP_X: u16 = 3;
-/// Rows a slot takes: what it is, then what it does.
-pub const SLOT_ROWS: u16 = 2;
+/// Columns a title takes besides its words: `╭─ ` before, ` ─╮` after.
+const TITLE_FRAME: u16 = 6;
+/// Columns a slot's row takes besides its words: the border, the inset,
+/// the icon column and its gap before; a blank and the border after.
+const SLOT_FRAME: u16 = 1 + WORDS_AT + 2;
 
 /// The directions a wire leaves a cell in.
 pub const UP: u8 = 1;
@@ -56,24 +67,27 @@ pub struct GraphLayout {
     /// Each machine's box, by its index
     pub boxes: Vec<Rect>,
     /// Each slot's rows: its machine, its index there, and where it is
+    /// inside the box's border
     pub slots: Vec<(usize, usize, Rect)>,
+    /// What each slot of [`Self::slots`] does, wrapped to its rows
+    pub details: Vec<Vec<String>>,
     pub wires: Vec<Wire>,
     /// Columns and rows of the whole graph
     pub size: (u16, u16),
 }
 
 impl GraphLayout {
-    /// Lay `graph` out for a panel `width` columns wide.
+    /// Lay `graph` out, its words measured as `texts` (one per machine,
+    /// in its order), for a panel `width` columns wide.
     #[must_use]
-    pub fn new(graph: &SwarmGraph, width: u16) -> Self {
+    pub fn new(graph: &SwarmGraph, texts: &[BoxText], width: u16) -> Self {
         let layer = layer_of(graph);
         let layers = ordered_layers(graph, &layer);
         let mut routes = Routes::plan(graph, &layer, &layers);
         let gutters = routes.gutter_width();
         let widest = layers.iter().map(Vec::len).max().unwrap_or(1).max(1);
-        let room = width.saturating_sub(gutters);
-        let box_w = box_width(widest, room);
-        let content_w = span(widest, box_w).max(room);
+        let box_w = box_width(texts);
+        let content_w = span(widest, box_w).max(width.saturating_sub(gutters));
         routes.set_edge(content_w);
         let mut out = Self {
             boxes: vec![Rect::default(); graph.machines.len()],
@@ -82,7 +96,7 @@ impl GraphLayout {
         let centres = centres(&layers, graph.machines.len(), (content_w, box_w));
         let mut y = 0u16;
         for (at, row) in layers.iter().enumerate() {
-            let tall = out.place_layer(graph, row, (content_w, box_w, y));
+            let tall = out.place_layer(graph, (row, texts), (content_w, box_w, y));
             y = y.saturating_add(tall);
             if at + 1 < layers.len() {
                 let lanes = routes.lay(at, &centres, y);
@@ -96,29 +110,38 @@ impl GraphLayout {
     }
 
     /// Place the boxes of layer `row`, centred across `content_w`, at
-    /// row `y`; returns the layer's height.
+    /// row `y`, each slot as tall as its words `texts` ask; returns the
+    /// layer's height.
     fn place_layer(
         &mut self,
         graph: &SwarmGraph,
-        row: &[usize],
+        (row, texts): (&[usize], &[BoxText]),
         (content_w, box_w, y): (u16, u16, u16),
     ) -> u16 {
         let mut x = left_of(row.len(), (content_w, box_w));
         let mut tall = 0;
         for &machine in row {
-            let slots = graph
+            let count = graph
                 .machines
                 .get(machine)
                 .map_or(1, |m| m.slots.len().max(1));
-            let height = 2u16.saturating_add(SLOT_ROWS.saturating_mul(to_u16(slots)));
-            let rect = Rect::new(x, y, box_w, height);
-            if let Some(slot) = self.boxes.get_mut(machine) {
-                *slot = rect;
-            }
-            for slot in 0..slots {
-                let top = y.saturating_add(1 + SLOT_ROWS * to_u16(slot));
-                let inner = Rect::new(x + 1, top, box_w.saturating_sub(2), SLOT_ROWS);
+            let words = texts.get(machine).map_or(&[][..], |text| &text.slots[..]);
+            let mut top = y.saturating_add(1);
+            for slot in 0..count {
+                if slot > 0 {
+                    top = top.saturating_add(1);
+                }
+                let text = words.get(slot).cloned().unwrap_or_default();
+                let detail = wrap(&text.detail, words_width(box_w, &text), DETAIL_ROWS);
+                let rows = 1 + u16::from(text.status > 0) + to_u16(detail.len());
+                let inner = Rect::new(x + 1, top, box_w.saturating_sub(2), rows);
                 self.slots.push((machine, slot, inner));
+                self.details.push(detail);
+                top = top.saturating_add(rows);
+            }
+            let height = top.saturating_add(1).saturating_sub(y);
+            if let Some(rect) = self.boxes.get_mut(machine) {
+                *rect = Rect::new(x, y, box_w, height);
             }
             tall = tall.max(height);
             x = x.saturating_add(box_w + GAP_X);
@@ -303,11 +326,27 @@ fn centres(layers: &[Vec<usize>], count: usize, (content_w, box_w): (u16, u16)) 
     out
 }
 
-/// The box width that fits `widest` boxes in `width` columns.
-fn box_width(widest: usize, width: u16) -> u16 {
-    let count = to_u16(widest.max(1));
-    let room = width.saturating_sub(GAP_X.saturating_mul(count - 1));
-    (room / count).clamp(MIN_BOX_W, MAX_BOX_W)
+/// The width every box is drawn at: the widest title or slot row of any
+/// box asks, within [`MIN_BOX_W`] and [`MAX_BOX_W`].
+fn box_width(texts: &[BoxText]) -> u16 {
+    let slot_need = |slot: &SlotText| {
+        let words = slot.head.max(slot.status).max(to_u16(slot.detail.width()));
+        SLOT_FRAME.saturating_add(slot.indent).saturating_add(words)
+    };
+    let need = (texts.iter())
+        .map(|text| {
+            let slots = text.slots.iter().map(slot_need).max().unwrap_or(0);
+            text.title.saturating_add(TITLE_FRAME).max(slots)
+        })
+        .max()
+        .unwrap_or(0);
+    need.clamp(MIN_BOX_W, MAX_BOX_W)
+}
+
+/// Columns a slot's words have in a box `box_w` wide.
+#[must_use]
+pub fn words_width(box_w: u16, text: &SlotText) -> u16 {
+    box_w.saturating_sub(SLOT_FRAME.saturating_add(text.indent))
 }
 
 /// Columns `count` boxes `box_w` wide take, with the gaps between them.

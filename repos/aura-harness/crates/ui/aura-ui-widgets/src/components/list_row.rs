@@ -86,13 +86,20 @@ impl StatusIcon {
         self.color
     }
 
-    /// The glyph's span in `style`, carrying [`ICON_MARK`] when centred.
-    fn span(self, style: Style) -> Span<'static> {
-        let style = if self.centred {
+    /// `style` for the glyph, carrying [`ICON_MARK`] when it is centred,
+    /// for a front end that draws icons to centre it across the column.
+    #[must_use]
+    pub fn mark(&self, style: Style) -> Style {
+        if self.centred {
             style.underline_color(ICON_MARK)
         } else {
             style
-        };
+        }
+    }
+
+    /// The glyph's span in `style`, carrying [`ICON_MARK`] when centred.
+    fn span(self, style: Style) -> Span<'static> {
+        let style = self.mark(style);
         Span::styled(self.glyph, style)
     }
 }

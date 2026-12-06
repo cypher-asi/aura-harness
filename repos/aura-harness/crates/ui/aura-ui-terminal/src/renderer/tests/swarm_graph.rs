@@ -6,14 +6,20 @@ use super::*;
 use crate::app::swarm::graph::tests::app::placed_app;
 use crate::app::swarm::tree::tests::entry;
 use crate::app::{ChatTab, PaneTab, SwarmView};
+use crate::design::{ICON_COLUMNS, ICON_GAP};
 use crate::events::{
     ChannelCommand, MergeEntryView, MergeQueueView, MergeStateView, TreeAtView, TreePlaceView,
     UiCommand,
 };
+use ratatui::backend::TestBackend;
+use ratatui::buffer::Buffer;
 
+/// The placed app on the graph, the chat panel over the others so the
+/// graph has the screen's width.
 fn graph_app() -> crate::App {
     let mut app = placed_app();
     app.set_swarm_view(SwarmView::Graph);
+    app.expand_pane(crate::app::Pane::Chat);
     app
 }
 
@@ -104,7 +110,45 @@ fn pushed(entry: MergeEntryView, place: Option<(usize, TreeAtView)>) -> MergeEnt
 
 /// A screen tall enough for the machines and the whole pipeline.
 fn tall_screen(app: &mut crate::App) -> Vec<String> {
-    render_rows_sized(app, 170, 72)
+    let rows = render_rows_sized(app, 170, 120);
+    assert_eq!(graph_ellipses(app, 170, 120), 0, "nothing cut short");
+    rows
+}
+
+/// The cells `app` draws on a screen `width` × `height`, and where its
+/// graph was drawn.
+fn drawn(app: &mut crate::App, width: u16, height: u16) -> (Buffer, ratatui::layout::Rect) {
+    let mut terminal = ratatui::Terminal::new(TestBackend::new(width, height)).unwrap();
+    terminal
+        .draw(|frame| super::super::render(frame, app, &test_theme()))
+        .unwrap();
+    let area = app.swarm_graph().area().expect("the graph is drawn");
+    (terminal.backend().buffer().clone(), area)
+}
+
+/// How many cells of the graph show `…`.
+fn graph_ellipses(app: &mut crate::App, width: u16, height: u16) -> usize {
+    let (buffer, area) = drawn(app, width, height);
+    (area.top()..area.bottom())
+        .flat_map(|y| (area.left()..area.right()).map(move |x| (x, y)))
+        .filter(|&at| buffer[at].symbol() == "…")
+        .count()
+}
+
+/// The screen cell `text`, one column a character, starts at in `area`.
+fn find(buffer: &Buffer, area: ratatui::layout::Rect, text: &str) -> (u16, u16) {
+    let chars: Vec<char> = text.chars().collect();
+    let width = u16::try_from(chars.len()).unwrap();
+    for y in area.top()..area.bottom() {
+        for x in area.left()..area.right().saturating_sub(width) {
+            let here =
+                (chars.iter().zip(x..)).all(|(c, x)| buffer[(x, y)].symbol() == c.to_string());
+            if here {
+                return (x, y);
+            }
+        }
+    }
+    panic!("no {text:?} in the graph");
 }
 
 /// The first row of `rows` that shows `needle`.
@@ -145,7 +189,7 @@ fn test_the_graph_draws_each_branch_the_runner_and_the_target_under_the_machines
     );
     let screen = rows.join("\n");
     for needle in [
-        "q1 a1b2c3d",
+        "q1  a1b2c3d",
         "testing",
         "queued",
         "runner",
@@ -190,7 +234,7 @@ fn test_a_tree_of_checks_draws_its_leaves_between_the_branches_and_the_root() {
     for needle in [
         "R3 · at the root",
         "R2 · leaf 2 passed",
-        "q3 aura/q3",
+        "q3  aura/q3",
         "root",
     ] {
         assert!(screen.contains(needle), "no {needle:?} in:\n{screen}");
@@ -200,4 +244,47 @@ fn test_a_tree_of_checks_draws_its_leaves_between_the_branches_and_the_root() {
         !leaf.contains("☁ leaf") && !leaf.contains("💻 leaf"),
         "a leaf is no machine: {leaf}"
     );
+}
+
+#[test]
+fn test_every_node_shows_its_words_whole_one_fact_a_line() {
+    let mut app = graph_app();
+    assert_eq!(graph_ellipses(&mut app, 160, 48), 0, "nothing cut short");
+    let (buffer, area) = drawn(&mut app, 160, 48);
+    let (x, y) = find(&buffer, area, "R3  rust-engineer");
+    let below = |row: u16, text: &str| {
+        let found = (0..u16::try_from(text.chars().count()).unwrap())
+            .map(|dx| buffer[(x + dx, y + row)].symbol().to_owned())
+            .collect::<String>();
+        assert_eq!(found, text, "row {row} under R3");
+    };
+    below(1, "held");
+    below(2, "← CO · Waiting for");
+}
+
+#[test]
+fn test_icons_keep_the_list_rows_room_before_the_words() {
+    let mut app = graph_app();
+    app.set_host_icons(true);
+    let (buffer, area) = drawn(&mut app, 160, 48);
+    let room = u16::try_from(ICON_COLUMNS + ICON_GAP).unwrap();
+    // The title's mark, then the icon column's blank and the gap.
+    let (name, y) = find(&buffer, area, "this computer");
+    let mark = crate::icon::Icon::Laptop.glyph(true).trim_end();
+    assert_eq!(buffer[(name - room, y)].symbol(), mark);
+    for x in name - room + 1..name {
+        assert_eq!(buffer[(x, y)].symbol(), " ", "column {x}");
+    }
+    // A slot's dot, centred across the icon column, its code after it.
+    let (code, y) = find(&buffer, area, "CO  coordinator");
+    let dot = &buffer[(code - room, y)];
+    assert_ne!(dot.symbol(), " ", "the dot");
+    let centred = app
+        .content_runs()
+        .iter()
+        .any(|run| run.kind == crate::RunKind::CentredIcon && run.contains(code - room, y));
+    assert!(centred, "centred by the front end");
+    for x in code - room + 1..code {
+        assert_eq!(buffer[(x, y)].symbol(), " ", "column {x}");
+    }
 }

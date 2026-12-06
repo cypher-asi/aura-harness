@@ -108,6 +108,9 @@ pub struct RouterState {
     /// (`POST /v1/queue/start`).
     pub(crate) queue:
         Arc<tokio::sync::Mutex<Option<Arc<aura_exec_merge_queue::runner::QueueRunner>>>>,
+    /// The cloud build cache a runner's node serves once its publisher
+    /// opened it (`handlers/cloud/builds`).
+    pub(crate) builds: super::handlers::cloud::BuildCacheSlot,
 }
 
 /// Input bundle for [`RouterState::new`].
@@ -183,6 +186,7 @@ impl RouterState {
             cloud,
             mesh,
             queue: Arc::default(),
+            builds: Arc::default(),
         }
     }
 }
@@ -214,6 +218,12 @@ impl RouterState {
     pub(crate) fn start_queue_watchdog(&self) {
         tokio::spawn(super::handlers::cloud::watch_queue(self.clone()));
     }
+
+    /// Publish and serve the cloud build cache while this cloud node
+    /// hosts a merge queue runner (`handlers/cloud/builds`).
+    pub(crate) fn start_build_publisher(&self) {
+        tokio::spawn(super::handlers::cloud::publish_builds(self.clone()));
+    }
 }
 
 impl Clone for RouterState {
@@ -241,6 +251,7 @@ impl Clone for RouterState {
             cloud: self.cloud.clone(),
             mesh: self.mesh.clone(),
             queue: self.queue.clone(),
+            builds: self.builds.clone(),
         }
     }
 }
