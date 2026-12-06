@@ -75,7 +75,7 @@ pub fn icon_key(icon: Icon) -> &'static str {
 /// The icon a zui node names, if it is one of the app's.
 #[must_use]
 pub fn icon_named(name: &str) -> Option<Icon> {
-    Icon::ALL.into_iter().find(|icon| icon_name(*icon) == name)
+    Icon::ALL.into_iter().find(|icon| icon_key(*icon) == name)
 }
 
 #[cfg(test)]

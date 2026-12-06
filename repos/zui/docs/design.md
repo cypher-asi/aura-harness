@@ -324,10 +324,42 @@ Batch 4a landed (q1190). Batch 5, primitives, is split too:
   border 2 wide is heavy, and a box one row tall shows its top, as a
   terminal's box cut short does. A double border is drawn as a light
   one, zui's borders being one line.
-- **5c, left**: Button, IconView, CopyButton, StatusDot, RowBadge,
-  RelativeTime, DropMark and SearchField as zui nodes in the terminal,
-  the desktop's cell brush (`paint/brush`) through `zui_paint`, and the
-  button marks replaced by hit regions.
+- **5c, primitives and the cell brush**: the desktop's cell brush
+  (`paint/brush`) paints its boxes (backgrounds, code chips, underline
+  and strike lines, the cursor block, a lit text button's box) as
+  display-list `Rect`s (`zui_paint::boxes`) and an icon button as a
+  `Rect` and an `Icon` (`zui_paint::paint`), to the pixel as before.
+  What a display list has no item for (text on a row's baseline, held
+  shimmers, box-drawing shapes and popup corners, the animated spinner
+  and aura glyphs) is the window's cell pen, `zui_paint::cells`, a
+  backend file. `Button` is the kit's button as a node
+  (`Button::node`: `button`, `icon-button` when square, `small` or
+  `large`, `icon`, `Hover`, `Done`) and its colours are the kit's button
+  rules over the aura theme's (`Button::style`); `CopyButton` and every
+  button drawn as cells take them from there. Cell goldens of every
+  primitive in every state (`golden/primitives`) were recorded first
+  and pass unchanged.
+
+Decisions of 5c:
+
+- **The button marks go with the other cell marks, in batch 11.** A
+  button's mark, like `ICON_MARK` and `SHIMMER_MARK`, carries a cell's
+  meaning from the terminal's grid to the desktop's brush along every
+  path cells take (the live frame, a fold's or glide's prior frame,
+  popups lifted off it, a panel list's own buffer). Replacing marks by
+  regions means per-row regions on each of those paths; doing it once
+  for all three marks, as `ContentRun` already does for `CONTENT_MARK`,
+  is batch 11's.
+- **The cell brush writes display-list items on the cells it worked
+  out**, as the line bridge writes runs on their rows, rather than
+  laying out nodes: rows are painted on every frame that changes them
+  and their geometry is the grid's. A cell's fill and ink are its data
+  (each panel has a theme of its own), carried by the item as a run's
+  backdrop is; no `Node::backdrop` is needed.
+- **IconView, StatusDot, RowBadge, RelativeTime, DropMark and
+  SearchField stay span builders.** They make words and colours, not
+  boxes: their spans reach the cells through the line bridge (`Run`s)
+  as each batch moves the rows holding them, as 4b's and 5b's did.
 
 Batch 4b landed the terminal's panel chrome on zui:
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::design;
 
 fn copy(size: ButtonSize) -> Button {
     Button::new(ButtonContent::IconLabel(Icon::Copy, "Copy".into()), size)
@@ -275,4 +276,43 @@ fn clearing_the_marks_leaves_plain_cells() {
         .all(|cell| icon_button_mark(cell).is_none() && text_button_mark(cell).is_none()));
     assert_eq!(buffer[(1, 0)].symbol(), Icon::Close.glyph(false));
     assert_eq!(buffer[(1, 0)].fg, theme.colors.muted);
+}
+
+#[test]
+fn the_zui_rules_give_the_design_systems_button_looks() {
+    for name in ["cyber", "day", "matrix", "synthwave", "minimal"] {
+        let theme = Theme::by_name(name);
+        for size in [ButtonSize::Square, ButtonSize::Small, ButtonSize::Large] {
+            let button = Button::new(ButtonContent::Icon(Icon::Copy), size);
+            let at_rest = button.clone().style(&theme);
+            let lit = button.clone().with_hover(true).style(&theme);
+            let done = button.clone().with_done(true).style(&theme);
+            let both = button.with_hover(true).with_done(true).style(&theme);
+            let rest_want = design::button_text(&theme);
+            let lit_want = design::button_hover(&theme);
+            let done_want = rest_want.patch(design::button_done(&theme));
+            let both_want = lit_want.patch(design::button_done(&theme));
+            for (got, want) in [
+                (at_rest, rest_want),
+                (lit, lit_want),
+                (done, done_want),
+                (both, both_want),
+            ] {
+                assert_eq!((got.fg, got.bg), (want.fg, want.bg), "{name} {size:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_node_is_the_kits_button_in_its_states() {
+    let square = Button::square(Icon::Copy)
+        .with_hover(true)
+        .node("copy", false);
+    assert!(square.has_class("button") && square.has_class("icon-button"));
+    assert!(square.variants.contains(&"icon"));
+    assert!(square.states.contains(zui::State::Hover));
+    let words = copy(ButtonSize::Large).with_done(true).node("copy", false);
+    assert!(!words.has_class("icon-button") && words.variants.contains(&"large"));
+    assert!(words.states.contains(zui::State::Done));
 }

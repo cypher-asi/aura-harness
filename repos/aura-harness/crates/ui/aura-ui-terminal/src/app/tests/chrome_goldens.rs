@@ -71,10 +71,17 @@ fn look(buf: &Buffer, x: u16, y: u16) -> String {
     )
 }
 
-/// Compare `buf` with the golden `name`, writing it when it is missing
-/// or goldens are being recorded again.
+/// Compare `buf` with the chrome's golden `name`.
 fn check(name: &str, buf: &Buffer) {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/app/tests/golden/chrome");
+    check_in("chrome", name, buf);
+}
+
+/// Compare `buf` with the golden `name` of `folder`, writing it when it
+/// is missing or goldens are being recorded again.
+pub(super) fn check_in(folder: &str, name: &str, buf: &Buffer) {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src/app/tests/golden")
+        .join(folder);
     let path = dir.join(format!("{name}.txt"));
     let got = dump(buf);
     let update = std::env::var_os("AURA_UPDATE_GOLDENS").is_some();

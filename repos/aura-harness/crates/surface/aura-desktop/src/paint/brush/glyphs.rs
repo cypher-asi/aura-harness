@@ -1,11 +1,11 @@
 //! Single glyphs: the cursor, symbols that are not plain ASCII, the
 //! animated glyphs the desktop retouches, held shimmers and status swipes.
 
-use super::{Brush, Look};
+use super::{solid, Brush, Look};
 use crate::geom::{rgba, Point, Rectangle, Size};
-use crate::scene::{fill, CellPx, GlyphKind, Layers, Motion, Quad};
-use crate::shapes;
+use crate::scene::{GlyphKind, Layers};
 use crate::text::{Align, Family, Shaping};
+use crate::zui_paint::cells;
 use aura_ui_terminal::animation::{held_spinner_phase, HELD_AURA};
 use ratatui::buffer::Cell;
 use unicode_width::UnicodeWidthStr;
@@ -17,14 +17,8 @@ impl Brush<'_> {
         let cell = self.metrics.cell;
         let x = (self.origin + f32::from(column) * cell.width).round();
         let next = (self.origin + f32::from(column + 1) * cell.width).round();
-        fill(
-            &mut out.under,
-            x,
-            0.0,
-            next - x,
-            cell.height,
-            self.palette.fg,
-        );
+        let block = (x, 0.0, next - x, cell.height);
+        solid(&mut out.under, block, self.palette.fg, 0.0);
         let Some(under) = under else {
             return;
         };
@@ -51,21 +45,17 @@ impl Brush<'_> {
         );
         if !look.hidden {
             if let Some(kind) = held_kind(symbol) {
-                if let Some(quad) = held_quad(area, rgba(look.fg), kind) {
-                    out.under.push(quad);
-                }
+                cells::held(&mut out.under, area, rgba(look.fg), kind);
                 self.decorate(out, look, area.x, area.x + area.width);
                 return;
             }
             let mut chars = symbol.chars();
             let built_in = match (chars.next(), chars.next()) {
                 (Some(c), None) if width == 1 => {
-                    let atlas = self.text.atlas_mut();
                     // A popup's corner fills its own cell, the curve cut.
-                    if look.bg != self.palette.bg {
-                        shapes::popup_corner_fill(&mut out.under, atlas, c, area, rgba(look.bg));
-                    }
-                    shapes::draw(&mut out.under, atlas, c, area, rgba(look.fg))
+                    let ground = (look.bg != self.palette.bg).then(|| rgba(look.bg));
+                    let pen = (&mut *self.text, &mut out.under);
+                    cells::shape(pen, c, area, (rgba(look.fg), ground))
                 }
                 _ => false,
             };
@@ -140,28 +130,6 @@ pub(super) fn sweep_span(looks: &[Look], col: usize) -> Option<(u16, u16)> {
     ))
 }
 
-/// Mark the glyphs of `text` as one shimmer. A space has no quad.
-pub(super) fn tag_shimmer(quads: &mut [Quad], text: &str, index: u16, len: u16, look: &Look) {
-    let base = rgba(look.fg);
-    let hi = rgba(look.hi);
-    let mut n = 0;
-    for (i, ch) in text.chars().enumerate() {
-        if ch.is_whitespace() {
-            continue;
-        }
-        let Some(quad) = quads.get_mut(n) else {
-            break;
-        };
-        quad.motion = Motion::Shimmer {
-            index: index.saturating_add(u16::try_from(i).unwrap_or(u16::MAX)),
-            len,
-            base,
-            hi,
-        };
-        n += 1;
-    }
-}
-
 /// The animated glyph `symbol` stands for, when the desktop retouches it.
 fn held_kind(symbol: &str) -> Option<GlyphKind> {
     let mut chars = symbol.chars();
@@ -175,24 +143,4 @@ fn held_kind(symbol: &str) -> Option<GlyphKind> {
         .iter()
         .position(|&held| held == c)
         .map(|slot| GlyphKind::Aura(u8::try_from(slot).unwrap_or(0)))
-}
-
-/// A cell-sized stand-in for an animated glyph. Invisible until the frame
-/// stamps the current frame into it. The ink is kept on the motion.
-fn held_quad(area: Rectangle, color: [u8; 4], kind: GlyphKind) -> Option<Quad> {
-    let mut quad = Quad::solid(
-        area.x,
-        area.y,
-        area.x + area.width,
-        area.y + area.height,
-        [color[0], color[1], color[2], 255],
-    )?;
-    quad.color = [0, 0, 0, 0];
-    quad.motion = Motion::Glyph {
-        kind,
-        cell: CellPx::of(area),
-        color,
-        clip: None,
-    };
-    Some(quad)
 }
