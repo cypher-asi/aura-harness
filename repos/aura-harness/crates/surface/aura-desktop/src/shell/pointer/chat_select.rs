@@ -89,6 +89,11 @@ impl Shell {
         self.pointer.chat_select.dragging = false;
     }
 
+    /// Whether the left button is down selecting the chat's text.
+    pub(super) fn chat_dragging(&self) -> bool {
+        self.pointer.chat_select.dragging
+    }
+
     /// Forget the chat's selection.
     pub(in crate::shell) fn clear_chat_selection(&mut self) {
         let select = &mut self.pointer.chat_select;
