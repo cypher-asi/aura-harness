@@ -8,6 +8,12 @@
 //! * The store is read on `spawn_blocking`, in a task of its own: a page
 //!   request never holds up the event loop.
 //! * Every request is answered, with its page or with `Failed`.
+//!
+//! [`hook`] starts each repo queue's feed, which writes the records, and
+//! [`classifier`] is the model it asks.
+
+pub(crate) mod classifier;
+pub(crate) mod hook;
 
 use super::LoopState;
 use aura_store_db::release_feed::{ReleaseFeedQuery, ReleaseFeedStore};

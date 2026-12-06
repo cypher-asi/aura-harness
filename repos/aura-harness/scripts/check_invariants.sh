@@ -187,6 +187,10 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #     landing pushes in a worktree of its own: fetch into private refs,
 #     rebase, non-forced push of the checked result to the target branch.
 #     Closed subcommand allowlist; declared exception in docs/invariants.md.
+#   * `crates/exec/aura-exec-release-feed/src/git.rs` — the release feed
+#     reading landings (`log`, `show`, `diff`, `rev-list`, `cat-file`) and
+#     fetching the target into its private ref. Closed subcommand
+#     allowlist; declared exception in docs/invariants.md.
 #   * `crates/surface/aura-app/build.rs` — the build script stamps the
 #     binary with the commit it is built from (`AURA_GIT_SHA`): `rev-parse
 #     --short=12 HEAD`, `symbolic-ref -q HEAD` and `rev-parse --git-path`
@@ -197,7 +201,7 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #   * Test files.
 run_band "§1" "Command::new(\"git\") outside the GitExecutor / declared exceptions" \
     'Command::new\("git"\)' \
-    '^(crates/exec/aura-exec-tools/src/git_tool/|crates/exec/aura-exec-merge-queue/src/git\.rs|crates/agent/aura-agent/src/git\.rs|crates/surface/aura-app/src/isolation/mod\.rs|crates/surface/aura-app/src/isolation/member\.rs|crates/surface/aura-app/src/local_git/git\.rs|crates/surface/aura-app/src/isolation/changes/mod\.rs|crates/surface/aura-node/src/gateway/handlers/safe_workspace/git\.rs|crates/engine/aura-engine-cloud/src/delta(\.rs|/)|crates/surface/aura-cli/src/changelog_commands\.rs|crates/engine/aura-engine-cloud/src/hub/pull\.rs|crates/surface/aura-node/src/gateway/handlers/cloud/patch\.rs|crates/surface/aura-app/build\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
+    '^(crates/exec/aura-exec-tools/src/git_tool/|crates/exec/aura-exec-merge-queue/src/git\.rs|crates/exec/aura-exec-release-feed/src/git\.rs|crates/agent/aura-agent/src/git\.rs|crates/surface/aura-app/src/isolation/mod\.rs|crates/surface/aura-app/src/isolation/member\.rs|crates/surface/aura-app/src/local_git/git\.rs|crates/surface/aura-app/src/isolation/changes/mod\.rs|crates/surface/aura-node/src/gateway/handlers/safe_workspace/git\.rs|crates/engine/aura-engine-cloud/src/delta(\.rs|/)|crates/surface/aura-cli/src/changelog_commands\.rs|crates/engine/aura-engine-cloud/src/hub/pull\.rs|crates/surface/aura-node/src/gateway/handlers/cloud/patch\.rs|crates/surface/aura-app/build\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
 
 # §1 — aura-app's build script reads git and nothing else. It holds one
 # `Command::new("git")`, inside its `git` helper, which takes its arguments

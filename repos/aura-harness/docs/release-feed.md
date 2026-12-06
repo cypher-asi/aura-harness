@@ -5,18 +5,21 @@ shipped, newest first, each tagged by kind. This document is the data
 behind it: how a change that lands on `main` becomes a classified record,
 where the records are kept, and how the UI reads them.
 
-Status:
+Status: **built.**
 
-- **Phase 1, built:** the record types (`aura_core_types::release_feed`),
-  the store (`aura_store_db::release_feed::ReleaseFeedStore`, the
-  `release_feed` column family) and the read API the desktop app and
-  terminal UI use (`UiEvent::ReleaseFeed`, `UiCommand::ReleaseFeed`,
-  answered by `aura-app`'s `event_loop/release_feed`). Nothing writes
-  records yet, so the feed is empty.
-- **Phase 2, next:** the classifier hook on each landing, the fallback and
-  its retries, and the backfill of `main`'s history
-  (`crates/exec/aura-exec-release-feed`, wired into the hub's merge queue
-  service).
+- The record types are `aura_core_types::release_feed`, the store is
+  `aura_store_db::release_feed::ReleaseFeedStore` (the `release_feed`
+  column family), and the read API is `UiEvent::ReleaseFeed` and
+  `UiCommand::ReleaseFeed`, answered by `aura-app`'s
+  `event_loop/release_feed`.
+- The classifier is `crates/exec/aura-exec-release-feed`: the hook on a
+  queue's events (`follow`), the fallback, the retries (`feed/retry.rs`)
+  and the backfill and catch-up worker (`worker`). The hub starts one per
+  repo queue beside its live feed (`event_loop/release_feed/hook.rs`),
+  asking through `KernelClassifier` (`event_loop/release_feed/classifier.rs`).
+  `AURA_RELEASE_FEED=0` turns it off.
+- Not built yet: the Dev app's Features page, and the Postgres copy of
+  the family (D6).
 
 ## 1. How a landing becomes a record
 
@@ -253,3 +256,13 @@ Each can be changed later.
   is a follow-up.
 - **D7. Times are milliseconds** since the Unix epoch, as the other
   stores keep them.
+- **D8. Every repo the hub's merge queue lands in has a feed.** Records
+  carry their `repo`, but a page doesn't filter by it yet: add a `repo`
+  field to `ReleaseFeedQuery` when the Dev app shows more than one repo.
+- **D9. Backfilled queue merges have no PR number:** the queue's merge
+  commit names its entry and branch, not its PR. Landings the hook sees
+  carry it.
+- **D10. Git runs as the queue's does**, a declared exception to the
+  executor rule: reads only, and fetches of the target into the private
+  ref `refs/aura-release-feed/<target>` (`--refmap=`, so it never races
+  the queue's fetches for `refs/remotes/origin/*`).
