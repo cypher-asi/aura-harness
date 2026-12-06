@@ -396,3 +396,18 @@ fn test_terminal_prompt_recalls_only_commands() {
     app.handle_key(key(KeyCode::Up));
     assert_eq!(app.input(), "hello agent");
 }
+
+/// The terminal's prompt names the folder the session says it is in,
+/// not the folder the app was started from.
+#[test]
+fn test_the_terminal_prompt_follows_the_terminals_folder() {
+    let mut app = App::new();
+    app.process_command(UiCommand::SetShellDir("/home/n3o/code/zer0".into()));
+    assert!(
+        app.shell_prompt().ends_with(" zer0]$ "),
+        "{:?}",
+        app.shell_prompt()
+    );
+    app.process_command(UiCommand::SetShellDir("/home/n3o/code/zer0/docs".into()));
+    assert!(app.shell_prompt().ends_with(" docs]$ "));
+}

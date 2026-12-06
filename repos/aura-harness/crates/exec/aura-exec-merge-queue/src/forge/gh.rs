@@ -470,8 +470,13 @@ impl Forge for GhForge {
         let now = self.pr(number).await?;
         Ok(merge_outcome(&now, head, refusal))
     }
+
+    async fn set_default_branch(&self, branch: &str) -> Result<(), ForgeError> {
+        self.patch_default_branch(branch).await
+    }
 }
 
+mod default_branch;
 mod read;
 mod token;
 

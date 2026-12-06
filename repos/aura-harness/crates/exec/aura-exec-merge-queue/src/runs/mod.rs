@@ -227,6 +227,11 @@ pub struct RunRecord {
     /// The commit its checks ran on
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merge: Option<String>,
+    /// Whether it created the target: the remote had no branch to merge
+    /// into yet, so its entry became the target as it was
+    /// (`integrate::first`), with no `base`
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub created_target: bool,
     /// The target's commit after it, when it landed
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub landed: Option<String>,
@@ -268,6 +273,8 @@ pub struct RunFacts {
     pub base: Option<String>,
     /// The commit its checks ran on
     pub merge: Option<String>,
+    /// Whether it created the target on a remote that had none
+    pub created_target: bool,
     /// Failing tests that passed when run again
     pub flaky: Vec<String>,
 }
@@ -289,6 +296,7 @@ impl RunRecord {
             entries: entries.iter().map(RunEntry::from).collect(),
             base: None,
             merge: None,
+            created_target: false,
             landed: None,
             landed_entries: 0,
             started_at: now,
@@ -315,6 +323,7 @@ impl RunRecord {
     ) -> Self {
         self.base = facts.base;
         self.merge = facts.merge;
+        self.created_target = facts.created_target;
         self.landed = verdict.landed;
         self.landed_entries = verdict.landed_entries;
         self.ended_at = now.max(self.started_at);

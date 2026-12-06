@@ -139,6 +139,17 @@ async fn origin_head_wins_over_a_main_branch() {
 }
 
 #[tokio::test]
+async fn an_agent_branch_as_origins_default_is_never_the_target() {
+    // GitHub makes the first branch pushed to an empty repo its default.
+    let origin = repo("aura/first-rus1", None);
+    let (_root, clone) = clone(origin.path());
+    assert!(has_origin_head(&clone));
+    let resolved = describe_target(&clone).await;
+    assert_eq!(resolved.branch, "main");
+    assert_eq!(resolved.source, TargetSource::Fallback);
+}
+
+#[tokio::test]
 async fn the_setting_wins_over_the_committed_config() {
     let dir = repo("main", Some("target = \"trunk\"\n"));
     set_target_setting(dir.path(), Some(" release "))
