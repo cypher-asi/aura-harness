@@ -27,19 +27,30 @@ fn worktrees_of(hub: &AgentHub, agents: &[AgentId]) -> Vec<(AgentId, PathBuf)> {
         .collect()
 }
 
-/// At startup: remove the worktrees still left by archived and removed
-/// agents (an archive cut short, or one from before worktrees were let
-/// go of) that hold no uncommitted work, as [`release`] does.
+/// At startup and once a day: remove the worktrees archived and removed
+/// agents left once their project's recovery window (`keep_days` of
+/// `.aura/checkpoints.toml`, R5.1) is over, when they hold no
+/// uncommitted work, as [`remove`] does. Until then a worktree stays for
+/// `recover_work`. An agent with no archive time is past its window.
 pub(crate) async fn release_archived(hub: &AgentHub) {
-    let gone: Vec<AgentId> = lock(&hub.registry)
+    let now = chrono::Utc::now();
+    let gone: Vec<(AgentId, Option<chrono::DateTime<chrono::Utc>>)> = lock(&hub.registry)
         .agents()
         .iter()
         .filter(|agent| agent.archived || agent.removed)
-        .map(|agent| agent.agent_id())
+        .map(|agent| (agent.agent_id(), agent.archived_at))
         .collect();
-    let left: Vec<AgentId> = worktrees_of(hub, &gone)
+    let expired: Vec<AgentId> = gone
         .into_iter()
-        .filter(|(_, worktree)| worktree.join(".git").exists())
+        .filter(|(agent, at)| {
+            let keep = crate::event_loop::checkpoints::config_of(hub, *agent).keep_days;
+            let keep = chrono::Duration::days(i64::try_from(keep).unwrap_or(36_500));
+            at.is_none_or(|at| now.signed_duration_since(at) >= keep)
+        })
+        .map(|(agent, _)| agent)
+        .collect();
+    let left: Vec<AgentId> = kept_worktrees(hub, &expired)
+        .into_iter()
         .map(|(agent, _)| agent)
         .collect();
     if left.is_empty() {
@@ -47,15 +58,24 @@ pub(crate) async fn release_archived(hub: &AgentHub) {
     }
     info!(
         count = left.len(),
-        "Letting go of the worktrees archived agents left"
+        "Letting go of the worktrees archived agents left, past their recovery window"
     );
-    release(hub, &left).await;
+    remove(hub, &left).await;
 }
 
-/// `agents` were archived: remove their worktrees that hold no
-/// uncommitted work (logged when one is kept). Their branches stay; the
-/// local git workers' sweeps delete those that hold no work of their own.
-pub(super) async fn release(hub: &AgentHub, agents: &[AgentId]) {
+/// The worktrees of `agents` still on disk: archived ones' are kept for
+/// their recovery window ([`release_archived`] removes them after).
+pub(crate) fn kept_worktrees(hub: &AgentHub, agents: &[AgentId]) -> Vec<(AgentId, PathBuf)> {
+    worktrees_of(hub, agents)
+        .into_iter()
+        .filter(|(_, worktree)| worktree.join(".git").exists())
+        .collect()
+}
+
+/// Remove `agents`' worktrees that hold no uncommitted work (logged when
+/// one is kept). Their branches stay; the local git workers' sweeps
+/// delete those that hold no work of their own.
+async fn remove(hub: &AgentHub, agents: &[AgentId]) {
     let found = worktrees_of(hub, agents);
     if found.is_empty() {
         return;

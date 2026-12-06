@@ -86,6 +86,7 @@ mod sandbox;
 mod seed;
 mod ship;
 mod tools;
+mod tools_checkpoint;
 mod tools_ship;
 mod tools_start;
 
@@ -100,6 +101,7 @@ pub use preship::PreshipHook;
 pub use push::git_push_impl;
 pub use ship::{git_ship_impl, git_ship_with, ShipRequest, Shipped, SHIP_BUDGET};
 pub use tools::{GitCommitPushTool, GitCommitTool, GitPushTool};
+pub use tools_checkpoint::{GitCheckpointTool, GIT_CHECKPOINT_TOOL_NAME};
 pub use tools_ship::GitShipTool;
 pub use tools_start::GitStartTaskTool;
 
@@ -491,4 +493,5 @@ pub const GIT_TOOL_NAMES: &[&str] = &[
     "git_commit_push",
     "git_ship",
     "git_start_task",
+    "git_checkpoint",
 ];
