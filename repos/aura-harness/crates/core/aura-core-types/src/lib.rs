@@ -42,6 +42,7 @@ pub mod hash;
 mod ids;
 pub mod preview;
 mod registry;
+pub mod release_feed;
 mod serde_helpers;
 #[doc(hidden)]
 pub mod test_support;

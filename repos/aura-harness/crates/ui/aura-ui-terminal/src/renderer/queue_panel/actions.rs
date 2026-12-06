@@ -1,18 +1,30 @@
 //! The actions on a queued entry's first row, while it is under the
 //! pointer or selected: `→ Send Now`, `✎` (messages only) and `✕`, at the
 //! row's right end, and where each went for the mouse.
+//!
+//! Send Now's words read as the row's headline does: the list's first
+//! tier (`list_primary`) in the content face, on a selected row
+//! `on_selection`. Its icon and padding keep the button's look and mark,
+//! so the button lights and takes the click as before.
 
 use super::RowLook;
 use crate::app::queue_panel::QueuePart;
-use crate::components::{Button, ButtonContent};
+use crate::components::{Button, ButtonContent, CONTENT_MARK};
 use crate::design::ButtonSize;
 use crate::{Icon, Theme};
-use ratatui::{layout::Rect, style::Style, text::Span};
+use ratatui::{
+    layout::Rect,
+    style::{Color, Style},
+    text::Span,
+};
+
+/// The send-now button's words.
+pub(super) const SEND_LABEL: &str = "Send Now";
 
 /// The send-now action's button.
 pub(super) fn send_now() -> Button {
     Button::new(
-        ButtonContent::IconLabel(Icon::Send, "Send Now".to_owned()),
+        ButtonContent::IconLabel(Icon::Send, SEND_LABEL.to_owned()),
         ButtonSize::Small,
     )
 }
@@ -66,7 +78,7 @@ pub(super) fn action_spans(
     base: Style,
     editable: bool,
     theme: &Theme,
-) -> [Span<'static>; 4] {
+) -> Vec<Span<'static>> {
     let action = |button: Button, part: QueuePart| {
         let hovered = look.hovered_part == Some(part);
         let mut span = button.with_hover(hovered).span(theme, look.icons, base);
@@ -80,10 +92,33 @@ pub(super) fn action_spans(
     } else {
         Span::styled(" ".repeat(usize::from(ICON_ACTION_WIDTH)), base)
     };
-    [
-        Span::styled(" ", base),
+    let on_selection = look.selected && look.hovered_part != Some(QueuePart::SendNow);
+    let words_fg = if on_selection {
+        theme.colors.on_selection
+    } else {
+        theme.colors.list_primary
+    };
+    let mut spans = vec![Span::styled(" ", base)];
+    spans.extend(content_words(
         action(send_now(), QueuePart::SendNow),
-        edit,
-        action(icon_action(Icon::Close), QueuePart::Remove),
+        SEND_LABEL,
+        words_fg,
+    ));
+    spans.extend([edit, action(icon_action(Icon::Close), QueuePart::Remove)]);
+    spans
+}
+
+/// `button`'s span split so its `words` are content-face text in `fg`,
+/// the rest (padding and icon) keeping the button's style and mark; the
+/// span unchanged when `words` is not in it.
+fn content_words(button: Span<'static>, words: &str, fg: Color) -> Vec<Span<'static>> {
+    let Some((before, after)) = button.content.rsplit_once(words) else {
+        return vec![button];
+    };
+    let style = button.style;
+    vec![
+        Span::styled(before.to_owned(), style),
+        Span::styled(words.to_owned(), style.fg(fg).underline_color(CONTENT_MARK)),
+        Span::styled(after.to_owned(), style),
     ]
 }
