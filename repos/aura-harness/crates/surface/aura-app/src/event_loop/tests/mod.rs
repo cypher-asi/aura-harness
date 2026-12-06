@@ -75,6 +75,7 @@ mod lost_reports;
 mod machine_plan_progress;
 mod managed_members;
 mod member_backlog;
+mod member_terminal;
 mod memories;
 mod messages;
 mod notice_lines;
