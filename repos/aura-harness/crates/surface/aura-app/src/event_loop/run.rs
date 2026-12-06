@@ -42,6 +42,8 @@ enum Arrived {
     GatherDue,
     /// Lines of held members waited their window
     HeldDue,
+    /// A new channel's repo set-up ended
+    RepoSetUp(Box<channels::SetUpDone>),
     /// Time for startup's next step: nothing else waited
     Startup,
 }
@@ -68,6 +70,7 @@ impl Arrived {
             Self::SaveDue => "inbox save",
             Self::GatherDue => "gathered messages",
             Self::HeldDue => "held members",
+            Self::RepoSetUp(_) => "channel repo set up",
             Self::Startup => "startup step",
         }
     }
@@ -80,6 +83,7 @@ struct Waits {
     machine_asks: mpsc::UnboundedReceiver<coordinator_view::machines::MachineAsk>,
     member_asks: mpsc::UnboundedReceiver<coordinator_view::members::MemberAsk>,
     sign_in: mpsc::UnboundedReceiver<coordinator_view::sign_in::SignInMsg>,
+    repo_setups: mpsc::UnboundedReceiver<channels::SetUpDone>,
     sweeps: tokio::time::Interval,
 }
 
@@ -95,6 +99,7 @@ impl Waits {
             machine_asks: hub.coordinated.machines.take_asks().unwrap_or_else(none),
             member_asks: hub.coordinated.members.take_asks().unwrap_or_else(none),
             sign_in: hub.coordinated.sign_in.take().unwrap_or_else(none),
+            repo_setups: hub.loop_work.repo_setups.take().unwrap_or_else(none),
             sweeps: sweep_timer(),
             hub,
         }
@@ -124,6 +129,7 @@ async fn next_arrival(
         Some(ask) = waits.machine_asks.recv() => Arrived::Machine(ask),
         Some(ask) = waits.member_asks.recv() => Arrived::Member(ask),
         Some(msg) = waits.sign_in.recv() => Arrived::SignIn(msg),
+        Some(done) = waits.repo_setups.recv() => Arrived::RepoSetUp(Box::new(done)),
         () = hub.recovery.wave_due() => Arrived::WaveDue,
         () = hub.spawn_finished.notified() => Arrived::SpawnFinished,
         Some(tx) = inbox.process_completions.recv() => Arrived::Completion(tx),
@@ -210,14 +216,7 @@ async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> O
         }
         Arrived::Completion(tx) => handle_completion(state, tx).await,
         Arrived::Notice(notice) => notices::handle_notice(state, notice).await,
-        Arrived::Mail(item) => {
-            if let Some(sender) = item.title_from {
-                state
-                    .hub
-                    .title_thread(sender, item.view.thread_id.clone(), item.view.text.clone());
-            }
-            mail::forward(state.commands, item.view).await;
-        }
+        Arrived::Mail(item) => forward_mail(state, item).await,
         Arrived::Link(outcome) => auth::handle_link_outcome(state, outcome).await,
         Arrived::ListsDue => {
             if state.hub.loop_work.lists.take_due() {
@@ -227,6 +226,7 @@ async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> O
         Arrived::SaveDue => inbox::save_due(state),
         Arrived::GatherDue => gather::start_due(state).await,
         Arrived::HeldDue => coordinator_view::troubles::flush_due(state).await,
+        Arrived::RepoSetUp(done) => channels::handle_repo_set_up(state, *done).await,
         // Run by the loop itself, with its own `startup`.
         Arrived::Startup => {}
         Arrived::Ui(event) => {
@@ -240,4 +240,15 @@ async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> O
         }
     }
     None
+}
+
+/// Pass mail on to the INBOX tab, asking for its thread's title when it
+/// is the thread's first.
+async fn forward_mail(state: &LoopState<'_>, item: mail::MailItem) {
+    if let Some(sender) = item.title_from {
+        state
+            .hub
+            .title_thread(sender, item.view.thread_id.clone(), item.view.text.clone());
+    }
+    mail::forward(state.commands, item.view).await;
 }

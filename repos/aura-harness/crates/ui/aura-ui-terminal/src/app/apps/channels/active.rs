@@ -44,7 +44,7 @@ impl App {
     fn channel_of_row(&self, index: usize) -> Option<&ChannelSummary> {
         match self.channels.rows.get(index)? {
             ChannelRow::Channel(at) => self.channels.list.get(*at),
-            ChannelRow::Group(_) => None,
+            ChannelRow::Group(_) | ChannelRow::Setup(_) => None,
         }
     }
 
