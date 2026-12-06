@@ -14,7 +14,13 @@
 //! │                                          │
 //! │ Many agents at once.                     │
 //! │                                          │
-//! │ ○ Shard the store                        │
+//! │ Phase 1                                  │
+//! │ ●  Shard the store                       │
+//! │ ◐  Split the hub into one process per    │
+//! │    region, each with its own queue       │
+//! │                                          │
+//! │ Phase 2                                  │
+//! │ ☐  Move the agents                       │
 //! ╰──────────────────────────────────────────╯
 //! ```
 //!
@@ -22,6 +28,14 @@
 //! the plan's overview and its to-dos under the title, and its chevron
 //! points down. Which cards are open is the chat's to say: only the newest
 //! plan starts open.
+//!
+//! An open card lists its to-dos as the TASKS panel does: each is a
+//! TASKS row ([`wrapped_list_row`]) with the shared to-do mark
+//! ([`TaskMark`]) for the status the call gave it, its words wrapped
+//! beside the mark, so every further line starts where the first line's
+//! words do, not under the mark. They are grouped under a bold header
+//! per phase ([`phases`] says how a plan carries its phases); a plan
+//! without phases lists them flat.
 //!
 //! While the call is still running the label reads [`CREATING_LABEL`],
 //! swept by the working line's shimmer, and the title shows once its
@@ -36,17 +50,27 @@
 //! [`PlanCard`].
 
 #[cfg(test)]
+mod phase_tests;
+mod phases;
+#[cfg(test)]
 mod tests;
 
+pub use phases::{with_phases, PlanCardTodo, TodoGroup};
+
 use super::info::wrap;
-use super::{truncate_line, IconView, ToolStatus, ToolStep};
+use super::{
+    cell_style, content_text, truncate_line, wrap_name, wrapped_list_row, CellState, IconView,
+    TaskMark, ToolStatus, ToolStep,
+};
 use crate::animation::shimmer_spans;
 use crate::design::{card_border, card_fill, card_hover, icon_color, IconSize};
 use crate::themes::Theme;
+use aura_ui::events::TodoState;
 use aura_ui::format::parse_tool_args;
 use aura_ui::icon::Icon;
-use ratatui::style::Style;
+use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
+use serde::Deserialize;
 use unicode_width::UnicodeWidthStr;
 
 /// The tool whose calls show as plan cards.
@@ -64,9 +88,6 @@ pub const PLAN_CARD_ROWS: usize = 4;
 /// Columns at a card's right end, its chevron's, a click on which
 /// folds or unfolds it rather than opening the plan.
 pub const FOLD_COLUMNS: usize = 4;
-
-/// What marks each to-do of an open card.
-pub const TODO_MARK: &str = "○";
 
 /// Fewest columns a card is drawn in: its borders, padding and chevron.
 const MIN_WIDTH: usize = 8;
@@ -92,8 +113,9 @@ pub struct PlanCard {
     pub state: PlanCardState,
     /// The plan's overview, empty until it has arrived
     pub overview: String,
-    /// What each of the plan's to-dos says, once they have arrived
-    pub todos: Vec<String>,
+    /// The plan's to-dos, once they have arrived, each with its phase
+    /// ([`phases`])
+    pub todos: Vec<PlanCardTodo>,
     /// Whether it shows its overview and to-dos under its title
     pub open: bool,
 }
@@ -114,8 +136,16 @@ impl PlanCard {
         let todos = (args.get("todos").and_then(|todos| todos.as_array()))
             .map(|todos| {
                 (todos.iter())
-                    .filter_map(|todo| todo.get("content")?.as_str())
-                    .map(one_line)
+                    .filter_map(|todo| {
+                        let text = |key: &str| todo.get(key)?.as_str().map(one_line);
+                        Some(PlanCardTodo {
+                            content: text("content")?,
+                            phase: text("phase").filter(|phase| !phase.is_empty()),
+                            state: (todo.get("status"))
+                                .and_then(|status| TodoState::deserialize(status).ok())
+                                .unwrap_or_default(),
+                        })
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -123,7 +153,7 @@ impl PlanCard {
             title: text("name"),
             state,
             overview: text("overview"),
-            todos,
+            todos: with_phases(todos),
             open: false,
         })
     }
@@ -194,18 +224,28 @@ impl PlanCard {
             self.title_row(inner, theme, hosted),
         ];
         if self.open {
-            lines.extend(self.open_rows(inner, theme));
+            lines.extend(self.open_rows(inner, theme, hosted));
         }
         lines.push(edge("╰", "╯"));
         lines
     }
 
+    /// The runs of its to-dos that share a phase, in order: one untitled
+    /// group when the plan has no phases.
+    #[must_use]
+    pub fn groups(&self) -> Vec<TodoGroup<'_>> {
+        phases::groups(&self.todos)
+    }
+
     /// The rows an open card adds under its title, `inner` columns inside
-    /// its borders: a blank, the overview wrapped, a blank, the to-dos.
-    fn open_rows(&self, inner: usize, theme: &Theme) -> Vec<Line<'static>> {
+    /// its borders: a blank, the overview wrapped, a blank, then each
+    /// phase's header and its to-dos, a blank before every header but the
+    /// first. A to-do is a TASKS row ([`wrapped_list_row`]): its mark
+    /// ([`TaskMark`]) in the icon column and its words wrapped beside it,
+    /// each further row starting where the first row's words do.
+    fn open_rows(&self, inner: usize, theme: &Theme, hosted: bool) -> Vec<Line<'static>> {
         let room = inner.saturating_sub(2);
         let text = Style::default().fg(theme.colors.text);
-        let mark = Style::default().fg(theme.colors.muted);
         let mut rows = Vec::new();
         if !self.overview.is_empty() {
             rows.push(body_row(Vec::new(), inner, theme));
@@ -216,10 +256,18 @@ impl PlanCard {
         if !self.todos.is_empty() {
             rows.push(body_row(Vec::new(), inner, theme));
         }
-        for todo in &self.todos {
-            let todo = truncate_line(todo, room.saturating_sub(2));
-            let parts = vec![(format!("{TODO_MARK} "), mark), (todo, text)];
-            rows.push(body_row(parts, inner, theme));
+        let header = content_text(theme).add_modifier(Modifier::BOLD);
+        for (at, group) in self.groups().into_iter().enumerate() {
+            if let Some(phase) = group.phase {
+                if at > 0 {
+                    rows.push(body_row(Vec::new(), inner, theme));
+                }
+                let phase = truncate_line(phase, room);
+                rows.push(body_row(vec![(phase, header)], inner, theme));
+            }
+            for todo in group.todos {
+                rows.extend(todo_rows(todo, inner, theme, hosted));
+            }
         }
         rows
     }
@@ -294,6 +342,28 @@ fn body_row(parts: Vec<(String, Style)>, inner: usize, theme: &Theme) -> Line<'s
     ));
     spans.push(side(theme));
     Line::from(spans)
+}
+
+/// The rows of `todo` inside an open card, `inner` columns between its
+/// borders: the TASKS row of a to-do, on the card's fill, then the blank
+/// every row of the card keeps before its right border.
+fn todo_rows(todo: &PlanCardTodo, inner: usize, theme: &Theme, hosted: bool) -> Vec<Line<'static>> {
+    let icon = TaskMark::of_state(todo.state).icon(theme).hosted(hosted);
+    let mut cell = cell_style(theme, CellState::Normal, Style::default());
+    let fill = Style::default().bg(card_fill(theme));
+    cell.bg = fill.bg;
+    let width = inner.saturating_sub(1);
+    let names = wrap_name(width, 0, &todo.content, 0);
+    let rows = wrapped_list_row(width, 0, icon, &names, cell, None);
+    (rows.into_iter())
+        .map(|row| {
+            let mut spans = vec![side(theme)];
+            spans.extend(row.spans);
+            spans.push(Span::styled(" ", fill));
+            spans.push(side(theme));
+            Line::from(spans)
+        })
+        .collect()
 }
 
 /// `text` on one line, its runs of blanks and breaks one space.

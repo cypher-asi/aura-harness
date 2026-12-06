@@ -7,7 +7,7 @@ use super::{BarLayout, Boxed, Hit, Info, PLAN};
 use crate::geom::Rectangle;
 use crate::zui_paint::{glyphs, icon_at};
 use aura_ui::zui_look::icon_key;
-use aura_ui_terminal::{Icon, PaneTab, SideScope, TabStyle, TitleStyle};
+use aura_ui_terminal::{BarEnd, Icon, PaneTab, SideScope, TabStyle, TitleStyle};
 use zui::{Color, Node, Rect, State};
 
 fn rect(at: Rectangle) -> Rect {
@@ -75,13 +75,28 @@ pub fn bar(bar: &BarLayout, pen: &Pen, hover: Option<Hit>) -> Node {
         let icon = tab_icon(icon_tab);
         out = out.children(icon_box(lowered(at, pen), lit, icon_glyph(icon), pen));
     }
-    if let Some(info) = &bar.info {
-        out = out.child(info_node(info, bar.header, pen));
-    }
-    out.children(boxes(bar, pen, hover))
+    let info = bar.info.iter().map(|info| info_node(info, bar.header, pen));
+    out = out.children(at_end(info.collect(), bar.end));
+    out = out.children(boxes(bar, pen, hover));
+    out.children(at_end(plan_box(bar, pen, hover), bar.end))
 }
 
-/// The close, `*`, expand and PLAN boxes of `bar`.
+/// `nodes` of the bar's end, its info and PLAN box, as `end` shows them:
+/// as they are, left out while held back, or in a layer faded that far
+/// in, the zui opacity the overview and the lightbox fade with. Where
+/// they are placed is the same either way.
+fn at_end(nodes: Vec<Node>, end: BarEnd) -> Vec<Node> {
+    match end {
+        BarEnd::Shown => nodes,
+        BarEnd::Hidden => Vec::new(),
+        BarEnd::Fading(part) => vec![Node::stack()
+            .place(Rect::default())
+            .opacity(part)
+            .children(nodes)],
+    }
+}
+
+/// The close, `*` and expand boxes of `bar`.
 fn boxes(bar: &BarLayout, pen: &Pen, hover: Option<Hit>) -> Vec<Node> {
     let mut out = Vec::new();
     if let Some(at) = bar.close {
@@ -112,19 +127,24 @@ fn boxes(bar: &BarLayout, pen: &Pen, hover: Option<Hit>) -> Vec<Node> {
             pen,
         ));
     }
-    if let Some(at) = bar.plan {
-        let at = rect(lowered(at, pen));
-        let over = hover == Some(Hit::Plan(bar.pane));
-        out.push(
-            Node::stack()
-                .class("panel-tab")
-                .variant("full")
-                .state(State::Hover, over)
-                .place(at),
-        );
-        out.push(Node::text(PLAN).class("panel-tab-label").place(at));
-    }
     out
+}
+
+/// The PLAN box of `bar`, lined faintly and shaded under the pointer.
+fn plan_box(bar: &BarLayout, pen: &Pen, hover: Option<Hit>) -> Vec<Node> {
+    let Some(at) = bar.plan else {
+        return Vec::new();
+    };
+    let at = rect(lowered(at, pen));
+    let over = hover == Some(Hit::Plan(bar.pane));
+    vec![
+        Node::stack()
+            .class("panel-tab")
+            .variant("full")
+            .state(State::Hover, over)
+            .place(at),
+        Node::text(PLAN).class("panel-tab-label").place(at),
+    ]
 }
 
 /// The `*` box and its label, in the accent while on.

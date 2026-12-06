@@ -152,7 +152,8 @@ pub enum Element {
     Notice(NoticeView),
     /// An error the harness showed
     Error(Vec<Span>),
-    /// The turn's model, tokens and cost
+    /// The turn's model, tokens and cost. The doc puts a [`Self::Space`]
+    /// over it, as the terminal leaves a blank row over its footer.
     Meta(String),
     /// Rows laid out in the terminal's cells, drawn cell by cell
     Mono(Vec<Line<'static>>),

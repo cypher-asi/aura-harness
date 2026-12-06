@@ -145,7 +145,12 @@ const FULL: &str = r#"{"name":"Scale","overview":"Many agents\nat once.","todos"
 fn a_card_reads_its_overview_and_to_dos_and_starts_folded() {
     let card = PlanCard::of(&step(FULL, ToolStatus::Success)).unwrap();
     assert_eq!(card.overview, "Many agents at once.");
-    assert_eq!(card.todos, ["Shard the store", "Split the hub"]);
+    let todos: Vec<&str> = card
+        .todos
+        .iter()
+        .map(|todo| todo.content.as_str())
+        .collect();
+    assert_eq!(todos, ["Shard the store", "Split the hub"]);
     assert!(!card.open, "the chat opens it");
     assert!(PlanCard::is_card(&step(FULL, ToolStatus::Running)));
     assert!(!PlanCard::is_card(&step(FULL, ToolStatus::Error)));
@@ -180,8 +185,8 @@ fn an_open_card_shows_its_overview_and_to_dos_inside_its_box_and_points_down() {
             "│                      │",
             "│ Many agents at once. │",
             "│                      │",
-            "│ ○ Shard the store    │",
-            "│ ○ Split the hub      │",
+            "│ ☐  Shard the store   │",
+            "│ ☐  Split the hub     │",
         ],
         "{rows:#?}"
     );
@@ -197,24 +202,71 @@ fn an_open_card_shows_its_overview_and_to_dos_inside_its_box_and_points_down() {
 }
 
 #[test]
-fn an_open_card_wraps_its_overview_and_cuts_its_to_dos_to_the_width() {
+fn an_open_card_wraps_its_overview_and_its_to_dos_under_their_words() {
     let theme = Theme::default();
     let card = PlanCard {
         overview: "word ".repeat(12),
-        todos: vec!["todo ".repeat(12)],
+        todos: vec![PlanCardTodo::new(&"todo ".repeat(5))],
         open: true,
         ..PlanCard::of(&step(FULL, ToolStatus::Success)).unwrap()
     };
     let rows: Vec<String> = card
-        .lines(20, &theme, (None, false))
+        .lines(22, &theme, (None, false))
         .iter()
         .map(text)
         .collect();
-    assert!(rows.len() > PLAN_CARD_ROWS + 4, "{rows:#?}");
     for row in &rows {
-        assert_eq!(row.width(), 20, "{row:?}");
+        assert_eq!(row.width(), 22, "{row:?}");
     }
-    assert!(rows.iter().any(|row| row.contains('…')), "{rows:#?}");
+    let todo = rows.iter().position(|row| row.contains('☐')).unwrap();
+    assert_eq!(
+        rows[todo..rows.len() - 1],
+        ["│ ☐  todo todo todo  │", "│    todo todo       │",],
+        "{rows:#?}"
+    );
+    let text_column = |row: &str| row.chars().skip(1).position(|c| c == 't');
+    assert_eq!(text_column(&rows[todo]), text_column(&rows[todo + 1]));
+}
+
+#[test]
+fn a_phased_card_lists_its_to_dos_under_bold_headers_a_blank_apart() {
+    let theme = Theme::default();
+    let args = r#"{"name":"P","overview":"Why.","todos":[{"id":"a","content":"Rotate"},{"id":"b","content":"Phase 3: Handshake","status":"completed"}]}"#;
+    let card = PlanCard {
+        open: true,
+        ..PlanCard::of(&step(args, ToolStatus::Success)).unwrap()
+    };
+    let lines = card.lines(24, &theme, (None, false));
+    let rows: Vec<String> = lines.iter().map(text).collect();
+    assert_eq!(
+        rows[3..rows.len() - 1],
+        [
+            "│                      │",
+            "│ Why.                 │",
+            "│                      │",
+            "│ Phase 2              │",
+            "│ ☐  Rotate            │",
+            "│                      │",
+            "│ Phase 3              │",
+            "│ ●  Handshake         │",
+        ],
+        "{rows:#?}"
+    );
+    let header = (lines[6].spans.iter()).find(|span| span.content.contains("Phase 2"));
+    assert!(header.unwrap().style.add_modifier.contains(Modifier::BOLD));
+    let done = (lines[10].spans.iter()).find(|span| span.content.contains('●'));
+    assert_eq!(done.unwrap().style.fg, Some(theme.colors.success));
+    let new = (lines[7].spans.iter()).find(|span| span.content.contains('☐'));
+    assert_eq!(
+        new.unwrap().style.fg,
+        Some(crate::design::icon_color(&theme))
+    );
+    for line in &lines[4..lines.len() - 1] {
+        let inside = &line.spans[1..line.spans.len() - 1];
+        assert!(inside
+            .iter()
+            .all(|span| span.style.bg == Some(card_fill(&theme))));
+    }
 }
 
 #[test]

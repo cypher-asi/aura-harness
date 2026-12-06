@@ -58,9 +58,7 @@ fn who_and_when(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'
     if !branch.is_empty() {
         info.fact("Branch", branch, Value::Plain);
     }
-    if let Some(agent) = entry.agent.as_deref().filter(|a| !a.trim().is_empty()) {
-        agent_fact(info, agent.trim(), marks);
-    }
+    agent_fact(info, entry, marks);
     info.fact("Entry", entry.id.trim(), Value::Plain);
     time_fact(info, "Queued", &entry.queued_at, marks);
     if let Some(started) = entry.started_at.as_deref() {

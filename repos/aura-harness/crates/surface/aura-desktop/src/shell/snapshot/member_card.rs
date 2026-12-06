@@ -1,11 +1,14 @@
 //! The pointer on a member's code in a channel's MEMBERS underlines it
 //! and opens the card of that member: drawn by the terminal UI over the
 //! chat, painted from the grid, and gone once the pointer leaves the code
-//! or the window.
+//! or the window. A click on the member's name opens the same card as a
+//! dialog over the chat, which Esc closes; a click on the rest of its
+//! row opens the member.
 
 use super::fixtures::{agent, seed};
 use super::panels::{list_of, on_row, same_both_ways, view_of};
 use crate::geom::Point;
+use crate::shell::keys::Press;
 use crate::shell::tests::{stage, Stage};
 use aura_ui::events::{
     AgentSummary, CallStats, ChannelSummary, QueuedItemView, SessionTotals, TodoState, TodoView,
@@ -15,9 +18,10 @@ use aura_ui::host::{MachineCostView, PlacementState, PlacementView};
 use aura_ui::member_card::MemberTaskView;
 use aura_ui::popup::PopupEdge;
 use aura_ui::workspace::WorkspaceView;
-use aura_ui_terminal::{AgentsTab, PaneTab, SidePanelTab};
+use aura_ui_terminal::{AgentsTab, AppState, PaneTab, SidePanelTab};
 use ratatui::style::Modifier;
 use winit::event::MouseButton;
+use winit::keyboard::NamedKey;
 
 const CHANNELS: PaneTab = PaneTab::Agents(AgentsTab::Channels);
 const MEMBERS: PaneTab = PaneTab::Side(SidePanelTab::ChannelMembers);
@@ -304,4 +308,44 @@ fn the_open_card_shows_the_machines_cost_and_keeps_up_with_new_calls() {
     ] {
         assert!(grid_says(&h, text), "no {text:?} in the card");
     }
+}
+
+/// The window point on the worker's second row, under its name.
+fn on_status(h: &Stage) -> Point {
+    on_row(h, MEMBERS, 4)
+}
+
+fn click(h: &mut Stage, at: Point) {
+    h.shell.pointer_moved(at);
+    h.shell.button(MouseButton::Left, true, h.now);
+    h.shell.button(MouseButton::Left, false, h.now);
+    h.shell.frame(h.now);
+}
+
+#[test]
+fn a_click_on_a_members_name_opens_its_card_over_the_chat_and_esc_closes_it() {
+    let mut h = stage();
+    seed(&mut h);
+    open_channel(&mut h);
+    let before = h.shell.tabs.front().tui.active_agent_id().to_string();
+    let name = on_name(&h);
+    click(&mut h, name);
+    let tui = &h.shell.tabs.front().tui;
+    assert_eq!(tui.state(), AppState::ShowingMemberCard);
+    assert_eq!(tui.active_agent_id(), before, "the worker is not opened");
+    for text in ["MEMBER", "REN3 rust-engineer", "Todos · 1 of 2 done"] {
+        assert!(grid_says(&h, text), "no {text:?} in the dialog");
+    }
+    assert!(card_open(&h), "its queue too");
+
+    h.shell.key_pressed(&Press::of(NamedKey::Escape), h.now);
+    h.shell.frame(h.now);
+    assert_eq!(h.shell.tabs.front().tui.dialog(), None, "Esc");
+    assert!(!card_open(&h), "Esc closed it");
+
+    let status = on_status(&h);
+    click(&mut h, status);
+    let tui = &h.shell.tabs.front().tui;
+    assert_eq!(tui.dialog(), None, "the rest of the row opens no card");
+    assert_eq!(tui.active_agent_id(), "a2", "it opens the worker");
 }

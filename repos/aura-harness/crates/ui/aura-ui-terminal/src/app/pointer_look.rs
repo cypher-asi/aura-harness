@@ -20,8 +20,10 @@ use super::{App, HoverTarget};
 pub(super) struct PointerLook {
     hover: Option<HoverTarget>,
     selection: Option<(Point, Point)>,
-    /// The context menu's selected row and its submenu's
+    /// The context menu's selected row and its submenu's, and the
+    /// mention picker's
     menu: Option<(usize, Option<usize>)>,
+    mention: usize,
     project_moves: usize,
     project_drag: Option<ProjectDragHit>,
     /// A channel or channel group dragged in CHANNELS
@@ -54,6 +56,7 @@ impl App {
             hover: self.hover,
             selection: self.select.selection.as_ref().map(Selection::ends),
             menu,
+            mention: self.mention_cursor(),
             project_moves: self.project_list.project_moves,
             project_drag: self.project_drag_hit(),
             channel_drag: self.channel_drag_hit(),

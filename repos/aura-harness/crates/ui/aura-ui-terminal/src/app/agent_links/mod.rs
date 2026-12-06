@@ -184,7 +184,7 @@ fn unshared(found: BTreeMap<String, Option<String>>) -> impl Iterator<Item = (St
 }
 
 /// Whether `code` reads as an agent code: capitals, then digits.
-fn is_code(code: &str) -> bool {
+pub(crate) fn is_code(code: &str) -> bool {
     let letters = code.bytes().take_while(u8::is_ascii_uppercase).count();
     let digits = code[letters..]
         .bytes()

@@ -16,6 +16,7 @@ pub mod ansi;
 pub mod appearance;
 pub mod avatar;
 pub mod benchmarks;
+pub mod channel_mention;
 pub mod design;
 pub mod events;
 pub mod flow;

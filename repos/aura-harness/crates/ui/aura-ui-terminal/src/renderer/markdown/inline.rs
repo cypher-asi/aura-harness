@@ -14,7 +14,9 @@
 //! here, before the text wraps, as their face changes their width. One
 //! that names a file, or inline code that is all a file's path, is a
 //! link to it (`aura-file:`; see `app::file_links`), in prose only; one
-//! that names a GitHub repo links to it (see `repo_refs`).
+//! that names a GitHub repo links to it (see `repo_refs`). A `#` channel
+//! mention (`aura_ui::channel_mention`) shows its `#slug` label alone,
+//! as a link to its channel.
 
 use super::identifiers::{file_path, identifier_ranges};
 use super::repo_refs::repo_link;
@@ -23,6 +25,7 @@ use crate::app::file_links::{file_link_target, file_link_url, repo_link_target};
 use crate::app::is_openable_url;
 use crate::design::{is_terminal_text, terminal_text};
 use crate::Theme;
+use aura_ui::channel_mention;
 use ratatui::{
     style::{Modifier, Style},
     text::Span,
@@ -162,12 +165,14 @@ impl Inline<'_> {
     }
 
     /// A new link to `url`, when a click may open it (a web or mail
-    /// address, a file's `aura-file:` link or a repo's `aura-repo:`)
-    /// and it is not inside another link.
+    /// address, a file's `aura-file:` link, a repo's `aura-repo:` or a
+    /// channel mention's `aura-channel:`) and it is not inside another
+    /// link.
     fn new_link(&mut self, url: &str) -> Option<usize> {
         let openable = is_openable_url(url)
             || file_link_target(url).is_some()
-            || repo_link_target(url).is_some();
+            || repo_link_target(url).is_some()
+            || channel_mention::channel_id(url).is_some();
         if self.link.is_some() || !openable {
             return None;
         }
@@ -261,7 +266,9 @@ impl Inline<'_> {
     }
 
     /// The label in the link color, then a muted ` (url)` when the URL
-    /// is not the label. Both are the one link; the parentheses are not.
+    /// is not the label and is one a reader wants to see: a channel
+    /// mention shows its `#slug` alone. Both are the one link; the
+    /// parentheses are not.
     fn push_link(&mut self, link: &Link<'_>, style: Style) {
         let label_style = link_style(style, self.theme);
         if link.is_image {
@@ -273,7 +280,8 @@ impl Inline<'_> {
             return;
         }
         self.push_in(target, |parser| parser.parse(link.label, label_style));
-        if !link.url.is_empty() && link.url != link.label {
+        let shown = channel_mention::channel_id(link.url).is_none();
+        if shown && !link.url.is_empty() && link.url != link.label {
             let muted = style.fg(self.theme.colors.muted);
             self.push(" (", muted);
             self.push_in(target, |parser| parser.push(link.url, muted));

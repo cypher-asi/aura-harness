@@ -62,6 +62,7 @@ mod power_menu;
 mod queue_details;
 mod queue_hover_steady;
 mod queue_menu;
+mod queue_owner_codes;
 mod queue_scrollbar;
 mod queue_show_less;
 mod repo_links;

@@ -158,7 +158,10 @@ fn every_finished_task_shows_the_success_dot_and_cancelled_stays_apart() {
         assert_eq!(row(state), success_dot(&theme), "{state:?}");
         assert_eq!(TaskMark::of_task(state, false).word(), "done", "{state:?}");
     }
-    let cancelled = (mark::CANCELLED_MARK.to_string(), Some(theme.colors.muted));
+    let cancelled = (
+        crate::components::CANCELLED_MARK.to_string(),
+        Some(theme.colors.muted),
+    );
     assert_eq!(row(TaskState::Cancelled), cancelled);
     assert_eq!(
         TaskMark::of_task(TaskState::Cancelled, false).word(),

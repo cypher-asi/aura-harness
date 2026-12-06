@@ -115,6 +115,24 @@ pub struct PaneChrome {
     /// Whether the bar has a PLAN button, which [`App::open_pane_plan`]
     /// works: the agent on screen has a plan
     pub plan: bool,
+    /// How the bar's right end, its `info` and PLAN button, shows: held
+    /// back over an agent whose plan is not known yet, then faded in
+    pub end: BarEnd,
+}
+
+/// How a bar's right end, its info and PLAN button, shows. The end is
+/// laid out the same whichever it is, so once it shows nothing on it
+/// moves.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum BarEnd {
+    /// Drawn as it is
+    #[default]
+    Shown,
+    /// Held back: the agent's plan is not known yet, so whether the bar
+    /// has a PLAN button is not either. Nothing there is drawn or clicked.
+    Hidden,
+    /// Fading in, this far from 0 (hidden) to 1 (shown)
+    Fading(f32),
 }
 
 /// How a bar shows its title.
