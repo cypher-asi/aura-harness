@@ -3,13 +3,12 @@
 //! to add to the project instead.
 
 use super::text::display_width;
-use crate::components::{list_item, popup_block};
+use crate::components::{draw_popup_menu, list_item};
 use crate::{App, Theme};
 use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
     Frame,
 };
 
@@ -134,8 +133,7 @@ pub(super) fn render_slash_menu(
         .map(|(idx, row)| menu_line(row, idx == cursor, (label_width, width), theme))
         .collect();
 
-    let block = popup_block(Some(title), Some(hint), theme);
-    frame.render_widget(Clear, area);
-    frame.render_widget(Paragraph::new(lines).block(block), area);
+    let titles = (Some(title), Some(hint));
+    draw_popup_menu(frame.buffer_mut(), area, titles, &lines, theme);
     Some(area)
 }

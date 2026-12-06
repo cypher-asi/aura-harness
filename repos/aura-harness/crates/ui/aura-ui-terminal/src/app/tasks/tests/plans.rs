@@ -31,10 +31,11 @@ fn the_build_adds_no_items_and_its_tasks_go_under_the_todos_they_do() {
 #[test]
 fn a_build_whose_plan_is_not_listed_lists_its_items_under_no_plan() {
     let (_, tasks) = building();
-    let list = list_of(vec![plan("other", &[Todo])], tasks);
+    let mut list = list_of(vec![plan("other", &[Todo])], tasks);
+    list.open_every_plan();
     assert_eq!(
         shape(&list),
-        ["=Earlier", "+other", "-No Plan", "own 0", "@p1", "@p2"]
+        ["=Earlier", "-other", "#other 0", "-No Plan", "own 0", "@p1", "@p2"]
     );
     assert!(!list.is_hidden_build("build"));
 }
@@ -47,21 +48,24 @@ fn every_plan_starts_folded_new_ones_too() {
             plan("task", &[Done]),
             plan("done", &[Done]),
         ],
-        vec![TaskView {
-            plan: Some(path("task")),
-            ..request("r", "lead", vec![item("x", Todo, None)])
-        }],
+        vec![
+            TaskView {
+                plan: Some(path("task")),
+                ..request("r", "lead", vec![item("x", Todo, None)])
+            },
+            request("loose", "lead", vec![item("y", Todo, None)]),
+        ],
     );
     assert_eq!(
         shape(&list),
-        ["=Earlier", "+todos", "+task", "+done"],
-        "todos left, an open task or none: each plan is a folded header"
+        ["=Earlier", "+todos", "+task", "+done", "+No Plan"],
+        "todos left, an open task or none, or no plan: each group is a folded header"
     );
 
     list.set_current_plan(Some(&plan("b", &[Todo])));
     assert_eq!(
         shape(&list),
-        ["=Earlier", "+b", "+todos", "+task", "+done"],
+        ["=Earlier", "+b", "+todos", "+task", "+done", "+No Plan"],
         "the plan being worked on comes first, folded"
     );
     list.upsert_plan(plan("late", &[Doing]));
@@ -84,7 +88,7 @@ fn a_plan_the_user_opens_or_folds_stays_so_across_updates() {
     list.upsert(request("r", "lead", vec![item("x", Todo, None)]));
     assert_eq!(
         shape(&list),
-        ["=Earlier", "-a", "#a 0", "#a 1", "+b", "-No Plan", "x"],
+        ["=Earlier", "-a", "#a 0", "#a 1", "+b", "+No Plan"],
         "the plan the user opened stays open"
     );
 
@@ -93,8 +97,44 @@ fn a_plan_the_user_opens_or_folds_stays_so_across_updates() {
     list.set_plans(vec![plan("a", &[Done, Done]), plan("b", &[Todo])]);
     assert_eq!(
         shape(&list),
-        ["=Earlier", "+a", "+b", "-No Plan", "x"],
+        ["=Earlier", "+a", "+b", "+No Plan"],
         "the plan the user folded stays folded"
+    );
+}
+
+#[test]
+fn no_plan_starts_folded_and_keeps_the_users_fold() {
+    let mut list = list_of(
+        Vec::new(),
+        vec![request("r", "lead", vec![item("x", Todo, None)])],
+    );
+    assert_eq!(
+        shape(&list),
+        ["=Earlier", "+No Plan"],
+        "folded as it starts"
+    );
+    list.select(1);
+    list.toggle_selected();
+    assert_eq!(
+        shape(&list),
+        ["=Earlier", "-No Plan", "x"],
+        "a click opens it"
+    );
+
+    list.upsert(request("s", "other", vec![item("y", Todo, None)]));
+    assert_eq!(
+        shape(&list),
+        ["=Earlier", "-No Plan", "y", "x"],
+        "the group the user opened stays open"
+    );
+
+    list.select(1);
+    list.toggle_selected();
+    list.upsert(request("t", "third", vec![item("z", Todo, None)]));
+    assert_eq!(
+        shape(&list),
+        ["=Earlier", "+No Plan"],
+        "the group the user folded stays folded"
     );
 }
 
@@ -107,9 +147,11 @@ fn selecting_a_folded_task_opens_its_group_and_item() {
             request("r", "lead", vec![item("x", Done, Some("p1"))]),
         ],
     );
-    list.select(0);
-    list.toggle_selected();
-    assert_eq!(shape(&list), ["=Earlier", "+No Plan"]);
+    assert_eq!(
+        shape(&list),
+        ["=Earlier", "+No Plan"],
+        "folded as it starts"
+    );
     assert!(list.select_task("p1"));
     assert_eq!(shape(&list), ["=Earlier", "-No Plan", "-x", "  @p1"]);
     assert_eq!(list.selected(), 3);
@@ -173,9 +215,12 @@ fn clicks_show_the_agent_and_fold_on_the_icon() {
     ]));
     app.show_side_tab(SidePanelTab::Tasks);
     app.set_task_rows_area(Rect::new(10, 5, 30, 8), 0);
+    assert_eq!(shape(app.task_list()), ["=Earlier", "+No Plan"]);
+    app.click_task_row(20, 6);
     assert_eq!(
         shape(app.task_list()),
-        ["=Earlier", "-No Plan", "-x", "  @p"]
+        ["=Earlier", "-No Plan", "-x", "  @p"],
+        "No Plan opens anywhere"
     );
 
     // Column 1 of the rows holds every icon at the left edge.

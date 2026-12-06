@@ -13,7 +13,8 @@ fn at(ms: u64, mut task: TaskView) -> TaskView {
 fn tasks_list_newest_first_and_the_highlight_keeps_its_task() {
     let older = at(1_000, part("old", "lead", TaskState::Completed));
     let newer = at(5_000, part("new", "lead", TaskState::Running));
-    let list = list_of(Vec::new(), vec![older.clone(), newer.clone()]);
+    let mut list = list_of(Vec::new(), vec![older.clone(), newer.clone()]);
+    list.open_every_plan();
     let tasks: Vec<String> = shape(&list)
         .into_iter()
         .filter(|row| row.trim_start().starts_with('@'))
@@ -24,6 +25,7 @@ fn tasks_list_newest_first_and_the_highlight_keeps_its_task() {
     // The highlight is on `old`; a newer update of it moves it to the top,
     // and the highlight goes with it.
     let mut app = app_on_tasks(Vec::new(), vec![older.clone(), newer.clone()]);
+    app.task_list.open_every_plan();
     let old = shape(app.task_list())
         .iter()
         .position(|row| row.trim() == "@old")

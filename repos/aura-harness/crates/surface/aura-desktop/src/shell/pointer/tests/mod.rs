@@ -39,6 +39,7 @@ mod lines_below_clear;
 mod list_folds;
 mod lists;
 mod menu_at_pointer;
+mod menu_golden;
 mod menus;
 mod native_chat;
 mod native_copy;
