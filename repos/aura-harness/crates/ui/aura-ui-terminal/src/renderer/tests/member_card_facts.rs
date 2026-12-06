@@ -21,9 +21,16 @@ fn placed() -> UiCommand {
     channels
 }
 
-/// `RUS433`'s session, started 72 minutes ago, with what it used.
-fn totals() -> UiCommand {
-    let started_ms = aura_core_types::time::now_ms() - 72 * 60_000;
+/// A session start 72 minutes back. Read once per test: the card treats
+/// totals with another start as another session and redraws for them.
+fn seventy_two_minutes_ago() -> u64 {
+    aura_core_types::time::now_ms() - 72 * 60_000
+}
+
+/// `RUS433`'s session, started at `started_ms`, with what it used. The
+/// start is passed in so the same totals sent twice are the same, even
+/// when the clock ticks between them.
+fn totals(started_ms: u64) -> UiCommand {
     for_agent(
         "m1",
         UiCommand::SetSessionTotals(SessionTotals {
@@ -44,7 +51,7 @@ fn totals() -> UiCommand {
 fn a_member_at_work_shows_its_model_tokens_cost_session_and_branch() {
     let mut app = app();
     app.process_command(placed());
-    app.process_command(totals());
+    app.process_command(totals(seventy_two_minutes_ago()));
     let (screen, card) = hovering(&mut app, "RUS433");
     for text in [
         "Model    claude-opus-4-1",
@@ -118,7 +125,7 @@ fn on_a_machine(asleep: bool) -> UiCommand {
 #[test]
 fn a_cloud_member_shows_what_its_machine_cost() {
     let mut app = app();
-    app.process_command(totals());
+    app.process_command(totals(seventy_two_minutes_ago()));
     app.process_command(on_a_machine(false));
     let (screen, card) = hovering(&mut app, "RUS433");
     assert!(card.contains("Cost     $1.24"), "{screen}");
@@ -133,8 +140,9 @@ fn a_cloud_member_shows_what_its_machine_cost() {
 /// and asks for a frame for it, and for nothing that changes nothing.
 #[test]
 fn an_open_card_updates_live_and_draws_only_for_a_change() {
+    let started_ms = seventy_two_minutes_ago();
     let mut app = app();
-    app.process_command(totals());
+    app.process_command(totals(started_ms));
     app.process_command(on_a_machine(false));
     hovering(&mut app, "RUS433");
     app.take_redraw();
@@ -160,8 +168,8 @@ fn an_open_card_updates_live_and_draws_only_for_a_change() {
     app.take_redraw();
     app.process_command(on_a_machine(false));
     assert!(!app.take_redraw(), "the same placement draws nothing");
-    app.process_command(totals());
+    app.process_command(totals(started_ms));
     app.take_redraw();
-    app.process_command(totals());
+    app.process_command(totals(started_ms));
     assert!(!app.take_redraw(), "the same totals draw nothing");
 }

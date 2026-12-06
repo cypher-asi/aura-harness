@@ -70,8 +70,8 @@ pub use live_output::{quiet_for, LiveOutput, QUIET_AFTER};
 pub use menu::{Dropdown, MenuRow, MenuStep};
 pub use message::{DiffBlock, Message, MoreSection, ShellRun, MORE_PAGE_LINES};
 pub use modal::{
-    backdrop, caret_line, choice_line, list_item, popup_block, ListScroll, Modal, ModalArea, Tone,
-    STANDARD_WIDTH, WIDE_WIDTH,
+    backdrop, caret_line, choice_line, draw_popup_menu, list_item, ListScroll, Modal, ModalArea,
+    Tone, STANDARD_WIDTH, WIDE_WIDTH,
 };
 pub use notice::{
     fits as notice_fits, layout as notice_layout, render_notice_box, NoticeBox, NoticeLayout,

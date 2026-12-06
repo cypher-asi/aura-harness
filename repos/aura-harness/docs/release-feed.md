@@ -179,6 +179,23 @@ Each landing without a record gets a fallback record, due now. The retry
 worker then classifies them ten at a time, which keeps the cost bounded:
 on this repo about 600 Haiku calls, roughly $2.
 
+A queue merge commit names its entry, not its PR, so before it walks git
+the hub reads the queue's own history (the queue file and
+`merge-history.jsonl`, up to 2000 finished entries) and gives each
+merge commit it lists that entry's PR number (`ReleaseFeed::learn`).
+
+**How it runs.** Nobody starts it: the hub runs it each time it opens a
+repo's merge queue (at start, or when a channel's project gets one), and
+the worker repeats a catch-up of the newest 50 commits every 2 minutes.
+To run it again by hand, restart the app. It can't run as a separate
+command while the app runs, as only one process may open the database.
+
+**Running it twice is safe.** The merge commit is the key: a landing
+that has a record is never stored again and never asked about again. It
+only gets the PR, entry, branch or author its record lacks, so a record
+backfilled before the queue's history was read gets its PR on the next
+run, and a run with nothing new writes nothing.
+
 ## 4. Storage
 
 The records are in the hub's RocksDB, the database Aura keeps its data
@@ -265,9 +282,9 @@ Each can be changed later.
 - **D8. Every repo the hub's merge queue lands in has a feed.** Records
   carry their `repo`, but a page doesn't filter by it yet: add a `repo`
   field to `ReleaseFeedQuery` when the Dev app shows more than one repo.
-- **D9. Backfilled queue merges have no PR number:** the queue's merge
-  commit names its entry and branch, not its PR. Landings the hook sees
-  carry it.
+- **D9. Backfilled queue merges get their PR from the queue's history,**
+  as their merge commit names only the entry. Landings older than the
+  history the queue keeps, and direct commits, have none.
 - **D10. Git runs as the queue's does**, a declared exception to the
   executor rule: reads only, and fetches of the target into the private
   ref `refs/aura-release-feed/<target>` (`--refmap=`, so it never races

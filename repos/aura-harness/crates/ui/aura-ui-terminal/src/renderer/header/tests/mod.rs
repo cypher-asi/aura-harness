@@ -143,7 +143,7 @@ fn hosted_titled_bars_tell_the_front_end_their_title_and_info() {
     let titled = PanelHeader::<()> {
         tabs: Tabs::untabbed(30),
         title: Some(Title::Name("KERNEL")),
-        info: Some(HeaderInfo::count(128, "RECORDS", Color::Gray)),
+        info: Some(HeaderInfo::count(128, "RECORDS", &Theme::cyber())),
         close: None,
         expand: None,
         scope: None,
@@ -163,7 +163,7 @@ fn hosted_titled_bars_tell_the_front_end_their_title_and_info() {
     assert_eq!(chrome.title.as_deref(), Some("KERNEL"));
     assert_eq!(chrome.info.as_deref(), Some("128 RECORDS"));
     assert_eq!(chrome.info_short.as_deref(), Some("128"));
-    assert_eq!(chrome.info_color, Color::Gray);
+    assert_eq!(chrome.info_color, Theme::cyber().colors.secondary);
 }
 
 #[test]
@@ -195,7 +195,7 @@ fn untabbed_bars_show_the_title_and_shorten_the_info() {
     let header = |width| PanelHeader::<()> {
         tabs: Tabs::untabbed(width),
         title: Some(Title::Name("KERNEL")),
-        info: Some(HeaderInfo::count(128, "RECORDS", Color::Gray)),
+        info: Some(HeaderInfo::count(128, "RECORDS", &Theme::cyber())),
         close: None,
         expand: None,
         scope: None,
@@ -221,7 +221,7 @@ fn tabs_with_an_info_cell_keep_the_count_on_the_right() {
             None,
         ),
         title: None,
-        info: Some(HeaderInfo::count(128, "RECORDS", Color::Gray)),
+        info: Some(HeaderInfo::count(128, "RECORDS", &Theme::cyber())),
         close: None,
         expand: None,
         scope: None,
@@ -231,6 +231,15 @@ fn tabs_with_an_info_cell_keep_the_count_on_the_right() {
     assert_eq!(row(&wide, 0), "┌─────────┬─────────┬──────────────────┐");
     assert_eq!(row(&wide, 1), "│ KERNEL  │ MEMBERS │      128 RECORDS │");
     assert_eq!(row(&wide, 2), "└─────────┴─────────┴──────────────────┘");
+    let count = (0..wide.area.width)
+        .find(|&x| wide[(x, 1)].symbol() == "1")
+        .unwrap();
+    let secondary = Theme::cyber().colors.secondary;
+    assert_eq!(
+        wide[(count, 1)].style().fg,
+        Some(secondary),
+        "the count is secondary terminal text"
+    );
     let narrow = draw(28, 10, &header(28));
     assert_eq!(row(&narrow, 1), "│ KERNEL  │ MEMBERS │  128 │");
     let tight = draw(23, 10, &header(23));
@@ -246,7 +255,7 @@ fn closable_bars_end_in_a_close_button_lit_under_the_pointer() {
     let header = |hovered| PanelHeader::<()> {
         tabs: Tabs::untabbed(30),
         title: Some(Title::Name("RECORD #60")),
-        info: Some(HeaderInfo::count(128, "LINES", Color::Gray)),
+        info: Some(HeaderInfo::count(128, "LINES", &Theme::cyber())),
         close: Some(hovered),
         expand: None,
         scope: None,
@@ -313,7 +322,7 @@ fn the_expand_button_sits_left_of_a_close_button() {
     let header = PanelHeader::<()> {
         tabs: Tabs::untabbed(30),
         title: Some(Title::Name("RECORD #60")),
-        info: Some(HeaderInfo::count(128, "LINES", Color::Gray)),
+        info: Some(HeaderInfo::count(128, "LINES", &Theme::cyber())),
         close: Some(false),
         expand: Some(ExpandButton {
             expanded: false,

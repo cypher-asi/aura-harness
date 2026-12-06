@@ -295,14 +295,26 @@ pub(super) fn member_dot(app: &App, member: &AgentSummary, theme: &Theme) -> Sta
 }
 
 /// What a member's second row warns of while its work goes on: that its
-/// calls run on zOS credits after the Claude plan's limit, or that its
-/// machine is low on disk.
+/// unshipped work is at risk, that its calls run on zOS credits after the
+/// Claude plan's limit, or that its machine is low on disk.
 fn warning_status(member: &AgentSummary) -> Option<String> {
     member
-        .plan_fallback
-        .clone()
+        .work_at_risk
+        .as_deref()
+        .map(work_at_risk_status)
+        .or_else(|| member.plan_fallback.clone())
         .or_else(|| member.low_disk.as_deref().map(low_disk_status))
 }
+
+/// What a member's second row says while its unshipped work is at risk,
+/// `line` saying how ("work at risk: 2 commit(s), ...").
+pub(super) fn work_at_risk_status(line: &str) -> String {
+    let rest = line.strip_prefix("work at risk: ").unwrap_or(line);
+    format!("{WORK_AT_RISK}: {rest}")
+}
+
+/// How [`work_at_risk_status`] starts.
+pub(super) const WORK_AT_RISK: &str = "Work at risk";
 
 /// What a member's first row calls it: the permanent agent it is an
 /// instance of, `subagent` for a subagent of none, else its name.

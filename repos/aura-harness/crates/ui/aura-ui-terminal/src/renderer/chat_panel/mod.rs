@@ -203,11 +203,7 @@ fn member_chat_header(app: &App, theme: &Theme) -> Option<(String, Option<Header
         .member_chat()
         .and_then(|member| member.code.clone())
         .unwrap_or_default();
-    let info = HeaderInfo {
-        text: about,
-        short,
-        color: theme.colors.muted,
-    };
+    let info = HeaderInfo::fact(about, short, theme);
     Some((name, Some(info)))
 }
 
@@ -317,11 +313,7 @@ fn render_tab_bar(frame: &mut Frame, app: &mut App, (panel, bar): (Rect, Rect), 
             name.as_deref().map(header::Title::Name),
             Some(about)
                 .filter(|about| !about.trim().is_empty() && !channel_name)
-                .map(|about| HeaderInfo {
-                    text: about.clone(),
-                    short: String::new(),
-                    color: theme.colors.muted,
-                }),
+                .map(|about| HeaderInfo::fact(about.clone(), String::new(), theme)),
         ),
         None => (None, None),
     };
