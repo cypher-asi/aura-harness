@@ -61,6 +61,7 @@ mod boot;
 mod call_usage;
 mod cancel_start;
 pub(in crate::event_loop) mod canceller;
+mod carry_work;
 mod copy_note;
 mod disk_watch;
 mod ended;
@@ -80,6 +81,7 @@ mod owners;
 mod placement;
 mod plan_push;
 mod publish;
+mod recall_home;
 mod replace;
 #[cfg(test)]
 mod replace_tests;
@@ -143,6 +145,9 @@ pub(super) enum Ended {
     Turn(AgentId, Option<TurnOutcome>),
     /// The agent's move between machines, whichever way it went
     Move(AgentId),
+    /// The restore of a member's worktree here, which held its work
+    /// ([`moving::hold_for_restore`])
+    Restored(AgentId),
 }
 
 /// How a cloud turn went, for what its agent was asked: the channel
@@ -329,7 +334,7 @@ impl CloudState {
                 self.shared.running.lock().remove(&agent);
                 (agent, outcome)
             }
-            Ended::Move(agent) => {
+            Ended::Move(agent) | Ended::Restored(agent) => {
                 self.shared.moving.lock().remove(&agent);
                 self.shared.publish_now();
                 (agent, None)
@@ -421,6 +426,7 @@ async fn ensure_hub(
 /// and the users' plan credentials.
 fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
     crate::event_loop::factory::runner::attach_cloud(hub);
+    crate::event_loop::checkpoints::attach_cloud(&state.hub, hub);
     if let Some(agents) = &state.hub.agents {
         hub.attach_host(agents.host());
     }

@@ -25,6 +25,7 @@
 use super::move_anyway::{destroy_reported, Destroying};
 use super::placement::{place_reported, place_request, Placing};
 use super::*;
+use crate::cloud::hub::UnsavedWork;
 use crate::event_loop::channels::post_note;
 use crate::event_loop::coordinator_view::machines::desk::{
     loss_gate, replace_refusal, MachineAsk, ReplaceAnswer, ReplaceAsk, ReplaceFacts, Replacer,
@@ -216,19 +217,13 @@ async fn approve(hub: &CloudHub, agents: &AgentHub, ask: ReplaceAsk) -> Option<A
         accept_loss,
         reply,
     } = ask;
-    let Some(unsaved) = hub.unsaved_work(member, PROBE).await else {
-        let why = "it doesn't run on a cloud machine any more";
-        let _ = reply.send(ReplaceAnswer::refused(why));
-        return None;
+    let unsaved = match saved_or_gated(hub, agents, member, accept_loss).await {
+        Ok(unsaved) => unsaved,
+        Err(refused) => {
+            let _ = reply.send(*refused);
+            return None;
+        }
     };
-    if let Err(why) = loss_gate(&unsaved, accept_loss) {
-        let refused = ReplaceAnswer::Refused {
-            why,
-            unsaved: Some(unsaved),
-        };
-        let _ = reply.send(refused);
-        return None;
-    }
     agents
         .coordinated
         .machines
@@ -246,6 +241,49 @@ async fn approve(hub: &CloudHub, agents: &AgentHub, ask: ReplaceAsk) -> Option<A
         reason,
         machine,
     })
+}
+
+/// What `member`'s machine holds, once a replace may destroy it: its work
+/// checkpointed on the remote, else nothing to lose there, else the loss
+/// accepted (R2.2).
+///
+/// # Errors
+/// The refusal to answer with, naming the failed checkpoint.
+async fn saved_or_gated(
+    hub: &CloudHub,
+    agents: &AgentHub,
+    member: AgentId,
+    accept_loss: bool,
+) -> Result<UnsavedWork, Box<ReplaceAnswer>> {
+    use crate::event_loop::checkpoints::{checkpoint_member, Transition, Why};
+    let why = Why::Transition(Transition::Replace);
+    let checkpoint = checkpoint_member(agents, member, why, true).await;
+    let Some(unsaved) = hub.unsaved_work(member, PROBE).await else {
+        let why = "it doesn't run on a cloud machine any more";
+        return Err(Box::new(ReplaceAnswer::refused(why)));
+    };
+    if let Some(Ok(saved)) = &checkpoint {
+        info!(member = %member.to_hex(), sha = %saved.sha, "A replace goes ahead: the member's work is checkpointed");
+        return Ok(unsaved);
+    }
+    if let Err(why) = loss_gate(&unsaved, accept_loss) {
+        let failed = match &checkpoint {
+            Some(Err(failed)) => format!(
+                " Its checkpoint to the remote failed too ({}: {}).",
+                failed.kind.as_str(),
+                failed.message
+            ),
+            _ => String::new(),
+        };
+        return Err(Box::new(ReplaceAnswer::Refused {
+            why: format!("{why}.{failed}"),
+            unsaved: Some(unsaved),
+        }));
+    }
+    if accept_loss && !unsaved.is_clean() {
+        warn!(member = %member.to_hex(), unpushed = ?unsaved.unpushed, uncommitted = unsaved.uncommitted.len(), "accept_loss: a machine replace goes ahead with the member's work unsaved");
+    }
+    Ok(unsaved)
 }
 
 /// Say the replace in the member's chat and the channel, and put the

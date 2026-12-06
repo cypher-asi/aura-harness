@@ -299,6 +299,7 @@ fn coordinator_turns_only_assign_and_check_in() {
         [
             "assign",
             "channel_tasks",
+            "checkpoint_now",
             "cloud_replace",
             "cloud_status",
             "edit_memory",
@@ -316,10 +317,12 @@ fn coordinator_turns_only_assign_and_check_in() {
             "queue_status",
             "queue_unpark",
             "recall",
+            "recover_work",
             "refresh_sign_in",
             "remember",
             "send_to_agent",
-            "todo_write"
+            "todo_write",
+            "unsaved_work"
         ],
         "and its memories, which every agent keeps"
     );
