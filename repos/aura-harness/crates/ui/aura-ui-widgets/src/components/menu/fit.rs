@@ -6,7 +6,9 @@
 //! lined up. Every line comes out exactly the inside width, so the
 //! highlight runs border to border.
 
-use super::look::{MARK_GAP, MARK_WIDTH, MIN_WIDTH, PAD, TIGHT_MARK_GAP, TIGHT_PAD};
+#[cfg(test)]
+use super::look::MIN_WIDTH;
+use super::look::{MARK_GAP, MARK_WIDTH, PAD, TIGHT_MARK_GAP, TIGHT_PAD};
 use super::MenuRow;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
@@ -49,10 +51,18 @@ impl Spacing {
     }
 }
 
+/// Columns inside the frame the widest of `rows` takes at the comfortable
+/// spacing.
+pub(super) fn widest_inner(rows: &[MenuRow]) -> usize {
+    Spacing::COMFORTABLE.widest(rows)
+}
+
 /// Columns inside the frame a menu of `rows` asks for: the widest row at
-/// the comfortable spacing, at least [`MIN_WIDTH`].
+/// the comfortable spacing, at least [`MIN_WIDTH`], as zui lays the box
+/// out on a screen with the room (`layout::box_size`).
+#[cfg(test)]
 pub(super) fn natural_inner(rows: &[MenuRow]) -> usize {
-    Spacing::COMFORTABLE.widest(rows).max(MIN_WIDTH)
+    widest_inner(rows).max(MIN_WIDTH)
 }
 
 /// The spacing a menu of `rows` gets `inner` columns inside its frame:

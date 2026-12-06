@@ -31,6 +31,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{debug, warn};
 
 mod sink;
+mod step_share;
 use sink::*;
 
 /// The chat of one agent. Agents run in parallel, so everything a turn

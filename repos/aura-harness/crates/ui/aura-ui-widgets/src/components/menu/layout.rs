@@ -2,9 +2,12 @@
 //! box below and right of the cell clicked, a submenu beside its row,
 //! and the row a cell is on.
 
-use super::fit::natural_inner;
+use super::fit::widest_inner;
 use super::MenuRow;
+use crate::themes::Theme;
 use ratatui::layout::{Position, Rect};
+use zui::layout::MonoMeasure;
+use zui::{Key, Node};
 
 /// The row of a menu drawn in `area` at a screen cell, between the top
 /// and bottom of its frame, when one of its `len` rows is there. A row
@@ -27,15 +30,35 @@ pub fn row_at(area: Option<Rect>, len: usize, column: u16, row: u16) -> Option<u
 
 /// The width and height of a box holding `rows`, kept within `screen`:
 /// as wide as its widest row with the comfortable spacing, at least
-/// `look::MIN_WIDTH` inside the frame, and no wider than the screen.
+/// zui's `size.menu-min-width` while the screen has the room
+/// (`look::MIN_WIDTH` inside the frame), and no wider than the screen.
 fn box_size(screen: Rect, rows: &[MenuRow]) -> (u16, u16) {
-    let width = u16::try_from(natural_inner(rows) + 2)
-        .unwrap_or(u16::MAX)
-        .min(screen.width);
+    let width = laid_width(screen.width, widest_inner(rows) + 2).min(screen.width);
     let height = u16::try_from(rows.len() + 2)
         .unwrap_or(u16::MAX)
         .min(screen.height);
     (width, height)
+}
+
+/// The width zui lays a menu's box out at, `natural` columns of rows and
+/// frame on a screen `room` columns wide: the kit's `menu` rule under the
+/// design system's sizes.
+fn laid_width(room: u16, natural: usize) -> u16 {
+    thread_local! {
+        static SIZES: zui::Theme = crate::zui_look::theme(&Theme::default());
+    }
+    let card = Node::column()
+        .key("menu")
+        .class("menu")
+        .child(Node::text(" ".repeat(natural)));
+    let root = Node::stack().child(card);
+    let area = zui::Rect::new(0.0, 0.0, f32::from(room), 1.0);
+    let frame = SIZES.with(|theme| zui::render(&root, theme, area, &MonoMeasure::CELLS));
+    let width = frame.bounds(&Key::from("menu")).w.round();
+    // Saturating: the width is a whole number of cells.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let width = width.clamp(0.0, f32::from(u16::MAX)) as u16;
+    width
 }
 
 /// Where a menu of `rows` opened at `anchor` goes on `screen`: below and

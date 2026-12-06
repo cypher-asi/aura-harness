@@ -202,12 +202,13 @@ fn fold_icon(open: bool, app: &App, theme: &Theme) -> StatusIcon {
     fold_chevron(open, app.host_icons(), theme)
 }
 
-/// A plan's header: its fold glyph, its name and its todo progress.
+/// A plan's header: its fold glyph, its name and its todo progress, with
+/// the share of its step under way while it is open.
 fn plan_item(plan: &PlanView, fold: StatusIcon, state: CellState, _theme: &Theme) -> ListItem {
     let (closed, total) = plan.progress();
     let open = total == 0 || plan.has_open_todos();
     let progress = if open {
-        format!("{closed}/{total}")
+        plan.progress_label()
     } else {
         format!("✓ {closed}/{total}")
     };

@@ -31,6 +31,7 @@ pub(crate) mod saved;
 pub(crate) mod saved_review;
 mod scan;
 pub(crate) mod service;
+pub(crate) mod step_work;
 pub(crate) mod turn;
 pub(crate) mod view;
 

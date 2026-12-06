@@ -38,6 +38,7 @@ fn task(id: &str, agent: &str, parent: Option<&str>, plan: Option<&str>) -> Task
 
 fn plan(path: &str, todo_task: Option<&str>) -> PlanView {
     PlanView {
+        step: None,
         path: path.into(),
         name: path.into(),
         todos: vec![TodoView {
