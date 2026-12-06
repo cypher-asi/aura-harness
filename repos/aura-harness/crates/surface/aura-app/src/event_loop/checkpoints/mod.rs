@@ -17,6 +17,7 @@
 
 pub(crate) mod archive;
 pub(crate) mod book;
+pub(crate) mod cleanup;
 pub(crate) mod config;
 pub(crate) mod guard;
 pub(crate) mod observe;
@@ -58,6 +59,8 @@ pub(crate) struct Checkpoints {
     pub(crate) restored: Mutex<std::collections::HashSet<AgentId>>,
     /// Agents whose `/archive` was refused for unsaved work, and when
     archive_confirms: Mutex<HashMap<AgentId, std::time::Instant>>,
+    /// The merge queue landings whose branches' refs were deleted
+    pub(crate) landings: cleanup::Landings,
 }
 
 /// Where a member's work lives.
@@ -155,7 +158,7 @@ pub(crate) async fn checkpoint_member(
 }
 
 /// Write how `member`'s checkpoint for `why` went to the app log.
-fn audit(member: AgentId, why: Why, result: &CheckpointResult) {
+pub(crate) fn audit(member: AgentId, why: Why, result: &CheckpointResult) {
     let member = member.to_hex();
     let why = why.as_str();
     match result {

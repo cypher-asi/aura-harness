@@ -17,6 +17,8 @@ use tokio_util::sync::CancellationToken;
 const AT_ONCE: usize = 4;
 /// How often the timer looks for members due a checkpoint.
 const TICK: Duration = Duration::from_secs(60);
+/// Ticks between sweeps of what is past its recovery window: a day.
+const SWEEP_EVERY_TICKS: u64 = 24 * 60;
 
 /// Why a checkpoint is taken.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,6 +33,8 @@ pub(crate) enum Why {
     Transition(super::Transition),
     /// Aura checks a member that says its task is done (R4.3)
     Finished,
+    /// Its coordinator asked (`checkpoint_now`)
+    Asked,
 }
 
 impl Why {
@@ -41,6 +45,7 @@ impl Why {
             Self::Timer => "timer",
             Self::Transition(transition) => transition.as_str(),
             Self::Finished => "task finished",
+            Self::Asked => "asked",
         }
     }
 }
@@ -150,11 +155,18 @@ impl Service {
 
     async fn tick(self: Arc<Self>, quit: CancellationToken) {
         let mut seen: HashSet<AgentId> = HashSet::new();
+        let mut ticks: u64 = 0;
         loop {
             tokio::select! {
                 () = quit.cancelled() => return,
                 () = tokio::time::sleep(TICK) => {}
             }
+            if ticks.is_multiple_of(SWEEP_EVERY_TICKS) {
+                // Once a day: what is past its recovery window goes (R5.1, R7.1).
+                crate::event_loop::agents::release_archived(&self.hub).await;
+                super::cleanup::sweep_archived(&self.hub).await;
+            }
+            ticks += 1;
             self.collect_sleep_checkpoints().await;
             let now = aura_core_types::time::now_ms();
             for member in self.due(now, &mut seen) {
