@@ -44,7 +44,7 @@ impl TestHome {
         let home = TempDir::new().unwrap();
         let key = TempDir::new().unwrap();
         std::env::set_var("HOME", home.path());
-        std::env::set_var("AURA_HOME", home.path().join(".aura"));
+        std::env::set_var(aura_config::env::AURA_HOME, home.path().join(".aura"));
         std::env::set_var("AURA_STATE_KEY_FILE", key.path().join("store.key"));
         // Not Gate, whose pick with no sign-in is a local model the mock
         // provider is never asked for.
