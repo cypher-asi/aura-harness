@@ -207,6 +207,29 @@ fn a_bare_duration_is_the_whole_limit_with_the_default_silence() {
     assert_eq!(limits.silence, DEFAULT_CHECK_SILENCE);
 }
 
+#[test]
+fn the_config_file_sets_the_silence_limit_else_the_default_applies() {
+    use crate::config::QueueConfig;
+    let dir = tempfile::tempdir().unwrap();
+    let base = QueueConfig::unchecked("main");
+    let with = |text: &str| base.with_checks(Some(text), dir.path()).unwrap();
+    let set = with("check_silence_secs = 600\ncheck_timeout_secs = 2400\n");
+    assert_eq!(
+        set.check_limits(),
+        CheckLimits {
+            total: Duration::from_secs(2400),
+            silence: Duration::from_secs(600),
+        }
+    );
+    assert_eq!(with("batch = 2\n").check_silence, DEFAULT_CHECK_SILENCE);
+    assert_eq!(
+        with("check_silence_secs = 0\n").check_silence,
+        DEFAULT_CHECK_SILENCE,
+        "zero would cut off every check at once"
+    );
+    assert_eq!(base.check_silence, DEFAULT_CHECK_SILENCE);
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_silence_cut_off_kills_what_the_check_started_too() {
