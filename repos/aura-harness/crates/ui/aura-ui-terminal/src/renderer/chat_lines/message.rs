@@ -61,7 +61,12 @@ pub(super) fn message_lines(
         return (laid, MoreRows::new());
     }
     (
-        content_lines(message.content(), message.role(), (width, measure), theme),
+        content_lines(
+            &super::reply_quote::shown(message.content(), message.role()),
+            message.role(),
+            (width, measure),
+            theme,
+        ),
         MoreRows::new(),
     )
 }

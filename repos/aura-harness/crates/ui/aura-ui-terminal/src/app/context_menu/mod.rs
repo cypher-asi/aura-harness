@@ -36,8 +36,9 @@
 //! `apps/integrations.rs`).
 //!
 //! A right click on text opens the text menu (see `text.rs`): Cut, Copy,
-//! Paste and Select all in the input box, Copy in the chat, each enabled
-//! only where it applies ([`ContextMenu::disabled`]).
+//! Paste and Select all in the input box, Reply (on a message, see
+//! `app/reply/`) and Copy in the chat, each enabled only where it applies
+//! ([`ContextMenu::disabled`]).
 //!
 //! A to-do of the drawer under the chat, or a queued message, has Edit
 //! and Delete instead, after Copy while text is selected (see `dock.rs`).
@@ -355,6 +356,8 @@ pub(crate) enum MenuItem {
     Paste,
     /// Selects all of the text
     SelectAll,
+    /// Starts a reply to the chat message it opened on
+    Reply,
     /// A dropdown's choice, by its index (see `dropdown.rs`)
     Choice(usize),
     /// Something done to a QUEUE entry by hand, read by its label

@@ -48,6 +48,7 @@ mod native_input;
 mod native_input_select;
 mod native_notice;
 mod native_plan;
+mod native_reply;
 mod native_sent;
 mod native_sent_scroll;
 mod native_tail_scroll;

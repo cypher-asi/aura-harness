@@ -1,7 +1,7 @@
 //! The pointer over the chat the window draws itself
 //! (`docs/desktop-native-chat.md`, phase 6): what is under it lights
 //! up and sets the cursor, a right click opens the chat's text menu
-//! (Copy), and a click on a link, a copy button, a group
+//! (Reply on a message, Copy), and a click on a link, a copy button, a group
 //! of steps, an attachment or a plan card goes to the App as a `ChatAction`, which
 //! keeps the App's rules (only web and mail links open; a file is shown
 //! in its folder, never run); a group of steps then folds open or shut
@@ -98,10 +98,10 @@ impl Shell {
         true
     }
 
-    /// The chat's text menu at `in_grid`, copying what is selected in the
-    /// chat, if anything; else, on a link, the whole address it goes to,
-    /// which a notice may show short. On an agent's code or avatar it is
-    /// that agent's menu instead.
+    /// The chat's text menu at `in_grid`: Reply, on a message, and Copy,
+    /// copying what is selected in the chat, if anything; else, on a
+    /// link, the whole address it goes to, which a notice may show short.
+    /// On an agent's code or avatar it is that agent's menu instead.
     fn open_chat_menu(&mut self, in_grid: Point) {
         let cell = self.cell_at(in_grid);
         if let Some(agent) = self.chat_agent_at(in_grid) {
@@ -114,8 +114,9 @@ impl Shell {
         let selected = self
             .chat_selection_text()
             .or_else(|| self.chat_link_url(in_grid));
+        let block = self.painter.chat().block_at(self.chat_point(in_grid));
         let tui = &mut self.tabs.front_mut().tui;
-        tui.open_chat_text_menu(cell.x, cell.y, selected);
+        tui.open_chat_text_menu((cell.x, cell.y), block, selected);
         self.dirty = true;
     }
 
