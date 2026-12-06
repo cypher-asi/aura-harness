@@ -62,6 +62,7 @@
 mod busy;
 mod catch_up;
 mod checkpoint;
+mod checkpoint_aura;
 mod credit;
 mod disk_full;
 mod follow;

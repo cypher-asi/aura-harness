@@ -249,3 +249,41 @@ impl VmFleet {
         Ok(())
     }
 }
+
+impl VmFleet {
+    /// Put `binary` (digest `digest`) at `path` on `machine`, beside its
+    /// installed aura, once it starts there: older builds put beside it
+    /// go. Neither the installed aura nor the node is touched.
+    ///
+    /// # Errors
+    ///
+    /// When the upload or the check fails; nothing is left at `path`.
+    pub(crate) async fn stage_beside(
+        &self,
+        machine: &str,
+        (binary, digest): (&[u8], &str),
+        path: &str,
+    ) -> CloudResult<()> {
+        let boot = BootReporter::none();
+        self.stage_build(machine, (binary, digest), BootStage::UploadBuild, &boot)
+            .await?;
+        let prefix = path.rsplit_once('-').map_or(path, |(prefix, _)| prefix);
+        let command = format!(
+            "set -e; chmod 0755 {STAGED_BINARY}; {STAGED_BINARY} --help >/dev/null; \
+             rm -f {prefix}-*; mv {STAGED_BINARY} {path}"
+        );
+        let out = self
+            .provider()
+            .exec(machine, &command, None, UPDATE_STEP_TIMEOUT)
+            .await?;
+        if out.success() {
+            return Ok(());
+        }
+        Err(CloudError::ExecFailed {
+            machine: machine.to_string(),
+            command: "put the hub's build beside its aura".to_string(),
+            exit_code: out.exit_code,
+            stderr: out.stderr_summary(400),
+        })
+    }
+}

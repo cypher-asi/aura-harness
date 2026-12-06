@@ -28,10 +28,7 @@ use parking_lot::Mutex;
 
 use super::unsaved::unreadable;
 use super::CloudHub;
-use crate::machine_env::WORKSPACE_DIR;
 
-/// The installed aura on a machine.
-pub(super) const AURA: &str = "/usr/local/bin/aura";
 /// Longest a checkpoint before a machine sleeps may take.
 const BEFORE_SLEEP: Duration = Duration::from_secs(180);
 
@@ -59,8 +56,8 @@ impl CloudHub {
     ) -> CheckpointResult {
         let hex = agent.to_hex();
         let machine = self.checkpoint_machine(agent, wake)?;
-        let command = format!("{AURA} node checkpoint --member {hex} --max-mb {max_mb}");
-        match self.run_in_workspace(&machine, &command, timeout).await? {
+        let args = format!("node checkpoint --member {hex} --max-mb {max_mb}");
+        match self.run_aura(&machine, &hex, &args, timeout).await? {
             Report::Saved(saved) => Ok(saved),
             Report::Failed(failed) => Err(failed),
             Report::Restore(_) => Err(Failed::new(
@@ -79,8 +76,8 @@ impl CloudHub {
             Ok(machine) => machine,
             Err(why) => return failed(why.message.into()),
         };
-        let command = format!("{AURA} node restore --member {hex}");
-        match self.run_in_workspace(&machine, &command, timeout).await {
+        let args = format!("node restore --member {hex}");
+        match self.run_aura(&machine, &hex, &args, timeout).await {
             Ok(Report::Restore(restore)) => restore,
             Ok(_) => failed("the machine answered with a checkpoint".to_string()),
             Err(why) => failed(why.message.into()),
@@ -105,52 +102,6 @@ impl CloudHub {
             ));
         }
         Ok(machine)
-    }
-
-    /// Run `command` in `machine`'s workspace and read its report.
-    pub(super) async fn run_in_workspace(
-        &self,
-        machine: &str,
-        command: &str,
-        timeout: Duration,
-    ) -> Result<Report, Failed> {
-        let script = format!("cd \"{WORKSPACE_DIR}\" && {command}");
-        let provider = self.fleet.provider();
-        let ran = provider.exec(machine, &script, None, timeout);
-        let output = match tokio::time::timeout(timeout, ran).await {
-            Err(_) => {
-                return Err(Failed::new(
-                    FailKind::Network,
-                    format!("its machine didn't answer in {}s", timeout.as_secs()),
-                ))
-            }
-            Ok(Err(error)) => {
-                return Err(Failed::new(
-                    FailKind::Network,
-                    format!("its machine can't be reached: {error}"),
-                ))
-            }
-            Ok(Ok(output)) => output,
-        };
-        Report::parse(&output.stdout_text()).ok_or_else(|| {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            let tail: String = stderr
-                .trim()
-                .chars()
-                .rev()
-                .take(300)
-                .collect::<Vec<_>>()
-                .into_iter()
-                .rev()
-                .collect();
-            Failed::new(
-                FailKind::Other,
-                format!(
-                    "its machine's aura can't checkpoint (exit {}; an update is due): {tail}",
-                    output.exit_code
-                ),
-            )
-        })
     }
 
     /// Checkpoint `members`' machines before they sleep, from now on.
