@@ -270,7 +270,7 @@ impl Shell {
         }
         let (x, y) = (turn.cell.x, turn.cell.y);
         for list in &mut self.lists {
-            if let Some(cell) = list.cell_mut(x, y) {
+            if let Some(cell) = list.held_mut(x, y) {
                 turned(cell);
             }
         }

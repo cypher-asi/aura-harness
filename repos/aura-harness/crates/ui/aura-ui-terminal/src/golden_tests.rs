@@ -29,11 +29,36 @@ const WATCHED: &[(&str, &str)] = &[
     ("app::workflow::", "side_views"),
     ("app::run_log::", "side_views"),
     ("canvas::", "side_views"),
+    ("renderer::todo_drawer::", "lists"),
+    ("renderer::queue_panel::", "lists"),
+    ("renderer::list_drawer::", "lists"),
+    ("renderer::detail::", "lists"),
+    ("renderer::side_list::", "lists"),
+    ("renderer::channel_queue::", "lists"),
+    ("renderer::tests::list_primary", "lists"),
+    ("renderer::tests::channel_queue", "lists"),
+    ("renderer::tests::chat_floor", "lists"),
+    ("renderer::tests::input_with_drawer", "lists"),
+    ("renderer::tests::list_padding", "lists"),
+    ("renderer::tests::list_rows", "lists"),
+    ("renderer::tests::shell_lists", "lists"),
+    ("renderer::tests::todo_drawer", "lists"),
+    ("renderer::tests::todos", "lists"),
+    ("app::list_bands::", "lists"),
+    ("app::tests::channel_todo_drawer_agents::", "lists"),
+    ("app::tests::channel_queue", "lists"),
+    ("app::tests::wheel_lists::", "lists"),
+    ("app::tests::right_panels::", "lists"),
 ];
 
 /// Watched tests whose screens show the clock's time, which no golden
 /// can hold.
-const UNWATCHED: &[&str] = &["app::workflow::sync_tests::"];
+const UNWATCHED: &[&str] = &[
+    "app::workflow::sync_tests::",
+    "app::tests::wheel_lists::the_wheel_scrolls_processes_without_moving_the_highlight",
+    "renderer::tests::todos::a_todo_list_with_every_item_closed_hides_the_drawer",
+    "renderer::todo_drawer::tests::the_header_says_working_during_a_turn",
+];
 
 thread_local! {
     /// Whether this test's first screen was witnessed already.

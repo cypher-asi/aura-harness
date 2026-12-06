@@ -391,6 +391,23 @@ canvases.
   hosted, and the TIME tab; they pass unchanged. Later batches watch
   their modules the same way.
 
+Batch 6 landed (q1219). Batch 7 moves the lists: the to-do drawer and
+its fitting, the queue panel, the list drawers, the detail list, the
+side lists' empty rows, the channel queue's work in flight, the list
+bands and the desktop's panel lists, pinned rows and chevron turns.
+
+- **A styled row is a ground and a paragraph.** A row lit on the hover
+  fill lays its look over its cells, symbols kept, as a styled
+  paragraph did, then draws its line (`cell_lines::paragraph_on`).
+- **A list's held cells are its data.** The desktop's panel lists hold
+  the cells their views drew, which a selection or a chevron's turn
+  changes before the brush paints them (`PanelList::held_mut`); that is
+  data, not painting.
+- The chat's minimum height and the docked lists' shrinking
+  (`chat_floor`, `small_window`) are unchanged, and the screens of the
+  lists' test modules were witnessed as goldens (`golden/lists`)
+  before anything moved; screens that show the clock are left out.
+
 Batch 4b landed the terminal's panel chrome on zui:
 
 - **Bridge pieces every terminal batch uses.** A border runs along the

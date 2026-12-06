@@ -16,11 +16,11 @@
 use crate::app::DetailView;
 use crate::components::{truncate_record_info, CellState};
 use crate::{App, SideScope, Theme};
+use aura_ui_widgets::zui_look::cell_lines;
 use ratatui::{
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::Paragraph,
     Frame,
 };
 
@@ -71,7 +71,12 @@ pub(crate) fn empty_line(text: &str, width: u16, theme: &Theme) -> Line<'static>
 
 /// Draw a tab's empty state: a single line, never wrapped.
 pub(super) fn render_empty(frame: &mut Frame, inner: Rect, text: &str, theme: &Theme) {
-    frame.render_widget(Paragraph::new(empty_line(text, inner.width, theme)), inner);
+    cell_lines::paragraph(
+        frame.buffer_mut(),
+        inner,
+        empty_line(text, inner.width, theme),
+        (0, false),
+    );
 }
 
 /// The rows of a list the pointer lights: the row under it, and the row
