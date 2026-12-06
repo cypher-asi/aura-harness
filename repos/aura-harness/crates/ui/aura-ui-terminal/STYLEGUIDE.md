@@ -502,7 +502,7 @@ them all, and Esc closes the view.
 - **Title**: `text` in capitals, no fill and no bold, like the selected
   tab's label; the desktop draws it in the tab labels' face and size, in
   a box outlined in `faint`
-- **Info cell**: no fill; counts and `MODE/APPROVAL` in `muted`, unread mail and trace issues in `warning`
+- **Info cell**: no fill; counts and facts (`128 LINES`, `MODE/APPROVAL`, a member's code and role) in secondary terminal text (`HeaderInfo::count`, `HeaderInfo::fact`, `design::header_fact_color`), the desktop setting it in the terminal face (`TYPE_CODE`); a status in its own color, unread mail and trace issues in `warning`
 
 Narrow bars drop the tab padding, then switch to three-letter labels
 (`short_label`), and give the info cell's room to the tabs when it would be
@@ -1937,8 +1937,8 @@ kit's (`Icon`); the tabs are labelled and the empty states are words.
   whole list it folds away ends in how many items the list holds
   (`ListHeading::with_count`): CHANNELS'
   groups (the channels still listed) and MEMBERS' ACTIVE and ARCHIVED.
-  The count sits one column in from the right border in `muted`, on the
-  heading's fill, as a row's time does; a label too long is cut, never
+  The count sits one column in from the right border in secondary
+  terminal text (`design::header_fact`), on the heading's fill, as a row's time does; a label too long is cut, never
   the count, and a heading being renamed shows none. Day headings and
   INFO's sections have no count: a day is a date, and an INFO section
   holds a fact or two, not a list. The desktop draws the same count in the same
