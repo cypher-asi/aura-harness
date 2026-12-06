@@ -70,6 +70,7 @@ mod integrations;
 mod modals;
 mod model_selector;
 mod multi_line_input;
+mod new_channel_form;
 mod notices;
 mod pasted_images;
 mod plan_card;

@@ -8,6 +8,7 @@
 //! - [`pick`]: what the pointer means, with reach that stays the same
 //!   on screen at every zoom
 //! - [`route`]: an edge's right-angled route
+//! - [`snap`]: snapping a dragged node to the others, and its guides
 //! - [`editor`]: selection, hover, drag, connect, pan and zoom
 //! - [`actions`]: what a right click offers: add, duplicate, disconnect
 //!   and remove
@@ -25,6 +26,7 @@ pub mod index;
 pub mod pick;
 pub mod route;
 pub mod run;
+pub mod snap;
 pub mod term;
 pub mod view;
 pub mod viewport;
@@ -33,11 +35,16 @@ pub use editor::{Editor, Gesture, Selected};
 pub use graph::{AgentStep, Edge, Edit, EditError, Graph, Node, NodeKind, Placement, Trigger};
 pub use index::{Hit, Index};
 pub use pick::{DROP_NODE_REACH, DROP_PORT_REACH, EDGE_REACH, PORT_REACH};
-pub use route::Route;
+pub use route::{Frame, Route};
 pub use run::{duration, Run, RunStatus, RunStep};
+pub use snap::{Guide, Snap, SNAP_REACH};
 pub use view::{CanvasRect, Detail, View, LEVELS, MAX_ZOOM, MIN_ZOOM, NODE_H, NODE_W};
 
 #[cfg(test)]
 mod actions_tests;
+#[cfg(test)]
+mod drag_tests;
+#[cfg(test)]
+mod snap_tests;
 #[cfg(test)]
 mod tests;

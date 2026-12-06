@@ -7,33 +7,10 @@
 use super::*;
 use crate::events::{ToolData, UiCommand};
 use crate::view::chat::ChatAction;
-use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
 /// The chat drawn tall enough for a whole thought, as text.
 fn screen(app: &mut crate::App) -> String {
     render_rows_sized(app, 120, 80).join("\n")
-}
-
-/// Click the row reading `label` in the chat drawn 120 by 80.
-fn click(app: &mut crate::App, label: &str) {
-    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 80)).unwrap();
-    terminal
-        .draw(|frame| crate::renderer::render(frame, app, &test_theme()))
-        .unwrap();
-    let buffer = terminal.backend().buffer().clone();
-    let row = row_of(&buffer, label);
-    let (column, _) = find_cell(&buffer, row, label).unwrap();
-    for kind in [
-        MouseEventKind::Down(MouseButton::Left),
-        MouseEventKind::Up(MouseButton::Left),
-    ] {
-        app.handle_mouse(MouseEvent {
-            kind,
-            column,
-            row,
-            modifiers: KeyModifiers::empty(),
-        });
-    }
 }
 
 fn think(app: &mut crate::App, text: &str) {
@@ -70,7 +47,7 @@ fn show_all_opens_the_whole_thought_which_streams_on_until_hidden() {
     assert!(!text.contains("line 01"), "a preview only:\n{text}");
     assert!(text.contains("▸ show all thinking"), "{text}");
 
-    click(&mut app, "show all thinking");
+    click_label(&mut app, "show all thinking");
     let text = screen(&mut app);
     for i in 1..=20 {
         let line = format!("line {i:02}");
@@ -84,7 +61,7 @@ fn show_all_opens_the_whole_thought_which_streams_on_until_hidden() {
     assert_eq!(text.matches("line 21").count(), 1, "streams in:\n{text}");
     assert!(text.contains("line 01"), "still whole:\n{text}");
 
-    click(&mut app, "hide thinking");
+    click_label(&mut app, "hide thinking");
     let text = screen(&mut app);
     assert!(!text.contains("line 15"), "the preview again:\n{text}");
     for i in 16..=21 {
@@ -108,14 +85,14 @@ fn in_a_folded_running_group_show_all_opens_the_group_and_its_thoughts() {
     assert!(!text.contains("the earlier thought"), "{text}");
     assert_eq!(text.matches("the running thought").count(), 1, "{text}");
 
-    click(&mut app, "show all thinking");
+    click_label(&mut app, "show all thinking");
     let text = screen(&mut app);
     assert!(text.contains("Ran rg claim"), "the group opens:\n{text}");
     assert!(text.contains("the earlier thought"), "{text}");
     assert_eq!(text.matches("the running thought").count(), 1, "{text}");
     assert!(text.contains("▾ hide thinking"), "{text}");
 
-    click(&mut app, "hide thinking");
+    click_label(&mut app, "hide thinking");
     let text = screen(&mut app);
     assert!(!text.contains("Ran rg claim"), "folded again:\n{text}");
     assert!(!text.contains("the earlier thought"), "{text}");
@@ -128,7 +105,7 @@ fn the_next_thought_after_a_tool_starts_open() {
     submit_message(&mut app, "where is claim");
     app.process_command(UiCommand::StartThinking);
     think(&mut app, "plan a");
-    click(&mut app, "show all thinking");
+    click_label(&mut app, "show all thinking");
     app.process_command(UiCommand::FinishThinking);
     run_tool(&mut app, "t1");
     app.process_command(UiCommand::StartThinking);

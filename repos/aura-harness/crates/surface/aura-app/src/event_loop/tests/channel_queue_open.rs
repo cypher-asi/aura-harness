@@ -96,6 +96,7 @@ async fn a_channel_opened_late_gets_its_queue_as_it_stands() {
         project_id: Some(project_id),
         placement: aura_ui::host::PlacementView::Local,
         target_branch: None,
+        repo: aura_ui::events::ChannelRepoSetup::None,
     };
     handle_ui_event(&mut state, create, &links).await;
     let channel_id = fixture
