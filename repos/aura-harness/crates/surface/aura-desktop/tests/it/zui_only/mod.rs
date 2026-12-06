@@ -64,6 +64,10 @@ const BACKEND: &[(&str, &str)] = &[
         "the outlines shapes are made of",
     ),
     (
+        "crates/surface/aura-desktop/src/shapes/popup.rs",
+        "stamping a popup card's edges and corners",
+    ),
+    (
         "crates/surface/aura-desktop/src/grid.rs",
         "the cell grid the terminal UI renders into",
     ),
@@ -129,7 +133,7 @@ fn nothing_paints_outside_zui_but_what_is_left_to_migrate() {
 #[test]
 fn every_allowlisted_file_names_the_batch_that_moves_it() {
     for (path, batch) in allowlist::LEFT {
-        assert!((4..=10).contains(batch), "{path}: batch {batch}");
+        assert!((4..=11).contains(batch), "{path}: batch {batch}");
     }
     let mut paths: Vec<&str> = allowlist::LEFT.iter().map(|(path, _)| *path).collect();
     let count = paths.len();
@@ -151,4 +155,14 @@ fn the_scan_finds_painting_calls_and_skips_tests_and_lookalikes() {
     let tested =
         "fn a() {}\n#[cfg(test)]\nmod tests {\n    fn b() { fill(o, 0.0, 0.0, 1.0, 1.0, c); }\n}\n";
     assert!(!scan::paints(tested));
+}
+
+#[test]
+fn the_scan_reads_past_a_file_of_tests_and_finds_widget_renders() {
+    let declared = "#[cfg(test)]\nmod tests;\n\nfn a() { buffer.set_line(0, 0, &l, 4); }\n";
+    assert!(scan::paints(declared));
+    assert!(scan::paints("use ratatui::widgets::{Paragraph, Widget};"));
+    assert!(scan::paints("    widgets::{Scrollbar, StatefulWidget},"));
+    assert!(!scan::paints("struct WidgetId(u8);"));
+    assert!(!scan::paints("// a Widget in a comment"));
 }
