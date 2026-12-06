@@ -1,7 +1,10 @@
 //! Commands about one channel's chat and queue, sent to the UI as
 //! [`UiCommand::Channel`](super::UiCommand::Channel).
 
-use super::{ChannelPostView, LiveUpdate, MergeQueueView, MovedTo, PlanReviewView, RunOutput};
+use super::{
+    ChannelPostView, ChannelSetupView, LiveUpdate, MergeQueueView, MovedTo, PlanReviewView,
+    RunOutput,
+};
 
 /// Something for one channel's tabs: its posts, their summaries, or the
 /// merge queue of its repo.
@@ -72,4 +75,7 @@ pub enum ChannelCommand {
         /// Why, in a sentence the edit form shows under the slug
         reason: String,
     },
+    /// Every new channel whose repo is being set up, oldest first; empty
+    /// when none is. Each is made once its repo is (or not at all).
+    RepoSetups(Vec<ChannelSetupView>),
 }

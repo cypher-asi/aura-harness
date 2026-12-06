@@ -40,6 +40,7 @@ fn shown(app: &App) -> Vec<String> {
         .map(|row| match row {
             ChannelRow::Channel(index) => format!("#{}", app.channels()[*index].id),
             ChannelRow::Group(id) => format!("[{}]", app.channel_group(id).unwrap().name),
+            ChannelRow::Setup(at) => format!("({})", app.channel_setups()[*at].slug),
         })
         .collect()
 }

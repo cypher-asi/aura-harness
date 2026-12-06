@@ -36,6 +36,7 @@ mod channel_queue_clone;
 mod channel_queue_open;
 mod channel_rename;
 mod channel_repo_setup;
+mod channel_repo_setup_loop;
 mod channels_projects;
 mod channels_projects_zode;
 mod cloud_members;

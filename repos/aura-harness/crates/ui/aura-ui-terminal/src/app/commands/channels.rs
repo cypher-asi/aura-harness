@@ -52,6 +52,7 @@ impl App {
                 slug,
                 reason,
             } => self.channel_slug_refused(&channel_id, slug, reason),
+            ChannelCommand::RepoSetups(setups) => self.set_channel_setups(setups),
         }
     }
 }
