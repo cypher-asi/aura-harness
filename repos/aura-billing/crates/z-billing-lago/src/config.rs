@@ -123,8 +123,7 @@ fn generate_secret_key() -> String {
         // In production, you'd want a proper random generator
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.subsec_nanos())
-            .unwrap_or(0);
+            .map_or(0, |d| d.subsec_nanos());
         #[allow(clippy::cast_possible_truncation)]
         let byte = ((nanos.wrapping_add(i * 37)) % 256) as u8;
         write!(&mut key, "{byte:02x}").ok();

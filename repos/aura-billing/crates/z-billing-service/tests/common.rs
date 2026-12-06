@@ -30,6 +30,7 @@ pub struct TestHarness {
 
 impl TestHarness {
     /// Create a new test harness with a fresh database.
+    #[must_use]
     pub fn new() -> Self {
         let temp_dir = TempDir::new().expect("Failed to create temp directory");
         let store = Arc::new(RocksStore::open(temp_dir.path()).expect("Failed to open store"));
@@ -80,19 +81,22 @@ impl TestHarness {
     }
 
     /// Get the authorization header for user authentication.
+    #[must_use]
     pub fn user_auth_header(&self) -> String {
         format!("Bearer test-token:{}", self.test_user_id)
     }
 
     /// Get the admin API key header value.
+    #[must_use]
     pub fn admin_key_header(&self) -> String {
         self.admin_api_key.clone()
     }
 
     /// Get a different user's auth header (for testing isolation).
+    #[must_use]
     pub fn other_user_auth_header() -> String {
         let other_user = UserId::generate();
-        format!("Bearer test-token:{}", other_user)
+        format!("Bearer test-token:{other_user}")
     }
 }
 

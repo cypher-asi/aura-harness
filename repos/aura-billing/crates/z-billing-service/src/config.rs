@@ -10,10 +10,10 @@ pub struct ServiceConfig {
     /// Address to listen on (default: "0.0.0.0:8080").
     pub listen_addr: String,
 
-    /// PostgreSQL connection string (preferred over RocksDB).
+    /// PostgreSQL connection string (preferred over `RocksDB`).
     pub database_url: Option<String>,
 
-    /// Path to `RocksDB` data directory (fallback if DATABASE_URL not set).
+    /// Path to `RocksDB` data directory (fallback if `DATABASE_URL` not set).
     pub data_dir: String,
 
     /// Auth0 / ZID domain for JWKS RS256 validation.

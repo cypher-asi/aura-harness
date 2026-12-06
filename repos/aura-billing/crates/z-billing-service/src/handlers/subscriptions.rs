@@ -6,8 +6,6 @@ use axum::extract::State;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use z_billing_core::Plan;
-
 use crate::auth::AuthUser;
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -178,9 +176,10 @@ pub async fn status(
 
     let plan = account.current_plan();
     let is_subscribed = account.subscription.is_some()
-        && account.subscription.as_ref().map_or(false, |s| {
-            s.status == z_billing_core::SubscriptionStatus::Active
-        });
+        && account
+            .subscription
+            .as_ref()
+            .is_some_and(|s| s.status == z_billing_core::SubscriptionStatus::Active);
 
     let period_end = account
         .subscription
@@ -188,7 +187,7 @@ pub async fn status(
         .map(|s| s.current_period_end.to_rfc3339());
 
     Ok(Json(SubscriptionStatusResponse {
-        plan: format!("{:?}", plan).to_lowercase(),
+        plan: format!("{plan:?}").to_lowercase(),
         is_subscribed,
         monthly_credits: plan.monthly_credits(),
         current_period_end: period_end,
@@ -338,7 +337,7 @@ pub async fn subscribe_zero_pro(
         .and_then(|inv| inv.get("payment_intent"))
         .and_then(|pi| pi.get("client_secret"))
         .and_then(|cs| cs.as_str())
-        .map(|s| s.to_string());
+        .map(std::string::ToString::to_string);
 
     tracing::info!(
         user_id = %auth.user_id,

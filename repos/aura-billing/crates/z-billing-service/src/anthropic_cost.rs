@@ -8,7 +8,7 @@ use crate::{config::ServiceConfig, mixpanel};
 const ANTHROPIC_API_BASE_URL: &str = "https://api.anthropic.com";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 const LOOKBACK_DAYS: u64 = 3;
-const SYNC_INTERVAL: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+const SYNC_INTERVAL: std::time::Duration = std::time::Duration::from_hours(24);
 
 #[derive(Debug, Deserialize)]
 struct CostReport {

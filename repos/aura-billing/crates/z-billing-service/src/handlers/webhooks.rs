@@ -223,13 +223,12 @@ async fn handle_checkout_completed(
 
         if let (Some(uid_str), Some(cid)) = (user_id_str, customer_id) {
             if let Ok(user_id) = uid_str.parse::<z_billing_core::UserId>() {
-                let mut account = match state.store.get_account(&user_id)? {
-                    Some(a) => a,
-                    None => {
-                        let a = z_billing_core::Account::new(user_id);
-                        state.store.put_account(&a)?;
-                        a
-                    }
+                let mut account = if let Some(a) = state.store.get_account(&user_id)? {
+                    a
+                } else {
+                    let a = z_billing_core::Account::new(user_id);
+                    state.store.put_account(&a)?;
+                    a
                 };
                 account.stripe_customer_id = Some(cid.to_string());
                 account.updated_at = chrono::Utc::now();
@@ -350,7 +349,7 @@ async fn handle_checkout_completed(
     crate::mixpanel::track(
         state.config.mixpanel_token.as_deref(),
         "payment_completed",
-        &user_id_str,
+        user_id_str,
         serde_json::json!({
             "amount_cents": amount_total,
             "amount_dollars": amount_total as f64 / 100.0,
@@ -483,15 +482,14 @@ async fn handle_subscription_update(
         .unwrap_or("unknown");
     let cancel_at_period_end = data
         .get("cancel_at_period_end")
-        .and_then(|v| v.as_bool())
+        .and_then(serde_json::Value::as_bool)
         .unwrap_or(false);
 
-    let user_id = match extract_user_id(data, state) {
-        Some(uid) => uid,
-        None => {
-            tracing::warn!(subscription_id = %subscription_id, "Subscription update — no user_id in metadata or customer lookup, skipping");
-            return Ok(());
-        }
+    let user_id = if let Some(uid) = extract_user_id(data, state) {
+        uid
+    } else {
+        tracing::warn!(subscription_id = %subscription_id, "Subscription update — no user_id in metadata or customer lookup, skipping");
+        return Ok(());
     };
 
     // Resolve plan from price ID
@@ -509,12 +507,12 @@ async fn handle_subscription_update(
     // Parse billing period
     let period_start = data
         .get("current_period_start")
-        .and_then(|v| v.as_i64())
+        .and_then(serde_json::Value::as_i64)
         .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
         .unwrap_or_else(chrono::Utc::now);
     let period_end = data
         .get("current_period_end")
-        .and_then(|v| v.as_i64())
+        .and_then(serde_json::Value::as_i64)
         .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
         .unwrap_or_else(chrono::Utc::now);
 
@@ -530,13 +528,12 @@ async fn handle_subscription_update(
     };
 
     // Update account
-    let mut account = match state.store.get_account(&user_id)? {
-        Some(a) => a,
-        None => {
-            let a = z_billing_core::Account::new(user_id);
-            state.store.put_account(&a)?;
-            a
-        }
+    let mut account = if let Some(a) = state.store.get_account(&user_id)? {
+        a
+    } else {
+        let a = z_billing_core::Account::new(user_id);
+        state.store.put_account(&a)?;
+        a
     };
 
     if let Some(cid) = data.get("customer").and_then(|v| v.as_str()) {
@@ -586,20 +583,19 @@ async fn handle_subscription_update(
 
                 // Grant to inviter
                 let inviter_balance = {
-                    let acc = match state.store.get_account(&inviter_id)? {
-                        Some(a) => a,
-                        None => {
-                            let a = z_billing_core::Account::new(inviter_id);
-                            state.store.put_account(&a)?;
-                            a
-                        }
+                    let acc = if let Some(a) = state.store.get_account(&inviter_id)? {
+                        a
+                    } else {
+                        let a = z_billing_core::Account::new(inviter_id);
+                        state.store.put_account(&a)?;
+                        a
                     };
                     let nb = acc.balance_cents + amount;
                     let tx = CreditTransaction::referral_bonus(
                         inviter_id,
                         amount,
                         nb,
-                        format!("Referral bonus — {} subscribed", user_id),
+                        format!("Referral bonus — {user_id} subscribed"),
                     );
                     state.store.add_credits(&inviter_id, amount, &tx)?
                 };
@@ -672,12 +668,11 @@ async fn handle_subscription_deleted(
 ) -> Result<(), ApiError> {
     let subscription_id = data.get("id").and_then(|v| v.as_str()).unwrap_or("unknown");
 
-    let user_id = match extract_user_id(data, state) {
-        Some(uid) => uid,
-        None => {
-            tracing::warn!(subscription_id = %subscription_id, "Subscription deleted — no user_id, skipping");
-            return Ok(());
-        }
+    let user_id = if let Some(uid) = extract_user_id(data, state) {
+        uid
+    } else {
+        tracing::warn!(subscription_id = %subscription_id, "Subscription deleted — no user_id, skipping");
+        return Ok(());
     };
 
     if let Some(mut account) = state.store.get_account(&user_id)? {
@@ -746,20 +741,18 @@ async fn handle_invoice_paid(state: &AppState, data: &serde_json::Value) -> Resu
         None => return Ok(()),
     };
 
-    let user_id = match extract_user_id(data, state) {
-        Some(uid) => uid,
-        None => {
-            tracing::warn!(subscription_id = %subscription_id, "invoice.paid — no user_id, skipping credit grant");
-            return Ok(());
-        }
+    let user_id = if let Some(uid) = extract_user_id(data, state) {
+        uid
+    } else {
+        tracing::warn!(subscription_id = %subscription_id, "invoice.paid — no user_id, skipping credit grant");
+        return Ok(());
     };
 
-    let account = match state.store.get_account(&user_id)? {
-        Some(a) => a,
-        None => {
-            tracing::warn!(user_id = %user_id, "invoice.paid — account not found");
-            return Ok(());
-        }
+    let account = if let Some(a) = state.store.get_account(&user_id)? {
+        a
+    } else {
+        tracing::warn!(user_id = %user_id, "invoice.paid — account not found");
+        return Ok(());
     };
 
     // Resolve the active plan from the invoice's line items. Reading from the
@@ -909,7 +902,7 @@ async fn handle_invoice_paid(state: &AppState, data: &serde_json::Value) -> Resu
     Ok(())
 }
 
-/// Handle invoice payment failure — mark subscription as past_due.
+/// Handle invoice payment failure — mark subscription as `past_due`.
 async fn handle_payment_failed(state: &AppState, data: &serde_json::Value) -> Result<(), ApiError> {
     let invoice_id = data.get("id").and_then(|v| v.as_str()).unwrap_or("unknown");
 
@@ -1153,7 +1146,7 @@ fn sync_pro_status_to_zos(state: &AppState, user_id: &z_billing_core::UserId, is
         None => return,
     };
 
-    let url = format!("{}/internal/billing/pro-status-changed", zos_url);
+    let url = format!("{zos_url}/internal/billing/pro-status-changed");
     let user_id_str = user_id.to_string();
 
     tokio::spawn(async move {

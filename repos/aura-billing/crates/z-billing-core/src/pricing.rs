@@ -959,7 +959,7 @@ pub struct LlmPricing {
 /// The company that *makes* a model (its research lab / vendor).
 ///
 /// Deliberately distinct from the host provider used as the [`ModelKey`]
-/// `provider` (e.g. DeepSeek, Qwen, MiniMax and GLM are all billed under
+/// `provider` (e.g. `DeepSeek`, Qwen, `MiniMax` and GLM are all billed under
 /// the `"fireworks"` host yet are made by four different companies). This
 /// lets usage be attributed to who built a model independently of where
 /// it is served.
@@ -973,17 +973,17 @@ pub struct LlmPricing {
 pub enum Maker {
     /// Anthropic (Claude).
     Anthropic,
-    /// OpenAI (GPT, o-series, GPT-OSS).
+    /// `OpenAI` (GPT, o-series, GPT-OSS).
     OpenAi,
     /// Google (Gemini, Gemma).
     Google,
     /// xAI (Grok).
     Xai,
-    /// DeepSeek AI.
+    /// `DeepSeek` AI.
     DeepSeek,
     /// Moonshot AI (Kimi).
     Moonshot,
-    /// MiniMax.
+    /// `MiniMax`.
     MiniMax,
     /// Z.ai / Zhipu AI (GLM).
     Zai,

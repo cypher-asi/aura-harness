@@ -156,14 +156,13 @@ pub async fn get_account(
     State(state): State<Arc<AppState>>,
     auth: AuthUser,
 ) -> Result<Json<AccountResponse>, ApiError> {
-    let account = match state.store.get_account(&auth.user_id)? {
-        Some(account) => account,
-        None => {
-            let account = Account::new(auth.user_id);
-            state.store.put_account(&account)?;
-            tracing::info!(user_id = %auth.user_id, "Auto-created billing account on first access");
-            account
-        }
+    let account = if let Some(account) = state.store.get_account(&auth.user_id)? {
+        account
+    } else {
+        let account = Account::new(auth.user_id);
+        state.store.put_account(&account)?;
+        tracing::info!(user_id = %auth.user_id, "Auto-created billing account on first access");
+        account
     };
 
     Ok(Json(AccountResponse::from(&account)))

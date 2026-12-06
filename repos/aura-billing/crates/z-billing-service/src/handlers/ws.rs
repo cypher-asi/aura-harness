@@ -52,7 +52,7 @@ async fn handle_ws(mut socket: WebSocket, mut rx: broadcast::Receiver<String>, u
                                 continue;
                             }
                         }
-                        if socket.send(Message::Text(msg.into())).await.is_err() {
+                        if socket.send(Message::Text(msg)).await.is_err() {
                             break;
                         }
                     }
@@ -70,7 +70,7 @@ async fn handle_ws(mut socket: WebSocket, mut rx: broadcast::Receiver<String>, u
                 }
             }
             _ = ping_interval.tick() => {
-                if socket.send(Message::Ping(vec![].into())).await.is_err() {
+                if socket.send(Message::Ping(vec![])).await.is_err() {
                     break;
                 }
             }

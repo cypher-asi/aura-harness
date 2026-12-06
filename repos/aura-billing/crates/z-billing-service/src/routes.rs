@@ -8,7 +8,7 @@ use std::time::Duration;
 use axum::routing::{delete, get, post};
 use axum::Router;
 use tower::limit::ConcurrencyLimitLayer;
-use tower_http::cors::{Any, CorsLayer};
+use tower_http::cors::CorsLayer;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;

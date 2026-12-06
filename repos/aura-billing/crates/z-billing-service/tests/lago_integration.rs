@@ -1,12 +1,12 @@
 //! Lago integration tests.
 //!
 //! These tests require a running Lago instance at localhost:3000.
-//! Run with: cargo test --package z-billing-service --test lago_integration -- --nocapture
+//! Run with: cargo test --package z-billing-service --test `lago_integration` -- --nocapture
 //!
 //! Set up:
 //! 1. Ensure Lago is running at localhost:3000
 //! 2. Create .secrets/lago.json with API credentials
-//! 3. Run: cargo test --test lago_integration
+//! 3. Run: cargo test --test `lago_integration`
 
 use std::path::Path;
 use z_billing_service::lago::{
@@ -29,7 +29,7 @@ fn load_lago_client() -> Option<LagoClient> {
                 if let Ok(secrets) = serde_json::from_str::<serde_json::Value>(&contents) {
                     let api_url = secrets["api_url"].as_str()?;
                     let api_key = secrets["api_key"].as_str()?;
-                    println!("Loaded Lago secrets from: {}", path);
+                    println!("Loaded Lago secrets from: {path}");
                     return LagoClient::new(api_url, api_key).ok();
                 }
             }
@@ -44,7 +44,7 @@ fn load_lago_client() -> Option<LagoClient> {
 fn test_id() -> String {
     format!(
         "test_{}",
-        uuid::Uuid::new_v4().to_string().replace("-", "")[..12].to_string()
+        &uuid::Uuid::new_v4().to_string().replace('-', "")[..12]
     )
 }
 
@@ -60,12 +60,12 @@ async fn test_create_customer() {
     };
 
     let customer_id = test_id();
-    println!("Creating customer: {}", customer_id);
+    println!("Creating customer: {customer_id}");
 
     let input = CustomerInput {
         external_id: customer_id.clone(),
-        name: format!("Test Customer {}", customer_id),
-        email: Some(format!("{}@test.example.com", customer_id)),
+        name: format!("Test Customer {customer_id}"),
+        email: Some(format!("{customer_id}@test.example.com")),
         billing_configuration: None,
         metadata: None,
     };
@@ -82,7 +82,7 @@ async fn test_create_customer() {
             assert_eq!(customer.external_id, customer_id);
         }
         Err(e) => {
-            panic!("Failed to create customer: {}", e);
+            panic!("Failed to create customer: {e}");
         }
     }
 }
@@ -96,12 +96,12 @@ async fn test_get_customer() {
 
     // First create a customer
     let customer_id = test_id();
-    println!("Creating customer for get test: {}", customer_id);
+    println!("Creating customer for get test: {customer_id}");
 
     let input = CustomerInput {
         external_id: customer_id.clone(),
-        name: format!("Get Test Customer {}", customer_id),
-        email: Some(format!("{}@test.example.com", customer_id)),
+        name: format!("Get Test Customer {customer_id}"),
+        email: Some(format!("{customer_id}@test.example.com")),
         billing_configuration: None,
         metadata: None,
     };
@@ -112,7 +112,7 @@ async fn test_get_customer() {
         .expect("Failed to create customer");
 
     // Now retrieve it
-    println!("Retrieving customer: {}", customer_id);
+    println!("Retrieving customer: {customer_id}");
     let result = client.get_customer(&customer_id).await;
 
     match result {
@@ -126,7 +126,7 @@ async fn test_get_customer() {
             panic!("Customer not found after creation");
         }
         Err(e) => {
-            panic!("Failed to get customer: {}", e);
+            panic!("Failed to get customer: {e}");
         }
     }
 }
@@ -139,7 +139,7 @@ async fn test_get_nonexistent_customer() {
     };
 
     let fake_id = format!("nonexistent_{}", test_id());
-    println!("Getting nonexistent customer: {}", fake_id);
+    println!("Getting nonexistent customer: {fake_id}");
 
     let result = client.get_customer(&fake_id).await;
 
@@ -152,7 +152,7 @@ async fn test_get_nonexistent_customer() {
         }
         Err(e) => {
             // Some versions of Lago return an error instead of 404
-            println!("Got error (may be expected): {}", e);
+            println!("Got error (may be expected): {e}");
         }
     }
 }
@@ -170,11 +170,11 @@ async fn test_send_usage_event() {
 
     // First create a customer to send events for
     let customer_id = test_id();
-    println!("Creating customer for event test: {}", customer_id);
+    println!("Creating customer for event test: {customer_id}");
 
     let input = CustomerInput {
         external_id: customer_id.clone(),
-        name: format!("Event Test Customer {}", customer_id),
+        name: format!("Event Test Customer {customer_id}"),
         email: None,
         billing_configuration: None,
         metadata: None,
@@ -187,13 +187,13 @@ async fn test_send_usage_event() {
 
     // Create a subscription to the standard plan (required for usage events)
     let subscription_id = format!("sub_{}", test_id());
-    println!("Creating subscription: {}", subscription_id);
+    println!("Creating subscription: {subscription_id}");
 
     let sub_input = SubscriptionInput {
         external_customer_id: customer_id.clone(),
         plan_code: plans::STANDARD.to_string(),
         external_id: Some(subscription_id.clone()),
-        name: Some(format!("Test Subscription {}", subscription_id)),
+        name: Some(format!("Test Subscription {subscription_id}")),
         billing_time: Some("calendar".to_string()),
     };
 
@@ -204,7 +204,7 @@ async fn test_send_usage_event() {
 
     // Send a usage event
     let event_id = format!("evt_{}", test_id());
-    println!("Sending usage event: {}", event_id);
+    println!("Sending usage event: {event_id}");
 
     let event = EventInput {
         transaction_id: event_id.clone(),
@@ -231,10 +231,7 @@ async fn test_send_usage_event() {
         }
         Err(e) => {
             // This might fail if billable metrics aren't set up in Lago
-            println!(
-                "Event send failed (might need to set up billable metrics): {}",
-                e
-            );
+            println!("Event send failed (might need to set up billable metrics): {e}");
             println!("This is expected if billable metrics haven't been created in Lago yet.");
         }
     }
@@ -249,14 +246,11 @@ async fn test_send_llm_input_tokens() {
 
     // First create a customer
     let customer_id = test_id();
-    println!(
-        "Creating customer for LLM input tokens test: {}",
-        customer_id
-    );
+    println!("Creating customer for LLM input tokens test: {customer_id}");
 
     let input = CustomerInput {
         external_id: customer_id.clone(),
-        name: format!("LLM Input Tokens Test {}", customer_id),
+        name: format!("LLM Input Tokens Test {customer_id}"),
         email: None,
         billing_configuration: None,
         metadata: None,
@@ -269,13 +263,13 @@ async fn test_send_llm_input_tokens() {
 
     // Create a subscription to the standard plan (required for usage events)
     let subscription_id = format!("sub_{}", test_id());
-    println!("Creating subscription: {}", subscription_id);
+    println!("Creating subscription: {subscription_id}");
 
     let sub_input = SubscriptionInput {
         external_customer_id: customer_id.clone(),
         plan_code: plans::STANDARD.to_string(),
         external_id: Some(subscription_id.clone()),
-        name: Some(format!("Test Subscription {}", subscription_id)),
+        name: Some(format!("Test Subscription {subscription_id}")),
         billing_time: Some("calendar".to_string()),
     };
 
@@ -286,7 +280,7 @@ async fn test_send_llm_input_tokens() {
 
     // Send LLM input tokens only (output = 0)
     let tx_id = format!("llm_input_{}", test_id());
-    println!("Sending LLM input tokens: {} (1000 tokens)", tx_id);
+    println!("Sending LLM input tokens: {tx_id} (1000 tokens)");
 
     let result = client
         .send_llm_usage(
@@ -305,7 +299,7 @@ async fn test_send_llm_input_tokens() {
             println!("✓ LLM input tokens event sent successfully!");
         }
         Err(e) => {
-            println!("LLM input tokens send failed: {}", e);
+            println!("LLM input tokens send failed: {e}");
             println!(
                 "Make sure llm_input_tokens metric is added as a charge to the 'standard' plan."
             );
@@ -322,14 +316,11 @@ async fn test_send_llm_output_tokens() {
 
     // First create a customer
     let customer_id = test_id();
-    println!(
-        "Creating customer for LLM output tokens test: {}",
-        customer_id
-    );
+    println!("Creating customer for LLM output tokens test: {customer_id}");
 
     let input = CustomerInput {
         external_id: customer_id.clone(),
-        name: format!("LLM Output Tokens Test {}", customer_id),
+        name: format!("LLM Output Tokens Test {customer_id}"),
         email: None,
         billing_configuration: None,
         metadata: None,
@@ -342,13 +333,13 @@ async fn test_send_llm_output_tokens() {
 
     // Create a subscription to the standard plan (required for usage events)
     let subscription_id = format!("sub_{}", test_id());
-    println!("Creating subscription: {}", subscription_id);
+    println!("Creating subscription: {subscription_id}");
 
     let sub_input = SubscriptionInput {
         external_customer_id: customer_id.clone(),
         plan_code: plans::STANDARD.to_string(),
         external_id: Some(subscription_id.clone()),
-        name: Some(format!("Test Subscription {}", subscription_id)),
+        name: Some(format!("Test Subscription {subscription_id}")),
         billing_time: Some("calendar".to_string()),
     };
 
@@ -359,7 +350,7 @@ async fn test_send_llm_output_tokens() {
 
     // Send LLM output tokens only (input = 0)
     let tx_id = format!("llm_output_{}", test_id());
-    println!("Sending LLM output tokens: {} (500 tokens)", tx_id);
+    println!("Sending LLM output tokens: {tx_id} (500 tokens)");
 
     let result = client
         .send_llm_usage(
@@ -378,7 +369,7 @@ async fn test_send_llm_output_tokens() {
             println!("✓ LLM output tokens event sent successfully!");
         }
         Err(e) => {
-            println!("LLM output tokens send failed: {}", e);
+            println!("LLM output tokens send failed: {e}");
             println!(
                 "Make sure llm_output_tokens metric is added as a charge to the 'standard' plan."
             );
@@ -395,11 +386,11 @@ async fn test_send_cpu_hours() {
 
     // First create a customer
     let customer_id = test_id();
-    println!("Creating customer for CPU hours test: {}", customer_id);
+    println!("Creating customer for CPU hours test: {customer_id}");
 
     let input = CustomerInput {
         external_id: customer_id.clone(),
-        name: format!("CPU Hours Test {}", customer_id),
+        name: format!("CPU Hours Test {customer_id}"),
         email: None,
         billing_configuration: None,
         metadata: None,
@@ -412,13 +403,13 @@ async fn test_send_cpu_hours() {
 
     // Create a subscription to the standard plan (required for usage events)
     let subscription_id = format!("sub_{}", test_id());
-    println!("Creating subscription: {}", subscription_id);
+    println!("Creating subscription: {subscription_id}");
 
     let sub_input = SubscriptionInput {
         external_customer_id: customer_id.clone(),
         plan_code: plans::STANDARD.to_string(),
         external_id: Some(subscription_id.clone()),
-        name: Some(format!("Test Subscription {}", subscription_id)),
+        name: Some(format!("Test Subscription {subscription_id}")),
         billing_time: Some("calendar".to_string()),
     };
 
@@ -429,7 +420,7 @@ async fn test_send_cpu_hours() {
 
     // Send CPU hours only (memory = 0)
     let tx_id = format!("cpu_{}", test_id());
-    println!("Sending CPU hours usage: {} (2.5 CPU hours)", tx_id);
+    println!("Sending CPU hours usage: {tx_id} (2.5 CPU hours)");
 
     let result = client
         .send_compute_usage(
@@ -446,7 +437,7 @@ async fn test_send_cpu_hours() {
             println!("✓ CPU hours event sent successfully!");
         }
         Err(e) => {
-            println!("CPU hours send failed: {}", e);
+            println!("CPU hours send failed: {e}");
             println!("Make sure cpu_hours metric is added as a charge to the 'standard' plan.");
         }
     }
@@ -461,14 +452,11 @@ async fn test_send_memory_gb_hours() {
 
     // First create a customer
     let customer_id = test_id();
-    println!(
-        "Creating customer for memory GB hours test: {}",
-        customer_id
-    );
+    println!("Creating customer for memory GB hours test: {customer_id}");
 
     let input = CustomerInput {
         external_id: customer_id.clone(),
-        name: format!("Memory GB Hours Test {}", customer_id),
+        name: format!("Memory GB Hours Test {customer_id}"),
         email: None,
         billing_configuration: None,
         metadata: None,
@@ -481,13 +469,13 @@ async fn test_send_memory_gb_hours() {
 
     // Create a subscription to the standard plan (required for usage events)
     let subscription_id = format!("sub_{}", test_id());
-    println!("Creating subscription: {}", subscription_id);
+    println!("Creating subscription: {subscription_id}");
 
     let sub_input = SubscriptionInput {
         external_customer_id: customer_id.clone(),
         plan_code: plans::STANDARD.to_string(),
         external_id: Some(subscription_id.clone()),
-        name: Some(format!("Test Subscription {}", subscription_id)),
+        name: Some(format!("Test Subscription {subscription_id}")),
         billing_time: Some("calendar".to_string()),
     };
 
@@ -498,7 +486,7 @@ async fn test_send_memory_gb_hours() {
 
     // Send memory GB hours only (cpu = 0)
     let tx_id = format!("memory_{}", test_id());
-    println!("Sending memory GB hours usage: {} (4.0 GB-hours)", tx_id);
+    println!("Sending memory GB hours usage: {tx_id} (4.0 GB-hours)");
 
     let result = client
         .send_compute_usage(
@@ -515,7 +503,7 @@ async fn test_send_memory_gb_hours() {
             println!("✓ Memory GB hours event sent successfully!");
         }
         Err(e) => {
-            println!("Memory GB hours send failed: {}", e);
+            println!("Memory GB hours send failed: {e}");
             println!(
                 "Make sure memory_gb_hours metric is added as a charge to the 'standard' plan."
             );
@@ -536,11 +524,11 @@ async fn test_create_subscription() {
 
     // First create a customer
     let customer_id = test_id();
-    println!("Creating customer for subscription test: {}", customer_id);
+    println!("Creating customer for subscription test: {customer_id}");
 
     let input = CustomerInput {
         external_id: customer_id.clone(),
-        name: format!("Subscription Test {}", customer_id),
+        name: format!("Subscription Test {customer_id}"),
         email: None,
         billing_configuration: None,
         metadata: None,
@@ -563,7 +551,7 @@ async fn test_create_subscription() {
         external_customer_id: customer_id.clone(),
         plan_code: plans::STANDARD.to_string(),
         external_id: Some(subscription_id.clone()),
-        name: Some(format!("Test Subscription {}", subscription_id)),
+        name: Some(format!("Test Subscription {subscription_id}")),
         billing_time: Some("calendar".to_string()),
     };
 
@@ -579,10 +567,7 @@ async fn test_create_subscription() {
             assert_eq!(subscription.external_id, subscription_id);
         }
         Err(e) => {
-            println!(
-                "Subscription creation failed (might need to set up plans): {}",
-                e
-            );
+            println!("Subscription creation failed (might need to set up plans): {e}");
             println!(
                 "This is expected if the '{}' plan hasn't been created in Lago.",
                 plans::STANDARD
@@ -619,7 +604,7 @@ async fn test_lago_connection() {
             println!("  Created customer: {}", customer.lago_id);
         }
         Err(e) => {
-            panic!("✗ Lago connection failed: {}", e);
+            panic!("✗ Lago connection failed: {e}");
         }
     }
 }

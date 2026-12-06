@@ -1,7 +1,7 @@
 //! Z-Billing Service - HTTP API for Z Credits and Billing
 //!
 //! This is the main entry point for the z-billing service.
-//! Supports PostgreSQL (preferred) or RocksDB as the storage backend.
+//! Supports PostgreSQL (preferred) or `RocksDB` as the storage backend.
 
 use std::sync::Arc;
 

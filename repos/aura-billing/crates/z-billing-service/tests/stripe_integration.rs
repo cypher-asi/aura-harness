@@ -116,7 +116,7 @@ fn create_stripe_test_harness() -> Option<(TestServer, TempDir, UserId, String)>
 
 /// Get auth header for a user.
 fn user_auth_header(user_id: &UserId) -> String {
-    format!("Bearer test-token:{}", user_id)
+    format!("Bearer test-token:{user_id}")
 }
 
 // ============================================================================
@@ -185,7 +185,7 @@ async fn test_stripe_create_checkout_session() {
 
     println!("\n=== CHECKOUT SESSION CREATED ===");
     println!("Session ID: {}", session.id);
-    println!("Checkout URL: {}", url);
+    println!("Checkout URL: {url}");
     println!("\nTo complete the payment flow:");
     println!("1. Open the URL above in a browser");
     println!("2. Use test card: 4242 4242 4242 4242");
@@ -226,12 +226,11 @@ async fn test_stripe_webhook_signature_verification() {
     let config = StripeTestConfig::load().expect("Stripe credentials not found");
 
     // Skip if no webhook secret
-    let webhook_secret = match &config.webhook_secret {
-        Some(s) => s.clone(),
-        None => {
-            println!("Skipping webhook test - no webhook_secret configured");
-            return;
-        }
+    let webhook_secret = if let Some(s) = &config.webhook_secret {
+        s.clone()
+    } else {
+        println!("Skipping webhook test - no webhook_secret configured");
+        return;
     };
 
     let client = StripeClient::new(&config.api_key, Some(webhook_secret.clone()))
@@ -245,16 +244,16 @@ async fn test_stripe_webhook_signature_verification() {
         .as_secs();
 
     // Compute the correct signature
-    let signed_payload = format!("{}.{}", timestamp, payload);
+    let signed_payload = format!("{timestamp}.{payload}");
     let signature = compute_test_signature(&webhook_secret, &signed_payload);
-    let header = format!("t={},v1={}", timestamp, signature);
+    let header = format!("t={timestamp},v1={signature}");
 
     // Verify it works
     let result = client.verify_webhook_signature(payload, &header);
     assert!(result.is_ok(), "Valid signature should verify");
 
     // Test with wrong signature
-    let bad_header = format!("t={},v1=bad_signature", timestamp);
+    let bad_header = format!("t={timestamp},v1=bad_signature");
     let result = client.verify_webhook_signature(payload, &bad_header);
     assert!(result.is_err(), "Invalid signature should fail");
 }
@@ -306,12 +305,11 @@ fn compute_test_signature(secret: &str, message: &str) -> String {
 #[tokio::test]
 #[ignore = "requires Stripe API credentials"]
 async fn test_full_account_creation_with_stripe() {
-    let (server, _temp_dir, user_id, _service_key) = match create_stripe_test_harness() {
-        Some(h) => h,
-        None => {
-            println!("Skipping test - Stripe credentials not found");
-            return;
-        }
+    let (server, _temp_dir, user_id, _service_key) = if let Some(h) = create_stripe_test_harness() {
+        h
+    } else {
+        println!("Skipping test - Stripe credentials not found");
+        return;
     };
 
     // Create account - should also create Stripe customer
@@ -341,12 +339,11 @@ async fn test_full_account_creation_with_stripe() {
 #[tokio::test]
 #[ignore = "requires Stripe API credentials"]
 async fn test_full_purchase_credits_flow() {
-    let (server, _temp_dir, user_id, _service_key) = match create_stripe_test_harness() {
-        Some(h) => h,
-        None => {
-            println!("Skipping test - Stripe credentials not found");
-            return;
-        }
+    let (server, _temp_dir, user_id, _service_key) = if let Some(h) = create_stripe_test_harness() {
+        h
+    } else {
+        println!("Skipping test - Stripe credentials not found");
+        return;
     };
 
     let auth_header = user_auth_header(&user_id);
@@ -387,8 +384,8 @@ async fn test_full_purchase_credits_flow() {
     assert!(session_id.starts_with("cs_"));
 
     println!("\n=== PURCHASE CREDITS FLOW ===");
-    println!("Session ID: {}", session_id);
-    println!("Checkout URL: {}", checkout_url);
+    println!("Session ID: {session_id}");
+    println!("Checkout URL: {checkout_url}");
     println!("\nTo complete the purchase:");
     println!("1. Open the checkout URL in a browser");
     println!("2. Use test card: 4242 4242 4242 4242");
@@ -404,16 +401,15 @@ async fn test_full_purchase_credits_flow() {
 /// 3. Simulates the webhook callback (as if payment completed)
 /// 4. Verifies credits were added to the account
 ///
-/// Run with: cargo test --test stripe_integration test_full_payment_flow -- --ignored --nocapture
+/// Run with: cargo test --test `stripe_integration` `test_full_payment_flow` -- --ignored --nocapture
 #[tokio::test]
 #[ignore = "requires Stripe API credentials"]
 async fn test_full_payment_flow() {
-    let (server, _temp_dir, user_id, _service_key) = match create_stripe_test_harness() {
-        Some(h) => h,
-        None => {
-            println!("Skipping test - Stripe credentials not found");
-            return;
-        }
+    let (server, _temp_dir, user_id, _service_key) = if let Some(h) = create_stripe_test_harness() {
+        h
+    } else {
+        println!("Skipping test - Stripe credentials not found");
+        return;
     };
 
     let auth_header = user_auth_header(&user_id);
@@ -491,7 +487,7 @@ async fn test_full_payment_flow() {
     let response = server
         .post("/webhooks/stripe")
         .add_header("stripe-signature", "t=9999999999,v1=test_signature")
-        .text(&serde_json::to_string(&webhook_payload).unwrap())
+        .text(serde_json::to_string(&webhook_payload).unwrap())
         .await;
 
     if response.status_code() == 200 {
@@ -502,7 +498,7 @@ async fn test_full_payment_flow() {
             response.status_code()
         );
         let body = response.text();
-        println!("   Response: {}", body);
+        println!("   Response: {body}");
     }
 
     // Step 5: Verify credits were added
@@ -556,7 +552,7 @@ async fn test_full_payment_flow() {
 // ============================================================================
 
 /// List recent checkout sessions to find completed payments.
-/// Run with: cargo test --test stripe_integration list_recent_sessions -- --ignored --nocapture
+/// Run with: cargo test --test `stripe_integration` `list_recent_sessions` -- --ignored --nocapture
 #[tokio::test]
 #[ignore = "manual test"]
 async fn list_recent_sessions() {
@@ -591,21 +587,25 @@ async fn list_recent_sessions() {
                 .unwrap_or("?");
             let amount = session
                 .get("amount_total")
-                .and_then(|v| v.as_i64())
+                .and_then(serde_json::Value::as_i64)
                 .unwrap_or(0);
             let customer = session
                 .get("customer")
                 .and_then(|v| v.as_str())
                 .unwrap_or("none");
-            let created = session.get("created").and_then(|v| v.as_i64()).unwrap_or(0);
+            let created = session
+                .get("created")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0);
             let client_ref = session
                 .get("client_reference_id")
                 .and_then(|v| v.as_str())
                 .unwrap_or("none");
 
-            let created_str = chrono::DateTime::from_timestamp(created, 0)
-                .map(|dt| dt.format("%Y-%m-%d %H:%M:%S").to_string())
-                .unwrap_or_else(|| created.to_string());
+            let created_str = chrono::DateTime::from_timestamp(created, 0).map_or_else(
+                || created.to_string(),
+                |dt| dt.format("%Y-%m-%d %H:%M:%S").to_string(),
+            );
 
             let status_icon = match payment_status {
                 "paid" => "✅",
@@ -621,16 +621,16 @@ async fn list_recent_sessions() {
                 payment_status,
                 created_str
             );
-            println!("║    Customer: {} | Ref: {}", customer, client_ref);
+            println!("║    Customer: {customer} | Ref: {client_ref}");
 
             // Show metadata if payment was successful
             if payment_status == "paid" {
                 if let Some(metadata) = session.get("metadata") {
                     if let Some(credits) = metadata.get("credits_amount").and_then(|v| v.as_str()) {
-                        println!("║    💰 Credits to add: {}", credits);
+                        println!("║    💰 Credits to add: {credits}");
                     }
                     if let Some(user_id) = metadata.get("user_id").and_then(|v| v.as_str()) {
-                        println!("║    👤 User ID: {}", user_id);
+                        println!("║    👤 User ID: {user_id}");
                     }
                 }
             }

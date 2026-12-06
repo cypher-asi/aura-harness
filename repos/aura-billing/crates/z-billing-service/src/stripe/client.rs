@@ -432,7 +432,7 @@ impl StripeClient {
 
     /// Create a subscription with an inline payment method (for zos card form flow).
     ///
-    /// Uses `expand[]=latest_invoice.payment_intent` to get the client_secret
+    /// Uses `expand[]=latest_invoice.payment_intent` to get the `client_secret`
     /// directly from the response without polling.
     pub async fn create_inline_subscription(
         &self,
@@ -606,7 +606,7 @@ mod tests {
     fn hmac_sha256_works() {
         // Test vector from RFC 4231
         let result = compute_hmac_sha256("key", "The quick brown fox jumps over the lazy dog");
-        assert!(!result.is_empty());
+        assert_ne!(result, "");
         assert_eq!(result.len(), 64); // SHA256 = 32 bytes = 64 hex chars
     }
 

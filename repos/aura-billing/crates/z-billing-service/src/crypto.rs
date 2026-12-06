@@ -69,7 +69,7 @@ mod tests {
     #[test]
     fn hmac_sha256_produces_correct_length() {
         let result = hmac_sha256_hex("key", "The quick brown fox jumps over the lazy dog");
-        assert!(!result.is_empty());
+        assert_ne!(result, "");
         assert_eq!(result.len(), 64); // SHA256 = 32 bytes = 64 hex chars
     }
 

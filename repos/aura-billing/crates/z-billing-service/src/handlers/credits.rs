@@ -506,13 +506,12 @@ pub async fn signup_grant(
     let amount = signup_grant_amount();
 
     // Get or create account
-    let account = match state.store.get_account(&user_id)? {
-        Some(a) => a,
-        None => {
-            let new_account = z_billing_core::Account::new(user_id);
-            state.store.put_account(&new_account)?;
-            new_account
-        }
+    let account = if let Some(a) = state.store.get_account(&user_id)? {
+        a
+    } else {
+        let new_account = z_billing_core::Account::new(user_id);
+        state.store.put_account(&new_account)?;
+        new_account
     };
 
     // Check if already granted
@@ -807,6 +806,7 @@ pub async fn daily_grant(
 // ============================================================================
 
 /// Referral grant amount — flat 5,000 credits for both inviter and invitee.
+#[must_use]
 pub fn referral_grant_amount() -> i64 {
     std::env::var("REFERRAL_GRANT_CREDITS")
         .ok()
@@ -853,13 +853,12 @@ pub async fn referral_grant(
     }
 
     // Get or create invitee account
-    let invitee_account = match state.store.get_account(&invitee_id)? {
-        Some(a) => a,
-        None => {
-            let new_account = z_billing_core::Account::new(invitee_id);
-            state.store.put_account(&new_account)?;
-            new_account
-        }
+    let invitee_account = if let Some(a) = state.store.get_account(&invitee_id)? {
+        a
+    } else {
+        let new_account = z_billing_core::Account::new(invitee_id);
+        state.store.put_account(&new_account)?;
+        new_account
     };
 
     // Check if invitee already received a referral bonus
@@ -899,13 +898,12 @@ pub async fn referral_grant(
     );
 
     // Get or create inviter account and determine bonus amount
-    let inviter_account = match state.store.get_account(&inviter_id)? {
-        Some(a) => a,
-        None => {
-            let new_account = z_billing_core::Account::new(inviter_id);
-            state.store.put_account(&new_account)?;
-            new_account
-        }
+    let inviter_account = if let Some(a) = state.store.get_account(&inviter_id)? {
+        a
+    } else {
+        let new_account = z_billing_core::Account::new(inviter_id);
+        state.store.put_account(&new_account)?;
+        new_account
     };
 
     let inviter_amount = referral_grant_amount();

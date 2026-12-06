@@ -251,6 +251,7 @@ pub struct JwtClaims {
 
 impl JwtClaims {
     /// Get the user ID, preferring `id` field over `sub`.
+    #[must_use]
     pub fn user_id(&self) -> Option<&str> {
         self.id.as_deref().or(self.sub.as_deref())
     }
@@ -365,7 +366,7 @@ pub async fn validate_jwt(token: &str, state: &AppState) -> Result<JwtClaims, Ap
 
 /// Validate an HS256 self-signed token from zOS.
 ///
-/// These tokens use a shared secret (AUTH_COOKIE_SECRET) and may not include
+/// These tokens use a shared secret (`AUTH_COOKIE_SECRET`) and may not include
 /// standard claims like exp/aud — matches aura-network's behavior.
 fn validate_hs256(token: &str, state: &AppState) -> Result<JwtClaims, ApiError> {
     let secret = state.config.auth_cookie_secret.as_ref().ok_or_else(|| {
