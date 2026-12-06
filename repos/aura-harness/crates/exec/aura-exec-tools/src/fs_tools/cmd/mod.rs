@@ -7,6 +7,7 @@ use aura_core_types::{Capability, ToolDefinition};
 mod args;
 mod background;
 mod live;
+mod machine_terminal;
 mod output;
 mod policy;
 mod pty;
@@ -23,6 +24,7 @@ mod windows;
 
 use args::parse_run_args;
 pub use live::LiveOutput;
+pub use machine_terminal::MachineLine;
 pub use output::output_to_tool_result;
 use policy::enforce_command_policy;
 use run::execute_run_command;

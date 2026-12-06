@@ -67,6 +67,62 @@ impl ShellEnv {
             builder.env(key, value);
         }
     }
+
+    /// Shell lines that export these variables, one `export 'KEY'='VALUE'`
+    /// each, for a shell started with none of them. Names no shell can
+    /// export are left out, as are those the shell sets itself (`PWD`)
+    /// or holds read-only; a line that still fails says nothing.
+    pub(super) fn exports(&self) -> Vec<u8> {
+        let mut lines = Vec::new();
+        let names = self
+            .vars
+            .iter()
+            .filter_map(|(key, value)| Some((key.to_str()?, value)))
+            .filter(|(key, _)| is_name(key) && !SET_BY_THE_SHELL.contains(key));
+        for (key, value) in names {
+            lines.extend_from_slice(b"export ");
+            lines.extend_from_slice(&quoted(OsStr::new(key)));
+            lines.push(b'=');
+            lines.extend_from_slice(&quoted(value));
+            lines.extend_from_slice(b" 2>/dev/null\n");
+        }
+        lines
+    }
+}
+
+/// Variables a shell sets for itself or holds read-only, which a script
+/// must not export: exporting a read-only one ends a POSIX shell.
+const SET_BY_THE_SHELL: &[&str] = &[
+    "PWD",
+    "BASHOPTS",
+    "BASH_VERSINFO",
+    "EUID",
+    "PPID",
+    "SHELLOPTS",
+    "UID",
+];
+
+/// Whether `key` is a name a shell can export.
+fn is_name(key: &str) -> bool {
+    let mut chars = key.chars();
+    chars
+        .next()
+        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
+        && chars.all(|c| c == '_' || c.is_ascii_alphanumeric())
+}
+
+/// `value` in single quotes, as a POSIX shell reads it back unchanged.
+pub(super) fn quoted(value: &OsStr) -> Vec<u8> {
+    let mut out = vec![b'\''];
+    for byte in os_bytes(value).iter() {
+        if *byte == b'\'' {
+            out.extend_from_slice(b"'\\''");
+        } else {
+            out.push(*byte);
+        }
+    }
+    out.push(b'\'');
+    out
 }
 
 #[cfg(unix)]
@@ -78,6 +134,17 @@ fn os_string(bytes: &[u8]) -> OsString {
 #[cfg(not(unix))]
 fn os_string(bytes: &[u8]) -> OsString {
     String::from_utf8_lossy(bytes).into_owned().into()
+}
+
+#[cfg(unix)]
+fn os_bytes(value: &OsStr) -> std::borrow::Cow<'_, [u8]> {
+    use std::os::unix::ffi::OsStrExt;
+    std::borrow::Cow::Borrowed(value.as_bytes())
+}
+
+#[cfg(not(unix))]
+fn os_bytes(value: &OsStr) -> std::borrow::Cow<'_, [u8]> {
+    std::borrow::Cow::Owned(value.to_string_lossy().into_owned().into_bytes())
 }
 
 #[cfg(test)]
@@ -110,6 +177,20 @@ AURA_TERMINAL_CWD_FILE=/tmp/x\0AURA_TERMINAL_ENV_FILE=/tmp/y\0=odd\0noequals\0";
     fn nothing_written_is_no_environment() {
         assert_eq!(ShellEnv::parse(b""), None);
         assert_eq!(ShellEnv::parse(b"SHLVL=1\0"), None);
+    }
+
+    #[test]
+    fn exports_quote_every_value_and_skip_what_a_shell_cannot_take() {
+        let env = ShellEnv::parse(b"FOO=bar\0Q=it's\0NL=a\nb\0PWD=/x\0UID=1\0bad-name=1\0_X1=ok\0")
+            .unwrap();
+        let exports = String::from_utf8(env.exports()).unwrap();
+        assert_eq!(
+            exports,
+            "export 'FOO'='bar' 2>/dev/null\n\
+export 'NL'='a\nb' 2>/dev/null\n\
+export 'Q'='it'\\''s' 2>/dev/null\n\
+export '_X1'='ok' 2>/dev/null\n"
+        );
     }
 
     #[test]
