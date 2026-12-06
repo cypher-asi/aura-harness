@@ -259,8 +259,9 @@ failures_before_at_risk = 3  # failed pushes before "work at risk"
 | 4 Ignored and secret | Snapshot and scan tests | Automated |
 | 5 Visibility | `members_now` on a fixed clock | Automated |
 | 6 Cleanup | `checkpoint/tests/history.rs` (a landed branch's refs deleted, another branch's kept, then a member's); `event_loop/checkpoints/tests` (only landings after the first look, once each) | Automated |
-| 7 Recovery | `checkpoint/tests/history.rs` (checkpoints listed newest first; an older one recovered for another member is what its restore brings back); a kept worktree is recovered by checkpointing it as the target | Automated at the git level; the tool by hand |
-| R8 Audit | `member_log/tests.rs`: checkpoint and failure lines carry the member and commit ids where `member_log source=app` finds them | Automated |
+| 7 Recovery | `checkpoint/tests/history.rs` (checkpoints listed newest first; an older one recovered for another member is what its restore brings back); `coordinator_view/work/tests.rs` (`recover_work` lists a member's checkpoints, refuses an unknown pick, and a picked one becomes another member's newest); `event_loop/checkpoints/tests` (the 7-day window, its boundary, no window and a huge one) | Automated |
+| R6 Tools | `coordinator_view/work/tests.rs` (only a coordinator; `unsaved_work` lists a member until `checkpoint_now` confirms its work on origin); `checkpoint/tests/tool.rs` (`git_checkpoint` saves to the caller's `refs/aura/wip/...` ref, no branch, then answers `unchanged`; no caller, no save) | Automated |
+| R8 Audit | `member_log/tests.rs`: checkpoint and failure lines, a refused transition, an accepted loss, a restore, the user's second `/archive` and a recovery each carry the member and commit ids where `member_log source=app` finds them | Automated |
 
 ## Phase 2 (R5 to R8)
 
@@ -294,3 +295,23 @@ failures_before_at_risk = 3  # failed pushes before "work at risk"
   no Actions for pushes to non-branch refs unless a workflow names them,
   and lists no `refs/aura/*` as branches; another forge may need its CI
   told to ignore `refs/aura/*`.
+
+## Finishing R5 to R8
+
+What the two phases left, checked against the requirements:
+
+- **R8 is complete.** Every line names the member (`member = <hex>`) and
+  the commits: a checkpoint (`sha`, `head`) or its failure (`head`,
+  `ahead`); a transition refused (`transition`, `head`, `ahead`), from
+  the guard and from a `cloud_replace` that `loss_gate` refuses; an
+  accepted loss, from the guard, a replace and the user's second
+  `/archive` (which logs the last tip the book read, kept as
+  `WorkEntry::head`); a restore (`sha`, `head`, `replaced`); and a
+  `recover_work` pick (`why=recover` on the target with the checkpoint
+  it got, and a line naming both members, `from = <hex>`).
+- **One recovery window.** `checkpoints::config::past_window` decides
+  for both the worktrees `release_archived` removes and the refs
+  `sweep_archived` deletes; `keep_days` is capped at 100 years.
+- **The tools are tested** end to end (see the table above), no longer
+  by hand.
+

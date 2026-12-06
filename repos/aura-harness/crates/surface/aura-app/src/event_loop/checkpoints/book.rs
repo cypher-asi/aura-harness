@@ -14,6 +14,8 @@ use std::sync::Mutex;
 /// One member's entry.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct WorkEntry {
+    /// Its branch's tip, at the last read
+    pub(crate) head: Option<String>,
     /// Commits on no remote branch, at the last read
     pub(crate) ahead: usize,
     /// Changed and untracked files, at the last read
@@ -73,6 +75,7 @@ impl WorkEntry {
         self.tried_at = now_ms;
         match result {
             Ok(saved) => {
+                self.head = Some(saved.head.clone()).filter(|head| !head.is_empty());
                 self.ahead = saved.ahead.len();
                 self.dirty = saved.dirty.len();
                 self.covered = true;
@@ -89,6 +92,7 @@ impl WorkEntry {
             }
             Err(failed) => {
                 if failed.branch.is_some() {
+                    self.head.clone_from(&failed.head);
                     self.ahead = failed.ahead.len();
                     self.dirty = failed.dirty.len();
                 }
