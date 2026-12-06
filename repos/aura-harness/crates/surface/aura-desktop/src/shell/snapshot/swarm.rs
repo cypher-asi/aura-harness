@@ -34,6 +34,7 @@ fn swarm_stage() -> Stage {
             ..MemberTaskView::default()
         }),
         factory: Some(MemberFactoryView {
+            step: None,
             stage: FactoryStage::Building,
             progress: Some((2, 5)),
         }),

@@ -9,6 +9,7 @@ use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use ratatui::buffer::Buffer;
 
 mod columns;
+mod step;
 
 fn todo(content: &str, state: TodoState) -> TodoView {
     TodoView {
