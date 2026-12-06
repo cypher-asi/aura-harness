@@ -27,15 +27,20 @@ pub(crate) async fn handle_member_ask(state: &mut LoopState<'_>, ask: MemberAsk)
     let mut outcomes = Vec::with_capacity(members.len());
     for member in members {
         let outcome = act(state, action, by, member).await;
-        if outcome.is_ok() {
-            let line = chat_line(action, reason.as_deref());
+        if let Some(line) = chat_line(action, reason.as_deref()).filter(|_| outcome.is_ok()) {
             AgentUi::new(state.commands.clone(), member)
                 .send(system_message(line))
                 .await;
         }
         outcomes.push(outcome);
     }
-    let listed = matches!(action, MemberAction::Archive | MemberAction::Unarchive);
+    let listed = matches!(
+        action,
+        MemberAction::Archive
+            | MemberAction::Unarchive
+            | MemberAction::ArchiveChecked
+            | MemberAction::ArchiveFinished
+    );
     if listed && outcomes.iter().any(Result::is_ok) {
         send_agent_list(state).await;
     }
@@ -61,6 +66,8 @@ async fn act(
         MemberAction::CancelReview => {
             crate::event_loop::factory::review::cancel(state, by, member).await
         }
+        MemberAction::ArchiveChecked => super::archive_checked(state, member).await,
+        MemberAction::ArchiveFinished => super::finished::archive_verified(state, member).await,
     }
 }
 
@@ -307,9 +314,11 @@ async fn fallback(
     Ok("goes on with zOS credits at its Claude plan's limit, until the plan resets".to_string())
 }
 
-/// What a member's chat says its coordinator did, `reason` saying why.
-fn chat_line(action: MemberAction, reason: Option<&str>) -> String {
+/// What a member's chat says its coordinator did, `reason` saying why;
+/// `None` for what the app did on its own, which says so itself.
+fn chat_line(action: MemberAction, reason: Option<&str>) -> Option<String> {
     let done = match action {
+        MemberAction::ArchiveChecked | MemberAction::ArchiveFinished => return None,
         MemberAction::Archive => {
             "archived this member; it is under ARCHIVED in the channel's MEMBERS"
         }
@@ -330,8 +339,8 @@ fn chat_line(action: MemberAction, reason: Option<&str>) -> String {
             "ended this member's zOS fallback: a Claude plan limit stops it again"
         }
     };
-    match reason {
+    Some(match reason {
         Some(reason) => format!("The channel's coordinator {done}. Why: {reason}"),
         None => format!("The channel's coordinator {done}."),
-    }
+    })
 }

@@ -12,6 +12,7 @@
 
 use super::placement::set_project_default;
 use super::*;
+use crate::event_loop::checkpoints::{self, Transition, Why};
 use aura_engine_cloud::CloudError;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -29,6 +30,9 @@ pub(super) enum Confirm {
     /// Replace machine said what it does: asking again replaces it
     /// (`user_replace`).
     Replace,
+    /// `/cloud` couldn't checkpoint the worktree's work first: asking
+    /// again moves it anyway (`placement::place`).
+    MoveUnsaved,
 }
 
 /// The warnings shown, waiting for their second ask.
@@ -85,7 +89,9 @@ pub(super) async fn handle(
             Confirm::MoveAnyway => {
                 handle_set_placement(state, &agent.to_hex(), PlacementView::Local).await;
             }
-            Confirm::Destroy | Confirm::Replace => warn_destroy(state, &hub, agent).await,
+            Confirm::Destroy | Confirm::Replace | Confirm::MoveUnsaved => {
+                warn_destroy(state, &hub, agent).await;
+            }
         }
         return;
     }
@@ -103,14 +109,18 @@ fn run(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, what: Confirm)
     let ui = AgentUi::new(state.commands.clone(), agent);
     let kind = match what {
         Confirm::MoveAnyway => BootKind::MoveAnyway,
-        Confirm::Destroy | Confirm::Replace => BootKind::Destroy,
+        Confirm::Destroy | Confirm::Replace | Confirm::MoveUnsaved => BootKind::Destroy,
     };
     let console = BootConsoleUi::new(ui.clone(), kind)
         .about(&state.hub)
         .cause("user");
     let workspace = lock(&state.hub.registry).project_folder(agent);
+    let agents = Arc::clone(&state.hub);
     tokio::spawn(async move {
         console.begin().await;
+        // Confirmed already; the checkpoint only keeps what it can.
+        let why = Why::Transition(Transition::Destroy);
+        let saved = checkpoints::checkpoint_member(&agents, agent, why, true).await;
         let (boot, events) = BootReporter::channel();
         let shown = console.pump(events);
         let destroying = Destroying {
@@ -128,7 +138,9 @@ fn run(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, what: Confirm)
             Ok(outcome) => (true, done_note(what, &outcome)),
             Err(why) => (false, why),
         };
-        console.end(ok, note).await;
+        console
+            .end(ok, format!("{note}{}", saved_note(saved.as_ref())))
+            .await;
         drop(mark);
     });
 }
@@ -174,11 +186,26 @@ pub(super) async fn destroy_reported(
     }
 }
 
+/// What a destroy says of the checkpoint taken before it.
+fn saved_note(saved: Option<&aura_engine_cloud::hub::CheckpointResult>) -> String {
+    match saved {
+        Some(Ok(saved)) => format!(
+            " Its work was checkpointed first, at {}.",
+            saved.sha.get(..8).unwrap_or(&saved.sha)
+        ),
+        Some(Err(failed)) => format!(
+            " Its work couldn't be checkpointed first ({}).",
+            failed.kind.as_str()
+        ),
+        None => String::new(),
+    }
+}
+
 /// What a confirmed move or destroy says once done.
 fn done_note(what: Confirm, outcome: &str) -> String {
     let next = match what {
         Confirm::MoveAnyway => "It runs on this machine now.",
-        Confirm::Destroy | Confirm::Replace => {
+        Confirm::Destroy | Confirm::Replace | Confirm::MoveUnsaved => {
             "It runs here until `/cloud` places it on a fresh machine."
         }
     };

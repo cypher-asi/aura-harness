@@ -61,6 +61,7 @@
 
 mod busy;
 mod catch_up;
+mod checkpoint;
 mod credit;
 mod disk_full;
 mod follow;
@@ -109,6 +110,7 @@ mod update_outcome;
 mod vault;
 
 pub use self::busy::WAITING;
+pub use self::checkpoint::CheckpointResult;
 pub use self::integration_calls::{HubIntegrations, MAX_CALLS_IN_FLIGHT};
 pub use self::marks::TurnMark;
 pub use self::node_log::MAX_NODE_LOG_LINES;
@@ -404,6 +406,8 @@ pub struct CloudHub {
     skills_sent: Mutex<HashMap<String, skills::Sent>>,
     /// How each agent's last node update went ([`update_outcome`])
     update_outcomes: update_outcome::UpdateOutcomes,
+    /// Members checkpointed before their machines sleep ([`checkpoint`])
+    sleep_checkpoints: checkpoint::SleepCheckpoints,
     stop: CancellationToken,
 }
 
