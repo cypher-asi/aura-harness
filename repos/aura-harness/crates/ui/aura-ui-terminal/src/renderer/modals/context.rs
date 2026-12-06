@@ -53,7 +53,7 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> ModalArea {
     }
     let width = body_width(screen, theme);
     let body = lines(app, usage.as_ref(), width, theme);
-    modal.render(frame.buffer_mut(), screen, body)
+    modal.render(frame.buffer_mut(), screen, &body)
 }
 
 /// Columns of the panel's body on `screen`, at least one.
@@ -88,7 +88,7 @@ pub(in crate::renderer) fn lines(
                 Value::Quiet,
             );
         }
-        Some(usage) => fill(&mut info, usage, width, theme),
+        Some(usage) => add_parts(&mut info, usage, width, theme),
     }
     if let Some(files) = &app.hud().instructions {
         info.section("PROJECT INSTRUCTIONS", Some("in the system prompt"));
@@ -103,7 +103,7 @@ pub(in crate::renderer) fn lines(
 }
 
 /// `usage`'s total, its bar and its parts.
-fn fill(info: &mut Info<'_>, usage: &ContextUsage, width: usize, theme: &Theme) {
+fn add_parts(info: &mut Info<'_>, usage: &ContextUsage, width: usize, theme: &Theme) {
     let of = usage
         .window
         .map_or_else(String::new, |w| format!(" of {}", format_tokens(w)));

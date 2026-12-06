@@ -47,7 +47,7 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> ModalAr
     let area = modal.render(
         frame.buffer_mut(),
         screen,
-        lines.into_iter().skip(first).collect(),
+        lines.get(first..).unwrap_or_default(),
     );
     let links = doc.as_ref().map_or_else(Vec::new, |doc| {
         link_areas(doc, |line| line_area(area.body, line, first))
