@@ -12,6 +12,7 @@ mod panel_select_steady;
 mod picker_wheel;
 mod right_panels;
 mod support;
+mod text_cursor;
 mod view_shedding;
 mod wheel_every_list;
 mod wheel_hover_drag;

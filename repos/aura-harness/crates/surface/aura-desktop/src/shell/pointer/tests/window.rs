@@ -36,7 +36,17 @@ fn the_edges_resize_the_window_and_show_it() {
         .pointer_moved(Point::new(3.0, WINDOW.height - 3.0));
     assert_eq!(stage.shell.cursor_icon(), CursorIcon::NeswResize);
     stage.shell.pointer_moved(Point::new(400.0, 400.0));
-    assert_eq!(stage.shell.cursor_icon(), CursorIcon::Default);
+    let inside = stage.shell.cursor_icon();
+    assert!(
+        !matches!(
+            inside,
+            CursorIcon::EwResize
+                | CursorIcon::NsResize
+                | CursorIcon::NeswResize
+                | CursorIcon::NwseResize
+        ),
+        "no resize arrow inside: {inside:?}"
+    );
     stage.shell.pointer_left();
     assert_eq!(stage.shell.cursor_icon(), CursorIcon::Default);
 }
