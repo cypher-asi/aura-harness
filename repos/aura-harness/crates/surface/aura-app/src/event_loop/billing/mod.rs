@@ -7,15 +7,21 @@
 //!
 //! * The reads run in a task of their own: a load never holds up the
 //!   event loop, and every read has a timeout ([`client`]).
-//! * Every request is answered: `Loaded`, `SignedOut` or `Failed`.
+//! * Every load is answered: `Loaded`, `SignedOut` or `Failed`; every
+//!   action with `Action` ([`actions`]).
+//! * At most one action runs: a new one aborts the one before, with its
+//!   watch (`LoopState::billing_watch`).
 //! * The token is only sent to the gateway (`AURA_GATEWAY_URL`), the same
 //!   place model calls already go; the app opens no new connection to
 //!   z-billing.
 
+pub(crate) mod actions;
 pub(crate) mod client;
 pub(crate) mod map;
 pub(crate) mod wire;
 
+#[cfg(test)]
+mod action_tests;
 #[cfg(test)]
 mod tests;
 
@@ -26,7 +32,6 @@ use tokio::sync::mpsc;
 
 /// Answer `request` in the background.
 pub(super) fn handle(state: &mut LoopState<'_>, request: BillingRequest) {
-    let BillingRequest::Load = request;
     let token = state
         .agent_loop
         .config_mut()
@@ -34,7 +39,19 @@ pub(super) fn handle(state: &mut LoopState<'_>, request: BillingRequest) {
         .clone()
         .filter(|token| !token.trim().is_empty());
     let base = aura_config::gateway_env::gateway_url();
-    tokio::spawn(answer(state.commands.clone(), base, token));
+    let commands = state.commands.clone();
+    match request {
+        BillingRequest::Load => {
+            tokio::spawn(answer(commands, base, token));
+        }
+        BillingRequest::Act(action) => {
+            if let Some(earlier) = state.billing_watch.take() {
+                earlier.abort();
+            }
+            let task = actions::act(commands, base, token, action, actions::Acting::live());
+            state.billing_watch = Some(tokio::spawn(task).abort_handle());
+        }
+    }
 }
 
 /// Load the billing from the gateway at `base` with `token` and tell the

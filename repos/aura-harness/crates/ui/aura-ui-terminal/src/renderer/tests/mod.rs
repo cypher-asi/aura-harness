@@ -115,6 +115,7 @@ mod plan_badge;
 mod plan_card;
 mod plan_fallback;
 mod profile_billing;
+mod profile_billing_actions;
 mod programmed_agents;
 mod record_info;
 mod reply_footer;

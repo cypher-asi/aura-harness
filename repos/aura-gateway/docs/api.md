@@ -284,6 +284,7 @@ aura-gateway communicates with three backend services. The pre-check call is syn
 | Credit pre-check | POST | `/v1/usage/check` | Synchronous (blocks request if insufficient) |
 | Debit actual cost | POST | `/v1/usage` | Background (fire-and-forget) |
 | A user's own billing | GET | `/v1/accounts/me`, `/v1/subscriptions/me`, `/v1/credits/transactions`, `/v1/payments` | Synchronous, with the caller's JWT (see [Billing](#billing)) |
+| A user's subscription changed | POST | `/v1/subscriptions/checkout`, `/v1/subscriptions/portal`, `/api/subscriptions/cancel` | Synchronous, with the caller's JWT (see [Billing](#billing)) |
 
 ### aura-network
 
@@ -321,6 +322,26 @@ answer; unreachable or slower is `503 BILLING_UNAVAILABLE`.
 Only `limit` (at most 100) and `offset` (at most 100,000; transactions
 only) are forwarded, as numbers; a value that is not a number is `400`,
 and any other query parameter is dropped.
+
+### Changing the subscription
+
+Three `POST` routes change the caller's subscription the same way: the
+JWT is checked, the caller's own token is forwarded and z-billing's
+status and body come back unchanged. None of them charges money:
+checkout and the portal answer a Stripe URL the user opens and confirms
+in, and cancelling ends the subscription with its period.
+
+| Route | Body | z-billing endpoint | Answer |
+|-------|------|--------------------|--------|
+| `POST /v1/billing/subscription/checkout` | `{"plan": "pro" \| "crusader" \| "sage"}` | `POST /v1/subscriptions/checkout` | `{"url"}`: a Stripe Checkout session for the plan. z-billing's `400` when the user already has a subscription. |
+| `POST /v1/billing/subscription/portal` | none | `POST /v1/subscriptions/portal` | `{"url"}`: the Stripe Customer Portal, to change plans or the card. `400` without a Stripe customer. |
+| `POST /v1/billing/subscription/cancel` | none | `POST /api/subscriptions/cancel` | `{"cancelled": true}`: the subscription ends with its period. `400` without one. |
+
+Checkout's body is built by the gateway from the plan alone: any other
+plan is `400 BAD_REQUEST` without a call to z-billing, and any other
+field is dropped. The status a cancel sets shows in `GET
+/v1/billing/subscription` once Stripe's webhook has reached z-billing,
+usually within seconds.
 
 ---
 

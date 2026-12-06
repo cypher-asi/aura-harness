@@ -13,15 +13,15 @@
  │                          │ │ PLAN                                                                                  │ 
  │                          │ │ Mortal (free)                                                                         │ 
  │                          │ │ No subscription: free plan, 2,500 credits each month.                                 │ 
+ │                          │ │ Pro                $20 a month        5,000 credits       Subscribe                   │ 
+ │                          │ │ Crusader           $60 a month        12,000 credits      Subscribe                   │ 
+ │                          │ │ Sage               $200 a month       40,000 credits      Subscribe                   │ 
  │                          │ │                                                                                       │ 
  │                          │ │ HISTORY                                                                               │ 
  │                          │ │ No credit activity yet.                                                               │ 
  │                          │ │                                                                                       │ 
  │                          │ │ PAYMENTS                                                                              │ 
  │                          │ │ No payments yet.                                                                      │ 
- │                          │ │                                                                                       │ 
- │                          │ │                                                                                       │ 
- │                          │ │                                                                                       │ 
  │                          │ │                                                                                       │ 
  │                          │ │                                                                                       │ 
  │                          │ │                                                                                       │ 
@@ -129,16 +129,26 @@
 15 1..2 Rgb(90, 90, 90) Reset NONE Reset
 15 28..29 Rgb(90, 90, 90) Reset NONE Reset
 15 30..31 Rgb(90, 90, 90) Reset NONE Reset
+15 32..50 Rgb(179, 179, 179) Reset NONE Reset
+15 51..69 Rgb(179, 179, 179) Reset NONE Reset
+15 70..88 Rgb(128, 128, 128) Reset NONE Reset
+15 90..99 Rgb(128, 128, 128) Reset NONE Reset
 15 118..119 Rgb(90, 90, 90) Reset NONE Reset
 16 1..2 Rgb(90, 90, 90) Reset NONE Reset
 16 28..29 Rgb(90, 90, 90) Reset NONE Reset
 16 30..31 Rgb(90, 90, 90) Reset NONE Reset
-16 32..39 Rgb(128, 128, 128) Reset NONE Reset
+16 32..50 Rgb(179, 179, 179) Reset NONE Reset
+16 51..69 Rgb(179, 179, 179) Reset NONE Reset
+16 70..88 Rgb(128, 128, 128) Reset NONE Reset
+16 90..99 Rgb(128, 128, 128) Reset NONE Reset
 16 118..119 Rgb(90, 90, 90) Reset NONE Reset
 17 1..2 Rgb(90, 90, 90) Reset NONE Reset
 17 28..29 Rgb(90, 90, 90) Reset NONE Reset
 17 30..31 Rgb(90, 90, 90) Reset NONE Reset
-17 32..55 Rgb(128, 128, 128) Reset NONE Reset
+17 32..50 Rgb(179, 179, 179) Reset NONE Reset
+17 51..69 Rgb(179, 179, 179) Reset NONE Reset
+17 70..88 Rgb(128, 128, 128) Reset NONE Reset
+17 90..99 Rgb(128, 128, 128) Reset NONE Reset
 17 118..119 Rgb(90, 90, 90) Reset NONE Reset
 18 1..2 Rgb(90, 90, 90) Reset NONE Reset
 18 28..29 Rgb(90, 90, 90) Reset NONE Reset
@@ -147,12 +157,12 @@
 19 1..2 Rgb(90, 90, 90) Reset NONE Reset
 19 28..29 Rgb(90, 90, 90) Reset NONE Reset
 19 30..31 Rgb(90, 90, 90) Reset NONE Reset
-19 32..40 Rgb(128, 128, 128) Reset NONE Reset
+19 32..39 Rgb(128, 128, 128) Reset NONE Reset
 19 118..119 Rgb(90, 90, 90) Reset NONE Reset
 20 1..2 Rgb(90, 90, 90) Reset NONE Reset
 20 28..29 Rgb(90, 90, 90) Reset NONE Reset
 20 30..31 Rgb(90, 90, 90) Reset NONE Reset
-20 32..48 Rgb(128, 128, 128) Reset NONE Reset
+20 32..55 Rgb(128, 128, 128) Reset NONE Reset
 20 118..119 Rgb(90, 90, 90) Reset NONE Reset
 21 1..2 Rgb(90, 90, 90) Reset NONE Reset
 21 28..29 Rgb(90, 90, 90) Reset NONE Reset
@@ -161,10 +171,12 @@
 22 1..2 Rgb(90, 90, 90) Reset NONE Reset
 22 28..29 Rgb(90, 90, 90) Reset NONE Reset
 22 30..31 Rgb(90, 90, 90) Reset NONE Reset
+22 32..40 Rgb(128, 128, 128) Reset NONE Reset
 22 118..119 Rgb(90, 90, 90) Reset NONE Reset
 23 1..2 Rgb(90, 90, 90) Reset NONE Reset
 23 28..29 Rgb(90, 90, 90) Reset NONE Reset
 23 30..31 Rgb(90, 90, 90) Reset NONE Reset
+23 32..48 Rgb(128, 128, 128) Reset NONE Reset
 23 118..119 Rgb(90, 90, 90) Reset NONE Reset
 24 1..2 Rgb(90, 90, 90) Reset NONE Reset
 24 28..29 Rgb(90, 90, 90) Reset NONE Reset

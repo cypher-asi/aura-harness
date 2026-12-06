@@ -101,24 +101,24 @@ fn transaction(day_n: i64, kind: CreditKind, amount: i64, what: &str) -> CreditT
 }
 
 /// An app on Profile › Billing and the events it sent getting there.
-fn on_billing() -> (App, mpsc::Receiver<UiEvent>) {
+pub(super) fn on_billing() -> (App, mpsc::Receiver<UiEvent>) {
     let (mut app, rx) = app_with_agents();
     app.switch_shell_app(ShellApp::Profile);
     app.pick_shell_area(BILLING_AREA);
     (app, rx)
 }
 
-fn loads_sent(rx: &mut mpsc::Receiver<UiEvent>) -> usize {
+pub(super) fn loads_sent(rx: &mut mpsc::Receiver<UiEvent>) -> usize {
     std::iter::from_fn(|| rx.try_recv().ok())
         .filter(|event| matches!(event, UiEvent::Billing(BillingRequest::Load)))
         .count()
 }
 
-fn press(app: &mut App, code: KeyCode) {
+pub(super) fn press(app: &mut App, code: KeyCode) {
     app.handle_key(KeyEvent::new(code, KeyModifiers::empty()));
 }
 
-fn answer(app: &mut App, snapshot: BillingSnapshot) {
+pub(super) fn answer(app: &mut App, snapshot: BillingSnapshot) {
     app.process_command(UiCommand::Billing(BillingUpdate::Loaded(Box::new(
         snapshot,
     ))));

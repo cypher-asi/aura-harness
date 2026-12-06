@@ -345,6 +345,7 @@ pub(super) fn loop_state<'a>(fixture: &'a Fixture, b: &'a mut Borrowed) -> LoopS
         open_channel: None,
         terminals: Arc::default(),
         side_panels: None,
+        billing_watch: None,
         idle_order: std::collections::VecDeque::new(),
     }
 }

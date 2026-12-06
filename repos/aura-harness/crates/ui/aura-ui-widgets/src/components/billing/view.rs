@@ -3,10 +3,9 @@
 //! and cut to the page's width so nothing runs past its edge.
 
 use super::{
-    actions_key, billing_key, section_key, BillingBody, BillingProps, BillingSummary, Fact,
-    HistoryRow, PaymentRow, PaymentsBody, PlanCard, Tone, AMOUNT_COLUMNS, DATE_COLUMNS,
-    KIND_COLUMNS, LABEL_COLUMNS, LOADING, NO_HISTORY, NO_PAYMENTS, RETRY, SIGNED_OUT,
-    VALUE_COLUMNS,
+    billing_key, section_key, BillingBody, BillingProps, BillingSummary, Fact, HistoryRow,
+    PaymentRow, PaymentsBody, PlanCard, Tone, AMOUNT_COLUMNS, DATE_COLUMNS, KIND_COLUMNS,
+    LABEL_COLUMNS, LOADING, NO_HISTORY, NO_PAYMENTS, RETRY, SIGNED_OUT, VALUE_COLUMNS,
 };
 use crate::components::info::wrap;
 use crate::components::truncate_line;
@@ -38,7 +37,7 @@ fn sections(summary: &BillingSummary, room: usize, cx: &ViewCx<'_>) -> Vec<Node>
     vec![
         section("credits", "Credits", None, cx)
             .children(summary.credits.iter().map(|f| fact(f, room))),
-        section("plan", "Plan", None, cx).children(plan(&summary.plan, room)),
+        section("plan", "Plan", None, cx).children(plan(&summary.plan, room, cx)),
         section("history", "History", history_count, cx).children(history(summary, room)),
         section("payments", "Payments", None, cx).children(payments(&summary.payments, room)),
     ]
@@ -59,33 +58,33 @@ fn section(name: &str, label: &str, count: Option<String>, cx: &ViewCx<'_>) -> N
 }
 
 /// `text` padded with spaces or cut to `columns`.
-fn fit(text: &str, columns: usize) -> String {
+pub(super) fn fit(text: &str, columns: usize) -> String {
     let cut = truncate_line(text, columns);
     let pad = columns.saturating_sub(cut.width());
     format!("{cut}{}", " ".repeat(pad))
 }
 
 /// `text` cut to `columns` and right-aligned in them.
-fn fit_right(text: &str, columns: usize) -> String {
+pub(super) fn fit_right(text: &str, columns: usize) -> String {
     let cut = truncate_line(text, columns);
     let pad = columns.saturating_sub(cut.width());
     format!("{}{cut}", " ".repeat(pad))
 }
 
 /// A row's text in `tone`.
-fn cell(text: String, class: &'static str, tone: Tone) -> Node {
+pub(super) fn cell(text: String, class: &'static str, tone: Tone) -> Node {
     Node::text(text).class(class).variant(tone.variant())
 }
 
 /// One line of the page's own.
-fn note(text: &str, tone: Tone) -> Node {
+pub(super) fn note(text: &str, tone: Tone) -> Node {
     Node::row()
         .class("billing-row")
         .child(cell(text.to_string(), "billing-note", tone))
 }
 
 /// `text` wrapped to `room` columns, a note each line.
-fn lines(text: &str, room: usize, tone: Tone) -> Vec<Node> {
+pub(super) fn lines(text: &str, room: usize, tone: Tone) -> Vec<Node> {
     wrap(text, room).iter().map(|l| note(l, tone)).collect()
 }
 
@@ -127,9 +126,8 @@ fn fact(fact: &Fact, room: usize) -> Node {
     }
 }
 
-/// The plan's name and state, its facts, the reserved actions row and
-/// its note.
-fn plan(card: &PlanCard, room: usize) -> Vec<Node> {
+/// The plan's name and state, its facts, its note and its actions.
+fn plan(card: &PlanCard, room: usize, cx: &ViewCx<'_>) -> Vec<Node> {
     let name = Run {
         text: fit(&card.name, LABEL_COLUMNS),
         marks: Marks {
@@ -147,11 +145,10 @@ fn plan(card: &PlanCard, room: usize) -> Vec<Node> {
     }
     let mut nodes = vec![head];
     nodes.extend(card.facts.iter().map(|f| fact(f, room)));
-    // Empty for now: subscribing and cancelling go here.
-    nodes.push(Node::row().key(actions_key()).class("billing-actions"));
     if let Some(text) = &card.note {
         nodes.extend(lines(text, room, Tone::Muted));
     }
+    nodes.push(super::actions::view(&card.actions, room, cx));
     nodes
 }
 
