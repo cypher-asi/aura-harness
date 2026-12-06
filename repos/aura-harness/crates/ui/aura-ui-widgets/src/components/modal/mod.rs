@@ -24,26 +24,25 @@
 
 mod backdrop;
 mod parts;
+mod scroll;
 #[cfg(test)]
 mod tests;
 
 pub use backdrop::backdrop;
-pub use parts::{caret_line, choice_line, list_item, popup_block};
+pub use parts::{caret_line, choice_line, draw_popup_menu, list_item};
 
 use super::info::{truncate_line, wrap};
 use super::{Button, ButtonContent};
 use crate::design::ButtonSize;
 use crate::themes::Theme;
+use crate::zui_look::frame::{draw_titled, BoxLook, Outline, Titles};
+use crate::zui_look::{cell_lines, lines as zui_lines};
 use aura_ui::icon::Icon;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
-    widgets::{
-        Block, Borders, Paragraph, Scrollbar, ScrollbarOrientation, ScrollbarState, StatefulWidget,
-        Widget,
-    },
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -219,13 +218,16 @@ impl<'t> Modal<'t> {
 
     /// Empty `screen` and draw the box in its middle holding `lines`,
     /// cut to [`Modal::body_room`] of them.
-    pub fn render(self, buf: &mut Buffer, screen: Rect, lines: Vec<Line<'_>>) -> ModalArea {
+    pub fn render(self, buf: &mut Buffer, screen: Rect, lines: &[Line<'_>]) -> ModalArea {
         backdrop(buf, screen, self.theme);
         let area = self.layout(screen, lines.len());
         self.draw_frame(buf, area.frame);
-        Paragraph::new(lines).render(area.body, buf);
+        zui_lines::draw(buf, area.body, lines);
         self.draw_status(buf, screen, area);
-        self.draw_scrollbar(buf, area);
+        if let Some(list) = self.scroll {
+            let colors = (self.border_color(), self.theme.colors.foreground);
+            scroll::draw(buf, (area.frame, area.body), list, colors);
+        }
         ModalArea {
             close: self.draw_close(buf, area.frame),
             ..area
@@ -265,15 +267,15 @@ impl<'t> Modal<'t> {
     /// The box's fill, border and title over `frame`.
     fn draw_frame(&self, buf: &mut Buffer, frame: Rect) {
         let colors = &self.theme.colors;
-        buf.set_style(frame, Style::default().bg(colors.background));
+        cell_lines::ground(buf, frame, Style::default().bg(colors.background));
         let title = Span::styled(
             format!(" {} ", self.title),
             Style::default().fg(colors.text),
         );
-        let mut block = Block::default()
-            .borders(Borders::ALL)
-            .border_style(Style::default().fg(self.border_color()))
-            .title(Line::from(title));
+        let mut titles = Titles {
+            top: Some(Line::from(title)),
+            ..Titles::default()
+        };
         if let Some(meta) = &self.meta {
             let meta = Span::styled(format!(" {meta} "), Style::default().fg(colors.muted));
             // With a close button, the meta ends a rule before it.
@@ -282,10 +284,13 @@ impl<'t> Modal<'t> {
                 None => String::new(),
             };
             let border = Style::default().fg(self.border_color());
-            let line = Line::from(vec![meta, Span::styled(clear, border)]);
-            block = block.title(line.right_aligned());
+            titles.top_end = Some(Line::from(vec![meta, Span::styled(clear, border)]));
         }
-        block.render(frame, buf);
+        let look = BoxLook {
+            outline: Some(Outline::light(self.border_color())),
+            covers: false,
+        };
+        draw_titled(buf, frame, (look, &titles), &[]);
     }
 
     /// The close button on the top border of `frame`, one column in from
@@ -302,7 +307,8 @@ impl<'t> Modal<'t> {
         }
         let at = Rect::new(frame.right() - 2 - width, frame.y, width, 1);
         let fill = Style::default().bg(self.theme.colors.background);
-        buf.set_span(at.x, at.y, &button.span(self.theme, hosted, fill), width);
+        let span = button.span(self.theme, hosted, fill);
+        cell_lines::write(buf, (at.x, at.y), &span.content, width, span.style);
         Some(at)
     }
 
@@ -356,37 +362,7 @@ impl<'t> Modal<'t> {
             height: inside.saturating_sub(top),
             ..area.body
         };
-        Paragraph::new(lines).render(rows, buf);
-    }
-
-    /// The scrollbar on the right border beside the scrolled list's rows,
-    /// as a panel draws one, while the list is longer than it shows.
-    fn draw_scrollbar(&self, buf: &mut Buffer, area: ModalArea) {
-        let Some(scroll) = self.scroll else {
-            return;
-        };
-        let top = area
-            .body
-            .y
-            .saturating_add(u16::try_from(scroll.top).unwrap_or(u16::MAX));
-        let bottom = top
-            .saturating_add(u16::try_from(scroll.visible).unwrap_or(u16::MAX))
-            .min(area.body.bottom());
-        if scroll.total <= scroll.visible || area.frame.width == 0 || bottom <= top {
-            return;
-        }
-        let track = Rect::new(area.frame.right() - 1, top, 1, bottom - top);
-        let mut state = ScrollbarState::new(scroll.total - scroll.visible + 1)
-            .position(scroll.first)
-            .viewport_content_length(scroll.visible);
-        Scrollbar::new(ScrollbarOrientation::VerticalRight)
-            .begin_symbol(None)
-            .end_symbol(None)
-            .track_symbol(Some("│"))
-            .track_style(Style::default().fg(self.border_color()))
-            .thumb_symbol("┃")
-            .thumb_style(Style::default().fg(self.theme.colors.foreground))
-            .render(track, buf, &mut state);
+        zui_lines::draw(buf, rows, &lines);
     }
 }
 

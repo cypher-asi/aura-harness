@@ -7,13 +7,58 @@
 //! (cargo, its rustc and test processes) keeps running in the worktree. Its output
 //! goes to a log file rather than memory; only the end of it is read back
 //! for a failure's reason.
+//!
+//! ## Limits
+//!
+//! A check has two limits ([`CheckLimits`]): its whole run, and how long
+//! its log may stay the same size. One that prints nothing for
+//! [`CheckLimits::silence`] (a test waiting forever, a deadlock, a call
+//! that never answers) is cut off as one past its whole limit is: its
+//! group is killed and it fails with `timed_out`, so a batch is narrowed
+//! down and an entry on its own fails once, without a rerun. Cargo prints
+//! a line per crate it compiles and libtest one per test (and one for a
+//! test running past 60 s), so a working check is never silent that long.
 
 use std::io::SeekFrom;
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::process::{Child, Command};
+
+mod silence;
+
+/// How long a check may print nothing by default before it is cut off.
+pub const DEFAULT_CHECK_SILENCE: Duration = Duration::from_secs(10 * 60);
+
+/// How long a check may run, and may stay silent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CheckLimits {
+    /// Longest the whole check may run
+    pub total: Duration,
+    /// Longest its log may stay the same size
+    pub silence: Duration,
+}
+
+impl From<Duration> for CheckLimits {
+    /// `total`, with the default silence ([`DEFAULT_CHECK_SILENCE`]).
+    fn from(total: Duration) -> Self {
+        Self {
+            total,
+            silence: DEFAULT_CHECK_SILENCE,
+        }
+    }
+}
+
+/// How a check's run ended, short of an error waiting for it.
+enum Ended {
+    /// It exited
+    Exited(ExitStatus),
+    /// It ran past [`CheckLimits::total`]
+    TooLong,
+    /// It printed nothing for [`CheckLimits::silence`]
+    Silent,
+}
 
 /// The variable a check finds the target commit its merge is onto in.
 pub const BASE_ENV: &str = "AURA_QUEUE_BASE";
@@ -49,22 +94,25 @@ pub struct CheckFailure {
     pub exited: bool,
 }
 
-/// Run `command` through `sh -c` in `dir`, within `timeout`, writing its
-/// output to `log` (replaced), with `env` set. On a merge onto a target
-/// commit, `env` holds it as [`BASE_ENV`]: the changes it checks are
-/// `<base>..HEAD`. A batch's tip is a merge with its last entry only, so
-/// `HEAD^1..HEAD` would miss the entries before it.
+/// Run `command` through `sh -c` in `dir`, within `limits` (a bare
+/// [`Duration`] is the whole limit, with the default silence), writing
+/// its output to `log` (replaced), with `env` set. On a merge onto a
+/// target commit, `env` holds it as [`BASE_ENV`]: the changes it checks
+/// are `<base>..HEAD`. A batch's tip is a merge with its last entry only,
+/// so `HEAD^1..HEAD` would miss the entries before it.
 ///
 /// # Errors
-/// The command couldn't start, exited non-zero, or ran past `timeout`
-/// (its whole process group is killed).
+/// The command couldn't start, exited non-zero, ran past its whole
+/// limit or printed nothing for its silence limit (either way its whole
+/// process group is killed, and the failure is `timed_out`).
 pub async fn run_check_on(
     dir: &Path,
     command: &str,
-    timeout: Duration,
+    limits: impl Into<CheckLimits>,
     log: &Path,
     env: &[(String, String)],
 ) -> Result<(), CheckFailure> {
+    let limits = limits.into();
     let failure = |reason: String| CheckFailure {
         command: command.to_string(),
         reason,
@@ -76,26 +124,27 @@ pub async fn run_check_on(
         .map_err(|e| failure(format!("could not start: {e}")))?;
     // Dropped on every way out of here, a cancelled future included.
     let group = GroupGuard::of(&child);
-    let status = match tokio::time::timeout(timeout, child.wait()).await {
-        Ok(Ok(status)) => status,
-        Ok(Err(e)) => return Err(failure(format!("could not wait for it: {e}"))),
-        Err(_) => {
-            drop(group);
-            // Already dead is fine: the group kill got it; this reaps sh.
-            let _ = child.kill().await;
-            let reason = format!(
-                "check timed out after {}; its processes were killed. Its output ended:\n{}",
-                span(timeout),
-                tail(&read_tail(log).await)
-            );
-            return Err(CheckFailure {
-                timed_out: true,
-                ..failure(reason)
-            });
-        }
+    let ended = tokio::select! {
+        waited = tokio::time::timeout(limits.total, child.wait()) => match waited {
+            Ok(Ok(status)) => Ended::Exited(status),
+            Ok(Err(e)) => return Err(failure(format!("could not wait for it: {e}"))),
+            Err(_) => Ended::TooLong,
+        },
+        () = silence::watch(log, limits.silence) => Ended::Silent,
     };
     // Whatever the shell left running in the background goes with it.
     drop(group);
+    let status = match ended {
+        Ended::Exited(status) => status,
+        Ended::TooLong => {
+            let why = format!("check timed out after {}", span(limits.total));
+            return Err(cut_off(&mut child, log, why, failure).await);
+        }
+        Ended::Silent => {
+            let why = format!("check printed nothing for {}", span(limits.silence));
+            return Err(cut_off(&mut child, log, why, failure).await);
+        }
+    };
     if status.success() {
         return Ok(());
     }
@@ -109,6 +158,26 @@ pub async fn run_check_on(
             tail(&read_tail(log).await)
         ))
     })
+}
+
+/// The failure of a check cut off for `why`, once its group was killed:
+/// reaps the shell and quotes the end of its output.
+async fn cut_off(
+    child: &mut Child,
+    log: &Path,
+    why: String,
+    failure: impl Fn(String) -> CheckFailure,
+) -> CheckFailure {
+    // Already dead is fine: the group kill got it; this reaps sh.
+    let _ = child.kill().await;
+    let reason = format!(
+        "{why}; its processes were killed. Its output ended:\n{}",
+        tail(&read_tail(log).await)
+    );
+    CheckFailure {
+        timed_out: true,
+        ..failure(reason)
+    }
 }
 
 async fn spawn(
@@ -235,167 +304,4 @@ fn tail(text: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    async fn check(
-        command: &str,
-        timeout: Duration,
-    ) -> (Result<(), CheckFailure>, tempfile::TempDir) {
-        let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("check.log");
-        (
-            run_check_on(dir.path(), command, timeout, &log, &[]).await,
-            dir,
-        )
-    }
-
-    #[tokio::test]
-    async fn a_passing_check_is_ok() {
-        assert_eq!(check("true", Duration::from_secs(10)).await.0, Ok(()));
-    }
-
-    #[tokio::test]
-    async fn a_failing_check_says_how_it_ended_with_its_output() {
-        let failure = check("echo boom; echo bang >&2; exit 3", Duration::from_secs(10))
-            .await
-            .0
-            .unwrap_err();
-        assert!(failure.reason.contains("exit 3"), "{}", failure.reason);
-        assert!(failure.reason.contains("boom"), "{}", failure.reason);
-        assert!(failure.reason.contains("bang"), "{}", failure.reason);
-    }
-
-    #[tokio::test]
-    async fn a_check_running_too_long_times_out() {
-        let failure = check("echo waiting; sleep 5", Duration::from_millis(100))
-            .await
-            .0
-            .unwrap_err();
-        assert!(failure.timed_out);
-        assert!(!failure.exited, "no verdict of its own");
-        assert!(
-            failure.reason.starts_with("check timed out after 100 ms"),
-            "{}",
-            failure.reason
-        );
-        assert!(failure.reason.contains("waiting"), "{}", failure.reason);
-    }
-
-    #[tokio::test]
-    async fn a_check_that_fails_in_time_did_not_time_out() {
-        let failure = check("exit 1", Duration::from_secs(10))
-            .await
-            .0
-            .unwrap_err();
-        assert!(!failure.timed_out);
-        assert!(failure.exited, "its own verdict");
-    }
-
-    #[test]
-    fn a_time_limit_reads_in_minutes_seconds_or_milliseconds() {
-        for (limit, said) in [
-            (Duration::from_secs(45 * 60), "45 min"),
-            (Duration::from_secs(60 * 60), "60 min"),
-            (Duration::from_secs(90), "90 s"),
-            (Duration::from_secs(1), "1 s"),
-            (Duration::from_millis(250), "250 ms"),
-        ] {
-            assert_eq!(span(limit), said);
-        }
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_timeout_kills_what_the_check_started_too() {
-        let dir = tempfile::tempdir().unwrap();
-        let marker = dir.path().join("still-running");
-        // The shell starts a child that would write the marker later.
-        let command = format!("(sleep 1; touch {}) & wait", marker.display());
-        let log = dir.path().join("check.log");
-        let failed =
-            run_check_on(dir.path(), &command, Duration::from_millis(100), &log, &[]).await;
-        assert!(failed.is_err());
-        tokio::time::sleep(Duration::from_millis(1_500)).await;
-        assert!(!marker.exists(), "the check's child outlived its timeout");
-    }
-
-    #[tokio::test]
-    async fn only_the_end_of_a_long_output_is_kept() {
-        let failure = check("seq 1 200000; exit 1", Duration::from_secs(30))
-            .await
-            .0
-            .unwrap_err();
-        assert!(failure.reason.ends_with("200000"), "{}", failure.reason);
-        assert!(failure.reason.len() < TAIL_CHARS + 100);
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_check_whose_future_is_dropped_takes_its_processes_with_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let marker = dir.path().join("still-running");
-        let command = format!("(sleep 1; touch {}) & wait", marker.display());
-        let log = dir.path().join("check.log");
-        // Like a shutdown or the entry's time limit: the check's future is
-        // dropped while it runs, its own timeout far away.
-        let cut = tokio::time::timeout(
-            Duration::from_millis(100),
-            run_check_on(dir.path(), &command, Duration::from_secs(60), &log, &[]),
-        )
-        .await;
-        assert!(cut.is_err(), "the check was cut off");
-        tokio::time::sleep(Duration::from_millis(1_500)).await;
-        assert!(
-            !marker.exists(),
-            "the check's child outlived its dropped future"
-        );
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn what_a_passing_check_left_in_the_background_is_stopped() {
-        let dir = tempfile::tempdir().unwrap();
-        let marker = dir.path().join("still-running");
-        let command = format!("(sleep 1; touch {}) >/dev/null 2>&1 &", marker.display());
-        let log = dir.path().join("check.log");
-        let passed = run_check_on(dir.path(), &command, Duration::from_secs(10), &log, &[]).await;
-        assert_eq!(passed, Ok(()));
-        tokio::time::sleep(Duration::from_millis(1_500)).await;
-        assert!(!marker.exists(), "a background child outlived its check");
-    }
-
-    /// What `command` sets `name` to: `Some(None)` when it removes it,
-    /// `None` when it leaves it as the process has it.
-    fn set_to(command: &Command, name: &str) -> Option<Option<String>> {
-        command
-            .as_std()
-            .get_envs()
-            .find(|(key, _)| *key == name)
-            .map(|(_, value)| value.map(|v| v.to_string_lossy().into_owned()))
-    }
-
-    #[test]
-    fn the_queues_variables_come_only_from_the_queue() {
-        let dir = Path::new(".");
-        let unset = check_command(dir, "true", &[]);
-        for name in [BASE_ENV, BATCH_ENV] {
-            assert_eq!(set_to(&unset, name), Some(None), "{name} not cleared");
-        }
-        let env = [
-            (BATCH_ENV.to_string(), "1".to_string()),
-            (BASE_ENV.to_string(), "abc".to_string()),
-        ];
-        let set = check_command(dir, "true", &env);
-        assert_eq!(set_to(&set, BATCH_ENV), Some(Some("1".to_string())));
-        assert_eq!(set_to(&set, BASE_ENV), Some(Some("abc".to_string())));
-    }
-
-    #[test]
-    fn tail_keeps_the_last_lines() {
-        let text: String = (0..100).map(|n| format!("line {n}\n")).collect();
-        let kept = tail(&text);
-        assert!(kept.starts_with("line 70"));
-        assert!(kept.ends_with("line 99"));
-    }
-}
+mod tests;

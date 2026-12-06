@@ -64,7 +64,7 @@ impl GitIntegrator {
         let again = run_check_on(
             &worktree,
             check.command,
-            check.config.check_timeout,
+            check.config.check_limits(),
             &log,
             &self.check_env(check.target),
         )
@@ -112,7 +112,7 @@ impl GitIntegrator {
         let on_target = run_check_on(
             &worktree,
             check.command,
-            check.config.check_timeout,
+            check.config.check_limits(),
             &log,
             &env,
         )

@@ -142,9 +142,16 @@ fn hidden_cells(buf: &Buffer, laid: &Buffer, (area, y): (Area, u16)) -> Vec<((u1
 
 /// [`paragraph`] on `ground`: its look laid over every cell of `area`
 /// first, as a styled paragraph's is, symbols kept, then `shown` over it.
-pub fn paragraph_on<'a>(buf: &mut Buffer, area: Area, shown: impl Into<Text<'a>>, ground: Style) {
-    buf.set_style(area.intersection(buf.area), ground);
+pub fn paragraph_on<'a>(buf: &mut Buffer, area: Area, shown: impl Into<Text<'a>>, look: Style) {
+    ground(buf, area, look);
     paragraph(buf, area, shown, (0, false));
+}
+
+/// Lay `look` over the cells of `area`, their symbols kept, as a styled
+/// paragraph's ground is: what it sets replaces the cells' own, what it
+/// leaves unset stays. A menu's lit row runs over its frame's sides so.
+pub fn ground(buf: &mut Buffer, area: Area, look: Style) {
+    buf.set_style(area.intersection(buf.area), look);
 }
 
 /// `shown` laid out by a terminal's paragraph in a grid `width` by
@@ -281,6 +288,21 @@ mod tests {
         Paragraph::new(sample()).style(look).render(area, &mut want);
         paragraph_on(&mut got, area, sample(), look);
         assert_eq!(got, want);
+    }
+
+    #[test]
+    fn a_ground_restyles_cells_and_keeps_their_symbols() {
+        let mut buf = ground();
+        buf.set_string(0, 1, "│ lit │", Style::default().fg(TermColor::Gray));
+        super::ground(
+            &mut buf,
+            Area::new(0, 1, 7, 1),
+            Style::default().bg(TermColor::DarkGray),
+        );
+        assert_eq!(buf[(0, 1)].symbol(), "│");
+        assert_eq!(buf[(0, 1)].fg, TermColor::Gray);
+        assert_eq!(buf[(0, 1)].bg, TermColor::DarkGray);
+        assert_eq!(buf[(7, 1)].bg, TermColor::Reset, "only the area");
     }
 
     #[test]

@@ -21,12 +21,12 @@ use crate::components::{truncate_record_info, Button, ButtonContent, Modal, Moda
 use crate::design::ButtonSize;
 use crate::view::chat::{GalleryImage, HostedImage};
 use crate::{App, Theme};
+use aura_ui_widgets::zui_look::{cell_lines, lines as zui_lines};
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
     style::Style,
     text::{Line, Span},
-    widgets::{Paragraph, Widget},
     Frame,
 };
 
@@ -76,7 +76,7 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> Option<
     }
     let modal = with_notice(modal, app, theme);
     let room = modal.body_room(screen);
-    let area = modal.render(frame.buffer_mut(), screen, vec![Line::default(); room]);
+    let area = modal.render(frame.buffer_mut(), screen, &vec![Line::default(); room]);
     let (previous, next) = draw_bottom(frame.buffer_mut(), area.frame, &shown, app, theme);
     let gallery = app.gallery_mut()?;
     gallery.buttons.close = area.close;
@@ -144,7 +144,7 @@ fn draw_bottom(
     }
     let x = frame.x + (frame.width - width) / 2;
     let y = frame.bottom() - 1;
-    buf.set_line(x, y, &line, width);
+    zui_lines::draw(buf, Rect::new(x, y, width, 1), std::slice::from_ref(&line));
     if !arrows {
         return (None, None);
     }
@@ -163,14 +163,17 @@ fn draw_image(buf: &mut Buffer, body: Rect, gallery: &mut Gallery, theme: &Theme
         let note = Line::from(Span::styled(
             "This image is not kept on this computer",
             Style::default().fg(theme.colors.muted),
-        ))
-        .centered();
+        ));
+        // In the middle as a centred line sits, the odd blank on its right.
+        let width = u16::try_from(note.width()).unwrap_or(u16::MAX);
+        let indent = body.width.saturating_sub(width) / 2;
         let middle = Rect {
+            x: body.x + indent,
             y: body.y + body.height / 2,
+            width: body.width - indent,
             height: body.height.min(1),
-            ..body
         };
-        note.render(middle, buf);
+        zui_lines::draw(buf, middle, std::slice::from_ref(&note));
         return None;
     };
     let lines = view.lines(body.width, body.height).to_vec();
@@ -185,6 +188,6 @@ fn draw_image(buf: &mut Buffer, body: Rect, gallery: &mut Gallery, theme: &Theme
         width,
         height,
     };
-    Paragraph::new(lines).render(centered, buf);
+    cell_lines::paragraph(buf, centered, lines, (0, false));
     Some(centered)
 }

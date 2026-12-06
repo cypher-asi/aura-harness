@@ -42,11 +42,12 @@
 //! ```
 
 use crate::themes::Theme;
+use crate::zui_look::{cell_lines, frame as zui_frame, lines as zui_lines};
 use aura_ui::icon::Icon;
 use ratatui::{
     layout::Rect,
+    style::Style,
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
     Frame,
 };
 
@@ -212,6 +213,8 @@ fn row_line(theme: &Theme, (label, rest): (String, String), state: (bool, bool))
 
 /// Draw a menu of `rows` in `area`, row `selected` lit, over whatever
 /// was drawn there; what `hosting` says the front end draws, its own.
+/// The card is the popup's ([`super::popup`]), its rows drawn through
+/// zui's line bridge, and the lit row runs over the frame's sides.
 pub fn render_menu(
     frame: &mut Frame,
     area: Rect,
@@ -219,20 +222,23 @@ pub fn render_menu(
     (selected, hosting): (usize, MenuHosting),
     theme: &Theme,
 ) {
-    frame.render_widget(Clear, area);
-    let inner = usize::from(area.width.saturating_sub(2));
-    let lines = menu_lines(rows, inner, (selected, hosting.icons), theme);
-    let block = look::frame(hosting.frame, theme);
-    frame.render_widget(Paragraph::new(lines).block(block), area);
+    let buf = frame.buffer_mut();
+    super::popup::draw_card(buf, area, hosting.frame, theme);
+    let inside = zui_frame::inner(area);
+    let lines = menu_lines(
+        rows,
+        usize::from(inside.width),
+        (selected, hosting.icons),
+        theme,
+    );
+    zui_lines::draw(buf, inside, &lines);
     // Full bleed: the highlight runs over the frame's sides.
     let lit = rows.get(selected).is_some_and(|row| !row.disabled);
     let y = row_y(area, selected);
     if lit && y + 1 < area.bottom() {
-        let buffer = frame.buffer_mut();
+        let look = Style::default().bg(look::highlight(theme));
         for x in [area.x, area.right().saturating_sub(1)] {
-            if let Some(cell) = buffer.cell_mut((x, y)) {
-                cell.set_bg(look::highlight(theme));
-            }
+            cell_lines::ground(buf, Rect::new(x, y, 1, 1), look);
         }
     }
 }

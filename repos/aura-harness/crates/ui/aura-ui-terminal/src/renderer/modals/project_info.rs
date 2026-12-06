@@ -25,5 +25,5 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<Moda
         &project.archived_agents.to_string(),
         Value::Plain,
     );
-    Some(modal.render(frame.buffer_mut(), screen, info.into_lines()))
+    Some(modal.render(frame.buffer_mut(), screen, &info.into_lines()))
 }
