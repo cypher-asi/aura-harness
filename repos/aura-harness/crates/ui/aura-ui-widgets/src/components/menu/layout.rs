@@ -3,6 +3,7 @@
 //! and the row a cell is on.
 
 use super::fit::natural_inner;
+use super::look;
 use super::MenuRow;
 use ratatui::layout::{Position, Rect};
 
@@ -43,16 +44,51 @@ fn box_size(screen: Rect, rows: &[MenuRow]) -> (u16, u16) {
 /// when there is no room below.
 #[must_use]
 pub fn place_menu(anchor: Position, screen: Rect, rows: &[MenuRow]) -> Rect {
-    let (width, height) = box_size(screen, rows);
+    let size = box_size(screen, rows);
+    place(anchor, screen, size, size.1)
+}
+
+/// Where a menu of `rows` opened at `anchor` goes on `screen` when the
+/// front end paints it by the pixel (`MenuHosting::frame`), as a card
+/// taller than its cells (`look::HOSTED_ROW_PITCH`): as [`place_menu`],
+/// but the room below and the move above the cell go by the rows the
+/// card covers ([`card_rows`]), so the card stays on screen and, above
+/// the cell, ends at its top rather than over it.
+#[must_use]
+pub fn place_hosted_menu(anchor: Position, screen: Rect, rows: &[MenuRow]) -> Rect {
+    let size = box_size(screen, rows);
+    let tall = card_rows(rows.len()).min(screen.height);
+    place(anchor, screen, size, tall)
+}
+
+/// The screen rows a card of `len` rows covers where the front end
+/// paints the menu by the pixel: its rows at `look::HOSTED_ROW_PITCH`
+/// and the blank above and below them, rounded up to whole rows.
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn card_rows(len: usize) -> u16 {
+    let len = u16::try_from(len).unwrap_or(u16::MAX);
+    let rows = 2.0 * look::HOSTED_PAD + f32::from(len) * look::HOSTED_ROW_PITCH;
+    // A whole number of rows, at most `u16::MAX` rows of a cell each.
+    rows.ceil().clamp(0.0, f32::from(u16::MAX)) as u16
+}
+
+/// A box `width` by `height` cells opened at `anchor` on `screen`, below
+/// the cell when `tall` rows fit there, else ending `tall` rows above it.
+fn place(anchor: Position, screen: Rect, (width, height): (u16, u16), tall: u16) -> Rect {
     let x = anchor
         .x
         .min(screen.right().saturating_sub(width))
         .max(screen.x);
     let below = anchor.y.saturating_add(1);
-    let y = if below.saturating_add(height) <= screen.bottom() {
+    let y = if below.saturating_add(tall.max(height)) <= screen.bottom() {
         below
     } else {
-        anchor.y.saturating_sub(height).max(screen.y)
+        anchor
+            .y
+            .saturating_sub(tall.max(height))
+            .max(screen.y)
+            .min(screen.bottom().saturating_sub(height))
     };
     Rect::new(x, y, width, height)
 }

@@ -64,6 +64,7 @@ mod image_tokens;
 mod input_pointer;
 mod input_selection;
 mod integrations;
+mod menu_at_pointer;
 mod modals;
 mod model_selector;
 mod multi_line_input;
