@@ -35,6 +35,15 @@
 //!  #  acme
 //! ```
 //!
+//! A new channel whose repo the session is setting up has a row after
+//! the ungrouped channels, where it will be listed once it is made: the
+//! spinner, its slug, and `setting up` at the right end
+//! (`app::apps::channels::setups`):
+//!
+//! ```text
+//!  ⠹  site          setting up
+//! ```
+//!
 //! The list is all the tab ever shows: the open channel's chat is in the
 //! chat panel, and its members and details in the right column. The open
 //! channel's row is lit, as PROJECTS lights the agent on screen.
@@ -51,6 +60,9 @@ use ratatui::{layout::Rect, Frame};
 
 /// What the list says when there are no channels.
 const NO_CHANNELS: &str = "No channels yet.";
+
+/// How a set-up's row ends.
+pub(crate) const SETTING_UP: &str = "setting up";
 
 /// Draw the CHANNELS tab into `body`, the inside of the panel bordered by
 /// `area`.
@@ -105,7 +117,8 @@ fn channels_list(app: &App, (first, visible): (usize, usize), theme: &Theme) -> 
         rows,
         first,
         total,
-        empty: app.channels().is_empty().then(|| NO_CHANNELS.to_owned()),
+        empty: (app.channels().is_empty() && app.channel_setups().is_empty())
+            .then(|| NO_CHANNELS.to_owned()),
         drop: drag
             .and_then(|drag| drag.edge)
             .and_then(|edge| edge.checked_sub(1))
@@ -122,6 +135,15 @@ fn list_row(app: &App, row: &ChannelRow, state: CellState, theme: &Theme) -> Lis
         ChannelRow::Channel(at) => app.channels().get(*at).map_or(ListRow::Blank, |channel| {
             ListRow::Item(channel_item(app, channel, state, theme))
         }),
+        ChannelRow::Setup(at) => app
+            .channel_setups()
+            .get(*at)
+            .map_or(ListRow::Blank, |setup| {
+                let icon = working_icon(app, &format!("setup:{}", setup.slug), theme);
+                let mut item = ListItem::new(state, icon, setup.slug.clone());
+                item.end = Some(RowEnd::Text(SETTING_UP.to_owned()));
+                ListRow::Item(item)
+            }),
         ChannelRow::Group(id) => {
             let Some(group) = app.channel_group(id) else {
                 return ListRow::Blank;
