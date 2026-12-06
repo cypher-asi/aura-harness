@@ -8,12 +8,26 @@
 //! cloud machine starting or reconnecting, with its step) or from the
 //! session's startup, never a progress system of its own.
 //!
+//! The wait is timed on the frame clock ([`App::frame_now`]), from the
+//! first frame drawn after the chat asked for its history: that frame
+//! never says it is loading, and frames drawn at one time all say the
+//! same, however long the machine took between them.
+//!
 //! [`LOADING_DELAY`]: super::run_log::LOADING_DELAY
 
 use super::run_log::LOADING_DELAY;
 use super::App;
 use crate::events::AgentSummary;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// How far the chat on screen is in its wait for its history.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ChatWait {
+    /// Asked for, and no frame has drawn the wait yet
+    Asked,
+    /// Drawn waiting since a frame at this time, on the frame clock
+    Since(Instant),
+}
 
 /// How long a chat waits for its history before it says plainly what it
 /// waits for, and for how long.
@@ -41,14 +55,25 @@ pub(crate) enum ChatWaiting {
 }
 
 impl App {
-    /// How long the chat on screen has waited for its history, while it
-    /// does: no time at all while waits are held
+    /// How long the chat on screen has waited for its history as of the
+    /// frame being drawn, or the last one, while it does: no time at all
+    /// before a frame drew the wait, nor while waits are held
     /// ([`Self::hold_loading_waits`]).
     #[must_use]
     pub(crate) fn chat_loading_elapsed(&self) -> Option<Duration> {
         let held = self.switching.waits_held;
-        (self.switching.chat_loading_since)
-            .map(|at| if held { Duration::ZERO } else { at.elapsed() })
+        self.switching.chat_wait.map(|wait| match wait {
+            ChatWait::Since(at) if !held => self.frame_now().saturating_duration_since(at),
+            _ => Duration::ZERO,
+        })
+    }
+
+    /// Start a frame: a wait for the chat's history no frame has drawn
+    /// yet starts at this frame's time.
+    pub(crate) fn begin_chat_wait_frame(&mut self) {
+        if self.switching.chat_wait == Some(ChatWait::Asked) {
+            self.switching.chat_wait = Some(ChatWait::Since(self.frame_now()));
+        }
     }
 
     /// Hold the waits for the chat's history and the FILES tab's tree
@@ -123,11 +148,15 @@ impl App {
         })
     }
 
-    /// Start the chat's wait for its history `ago` back, for tests that
-    /// mean to see what a wait that long shows without sleeping.
+    /// Start the chat's wait for its history `ago` before the next
+    /// frame's time ([`Self::next_frame_time`]), for tests that mean to
+    /// see what a wait that long shows without sleeping: exactly that
+    /// long on a held clock ([`Self::hold_frame_time`]).
     #[cfg(test)]
     pub(crate) fn wait_for_chat_since(&mut self, ago: Duration) {
         self.switching.chat_loaded = false;
-        self.switching.chat_loading_since = std::time::Instant::now().checked_sub(ago);
+        let now = self.next_frame_time();
+        let since = now.checked_sub(ago).unwrap_or(now);
+        self.switching.chat_wait = Some(ChatWait::Since(since));
     }
 }

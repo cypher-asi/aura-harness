@@ -172,6 +172,7 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
     app.note_theme(theme);
     // The frame's time first: the notice and the tab bars run on it.
     app.begin_tab_frame();
+    app.begin_chat_wait_frame();
     app.stage_notification();
     app.begin_side_frame();
     app.begin_copy_frame();

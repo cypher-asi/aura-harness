@@ -17,7 +17,9 @@ fn switching() -> App {
     app
 }
 
+/// The frame drawn `ms` into the chat's wait, on a held clock.
 fn waited(app: &mut App, ms: u64) -> String {
+    app.hold_frame_time();
     app.wait_for_chat_since(Duration::from_millis(ms));
     drawn_text(app)
 }
@@ -167,4 +169,20 @@ fn a_held_wait_shows_nothing_however_long_and_its_chat_comes_without_a_fade() {
     load_chat_of(&mut app, "bb", "bb's history");
     assert!(app.chat_fading().is_none(), "shown as it is");
     assert!(drawn_text(&mut app).contains("bb's history"));
+}
+
+#[test]
+fn the_wait_starts_with_the_first_frame_that_draws_it_on_the_frame_clock() {
+    let t0 = std::time::Instant::now();
+    let mut app = switching();
+    // The first frame comes long after the switch, as on a busy machine.
+    app.set_frame_time(Some(t0 + Duration::from_secs(10)));
+    let first = drawn_text(&mut app);
+    assert!(!first.contains(LOADING), "{first}");
+    assert_eq!(drawn_text(&mut app), first, "the same time, the same frame");
+
+    let delay = crate::app::run_log::LOADING_DELAY;
+    app.set_frame_time(Some(t0 + Duration::from_secs(10) + delay));
+    let text = drawn_text(&mut app);
+    assert!(text.contains(LOADING), "{text}");
 }

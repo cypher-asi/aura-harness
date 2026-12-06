@@ -15,9 +15,14 @@ use ratatui::buffer::Buffer;
 /// The screen `setup` makes, drawn 120 columns wide with the plain glyphs
 /// and with hosted icons.
 fn twin(setup: impl Fn(&mut crate::App)) -> (Buffer, Buffer) {
+    // Both on one held clock: the screens differ only in their icons,
+    // however long the machine takes between drawing them.
     let mut plain = crate::App::new();
+    plain.hold_frame_time();
     setup(&mut plain);
     let mut hosted = crate::App::new();
+    hosted.set_frame_time(Some(plain.frame_now()));
+    hosted.hold_frame_time();
     hosted.set_host_icons(true);
     setup(&mut hosted);
     (
