@@ -7,6 +7,7 @@
 //! build = "cargo build --workspace"  # "" turns the build check off
 //! test = "cargo test --workspace"    # "" turns the test check off
 //! check_timeout_secs = 3600          # per check
+//! check_silence_secs = 600           # per check: cut off once it prints nothing this long
 //! land = "pull_request"              # or "push"; see [`Landing`]
 //! batch = 1                          # entries tested together; 1 (the default) = one at a time
 //! pipeline = 1                       # batches checked at once, each on its own worker; 1 (the default) = one
@@ -44,6 +45,7 @@
 //! gate it. The target is read where the queue opens ([`QueueConfig::load`]).
 
 use crate::batch::{batch_size, pipeline_depth, DEFAULT_BATCH, DEFAULT_PIPELINE};
+use crate::checks::{CheckLimits, DEFAULT_CHECK_SILENCE};
 use crate::error::QueueError;
 use crate::tree::{leaf_count, DEFAULT_LEAVES};
 use serde::Deserialize;
@@ -70,6 +72,8 @@ pub struct QueueConfig {
     pub test: Option<String>,
     /// How long each check may run
     pub check_timeout: Duration,
+    /// How long each check may print nothing before it is cut off
+    pub check_silence: Duration,
     /// How long each git command may run
     pub git_timeout: Duration,
     /// How an entry lands on the target
@@ -108,6 +112,7 @@ impl QueueConfig {
             build: None,
             test: None,
             check_timeout: DEFAULT_CHECK_TIMEOUT,
+            check_silence: DEFAULT_CHECK_SILENCE,
             git_timeout: GIT_TIMEOUT,
             land: Landing::Auto,
             batch: DEFAULT_BATCH,
@@ -154,6 +159,16 @@ impl QueueConfig {
             },
             ..checks
         })
+    }
+
+    /// The limits each check runs within: [`Self::check_timeout`] in all,
+    /// and [`Self::check_silence`] without a line.
+    #[must_use]
+    pub const fn check_limits(&self) -> CheckLimits {
+        CheckLimits {
+            total: self.check_timeout,
+            silence: self.check_silence,
+        }
     }
 
     /// Only where this config merges and how long git may take: the
@@ -229,6 +244,7 @@ struct ConfigFile {
     build: Option<String>,
     test: Option<String>,
     check_timeout_secs: Option<u64>,
+    check_silence_secs: Option<u64>,
     land: Option<Landing>,
     batch: Option<usize>,
     pipeline: Option<usize>,
@@ -253,6 +269,7 @@ const KNOWN_KEYS: &[&str] = &[
     "build",
     "test",
     "check_timeout_secs",
+    "check_silence_secs",
     "land",
     "batch",
     "pipeline",
@@ -325,6 +342,10 @@ impl ConfigFile {
             check_timeout: self
                 .check_timeout_secs
                 .map_or(DEFAULT_CHECK_TIMEOUT, Duration::from_secs),
+            check_silence: self
+                .check_silence_secs
+                .filter(|secs| *secs > 0)
+                .map_or(DEFAULT_CHECK_SILENCE, Duration::from_secs),
             git_timeout: GIT_TIMEOUT,
             land: self.land.unwrap_or_default(),
             batch: batch_size(self.batch),

@@ -50,17 +50,18 @@
 //!   ●  Add the login form  → coder
 //! ●  Add the logout button
 //! ▸  Billing                  0/4     a plan, folded as it starts
-//! ▾  No Plan
+//! ▾  No Plan                          opened
 //! ●  Find the uses  → explorer        a request's items
 //!   ●  Find the uses  → explorer
 //! ☐  Rename the crate
 //! ●  Fix the typo  → coder            a task doing no item
 //! YESTERDAY
 //! ▸  Parser cleanup           ✓ 5/5   a plan done that day
+//! ▸  No Plan                          folded as it starts
 //! ```
 //!
-//! Every plan starts folded, those that arrive later too, so a day lists
-//! its plans by name; days and No Plan groups start open. Rounds, todos
+//! Every plan and No Plan group starts folded, those that arrive later
+//! too, so a day lists its groups by name; days start open. Rounds, todos
 //! and items not done yet and tasks still being worked on start open, the
 //! rest folded. Only rows with something under them fold. Folds the user
 //! makes stick across updates, for as long as the app runs.
