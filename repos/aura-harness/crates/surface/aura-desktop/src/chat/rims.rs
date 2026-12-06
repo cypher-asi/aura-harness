@@ -10,9 +10,10 @@
 //! border row a theme without borders leaves blank. A row holding
 //! anything else (the `↓ 3 lines below` label, a menu) keeps the chat
 //! out of the cells from its first such cell to its last. A list docked
-//! under the chat keeps off a labelled row too: it starts under the row
-//! rather than on its stroke (`paint::bands::pitch`), so the label sits
-//! clear of both the chat and the list's header.
+//! under the chat keeps off the chat's bottom line, label or not: it
+//! starts under the row rather than on its stroke (`paint::bands::pitch`),
+//! so the label sits clear of both the chat and the list's header, and
+//! showing or hiding it moves neither.
 
 use super::pixels::pixels_of;
 use crate::geom::{Point, Rectangle};
