@@ -1,5 +1,5 @@
 //! The agents panel in the window: its bar keeps CHANNELS, PROJECTS,
-//! AGENTS and WORKFLOWS as labelled tabs followed by ARCHIVE's,
+//! AGENTS and FLOWS as labelled tabs followed by ARCHIVE's,
 //! INTEGRATIONS' and BENCH's icon boxes, and under it each tab paints
 //! its own list alone, with no other tab's heading.
 
@@ -18,7 +18,7 @@ fn own_content(tab: AgentsTab) -> &'static str {
         AgentsTab::Bench => "Search benchmarks",
         AgentsTab::Archive => "Search archive",
         AgentsTab::Integrations => "Search integrations",
-        AgentsTab::Workflows => "Search workflows",
+        AgentsTab::Workflows => "Search flows",
     }
 }
 
