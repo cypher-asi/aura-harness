@@ -150,7 +150,8 @@ pub(super) fn highlight_caption(buffer: &mut Buffer, area: Rect, theme: &Theme) 
         ..area
     }
     .intersection(buffer.area);
-    buffer.set_style(
+    cell_lines::ground(
+        buffer,
         caption,
         Style::default()
             .fg(theme.colors.primary)
@@ -258,7 +259,7 @@ fn light_hovered_remove(
         let style = Style::default()
             .fg(theme.colors.error)
             .bg(theme.colors.surface_hover);
-        buffer.set_style(area.intersection(buffer.area), style);
+        cell_lines::ground(buffer, *area, style);
     }
 }
 

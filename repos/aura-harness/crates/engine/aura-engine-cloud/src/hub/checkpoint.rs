@@ -31,7 +31,7 @@ use super::CloudHub;
 use crate::machine_env::WORKSPACE_DIR;
 
 /// The installed aura on a machine.
-const AURA: &str = "/usr/local/bin/aura";
+pub(super) const AURA: &str = "/usr/local/bin/aura";
 /// Longest a checkpoint before a machine sleeps may take.
 const BEFORE_SLEEP: Duration = Duration::from_secs(180);
 
@@ -108,7 +108,7 @@ impl CloudHub {
     }
 
     /// Run `command` in `machine`'s workspace and read its report.
-    async fn run_in_workspace(
+    pub(super) async fn run_in_workspace(
         &self,
         machine: &str,
         command: &str,

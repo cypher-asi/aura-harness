@@ -1,7 +1,7 @@
-//! Profile and Settings on screen: the left panel lists the app's areas,
-//! the main panel shows the picked area's page, from the top of the chat
-//! column down to the footer. Neither has the chat's input, plan bar or
-//! queue, nor the right column.
+//! Profile, Dev and Settings on screen: the left panel lists the app's
+//! areas, the main panel shows the picked area's page, from the top of
+//! the chat column down to the footer. None has the chat's input, plan
+//! bar or queue, nor the right column.
 //!
 //! ```text
 //! ┌──────────────┐ ┌──────────────────────────────────────┐
@@ -11,7 +11,7 @@
 //! │▓  Notificati▓│ │ ●  Terminal bell  on                 │
 //! │   Keyboard   │ │▓   Alert after  10 s                ▓│
 //! └──────────────┘ └──────────────────────────────────────┘
-//!   ⌂    ☺    ⚙▓    qwen3:4b · auto        ● Ready
+//!   ⌂    ☺    λ    ⚙▓    qwen3:4b · auto        ● Ready
 //! ```
 //!
 //! The dock's icons sit in the footer lane under the left panel
@@ -22,11 +22,13 @@
 //! each page heading a `ListHeading`, built into a [`ListView`] and drawn
 //! through the panel [`Body`] at the list pitch ([`App::list_rows`]), so
 //! their rows are as tall, as padded and as lit as every other list's.
-//! The page's rows are built in [`page`]. Profile's Billing page is a
-//! zui component instead, drawn by [`billing`].
+//! The page's rows are built in [`page`]. Dev's Features page is the
+//! release feed instead, a zui component drawn by [`features`], and
+//! Profile's Billing page is one drawn by [`billing`].
 
 mod billing;
 pub(super) mod dock;
+mod features;
 mod page;
 
 use super::chrome::{render_body_block, Body, ScrollView};
@@ -37,7 +39,7 @@ use crate::app::follow_selection;
 use crate::app::shell::{ScreenFocus, ShellHover};
 use crate::components::{CellState, StatusIcon};
 use crate::view::{ListItem, ListRow, ListView};
-use crate::{App, Pane, Theme};
+use crate::{App, Pane, ShellApp, Theme};
 use ratatui::{layout::Rect, Frame};
 
 /// Draw Profile or Settings in the left column `swarm` and the chat
@@ -186,6 +188,10 @@ fn render_page_panel(
     let Some(panel) = titled_panel(frame, (Pane::Chat, area), title, app, theme) else {
         return (area, Vec::new());
     };
+    if app.shell_app() == ShellApp::Dev {
+        let spots = features::draw(frame, panel.1, app, theme);
+        return (panel.1, spots);
+    }
     if app.is_billing_page() {
         billing::draw(frame, panel.1, app, theme);
         return (panel.1, Vec::new());

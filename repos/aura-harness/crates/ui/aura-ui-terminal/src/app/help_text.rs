@@ -3,11 +3,11 @@
 
 /// Switching between the dock's apps.
 pub(crate) const APP_KEYS: [(&str, &str); 5] = [
-    ("Alt+Shift+H / P / S", "Home, Profile, Settings"),
-    ("/home /profile", "Home, Profile"),
+    ("Alt+Shift+H / P / D / S", "Home, Profile, Dev, Settings"),
+    ("/home /profile /dev", "Home, Profile, Dev"),
     ("/settings [area]", "Settings, on an area"),
     ("Click the dock", "The app, bottom left"),
-    ("Esc", "Profile or Settings: back"),
+    ("Esc", "Profile, Dev or Settings: back"),
 ];
 
 /// The commands.

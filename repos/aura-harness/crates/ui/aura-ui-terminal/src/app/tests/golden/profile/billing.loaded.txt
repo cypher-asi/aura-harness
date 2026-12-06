@@ -45,7 +45,7 @@
  │                          │ │                                                                                       │ 
  │                          │ │                                                                                       │ 
  └──────────────────────────┘ └───────────────────────────────────────────────────────────────────────────────────────┘ 
-   ⌂    ☺    ⚙                 qwen3:4b · auto · LO                                                  ● Ready  💻  local  
+   ⌂    ☺    λ    ⚙            qwen3:4b · auto · LO                                                  ● Ready  💻  local  
 --
 0 2..6 White Reset NONE Reset
 0 6..10 Rgb(128, 128, 128) Reset NONE Reset
@@ -283,6 +283,7 @@
 47 3..5 Rgb(128, 128, 128) Reset NONE Reset
 47 8..10 Rgb(1, 244, 203) Reset NONE Reset
 47 13..15 Rgb(128, 128, 128) Reset NONE Reset
+47 18..20 Rgb(128, 128, 128) Reset NONE Reset
 47 31..39 Rgb(128, 128, 128) Reset NONE Reset
 47 39..42 Rgb(90, 90, 90) Reset NONE Reset
 47 42..46 Rgb(128, 128, 128) Reset NONE Reset

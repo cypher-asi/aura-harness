@@ -1,0 +1,233 @@
+# z-billing HTTP API
+
+The API of `z-billing-service`. All bodies are JSON. Amounts are integer
+cents, and 1 Z credit = 1 cent = $0.01. Timestamps are RFC 3339 strings.
+
+Base URL: `Z_BILLING_URL` in the gateway's settings (Render serves it on port
+10000).
+
+## Authentication
+
+| Kind | How | Used by |
+|---|---|---|
+| User | `Authorization: Bearer <JWT>`. An RS256 token checked against `AUTH_BASE_URL/.well-known/jwks.json` with audience `AUTH_AUDIENCE`, or a zOS self-signed HS256 token (header `kid` = the zOS self-signed kid, secret `AUTH_COOKIE_SECRET`). The user ID is the `id` claim, else `sub`, and must be a UUID. | the Profile app, zOS |
+| Service | `X-API-Key: <SERVICE_API_KEY>`, plus optional `X-Service-Name` (logged and stored as the usage source). | aura-gateway (`Z_BILLING_API_KEY`) |
+| Admin | `X-Admin-Key: <ADMIN_API_KEY>`, plus optional `X-Admin-Id` for the audit log. | operators |
+| Webhook | A signature header, checked against the raw body (below). | Stripe, Lago |
+
+A missing or wrong credential gives 401. Keys are compared in constant
+time, and a key that isn't configured lets nobody in. No test bypass
+exists: `Bearer test-token:<id>` is just an invalid token.
+
+## Errors
+
+Every error has this body:
+
+```json
+{ "error": { "code": "insufficient_credits", "message": "…", "details": { "balance": 10, "required": 25 } } }
+```
+
+`details` is only present for `insufficient_credits`.
+
+| Status | `code` | When |
+|---|---|---|
+| 400 | `bad_request` | Invalid input: a bad UUID, an amount out of range, an empty `event_id`, a bad webhook signature. |
+| 401 | `unauthorized` | Missing or invalid credentials. |
+| 402 | `insufficient_credits` | The balance is below a usage event's cost. Nothing is debited. |
+| 404 | `not_found` | No billing account, or nothing to act on. |
+| 409 | `conflict` | The account already exists, or an account with history can't be deleted. |
+| 409 | `duplicate_event` | A usage `event_id` that was already processed. |
+| 400, 415, 422 | (axum's plain-text rejection) | The body isn't JSON, isn't sent as `application/json`, or doesn't have the fields the route expects. |
+| 500 | `internal_error` | Store or configuration failure. The message is generic and the detail is logged. |
+| 502 | `external_service_error` | Stripe failed, or isn't configured for a payment route. |
+
+## Health and pages
+
+| Route | Auth | Response |
+|---|---|---|
+| `GET /health` | none | `{"status":"ok","service":"z-billing","version":"0.1.0"}` |
+| `GET /checkout/success`, `GET /checkout/cancelled` | none | Static HTML pages Stripe Checkout returns to. |
+
+## Accounts (user)
+
+`Account` is this object:
+
+```json
+{
+  "user_id": "uuid",
+  "balance_cents": 1234,
+  "balance_formatted": "$12.34",
+  "lifetime_purchased_cents": 2000,
+  "lifetime_granted_cents": 7550,
+  "lifetime_used_cents": 8316,
+  "plan": "mortal | pro | crusader | sage",
+  "auto_refill_enabled": false,
+  "created_at": "2026-12-06T08:00:00+00:00"
+}
+```
+
+| Route | Body | Response |
+|---|---|---|
+| `POST /v1/accounts` | `{"email": "optional"}` | `Account`. It also creates Stripe and Lago customers when those are configured; a failure there is logged, not returned. 409 if the account exists. |
+| `GET /v1/accounts/me` | | `Account`. The account is created with a zero balance if missing. |
+| `DELETE /v1/accounts/me` | | `{"deleted": true}`. 404 if there is no account, and 409 `conflict` if it has transactions, which are kept for the audit trail. |
+
+## Credits (user)
+
+| Route | Body or query | Response |
+|---|---|---|
+| `GET /v1/credits/balance` | | `{"balance_cents", "balance_formatted", "plan"}`. Runs the lazy monthly and daily grants first. 404 without an account. |
+| `GET /v1/credits/transactions` | `?limit=50&offset=0` (limit at most 100) | `{"transactions": [Transaction], "has_more": bool}`, newest first. |
+| `POST /v1/credits/purchase` | `{"amount_usd": 10.0}` ($5 to $1000) | `{"checkout_url", "session_id"}`: a Stripe Checkout session. The credits arrive with the `checkout.session.completed` webhook. |
+| `POST /v1/credits/auto-refill` | `{"enabled": true, "trigger_below_cents": 500, "refill_amount_cents": 2500}` | `{"auto_refill": {"enabled", "trigger_below_cents", "refill_amount_cents"}}`. The trigger must be at least 100. The amount must be 500 to 100000. Omitted values default to 500 and 2500. |
+| `GET /v1/payments` | `?limit=10` (at most 100) | `{"payments": [{"id", "amount_cents", "amount_formatted", "currency", "status", "description", "created_at"}], "has_more"}` from Stripe. 404 without a Stripe customer. |
+
+`Transaction`:
+
+```json
+{ "id": "ULID", "amount_cents": -25, "transaction_type": "usage", "balance_after_cents": 975,
+  "description": "LLM usage: …", "created_at": "…" }
+```
+
+`transaction_type` is one of `purchase`, `usage`, `subscriptiongrant`,
+`refund`, `bonus`, `autorefill`, `signupgrant`, `dailygrant`,
+`referralbonus` or `monthlyallowance`. These names are lower case with no
+separators, as the API has always sent them.
+
+### Grants
+
+The guards below are checked under the account's row lock, so concurrent
+requests can't grant twice.
+
+- **Signup**: once per account, `SIGNUP_GRANT_CREDITS` (5000).
+- **Daily**: once per UTC day, after the signup grant, by plan:
+  `DAILY_GRANT_MORTAL` (50), `_PRO` (100), `_CRUSADER` (200) or `_SAGE` (400).
+  It is granted on the first balance check or balance read of the day, and
+  unused daily credits don't carry over.
+- **Monthly allowance**: after the signup grant, when the last one was 30 or
+  more days ago, and only if the open billing period hasn't had one. The
+  amounts are Mortal 2500, Pro 5000, Crusader 12000 and Sage 40000. A paid
+  renewal (`invoice.paid`) grants it directly.
+- **Referral**: once per invitee, `REFERRAL_GRANT_CREDITS` (5000) to both
+  sides. It is paid when the referred user first subscribes, or through
+  `/v1/credits/referral-grant`.
+
+## Credits (service and admin)
+
+| Route | Auth | Body | Response |
+|---|---|---|---|
+| `POST /v1/credits/signup-grant` | service | `{"user_id", "is_zero_pro": false, "referred_by": "uuid or null"}` | `{"granted": true, "amount_cents", "balance_cents"}` or `{"granted": false, "reason": "already_granted", "balance_cents"}` |
+| `POST /v1/credits/daily-grant` | service | `{"user_id"}` | `{"granted": true, "amount_cents", "balance_cents"}` or `{"granted": false, "reason": "already_granted_today", "balance_cents"}`. 404 without an account. |
+| `POST /v1/credits/referral-grant` | service | `{"inviter_user_id", "invitee_user_id"}` | `{"granted": true, "invitee_amount_cents", "inviter_amount_cents", "invitee_balance_cents", "inviter_balance_cents"}` or `{"granted": false, "reason": "already_granted"}`. 400 if the two are the same user. |
+| `POST /v1/credits/add` | admin | `{"user_id", "amount_cents": 500, "reason": "…"}` | `{"balance_cents", "transaction_id"}`. The amount must be positive. 404 without an account. |
+
+## Usage (service)
+
+These are the gateway's routes. `metric` is one of:
+
+```json
+{ "type": "llm_tokens", "provider": "anthropic", "model": "claude-sonnet-4-6", "input_tokens": 1000, "output_tokens": 200 }
+{ "type": "compute", "cpu_hours": 1.5, "memory_gb_hours": 3.0 }
+{ "type": "api_calls", "endpoint": "/v1/x", "count": 2000 }
+```
+
+| Route | Body | Response |
+|---|---|---|
+| `POST /v1/usage/check` | `{"user_id", "required_cents": 0, "provider"?, "model"?, "zero_pro_user"?}` | `{"sufficient", "balance_cents", "required_cents"}`. Creates the account if missing and runs the lazy grants. With `required_cents <= 0` and a provider and model, the requirement is that model's minimum reserve. |
+| `POST /v1/usage` | `{"event_id", "user_id", "agent_id"?, "metric", "cost_cents"?, "zero_pro_user"?, "metadata"?}` | `{"success": true, "balance_cents", "cost_cents", "transaction_id"}`. Debits `cost_cents` when given, else z-billing's own price for the metric. Creates the account if missing. |
+| `POST /v1/usage/batch` | `{"events": [usage body, …]}` | `{"results": [{"event_id", "success", "error"?, "cost_cents"?}], "processed", "failed"}`. Each event stands alone. Unlike the single route, an account must exist. |
+| `POST /v1/usage/quote` | `{"metric", "zero_pro_user"?}` | `{"cost_cents", "currency": "USD_CENTS"}`. Nothing is written. |
+
+Usage rules:
+
+- `event_id` is the idempotency key, 1 to 256 bytes. A repeat gives 409
+  `duplicate_event`, including one sent concurrently with the first.
+- `cost_cents` must not be negative.
+- With too few credits the request gets 402, and nothing is written, so the
+  same `event_id` can be retried later.
+- `zero_pro_user` is also read from `metadata` (`zero_pro_user`,
+  `zeroProUser`, `is_zero_pro` or `isZeroPro`).
+
+## Subscriptions (user)
+
+| Route | Body | Response |
+|---|---|---|
+| `POST /v1/subscriptions/checkout` | `{"plan": "pro" \| "crusader" \| "sage"}` | `{"url"}`: a Stripe Checkout session for the plan. 400 if the user already has a subscription; use the portal to change plans. |
+| `POST /v1/subscriptions/portal` | | `{"url"}`: the Stripe Customer Portal. 400 without a Stripe customer. |
+| `GET /v1/subscriptions/me` | | `{"plan", "is_subscribed", "monthly_credits", "monthly_price_cents", "status"?, "current_period_start"?, "current_period_end"?}`. `status` (`active`, `cancelled` until the period ends, `past_due`) and the period are there only with a subscription; `monthly_price_cents` is 0 on the free plan. 404 without an account. |
+
+zOS-compatible routes (camelCase, as the zOS billing module expects):
+
+| Route | Body | Response |
+|---|---|---|
+| `POST /api/subscriptions/zero-pro` | `{"billingDetails": {"email"?, "name"?, "address"?}, "paymentMethodId"}` | `{"subscriptionId", "clientSecret", "status"}` |
+| `GET /api/subscriptions/status` | | `{"subscription": null \| {"status": "active" \| "cancelled" \| "past_due", "type": "ZERO", "stripeSubscriptionId", "currentPeriodEnd"}}` |
+| `POST /api/subscriptions/cancel` | | `{"cancelled": true}`: the subscription cancels at the end of its period. |
+
+## Balance WebSocket
+
+`GET /ws/balance?token=<JWT>` upgrades to a WebSocket. A browser can't set
+headers on a WebSocket upgrade, so the token goes in the query. The socket
+receives the user's own balance changes:
+
+```json
+{ "type": "balance.updated", "userId": "uuid", "balanceCents": 975, "balanceFormatted": "$9.75" }
+```
+
+A ping is sent every 30 s.
+
+## Webhooks
+
+Both routes return `{"received": true}`. A delivery that was already
+handled, or is being handled right now, is acknowledged without being
+handled again. A handler that fails returns its error and releases the
+event, so the sender's retry is handled. A claim left by a crashed handler
+can be taken again after 10 minutes.
+
+| Route | Signature | Events handled |
+|---|---|---|
+| `POST /webhooks/stripe` | `Stripe-Signature: t=…,v1=…`: an HMAC-SHA256 of `"{t}.{body}"` under `STRIPE_WEBHOOK_SECRET`. A timestamp more than 300 s old is a replay and gets 400. | `checkout.session.completed` (credit purchase, or linking a subscription's customer), `customer.subscription.created` / `.updated` / `.deleted`, `invoice.paid` (monthly credits), `invoice.payment_failed`, `payment_intent.succeeded` (logged) |
+| `POST /webhooks/lago` | `X-Lago-Signature`: an HMAC-SHA256 of the body under `LAGO_WEBHOOK_SECRET`, in base64 (Lago's format) or hex | `subscription.started` (credits), `subscription.terminated`, `invoice.created`, `subscription.usage_threshold_reached` (logged) |
+
+Without the webhook secret configured, a route answers 500 and handles
+nothing.
+
+## Changes in this review
+
+These went in with the review of December 2026. The routes and the JSON
+shapes the gateway and the Profile app read are unchanged.
+
+Behaviour changes, each a bug fix:
+
+- **Credits can't be lost or doubled under concurrency.** Before, a grant
+  wrote the whole account back after crediting it, overwriting any usage
+  debit in between, so that usage was free. Grants now credit once under
+  the row lock, and saving an account never changes its balance.
+- **Concurrent duplicates.** A usage event sent twice at once gives 409
+  `duplicate_event` for the second, where it used to be a 500. A webhook
+  delivered twice at once credits once.
+- **Deleting an account with transactions** gives 409 `conflict` instead of
+  a 500.
+- **Stripe webhooks** older than 5 minutes get 400, as replays.
+- **Lago webhooks** accept base64 signatures (what Lago sends) as well as
+  hex. A Lago event without a `lago_id` is deduplicated by a hash of its
+  body; before, the second such event of each type was dropped as a
+  duplicate.
+- **`lifetime_granted_cents`** now counts grants (signup, daily, monthly,
+  referral, bonus). Before, every credit went to
+  `lifetime_purchased_cents`, which now counts only purchases and
+  auto-refills. Counts stored before this change keep their old values.
+- **A paid checkout for a user without an account** creates the account and
+  credits it, where it used to fail with 404 and be retried by Stripe.
+- **`POST /v1/credits/purchase`** refuses a non-numeric `amount_usd`. It
+  rounds to whole cents before checking the $5 to $1000 range.
+- **`POST /v1/credits/auto-refill`** refuses a refill amount above $1000,
+  the same ceiling as a purchase.
+- **`POST /v1/usage` and `/batch`** refuse an empty `event_id`, or one over
+  256 bytes, with 400.
+- **Auto-refill** charges the card at most once at a time per user, and
+  checks the balance again before it charges.
+- **`Bearer test-token:<id>`** never authenticates. The bypass was only
+  compiled into test builds before.
+- **Balance WebSocket** messages now always carry `balanceFormatted`. A
+  message that isn't about the user is never forwarded.

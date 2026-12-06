@@ -3,7 +3,7 @@
 //! event is theirs: a click picks an area or works a row, and the wheel
 //! picks the area or row above or below.
 
-use super::{App, ScreenFocus, ShellHover, Step};
+use super::{App, ScreenFocus, ShellApp, ShellHover, Step};
 use crate::app::contains;
 use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
 
@@ -86,6 +86,9 @@ impl App {
                     screen.focus = ScreenFocus::List;
                 }
             }
+            Some(ShellHover::Row(index)) if self.shell.app == ShellApp::Dev => {
+                self.pick_feed_entry(index);
+            }
             Some(ShellHover::Row(index)) => self.work_shell_row(index, Step::Next),
             Some(ShellHover::Dock(app)) => self.switch_shell_app(app),
             None => {}
@@ -93,7 +96,8 @@ impl App {
     }
 
     /// The wheel over the left panel's column picks the next or previous
-    /// area; over Billing's page it scrolls the page.
+    /// area; over Dev's feed it moves the pick, and over Billing's page
+    /// it scrolls the page.
     fn wheel_shell(&mut self, column: u16, down: bool) {
         let over_list = self
             .shell
@@ -102,7 +106,9 @@ impl App {
             .first()
             .is_some_and(|&(rect, _)| column >= rect.x && column < rect.right());
         if !over_list {
-            if self.is_billing_page() {
+            if self.shell.app == ShellApp::Dev {
+                self.wheel_feed(down);
+            } else if self.is_billing_page() {
                 self.scroll_billing(if down { 3 } else { -3 });
             }
             return;

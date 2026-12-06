@@ -73,6 +73,7 @@ pub mod fleet;
 pub mod github;
 pub mod glibc;
 pub mod host;
+mod host_secret;
 pub mod hub;
 pub mod machine_env;
 pub mod machine_up;

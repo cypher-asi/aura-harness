@@ -9,6 +9,7 @@
 
 use super::prose::ColumnMap;
 use crate::app::{HoverTarget, LinkHit};
+use crate::zui_look::cell_lines;
 use ratatui::{
     buffer::Buffer,
     layout::Rect,
@@ -69,7 +70,7 @@ pub(super) fn underline_hovered(
         }
         .intersection(padded);
         let underlined = Style::default().add_modifier(Modifier::UNDERLINED);
-        buffer.set_style(cells.intersection(buffer.area), underlined);
+        cell_lines::ground(buffer, cells, underlined);
     }
 }
 

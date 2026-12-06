@@ -1,6 +1,6 @@
-//! Keys of the shell: Alt+Shift+H, P and S bring an app to the front
-//! wherever the keys are, and while Profile or Settings is in front every
-//! key is theirs.
+//! Keys of the shell: Alt+Shift+H, P, D and S bring an app to the front
+//! wherever the keys are, and while Profile, Dev or Settings is in front
+//! every key is theirs. Dev's feed has keys of its own (`app::dev`).
 //!
 //! - In the list of areas: Up and Down (or `k` and `j`) pick an area,
 //!   Enter, Right or Tab move into its page, Esc or `q` go back to Home.
@@ -37,20 +37,23 @@ fn app_shortcut(key: KeyEvent) -> Option<ShellApp> {
 
 impl App {
     /// Handle `key` when it is the shell's: an app shortcut, or any key
-    /// while Profile or Settings is in front. Returns whether it was.
+    /// while Profile, Dev or Settings is in front. Returns whether it was.
     pub(in crate::app) fn shell_key(&mut self, key: KeyEvent) -> bool {
         if let Some(app) = app_shortcut(key) {
             self.switch_shell_app(app);
             return true;
         }
-        let Some(&screen) = self.shell_screen() else {
+        let Some(focus) = self.shell_screen().map(|screen| screen.focus) else {
             return false;
         };
-        if self.is_billing_page() && self.billing_key(key, screen.focus) {
+        if self.is_billing_page() && self.billing_key(key, focus) {
             return true;
         }
-        match screen.focus {
+        let dev = self.shell.app == ShellApp::Dev;
+        match focus {
+            ScreenFocus::List if dev && self.dev_list_key(key) => {}
             ScreenFocus::List => self.shell_list_key(key),
+            ScreenFocus::Page if dev => self.dev_page_key(key),
             ScreenFocus::Page => self.shell_page_key(key),
         }
         true

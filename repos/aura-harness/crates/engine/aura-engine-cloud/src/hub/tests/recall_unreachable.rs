@@ -182,7 +182,12 @@ async fn a_confirmed_move_destroys_the_machine_and_keeps_the_record() {
         .is_err());
 
     let outcome = hub
-        .recall_anyway(agent, "moved anyway", &BootReporter::none())
+        .recall_anyway(
+            agent,
+            "moved anyway",
+            MachineEnd::Destroy,
+            &BootReporter::none(),
+        )
         .await
         .expect("moved");
     assert!(
@@ -205,9 +210,14 @@ async fn a_confirmed_move_destroys_the_machine_and_keeps_the_record() {
 #[tokio::test]
 async fn a_destroyed_machine_leaves_the_same_agent_free_to_go_to_the_cloud_again() {
     let (hub, fake, dir, agent, _loopback, _sealed) = behind_a_broken_proxy(false).await;
-    hub.recall_anyway(agent, "destroyed", &BootReporter::none())
-        .await
-        .expect("destroyed");
+    hub.recall_anyway(
+        agent,
+        "destroyed",
+        MachineEnd::Destroy,
+        &BootReporter::none(),
+    )
+    .await
+    .expect("destroyed");
     assert!(
         fake.machine_names().is_empty(),
         "{:?}",

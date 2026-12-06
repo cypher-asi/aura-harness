@@ -19,11 +19,15 @@ fn is_sonnet_5_model(model: &str) -> bool {
     )
 }
 
+/// Claude Sonnet 5's price ($2 in, $10 out per 1M tokens).
+pub(crate) const SONNET_5_PRICING: LlmPricing = LlmPricing {
+    input_credits_per_million: 200,
+    output_credits_per_million: 1000,
+};
+
+/// Claude Sonnet 5's price on `date`; it hasn't changed with the date yet.
 pub(crate) fn sonnet_5_pricing_on(_date: chrono::NaiveDate) -> LlmPricing {
-    LlmPricing {
-        input_credits_per_million: 200,
-        output_credits_per_million: 1000,
-    }
+    SONNET_5_PRICING
 }
 
 /// Pricing configuration for all billable resources.

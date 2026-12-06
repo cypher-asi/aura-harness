@@ -232,16 +232,27 @@ async fn refuse_attach(
     next: axum::middleware::Next,
 ) -> axum::response::Response {
     let attaches = request.uri().path().starts_with("/stream/");
-    let refused = attaches
-        && refusing
-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
-                left.checked_sub(1)
-            })
-            .is_ok();
+    let refused = attaches && take_one(refusing);
     if refused {
         return axum::http::StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     next.run(request).await
+}
+
+/// Take one from `count` unless it is zero; whether it took one.
+/// (`fetch_update` is deprecated on new toolchains, and its successor
+/// is newer than the MSRV.)
+fn take_one(count: &AtomicUsize) -> bool {
+    let mut left = count.load(Ordering::SeqCst);
+    loop {
+        let Some(next) = left.checked_sub(1) else {
+            return false;
+        };
+        match count.compare_exchange(left, next, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => return true,
+            Err(now) => left = now,
+        }
+    }
 }
 
 /// `request` without the query asking for the replay marker, as a node

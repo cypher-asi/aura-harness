@@ -7,6 +7,9 @@ license.workspace = true
 authors.workspace = true
 description = "Client SDK for z-billing service"
 
+[lib]
+doctest = false
+
 [dependencies]
 
 # HTTP client

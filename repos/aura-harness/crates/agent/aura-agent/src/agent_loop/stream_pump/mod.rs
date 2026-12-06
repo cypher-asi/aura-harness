@@ -190,6 +190,11 @@ pub(super) enum StreamPumpOutcome {
     /// loop. No `state.messages` mutation; in-flight tool futures
     /// were dropped (cancellation safety, Rule 6.3).
     Cancelled,
+    /// Urgent input (a message of the user) stopped the model call
+    /// before it finished a text block or a tool call, so there is
+    /// nothing to keep. No `state.messages` mutation; the turn goes on
+    /// and reads the input next ([`urgent_input`]).
+    Interrupted,
     /// Pump aborted on a typed error (stream timeout, transport
     /// closed, etc.). Carries the [`AgentError`] so the caller can
     /// fold it into the loop result without re-wrapping.
@@ -206,7 +211,7 @@ pub(super) enum StreamPumpOutcome {
     /// internal outcome to drive the per-tool-call retry loop.
     AbortedWithPartial {
         reason: String,
-        partial_tool_use: Option<PartialToolUse>,
+        partial_tool_use: Option<Box<PartialToolUse>>,
         text_bytes: usize,
         thinking_bytes: usize,
     },
@@ -215,9 +220,10 @@ pub(super) enum StreamPumpOutcome {
     /// at most [`attempts::MAX_STALL_RETRIES`] times, before surfacing
     /// `error` ([`AgentError::StreamTimeout`]).
     Stalled {
-        error: AgentError,
+        /// Boxed to keep the outcome small (`clippy::result_large_err`).
+        error: Box<AgentError>,
         /// The tool input being written when the stream went quiet.
-        partial_tool_use: Option<PartialToolUse>,
+        partial_tool_use: Option<Box<PartialToolUse>>,
         text_bytes: usize,
         thinking_bytes: usize,
     },
@@ -260,6 +266,7 @@ pub(super) async fn run_stream_pump(
             Opened::Stream(stream) => stream,
             Opened::Retry => continue,
             Opened::Cancelled => return StreamPumpOutcome::Cancelled,
+            Opened::Interrupted => return driver::stopped_before_output(ctx),
             Opened::Failed(err) => return StreamPumpOutcome::Error(AgentError::Reason(err)),
         };
         let outcome = drive_stream(ctx, stream, state, &model_name).await;
@@ -270,6 +277,18 @@ pub(super) async fn run_stream_pump(
     }
 
     attempts.exhausted(ctx)
+}
+
+/// Resolves once urgent input waits in `queue`
+/// ([`InputQueue::push_urgent`]); never without a queue. The pump races
+/// it against opening the stream, the retry backoff and every streamed
+/// event, but not against running tools: a tool that ran on has side
+/// effects, and the app cuts a long command short itself.
+pub(super) async fn urgent_input(queue: Option<&InputQueue>) {
+    match queue {
+        Some(queue) => queue.urgent().await,
+        None => std::future::pending().await,
+    }
 }
 
 /// Drop an advisory event onto the inner agent-event channel.
@@ -298,6 +317,7 @@ impl std::fmt::Debug for StreamPumpOutcome {
                 .field("tool_results_len", &tool_results.len())
                 .finish(),
             Self::Cancelled => write!(f, "Cancelled"),
+            Self::Interrupted => write!(f, "Interrupted"),
             Self::Error(e) => write!(f, "Error({e:?})"),
             Self::RetryableTransport { error, .. } => write!(f, "RetryableTransport({error:?})"),
             Self::Stalled { error, .. } => write!(f, "Stalled({error:?})"),

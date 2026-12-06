@@ -49,11 +49,8 @@ async fn handle_ws(mut socket: WebSocket, mut rx: broadcast::Receiver<String>, u
             result = rx.recv() => {
                 match result {
                     Ok(msg) => {
-                        // Only forward messages belonging to this user
-                        if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&msg) {
-                            if parsed.get("userId").and_then(|v| v.as_str()) != Some(&user_id) {
-                                continue;
-                            }
+                        if !is_for_user(&msg, &user_id) {
+                            continue;
                         }
                         if socket.send(Message::Text(msg)).await.is_err() {
                             break;
@@ -77,5 +74,32 @@ async fn handle_ws(mut socket: WebSocket, mut rx: broadcast::Receiver<String>, u
                 }
             }
         }
+    }
+}
+
+/// Whether a broadcast message is about `user_id`. A message that isn't
+/// JSON with a `userId` goes to nobody.
+fn is_for_user(message: &str, user_id: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(message)
+        .ok()
+        .and_then(|v| {
+            v.get("userId")
+                .and_then(|id| id.as_str())
+                .map(|id| id == user_id)
+        })
+        .unwrap_or(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_for_user;
+
+    #[test]
+    fn only_the_users_own_messages_pass() {
+        let message = r#"{"type":"balance.updated","userId":"u1","balanceCents":5}"#;
+        assert!(is_for_user(message, "u1"));
+        assert!(!is_for_user(message, "u2"));
+        assert!(!is_for_user("not json", "u1"));
+        assert!(!is_for_user(r#"{"type":"x"}"#, "u1"));
     }
 }

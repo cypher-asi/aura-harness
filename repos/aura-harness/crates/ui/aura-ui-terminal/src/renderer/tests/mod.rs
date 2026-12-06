@@ -73,6 +73,7 @@ mod context_panel;
 mod copy_buttons;
 mod copy_buttons_hosted;
 mod day_colors;
+mod dev_features;
 mod dock_lane;
 mod drag_scroll;
 mod edge_gaps;

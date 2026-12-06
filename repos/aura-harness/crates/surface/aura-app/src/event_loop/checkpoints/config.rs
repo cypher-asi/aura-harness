@@ -1,6 +1,7 @@
 //! A project's checkpoint settings: the optional committed
 //! `.aura/checkpoints.toml`, else the defaults the requirements name.
 
+use aura_engine_cloud::fleet::MachineEnd;
 use serde::Deserialize;
 use std::path::Path;
 
@@ -21,6 +22,22 @@ pub(crate) struct CheckpointConfig {
     pub(crate) keep_days: u64,
     /// Failed checkpoints in a row before a member's work is at risk (R1.5)
     pub(crate) failures_before_at_risk: u32,
+    /// Which cloud machines destroyed without a copy are kept, hibernated,
+    /// for `keep_days` (R5.1)
+    pub(crate) keep_machines: KeepMachines,
+}
+
+/// Which machines a destroy without a copy keeps for recovery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum KeepMachines {
+    /// Those whose work no confirmed checkpoint covers
+    #[default]
+    Unsaved,
+    /// Every one
+    All,
+    /// None: destroyed, as before
+    None,
 }
 
 impl Default for CheckpointConfig {
@@ -31,6 +48,7 @@ impl Default for CheckpointConfig {
             max_checkpoint_mb: 100,
             keep_days: 7,
             failures_before_at_risk: 3,
+            keep_machines: KeepMachines::Unsaved,
         }
     }
 }
@@ -74,4 +92,20 @@ pub(crate) fn past_window(
     let days = i64::try_from(keep_days.min(MOST_KEEP_DAYS)).unwrap_or(0);
     let keep = chrono::Duration::days(days);
     archived_at.is_none_or(|at| now.signed_duration_since(at) >= keep)
+}
+
+/// What becomes of a member's machine destroyed without a copy, under
+/// `config`, its work `covered` by a confirmed checkpoint or not: kept
+/// for `keep_days` when `keep_machines` says so, else destroyed.
+pub(crate) fn machine_end(config: &CheckpointConfig, covered: bool) -> MachineEnd {
+    let keep = match config.keep_machines {
+        KeepMachines::None => false,
+        KeepMachines::All => true,
+        KeepMachines::Unsaved => !covered,
+    };
+    let days = config.keep_days.min(MOST_KEEP_DAYS);
+    if !keep || days == 0 {
+        return MachineEnd::Destroy;
+    }
+    MachineEnd::Keep(std::time::Duration::from_secs(days * 24 * 3600))
 }

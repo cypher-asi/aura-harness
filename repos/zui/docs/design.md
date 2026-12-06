@@ -555,7 +555,7 @@ channel, project, permanent agent, workflow and vault secret) and the
 channel form's edit open through it (`app/form_modal`), its body painted
 by the cell painter inside the ratatui frame, which batch 8 still swaps.
 
-Batch 8 landed (q1272). Batch 11 closes the migration:
+Batch 8 landed (q1272). Batch 11 closes the migration (q1305):
 
 - **One scrollbar.** `components::scrollbar` (the chrome's thumb
   arithmetic and a heavy thumb over an optional light track, as display
@@ -574,6 +574,10 @@ Batch 8 landed (q1272). Batch 11 closes the migration:
   set, and a fade over drawn cells is `cells::fade`.
 - **The allowlist is empty**, and `docs/design-system.md` is rewritten
   around zui.
+- **A buffer's cells are restyled through zui too.** A lit button, a
+  hovered slot, a link's underline, a selection and a jump's flash lay
+  their look over cells with `cell_lines::ground`, and the `zui_only`
+  scan counts a buffer's `set_style` as painting.
 - **Goldens trimmed by one rule:** each watched test module keeps one
   witnessed screen, its first test's by name (named goldens are kept
   whole). The cell goldens went from about 12 MB in 595 files to
