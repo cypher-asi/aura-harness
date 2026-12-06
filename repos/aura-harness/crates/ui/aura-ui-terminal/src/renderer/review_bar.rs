@@ -15,8 +15,7 @@
 //! are listed; a last row counts the rest. The bar records its buttons'
 //! cells on the [`App`] for the mouse.
 
-use super::chrome::stacked_block;
-use super::input::join_divider;
+use super::chrome::{join_above, stacked_block, Scene};
 use crate::app::ReviewAction;
 use crate::components::list_secondary;
 use crate::events::PlanReviewView;
@@ -25,9 +24,9 @@ use ratatui::{
     layout::Rect,
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Clear, Paragraph},
     Frame,
 };
+use zui::Node;
 
 /// Plans listed at most; the rest are counted.
 const SHOWN: usize = 3;
@@ -86,38 +85,33 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     }
     let block = stacked_block(theme);
     let inner = block.inner(area);
-    frame.render_widget(Clear, area);
-    frame.render_widget(block, area);
-    join_divider(frame, area, theme);
+    let mut scene = Scene::new(area, theme);
+    scene.place(area, Node::column().class("ground"));
+    block.place(&mut scene, area);
     let armed = app.armed_review_cancel().map(str::to_string);
     let mut buttons = Vec::new();
+    let mut lines = Vec::new();
     let mut rows = inner.y..inner.bottom();
     for review in reviews.iter().take(SHOWN) {
-        let Some(y) = rows.next() else { break };
-        draw(frame, inner, y, heading_line(review, theme));
+        let Some(_) = rows.next() else { break };
+        lines.push(heading_line(review, theme));
         let Some(y) = rows.next() else { break };
         let (line, hits) = button_row(review, armed.as_deref(), inner.x + INDENT, theme);
-        draw(frame, inner, y, line);
+        lines.push(line);
         buttons.extend(hits.into_iter().map(|(x, width, action)| {
             let area = Rect::new(x, y, width, 1).intersection(inner);
             (area, review.member.clone(), action)
         }));
     }
-    if let (Some(y), Some(rest)) = (rows.next(), reviews.len().checked_sub(SHOWN)) {
+    if let (Some(_), Some(rest)) = (rows.next(), reviews.len().checked_sub(SHOWN)) {
         let more = format!("{}+{rest} more waiting", " ".repeat(usize::from(INDENT)));
         let style = list_secondary(theme);
-        draw(frame, inner, y, Line::from(Span::styled(more, style)));
+        lines.push(Line::from(Span::styled(more, style)));
     }
+    scene.lines(inner, &lines);
+    scene.draw(frame.buffer_mut());
+    join_above(frame.buffer_mut(), area, theme);
     app.set_review_buttons(buttons);
-}
-
-fn draw(frame: &mut Frame, inner: Rect, y: u16, line: Line<'static>) {
-    let row = Rect {
-        y,
-        height: 1,
-        ..inner
-    };
-    frame.render_widget(Paragraph::new(line), row);
 }
 
 /// The first row: a dot, then [`heading`].

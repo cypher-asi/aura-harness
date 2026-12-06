@@ -5,7 +5,7 @@ mod painter;
 
 pub use painter::paint;
 
-use crate::component::{Cursor, Key};
+use crate::component::{Cursor, Key, Run};
 use crate::geom::{Color, Point, Rect};
 use crate::style::{Border, Shadow, TextAlign, TextStyle};
 
@@ -36,6 +36,16 @@ pub enum Item {
     Text {
         rect: Rect,
         text: String,
+        style: TextStyle,
+        align: TextAlign,
+        color: Color,
+    },
+    /// A line of runs one after another, centred down the rectangle,
+    /// placed across it by `align`; a run without a colour of its own is
+    /// in `color`, the node's (see [`Run`])
+    Runs {
+        rect: Rect,
+        runs: Vec<Run>,
         style: TextStyle,
         align: TextAlign,
         color: Color,
@@ -95,9 +105,11 @@ impl DisplayList {
         self.items
             .iter()
             .filter_map(|item| match item {
-                Item::Text { text, .. } => Some(text.as_str()),
+                Item::Text { text, .. } => Some(vec![text.as_str()]),
+                Item::Runs { runs, .. } => Some(runs.iter().map(|run| run.text.as_str()).collect()),
                 _ => None,
             })
+            .flatten()
             .collect()
     }
 }

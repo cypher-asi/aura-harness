@@ -9,12 +9,13 @@
 //! weight, and place them by `Justify` and `CrossAlign`; stacks lay each
 //! child over the whole box. Padding, gap and fixed sizes come from
 //! style. A node's `reveal` scales its height and cuts its children.
-//! Text is a single line, measured by the backend's [`TextMeasure`].
+//! Text, plain or rich, is a single line, measured by the backend's
+//! [`TextMeasure`].
 
 mod arrange;
 mod measure;
 
-use crate::component::{Content, Node};
+use crate::component::{Content, Node, Run};
 use crate::geom::{Rect, Size};
 use crate::style::{ComputedStyle, TextStyle, Theme};
 
@@ -28,6 +29,16 @@ pub trait TextMeasure {
     fn icon(&self, style: &TextStyle) -> Size {
         let one = self.text("M", style);
         Size::new(one.w * 2.0, one.h)
+    }
+
+    /// How big a line of `runs` is in `style`: each run's text, one after
+    /// another.
+    fn runs(&self, runs: &[Run], style: &TextStyle) -> Size {
+        runs.iter()
+            .map(|run| self.text(&run.text, style))
+            .fold(self.text("", style), |line, run| {
+                Size::new(line.w + run.w, line.h.max(run.h))
+            })
     }
 }
 
@@ -123,5 +134,6 @@ fn content_size(node: &Node, style: &ComputedStyle, measure: &dyn TextMeasure) -
             measure.text(&shown_text(text, &style.type_style), &style.type_style)
         }
         Content::Icon(_) => measure.icon(&style.type_style),
+        Content::Rich(runs) => measure.runs(runs, &style.type_style),
     }
 }

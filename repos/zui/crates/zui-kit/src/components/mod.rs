@@ -28,7 +28,9 @@ pub use menu::{Menu, MenuItem, MenuMessage, MenuProps, MenuState};
 pub use modal::{FieldKind, Modal, ModalField, ModalFocus, ModalMessage, ModalProps, ModalState};
 pub use panel::{Panel, PanelMessage, PanelProps, PanelState};
 pub use popup::{Popup, PopupMessage, PopupProps, PopupState};
-pub use tabs::{Tabs, TabsMessage, TabsProps, TabsState};
+pub use tabs::{
+    AccentSpan, Tabs, TabsAccent, TabsMessage, TabsProps, TabsState, ACCENT_MOTION, ACCENT_SWIPE,
+};
 pub use text_input::{TextInput, TextInputMessage, TextInputProps, TextInputState};
 pub use tooltip::{Tooltip, TooltipProps};
 

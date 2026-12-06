@@ -7,7 +7,12 @@
 //! own colour and the painter writes that back rather than the RGB it
 //! stood for, and the terminal shows exactly what it did before.
 
+mod border;
 pub mod cells;
+mod colors;
+pub mod lines;
+
+pub use colors::TermColors;
 
 use crate::themes::Theme;
 use ratatui::style::Color as TermColor;
@@ -53,35 +58,6 @@ pub fn theme(theme: &Theme) -> zui::Theme {
         }
     }
     zui_kit::theme::theme().extend(theme.name.clone(), &tokens, &zui::StyleSheet::new())
-}
-
-/// The terminal colours of a theme's roles, by the RGBA each became.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct TermColors {
-    by_rgb: Vec<(Color, TermColor)>,
-}
-
-impl TermColors {
-    /// The roles of `theme`.
-    #[must_use]
-    pub fn of(theme: &Theme) -> Self {
-        let by_rgb = roles(theme)
-            .into_iter()
-            .filter_map(|(_, color)| Some((rgb(color)?, color)))
-            .collect();
-        Self { by_rgb }
-    }
-
-    /// The terminal colour `color` stands for: a role's own, else the
-    /// RGB itself.
-    #[must_use]
-    pub fn term(&self, color: Color) -> TermColor {
-        let opaque = Color { a: 255, ..color };
-        self.by_rgb
-            .iter()
-            .find(|(rgb, _)| *rgb == opaque)
-            .map_or(TermColor::Rgb(color.r, color.g, color.b), |(_, term)| *term)
-    }
 }
 
 /// `color` as RGB, as xterm's palette shows it; `None` for `Reset`.

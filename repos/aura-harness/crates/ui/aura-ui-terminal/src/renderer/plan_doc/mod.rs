@@ -305,7 +305,9 @@ pub(super) fn draw_plan(
 
     let footer = footer_line((first, shown, total), theme);
     frame.render_widget(Clear, area);
-    frame.render_widget(body_block(hosted, theme).title_bottom(footer), area);
+    body_block(hosted, theme)
+        .title_bottom(footer)
+        .draw(frame.buffer_mut(), area, theme);
 
     let prose_rows = draw_rows(
         frame.buffer_mut(),
