@@ -19,16 +19,6 @@ use crate::app::{ContextMenu, MenuTarget};
 use crate::canvas::{Edge, Hit, Selected};
 use ratatui::layout::Position;
 
-impl MenuTarget {
-    /// Whether the menu is on the workflow canvas.
-    pub(crate) const fn is_canvas(&self) -> bool {
-        matches!(
-            self,
-            Self::Canvas { .. } | Self::CanvasNode(_) | Self::CanvasEdge { .. }
-        )
-    }
-}
-
 impl App {
     /// The permanent agents a node can be: those the core named with the
     /// workflow, else those the app knows that a node can run (not the

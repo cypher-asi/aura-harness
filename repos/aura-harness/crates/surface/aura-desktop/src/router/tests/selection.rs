@@ -307,7 +307,7 @@ fn a_group_heading_is_renamed_in_place_from_its_menu_and_kept() {
     assert!(tui.move_channel_to_group("c2", Some(&id)));
     let at = cell_of(&screen(tui), "NEW GROUP");
     click(tui, MouseButton::Right, at);
-    let at = cell_of(&screen(tui), "Rename…");
+    let at = cell_of(&screen(tui), "Rename");
     click(tui, MouseButton::Left, at);
     tui.handle_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
     for c in "Clients".chars() {

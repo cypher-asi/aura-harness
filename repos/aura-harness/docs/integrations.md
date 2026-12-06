@@ -276,7 +276,7 @@ uses the same icon cell, tooltip and active state as BENCH.
   name, lined up with the names of the other lists. No glyph of its own. ↑/↓ move the highlight.
 - **Its menu** opens with Enter, a click or a right click on the row, as
   a project's or an agent's does. It offers only what applies:
-  **Connect…** for an integration with a key or a CLI login, **Settings**
+  **Connect** for an integration with a key or a CLI login, **Settings**
   when it has settings, **Test**, and **Disconnect** once it is connected
   or holds a stored key.
   - Connect asks for the key in the input, masked. Ctrl+V, or a right
@@ -449,7 +449,7 @@ in `aura-engine-integrations/src/builtin/render_network.rs`.
 
 In Render's web app (render.x.io), open Access Tokens and create a token
 with the **Scenes, Jobs, Frames and Frame Outputs** permissions, not All.
-Paste it under Integrations > Render Network > Connect…. It is kept in
+Paste it under Integrations > Render Network > Connect. It is kept in
 the vault as `integration.render-network`; without one there,
 `RENDER_NETWORK_TOKEN` is read. It never goes to a cloud machine, and
 aura never asks for the OTOY username and password. With neither, the

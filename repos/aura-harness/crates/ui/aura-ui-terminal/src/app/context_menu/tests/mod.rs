@@ -7,6 +7,7 @@ use tokio::sync::mpsc;
 mod support;
 use support::*;
 
+mod labels;
 mod menus;
 mod popups;
 mod submenu_over_menu;

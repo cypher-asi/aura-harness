@@ -1,7 +1,7 @@
 //! Renaming a channel group in place: its heading in CHANNELS turns into
 //! the name being typed, with a caret, and nothing else opens.
 //!
-//! "Rename…" in a group's menu starts it on the group's name, and a new
+//! "Rename" in a group's menu starts it on the group's name, and a new
 //! group starts in it at once. While it lasts the keys go to it before the
 //! chat input, edited as the input line is (`line_edit`):
 //!
