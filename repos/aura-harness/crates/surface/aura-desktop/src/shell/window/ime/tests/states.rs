@@ -150,6 +150,26 @@ fn the_terminal_prompt_composes_too() {
     assert!(sent(&mut stage).is_empty());
 }
 
+/// Backspace at an empty terminal prompt, from a key or an input
+/// method's `\u{8}`, deletes nothing and keeps TERMINAL: only Esc and
+/// the tabs go back to CHAT.
+#[test]
+fn backspace_on_an_empty_terminal_prompt_stays_in_the_terminal() {
+    let mut stage = terminal();
+    typed(&mut stage, "l");
+    press(&mut stage, NamedKey::Backspace);
+    assert_eq!(input(&stage), "");
+    press(&mut stage, NamedKey::Backspace);
+    commit(&mut stage, "\u{8}");
+    draw(&mut stage);
+    let tui = &stage.shell.tabs.front().tui;
+    assert_eq!(tui.chat_tab(), ChatTab::Terminal, "Backspace stays");
+    assert_eq!(input(&stage), "");
+
+    press(&mut stage, NamedKey::Escape);
+    assert_eq!(stage.shell.tabs.front().tui.chat_tab(), ChatTab::Chat);
+}
+
 #[test]
 fn a_composition_cancelled_in_an_empty_chat_leaves_nothing() {
     let mut stage = empty();

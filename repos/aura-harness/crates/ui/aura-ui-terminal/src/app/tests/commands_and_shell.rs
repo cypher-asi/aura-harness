@@ -339,24 +339,6 @@ fn test_terminal_prompt_stays_open_after_a_command() {
 }
 
 #[test]
-fn test_backspace_on_empty_line_or_esc_leaves_terminal_prompt() {
-    let mut app = App::new();
-    app.handle_key(key(KeyCode::Char('$')));
-    app.handle_key(key(KeyCode::Char('l')));
-    app.handle_key(key(KeyCode::Backspace));
-    assert!(app.input_is_command(), "deleting text stays at the prompt");
-    app.handle_key(key(KeyCode::Backspace));
-    assert!(!app.input_is_command());
-
-    app.handle_key(key(KeyCode::Char('$')));
-    app.handle_key(key(KeyCode::Char('l')));
-    app.handle_key(key(KeyCode::Esc));
-    assert!(!app.input_is_command());
-    assert!(!app.terminal_pane(), "back to the chat pane");
-    assert_eq!(app.input(), "l");
-}
-
-#[test]
 fn test_slash_at_terminal_prompt_is_a_path_not_a_command() {
     let (tx, mut rx) = mpsc::channel(1);
     let mut app = App::new().with_event_sender(tx);
