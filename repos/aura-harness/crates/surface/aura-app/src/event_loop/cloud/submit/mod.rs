@@ -7,6 +7,10 @@ use crate::event_loop::turns::Prompt;
 use aura_agent::checkpoint::{Checkpoints, SessionCheckpoint};
 use tokio::sync::mpsc;
 
+mod terminal;
+#[cfg(test)]
+mod terminal_tests;
+
 /// Why a cloud turn that was cancelled ended: not a failure of its own.
 pub(in crate::event_loop) const STOPPED: &str = "it was stopped";
 
@@ -27,7 +31,12 @@ pub(in crate::event_loop) async fn submit(
     }
     if let Some(root) = state.cloud.machine_root(agent) {
         let note = spawned_on_machine(state, agent, root);
-        system(state, agent, note).await;
+        // A command ends in the terminal it was typed in.
+        if matches!(work, Work::Command { .. }) {
+            terminal::refuse_command(state, agent, &note).await;
+        } else {
+            system(state, agent, note).await;
+        }
         return None;
     }
     if state.cloud.is_moving(agent) {
@@ -158,7 +167,7 @@ pub(in crate::event_loop) async fn start_queued(state: &mut LoopState<'_>, agent
 async fn run(state: &mut LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, work: Work) {
     match work {
         Work::Prompt { prompt, shown } => run_prompt(state, hub, agent, prompt, shown).await,
-        Work::Command { command, .. } => run_command(state, hub, agent, command),
+        Work::Command { command, .. } => terminal::run_command(state, hub, agent, command),
         Work::Compact { .. } | Work::Build { .. } => {
             system(state, agent, "Cloud agents summarize and build plans on their own machine; send it as a message instead.").await;
         }
@@ -455,27 +464,6 @@ fn plan_refusal(model: &str, linked: &[aura_core_auth::ProviderKind]) -> Option<
             kind.id()
         )
     })
-}
-
-/// Run `command` on cloud agent `agent`'s machine and show its output.
-fn run_command(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, command: String) {
-    let ui = AgentUi::new(state.commands.clone(), agent);
-    tokio::spawn(async move {
-        let note = match hub.exec(agent, &command).await {
-            Ok(out) => format!(
-                "$ {command}  (cloud, exit {})\n{}{}",
-                out.exit_code,
-                out.stdout_text(),
-                out.stderr_tail(4000)
-            ),
-            Err(err) => format!("$ {command}: {err}"),
-        };
-        ui.send(UiCommand::ShowMessage(MessageData::new(
-            MessageRole::System,
-            note,
-        )))
-        .await;
-    });
 }
 
 /// The plan a model id is served by (`claude/...`, `chatgpt/...`,
