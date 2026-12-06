@@ -25,6 +25,7 @@ mod props;
 mod secret;
 #[cfg(test)]
 mod tests;
+mod todo;
 
 #[cfg(test)]
 pub(crate) use keys::FormOutcome;
@@ -35,6 +36,7 @@ pub(crate) use project::ProjectForm;
 #[cfg(test)]
 pub(crate) use project::NOT_A_FOLDER;
 pub(crate) use secret::SecretForm;
+pub(crate) use todo::TodoForm;
 
 use super::channel_form::ChannelForm;
 use super::line_select::drag::LineParts;
@@ -144,6 +146,8 @@ pub(crate) enum FormKind {
     Name(NameForm),
     /// A new vault secret
     Secret(SecretForm),
+    /// A new text for an item of an agent's to-do list
+    Todo(TodoForm),
 }
 
 impl FormKind {
@@ -154,6 +158,7 @@ impl FormKind {
             Self::Project(form) => form,
             Self::Name(form) => form,
             Self::Secret(form) => form,
+            Self::Todo(form) => form,
         }
     }
 
@@ -164,6 +169,7 @@ impl FormKind {
             Self::Project(form) => form,
             Self::Name(form) => form,
             Self::Secret(form) => form,
+            Self::Todo(form) => form,
         }
     }
 }

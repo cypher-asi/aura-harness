@@ -39,6 +39,9 @@
 //! Paste and Select all in the input box, Copy in the chat, each enabled
 //! only where it applies ([`ContextMenu::disabled`]).
 //!
+//! A to-do of the drawer under the chat, or a queued message, has Edit
+//! and Delete instead, after Copy while text is selected (see `dock.rs`).
+//!
 //! The panels take no keys, so what a list's rows do beyond a click is
 //! in their menu too: a workflow's, a permanent agent's, BENCH's, a
 //! member's, an INBOX thread's, a process's, a REPO row's, a TASKS row's
@@ -64,6 +67,7 @@
 //! the footer's approval level is one.
 
 mod agent;
+mod dock;
 mod groups;
 mod input;
 mod lists;
@@ -246,6 +250,11 @@ pub(crate) enum MenuTarget {
     Dropdown(DropdownKind),
     /// Text: the input box, or the chat (see `text.rs`)
     Text(TextTarget),
+    /// A row docked under the chat, with what Copy copies (`dock.rs`)
+    Dock {
+        row: dock::DockRow,
+        copy: Option<text::ChatCopy>,
+    },
     /// The open workflow's canvas away from any node or edge, at the
     /// canvas cell clicked (see `app/workflow/menu.rs`)
     Canvas { at: (u16, u16) },

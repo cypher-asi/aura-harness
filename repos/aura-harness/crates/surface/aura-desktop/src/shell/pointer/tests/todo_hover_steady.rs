@@ -41,6 +41,7 @@ fn merge(id: &str, branch: &str, state: MergeStateView) -> MergeEntryView {
 /// An item given to `RE37`, whose row lights, in `state`.
 fn item(content: &str, state: TodoState) -> TodoView {
     TodoView {
+        id: None,
         content: content.into(),
         state,
         assignee: Some("RE37".into()),

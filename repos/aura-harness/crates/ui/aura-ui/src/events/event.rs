@@ -136,6 +136,9 @@ pub enum UiEvent {
         id: u64,
     },
 
+    /// User changed one of an agent's todos by hand
+    EditTodo(super::TodoEdit),
+
     /// User stopped the commands the agent with this hex id is running;
     /// its turn goes on with what they printed
     StopCommand(String),
@@ -393,7 +396,6 @@ pub enum UiEvent {
 
     /// `/cloud setup`: put a boxd API key in `AURA_HOME/.env`
     CloudSetup,
-
     /// User made a channel
     CreateChannel {
         /// Short unique name it is addressed by, such as `release`
@@ -411,10 +413,8 @@ pub enum UiEvent {
     },
     /// User opened a channel (channel id)
     OpenChannel(String),
-
     /// User left the channel that was open
     CloseChannel,
-
     /// The user asked something of an integration in the Integrations
     /// panel; `Refresh` with any id asks for the whole list again
     Integration {

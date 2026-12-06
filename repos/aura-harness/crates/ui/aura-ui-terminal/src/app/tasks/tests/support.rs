@@ -13,6 +13,7 @@ pub(super) fn notice(app: &App) -> Option<&str> {
 
 pub(super) fn item(content: &str, state: TodoState, task: Option<&str>) -> TodoView {
     TodoView {
+        id: None,
         content: content.to_string(),
         state,
         assignee: None,

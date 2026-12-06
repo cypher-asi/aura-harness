@@ -13,6 +13,7 @@ fn chat_lists() -> Stage {
     use aura_ui::events::{PlanView, QueuedItemView, TodoState, TodoView};
 
     let todo = |content: &str, state| TodoView {
+        id: None,
         content: content.to_string(),
         state,
         assignee: None,

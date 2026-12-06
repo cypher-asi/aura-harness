@@ -393,7 +393,7 @@ impl App {
     }
 
     /// The part of the panel drawn at a screen cell.
-    fn queue_spot_at(&self, column: u16, row: u16) -> Option<QueueSpot> {
+    pub(in crate::app) fn queue_spot_at(&self, column: u16, row: u16) -> Option<QueueSpot> {
         let areas = &self.queue_panel.areas;
         if super::contains(areas.more, column, row) {
             return Some(QueueSpot::More);

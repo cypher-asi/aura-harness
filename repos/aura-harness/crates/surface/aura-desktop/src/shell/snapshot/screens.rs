@@ -400,6 +400,7 @@ fn agent_working() {
     seed(&mut h);
     steps(&mut h);
     let todo = |content: &str, state| TodoView {
+        id: None,
         content: content.into(),
         state,
         assignee: None,

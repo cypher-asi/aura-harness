@@ -30,6 +30,7 @@ fn channel_with_todos() -> Stage {
     };
     let todos = (0..8)
         .map(|i| TodoView {
+            id: None,
             content: format!("Chore {i} "),
             state: TodoState::Pending,
             assignee: Some(if i % 2 == 0 { "RE37" } else { "RE38" }.into()),

@@ -37,6 +37,11 @@ impl TodoState {
 /// One item of an agent's todo list, or a step of a [`PlanView`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TodoView {
+    /// Its id on its agent's list, which an edit by hand names; `None`
+    /// where none is known (a plan's step), and such an item can't be
+    /// edited
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     /// What needs doing
     pub content: String,
     /// Where it stands
@@ -79,6 +84,17 @@ impl TodoView {
     #[must_use]
     pub fn needs_you_content(content: &str, what: &str) -> String {
         format!("{content}{NEEDS_YOU}{what})")
+    }
+
+    /// Its own text, without what only the user can do for it
+    /// ([`Self::needs_you_content`]): what an edit starts from.
+    #[must_use]
+    pub fn own_content(&self) -> &str {
+        self.content
+            .rfind(NEEDS_YOU)
+            .filter(|_| self.content.ends_with(')'))
+            .and_then(|at| self.content.get(..at))
+            .unwrap_or(&self.content)
     }
 
     /// Whether the item is still open and waits on the user, its text
@@ -172,6 +188,7 @@ mod tests {
 
     fn item(content: String, state: TodoState) -> TodoView {
         TodoView {
+            id: None,
             content,
             state,
             assignee: None,
@@ -199,5 +216,13 @@ mod tests {
             );
         }
         assert!(!item("Ship it".to_owned(), TodoState::Pending).waits_on_user());
+    }
+
+    #[test]
+    fn own_content_leaves_out_what_the_user_must_do() {
+        let content = TodoView::needs_you_content("Ship it", "approve the spend");
+        assert_eq!(item(content, TodoState::Pending).own_content(), "Ship it");
+        let plain = item("Fix (the) parser".to_owned(), TodoState::Pending);
+        assert_eq!(plain.own_content(), "Fix (the) parser");
     }
 }

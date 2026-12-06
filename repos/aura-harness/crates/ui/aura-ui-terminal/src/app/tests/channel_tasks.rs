@@ -12,6 +12,7 @@ fn plan(path: &str, todos: &[&str]) -> PlanView {
         todos: todos
             .iter()
             .map(|content| TodoView {
+                id: None,
                 content: (*content).to_string(),
                 state: TodoState::Pending,
                 assignee: None,

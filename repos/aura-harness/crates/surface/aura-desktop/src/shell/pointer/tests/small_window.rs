@@ -17,6 +17,7 @@ fn todos(count: usize) -> UiCommand {
     UiCommand::SetTodos(
         (0..count)
             .map(|i| TodoView {
+                id: None,
                 content: format!("Item {i} "),
                 state: TodoState::Pending,
                 assignee: None,
