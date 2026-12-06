@@ -5,6 +5,56 @@ use aura_ui::events::{MessageData, MessageRole};
 use aura_ui::UiCommand;
 use tracing::{info, warn};
 
+impl LoopState<'_> {
+    /// Resolve against the receiver, not the chat which happens to be open.
+    pub(crate) fn model_choice(&self, agent: aura_core_types::AgentId) -> Option<String> {
+        self.scoped_model_choice(agent).map(|(model, _)| model)
+    }
+
+    fn scoped_model_choice(
+        &self,
+        agent: aura_core_types::AgentId,
+    ) -> Option<(String, &'static str)> {
+        use crate::event_loop::subagents::lock;
+        let coordinator = || {
+            let store = self.hub.channels.as_ref()?;
+            let channel = store.channel_of(&agent).ok()??;
+            Some(store.get(&channel).ok()??.coordinator)
+        };
+        self.models
+            .pick(agent)
+            .map(|id| (id.to_owned(), "explicit selection for this chat"))
+            .or_else(|| {
+                Some((
+                    self.models.pick(coordinator()?)?.to_owned(),
+                    "inherited channel coordinator selection",
+                ))
+            })
+            .or_else(|| {
+                let registry = lock(&self.hub.registry);
+                let name = registry.find(agent)?.definition.as_deref()?;
+                Some((
+                    lock(&self.hub.definitions).get(name)?.model.clone()?,
+                    "agent definition default",
+                ))
+            })
+    }
+
+    pub(crate) fn dispatch_context(&self, agent: aura_core_types::AgentId, model: &str) -> String {
+        let scope = self
+            .scoped_model_choice(agent)
+            .map_or("application default", |(_, scope)| scope);
+        format!("Turn model: {model} ({scope}). A channel coordinator's selection applies to unpinned members, not members with explicit selections or unrelated chats.")
+    }
+
+    pub(crate) fn dispatch_models(
+        &self,
+        agent: aura_core_types::AgentId,
+    ) -> crate::model_selection::ModelSelection {
+        self.models.for_choice(self.model_choice(agent).as_deref())
+    }
+}
+
 /// A system line for the chat.
 pub(crate) fn system_message(content: String) -> UiCommand {
     UiCommand::ShowMessage(MessageData {
@@ -43,8 +93,10 @@ pub(in crate::event_loop) async fn announce_models(state: &mut LoopState<'_>) {
         show_system_message(state, note).await;
     }
     state.models.refresh_route(state.agent_loop.config_mut());
+    let choice = state.model_choice(state.active);
+    state.models.show_choice(choice);
     let _ = state.commands.send(state.models.ui_command()).await;
-    if let Some(hint) = state.models.local_hint() {
+    if let Some(hint) = state.dispatch_models(state.active).local_hint() {
         show_system_message(state, hint).await;
     }
 }
@@ -54,17 +106,18 @@ pub(in crate::event_loop) async fn handle_select_model(state: &mut LoopState<'_>
     if needs_local_probe(&state.models, typed) {
         state.models.refresh_local().await;
     }
-    match state.models.select(state.agent_loop.config_mut(), typed) {
+    match state.models.select_for(state.active, typed) {
         Ok(()) => {
             info!(model = %state.models.current(), typed, "Model selected");
-            let display = state.models.display();
+            let models = state.dispatch_models(state.active);
+            let display = models.display();
             let message = if state.models.current().eq_ignore_ascii_case(typed) {
                 format!("Model: {display}")
             } else {
                 format!("Model: {display} — matched \"{typed}\"")
             };
             let _ = state.commands.send(UiCommand::ShowSuccess(message)).await;
-            if let Some(hint) = state.models.local_hint() {
+            if let Some(hint) = models.local_hint() {
                 show_system_message(state, hint).await;
             }
         }

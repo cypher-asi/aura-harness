@@ -7,6 +7,7 @@ use crate::event_loop::turns::Prompt;
 use aura_agent::checkpoint::{Checkpoints, SessionCheckpoint};
 use tokio::sync::mpsc;
 
+pub(in crate::event_loop) mod model;
 mod terminal;
 #[cfg(test)]
 mod terminal_tests;
@@ -222,14 +223,14 @@ async fn run_prompt(
         crate::event_loop::inbox::fresh::fresh_cloud(state, agent).await;
     }
     show_prompt(&ui, &prompt, shown).await;
-    let current = state.models.current().to_string();
     let linked = state.auth.linked_plans(&state.auth.owner());
-    if let Some(note) = plan_refusal(&current, &linked) {
-        refused(state, agent, note).await;
-        return;
-    }
-    let model = (!current.is_empty() && current != "gate" && !current.starts_with("local/"))
-        .then_some(current);
+    let ask = match model::request(state, agent, &linked) {
+        Ok(ask) => ask,
+        Err(note) => {
+            refused(state, agent, note).await;
+            return;
+        }
+    };
     let (title_model, titles) = turn_titles(state, &hub, agent, &prompt, &linked).await;
     if let Some(peers) = crate::event_loop::inbox::reach_of(&state.hub, agent).await {
         hub.set_reach(agent, peers);
@@ -238,7 +239,10 @@ async fn run_prompt(
         said: String::new(),
         copy_failed: None,
         titles,
-        context_limit: model.as_deref().map(aura_engine::context_window_for_model),
+        context_limit: ask
+            .model
+            .as_deref()
+            .map(aura_engine::context_window_for_model),
         reload: Some(chat_reload(Arc::clone(&state.hub), ui.clone(), agent)),
         from_record: false,
         waiting: Some(super::forward::WaitingMark {
@@ -257,10 +261,9 @@ async fn run_prompt(
         attachments,
         origin: Some(prompt.origin),
         prompt: text,
-        model,
         title_model,
         auth_jwt: zos_token(state),
-        ..state.hub.cloud_turn(agent)
+        ..ask
     };
     start_turn(state, &hub, agent, ui, ask, extras).await;
 }

@@ -246,6 +246,9 @@ pub(super) async fn show_active_agent(
         .commands
         .send(UiCommand::SetActiveAgent(agent_id.to_hex()))
         .await;
+    let choice = state.model_choice(agent_id);
+    state.models.show_choice(choice);
+    let _ = state.commands.send(state.models.ui_command()).await;
     // The lists go first: a new or restored agent shows up in them, and an
     // archived one leaves them, before its history is sent.
     if let Some(lists) = lists {

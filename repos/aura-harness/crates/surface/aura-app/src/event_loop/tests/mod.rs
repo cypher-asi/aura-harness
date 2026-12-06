@@ -97,6 +97,8 @@ mod release_feed;
 mod renewed_sign_in;
 mod restart;
 mod rewinding;
+mod selected_model_dispatch;
+mod sent;
 mod stall_fixes;
 mod stalls;
 mod startup_steps;
@@ -118,4 +120,5 @@ use helpers::{
     checkpointed_turn, gate_on_zos, learn_questions, open_again, outcomes_of, prompts_of,
     record_of, route_lines, system_texts, todo, tool_results, turn, unrestricted, user_texts, yolo,
 };
-use provider::{mock_assessment, GatedProvider, Sent, SentLog, REFUSING_MODEL};
+use provider::{mock_assessment, GatedProvider, REFUSING_MODEL};
+use sent::{Sent, SentLog};

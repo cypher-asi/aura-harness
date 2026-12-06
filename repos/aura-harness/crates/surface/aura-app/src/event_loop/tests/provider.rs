@@ -35,23 +35,6 @@ pub(super) struct GatedProvider {
     pub(super) sent: SentLog,
 }
 
-/// One model request a kernel of the fixture sent, as its provider got
-/// it.
-#[derive(Clone, Debug)]
-pub(super) struct Sent {
-    /// The agent whose kernel sent it
-    pub(super) agent: AgentId,
-    /// Its system prompt, which tells Gate's calls from the work
-    pub(super) system: String,
-    /// Its prompt-cache scope
-    pub(super) cache_salt: Option<String>,
-    /// The text of its last message, what the model was last told
-    pub(super) said: String,
-}
-
-/// The requests the fixture's kernels sent, oldest first.
-pub(super) type SentLog = Arc<std::sync::Mutex<Vec<Sent>>>;
-
 /// How long the comparison judge of work "judged together" waits for a
 /// second judge.
 const JUDGED_TOGETHER: Duration = Duration::from_secs(5);
@@ -66,16 +49,10 @@ impl ModelProvider for GatedProvider {
     }
 
     async fn complete(&self, request: ModelRequest) -> Result<ModelResponse, ReasonerError> {
-        self.sent.lock().unwrap().push(Sent {
-            agent: self.agent,
-            system: request.system.clone(),
-            cache_salt: request.cache_salt.clone(),
-            said: request
-                .messages
-                .last()
-                .map(aura_model::Message::text_content)
-                .unwrap_or_default(),
-        });
+        self.sent
+            .lock()
+            .unwrap()
+            .push(Sent::capture(self.agent, &request));
         if request.model.as_str() == REFUSING_MODEL {
             return Err(ReasonerError::Api {
                 status: 401,
@@ -163,6 +140,10 @@ impl GatedProvider {
             return answer(request, last).await;
         }
         let auxiliary = request.metadata.kind == Some(aura_model::ModelRequestKind::Auxiliary);
+        if let Some(error) = super::selected_model_dispatch::weekly_limit(&request, auxiliary, last)
+        {
+            return Err(error);
+        }
         let slow = !auxiliary && last.is_some_and(|text| text.contains("slow"));
         if slow {
             self.gate.acquire().await.unwrap().forget();
