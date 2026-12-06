@@ -298,7 +298,7 @@ impl ChatPainter {
         if !open {
             return None;
         }
-        if let Some(hit) = self.tail.thought.hit(at) {
+        if let Some(hit) = self.tail.hit(at) {
             return Some(hit);
         }
         let (id, top) = self.shown.iter().rev().find(|(_, top)| *top <= at.y)?;
