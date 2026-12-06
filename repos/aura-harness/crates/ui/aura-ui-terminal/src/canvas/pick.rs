@@ -42,7 +42,7 @@ pub const DROP_PORT_REACH: f32 = 2.5;
 pub const DROP_NODE_REACH: f32 = 1.0;
 
 /// Rows a screen column is worth.
-const COLUMN: f32 = 0.5;
+pub(super) const COLUMN: f32 = 0.5;
 /// Slack for a reach measured exactly, such as a whole row off a wire.
 const SLACK: f32 = 1e-3;
 
