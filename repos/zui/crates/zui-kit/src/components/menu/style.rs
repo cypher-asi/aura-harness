@@ -1,4 +1,5 @@
-//! The menu's default rules: a card of items in the body colour, the
+//! The menu's default rules: a card of items in the body colour, at
+//! least `size.menu-min-width` wide while the screen has the room, the
 //! highlighted one on the selection fill, disabled ones faint, and
 //! shortcuts muted.
 
@@ -17,6 +18,7 @@ pub fn rules() -> StyleSheet {
                 .border(BORDER_WIDTH, COLOR_BORDER)
                 .radius(RADIUS_CARD)
                 .padding(SPACE_XS)
+                .min_width(SIZE_MENU_MIN_WIDTH)
                 .shadow(SHADOW_POPUP)
                 .type_style(TYPE_LABEL),
         )

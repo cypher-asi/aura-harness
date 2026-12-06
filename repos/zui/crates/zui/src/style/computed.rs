@@ -103,6 +103,8 @@ pub struct ComputedStyle {
     pub padding: Edges,
     pub gap: f32,
     pub width: Option<f32>,
+    /// The least a hugging box is wide, while its parent has the room
+    pub min_width: Option<f32>,
     pub height: Option<f32>,
     /// Inherited from the parent unless a rule sets it
     pub type_style: TextStyle,
@@ -123,6 +125,7 @@ impl Default for ComputedStyle {
             padding: Edges::default(),
             gap: 0.0,
             width: None,
+            min_width: None,
             height: None,
             type_style: TextStyle::default(),
             text_align: TextAlign::Start,
@@ -172,6 +175,7 @@ impl ComputedStyle {
         };
         out.gap = r(declarations.gap).unwrap_or(0.0);
         out.width = r(declarations.width);
+        out.min_width = r(declarations.min_width);
         out.height = r(declarations.height);
         out.type_style = resolve(declarations.type_style, tokens).unwrap_or(out.type_style);
         out.text_align = declarations.text_align.unwrap_or(out.text_align);
