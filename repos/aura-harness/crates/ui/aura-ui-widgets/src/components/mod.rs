@@ -30,6 +30,7 @@ mod progress;
 mod relative_time;
 pub mod release_feed;
 mod row_badge;
+pub mod scrollbar;
 mod search_field;
 mod status;
 mod status_dot;
@@ -61,11 +62,12 @@ pub use icon_view::IconView;
 pub use info::{truncate_line, ButtonSpot, Info, InfoBlock, InfoDoc, Value};
 pub use list_heading::{fold_chevron, fold_state, HeadingEdit, HeadingGap, ListHeading};
 pub use list_row::{
-    as_content, cell_style, chat_content, content_text, fill_style, format_ago, icon_lead,
-    list_primary, list_row, list_row_ending, list_row_with_detail, list_secondary, tree_row,
-    truncate_record_info, wrap_name, wrap_title, wrapped_list_row, CellState, CellStyle,
-    StatusIcon, CONTENT_MARK, ICON_MARK, MAX_NAME_ROWS, ROW_INSET, TERMINAL_MARK, TIME_COLUMNS,
+    as_content, cell_style, centred_icon, chat_content, content_face, content_text, fill_style,
+    format_ago, icon_lead, is_centred_icon, is_content, list_primary, list_row, list_row_ending,
+    list_row_with_detail, list_secondary, tree_row, truncate_record_info, wrap_name, wrap_title,
+    wrapped_list_row, CellState, CellStyle, StatusIcon, MAX_NAME_ROWS, ROW_INSET, TIME_COLUMNS,
 };
+pub(crate) use list_row::{CONTENT_MARK, ICON_MARK, TERMINAL_MARK};
 pub use live_output::{quiet_for, LiveOutput, QUIET_AFTER};
 pub use menu::{Dropdown, MenuRow, MenuStep};
 pub use message::{DiffBlock, Message, MoreSection, ShellRun, MORE_PAGE_LINES};
@@ -80,9 +82,7 @@ pub use plan_card::{
     with_phases, PlanCard, PlanCardState, PlanCardTodo, TodoGroup, CREATED_LABEL, CREATING_LABEL,
     FOLD_COLUMNS, PLAN_CARD_ROWS, PLAN_TOOL,
 };
-pub use popup::{
-    popup_border, render_popup, render_popup_scrolled, POPUP_FRAME_COLUMNS, POPUP_FRAME_ROWS,
-};
+pub use popup::{render_popup, render_popup_scrolled, POPUP_FRAME_COLUMNS, POPUP_FRAME_ROWS};
 pub use progress::ProgressBar;
 pub use relative_time::{
     clock_time, clock_time_changes, exact_time, parse_time, relative_time, relative_time_changes,

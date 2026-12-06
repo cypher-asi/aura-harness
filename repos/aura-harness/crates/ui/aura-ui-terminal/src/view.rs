@@ -15,13 +15,13 @@
 //! The terminal UI still lays a hosted panel out in the grid, so clicks,
 //! the wheel and text selection keep working on its cells.
 
-use crate::app::{clear_terminal_marks, content_runs_in};
 use crate::components::{
     mark_drop, CellState, DropLine, HeadingGap, InfoDoc, ListHeading, SearchField,
 };
 use crate::events::RecordStatus;
 use crate::renderer::{empty_line, pad_sides, record_line};
-use crate::{ContentRun, FoldRow, PaneTab, Theme};
+use crate::zui_look::regions;
+use crate::{CellRun, FoldRow, PaneTab, Theme};
 use aura_ui::icon::Icon;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -73,10 +73,10 @@ impl PaneView {
     /// The body's rows as the terminal draws them, in a buffer `width`
     /// columns wide, the grid's, and as tall as the rows: the body's row
     /// `k` is the buffer's row `k`, its columns where the grid has them.
-    /// Its words in the content face come out of the cells as runs on
-    /// those rows.
+    /// Its words in the content face, its centred icon glyphs and its
+    /// held shimmers come out of the cells as runs on those rows.
     #[must_use]
-    pub fn draw(&self, width: u16, theme: &Theme) -> (Buffer, Vec<ContentRun>) {
+    pub fn draw(&self, width: u16, theme: &Theme) -> (Buffer, Vec<CellRun>) {
         let mut buffer = Buffer::empty(Rect::new(0, 0, width, self.rows.height));
         let rows = Rect { y: 0, ..self.rows }.intersection(buffer.area);
         match &self.body {
@@ -88,8 +88,7 @@ impl PaneView {
                 draw_lines(&mut buffer, text, &doc.lines(text, theme));
             }
         }
-        let runs = content_runs_in(&mut buffer);
-        clear_terminal_marks(&mut buffer);
+        let runs = regions::collect(&mut buffer);
         (buffer, runs)
     }
 

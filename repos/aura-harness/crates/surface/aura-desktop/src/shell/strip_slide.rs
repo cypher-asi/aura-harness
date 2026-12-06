@@ -12,8 +12,8 @@
 //! strip changing size while it moves.
 //!
 //! Invariants:
-//! - A slide runs on the design system's [`FoldMotion`], [`FOLD`] long and
-//!   eased out, the same both ways, on the frame clock: the motion of the
+//! - A slide runs on the design system's fold motion ([`FOLD_MOTION`]),
+//!   [`FOLD`] long and eased out, the same both ways, on the frame clock: the motion of the
 //!   folds and of the input box's slide.
 //! - The strip coming while it goes, or going while it comes, starts a
 //!   new motion from where it is drawn, so nothing jumps.
@@ -27,9 +27,10 @@
 
 use crate::paint::{Painter, StripBand, StripBands, StripPlace, View};
 use crate::tab::Tab;
-use aura_ui::design::FoldMotion;
+use aura_ui::design::FOLD_MOTION;
 use aura_ui_terminal::ChatTab;
 use std::time::Instant;
+use zui::motion::Transition;
 
 /// What a frame shows, to tell the strip coming or going from the frame
 /// before.
@@ -51,7 +52,7 @@ struct Seen {
 /// The strip on its way up or down.
 #[derive(Debug)]
 struct Slide {
-    motion: FoldMotion,
+    motion: Transition<f32>,
     /// How far it was hidden when the motion started, 0 to 1
     from: f32,
     /// Where it goes: 0 in place, 1 slid away
@@ -66,7 +67,7 @@ struct Slide {
 impl Slide {
     /// How far the strip is hidden at `now`, 0 to 1.
     fn hidden(&self, now: Instant) -> f32 {
-        self.motion.between(self.from, self.to, now)
+        self.from + (self.to - self.from) * self.motion.progress(now)
     }
 }
 
@@ -191,7 +192,7 @@ fn start(
         }
     };
     Some(Slide {
-        motion: FoldMotion::starting(now),
+        motion: Transition::new(0.0, 1.0, now, FOLD_MOTION),
         from,
         to,
         place: place.clone(),

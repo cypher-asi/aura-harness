@@ -58,6 +58,10 @@ pub(crate) struct ChannelChat {
     last_seen_ms: Mutex<HashMap<AgentId, u64>>,
     /// What members surfaced in their channels lately, and posts waiting
     pub(in crate::event_loop::channels) surfaced: super::surface::Surfaced,
+    /// How many channels lists were begun, so one that took longer to
+    /// fill than a later one is not sent over it
+    /// ([`super::send_channels_with`])
+    pub(in crate::event_loop::channels) lists_begun: std::sync::atomic::AtomicU64,
 }
 
 /// A user post a member was asked to answer.

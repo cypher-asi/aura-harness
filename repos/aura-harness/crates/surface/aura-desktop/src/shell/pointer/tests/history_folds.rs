@@ -6,11 +6,11 @@
 
 use super::chat_folds::{chevron_before, face, rest, turned};
 use super::drawer_push::border;
-use super::fold_motion::{fold_at, label_cell, pane_area};
+use super::fold_motion::{fold_at, fold_progress, label_cell, pane_area};
 use super::native_edges::{view, with_notes};
 use super::support::cell_point;
 use super::*;
-use aura_ui::design::{fold_progress, FOLD};
+use aura_ui::design::FOLD;
 use aura_ui::events::{TodoProof, TodoState, TodoView};
 
 /// The history row's label.

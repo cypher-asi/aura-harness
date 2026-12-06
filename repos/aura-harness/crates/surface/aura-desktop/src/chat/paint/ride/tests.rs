@@ -3,7 +3,7 @@ use std::time::Instant;
 
 fn edge(by: i32, ahead: f32) -> BodyEdge {
     BodyEdge {
-        motion: FoldMotion::starting(Instant::now()),
+        motion: Transition::new(0.0, 1.0, Instant::now(), aura_ui::design::FOLD_MOTION),
         by,
         ahead,
     }

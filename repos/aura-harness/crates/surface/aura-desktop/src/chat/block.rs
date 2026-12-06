@@ -184,7 +184,7 @@ impl Pen<'_> {
                 self.text,
                 (self.metrics, self.palette),
                 self.left,
-                &buffer.content,
+                &mut buffer,
                 &mut row,
             );
             #[allow(clippy::cast_possible_truncation)]

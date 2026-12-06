@@ -5,7 +5,7 @@
 //! A click on a block's row or chevron asks the App to open or close it,
 //! and the App draws the block anew at its other length in the next
 //! frame. Instead of switching at once, the block grows or shrinks to its
-//! new height with the one fold motion ([`FoldMotion`]), as the grid's
+//! new height with the one fold motion ([`FOLD_MOTION`]), as the grid's
 //! chevrons do, and the blocks around it move with it:
 //!
 //! - opening, the new rows are cut to the height reached so far;
@@ -30,13 +30,14 @@ use super::hits::{hit_in, ChatHit, Spot};
 use crate::geom::Point;
 use crate::scene::{Layers, Quad};
 use crate::shapes::{self, ChevronFace};
-use aura_ui::design::FoldMotion;
+use aura_ui::design::FOLD_MOTION;
 use aura_ui_terminal::view::chat::{ChatBlock, Element};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use std::time::Instant;
+use zui::motion::Transition;
 
 /// The fold arrow on a block's first row.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -69,7 +70,7 @@ enum Place {
 #[derive(Debug)]
 struct Folding {
     block: u64,
-    motion: FoldMotion,
+    motion: Transition<f32>,
     /// The block as painted before the click, and what the pointer
     /// reaches in it
     before: Painted,
@@ -87,13 +88,13 @@ impl Folding {
 
     /// Its height at `now`, on its way to `to`.
     fn height(&self, to: f32, now: Instant) -> f32 {
-        self.motion.between(self.from, to, now)
+        self.from + (to - self.from) * self.motion.progress(now)
     }
 
     /// How far round its arrow is at `now`.
     fn degrees(&self, now: Instant) -> f32 {
         let (from, to) = self.degrees;
-        self.motion.between(from, to, now)
+        from + (to - from) * self.motion.progress(now)
     }
 
     /// What the pointer reaches `y` below the block's top at `now`, the
@@ -156,7 +157,7 @@ impl Folds {
         let start = under_way.map_or(if opens { 0.0 } else { 90.0 }, |f| f.degrees(now));
         self.running = Some(Folding {
             block: block.id,
-            motion: FoldMotion::starting(now),
+            motion: Transition::new(0.0, 1.0, now, FOLD_MOTION),
             before: old,
             from,
             degrees: (start, if opens { 90.0 } else { 0.0 }),

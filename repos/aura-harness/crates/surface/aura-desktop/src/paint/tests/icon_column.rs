@@ -1,9 +1,9 @@
-//! A row's one-column mark carrying `ICON_MARK` (an agent's dot, a `#`)
-//! is painted in the middle of the two-cell icon column, where a Carbon
+//! A row's one-column mark in a centred-icon run (`RunKind::CentredIcon`:
+//! an agent's dot, a `#`) is painted in the middle of the two-cell icon column, where a Carbon
 //! icon such as the fold chevron is: their inked centres line up.
 
 use super::*;
-use aura_ui_terminal::components::ICON_MARK;
+use aura_ui_terminal::{CellRun, RunKind};
 
 /// The middle of what row `y` of the grid inks across, in window pixels,
 /// the background left out.
@@ -38,12 +38,19 @@ fn a_marked_mark_lines_up_with_the_chevron_in_the_icon_column() {
     let mut text = TextSystem::new();
     let mut stage = Stage::new();
     let white = Style::default().fg(TermColor::Rgb(230, 230, 230));
-    let marked = white.underline_color(ICON_MARK);
     stage
         .buffer
         .set_string(1, 0, aura_ui::icon::Icon::FoldOpen.hosted(), white);
-    stage.buffer.set_string(1, 1, "●", marked);
-    stage.buffer.set_string(1, 2, "#", marked);
+    stage.buffer.set_string(1, 1, "●", white);
+    stage.buffer.set_string(1, 2, "#", white);
+    for y in [1, 2] {
+        stage.runs.push(CellRun {
+            y,
+            x: 1,
+            width: 1,
+            kind: RunKind::CentredIcon,
+        });
+    }
     stage.buffer.set_string(1, 3, "#", white);
     let mut painter = Painter::default();
     let scene = painter.paint_with(&stage.view(), &mut text).clone();

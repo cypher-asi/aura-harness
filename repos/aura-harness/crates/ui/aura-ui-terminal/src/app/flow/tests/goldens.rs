@@ -6,6 +6,9 @@ use crate::Theme;
 
 /// The screen `app` draws, as a golden of the side views.
 fn check(app: &mut App, name: &str) {
+    // On a held clock: the goldens show the FILES tab still blank,
+    // however long the machine takes to get to each.
+    app.hold_frame_time();
     let backend = ratatui::backend::TestBackend::new(140, 40);
     let mut terminal = ratatui::Terminal::new(backend).expect("a test terminal");
     terminal

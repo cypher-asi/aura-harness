@@ -101,13 +101,13 @@ fn each_body_matches_its_golden() {
     let mut loading = dev_app();
     let buffer = render_buffer(&mut loading, WIDTH);
     assert!(shown(&buffer).contains("Loading what shipped"));
-    crate::golden_tests::check_in("lists", "dev_features.loading", &buffer);
+    crate::golden_tests::check_in("dev", "dev_features.loading", &buffer);
 
     let mut empty = dev_app();
     answer(&mut empty, Vec::new());
     let buffer = render_buffer(&mut empty, WIDTH);
     assert!(shown(&buffer).contains("Nothing has landed yet"));
-    crate::golden_tests::check_in("lists", "dev_features.empty", &buffer);
+    crate::golden_tests::check_in("dev", "dev_features.empty", &buffer);
 
     let mut failed = dev_app();
     failed.process_command(UiCommand::ReleaseFeed(ReleaseFeedUpdate::Failed {
@@ -120,13 +120,13 @@ fn each_body_matches_its_golden() {
         text.contains("store closed · press r to try again"),
         "{text}"
     );
-    crate::golden_tests::check_in("lists", "dev_features.failed", &buffer);
+    crate::golden_tests::check_in("dev", "dev_features.failed", &buffer);
 
     let mut feed = dev_app();
     answer(&mut feed, mixed());
     feed.pick_feed_entry(1);
     let buffer = render_buffer(&mut feed, WIDTH);
-    crate::golden_tests::check_in("lists", "dev_features.entries", &buffer);
+    crate::golden_tests::check_in("dev", "dev_features.entries", &buffer);
 }
 
 #[test]

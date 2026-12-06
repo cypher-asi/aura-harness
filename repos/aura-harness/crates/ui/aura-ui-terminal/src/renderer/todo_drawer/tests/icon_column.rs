@@ -1,13 +1,19 @@
 //! A to-do's dot sits in the column of the drawer's chevrons, the
 //! header's and "Finished to-dos"'s. Where the front end draws icons, a
-//! chevron spans two cells, so the dot carries [`ICON_MARK`] to be
+//! chevron spans two cells, so the dot is recorded as a centred icon run to be
 //! centred across them as well; a terminal draws both one column wide
 //! and leaves the dot unmarked.
 
 use super::*;
-use crate::components::ICON_MARK;
 use crate::Icon;
 use ratatui::buffer::Buffer;
+
+/// Whether the frame recorded the cell at `x`, `y` as a centred icon.
+fn centred(app: &App, (x, y): (u16, u16)) -> bool {
+    app.content_runs()
+        .iter()
+        .any(|run| run.kind == crate::RunKind::CentredIcon && run.contains(x, y))
+}
 
 /// `app` drawn on a 160 by 30 screen.
 fn drawn(app: &mut App) -> Buffer {
@@ -62,7 +68,7 @@ fn the_dots_sit_in_the_chevrons_column_marked_where_icons_are_drawn() {
             let cell = &buffer[(column, y)];
             assert_eq!(cell.symbol(), dot, "{hosted}: {text}");
             assert_eq!(
-                cell.underline_color == ICON_MARK,
+                centred(&app, (column, y)),
                 hosted,
                 "{hosted}: {text}'s dot centred only where icons are drawn"
             );

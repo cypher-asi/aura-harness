@@ -167,10 +167,11 @@ pub(super) async fn run_user_command(
 ) {
     info!(command = %command, cols, "Running user command");
     let agent = session.agent_id();
-    crate::chat_notes::record_command(agent, command);
+    let home = session.kernel.agent_workspace();
+    let typed_in = terminals.dir(agent, &home).await;
+    crate::chat_notes::record_command(agent, command, &typed_in);
     let proposal = user_command_proposal(command, Some(cols));
     let output = LiveOutput::new(Arc::new(ui.command_output()), proposal.tool_use_id.clone());
-    let home = session.kernel.agent_workspace();
     let ran = terminals.run(agent, &home, command, cols, output).await;
     let (content, is_error) = match ran {
         Ok(ran) => {
