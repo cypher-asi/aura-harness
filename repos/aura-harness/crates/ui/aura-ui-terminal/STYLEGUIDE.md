@@ -1602,8 +1602,9 @@ under a fold arrow, then the timeline, newest first.
   and who sent it: `reply from RE36, Reviewer`, `assignment from …`,
   `message from …`, `notice`, `your message` (` · N lines` when longer),
   or `command`/`work`; a message or notice that waits ahead of the rest
-  adds ` · urgent`. `Send Now ⏎`, `✎` and `✕` show on the first row of
-  the entry under the pointer or the keyboard; dragging either row
+  adds ` · urgent`. `→ Send Now`, `✎` and `✕` show on the first row of
+  the entry under the pointer or the keyboard, Send Now's words in
+  `list_primary` and the content face, as the headline is; dragging either row
   onto another entry moves the entry, and a drop rail runs down both
   rows, while a drag that stays on the entry's two rows selects their
   text and copies it (**Selecting text**). Up to five
