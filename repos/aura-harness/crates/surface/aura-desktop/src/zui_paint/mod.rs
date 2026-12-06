@@ -30,7 +30,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use zui::layout::TextMeasure;
 use zui::style::token::*;
-use zui::style::{StyleSheet, TextStyle, TokenValue, Tokens};
+use zui::style::{Family, StyleSheet, TextStyle, TokenValue, Tokens};
 use zui::{Color, Frame, Node, Rect, Size};
 
 #[cfg(test)]
@@ -65,10 +65,18 @@ fn lengths(metrics: &Metrics) -> Tokens {
     let side = icon_button_side(cell.height);
     let line = crate::shapes::icon::line_width(metrics);
     let icon = IconSize::Large.pixels((cell.width, cell.height), (side, side, line));
-    let label = TokenValue::Type(TextStyle {
+    let label_style = TextStyle {
         size: label_size(metrics),
         line: LABEL_LINE_EM,
         ..TextStyle::default()
+    };
+    let label = TokenValue::Type(label_style);
+    // Code and a header's far-right count or fact
+    // (`design::header_fact`): the label's size in the terminal face,
+    // named so a change to the label's family leaves them monospace.
+    let code = TokenValue::Type(TextStyle {
+        family: Family::Mono,
+        ..label_style
     });
     Tokens::new()
         .with(SPACE_XS, TokenValue::Length(0.0))
@@ -90,7 +98,7 @@ fn lengths(metrics: &Metrics) -> Tokens {
         .with(BORDER_WIDTH, TokenValue::Length(line))
         .with(TYPE_BODY, label)
         .with(TYPE_LABEL, label)
-        .with(TYPE_CODE, label)
+        .with(TYPE_CODE, code)
 }
 
 /// The window's own components' tokens and rules.
