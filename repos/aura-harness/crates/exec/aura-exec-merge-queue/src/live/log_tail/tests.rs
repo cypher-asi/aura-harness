@@ -82,6 +82,55 @@ fn nextest_counts_its_tests_and_names_each_failure_once() {
 }
 
 #[test]
+fn a_plain_cargo_test_says_its_binary_tests_run_and_failures() {
+    let log = "\
+     Running unittests src/lib.rs (/w/target/debug/deps/aura_ui_terminal-1f2e3d)
+
+running 3 tests
+test renderer::tests::one ... ok
+test renderer::tests::two ... FAILED
+test renderer::tests::three has been running for over 60 seconds
+test renderer::tests::three ... ok
+
+failures:
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out
+error: test failed, to rerun pass `-p aura-ui-terminal --lib`";
+    let said = read_all(log);
+    let bad = |text: &str| Said::Line(text.to_string(), Tone::Bad);
+    assert_eq!(
+        said,
+        [
+            Said::Status("testing aura_ui_terminal: 0 tests run".to_string()),
+            bad("FAILED: renderer::tests::two"),
+            line("renderer::tests::three: running for over 60 s"),
+            bad("test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out"),
+            bad("error: test failed, to rerun pass `-p aura-ui-terminal --lib`"),
+            Said::Status("testing aura_ui_terminal: 3 tests run".to_string()),
+        ]
+    );
+}
+
+#[test]
+fn a_plain_cargo_tests_status_goes_out_as_its_tests_run() {
+    let mut parser = Parser::default();
+    let start = Instant::now();
+    parser.read(
+        "     Running tests/it/main.rs (target/debug/deps/it-0a1b)",
+        start,
+    );
+    let later = start + Duration::from_millis(1_100);
+    assert!(
+        parser.read("test a ... ok", start).is_empty(),
+        "within a second"
+    );
+    assert_eq!(
+        parser.read("test b ... ok", later),
+        [Said::Status("testing it: 2 tests run".to_string())]
+    );
+}
+
+#[test]
 fn a_status_goes_out_at_most_once_a_second_and_the_last_at_the_end() {
     let mut parser = Parser::default();
     let start = Instant::now();

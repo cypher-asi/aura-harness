@@ -102,9 +102,12 @@ impl Shell {
     /// The chat's text menu at `in_grid`, copying what is selected in the
     /// chat, if anything; else, on a link, the whole address it goes to,
     /// which a notice may show short. On an agent's code or avatar it is
-    /// that agent's menu instead.
+    /// that agent's menu instead, and on a message the user sent or a plan
+    /// card's to-do the menu with "Send to channel".
     fn open_chat_menu(&mut self, in_grid: Point) {
-        let cell = self.cell_at(in_grid);
+        // The menu goes where the pointer is painted, not on the slid
+        // line under it.
+        let cell = self.painted_cell(in_grid);
         if let Some(agent) = self.chat_agent_at(in_grid) {
             let tui = &mut self.tabs.front_mut().tui;
             if tui.open_agent_menu(&agent, cell.x, cell.y) {
@@ -112,12 +115,34 @@ impl Shell {
                 return;
             }
         }
+        if self.open_chat_block_menu(in_grid, (cell.x, cell.y)) {
+            self.dirty = true;
+            return;
+        }
         let selected = self
             .chat_selection_text()
             .or_else(|| self.chat_link_url(in_grid));
         let tui = &mut self.tabs.front_mut().tui;
         tui.open_chat_text_menu(cell.x, cell.y, selected);
         self.dirty = true;
+    }
+
+    /// The menu of what "Send to channel" moves at `in_grid`, opened at
+    /// `cell`: a to-do of a plan card, or a message the user sent (its
+    /// selected text copied). Returns whether one opened.
+    fn open_chat_block_menu(&mut self, in_grid: Point, cell: (u16, u16)) -> bool {
+        match self.chat_hit(in_grid) {
+            Some(ChatHit::PlanTodo { block, index }) => {
+                let tui = &mut self.tabs.front_mut().tui;
+                tui.open_plan_todo_menu(block, index, cell)
+            }
+            Some(ChatHit::Text { block, .. } | ChatHit::Link { block, .. }) => {
+                let selected = self.chat_selection_text();
+                let tui = &mut self.tabs.front_mut().tui;
+                tui.open_chat_message_menu(block, cell, selected)
+            }
+            _ => false,
+        }
     }
 
     /// The agent whose code or avatar is the chat's link at `in_grid`.
@@ -220,7 +245,9 @@ impl Shell {
     /// with the hover fill.
     pub(in crate::shell) fn chat_plan_hover(&self) -> Option<u64> {
         match self.pointer.chat_hover? {
-            ChatHit::Plan { block } | ChatHit::PlanFold { block } => Some(block),
+            ChatHit::Plan { block }
+            | ChatHit::PlanFold { block }
+            | ChatHit::PlanTodo { block, .. } => Some(block),
             _ => None,
         }
     }

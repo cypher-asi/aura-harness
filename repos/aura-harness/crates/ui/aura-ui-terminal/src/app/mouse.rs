@@ -68,7 +68,7 @@ impl App {
     pub fn handle_mouse(&mut self, mouse: MouseEvent) -> bool {
         let pointing = matches!(mouse.kind, MouseEventKind::Moved | MouseEventKind::Drag(_));
         let before = self.pointer_look();
-        self.mouse(mouse);
+        self.mouse_placing_menu(mouse);
         self.keep_context_card_with_hover();
         !pointing || before != self.pointer_look()
     }

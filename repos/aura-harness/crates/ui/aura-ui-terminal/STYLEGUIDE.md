@@ -502,7 +502,7 @@ them all, and Esc closes the view.
 - **Title**: `text` in capitals, no fill and no bold, like the selected
   tab's label; the desktop draws it in the tab labels' face and size, in
   a box outlined in `faint`
-- **Info cell**: no fill; counts and `MODE/APPROVAL` in `muted`, unread mail and trace issues in `warning`
+- **Info cell**: no fill; counts and facts (`128 LINES`, `MODE/APPROVAL`, a member's code and role) in secondary terminal text (`HeaderInfo::count`, `HeaderInfo::fact`, `design::header_fact_color`), the desktop setting it in the terminal face (`TYPE_CODE`); a status in its own color, unread mail and trace issues in `warning`
 
 Narrow bars drop the tab padding, then switch to three-letter labels
 (`short_label`), and give the info cell's room to the tabs when it would be
@@ -787,14 +787,18 @@ underlines the code (in its own gray, as an agent code in the chat
 underlines) and opens the member's card left of the panel, its top on
 the row, in
 the same frame: its code in `muted` and its permanent agent, its task's
-title in bold with what was asked in `muted` under it (4 rows at most),
+whole title in bold, wrapped onto as many rows as it takes and never
+cut, with what was asked in `muted` under it (4 rows at most),
 its todos under `Todos · 1 of 3 done`, each with its marker, and how
 many messages wait for it. A member with none says `No task`, `No
 todos` and `Nothing queued`. The card's task title is the one the row's
 second line shows, by one rule (`aura_ui::member_card::shown_title`):
 once the member reported it finished, both keep it after a `✓`
-(`✓ Footer` on the row, a green `✓` before the bold title on the card)
-until new work comes. Its todos show from startup on, sent for every
+(`✓ Footer` on the row, a green `✓` before the bold title on the card,
+its later rows hanging under the title's first word)
+until new work comes. The title, the description and the todos' text
+are prose, on the content face, which the desktop sets in its
+proportional face; the rest of the card stays monospace. Its todos show from startup on, sent for every
 member at rest. Leaving the code or the window closes it,
 and so do a modal and the member leaving the list. The rest of the row,
 its name and its second row light it without the card.
@@ -1617,8 +1621,9 @@ under a fold arrow, then the timeline, newest first.
   and who sent it: `reply from RE36, Reviewer`, `assignment from …`,
   `message from …`, `notice`, `your message` (` · N lines` when longer),
   or `command`/`work`; a message or notice that waits ahead of the rest
-  adds ` · urgent`. `Send Now ⏎`, `✎` and `✕` show on the first row of
-  the entry under the pointer or the keyboard; dragging either row
+  adds ` · urgent`. `→ Send Now`, `✎` and `✕` show on the first row of
+  the entry under the pointer or the keyboard, Send Now's words in
+  `list_primary` and the content face, as the headline is; dragging either row
   onto another entry moves the entry, and a drop rail runs down both
   rows, while a drag that stays on the entry's two rows selects their
   text and copies it (**Selecting text**). Up to five
@@ -1947,8 +1952,8 @@ kit's (`Icon`); the tabs are labelled and the empty states are words.
   whole list it folds away ends in how many items the list holds
   (`ListHeading::with_count`): CHANNELS'
   groups (the channels still listed) and MEMBERS' ACTIVE and ARCHIVED.
-  The count sits one column in from the right border in `muted`, on the
-  heading's fill, as a row's time does; a label too long is cut, never
+  The count sits one column in from the right border in secondary
+  terminal text (`design::header_fact`), on the heading's fill, as a row's time does; a label too long is cut, never
   the count, and a heading being renamed shows none. Day headings and
   INFO's sections have no count: a day is a date, and an INFO section
   holds a fact or two, not a list. The desktop draws the same count in the same

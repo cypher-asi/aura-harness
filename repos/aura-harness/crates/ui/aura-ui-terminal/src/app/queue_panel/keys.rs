@@ -94,6 +94,14 @@ impl App {
             KeyCode::Enter => self.start_queue_edit(id),
             KeyCode::Char('e') if !ctrl && !alt => self.start_queue_edit(id),
             KeyCode::Esc => self.queue_panel.selected = None,
+            // The menu key, or Shift+F10, opens the entry's menu, so
+            // "Send to channel" and its submenu need no pointer.
+            KeyCode::Menu => {
+                self.open_selected_queued_menu();
+            }
+            KeyCode::F(10) if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.open_selected_queued_menu();
+            }
             _ => {
                 self.queue_panel.selected = None;
                 return None;

@@ -1,5 +1,8 @@
-//! The hosted canvas under the pointer (the GRAPH tab's flow): zooming around it, panning with
-//! the wheel and clicking what it shows (`App::hosted_canvas`).
+//! The canvas under the pointer: zooming around it, panning with the
+//! wheel and clicking what it shows. It is the GRAPH tab's flow the
+//! window draws, else SWARM's graph drawn on the grid
+//! (`App::pointer_canvas`): both pan and click the same way, by the
+//! pixel; only the flow zooms.
 
 use super::super::Shell;
 use super::{MOST_LINES, WHEEL_COLUMNS, WHEEL_ROWS, WHEEL_ZOOM, ZOOM_PIXELS};
@@ -55,7 +58,7 @@ impl Shell {
     /// the window, when the window draws a canvas there.
     pub(super) fn canvas_point(&self, at: Point) -> Option<(f32, f32)> {
         let (x, y) = self.canvas_offset(at)?;
-        let canvas = self.tabs.front().tui.hosted_canvas()?;
+        let canvas = self.tabs.front().tui.pointer_canvas()?;
         let (pan, zoom) = (canvas.pan, canvas.zoom);
         Some((pan.0 + x / zoom, pan.1 + y / zoom))
     }
@@ -67,7 +70,7 @@ impl Shell {
         if self.on_overlay(at).is_some() {
             return None;
         }
-        let canvas = self.tabs.front().tui.hosted_canvas()?;
+        let canvas = self.tabs.front().tui.pointer_canvas()?;
         let area = canvas.area;
         let origin = self.metrics.origin(self.grid_area(), self.cols);
         let cell = self.metrics.cell;
@@ -111,7 +114,7 @@ impl Shell {
             return false;
         }
         let cell = self.metrics.cell;
-        let Some(zoom) = self.tabs.front().tui.hosted_canvas().map(|c| c.zoom) else {
+        let Some(zoom) = self.tabs.front().tui.pointer_canvas().map(|c| c.zoom) else {
             return false;
         };
         #[allow(clippy::cast_possible_truncation)]

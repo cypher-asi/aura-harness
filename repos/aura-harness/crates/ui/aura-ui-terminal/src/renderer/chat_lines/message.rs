@@ -60,10 +60,12 @@ pub(super) fn message_lines(
     if let Some(laid) = harness_lines(message, width, theme) {
         return (laid, MoreRows::new());
     }
-    (
-        content_lines(message.content(), message.role(), (width, measure), theme),
-        MoreRows::new(),
-    )
+    let laid = content_lines(message.content(), message.role(), (width, measure), theme);
+    let laid = match message.moved() {
+        Some(to) => super::moved::moved_laid(laid, to, theme),
+        None => laid,
+    };
+    (laid, MoreRows::new())
 }
 
 /// The lines of a message from the harness: an error it showed, a notice

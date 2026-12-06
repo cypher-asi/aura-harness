@@ -38,6 +38,9 @@ prost = "0.13"
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The sha256 a machine checks a cached build with (`sha256sum`, in
+# coreutils on every machine): `build_cache`.
+sha2 = "0.10"
 sysinfo = { workspace = true }
 tar = { workspace = true }
 tempfile = { workspace = true }

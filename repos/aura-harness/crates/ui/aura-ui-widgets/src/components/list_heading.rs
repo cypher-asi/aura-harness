@@ -21,8 +21,10 @@
 //! A heading may show how many items the list under it holds
 //! ([`ListHeading::with_count`]) and end in a copy button
 //! ([`ListHeading::with_button`]): the button at its right end, one
-//! column in from the border, the count left of it in `muted`, as a row's
-//! time sits. A label too long for the row is cut, never the count or the
+//! column in from the border, the count left of it, as a row's time
+//! sits, in secondary terminal text (`design::header_fact`), as every
+//! header's far-right count or fact is. A label too long for the row is
+//! cut, never the count or the
 //! button. Where the button went is [`ListHeading::button_columns`], for
 //! whoever handles its click.
 //!
@@ -287,7 +289,10 @@ impl ListHeading {
         }
         let mut end = Vec::new();
         if let Some(count) = self.count {
-            end.push(Span::styled(count.to_string(), fill.fg(cell.time)));
+            end.push(Span::styled(
+                count.to_string(),
+                design::header_fact(theme, fill),
+            ));
         }
         let actions = self.action_columns(width);
         let gap = || Span::styled(" ".repeat(BUTTON_GAP), fill);

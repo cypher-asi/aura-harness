@@ -1,9 +1,52 @@
 //! The workspaces the host has, and "Move to workspace".
 
-use super::{
-    ContextMenu, MenuItem, MenuTarget, SubmenuEntry, WorkspaceMove, WorkspaceTarget, Workspaces,
-};
+use super::{ContextMenu, MenuItem, MenuTarget, SubmenuEntry};
 use crate::app::{App, ProjectListRow};
+
+/// Where a project is to go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkspaceTarget {
+    /// The workspace at this index of the labels given to
+    /// [`App::set_workspaces`](crate::app::App::set_workspaces)
+    Existing(usize),
+    /// A workspace of its own, to be opened for it
+    New,
+}
+
+/// A project the user asked to move to another workspace, from the
+/// projects list's right-click menu.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceMove {
+    /// Key of the project (see [`crate::events::AgentSummary::project_key`])
+    pub project: String,
+    /// Where it goes
+    pub to: WorkspaceTarget,
+}
+
+/// The workspaces the host has, as it last told.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Workspaces {
+    /// Each workspace's title, in order; may be empty
+    labels: Vec<String>,
+    /// Index of the workspace this UI is
+    current: usize,
+}
+
+impl Workspaces {
+    /// What the submenu offers: every other workspace, then a new one
+    /// when `offer_new`. Nothing without workspaces, so a plain terminal
+    /// has no such menu.
+    fn targets(&self, offer_new: bool) -> Vec<WorkspaceTarget> {
+        if self.labels.is_empty() {
+            return Vec::new();
+        }
+        (0..self.labels.len())
+            .filter(|&index| index != self.current)
+            .map(WorkspaceTarget::Existing)
+            .chain(offer_new.then_some(WorkspaceTarget::New))
+            .collect()
+    }
+}
 
 impl App {
     /// Tell the UI which workspaces its host has, in order, each by its
@@ -84,6 +127,9 @@ impl App {
                 .map(|field| SubmenuEntry::Setting(field.key.clone()))
                 .collect(),
             (Some(MenuItem::MoveToGroup), MenuTarget::Channel(id)) => self.group_entries(id),
+            (Some(MenuItem::SendToChannel), target) => (self.movable(target))
+                .map(|movable| self.move_channels(&movable.agent_id))
+                .unwrap_or_default(),
             (Some(MenuItem::AddNode), MenuTarget::Canvas { .. }) => self
                 .canvas_definitions()
                 .into_iter()

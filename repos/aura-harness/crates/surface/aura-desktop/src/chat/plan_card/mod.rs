@@ -92,8 +92,23 @@ impl Cursor<'_, '_> {
             let atlas = self.pen.text.atlas_mut();
             shapes::draw(&mut self.out.over, atlas, glyph, cell, color);
         }
+        self.todo_spots(&body, [left, right], pad);
         self.fold_and_spots([left, top, right, bottom], head, card.open);
         self.y = bottom + space.line / 2.0;
+    }
+
+    /// A spot for each to-do of the open card's `body`, from `left` to
+    /// `right`, before the card's own, for its menu. A to-do's words are
+    /// set right of the body's edge (`left` + `pad`), past the mark's
+    /// column, where the overview and the phase headers are not.
+    fn todo_spots(&mut self, body: &PlanBody, [left, right]: [f32; 2], pad: f32) {
+        let todos = (body.texts.iter()).filter(|(_, at)| at.x > left + pad + 0.5);
+        for (index, (layout, at)) in todos.enumerate() {
+            self.spots.push(Spot {
+                rect: [left, at.y, right, at.y + layout.height],
+                kind: SpotKind::PlanTodo { index },
+            });
+        }
     }
 
     /// The chevron of the card at `rect`, centred on its label and title

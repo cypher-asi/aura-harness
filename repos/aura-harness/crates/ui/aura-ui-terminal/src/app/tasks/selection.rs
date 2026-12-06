@@ -158,12 +158,23 @@ impl TaskList {
         }
     }
 
-    /// Open every plan listed now, as the user would one by one, for
-    /// tests about what sits under a plan.
+    /// Open every plan and No Plan group listed now, as the user would one
+    /// by one, for tests about what sits under a group.
     #[cfg(test)]
     pub(crate) fn open_every_plan(&mut self) {
         for plan in &self.plans {
             self.plan_folds.insert(plan.path.clone(), true);
+        }
+        self.reveal = true;
+        let all = self.build_rows();
+        self.reveal = false;
+        for row in all {
+            if let TaskRow::Plan {
+                plan: None, day, ..
+            } = row
+            {
+                self.no_plan_folds.insert(day, true);
+            }
         }
         let keep = self.selected_key();
         self.rebuild(keep);
@@ -262,9 +273,9 @@ impl TaskList {
     }
 
     /// Whether the No Plan group of `day` is open: as the user left it,
-    /// else open.
+    /// else folded, as plans are.
     pub(super) fn is_no_plan_open(&self, day: Option<NaiveDate>) -> bool {
-        self.reveal || self.no_plan_folds.get(&day).copied().unwrap_or(true)
+        self.reveal || self.no_plan_folds.get(&day).copied().unwrap_or(false)
     }
 
     /// Whether todo `todo` of `plan` shows the tasks nested under it: as

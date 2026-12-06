@@ -116,7 +116,16 @@ first entry it lands.
    those commits. `git_start_task` and `git_ship` work while origin has
    no target: the first starts from `HEAD` (or the start commit), and
    the second skips its pull.
-2. **The queue creates the target.** When the target's fetch finds the
+2. **A first commit made on `main` ships from the agent's branch.** A
+   clone of an empty repo checks out an unborn `main`, and an agent's
+   first commit often lands there. While origin has neither that branch
+   nor the target, `git_ship` from `main` (or `master`, or the target)
+   checks out the agent's own `aura/<task>-<code>` branch at `HEAD`
+   (at the start commit when `HEAD` has no commit yet), keeping the
+   uncommitted work, and ships that branch. With no `task` given the
+   branch is `aura/first-commit-<code>`; `<code>` is the machine's
+   pinned agent code, else `agent`.
+3. **The queue creates the target.** When the target's fetch finds the
    branch missing and the remote has no branch other than agents'
    `aura/...` ones, the remote is unstarted. The queue runs the checks
    the entry's own `.aura/merge-queue.toml` sets (else the inferred ones)
@@ -127,12 +136,31 @@ first entry it lands.
    The entry's detail reads `created main on origin, which had no branch
    to merge into yet; ...`, and its run record has `created_target`
    set and no base. A failing check fails the entry and creates nothing.
-3. **Every later entry lands as usual**, merged with the new target.
+4. **Every later entry lands as usual**, merged with the new target.
 
 Members never push the target, and nothing commits, pushes or creates a
 branch in the user's folder: the queue fetches into its own refs, checks
 in its own worktree and pushes from there. A queue with no remote (local
 entries) never creates a branch.
+
+Once origin has the target, nothing changes from before: `git_ship`
+from `main` is refused before it commits (`` `main` only changes through
+the merge queue ``), `git_push` to `main` is refused, and no push is
+ever forced. The same holds without an `origin`, or when origin can't be
+reached to tell.
+
+### Decision: the queue pushes the first main, not git_ship
+
+Two designs could get an agent's first commit onto an empty repo's
+`main`: let `git_ship` push `main` when the remote has none, or have
+the merge queue create `main` from the first branch it lands. The queue
+does it. It runs the entry's checks first, pushes unforced and fenced on
+the landing lease (so two members can't both create `main`), and only on
+a remote with no branch but agents'. Letting `git_ship` push `main`
+would add a second path that writes the protected branch, skip the
+checks, and race other members. So `git_ship` only gets out of the way:
+it moves the work off `main` onto the agent's branch (step 2), and the
+rule that no agent pushes `main` has no exception.
 
 A remote that lacks the target but has another branch (`master`,
 `develop`, a mistyped target) is not unstarted. There the queue holds
