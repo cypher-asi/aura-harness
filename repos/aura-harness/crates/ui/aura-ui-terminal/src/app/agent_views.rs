@@ -7,7 +7,8 @@
 //! view also keeps the chat panel's tab its agent was left on, so the
 //! agent comes back on it; an agent never shown opens on CHAT. What was
 //! typed on the input line stays with its agent too: leaving an agent puts
-//! its draft aside, and coming back to it puts the draft back.
+//! its drafts aside, the message and the command (`chat_drafts`), and
+//! coming back to it puts back the one its tab types.
 //!
 //! The right column comes back with its agent as well: the Record panel's
 //! records and the Sandbox tree are held in the view, highlight, scroll
@@ -281,7 +282,9 @@ impl App {
         }
         self.leave_queue_panel();
         let prompt = input_is_prompt_answer(self.chat_state);
-        if !prompt {
+        if prompt {
+            self.trade_drafts_aside(&previous, agent_id);
+        } else {
             self.swap_draft(&previous, agent_id);
         }
         let outgoing_partial = self.switching.reload_after_turn.take() == Some(previous.clone());
@@ -319,24 +322,32 @@ impl App {
     }
 
     /// Put the input's draft aside for `previous` and bring back the one
-    /// `agent_id` was left with, an empty input for an agent with none.
+    /// `agent_id` was left with for the tab on screen, an empty input for
+    /// an agent with none. Its draft of the other kind comes aside with
+    /// it, for when the tab it was left on comes back (`chat_drafts`).
     /// Runs after a queue edit gave the input back its draft, so that
     /// draft is the one kept. A draft put aside while a prompt held the
     /// input (see [`input_is_prompt_answer`]) was never taken back, and
     /// still waits for its agent's next return.
     fn swap_draft(&mut self, previous: &str, agent_id: &str) {
-        let incoming = self.switching.drafts.remove(agent_id).unwrap_or_default();
+        let kind = self.draft_kind();
         let outgoing = self.take_draft(String::new());
+        self.input.aside.put(kind, outgoing);
+        self.trade_drafts_aside(previous, agent_id);
+        let incoming = self.input.aside.take(kind);
         self.restore_draft(incoming);
         self.swap_channel_picks(previous, agent_id);
+        self.forget_draft_followers();
+    }
+
+    /// Keep the drafts aside for `previous` and bring `agent_id`'s aside,
+    /// leaving the input as it is.
+    fn trade_drafts_aside(&mut self, previous: &str, agent_id: &str) {
+        let incoming = self.switching.drafts.remove(agent_id).unwrap_or_default();
+        let outgoing = mem::replace(&mut self.input.aside, incoming);
         if !outgoing.is_empty() {
             self.switching.drafts.insert(previous.to_string(), outgoing);
         }
-        // Menus and history browsing followed the old text.
-        self.input.reset_slash_menu();
-        self.close_mentions();
-        self.input.history.reset();
-        self.input.command_history.reset();
     }
 
     /// State of the chat swapped in, whose agent is `busy` or not. A turn

@@ -263,6 +263,7 @@ fn channel_tasks_lists_the_drawer_and_each_members_stage() {
             stage: Some(Stage::Building),
             plan: Some(".aura/plans/p.plan.md".into()),
             progress: None,
+            work: None,
         },
         MemberStage {
             agent: "bb".into(),
@@ -270,6 +271,7 @@ fn channel_tasks_lists_the_drawer_and_each_members_stage() {
             stage: None,
             plan: None,
             progress: None,
+            work: None,
         },
     ];
     let view = channel_tasks(&tasks, &members, 40);
@@ -489,6 +491,7 @@ fn channel_tasks_shows_a_cloud_members_plan_progress_without_a_task() {
         stage: None,
         plan: Some(".aura/plans/bench.plan.md".into()),
         progress: Some((7, 7)),
+        work: None,
     }];
     let view = channel_tasks(&[], &members, 40);
     assert_eq!(view["members"][0]["plan"], ".aura/plans/bench.plan.md");

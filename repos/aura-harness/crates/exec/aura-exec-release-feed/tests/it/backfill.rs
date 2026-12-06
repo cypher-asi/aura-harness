@@ -93,3 +93,38 @@ async fn backfilled_records_are_classified_by_the_worker_pass() {
     assert!(page.records.iter().all(|record| record.is_classified()));
     assert_eq!(fixture.model.calls(), 2);
 }
+
+#[tokio::test]
+async fn the_queue_history_gives_backfilled_merges_their_pr_and_a_rerun_changes_nothing() {
+    use aura_exec_merge_queue::MergeStatus;
+    let repo = Repo::new();
+    let branch = "aura/fix-scroll-rus12";
+    let merged = repo.land_queued(branch, "q1237", Some(FIX_FRAGMENT));
+    let mut fixture = fixture(&repo, StubModel::new(vec![Reply::Fail]), quick());
+
+    // Backfilled before the queue's history was read: no PR.
+    assert_eq!(catch_up(&fixture.feed, 10).await, 2);
+    assert_eq!(fixture.store.get(&merged).unwrap().unwrap().pr, None);
+    while fixture.changes.try_recv().is_ok() {}
+
+    let history = [entry("q1237", branch, MergeStatus::Merged, &merged)];
+    assert_eq!(fixture.feed.learn(&history), 1);
+    assert_eq!(catch_up(&fixture.feed, 10).await, 0, "nothing new");
+    let repaired = fixture.store.get(&merged).unwrap().unwrap();
+    assert_eq!(repaired.pr, Some(812));
+    assert_eq!(fixture.next_change().await, repaired, "the UI is told");
+    assert_eq!(repaired.title, "Scroll keeps its place");
+
+    let before = fixture.store.page(&ReleaseFeedQuery::default()).unwrap();
+    assert_eq!(catch_up(&fixture.feed, 10).await, 0);
+    assert_eq!(
+        fixture.store.page(&ReleaseFeedQuery::default()).unwrap(),
+        before
+    );
+    assert!(
+        fixture.changes.try_recv().is_err(),
+        "a rerun writes nothing"
+    );
+    assert_eq!(fixture.store.len().unwrap(), 2);
+    assert_eq!(fixture.model.calls(), 0);
+}

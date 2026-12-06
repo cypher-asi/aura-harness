@@ -138,6 +138,8 @@ pub(crate) async fn cmd_node(args: NodeCommand) -> anyhow::Result<()> {
             println!("{}", aura_core_protocol::cloud::NODE_PROTOCOL);
             Ok(())
         }
+        NodeSubcommand::Checkpoint { member, max_mb } => node_checkpoint(member, max_mb).await,
+        NodeSubcommand::Restore { member } => node_restore(&member).await,
         NodeSubcommand::Claim { stdin } => {
             if !stdin {
                 anyhow::bail!("the claim is only read from stdin: aura node claim --stdin");
@@ -174,6 +176,32 @@ pub(crate) async fn cmd_node(args: NodeCommand) -> anyhow::Result<()> {
             Ok(())
         }
     }
+}
+
+/// `aura node checkpoint`: save this folder's work for `member` and
+/// print how it went, one line the hub reads.
+async fn node_checkpoint(member: String, max_mb: u64) -> anyhow::Result<()> {
+    use aura_exec_tools::git_tool::checkpoint::{checkpoint, CheckpointRequest, Report};
+    let root = std::env::current_dir().context("reading the current folder")?;
+    let request = CheckpointRequest {
+        max_bytes: max_mb.saturating_mul(1024 * 1024),
+        ..CheckpointRequest::new(member)
+    };
+    let report = match checkpoint(&root, &request).await {
+        Ok(saved) => Report::Saved(saved),
+        Err(failed) => Report::Failed(failed),
+    };
+    println!("{}", report.line());
+    Ok(())
+}
+
+/// `aura node restore`: bring `member`'s newest checkpoint into this
+/// folder and print how it went, one line the hub reads.
+async fn node_restore(member: &str) -> anyhow::Result<()> {
+    use aura_exec_tools::git_tool::checkpoint::{restore, Report};
+    let root = std::env::current_dir().context("reading the current folder")?;
+    println!("{}", Report::Restore(restore(&root, member).await).line());
+    Ok(())
 }
 
 /// A boxd secret's placeholder: from this process's environment, or a
