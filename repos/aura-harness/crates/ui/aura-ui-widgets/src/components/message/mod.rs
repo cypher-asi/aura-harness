@@ -3,9 +3,10 @@
 use chrono::{DateTime, Local, Utc};
 
 use crate::components::{Activity, BootConsole, LiveOutput};
-use aura_ui::events::{CallUsage, FileDiffData, MessageRole, SourceUsage};
+use aura_ui::events::{CallUsage, FileDiffData, MessageRole, MovedTo, SourceUsage};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod clone;
 mod files;
 
 use files::Attached;
@@ -51,34 +52,13 @@ pub struct Message {
     attached: Attached,
     /// Who wrote it, when it is a post of a channel: drawn above its text
     author: Option<String>,
+    /// Where the user moved it, a message they sent to another channel:
+    /// drawn greyed, marked with a link to the channel
+    moved: Option<MovedTo>,
     /// Unique to this message, clones included
     id: u64,
     /// Bumped on every change
     revision: u64,
-}
-
-impl Clone for Message {
-    fn clone(&self) -> Self {
-        Self {
-            role: self.role,
-            content: self.content.clone(),
-            timestamp: self.timestamp,
-            is_streaming: self.is_streaming,
-            shell: self.shell.clone(),
-            activity: self.activity.clone(),
-            expanded: self.expanded,
-            more: self.more,
-            model: self.model.clone(),
-            usage: self.usage,
-            sources: self.sources.clone(),
-            diff: self.diff.clone(),
-            boot: self.boot.clone(),
-            attached: self.attached.clone(),
-            author: self.author.clone(),
-            id: next_message_id(),
-            revision: 0,
-        }
-    }
 }
 
 /// Lines a click on a cut-short part of a message adds.
@@ -150,6 +130,7 @@ impl Message {
             boot: None,
             attached: Attached::default(),
             author: None,
+            moved: None,
             id: next_message_id(),
             revision: 0,
         }
@@ -447,6 +428,18 @@ impl Message {
     #[must_use]
     pub const fn timestamp(&self) -> DateTime<Utc> {
         self.timestamp
+    }
+
+    /// Where the user moved it to, when they sent it to another channel.
+    #[must_use]
+    pub const fn moved(&self) -> Option<&MovedTo> {
+        self.moved.as_ref()
+    }
+
+    /// Mark the message moved to `to`.
+    pub fn set_moved(&mut self, to: MovedTo) {
+        self.moved = Some(to);
+        self.touch();
     }
 
     /// When the message was written, in Unix milliseconds.

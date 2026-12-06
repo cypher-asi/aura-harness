@@ -19,8 +19,12 @@
 
 use aura_core_types::time::now_ms;
 use aura_core_types::AgentId;
-use aura_ui::events::{BootHistory, BootUpdate, MessageData, MessageRole};
+use aura_ui::events::{BootHistory, BootUpdate, ChannelCommand, MessageData, MessageRole, MovedTo};
 use aura_ui::UiCommand;
+use console::OpenConsole;
+pub use merge::interleave;
+use merge::single;
+use moved::{apply_marks, moved_row, MovedMark};
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -28,10 +32,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use tracing::warn;
-
-mod console;
-
-use console::OpenConsole;
 
 /// Name of an agent's notes file in its sessions folder.
 const FILE: &str = "notes.jsonl";
@@ -64,6 +64,14 @@ enum Note {
     Notice { text: String },
     /// An update of boot console `id`
     Boot { id: String, update: BootUpdate },
+    /// A message the user moved to another channel: a sent one, shown
+    /// sent at `sent_at_ms`, or a queued one the chat never showed
+    Moved {
+        text: String,
+        to: MovedTo,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sent_at_ms: Option<u64>,
+    },
     /// A command the user typed in the chat's terminal
     Command { command: String },
 }
@@ -102,6 +110,11 @@ impl ChatNotes {
         let mut open = self.open.lock();
         let notes = match command {
             UiCommand::Boot { id, update } => boot_notes(&mut open, id, update, ts_ms),
+            UiCommand::Channel(ChannelCommand::Moved { text, at_ms, to }) => vec![Note::Moved {
+                text: text.clone(),
+                to: to.clone(),
+                sent_at_ms: *at_ms,
+            }],
             _ => match command.chat_notice() {
                 Some(text) => vec![Note::Notice { text }],
                 None => return,
@@ -138,10 +151,17 @@ impl ChatNotes {
     /// [`MAX_NOTES`] of them.
     #[must_use]
     pub fn chat(&self, agent: AgentId) -> Vec<MessageData> {
+        self.read(agent).0
+    }
+
+    /// `agent`'s notes as [`Self::chat`] gives them, and apart from them
+    /// the marks of the sent messages it moved, which go on messages of
+    /// the record.
+    fn read(&self, agent: AgentId) -> (Vec<MessageData>, Vec<MovedMark>) {
         let open = self.open.lock();
         let path = self.file(agent);
         let Ok(text) = std::fs::read_to_string(&path) else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
         let entries: Vec<Entry> = text
             .lines()
@@ -155,11 +175,37 @@ impl ChatNotes {
             }
         }
         let skip = folded.len().saturating_sub(MAX_NOTES);
-        folded
-            .into_iter()
-            .skip(skip)
-            .map(|note| note.into_message(&open))
-            .collect()
+        let mut marks = Vec::new();
+        let mut messages = Vec::new();
+        for note in folded.into_iter().skip(skip) {
+            match note.kind {
+                FoldedKind::Moved {
+                    text,
+                    to,
+                    sent_at_ms: Some(sent_at_ms),
+                } => marks.push(MovedMark {
+                    text,
+                    to,
+                    sent_at_ms,
+                }),
+                _ => messages.push(note.into_message(&open)),
+            }
+        }
+        (messages, marks)
+    }
+
+    /// `history` with `agent`'s notes among it, the newest `limit` kept,
+    /// and the marks of the messages it moved on theirs.
+    pub(crate) fn merged(
+        &self,
+        agent: AgentId,
+        history: Vec<MessageData>,
+        limit: usize,
+    ) -> Vec<MessageData> {
+        let (messages, marks) = self.read(agent);
+        let mut chat = interleave(history, messages, limit);
+        apply_marks(&mut chat, marks);
+        chat
     }
 }
 
@@ -253,6 +299,11 @@ enum FoldedKind {
         /// When each of `updates` came
         at_ms: Vec<u64>,
     },
+    Moved {
+        text: String,
+        to: MovedTo,
+        sent_at_ms: Option<u64>,
+    },
 }
 
 /// `entries` as notes, in the order each began.
@@ -261,18 +312,16 @@ fn fold(entries: &[Entry]) -> Vec<Folded> {
     let mut consoles: HashMap<&str, usize> = HashMap::new();
     for (at, entry) in entries.iter().enumerate() {
         match &entry.note {
-            Note::Notice { text } => folded.push(Folded {
-                first_ms: entry.ts_ms,
-                last_ms: entry.ts_ms,
-                kind: FoldedKind::Notice(text.clone()),
-                entries: vec![at],
-            }),
-            Note::Command { command } => folded.push(Folded {
-                first_ms: entry.ts_ms,
-                last_ms: entry.ts_ms,
-                kind: FoldedKind::Command(command.clone()),
-                entries: vec![at],
-            }),
+            Note::Notice { .. } | Note::Moved { .. } | Note::Command { .. } => {
+                if let Some(kind) = single(&entry.note) {
+                    folded.push(Folded {
+                        first_ms: entry.ts_ms,
+                        last_ms: entry.ts_ms,
+                        kind,
+                        entries: vec![at],
+                    });
+                }
+            }
             Note::Boot { id, update } => {
                 let index = *consoles.entry(id).or_insert_with(|| {
                     folded.push(Folded {
@@ -312,6 +361,7 @@ impl Folded {
                 timestamp_ms: at,
                 ..MessageData::new(MessageRole::System, text)
             },
+            FoldedKind::Moved { text, to, .. } => moved_row(text, to, self.first_ms),
             // As the record loader shows a command the user ran.
             FoldedKind::Command(command) => MessageData {
                 timestamp_ms: at,
@@ -387,29 +437,6 @@ fn boot_message(note: BootNote, open: &HashMap<String, OpenConsole>) -> MessageD
     }
 }
 
-/// `history` with `notes` among it, each after the messages sent before
-/// or with it, the newest `limit` kept.
-#[must_use]
-pub fn interleave(
-    history: Vec<MessageData>,
-    notes: Vec<MessageData>,
-    limit: usize,
-) -> Vec<MessageData> {
-    let mut merged = Vec::with_capacity(history.len() + notes.len());
-    let mut notes = notes.into_iter().peekable();
-    for message in history {
-        if let Some(at) = message.timestamp_ms {
-            while let Some(note) = notes.next_if(|note| note.timestamp_ms.is_some_and(|t| t < at)) {
-                merged.push(note);
-            }
-        }
-        merged.push(message);
-    }
-    merged.extend(notes);
-    let skip = merged.len().saturating_sub(limit);
-    merged.into_iter().skip(skip).collect()
-}
-
 /// The notes of this process's session, once [`install`]ed.
 static NOTES: OnceLock<ChatNotes> = OnceLock::new();
 
@@ -441,14 +468,13 @@ pub(crate) fn record_command(agent: AgentId, command: &str) {
 #[must_use]
 pub fn with_notes(agent: AgentId, history: Vec<MessageData>) -> Vec<MessageData> {
     match NOTES.get() {
-        Some(notes) => interleave(
-            history,
-            notes.chat(agent),
-            crate::record_loader::HISTORY_MESSAGE_LIMIT,
-        ),
+        Some(notes) => notes.merged(agent, history, crate::record_loader::HISTORY_MESSAGE_LIMIT),
         None => history,
     }
 }
 
+mod console;
+mod merge;
+mod moved;
 #[cfg(test)]
 mod tests;

@@ -65,6 +65,53 @@ The note is not written to the agent's record. If a session is restored
 from the record alone, without its checkpoint, a change made at rest is
 lost.
 
+## Send to channel
+
+Work sent to the wrong channel can be moved to another one. **Send to
+channel ▸** is on the right-click menu of:
+
+- A queued message, between Edit and Delete. In the terminal, the queue
+  panel's keys reach it too: select the entry (Shift+Up), then the Menu
+  key or Shift+F10 opens its menu. Down moves to **Send to channel**,
+  Right opens the submenu, Up and Down pick a channel, and Enter sends it.
+- A message the user sent, in the chat (the grid's and the desktop's).
+- A to-do of a plan card in the chat, once the agent's list holds it
+  (while the plan is built).
+- A to-do or item row of the TASKS tab, when its agent's list is known.
+
+The submenu lists every channel but the one the item is in, in the order
+CHANNELS shows them. Archived channels are left out. Picking a channel
+sends `UiEvent::SendToChannel` (`aura-ui/src/events/channel_move.rs`).
+The session moves the item and marks it
+(`aura-app/src/event_loop/channels/moves.rs`):
+
+| Item | What happens |
+| --- | --- |
+| Queued message | It leaves the queue and is delivered to the channel's coordinator through the same routing as a typed message, mentions included. Its attachments go with it. |
+| Sent message | It is delivered the same way. The source agent's conversation keeps it, with a note saying it was moved, so its next turn leaves it alone. Attachments stay behind. |
+| To-do | It is cancelled on its list and its text ends ` (moved to #slug)` (`<todo_moved>`). Then it is added to the coordinator's list under the next free id (`<todo_added>`). |
+
+A moved message keeps its row in the chat it left, greyed, with
+`↪ moved to #slug` under it. The slug is a link that opens the channel.
+A queued message the chat never showed gets a greyed row of its own. The
+mark is kept in the chat notes (`aura-app/src/chat_notes/moved.rs`), so a
+chat rebuilt after a restart still shows it. The notes find a sent message
+by its text and the time closest to the one the chat showed, within 10
+minutes.
+
+Nothing running moves. While the agent holding a sent message or a to-do
+is working, **Send to channel** shows disabled, reading "stop it first".
+The newest sent message, and an in-progress to-do, offer **Stop**, which
+sends `UiEvent::Cancel` for that agent alone, so the rest of the channel
+goes on. The session checks again and refuses with a warning:
+
+- A queued message that started meanwhile: "That message already started;
+  stop it, then move it".
+- A sent message while its turn runs: "Stop the running turn first, then
+  move the message".
+- A to-do while its agent works: "Stop the agent's turn first, then move
+  the to-do".
+
 ## Decisions
 
 - **"Message queue" means the queued messages** waiting to be delivered
@@ -77,3 +124,19 @@ lost.
 - **Delete asks for `y` first**, through the same notice that archiving a
   channel or removing a project uses. Any other key cancels it. The row's
   own `✕` button still removes a queued message at once, as it did before.
+- **Send to channel moves, it doesn't copy.** The original row stays in
+  the source, greyed and marked "moved to #channel" with a link to it, so
+  nothing silently disappears. A moved to-do stays on its list, cancelled
+  and marked.
+- **Nothing running moves until it is stopped.** While the item runs, the
+  menu item is disabled with the hint "stop it first". A sent message or
+  a to-do counts as running while its agent works at all, not only while
+  that item is the one being done. This keeps the check the same in the UI
+  and the session, and a to-do never reaches the other channel while its
+  own list is still being changed.
+- **The submenu lists every other channel in the sidebar's order.**
+  Archived channels are left out, and folds and the search don't hide
+  any.
+- **The submenu is the app's own context-menu submenu.** It is the one
+  "Move to group" uses, drawn by the shared menu component, and needs no
+  new primitive. It moves to zui along with every other menu.

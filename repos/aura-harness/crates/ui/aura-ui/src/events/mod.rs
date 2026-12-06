@@ -5,6 +5,7 @@
 //! - `UiCommand`: Commands from the kernel to the UI (state updates)
 
 mod channel_command;
+mod channel_move;
 mod command;
 mod condense;
 mod event;
@@ -28,6 +29,7 @@ pub use crate::run_log::{
     LogField, LogRequest, LogRunView, LogSection, LogStatus, LogStepView, LogTurnView, LogView,
 };
 pub use channel_command::ChannelCommand;
+pub use channel_move::{moved_content, moved_slug, ChannelMove, MoveItem, MovedTo, MOVED_TO};
 pub use command::UiCommand;
 pub use condense::CondenseRequest;
 pub use event::UiEvent;
