@@ -21,18 +21,6 @@ use super::node_client::NodeClient;
 
 use super::{CloudHub, PlacedAgent};
 
-/// Most nodes [`CloudHub::resync_plans`] sends routes to at once.
-pub const RESYNC_AT_ONCE: usize = 4;
-
-/// What [`CloudHub::resync_plans`] did.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct PlanResync {
-    /// The owner's machines, each renewed
-    pub machines: usize,
-    /// Those whose nodes were sent their routes at once
-    pub sent_now: usize,
-}
-
 impl CloudHub {
     /// The settings the hub runs with.
     #[must_use]
@@ -267,57 +255,6 @@ impl CloudHub {
         self.plan_sync()
             .map(|plans| plans.status(owner))
             .unwrap_or_default()
-    }
-
-    /// Push `owner`'s current plan tokens to boxd now (they linked or
-    /// re-linked a plan).
-    pub async fn sync_plans(&self, owner: &Owner) {
-        if let Some(plans) = self.plan_sync() {
-            plans.tick(std::slice::from_ref(owner)).await;
-        }
-    }
-
-    /// Make sure every machine of `owner` uses their plan tokens as they
-    /// stand: every secret set again ([`PlanSync::force_sync`]), each
-    /// machine's secrets read again and its node's routes renewed, sent
-    /// at once to idle awake nodes, [`RESYNC_AT_ONCE`] at a time so boxd
-    /// never gets a burst; the others get them before their next work.
-    ///
-    /// # Errors
-    ///
-    /// When boxd refuses a secret.
-    pub async fn resync_plans(&self, owner: &Owner) -> CloudResult<PlanResync> {
-        use futures_util::StreamExt as _;
-        let Some(sync) = self.plan_sync() else {
-            return Ok(PlanResync::default());
-        };
-        sync.force_sync(owner).await?;
-        let plans = sync.templates(owner);
-        let agents: Vec<String> = (self.placed().into_iter())
-            .filter(|(_, placed)| placed.owner() == *owner)
-            .map(|(hex, _)| hex)
-            .collect();
-        for agent in &agents {
-            self.fleet.set_plans(agent, plans.clone());
-            self.fleet.refresh_plans(agent);
-        }
-        let sent: Vec<bool> = futures_util::stream::iter(agents.clone())
-            .map(|agent: String| async move {
-                match self.fleet.resend_plans_if_idle(&agent).await {
-                    Ok(sent) => sent,
-                    Err(err) => {
-                        tracing::warn!(%agent, error = %err, "could not send a node its renewed plan routes; it gets them before its next work");
-                        false
-                    }
-                }
-            })
-            .buffer_unordered(RESYNC_AT_ONCE)
-            .collect()
-            .await;
-        Ok(PlanResync {
-            machines: agents.len(),
-            sent_now: sent.into_iter().filter(|sent| *sent).count(),
-        })
     }
 
     /// Stop `owner`'s machines using their `kind` plan (they signed out

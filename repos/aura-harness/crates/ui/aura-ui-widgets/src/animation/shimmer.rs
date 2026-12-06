@@ -12,7 +12,9 @@ thread_local! {
 /// Marks a cell as part of a held shimmer, whose background is the band's
 /// highlight rather than a fill. Not a drawn underline, and the ANSI
 /// parser never sets an underline color, so tool output can't hold it.
-pub const SHIMMER_MARK: Color = Color::Rgb(0, 1, 3);
+/// The terminal UI takes the run and its highlight out of the cells
+/// (`zui_look::regions::collect`), so a front end reads neither here.
+pub(crate) const SHIMMER_MARK: Color = Color::Rgb(0, 1, 3);
 
 /// While this is held, [`shimmer_spans`] draws the text in `base` and marks
 /// it so a host can move the band by recoloring those glyphs, instead of

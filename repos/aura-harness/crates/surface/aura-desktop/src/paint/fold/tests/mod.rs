@@ -96,7 +96,12 @@ fn fold_of<'a>(was: &'a [Option<u16>], gone: &'a [(u16, Quad)], at: f32) -> Fold
         notice: None,
         opens: true,
         at,
-        motion: aura_ui::design::FoldMotion::starting(std::time::Instant::now()),
+        motion: zui::motion::Transition::new(
+            0.0,
+            1.0,
+            std::time::Instant::now(),
+            aura_ui::design::FOLD_MOTION,
+        ),
     }
 }
 

@@ -6,9 +6,10 @@
 //! under it.
 //!
 //! A card with more lines than rows shows them from a first line
-//! ([`render_popup_scrolled`]) and a `┃` thumb in `muted` in the blank
-//! column inside its right border, where the thumb's share of the column
-//! is the share of the lines shown. The border stays the popup's own.
+//! ([`render_popup_scrolled`]) and the scrollbar's thumb
+//! ([`super::scrollbar`]), in `muted`, in the blank column inside its
+//! right border, where the thumb's share of the column is the share of
+//! the lines shown. The border stays the popup's own.
 //!
 //! A terminal shows the rounded box characters. A front end that draws
 //! shapes itself (`hosted`) gets [`PopupEdge::hosted`] in the same cells
@@ -23,39 +24,17 @@
 //! ╰──────────────────────────╯
 //! ```
 
+use super::scrollbar::{draw_list_scrollbar, ScrollbarLook};
 use crate::design::{card_border, card_fill};
 use crate::themes::Theme;
 use crate::zui_look::{cell_lines, lines};
 use aura_ui::popup::PopupEdge;
-use ratatui::{
-    buffer::Buffer,
-    layout::Rect,
-    style::Style,
-    symbols::border,
-    text::Line,
-    widgets::{Scrollbar, ScrollbarOrientation, ScrollbarState, StatefulWidget},
-    Frame,
-};
+use ratatui::{buffer::Buffer, layout::Rect, style::Style, text::Line, Frame};
 
 /// Columns a popup's frame takes: the borders and the blank inside each.
 pub const POPUP_FRAME_COLUMNS: usize = 4;
 /// Rows a popup's frame takes: the borders.
 pub const POPUP_FRAME_ROWS: usize = 2;
-
-/// The border characters of a popup, hosted or the terminal's.
-#[must_use]
-pub const fn popup_border(hosted: bool) -> border::Set<'static> {
-    border::Set {
-        top_left: PopupEdge::TopLeft.glyph(hosted),
-        top_right: PopupEdge::TopRight.glyph(hosted),
-        bottom_left: PopupEdge::BottomLeft.glyph(hosted),
-        bottom_right: PopupEdge::BottomRight.glyph(hosted),
-        vertical_left: PopupEdge::Left.glyph(hosted),
-        vertical_right: PopupEdge::Right.glyph(hosted),
-        horizontal_top: PopupEdge::Top.glyph(hosted),
-        horizontal_bottom: PopupEdge::Bottom.glyph(hosted),
-    }
-}
 
 /// Draw `lines` in a popup card over `area`, clearing what is under it;
 /// its edges are the hosted characters when `hosted`.
@@ -103,38 +82,46 @@ pub(crate) fn draw_card(buf: &mut Buffer, area: Rect, hosted: bool, theme: &Them
         return;
     }
     let edge = Style::default().fg(card_border(theme));
-    let set = popup_border(hosted);
+    let glyph = |edge: PopupEdge| edge.glyph(hosted);
     let across = usize::from(area.width - 2);
-    let rule =
-        |left: &str, line: &str, right: &str| format!("{left}{}{right}", line.repeat(across));
-    let top = rule(set.top_left, set.horizontal_top, set.top_right);
-    let bottom = rule(set.bottom_left, set.horizontal_bottom, set.bottom_right);
+    let rule = |[left, line, right]: [PopupEdge; 3]| {
+        format!(
+            "{}{}{}",
+            glyph(left),
+            glyph(line).repeat(across),
+            glyph(right)
+        )
+    };
+    let top = rule([PopupEdge::TopLeft, PopupEdge::Top, PopupEdge::TopRight]);
+    let bottom = rule([
+        PopupEdge::BottomLeft,
+        PopupEdge::Bottom,
+        PopupEdge::BottomRight,
+    ]);
     cell_lines::write(buf, (area.x, area.y), &top, area.width, edge);
     for y in area.y + 1..area.bottom() - 1 {
-        cell_lines::write(buf, (area.x, y), set.vertical_left, 1, edge);
-        cell_lines::write(buf, (area.right() - 1, y), set.vertical_right, 1, edge);
+        cell_lines::write(buf, (area.x, y), glyph(PopupEdge::Left), 1, edge);
+        let right = area.right() - 1;
+        cell_lines::write(buf, (right, y), glyph(PopupEdge::Right), 1, edge);
     }
     cell_lines::write(buf, (area.x, area.bottom() - 1), &bottom, area.width, edge);
 }
 
 /// The thumb of `total` lines shown from `first` in the blank column
-/// inside `area`'s right border; none when every line fits.
+/// inside `area`'s right border, in `muted` on no track; none when every
+/// line fits ([`super::scrollbar`]).
 fn thumb(frame: &mut Frame, area: Rect, (total, first): (usize, usize), theme: &Theme) {
     let rows = usize::from(area.height).saturating_sub(POPUP_FRAME_ROWS);
     if total <= rows || rows == 0 || area.width < 3 {
         return;
     }
     let column = Rect::new(area.right() - 2, area.y + 1, 1, area.height - 2);
-    let mut state = ScrollbarState::new(total - rows + 1)
-        .position(first.min(total - rows))
-        .viewport_content_length(rows);
-    Scrollbar::new(ScrollbarOrientation::VerticalRight)
-        .begin_symbol(None)
-        .end_symbol(None)
-        .track_symbol(None)
-        .thumb_symbol("┃")
-        .thumb_style(Style::default().fg(theme.colors.muted))
-        .render(column, frame.buffer_mut(), &mut state);
+    let look = ScrollbarLook {
+        track: None,
+        thumb: theme.colors.muted,
+    };
+    let first = first.min(total - rows);
+    draw_list_scrollbar(frame.buffer_mut(), column, (total, rows, first), look);
 }
 
 #[cfg(test)]

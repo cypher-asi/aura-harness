@@ -114,12 +114,12 @@ async fn an_idle_awake_node_is_sent_refreshed_routes_at_once_and_only_once() {
     let (fleet, fake, claims) = fleet_keeping_claims();
     provision_with_one_account(&fleet, &fake).await;
     assert!(
-        !fleet.resend_plans_if_idle("aa").await.expect("resend"),
+        !fleet.resend_plans_if_awake("aa").await.expect("resend"),
         "its claim sent them already"
     );
 
     fleet.refresh_plans("aa");
-    assert!(fleet.resend_plans_if_idle("aa").await.expect("resend"));
+    assert!(fleet.resend_plans_if_awake("aa").await.expect("resend"));
     assert_eq!(claims.lock().len(), 2, "sent again now");
     assert_eq!(fake.calls_matching("AttachSecrets").len(), 2);
 
@@ -128,16 +128,23 @@ async fn an_idle_awake_node_is_sent_refreshed_routes_at_once_and_only_once() {
 }
 
 #[tokio::test]
-async fn a_busy_node_gets_refreshed_routes_before_its_next_work_instead() {
+async fn a_busy_node_is_sent_refreshed_routes_at_once_too() {
     let (fleet, fake, claims) = fleet_keeping_claims();
     provision_with_one_account(&fleet, &fake).await;
     fleet.refresh_plans("aa");
     let work = fleet.begin_work("aa");
-    assert!(!fleet.resend_plans_if_idle("aa").await.expect("resend"));
-    assert_eq!(claims.lock().len(), 1);
+    assert!(fleet.resend_plans_if_awake("aa").await.expect("resend"));
+    {
+        let claims = claims.lock();
+        assert_eq!(claims.len(), 2, "sent while its turn runs");
+        assert_eq!(
+            claims[1].node_token, claims[0].node_token,
+            "on the tokens it holds: the turn goes on"
+        );
+    }
     drop(work);
     fleet.ensure_awake("aa").await.expect("awake");
-    assert_eq!(claims.lock().len(), 2);
+    assert_eq!(claims.lock().len(), 2, "its next work sends nothing more");
 }
 
 #[tokio::test]

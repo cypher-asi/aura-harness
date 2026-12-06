@@ -28,6 +28,7 @@ pub mod console;
 mod credentialed;
 mod error;
 mod error_report;
+mod fresh_client;
 mod kernel_propose;
 mod limit;
 mod mock;
@@ -426,6 +427,11 @@ pub trait ModelProvider: Send + Sync {
     ///
     /// This can be used for health checks and load balancing.
     async fn health_check(&self) -> bool;
+
+    /// Close the idle connections kept for later calls, so the next call
+    /// opens a new one. Calls under way finish on theirs. Providers that
+    /// keep none do nothing.
+    fn drop_connections(&self) {}
 }
 
 #[cfg(test)]

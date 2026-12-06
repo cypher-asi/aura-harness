@@ -180,8 +180,9 @@ impl App {
         true
     }
 
-    /// `$` on an empty line opens the TERMINAL tab; Esc, or Backspace on an
-    /// empty line, goes back to CHAT. Returns whether the key was used.
+    /// `$` on an empty line opens the TERMINAL tab; Esc goes back to CHAT.
+    /// Backspace is the prompt's alone, as in a terminal: on an empty line
+    /// it deletes nothing and stays. Returns whether the key was used.
     fn toggle_terminal_mode(&mut self, key: KeyEvent) -> bool {
         let entering = !self.terminal_mode
             && key.code == KeyCode::Char('$')
@@ -189,9 +190,7 @@ impl App {
                 .modifiers
                 .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
             && self.input.text.is_empty();
-        let leaving = self.terminal_mode
-            && (key.code == KeyCode::Esc
-                || (key.code == KeyCode::Backspace && self.input.text.is_empty()));
+        let leaving = self.terminal_mode && key.code == KeyCode::Esc;
         if !(entering || leaving) {
             return false;
         }

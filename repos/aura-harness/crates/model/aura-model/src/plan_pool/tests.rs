@@ -6,7 +6,7 @@ use aura_core_auth::{AuthError, InferenceCredential};
 use super::*;
 use crate::{Message, MockProvider, ModelRequestKind, RetryObserver};
 
-const NOW: u64 = 1_000_000;
+pub(super) const NOW: u64 = 1_000_000;
 const OPUS: &str = "claude/claude-opus-4-7";
 
 /// How an account answers a call.
@@ -146,7 +146,7 @@ impl CredentialResolver for Linked {
     }
 }
 
-fn credential(provider: ProviderKind, id: &str) -> InferenceCredential {
+pub(super) fn credential(provider: ProviderKind, id: &str) -> InferenceCredential {
     InferenceCredential {
         provider,
         bearer: format!("token-{id}"),
@@ -155,7 +155,7 @@ fn credential(provider: ProviderKind, id: &str) -> InferenceCredential {
     }
 }
 
-fn account(id: &str) -> PlanAccount {
+pub(super) fn account(id: &str) -> PlanAccount {
     PlanAccount {
         id: id.to_string(),
         provider: ProviderKind::Claude,
@@ -200,7 +200,7 @@ fn with_linked(linked: Linked, answers: &[(&str, Answer)]) -> Setup {
     }
 }
 
-fn request(conversation: Option<&str>) -> ModelRequest {
+pub(super) fn request(conversation: Option<&str>) -> ModelRequest {
     let mut request = ModelRequest::builder(OPUS, "system")
         .message(Message::user("hi"))
         .request_kind(ModelRequestKind::Chat)
@@ -212,7 +212,7 @@ fn request(conversation: Option<&str>) -> ModelRequest {
 
 /// Run `pool.complete(request)`: what it answered, and the switches it
 /// told of.
-async fn complete(
+pub(super) async fn complete(
     pool: &PlanPool,
     request: ModelRequest,
 ) -> (Result<String, ReasonerError>, Vec<PlanSwitchNotice>) {

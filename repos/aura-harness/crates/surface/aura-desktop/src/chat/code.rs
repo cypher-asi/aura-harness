@@ -23,7 +23,10 @@ const CODE_INSET: f32 = 2.0;
 
 impl Cursor<'_, '_> {
     /// A fenced code block. Its text starts [`CODE_INSET`] cells into the
-    /// box, where the grid's sat: past the box's border and a blank.
+    /// box, where the grid's sat: past the box's border and a blank. A
+    /// row above the code holds its language and copy button, and an
+    /// empty row of the same height ends the box below it, so the code
+    /// sits as far from the box's bottom as from its top.
     pub(super) fn code(&mut self, code: &CodeView) {
         let (space, colors) = (self.pen.space, self.pen.colors);
         let pad = space.cell_w * CODE_INSET;
@@ -45,6 +48,7 @@ impl Cursor<'_, '_> {
             let mut spans = rich_spans(line, colors.text);
             for span in &mut spans {
                 span.face.family = Family::Mono;
+                span.boxed = false;
             }
             if !spans.is_empty() {
                 let layout = self.lay(row + 1, &spans, space.mono());
@@ -52,7 +56,7 @@ impl Cursor<'_, '_> {
             }
             self.y += space.cell_h;
         }
-        let bottom = self.y + space.cell_w / 2.0;
+        let bottom = self.y + space.line;
         let shade = zui_paint::rgba_quad([left, top, left + width, bottom], colors.surface, 0);
         if let Some(shade) = shade {
             self.out.under.insert(start, shade.rounded(6));
@@ -204,7 +208,7 @@ fn paint_copied_row(pen: &mut Pen<'_>, rect: [f32; 4], button: &Line<'_>, out: &
     );
     let mut mark = Layers::default();
     let style = (pen.metrics, pen.palette);
-    crate::paint::paint_cells(pen.text, style, x0, &buffer.content, &mut mark);
+    crate::paint::paint_cells(pen.text, style, x0, &mut buffer, &mut mark);
     #[allow(clippy::cast_possible_truncation)]
     out.extend_lowered(&mark, y0.round() as i32);
 }

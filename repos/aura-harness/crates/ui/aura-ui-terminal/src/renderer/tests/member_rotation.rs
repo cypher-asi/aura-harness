@@ -29,6 +29,9 @@ fn rotating_app() -> crate::App {
         ..AgentSummary::default()
     };
     let mut app = channels_app();
+    // On a held clock: a member has worked for what a test ages it by,
+    // and not for the time the test takes besides.
+    app.hold_frame_time();
     let mut channels = app.channels().to_vec();
     channels[0].members = vec![
         member("co", "CO", None, false),

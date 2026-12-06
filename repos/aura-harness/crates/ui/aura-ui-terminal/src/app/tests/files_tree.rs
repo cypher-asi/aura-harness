@@ -178,3 +178,45 @@ fn a_held_wait_stays_blank_however_long_it_waits_until_it_is_read() {
         "read, it says what it found"
     );
 }
+
+#[test]
+fn the_wait_runs_on_the_frame_clock_not_the_time_frames_take() {
+    let mut app = app_with_projects();
+    let t0 = std::time::Instant::now();
+    app.set_frame_time(Some(t0));
+    app.hold_frame_time();
+    app.process_command(UiCommand::SetActiveAgent("cc".to_string()));
+    assert_eq!(app.files_empty_text(), None, "the first frame waiting");
+
+    app.set_frame_time(Some(t0 + LOADING_DELAY / 2));
+    assert_eq!(app.files_empty_text(), None, "half the delay in");
+    assert!(!app.take_files_loading_due(), "nothing due yet");
+
+    app.set_frame_time(Some(t0 + LOADING_DELAY));
+    assert!(app.take_files_loading_due(), "due by the next frame's time");
+    assert_eq!(app.files_empty_text().as_deref(), Some("Loading files…"));
+}
+
+#[test]
+fn frames_drawn_at_one_time_show_the_same_files_tab() {
+    let mut app = app_with_projects();
+    app.hold_frame_time();
+    app.process_command(UiCommand::SetActiveAgent("cc".to_string()));
+    let frame = |app: &mut App| {
+        let mut terminal =
+            ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+        terminal
+            .draw(|frame| crate::render(frame, app, &crate::Theme::cyber()))
+            .unwrap();
+        terminal.backend().buffer().clone()
+    };
+    let first = frame(&mut app);
+    for _ in 0..3 {
+        assert!(frame(&mut app) == first, "the same frame again");
+        assert!(!app.take_files_loading_due(), "no frame asked for");
+    }
+    let held = app.frame_now();
+    app.set_frame_time(Some(held + LOADING_DELAY));
+    assert!(frame(&mut app) != first, "it says it is loading");
+    assert_eq!(app.files_empty_text().as_deref(), Some("Loading files…"));
+}

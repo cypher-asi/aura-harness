@@ -112,6 +112,22 @@ fn a_landing_names_its_commit_and_a_flaky_one_its_tests() {
     assert_eq!(failed.landed, None);
 }
 
+/// A batch one of whose entries landed outside the queue.
+fn settled_outside() -> BatchOutcome {
+    let id = crate::entry::EntryId::from_seq(2);
+    BatchOutcome::Settled(vec![(id, merged("m9"))])
+}
+
+#[test]
+fn a_run_put_back_for_a_moved_target_is_an_outside_push_not_a_failure() {
+    let outcome = RunOutcome::Requeued("main kept moving".to_string());
+    let verdict = single(&outcome, &RunFacts::default(), false);
+    let got = (verdict.outcome, verdict.cause, verdict.landed_entries);
+    assert_eq!(got, (RunResult::Requeued, RunCause::Outside, 0));
+    assert_eq!(verdict.reason, "main kept moving");
+    assert_eq!(RunCause::Outside.label(), "outside");
+}
+
 fn batch_failed(tried: usize) -> BatchOutcome {
     BatchOutcome::Failed {
         tried,
@@ -144,6 +160,8 @@ fn a_batch_reads_as_landed_split_partly_held_or_requeued() {
         (broken, false, R::Held, C::TargetBroken, 0),
         (BatchOutcome::Single, false, R::Requeued, C::Other, 0),
         (BatchOutcome::Single, true, R::Requeued, C::Timeout, 0),
+        (BatchOutcome::Moved, false, R::Requeued, C::Outside, 0),
+        (settled_outside(), false, R::Requeued, C::Outside, 0),
     ];
     for (outcome, timed_out, result, cause, landed) in cases {
         let verdict = batch(&outcome, timed_out);

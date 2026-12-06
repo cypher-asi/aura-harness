@@ -16,7 +16,7 @@
 
 use aura_ui_terminal::components::selected_cell_style;
 use aura_ui_terminal::view::PaneView;
-use aura_ui_terminal::{ListBand, Selection, Theme};
+use aura_ui_terminal::{CellRun, ListBand, Selection, Theme};
 use ratatui::buffer::Cell;
 use std::borrow::Cow;
 use std::ops::Range;
@@ -34,6 +34,8 @@ pub struct PanelList {
     cells: Vec<Cell>,
     /// The content-face columns of each of its rows
     content: Vec<Vec<Range<usize>>>,
+    /// The centred icons and held shimmers of each of its rows
+    marks: Vec<Vec<CellRun>>,
     /// A grid row's width
     width: usize,
 }
@@ -46,11 +48,15 @@ impl PanelList {
         let content = (0..view.rows.height)
             .map(|k| super::brush::content_columns(&runs, usize::from(k)))
             .collect();
+        let marks = (0..view.rows.height)
+            .map(|k| super::brush::marks_on(&runs, usize::from(k)))
+            .collect();
         Self {
             columns: usize::from(view.rows.x)..usize::from(view.rows.right()),
             rows: view.rows.y..view.rows.bottom(),
             cells: buffer.content,
             content,
+            marks,
             width: usize::from(cols),
         }
     }
@@ -93,6 +99,13 @@ impl PanelList {
     pub(crate) fn content(&self, y: u16) -> &[Range<usize>] {
         y.checked_sub(self.rows.start)
             .and_then(|k| self.content.get(usize::from(k)))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// The centred icons and held shimmers of screen row `y`.
+    pub(crate) fn marks(&self, y: u16) -> &[CellRun] {
+        y.checked_sub(self.rows.start)
+            .and_then(|k| self.marks.get(usize::from(k)))
             .map_or(&[], Vec::as_slice)
     }
 

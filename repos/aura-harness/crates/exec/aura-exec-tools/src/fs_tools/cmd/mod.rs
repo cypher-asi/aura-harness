@@ -12,6 +12,7 @@ mod policy;
 mod pty;
 mod push_guard;
 mod run;
+mod shell_env;
 mod spawn;
 mod stop;
 mod tags;
@@ -25,6 +26,7 @@ pub use live::LiveOutput;
 pub use output::output_to_tool_result;
 use policy::enforce_command_policy;
 use run::execute_run_command;
+pub use shell_env::ShellEnv;
 pub use spawn::cmd_spawn;
 pub use stop::{
     command_was_interrupted, command_was_stopped, commands_past_deadline, has_running_command,

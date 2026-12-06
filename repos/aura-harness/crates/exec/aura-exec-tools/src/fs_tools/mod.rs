@@ -19,8 +19,8 @@ pub use cmd::{
     commands_past_deadline, has_running_command, interrupt_commands, kill_commands,
     output_to_tool_result, register_past_deadline, register_tool_command, run_user_command,
     stop_commands, CmdRunTool, LiveOutput, OverdueCommand, PastDeadline, ProcessTags,
-    RegisteredCommand, ThresholdResult, UserCommand, UserCommandRun, AGENT_ID_VAR, HARNESS_PID_VAR,
-    TOOL_USE_ID_VAR,
+    RegisteredCommand, ShellEnv, ThresholdResult, UserCommand, UserCommandRun, AGENT_ID_VAR,
+    HARNESS_PID_VAR, TOOL_USE_ID_VAR,
 };
 pub use delete::FsDeleteTool;
 pub use edit::FsEditTool;
