@@ -248,6 +248,7 @@ fn plan_rows(app: &mut App) {
         })
         .collect();
     app.process_command(UiCommand::SetPlans(vec![PlanView {
+        step: None,
         path: "big.plan.md".to_string(),
         name: "big".to_string(),
         todos,

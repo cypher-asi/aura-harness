@@ -56,6 +56,7 @@ mod native_tokens;
 mod notice_folds;
 mod overflow_folds;
 mod plan_bar_columns;
+mod plan_bar_step;
 mod popups;
 mod power_menu;
 mod queue_details;

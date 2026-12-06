@@ -1,4 +1,17 @@
 //! Plans the agent wrote and the tasks agents work on.
+//!
+//! # How a plan's progress reads
+//!
+//! A plan's count is its closed steps out of all of them, `8/12`. While
+//! the step under way has finished sub-work (todo items of the member's
+//! own and helper tasks it handed out, followed by the hub), the share
+//! of **that step** done follows it: `8/12 · 50%` reads 8 steps done and
+//! the ninth half done ([`StepShare`], [`progress_label`]). A step with
+//! no finished sub-work reads `8/12` alone. The share is never 0 or 100:
+//! only the step closing moves the count on. Every place that draws a
+//! plan's count (the plan bar over the to-do drawer, the TASKS panel's
+//! plan header, the SWARM row) draws this label, in the terminal UI and
+//! the desktop app alike.
 
 use crate::events::TodoView;
 use serde::{Deserialize, Serialize};
@@ -21,6 +34,31 @@ pub struct PlanView {
     /// for a plan the user builds
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stage: Option<String>,
+    /// How far the step under way is, from its finished sub-work; `None`
+    /// while it has none
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<StepShare>,
+}
+
+/// How far the step under way of a plan is, from the sub-work of it
+/// that finished.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepShare {
+    /// Its place among the plan's steps, from 1
+    pub step: usize,
+    /// How much of it is done, from 1 to 99: it reaches 100 only as the
+    /// step closes, which moves the count on instead
+    pub percent: u8,
+}
+
+/// A plan's count as it is drawn: `closed/total`, then the share of the
+/// step under way, if it has one (`8/12 · 50%`). See the module docs.
+#[must_use]
+pub fn progress_label(closed: usize, total: usize, step: Option<StepShare>) -> String {
+    match step {
+        Some(share) if closed < total => format!("{closed}/{total} · {}%", share.percent),
+        _ => format!("{closed}/{total}"),
+    }
 }
 
 impl PlanView {
@@ -29,6 +67,13 @@ impl PlanView {
     pub fn progress(&self) -> (usize, usize) {
         let closed = self.todos.iter().filter(|t| t.state.is_closed()).count();
         (closed, self.todos.len())
+    }
+
+    /// The count as it is drawn ([`progress_label`]).
+    #[must_use]
+    pub fn progress_label(&self) -> String {
+        let (closed, total) = self.progress();
+        progress_label(closed, total, self.step)
     }
 
     /// Whether some todo is still pending or in progress.
@@ -115,5 +160,36 @@ impl TaskView {
     pub fn progress(&self) -> (usize, usize) {
         let closed = self.items.iter().filter(|t| t.state.is_closed()).count();
         (closed, self.items.len())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_label_is_the_count_then_the_share_of_the_step_under_way() {
+        let half = StepShare {
+            step: 9,
+            percent: 50,
+        };
+        let cases = [
+            ((8, 12, None), "8/12"),
+            ((8, 12, Some(half)), "8/12 · 50%"),
+            ((12, 12, Some(half)), "12/12"),
+            ((0, 0, None), "0/0"),
+        ];
+        for ((closed, total, step), want) in cases {
+            assert_eq!(progress_label(closed, total, step), want);
+        }
+    }
+
+    #[test]
+    fn a_plan_without_a_share_parses_and_writes_none() {
+        let view: PlanView =
+            serde_json::from_str(r#"{"path":"p","name":"n","todos":[]}"#).expect("parses");
+        assert_eq!(view.step, None);
+        let text = serde_json::to_string(&view).expect("writes");
+        assert!(!text.contains("step"), "{text}");
     }
 }
