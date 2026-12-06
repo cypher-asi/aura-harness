@@ -41,6 +41,15 @@ pub(crate) async fn require_bearer_mw(
     next: Next,
 ) -> Response {
     if state.cloud.enabled() {
+        // A cached build's own capability opens that build alone.
+        if super::handlers::cloud::opens_build(
+            &state,
+            request.method(),
+            request.uri().path(),
+            request.headers(),
+        ) {
+            return next.run(request).await;
+        }
         // A cloud node takes only the tokens its hub's claim gave it.
         if let Err(status) = state
             .cloud

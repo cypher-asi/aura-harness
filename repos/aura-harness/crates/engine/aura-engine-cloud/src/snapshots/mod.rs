@@ -36,6 +36,7 @@
 //! (`refused.rs`), and the hub rebuilds it meanwhile when it has its
 //! source tree (`cloud_build.rs`).
 
+mod adopt;
 mod binary;
 mod build;
 mod build_watch;
@@ -229,6 +230,7 @@ impl SnapshotBuilder {
         } else {
             cloud_build::source_script()
         };
+        let adopter = adopt::Adopter::new(Arc::clone(&provider), install.clone());
         Self {
             provider,
             ledger,
@@ -244,7 +246,7 @@ impl SnapshotBuilder {
             failed: parking_lot::Mutex::default(),
             rebuilding: tokio::sync::watch::Sender::new(HashSet::new()),
             refused: parking_lot::Mutex::default(),
-            cloud_build: cloud_build::CloudBuild::new(script),
+            cloud_build: cloud_build::CloudBuild::new(script).adopting(adopter),
             busy: parking_lot::Mutex::default(),
         }
     }

@@ -14,3 +14,9 @@ preship = "bash .aura/queue-check.sh test"
 # tested commit; a failing batch lands nothing and is halved until its
 # culprit fails alone (repos/aura-harness/docs/merge-queue-runner.md §7).
 batch = 4
+# After each landing the cloud runner builds aura's cloud binary from
+# this folder and keeps it in its build cache, which the hub adopts and
+# new cloud machines download instead of an upload from the user's
+# computer (repos/aura-harness/docs/merge-queue-runner.md §3, "Cloud
+# build cache"). Builds older than the key ignore it.
+cloud_build = "repos/aura-harness"
