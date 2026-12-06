@@ -148,6 +148,14 @@ pub(super) fn click_on(stage: &mut Stage, needle: &str) {
     click_at(stage, at);
 }
 
+/// A left click on the cell under where `needle` starts, then a frame:
+/// a MEMBERS row's second row, which opens its member, where a click on
+/// its name opens its card instead.
+pub(super) fn click_under(stage: &mut Stage, needle: &str) {
+    let at = cell_of(stage, needle).unwrap_or_else(|| panic!("{needle} is drawn"));
+    click_at(stage, Position::new(at.x, at.y + 1));
+}
+
 /// A record shown over the chat, as a click on its row shows it.
 pub(super) fn record_over_the_chat() -> Stage {
     use aura_ui::events::{RecordStatus, RecordSummary};

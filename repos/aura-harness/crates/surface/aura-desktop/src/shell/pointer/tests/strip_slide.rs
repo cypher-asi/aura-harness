@@ -7,7 +7,7 @@
 #![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
 
 use super::fold_motion::{channel, channel_stage};
-use super::support::{cell_point, click_on, record_over_the_chat};
+use super::support::{cell_point, click_under, record_over_the_chat};
 use super::*;
 use aura_core_types::attachments::AttachmentKind;
 use aura_ui::design::FOLD;
@@ -192,7 +192,7 @@ fn a_channels_strip_slides_up_and_back_down() {
 #[test]
 fn a_members_strip_slides_up_and_back_down() {
     let mut stage = channel_stage(SidePanelTab::ChannelMembers, channel(0));
-    click_on(&mut stage, "Agent m2");
+    click_under(&mut stage, "Agent m2");
     let tui = &stage.shell.tabs.front().tui;
     assert_eq!(tui.active_agent_id(), "m2", "{}", stage.shell.text());
     opens_and_closes(&mut stage);
