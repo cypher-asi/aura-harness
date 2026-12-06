@@ -350,7 +350,7 @@ fn log_generation_join(join_result: Result<(), tokio::task::JoinError>, session:
 }
 
 /// [`handle_msg_during_turn`] for an agent turn, which takes text sent
-/// into it.
+/// into it, and cuts its commands short when the input asks so.
 async fn handle_msg_during_agent_turn(
     msg: InboundMessage,
     agent: &mut AgentTurn,
@@ -358,7 +358,13 @@ async fn handle_msg_during_agent_turn(
     outbound_tx: &mpsc::Sender<OutboundMessage>,
 ) {
     match msg {
-        InboundMessage::TurnInput(input) => agent.input.send(input.content, session).await,
+        InboundMessage::TurnInput(input) => {
+            let origin = input.origin.map(Into::into);
+            let taken = agent.input.send(input.content, origin, session).await;
+            if taken && input.stop_commands {
+                input::interrupt_commands(session).await;
+            }
+        }
         msg => handle_msg_during_turn(msg, &agent.cancel_token, session, outbound_tx),
     }
 }

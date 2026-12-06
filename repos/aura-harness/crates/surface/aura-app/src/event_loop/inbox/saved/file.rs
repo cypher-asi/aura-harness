@@ -155,6 +155,10 @@ pub(super) struct SavedQueued {
     /// Whether a prompt waits ahead of the others
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub urgent: bool,
+    /// Who a prompt is from; absent in files written before it was kept,
+    /// which [`super::queue_items::work_of`] infers it for
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<aura_core_types::PromptOrigin>,
 }
 
 const fn is_zero(n: &usize) -> bool {

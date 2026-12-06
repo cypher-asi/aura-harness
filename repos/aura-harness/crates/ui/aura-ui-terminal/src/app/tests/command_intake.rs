@@ -10,7 +10,7 @@ fn commands_left_for_want_of_time_are_applied_next_in_order() {
     let mut app = App::new().with_command_receiver(rx);
     let commands = [
         UiCommand::TurnStarted {
-            prompt: Some("go".to_string()),
+            prompt: Some(aura_ui::events::ShownPrompt::user("go".to_string())),
         },
         UiCommand::StartStreaming,
         UiCommand::AppendText("one ".to_string()),

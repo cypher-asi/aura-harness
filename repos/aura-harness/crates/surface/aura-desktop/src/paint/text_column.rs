@@ -7,7 +7,7 @@
 use super::brush::{content_columns, Brush, Row};
 use super::panels::{self, PanelList};
 use crate::grid::{Metrics, Palette};
-use aura_ui_terminal::ContentRun;
+use aura_ui_terminal::CellRun;
 use ratatui::buffer::Cell;
 use ratatui::layout::Position;
 use std::ops::Range;
@@ -17,7 +17,7 @@ pub struct GridText<'a> {
     pub cells: &'a [Cell],
     pub cols: u16,
     pub lists: &'a [PanelList],
-    pub content: &'a [ContentRun],
+    pub content: &'a [CellRun],
     pub metrics: Metrics,
     pub palette: Palette,
     /// The grid's left edge, in pixels

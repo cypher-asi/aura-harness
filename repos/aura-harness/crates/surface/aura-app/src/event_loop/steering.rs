@@ -8,6 +8,7 @@
 
 use super::subagents::lock;
 use aura_agent::{took_input, AgentRunnerHandle, SessionId, UserInput};
+use aura_core_types::PromptOrigin;
 use aura_model::Message;
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
@@ -28,18 +29,31 @@ pub(crate) enum SteerSource {
 }
 
 /// The line an inbox message sent into a running turn opens with.
-pub(crate) const INBOX_LABEL: &str =
-    "Follow-up on the work you are on, sent while you were working:\n";
+pub(crate) const INBOX_LABEL: &str = aura_ui::inbox::FOLLOW_UP_LABEL;
 
 impl SteerSource {
     pub(crate) const fn prefix(self) -> &'static str {
         match self {
-            Self::User => "The user sent this message while you were working:\n",
+            Self::User => aura_ui::inbox::USER_STEER_LABEL,
             Self::Harness => aura_ui::inbox::HARNESS_LABEL,
             Self::Inbox => INBOX_LABEL,
         }
     }
+
+    /// Who `text`, sent from this source, is from: the user, the harness,
+    /// or the agent the inbox message's header (which the harness wrote)
+    /// names.
+    pub(crate) fn origin(self, text: &str) -> PromptOrigin {
+        match self {
+            Self::User => PromptOrigin::User,
+            Self::Harness => PromptOrigin::Harness,
+            Self::Inbox => super::turns::inbox_origin(text),
+        }
+    }
 }
+
+/// A message sent into a turn, as sent, with where it came from.
+pub(crate) type SentText = (SteerSource, String);
 
 /// A message sent into a turn: what the model sees and what was sent.
 struct Sent {
@@ -90,17 +104,16 @@ impl Steering {
     }
 
     /// Stop taking input and split what was sent into messages the model
-    /// saw and messages it never got, both oldest first.
-    pub(crate) fn finish(&self, messages: &[Message]) -> (Vec<String>, Vec<(SteerSource, String)>) {
+    /// saw and messages it never got, both oldest first, each with where
+    /// it came from.
+    pub(crate) fn finish(&self, messages: &[Message]) -> (Vec<SentText>, Vec<SentText>) {
         self.handle.close();
         let sent = std::mem::take(&mut *lock(&self.sent));
         let (seen, unseen): (Vec<Sent>, Vec<Sent>) = sent
             .into_iter()
             .partition(|sent| took_input(messages, &sent.wrapped));
-        (
-            seen.into_iter().map(|s| s.text).collect(),
-            unseen.into_iter().map(|s| (s.source, s.text)).collect(),
-        )
+        let sources = |sent: Vec<Sent>| sent.into_iter().map(|s| (s.source, s.text)).collect();
+        (sources(seen), sources(unseen))
     }
 }
 
@@ -124,7 +137,7 @@ mod tests {
 
         let (seen, unseen) = steering.finish(&messages);
 
-        assert_eq!(seen, vec!["first @a.rs".to_string()]);
+        assert_eq!(seen, vec![(SteerSource::User, "first @a.rs".to_string())]);
         assert_eq!(
             unseen,
             vec![(SteerSource::Harness, "second @b.rs".to_string())],
@@ -133,6 +146,27 @@ mod tests {
         assert!(
             !send(SteerSource::User, "late", "late").await,
             "closed after finish"
+        );
+    }
+
+    #[test]
+    fn each_source_names_its_true_sender() {
+        let mail = aura_ui::inbox::header(
+            aura_ui::inbox::InboxKind::Request,
+            "1",
+            "COO2",
+            "coordinator",
+            "Footer",
+        );
+        assert_eq!(SteerSource::User.origin("x"), PromptOrigin::User);
+        assert_eq!(SteerSource::Harness.origin(&mail), PromptOrigin::Harness);
+        assert_eq!(
+            SteerSource::Inbox.origin(&mail),
+            PromptOrigin::agent(None, "COO2", "coordinator")
+        );
+        assert_eq!(
+            SteerSource::Inbox.origin("no header"),
+            PromptOrigin::Harness
         );
     }
 }

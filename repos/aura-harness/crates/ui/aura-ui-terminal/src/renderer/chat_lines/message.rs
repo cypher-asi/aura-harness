@@ -60,7 +60,10 @@ pub(super) fn message_lines(
     if let Some(laid) = harness_lines(message, width, theme) {
         return (laid, MoreRows::new());
     }
-    let laid = content_lines(message.content(), message.role(), (width, measure), theme);
+    // A reply shows its quote on one line; a message sent to another
+    // channel is greyed with its marker.
+    let content = super::reply_quote::shown(message.content(), message.role());
+    let laid = content_lines(&content, message.role(), (width, measure), theme);
     let laid = match message.moved() {
         Some(to) => super::moved::moved_laid(laid, to, theme),
         None => laid,

@@ -1,14 +1,58 @@
 # Design system
 
-The UI is built from one set of components, and their sizes, spacing,
-colors and motion come from one place. A header, a row, an icon, a
-button, a tab and a fold look and move the same in every panel. This
-page lists the tokens, the components and the choices behind them, and
-the places that still draw their own and should switch over.
+The UI is drawn through zui (`repos/zui`, its design in
+`repos/zui/docs/design.md`): every part of the terminal UI and the
+desktop window is a node tree or a display list that zui lays out,
+styles and paints, and nothing paints cells or quads outside it. A
+header, a row, an icon, a button, a tab and a fold look and move the
+same in every panel because their sizes, spacing, colours and motion
+come from one place. This page lists the tokens, how zui carries them,
+the components and the choices behind them.
 
 Colors themselves come from the theme (`docs/theming.md`). The style
 guide for the grays and tiers is `crates/ui/aura-ui-terminal/STYLEGUIDE.md`.
 Paths below are under `repos/aura-harness/crates/`.
+
+## How the UI draws through zui
+
+- **Tokens.** The sizes, spacing and motion below are zui tokens
+  (`aura_ui::zui_look`), and the aura theme's colours are a zui theme
+  over `ThemeColors` (`aura_ui_widgets::zui_look::theme`, the desktop's
+  `zui_paint::theme` in pixels). A component's look is rules of that
+  theme; the kit's components (`zui-kit`) bring their own rules, which
+  the aura theme lays its tokens over.
+- **Components.** Kit components (`Tabs`, `Menu`, `Modal`, `TextInput`,
+  `Divider` on `Drag`, ...) and the app's own, each a module whose root
+  is the logic, `view.rs` the node tree and `style.rs` its tokens and
+  rules (the title bar, the panel chrome, the overview, the lightbox).
+- **The bridge to cells.** `aura_ui_widgets::zui_look` paints a display
+  list into a ratatui buffer: `cells::paint_in`, the line bridge
+  (`lines::draw`, ratatui `Line`s as runs), boxes with words on their
+  border (`frame::draw_box`, `draw_titled`), single cells and laid-out
+  paragraphs (`cell_lines`). Every terminal colour paints back exactly
+  (`TermColors`).
+- **The bridge to pixels.** `aura_desktop::zui_paint` paints a display
+  list as the window's quads (boxes, borders, text, icons, clips,
+  layers); pieces placed by the pixel go through it too
+  (`rgba_box`, `rgba_quads`, `icon`).
+- **Motion.** One curve: `FOLD_MOTION` (`FOLD` on cubic ease-out) as a
+  zui `MotionSpec`. A fold is a `Transition<f32>` on it, turning round
+  with `retarget`; an opening or closing card a `Presence`; a flash a
+  `Flash`. The app keeps no motion code of its own.
+- **Regions instead of marks.** A cell a front end paints its own way
+  (content-face words, a centred icon glyph, a held shimmer) is tagged
+  while a frame is drawn, and the tags are taken out as `CellRun`s
+  (`zui_look::regions::collect`) before the frame leaves the terminal
+  UI. The desktop reads the runs, never a cell's underline colour; the
+  tags are private to `aura-ui-widgets`.
+- **The check.** `aura-desktop/tests/it/zui_only` fails when a UI file
+  paints quads or cells outside zui's backend. Its allowlist is empty.
+- **Goldens.** Cell goldens (`aura-ui-terminal/src/app/tests/golden`)
+  and pixel goldens (`aura-desktop/src/golden`) pin how the UI looks.
+  Named goldens (`chrome`, `primitives`, the PNGs) are kept whole. The
+  witnessed ones follow one rule: each watched test module keeps one
+  screen, its first test's by name; a test fails on any other, and
+  `AURA_TRIM_GOLDENS=1` deletes them.
 
 ## Tokens
 
@@ -34,12 +78,9 @@ which re-exports the rest.
 | `ButtonSize::Square` | no padding; an `IconSize::Small` icon, `ICON_COLUMNS` by one row, square on the grid | Icon-only buttons such as the dock's. The desktop draws it as every icon button, the `icon_button_side` square. |
 | `icon_button_side(cell_h)` | `round(cell_h * 14 / 9)`: 28 px at the default font, 6 px of fill each side of the icon | The square every icon button is in a front end that draws pixels: the window title bar's boxes (`tab_bar::box_height`), the panel bars' close, expand and `*` boxes and icon tabs (`chrome` `Row::height`), and every icon-only `Button` (`paint/brush/buttons.rs`), with an `IconSize::Large` icon (16 px) in the middle, no border and its hover fill rounded to `ICON_BUTTON_RADIUS`. From the font's cell, so a taller list row keeps it. A button with words lights as tall as this square, centred on the row the same way. |
 | `ICON_BUTTON_RADIUS` | 3 px | The corner radius of every grid button's hover fill in a front end that draws pixels, icon-only or with words, and of the panel bars' icon boxes and the window title bar's icon boxes (its numbered tabs stay square). |
-| `FOLD` | 150 ms | Every fold: a chevron turning and its list opening or closing, the same both ways. The desktop reads it through `FoldMotion`. |
-| `fold_progress(since)` | cubic ease-out, 0 to 1 over `FOLD` | How far along a fold is. |
-| `FoldMotion` | `FOLD` eased by `fold_progress`, from the instant it starts | The one fold motion every collapsible runs on: `starting(now)`, `progress`, `running`, `between(from, to, now)`. The desktop's chevron turn, list fold (`shell/pointer/turn.rs`) and native chat fold (`chat/fold.rs`) each hold one. |
+| `FOLD` / `FOLD_MOTION` | 150 ms on cubic ease-out | Every fold: a chevron turning and its list opening or closing, the same both ways, as a zui `Transition<f32>` on `FOLD_MOTION`. |
 | `COPIED_FLASH` | 2 s | How long a copy button shows that it copied. |
-| `JUMP_FLASH` | 2 × `FOLD` (300 ms) | How long the message a HISTORY jump lands on flashes: the accent behind it with its text in dark ink (the `text_selection` colours), images left in theirs. A click while it flashes starts it over. A terminal shows it whole and clears it after this long. |
-| `jump_flash_strength(since)` | 1 for one `FOLD`, then `1 - fold_progress` down to 0 at `JUMP_FLASH` | How strong the flash is. The desktop fades the band's alpha and the glyphs' ink by it (`chat/paint/marks.rs`), through `ChatFlash::strength`. |
+| `JUMP_FLASH` | 2 × `FOLD` (300 ms): whole for one `FOLD`, then fading on the fold's curve (a zui `Flash`) | How long the message a HISTORY jump lands on flashes: the accent behind it with its text in dark ink (the `text_selection` colours), images left in theirs. A click while it flashes starts it over. A terminal shows it whole and clears it after this long. |
 
 | Color role | Theme field | Used for |
 |---|---|---|
@@ -50,7 +91,8 @@ which re-exports the rest.
 | `button_hover` | `list_primary` on `surface_hover` | A button under the pointer. |
 | `button_done` | `success` | A button that just worked, such as a copy button's check. |
 | `attachment_token` | `success`, underlined as a chip | An attachment token in the chat input: an `[image N]` or `[file N]` whose attachment waits under it. A chip typed with nothing under it stays the text color. The desktop paints the colour the App hands it, on the chip shade. |
-| `terminal_text` | `secondary`, terminal face (`TERMINAL_MARK`) | Inline code and identifiers in chat prose: agent codes and names, paths, branches, commit hashes, queue ids, PR numbers. No shade and no accent; `is_terminal_text` reads the mark. Also a merge run's supporting detail (verbs, versions, paths, times, flags) beside its `text` tier (`run_output::OutputLook`), and every header's far-right count or fact, `design::header_fact`: a list heading's count, a panel bar's info cell (`128 LINES`, `AGENT/ASK`); its title keeps its own look. |
+| `terminal_text` | `secondary`, terminal face | Identifiers in chat prose: agent codes and names, paths, branches, commit hashes, queue ids, PR numbers. No shade and no accent (the no-shade rule now covers identifiers only); `is_terminal_text` reads the mark. Also a merge run's supporting detail (verbs, versions, paths, times, flags) beside its `text` tier (`run_output::OutputLook`), and every header's far-right count or fact, `design::header_fact`: a list heading's count, a panel bar's info cell (`128 LINES`, `AGENT/ASK`); its title keeps its own look. |
+| `inline_code` | `terminal_text` on `surface` | Backticked inline code in chat prose, on the code box's gray. The terminal fills its cells; the desktop chat draws a rounded box 4px above the code's capitals and 4px below its baseline at 14pt, 2px past each side, scaled with the font size (`theme::inline_code_box`), with message lines tall enough that boxes on adjacent lines stay a pixel apart (`theme::chat_line`, 20px at 14pt). This reverses the Dec 4 decision (86049b6599) to draw inline code with no shade, at the user's request. |
 | `card_fill` | `surface` | A card's inside, a shade lighter than the chat: the plan card. |
 | `card_hover` | `surface_hover` | A card's inside under the pointer, the fill a button lights with. |
 | `card_border` | `faint` | A card's rounded border. |
@@ -70,12 +112,14 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   `fold_chevron` is its chevron for an item row that folds.
 - **`list_row`** and friends (`list_row.rs`): every item row, with the
   icon column and name column above.
-- **Led band** (`aura-ui-terminal` `App::list_items_led`): a list
-  headed by one single-line row over items of another height, as
-  QUEUE's `Merges into main` over its four-row entries. Head and items
-  are one band whose first row is a heading's (`ListBand::heads` `[0]`,
-  `ListBand::single`), so at a taller pitch the head is a single-line
-  row and the first item starts at its bottom.
+- **Led band** (`aura-ui-terminal` `App::shape_list_band`,
+  `App::dock_band`): a list whose heading rows sit among items of
+  another height, as QUEUE's day headings over its four-row entries
+  (`renderer/channel_queue/drawn.rs`) and the queued-messages panel's
+  header and `Show less` row (`renderer/queue_panel/`). Heads and items
+  are one band whose heading rows are listed (`ListBand::heads`, one a
+  `ListBand::single` row tall), so at a taller pitch a head stays a
+  single-line row and the item after it starts at its bottom.
 - **`IconView`** (`icon_view.rs`): an `Icon` at `IconSize::Small` or
   `Large`, padded to its columns, the hosted private-use character where
   the front end draws icons.
@@ -167,7 +211,22 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   over it, and not at all while a modal is open. The CHANNELS card of
   agents at work and the MEMBERS card of a member use it; the desktop
   shows its cells over the chat.
-- **`MemberCard`** (`ui/aura-ui/src/member_card.rs`, drawn by
+- **Reply card** (`aura-ui-terminal` `renderer/reply_card/`): while the
+  user writes a reply to a chat message (Reply in the chat's right-click
+  menu, `app/reply/`), a part stacked under the chat body right above the
+  input, or above the to-do drawer while it has rows. Inside the part's
+  borders, a blank column in, is a card in the hover card's frame (the
+  popup's edges in `card_border` round `card_fill`, hosted edges where
+  the front end draws them): `↩ Replying to` in `muted` and the author
+  in bold `text`, the small close button (`Icon::Close`, lit under the
+  pointer) at the end of the line, which cancels the reply, then the
+  quote's first words in `muted`, cut with `…`. A zui tree (`view.rs`,
+  `style.rs`) painted by the cell painter. The message sent carries the
+  quote as markdown at its start (`aura_ui::reply`, whose doc gives the
+  format the agent reads); the chat folds it to one quoted line,
+  `↩ **author** · first words` (`chat_lines/reply_quote.rs`), in the
+  grid and in the desktop's doc alike.
+- **`MemberCard`** (`ui/aura-ui/src/member_card/`, drawn by
   `renderer/member_card.rs`): what a channel member is doing. Its code
   in `muted` and its permanent agent (else its name) in `text`; its task
   title whole, wrapped onto as many rows as it takes and never cut, in
@@ -205,6 +264,26 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   one `No repo or branch` for both; a value alone unknown leaves its
   line out. The branch is text, not a link, since the card closes as
   the pointer leaves the code.
+- **`Modal`** (`modal/`): every dialog, over the emptied screen
+  (`backdrop`, a box in the background colour): a framed box in the
+  middle, its title from the left end of the top border and its meta
+  at the right end (`zui_look::frame::draw_titled`), its lines, its
+  status under them, and a scrollbar on its right border beside a
+  scrolled list (`Modal::scroll`). The `/` and `@` menus are a box of
+  the same border (`draw_popup_menu`), their key hint at the right end
+  of the bottom border.
+- **Popup card** (`popup.rs`): the frame every card that opens over the
+  screen shares (`render_popup`, `render_popup_scrolled`): `card_border`
+  round `card_fill`, a blank column inside each side, the rounded box
+  characters in a terminal and the edges' private-use characters where
+  the front end draws them. A card with more lines than rows shows the
+  scrollbar's thumb in the blank column inside its right border.
+- **Scrollbar** (`scrollbar.rs`): every scrollbar, a panel's, a popup
+  card's and a dialog's. The thumb is a heavy line as long as the share
+  of the list that shows (`thumb`, never shorter than a row), over a
+  light track where the owner wants one, both display list lines
+  merged into the column's border; each owner gives its colours
+  (`ScrollbarLook`).
 - **`Modal::closable`** (`modal/`): a close button on a dialog's top
   border, a small icon `Button` of `Icon::Close` one column in from the
   corner, `button_hover` while the pointer is on it. `ModalArea::close`
@@ -213,18 +292,24 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   viewer's `n of N`) ends it a rule before the button.
 - **Context menu** (`components/menu/`): every right-click menu, and
   any menu opened from a row, through one self-contained component.
-  `look.rs` holds the whole look: the popup card's frame (a 1 px border
+  It is drawn as the popup card is (`popup::draw_card`: a 1 px border
   with 3 px rounded corners where the front end draws shapes, the
-  rounded box characters in a terminal), the card fill, and the
-  highlight in the card's hover fill, full bleed across the frame's
-  sides. `layout.rs` places it (`place_menu`, `place_submenu`) and
+  rounded box characters in a terminal), its rows through zui's line
+  bridge; `look.rs` holds its fill and the highlight in the card's
+  hover fill, laid full bleed over the frame's sides
+  (`cell_lines::ground`). `layout.rs` places it (`place_menu`,
+  `place_submenu`, and `place_hosted_menu` where the front end paints a
+  card taller than its cells, `card_rows` tall), lays its width out
+  through zui (the kit's `menu` rule and `size.menu-min-width`), and
   finds the row under the pointer (`row_at`, which counts the frame's
   side cells as the row's). On the desktop the card is painted by the
-  pixel (`surface/aura-desktop/src/paint/menu_card.rs`): items
+  pixel (`surface/aura-desktop/src/paint/menu_card.rs`), its border,
+  fill and lit band as zui display list boxes: items
   `HOSTED_ROW_PITCH` cells tall with their words in the middle, and
   `HOSTED_PAD` of a cell blank above the first and below the last; the
   pointer over the card is mapped back to the cells the terminal UI
-  hit-tests. A disabled item reads in `faint` and is never lit.
+  hit-tests. Pixel goldens (`menu-rest`, `menu-submenu`,
+  `menu-disabled`) pin the card. A disabled item reads in `faint` and is never lit.
   `look.rs` also holds the sizing: `PAD` (2 columns of blank each side
   of a row's words), `MARK_GAP` (at least 4 columns between a label and
   the submenu mark) and `MIN_WIDTH` (at least 24 columns inside the
@@ -257,11 +342,12 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   or Kitty pixels over them. With the chat hosted the App draws nothing
   of it on the grid and hands the image over with the whole screen
   (`App::hosted_image`), and the desktop shows it as a **lightbox**
-  (`viewer/lightbox.rs`): the whole window, tab bar included, under
+  (`viewer/lightbox/`, a zui component: its logic in `mod.rs`, its
+  nodes in `view.rs`, its rules in `style.rs`): the whole window, tab bar included, under
   black at 72%, the image as large as the window less two rows on each
   side allows, its shape kept and never enlarged, centered, and one
   `muted` line under it: name, `n of N`, type and size. It fades in and
-  out on `FoldMotion`, backdrop and image together, as the overview
+  out on `FOLD_MOTION`, backdrop and image together, as the overview
   does. The lightbox takes the pointer: the arrow cursor, the wheel
   does nothing, a press on the image nothing, a press anywhere else
   closes it (`App::close_image_viewer`). The original is painted at the
@@ -299,7 +385,8 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   `WorkflowTab` (HISTORY, NODE), handed to the desktop as
   `PaneTab::Workflow`.
 - **Workflow panel** (`aura-ui-terminal` `renderer/workflow_panel/`,
-  `app/workflow/panel.rs`): the right column while a workflow is open,
+  `app/workflow/panel.rs`): the right column while a workflow (the
+  FLOWS app's) is open,
   built only from the components above. HISTORY's runs are `ListItem`s
   of two rows (`Body::items`, `RUN_ROWS`), a run's detail and NODE are
   `Info` documents (`side_panel().list_headings()`), the back button is
@@ -314,7 +401,7 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   four outlined squares, `selection` fill while open) zooms the window
   out to a row of every desktop's thumbnail, the front one outlined in
   `accent`, on a backdrop of `bg` toward `selection`. It opens, closes
-  and glides on `FoldMotion`. See `docs/desktop-overview.md`.
+  and glides on `FOLD_MOTION`. See `docs/desktop-overview.md`.
 - **Fold motion**: one component owns it. The collapsibles say what
   they are as they draw (`aura-ui-terminal` `app/fold_controls.rs`):
   every foldable `ListHeading`, every item row with the fold chevron,
@@ -327,11 +414,11 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   recorded as a `FoldControl` with how far they are open (`FoldExtent`:
   folded, open, expanded, maximized). The desktop
   (`surface/aura-desktop/src/shell/pointer/turn.rs` and `fold/`) starts
-  the one motion, `FoldMotion` (`FOLD` eased by `fold_progress`, the
+  the one motion, a zui `Transition` on `FOLD_MOTION` (`FOLD` on cubic ease-out, the
   same opening and closing), whenever a click
   changes a control's extent, whatever its chevron did, and the rows
   move from where the frame before the click painted them
-  (`paint/fold.rs`), so a list whose rows change height with it moves
+  (`paint/fold/`), so a list whose rows change height with it moves
   too. A new collapsible drawn with these components animates with no
   work of its own. A chevron that flips on a row no component records
   still starts it. `shell/pointer/tests/fold_motion.rs` checks the
@@ -353,8 +440,8 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   body's first row, the rule `├──┤` on the box's top, `None` on
   TERMINAL and SWARM, and the bottom row `└──┘`) and switches at once. The
   desktop (`surface/aura-desktop/src/shell/input_slide.rs` and
-  `paint/input_slide.rs`) runs `FoldMotion` (`FOLD`, eased by
-  `fold_progress`, the same both ways) over the quads it painted: the
+  `paint/input_slide.rs`) runs a zui `Transition` on `FOLD_MOTION` (`FOLD`, eased
+  on cubic ease-out, the same both ways) over the quads it painted: the
   rule and the box's rows slide down behind the bottom border, the
   rule landing on its line, and the body and the sections above move
   with the rule so nothing between them is left blank; going back they
@@ -372,8 +459,8 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   (`aura-ui-terminal` `App::attached_strip`, its bottom row the rule it
   sits on) and switches at once. The desktop
   (`surface/aura-desktop/src/shell/strip_slide.rs` and
-  `paint/strip_slide.rs`) runs `FoldMotion` (`FOLD`, eased by
-  `fold_progress`, the same both ways) over the quads it painted: the
+  `paint/strip_slide.rs`) runs a zui `Transition` on `FOLD_MOTION` (`FOLD`, eased
+  on cubic ease-out, the same both ways) over the quads it painted: the
   strip's rows move down with a line between their top and the rule's
   stroke and are cut there, and the chat under the strip stays put,
   shown above the line. A frame draws the strip or the chat under it, so
@@ -535,6 +622,15 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   its factory stage (`AgentSummary::factory`, filled by the hub's
   channels list), its todos and queue (`App::hud_of`) and the merge
   queue (`merge.rs`). `rows.rs` flattens it with what the user folded.
+  A strip above it (`renderer/swarm/strip.rs`, the tabs component)
+  switches between this list and a graph (`app/swarm/graph/`,
+  `renderer/swarm/graph.rs`): a box a machine (this computer, each cloud
+  machine) with its agents' slots, wired from the machines of
+  coordinators and leads to those of the members they run, then the
+  stops their work passes on the way to the target branch (each
+  agent's branch with its queue entry, the queue's tree of checks, its
+  runner, the target), drawn into the grid on a canvas of cells that
+  pans; the desktop paints its box characters as shapes.
 
   ```text
    ◐  #zode  Zode website
@@ -796,9 +892,9 @@ These were open questions, settled here. Change them here first.
   column: the desktop centres a one-column mark (an agent's dot, the
   spinner, `#`, `@`) across the two-cell icon column, where it draws the
   chevron and the other icons, rather than in the column's first cell.
-  `StatusIcon::hosted` marks such a glyph with `ICON_MARK` (an underline
-  color, never a drawn underline) when the front end draws icons; the
-  terminal UI clears the mark otherwise, so a terminal is unchanged.
+  `StatusIcon::hosted` tags such a glyph when the front end draws
+  icons, and the frame hands it on as a centred-icon run
+  (`RunKind::CentredIcon`); a terminal is unchanged.
 - A heading and the pinned row are a single-line row tall on the
   desktop in every list, two-line and four-line lists included
   (`ListBand::single`, `heads`, `pinned`). A list scales its items'
@@ -941,7 +1037,9 @@ These were open questions, settled here. Change them here first.
 - The desktop native chat's code copy button stays an icon. A click
   covers it with the code box's shade and Carbon's check mark in the
   accent until `COPIED_FLASH` passes (`HostedChat::copied`,
-  `CopyKey::NativeCode`).
+  `CopyKey::NativeCode`). The button and the language share a row above
+  the code, and the box ends an empty row of the same height below it,
+  so a code block is padded as much below its code as above.
 - A copy button the grid draws in a block's rows (a boot console's on
   its header) is handed to the native chat with the block
   (`ChatBlock::copies`, from the chat's `CodeCopyHit`s). It is its own
@@ -1089,7 +1187,7 @@ These were open questions, settled here. Change them here first.
   panel's title bar: the border that changes is the rule on the box's
   top, which on TERMINAL becomes the column's bottom corners. It slides
   with the box rather than fading in place; the tab accent above it
-  already swipes (`TabSwipe`). The new tab's content shows at once;
+  already swipes (the kit `Tabs` accent, `TabsAccent`). The new tab's content shows at once;
   only the box and the stack above it move, with no cross-fade between
   the two tabs' bodies.
 - Only a switch slides the box: the same window tab, agent or channel
@@ -1160,146 +1258,3 @@ These were open questions, settled here. Change them here first.
   (`Element::Inbox`) rather than grid cells. The one-line `✉ …` notice
   aura-app shows when a message goes into a running turn is a harness
   notice, not this row, and stays as it is.
-
-## Rollout inventory
-
-Each place below still draws its own header, row, icon, button, tab or
-fold and should switch to the components above. Paths are under
-`ui/aura-ui-terminal/src/` unless they start with a crate.
-
-### Left panel (agents panel)
-
-Done (RUS286). Every row of the agents panel is on the components and
-tokens; `renderer/tests/left_panel_design.rs` checks the columns, sizes
-and grays.
-
-- `renderer/agents/projects.rs`: a project row stays an item, so it
-  keeps its folder, fold and drag, but its name is a heading's
-  (`ListItem::heading`, `heading_text`) at `NAME_COLUMN`. Its `+` is a
-  small `Button` (`app::project_add_button`, ending one `ROW_INSET` from
-  the border), at rest in `button_text` and lit with `button_hover`; the
-  renderer draws it and the pointer finds it by the same width.
-- `renderer/agents/mod.rs`: `row_icon` puts an `IconView` Small in the
-  icon gray in a row's icon column, `fold_icon` the fold chevron there,
-  `row_mark` a mark that is not an icon, and `split_search` with
-  `search_row` the search row every tab starts with, the shared
-  `SearchField`: `Icon::Search` in the icon column, the placeholder or
-  query at the name column, and for CHANNELS, PROJECTS, AGENTS,
-  WORKFLOWS, BENCH and the vault the small `+` button at the right end,
-  flush with the border as a project's `+` is, which does what the
-  pinned `+  New …` rows did before.
-- `renderer/agents/integrations.rs`: `› Vault` is `Icon::Submenu`.
-  `renderer/agents/integrations/vault.rs`: `‹ Vault` is a mark in the
-  icon gray (see below).
-- `renderer/agents/archive.rs` and PROJECTS' agent rows: the fold
-  chevron is `Icon::FoldOpen`/`FoldClosed` in the icon column, as a
-  heading's is, so the desktop draws and turns Carbon's chevron there.
-- `ui/aura-ui-widgets/src/components/agent_row.rs`: `AgentButton::button`
-  is a small `Button` with `ButtonContent::Icon(Icon::Archive)`.
-  `agent_button_offset` and `agent_button_at` measure from its width:
-  its whole box, padding included, is the click.
-- `ui/aura-ui-terminal/src/view/item.rs`: `RowEnd::Button` ends a row in
-  a `Button`; an `ItemButton` is lit by `hovered` instead of carrying a
-  color, and `ListItem::end_color` is gone. Other rollouts can end a row
-  in a button the same way.
-- `renderer/agents/mod.rs` (the bar): the icon tabs stay on the tabs
-  component, whose padded icon cell is the `IconView` Large box (four
-  columns, a blank each side); a test pins it.
-- `renderer/side_list.rs` draws no rows of its own: lists go through
-  `list_row`, on `ROW_INSET`, `ICON_COLUMNS` and `ICON_GAP`.
-  `renderer/agents/drop_marks.rs` draws a drop under the row above the
-  edge and adds no row, as `HEADING_ROWS` asks; a unit test checks it.
-
-Decisions taken in the left panel:
-
-- The vault audit's back mark stays the `‹` glyph, drawn in the icon
-  column in `icon_color`. The icons have no back arrow, and one would
-  need new icon data, as the `✓` decision above avoids.
-- BENCH keeps its fold chevron after the name: its icon column holds the
-  benchmark's state dot.
-- AGENTS' `@` and CHANNELS' `#` stay text marks in the icon column, in
-  `muted`: they are not icons and the inventory did not list them.
-- A programmed agent's row in AGENTS (`merge-runner`, `supervisor`;
-  `docs/programmed-agents.md`) has `Icon::Settings` in the icon column
-  (`row_icon`) where an LLM agent has its `@`: the gear says its behavior
-  is code. Its instances hang one level in under it, single-line items
-  like the rest of AGENTS, with the status dots (`StatusDot`): running
-  `Ok`, idle `Waiting`, stuck `Failed` with the name in the failure
-  color, stopped `Off`. A one-line row has no cloud column, so a cloud
-  instance's detail starts with the cloud mark; its code ends the row in
-  the abbreviations' column.
-- The archive button shows the archive icon in a terminal too (`📦`, as
-  the ARCHIVE tab does), where it showed `✕`. As a small button it is
-  four columns, so it sits one column further from the name, and its
-  right padding and the time's blank leave two blanks before the time.
-- `side_list`'s `EMPTY_INDENT` (2) stays: it places an empty list's
-  message, not a row, and every side panel's empty state shares it.
-
-### Info and side panel
-
-Done (RUS289): QUEUE and HISTORY's day headings are one row; QUEUE's
-actions, `← QUEUE` and MEMORY's back are `Button`s; MEMBERS, TASKS,
-REPO, FILES and INBOX fold with the shared chevron; POLICIES, HOST,
-the process detail and QUEUE's documents head their sections as lists
-do; HOST's actions are `Button`s; REPO's strip is the tabs component.
-The choices are under Decisions. `renderer/tests/side_panel_design.rs`
-checks the columns, the grays and that no row in these lists is blank.
-
-### Chat column
-
-Done: the copy buttons, chevrons, drawer headers and their buttons, and
-the input's attach and Stop buttons are on the components above, in the
-terminal UI and the desktop native chat (see Decisions). `app/chat_tabs/`
-was already on the tabs component.
-
-Done: the harness's notices are the **Notice line** in both UIs; the
-`* ` lead (`NOTICE_PROMPT`, the desktop's `NOTICE_MARK`) is gone.
-
-### Header and chrome
-
-Done: the panel header's expand, restore, close and scope buttons, the
-chat bar's expand button, the to-do drawer's maximize, the app header's
-side-panel toggle and the input's attach and Stop buttons are `Button`s
-(see Decisions). `renderer/chrome.rs` and aura-ui-widgets'
-`components/header.rs` draw no icon buttons, so they are unchanged.
-
-### Settings, Home and Profile
-
-Done (RUS287). Page headings in Profile and Settings
-(`renderer/shell/page.rs`) are `ListHeading`s with no blank row, labels
-start at `NAME_COLUMN`, and the account commands (Sign in, Sign out,
-Account details; `RowAction::is_command`) are Small `Button`s that light
-and take clicks on their own columns. The dock (`renderer/shell/dock.rs`)
-draws each icon as `Button::square`. Home has no page of its own: its
-panels are under the other sections.
-
-Profile › Plans (RUS419) lists each linked plan as a `ListHeading` (its
-provider and tier) over plain page rows: provider, plan, email, the
-token masked to `••••` and its last four characters, the link date, and
-the status with the shared `StatusDot` (accent when active, error when
-it needs a sign-in). A detail the plan lacks reads `unknown` in `muted`.
-Under them, LINK A PLAN has a row per provider that runs `/login
-<provider>`. Settings › Account reuses the same rows. The model
-defaults (model, Gate's route, thinking, plan fallback) are only in
-Settings › Models; Profile links there.
-
-### Menus and dialogs
-
-- `renderer/modals/` (`approval.rs`, `channel_form.rs`, `context.rs`,
-  `folder_picker.rs`, `help.rs`, `model_selector.rs`, `power.rs`,
-  `project_info.rs`), `ui/aura-ui-widgets/src/components/modal/`
-  (`choice_line`): choice buttons go to `Button` Large, and headings in
-  capitals to `heading_text`.
-- Done: a button that picks one of a few choices opens a `Dropdown`
-  (the footer's approval level).
-- `renderer/context_menu.rs`, `renderer/slash_menu.rs`,
-  `renderer/mention_menu.rs`, `ui/aura-ui-widgets/src/components/menu/`:
-  check the row columns against `NAME_COLUMN`.
-
-### Desktop
-
-- `surface/aura-desktop/src/chat/code.rs`: done, the native chat's copy
-  button shows `✓` at once and reverts after `COPIED_FLASH`.
-- `surface/aura-desktop/src/chrome/tabs/`, `tab_bar.rs`: the tab swipe
-  should use the design motion.
-- `surface/aura-desktop/src/chat/fold.rs`: done, on `FoldMotion`.

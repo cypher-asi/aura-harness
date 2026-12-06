@@ -187,14 +187,18 @@ async fn ticks_rotate_only_changed_tokens_of_that_owner() {
         "names are per owner"
     );
     let before = fake.calls_matching("SetSecret(").len();
-    sync.tick(&[alice(), bob()]).await;
+    assert!(sync.tick(&[alice(), bob()]).await.is_empty());
     assert_eq!(
         fake.calls_matching("SetSecret(").len(),
         before,
         "nothing changed"
     );
     creds.link(&alice(), ProviderKind::Claude, "a2");
-    sync.tick(&[alice(), bob()]).await;
+    assert_eq!(
+        sync.tick(&[alice(), bob()]).await,
+        [alice()],
+        "only the owner whose token changed has machines to tell"
+    );
     let sets = fake.calls_matching("SetSecret(");
     assert_eq!(sets.len(), before + 1);
     assert!(sets.last().is_some_and(|c| c.contains(&alice_names[0])));

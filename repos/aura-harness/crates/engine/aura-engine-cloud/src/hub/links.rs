@@ -2,6 +2,7 @@
 //! sends cloud agents' mail through.
 
 mod router;
+mod sender;
 
 use std::sync::{Arc, Weak};
 use std::time::Duration;
@@ -22,6 +23,7 @@ use crate::fleet::VmFleet;
 use super::turn::{ws_request, ws_url, NodeSink, NodeSocket, NodeStream};
 use super::{CloudHub, Link};
 pub(super) use router::HubRouter;
+pub(super) use sender::flat_name;
 
 impl CloudHub {
     /// Hand mail from nodes to `host`'s agents, and send mail for cloud
@@ -76,6 +78,28 @@ impl CloudHub {
         }
     }
 
+    /// Mail that came over the link to `link`'s (hex) machine: taken as
+    /// [`Self::take_mail`] does when that machine may send it as its
+    /// sender ([`Self::forged_sender`]), else refused, its sender never
+    /// told (it named one it isn't).
+    pub(super) async fn take_link_mail(&self, link: &str, mail: &MeshMail) -> MeshFrame {
+        let Some(why) = self.forged_sender(link, mail) else {
+            return self.take_mail(mail).await;
+        };
+        tracing::warn!(
+            link = %names::short_hex(link),
+            from = %names::short_hex(&mail.from),
+            %why,
+            "refused mail that names a sender its machine may not send as"
+        );
+        MeshFrame::MailAck {
+            from_node: mail.from_node.clone(),
+            id: mail.id,
+            delivered: false,
+            error: Some(format!("refused: {why}")),
+        }
+    }
+
     /// Mail from a node, for an agent here or on another node, or for the
     /// app's desk ([`Self::desk_for`]).
     pub(super) async fn take_mail(&self, mail: &MeshMail) -> MeshFrame {
@@ -107,7 +131,11 @@ impl CloudHub {
             }
             return ack(true, None);
         }
-        let delivered = match (filing, remote_mail(mail)) {
+        let remote = remote_mail(mail).map(|remote| RemoteMail {
+            from_name: self.sender_name(mail),
+            ..remote
+        });
+        let delivered = match (filing, remote) {
             (_, Err(err)) => Err(err),
             (Some(filing), Ok(remote)) => filing.file(remote).await,
             (None, Ok(remote)) => match self.host.lock().clone() {
@@ -231,7 +259,7 @@ async fn deliver_direct(fleet: &VmFleet, agent: &str, mail: &MeshMail) -> Result
 pub(super) fn remote_mail(mail: &MeshMail) -> Result<RemoteMail, String> {
     Ok(RemoteMail {
         from: AgentId::from_hex(&mail.from).map_err(|e| format!("bad sender: {e}"))?,
-        from_name: mail.from_name.clone(),
+        from_name: sender::flat_name(&mail.from_name),
         to: AgentId::from_hex(&mail.to).map_err(|e| format!("bad recipient: {e}"))?,
         kind: match mail.kind {
             MeshMailKind::Request => MessageKind::Request,
@@ -402,7 +430,7 @@ impl LinkSocket<'_> {
         match frame {
             MeshFrame::Mail(mail) => {
                 hub.fleet.touch(hex);
-                let ack = hub.take_mail(&mail).await;
+                let ack = hub.take_link_mail(hex, &mail).await;
                 let _ = self.sink.send(Message::Text(ack.to_text().into())).await;
             }
             MeshFrame::MailAck {

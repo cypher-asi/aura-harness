@@ -13,9 +13,11 @@ pub mod cells;
 mod colors;
 pub mod frame;
 pub mod lines;
+pub mod regions;
 
 pub use border::Stroke;
 pub use colors::TermColors;
+pub use regions::{CellRun, RunKind};
 
 use crate::themes::Theme;
 use ratatui::style::Color as TermColor;

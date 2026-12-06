@@ -1486,7 +1486,8 @@ under a fold arrow, then the timeline, newest first.
 
 - **User messages**: `foreground` text under the user's header, with
   no prompt and no frame
-- **Replies**: `text`, list markers `muted`, inline code and
+- **Replies**: `text`, list markers `muted`, inline code as secondary
+  terminal text on the code box's gray (see **Inline code**) and
   identifiers as secondary terminal text (see **Identifiers**); each
   line of text is a paragraph, a blank row above it even where the reply
   put no empty line before it
@@ -1504,9 +1505,9 @@ under a fold arrow, then the timeline, newest first.
   apps/web and the old Next config was dropped
 ```
 
-- **Identifiers**: inline code, agent codes and names, file paths,
-  branch names, commit hashes (short and full), queue ids (`q1061`) and
-  PR numbers (`#424`) in flowing text are secondary terminal text
+- **Identifiers**: agent codes and names, file paths, branch names,
+  commit hashes (short and full), queue ids (`q1061`) and PR numbers
+  (`#424`) in flowing text are secondary terminal text
   (`design::terminal_text`): the terminal face in `secondary`, as the
   chat's system lines read, with no shade and never the accent. They
   are found by shape (`markdown/identifiers.rs`), which leaves words
@@ -1515,6 +1516,20 @@ under a fold arrow, then the timeline, newest first.
   is carried by `TERMINAL_MARK` on the cell, cleared before a terminal
   sees it; the desktop keeps those columns monospace (`ProseRow::code`,
   `SpanStyle::code`)
+- **Inline code**: backticked code in flowing text is terminal text on
+  the code box's gray, `surface` (`design::inline_code`). The terminal
+  fills its cells. The desktop chat draws a rounded box that reaches
+  4px above the code's capitals and 4px below its baseline at 14pt
+  (descenders sit in that room), 2px past each side, all scaled with
+  the font size (`theme::inline_code_box`). Message prose lines are
+  tall enough that boxes on adjacent lines stay at least a pixel apart
+  (`theme::chat_line`: 20px at 14pt, two past the grid's row); headers,
+  the input, code blocks and the grid keep the row. This reverses the
+  Dec 4 decision (86049b6599) that drew inline code with no shade: the
+  user asked for the box back, with more room
+- **Code blocks**: a rounded box in `surface`, a row above the code for
+  its language and copy button and an empty row as tall below it, so
+  the code sits as far from the box's bottom as from its top
 - **Fields**: a list item that starts with a short label (`- Path: …`)
   has the label `muted`; blank lines between two such items are not
   drawn, and where the first label of a run of them comes back, a blank

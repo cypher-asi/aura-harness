@@ -180,12 +180,14 @@ fn announce_listening(
             is_streaming: false,
             timestamp_ms: None,
             command: None,
+            command_dir: None,
             activity: None,
             model: None,
             usage: None,
             sources: Vec::new(),
             boot: None,
             attachments: Vec::new(),
+            origin: None,
             moved: None,
         }));
     }

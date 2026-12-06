@@ -134,6 +134,10 @@ pub enum RunOutcome {
     /// Not the entry's fault: it goes back to its place, uncharged, and
     /// the queue waits as the hold says.
     Held(Hold),
+    /// Not judged, and nobody's fault (the target kept moving under it,
+    /// by pushes from outside the queue): it goes back to its place,
+    /// uncharged, saying why, and the queue goes on at once.
+    Requeued(String),
 }
 
 impl QueueState {
@@ -273,21 +277,12 @@ impl QueueState {
                 }
                 return Some(entry);
             }
-        }
-        Some(entry.clone())
-    }
-
-    /// Mark `branch`'s failed entries older than `merged`, which just
-    /// merged, as superseded by it: the later push fixed or replaced them.
-    fn supersede_failures(&mut self, branch: &str, merged: &EntryId) {
-        let Some(at) = self.entries.iter().position(|e| &e.id == merged) else {
-            return;
-        };
-        for entry in &mut self.entries[..at] {
-            if entry.branch == branch && entry.is_open_failure() {
-                entry.superseded_by = Some(merged.clone());
+            RunOutcome::Requeued(why) => {
+                entry.finished_at = None;
+                batch::put_back(entry, &why, now);
             }
         }
+        Some(entry.clone())
     }
 
     /// After a crash: put an entry that was running back at its place to

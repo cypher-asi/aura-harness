@@ -3,6 +3,8 @@
 //! the menu with it.
 
 use super::native_chat::spot;
+use super::queue_menu::click_over_lists;
+use super::support::{cell_of, row_of};
 use super::*;
 use crate::chat::hits::ChatHit;
 use aura_ui::events::{ChannelSummary, MessageData, MessageRole, TodoState, TodoView, ToolData};
@@ -64,6 +66,21 @@ fn a_right_click_on_a_sent_message_offers_send_to_channel() {
     right_click(&mut stage, text);
     let shown = stage.shell.text();
     assert!(shown.contains(" Send to channel "), "{shown}");
+}
+
+#[test]
+fn a_right_click_on_a_sent_message_offers_reply_first() {
+    let mut stage = sendable();
+    let text = spot(&stage, |hit| matches!(hit, ChatHit::Text { .. }));
+    right_click(&mut stage, text);
+    let shown = stage.shell.text();
+    let reply = row_of(&stage, " Reply ");
+    let send = row_of(&stage, " Send to channel ");
+    assert!(reply < send, "Reply comes first:\n{shown}");
+    let item = cell_of(&stage, "Reply").expect("the item is drawn");
+    click_over_lists(&mut stage, item);
+    let shown = stage.shell.text();
+    assert!(shown.contains("Replying to"), "the card:\n{shown}");
 }
 
 #[test]

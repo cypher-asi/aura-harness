@@ -8,6 +8,15 @@ use crate::{BorderPanel, PanelBorders};
 /// What line drawing can leave in a cell.
 const LINES: &str = "│─┌┐└┘├┤┬┴┼╭╮╰╯";
 
+/// An app whose FILES tab never says it is loading: its wait for the tree
+/// runs on the real clock, so a frame drawn late on a loaded machine would
+/// show "Loading files…" where the frame before it showed nothing.
+fn held_app() -> crate::App {
+    let mut app = app_with_model(None);
+    app.hold_loading_waits();
+    app
+}
+
 fn rows_drawn_with(app: &mut crate::App, theme: &Theme) -> Vec<Vec<String>> {
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 30)).unwrap();
     terminal
@@ -47,7 +56,7 @@ fn band(rows: &[Vec<String>]) -> (std::ops::Range<usize>, std::ops::RangeInclusi
 
 #[test]
 fn a_notice_in_a_panel_without_its_border_draws_no_lines() {
-    let mut app = app_with_model(None);
+    let mut app = held_app();
     app.notify_copied(4, &Ok(()));
     app.notifications.settle();
     let lined = rows_drawn_with(&mut app, &Theme::cyber());
@@ -73,7 +82,7 @@ fn a_notice_in_a_panel_without_its_border_draws_no_lines() {
 
 #[test]
 fn a_notice_keeps_its_lines_when_only_other_panels_lose_theirs() {
-    let mut app = app_with_model(None);
+    let mut app = held_app();
     app.notify_copied(4, &Ok(()));
     app.notifications.settle();
     let lined = rows_drawn_with(&mut app, &Theme::cyber());

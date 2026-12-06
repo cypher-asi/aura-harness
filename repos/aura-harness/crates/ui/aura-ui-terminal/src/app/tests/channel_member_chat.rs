@@ -277,3 +277,93 @@ fn test_plan_in_a_members_chat_plans_in_that_member() {
     app.handle_command("/plan");
     assert!(matches!(rx.try_recv(), Ok(UiEvent::TogglePlan(agent_id)) if agent_id == "re"));
 }
+
+/// Make `re` of [`app_in_channel`] a member on a cloud machine of its
+/// own, in a channel whose members run in the cloud.
+fn place_re_in_the_cloud(app: &mut App) {
+    let mut channels = app.channels().to_vec();
+    channels[0].placement = crate::host::PlacementView::Cloud;
+    for member in &mut channels[0].members {
+        member.cloud_machine = member.id == "re";
+    }
+    app.process_command(UiCommand::SetChannels(channels));
+}
+
+/// How many of `app`'s messages CHAT shows: all but the terminal's.
+fn chat_messages(app: &App) -> usize {
+    app.messages()
+        .iter()
+        .filter(|m| m.shell_run().is_none())
+        .count()
+}
+
+/// The commands asked to run among the events waiting in `rx`, as
+/// `(agent, command)`, and whether any message was sent.
+fn ran_and_messaged(rx: &mut mpsc::Receiver<UiEvent>) -> (Vec<(String, String)>, bool) {
+    let mut ran = Vec::new();
+    let mut messaged = false;
+    while let Ok(event) = rx.try_recv() {
+        match event {
+            UiEvent::RunCommand {
+                agent_id, command, ..
+            } => ran.push((agent_id, command)),
+            UiEvent::UserMessage { .. } => messaged = true,
+            _ => {}
+        }
+    }
+    (ran, messaged)
+}
+
+/// The session's answer to `re`'s command: `output`, then the end.
+fn finish_re_command(app: &mut App, output: &str) {
+    let finished = UiCommand::CommandFinished {
+        output: output.to_string(),
+        exit_code: None,
+    };
+    for command in [finished, UiCommand::Complete] {
+        app.process_command(UiCommand::ForAgent {
+            agent_id: "re".to_string(),
+            command: Box::new(command),
+        });
+    }
+}
+
+#[test]
+fn test_a_members_terminal_runs_the_line_as_its_command_not_a_message() {
+    for cloud in [false, true] {
+        let (_dir, mut app, mut rx) = app_in_channel_with_events("co");
+        if cloud {
+            place_re_in_the_cloud(&mut app);
+        }
+        app.open_channel_member(1);
+        assert_eq!(app.member_chat().map(|m| m.id.as_str()), Some("re"));
+        while rx.try_recv().is_ok() {}
+        let chat_before = chat_messages(&app);
+
+        type_keys(&mut app, "$");
+        assert_eq!(app.chat_tab(), ChatTab::Terminal, "cloud: {cloud}");
+        type_keys(&mut app, "ls");
+        app.handle_key(key(KeyCode::Enter));
+        let (ran, messaged) = ran_and_messaged(&mut rx);
+        assert_eq!(
+            ran,
+            [("re".to_string(), "ls".to_string())],
+            "cloud: {cloud}"
+        );
+        assert!(!messaged, "cloud: {cloud}: no message is sent");
+        assert_eq!(app.state(), AppState::Processing);
+
+        finish_re_command(&mut app, "Cargo.toml\nsrc\n");
+        let run = app.messages().back().and_then(Message::shell_run);
+        let run = run.expect("the line is the terminal's");
+        assert_eq!(run.command, "ls");
+        assert_eq!(run.output.as_deref(), Some("Cargo.toml\nsrc\n"));
+        assert_eq!(app.state(), AppState::Idle, "cloud: {cloud}");
+        assert_eq!(
+            chat_messages(&app),
+            chat_before,
+            "cloud: {cloud}: CHAT has nothing new"
+        );
+        assert_eq!(app.active_agent_id(), "re");
+    }
+}

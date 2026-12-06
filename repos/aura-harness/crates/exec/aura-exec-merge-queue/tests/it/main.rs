@@ -8,6 +8,7 @@ mod check_timeout;
 mod conflict_probe;
 mod conflicts;
 mod credit;
+mod diagnose_rounds;
 mod drain;
 mod empty_remote;
 mod fetch_refs;
@@ -18,6 +19,8 @@ mod lease;
 #[cfg(unix)]
 mod lease_push;
 mod live_feed;
+mod outside_moves;
+mod outside_pushes;
 mod overlap;
 mod pipeline;
 mod pull_requests;

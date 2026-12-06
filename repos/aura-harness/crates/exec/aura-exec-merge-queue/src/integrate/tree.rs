@@ -102,7 +102,7 @@ impl GitIntegrator {
         let target = &self.config.target;
         let said = format!("merging a round of {} with {target}", entries.len());
         self.feed.stage(Stage::Merge, said);
-        let target = self.fetch_batch(entries).await?;
+        let target = self.fetch_batch(entries).await?.target;
         let config = self.checks_at(&target, &self.repo.worktree()).await?;
         self.prepare_worktree(&target).await?;
         let forge = self.forge_for(first, &target).await?;

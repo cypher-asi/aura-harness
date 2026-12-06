@@ -23,16 +23,16 @@ use super::super::look::Spacing;
 use super::super::rims::Rims;
 use super::super::scroll::{place, Scroll};
 use super::ChatCanvas;
-use aura_ui::design::FoldMotion;
 use aura_ui_terminal::view::chat::{ChatBlock, HostedChat};
 use std::sync::Arc;
+use zui::motion::Transition;
 
 /// Where the row under the chat's body is drawn this frame, while a fold
 /// moves it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BodyEdge {
     /// The fold moving it
-    pub motion: FoldMotion,
+    pub motion: Transition<f32>,
     /// Pixels lower than its row it is drawn, higher when negative
     pub by: i32,
     /// How much of the way back to where it was the fold still is: 1 as
@@ -41,7 +41,7 @@ pub struct BodyEdge {
 }
 
 /// The fold the chat rides on, and how far the chat travels with it.
-pub(super) type Travel = Option<(FoldMotion, f32)>;
+pub(super) type Travel = Option<(Transition<f32>, f32)>;
 
 /// Blocks on screen with the top of each, in order.
 type Placed = Vec<(u64, f32)>;

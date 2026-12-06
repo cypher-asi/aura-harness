@@ -116,7 +116,7 @@ fn assert_child_ran_and_chatted(fixture: &mut Fixture, child_id: AgentId) {
     ));
     assert!(matches!(
         child_chat.get(1),
-        Some(UiCommand::TurnStarted { prompt: Some(p) }) if p == "Review the diff"
+        Some(UiCommand::TurnStarted { prompt: Some(p) }) if p.text == "Review the diff"
     ));
     assert!(matches!(child_chat.last(), Some(UiCommand::Complete)));
 }

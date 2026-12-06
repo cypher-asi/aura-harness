@@ -24,7 +24,6 @@
 
 mod backdrop;
 mod parts;
-mod scroll;
 #[cfg(test)]
 mod tests;
 
@@ -32,6 +31,7 @@ pub use backdrop::backdrop;
 pub use parts::{caret_line, choice_line, draw_popup_menu, list_item};
 
 use super::info::{truncate_line, wrap};
+use super::scrollbar::{draw_list_scrollbar, ScrollbarLook};
 use super::{Button, ButtonContent};
 use crate::design::ButtonSize;
 use crate::themes::Theme;
@@ -224,10 +224,7 @@ impl<'t> Modal<'t> {
         self.draw_frame(buf, area.frame);
         zui_lines::draw(buf, area.body, lines);
         self.draw_status(buf, screen, area);
-        if let Some(list) = self.scroll {
-            let colors = (self.border_color(), self.theme.colors.foreground);
-            scroll::draw(buf, (area.frame, area.body), list, colors);
-        }
+        self.draw_scrollbar(buf, area);
         ModalArea {
             close: self.draw_close(buf, area.frame),
             ..area
@@ -310,6 +307,32 @@ impl<'t> Modal<'t> {
         let span = button.span(self.theme, hosted, fill);
         cell_lines::write(buf, (at.x, at.y), &span.content, width, span.style);
         Some(at)
+    }
+
+    /// The scrollbar on the right border beside the scrolled list's rows,
+    /// as a panel draws one: the track in the border's colour, the thumb
+    /// in `foreground`, while the list is longer than it shows.
+    fn draw_scrollbar(&self, buf: &mut Buffer, area: ModalArea) {
+        let Some(list) = self.scroll else {
+            return;
+        };
+        let top = area
+            .body
+            .y
+            .saturating_add(u16::try_from(list.top).unwrap_or(u16::MAX));
+        let bottom = top
+            .saturating_add(u16::try_from(list.visible).unwrap_or(u16::MAX))
+            .min(area.body.bottom());
+        if area.frame.width == 0 || bottom <= top {
+            return;
+        }
+        let column = Rect::new(area.frame.right() - 1, top, 1, bottom - top);
+        let look = ScrollbarLook {
+            track: Some(self.border_color()),
+            thumb: self.theme.colors.foreground,
+        };
+        let shown = (list.total, list.visible, list.first);
+        draw_list_scrollbar(buf, column, shown, look);
     }
 
     const fn border_color(&self) -> Color {

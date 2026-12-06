@@ -44,7 +44,7 @@ impl Painter {
         let rows = f32::from(band.rows.end - band.rows.start);
         let band_top = row.top - pixels(rows * pitch.grid);
         let at = band_top + pixels(pitch.pinned_top());
-        let (drawn, content) = source(row, band, columns);
+        let (drawn, content, marks) = source(row, band, columns);
         let cells: &[Cell] = &drawn;
         let mut stretched = Brush {
             text: &mut *brush.text,
@@ -54,7 +54,7 @@ impl Painter {
             corner: 0,
         };
         let cache = self.tall_rows.at(pitch.pinned_key());
-        let quads = piece_quads(cache, &mut stretched, cells, columns, &content);
+        let quads = piece_quads(cache, &mut stretched, cells, columns, (&content, marks));
         self.frame.extend_lowered(quads, at);
         self.paint_bleed(&stretched, (cells, cells), (columns, borders), (at, None));
         let covered = u16::try_from(columns.start).is_ok_and(|x| band.is_covered(x, row.y));
@@ -64,7 +64,8 @@ impl Painter {
             let (y, height) = (row.top as f32, brush.metrics.cell.height);
             let ground = (left, y, width, height);
             solid(&mut self.top.under, ground, brush.palette.bg, 0.0);
-            let quads = piece_quads(&mut self.rows, brush, row.cells, columns, &row.content);
+            let shown = (&row.content[..], &row.marks[..]);
+            let quads = piece_quads(&mut self.rows, brush, row.cells, columns, shown);
             self.top.extend_lowered(quads, row.top);
         }
         true

@@ -69,7 +69,7 @@ fn a_row_is_built_once_for_what_it_holds() {
     let (a, b) = (row("hello"), row("world"));
     let mut builds = 0;
     for cells in [&a, &b, &a, &a] {
-        let quads = cache.row(0, cells, None, &[], |out| {
+        let quads = cache.row(0, cells, None, (&[], &[]), |out| {
             builds += 1;
             out.under.push(mark(7));
         });
@@ -79,11 +79,13 @@ fn a_row_is_built_once_for_what_it_holds() {
     assert_eq!(builds, 2);
     assert_eq!(cache.finish_frame(), 2);
 
-    cache.row(0, &a, None, &[], |_| panic!("kept from the last frame"));
+    cache.row(0, &a, None, (&[], &[]), |_| {
+        panic!("kept from the last frame")
+    });
     assert_eq!(cache.finish_frame(), 0);
 
     let mut built = false;
-    cache.row(4, &a, None, &[], |_| built = true);
+    cache.row(4, &a, None, (&[], &[]), |_| built = true);
     assert!(built, "the same cells further along are other quads");
 }
 
@@ -92,16 +94,20 @@ fn only_the_content_runs_inside_a_piece_count() {
     let mut cache = RowCache::default();
     let cells = row("hello");
     let (inside, outside) = (2..5, 12..30);
-    cache.row(0, &cells, None, &[], |_| {});
-    cache.row(0, &cells, None, std::slice::from_ref(&outside), |_| {
-        panic!("a run in another piece of the row")
-    });
+    cache.row(0, &cells, None, (&[], &[]), |_| {});
+    cache.row(
+        0,
+        &cells,
+        None,
+        (std::slice::from_ref(&outside), &[]),
+        |_| panic!("a run in another piece of the row"),
+    );
     let mut built = false;
-    cache.row(0, &cells, None, &[inside.clone(), outside], |_| {
+    cache.row(0, &cells, None, (&[inside.clone(), outside], &[]), |_| {
         built = true;
     });
     assert!(built, "a run inside the piece is drawn in another face");
-    cache.row(0, &cells, None, &[inside], |_| {
+    cache.row(0, &cells, None, (&[inside], &[]), |_| {
         panic!("the same run inside the piece")
     });
 }
@@ -110,26 +116,28 @@ fn only_the_content_runs_inside_a_piece_count() {
 fn rows_not_drawn_for_longest_are_forgotten() {
     let mut cache = RowCache::new(8);
     for frame in 0..40 {
-        cache.row(0, &row(&format!("row {frame}")), None, &[], |_| {});
-        cache.row(0, &row("always"), None, &[], |_| {});
+        cache.row(0, &row(&format!("row {frame}")), None, (&[], &[]), |_| {});
+        cache.row(0, &row("always"), None, (&[], &[]), |_| {});
         cache.finish_frame();
     }
     assert!(cache.len() <= 8, "{} rows kept", cache.len());
-    cache.row(0, &row("always"), None, &[], |_| {
+    cache.row(0, &row("always"), None, (&[], &[]), |_| {
         panic!("drawn every frame")
     });
-    cache.row(0, &row("row 39"), None, &[], |_| panic!("drawn last frame"));
+    cache.row(0, &row("row 39"), None, (&[], &[]), |_| {
+        panic!("drawn last frame")
+    });
     let mut rebuilt = false;
-    cache.row(0, &row("row 0"), None, &[], |_| rebuilt = true);
+    cache.row(0, &row("row 0"), None, (&[], &[]), |_| rebuilt = true);
     assert!(rebuilt, "the oldest row was dropped");
 }
 
 #[test]
 fn clearing_forgets_every_row() {
     let mut cache = RowCache::default();
-    cache.row(0, &row("hello"), None, &[], |_| {});
+    cache.row(0, &row("hello"), None, (&[], &[]), |_| {});
     cache.clear();
     let mut rebuilt = false;
-    cache.row(0, &row("hello"), None, &[], |_| rebuilt = true);
+    cache.row(0, &row("hello"), None, (&[], &[]), |_| rebuilt = true);
     assert!(rebuilt);
 }

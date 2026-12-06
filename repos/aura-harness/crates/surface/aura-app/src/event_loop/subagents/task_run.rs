@@ -36,6 +36,7 @@ impl AgentHub {
             cancel: &run.cancel,
             limits,
             recorder,
+            origin: crate::event_loop::origin::agent_origin(self, run.parent),
         };
         let mut end = run_task_turn(&mut run.session, turn).await;
         let cancelled = run.cancel.is_cancelled();
@@ -338,6 +339,9 @@ impl TaskReport {
     pub(super) fn result_for(self, todo: Option<&str>) -> SubagentResult {
         let pushes = self.pushes();
         let mut result = self.result();
+        // The child's words can't carry a report tag of their own: only
+        // the harness's line below closes the parent's todo.
+        result.final_message = aura_ui::inbox::quote_body(&result.final_message);
         if let (Some(todo), SubagentExit::Completed) = (todo, &result.exit) {
             let line = task_report_line(todo, true, pushes.as_deref());
             result.final_message.push_str(&format!("\n\n{line}"));

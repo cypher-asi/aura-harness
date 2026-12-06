@@ -345,6 +345,8 @@ async fn start_triggered_run(
             content: process.prompt.clone(),
             tool_hints: None,
             attachments: None,
+            // A scheduled process's prompt: the harness sends it.
+            origin: Some(aura_core_protocol::MessageOrigin::Harness),
         }))
         .await
         .is_err()

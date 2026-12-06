@@ -184,7 +184,7 @@ impl Pen<'_> {
                 self.text,
                 (self.metrics, self.palette),
                 self.left,
-                &buffer.content,
+                &mut buffer,
                 &mut row,
             );
             #[allow(clippy::cast_possible_truncation)]
@@ -329,6 +329,7 @@ impl Cursor<'_, '_> {
     /// is `None` (a code block's language).
     pub(super) fn write(&mut self, layout: &Arc<RichLayout>, x: f32, part: Option<usize>) -> f32 {
         let at = Point::new(self.pen.left + x, self.y);
+        self.inline_code_boxes(layout, at);
         self.pen.text.write_rich(&mut self.out.over, layout, at);
         if let Some(part) = part {
             // As wide as the line it may wrap to, so a press right of
@@ -347,9 +348,9 @@ impl Cursor<'_, '_> {
     }
 
     /// `spans` as text `part` of the element, wrapped `indent` pixels in
-    /// from the left edge.
+    /// from the left edge, on a message's line.
     pub(super) fn prose(&mut self, part: usize, spans: &[RichSpan<'_>], indent: f32) {
-        let metrics = self.pen.space.prose((self.pen.width - indent).max(1.0));
+        let metrics = self.pen.space.message((self.pen.width - indent).max(1.0));
         let layout = self.lay(part, spans, metrics);
         self.y += self.write(&layout, indent, Some(part));
     }
@@ -360,7 +361,7 @@ impl Cursor<'_, '_> {
         let indent = f32::from(depth) * cell * 2.0;
         let mark = list_mark(marker, task);
         let marked = [plain(&mark, SANS, self.pen.colors.muted)];
-        let metrics = self.pen.space.prose(f32::INFINITY);
+        let metrics = self.pen.space.message(f32::INFINITY);
         let mark = self.lay(0, &marked, metrics);
         let top = self.y;
         self.write(&mark, indent, Some(0));

@@ -65,6 +65,7 @@ mod fetch;
 mod first;
 mod land;
 mod merging;
+mod outside;
 mod pipeline;
 mod pull_request;
 mod remote;
@@ -229,6 +230,10 @@ pub struct GitIntegrator {
     /// The broken target this integrator found last: an entry failing
     /// the same tests on the same tip parks without running them again
     known_broken: std::sync::Mutex<Option<Hold>>,
+    /// The target tip the failing tests last passed on when run there
+    /// again, and those tests: a later failure of them on the same tip
+    /// is the merge's without running them there again
+    known_green: std::sync::Mutex<Option<(String, Vec<String>)>>,
     /// The lease every push to the remote target is fenced on, when shared
     lease: Option<Arc<RemoteLease>>,
     /// The GitHub login its fetches and pushes use ([`remote`])
@@ -246,6 +251,9 @@ pub struct GitIntegrator {
     lock_scope: LockScope,
     /// What the run under way saw, for its record ([`Integrator::take_facts`])
     facts: std::sync::Mutex<crate::runs::RunFacts>,
+    /// Which entries the forge was asked about, for a PR merged outside
+    /// the queue ([`outside`])
+    outside: std::sync::Mutex<outside::OutsideMemo>,
 }
 
 impl GitIntegrator {
@@ -258,6 +266,7 @@ impl GitIntegrator {
             credit: None,
             last_green: std::sync::Mutex::new(None),
             known_broken: std::sync::Mutex::new(None),
+            known_green: std::sync::Mutex::new(None),
             lease: None,
             credentials: None,
             check_env: Vec::new(),
@@ -266,6 +275,7 @@ impl GitIntegrator {
             feed: crate::live::Feed::recording(repo.run_logs()),
             lock_scope: LockScope::QueueOwned,
             facts: std::sync::Mutex::default(),
+            outside: std::sync::Mutex::default(),
             repo,
         }
     }

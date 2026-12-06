@@ -60,7 +60,7 @@ pub struct Fold<'a> {
     /// How far along it is: 0 as before the click, 1 as now
     pub at: f32,
     /// The motion it runs on, which tells one fold from the next
-    pub motion: aura_ui::design::FoldMotion,
+    pub motion: zui::motion::Transition<f32>,
 }
 
 /// Draw `quads`, just painted for `view`, `fold.at` of the way from the

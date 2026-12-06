@@ -37,5 +37,7 @@ mod vault;
 mod spend;
 // merge queue
 mod merge_queue;
+// release feed
+mod release_feed;
 // traces
 mod traces;

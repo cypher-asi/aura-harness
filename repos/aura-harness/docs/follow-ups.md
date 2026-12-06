@@ -110,3 +110,41 @@ These are the choices made for this change. Each can be revisited.
 10. **Follow-up replies fold.** A follow-up with no todo adds to the work
     it followed up, so the sender gets one report for both instead of a
     second message for the same turn.
+
+## Messages and running commands
+
+The input drain is the only place a running turn reads a message, so a
+message used to wait for the tool call in front of it. A command that
+prints nothing for minutes (a `sleep 590`, a poll, a long build) held a
+user's "stop and commit" until it ended, and the agent looked deaf.
+
+11. **A user's message that reaches a running turn cuts that turn's
+    foreground command short.** Send Now, Enter on the empty prompt and
+    Send Now on one queue row put the message into the turn
+    (`delivery::steer`), then stop the commands the agent's tool calls
+    run (`aura_exec_tools::interrupt_commands`). The call returns what
+    the command printed so far, with an `[INTERRUPTED]` note and the
+    `interrupted_by_message` metadata, and the model reads the message
+    in the same step. A cloud member gets the same: the hub sends the
+    message as `turn_input` with `stop_commands`, and the node stops the
+    turn's commands once its agent loop has the text. The desktop app
+    and the terminal share this event loop, so both behave the same.
+12. **`inject` and harness notices still wait for the step** (decision
+    2): a tool call is never cut for them, and a cloud turn gets them
+    without `stop_commands`. `interrupt` needs nothing new; it cancels
+    the turn, which ends the call at once.
+13. **A message the user types still waits in the queue by default.**
+    The queue panel can edit, reorder and remove it while it waits.
+    Enter again, or Send Now, sends it in now, and that now also wakes
+    the agent from a long command.
+14. **Long waits are not capped; they are interruptible.** Builds and
+    test runs take many minutes, and a cap would push agents into sleep
+    loops. A foreground command stops for the user's Stop, for a user's
+    message and for a cancelled turn. `run_command`'s description tells
+    agents so, and to end their turn instead of sleeping while they wait
+    for other agents, whose replies start their next turn: a sleeping
+    coordinator also holds back its members' replies.
+15. **Only commands an agent's tool call started are cut.** The user's
+    own terminal lines (registered without a `tool_use_id`), background
+    jobs and a foreground `task` subagent keep running: stopping a
+    subagent would lose its work, and Cancel still stops everything.

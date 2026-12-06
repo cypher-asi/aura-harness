@@ -234,7 +234,7 @@ async fn refuse_attach(
     let attaches = request.uri().path().starts_with("/stream/");
     let refused = attaches
         && refusing
-            .try_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
                 left.checked_sub(1)
             })
             .is_ok();

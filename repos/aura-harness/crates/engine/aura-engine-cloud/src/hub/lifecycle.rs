@@ -383,9 +383,7 @@ async fn maintain(hub: Weak<CloudHub>, stop: CancellationToken) {
             }
             _ = plans.tick() => {
                 let Some(hub) = hub.upgrade() else { return };
-                if let Some(sync) = hub.plan_sync() {
-                    sync.tick(&hub.owners()).await;
-                }
+                hub.sync_all_plans().await;
                 hub.sync_vault().await;
                 let repos = hub.placed_repos();
                 if !repos.is_empty() {

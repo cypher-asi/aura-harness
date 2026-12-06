@@ -135,6 +135,8 @@ struct Inner {
     charge: std::sync::Mutex<Option<String>>,
     /// The newest run mirrored from a runner ([`MergeQueue::mirror_runs`])
     mirrored_run: std::sync::Mutex<Option<runs::RunKey>>,
+    /// A run ended and its end isn't saved yet ([`stop::Recording`])
+    recording: std::sync::atomic::AtomicBool,
 }
 
 impl MergeQueue {
@@ -168,6 +170,7 @@ impl MergeQueue {
             renewals: watchdog::Watch::default(),
             charge: std::sync::Mutex::default(),
             mirrored_run: std::sync::Mutex::default(),
+            recording: std::sync::atomic::AtomicBool::new(false),
         };
         Ok(Self {
             inner: Arc::new(inner),
@@ -426,6 +429,7 @@ mod drain;
 mod import;
 mod landed;
 mod lease;
+mod outside;
 mod page;
 #[cfg(test)]
 mod recovery_tests;

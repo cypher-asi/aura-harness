@@ -113,11 +113,13 @@ mod tests {
             token::EASING_STANDARD,
         );
         assert_eq!(spec, FOLD_MOTION);
+        let t0 = std::time::Instant::now();
+        let fold = zui::motion::Transition::new(0.0_f32, 1.0, t0, FOLD_MOTION);
         for step in 0..=10_u32 {
             let since = FOLD.mul_f32(f32::from(u16::try_from(step).unwrap_or(0)) / 10.0);
             let fraction = since.as_secs_f32() / FOLD.as_secs_f32();
             let zui = spec.easing.apply(fraction);
-            assert!((zui - crate::design::fold_progress(since)).abs() < 1e-6);
+            assert!((zui - fold.progress(t0 + since)).abs() < 1e-6);
         }
     }
 }

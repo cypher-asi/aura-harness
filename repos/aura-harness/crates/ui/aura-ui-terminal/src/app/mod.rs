@@ -98,6 +98,7 @@ pub(crate) mod queue_panel;
 mod record_list;
 mod remote_files;
 pub(crate) mod reorder;
+mod reply;
 pub(crate) mod repo_tab;
 pub mod run_log;
 pub mod tasks;
@@ -177,6 +178,7 @@ mod tests;
 #[cfg(test)]
 mod tests_support;
 
+pub use crate::zui_look::{CellRun, RunKind};
 use crate::{
     alerts::AlertSettings,
     components::{quiet_for, Activity, Message, MoreSection, ShellRun, ToolStep},
@@ -248,8 +250,7 @@ pub use power::PowerExit;
 pub(crate) use power::{PowerItem, PowerStage};
 pub use processes::SidePanelTab;
 use project_list::ProjectList;
-pub(crate) use prose::{clear_terminal_marks, content_runs_in};
-pub use prose::{ContentRun, ProseMeasure, ProseRow};
+pub use prose::{ProseMeasure, ProseRow};
 use ratatui::{buffer::Buffer, layout::Rect};
 use record_list::RecordList;
 use sandbox::{SandboxEntryKind, SandboxTree};
@@ -404,6 +405,8 @@ pub struct App {
     pub(super) plan_reviews: plan_review::PlanReviews,
     /// The to-do drawer under the Chat body
     pub(super) todo_drawer: todo_drawer::TodoDrawer,
+    /// The reply being written, shown as a card over the input
+    pub(super) reply: reply::ReplyState,
     /// The panel below the Record panel: its tab, scope, processes and
     /// scroll positions
     pub(super) side: SidePanel,

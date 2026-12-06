@@ -4,11 +4,13 @@ use chrono::{DateTime, Local, Utc};
 
 use crate::components::{Activity, BootConsole, LiveOutput};
 use aura_ui::events::{CallUsage, FileDiffData, MailDelivery, MessageRole, MovedTo, SourceUsage};
+use aura_ui::provenance::PromptOrigin;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod clone;
 mod files;
 mod inbox;
+mod origin;
 
 use files::Attached;
 
@@ -59,6 +61,8 @@ pub struct Message {
     /// How it reached a running turn, when it is another agent's inbox
     /// message given to one ([`Self::mail`])
     delivery: Option<MailDelivery>,
+    /// Who a prompt is from, as the harness says ([`Self::with_origin`])
+    origin: Option<PromptOrigin>,
     /// Unique to this message, clones included
     id: u64,
     /// Bumped on every change
@@ -106,6 +110,10 @@ pub struct DiffBlock {
 pub struct ShellRun {
     /// Command line as typed
     pub command: String,
+    /// The prompt it was typed at, which it keeps when the terminal moves
+    /// to another folder; `None` is drawn with the terminal's prompt of
+    /// the moment
+    pub prompt: Option<String>,
     /// Terminal output (may contain ANSI styling); `None` while running
     pub output: Option<String>,
     /// Exit code of a failed command
@@ -136,6 +144,7 @@ impl Message {
             author: None,
             moved: None,
             delivery: None,
+            origin: None,
             id: next_message_id(),
             revision: 0,
         }
@@ -296,10 +305,21 @@ impl Message {
         let mut message = Self::new(MessageRole::User, command);
         message.shell = Some(ShellRun {
             command: command.to_string(),
+            prompt: None,
             output: None,
             exit_code: None,
             live: LiveOutput::default(),
         });
+        message
+    }
+
+    /// [`Self::shell`], typed at `prompt`.
+    #[must_use]
+    pub fn shell_at(command: &str, prompt: &str) -> Self {
+        let mut message = Self::shell(command);
+        if let Some(run) = &mut message.shell {
+            run.prompt = Some(prompt.to_string());
+        }
         message
     }
 

@@ -216,7 +216,16 @@ fn assert_prompts_fold(commands: &mut mpsc::Receiver<UiCommand>, chats: [(AgentI
     let prompts: Vec<(Option<String>, String)> = drain(commands)
         .into_iter()
         .filter_map(|(to, command)| match command {
-            UiCommand::TurnStarted { prompt: Some(text) } => Some((to, text)),
+            UiCommand::TurnStarted {
+                prompt: Some(shown),
+            } => {
+                // Another agent's message is shown as that agent's.
+                assert!(
+                    matches!(shown.origin, aura_core_types::PromptOrigin::Agent { .. }),
+                    "{shown:?}"
+                );
+                Some((to, shown.text))
+            }
             _ => None,
         })
         .collect();
