@@ -174,3 +174,17 @@ fn github_repos_in_prose_and_code_link_to_github() {
         pairs(&[("billing", url), (url, url)])
     );
 }
+
+#[test]
+fn a_channel_mention_shows_its_label_alone_and_links_to_its_channel() {
+    let text = "ask [#zode](aura-channel:c1 \"Zode release\"), then #ops";
+    let parsed = parse_linked(text, base(), &theme());
+    let shown: String = parsed.spans.iter().map(|s| s.content.as_ref()).collect();
+    assert_eq!(shown, "ask #zode, then #ops", "no URL after the label");
+    assert_eq!(linked(text), pairs(&[("#zode", "aura-channel:c1")]));
+    assert_eq!(
+        span_style(&parsed.spans, "#zode").fg,
+        Some(theme().colors.muted)
+    );
+    assert!(linked("[#x](aura-channel:) [#y](aura-channels:c1)").is_empty());
+}

@@ -1,5 +1,7 @@
 //! Mouse text selection over the rendered screen.
 
+mod text_cursor;
+
 use std::collections::BTreeMap;
 
 use ratatui::{
