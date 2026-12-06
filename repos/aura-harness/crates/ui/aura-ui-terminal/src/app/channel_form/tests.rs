@@ -3,7 +3,7 @@ use crate::app::form_modal::{CreateForm, FormKind, FormOutcome, OpenForm};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use zui_kit::ModalFocus;
 
-fn project(id: &str, name: &str) -> ProjectSummary {
+pub(super) fn project(id: &str, name: &str) -> ProjectSummary {
     ProjectSummary {
         id: id.into(),
         name: name.into(),
@@ -21,7 +21,7 @@ fn view(id: &str, name: &str) -> ChannelProjectView {
     }
 }
 
-fn chosen(form: &ChannelForm) -> Option<&str> {
+pub(super) fn chosen(form: &ChannelForm) -> Option<&str> {
     form.project().map(|project| project.id.as_str())
 }
 
@@ -44,12 +44,12 @@ fn slugs_are_lowercase_letters_digits_and_dashes_up_to_40() {
 }
 
 /// `form` open in the dialog host, as the app opens it.
-fn open(form: ChannelForm) -> OpenForm {
+pub(super) fn open(form: ChannelForm) -> OpenForm {
     OpenForm::new(FormKind::Channel(Box::new(form)))
 }
 
 /// The channel form the host holds.
-fn form(open: &OpenForm) -> &ChannelForm {
+pub(super) fn form(open: &OpenForm) -> &ChannelForm {
     match &open.kind {
         FormKind::Channel(form) => form,
         _ => unreachable!("a channel form"),
@@ -57,17 +57,31 @@ fn form(open: &OpenForm) -> &ChannelForm {
 }
 
 /// The field with the keys, `None` on a button.
-fn focus(open: &OpenForm) -> Option<ChannelField> {
-    open.focused_field().and_then(ChannelField::from_index)
+pub(super) fn focus(open: &OpenForm) -> Option<ChannelField> {
+    open.focused_field()
+        .and_then(|row| form(open).field_at(row))
+}
+
+/// Give the keys to `field`.
+pub(super) fn go(open: &mut OpenForm, field: ChannelField) {
+    let row = form(open).row_of(field);
+    open.focus(row);
+}
+
+/// A new channel's form with project `p1` (`alpha`) chosen as its folder.
+pub(super) fn with_folder() -> ChannelForm {
+    let mut form = ChannelForm::create(&[project("p1", "alpha")]);
+    form.cycle_project(true);
+    form
 }
 
 /// Press `code`, and say whether the dialog sent nothing.
-fn press(open: &mut OpenForm, code: KeyCode) -> bool {
+pub(super) fn press(open: &mut OpenForm, code: KeyCode) -> bool {
     matches!(open.key(KeyEvent::from(code)), FormOutcome::Stay)
 }
 
 /// What the dialog sends on Ctrl+Enter, or the field it puts the keys on.
-fn submit(open: &mut OpenForm) -> Result<UiEvent, Option<ChannelField>> {
+pub(super) fn submit(open: &mut OpenForm) -> Result<UiEvent, Option<ChannelField>> {
     match open.key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL)) {
         FormOutcome::Send(event) => Ok(event),
         _ => Err(focus(open)),
@@ -78,20 +92,20 @@ fn submit(open: &mut OpenForm) -> Result<UiEvent, Option<ChannelField>> {
 fn typed_uppercase_is_lowercased_in_the_slug_only() {
     let mut open = open(ChannelForm::default());
     open.paste("Zode");
-    open.focus(ChannelField::Title.index());
+    go(&mut open, ChannelField::Title);
     open.paste("Zode\nrelease");
     assert_eq!(form(&open).text(ChannelField::Slug), "zode");
     assert_eq!(form(&open).text(ChannelField::Title), "Zoderelease");
-    open.focus(ChannelField::Slug.index());
+    go(&mut open, ChannelField::Slug);
     press(&mut open, KeyCode::Char('X'));
     assert_eq!(form(&open).text(ChannelField::Slug), "zodex", "typed too");
 }
 
 #[test]
 fn an_empty_title_becomes_the_slug() {
-    let mut open = open(ChannelForm::default());
+    let mut open = open(with_folder());
     open.paste("zode");
-    open.focus(ChannelField::Title.index());
+    go(&mut open, ChannelField::Title);
     open.paste("   ");
     assert!(matches!(
         submit(&mut open),
@@ -99,31 +113,35 @@ fn an_empty_title_becomes_the_slug() {
             slug,
             title,
             description,
-            project_id: None,
-            placement: PlacementView::Local,
+            project_id: Some(project),
+            placement: PlacementView::Cloud,
             target_branch: None,
-        }) if slug == "zode" && title == "zode" && description.is_empty()
+            repo: crate::events::ChannelRepoSetup::None,
+        }) if slug == "zode" && title == "zode" && description.is_empty() && project == "p1"
     ));
 }
 
 #[test]
 fn tab_walks_the_fields_then_the_buttons_and_wraps() {
-    for field in ChannelField::ALL {
-        assert_eq!(ChannelField::from_index(field.index()), Some(field));
+    let create = ChannelForm::default();
+    for field in ChannelField::CREATE {
+        assert_eq!(create.field_at(create.row_of(field)), Some(field));
     }
-    let mut open = open(ChannelForm::default());
+    let mut open = open(create);
     let mut order = Vec::new();
-    for _ in 0..ChannelField::CREATE.len() + 2 {
+    // The repo URL is skipped while no repo is chosen.
+    for _ in 0..ChannelField::CREATE.len() + 1 {
         press(&mut open, KeyCode::Tab);
         order.push(open.modal.focus);
     }
-    let field = |field: ChannelField| ModalFocus::Field(field.index());
+    let field = |field: ChannelField| ModalFocus::Field(form(&open).row_of(field));
     assert_eq!(
         order,
         [
             field(ChannelField::Title),
             field(ChannelField::Description),
             field(ChannelField::Project),
+            field(ChannelField::Repo),
             field(ChannelField::Placement),
             ModalFocus::Cancel,
             ModalFocus::Confirm,
@@ -135,19 +153,15 @@ fn tab_walks_the_fields_then_the_buttons_and_wraps() {
 }
 
 #[test]
-fn where_agents_run_flips_both_ways_and_the_cloud_needs_a_project() {
-    let mut open = open(ChannelForm::create(&[project("p1", "alpha")], None));
+fn where_agents_run_starts_in_the_cloud_and_flips_both_ways() {
+    let mut open = open(ChannelForm::create(&[project("p1", "alpha")]));
     open.paste("zode");
-    open.focus(ChannelField::Placement.index());
-    assert_eq!(
-        form(&open).placement(),
-        PlacementView::Local,
-        "agents start local"
-    );
+    go(&mut open, ChannelField::Placement);
+    assert_eq!(form(&open).placement(), PlacementView::Cloud);
     for (code, placement) in [
-        (KeyCode::Right, PlacementView::Cloud),
-        (KeyCode::Left, PlacementView::Local),
-        (KeyCode::Char(' '), PlacementView::Cloud),
+        (KeyCode::Right, PlacementView::Local),
+        (KeyCode::Left, PlacementView::Cloud),
+        (KeyCode::Char(' '), PlacementView::Local),
     ] {
         assert!(press(&mut open, code));
         assert_eq!(form(&open).placement(), placement, "{code:?}");
@@ -159,27 +173,16 @@ fn where_agents_run_flips_both_ways_and_the_cloud_needs_a_project() {
         .iter()
         .all(|field| field.text != "pasted"));
 
-    assert!(form(&open).cloud_without_project());
     assert_eq!(submit(&mut open).err(), Some(Some(ChannelField::Project)));
     press(&mut open, KeyCode::Right);
-    assert!(!form(&open).cloud_without_project());
     assert!(matches!(
         submit(&mut open),
         Ok(UiEvent::CreateChannel {
             project_id: Some(project),
-            placement: PlacementView::Cloud,
+            placement: PlacementView::Local,
             ..
         }) if project == "p1"
     ));
-}
-
-#[test]
-fn a_bad_slug_is_fixed_before_the_project() {
-    let mut form = ChannelForm::create(&[], None);
-    form.placement = PlacementView::Cloud;
-    assert_eq!(form.submission().err(), Some(ChannelField::Slug));
-    form.fields[0] = FieldText::at_end("zode");
-    assert_eq!(form.submission().err(), Some(ChannelField::Project));
 }
 
 #[test]
@@ -193,9 +196,9 @@ fn a_refused_slug_is_said_under_it_once_typed() {
 #[test]
 fn left_and_right_cycle_none_every_project_and_new_project() {
     let projects = [project("p1", "alpha"), project("p2", "beta")];
-    let mut open = open(ChannelForm::create(&projects, None));
+    let mut open = open(ChannelForm::create(&projects));
     open.paste("zode");
-    open.focus(ChannelField::Project.index());
+    go(&mut open, ChannelField::Project);
     let mut forward = Vec::new();
     for _ in 0..4 {
         assert!(press(&mut open, KeyCode::Right));
@@ -224,8 +227,8 @@ fn left_and_right_cycle_none_every_project_and_new_project() {
 
 #[test]
 fn typing_on_the_project_is_ignored() {
-    let mut open = open(ChannelForm::create(&[project("p1", "alpha")], None));
-    open.focus(ChannelField::Project.index());
+    let mut open = open(ChannelForm::create(&[project("p1", "alpha")]));
+    go(&mut open, ChannelField::Project);
     press(&mut open, KeyCode::Char('a'));
     open.paste("pasted");
     assert_eq!(chosen(form(&open)), None);
@@ -234,20 +237,13 @@ fn typing_on_the_project_is_ignored() {
 
 #[test]
 fn a_chosen_project_that_drops_out_of_the_list_falls_back_to_none() {
-    let mut form = ChannelForm::create(
-        &[project("p1", "alpha"), project("p2", "beta")],
-        Some("p2".into()),
-    );
+    let mut form = ChannelForm::create(&[project("p1", "alpha"), project("p2", "beta")]);
+    form.cycle_project(true);
+    form.cycle_project(true);
     assert_eq!(chosen(&form), Some("p2"));
     form.set_projects(&[project("p2", "beta"), project("p3", "gamma")]);
     assert_eq!(chosen(&form), Some("p2"), "still listed");
     form.set_projects(&[project("p1", "alpha")]);
-    assert_eq!(chosen(&form), None);
-}
-
-#[test]
-fn a_default_project_that_is_not_listed_is_none() {
-    let form = ChannelForm::create(&[project("p1", "alpha")], Some("gone".into()));
     assert_eq!(chosen(&form), None);
 }
 
@@ -299,12 +295,12 @@ fn editing_starts_on_where_the_channels_agents_run_and_sends_it_back() {
     // Clearing the project of a cloud channel is refused until it runs
     // its agents locally. "None" is the choice before the channel's
     // project; the one after is "New project".
-    open.focus(ChannelField::Project.index());
+    go(&mut open, ChannelField::Project);
     press(&mut open, KeyCode::Left);
     assert_eq!(chosen(form(&open)), None);
     assert!(!form(&open).is_new_project());
     assert_eq!(submit(&mut open).err(), Some(Some(ChannelField::Project)));
-    open.focus(ChannelField::Placement.index());
+    go(&mut open, ChannelField::Placement);
     press(&mut open, KeyCode::Left);
     assert!(matches!(
         submit(&mut open),
@@ -320,7 +316,7 @@ fn editing_starts_on_where_the_channels_agents_run_and_sends_it_back() {
 fn a_picked_folder_becomes_the_chosen_project_once_it_is_listed() {
     let dir = tempfile::tempdir().unwrap();
     let folder = dir.path().canonicalize().unwrap();
-    let mut form = ChannelForm::create(&[], None);
+    let mut form = ChannelForm::create(&[]);
     form.fields[0] = FieldText::at_end("zode");
     form.cycle_project(false);
     assert!(form.is_new_project());
@@ -343,7 +339,7 @@ fn a_picked_folder_becomes_the_chosen_project_once_it_is_listed() {
 #[test]
 fn a_picked_folder_selects_the_project_the_session_opened_for_it() {
     let listed = [project("p1", "alpha"), project("p2", "beta")];
-    let mut form = ChannelForm::create(&listed, None);
+    let mut form = ChannelForm::create(&listed);
     form.cycle_project(false);
     let picked = std::path::PathBuf::from("/src/beta/repos/inner");
     form.await_created_folder(picked.clone());
@@ -359,7 +355,7 @@ fn a_picked_folder_selects_the_project_the_session_opened_for_it() {
 
 #[test]
 fn a_named_project_is_selected_when_it_is_listed_after_the_answer() {
-    let mut form = ChannelForm::create(&[project("p1", "alpha")], None);
+    let mut form = ChannelForm::create(&[project("p1", "alpha")]);
     form.cycle_project(false);
     let picked = std::path::PathBuf::from("/src/gamma");
     form.await_created_folder(picked.clone());
@@ -371,7 +367,7 @@ fn a_named_project_is_selected_when_it_is_listed_after_the_answer() {
 
 #[test]
 fn leaving_new_project_forgets_the_folder_it_was_waiting_on() {
-    let mut form = ChannelForm::create(&[project("p1", "alpha")], None);
+    let mut form = ChannelForm::create(&[project("p1", "alpha")]);
     form.cycle_project(false);
     form.await_created_folder(std::path::PathBuf::from("/src/gamma"));
     form.cycle_project(true);
@@ -410,7 +406,7 @@ fn ctrl_a_selects_the_focused_field_and_a_paste_replaces_it() {
 
 #[test]
 fn only_the_edit_form_has_the_target_branch_last_sent_trimmed() {
-    let create = ChannelForm::default();
+    let create = with_folder();
     assert_eq!(create.fields().len(), ChannelField::CREATE.len());
     assert!(!format!("{:?}", create.fields()).contains("Target branch"));
     let mut open_create = open(create);
@@ -435,9 +431,9 @@ fn only_the_edit_form_has_the_target_branch_last_sent_trimmed() {
         ..ChannelSummary::default()
     };
     let mut open = open_edit(&channel);
-    assert_eq!(form(&open).fields().len(), ChannelField::ALL.len());
+    assert_eq!(form(&open).fields().len(), ChannelField::EDIT.len());
     assert_eq!(form(&open).text(ChannelField::TargetBranch), "release");
-    open.focus(ChannelField::Placement.index());
+    go(&mut open, ChannelField::Placement);
     press(&mut open, KeyCode::Tab);
     assert_eq!(
         focus(&open),
@@ -471,7 +467,7 @@ fn an_empty_target_branch_shows_what_it_detects() {
         ..ChannelSummary::default()
     };
     let form = ChannelForm::edit(&channel, &[]);
-    let field = &form.fields()[ChannelField::TargetBranch.index()];
+    let field = &form.fields()[form.row_of(ChannelField::TargetBranch)];
     let shown = format!("{field:?}");
     assert!(
         shown.contains("master (origin's default branch)"),

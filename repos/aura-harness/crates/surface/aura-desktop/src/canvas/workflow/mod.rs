@@ -18,11 +18,17 @@
 //! whose border and in-pin light. An edge the pointer would take is drawn
 //! in the text's color; one picked up by its end is drawn as that wire.
 //!
+//! A node being dragged is drawn where the editor holds it, by fractions
+//! of a cell as the pointer moves by the pixel, over the other cards; its
+//! edges are routed to it there on every move (`Editor::edge_corners`),
+//! and the lines it snapped to are drawn in the accent (`guides.rs`).
+//!
 //! Only what is on screen is drawn, found through the canvas's index.
 
 // Cell coordinates become pixel positions.
 #![allow(clippy::cast_precision_loss)]
 
+mod guides;
 mod node;
 
 use super::{clipped, Colors, GREEK_BELOW};
@@ -34,7 +40,7 @@ use crate::text::{Align, Face, Label, Shaping, TextSystem};
 use crate::zui_paint::{self, cells, solid, Canvas, NoImages};
 use aura_ui::icon::Icon;
 use aura_ui::zui_look::icon_key;
-use aura_ui_terminal::canvas::route::{route, Route};
+use aura_ui_terminal::canvas::route::corners;
 use aura_ui_terminal::canvas::{CanvasRect, Gesture, Selected};
 use aura_ui_terminal::HostedWorkflow;
 use unicode_width::UnicodeWidthStr;
@@ -43,9 +49,6 @@ use unicode_width::UnicodeWidthStr;
 pub struct WorkflowCanvas<'a> {
     pub hosted: HostedWorkflow<'a>,
     pub colors: Colors,
-    /// The pointer, in window pixels, while it is over the grid: a node
-    /// being dragged is drawn under it
-    pub pointer: Option<Point>,
 }
 
 impl WorkflowCanvas<'_> {
@@ -135,13 +138,23 @@ impl Pen<'_, '_> {
                 self.edge(edge);
             }
         }
+        self.guides();
         if let Some(&Gesture::Connect {
             from, to, target, ..
         }) = editor.gesture()
         {
             self.loose_edge(from, to, target);
         }
-        for node in index.nodes_in(visible) {
+        // The node being moved is drawn where it is held, over the others.
+        let held = match editor.gesture() {
+            Some(&Gesture::Move { index, .. }) => Some(index),
+            _ => None,
+        };
+        let nodes = index.nodes_in(visible);
+        for &node in nodes.iter().filter(|&&n| Some(n) != held) {
+            self.node(node);
+        }
+        if let Some(node) = held.filter(|n| nodes.contains(n)) {
             self.node(node);
         }
     }
@@ -151,7 +164,7 @@ impl Pen<'_, '_> {
     /// it, else muted.
     fn edge(&mut self, edge: usize) {
         let editor = self.canvas.hosted.editor;
-        let Some(route) = editor.index().route(edge) else {
+        let Some(corners) = editor.edge_corners(edge) else {
             return;
         };
         let colors = self.canvas.colors;
@@ -162,7 +175,7 @@ impl Pen<'_, '_> {
         } else {
             colors.muted
         };
-        self.wire(route, color, true);
+        self.wire(&corners, color, true);
     }
 
     /// The edge being drawn from node `from`'s out-pin: into node
@@ -180,21 +193,21 @@ impl Pen<'_, '_> {
             width: 1,
             height: 1,
         };
-        let route = route(rect, snapped.unwrap_or(loose));
+        let corners = corners(rect.into(), snapped.unwrap_or(loose).into());
         let color = self.canvas.colors.primary;
-        self.wire(&route, color, snapped.is_some());
+        self.wire(&corners, color, snapped.is_some());
     }
 
-    /// A wire along `route` in `color`, with its head when `headed`.
-    fn wire(&mut self, route: &Route, color: Color, headed: bool) {
-        let points: Vec<(f32, f32)> = route
-            .points
+    /// A wire through the cells of `corners`, canvas cells that may be
+    /// fractions, in `color`, with its head when `headed`.
+    fn wire(&mut self, corners: &[(f32, f32)], color: Color, headed: bool) {
+        let points: Vec<(f32, f32)> = corners
             .iter()
-            .map(|&(x, y)| (self.x(f32::from(x) + 0.5), self.y(f32::from(y) + 0.5)))
+            .map(|&(x, y)| (self.x(x + 0.5), self.y(y + 0.5)))
             .collect();
         self.path(&points, color);
-        if let (true, Some(&(x, y))) = (headed, route.points.last()) {
-            self.head((x, y), color);
+        if let (true, Some(&end)) = (headed, corners.last()) {
+            self.head(end, color);
         }
     }
 
@@ -222,11 +235,11 @@ impl Pen<'_, '_> {
 
     /// A wire's head ([`Icon::WireEnd`]) in canvas cell `(x, y)`, the
     /// cell before its target's left border, its tip on the border.
-    fn head(&mut self, (x, y): (u16, u16), color: Color) {
+    fn head(&mut self, (x, y): (f32, f32), color: Color) {
         let size = self.icon_size();
         // Carbon's caret points right from 12 to 22 of its 32 units.
-        let tip = self.x(f32::from(x) + 1.0);
-        let middle = self.y(f32::from(y) + 0.5);
+        let tip = self.x(x + 1.0);
+        let middle = self.y(y + 0.5);
         let centre = Point::new(tip - size * 6.0 / 32.0, middle);
         self.icon_at(Icon::WireEnd, centre, size, color);
     }

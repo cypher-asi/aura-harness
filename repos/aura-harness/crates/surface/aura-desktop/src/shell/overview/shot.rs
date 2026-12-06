@@ -105,7 +105,7 @@ fn paint_shot<'a>(
         slide: None,
         slides: tui.text_slides(),
         canvas: canvas_of(tab, (theme, palette)),
-        workflow: workflow_of(tab, (theme, palette), None, &look.metrics),
+        workflow: workflow_of(tab, (theme, palette)),
         context: context.as_ref(),
         fold: None,
         chat: chat_of(tab, ChatInputs::still(colors, now), grid),

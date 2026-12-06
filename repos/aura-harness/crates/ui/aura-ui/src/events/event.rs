@@ -398,7 +398,6 @@ pub enum UiEvent {
         agent_id: String,
         action: crate::host::HostAction,
     },
-
     /// `/cloud setup`: put a boxd API key in `AURA_HOME/.env`
     CloudSetup,
     /// User made a channel
@@ -415,6 +414,7 @@ pub enum UiEvent {
         placement: crate::host::PlacementView,
         /// The branch its merge queue lands on (`None`: detect it)
         target_branch: Option<String>,
+        repo: super::ChannelRepoSetup,
     },
     /// User opened a channel (channel id)
     OpenChannel(String),

@@ -94,3 +94,52 @@ fn a_band_that_clears_its_top_stops_under_a_bare_stroke_too() {
     band.clears_top = true;
     assert_eq!(tops(&buffer, &band), bare, "the label moves no row");
 }
+
+/// A box over rows 0 to 2 of an eight-row grid, its one inside row a
+/// band holding a lone leading heading, as a drawer folded to its header
+/// under the chat is, clearing its top.
+fn folded(clears_foot: bool) -> (Buffer, ListBand) {
+    let mut buffer = Buffer::empty(Rect::new(0, 0, COLS, 8));
+    Block::bordered().render(Rect::new(0, 0, COLS, 3), &mut buffer);
+    let mut band = ListBand::new(0..COLS, 1..2, (1, 23));
+    band.single = 27;
+    band.heads = vec![0];
+    band.lead = Some(27);
+    band.clears_top = true;
+    band.clears_foot = clears_foot;
+    band.capture(&buffer);
+    (buffer, band)
+}
+
+/// Where `band`'s first row is painted, in pixels from the grid's top.
+fn header_span(buffer: &Buffer, band: &ListBand) -> (f32, f32) {
+    let grid = (buffer.content.as_slice(), usize::from(COLS));
+    let (top, bottom) = band_row_span(band, metrics(), grid, 0);
+    let start = f32::from(band.rows.start) * 18.0;
+    (start + top, start + bottom)
+}
+
+#[test]
+fn a_band_that_clears_its_foot_sits_midway_between_the_strokes() {
+    // Grid rows 18 px: the top stroke at 9, the bottom one at 45.
+    let (buffer, band) = folded(true);
+    let (top, bottom) = header_span(&buffer, &band);
+    assert!(
+        (top - 18.0).abs() < 0.01,
+        "under the top stroke's row: {top}"
+    );
+    assert!(
+        (bottom - 36.0).abs() < 0.01,
+        "over the bottom one's: {bottom}"
+    );
+    assert!(((top - 9.0) - (45.0 - bottom)).abs() < 0.01, "equal gaps");
+
+    // Without it the band still reaches into the bare bottom stroke.
+    let (buffer, band) = folded(false);
+    let (top, bottom) = header_span(&buffer, &band);
+    assert!((top - 18.0).abs() < 0.01, "{top}");
+    assert!(
+        (bottom - 45.0).abs() < 0.01,
+        "on the bottom stroke: {bottom}"
+    );
+}

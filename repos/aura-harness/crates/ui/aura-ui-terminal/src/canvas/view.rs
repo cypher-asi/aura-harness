@@ -144,6 +144,25 @@ impl View {
         Some((to_cell(x), to_cell(y)))
     }
 
+    /// The canvas position under screen position `at`, in screen cells
+    /// that may be fractions (a whole cell's middle is `column + 0.5`),
+    /// if it is in the canvas's area.
+    #[must_use]
+    pub fn canvas_point(&self, at: (f32, f32)) -> Option<(f32, f32)> {
+        let area = self.area;
+        let (left, top) = (f32::from(area.x), f32::from(area.y));
+        let inside = at.0 >= left
+            && at.0 < f32::from(area.right())
+            && at.1 >= top
+            && at.1 < f32::from(area.bottom());
+        inside.then(|| {
+            (
+                self.pan.0 + (at.0 - left) / self.zoom,
+                self.pan.1 + (at.1 - top) / self.zoom,
+            )
+        })
+    }
+
     /// Where canvas position `at` is on screen, in cells from the area's
     /// top left; negative or past the area when it is off screen.
     #[must_use]
