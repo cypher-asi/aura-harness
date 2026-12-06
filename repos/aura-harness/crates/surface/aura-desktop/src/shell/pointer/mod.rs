@@ -4,7 +4,8 @@
 //! the window, which has no frame from the system: empty bar space moves
 //! it and its edges resize it. On the GRAPH tab's canvas, which the
 //! window draws, it drags the view by the pixel, clicks cards, and with
-//! Ctrl held the wheel zooms around it, as a pinch does.
+//! Ctrl held the wheel zooms around it, as a pinch does. SWARM's graph
+//! drags, clicks and takes the wheel the same way (`App::pointer_canvas`).
 
 mod canvas;
 mod chat;
@@ -53,7 +54,8 @@ const WHEEL_ZOOM: f32 = 1.1;
 /// by e.
 const ZOOM_PIXELS: f32 = 240.0;
 
-/// A press on the GRAPH tab's canvas, in the grid's part of the window.
+/// A press on the canvas (`App::pointer_canvas`), in the grid's part of
+/// the window.
 #[derive(Debug, Clone, Copy)]
 struct CanvasPress {
     from: Point,
@@ -196,7 +198,7 @@ impl Shell {
             let (dx, dy) = (in_grid.x - press.last.x, in_grid.y - press.last.y);
             press.last = in_grid;
             let tui = &mut self.tabs.front_mut().tui;
-            let zoom = tui.hosted_canvas().map_or(1.0, |canvas| canvas.zoom);
+            let zoom = tui.pointer_canvas().map_or(1.0, |canvas| canvas.zoom);
             tui.pan_canvas(-dx / (cell.width * zoom), -dy / (cell.height * zoom));
             self.dirty = true;
         }
