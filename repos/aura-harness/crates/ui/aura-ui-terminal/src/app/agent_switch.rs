@@ -4,7 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
-use super::{agent_views, files_tree, queue_panel, side_scope};
+use super::{agent_views, chat_drafts, files_tree, side_scope};
 
 /// Agents most recently on screen whose chats are kept whole off screen,
 /// so going back and forth between a few costs no reload (see
@@ -33,9 +33,10 @@ pub(crate) struct AgentSwitch {
     /// The agent the session last confirmed as active, to go back to when
     /// a switch fails
     pub(crate) confirmed_agent: String,
-    /// What was typed for the agents not on screen, by agent ID; each
-    /// agent gets its draft back when it comes on screen again
-    pub(crate) drafts: HashMap<String, queue_panel::Draft>,
+    /// What was typed for the agents not on screen, by agent ID: each
+    /// agent's message and command drafts (`chat_drafts`), given back
+    /// when it comes on screen again
+    pub(crate) drafts: HashMap<String, chat_drafts::AgentDrafts>,
     /// Where the side panel's lists were when the agent just put on
     /// screen was last shown, put back once they are filtered for it
     pub(super) list_places_due: Option<side_scope::ListPlaces>,
