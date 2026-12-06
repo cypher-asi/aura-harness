@@ -58,6 +58,7 @@ pub(super) fn path(name: &str) -> String {
 
 pub(super) fn plan(name: &str, states: &[TodoState]) -> PlanView {
     PlanView {
+        step: None,
         path: path(name),
         name: name.to_string(),
         todos: states

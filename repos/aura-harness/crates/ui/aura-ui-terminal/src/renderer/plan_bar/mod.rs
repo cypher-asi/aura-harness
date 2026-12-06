@@ -14,7 +14,9 @@
 //! ```
 //!
 //! Its two rows give the plan's name and progress, then `plan`, with
-//! where the software factory stands when it builds it. Under the
+//! where the software factory stands when it builds it. The progress is
+//! the steps done, then the share of the step under way while it has
+//! finished sub-work (`3/5 · 50%`, [`PlanView::progress_label`]). Under the
 //! pointer both take the hover color; a click opens the plan over the
 //! chat. The bar records where it went on the [`App`] for the mouse.
 //!
@@ -59,8 +61,7 @@ pub(super) fn height(app: &App, width: u16) -> u16 {
 /// Name rows plus the detail row. The progress keeps the same room on
 /// every name row, so a long name wraps once.
 fn row_count(plan: &PlanView, width: usize) -> usize {
-    let (closed, total) = plan.progress();
-    let end = format!("{closed}/{total}").len() + 2;
+    let end = plan.progress_label().chars().count() + 2;
     wrap_name(width, 0, &plan.name, end).len() + 1
 }
 
@@ -120,12 +121,11 @@ fn plan_lines(
     theme: &Theme,
     (hovered, icons): (bool, bool),
 ) -> Vec<Line<'static>> {
-    let (closed, total) = plan.progress();
-    let count = format!("{closed}/{total}");
+    let count = plan.progress_label();
     let dot = StatusDot::Waiting;
     let icon = StatusIcon::new(dot.glyph(), dot.color(theme)).hosted(icons);
     let cell = cell_style(theme, CellState::of(false, hovered), content_text(theme));
-    let names = wrap_name(width, 0, &plan.name, count.len() + 2);
+    let names = wrap_name(width, 0, &plan.name, count.chars().count() + 2);
     let mut lines = wrapped_list_row(width, 0, icon, &names, cell, Some(&count));
     let detail = match plan.stage.as_deref() {
         Some(stage) => format!("plan · {}", stage.to_lowercase()),

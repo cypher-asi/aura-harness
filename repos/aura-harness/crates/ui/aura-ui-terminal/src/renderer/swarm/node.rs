@@ -146,7 +146,9 @@ pub(super) fn doing(node: &SwarmNode) -> String {
         NodeState::Done | NodeState::Archived => format!("{DONE_MARK} {task}"),
         _ => task.clone(),
     });
-    let progress = node.progress.map(|(done, total)| format!("{done}/{total}"));
+    let progress = node
+        .progress
+        .map(|(done, total)| crate::events::progress_label(done, total, node.step));
     let stage = match (node.stage, progress) {
         (Some(stage), Some(progress)) => Some(format!("{} {progress}", stage.label())),
         (Some(stage), None) => Some(stage.label().to_owned()),
@@ -250,4 +252,46 @@ pub(super) fn channel_summary(
         return "No members yet".to_owned();
     }
     parts.join(" · ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::swarm::tree::Role;
+    use crate::events::{FactoryStage, StepShare};
+
+    fn building(step: Option<StepShare>) -> SwarmNode {
+        SwarmNode {
+            id: "r1".into(),
+            member: 0,
+            role: Role::Member,
+            level: 0,
+            parent: None,
+            children: Vec::new(),
+            code: None,
+            who: "rust-engineer".into(),
+            task: Some("Phase 3".into()),
+            stage: Some(FactoryStage::Building),
+            progress: Some((8, 12)),
+            step,
+            cloud: true,
+            state: NodeState::Working,
+            queued: 0,
+            merge: None,
+            finished: false,
+        }
+    }
+
+    #[test]
+    fn the_row_draws_the_share_of_the_step_under_way_after_the_count() {
+        let half = StepShare {
+            step: 9,
+            percent: 50,
+        };
+        assert_eq!(
+            doing(&building(Some(half))),
+            "Phase 3 · building 8/12 · 50%"
+        );
+        assert_eq!(doing(&building(None)), "Phase 3 · building 8/12");
+    }
 }

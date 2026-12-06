@@ -34,6 +34,12 @@ pub const ICON_GAP: usize = 1;
 /// The column every heading label and item name starts at.
 pub const NAME_COLUMN: usize = ROW_INSET + ICON_COLUMNS + ICON_GAP;
 
+/// Least columns inside a menu's frame, padding included, so a menu of
+/// short labels is still a comfortable card rather than a sliver. The
+/// menu's least width with its frame is zui's `size.menu-min-width`
+/// ([`crate::zui_look::tokens`]).
+pub const MENU_MIN_WIDTH: usize = 24;
+
 /// The blank between two buttons side by side, past the padding each
 /// has: a heading's actions, a section's buttons. In a front end that
 /// draws pixels it keeps the hover fills of neighbouring buttons apart.

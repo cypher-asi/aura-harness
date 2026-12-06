@@ -372,6 +372,7 @@ fn a_members_factory_stage_round_trips_and_an_old_row_reads_without_it() {
     let member = AgentSummary {
         id: "m1".into(),
         factory: Some(MemberFactoryView {
+            step: None,
             stage: FactoryStage::Building,
             progress: Some((2, 5)),
         }),
