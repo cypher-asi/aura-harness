@@ -103,6 +103,12 @@ impl ChatPainter {
         self.tail.thought.point()
     }
 
+    /// A point of the window on the working line while it opens or folds
+    /// the running tool call, as last painted.
+    pub fn tool_point(&self) -> Option<Point> {
+        self.tail.tool.point()
+    }
+
     /// The top and bottom of the live tail as last painted, in the
     /// window; `None` when it was not painted.
     pub const fn tail_band(&self) -> Option<(f32, f32)> {

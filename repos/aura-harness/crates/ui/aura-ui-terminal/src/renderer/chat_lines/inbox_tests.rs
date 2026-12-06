@@ -1,5 +1,6 @@
 use super::*;
 use crate::design::is_terminal_text;
+use crate::events::MailDelivery;
 use crate::inbox::{header, InboxKind};
 use crate::renderer::text::display_width;
 
@@ -82,4 +83,40 @@ fn a_first_line_that_names_no_sender_is_the_headline_whole() {
     );
     let (rows, _, _) = drawn(&message, 60);
     assert_eq!(rows, ["▸ Something else"]);
+}
+
+#[test]
+fn the_facts_say_who_sent_it_how_and_when() {
+    let facts = delivery_facts(
+        Some("COO7, coordinator"),
+        MailDelivery::Injected,
+        "14:02:33",
+    );
+    assert_eq!(
+        facts,
+        "From COO7, coordinator · delivery: inject · arrived 14:02:33"
+    );
+    let facts = delivery_facts(None, MailDelivery::Interrupted, "09:00:00");
+    assert_eq!(
+        facts,
+        "From an agent · delivery: interrupt · arrived 09:00:00"
+    );
+}
+
+#[test]
+fn mail_given_to_a_running_turn_says_how_it_went_and_open_its_facts() {
+    let header = header(InboxKind::Request, "7", "COO7", "coordinator", "Harden");
+    let mut mail = Message::mail(&format!("{header}\n\nDo it."), MailDelivery::Waiting);
+    let (rows, _, _) = drawn(&mail, 200);
+    assert_eq!(
+        rows,
+        ["▸ COO7 wrote: Harden · its turn couldn't take it now, so it waits for the turn to end"]
+    );
+    mail.set_expanded(true);
+    let (rows, _, _) = drawn(&mail, 200);
+    assert!(
+        rows[1].starts_with("From COO7, coordinator · delivery: inject · arrived "),
+        "{rows:#?}"
+    );
+    assert!(rows.iter().any(|row| row.contains("Do it.")), "{rows:#?}");
 }

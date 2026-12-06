@@ -35,8 +35,12 @@ pub(crate) const HIDE_THINKING: &str = "hide thinking";
 pub(super) struct LiveTail {
     pub(super) lines: Vec<Line<'static>>,
     /// Row in `lines` of the working line, which opens the turn's records
-    /// when clicked.
+    /// when clicked, or the running tool call while one runs
+    /// ([`Self::tool_row`]).
     pub(super) status_row: Option<usize>,
+    /// The working line while a tool call runs: it opens or folds the
+    /// call (`App::running_tool_fold`)
+    pub(super) tool_row: Option<ToolToggle>,
     /// Row in `lines` that shows or hides the whole running thought, the
     /// block the thought is in, and whether it is open
     pub(super) thought_row: Option<ThoughtToggle>,
@@ -50,6 +54,17 @@ pub(super) struct ThoughtToggle {
     /// The running thought's block (`App::running_thought`)
     pub(super) block: u64,
     /// Whether the thought is open in the conversation
+    pub(super) open: bool,
+}
+
+/// The working line while a tool call runs, which opens or folds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ToolToggle {
+    /// Its row in [`LiveTail::lines`]
+    pub(super) row: usize,
+    /// The running call's block (`App::running_tool_fold`)
+    pub(super) block: u64,
+    /// Whether the call is open in the conversation
     pub(super) open: bool,
 }
 
@@ -82,9 +97,15 @@ pub(super) fn live_tail(app: &App, width: u16, theme: &Theme) -> LiveTail {
             lines.push(thought_toggle_line(thought.open, app.host_icons(), theme));
         }
     }
+    let tool_row = app.running_tool_fold().map(|tool| ToolToggle {
+        row: 0,
+        block: tool.block,
+        open: tool.open,
+    });
     LiveTail {
         lines,
         status_row: Some(0),
+        tool_row,
         thought_row,
     }
 }
