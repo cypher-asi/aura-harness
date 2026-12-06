@@ -9,9 +9,10 @@ mod selected;
 
 use crate::geom::{rgba, Color, Point};
 use crate::grid::{self, Metrics, Palette};
-use crate::scene::{Layers, Quad};
+use crate::scene::Layers;
 use crate::text::{Align, Face, Family, Label, Shaping, TextSystem};
 use crate::theme;
+pub(super) use crate::zui_paint::solid;
 use crate::zui_paint::{self, cells::Shimmer};
 use aura_ui_terminal::animation::SHIMMER_MARK;
 use aura_ui_terminal::components::ICON_MARK;
@@ -168,25 +169,6 @@ fn is_popup_corner(cell: &Cell) -> bool {
         (chars.next(), chars.next()),
         (Some(c), None) if crate::shapes::popup_corner(c).is_some()
     )
-}
-
-/// A box at `x`, `y`, `width` across and `height` down in `color`, its
-/// corners rounded to `radius`, painted as a display list's box.
-pub(super) fn solid(
-    out: &mut Vec<Quad>,
-    (x, y, width, height): (f32, f32, f32, f32),
-    color: Color,
-    radius: f32,
-) {
-    let [r, g, b, a] = rgba(color);
-    let item = zui::paint::Item::Rect {
-        rect: zui::Rect::new(x, y, width, height),
-        fill: Some(zui::Color::rgba(r, g, b, a)),
-        border: None,
-        radius,
-        shadow: None,
-    };
-    zui_paint::boxes(std::slice::from_ref(&item), out);
 }
 
 /// One row of the screen as it is painted.

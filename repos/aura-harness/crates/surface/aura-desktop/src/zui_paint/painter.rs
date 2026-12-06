@@ -93,6 +93,18 @@ pub fn boxes(items: &[Item], out: &mut Vec<Quad>) {
     }
 }
 
+/// Paint the boxes and icons of `items` into the one layer `out`, in
+/// order, for a piece that keeps its own layers, as a canvas's icons
+/// over its cards are.
+pub fn shapes(items: &[Item], canvas: &mut Canvas<'_>, out: &mut Vec<Quad>) {
+    for item in items {
+        match item {
+            Item::Icon { rect, name, color } => draw_icon(canvas, out, (*rect, name), *color),
+            item => boxes(std::slice::from_ref(item), out),
+        }
+    }
+}
+
 pub(super) fn rectangle(rect: Rect) -> Rectangle {
     Rectangle::new(
         WinPoint::new(rect.x, rect.y),

@@ -17,6 +17,7 @@ use crate::components::{Button, ButtonContent, IconView};
 use crate::design::{ButtonSize, IconSize, BUTTON_GAP, ICON_GAP, ROW_INSET};
 use crate::Theme;
 use aura_ui::icon::Icon;
+use aura_ui_widgets::zui_look::lines;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
@@ -71,7 +72,7 @@ pub(super) fn render_run_bar(
         return body.right();
     }
     let left = body.right() - width;
-    buf.set_line(left, body.y, &line, width);
+    lines::draw(buf, Rect::new(left, body.y, width, 1), &[line]);
     let at = left + u16::try_from(before).unwrap_or(0);
     let columns = u16::try_from(button.width()).unwrap_or(0);
     workflow.tools.run_bar.button = Some(Rect::new(at, body.y, columns, 1));

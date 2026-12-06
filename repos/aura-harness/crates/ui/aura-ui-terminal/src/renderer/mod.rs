@@ -205,6 +205,8 @@ pub fn render(frame: &mut Frame, app: &mut App, theme: &Theme) {
         agents::place_search_cursor(frame, app);
     });
     app.drew_plain_code(plain.then_some(colored));
+    #[cfg(test)]
+    crate::golden_tests::witness(frame.buffer_mut());
     // The right column slides on: draw the next frame too.
     if app.side_sliding() {
         app.request_redraw();

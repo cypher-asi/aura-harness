@@ -57,6 +57,9 @@ mod input_wrap;
 mod renderer;
 mod terminal;
 
+#[cfg(test)]
+mod golden_tests;
+
 /// Reading the clipboard and the primary selection, for a front end that
 /// reads them its own way and hands the result to [`App::paste_clipboard`].
 pub use aura_ui_widgets::clipboard;

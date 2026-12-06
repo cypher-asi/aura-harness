@@ -64,6 +64,16 @@ pub const fn inner(area: Area) -> Area {
     }
 }
 
+/// Cover `area` with the terminal's own ground, as a cleared area is: a
+/// box with no outline, over what was there.
+pub fn clear(buf: &mut Buffer, area: Area) {
+    let look = BoxLook {
+        outline: None,
+        covers: true,
+    };
+    draw_box(buf, area, look, &[]);
+}
+
 /// Draw the box `look` over `area` with `shown` inside its border, one a
 /// row from the top; return where they went.
 pub fn draw_box(buf: &mut Buffer, area: Area, look: BoxLook, shown: &[Line<'_>]) -> Area {
