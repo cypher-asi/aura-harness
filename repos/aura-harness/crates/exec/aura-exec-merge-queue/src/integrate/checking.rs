@@ -143,7 +143,7 @@ impl GitIntegrator {
             tracing::trace!(%error, "No check log to clear");
         }
         let tail = LogTail::follow(log.to_path_buf(), self.feed.clone());
-        let checked = run_check_on(worktree, command, config.check_timeout, log, env).await;
+        let checked = run_check_on(worktree, command, config.check_limits(), log, env).await;
         tail.finish().await;
         checked
     }
