@@ -22,10 +22,10 @@ todos:
   status: completed
 - id: verify
   content: Run fmt, clippy and tests for aura-ui-widgets, aura-ui-terminal, aura-desktop and the file-size check
-  status: in_progress
+  status: completed
 - id: ship
   content: 'Commit the merge, ship on the same branch to requeue PR #447, and report to COO1'
-  status: pending
+  status: completed
 ---
 
 # Land the info and side panel rollout (PR #447)
@@ -39,8 +39,8 @@ Merge main (db24e824) into aura/ds-rollout-info-and-side-panel-rus289, resolve t
 - [x] Resolve list_heading/tests.rs keeping both sets of tests
 - [x] Resolve docs/design-system.md Decisions bullets from both rollouts
 - [x] Restore .aura/plans files the earlier merge dropped from main
-- [~] Run fmt, clippy and tests for aura-ui-widgets, aura-ui-terminal, aura-desktop and the file-size check
-- [ ] Commit the merge, ship on the same branch to requeue PR #447, and report to COO1
+- [x] Run fmt, clippy and tests for aura-ui-widgets, aura-ui-terminal, aura-desktop and the file-size check
+- [x] Commit the merge, ship on the same branch to requeue PR #447, and report to COO1
 
 <!-- end of generated header: edit below -->
 
