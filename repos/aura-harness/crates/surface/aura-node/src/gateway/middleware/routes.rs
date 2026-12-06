@@ -374,4 +374,8 @@ pub(super) fn cloud_routes() -> Router<RouterState> {
         .route("/v1/queue/act", post(cloud::queue_act_handler))
         .route("/v1/queue/live", get(cloud::queue_live_handler))
         .route("/v1/queue/log", post(cloud::queue_log_handler))
+        .route(
+            "/v1/builds/{build}/packed",
+            get(cloud::builds_packed_handler),
+        )
 }

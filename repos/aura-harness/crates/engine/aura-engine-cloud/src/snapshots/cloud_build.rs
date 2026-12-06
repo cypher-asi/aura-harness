@@ -22,6 +22,13 @@
 //!   test) nothing runs and the old warning stays.
 //! - The script runs with a time limit, killed with its process when it
 //!   passes it, its output in a log file next to the build.
+//! - A stale build is first adopted from the merge queue runner's build
+//!   cache when the source tree is clean at a commit the runner built
+//!   (`adopt.rs`, `build_cache`): the runner's build becomes the cloud
+//!   build, with a sidecar (`<build>.cache.json`) machines fetch it by.
+//!   Any miss builds here as before. A rebuild after a base build refused
+//!   the build never adopts, so a refused cached build isn't taken again.
+//!   A build made here removes the sidecar.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -29,6 +36,9 @@ use std::time::{Duration, SystemTime};
 
 use parking_lot::Mutex;
 use tokio::sync::watch;
+
+use super::adopt::Adopter;
+use crate::build_cache::sidecar_path;
 
 /// How long a rebuild may take: the release profile takes minutes, a
 /// container build on a cold cache longer.
@@ -85,6 +95,9 @@ pub(super) struct CloudBuild {
     running: Arc<watch::Sender<bool>>,
     /// The hub executable's time a rebuild was last tried for
     tried_for: Arc<Mutex<Option<SystemTime>>>,
+    /// Adopts a build the merge queue runner published; `None` in tests
+    /// that don't ask for one
+    adopter: Option<Adopter>,
 }
 
 impl CloudBuild {
@@ -94,6 +107,13 @@ impl CloudBuild {
             script,
             ..Self::default()
         }
+    }
+
+    /// This, adopting the runner's builds with `adopter` first when the
+    /// build is stale.
+    pub(super) fn adopting(mut self, adopter: Adopter) -> Self {
+        self.adopter = Some(adopter);
+        self
     }
 
     /// Whether a rebuild runs.
@@ -129,7 +149,7 @@ impl CloudBuild {
             );
             return false;
         }
-        self.start(path, hub)
+        self.start(path, hub, self.adopter.clone())
     }
 
     /// Rebuild the cloud build at `path` in the background, however old
@@ -137,11 +157,12 @@ impl CloudBuild {
     /// one runs, once one was tried for this hub executable, or when
     /// `path` is that executable.
     pub(super) fn rebuild(&self, path: &Path) -> bool {
-        hub_modified().is_some_and(|hub| self.start(path, hub))
+        hub_modified().is_some_and(|hub| self.start(path, hub, None))
     }
 
-    /// Start a rebuild for the hub executable last changed at `hub`.
-    fn start(&self, path: &Path, hub: SystemTime) -> bool {
+    /// Start a rebuild for the hub executable last changed at `hub`,
+    /// adopting the runner's build with `adopter` first when given.
+    fn start(&self, path: &Path, hub: SystemTime, adopter: Option<Adopter>) -> bool {
         let Some(script) = self.script.clone() else {
             return false;
         };
@@ -157,11 +178,20 @@ impl CloudBuild {
         let running = Arc::clone(&self.running);
         let out = path.to_path_buf();
         tokio::spawn(async move {
+            if let Some(adopter) = adopter {
+                if adopted(&adopter, &script, &out).await {
+                    running.send_replace(false);
+                    return;
+                }
+            }
             match run_script(&script, &out, REBUILD_TIMEOUT).await {
-                Ok(()) => tracing::info!(
-                    path = %out.display(),
-                    "rebuilt the cloud build; machines update before their next turn"
-                ),
+                Ok(()) => {
+                    let _ = tokio::fs::remove_file(sidecar_path(&out)).await;
+                    tracing::info!(
+                        path = %out.display(),
+                        "rebuilt the cloud build; machines update before their next turn"
+                    );
+                }
                 Err(why) => tracing::warn!(
                     path = %out.display(),
                     %why,
@@ -171,6 +201,27 @@ impl CloudBuild {
             running.send_replace(false);
         });
         true
+    }
+}
+
+/// Whether `adopter` installed the runner's build of the source tree of
+/// `script` at `out`; why not is logged.
+async fn adopted(adopter: &Adopter, script: &Path, out: &Path) -> bool {
+    match adopter.adopt(script, out).await {
+        Ok(cached) => {
+            tracing::info!(
+                path = %out.display(),
+                build = %cached.build,
+                commit = %cached.commit,
+                runner = %cached.runner,
+                "adopted the merge queue runner's cloud build; machines fetch it from the runner"
+            );
+            true
+        }
+        Err(why) => {
+            tracing::info!(%why, "no cached cloud build to adopt; building it here");
+            false
+        }
     }
 }
 

@@ -103,7 +103,8 @@ mod waiting;
 pub use batch::{BatchOutcome, DEFAULT_BATCH, DEFAULT_PIPELINE, MAX_BATCH, MAX_PIPELINE};
 pub use checks::{run_check_on, CheckFailure, BASE_ENV, BATCH_ENV, TESTS_ENV, TIP_ENV};
 pub use config::{
-    preship_in, target_in, Landing, QueueConfig, CONFIG_PATH, DEFAULT_TARGET, GIT_TIMEOUT,
+    cloud_build_in, preship_in, target_in, Landing, QueueConfig, CONFIG_PATH, DEFAULT_TARGET,
+    GIT_TIMEOUT,
 };
 pub use entry::{
     short_sha, EntryId, MergeEntry, MergeRequest, MergeStatus, Origin, QueuedPush, MERGE_QUEUE_KEY,

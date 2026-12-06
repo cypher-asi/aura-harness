@@ -252,6 +252,65 @@ RUNNER row shows the build: `build 0cc721d3a1e4`, or `build
 another build than the hub's (the supervisor upgrades it, as Status at
 the top says); `build unknown` from a node that doesn't say.
 
+### Cloud build cache
+
+A new cloud machine whose snapshot has an older aura than the hub's
+cloud build gets the hub's before its first claim. Uploaded from the
+user's computer, that is about 57 MiB at the user's few MB/s: about 18
+of a 26-second boot. The runner keeps a cache of aura builds instead,
+inside boxd's network, and new machines fetch theirs from it
+(`aura_engine_cloud::build_cache`).
+
+- **Publishing.** While it hosts a runner, the node ticks a publisher
+  every 30 s (`build_cache/publish.rs`, `aura-node`
+  `handlers/cloud/builds.rs`). When the tip of the target in the
+  runner's clone is new and its `.aura/merge-queue.toml` names
+  `cloud_build` (the folder whose `scripts/build-cloud-binary.sh`
+  builds aura; this repo sets `repos/aura-harness`, other repos never
+  build aura), it builds that commit in a clone of its own
+  (`builds/src`, fetched by path from the runner's clone, so the
+  queue's refs and worktrees are never touched), with `nice -n 19`, half
+  the CPUs and a 45-minute limit. Only the newest tip is built: a burst
+  of landings is one build. A tip is tried once.
+- **Where and how it is keyed.** On the runner's disk, next to its
+  clone: `/home/boxd/aura-queue/<repo tag>/builds`. Each build is kept
+  gzipped as `<build>.gz`, keyed by its build id (the first 16 hex of
+  its blake3 hash, the id the hub and nodes already compare), and
+  `index.json` names each build's commit, folder, sha256, sizes and
+  times, and the commit being built.
+- **Adoption.** A build made on the runner is never byte-identical to
+  one made on the user's computer, and a machine may only run the hub's
+  build. So when the hub's cloud build is stale (older than the hub)
+  and its source tree is clean at a commit the runner built, the hub
+  downloads that build through boxd and installs it as its cloud build
+  (`snapshots/adopt.rs`), after checking its digest is its id and its
+  sha256 is the index's. It waits up to 10 minutes when the runner is
+  building that very commit. A dirty tree, a branch, a commit not built,
+  or a runner asleep or off builds here as before.
+- **Fetching.** With an adopted build, the hub keeps a sidecar next to
+  it (`<build>.cache.json`: id, commit, sha256, runner, capability). A
+  new machine then runs one command (`build_cache/fetch.rs`): curl
+  `GET /v1/builds/<build>/packed` from the runner's domain (3 s to
+  connect, 60 s in all), unpack it where an upload would leave it, and
+  check its sha256 against the one the hub computed from its own copy.
+  The install, restart and claim after it are the upload's. Anything
+  else (no sidecar, another build, the runner asleep, a 404, a failed
+  download, a hash mismatch) is shown on the boot and the build is
+  uploaded as before (`fleet/build_fetch.rs`): a boot never fails or
+  runs another build because of the cache. The boot fact `build source`
+  says `runner cache` or `upload`.
+- **Authentication.** Publishing only writes the runner's own disk, so
+  no publishing credential exists. The hub reads the cache with its
+  boxd key. A machine gets only the build's capability, the cache key's
+  keyed blake3 hash of the build id, which opens
+  `GET /v1/builds/<build>/packed` for that build alone and no other
+  route; it reaches the machine on the fetch command's stdin and is
+  never written to its disk. The key (`builds/key`, mode 0600) never
+  leaves the runner except through boxd to the hub.
+- **Pruning.** After each publish, the least recently used builds
+  beyond 40, or beyond 3 GiB packed, are deleted; the newest stays.
+  Serving a build marks it used.
+
 ## 4. The hub as a client
 
 With the runner on, the hub:
