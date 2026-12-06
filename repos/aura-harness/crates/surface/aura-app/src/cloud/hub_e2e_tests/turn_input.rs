@@ -9,6 +9,15 @@ use tokio::sync::mpsc::Receiver;
 const MODEL_LATENCY_MS: u64 = 600;
 const INPUT: &str = "[harness] main moved: rebase first.";
 
+/// [`INPUT`] for the turn, as a notice sends it.
+fn input() -> aura_core_protocol::TurnInput {
+    aura_core_protocol::TurnInput {
+        content: INPUT.into(),
+        origin: None,
+        stop_commands: false,
+    }
+}
+
 /// Start a turn on `p`'s machine; its events, once its prompt went out.
 async fn working(p: &Placed) -> Receiver<RemoteEvent> {
     let ask = TurnAsk {
@@ -48,12 +57,12 @@ async fn text_sent_into_a_running_turn_is_in_what_its_end_copies_here() {
 
     let events = working(&p).await;
     assert!(
-        p.hub.send_into_turn(p.agent, INPUT.into(), None),
+        p.hub.send_into_turn(p.agent, input()),
         "its node takes text mid-turn"
     );
     assert!(ends_done(events).await, "the turn ends");
     assert!(
-        !p.hub.send_into_turn(p.agent, INPUT.into(), None),
+        !p.hub.send_into_turn(p.agent, input()),
         "no turn is under way now"
     );
 

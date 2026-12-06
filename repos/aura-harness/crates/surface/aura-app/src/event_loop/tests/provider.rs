@@ -256,7 +256,8 @@ async fn scripted_reply(
 }
 
 /// The command a turn whose last message is `last` runs: "run ls",
-/// "run passing check" or "run failing check".
+/// "run passing check", "run failing check", or "wait silently", a
+/// `sleep 30` that prints nothing.
 fn command_reply(last: Option<&str>) -> Option<MockProvider> {
     let check = |args: &[&str]| {
         MockResponse::tool_use(
@@ -271,6 +272,10 @@ fn command_reply(last: Option<&str>) -> Option<MockProvider> {
             "run_command",
             serde_json::json!({ "program": "ls", "args": ["."] }),
         )
+    } else if last.is_some_and(|text| text.contains("wait silently")) {
+        let input =
+            serde_json::json!({ "program": "sh", "args": ["-c", "sleep 30"], "timeout_secs": 120 });
+        MockResponse::tool_use("toolu_wait", "run_command", input)
     } else if last.is_some_and(|text| text.contains("run passing check")) {
         check(&["check", "--help"])
     } else if last.is_some_and(|text| text.contains("run failing check")) {

@@ -307,6 +307,16 @@ impl ChatPainter {
         (self.folds).hit((*id, &kept.painted, top.round()), at, drawn_at)
     }
 
+    /// The block painted under `at`, in the window, as last painted: the
+    /// one a reply from the chat's menu there answers.
+    pub fn block_at(&self, at: Point) -> Option<u64> {
+        if !self.covers(at) {
+            return None;
+        }
+        let (id, _) = self.shown.iter().rev().find(|(_, top)| *top <= at.y)?;
+        Some(*id)
+    }
+
     /// The place in the text nearest `at`, in the window, as last
     /// painted: in the block at its height, or the first or last one on
     /// screen when it is above or below them.

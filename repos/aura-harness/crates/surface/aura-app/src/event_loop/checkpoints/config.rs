@@ -59,3 +59,19 @@ impl CheckpointConfig {
         Ok(config)
     }
 }
+
+/// Most days a recovery window lasts, whatever a project says: far past
+/// any use, and safe to turn into a duration.
+const MOST_KEEP_DAYS: u64 = 36_500;
+
+/// Whether something archived at `archived_at` is past a recovery window
+/// of `keep_days` at `now` (R5.1, R7.1). Without an archive time it is.
+pub(crate) fn past_window(
+    archived_at: Option<chrono::DateTime<chrono::Utc>>,
+    keep_days: u64,
+    now: chrono::DateTime<chrono::Utc>,
+) -> bool {
+    let days = i64::try_from(keep_days.min(MOST_KEEP_DAYS)).unwrap_or(0);
+    let keep = chrono::Duration::days(days);
+    archived_at.is_none_or(|at| now.signed_duration_since(at) >= keep)
+}

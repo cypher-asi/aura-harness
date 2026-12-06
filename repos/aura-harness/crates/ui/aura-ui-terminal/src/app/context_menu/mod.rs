@@ -36,8 +36,9 @@
 //! `apps/integrations.rs`).
 //!
 //! A right click on text opens the text menu (see `text.rs`): Cut, Copy,
-//! Paste and Select all in the input box, Copy in the chat, each enabled
-//! only where it applies ([`ContextMenu::disabled`]).
+//! Paste and Select all in the input box, Reply (on a message, see
+//! `app/reply/`) and Copy in the chat, each enabled only where it applies
+//! ([`ContextMenu::disabled`]).
 //!
 //! A to-do of the drawer under the chat, or a queued message, has Edit
 //! and Delete instead, after Copy while text is selected (see `dock.rs`).
@@ -224,10 +225,11 @@ pub(crate) enum MenuTarget {
     /// An edge of the open workflow's canvas, by its two nodes' ids
     CanvasEdge { from: String, to: String },
     /// A message the user sent, in the chat on screen, by its id, with
-    /// what Copy copies (see `channel_move/`)
+    /// what Copy copies and what Reply quotes (see `channel_move/`)
     Sent {
         message: u64,
         copy: Option<text::ChatCopy>,
+        reply: Option<Box<aura_ui::reply::ReplyTo>>,
     },
     /// A to-do of a plan card in the chat on screen: the card's message
     /// id and the to-do's index on it (see `channel_move/`)
@@ -324,6 +326,8 @@ pub(crate) enum MenuItem {
     Paste,
     /// Selects all of the text
     SelectAll,
+    /// Starts a reply to the chat message it opened on
+    Reply,
     /// A dropdown's choice, by its index (see `dropdown.rs`)
     Choice(usize),
     /// Something done to a QUEUE entry by hand, read by its label
