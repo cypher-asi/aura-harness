@@ -23,6 +23,9 @@ pub const COORDINATOR_TOOLS: &[&str] = &[
     "cloud_replace",
     MEMBER_LOG_TOOL_NAME,
     MANAGE_MEMBERS_TOOL_NAME,
+    CHECKPOINT_NOW_TOOL_NAME,
+    UNSAVED_WORK_TOOL_NAME,
+    RECOVER_WORK_TOOL_NAME,
     REFRESH_SIGN_IN_TOOL_NAME,
     LOCAL_GIT_TOOL_NAME,
     SEND_TO_AGENT_TOOL_NAME,
@@ -42,6 +45,9 @@ pub const LEAD_TOOLS: &[&str] = &[
     "cloud_replace",
     MEMBER_LOG_TOOL_NAME,
     MANAGE_MEMBERS_TOOL_NAME,
+    CHECKPOINT_NOW_TOOL_NAME,
+    UNSAVED_WORK_TOOL_NAME,
+    RECOVER_WORK_TOOL_NAME,
     SEND_TO_AGENT_TOOL_NAME,
     LIST_AGENTS_TOOL_NAME,
     GET_AGENT_STATE_TOOL_NAME,
@@ -69,3 +75,14 @@ pub const REFRESH_SIGN_IN_TOOL_NAME: &str = "refresh_sign_in";
 /// A local coordinator's view and steering of the user's checkout: its
 /// sync with origin, and a member's branch checked out for review.
 pub const LOCAL_GIT_TOOL_NAME: &str = "local_git";
+
+/// A coordinator's checkpoint of a member's unshipped work, answered once
+/// confirmed on the remote.
+pub const CHECKPOINT_NOW_TOOL_NAME: &str = "checkpoint_now";
+
+/// A coordinator's list of its members with work not checkpointed.
+pub const UNSAVED_WORK_TOOL_NAME: &str = "unsaved_work";
+
+/// A coordinator's list of a member's checkpoints and kept worktrees, and
+/// the restore of one.
+pub const RECOVER_WORK_TOOL_NAME: &str = "recover_work";

@@ -30,6 +30,7 @@ pub(crate) mod queue;
 pub(crate) mod sign_in;
 pub(crate) mod tasks;
 pub(crate) mod troubles;
+pub(crate) mod work;
 
 #[cfg(test)]
 mod tests;
@@ -50,6 +51,8 @@ pub(crate) struct Coordinated {
     pub(crate) keep_going: super::keep_going::KeepGoing,
     /// The channels' target branches, for the channel form
     pub(crate) channel_targets: super::channel_target::ChannelTargets,
+    /// Members' checkpoints of their unshipped work
+    pub(crate) checkpoints: super::checkpoints::Checkpoints,
 }
 
 use super::subagents::{lock, AgentHub};
@@ -106,7 +109,7 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
     ]
     .into_iter()
     .chain(actions::ActionKind::ALL.iter().map(|kind| kind.definition()))
-    .chain(machines::definitions())
+    .chain(machines::definitions().into_iter().chain(work::definitions()))
     .chain([
         member_log::definition(),
         members::definition(),
@@ -304,6 +307,10 @@ async fn member_stages(hub: &AgentHub, channel: &str) -> Vec<tasks::MemberStage>
     let members = super::channels::member_ids(hub, channel)
         .await
         .unwrap_or_default();
+    let mut works: std::collections::HashMap<AgentId, serde_json::Value> = members
+        .iter()
+        .filter_map(|&agent| Some((agent, super::checkpoints::work_json(hub, agent)?)))
+        .collect();
     let registry = lock(&hub.registry);
     members
         .into_iter()
@@ -324,6 +331,7 @@ async fn member_stages(hub: &AgentHub, channel: &str) -> Vec<tasks::MemberStage>
                 stage: hub.factory_flows.stage_of(agent),
                 plan,
                 progress,
+                work: works.remove(&agent),
             }
         })
         .collect()

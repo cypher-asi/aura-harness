@@ -260,6 +260,7 @@ pub const COMMIT_TOOLS: &[&str] = &[
     "git_commit_push",
     "git_ship",
     "git_start_task",
+    "git_checkpoint",
 ];
 
 /// The digest of the hub's cloud build, and the file's size and time it
