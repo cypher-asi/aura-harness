@@ -121,17 +121,11 @@ async fn unknown_ids_are_ignored_but_the_queue_is_reshown() {
 
     busy_with_queue(&mut state, &links, first, &["one"]).await;
     drain(&mut commands);
-    for event in [
-        UiEvent::RemoveQueued {
-            agent_id: first.to_hex(),
-            id: 9_999,
-        },
-        UiEvent::MoveQueued {
-            agent_id: first.to_hex(),
-            id: 9_999,
-            to: 0,
-        },
-    ] {
+    for event in [UiEvent::MoveQueued {
+        agent_id: first.to_hex(),
+        id: 9_999,
+        to: 0,
+    }] {
         handle_ui_event(&mut state, event, &links).await;
         let shown = drain(&mut commands);
         let hex = first.to_hex();
@@ -146,7 +140,7 @@ async fn unknown_ids_are_ignored_but_the_queue_is_reshown() {
             !shown
                 .iter()
                 .any(|(_, c)| matches!(c, UiCommand::ShowWarning(_))),
-            "a gone entry needs no removing or moving: {shown:?}"
+            "a gone entry needs no moving: {shown:?}"
         );
     }
     assert_eq!(queue_texts(&state, first), ["one"]);
@@ -296,4 +290,51 @@ async fn send_queued_item_now_puts_that_message_into_the_running_turn() {
     let older = texts.find("older").expect("the old front ran");
     assert!(urgent < older, "{texts}");
     assert!(state.queued.is_empty());
+}
+
+#[tokio::test]
+async fn a_message_already_delivered_is_neither_removed_nor_edited_and_the_user_is_told() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let first = fixture.first;
+    let mut state = loop_state(&fixture, &mut b);
+
+    busy_with_queue(&mut state, &links, first, &["older", "sent"]).await;
+    let id = id_of(&state, first, "sent");
+    // It goes into the running turn: delivered, out of the queue.
+    let now = UiEvent::SendQueuedItemNow {
+        agent_id: first.to_hex(),
+        id,
+    };
+    handle_ui_event(&mut state, now, &links).await;
+    assert_eq!(queue_texts(&state, first), ["older"]);
+    drain(&mut commands);
+
+    let remove = UiEvent::RemoveQueued {
+        agent_id: first.to_hex(),
+        id,
+    };
+    handle_ui_event(&mut state, remove, &links).await;
+    assert_eq!(
+        warnings_for(&mut commands, first),
+        [crate::event_loop::ui_events::queue::ALREADY_STARTED]
+    );
+    let edit = UiEvent::EditQueued {
+        agent_id: first.to_hex(),
+        id,
+        text: "too late".to_string(),
+        attachments: Vec::new(),
+    };
+    handle_ui_event(&mut state, edit, &links).await;
+    assert_eq!(
+        warnings_for(&mut commands, first),
+        ["That message already started; your edit wasn't applied"]
+    );
+    assert_eq!(
+        queue_texts(&state, first),
+        ["older"],
+        "the rest is untouched"
+    );
+    fixture.gate.add_permits(3);
 }
