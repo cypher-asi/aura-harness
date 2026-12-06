@@ -115,9 +115,7 @@ impl AnthropicConfig {
     /// Never errors — every field has a default.
     #[must_use]
     pub fn from_env() -> Self {
-        let base_url =
-            aura_config::gateway_env::gateway_var(&aura_config::gateway_env::GATEWAY_URL)
-                .unwrap_or_else(|| "https://aura-router.onrender.com".to_string());
+        let base_url = aura_config::gateway_env::gateway_url();
 
         let default_model = std::env::var("AURA_DEFAULT_MODEL")
             .or_else(|_| std::env::var("AURA_ANTHROPIC_MODEL"))

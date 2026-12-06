@@ -23,8 +23,10 @@
 //! through the panel [`Body`] at the list pitch ([`App::list_rows`]), so
 //! their rows are as tall, as padded and as lit as every other list's.
 //! The page's rows are built in [`page`]. Dev's Features page is the
-//! release feed instead, a zui component drawn by [`features`].
+//! release feed instead, a zui component drawn by [`features`], and
+//! Profile's Billing page is one drawn by [`billing`].
 
+mod billing;
 pub(super) mod dock;
 mod features;
 mod page;
@@ -189,6 +191,10 @@ fn render_page_panel(
     if app.shell_app() == ShellApp::Dev {
         let spots = features::draw(frame, panel.1, app, theme);
         return (panel.1, spots);
+    }
+    if app.is_billing_page() {
+        billing::draw(frame, panel.1, app, theme);
+        return (panel.1, Vec::new());
     }
     let rows = app.shell_page_rows();
     let picked = (screen.focus == ScreenFocus::Page).then_some(screen.row);

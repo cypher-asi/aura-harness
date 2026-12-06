@@ -22,5 +22,6 @@ mod health;
 mod lago;
 mod live_api;
 mod stripe;
+mod subscriptions;
 mod usage;
 mod webhooks;

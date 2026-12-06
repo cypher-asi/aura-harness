@@ -16,6 +16,7 @@ mod attachments;
 pub mod auth;
 mod bench;
 mod bench_source;
+mod billing;
 pub(crate) mod channel_target;
 pub(crate) mod channels;
 pub(crate) mod checkpoints;
