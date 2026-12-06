@@ -170,6 +170,33 @@ fn backspace_on_an_empty_terminal_prompt_stays_in_the_terminal() {
     assert_eq!(stage.shell.tabs.front().tui.chat_tab(), ChatTab::Chat);
 }
 
+/// Pixels wide `text` is painted at row 0 of the input, typed into
+/// `stage`, and a cell's width.
+fn typed_width(mut stage: Stage, text: &str) -> (f32, f32) {
+    typed(&mut stage, text);
+    assert_eq!(painted(&mut stage, 0), text);
+    let input = stage.shell.painter.chat().input();
+    let width = input.widest_text() - row(&stage, 0)[0];
+    (width, stage.shell.metrics.cell.width)
+}
+
+/// Typed at the terminal's prompt, text is set in the terminal's face:
+/// a character to a cell, as the prompt and the output around it are.
+/// In the chat's box it is prose, which is not.
+#[test]
+fn the_terminal_prompt_sets_typed_text_on_the_terminals_cells() {
+    const COMMAND: &str = "ls -la";
+    let (width, cell) = typed_width(terminal(), COMMAND);
+    #[allow(clippy::cast_precision_loss)]
+    let cells = cell * COMMAND.len() as f32;
+    assert!((width - cells).abs() <= 1.0, "{width} px, not {cells}");
+    let (prose, _) = typed_width(empty(), COMMAND);
+    assert!(
+        (prose - cells).abs() > 1.0,
+        "the chat's box is prose: {prose}"
+    );
+}
+
 #[test]
 fn a_composition_cancelled_in_an_empty_chat_leaves_nothing() {
     let mut stage = empty();

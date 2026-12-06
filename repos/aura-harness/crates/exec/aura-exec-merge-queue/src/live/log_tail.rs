@@ -1,13 +1,17 @@
 //! Following a check's log as it grows, turning what the check prints
 //! into the run's feed: the check script's own `queue-check:` lines, the
-//! crate cargo compiles, nextest's test count and failing tests.
+//! crate cargo compiles, nextest's test count and failing tests, and a
+//! plain `cargo test`'s binary, tests run and failures ([`libtest`]).
 //!
 //! Lines are read from where the last read stopped, never the whole log
 //! again; a log that shrank was replaced by the next check and is read
 //! from its start. A passing status and the test count go out at most
 //! once per [`EVERY`], the last of them when the check ends.
 
+mod libtest;
+
 use super::{Feed, Tone};
+use libtest::{libtest_line, Libtest};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
@@ -44,6 +48,10 @@ pub(crate) struct Parser {
     status: Option<String>,
     count_changed: bool,
     last_out: Option<Instant>,
+    /// The binary libtest runs the tests of now
+    binary: Option<String>,
+    /// Tests libtest ran so far, in every binary
+    ran: u32,
 }
 
 impl Parser {
@@ -91,6 +99,9 @@ impl Parser {
 
     /// nextest's and cargo test's lines.
     fn test_line(&mut self, trimmed: &str) -> Option<Said> {
+        if let Some(line) = libtest_line(trimmed) {
+            return self.libtest(line, trimmed);
+        }
         if let Some(total) = nextest_start(trimmed) {
             (self.done, self.total, self.in_summary) = (0, total, false);
             self.count_changed = true;
@@ -112,6 +123,32 @@ impl Parser {
         self.done = self.done.saturating_add(1);
         self.count_changed = true;
         (verdict != "PASS").then(|| Said::Line(cut(&format!("{verdict}: {name}")), Tone::Bad))
+    }
+
+    /// libtest's `line`, `trimmed` as it came: the binary and tests run
+    /// go into the status; a failure, a slow test and a failed binary's
+    /// result are lines.
+    fn libtest(&mut self, line: Libtest<'_>, trimmed: &str) -> Option<Said> {
+        let said = match line {
+            Libtest::Binary(binary) => {
+                self.binary = Some(binary);
+                None
+            }
+            Libtest::Ran { name, failed } => {
+                self.ran = self.ran.saturating_add(1);
+                failed.then(|| Said::Line(cut(&format!("FAILED: {name}")), Tone::Bad))
+            }
+            Libtest::Slow(name) => Some(Said::Line(
+                cut(&format!("{name}: running for over 60 s")),
+                Tone::Plain,
+            )),
+            Libtest::Result { failed } => failed.then(|| Said::Line(cut(trimmed), Tone::Bad)),
+        };
+        self.status = Some(match &self.binary {
+            Some(binary) => format!("testing {binary}: {} tests run", self.ran),
+            None => format!("{} tests run", self.ran),
+        });
+        said
     }
 }
 

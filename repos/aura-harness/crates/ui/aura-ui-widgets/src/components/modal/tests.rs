@@ -31,7 +31,7 @@ fn body(count: usize) -> Vec<Line<'static>> {
         .collect()
 }
 
-fn draw(modal: Modal<'_>, buf: &mut Buffer, lines: Vec<Line<'_>>) -> ModalArea {
+fn draw(modal: Modal<'_>, buf: &mut Buffer, lines: &[Line<'_>]) -> ModalArea {
     let area = buf.area;
     modal.render(buf, area, lines)
 }
@@ -57,7 +57,7 @@ fn the_backdrop_empties_every_cell_to_the_background() {
 fn a_dialog_is_centered_framed_and_padded() {
     let theme = theme();
     let mut buf = screen(80, 24);
-    let area = draw(Modal::new("HELP", &theme), &mut buf, body(3));
+    let area = draw(Modal::new("HELP", &theme), &mut buf, &body(3));
 
     assert_eq!(area.frame, Rect::new(8, 8, 64, 7));
     assert_eq!(area.body, Rect::new(11, 10, 58, 3));
@@ -95,7 +95,7 @@ fn meta_sits_at_the_right_end_of_the_top_border() {
     let modal = Modal::new("APPROVAL REQUIRED", &theme)
         .meta("1 of 3")
         .tone(Tone::Attention);
-    let area = draw(modal, &mut buf, body(1));
+    let area = draw(modal, &mut buf, &body(1));
     let top = row(&buf, area.frame.y);
     assert!(top.contains("┌ APPROVAL REQUIRED ─"), "{top}");
     assert!(top.trim_end().ends_with("─ 1 of 3 ┐"), "{top}");
@@ -115,7 +115,7 @@ fn a_narrow_screen_narrows_the_box_and_a_short_one_cuts_the_body() {
     assert_eq!(modal.body_room(small), 4);
 
     let mut buf = screen(30, 10);
-    let area = draw(modal, &mut buf, body(9));
+    let area = draw(modal, &mut buf, &body(9));
     assert_eq!(area.frame, Rect::new(2, 1, 26, 8));
     assert_eq!(area.body.height, 4);
     assert!(row(&buf, 6).contains("line 3"));
@@ -123,7 +123,7 @@ fn a_narrow_screen_narrows_the_box_and_a_short_one_cuts_the_body() {
 
     for (width, height) in [(0, 0), (1, 1), (3, 2), (7, 4)] {
         let mut buf = screen(width, height);
-        draw(Modal::new("HELP", &theme), &mut buf, body(3));
+        draw(Modal::new("HELP", &theme), &mut buf, &body(3));
     }
 }
 
@@ -131,13 +131,13 @@ fn a_narrow_screen_narrows_the_box_and_a_short_one_cuts_the_body() {
 fn a_status_shows_under_the_body_and_grows_the_box_downward() {
     let theme = theme();
     let mut buf = screen(80, 24);
-    let bare = draw(Modal::new("FOLDER", &theme), &mut buf, body(3));
+    let bare = draw(Modal::new("FOLDER", &theme), &mut buf, &body(3));
 
     let mut buf = screen(80, 24);
     let red = theme.colors.error;
     let modal = Modal::new("FOLDER", &theme).status("✗ Cannot open folder", red);
     assert_eq!(modal.body_room(buf.area), 24 - 2 - 4 - 2);
-    let area = draw(modal, &mut buf, body(3));
+    let area = draw(modal, &mut buf, &body(3));
     assert_eq!(area.frame.y, bare.frame.y, "the box keeps still");
     assert_eq!(area.frame.height, bare.frame.height + 2);
     let status = area.body.bottom() + 1;
@@ -153,7 +153,7 @@ fn a_long_status_wraps_to_three_rows() {
     let words = "word ".repeat(60);
     let modal = Modal::new("FOLDER", &theme).status(words, theme.colors.error);
     let mut buf = screen(80, 24);
-    let area = draw(modal, &mut buf, body(1));
+    let area = draw(modal, &mut buf, &body(1));
     assert_eq!(area.frame.height, 2 + 2 + 1 + 1 + 3);
     let last = row(&buf, area.body.bottom() + 3);
     assert!(last.contains("word …"), "{last}");
@@ -172,7 +172,7 @@ fn a_list_longer_than_it_shows_has_a_scrollbar_on_the_right_border() {
     let area = draw(
         Modal::new("MODELS", &theme).scroll(scroll),
         &mut buf,
-        body(5),
+        &body(5),
     );
     let border = area.frame.right() - 1;
     let column: String = (area.body.y..area.body.bottom())
@@ -183,7 +183,11 @@ fn a_list_longer_than_it_shows_has_a_scrollbar_on_the_right_border() {
 
     let fits = ListScroll { total: 4, ..scroll };
     let mut buf = screen(80, 24);
-    let area = draw(Modal::new("MODELS", &theme).scroll(fits), &mut buf, body(5));
+    let area = draw(
+        Modal::new("MODELS", &theme).scroll(fits),
+        &mut buf,
+        &body(5),
+    );
     let border = area.frame.right() - 1;
     assert!((area.body.y..area.body.bottom()).all(|y| buf[(border, y)].symbol() == "│"));
 }
@@ -236,8 +240,14 @@ fn a_choice_line_names_its_key() {
 fn a_menu_frame_has_the_dialog_title_and_its_keys_below() {
     let theme = theme();
     let mut buf = screen(40, 4);
-    let block = popup_block(Some("COMMANDS"), Some("Esc close"), &theme);
-    ratatui::widgets::Widget::render(block, buf.area, &mut buf);
+    let area = buf.area;
+    draw_popup_menu(
+        &mut buf,
+        area,
+        (Some("COMMANDS"), Some("Esc close")),
+        &[],
+        &theme,
+    );
     assert!(row(&buf, 0).starts_with("┌ COMMANDS ─"), "{}", row(&buf, 0));
     assert!(row(&buf, 3).ends_with("─ Esc close ┘"), "{}", row(&buf, 3));
     assert_eq!(buf[(2, 0)].fg, theme.colors.text);
@@ -251,7 +261,7 @@ fn a_close_button_sits_on_the_top_border_after_the_meta() {
     let modal = Modal::new("shot.png", &theme)
         .meta("2 of 5")
         .closable(false, false);
-    let area = draw(modal, &mut buf, body(3));
+    let area = draw(modal, &mut buf, &body(3));
     let close = area.close.expect("a close button");
     assert_eq!(close.y, area.frame.y, "on the top border");
     assert_eq!(
@@ -262,7 +272,7 @@ fn a_close_button_sits_on_the_top_border_after_the_meta() {
     let top = row(&buf, area.frame.y);
     assert!(top.contains(" 2 of 5 ─ ✕ ─┐"), "{top}");
     assert_eq!(
-        draw(Modal::new("HELP", &theme), &mut screen(80, 24), body(3)).close,
+        draw(Modal::new("HELP", &theme), &mut screen(80, 24), &body(3)).close,
         None,
         "only a dialog that asks has one"
     );
@@ -275,7 +285,7 @@ fn a_closable_dialog_has_a_close_button_at_the_right_of_its_top_border() {
     let area = draw(
         Modal::new("PLAN", &theme).closable(false, false),
         &mut buf,
-        body(3),
+        &body(3),
     );
     let close = area.close.expect("a close button");
     assert_eq!(close.y, area.frame.y, "on the top border");
@@ -301,7 +311,7 @@ fn a_closable_dialog_has_a_close_button_at_the_right_of_its_top_border() {
     let lit = draw(
         Modal::new("PLAN", &theme).closable(true, false),
         &mut buf,
-        body(3),
+        &body(3),
     );
     let at = lit.close.unwrap();
     assert_eq!(buf[(at.x, at.y)].bg, theme.colors.surface_hover, "lit");
@@ -312,10 +322,10 @@ fn a_dialog_with_no_close_button_or_no_room_for_one_says_so() {
     let theme = theme();
     let mut buf = screen(80, 20);
     assert_eq!(
-        draw(Modal::new("HELP", &theme), &mut buf, body(3)).close,
+        draw(Modal::new("HELP", &theme), &mut buf, &body(3)).close,
         None
     );
     let mut narrow = screen(12, 10);
     let modal = Modal::new("PLAN", &theme).closable(false, false);
-    assert_eq!(draw(modal, &mut narrow, body(1)).close, None);
+    assert_eq!(draw(modal, &mut narrow, &body(1)).close, None);
 }

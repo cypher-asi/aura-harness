@@ -2,10 +2,12 @@
 
 use super::super::list_row::{fill_style, CellState};
 use crate::themes::Theme;
+use crate::zui_look::frame::{draw_titled, BoxLook, Outline, Titles};
 use ratatui::{
+    buffer::Buffer,
+    layout::Rect,
     style::{Color, Style},
     text::{Line, Span},
-    widgets::{Block, Borders},
 };
 use unicode_width::UnicodeWidthStr;
 
@@ -89,24 +91,36 @@ pub fn caret_line<'a>(
     Line::from(line)
 }
 
-/// The frame of a menu opened beside what it acts on, such as the `/` and
-/// `@` menus: a dialog's border and title, and `hint`, if any, at the
-/// right end of the bottom border.
-#[must_use]
-pub fn popup_block<'a>(title: Option<&str>, hint: Option<&str>, theme: &Theme) -> Block<'a> {
+/// A menu opened beside what it acts on, such as the `/` and `@` menus,
+/// over `area`, covering what was there: a dialog's border with `title`,
+/// if any, from its left end and `hint`, if any, at the right end of the
+/// bottom border, and `lines` inside it.
+pub fn draw_popup_menu(
+    buf: &mut Buffer,
+    area: Rect,
+    (title, hint): (Option<&str>, Option<&str>),
+    lines: &[Line<'_>],
+    theme: &Theme,
+) {
     let colors = &theme.colors;
-    let mut block = Block::default()
-        .borders(Borders::ALL)
-        .border_style(Style::default().fg(colors.muted));
-    if let Some(title) = title {
-        block = block.title(Line::from(Span::styled(
-            format!(" {title} "),
-            Style::default().fg(colors.text),
-        )));
-    }
-    if let Some(hint) = hint {
-        let hint = Span::styled(format!(" {hint} "), Style::default().fg(colors.muted));
-        block = block.title_bottom(Line::from(hint).right_aligned());
-    }
-    block
+    let titles = Titles {
+        top: title.map(|title| {
+            Line::from(Span::styled(
+                format!(" {title} "),
+                Style::default().fg(colors.text),
+            ))
+        }),
+        top_end: None,
+        bottom_end: hint.map(|hint| {
+            Line::from(Span::styled(
+                format!(" {hint} "),
+                Style::default().fg(colors.muted),
+            ))
+        }),
+    };
+    let look = BoxLook {
+        outline: Some(Outline::light(colors.muted)),
+        covers: true,
+    };
+    draw_titled(buf, area, (look, &titles), lines);
 }

@@ -1,0 +1,192 @@
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                  ┌ NEW CHANNEL ─────────────────────────────────────────────────┐                  
+                  │                                                              │                  
+                  │  › Slug                                                      │                  
+                  │      grid                                                    │                  
+                  │    Title                                                     │                  
+                  │      grid                                                    │                  
+                  │    Description                                               │                  
+                  │                                                              │                  
+                  │    Folder                                                    │                  
+                  │      ‹ Choose a folder ›                                     │                  
+                  │      Required: Left/Right picks a project                    │                  
+                  │    Repo                                                      │                  
+                  │      ‹ None ›                                                │                  
+                  │      The folder is used as it is                             │                  
+                  │    Repo URL                                                  │                  
+                  │                                                              │                  
+                  │    Agents run                                                │                  
+                  │      ‹ In the cloud ›                                        │                  
+                  │      Each new member runs on a cloud machine of its own      │                  
+                  │                                                              │                  
+                  │                                         Cancel     Create    │                  
+                  │                                                              │                  
+                  └──────────────────────────────────────────────────────────────┘                  
+                                                                                                    
+                                                                                                    
+                                                                                                    
+                                                                                                    
+--
+0 0..100 Reset Rgb(25, 25, 25) NONE Reset
+1 0..100 Reset Rgb(25, 25, 25) NONE Reset
+2 0..100 Reset Rgb(25, 25, 25) NONE Reset
+3 0..18 Reset Rgb(25, 25, 25) NONE Reset
+3 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+3 19..32 Rgb(242, 242, 242) Rgb(25, 25, 25) NONE Reset
+3 32..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+3 82..100 Reset Rgb(25, 25, 25) NONE Reset
+4 0..18 Reset Rgb(25, 25, 25) NONE Reset
+4 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+4 19..81 Reset Rgb(25, 25, 25) NONE Reset
+4 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+4 82..100 Reset Rgb(25, 25, 25) NONE Reset
+5 0..18 Reset Rgb(25, 25, 25) NONE Reset
+5 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+5 19..21 Reset Rgb(25, 25, 25) NONE Reset
+5 21..27 Rgb(1, 244, 203) Rgb(25, 25, 25) NONE Reset
+5 27..81 Reset Rgb(25, 25, 25) NONE Reset
+5 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+5 82..100 Reset Rgb(25, 25, 25) NONE Reset
+6 0..18 Reset Rgb(25, 25, 25) NONE Reset
+6 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+6 19..25 Reset Rgb(25, 25, 25) NONE Reset
+6 25..29 Rgb(179, 179, 179) Rgb(25, 25, 25) NONE Reset
+6 29..30 Rgb(25, 25, 25) Rgb(1, 244, 203) NONE Reset
+6 30..81 Reset Rgb(25, 25, 25) NONE Reset
+6 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+6 82..100 Reset Rgb(25, 25, 25) NONE Reset
+7 0..18 Reset Rgb(25, 25, 25) NONE Reset
+7 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+7 19..21 Reset Rgb(25, 25, 25) NONE Reset
+7 21..23 Rgb(1, 244, 203) Rgb(25, 25, 25) NONE Reset
+7 23..28 Rgb(179, 179, 179) Rgb(25, 25, 25) NONE Reset
+7 28..81 Reset Rgb(25, 25, 25) NONE Reset
+7 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+7 82..100 Reset Rgb(25, 25, 25) NONE Reset
+8 0..18 Reset Rgb(25, 25, 25) NONE Reset
+8 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+8 19..25 Reset Rgb(25, 25, 25) NONE Reset
+8 25..29 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+8 29..81 Reset Rgb(25, 25, 25) NONE Reset
+8 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+8 82..100 Reset Rgb(25, 25, 25) NONE Reset
+9 0..18 Reset Rgb(25, 25, 25) NONE Reset
+9 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+9 19..21 Reset Rgb(25, 25, 25) NONE Reset
+9 21..23 Rgb(1, 244, 203) Rgb(25, 25, 25) NONE Reset
+9 23..34 Rgb(179, 179, 179) Rgb(25, 25, 25) NONE Reset
+9 34..81 Reset Rgb(25, 25, 25) NONE Reset
+9 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+9 82..100 Reset Rgb(25, 25, 25) NONE Reset
+10 0..18 Reset Rgb(25, 25, 25) NONE Reset
+10 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+10 19..81 Reset Rgb(25, 25, 25) NONE Reset
+10 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+10 82..100 Reset Rgb(25, 25, 25) NONE Reset
+11 0..18 Reset Rgb(25, 25, 25) NONE Reset
+11 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+11 19..21 Reset Rgb(25, 25, 25) NONE Reset
+11 21..23 Rgb(1, 244, 203) Rgb(25, 25, 25) NONE Reset
+11 23..29 Rgb(179, 179, 179) Rgb(25, 25, 25) NONE Reset
+11 29..81 Reset Rgb(25, 25, 25) NONE Reset
+11 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+11 82..100 Reset Rgb(25, 25, 25) NONE Reset
+12 0..18 Reset Rgb(25, 25, 25) NONE Reset
+12 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+12 19..25 Reset Rgb(25, 25, 25) NONE Reset
+12 25..44 Rgb(179, 179, 179) Rgb(25, 25, 25) NONE Reset
+12 44..81 Reset Rgb(25, 25, 25) NONE Reset
+12 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+12 82..100 Reset Rgb(25, 25, 25) NONE Reset
+13 0..18 Reset Rgb(25, 25, 25) NONE Reset
+13 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+13 19..25 Reset Rgb(25, 25, 25) NONE Reset
+13 25..75 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+13 75..81 Reset Rgb(25, 25, 25) NONE Reset
+13 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+13 82..100 Reset Rgb(25, 25, 25) NONE Reset
+14 0..18 Reset Rgb(25, 25, 25) NONE Reset
+14 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+14 19..21 Reset Rgb(25, 25, 25) NONE Reset
+14 21..23 Rgb(1, 244, 203) Rgb(25, 25, 25) NONE Reset
+14 23..27 Rgb(179, 179, 179) Rgb(25, 25, 25) NONE Reset
+14 27..81 Reset Rgb(25, 25, 25) NONE Reset
+14 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+14 82..100 Reset Rgb(25, 25, 25) NONE Reset
+15 0..18 Reset Rgb(25, 25, 25) NONE Reset
+15 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+15 19..25 Reset Rgb(25, 25, 25) NONE Reset
+15 25..33 Rgb(179, 179, 179) Rgb(25, 25, 25) NONE Reset
+15 33..81 Reset Rgb(25, 25, 25) NONE Reset
+15 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+15 82..100 Reset Rgb(25, 25, 25) NONE Reset
+16 0..18 Reset Rgb(25, 25, 25) NONE Reset
+16 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+16 19..25 Reset Rgb(25, 25, 25) NONE Reset
+16 25..75 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+16 75..81 Reset Rgb(25, 25, 25) NONE Reset
+16 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+16 82..100 Reset Rgb(25, 25, 25) NONE Reset
+17 0..18 Reset Rgb(25, 25, 25) NONE Reset
+17 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+17 19..21 Reset Rgb(25, 25, 25) NONE Reset
+17 21..23 Rgb(1, 244, 203) Rgb(25, 25, 25) NONE Reset
+17 23..31 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+17 31..81 Reset Rgb(25, 25, 25) NONE Reset
+17 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+17 82..100 Reset Rgb(25, 25, 25) NONE Reset
+18 0..18 Reset Rgb(25, 25, 25) NONE Reset
+18 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+18 19..81 Reset Rgb(25, 25, 25) NONE Reset
+18 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+18 82..100 Reset Rgb(25, 25, 25) NONE Reset
+19 0..18 Reset Rgb(25, 25, 25) NONE Reset
+19 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+19 19..21 Reset Rgb(25, 25, 25) NONE Reset
+19 21..23 Rgb(1, 244, 203) Rgb(25, 25, 25) NONE Reset
+19 23..33 Rgb(179, 179, 179) Rgb(25, 25, 25) NONE Reset
+19 33..81 Reset Rgb(25, 25, 25) NONE Reset
+19 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+19 82..100 Reset Rgb(25, 25, 25) NONE Reset
+20 0..18 Reset Rgb(25, 25, 25) NONE Reset
+20 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+20 19..25 Reset Rgb(25, 25, 25) NONE Reset
+20 25..41 Rgb(179, 179, 179) Rgb(25, 25, 25) NONE Reset
+20 41..81 Reset Rgb(25, 25, 25) NONE Reset
+20 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+20 82..100 Reset Rgb(25, 25, 25) NONE Reset
+21 0..18 Reset Rgb(25, 25, 25) NONE Reset
+21 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+21 19..25 Reset Rgb(25, 25, 25) NONE Reset
+21 25..75 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+21 75..81 Reset Rgb(25, 25, 25) NONE Reset
+21 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+21 82..100 Reset Rgb(25, 25, 25) NONE Reset
+22 0..18 Reset Rgb(25, 25, 25) NONE Reset
+22 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+22 19..81 Reset Rgb(25, 25, 25) NONE Reset
+22 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+22 82..100 Reset Rgb(25, 25, 25) NONE Reset
+23 0..18 Reset Rgb(25, 25, 25) NONE Reset
+23 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+23 19..60 Reset Rgb(25, 25, 25) NONE Reset
+23 60..66 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+23 66..71 Reset Rgb(25, 25, 25) NONE Reset
+23 71..77 Rgb(1, 244, 203) Rgb(25, 25, 25) NONE Reset
+23 77..81 Reset Rgb(25, 25, 25) NONE Reset
+23 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+23 82..100 Reset Rgb(25, 25, 25) NONE Reset
+24 0..18 Reset Rgb(25, 25, 25) NONE Reset
+24 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+24 19..81 Reset Rgb(25, 25, 25) NONE Reset
+24 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+24 82..100 Reset Rgb(25, 25, 25) NONE Reset
+25 0..18 Reset Rgb(25, 25, 25) NONE Reset
+25 18..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+25 82..100 Reset Rgb(25, 25, 25) NONE Reset
+26 0..100 Reset Rgb(25, 25, 25) NONE Reset
+27 0..100 Reset Rgb(25, 25, 25) NONE Reset
+28 0..100 Reset Rgb(25, 25, 25) NONE Reset
+29 0..100 Reset Rgb(25, 25, 25) NONE Reset
