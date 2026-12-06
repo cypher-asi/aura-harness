@@ -102,6 +102,7 @@ impl AgentHub {
             machine_working: Mutex::default(),
             channels: parts.channels,
             workflows: crate::event_loop::workflows::Workflows::new(parts.workflows),
+            release_feed: parts.release_feed,
             channel_chat: crate::event_loop::channels::ChannelChat::default(),
             inbox: crate::event_loop::inbox::Inbox::default(),
             loop_work: crate::event_loop::pacing::LoopWork::paced(),
@@ -110,8 +111,7 @@ impl AgentHub {
             status: status::AgentStatus::default(),
             recovery: crate::event_loop::recover::Recovery::paced(),
             coordinated: crate::event_loop::coordinator_view::Coordinated::default(),
-            shown_chats: Mutex::default(),
-            shown_records: Mutex::default(),
+            shown: Shown::default(),
         }
     }
 

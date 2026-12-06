@@ -388,3 +388,60 @@ fn a_members_factory_stage_round_trips_and_an_old_row_reads_without_it() {
     assert!(!serde_json::to_string(&read).unwrap().contains("factory"));
     assert_eq!(FactoryStage::Shipping.label(), "shipping");
 }
+
+fn release_record() -> aura_core_types::release_feed::ReleaseRecord {
+    use aura_core_types::release_feed::{Classification, ReleaseKind, ReleaseRecord};
+    ReleaseRecord {
+        merge_commit: "abcd".to_string(),
+        landed_ms: 1,
+        repo: "repo".to_string(),
+        target: "main".to_string(),
+        kind: ReleaseKind::Fix,
+        title: "Scroll keeps its place".to_string(),
+        summary: "The chat no longer jumps.".to_string(),
+        area: "chat".to_string(),
+        pr: Some(3),
+        branch: None,
+        author: None,
+        entry: None,
+        classified: Classification::Llm {
+            model: "haiku".to_string(),
+            at_ms: 2,
+        },
+        reclassify: None,
+    }
+}
+
+#[test]
+fn release_feed_messages_round_trip_as_json() {
+    use crate::events::{ReleaseFeedRequest, ReleaseFeedUpdate};
+    use aura_core_types::release_feed::{ReleaseFeedPage, ReleaseFeedQuery, ReleaseKind};
+    let query = ReleaseFeedQuery::newest(Some(ReleaseKind::Fix));
+    let request = ReleaseFeedRequest::Page(query.clone());
+    let json = serde_json::to_string(&request).unwrap();
+    assert_eq!(
+        serde_json::from_str::<ReleaseFeedRequest>(&json).unwrap(),
+        request
+    );
+    let updates = [
+        ReleaseFeedUpdate::Page {
+            query: query.clone(),
+            page: ReleaseFeedPage {
+                records: vec![release_record()],
+                next: None,
+            },
+        },
+        ReleaseFeedUpdate::Changed(Box::new(release_record())),
+        ReleaseFeedUpdate::Failed {
+            query,
+            message: "store closed".to_string(),
+        },
+    ];
+    for update in updates {
+        let json = serde_json::to_string(&update).unwrap();
+        assert_eq!(
+            serde_json::from_str::<ReleaseFeedUpdate>(&json).unwrap(),
+            update
+        );
+    }
+}

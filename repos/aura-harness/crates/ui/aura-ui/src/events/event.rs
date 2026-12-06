@@ -458,7 +458,6 @@ pub enum UiEvent {
         /// The entry it changes
         id: Option<String>,
     },
-
     /// User edited a channel: slug, title, description and project
     UpdateChannel {
         /// Channel id
@@ -493,7 +492,8 @@ pub enum UiEvent {
     ReviewPlan(crate::events::PlanReviewAnswer),
     /// Something about workflows; see [`crate::events::WorkflowRequest`]
     WorkflowRequest(crate::events::WorkflowRequest),
-
+    /// The release feed; see [`crate::events::ReleaseFeedRequest`]
+    ReleaseFeed(crate::events::ReleaseFeedRequest),
     /// A working agent's status line is longer than its row. Ask the title
     /// model for a shorter one for this step.
     CondenseNow(crate::events::CondenseRequest),

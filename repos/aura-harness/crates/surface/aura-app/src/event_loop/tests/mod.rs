@@ -87,6 +87,7 @@ mod provider_factory;
 mod queue_edits;
 mod recovery;
 mod refused_turns;
+mod release_feed;
 mod renewed_sign_in;
 mod restart;
 mod rewinding;

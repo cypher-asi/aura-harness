@@ -55,6 +55,7 @@ pub(crate) mod programmed;
 mod queue;
 pub(crate) mod record_ui;
 pub(crate) mod recover;
+pub(crate) mod release_feed;
 pub(crate) mod repo;
 mod rewind;
 mod run;

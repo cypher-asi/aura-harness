@@ -480,7 +480,6 @@ pub enum UiCommand {
     SetChannels(Vec<ChannelSummary>),
     /// The session finished what it does at startup in the background
     StartupDone,
-
     /// Something for one channel's tabs; see [`crate::events::ChannelCommand`]
     Channel(crate::events::ChannelCommand),
     /// Every integration, in the Integrations panel's order
@@ -496,4 +495,6 @@ pub enum UiCommand {
     },
     /// Something about workflows; see [`crate::events::WorkflowUpdate`]
     WorkflowUpdate(crate::events::WorkflowUpdate),
+    /// The release feed; see [`crate::events::ReleaseFeedUpdate`]
+    ReleaseFeed(crate::events::ReleaseFeedUpdate),
 }
