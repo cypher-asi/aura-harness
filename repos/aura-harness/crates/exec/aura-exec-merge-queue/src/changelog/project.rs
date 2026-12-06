@@ -4,7 +4,7 @@
 //! with its own changelog and fragment folder: the harness in
 //! `repos/aura-harness`, the gateway in `repos/aura-gateway`, the
 //! Postgres data layer in `repos/aura-db`, the UI component framework
-//! in `repos/zui` and the billing service in `repos/aura-billing`, each with a `changelog.d/` and a `CHANGELOG.md` of its
+//! in `repos/zui` and the billing service in `repos/z-billing`, each with a `changelog.d/` and a `CHANGELOG.md` of its
 //! own. A file outside `repos/` (the company docs,
 //! `.github/`, `.aura/`) counts as the harness's. A change files its
 //! entry with the project whose files it changes, and a change to both
@@ -62,13 +62,12 @@ impl Project {
         root: "repos/zui",
     };
 
-    /// The billing service (imported from z-billing), in
-    /// `repos/aura-billing`.
+    /// The billing service, in `repos/z-billing`.
     pub const BILLING: Self = Self {
-        name: "aura-billing",
-        fragment_dir: "repos/aura-billing/changelog.d",
-        changelog: "repos/aura-billing/CHANGELOG.md",
-        root: "repos/aura-billing",
+        name: "z-billing",
+        fragment_dir: "repos/z-billing/changelog.d",
+        changelog: "repos/z-billing/CHANGELOG.md",
+        root: "repos/z-billing",
     };
 
     /// The project called `name`, as `aura changelog --project` takes it.
@@ -140,10 +139,10 @@ mod tests {
             ("repos/zui/crates/zui/src/lib.rs", Project::ZUI),
             ("repos/zuix/a.rs", Project::HARNESS),
             (
-                "repos/aura-billing/crates/z-billing-core/src/lib.rs",
+                "repos/z-billing/crates/z-billing-core/src/lib.rs",
                 Project::BILLING,
             ),
-            ("repos/aura-billingx/a.rs", Project::HARNESS),
+            ("repos/z-billingx/a.rs", Project::HARNESS),
         ] {
             assert_eq!(Project::of_path(path), project, "{path}");
         }
@@ -170,8 +169,8 @@ mod tests {
         assert_eq!(Project::named("zui"), Some(Project::ZUI));
         assert!(Project::ZUI.is_fragment_path("repos/zui/changelog.d/x.md"));
         assert!(!harness.is_fragment_path("repos/zui/changelog.d/x.md"));
-        assert_eq!(Project::named("aura-billing"), Some(Project::BILLING));
-        assert!(Project::BILLING.is_fragment_path("repos/aura-billing/changelog.d/x.md"));
-        assert!(!harness.is_fragment_path("repos/aura-billing/changelog.d/x.md"));
+        assert_eq!(Project::named("z-billing"), Some(Project::BILLING));
+        assert!(Project::BILLING.is_fragment_path("repos/z-billing/changelog.d/x.md"));
+        assert!(!harness.is_fragment_path("repos/z-billing/changelog.d/x.md"));
     }
 }

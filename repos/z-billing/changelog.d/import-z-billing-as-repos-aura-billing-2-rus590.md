@@ -1,10 +1,10 @@
-### aura-billing: z-billing joins the monorepo
+### z-billing joins the monorepo
 
 ##### Added
 
 - z-billing, the credit billing service (accounts, plans and
   subscriptions through Stripe, credits, usage pricing and Lago), now
-  lives in `repos/aura-billing/` with its full history. Its crate and
+  lives in `repos/z-billing/` with its full history. Its crate and
   binary names (`z-billing-*`, `z-billing-service`) are unchanged.
 
 ##### Changed

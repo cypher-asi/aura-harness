@@ -1,10 +1,10 @@
 # Kept in `.github/ci-workflows/` and installed into `.github/workflows/`
 # by `scripts/install-ci-workflows.sh` (docs/monorepo.md, section 10.10):
 # edit it there and run the script again.
-name: aura-billing
+name: z-billing
 
-# aura-billing, the billing service imported from z-billing, a Cargo
-# workspace of its own in `repos/aura-billing` (docs/monorepo.md, section
+# z-billing, the billing service (imported from its own repo), a Cargo
+# workspace of its own in `repos/z-billing` (docs/monorepo.md, section
 # 10.7b). Runs only when it changes. Everything runs with
 # `--all-features`: its HTTP tests sign in through the `test-auth`
 # feature. The tests that need Stripe keys or a running service are
@@ -13,16 +13,16 @@ on:
   push:
     branches: [main]
     paths:
-      - 'repos/aura-billing/**'
+      - 'repos/z-billing/**'
       - 'rust-toolchain.toml'
-      - '.github/workflows/aura-billing.yml'
+      - '.github/workflows/z-billing.yml'
       - '!repos/*/changelog.d/**'
   pull_request:
     branches: [main]
     paths:
-      - 'repos/aura-billing/**'
+      - 'repos/z-billing/**'
       - 'rust-toolchain.toml'
-      - '.github/workflows/aura-billing.yml'
+      - '.github/workflows/z-billing.yml'
       - '!repos/*/changelog.d/**'
 
 env:
@@ -33,7 +33,7 @@ permissions:
 
 defaults:
   run:
-    working-directory: repos/aura-billing
+    working-directory: repos/z-billing
 
 jobs:
   check:
@@ -53,7 +53,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: repos/aura-billing
+          workspaces: repos/z-billing
 
       - name: cargo fmt --check
         run: cargo fmt --all -- --check

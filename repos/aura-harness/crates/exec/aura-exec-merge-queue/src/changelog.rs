@@ -22,7 +22,7 @@
 //! changelog ([`Project`]), each in its own folder under `repos/`:
 //! `repos/aura-harness/changelog.d/` and `CHANGELOG.md`, and the same in
 //! `repos/aura-gateway/`, `repos/aura-db/`, `repos/zui/` and
-//! `repos/aura-billing/`. Everything
+//! `repos/z-billing/`. Everything
 //! below works on one project's pair;
 //! callers run it once per project.
 //!

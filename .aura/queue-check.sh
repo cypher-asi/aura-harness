@@ -7,7 +7,7 @@
 # The repo holds one Cargo workspace per project under `repos/`
 # (docs/monorepo.md): the harness in `repos/aura-harness`, the gateway in
 # `repos/aura-gateway`, aura-db in `repos/aura-db`, zui in `repos/zui`,
-# aura-billing in `repos/aura-billing`. The queue checks an
+# z-billing in `repos/z-billing`. The queue checks an
 # entry on its trial merge, made with `--no-ff`, so `HEAD^1` is the target
 # and `HEAD^1..HEAD` is what the entry brings:
 #
@@ -39,7 +39,7 @@
 # docs or plans checks nothing in the harness.
 #
 # An entry that changes a changelog fragment (`changelog.d/`) or
-# `CHANGELOG.md` of the harness, of aura-db, of zui or of aura-billing
+# `CHANGELOG.md` of the harness, of aura-db, of zui or of z-billing
 # runs the fragment check, the
 # root package's `changelog_fragments` tests (`aura changelog --check` in
 # a test, which reads every project's changelog), unless the crates
@@ -105,11 +105,11 @@
 # check for the crates that depend on zui, directly or not. zui's
 # `changelog.d/` and `CHANGELOG.md` run the fragment check alone.
 #
-# `repos/aura-billing/`, the billing service (imported from z-billing,
+# `repos/z-billing/`, the billing service (imported,
 # docs/monorepo.md section 10.7b), is a project of its own too, which no
 # other project builds with: a change there runs `cargo fmt --check` and
 # its own build or test with `--all-features` (its HTTP tests need the
-# `test-auth` feature), skipped while `repos/aura-billing/Cargo.toml`
+# `test-auth` feature), skipped while `repos/z-billing/Cargo.toml`
 # doesn't exist. Its `changelog.d/` and `CHANGELOG.md` run the fragment
 # check alone.
 #
@@ -140,7 +140,7 @@ HARNESS_DIR=repos/aura-harness
 GATEWAY_DIR=repos/aura-gateway
 DB_DIR=repos/aura-db
 ZUI_DIR=repos/zui
-BILLING_DIR=repos/aura-billing
+BILLING_DIR=repos/z-billing
 # Files at the top every project builds or is checked with.
 TOP_EVERY='^(\.aura/merge-queue\.toml|\.aura/queue-check\.sh|\.aura/queue-postgres\.sh|rust-toolchain(\.toml)?)$'
 # Files at the top no project builds or tests with.
@@ -162,7 +162,7 @@ FRAGMENT_FILES='^(changelog\.d/|CHANGELOG\.md$)'
 DB_FRAGMENT_FILES="^${DB_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
 # zui's, likewise.
 ZUI_FRAGMENT_FILES="^${ZUI_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
-# aura-billing's, likewise.
+# z-billing's, likewise.
 BILLING_FRAGMENT_FILES="^${BILLING_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
 # Files that change how rustfmt formats the harness: a change to one makes
 # every misformatted harness file the change's own.
@@ -686,7 +686,7 @@ if files=$(changed_files); then
     zui_code=$(grep "^${ZUI_DIR}/" <<<"$files" | grep -vE "$ZUI_FRAGMENT_FILES" || true)
     [[ -n "$zui_code" ]] && zui=true
     grep -qE "$ZUI_FRAGMENT_FILES" <<<"$files" && fragments=true
-    # aura-billing's, likewise.
+    # z-billing's, likewise.
     billing_code=$(grep "^${BILLING_DIR}/" <<<"$files" | grep -vE "$BILLING_FRAGMENT_FILES" || true)
     [[ -n "$billing_code" ]] && billing=true
     grep -qE "$BILLING_FRAGMENT_FILES" <<<"$files" && fragments=true
@@ -818,7 +818,7 @@ fi
 if $billing; then
     if [[ -f "$BILLING_DIR/Cargo.toml" ]]; then
         if [[ "${AURA_QUEUE_FMT:-1}" != 0 && -z "${AURA_QUEUE_TESTS:-}" ]]; then
-            echo "queue-check: aura-billing: cargo fmt --all --manifest-path $BILLING_DIR/Cargo.toml -- --check"
+            echo "queue-check: z-billing: cargo fmt --all --manifest-path $BILLING_DIR/Cargo.toml -- --check"
             cargo fmt --all --manifest-path "$BILLING_DIR/Cargo.toml" -- --check
         fi
         all=()
@@ -827,13 +827,13 @@ if $billing; then
         # `--all-features`: its HTTP tests sign in through the `test-auth`
         # feature's bypass (docs/monorepo.md, 10.7b).
         all+=(--all-features)
-        echo "queue-check: aura-billing: cargo $check ${all[*]} --manifest-path $BILLING_DIR/Cargo.toml --workspace"
+        echo "queue-check: z-billing: cargo $check ${all[*]} --manifest-path $BILLING_DIR/Cargo.toml --workspace"
         if [[ "$check" == build ]]; then
             cargo_build cargo build "${all[@]}" --manifest-path "$BILLING_DIR/Cargo.toml" --workspace
         else
             cargo test "${all[@]}" --manifest-path "$BILLING_DIR/Cargo.toml" --workspace
         fi
     else
-        echo "queue-check: aura-billing: no ${BILLING_DIR}/Cargo.toml yet; skipped"
+        echo "queue-check: z-billing: no ${BILLING_DIR}/Cargo.toml yet; skipped"
     fi
 fi
