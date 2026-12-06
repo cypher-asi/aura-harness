@@ -5,6 +5,7 @@
 
 mod activity;
 mod agent_row;
+pub mod billing;
 mod boot;
 mod button;
 mod code_block;

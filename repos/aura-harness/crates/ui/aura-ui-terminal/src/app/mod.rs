@@ -90,7 +90,7 @@ mod pointer_look;
 mod policies;
 mod power;
 mod processes;
-mod profile;
+pub(crate) mod profile;
 mod project_drag;
 mod project_list;
 mod prose;

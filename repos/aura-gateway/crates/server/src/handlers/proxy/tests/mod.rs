@@ -138,7 +138,7 @@ async fn start_recording_billing(
     (url, recorded_requests, handle)
 }
 
-fn test_jwt(secret: &str, user_id: &str) -> String {
+pub(crate) fn test_jwt(secret: &str, user_id: &str) -> String {
     let mut header = Header::new(Algorithm::HS256);
     header.kid = Some(SELF_SIGNED_KID.to_string());
     encode(
@@ -151,7 +151,7 @@ fn test_jwt(secret: &str, user_id: &str) -> String {
     .expect("test jwt")
 }
 
-fn test_state(
+pub(crate) fn test_state(
     cookie_secret: &str,
     billing_url: String,
     anthropic_api_key: String,

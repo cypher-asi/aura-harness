@@ -43,9 +43,12 @@ impl App {
             self.switch_shell_app(app);
             return true;
         }
-        let Some(screen) = self.shell_screen() else {
+        let Some(&screen) = self.shell_screen() else {
             return false;
         };
+        if self.is_billing_page() && self.billing_key(key, screen.focus) {
+            return true;
+        }
         match screen.focus {
             ScreenFocus::List => self.shell_list_key(key),
             ScreenFocus::Page => self.shell_page_key(key),

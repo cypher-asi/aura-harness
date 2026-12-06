@@ -266,4 +266,4 @@ fn resolve_provider_api_key(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

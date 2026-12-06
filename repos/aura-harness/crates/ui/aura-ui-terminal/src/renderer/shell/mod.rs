@@ -22,8 +22,10 @@
 //! each page heading a `ListHeading`, built into a [`ListView`] and drawn
 //! through the panel [`Body`] at the list pitch ([`App::list_rows`]), so
 //! their rows are as tall, as padded and as lit as every other list's.
-//! The page's rows are built in [`page`].
+//! The page's rows are built in [`page`]. Profile's Billing page is a
+//! zui component instead, drawn by [`billing`].
 
+mod billing;
 pub(super) mod dock;
 mod page;
 
@@ -184,6 +186,10 @@ fn render_page_panel(
     let Some(panel) = titled_panel(frame, (Pane::Chat, area), title, app, theme) else {
         return (area, Vec::new());
     };
+    if app.is_billing_page() {
+        billing::draw(frame, panel.1, app, theme);
+        return (panel.1, Vec::new());
+    }
     let rows = app.shell_page_rows();
     let picked = (screen.focus == ScreenFocus::Page).then_some(screen.row);
     let hovered = match app.shell_hover() {

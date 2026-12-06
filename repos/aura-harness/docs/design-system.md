@@ -666,6 +666,47 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   it. The wheel scrolls rows. While a merge under test is on screen the
   tab is drawn again every 2 s (`TESTING_REDRAW`) so its percent moves.
 
+- **`Billing`** (`components/billing/`): Profile › Billing
+  (`docs/billing.md`). A zui component laid out as a zui-kit folder
+  (`mod.rs` props, `view.rs` its nodes, `style.rs` its `billing-*` rules
+  over zui tokens only), drawn in the terminal's cells by the cell
+  painter and so in the window too (`renderer/shell/billing.rs`).
+
+  ```text
+   CREDITS
+   Balance            1,234,567 credits  $12,345.67
+   Used this period   250 credits        $2.50 since Jun 15, 2025
+
+   PLAN
+   Pro                active
+   Period             Jun 15, 2025 – Jul 15, 2025
+
+   HISTORY 2
+   Jun 20, 2025 usage       claude-sonnet-5-5           −250  1,234,567
+
+   PAYMENTS
+   Jun 15, 2025     $20.00 paid        Pro plan
+  ```
+
+  Four sections, each under zui-kit's `ListHeading` (History with its
+  count), a blank row (`SIZE_ROW`) between them and every row inset
+  `SPACE_S` each side with a column between its cells. A fact is its
+  label in `COLOR_TEXT_MUTED`, `LABEL_COLUMNS` (18) wide so the values
+  line up, its value in its tone and an optional detail muted. History
+  rows are date (`COLOR_TEXT_FAINT`), kind, description, the signed
+  amount right-aligned (credits in take `COLOR_SUCCESS`) and the
+  balance after, muted; payment rows the date, the amount, the status in
+  its tone and what it paid for. Tones are `plain`, `muted`, `success`
+  (active, paid), `warning` (cancelled, not paid) and `error` (past due,
+  an empty balance, a failed read). The host cuts and pads nothing: the
+  view pads each column and cuts with `…`, so no row runs past the
+  page. Loading, signed out and failed are one muted line each (failed
+  in `COLOR_ERROR`, then `Press r to try again.`); empty history and
+  payments say so in their sections, and a free account's plan reads
+  `No subscription: free plan, N credits each month.` Under the plan's
+  facts is an empty row keyed `billing/plan/actions` (`actions_key`),
+  kept for the subscribe and cancel buttons.
+
 ## Decisions
 - A channel's agents at work are counted at the right end of its
   CHANNELS row, ` N ` as a row's time is, only while N is above 0. A

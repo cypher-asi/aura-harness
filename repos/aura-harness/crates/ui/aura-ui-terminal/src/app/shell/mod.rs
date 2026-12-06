@@ -133,6 +133,8 @@ pub(crate) struct ShellState {
     pub(crate) app: ShellApp,
     pub(crate) profile: Screen,
     pub(crate) settings: Screen,
+    /// Profile › Billing's read and scroll
+    pub(crate) billing: crate::app::profile::billing::BillingPage,
     pub(crate) areas: ShellAreas,
     pub(crate) hover: Option<ShellHover>,
 }
@@ -160,6 +162,7 @@ impl App {
         self.shell.hover = None;
         self.shell.areas.list.clear();
         self.shell.areas.page.clear();
+        self.show_billing();
         self.request_redraw();
     }
 

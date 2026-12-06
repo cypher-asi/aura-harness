@@ -283,6 +283,7 @@ aura-gateway communicates with three backend services. The pre-check call is syn
 |-----------|--------|----------|--------|
 | Credit pre-check | POST | `/v1/usage/check` | Synchronous (blocks request if insufficient) |
 | Debit actual cost | POST | `/v1/usage` | Background (fire-and-forget) |
+| A user's own billing | GET | `/v1/accounts/me`, `/v1/subscriptions/me`, `/v1/credits/transactions`, `/v1/payments` | Synchronous, with the caller's JWT (see [Billing](#billing)) |
 
 ### aura-network
 
@@ -295,6 +296,31 @@ aura-gateway communicates with three backend services. The pre-check call is syn
 | Operation | Method | Endpoint | Timing |
 |-----------|--------|----------|--------|
 | Store conversation events | POST | `/internal/events` | Background (fire-and-forget) |
+
+---
+
+## Billing
+
+A signed-in user's own billing, read from z-billing. The Aura Profile
+app's Billing section reads it here (`repos/aura-harness/docs/billing.md`).
+
+Each route requires a valid JWT (`Authorization: Bearer <token>`, `401`
+without one). The gateway then forwards **the caller's own token** to
+the matching z-billing user endpoint and passes z-billing's status and
+JSON body back unchanged, so z-billing decides what the user may read
+and the gateway's service key is never used. z-billing gets 10 s to
+answer; unreachable or slower is `503 BILLING_UNAVAILABLE`.
+
+| Route | z-billing endpoint | Answer |
+|-------|--------------------|--------|
+| `GET /v1/billing/account` | `GET /v1/accounts/me` | Balance and lifetime purchased, granted and used credits, plan, auto-refill. Creates the billing account on first read. |
+| `GET /v1/billing/subscription` | `GET /v1/subscriptions/me` | Plan, `is_subscribed`, `status`, monthly credits and price, current period start and end. |
+| `GET /v1/billing/transactions?limit&offset` | `GET /v1/credits/transactions` | Credit history, newest first, with `has_more`. |
+| `GET /v1/billing/payments?limit` | `GET /v1/payments` | Stripe payments, with `has_more`. `503` when Stripe is not configured, `404` when the user has no Stripe customer. |
+
+Only `limit` (at most 100) and `offset` (at most 100,000; transactions
+only) are forwarded, as numbers; a value that is not a number is `400`,
+and any other query parameter is dropped.
 
 ---
 
