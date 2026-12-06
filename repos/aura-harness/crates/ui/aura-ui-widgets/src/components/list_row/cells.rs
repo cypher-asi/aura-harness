@@ -65,6 +65,21 @@ pub fn is_content(style: Style) -> bool {
     style.underline_color == Some(CONTENT_MARK)
 }
 
+/// `style` tagged as content-face text: the frame hands its cells on as a
+/// content run (`zui_look::regions`).
+#[must_use]
+pub const fn content_face(style: Style) -> Style {
+    style.underline_color(CONTENT_MARK)
+}
+
+/// `style` tagged as a one-column icon glyph to be centred across the
+/// icon column: the frame hands its cell on as a centred-icon run
+/// (`zui_look::regions`).
+#[must_use]
+pub const fn centred_icon(style: Style) -> Style {
+    style.underline_color(ICON_MARK)
+}
+
 /// Whether `style` marks a row's one-column icon glyph to be centred
 /// across the icon column ([`StatusIcon::hosted`](super::StatusIcon::hosted)).
 #[must_use]
