@@ -5,7 +5,7 @@ use super::{editor, Effect, Shell};
 use crate::canvas::workflow::WorkflowCanvas;
 use crate::canvas::{self, Canvas, TabCanvas};
 use crate::chrome;
-use crate::geom::{Point, Size};
+use crate::geom::Size;
 use crate::grid::Palette;
 use crate::paint::{self, View};
 use crate::router;
@@ -130,12 +130,7 @@ impl Shell {
             slide: self.glide.slide(&front.tui),
             slides: front.tui.text_slides(),
             canvas: canvas_of(front, (&self.tui_theme, self.palette)),
-            workflow: workflow_of(
-                front,
-                (&self.tui_theme, self.palette),
-                self.pointer.on_grid,
-                &self.metrics,
-            ),
+            workflow: workflow_of(front, (&self.tui_theme, self.palette)),
             context: self.context.as_ref(),
             fold: self.pointer.turning.list(now),
             chat: chat_of(
@@ -280,20 +275,15 @@ impl Shell {
 }
 
 /// The open workflow's canvas, when `tab` shows it and the window draws
-/// it; a node being dragged follows the pointer, at `on_grid`.
+/// it.
 pub(super) fn workflow_of<'a>(
     tab: &'a Tab,
     (theme, palette): (&aura_ui_terminal::Theme, Palette),
-    on_grid: Option<Point>,
-    metrics: &crate::grid::Metrics,
 ) -> Option<WorkflowCanvas<'a>> {
-    let bar = tab_bar::height(metrics);
     let hosted = tab.tui.hosted_workflow()?;
     Some(WorkflowCanvas {
         hosted,
         colors: canvas::Colors::new(theme, palette),
-        // In window pixels, as the canvas is drawn.
-        pointer: on_grid.map(|at| Point::new(at.x, at.y + bar)),
     })
 }
 

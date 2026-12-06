@@ -186,3 +186,60 @@ fn a_short_window_keeps_the_label_and_the_header_apart() {
         assert_clear(&mut stage, &format!("{width}x{height}"));
     }
 }
+
+/// Fold the list under the chat whose header reads `label` with its
+/// toggle, and let the fold settle.
+fn fold(stage: &mut Stage, label: &str) {
+    let toggle = header_button(stage, label, 0);
+    click_at(stage, toggle);
+    stage.pass(Duration::from_secs(2));
+    stage.draw();
+}
+
+/// The room the docked list's header leaves above its row, down from
+/// the chat's stroke, and below it, up to its own bottom stroke, in
+/// pixels: each stroke sits in the middle of its border row.
+fn header_gaps(stage: &Stage) -> (f32, f32) {
+    let band = docked(stage);
+    let grid = (stage.shell.cells.as_slice(), usize::from(stage.shell.cols));
+    let cell = stage.shell.metrics.cell.height;
+    let (top, bottom) = crate::paint::band_row_span(&band, stage.shell.metrics, grid, 0);
+    let rows = f32::from(band.rows.end - band.rows.start);
+    let below = &stage.shell.shown_row(band.rows.end);
+    let stroke = below.get(usize::from(band.columns.start));
+    assert!(
+        stroke.is_some_and(|cell| matches!(cell.symbol(), "├" | "└")),
+        "the header's own bottom border under its band"
+    );
+    (top + cell / 2.0, rows * cell + cell / 2.0 - bottom)
+}
+
+#[test]
+fn a_folded_list_under_the_chat_has_as_much_room_under_its_header_as_over() {
+    let mut drawer = with_notes(true);
+    fold(&mut drawer, "TO-DO");
+    assert!(cell_of(&drawer, "Item 0").is_none(), "the drawer folded");
+    let mut queue = with_queue();
+    fold(&mut queue, "QUEUE");
+    assert!(cell_of(&queue, "m1").is_none(), "the queue folded");
+    for (case, stage) in [("the drawer", &drawer), ("the queue", &queue)] {
+        let band = docked(stage);
+        assert_eq!(band.rows.len(), 1, "{case}: its header alone");
+        let (above, below) = header_gaps(stage);
+        assert!(above > 0.0, "{case}: on the chat's stroke: {above}");
+        assert!(
+            (above - below).abs() <= 0.5,
+            "{case}: {above} px over the header, {below} px under it"
+        );
+    }
+}
+
+#[test]
+fn an_open_drawer_under_the_chat_still_reaches_its_bottom_stroke() {
+    let stage = with_notes(true);
+    let band = docked(&stage);
+    assert!(band.clears_top && !band.clears_foot, "{band:?}");
+    let (_, shown, tops) = placed(&stage);
+    assert!(shown > 1, "the drawer open");
+    assert!(tops[0].abs() < 0.01, "its header under the chat's line");
+}

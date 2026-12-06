@@ -103,6 +103,25 @@ fn at_the_desktop_pitch_the_drawers_rows_still_take_their_clicks() {
         .find(|band| band.rows.start == header && band.columns.contains(&x))
         .expect("the folded drawer's band");
     assert_eq!((band.shown, band.heads.as_slice()), (1, [0].as_slice()));
+    // Right under the chat, folded to its header, it clears both lines
+    // around it, so the header sits midway between them.
+    assert_eq!(band.rows.len(), 1);
+    assert!(band.clears_top && band.clears_foot, "{band:?}");
+}
+
+#[test]
+fn at_the_desktop_pitch_the_open_drawer_clears_only_the_chats_line() {
+    let mut app = App::new();
+    app.process_command(three_todos());
+    app.set_list_pitch(DESKTOP);
+    let rows = texts(&drawn(&mut app));
+    let (header, x, _) = inner_row(&rows, "TO-DO");
+    let band = app
+        .list_bands()
+        .iter()
+        .find(|band| band.rows.start == header && band.columns.contains(&x))
+        .expect("the open drawer's band");
+    assert!(band.clears_top && !band.clears_foot, "{band:?}");
 }
 
 #[test]

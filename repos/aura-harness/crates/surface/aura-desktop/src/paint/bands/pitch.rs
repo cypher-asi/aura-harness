@@ -9,10 +9,12 @@
 //! does on the line over the drawers: then the band stops at the border
 //! row's edge, so its first row keeps a clear gap under the text. The
 //! list right under the chat stops there always, label or not
-//! ([`ListBand::clears_top`]), so the label never moves it. A band that
-//! keeps its pitch ([`ListBand::keeps_pitch`]) shares the span as though
-//! its rows were all items' lines, so its headings below a leading one
-//! run past its foot rather than move the rows above them.
+//! ([`ListBand::clears_top`]), so the label never moves it; folded to its
+//! header it stops over its bottom border's row too
+//! ([`ListBand::clears_foot`]), its header midway between the strokes.
+//! A band that keeps its pitch ([`ListBand::keeps_pitch`]) shares the
+//! span as though its rows were all items' lines, so its headings below
+//! a leading one run past its foot rather than move the rows above them.
 
 use crate::grid::Metrics;
 use aura_ui_terminal::ListBand;
@@ -274,7 +276,10 @@ fn scaled_heads(band: &ListBand) -> &[u16] {
 /// first row against the text, so the band stops at that row's edge. A
 /// band that clears its top ([`ListBand::clears_top`], the list right
 /// under the chat) stops there with or without the text, so the label
-/// coming or going never moves it.
+/// coming or going never moves it. A band that clears its foot
+/// ([`ListBand::clears_foot`], a drawer under the chat folded to its
+/// header) stops over the border under it the same way, so its row sits
+/// midway between the two strokes.
 fn inset(band: &ListBand, cells: &[Cell], cols: usize, grid: f32) -> (f32, f32) {
     let half = grid / 2.0;
     let rise = (!band.clears_top
@@ -282,7 +287,7 @@ fn inset(band: &ListBand, cells: &[Cell], cols: usize, grid: f32) -> (f32, f32) 
         && is_rule(band, cells, cols, band.rows.start - 1))
     .then_some(half);
     let foot = band.rows.end.saturating_add(u16::from(band.pinned));
-    let drop = is_rule(band, cells, cols, foot).then_some(half);
+    let drop = (!band.clears_foot && is_rule(band, cells, cols, foot)).then_some(half);
     (rise.unwrap_or(0.0), drop.unwrap_or(0.0))
 }
 
