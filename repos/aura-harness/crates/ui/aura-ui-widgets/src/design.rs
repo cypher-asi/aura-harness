@@ -86,6 +86,15 @@ pub fn terminal_text(theme: &Theme, rest: Style) -> Style {
         .underline_color(TERMINAL_MARK)
 }
 
+/// Inline code in prose (`` `gh auth login` ``): [`terminal_text`] on the
+/// code box's gray, `surface`, so it reads as code against the line. The
+/// identifiers around it keep no shade. This brings back the shade the
+/// Dec 4 change took away, at the user's request.
+#[must_use]
+pub fn inline_code(theme: &Theme, rest: Style) -> Style {
+    terminal_text(theme, rest).bg(theme.colors.surface)
+}
+
 /// A header's count or fact at its far right (`3`, `128 LINES`,
 /// `AGENT/ASK`): secondary terminal text ([`terminal_text`]) over
 /// `rest`, so its fill stays. Every header that ends in one takes it
@@ -100,15 +109,6 @@ pub fn header_fact(theme: &Theme, rest: Style) -> Style {
 #[must_use]
 pub const fn header_fact_color(theme: &Theme) -> Color {
     theme.colors.secondary
-}
-
-/// Inline code in prose (`` `gh auth login` ``): [`terminal_text`] on the
-/// code box's gray, `surface`, so it reads as code against the line. The
-/// identifiers around it keep no shade. This brings back the shade the
-/// Dec 4 change took away, at the user's request.
-#[must_use]
-pub fn inline_code(theme: &Theme, rest: Style) -> Style {
-    terminal_text(theme, rest).bg(theme.colors.surface)
 }
 
 /// Whether `style` is [`terminal_text`]: set in the terminal face inside
@@ -198,17 +198,6 @@ mod tests {
     }
 
     #[test]
-    fn a_header_fact_is_secondary_terminal_text_on_the_header_fill() {
-        let theme = Theme::default();
-        let fill = Style::default().bg(theme.colors.surface_hover);
-        let style = header_fact(&theme, fill);
-        assert!(is_terminal_text(style));
-        assert_eq!(style.fg, Some(theme.colors.secondary));
-        assert_eq!(style.fg, Some(header_fact_color(&theme)));
-        assert_eq!(style.bg, Some(theme.colors.surface_hover), "keeps the fill");
-    }
-
-    #[test]
     fn inline_code_is_terminal_text_on_the_code_boxs_gray() {
         let theme = Theme::default();
         let rest = Style::default().add_modifier(Modifier::ITALIC);
@@ -217,6 +206,17 @@ mod tests {
         assert_eq!(style.fg, Some(theme.colors.secondary));
         assert_eq!(style.bg, Some(theme.colors.surface));
         assert!(style.add_modifier.contains(Modifier::ITALIC));
+    }
+
+    #[test]
+    fn a_header_fact_is_secondary_terminal_text_on_the_header_fill() {
+        let theme = Theme::default();
+        let fill = Style::default().bg(theme.colors.surface_hover);
+        let style = header_fact(&theme, fill);
+        assert!(is_terminal_text(style));
+        assert_eq!(style.fg, Some(theme.colors.secondary));
+        assert_eq!(style.fg, Some(header_fact_color(&theme)));
+        assert_eq!(style.bg, Some(theme.colors.surface_hover), "keeps the fill");
     }
 
     #[test]
