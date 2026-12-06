@@ -12,7 +12,7 @@
 //! Every other file that paints must be on the [`allowlist`], each entry
 //! tagged with the migration batch that moves it onto zui; and every
 //! file on it must still paint, so the list only shrinks. Batch 11
-//! empties it.
+//! emptied it, and it stays empty.
 
 mod allowlist;
 mod scan;

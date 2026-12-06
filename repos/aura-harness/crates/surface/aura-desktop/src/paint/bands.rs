@@ -43,6 +43,7 @@ use crate::grid::Metrics;
 use crate::scene::{Layers, RowCache};
 use crate::shapes::Side;
 use crate::zui_paint::solid;
+use aura_ui_terminal::CellRun;
 use aura_ui_terminal::ListBand;
 use ratatui::buffer::Cell;
 use ratatui::layout::Position;
@@ -126,24 +127,31 @@ fn as_drawn(cells: &[Cell], band: &ListBand, y: u16) -> Vec<Cell> {
     row
 }
 
+/// A piece's cells, its content-face columns and its centred icons and
+/// held shimmers.
+type Source<'r> = (Cow<'r, [Cell]>, Cow<'r, [Range<usize>]>, &'r [CellRun]);
+
+/// A list's own row: [`Source`], owned.
+type Viewed = (Vec<Cell>, Vec<Range<usize>>, Vec<CellRun>);
+
 /// The cells the piece `columns` of `row`, inside `band`, is painted
-/// from, and the row's content-face columns: the list's own row where the
+/// from, and the row's content-face columns and marks: the list's own row where the
 /// desktop draws the list from its view, else the grid's, with the band's
 /// copy of what the panels drew where something was drawn over it.
-fn source<'r>(
-    row: &'r Painted<'_>,
-    band: &ListBand,
-    columns: &Range<usize>,
-) -> (Cow<'r, [Cell]>, Cow<'r, [Range<usize>]>) {
+fn source<'r>(row: &'r Painted<'_>, band: &ListBand, columns: &Range<usize>) -> Source<'r> {
     let drawn = row
         .lists
         .iter()
         .filter(|list| list.holds(band, columns))
-        .find_map(|list| Some((list.row(row.y, row.cells.len())?, list.content(row.y))));
-    if let Some((cells, content)) = drawn {
-        return (Cow::Borrowed(cells), uncovered(content, band, row.y));
+        .find_map(|list| {
+            let cells = list.row(row.y, row.cells.len())?;
+            Some((cells, list.content(row.y), list.marks(row.y)))
+        });
+    if let Some((cells, content, marks)) = drawn {
+        return (Cow::Borrowed(cells), uncovered(content, band, row.y), marks);
     }
-    (grid_cells(row, band), Cow::Borrowed(&row.content[..]))
+    let grid = (grid_cells(row, band), Cow::Borrowed(&row.content[..]));
+    (grid.0, grid.1, &row.marks[..])
 }
 
 /// The content-face columns `content` of a list's row `y` in `band`, cut
@@ -227,11 +235,7 @@ fn is_flat(band: &ListBand, metrics: Metrics, cells: &[Cell], cols: usize) -> bo
 /// nothing was drawn over it: the grid's row with the view's own cells in
 /// the view's columns, so the fills beside them run on to the borders as
 /// the grid's do.
-fn viewed(
-    row: &Painted<'_>,
-    band: &ListBand,
-    columns: &Range<usize>,
-) -> Option<(Vec<Cell>, Vec<Range<usize>>)> {
+fn viewed(row: &Painted<'_>, band: &ListBand, columns: &Range<usize>) -> Option<Viewed> {
     let x = u16::try_from(columns.start).ok()?;
     if band.is_covered(x, row.y) {
         return None;
@@ -241,6 +245,7 @@ fn viewed(
     Some((
         cells,
         uncovered(list.content(row.y), band, row.y).into_owned(),
+        list.marks(row.y).to_vec(),
     ))
 }
 
@@ -260,12 +265,13 @@ impl Painter {
             self.paint_band_piece(brush, row, band, (columns, borders));
             return true;
         }
-        let Some((cells, content)) = viewed(row, band, columns) else {
+        let Some((cells, content, marks)) = viewed(row, band, columns) else {
             return false;
         };
         let viewed = Painted {
             cells: &cells,
             content,
+            marks,
             ..*row
         };
         self.paint_piece(brush, (&viewed, &mut None), (columns, borders), None, None);
@@ -293,7 +299,7 @@ impl Painter {
         let band_top = row.top - pixels(f32::from(k) * pitch.grid);
         let x = u16::try_from(columns.start).ok();
         let clip = clip(pitch, band, columns, band_top);
-        let (drawn, content) = source(row, band, columns);
+        let (drawn, content, marks) = source(row, band, columns);
         let cells: &[Cell] = &drawn;
         let lines = grid_cells(row, band);
         let bleed = (columns, borders);
@@ -310,14 +316,16 @@ impl Painter {
             let slide = super::text_slide(row.slides, row.y, columns);
             let blanked = slide.map(|slide| super::blank_span(cells, slide));
             let painted = blanked.as_deref().unwrap_or(cells);
-            let quads = piece_quads(cache, &mut stretched, painted, columns, &content);
+            let shown = (&content[..], marks);
+            let quads = piece_quads(cache, &mut stretched, painted, columns, shown);
             self.frame.extend_clipped(quads, at, clip.clone());
             self.paint_bleed(&stretched, (painted, &lines), bleed, (at, Some(clip)));
             if let Some(slide) = slide.filter(|slide| columns.start <= usize::from(slide.x)) {
                 self.paint_slide(&mut stretched, cells, slide, at);
             }
         } else {
-            let quads = piece_quads(&mut self.rows, brush, cells, columns, &content);
+            let shown = (&content[..], marks);
+            let quads = piece_quads(&mut self.rows, brush, cells, columns, shown);
             self.frame.extend_clipped(quads, at, clip.clone());
             self.paint_bleed(brush, (cells, &lines), bleed, (at, Some(clip)));
         }
@@ -327,7 +335,8 @@ impl Painter {
             let (y, height) = (row.top as f32, brush.metrics.cell.height);
             let bg = brush.palette.bg;
             solid(&mut self.top.under, (left, y, width, height), bg, 0.0);
-            let quads = piece_quads(&mut self.rows, brush, row.cells, columns, &row.content);
+            let shown = (&row.content[..], &row.marks[..]);
+            let quads = piece_quads(&mut self.rows, brush, row.cells, columns, shown);
             self.top.extend_lowered(quads, row.top);
         }
     }
@@ -373,15 +382,15 @@ fn piece_quads<'c>(
     brush: &mut Brush<'_>,
     cells: &[Cell],
     columns: &Range<usize>,
-    content: &[Range<usize>],
+    (content, marks): (&[Range<usize>], &[CellRun]),
 ) -> &'c Layers {
     cache.row(
         columns.start,
         &cells[columns.clone()],
         None,
-        content,
+        (content, marks),
         |out| {
-            let looks = brush.looks(cells);
+            let looks = brush.marked_looks(cells, marks);
             let row = Row {
                 cells,
                 looks: &looks,

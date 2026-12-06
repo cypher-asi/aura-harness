@@ -350,11 +350,13 @@ pub struct ChatFlash {
 }
 
 impl ChatFlash {
-    /// How strong the flash is at `now`, 1 to 0
-    /// (`design::jump_flash_strength`).
+    /// How strong the flash is at `now`, 1 to 0: whole for one
+    /// `design::FOLD`, then fading out on `design::FOLD_MOTION`.
     #[must_use]
     pub fn strength(self, now: std::time::Instant) -> f32 {
-        crate::design::jump_flash_strength(now.saturating_duration_since(self.started))
+        let mut flash = zui::motion::Flash::new(crate::design::FOLD, crate::design::FOLD_MOTION);
+        flash.fire(self.started);
+        flash.strength(now)
     }
 }
 

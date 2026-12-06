@@ -1,5 +1,5 @@
 use super::*;
-use crate::components::{StatusIcon, ICON_MARK};
+use crate::components::{is_centred_icon, StatusIcon};
 use crate::design::NAME_COLUMN;
 use ratatui::style::{Color, Modifier};
 
@@ -190,7 +190,7 @@ fn a_drawn_view_keeps_the_grid_columns_and_takes_out_its_names() {
     assert!(row.ends_with(" #12      "), "{row:?}");
     let name = runs.first().expect("the name is in the content face");
     assert_eq!((name.y, name.x), (0, 11));
-    assert!((0..40).all(|x| buffer[(x, 0)].underline_color != crate::components::CONTENT_MARK));
+    assert!((0..40).all(|x| !crate::components::is_content(buffer[(x, 0)].style())));
 }
 
 #[test]
@@ -392,6 +392,6 @@ fn a_hosted_items_one_column_icon_is_marked_and_a_terminals_is_not() {
     let icon = |lines: &[Line<'static>]| lines[0].spans[1].clone();
     let hosted = list(true);
     assert_eq!(icon(&hosted).content, "✓");
-    assert_eq!(icon(&hosted).style.underline_color, Some(ICON_MARK));
-    assert_ne!(icon(&list(false)).style.underline_color, Some(ICON_MARK));
+    assert!(is_centred_icon(icon(&hosted).style));
+    assert!(!is_centred_icon(icon(&list(false)).style));
 }

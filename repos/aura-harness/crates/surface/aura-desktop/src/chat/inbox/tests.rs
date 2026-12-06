@@ -6,11 +6,12 @@ use crate::grid::{Metrics, Palette};
 use crate::scene::{Layers, Quad};
 use crate::shapes::{self, chevron_in, ChevronFace};
 use crate::text::TextSystem;
-use aura_ui::design::{FoldMotion, FOLD};
+use aura_ui::design::{FOLD, FOLD_MOTION};
 use aura_ui_terminal::inbox::{header, InboxKind};
 use aura_ui_terminal::view::chat::{ChatAction, ChatBlock, Element};
 use aura_ui_terminal::{App, Message, MessageRole, Theme};
 use std::time::Instant;
+use zui::motion::Transition;
 
 /// A subject far longer than the chat's column.
 fn subject() -> String {
@@ -138,7 +139,7 @@ fn the_replys_chevron_turns_down_with_the_fold_and_stays_there() {
     assert!(!shows(&start, &down), "the open chevron is left out");
 
     let third = t0 + FOLD / 3;
-    let degrees = FoldMotion::starting(t0).between(0.0, 90.0, third);
+    let degrees = Transition::new(0.0, 90.0, t0, FOLD_MOTION).value(third);
     let part_way = chevron_in(ChevronFace::Carbon, degrees);
     assert_ne!(part_way, chevron_in(ChevronFace::Carbon, 0.0));
     assert_ne!(part_way, chevron_in(ChevronFace::Carbon, 90.0));
@@ -167,7 +168,7 @@ fn the_replys_chevron_closed_mid_turn_turns_back_from_where_it_is() {
     paint_at(&app, &mut painter, (&mut text, t0));
     let third = t0 + FOLD / 3;
     paint_at(&app, &mut painter, (&mut text, third));
-    let reached = FoldMotion::starting(t0).between(0.0, 90.0, third);
+    let reached = Transition::new(0.0, 90.0, t0, FOLD_MOTION).value(third);
 
     toggle(&mut app, &mut painter, id);
     let (back, _) = paint_at(&app, &mut painter, (&mut text, third));
@@ -175,7 +176,7 @@ fn the_replys_chevron_closed_mid_turn_turns_back_from_where_it_is() {
     assert!(shows(&back, &there), "it goes on from {reached}°");
 
     let later = third + FOLD / 3;
-    let degrees = FoldMotion::starting(third).between(reached, 0.0, later);
+    let degrees = Transition::new(reached, 0.0, third, FOLD_MOTION).value(later);
     assert!(degrees > 0.0 && degrees < reached, "{degrees}");
     let (part, _) = paint_at(&app, &mut painter, (&mut text, later));
     let turning = chevron_quads(&painter, id, &mut text, degrees);

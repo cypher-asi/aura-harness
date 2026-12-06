@@ -61,10 +61,10 @@ use crate::grid::{Metrics, Palette};
 use crate::scene::{Layers, RowCache, Scene};
 use crate::tab_bar::{self, Bar};
 use crate::text::{self, TextSystem};
-use aura_ui_terminal::{ContentRun, ListBand, ProseRow, TextSlide};
+use aura_ui_terminal::{CellRun, ListBand, ProseRow, TextSlide};
 use basis::Basis;
 use bleed::Borders;
-use brush::{content_columns, cut, prose_at, prose_columns, Brush, Row};
+use brush::{content_columns, cut, marks_on, prose_at, prose_columns, Brush, Row};
 use ratatui::buffer::Cell;
 use ratatui::layout::Rect;
 use std::ops::Range;
@@ -81,7 +81,7 @@ pub struct View<'a> {
     /// Rows of chat prose, set in the proportional face
     pub prose: &'a [ProseRow],
     /// Panel item lines set in the proportional face at the grid's size
-    pub content: &'a [ContentRun],
+    pub content: &'a [CellRun],
     /// The panels, in cells: rows are painted in pieces cut at their
     /// borders
     pub panes: &'a [Rect],
@@ -321,6 +321,7 @@ impl Painter {
                 cells,
                 prose: prose_at(view.prose, index),
                 content: content_columns(view.content, index),
+                marks: marks_on(view.content, index),
                 top: row_top,
                 y,
                 bands: view.bands,
@@ -337,6 +338,7 @@ impl Painter {
                     cells: slide.next,
                     prose: slide.next_prose,
                     content: Vec::new(),
+                    marks: Vec::new(),
                     top: top + i32::from(slide.body.bottom()) * height,
                     y: 0,
                     bands: &[],
@@ -424,9 +426,9 @@ impl Painter {
             columns.start,
             &drawn[columns.clone()],
             prose,
-            &row.content,
+            (&row.content, &row.marks),
             |out| {
-                let looks = looks.get_or_insert_with(|| brush.looks(cells));
+                let looks = looks.get_or_insert_with(|| brush.marked_looks(cells, &row.marks));
                 brush.piece(
                     out,
                     &Row {
@@ -476,6 +478,8 @@ struct Painted<'a> {
     prose: Option<&'a ProseRow>,
     /// Content-face columns on this row
     content: Vec<Range<usize>>,
+    /// Centred icons and held shimmers on this row
+    marks: Vec<CellRun>,
     /// Its top on the window, in pixels
     top: i32,
     /// Its screen row

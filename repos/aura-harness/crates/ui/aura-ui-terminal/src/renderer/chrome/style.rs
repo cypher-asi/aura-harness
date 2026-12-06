@@ -4,8 +4,7 @@
 //! A frame is a light line in the border's gray; a rule or a divider is
 //! one side of a box, joining the frame it meets. The accent colours
 //! the cells of a shown tab's lines (`accent-ink`), or is a line of its
-//! own under it (`accent-rule`). The scrollbar's track is the border's line and
-//! its thumb a heavy line in the muted gray. A tab's label is muted,
+//! own under it (`accent-rule`). A tab's label is muted,
 //! shaded under the pointer, in the text colour once shown, or in the
 //! accent where no lines mark it (`lit`). A bar's buttons are muted and
 //! lit on the hover fill under the pointer. A part's `ground` covers
@@ -51,7 +50,7 @@ pub(super) fn rules() -> StyleSheet {
     sheet
 }
 
-/// Frames, rules, dividers, the accent and the scrollbar.
+/// Frames, rules, dividers and the accent.
 fn line_rules() -> StyleSheet {
     let lines = [
         ("frame", COLOR_BORDER, Sides::ALL, 1.0),
@@ -71,8 +70,6 @@ fn line_rules() -> StyleSheet {
         ("rule", COLOR_BORDER, Sides::TOP, 1.0),
         ("divider", COLOR_BORDER, Sides::LEFT, 1.0),
         ("accent-rule", COLOR_ACCENT, Sides::TOP, 1.0),
-        ("scroll-track", COLOR_BORDER, Sides::LEFT, 1.0),
-        ("scroll-thumb", COLOR_TEXT_MUTED, Sides::LEFT, 2.0),
     ];
     lines
         .into_iter()

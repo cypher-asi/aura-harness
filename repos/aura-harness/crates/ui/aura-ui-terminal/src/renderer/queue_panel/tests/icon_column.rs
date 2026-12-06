@@ -1,10 +1,16 @@
 //! A queued entry's dot sits in the column of the panel's chevron,
-//! marked with [`ICON_MARK`] to be centred under it where the front end
+//! recorded as a centred icon run to be centred under it where the front end
 //! draws the chevron two cells wide.
 
 use super::*;
-use crate::components::ICON_MARK;
 use crate::Icon;
+
+/// Whether the frame recorded the cell at `x`, `y` as a centred icon.
+fn centred(app: &App, (x, y): (u16, u16)) -> bool {
+    app.content_runs()
+        .iter()
+        .any(|run| run.kind == crate::RunKind::CentredIcon && run.contains(x, y))
+}
 
 #[test]
 fn the_dots_sit_under_the_headers_chevron_marked_where_icons_are_drawn() {
@@ -32,13 +38,10 @@ fn the_dots_sit_under_the_headers_chevron_marked_where_icons_are_drawn() {
         for text in ["first message", "second message"] {
             let (y, row) = row_with(&rows, text).expect(text);
             assert_eq!(column(row, text) - 3, chevron, "{hosted}: {text}");
-            let cell = &buffer[(chevron, u16::try_from(y).unwrap())];
+            let y = u16::try_from(y).unwrap();
+            let cell = &buffer[(chevron, y)];
             assert_eq!(cell.symbol(), "●", "{hosted}: {text}");
-            assert_eq!(
-                cell.underline_color == ICON_MARK,
-                hosted,
-                "{hosted}: {text}"
-            );
+            assert_eq!(centred(&app, (chevron, y)), hosted, "{hosted}: {text}");
         }
     }
 }

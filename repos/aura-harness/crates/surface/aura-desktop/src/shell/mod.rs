@@ -177,7 +177,7 @@ pub struct Shell {
     /// asked for it
     context: Option<aura_ui_terminal::ContextIndicator>,
     /// Panel item lines set in the proportional face
-    content: Vec<aura_ui_terminal::ContentRun>,
+    content: Vec<aura_ui_terminal::CellRun>,
     /// Where its panels are, in cells
     panes: Vec<Rect>,
     /// Its side panels' lists, drawn from what they show

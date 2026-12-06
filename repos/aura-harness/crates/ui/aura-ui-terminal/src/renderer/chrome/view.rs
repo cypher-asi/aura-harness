@@ -1,13 +1,13 @@
 //! The panel chrome as zui nodes: a panel's frame, the rule between two
-//! parts of one panel, the joints where a part meets the one above it,
-//! and the scrollbar on a panel's right border.
+//! parts of one panel and the joints where a part meets the one above
+//! it. The scrollbar on a panel's right border is `components::scrollbar`.
 
 use super::scene::Scene;
 use crate::Theme;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
-use zui::{Node, State};
+use zui::Node;
 
 /// What a panel's frame is: the border round its body, or round a part
 /// stacked under the Chat body.
@@ -185,71 +185,4 @@ pub(in crate::renderer) fn draw_divider(
     let mut scene = Scene::new(across, theme);
     scene.place(across, Node::column().class("rule"));
     scene.draw(buf);
-}
-
-/// Where a scrollbar's thumb is on a track `track` rows long: its first
-/// row and how many rows it takes, for a list of `total` rows, `visible`
-/// of them on screen from `first` on. A terminal's scrollbar: the thumb
-/// as long as the share of the rows that shows, reaching the bottom when
-/// the last row is on screen, rounded to the nearest row and never
-/// shorter than one.
-pub(in crate::renderer) fn thumb(
-    track: u16,
-    (total, visible, first): (usize, usize, usize),
-) -> (u16, u16) {
-    let track = f64::from(track);
-    let to_f64 = |n: usize| f64::from(u32::try_from(n).unwrap_or(u32::MAX));
-    let positions = total.saturating_sub(visible) + 1;
-    let viewport = to_f64(visible);
-    let max_position = to_f64(positions.saturating_sub(1));
-    let start = to_f64(first).clamp(0.0, max_position);
-    let whole = max_position + viewport;
-    let from = (start * track / whole).round().clamp(0.0, track - 1.0);
-    let to = ((start + viewport) * track / whole)
-        .round()
-        .clamp(0.0, track);
-    // In 0..=track after the clamps, which fits a u16.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let (from, to) = (from as u16, to as u16);
-    (from, to.saturating_sub(from).max(1))
-}
-
-/// Draw the scrollbar on `column`: the track, the border's line, when
-/// the panels' borders are on, and the thumb `(start, length)` rows from
-/// its top.
-pub(in crate::renderer) fn draw_scrollbar(
-    buf: &mut Buffer,
-    column: Rect,
-    (start, length): (u16, u16),
-    theme: &Theme,
-) {
-    let mut scene = Scene::new(column, theme);
-    if theme.panel_borders {
-        scene.place(column, Node::column().class("scroll-track"));
-    }
-    let length = length.min(column.height.saturating_sub(start));
-    let thumb = Rect::new(column.x, column.y + start, 1, length);
-    scene.place(
-        thumb,
-        Node::column()
-            .class("scroll-thumb")
-            .state(State::Hover, false),
-    );
-    scene.draw(buf);
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_thumb_shares_the_track_as_the_rows_on_screen_share_the_list() {
-        assert_eq!(thumb(10, (20, 10, 0)), (0, 5));
-        assert_eq!(thumb(10, (20, 10, 10)), (5, 5), "at the bottom at the end");
-        assert_eq!(
-            thumb(10, (1000, 10, 500)),
-            (5, 1),
-            "never shorter than a row"
-        );
-    }
 }

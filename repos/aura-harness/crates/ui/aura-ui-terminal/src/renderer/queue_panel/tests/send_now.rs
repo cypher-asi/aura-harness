@@ -6,7 +6,7 @@
 use super::super::actions::{send_now, SEND_LABEL};
 use super::*;
 use crate::components::text_button_mark;
-use crate::ContentRun;
+use crate::{CellRun, RunKind};
 use ratatui::buffer::Buffer;
 use ratatui::style::Color;
 
@@ -79,10 +79,11 @@ fn send_nows_words_are_a_content_run_beside_the_buttons_marked_icon() {
     press(&mut app, MouseEventKind::Moved, (entry.x + 2, entry.y));
     let buffer = drawn(&mut app);
     let x = label_at(&buffer, entry.y);
-    let run = ContentRun {
+    let run = CellRun {
         y: entry.y,
         x,
         width: 8,
+        kind: RunKind::Content,
     };
     assert!(
         app.content_runs().contains(&run),

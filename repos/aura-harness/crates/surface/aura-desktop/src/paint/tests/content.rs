@@ -5,7 +5,7 @@ use super::*;
 use crate::geom::Color;
 use crate::grid;
 use aura_ui_terminal::animation::{shimmer_pass_frames, shimmer_spans};
-use aura_ui_terminal::ContentRun;
+use aura_ui_terminal::{CellRun, RunKind};
 use ratatui::text::{Line, Span};
 
 const LABEL: &str = "Working";
@@ -29,7 +29,12 @@ fn glyphs(text: &mut TextSystem, frame: Option<usize>) -> Vec<Quad> {
     spans.push(Span::styled(REST, muted));
     stage.buffer.set_line(0, 0, &Line::from(spans), COLS);
     let width = u16::try_from(LABEL.len() + REST.len()).unwrap_or(COLS);
-    let content = [ContentRun { y: 0, x: 0, width }];
+    let content = [CellRun {
+        y: 0,
+        x: 0,
+        width,
+        kind: RunKind::Content,
+    }];
     let view = View {
         content: &content,
         ..stage.view()
