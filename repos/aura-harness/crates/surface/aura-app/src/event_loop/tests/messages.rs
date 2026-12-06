@@ -71,9 +71,9 @@ async fn message_to_a_busy_agent_waits_in_the_queue() {
     handle_work_done(&mut state, finished).await;
 
     assert_eq!(user_texts(&state, first), ["slow start", "follow-up"]);
-    let shown = drain(&mut commands)
-        .into_iter()
-        .any(|(_, c)| matches!(c, UiCommand::TurnStarted { prompt: Some(p) } if p == "follow-up"));
+    let shown = drain(&mut commands).into_iter().any(
+        |(_, c)| matches!(c, UiCommand::TurnStarted { prompt: Some(p) } if p.text == "follow-up"),
+    );
     assert!(shown, "the chat shows the message when its turn starts");
 }
 
@@ -406,7 +406,7 @@ async fn an_image_for_a_busy_agent_waits_for_the_next_turn() {
     assert!(texts[1].starts_with("[image 1] and this\n\nAttached files"));
     assert_eq!(user_images(&state, first).len(), 1);
     let shown = drain(&mut commands).into_iter().any(|(_, c)| {
-        matches!(c, UiCommand::TurnStarted { prompt: Some(p) } if p == "[image 1] and this")
+        matches!(c, UiCommand::TurnStarted { prompt: Some(p) } if p.text == "[image 1] and this")
     });
     assert!(
         shown,

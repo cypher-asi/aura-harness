@@ -149,4 +149,20 @@ pub trait CredentialResolver: Send + Sync {
     /// it is sent again. A newer token the resolver holds by then is
     /// not the one refused, and is kept.
     fn refused(&self, _account: &str, _bearer: &str) {}
+
+    /// A count that moves whenever the credentials this resolver gives
+    /// were replaced from outside (a cloud node sent new routes). The
+    /// model layer then opens new connections: whatever sits between it
+    /// and the provider may have tied the old ones to the old tokens.
+    fn routes_generation(&self) -> u64 {
+        0
+    }
+
+    /// Whether the bearers are placeholders a proxy swaps for the real
+    /// token on the way to the provider (a cloud machine). A refused
+    /// call is then worth one more try on a new connection: the proxy
+    /// may hold a newer token than the one it sent.
+    fn swapped_in_transit(&self) -> bool {
+        false
+    }
 }

@@ -3,6 +3,7 @@
 
 use super::Message;
 use aura_ui::events::{MailDelivery, MessageRole};
+use aura_ui::provenance::PromptOrigin;
 
 impl Message {
     /// Another agent's inbox message `prompt`, whole, given to the agent's
@@ -25,12 +26,17 @@ impl Message {
 
     /// What this message folds to when another agent sent it through the
     /// inbox (see [`aura_ui::inbox::fold`]); `None` for any other message.
-    /// A prompt is one when the user's role sends it; a message given to
-    /// a running turn ([`Self::mail`]) is one whatever its role.
+    /// A prompt is one when the user's role sends it and its origin, when
+    /// it has one, is another agent; a message given to a running turn
+    /// ([`Self::mail`]) is one whatever its role.
     #[must_use]
     pub fn inbox_fold(&self) -> Option<aura_ui::inbox::Folded<'_>> {
         let prompt = self.role == MessageRole::User || self.delivery.is_some();
         if !prompt || self.shell.is_some() || self.author.is_some() {
+            return None;
+        }
+        let relayed = matches!(self.origin, None | Some(PromptOrigin::Agent { .. }));
+        if self.delivery.is_none() && !relayed {
             return None;
         }
         aura_ui::inbox::fold(&self.content)
@@ -39,13 +45,15 @@ impl Message {
     /// The lines the chat draws for this message when it is a notice the
     /// harness gave the agent, which started a turn (see
     /// [`aura_ui::notice::readable`]); `None` for any other message,
-    /// including an inbox message, which folds instead. Only how it is
-    /// drawn changes: [`Self::content`] keeps the full text.
+    /// including an inbox message, which folds instead, and the user's
+    /// own message whatever it says. Only how it is drawn changes:
+    /// [`Self::content`] keeps the full text.
     #[must_use]
     pub fn harness_notice(&self) -> Option<Vec<String>> {
         if self.role != MessageRole::User
             || self.shell.is_some()
             || self.author.is_some()
+            || self.origin.as_ref().is_some_and(PromptOrigin::is_user)
             || self.inbox_fold().is_some()
         {
             return None;

@@ -39,13 +39,30 @@ async fn a_busy_members_messages_start_as_one_turn_urgent_first() {
     assert_eq!(texts.len(), 2, "one turn for the backlog: {texts:?}");
     let fold = &texts[1];
     assert!(
-        fold.starts_with("2 messages arrived while you worked."),
+        fold.starts_with("Harness notice:\n2 messages arrived while you worked."),
         "{fold}"
     );
     let asked = fold.find("Fix the header first.").expect("the request");
     let replied = fold.find("The footer is done.").expect("the reply");
     assert!(asked < replied, "the urgent request first: {fold}");
     assert!(!fold.contains("Merge queue:"), "{fold}");
+
+    // The record keeps who each prompt was from: the user's typed message
+    // as the user's, the digest as the harness's, never the user's.
+    let origins: Vec<_> = (fixture.hub.factory.store)
+        .scan_record(member, 1, 10_000)
+        .unwrap()
+        .iter()
+        .filter_map(|entry| entry.tx.prompt_payload())
+        .map(|prompt| prompt.origin)
+        .collect();
+    assert_eq!(
+        origins,
+        [
+            Some(aura_core_types::PromptOrigin::User),
+            Some(aura_core_types::PromptOrigin::Harness)
+        ]
+    );
 }
 
 #[tokio::test]

@@ -135,6 +135,7 @@ async fn driver_runs_turn_and_completed_history_is_reattachable() {
             content: "hi".into(),
             tool_hints: None,
             attachments: None,
+            origin: None,
         }))
         .await
         .expect("send user message");

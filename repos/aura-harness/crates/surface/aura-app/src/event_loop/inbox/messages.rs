@@ -191,7 +191,11 @@ impl Envelope<'_> {
     fn post(&self, hub: &AgentHub, subject: &str, thread: &str, text: &str) -> Result<(), String> {
         let (kind, from, recipient) = (self.kind, self.from, self.to);
         let header = inbox::header(kind, &self.id, from.short(), &from.name, subject);
-        let mut prompt = format!("{header}\n\n{}", text.trim());
+        // The sender's words follow the header the harness wrote from the
+        // sender it authenticated; a line in them that opens like the
+        // harness's framing is quoted, so it can't pass for another
+        // sender, the harness or the user.
+        let mut prompt = format!("{header}\n\n{}", inbox::quote_body(text.trim()));
         if let Some(footer) = footer(kind, from, recipient.answers()) {
             prompt.push_str("\n\n");
             prompt.push_str(&footer);

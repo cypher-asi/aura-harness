@@ -95,11 +95,12 @@ impl LogState {
         self.loading_since.is_some()
     }
 
-    /// How far a log arriving has faded in, as milliseconds of
-    /// [`FADE_IN`], while it still is.
+    /// How far a log arriving has faded in by `now`, the time of the
+    /// frame being drawn, as milliseconds of [`FADE_IN`], while it still
+    /// is.
     #[must_use]
-    pub fn fading(&self) -> Option<(usize, usize)> {
-        fade_progress(self.revealed_at)
+    pub fn fading(&self, now: Instant) -> Option<(usize, usize)> {
+        fade_progress(self.revealed_at, now)
     }
 
     /// A step was recorded: reload the log if it is open.

@@ -255,6 +255,7 @@ fn switching_agents_parks_the_log_and_brings_it_back() {
     use crate::events::UiCommand;
     let (tx, _rx) = tokio::sync::mpsc::channel(32);
     let mut app = App::new().with_event_sender(tx);
+    app.set_frame_time(Some(Instant::now()));
     app.process_command(UiCommand::SetActiveAgent("a".into()));
     app.show_chat_tab(ChatTab::Log);
     app.cmd_log_view(view());
@@ -274,13 +275,14 @@ fn switching_agents_parks_the_log_and_brings_it_back() {
         Some(LogPanel::Step("root".into(), 5)),
         "the fresh log keeps a's folds and selection"
     );
-    assert!(app.log.fading().is_some(), "and fades in");
+    assert!(app.log.fading(app.frame_now()).is_some(), "and fades in");
 }
 
 #[test]
 fn coming_back_to_the_tab_hides_the_old_log_until_the_fresh_one() {
     let (tx, _rx) = tokio::sync::mpsc::channel(32);
     let mut app = App::new().with_event_sender(tx);
+    app.set_frame_time(Some(Instant::now()));
     app.active_agent_id = "a".into();
     app.show_chat_tab(ChatTab::Log);
     app.cmd_log_view(view());
@@ -293,7 +295,7 @@ fn coming_back_to_the_tab_hides_the_old_log_until_the_fresh_one() {
 
     app.cmd_log_view(view());
     assert!(app.log.shown("a").is_some());
-    assert!(app.log.fading().is_some());
+    assert!(app.log.fading(app.frame_now()).is_some());
 
     // A live reload on the open tab keeps the log on screen.
     app.request_log();
@@ -326,8 +328,9 @@ fn a_notice_during_a_reload_keeps_the_log_on_screen() {
 #[test]
 fn a_log_fades_in_only_where_none_was_shown() {
     let mut state = LogState::default();
+    let before = Instant::now();
     state.load(view());
-    assert!(state.fading().is_some(), "the first log fades in");
+    assert!(state.fading(before).is_some(), "the first log fades in");
     state.revealed_at = None;
     state.load(view());
     assert!(state.revealed_at.is_none(), "a reload doesn't fade");
@@ -336,13 +339,15 @@ fn a_log_fades_in_only_where_none_was_shown() {
 #[test]
 fn the_tab_animates_only_while_it_fades() {
     let mut app = App::new();
+    app.set_frame_time(Some(Instant::now()));
     app.active_agent_id = "a".into();
     assert!(!app.log_animating(), "the tab is shut");
     app.show_chat_tab(ChatTab::Log);
     assert!(!app.log_animating(), "a blank tab waiting is still");
     app.cmd_log_view(view());
     assert!(app.log_animating(), "fading in");
-    app.log.revealed_at = Instant::now().checked_sub(FADE_IN);
+    let revealed = app.log.revealed_at.expect("the log fades in");
+    app.set_frame_time(Some(revealed + FADE_IN));
     assert!(!app.log_animating(), "a finished run on screen is still");
 }
 

@@ -17,6 +17,7 @@ pub use config::{anthropic_api_base, openrouter_api_base, AnthropicConfig, ENV_F
 pub use provider::exp_backoff_with_jitter;
 
 use crate::error::ReasonerError;
+use crate::fresh_client::ClientSlot;
 use aura_core_types::ErrorChain;
 use std::time::Duration;
 
@@ -162,9 +163,9 @@ pub enum ReasoningOrigin {
 /// Includes built-in retry with exponential backoff for overloaded (429/529)
 /// errors and automatic fallback to a secondary model.
 pub struct AnthropicProvider {
-    client: reqwest::Client,
+    client: ClientSlot,
     // Streaming requests use an idle deadline, not a total body deadline.
-    streaming_client: reqwest::Client,
+    streaming_client: ClientSlot,
     config: AnthropicConfig,
     // Non-Claude models are normally buffered because the router only
     // speaks Anthropic SSE for Claude upstreams.
@@ -182,21 +183,25 @@ impl AnthropicProvider {
     ///
     /// Returns error if client creation fails.
     pub fn new(config: AnthropicConfig) -> Result<Self, ReasonerError> {
-        let client = reqwest::Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(15))
-            .timeout(std::time::Duration::from_millis(config.timeout_ms))
-            .tcp_keepalive(std::time::Duration::from_secs(30))
-            .build()
-            .map_err(|e| {
-                ReasonerError::Internal(format!("HTTP client creation failed: {}", ErrorChain(&e)))
-            })?;
-        let streaming_client = reqwest::Client::builder()
-            .connect_timeout(std::time::Duration::from_secs(15))
-            .tcp_keepalive(std::time::Duration::from_secs(30))
-            .build()
-            .map_err(|e| {
-                ReasonerError::Internal(format!("HTTP client creation failed: {}", ErrorChain(&e)))
-            })?;
+        let failed = |e: reqwest::Error| {
+            ReasonerError::Internal(format!("HTTP client creation failed: {}", ErrorChain(&e)))
+        };
+        let timeout = std::time::Duration::from_millis(config.timeout_ms);
+        let client = ClientSlot::new(move || {
+            reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(15))
+                .timeout(timeout)
+                .tcp_keepalive(std::time::Duration::from_secs(30))
+                .build()
+        })
+        .map_err(failed)?;
+        let streaming_client = ClientSlot::new(|| {
+            reqwest::Client::builder()
+                .connect_timeout(std::time::Duration::from_secs(15))
+                .tcp_keepalive(std::time::Duration::from_secs(30))
+                .build()
+        })
+        .map_err(failed)?;
         Ok(Self {
             client,
             streaming_client,
@@ -240,6 +245,12 @@ impl AnthropicProvider {
     /// Returns error if HTTP client creation fails.
     pub fn from_env() -> Result<Self, ReasonerError> {
         Self::new(AnthropicConfig::from_env())
+    }
+
+    /// Open new connections for the calls to come.
+    pub(crate) fn renew_clients(&self) {
+        self.client.renew();
+        self.streaming_client.renew();
     }
 
     /// Build the ordered model fallback chain.

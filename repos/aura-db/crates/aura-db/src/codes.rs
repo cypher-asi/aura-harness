@@ -43,6 +43,7 @@ pub const ASSIGNED: &[(i16, &str)] = &[
     (30, "integration_spend"),
     (40, "merge_queues"),
     (41, "merge_history"),
+    (42, "release_feed"),
     (110, "trace_runs"),
     (111, "trace_steps"),
     (112, "trace_index"),

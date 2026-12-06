@@ -23,12 +23,15 @@ const SAME_MESSAGE_MS: u64 = 10_000;
 
 /// Whether `message` is one the user typed to the coordinator.
 pub(crate) fn is_typed(message: &Message) -> bool {
-    message.role() == MessageRole::User
+    let base = message.role() == MessageRole::User
         && message.shell_run().is_none()
         && message.activity_step().is_none()
-        && message.author().is_none()
-        && message.inbox_fold().is_none()
-        && is_typed_prompt(message.content())
+        && message.author().is_none();
+    // The harness's word on who sent it, when it gave one, is final.
+    base && match message.origin() {
+        Some(origin) => origin.is_user() && !message.content().trim().is_empty(),
+        None => message.inbox_fold().is_none() && is_typed_prompt(message.content()),
+    }
 }
 
 /// The typed messages among `messages`, oldest first, with their

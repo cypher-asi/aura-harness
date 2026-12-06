@@ -302,6 +302,7 @@ async fn run_council_coordinator(coordinator: CouncilCoordinator) {
             content: prompt,
             tool_hints: None,
             attachments: None,
+            origin: Some(aura_core_protocol::MessageOrigin::Harness),
         }))
         .await
         .is_err()

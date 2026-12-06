@@ -4,7 +4,8 @@
 //! under way it is dropped.
 
 use super::*;
-use aura_core_protocol::TurnInput;
+use aura_core_protocol::{MessageOrigin, TurnInput};
+use aura_core_types::PromptOrigin;
 
 const INPUT: &str = "[harness] main moved: rebase first.";
 
@@ -41,12 +42,18 @@ fn prompt(content: &str) -> InboundMessage {
         content: content.into(),
         tool_hints: None,
         attachments: None,
+        origin: Some(MessageOrigin::Agent {
+            agent_id: None,
+            code: "COO7".into(),
+            name: "coordinator".into(),
+        }),
     })
 }
 
 fn input(content: &str) -> InboundMessage {
     InboundMessage::TurnInput(TurnInput {
         content: content.into(),
+        origin: Some(MessageOrigin::Harness),
     })
 }
 
@@ -75,6 +82,15 @@ fn said(store: &RocksStore, agent: AgentId) -> Vec<(TransactionType, String)> {
             let text = String::from_utf8_lossy(&e.tx.payload).into_owned();
             (e.tx.tx_type, text)
         })
+        .collect()
+}
+
+/// The origins the record's prompts carry, in order.
+fn recorded_origins(store: &RocksStore, agent: AgentId) -> Vec<Option<PromptOrigin>> {
+    record(store, agent)
+        .into_iter()
+        .filter(|e| e.tx.tx_type == TransactionType::UserPrompt)
+        .map(|e| e.tx.prompt_payload().and_then(|prompt| prompt.origin))
         .collect()
 }
 
@@ -111,6 +127,14 @@ async fn input_sent_into_a_turn_is_taken_recorded_and_checkpointed() {
         .rposition(|(kind, _)| *kind == TransactionType::AgentMsg)
         .expect("the reply is recorded");
     assert!(taken < reply, "the input comes before the reply: {said:?}");
+    assert_eq!(
+        recorded_origins(&store, agent),
+        [
+            Some(PromptOrigin::agent(None, "COO7", "coordinator")),
+            Some(PromptOrigin::Harness)
+        ],
+        "each prompt is recorded with the sender the hub named"
+    );
     let saved = Checkpoints::new(dir.path())
         .load_current(agent)
         .expect("a checkpoint");

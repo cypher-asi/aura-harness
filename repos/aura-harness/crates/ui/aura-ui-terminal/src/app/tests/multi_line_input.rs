@@ -359,6 +359,7 @@ fn switching_to_an_agent_not_in_memory_is_immediate_and_shows_a_quick_load_at_on
 #[test]
 fn a_chat_that_was_said_to_be_loading_fades_in_once_loaded() {
     let (mut app, mut rx) = app_with_agents();
+    app.set_frame_time(Some(Instant::now()));
     app.handle_command("/agent 2");
     let _ = rx.try_recv();
     app.switching.chat_loading_since =

@@ -157,7 +157,9 @@ fn a_message_queued_for_a_busy_agent_shows_its_files_as_they_stand() {
         "a.txt", 1, "1-aaaaaa",
     )])));
     app.process_command(UiCommand::TurnStarted {
-        prompt: Some("later [file 1] ".to_string()),
+        prompt: Some(aura_ui::events::ShownPrompt::user(
+            "later [file 1] ".to_string(),
+        )),
     });
 
     let shown = app.messages.back().unwrap();

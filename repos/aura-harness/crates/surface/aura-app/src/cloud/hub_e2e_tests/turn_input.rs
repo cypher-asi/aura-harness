@@ -48,12 +48,12 @@ async fn text_sent_into_a_running_turn_is_in_what_its_end_copies_here() {
 
     let events = working(&p).await;
     assert!(
-        p.hub.send_into_turn(p.agent, INPUT.into()),
+        p.hub.send_into_turn(p.agent, INPUT.into(), None),
         "its node takes text mid-turn"
     );
     assert!(ends_done(events).await, "the turn ends");
     assert!(
-        !p.hub.send_into_turn(p.agent, INPUT.into()),
+        !p.hub.send_into_turn(p.agent, INPUT.into(), None),
         "no turn is under way now"
     );
 

@@ -114,3 +114,91 @@ async fn a_resync_sets_every_secret_again_and_renews_each_idle_nodes_routes_at_o
     assert_eq!(claims.len(), 2);
     assert_eq!(claims[1].node_token, claims[0].node_token);
 }
+
+/// A hub with one machine of the local owner, its node claimed, whose
+/// one Claude account holds `tok-old`.
+async fn hub_with_a_claimed_node() -> (
+    Arc<CloudHub>,
+    FakeProvider,
+    Arc<FakeCredentials>,
+    Arc<Mutex<Vec<NodeClaim>>>,
+    String,
+    tempfile::TempDir,
+) {
+    let (hub, fake, dir) = hub();
+    let claims = keep_claims(&fake);
+    let credentials = Arc::new(FakeCredentials::default());
+    credentials.link_several(&Owner::Local, ProviderKind::Claude, &[("full", "tok-old")]);
+    hub.set_plan_credentials(credentials.clone());
+    let agent = AgentId::generate();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).expect("mkdir");
+    adopt_machine(&hub, &fake, agent, &project, None).await;
+    let hex = agent.to_hex();
+    hub.current_node(&hex, &BootReporter::none())
+        .await
+        .expect("a node for the first turn");
+    (hub, fake, credentials, claims, hex, dir)
+}
+
+#[tokio::test]
+async fn a_renewed_token_reaches_a_machine_in_the_middle_of_a_turn() {
+    let (hub, fake, credentials, claims, hex, _dir) = hub_with_a_claimed_node().await;
+    let turn = hub.fleet().begin_work(&hex);
+    let env = claims.lock()[0].plans[0].env.clone();
+
+    // A refresh revoked `tok-old`; the app pushes the new token.
+    credentials.link_several(&Owner::Local, ProviderKind::Claude, &[("full", "tok-new")]);
+    hub.sync_plans(&Owner::Local).await;
+
+    assert_eq!(fake.secret_value(&env).as_deref(), Some("tok-new"));
+    let claims = claims.lock();
+    assert_eq!(
+        claims.len(),
+        2,
+        "its node was sent its routes while at work"
+    );
+    assert_eq!(
+        claims[1].node_token, claims[0].node_token,
+        "on the tokens it holds: the turn goes on"
+    );
+    assert_eq!(claims[1].plans, claims[0].plans, "the same placeholders");
+    drop(turn);
+}
+
+#[tokio::test]
+async fn a_sync_that_changes_no_token_sends_the_machines_nothing() {
+    let (hub, _fake, _credentials, claims, hex, _dir) = hub_with_a_claimed_node().await;
+    let turn = hub.fleet().begin_work(&hex);
+
+    hub.sync_plans(&Owner::Local).await;
+    hub.sync_all_plans().await;
+
+    assert_eq!(claims.lock().len(), 1);
+    drop(turn);
+}
+
+#[tokio::test]
+async fn the_timer_passes_on_a_token_another_process_refreshed() {
+    let (hub, _fake, credentials, claims, hex, _dir) = hub_with_a_claimed_node().await;
+    let turn = hub.fleet().begin_work(&hex);
+
+    credentials.link_several(&Owner::Local, ProviderKind::Claude, &[("full", "tok-new")]);
+    hub.sync_all_plans().await;
+
+    assert_eq!(claims.lock().len(), 2);
+    drop(turn);
+}
+
+#[tokio::test]
+async fn a_resync_sends_a_busy_machine_its_routes_too() {
+    let (hub, _fake, _credentials, claims, hex, _dir) = hub_with_a_claimed_node().await;
+    let turn = hub.fleet().begin_work(&hex);
+
+    let resync = hub.resync_plans(&Owner::Local).await.expect("resync");
+
+    assert_eq!(resync.machines, 1);
+    assert_eq!(resync.sent_now, 1, "at work, and sent all the same");
+    assert_eq!(claims.lock().len(), 2);
+    drop(turn);
+}

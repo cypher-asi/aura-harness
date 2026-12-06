@@ -18,6 +18,8 @@ Status: **built.**
   repo queue beside its live feed (`event_loop/release_feed/hook.rs`),
   asking through `KernelClassifier` (`event_loop/release_feed/classifier.rs`).
   `AURA_RELEASE_FEED=0` turns it off.
+- The Postgres backup is `aura-store-shadow`'s `release_feed` store
+  (D6): each record, keyed by its merge commit, as table 42.
 - The Dev app's Features page is built: `aura-ui-terminal`'s `app/dev`
   holds the pages read (`ReleaseFeedState`: newest first, one record
   per merge commit, live changes in their place) and asks for the next
@@ -25,7 +27,6 @@ Status: **built.**
   `ReleaseFeed` zui component (`aura-ui-widgets`
   `components/release_feed/`), in the terminal and the desktop app
   (`docs/design-system.md`).
-- Not built yet: the Postgres copy of the family (D6).
 
 ## 1. How a landing becomes a record
 
@@ -200,8 +201,8 @@ run, and a run with nothing new writes nothing.
 
 The records are in the hub's RocksDB, the database Aura keeps its data
 in, in the `release_feed` column family; values are sealed at rest like
-every other content family. Postgres stays a backup only: copying this
-family there through `aura-store-shadow` is a follow-up (section 6).
+every other content family. Postgres stays a backup only: `aura-store-shadow`'s `release_feed` store
+copies each record there (section 6, D6).
 
 ### The record
 
@@ -273,10 +274,12 @@ Each can be changed later.
   10 attempts (section 2).
 - **D5. Backfill inserts fallbacks only;** the retry worker classifies
   them gradually, bounding the cost.
-- **D6. Postgres stays a backup.** Copying the `release_feed` family to
-  Postgres (a store module in `aura-store-shadow`, codes in
-  `repos/aura-db/crates/aura-db/src/codes.rs`, `docs/postgres-stores.md`)
-  is a follow-up.
+- **D6. Postgres stays a backup.** `aura-store-shadow`'s `release_feed`
+  store copies the family's record rows (`c/{sha}`, the opened record)
+  to table 42 (`docs/postgres-stores.md`); the index rows are rebuilt
+  from them, so they are not copied. Rows are keyed by merge commit, so
+  a pass that runs again writes nothing and a reclassified record
+  replaces its row. The app reads the feed from the local store only.
 - **D7. Times are milliseconds** since the Unix epoch, as the other
   stores keep them.
 - **D8. Every repo the hub's merge queue lands in has a feed.** Records
