@@ -5,10 +5,10 @@ name: z-billing
 
 # z-billing, the billing service (imported from its own repo), a Cargo
 # workspace of its own in `repos/z-billing` (docs/monorepo.md, section
-# 10.7b). Runs only when it changes. Everything runs with
-# `--all-features`: its HTTP tests sign in through the `test-auth`
-# feature. The tests that need Stripe keys or a running service are
-# `#[ignore]`d, and RocksDB builds from source (clang).
+# 10.7b). Runs only when it changes. Plain commands: it has no features.
+# A Postgres service runs the store's live tests
+# (`Z_BILLING_TEST_DATABASE_URL`); the tests that need Stripe keys or a
+# running service are `#[ignore]`d.
 on:
   push:
     branches: [main]
@@ -39,13 +39,24 @@ jobs:
   check:
     name: fmt, clippy and test
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: zbilling
+          POSTGRES_PASSWORD: zbilling
+          POSTGRES_DB: zbilling
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zbilling -d zbilling"
+          --health-interval 2s
+          --health-timeout 3s
+          --health-retries 30
+    env:
+      Z_BILLING_TEST_DATABASE_URL: postgres://zbilling:zbilling@127.0.0.1:5432/zbilling
     steps:
       - uses: actions/checkout@v5
-
-      - name: Install system deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang libclang-dev pkg-config
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -59,7 +70,7 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: cargo clippy
-        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: cargo test
-        run: cargo test --workspace --all-features --locked
+        run: cargo test --workspace --locked

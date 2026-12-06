@@ -108,10 +108,10 @@
 # `repos/z-billing/`, the billing service (imported,
 # docs/monorepo.md section 10.7b), is a project of its own too, which no
 # other project builds with: a change there runs `cargo fmt --check` and
-# its own build or test with `--all-features` (its HTTP tests need the
-# `test-auth` feature), skipped while `repos/z-billing/Cargo.toml`
-# doesn't exist. Its `changelog.d/` and `CHANGELOG.md` run the fragment
-# check alone.
+# its own build or test (plain: it has no features), skipped while
+# `repos/z-billing/Cargo.toml` doesn't exist. Its test check gets the
+# throwaway Postgres too, for its store's live tests. Its `changelog.d/`
+# and `CHANGELOG.md` run the fragment check alone.
 #
 # `aura-db/`, the Postgres data layer, is a project of its own too (its own
 # workspace, docs/monorepo.md section 10.7): a change there runs its own
@@ -123,8 +123,9 @@
 # `CHANGELOG.md` are no aura-db code: changing only them runs the fragment
 # check alone.
 #
-# A test check of aura-db, or of a harness crate that is it or depends
-# on it directly, gets a throwaway Postgres of its own for the live suites
+# A test check of aura-db, of a harness crate that is it or depends on it
+# directly, or of z-billing, gets a throwaway Postgres of its own for the
+# live suites
 # (queue-postgres.sh, next to this script): `AURA_DB_TEST_URL` names it. Without Docker
 # or podman they skip, with a note in the queue's result; a build needs
 # no database.
@@ -653,10 +654,14 @@ check_size() {
     echo "queue-check: note: size: the target already has $(wc -l <<<"$over") file(s) over 500 lines this change doesn't touch: ${theirs}"
 }
 
-# Whether this check runs tests that use aura-db.
+# Whether this check runs tests that use a live Postgres: aura-db's, its
+# harness users', or z-billing's store tests.
 needs_postgres() {
     [[ "$check" == test ]] || return 1
     if $db && [[ -f "$DB_DIR/Cargo.toml" ]]; then
+        return 0
+    fi
+    if $billing && [[ -f "$BILLING_DIR/Cargo.toml" ]]; then
         return 0
     fi
     $harness && [[ -n "$selection" ]] && (cd "$HARNESS_DIR" && selection_uses_db "$selection")
@@ -824,10 +829,7 @@ if $billing; then
         all=()
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
         [[ "$check" == build ]] && all=(--lib --bins --tests --examples)
-        # `--all-features`: its HTTP tests sign in through the `test-auth`
-        # feature's bypass (docs/monorepo.md, 10.7b).
-        all+=(--all-features)
-        echo "queue-check: z-billing: cargo $check ${all[*]} --manifest-path $BILLING_DIR/Cargo.toml --workspace"
+        echo "queue-check: z-billing: cargo $check ${all[*]:+${all[*]} }--manifest-path $BILLING_DIR/Cargo.toml --workspace"
         if [[ "$check" == build ]]; then
             cargo_build cargo build "${all[@]}" --manifest-path "$BILLING_DIR/Cargo.toml" --workspace
         else

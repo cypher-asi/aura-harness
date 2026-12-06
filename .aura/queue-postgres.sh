@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # queue-postgres.sh: a throwaway Postgres for one queue check, sourced by
-# .aura/queue-check.sh before it runs tests that use aura-db.
+# .aura/queue-check.sh before it runs tests that use a live Postgres
+# (aura-db and its harness users, z-billing's store).
 #
 # `queue_postgres_start` starts `postgres:17` (AURA_QUEUE_PG_IMAGE) in a
 # container of its own, with Docker or podman (AURA_QUEUE_CONTAINER names
@@ -79,7 +80,7 @@ pg_secret() {
 # Skip the live tests, saying why in the queue's result.
 pg_skip() {
     unset AURA_DB_TEST_URL AURA_DB_TEST_ADMIN_URL DATABASE_URL
-    echo "queue-check: note: postgres: $1; aura-db's live tests skipped"
+    echo "queue-check: note: postgres: $1; the live database tests skipped"
 }
 
 # Start Postgres for this check and export its URLs, else skip.
@@ -118,7 +119,7 @@ queue_postgres_start() {
     echo "queue-check: postgres: $PG_IMAGE with $pg_engine on 127.0.0.1:$port, database aura_test as aura_test"
     # Said in the entry's result, and so in its PR's status: the live
     # tests ran, not skipped.
-    echo "queue-check: note: postgres: aura-db's live tests ran on $PG_IMAGE"
+    echo "queue-check: note: postgres: the live database tests ran on $PG_IMAGE"
 }
 
 # Wait for the server proper: the image's first start runs a temporary
