@@ -28,6 +28,22 @@ cargo run --release -p z-billing-service
 
 The server starts on `http://0.0.0.0:8080` by default.
 
+### In the monorepo
+
+This is `repos/aura-billing` in the Aura monorepo, a Cargo workspace of
+its own: run `cargo` from this folder. Its checks run with every feature
+on, as the merge queue and CI run them (the HTTP tests sign in through
+the `test-auth` feature):
+
+```
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --all-features -- -D warnings
+cargo test --workspace --all-features
+```
+
+Changelog entries go in `changelog.d/` (see its README), never in
+`CHANGELOG.md`.
+
 ### Health Check
 
 ```

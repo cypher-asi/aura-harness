@@ -787,15 +787,18 @@ changes that get the gates passing:
   decision.
 - **`--all-features` everywhere** (the queue, CI, by hand). Its HTTP
   tests sign in through a bypass compiled only with the `test-auth`
-  feature; `.cursor/rules.md` 1.6 would compile test helpers in always,
-  which for an auth bypass is wrong. The review decides.
+  feature, and its integration tests need the `rocksdb-backend` feature
+  (they don't build without it). `.cursor/rules.md` 1.6 would compile
+  test helpers in always, which for an auth bypass is wrong. The review
+  decides.
 - **No `clippy.toml` yet.** The workspace turns on `clippy::pedantic`; the
   repo's 50-line limit on top would fail dozens of functions, so it keeps
   clippy's default of 100 until the review. The few functions over 100
   lines carry an `allow` with a reason.
-- **MSRV** `rust-version = "1.88.0"`, inherited by every crate (it was an
-  unused `1.75`), and the client's unused `z-billing-core` dependency
-  dropped.
+- **MSRV** `rust-version = "1.91.0"`, inherited by every crate (it was an
+  unused `1.75`; `Duration::from_hours` needs 1.91), and the unused
+  dependencies dropped (the client's `z-billing-core` and `chrono`, the
+  service's `futures`).
 - Files over 500 lines split into modules, moving code only; the
   remaining clippy warnings fixed (docs, `#[ignore]` reasons, the rest as
   clippy suggests); three usage tests expect the long-context price their
