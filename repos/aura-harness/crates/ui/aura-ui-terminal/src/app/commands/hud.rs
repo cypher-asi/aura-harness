@@ -30,7 +30,7 @@ impl App {
         self.add_message(Message::new(MessageRole::System, text));
     }
 
-    fn cmd_set_todos(&mut self, todos: Vec<TodoView>) {
+    pub(in crate::app) fn cmd_set_todos(&mut self, todos: Vec<TodoView>) {
         let agent = self.active_agent_id().to_string();
         self.time_todos(&agent, &todos);
         self.hud.todos = todos;

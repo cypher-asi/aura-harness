@@ -54,6 +54,7 @@ impl App {
     /// What an item reads, for the target it was opened on.
     pub(crate) fn menu_label(&self, menu: &ContextMenu, item: MenuItem) -> &'static str {
         match item {
+            item if menu.target.is_dock() => super::dock::label(item),
             MenuItem::AddAgent | MenuItem::AddNode => "Add agent",
             MenuItem::Info => "Project info",
             MenuItem::Fold if self.menu_target_folded(&menu.target) => "Expand",

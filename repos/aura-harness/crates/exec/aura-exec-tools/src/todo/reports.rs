@@ -17,6 +17,8 @@
 //! - A cancel (`<task_cancelled todo_id="t1"/>`) arrives when the user
 //!   cancelled the work handed out for a todo before any of it was built
 //!   (a `/plan` plan they declined): the todo is cancelled.
+//! - The user's own changes, a todo deleted or reworded by hand
+//!   ([`super::by_user`]).
 //!
 //! Both are plain lines of a prompt, so a list rebuilt from the
 //! conversation ([`apply_reports`] over each message) ends as the live
@@ -140,7 +142,7 @@ pub fn apply_reports(current: &[TodoItem], text: &str) -> Option<Vec<TodoItem>> 
         } else if let Some(id) = cancel_in(line) {
             cancel_task(list, &id)
         } else {
-            None
+            super::by_user::apply_user_line(list, line)
         };
         if changed.is_some() {
             next = changed;

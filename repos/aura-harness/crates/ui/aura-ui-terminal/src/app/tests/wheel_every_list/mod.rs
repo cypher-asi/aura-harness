@@ -238,6 +238,7 @@ fn plan_rows(app: &mut App) {
     // A plan of many todos, which a task of `aa` works on.
     let todos = (0..ROWS)
         .map(|n| TodoView {
+            id: None,
             content: format!("todo {n:02}"),
             state: TodoState::Pending,
             assignee: None,

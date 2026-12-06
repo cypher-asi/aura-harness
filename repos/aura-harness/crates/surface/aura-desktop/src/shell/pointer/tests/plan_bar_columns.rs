@@ -27,6 +27,7 @@ const STROKE: f32 = 3.0;
 /// the loading waits are held, so every frame is the same.
 fn planned((width, height): (f32, f32)) -> Stage {
     let todo = |content: &str, state: TodoState| TodoView {
+        id: None,
         content: content.into(),
         state,
         assignee: None,

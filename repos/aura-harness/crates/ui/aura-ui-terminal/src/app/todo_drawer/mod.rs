@@ -350,7 +350,7 @@ impl App {
             .find(|(_, (area, _))| super::contains(Some(*area), column, row));
         self.todo_drawer.hovered_item = item
             .filter(|(_, (_, hit))| match hit {
-                TodoHit::Item(assignee) => assignee
+                TodoHit::Item { assignee, .. } => assignee
                     .as_deref()
                     .is_some_and(|a| self.assignee_agent(a).is_some()),
                 TodoHit::Merge(_) => true,

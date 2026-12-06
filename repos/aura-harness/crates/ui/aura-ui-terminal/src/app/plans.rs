@@ -160,6 +160,7 @@ mod tests {
                 .iter()
                 .enumerate()
                 .map(|(i, &state)| TodoView {
+                    id: None,
                     content: format!("{path} {i}"),
                     state,
                     assignee: None,

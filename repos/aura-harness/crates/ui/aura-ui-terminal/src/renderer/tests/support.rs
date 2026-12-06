@@ -271,6 +271,7 @@ pub(super) fn run_slash(app: &mut crate::App, command: &str) {
 
 pub(super) fn todo(content: &str, state: crate::events::TodoState) -> crate::events::TodoView {
     crate::events::TodoView {
+        id: None,
         content: content.to_string(),
         state,
         assignee: None,

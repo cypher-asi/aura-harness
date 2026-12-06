@@ -25,6 +25,7 @@ const LANDING: [&str; 2] = ["(q1069)", "(q1070)"];
 
 fn item(content: &str, state: TodoState) -> TodoView {
     TodoView {
+        id: None,
         content: content.to_string(),
         state,
         assignee: None,

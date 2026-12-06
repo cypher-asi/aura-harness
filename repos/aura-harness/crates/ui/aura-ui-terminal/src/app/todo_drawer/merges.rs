@@ -20,10 +20,24 @@ const MERGE_TICK: Duration = Duration::from_secs(1);
 /// What a row of the drawer opens when clicked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum TodoHit {
-    /// An item, with the agent it was given to
-    Item(Option<String>),
+    /// An item, by its id on the list when known, with the agent it was
+    /// given to
+    Item {
+        id: Option<String>,
+        assignee: Option<String>,
+    },
     /// A merge, by its entry's id: the merge runner's panel at its run
     Merge(String),
+}
+
+impl TodoHit {
+    /// What a click on `todo`'s rows opens.
+    pub(crate) fn item(todo: &crate::events::TodoView) -> Self {
+        Self::Item {
+            id: todo.id.clone(),
+            assignee: todo.assignee.clone(),
+        }
+    }
 }
 
 /// Whether `entry` still waits or runs.
