@@ -23,10 +23,7 @@ const BUSY_RETRY: Duration = Duration::from_millis(20);
 /// Past it the turn fails, so a machine stuck on a turn shows as a
 /// failure its peers and the stall sweep see, rather than as a turn that
 /// runs until the six-hour turn timeout.
-#[cfg(not(test))]
 const BUSY_LIMIT: Duration = Duration::from_secs(20 * 60);
-#[cfg(test)]
-const BUSY_LIMIT: Duration = Duration::from_millis(200);
 
 /// What a turn's chat says while it waits, the status that tells a front
 /// end the turn waits on its machine.
@@ -63,16 +60,18 @@ pub(super) async fn start_when_free(
                 return Err(stopped(node, "no longer watched"));
             }
         }
+        let retry = tokio::time::Instant::now() + BUSY_RETRY;
         tokio::select! {
+            biased;
             () = cancel.cancelled() => return Err(stopped(node, "cancelled")),
-            () = tokio::time::sleep_until(deadline) => {
-                tracing::warn!(node = node.node(), %run, limit = ?BUSY_LIMIT, "the turn under way on its machine did not end; giving up");
-                return Err(CloudError::Timeout {
-                    op: "wait for the turn under way on its machine",
-                    after: BUSY_LIMIT,
-                });
-            }
-            () = tokio::time::sleep(BUSY_RETRY) => {}
+            () = tokio::time::sleep_until(retry.min(deadline)) => {}
+        }
+        if tokio::time::Instant::now() >= deadline {
+            tracing::warn!(node = node.node(), %run, limit = ?BUSY_LIMIT, "stopped waiting to start a turn after the node reported busy");
+            return Err(CloudError::BusyWaitExpired {
+                observed: run,
+                after: BUSY_LIMIT,
+            });
         }
     }
 }
@@ -109,7 +108,7 @@ mod tests {
                 let n = counted.fetch_add(1, Ordering::SeqCst);
                 async move {
                     if n < busy {
-                        let body = serde_json::json!({"code": "agent_busy", "run_id": "r1"});
+                        let body = serde_json::json!({"code": "agent_busy", "run_id": "secret", "busy_activity": "command_error", "error": "secret stderr"});
                         (StatusCode::CONFLICT, Json(body))
                     } else {
                         let body =
@@ -159,43 +158,36 @@ mod tests {
     async fn stopping_a_waiting_turn_starts_nothing() {
         let (node, asked) = node(usize::MAX).await;
         let request = chat_request(AgentId::new([1; 32]), &TurnAsk::default());
-        let (tx, _rx) = mpsc::channel(8);
+        let (tx, mut rx) = mpsc::channel(8);
         let cancel = CancellationToken::new();
-        let stopper = cancel.clone();
-        tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            stopper.cancel();
+        let (waited, ()) = tokio::join!(start_when_free(&node, &request, &tx, &cancel), async {
+            assert_eq!(rx.recv().await, Some(RemoteEvent::Status(WAITING.into())));
+            cancel.cancel();
         });
-        let waited = start_when_free(&node, &request, &tx, &cancel).await;
-        assert!(
-            matches!(&waited, Err(CloudError::BadState { state, .. }) if state == "cancelled"),
-            "{waited:?}"
-        );
-        let after = asked.load(Ordering::SeqCst);
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert_eq!(asked.load(Ordering::SeqCst), after, "it stopped asking");
+        assert!(matches!(waited, Err(CloudError::BadState { state, .. }) if state == "cancelled"));
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
     async fn a_machine_that_stays_busy_fails_the_turn_after_its_own_limit() {
         let (node, asked) = node(usize::MAX).await;
         let request = chat_request(AgentId::new([1; 32]), &TurnAsk::default());
-        let (tx, _rx) = mpsc::channel(8);
-        let started = tokio::time::Instant::now();
-        let waited = start_when_free(&node, &request, &tx, &CancellationToken::new()).await;
-        assert!(
-            matches!(waited, Err(CloudError::Timeout { after, .. }) if after == BUSY_LIMIT),
-            "{waited:?}"
-        );
-        assert!(started.elapsed() >= BUSY_LIMIT, "it waited its limit");
-        assert!(
-            started.elapsed() < BUSY_LIMIT * 5,
-            "and not much longer: {:?}",
-            started.elapsed()
-        );
-        let after = asked.load(Ordering::SeqCst);
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert_eq!(asked.load(Ordering::SeqCst), after, "it stopped asking");
+        let (tx, mut rx) = mpsc::channel(8);
+        let cancel = CancellationToken::new();
+        let (waited, ()) = tokio::join!(start_when_free(&node, &request, &tx, &cancel), async {
+            assert_eq!(rx.recv().await, Some(RemoteEvent::Status(WAITING.into())));
+            // Pause only after the real HTTP exchange, then expire the wait without another POST.
+            tokio::time::pause();
+            tokio::time::advance(BUSY_LIMIT).await;
+        });
+        let err = waited.expect_err("busy at the deadline");
+        assert!(matches!(err, CloudError::BusyWaitExpired { .. }));
+        let chat = err.to_string();
+        assert!(chat.contains("This turn did not start"), "{chat}");
+        assert!(chat.contains("run_command reported an error"), "{chat}");
+        assert!(chat.contains("queued follow-ups before retrying"), "{chat}");
+        assert!(!chat.contains("secret"), "{chat}");
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
