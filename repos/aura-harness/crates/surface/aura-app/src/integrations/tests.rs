@@ -71,7 +71,8 @@ async fn the_built_ins_are_listed_after_the_service_own_integrations() {
             "runpod",
             "render-network",
             "render-hosting",
-            "vercel"
+            "vercel",
+            "heroku"
         ]
     );
 }
