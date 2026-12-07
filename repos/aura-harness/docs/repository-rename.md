@@ -73,7 +73,23 @@ project that also has another operator's machines is refused whole.
 - A checkpoint checks the workspace's fetch and push URLs against the
   binding under the same shared lock before it pushes. When its first push
   is refused for authentication, it retries once with the placement's own
-  repository secret, never another member's.
+  repository secret, never another member's. A refused origin fails the
+  checkpoint with "origin isn't the project's verified GitHub repository;
+  nothing was pushed".
+- A checkpoint from a machine kept for recovery (`hub/kept.rs`) goes to its
+  recipient's repository: the one the recipient was placed with when it is
+  in the cloud, else the GitHub origin of its project folder here, read as
+  a placement reads it. The check is the same either way:
+  - With an ID saved for that repository, the kept machine's origin must be
+    a name verified for the ID. A refresh never reaches kept machines, so
+    an origin still at an earlier verified name is first moved to the
+    current one, with the refresh's own script and exclusive lock. Any other
+    origin, a push URL or a URL rewrite is refused and left as it is, and
+    nothing is pushed. The kept machine never borrows the recipient's token.
+  - With no ID saved, the origin must be the repository's own name, as for
+    a placed member.
+  - A project with no GitHub origin has nothing to check, as a placement
+    without one.
 - A refresh takes the lock exclusively, so no write uses a name the refresh
   is replacing.
 
