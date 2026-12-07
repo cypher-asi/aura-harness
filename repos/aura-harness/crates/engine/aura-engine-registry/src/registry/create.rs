@@ -77,25 +77,6 @@ impl AgentRegistry {
         &mut self,
         folder: &Path,
     ) -> Result<(RegisteredAgent, Opened), AgentRegistryError> {
-        self.open_project_matching(folder, true)
-    }
-
-    /// Open a project rooted at the selected channel folder, never its parent.
-    ///
-    /// # Errors
-    /// As for [`Self::open_project`].
-    pub fn open_channel_project(
-        &mut self,
-        folder: &Path,
-    ) -> Result<(RegisteredAgent, Opened), AgentRegistryError> {
-        self.open_project_matching(folder, false)
-    }
-
-    fn open_project_matching(
-        &mut self,
-        folder: &Path,
-        allow_parent: bool,
-    ) -> Result<(RegisteredAgent, Opened), AgentRegistryError> {
         let folder = folder
             .canonicalize()
             .map_err(|source| AgentRegistryError::OpenFolder {
@@ -105,12 +86,7 @@ impl AgentRegistry {
         if !folder.is_dir() {
             return Err(AgentRegistryError::NotAFolder { folder });
         }
-        let known = if allow_parent {
-            covering_project(&self.file.projects, &folder)
-        } else {
-            self.file.projects.iter().find(|p| p.folder == folder)
-        }
-        .map(|p| p.id.clone());
+        let known = covering_project(&self.file.projects, &folder).map(|p| p.id.clone());
         let Some(id) = known else {
             let id = self.project_for(&folder);
             let agent = self.push(RegisteredAgent {
