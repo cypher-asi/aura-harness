@@ -74,6 +74,7 @@ impl ModelProvider for SummaryThenFinalProvider {
 mod compaction;
 mod end_turn;
 mod input_and_cancel;
+mod invalid_arguments;
 mod iteration_effort;
 mod long_turn;
 mod run;

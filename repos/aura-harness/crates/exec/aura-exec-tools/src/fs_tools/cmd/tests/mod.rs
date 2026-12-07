@@ -90,6 +90,7 @@ impl crate::CommandOutputHook for RecordOutput {
 
 mod allowlists;
 mod hooks;
+mod optional_modes;
 // The machine side is a POSIX shell.
 #[cfg(unix)]
 mod machine_terminal;

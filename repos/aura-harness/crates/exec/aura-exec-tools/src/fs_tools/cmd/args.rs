@@ -57,8 +57,10 @@ pub(super) fn parse_run_args(args: &serde_json::Value, ctx: &ToolContext) -> Run
     // field remains only to avoid breaking older tool proposals.
     let shell_script = args["shell_script"]
         .as_str()
+        .filter(|s| !s.trim().is_empty())
         .or_else(|| args["command"].as_str())
-        .map(without_stray_zero_width);
+        .map(without_stray_zero_width)
+        .filter(|s| !s.trim().is_empty());
 
     let cmd_args: Vec<String> = args["args"]
         .as_array()
@@ -73,6 +75,7 @@ pub(super) fn parse_run_args(args: &serde_json::Value, ctx: &ToolContext) -> Run
     let program = args["program"]
         .as_str()
         .map(without_stray_zero_width)
+        .filter(|p| !p.trim().is_empty())
         .filter(|p| !(shell_script.is_some() && cmd_args.is_empty() && is_shell_program(p)));
 
     let tty_cols = args["tty_cols"]

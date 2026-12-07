@@ -3,6 +3,38 @@
 use super::*;
 
 #[test]
+fn optional_tool_arguments_survive_the_openai_responses_boundary() {
+    let tools = json!([
+        {"name": "run_command", "input_schema": {"type": "object", "properties": {
+            "program": {"type": "string"}, "shell_script": {"type": "string"},
+            "args": {"type": "array", "items": {"type": "string"}}
+        }, "required": []}},
+        {"name": "assign", "input_schema": {"type": "object", "properties": {
+            "to": {"type": "string"}, "placement": {"type": "string", "enum": ["local", "cloud"]},
+            "prompt": {"type": "string"}
+        }, "required": ["prompt"]}},
+        {"name": "queue_status", "input_schema": {"type": "object", "properties": {
+            "since": {"type": "string"}
+        }}}
+    ]);
+    let request = json!({"model": "gpt-test", "tools": tools,
+        "messages": [{"role": "user", "content": "continue"}]});
+
+    let upstream = anthropic_request_to_openai_responses(&request, "gpt-test").unwrap();
+
+    for (sent, original) in upstream["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(tools.as_array().unwrap())
+    {
+        assert_eq!(sent["strict"], false, "{sent}");
+        assert_eq!(sent["parameters"], original["input_schema"]);
+    }
+    assert_eq!(request["tools"], tools);
+}
+
+#[test]
 fn responses_request_replays_conversation_as_input_items() {
     let request = json!({
         "model": "aura-gpt-5-5",
