@@ -86,17 +86,13 @@ impl View {
         self.block(area, [19, 20, 22], 0);
         self.scroll_limit = 0.;
         self.scroll_sign = 1.;
-        if app.signed_in && (app.compact || !preview_control || width < 670.) {
+        if !app.signed_in {
+            self.label("AURA", Rect::new(left + 16., 12., 100., 32.), 20., true);
+            self.login(app, area);
+        } else if app.compact || !preview_control || width < 670. {
             self.phone(app, area, preview_control);
         } else {
-            self.header(app, left, pane, preview_control);
-            if app.work && app.signed_in {
-                self.work(app, area);
-            } else if !app.signed_in {
-                self.login(app, area);
-            } else {
-                self.account(app, area);
-            }
+            self.desktop_account(app, area);
         }
         if !app.notice.is_empty() {
             self.label(
@@ -108,39 +104,6 @@ impl View {
         }
     }
 
-    fn header(&mut self, app: &App, left: f32, pane: f32, preview_control: bool) {
-        self.label("AURA", Rect::new(left + 16., 12., 100., 32.), 20., true);
-        if preview_control && app.local_key.is_some() && app.signed_in {
-            let (label, target) = if app.account.location == Some(aura_client::Location::Local) {
-                ("Run in cloud", aura_client::Location::Cloud)
-            } else {
-                ("Run locally", aura_client::Location::Local)
-            };
-            self.button(
-                Rect::new(left + pane - 227., 6., 108., 42.),
-                label,
-                Tap::Place(target),
-            );
-        }
-        if preview_control {
-            self.button(
-                Rect::new(left + pane - 112., 6., 100., 42.),
-                if app.compact {
-                    "Desktop view"
-                } else {
-                    "Phone view"
-                },
-                Tap::Preview,
-            );
-        }
-        if app.signed_in {
-            self.button(
-                Rect::new(left + 101., 6., 65., 42.),
-                if app.work { "Chat" } else { "Work" },
-                Tap::Work,
-            );
-        }
-    }
     fn login(&mut self, app: &App, area: Rect) {
         let w = (area.w - 32.).min(400.);
         let x = area.x + (area.w - w) / 2.;
@@ -181,70 +144,52 @@ impl View {
         }
     }
 
-    fn account(&mut self, app: &App, area: Rect) {
-        let compact = area.w < 670.;
-        if !compact || app.list {
-            let w = if compact { area.w } else { 220. };
-            self.agent_list(app, Rect::new(area.x, 54., w, area.h - 54.));
-            if compact {
-                return;
-            }
-        }
-        let x = area.x + if compact { 0. } else { 220. };
-        let w = area.x + area.w - x;
-        if compact {
-            self.button(Rect::new(x + 8., 52., 100., 44.), "Agents", Tap::List);
-        }
-        self.chat_title(app, x, w, compact);
-        let bottom = area.h - if app.notice.is_empty() { 12. } else { 48. };
-        let Some(chat) = app.account.agents.get(&app.agent) else {
-            return;
-        };
-        let controls_y = bottom - 44.;
-        self.composer(app, x, w, controls_y, chat.busy);
-        let mut floor = controls_y - 68.;
-        if app.conflicts.contains(&app.agent) {
-            floor -= 56.;
-            let shared = format!("Shared draft: {}", chat.draft.text);
-            let rect = Rect::new(x + 16., floor, w - 32., 54.);
-            self.label(&shared, rect, 14., false);
-            self.reading.push(ReaderItem { rect, text: shared });
-        }
-        floor = self.approval(chat, x, w, floor);
-        self.transcript(
-            app,
-            Rect::new(x + 16., 106., w - 32., (floor - 106.).max(0.)),
+    fn desktop_account(&mut self, app: &App, area: Rect) {
+        let rail = 220.;
+        let x = area.x + 10.;
+        self.block(Rect::new(area.x, 0., rail, area.h), [25, 26, 29], 0);
+        self.label("AURA", Rect::new(x + 6., 16., rail - 32., 30.), 20., true);
+        self.button(
+            Rect::new(x, 62., rail - 20., 44.),
+            "All channels",
+            Tap::Screen(crate::Screen::Channels),
         );
-    }
-
-    fn chat_title(&mut self, app: &App, x: f32, w: f32, compact: bool) {
-        let title = app
-            .account
-            .agents
-            .get(&app.agent)
-            .map_or("Coordinator", |a| &a.name);
-        let inset = if compact { 118. } else { 16. };
-        self.label(
-            title,
-            Rect::new(x + inset, 54., w - inset - 12., 26.),
-            18.,
-            true,
+        self.button(
+            Rect::new(x, 112., rail - 20., 44.),
+            if app.work { "Chat" } else { "Work" },
+            Tap::Work,
         );
-
-        if app.agent == app.account.coordinator && !app.agent.is_empty() {
-            use aura_client::Location::{Cloud, Local};
-            let place = match (app.account.location, app.account.requested_location) {
-                (Some(Cloud), Cloud) => "Cloud",
-                (Some(Local), Local) => "Workstation",
-                (_, Cloud) => "Waiting for cloud",
-                (_, Local) => "Waiting for workstation",
+        let mut bottom = area.h - 62.;
+        self.button(
+            Rect::new(x, bottom, rail - 20., 44.),
+            "Phone view",
+            Tap::Preview,
+        );
+        if app.local_key.is_some() {
+            bottom -= 50.;
+            let (label, target) = if app.account.location == Some(aura_client::Location::Local) {
+                ("Run in cloud", aura_client::Location::Cloud)
+            } else {
+                ("Run locally", aura_client::Location::Local)
             };
-            let rect = Rect::new(x + inset, 80., w - inset - 12., 22.);
-            self.label(place, rect, 13., false);
-            self.reading.push(ReaderItem {
-                rect,
-                text: place.to_owned(),
-            });
+            self.button(
+                Rect::new(x, bottom, rail - 20., 44.),
+                label,
+                Tap::Place(target),
+            );
+        }
+        self.muted(
+            coordinator_location(app),
+            Rect::new(x + 6., bottom - 32., rail - 32., 24.),
+            13.,
+            false,
+        );
+        self.agent_list(app, Rect::new(area.x, 166., rail, (bottom - 204.).max(0.)));
+        let content = Rect::new(area.x + rail, 0., area.w - rail, area.h);
+        if app.work {
+            self.work(app, content);
+        } else {
+            self.phone(app, content, false);
         }
     }
 
@@ -283,33 +228,17 @@ impl View {
         }
         floor
     }
-    fn composer(&mut self, app: &App, x: f32, w: f32, controls_y: f32, busy: bool) {
-        if app.conflicts.contains(&app.agent) {
-            self.button(
-                Rect::new(x + 12., controls_y, 130., 44.),
-                "Use shared",
-                Tap::UseShared,
-            );
-            self.button(
-                Rect::new(x + 150., controls_y, 130., 44.),
-                "Keep mine",
-                Tap::KeepEdit,
-            );
-        } else {
-            self.button(Rect::new(x + 12., controls_y, 65., 44.), "Save", Tap::Save);
-            if busy {
-                self.button(
-                    Rect::new(x + 84., controls_y, 64., 44.),
-                    "Stop",
-                    Tap::Cancel,
-                );
-            }
-            self.button(
-                Rect::new(x + w - 87., controls_y, 75., 44.),
-                "Send",
-                Tap::Send,
-            );
-        }
+    fn draft_conflict(&mut self, app: &App, x: f32, w: f32, controls_y: f32) {
+        self.button(
+            Rect::new(x + 12., controls_y, 130., 44.),
+            "Use shared",
+            Tap::UseShared,
+        );
+        self.button(
+            Rect::new(x + 150., controls_y, 130., 44.),
+            "Keep mine",
+            Tap::KeepEdit,
+        );
         self.field(
             app,
             Field::Composer,
@@ -327,7 +256,7 @@ impl View {
         );
         for (i, (id, chat)) in app.account.agents.iter().enumerate() {
             let y = area.y + 48. + i as f32 * 50.;
-            if y + 50. > area.y + area.h - 56. {
+            if y + 50. > area.y + area.h {
                 break;
             }
             self.button(
@@ -336,11 +265,6 @@ impl View {
                 Tap::Select(id.clone()),
             );
         }
-        self.button(
-            Rect::new(area.x + 10., area.y + area.h - 54., 96., 44.),
-            "Sign out",
-            Tap::Logout,
-        );
     }
 
     fn layout(
@@ -460,6 +384,16 @@ impl View {
             .rev()
             .find(|c| c.rect.contains(zui::Point::new(x, y)))
             .map(|c| c.action.clone())
+    }
+}
+
+fn coordinator_location(app: &App) -> &'static str {
+    use aura_client::Location::{Cloud, Local};
+    match (app.account.location, app.account.requested_location) {
+        (Some(Cloud), Cloud) => "Cloud",
+        (Some(Local), Local) => "Workstation",
+        (_, Cloud) => "Waiting for cloud",
+        (_, Local) => "Waiting for workstation",
     }
 }
 

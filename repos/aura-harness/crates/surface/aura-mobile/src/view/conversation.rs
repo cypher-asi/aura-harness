@@ -75,7 +75,7 @@ impl View {
         let bottom = r.h - if app.notice.is_empty() { 12. } else { 48. };
         let mut floor = bottom - 62.;
         if app.conflicts.contains(&app.agent) {
-            self.composer(app, r.x, r.w, bottom - 44., false);
+            self.draft_conflict(app, r.x, r.w, bottom - 44.);
             floor = bottom - 114.;
         } else {
             let count = app.files().len();

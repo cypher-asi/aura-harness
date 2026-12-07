@@ -2,7 +2,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-void *aura_create(void *layer, const char *origin);
+void *aura_create(void *layer, const char *origin, bool preview);
 void aura_suspend(void *handle);
 void aura_destroy(void *);
 int32_t aura_draw(void *,uint32_t,uint32_t,float,bool);

@@ -4,9 +4,9 @@
  classes = {};
  objectVersion = 56;
  objects = {
- A00000000000000000000001 = {isa = PBXProject; attributes = {LastSwiftUpdateCheck = 1600;}; buildConfigurationList = A0000000000000000000000A; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = A00000000000000000000002; productRefGroup = A00000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000004); };
- A00000000000000000000002 = {isa = PBXGroup; children = (A00000000000000000000005,A00000000000000000000011,A00000000000000000000012,A00000000000000000000003); sourceTree = "<group>"; };
- A00000000000000000000003 = {isa = PBXGroup; children = (A00000000000000000000006); name = Products; sourceTree = "<group>"; };
+ A00000000000000000000001 = {isa = PBXProject; attributes = {LastSwiftUpdateCheck = 1600;}; buildConfigurationList = A0000000000000000000000A; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base); mainGroup = A00000000000000000000002; productRefGroup = A00000000000000000000003; projectDirPath = ""; projectRoot = ""; targets = (A00000000000000000000004, B00000000000000000000001); };
+ A00000000000000000000002 = {isa = PBXGroup; children = (A00000000000000000000005,A00000000000000000000011,A00000000000000000000012,B00000000000000000000002,A00000000000000000000003); sourceTree = "<group>"; };
+ A00000000000000000000003 = {isa = PBXGroup; children = (A00000000000000000000006, B00000000000000000000003); name = Products; sourceTree = "<group>"; };
  A00000000000000000000004 = {isa = PBXNativeTarget; buildConfigurationList = A0000000000000000000000B; buildPhases = (A00000000000000000000009,A00000000000000000000008); buildRules = (); dependencies = (); name = Aura; productName = Aura; productReference = A00000000000000000000006; productType = "com.apple.product-type.application"; };
  A00000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Aura/App.swift; sourceTree = "<group>"; };
  A00000000000000000000006 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Aura.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -22,6 +22,16 @@
  A00000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Aura.xcconfig; sourceTree = "<group>"; };
  A00000000000000000000011 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Aura/Bridge.h; sourceTree = "<group>"; };
  A00000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Aura/Info.plist; sourceTree = "<group>"; };
+ B00000000000000000000001 = {isa = PBXNativeTarget; buildConfigurationList = B00000000000000000000008; buildPhases = (B00000000000000000000005); buildRules = (); dependencies = (B00000000000000000000007); name = AuraUITests; productName = AuraUITests; productReference = B00000000000000000000003; productType = "com.apple.product-type.bundle.ui-testing"; };
+ B00000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AuraUITests/ChannelTests.swift; sourceTree = "<group>"; };
+ B00000000000000000000003 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = AuraUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+ B00000000000000000000004 = {isa = PBXBuildFile; fileRef = B00000000000000000000002; };
+ B00000000000000000000005 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000004); runOnlyForDeploymentPostprocessing = 0; };
+ B00000000000000000000006 = {isa = PBXContainerItemProxy; containerPortal = A00000000000000000000001; proxyType = 1; remoteGlobalIDString = A00000000000000000000004; remoteInfo = Aura; };
+ B00000000000000000000007 = {isa = PBXTargetDependency; target = A00000000000000000000004; targetProxy = B00000000000000000000006; };
+ B00000000000000000000008 = {isa = XCConfigurationList; buildConfigurations = (B00000000000000000000009,B0000000000000000000000A); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+ B00000000000000000000009 = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 16.0; PRODUCT_BUNDLE_IDENTIFIER = ai.cypher.aura.mobile.uitests; PRODUCT_NAME = AuraUITests; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; TEST_TARGET_NAME = Aura; }; name = Debug; };
+ B0000000000000000000000A = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 16.0; PRODUCT_BUNDLE_IDENTIFIER = ai.cypher.aura.mobile.uitests; PRODUCT_NAME = AuraUITests; SDKROOT = iphoneos; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; TEST_TARGET_NAME = Aura; }; name = Release; };
  };
  rootObject = A00000000000000000000001;
 }

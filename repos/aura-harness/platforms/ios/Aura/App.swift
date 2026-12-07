@@ -77,7 +77,8 @@ final class AuraController: UIViewController, UITextFieldDelegate, UITextViewDel
         ])
         let configured = Bundle.main.object(forInfoDictionaryKey:"AuraAccountURL") as? String ?? ""
         let origin = configured.isEmpty ? UserDefaults.standard.string(forKey:"AuraAccountOrigin") ?? "" : configured
-        handle = aura_create(Unmanaged.passUnretained(canvas.layer).toOpaque(),origin)
+        let preview = ProcessInfo.processInfo.arguments.contains("--demo")
+        handle = aura_create(Unmanaged.passUnretained(canvas.layer).toOpaque(), origin, preview)
         if handle == nil {
             let label = UILabel(); label.text = "AURA could not initialize Metal."; label.textColor = .white
             label.sizeToFit(); label.center = view.center; view.addSubview(label); return

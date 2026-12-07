@@ -27,7 +27,6 @@ pub enum Tap {
     Select(String),
     Respond(String, bool),
     AllowAlways(String),
-    List,
     Screen(Screen),
     Channel(String),
     CreateChannel,

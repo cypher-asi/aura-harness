@@ -21,10 +21,8 @@ jobs:
       - run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
       - name: Build for a device
         run: xcodebuild -project platforms/ios/Aura.xcodeproj -scheme Aura -configuration Debug -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
-      - name: Launch the iPhone simulator app
+      - name: Test the iPhone app
         run: |
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")))')
           xcrun simctl bootstatus "$device" -b
-          xcodebuild -project platforms/ios/Aura.xcodeproj -scheme Aura -configuration Debug -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/aura-ios" CODE_SIGNING_ALLOWED=NO build
-          xcrun simctl install "$device" "$RUNNER_TEMP/aura-ios/Build/Products/Debug-iphonesimulator/Aura.app"
-          xcrun simctl launch "$device" ai.cypher.aura.mobile
+          xcodebuild -project platforms/ios/Aura.xcodeproj -scheme Aura -configuration Debug -destination "id=$device" -derivedDataPath "$RUNNER_TEMP/aura-ios" -parallel-testing-enabled NO test

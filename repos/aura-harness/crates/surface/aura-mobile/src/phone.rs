@@ -27,6 +27,7 @@ pub enum Tab {
 
 impl App {
     pub(crate) fn show(&mut self, screen: Screen) {
+        self.work = false;
         self.screen = screen;
         self.scroll = 0.;
         self.field = None;
@@ -146,7 +147,6 @@ impl App {
             Tap::Select(id) => {
                 self.show(Screen::Chat);
                 self.agent = id;
-                self.list = false;
                 self.scroll = 0.;
                 self.submit(Action::Open);
             }

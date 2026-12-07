@@ -36,7 +36,7 @@ cargo run --locked -- desktop --mobile-preview
 cargo run --locked -p aura-mobile --bin aura-mobile-preview -- --demo
 ```
 
-Choose **Phone view** in the running desktop app to constrain the same screen to phone width. **Desktop view** expands it again. The live preview shares the connected session. Demo opens a searchable, full-screen channel list with two example channels. Open Engineering, then use the upper-left Chats button to switch between channel and member conversations. Settings opens Members, Queue, Tasks, Info and History in a right-hand tab rail. The preview and iOS use the same Rust layout.
+Choose **Phone view** in the running desktop app to constrain the same screen to phone width. **Desktop view** expands it again. The live preview shares the connected session. Demo opens a searchable, full-screen channel list with two example channels. Open Engineering, then use the upper-left Chats button to switch between channel and member conversations. Settings opens Members, Queue, Tasks, Info, Usage and History in a right-hand tab rail. The wide desktop window adds an agent sidebar around the same channel screens and composer used by the preview and iOS.
 
 [Channel picker](native-app-preview.png) · [Conversation](native-app-chat.png) · [Channel settings](native-app-settings.png)
 
@@ -86,4 +86,4 @@ Select the Aura scheme and an iPhone simulator to run it. Enter the account URL 
 2. Send once from either device and verify both see the same reply and approval. Decide on one device. The pending approval disappears on both.
 3. Close both clients during a turn, reopen, and check the transcript on the same coordinator. Restart the service with its original volume and verify coordinator identity and drafts.
 4. Switch the desktop between wide and phone views mid-conversation. On iPhone, exercise typing, rotation, background/foreground and VoiceOver on real controls.
-5. Run `cargo test -p aura-account -p aura-client -p aura-mobile -p aura-ui-wgpu`. On a graphics-enabled runner run `cargo test -p aura-mobile --lib render_phone_frame -- --ignored`. The macOS CI workflow source builds an unsigned device app and launches the simulator app. Install it through the repository workflow installer.
+5. Run `cargo test -p aura-account -p aura-client -p aura-mobile -p aura-ui-wgpu`. On a graphics-enabled runner run `cargo test -p aura-mobile --lib render_phone_frame -- --ignored`. The Native iOS pull request workflow builds an unsigned device app and runs the phone UI tests on macOS. Its debug simulator launches with a two-channel fixture when passed `--demo`.

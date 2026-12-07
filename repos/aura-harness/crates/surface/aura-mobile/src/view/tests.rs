@@ -70,3 +70,29 @@ fn render_phone_frame() {
         image::save_buffer(path, &pixels, 393, 852, image::ColorType::Rgba8).unwrap();
     }
 }
+
+#[test]
+fn wide_desktop_opens_the_same_channel_composer_and_tools() {
+    let mut app = App::preview();
+    app.compact = false;
+    let mut view = View::default();
+    for label in [
+        "Engineering",
+        "Message tools",
+        "Choose model",
+        "Back",
+        "Settings",
+        "Usage",
+        "Back",
+    ] {
+        view.arrange(&app, 1060, 740, 1., true);
+        let button = view.controls.iter().find(|c| c.label == label).unwrap();
+        assert!(button.rect.x >= 220.);
+        app.activate(button.action.clone());
+    }
+    app.edit(Field::Composer, "working draft".into());
+    app.activate(Tap::Preview);
+    view.arrange(&app, 1060, 740, 1., true);
+    assert!(view.controls.iter().any(|c| c.label == "Message tools"));
+    assert_eq!(app.value(Field::Composer), "working draft");
+}

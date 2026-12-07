@@ -54,7 +54,6 @@ pub struct App {
     save_at: BTreeMap<String, Instant>,
     retry_at: Option<Instant>,
     pub compact: bool,
-    pub list: bool,
     pub work: bool,
     pub scroll: f32,
 }
@@ -94,7 +93,6 @@ impl App {
             save_at: BTreeMap::new(),
             retry_at: None,
             compact,
-            list: false,
             work: false,
             scroll: 0.0,
         }
@@ -371,18 +369,11 @@ impl App {
             Tap::Place(target) => self.place(target),
             Tap::Preview => {
                 self.compact = !self.compact;
-                self.list = false;
                 self.field = None;
             }
             Tap::Work => {
                 self.work = !self.work;
-                self.list = false;
                 self.scroll = 0.;
-                self.field = None;
-            }
-            Tap::List => {
-                self.work = false;
-                self.list = !self.list;
                 self.field = None;
             }
             nav @ (Tap::Screen(_)

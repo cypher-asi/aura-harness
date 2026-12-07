@@ -27,7 +27,11 @@ unsafe fn string(p: *const c_char) -> String {
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn aura_create(layer: *mut c_void, origin: *const c_char) -> *mut c_void {
+pub unsafe extern "C" fn aura_create(
+    layer: *mut c_void,
+    origin: *const c_char,
+    preview: bool,
+) -> *mut c_void {
     if layer.is_null() {
         return std::ptr::null_mut();
     }
@@ -45,7 +49,11 @@ pub unsafe extern "C" fn aura_create(layer: *mut c_void, origin: *const c_char) 
     let Some(gpu) = gpu else {
         return std::ptr::null_mut();
     };
-    let app = App::new(unsafe { string(origin) }, false);
+    let app = if cfg!(all(debug_assertions, target_abi = "sim")) && preview {
+        App::preview()
+    } else {
+        App::new(unsafe { string(origin) }, false)
+    };
     Box::into_raw(Box::new(Host {
         gpu,
         app,
