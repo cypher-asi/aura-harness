@@ -40,6 +40,23 @@ mod attach;
 
 pub(crate) use attach::handle_chat_ws_attach;
 
+/// The run/session supplies the owner, never the Stop frame. Only cloud routes
+/// (which require the hub's claim) opt into process cleanup. A missing owner
+/// must not broaden the scan to other runs on this node.
+pub(in crate::gateway) async fn cleanup_cloud_commands<F>(
+    cloud: bool,
+    owner: Option<aura_core_types::AgentId>,
+    stop: impl FnOnce(aura_core_types::AgentId) -> F,
+) -> Result<(), String>
+where
+    F: std::future::Future<Output = Result<(), String>>,
+{
+    if let Some(agent) = owner.filter(|_| cloud) {
+        stop(agent).await?;
+    }
+    Ok(())
+}
+
 /// Live broadcast ring capacity. A slow attached client that lags past
 /// this many buffered messages observes `RecvError::Lagged`; the WS
 /// adapter surfaces that as a progress/warning frame rather than

@@ -85,8 +85,10 @@ async fn move_one(
     .await
     .map_err(|e| e.to_string())?
     .map_err(|e| e.to_string())?;
-    super::placement::set_project_default(state, hub, agent, Placement::Local);
     hub.use_local_copy(agent).await.map_err(|e| e.to_string())?;
+    if let Some(project) = lock(&state.hub.registry).project_of(agent) {
+        hub.set_project_default(&project.id, Placement::Local);
+    }
     for member in members {
         make_local(state, member).await;
     }

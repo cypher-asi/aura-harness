@@ -49,6 +49,9 @@ pub(crate) async fn deliver_with_attachments(
             return;
         }
     };
+    if source == SteerSource::User {
+        state.hub.inbox.set_stopped(agent_id, false);
+    }
     if !staged.is_empty() {
         let work = Work::Prompt {
             prompt: Prompt::typed(text, staged),
@@ -105,6 +108,9 @@ pub(super) async fn steer(
     source: SteerSource,
     text: &str,
 ) -> bool {
+    if state.hub.inbox.is_stopped(agent_id) {
+        return false;
+    }
     let Some(steering) = state.hub.steering(agent_id) else {
         return cloud::steer::steered(state, agent_id, source, text);
     };
@@ -186,6 +192,9 @@ fn notice_prompt(text: &str) -> Prompt {
 /// Give `work` to `agent_id`: now if it is idle, else once its current
 /// work ends.
 pub(super) async fn submit(state: &mut LoopState<'_>, agent_id: AgentId, work: Work) {
+    if state.hub.inbox.is_stopped(agent_id) {
+        return;
+    }
     // A sub-agent given work after its report stays for it.
     state.hub.factory_flows.work_came(agent_id);
     super::agents::bring_back_for_work(state, agent_id).await;

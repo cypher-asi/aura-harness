@@ -45,7 +45,7 @@ impl CloudHub {
         let ledger = Arc::new(StoreLedger::new(Arc::clone(&store)));
         let parts = MachineParts::new(&config, &ledger, provider, binary, &home, &placements);
         let hub = Self::from_parts(config, store, home, ledger, parts, placements);
-        hub.save_placements();
+        hub.write_placements(&hub.placements.lock())?;
         Ok(hub)
     }
 
@@ -68,6 +68,7 @@ impl CloudHub {
             mail: MailBook::new(),
             home,
             placements: Mutex::new(placements),
+            transfers: Mutex::default(),
             repository_refresh: tokio::sync::Mutex::new(()),
             host: Mutex::new(None),
             desk: Mutex::new(None),
@@ -296,7 +297,7 @@ impl MachineParts {
 fn open_placements(home: &Path) -> CloudResult<PlacementFile> {
     std::fs::create_dir_all(home).map_err(io(format!("create {}", home.display())))?;
     let placements_path = home.join("placements.json");
-    let mut placements = load_placements(&placements_path);
+    let mut placements = load_placements(&placements_path)?;
     if placements.install.is_empty() {
         placements.install = uuid::Uuid::new_v4().simple().to_string()[..12].to_string();
     }
