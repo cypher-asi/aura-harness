@@ -32,7 +32,7 @@ impl CloudHub {
     ) -> CloudResult<MachineView> {
         let hex = request.agent.to_hex();
         if self.is_placed(request.agent) {
-            return self.fleet.view(&hex).ok_or_else(|| CloudError::NotFound {
+            return self.existing_machine(&hex, boot).await?.ok_or_else(|| CloudError::NotFound {
                 what: "machine",
                 name: hex.clone(),
             });
