@@ -31,6 +31,9 @@ pub(crate) const SAVE_EVERY: Duration = Duration::from_millis(200);
 /// repo set-ups it runs off itself.
 #[derive(Default)]
 pub(crate) struct LoopWork {
+    /// Installed only while the live loop can service picker calls.
+    pub(super) picker:
+        std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<super::run::PickerAsk>>,
     pub(crate) timings: super::timing::LoopTimings,
     pub(crate) lists: Pacing,
     pub(crate) saves: Pacing,
@@ -44,6 +47,7 @@ impl LoopWork {
     pub(crate) fn paced() -> Self {
         let paced = |every| if cfg!(test) { Duration::ZERO } else { every };
         Self {
+            picker: std::sync::OnceLock::new(),
             timings: super::timing::LoopTimings::default(),
             lists: Pacing::every(paced(LIST_EVERY)),
             saves: Pacing::every(paced(SAVE_EVERY)),

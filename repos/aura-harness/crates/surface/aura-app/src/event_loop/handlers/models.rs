@@ -40,6 +40,41 @@ impl LoopState<'_> {
             })
     }
 
+    /// Inspect the caller's next-turn model, or pin it to an exact, runnable picker entry.
+    /// A tool call never changes which chat is focused or which model an in-flight turn uses.
+    pub(crate) async fn model_picker(
+        &mut self,
+        caller: aura_core_types::AgentId,
+        id: Option<&str>,
+    ) -> Result<serde_json::Value, String> {
+        let mut models = self.dispatch_models(caller);
+        if let Some(id) = id {
+            let option = models
+                .picker_options()
+                .into_iter()
+                .find(|option| option.id == id)
+                .ok_or_else(|| format!("Model is not in the picker: {id}"))?;
+            if !option.available {
+                return Err(format!("Model is not available: {id}"));
+            }
+            self.models.select_for(caller, id)?;
+            // The focused chat may inherit this caller's new pick, or have its own.
+            let focused = self.model_choice(self.active);
+            self.models.show_choice(focused);
+            let _ = self.commands.send(self.models.ui_command()).await;
+            models = self.dispatch_models(caller);
+        }
+        let scope = self
+            .scoped_model_choice(caller)
+            .map_or("application default", |(_, scope)| scope);
+        Ok(serde_json::json!({
+            "current": models.current(),
+            "turn_model": models.turn_model(),
+            "scope": scope,
+            "options": models.picker_options(),
+        }))
+    }
+
     pub(crate) fn dispatch_context(&self, agent: aura_core_types::AgentId, model: &str) -> String {
         let scope = self
             .scoped_model_choice(agent)
