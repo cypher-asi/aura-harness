@@ -10,7 +10,6 @@ fn emit_sites(source: DecisionSource) -> &'static [&'static str] {
         DecisionSource::ToolPipeline => &[
             "decisions::implement_now_block(",
             "decisions::failed_edit_guard(",
-            "decisions::failed_assignment_guard(",
         ],
         DecisionSource::Cache => &["decisions::cache_hit("],
         DecisionSource::Policy | DecisionSource::SelfReview => &["decisions::from_tool_results("],
@@ -28,7 +27,6 @@ const LOOP_SOURCES: &[&str] = &[
     include_str!("../state/mod.rs"),
     include_str!("../context.rs"),
     include_str!("../tool_pipeline/mod.rs"),
-    include_str!("../tool_pipeline/failed_assignments.rs"),
     include_str!("../tool_pipeline/effects.rs"),
     include_str!("../stream_pump/driver/tool_dispatch.rs"),
     include_str!("../turn/mod.rs"),

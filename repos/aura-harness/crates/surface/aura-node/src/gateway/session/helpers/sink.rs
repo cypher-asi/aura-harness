@@ -36,7 +36,6 @@ const STREAM_DELTA_FLUSH: Duration = Duration::from_millis(33);
 struct OutboundMessageSink<'a> {
     outbound: &'a mpsc::Sender<OutboundMessage>,
     closed: bool,
-    usage: super::TurnUsage,
     pending_delta: Option<PendingStreamDelta>,
     /// When `pending_delta` goes out, however short it is.
     flush_at: Option<Instant>,
@@ -328,9 +327,7 @@ impl TurnEventSink for OutboundMessageSink<'_> {
         let Some(notice) = ModelCallNotice::from_debug(&event) else {
             return;
         };
-        let message = serde_json::to_string(&notice);
-        self.usage.record(notice);
-        let Ok(message) = message else {
+        let Ok(message) = serde_json::to_string(&notice) else {
             return;
         };
         self.on_progress(PROGRESS_MODEL_CALL.to_string(), None, None, Some(message))
@@ -350,9 +347,8 @@ pub(in crate::gateway::session) async fn forward_and_record(
     mut event_rx: mpsc::Receiver<AgentLoopEvent>,
     outbound: mpsc::Sender<OutboundMessage>,
     recorder: Option<Arc<aura_agent_trace::RunRecorder>>,
-) -> super::TurnUsage {
+) {
     let mut sink = OutboundMessageSink {
-        usage: super::TurnUsage::default(),
         outbound: &outbound,
         closed: false,
         pending_delta: None,
@@ -368,5 +364,4 @@ pub(in crate::gateway::session) async fn forward_and_record(
         }
     }
     sink.flush_pending_delta().await;
-    sink.usage
 }

@@ -76,6 +76,7 @@ mod join;
 mod leads;
 mod list;
 mod load;
+pub(in crate::event_loop) mod local;
 mod member_stages;
 mod member_tasks;
 mod model_context;

@@ -44,10 +44,8 @@ pub(super) use inline::show_input;
 pub(in crate::renderer) use ring::{render_ring, Indicator};
 use rows::shown_rows;
 pub(in crate::renderer) use rows::split_rows;
-#[cfg(test)]
-pub(super) use spans::chat_spans;
 use spans::select_spans;
-pub(super) use spans::{prompt_spans, prose_spans};
+pub(super) use spans::{chat_spans, prompt_spans, prose_spans};
 
 use super::text::display_width;
 use crate::components::{Button, ButtonContent};
@@ -146,7 +144,7 @@ fn plan<'a>(area: Rect, app: &'a App, theme: &Theme, (visible, host): (usize, bo
     let spans = if shape.command {
         super::command::command_spans(&shape.display, theme)
     } else if shape.prompt == CHAT_PROMPT {
-        spans::draft_spans(&shape.display, theme, app)
+        chat_spans(&shape.display, theme, &app.input_chips())
     } else {
         prose_spans(&shape.display, theme, &[])
     };

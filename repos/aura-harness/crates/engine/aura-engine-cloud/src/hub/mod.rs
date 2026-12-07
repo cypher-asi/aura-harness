@@ -70,6 +70,7 @@ mod integration_calls;
 mod kept;
 mod lifecycle;
 mod links;
+mod local_fallback;
 mod machine_files;
 mod machine_work;
 mod machines;
@@ -305,6 +306,9 @@ struct PlacementFile {
     /// Placed agents by hex id.
     #[serde(default)]
     agents: BTreeMap<String, PlacedAgent>,
+    /// Machines left untouched during an explicit offline handback.
+    #[serde(default)]
+    offline: BTreeMap<String, PlacedAgent>,
     /// The last placement chosen in each project, for new agents.
     #[serde(default)]
     projects: BTreeMap<String, Placement>,
@@ -348,7 +352,7 @@ pub struct CloudHub {
     links: Mutex<HashMap<String, Link>>,
     tracks: Mutex<HashMap<String, HostTrack>>,
     /// One copy per agent at a time: its record, session or runs.
-    mirrors: Mutex<HashMap<AgentId, Arc<tokio::sync::Mutex<()>>>>,
+    replicas: local_fallback::Replicas,
     /// Agents with a background copy running, and whether another hint
     /// came in while it ran ([`Self::copy_soon`]).
     copies: Mutex<HashMap<AgentId, bool>>,

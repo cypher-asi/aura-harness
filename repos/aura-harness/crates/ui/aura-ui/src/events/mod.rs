@@ -48,9 +48,8 @@ pub use views::attachments::{
     Attachment, AttachmentKind, AttachmentView, UploadOutcome, UploadState,
 };
 pub use views::billing::{
-    BillingRequest, BillingScope, BillingSnapshot, BillingUpdate, CreditKind,
-    CreditTransactionView, CreditsView, PaymentView, PaymentsView, SubscriptionState,
-    SubscriptionView, UsageView, UsageWindow,
+    BillingRequest, BillingSnapshot, BillingUpdate, CreditKind, CreditTransactionView, CreditsView,
+    PaymentView, PaymentsView, SubscriptionState, SubscriptionView, UsageView, UsageWindow,
 };
 pub use views::billing_actions::{ActionOutcome, BillingAction, PaidPlan};
 pub use views::boot::{BootHistory, BootLogLine, BootPlanStep, BootStageState, BootUpdate};

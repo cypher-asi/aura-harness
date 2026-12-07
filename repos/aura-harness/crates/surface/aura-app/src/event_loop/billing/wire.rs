@@ -82,7 +82,7 @@ pub(crate) struct PaymentWire {
 }
 
 /// A Stripe page's link: checkout's and the portal's answer.
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub(crate) struct LinkWire {
     pub(crate) url: String,
 }
@@ -97,8 +97,6 @@ pub(crate) struct ErrorWire {
 /// What an error body says.
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct ErrorBody {
-    #[serde(default)]
-    pub(crate) code: String,
     #[serde(default)]
     pub(crate) message: String,
 }

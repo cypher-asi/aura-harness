@@ -208,6 +208,11 @@ impl FakeProvider {
         self.state.lock().refused.insert(op.to_string());
     }
 
+    /// Let a refused operation succeed again, as a provider recovering does.
+    pub fn allow(&self, op: &str) {
+        self.state.lock().refused.remove(op);
+    }
+
     /// Whether `op` calls fail.
     fn refuses(&self, op: &str) -> bool {
         self.state.lock().refused.contains(op)

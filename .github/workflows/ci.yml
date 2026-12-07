@@ -1,27 +1,10 @@
-# Kept in `.github/ci-workflows/` and installed into `.github/workflows/`
-# by `scripts/install-ci-workflows.sh` (docs/monorepo.md, section 10.10):
-# edit it there and run the script again.
 name: CI
 
 on:
   push:
     branches: [main]
-    paths:
-      - 'repos/aura-harness/**'
-      - 'repos/aura-db/**'
-      - 'repos/zui/**'
-      - 'rust-toolchain.toml'
-      - '.github/workflows/ci.yml'
-      - '!repos/*/changelog.d/**'
   pull_request:
     branches: [main]
-    paths:
-      - 'repos/aura-harness/**'
-      - 'repos/aura-db/**'
-      - 'repos/zui/**'
-      - 'rust-toolchain.toml'
-      - '.github/workflows/ci.yml'
-      - '!repos/*/changelog.d/**'
 
 env:
   CARGO_TERM_COLOR: always
@@ -29,13 +12,6 @@ env:
 
 permissions:
   contents: read
-
-# The harness is a Cargo workspace of its own (docs/monorepo.md, section
-# 10.2); it uses `repos/aura-db` and `repos/zui` by path, so a change
-# there runs it too.
-defaults:
-  run:
-    working-directory: repos/aura-harness
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -52,11 +28,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
 
-      # The toolchain the top's rust-toolchain.toml pins, with its
-      # components: the queue lints with the same one.
-      - name: Install the pinned toolchain
-        working-directory: .
-        run: rustup toolchain install
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
 
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
@@ -75,15 +49,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
 
-      # The toolchain the top's rust-toolchain.toml pins, with its
-      # components: the queue lints with the same one.
-      - name: Install the pinned toolchain
-        working-directory: .
-        run: rustup toolchain install
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: repos/aura-harness
 
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
@@ -102,26 +72,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
 
-      # The toolchain the top's rust-toolchain.toml pins, with its
-      # components: the queue lints with the same one.
-      - name: Install the pinned toolchain
-        working-directory: .
-        run: rustup toolchain install
+      - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: repos/aura-harness
 
       - name: cargo test
         run: cargo test --workspace --all-features
 
   # ---------------------------------------------------------------------------
   # MSRV (Minimum Supported Rust Version) check — must match
-  # `rust-version` in repos/aura-harness/Cargo.toml. The whole workspace is
+  # `rust-version` in the workspace Cargo.toml. The whole workspace is
   # checked, `aura-desktop` included; the root `aura` binary is checked
   # again without its default `desktop` feature, as servers and containers
-  # build it. `+1.88.0` names the compiler: without it the top's
-  # rust-toolchain.toml would pick the pinned one instead.
+  # build it.
   # ---------------------------------------------------------------------------
   msrv:
     name: cargo check (MSRV 1.88.0)
@@ -138,13 +101,12 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: repos/aura-harness
           key: msrv-1.88.0
 
       - name: cargo check --workspace --locked (MSRV)
         run: |
-          cargo +1.88.0 check --workspace --all-targets --locked
-          cargo +1.88.0 check -p aura --no-default-features --all-targets --locked
+          cargo check --workspace --all-targets --locked
+          cargo check -p aura --no-default-features --all-targets --locked
 
   # ---------------------------------------------------------------------------
   # License / dependency policy
@@ -160,15 +122,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
 
-      # The toolchain the top's rust-toolchain.toml pins, with its
-      # components: the queue lints with the same one.
-      - name: Install the pinned toolchain
-        working-directory: .
-        run: rustup toolchain install
+      - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: repos/aura-harness
 
       - name: Install cargo-deny
         run: cargo install cargo-deny --locked
@@ -200,15 +156,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
 
-      # The toolchain the top's rust-toolchain.toml pins, with its
-      # components: the queue lints with the same one.
-      - name: Install the pinned toolchain
-        working-directory: .
-        run: rustup toolchain install
+      - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: repos/aura-harness
 
       - name: Install cargo-audit
         run: cargo install cargo-audit --locked
@@ -234,15 +184,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
 
-      # The toolchain the top's rust-toolchain.toml pins, with its
-      # components: the queue lints with the same one.
-      - name: Install the pinned toolchain
-        working-directory: .
-        run: rustup toolchain install
+      - uses: dtolnay/rust-toolchain@stable
 
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: repos/aura-harness
 
       - name: Install cargo-machete
         run: cargo install cargo-machete --locked
@@ -266,11 +210,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # The toolchain the top's rust-toolchain.toml pins, with its
-      # components: the queue lints with the same one.
-      - name: Install the pinned toolchain
-        working-directory: .
-        run: rustup toolchain install
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Install cargo-hakari
         run: cargo install cargo-hakari --locked

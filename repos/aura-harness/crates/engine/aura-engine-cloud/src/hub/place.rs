@@ -37,6 +37,7 @@ impl CloudHub {
                 name: hex.clone(),
             });
         }
+        self.check_offline(&request)?;
         // An agent that runs on a machine this hub lost track of must not
         // get a second one: two copies would work on the same task.
         if let Some(machine) = self.fleet.machine_listed_for(&hex).await? {

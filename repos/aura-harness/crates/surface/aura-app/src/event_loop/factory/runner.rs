@@ -52,6 +52,7 @@ mod facts;
 mod host;
 mod ladder;
 mod live;
+mod local;
 mod preship;
 mod start;
 mod status;
@@ -97,6 +98,8 @@ pub(super) struct RunnerHook {
     gate: Arc<AtomicBool>,
     link: RwLock<Option<Arc<RunnerLink>>>,
     wake: Notify,
+    /// Cancels cloud startup and polling when the user chooses local.
+    local: CancellationToken,
     /// What its HOST row shows, and the QUEUE tab says of it
     status: std::sync::Mutex<status::Shown>,
     /// What the QUEUE tab says of it changed
@@ -153,7 +156,12 @@ impl RunnerHook {
         credentials: Option<Arc<dyn GitCredentials>>,
     ) -> Self {
         // Shut: merges wait for the runner, even before it is up.
-        let gate = Arc::new(AtomicBool::new(false));
+        let local = local::requested(&repo.queue_dir());
+        let gate = Arc::new(AtomicBool::new(local.is_cancelled()));
+        let mut shown = status::Shown::new(repo_name(repo));
+        if local.is_cancelled() {
+            shown.stopped(None);
+        }
         let mut lease = RemoteLease::new(
             repo.top.clone(),
             "origin",
@@ -171,7 +179,8 @@ impl RunnerHook {
             gate,
             link: RwLock::new(None),
             wake: Notify::new(),
-            status: std::sync::Mutex::new(status::Shown::new(repo_name(repo))),
+            local,
+            status: std::sync::Mutex::new(shown),
             changed: Notify::new(),
             ladder_path: ladder::path_in(&repo.queue_dir()),
             outdated: std::sync::Mutex::default(),
@@ -260,6 +269,14 @@ impl RunnerHook {
     /// stops it, its [`supervisor`] taking each poll's step. One the app
     /// handed back, in this run of it or the last, is tried again later.
     pub(super) async fn run(self: Arc<Self>, job: PollJob) {
+        tokio::select! {
+            biased;
+            () = self.local.cancelled() => {}
+            () = self.run_cloud(job) => {}
+        }
+    }
+
+    async fn run_cloud(&self, job: PollJob) {
         let mut tried: Option<Instant> = None;
         let opened = Instant::now();
         let mut ladder = ladder::load(&self.ladder_path);
@@ -389,30 +406,6 @@ impl RunnerHook {
     /// so polls don't keep an idle runner awake.
     async fn pause(&self, queue: &MergeQueue) -> Duration {
         idle_pause(queue_busy(queue).await, &self.config)
-    }
-
-    /// Stop the runner: hand the queue and the lease back to the hub and
-    /// hibernate its machine; merges land on this computer from then on.
-    /// Says how it went.
-    pub(super) async fn stop(&self) -> String {
-        self.stop_because(None).await
-    }
-
-    /// [`Self::stop`], by the user or (`why`) by the app.
-    async fn stop_because(&self, why: Option<&str>) -> String {
-        let link = {
-            let mut slot = self.link.write().await;
-            self.show(|shown| shown.stopped(why));
-            slot.take()
-        };
-        self.wake.notify_one();
-        let machine = lock(&self.status).machine();
-        let (Some(link), Some(machine), Some(cloud)) = (link, machine, cloud()) else {
-            // No runner was linked: nothing holds the queue back now.
-            self.gate.store(true, Ordering::SeqCst);
-            return "No merge queue runner runs now; merges land on this computer.".to_string();
-        };
-        host::stop_runner(&cloud, &link, &machine).await
     }
 }
 

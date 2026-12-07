@@ -26,7 +26,6 @@ mod wrap;
 use super::text::Measure;
 use crate::Theme;
 pub(crate) use doc::{style_of, DocText};
-pub(crate) use inline::source_link_ranges;
 use inline::{parse_linked, Linked};
 pub(crate) use notice::{notice_rows, notice_view};
 use ratatui::{
@@ -392,7 +391,7 @@ fn render_list_item(
     let hang_width: usize = prefix.iter().map(Span::width).sum();
     let hang = vec![Span::raw(" ".repeat(hang_width))];
 
-    let linked = item_spans(item, base, theme, parse_linked);
+    let linked = item_spans(item, base, theme);
     out.wrap(linked, width, (&prefix, &hang), measure);
     hang_width
 }
@@ -401,12 +400,7 @@ fn render_list_item(
 /// apart from the names; a bold one keeps the emphasis its author gave
 /// it. Whether it is muted depends on the item alone, so a label does not
 /// change color while the items after it stream in.
-fn item_spans(
-    item: &ListItem<'_>,
-    base: Style,
-    theme: &Theme,
-    parse: fn(&str, Style, &Theme) -> Linked,
-) -> Linked {
+fn item_spans(item: &ListItem<'_>, base: Style, theme: &Theme) -> Linked {
     let plain = item
         .task
         .is_none()
@@ -414,13 +408,13 @@ fn item_spans(
         .flatten()
         .filter(|label| !label.bold);
     let Some(label) = plain else {
-        return parse(item.body, base, theme);
+        return parse_linked(item.body, base, theme);
     };
     let mut linked = Linked::plain(vec![Span::styled(
         format!("{}:", label.text),
         base.fg(theme.colors.muted),
     )]);
-    linked.append(parse(label.rest, base, theme));
+    linked.append(parse_linked(label.rest, base, theme));
     linked
 }
 
@@ -435,10 +429,6 @@ pub enum ContentSegment {
     CodeBlock { language: String, code: String },
 }
 
-fn is_code_fence(line: &str) -> bool {
-    line.trim().starts_with("```")
-}
-
 /// Parse message content into segments of text and code blocks. A fence
 /// left open runs to the end, so code still streaming in is drawn as code.
 pub fn parse_content_segments(content: &str) -> Vec<ContentSegment> {
@@ -449,7 +439,9 @@ pub fn parse_content_segments(content: &str) -> Vec<ContentSegment> {
     let mut code_content = String::new();
 
     for line in content.lines() {
-        if is_code_fence(line) {
+        let trimmed = line.trim();
+
+        if trimmed.starts_with("```") {
             if in_code_block {
                 segments.push(ContentSegment::CodeBlock {
                     language: std::mem::take(&mut code_language),
@@ -460,7 +452,7 @@ pub fn parse_content_segments(content: &str) -> Vec<ContentSegment> {
                 if !current_text.is_empty() {
                     segments.push(ContentSegment::Text(std::mem::take(&mut current_text)));
                 }
-                code_language = line.trim().trim_start_matches('`').to_string();
+                code_language = trimmed.trim_start_matches('`').to_string();
                 in_code_block = true;
             }
         } else if in_code_block {

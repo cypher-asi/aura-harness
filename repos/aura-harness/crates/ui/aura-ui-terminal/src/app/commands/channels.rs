@@ -1,6 +1,6 @@
 //! Channels and the mail agents send each other.
 
-use crate::app::{App, NotificationType};
+use crate::app::App;
 use crate::events::{ChannelCommand, UiCommand};
 
 impl App {
@@ -61,12 +61,6 @@ impl App {
                 slug,
                 reason,
             } => self.channel_slug_refused(&channel_id, slug, reason),
-            ChannelCommand::RepoNotice(notice) => {
-                self.notifications.show(Some(match notice {
-                    Ok(text) => (text, NotificationType::Success),
-                    Err(text) => (text, NotificationType::Warning),
-                }));
-            }
             ChannelCommand::RepoSetups(setups) => self.set_channel_setups(setups),
         }
     }

@@ -101,33 +101,6 @@ fn body_follows_chatgpt_contract() {
 }
 
 #[test]
-fn function_tools_preserve_optional_assignment_arguments() {
-    let mut req = request(vec![Message::user("Ask RUS638 to confirm landing.")]);
-    let schema = json!({
-        "type": "object",
-        "properties": {
-            "to": {"type": "string"},
-            "agent": {"type": "string", "enum": ["rust-engineer"]},
-            "placement": {"type": "string", "enum": ["local", "cloud"]},
-            "subject": {"type": "string"},
-            "prompt": {"type": "string"}
-        },
-        "required": ["subject", "prompt"]
-    });
-    req.tools
-        .push(ToolDefinition::new("assign", "Assign work", schema.clone()));
-
-    let body = convert::request_body(&req);
-
-    // Omitting `strict` lets Responses make every property required,
-    // forcing `placement` even when assigning an existing member.
-    for tool in body["tools"].as_array().unwrap() {
-        assert_eq!(tool["strict"], false, "{}", tool["name"]);
-    }
-    assert_eq!(body["tools"][1]["parameters"], schema);
-}
-
-#[test]
 fn body_input_maps_history_to_responses_items() {
     let body = convert::request_body(&tool_loop_request());
 

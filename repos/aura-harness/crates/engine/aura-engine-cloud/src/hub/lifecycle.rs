@@ -60,7 +60,7 @@ impl CloudHub {
             reach: Mutex::new(HashMap::new()),
             links: Mutex::new(HashMap::new()),
             tracks: Mutex::new(HashMap::new()),
-            mirrors: Mutex::new(HashMap::new()),
+            replicas: super::local_fallback::Replicas::default(),
             copies: Mutex::new(HashMap::new()),
             observer: Mutex::new(None),
             copied: AtomicBool::new(false),
@@ -153,15 +153,20 @@ impl CloudHub {
             if !keep.contains(hex) {
                 continue;
             }
-            self.adopt_placed(hex, agent, &repos, identity.as_ref(), boot)
-                .await;
+            if !self
+                .reconnect_placed(hex, agent, &repos, identity.as_ref(), boot)
+                .await
+            {
+                return;
+            }
         }
         self.save_placements();
-        let owned: HashSet<String> = placed
+        let mut owned: HashSet<String> = placed
             .iter()
             .filter(|(hex, _)| keep.contains(hex))
             .map(|(hex, _)| hex.clone())
             .collect();
+        owned.extend(self.placements.lock().offline.keys().cloned());
         self.sweep_unowned(&owned, boot).await;
         for (hex, _) in self.placed() {
             self.open_link(&hex);
@@ -173,8 +178,40 @@ impl CloudHub {
         tokio::spawn(async move { maintain(hub, stop).await });
     }
 
-    /// Take back `hex`'s machine, or run it here again when the machine
-    /// is gone.
+    /// Retry an unreachable machine without losing its placement or turn.
+    /// Shutdown interrupts both the provider call and the retry delay.
+    async fn reconnect_placed(
+        &self,
+        hex: &str,
+        agent: &PlacedAgent,
+        repos: &RepoSync,
+        identity: Option<&BotIdentity>,
+        boot: &BootReporter,
+    ) -> bool {
+        let Ok(agent_id) = aura_core_types::AgentId::from_hex(hex) else {
+            return true;
+        };
+        let local = self.fallback_token(agent_id);
+        loop {
+            let resolved = tokio::select! {
+                biased;
+                () = local.cancelled() => return true,
+                () = self.stop.cancelled() => return false,
+                resolved = self.adopt_placed(hex, agent, repos, identity, boot) => resolved,
+            };
+            if resolved {
+                return true;
+            }
+            tokio::select! {
+                () = self.stop.cancelled() => return false,
+                () = local.cancelled() => return true,
+                () = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
+            }
+        }
+    }
+
+    /// Take back `hex`'s machine, or run it here again only when the
+    /// provider confirms it is gone. False means its placement must be retried.
     async fn adopt_placed(
         &self,
         hex: &str,
@@ -182,7 +219,7 @@ impl CloudHub {
         repos: &RepoSync,
         identity: Option<&BotIdentity>,
         boot: &BootReporter,
-    ) {
+    ) -> bool {
         let templates = self
             .plan_sync()
             .map(|plans| plans.templates(&agent.owner()))
@@ -209,6 +246,20 @@ impl CloudHub {
                 ),
             )
             .await;
+        self.adopted(hex, agent, adopted, boot)
+    }
+
+    fn adopted(
+        &self,
+        hex: &str,
+        agent: &PlacedAgent,
+        adopted: CloudResult<crate::fleet::MachineView>,
+        boot: &BootReporter,
+    ) -> bool {
+        if !self.placements.lock().agents.contains_key(hex) {
+            self.fleet.detach(hex);
+            return true;
+        }
         match adopted {
             Ok(view) => {
                 boot.log(
@@ -218,7 +269,7 @@ impl CloudHub {
                 );
                 self.place_in_directory(hex, agent, &view);
             }
-            Err(err) => {
+            Err(err) if err.is_not_found() => {
                 tracing::warn!(agent = %hex, machine = %agent.machine, error = %err, "cloud machine is gone; the agent runs here again");
                 boot.log(
                     BootStage::Connect,
@@ -228,7 +279,17 @@ impl CloudHub {
                 self.placements.lock().agents.remove(hex);
                 self.forget_quiet(hex);
             }
+            Err(err) => {
+                tracing::warn!(agent = %hex, machine = %agent.machine, error = %err, "cloud machine could not be checked; keeping its placement and retrying");
+                boot.log(
+                    BootStage::Connect,
+                    true,
+                    format!("{} could not be checked; retrying: {err}", agent.machine),
+                );
+                return false;
+            }
         }
+        true
     }
 
     /// Destroy this install's machines that no agent in `owned` owns.

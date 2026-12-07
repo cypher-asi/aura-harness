@@ -45,8 +45,7 @@ pub(super) async fn send_member_todos(state: &LoopState<'_>) {
     sessions.extend(saved_sessions(state, unopened).await);
     for (agent, session) in sessions {
         let ui = AgentUi::new(state.commands.clone(), agent);
-        let copied = !state.idle.contains_key(&agent) && state.cloud.is_cloud(agent);
-        for command in commands_for(&session, copied) {
+        for command in commands_for(&session) {
             ui.send(command).await;
         }
     }
@@ -54,14 +53,10 @@ pub(super) async fn send_member_todos(state: &LoopState<'_>) {
 
 /// What a member's card is sent of `session`: its todo list, when it has
 /// one, then its totals.
-fn commands_for(session: &SessionAtRest, copied: bool) -> Vec<UiCommand> {
+fn commands_for(session: &SessionAtRest) -> Vec<UiCommand> {
     let todos =
         (!session.todos.is_empty()).then(|| UiCommand::SetTodos(todo_views(&session.todos)));
-    let totals = UiCommand::SetSessionTotals(if copied {
-        super::hud::copied_session_totals(&session.usage, session.started_ms)
-    } else {
-        session_totals(&session.usage, session.started_ms)
-    });
+    let totals = UiCommand::SetSessionTotals(session_totals(&session.usage, session.started_ms));
     todos.into_iter().chain([totals]).collect()
 }
 
@@ -140,7 +135,7 @@ mod tests {
             after: None,
             paths: Vec::new(),
         };
-        let commands = commands_for(&at_rest(vec![todo]), false);
+        let commands = commands_for(&at_rest(vec![todo]));
         assert!(matches!(&commands[0], UiCommand::SetTodos(todos) if todos.len() == 1));
         let UiCommand::SetSessionTotals(totals) = &commands[1] else {
             panic!("no totals: {commands:?}");
@@ -150,7 +145,7 @@ mod tests {
             (2, 40, Some(1_000))
         );
 
-        let commands = commands_for(&at_rest(Vec::new()), true);
+        let commands = commands_for(&at_rest(Vec::new()));
         assert_eq!(commands.len(), 1, "no empty todo list");
         assert!(matches!(commands[0], UiCommand::SetSessionTotals(_)));
     }

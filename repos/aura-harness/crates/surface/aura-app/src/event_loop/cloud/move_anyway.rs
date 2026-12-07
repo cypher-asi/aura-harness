@@ -26,6 +26,8 @@ const CONFIRM_WITHIN: Duration = Duration::from_secs(10 * 60);
 pub(super) enum Confirm {
     /// `/local` couldn't reach the machine: `/local force` moves it.
     MoveAnyway,
+    /// All local machines and merge runners during an outage.
+    LocalAll,
     /// `/cloud destroy` named its loss: asking again destroys it.
     Destroy,
     /// Replace machine said what it does: asking again replaces it
@@ -68,8 +70,8 @@ pub(super) fn unreachable_note(err: &CloudError) -> Option<String> {
     };
     Some(format!(
         "Could not bring the agent back: machine {machine} can't be reached ({why}). It keeps \
-         its place in the cloud and nothing was destroyed.\n\nMoving it anyway destroys the \
-         machine and loses {lost}. To do that, run `/local force`."
+         its place in the cloud and nothing was destroyed.\n\nMoving it anyway uses the last local copy; it cannot recover {lost} while offline. \
+         The machine is retained for recovery and may still be running. Run `/local force` to continue here."
     ))
 }
 
@@ -90,7 +92,7 @@ pub(super) async fn handle(
             Confirm::MoveAnyway => {
                 handle_set_placement(state, &agent.to_hex(), PlacementView::Local).await;
             }
-            Confirm::Destroy | Confirm::Replace | Confirm::MoveUnsaved => {
+            Confirm::Destroy | Confirm::Replace | Confirm::MoveUnsaved | Confirm::LocalAll => {
                 warn_destroy(state, &hub, agent).await;
             }
         }
@@ -110,7 +112,9 @@ fn run(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, what: Confirm)
     let ui = AgentUi::new(state.commands.clone(), agent);
     let kind = match what {
         Confirm::MoveAnyway => BootKind::MoveAnyway,
-        Confirm::Destroy | Confirm::Replace | Confirm::MoveUnsaved => BootKind::Destroy,
+        Confirm::Destroy | Confirm::Replace | Confirm::MoveUnsaved | Confirm::LocalAll => {
+            BootKind::Destroy
+        }
     };
     let console = BootConsoleUi::new(ui.clone(), kind)
         .about(&state.hub)
@@ -210,7 +214,7 @@ fn saved_note(saved: Option<&aura_engine_cloud::hub::CheckpointResult>) -> Strin
 fn done_note(what: Confirm, outcome: &str) -> String {
     let next = match what {
         Confirm::MoveAnyway => "It runs on this machine now.",
-        Confirm::Destroy | Confirm::Replace | Confirm::MoveUnsaved => {
+        Confirm::Destroy | Confirm::Replace | Confirm::MoveUnsaved | Confirm::LocalAll => {
             "It runs here until `/cloud` places it on a fresh machine."
         }
     };

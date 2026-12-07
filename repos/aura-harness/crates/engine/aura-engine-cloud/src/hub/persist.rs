@@ -157,8 +157,8 @@ impl CloudHub {
     /// The lock held by each copy for `agent`: a run is stored by
     /// deleting its earlier copy, so two copies at once could store it
     /// twice.
-    fn copy_gate(&self, agent: AgentId) -> Arc<tokio::sync::Mutex<()>> {
-        Arc::clone(self.mirrors.lock().entry(agent).or_default())
+    pub(super) fn copy_gate(&self, agent: AgentId) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(self.replicas.gates.lock().entry(agent).or_default())
     }
 
     /// Note the node's word that `agent`'s record reached `head`.
@@ -272,8 +272,8 @@ impl CloudHub {
             return Ok(false);
         };
         let gate = self.copy_gate(agent);
-        let _one = gate.lock().await;
-        let Some(checkpoint) = node.session(agent).await? else {
+        let one = gate.lock_owned().await;
+        let Some(checkpoint) = self.while_cloud(agent, node.session(agent)).await? else {
             return Ok(false);
         };
         let head = self
@@ -283,10 +283,15 @@ impl CloudHub {
         if checkpoint.version != CHECKPOINT_VERSION || checkpoint.record_seq > head {
             return Ok(false);
         }
-        sessions
-            .save(agent, &checkpoint)
-            .await
-            .map_err(io("save the session checkpoint"))?;
+        // The writer owns the copy lock even if its turn is cancelled.
+        // Offline handback waits for it before starting a local writer.
+        tokio::spawn(async move {
+            let _one = one;
+            sessions.save(agent, &checkpoint).await
+        })
+        .await
+        .map_err(|err| CloudError::io("save the session checkpoint", std::io::Error::other(err)))?
+        .map_err(io("save the session checkpoint"))?;
         self.sync_mut(agent, |status| status.session_ms = Some(now_ms()));
         Ok(true)
     }
@@ -303,9 +308,9 @@ impl CloudHub {
             return Ok(0);
         };
         let gate = self.copy_gate(agent);
-        let _one = gate.lock().await;
+        let one = gate.lock_owned().await;
         let hex = agent.to_hex();
-        let page = node.traces(agent).await?;
+        let page = self.while_cloud(agent, node.traces(agent)).await?;
         let changed: Vec<RunCopy> = {
             let marks = self.run_marks.lock();
             page.runs
@@ -318,9 +323,12 @@ impl CloudHub {
         let stored = if changed.is_empty() {
             Vec::new()
         } else {
-            tokio::task::spawn_blocking(move || store_runs(&store, &hex, changed))
-                .await
-                .map_err(|e| CloudError::io("copy trace runs", std::io::Error::other(e)))?
+            tokio::task::spawn_blocking(move || {
+                let _one = one;
+                store_runs(&store, &hex, changed)
+            })
+            .await
+            .map_err(|e| CloudError::io("copy trace runs", std::io::Error::other(e)))?
         };
         let count = stored.len();
         if count > 0 {

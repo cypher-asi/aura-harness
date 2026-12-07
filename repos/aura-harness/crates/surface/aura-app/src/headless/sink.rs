@@ -216,7 +216,6 @@ impl TurnEventSink for HeadlessSink {
             return;
         };
         let call = ModelCall {
-            cost: Default::default(),
             model,
             route,
             purpose: None,

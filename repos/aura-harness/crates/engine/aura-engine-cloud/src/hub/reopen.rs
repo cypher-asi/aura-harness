@@ -86,7 +86,14 @@ impl CloudHub {
         let held = self.held_streaming_turn(&agent.to_hex(), mark.run_id.clone());
         let hub = Arc::clone(self);
         let task = async move { hub.reopen_turn(agent, &mark, held, &tx, &cancel).await };
-        tokio::spawn(task.instrument(tracing::info_span!("follow", %agent)));
+        let local = self.fallback_token(agent);
+        tokio::spawn(async move {
+            tokio::select! {
+                biased;
+                () = local.cancelled() => {}
+                () = task.instrument(tracing::info_span!("follow", %agent)) => {}
+            }
+        });
         rx
     }
 

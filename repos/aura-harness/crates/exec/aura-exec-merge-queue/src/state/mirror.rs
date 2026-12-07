@@ -98,7 +98,9 @@ impl QueueState {
     ) -> Option<EntryId> {
         let ours = self.entries.get(at)?;
         let reopened = reopened_there(ours, &theirs);
-        if (ours.status.is_finished() && !reopened) || is_newer_push(ours, &theirs) {
+        let landing_here = ours.status == MergeStatus::Running && ours.tested_by.is_none();
+        if landing_here || (ours.status.is_finished() && !reopened) || is_newer_push(ours, &theirs)
+        {
             return Some(ours.id.clone());
         }
         let at = if reopened {

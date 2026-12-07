@@ -39,6 +39,9 @@ impl VmProvider for FakeProvider {
 
     async fn get(&self, machine: &str) -> CloudResult<Option<MachineInfo>> {
         self.log(format!("Get({machine})"));
+        if self.refuses("GetVm") {
+            return Err(CloudError::Auth("sign-in service unavailable".into()));
+        }
         let mut state = self.state.lock();
         let Some(name) = Self::find(&state, machine) else {
             return Ok(None);

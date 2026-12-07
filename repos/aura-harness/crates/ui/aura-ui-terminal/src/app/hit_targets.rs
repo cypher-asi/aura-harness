@@ -173,8 +173,6 @@ pub(crate) enum ToggleTarget {
     Group(u64),
     /// One step, by message id
     Step(u64),
-    /// A numbered step in a group, with the column of its disclosure marker.
-    GroupStep { step: u64, column: usize },
     /// The kernel records of a turn, by when its prompt was sent (Unix ms)
     TurnRecords(u64),
     /// The `show all thinking` / `hide thinking` row under the working
