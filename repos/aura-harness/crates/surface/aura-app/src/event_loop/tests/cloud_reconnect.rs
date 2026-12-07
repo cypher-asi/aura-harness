@@ -143,3 +143,39 @@ async fn a_machine_that_wakes_still_says_waking() {
     .await;
     assert_eq!(console_titles(&shown), ["Waking cloud machine"]);
 }
+
+#[tokio::test]
+async fn a_busy_wait_ends_the_wake_before_the_turn_error() {
+    let (fixture, mut commands) = fixture();
+    let member = fixture.second;
+    let (tx, mut rx) = mpsc::channel(8);
+    let ui = AgentUi::new(fixture.commands_tx.clone(), member);
+    let why = "Another turn was still running. This message was not sent.";
+    tx.send(RemoteEvent::Boot(BootEvent::Plan(vec![BootStage::Wake])))
+        .await
+        .unwrap();
+    tx.send(RemoteEvent::Status(crate::cloud::hub::WAITING.into()))
+        .await
+        .unwrap();
+    tx.send(RemoteEvent::Failed(why.into())).await.unwrap();
+    drop(tx);
+    crate::event_loop::cloud::forward::forward_marking_waits(
+        Arc::clone(&fixture.hub),
+        member,
+        &ui,
+        &mut rx,
+    )
+    .await;
+    let shown = sent_to(&mut commands, member);
+    assert!(
+        shown.iter().any(|c| matches!(c, UiCommand::Boot {
+        update: BootUpdate::End { ok: true, summary }, ..
+    } if summary == "Machine is awake.")),
+        "{shown:?}"
+    );
+    assert!(
+        shown.iter().any(|c| matches!(c, UiCommand::ShowError(text)
+        if text == &format!("cloud turn failed: {why}"))),
+        "{shown:?}"
+    );
+}
