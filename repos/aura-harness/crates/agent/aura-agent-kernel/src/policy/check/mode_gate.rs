@@ -47,7 +47,7 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
         "read_file" | "list_files" | "stat_file" | "find_files" | "search_code"
         | "get_agent_state" | "list_agents" | "todo_write" | "job_output" | "recall"
         | "queue_status" | "channel_tasks" | "cloud_status" | "member_log" | "unsaved_work"
-        | "published_ports" => C::Read,
+        | "published_ports" | "list_models" => C::Read,
 
         "write_file" | "edit_file" | "delete_file" => C::FileWrite,
 
