@@ -264,6 +264,7 @@ mod recall_unreachable;
 mod reconnect_stages;
 mod reconnects;
 mod reopen;
+mod restart_adoption;
 mod seeding;
 mod spawns;
 mod task_branches;
