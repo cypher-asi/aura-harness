@@ -1,0 +1,8 @@
+b260e8475048f5eb9ce1606b7bce840e685149bd cfef50776d91c3ee4a40ffdcce322e902706268e 703a8dca324d48bf34452aa7692a865923ccc4fc  aura checkpoint of aura/rust-engineer-e081a3fd
+Aura-Member: e081a3fd02dc3d53201de0aae19da054cc3a1df55a3221a9f1429fae243fea8b
+Aura-Branch: aura/rust-engineer-e081a3fd
+Aura-Head: cfef50776d91c3ee4a40ffdcce322e902706268e
+Aura-Time: 1796672597250
+
+refs/aura/wip/e081a3fd02dc3d53201de0aae19da054cc3a1df55a3221a9f1429fae243fea8b/aura/rust-engineer-e081a3fd
+b260e8475048f5eb9ce1606b7bce840e685149bd	refs/aura/wip/e081a3fd02dc3d53201de0aae19da054cc3a1df55a3221a9f1429fae243fea8b/aura/rust-engineer-e081a3fd
