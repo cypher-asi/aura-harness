@@ -241,7 +241,7 @@ impl Body {
         (tab, list): (PaneTab, ListView),
         scroll: ScrollView,
         theme: &Theme,
-    ) {
+    ) -> Vec<Line<'static>> {
         let list = list.with_icons(app.host_icons());
         let area = self.lines_area();
         let lines = list.lines(self.rows.width, theme);
@@ -267,6 +267,7 @@ impl Body {
             pinned: self.pinned,
             body: BodyView::List(Box::new(list)),
         });
+        lines
     }
 
     /// Draw `lines`, the info document `doc` that `tab` shows laid out

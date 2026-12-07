@@ -43,11 +43,21 @@ impl App {
         if !self.swarm.is_open() || self.detail.view.is_some() {
             return None;
         }
-        self.swarm
+        let &(area, at) = self
+            .swarm
             .drawn
             .iter()
-            .find(|(area, _)| contains(Some(*area), column, row))
-            .map(|&(_, at)| at)
+            .find(|(area, _)| contains(Some(*area), column, row))?;
+        let target = match self.swarm.rows.get(at)? {
+            SwarmRow::Finished { .. } | SwarmRow::ArchivedHeading { .. } => true,
+            SwarmRow::Node(node) if row == area.y && self.on_swarm_fold(at, *node, column) => true,
+            _ => self
+                .swarm
+                .links
+                .iter()
+                .any(|&link| contains(Some(link), column, row)),
+        };
+        target.then_some(at)
     }
 
     /// The graph's slot drawn at a screen cell last frame, by its index
