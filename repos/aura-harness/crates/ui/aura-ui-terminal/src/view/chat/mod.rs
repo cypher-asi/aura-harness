@@ -55,6 +55,16 @@ pub struct ChatBlock {
     /// [`BlockRole::Rows`]. A click on one asks [`ChatAction::CopyRow`]
     /// by its index here, never the row's fold.
     pub copies: Vec<RowCopy>,
+    /// Disclosure markers on individual step headers inside a group.
+    pub steps: Vec<RowStep>,
+}
+
+/// The marker for one grouped activity in the block's mono body.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RowStep {
+    pub row: usize,
+    pub column: usize,
+    pub step: u64,
 }
 
 /// A copy button drawn in a block's [`Element::Mono`] rows.
@@ -401,6 +411,8 @@ pub enum ChatAction {
     /// Open or close the steps of block `block`, or the inbox message
     /// it is ([`Element::Inbox`])
     ToggleGroup { block: u64 },
+    /// Toggle a single member without changing its group or siblings.
+    ToggleStep { block: u64, step: u64 },
     /// Open attachment `index` of block `block`: an image in the app's
     /// viewer, a file shown in the system's file manager, never run
     OpenAttachment { block: u64, index: usize },
