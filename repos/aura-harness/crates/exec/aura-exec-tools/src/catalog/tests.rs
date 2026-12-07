@@ -79,9 +79,10 @@ fn multi_project_adds_project_id() {
             .get("properties")
             .and_then(|p| p.get("project_id"))
             .is_some();
-        assert!(
+        assert_eq!(
             has_project_id,
-            "multi-project tool '{}' must have project_id",
+            !matches!(tool.name.as_str(), "list_models" | "select_model"),
+            "unexpected project_id schema for {}",
             tool.name
         );
     }

@@ -15,6 +15,23 @@ fn sweep_timer() -> tokio::time::Interval {
     sweeps
 }
 
+/// An agent tool asks about its own picker, never the focused chat's.
+pub(super) struct PickerAsk {
+    pub(super) caller: AgentId,
+    pub(super) id: Option<String>,
+    pub(super) reply: tokio::sync::oneshot::Sender<Result<serde_json::Value, String>>,
+}
+
+impl PickerAsk {
+    pub(super) async fn handle(self, state: &mut LoopState<'_>) {
+        if !self.reply.is_closed() {
+            let result = state.model_picker(self.caller, self.id.as_deref()).await;
+            // The tool may have been cancelled while its picker was running.
+            let _ = self.reply.send(result);
+        }
+    }
+}
+
 /// One thing that reached the loop.
 enum Arrived {
     Sweep,
@@ -25,6 +42,7 @@ enum Arrived {
     Notice(notices::Notice),
     Mail(mail::MailItem),
     Link(auth::LinkOutcome),
+    Picker(PickerAsk),
     Ui(UiEvent),
     /// A coordinator's ask of a member's cloud machine
     Machine(coordinator_view::machines::MachineAsk),
@@ -61,6 +79,7 @@ impl Arrived {
             Self::Notice(_) => "notice",
             Self::Mail(_) => "mail view",
             Self::Link(_) => "sign-in link",
+            Self::Picker(_) => "model picker",
             Self::Ui(_) => "ui event",
             Self::Machine(_) => "machine ask",
             Self::Member(_) => "member ask",
@@ -80,6 +99,7 @@ impl Arrived {
 struct Waits {
     hub: Arc<AgentHub>,
     cloud_ended: mpsc::UnboundedReceiver<cloud::Ended>,
+    picker: mpsc::UnboundedReceiver<PickerAsk>,
     machine_asks: mpsc::UnboundedReceiver<coordinator_view::machines::MachineAsk>,
     member_asks: mpsc::UnboundedReceiver<coordinator_view::members::MemberAsk>,
     sign_in: mpsc::UnboundedReceiver<coordinator_view::sign_in::SignInMsg>,
@@ -94,7 +114,10 @@ impl Waits {
         fn none<T>() -> mpsc::UnboundedReceiver<T> {
             mpsc::unbounded_channel().1
         }
+        let (sender, picker) = mpsc::unbounded_channel();
+        let _ = hub.loop_work.picker.set(sender);
         Self {
+            picker,
             cloud_ended: state.cloud.take_ended(),
             machine_asks: hub.coordinated.machines.take_asks().unwrap_or_else(none),
             member_asks: hub.coordinated.members.take_asks().unwrap_or_else(none),
@@ -126,6 +149,7 @@ async fn next_arrival(
         _ = waits.sweeps.tick() => Arrived::Sweep,
         Some(done) = inbox.done_rx.recv() => Arrived::Done(Box::new(done)),
         Some(ended) = waits.cloud_ended.recv() => Arrived::CloudEnded(ended),
+        Some(ask) = waits.picker.recv() => Arrived::Picker(ask),
         Some(ask) = waits.machine_asks.recv() => Arrived::Machine(ask),
         Some(ask) = waits.member_asks.recv() => Arrived::Member(ask),
         Some(msg) = waits.sign_in.recv() => Arrived::SignIn(msg),
@@ -207,6 +231,7 @@ async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> O
         }
         Arrived::Done(done) => handle_work_done(state, *done).await,
         Arrived::CloudEnded(ended) => cloud::handle_ended(state, ended).await,
+        Arrived::Picker(ask) => ask.handle(state).await,
         Arrived::Machine(ask) => cloud::handle_machine_ask(state, ask).await,
         Arrived::Member(ask) => agents::handle_member_ask(state, ask).await,
         Arrived::SignIn(msg) => recover::resync::handle(state, msg).await,
