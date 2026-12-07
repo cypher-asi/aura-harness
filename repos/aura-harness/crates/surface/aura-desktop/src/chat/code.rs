@@ -1,6 +1,6 @@
-//! Code blocks and tables in the native chat: a code block in a rounded
+//! Code blocks in the native chat: a code block in a rounded
 //! box with its language and a copy button, each line highlighted as the
-//! terminal highlights it; a table set out in monospace columns.
+//! terminal highlights it.
 
 use super::block::{Cursor, Pen};
 use super::hits::{Spot, SpotKind};
@@ -11,12 +11,11 @@ use crate::scene::Layers;
 use crate::text::{Face, Family};
 use crate::zui_paint;
 use aura_ui::icon::Icon;
-use aura_ui_terminal::view::chat::{CodeView, ColumnAlign, RowCopied, TableView};
+use aura_ui_terminal::view::chat::{CodeView, RowCopied};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
 use rustc_hash::FxHashMap;
-use unicode_width::UnicodeWidthStr;
 
 /// Cells from a code box's sides to its text and its copy button.
 const CODE_INSET: f32 = 2.0;
@@ -100,18 +99,6 @@ impl Cursor<'_, '_> {
                 rect: [x, y, x + cell_w * f32::from(copy.width), y + cell_h],
                 kind: SpotKind::RowCopy { index },
             });
-        }
-    }
-
-    /// A table, its header row first.
-    pub(super) fn table(&mut self, table: &TableView) {
-        let colors = self.pen.colors;
-        let face = Face::mono(false);
-        for (row, text) in table_rows(table).iter().enumerate() {
-            let color = if row == 0 { colors.text } else { colors.muted };
-            let spans = [plain(text, face, color)];
-            let layout = self.lay(row, &spans, self.pen.space.mono());
-            self.y += self.write(&layout, 0.0, Some(row));
         }
     }
 }
@@ -212,54 +199,4 @@ fn paint_copied_row(pen: &mut Pen<'_>, rect: [f32; 4], button: &Line<'_>, out: &
     crate::paint::paint_cells(pen.text, style, x0, &mut buffer, &mut mark);
     #[allow(clippy::cast_possible_truncation)]
     out.extend_lowered(&mark, y0.round() as i32);
-}
-
-/// The rows of `table` as monospace lines: the header, a rule, the body
-/// rows, each column as wide as its widest cell.
-pub(super) fn table_rows(table: &TableView) -> Vec<String> {
-    let text = |cell: &[aura_ui_terminal::view::chat::Span]| -> String {
-        cell.iter().map(|span| span.text.as_str()).collect()
-    };
-    let header: Vec<String> = table.header.iter().map(|cell| text(cell)).collect();
-    let body: Vec<Vec<String>> = table
-        .rows
-        .iter()
-        .map(|row| row.iter().map(|cell| text(cell)).collect())
-        .collect();
-    let widths: Vec<usize> = (0..header.len())
-        .map(|col| {
-            std::iter::once(&header)
-                .chain(&body)
-                .filter_map(|row| row.get(col))
-                .map(|cell| cell.width())
-                .max()
-                .unwrap_or(0)
-        })
-        .collect();
-    let line = |row: &[String]| -> String {
-        let cells: Vec<String> = widths
-            .iter()
-            .enumerate()
-            .map(|(col, width)| {
-                let cell = row.get(col).map_or("", String::as_str);
-                let room = width.saturating_sub(cell.width());
-                match table.alignments.get(col) {
-                    Some(ColumnAlign::Right) => format!("{}{cell}", " ".repeat(room)),
-                    Some(ColumnAlign::Center) => {
-                        let left = room / 2;
-                        format!("{}{cell}{}", " ".repeat(left), " ".repeat(room - left))
-                    }
-                    _ => format!("{cell}{}", " ".repeat(room)),
-                }
-            })
-            .collect();
-        cells.join(" \u{2502} ")
-    };
-    let rule: Vec<String> = widths
-        .iter()
-        .map(|width| "\u{2500}".repeat(*width))
-        .collect();
-    let mut rows = vec![line(&header), rule.join("\u{2500}\u{253c}\u{2500}")];
-    rows.extend(body.iter().map(|row| line(row)));
-    rows
 }

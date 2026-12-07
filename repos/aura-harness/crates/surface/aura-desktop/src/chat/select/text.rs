@@ -6,14 +6,14 @@
 //! them: a list item's mark is part 0 and its words part 1; a notice's
 //! label is part 0 and its lines parts 1 and on; a code
 //! block's lines are parts 1 and on (its language, part 0, is not
-//! selected); a table's rows and the rows of steps, diffs and shell runs
+//! selected); a table's cells and the rows of steps, diffs and shell runs
 //! are parts 0 and on; every other element (an inbox message's headline
 //! among them) has one text, part 0. Rules and blank lines are an empty
 //! part, so copying keeps their line.
 
 use super::super::block::{list_mark, ERROR_MARK};
-use super::super::code::table_rows;
 use super::super::header::header_parts;
+use super::super::table::cells;
 use super::Mark;
 use aura_ui_terminal::view::chat::{ChatBlock, ChatDoc, Element, NoticeView, Span};
 use ratatui::text::Line;
@@ -65,8 +65,15 @@ fn element_parts(item: &Element) -> Vec<(usize, String, &'static str)> {
         Element::Code(code) => (code.lines.iter().enumerate())
             .map(|(row, line)| (row + 1, joined(line), "\n"))
             .collect(),
-        Element::Table(table) => (table_rows(table).into_iter().enumerate())
-            .map(|(row, text)| (row, text, "\n"))
+        Element::Table(table) => cells(table)
+            .map(|(part, spans)| {
+                let join = if part % table.header.len() == 0 {
+                    "\n"
+                } else {
+                    " │ "
+                };
+                (part, joined(spans), join)
+            })
             .collect(),
         Element::Attachments(_) | Element::PlanCard(_) => Vec::new(),
         Element::Notice(view) => notice_parts(view),
