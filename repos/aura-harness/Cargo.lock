@@ -1368,6 +1368,7 @@ dependencies = [
  "aura-exec-domain-http",
  "aura-exec-merge-queue",
  "aura-exec-tools",
+ "aura-gate-compare",
  "aura-model",
  "aura-plugin",
  "aura-plugin-hooks",

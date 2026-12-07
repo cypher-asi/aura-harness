@@ -165,11 +165,13 @@ pub(crate) struct TurnPlan {
 /// at all.
 pub(crate) fn call_usage(call: &ModelCall) -> Option<CallUsage> {
     let tokens = model_catalog::call_tokens(call.endpoint(), &call.usage);
-    (tokens > 0).then(|| CallUsage {
-        tokens,
-        cost_usd: call.estimate_cost_usd(),
-        // A local model's call is free, not unpriced.
-        unpriced_calls: u32::from(call.list_price().is_none()),
+    (tokens > 0 || !matches!(call.cost, aura_gate::compare::CostEvidence::Tokens)).then(|| {
+        CallUsage {
+            tokens,
+            cost_usd: call.estimate_cost_usd(),
+            // A local model's call is free, not unpriced.
+            unpriced_calls: u32::from(call.list_price().is_none()),
+        }
     })
 }
 

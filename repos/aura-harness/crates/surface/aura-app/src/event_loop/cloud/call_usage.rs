@@ -33,6 +33,7 @@ pub(super) async fn counts_model_call(
 /// The call `notice` tells of, as the app prices a call.
 pub(super) fn model_call(notice: &ModelCallNotice) -> ModelCall {
     ModelCall {
+        cost: Default::default(),
         model: notice.model.clone(),
         route: notice.route.clone(),
         purpose: None,

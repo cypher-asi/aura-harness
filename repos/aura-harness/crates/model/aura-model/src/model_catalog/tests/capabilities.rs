@@ -136,7 +136,8 @@ fn a_later_version_that_costs_no_more_supersedes_the_earlier() {
     // Another family, whatever it costs.
     assert!(!supersedes("claude-haiku-5-5", "claude-sonnet-5"));
     assert!(!supersedes("gpt-5.4-mini", "gpt-5.2"));
+    assert!(supersedes("claude-fable-5-2", "claude-fable-5-1"));
     // Nothing is known of an unpriced or local model.
-    assert!(!supersedes("claude-fable-5-2", "claude-fable-5-1"));
+    assert!(!supersedes("claude-fable-99", "claude-fable-5-1"));
     assert!(!supersedes("local/qwen3:8b", "local/qwen3:4b"));
 }

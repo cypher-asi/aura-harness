@@ -251,6 +251,18 @@ pub(crate) fn model_call(tx: &Transaction) -> Option<ModelCall> {
     }
     let payload = json_payload(tx)?;
     Some(ModelCall {
+        cost: match payload.get("cost_usd").and_then(Value::as_f64) {
+            Some(usd) if usd.is_finite() && usd >= 0.0 => {
+                aura_gate::compare::CostEvidence::Reported(usd)
+            }
+            _ if ["input_tokens", "output_tokens"]
+                .iter()
+                .all(|key| payload.get(key).and_then(Value::as_u64).is_some()) =>
+            {
+                aura_gate::compare::CostEvidence::Tokens
+            }
+            _ => aura_gate::compare::CostEvidence::MissingTokens,
+        },
         model: reasoning_model(&payload)?,
         route: recorded_model(&payload, "route"),
         purpose: recorded_purpose(&payload),

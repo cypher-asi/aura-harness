@@ -408,7 +408,7 @@ pub(super) async fn copied_session(
         .ok()
         .flatten()?;
     ui.send(UiCommand::SetSessionTotals(
-        crate::event_loop::hud::session_totals(&copied.usage, copied.started_ms),
+        crate::event_loop::hud::copied_session_totals(&copied.usage, copied.started_ms),
     ))
     .await;
     Some(copied)
