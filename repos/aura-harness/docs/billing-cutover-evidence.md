@@ -1,0 +1,25 @@
+# Billing cutover evidence (ENG48)
+
+**Hold.** Source reviewed at monorepo `26bb478a9376`. This inventory describes code, not observed traffic or an approved browser policy. The [gate checklist](billing.md#billing-cutover-gates) carries the ENG47, ENG41 and ENG39 handoffs; no live probes were repeated.
+
+## Caller inventory
+
+| Caller | Path and identity | Evidence and limit |
+|---|---|---|
+| Profile (terminal and desktop) | Account, subscription, transactions and payments reads; checkout, portal and cancel actions via gateway, forwarding the user's bearer token. | [App](../crates/surface/aura-app/src/event_loop/billing/mod.rs), [gateway handler](../../aura-gateway/crates/server/src/handlers/billing/mod.rs). Opening Stripe in a browser is navigation, not a direct billing API read. |
+| zOS frontend | z-billing registers subscription start, status and cancel under `/api/subscriptions` for this frontend. | [Router](../../z-billing/crates/z-billing-service/src/routes.rs). Need the frontend owner's base URL, proxy mapping, origin and auth mode: the handler alone does not establish a direct browser call. A direct call would conflict with gateway-only policy. |
+| Balance stream consumers | `/ws/balance` authenticated WebSocket upgrade. | [Protocol](../../z-billing/docs/api.md). Browser-capable; consumer and deployed destination unconfirmed. Verify separately from HTTP CORS. |
+| Checkout browser | Success/cancel are top-level return URLs built from `frontend_url`, not authenticated cross-origin fetches. | [Payments](../../z-billing/crates/z-billing-service/src/handlers/credits/payments.rs), [HTML routes](../../z-billing/crates/z-billing-service/src/routes.rs). Confirm configured return host with owner. |
+| Gateway metering | Credit checks and usage reports to `/v1/usage/check` and `/v1/usage` using service credentials; `aura-router` is the gateway identity. | [Proxy client](../../aura-gateway/crates/domain/proxy/src/billing/client.rs). Distinct from user-token forwarding. |
+| Stripe and Lago | Inbound provider webhooks, not browser calls. | [Webhook routes](../../z-billing/crates/z-billing-service/src/routes.rs); z-billing's [pro-status sync](../../z-billing/crates/z-billing-service/src/handlers/webhooks/zos.rs) goes **out** to zos-api. |
+
+To close inventory, frontend, integration and gateway owners should supply a sanitized caller/route/origin list (including external apps, workers and SDK consumers), auth class, proxy or direct destination, and disposition of each direct browser dependency. No tokens, payment records or user identifiers are needed. Absence of a call site in this checkout is not an owner attestation.
+
+## Isolated evidence and remaining access
+
+- **Recovery arithmetic (fixture only): passed.** A Python `sqlite3` in-memory snapshot at synthetic event 2 restored two balances (100 and 60), equal to their ledger sums. Replaying events 3–5 (−25, +15, −5 across the two accounts) produced 70 and 75, five ledger rows and no discrepancies. A second replay changed neither balances nor row count. The fixture used unique event IDs and no provider calls. This tests the reconciliation method, not z-billing, PostgreSQL, migrations, or managed PITR.
+- **Browser checks: open.** The [gateway forwarding fixture](../../aura-gateway/crates/server/src/handlers/billing/tests.rs) uses a loopback stub, not a deployed service. The command runner rejected the attempted offline gateway test before Cargo started; do not count it as a pass. No authenticated environment or browser result is attached. Request an explicitly approved isolated gateway/billing pair, candidate revision and effective origin policy, controlled browser origins and a test identity whose existing billing account is confirmed from records (the first account GET can create it). Require both an authenticated gateway success and browser denial of a credentialed direct read; a `401`, `404` or missing setting proves neither.
+- **Gateway rollback: open.** Ask the gateway platform owner for a dated retention record for `dep-datu9mue0cbs73d3avj0`, known-good source revision and build settings, and before/after evidence from restoring those settings separately on an isolated service. An artifact ID is not a retention check or a settings backup.
+- **Billing PITR: open.** Ask the database owner for a restore-capable isolated destination with outbound integrations disabled, approved backup/restore point and a sanitized ledger/event extract spanning that point. Record UTC restore time, restored schema and tested compatible application revision. Reconcile each account to its ledger; separately account for later charges, credits and webhook events, including completed versus pending webhook claims (`0005`) and refill sequence/outcome (`0006`), without resending payments. Record discrepancies, duplicates and unresolved outcomes; require owner sign-off before closing. PITR availability alone is not a rehearsal.
+
+**Decision:** keep all four gates open. Accept sanitized owner-run evidence instead of granting access if preferred. Do not change production or treat completion of these checks as release authority.
