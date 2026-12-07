@@ -47,7 +47,7 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
         "read_file" | "list_files" | "stat_file" | "find_files" | "search_code"
         | "get_agent_state" | "list_agents" | "todo_write" | "job_output" | "recall"
         | "queue_status" | "channel_tasks" | "cloud_status" | "member_log" | "unsaved_work"
-        | "published_ports" => C::Read,
+        | "published_ports" | "list_models" => C::Read,
 
         "write_file" | "edit_file" | "delete_file" => C::FileWrite,
 
@@ -75,6 +75,8 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
         | "delete_task"
         | "transition_task"
         | "update_project"
+        // Model selection persists configuration for the caller's chat.
+        | "select_model"
         | "computer"
         // A preview link opens a port of the host to the user.
         | "publish_port"
@@ -161,5 +163,31 @@ impl Policy {
                     tool_call.tool
                 ),
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::policy::PolicyConfig;
+    use aura_core_modes::AgentMode::{Agent, Ask, Debug, Plan};
+
+    #[test]
+    fn model_listing_is_read_only_and_selection_requires_agent_mode() {
+        for (tool, class) in [
+            ("list_models", ToolModeClass::Read),
+            ("select_model", ToolModeClass::Network),
+        ] {
+            assert_eq!(tool_mode_class(tool), Some(class));
+            let call = ToolCall::new(tool, serde_json::json!({}));
+            for mode in [Agent, Plan, Ask, Debug] {
+                let policy = Policy::new(PolicyConfig::default().with_mode(mode));
+                assert_eq!(
+                    policy.check_mode(&call).is_none(),
+                    tool == "list_models" || mode == Agent,
+                    "{tool} in {mode:?}"
+                );
+            }
+        }
     }
 }

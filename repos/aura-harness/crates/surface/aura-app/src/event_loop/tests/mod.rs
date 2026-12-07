@@ -80,6 +80,7 @@ mod member_backlog;
 mod member_terminal;
 mod memories;
 mod messages;
+mod model_picker;
 mod notice_lines;
 mod offline_cloud;
 mod open_plan;

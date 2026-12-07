@@ -168,6 +168,19 @@ impl ModelSelection {
         self
     }
 
+    /// As if the local server were up with the default local model.
+    #[cfg(test)]
+    pub(crate) fn with_local_installed(mut self) -> Self {
+        let name = model_catalog::local_model_name(&self.default_local)
+            .unwrap_or(&self.default_local)
+            .to_string();
+        self.local_status = LocalServerStatus::Ready {
+            version: "test".into(),
+            models: vec![name],
+        };
+        self
+    }
+
     /// Selected model id, [`GATE_MODEL_ID`] when Gate picks the model.
     pub fn current(&self) -> &str {
         self.shown.as_deref().unwrap_or(&self.current)
@@ -200,6 +213,13 @@ impl ModelSelection {
         Arc::make_mut(&mut self.picks).insert(agent, id.clone());
         self.shown = Some(id);
         Ok(())
+    }
+
+    /// Drop `agent`'s own pick, so it follows what it inherits again.
+    pub(crate) fn clear_for(&mut self, agent: aura_core_types::AgentId) {
+        if self.picks.contains_key(&agent) {
+            Arc::make_mut(&mut self.picks).remove(&agent);
+        }
     }
 
     /// Whether Gate picks the model of each turn.
