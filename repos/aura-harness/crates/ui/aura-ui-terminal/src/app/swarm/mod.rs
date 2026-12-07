@@ -70,6 +70,8 @@ pub struct SwarmState {
     /// Where each row on screen was drawn last frame, with its index in
     /// `rows`
     drawn: Vec<(Rect, usize)>,
+    /// Content spans on agent and channel rows, excluding guides and padding.
+    links: Vec<Rect>,
     /// When the tab is drawn again for a merge under test
     due: Option<Instant>,
 }
@@ -89,6 +91,7 @@ impl SwarmState {
         self.open = open;
         if !open {
             self.drawn.clear();
+            self.links.clear();
             self.strip.clear();
             self.graph.forget_drawn();
             self.due = None;
@@ -165,8 +168,9 @@ impl SwarmState {
 
     /// Remember where the rows on screen were drawn: each with its index
     /// in [`Self::rows`]. A frame that drew none clears them.
-    pub(crate) fn set_drawn(&mut self, drawn: Vec<(Rect, usize)>) {
+    pub(crate) fn set_drawn(&mut self, drawn: Vec<(Rect, usize)>, links: Vec<Rect>) {
         self.drawn = drawn;
+        self.links = links;
     }
 
     /// Whether a merge under test is among the rows on screen.
