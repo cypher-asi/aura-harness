@@ -1,0 +1,1 @@
+Channel users and coordinators can request local or cloud merge execution, check which runner holds the landing lease, and see why a handoff did not complete. Local placement on GitHub queues no longer bypasses that lease.

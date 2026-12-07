@@ -1345,3 +1345,17 @@ Each step is its own PR through the queue:
   test the rerun doesn't catch costs a bisection; PRs show a pending
   "in a batch" status while tested. If failures climb past a quarter of
   entries, `batch = 1` turns it off with no restart.
+
+### Requesting a channel handoff
+
+In the channel, use `/runner status`, `/runner local`, or `/runner cloud`.
+The channel coordinator can query `queue_runner` with `{}` or request a change
+with `{"cloud": false}` or `{"cloud": true}`. Channels sharing a repository
+share its queue and runner. A status query does not start a queue.
+
+Requested placement is not proof of ownership. The effective runner comes
+from the Git landing lease; `none` or `unknown` is not a successful takeover.
+A busy source finishes its current run. If a switch is refused, read the
+reason and retry after the run finishes or connectivity returns. A cloud
+node too old to acknowledge a drained release must be upgraded before a
+switch to local. Switching placement does not destroy the cloud machine.
