@@ -36,8 +36,14 @@ sequenceDiagram
   check the token, forward the **caller's own** token to z-billing's
   user endpoint and pass the answer back unchanged, so z-billing decides
   what a user may read. They take only `limit` and `offset`, capped.
-- The account is read first, because that read creates a billing
-  account that does not exist yet; the other three are read together.
+- Profile uses the gateway in source; this does not establish how other
+  clients reach billing.
+- Profile reads the account first, then reads the other three together.
+  The first GET creates the billing account if it is absent. Before any
+  authenticated, read-only Profile check in nonproduction, confirm from
+  existing records that the test user already has a billing account there.
+  If that cannot be confirmed, skip the check and leave the gate open;
+  do not open Profile or use the GET to find out.
   Each read has a 15 s timeout (the gateway gives z-billing 10 s).
 - `event_loop/billing/wire.rs` mirrors z-billing's JSON, fields added
   later defaulting so an older z-billing still reads, and `map.rs` maps
