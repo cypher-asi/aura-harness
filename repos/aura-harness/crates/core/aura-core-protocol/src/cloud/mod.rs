@@ -31,7 +31,7 @@ pub use integration::{
     MAX_CALL_ARGS_BYTES, MAX_CALL_RESULT_BYTES,
 };
 pub use mesh::{
-    MeshAgent, MeshFrame, MeshMail, MeshMailKind, MeshPeer, MeshProcess, MESH_PROCESS_AGENT,
+    MeshAgent, MeshFrame, MeshMail, MeshMailKind, MeshPeer, MeshProcess, MeshSpawnDone, MESH_PROCESS_AGENT,
     MESH_PROTOCOL,
 };
 pub use preview::{MeshPreview, PreviewRoute, PREVIEW_TOKEN_PARAM};

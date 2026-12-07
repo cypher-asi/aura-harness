@@ -23,7 +23,9 @@ use super::host::HostStats;
 /// - 1: mail, directory, record hints, processes, host stats, previews.
 /// - 2: [`MeshFrame::IntegrationCall`] and [`MeshFrame::IntegrationResult`]
 ///   (phase C2): a node asks its hub to run an integration tool.
-pub const MESH_PROTOCOL: u32 = 2;
+/// - 3: [`MeshFrame::SpawnsDone`]: the `task` sub-agents whose final
+///   report reached their parent.
+pub const MESH_PROTOCOL: u32 = 3;
 
 /// An agent a node holds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +125,19 @@ pub struct MeshProcess {
     pub name: Option<String>,
 }
 
+/// A `task` sub-agent whose final report reached its parent on a node,
+/// which then let it go: nothing more was queued for it.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct MeshSpawnDone {
+    /// The sub-agent, hex.
+    pub agent_id: String,
+    /// The agent its report reached, hex.
+    pub parent: String,
+    /// When the node let it go, Unix milliseconds; with `agent_id`, which
+    /// report this is.
+    pub answered_ms: u64,
+}
+
 /// [`MeshProcess::kind`] of a spawned agent.
 pub const MESH_PROCESS_AGENT: &str = "agent";
 
@@ -189,6 +204,14 @@ pub enum MeshFrame {
     Processes {
         /// Every process it lists.
         processes: Vec<MeshProcess>,
+    },
+    /// From a node: the `task` sub-agents whose final report reached their
+    /// parent, every one it remembers, sent on connect and on change. The
+    /// hub archives a spawned agent only on this, never because it
+    /// stopped running.
+    SpawnsDone {
+        /// Its done sub-agents.
+        agents: Vec<MeshSpawnDone>,
     },
     /// A sample of the node's host.
     HostStats(HostStats),
@@ -278,6 +301,13 @@ mod tests {
                 head_seq: 12,
             },
             MeshFrame::HostStats(HostStats::default()),
+            MeshFrame::SpawnsDone {
+                agents: vec![MeshSpawnDone {
+                    agent_id: "bb".into(),
+                    parent: "aa".into(),
+                    answered_ms: 9,
+                }],
+            },
             MeshFrame::Ping { ms: 5 },
             MeshFrame::Processes {
                 processes: vec![
