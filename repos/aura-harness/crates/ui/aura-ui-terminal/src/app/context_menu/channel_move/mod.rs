@@ -208,7 +208,7 @@ impl App {
     /// Stop the turn of the agent that works on what `target` is.
     pub(in crate::app) fn stop_moving_item(&mut self, target: &MenuTarget) {
         if let Some(movable) = self.movable(target).filter(|movable| movable.running) {
-            self.try_send_event(UiEvent::Cancel(movable.agent_id));
+            self.request_stop(&movable.agent_id);
         }
     }
 

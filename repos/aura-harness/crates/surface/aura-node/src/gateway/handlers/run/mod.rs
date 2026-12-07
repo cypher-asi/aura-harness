@@ -461,8 +461,20 @@ pub(in crate::gateway) async fn run_stop_handler(
         // Signal the driver to tear down (cancelling any active turn);
         // the entry is already removed so no late attach finds it.
         handle.shutdown.cancel();
+        crate::gateway::session::chat_run::cleanup_cloud_commands(
+            state.cloud.enabled(),
+            handle.agent,
+            aura_exec_tools::owned_processes::stop_owned,
+        )
+        .await
+        .map_err(|why| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": format!("Stop requested; command cleanup failed: {why}")})),
+            )
+        })?;
         return Ok(Json(
-            serde_json::json!({"ok": true, "run_id": run_id, "status": "stopped"}),
+            serde_json::json!({"ok": true, "run_id": run_id, "status": "stop_requested"}),
         ));
     }
     let bridge = automaton_bridge(&state)?;
