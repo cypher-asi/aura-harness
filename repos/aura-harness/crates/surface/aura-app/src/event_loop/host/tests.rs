@@ -100,7 +100,16 @@ fn inbox_and_host_tools_split_the_agent_tools() {
     };
     let mut inbox = names(inbox_tool_definitions());
     inbox.sort();
-    assert_eq!(inbox, ["get_agent_state", "list_agents", "send_to_agent"]);
+    assert_eq!(
+        inbox,
+        [
+            "get_agent_state",
+            "list_agents",
+            "list_models",
+            "select_model",
+            "send_to_agent"
+        ]
+    );
     let mut host = names(host_tool_definitions());
     host.sort();
     assert_eq!(host, ["agent_lifecycle", "spawn_agent"]);
