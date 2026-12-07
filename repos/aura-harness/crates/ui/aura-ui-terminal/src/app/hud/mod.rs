@@ -123,6 +123,10 @@ pub struct Hud {
     pub stats: SessionStats,
     /// The agent's todo list
     pub todos: Vec<TodoView>,
+    /// Unfiltered list while this agent has confirmed removals outstanding.
+    pub(crate) unfiltered_todos: Option<Vec<TodoView>>,
+    /// Stable ids hidden from `todos`; true once the event loop accepted the edit.
+    pub(crate) todo_deletes: std::collections::HashMap<String, bool>,
     /// The agent's background jobs
     pub jobs: Vec<JobView>,
     /// Work waiting for the agent's current work to end, oldest first
