@@ -10,7 +10,7 @@
 //! after a first `/cloud destroy`. The agent itself (its id, record,
 //! owed reports and project) is kept; `/cloud` places it again.
 
-use super::placement::set_project_default;
+use super::placement::moved;
 use super::*;
 use crate::event_loop::checkpoints::{self, Transition, Why};
 use aura_engine_cloud::fleet::MachineEnd;
@@ -98,9 +98,6 @@ pub(super) async fn handle(
         }
         return;
     }
-    if what == Confirm::MoveAnyway {
-        set_project_default(state, &hub, agent, Placement::Local);
-    }
     run(state, hub, agent, what);
 }
 
@@ -129,7 +126,7 @@ fn run(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, what: Confirm)
         let (boot, events) = BootReporter::channel();
         let shown = console.pump(events);
         let destroying = Destroying {
-            hub,
+            hub: Arc::clone(&hub),
             agent,
             ui,
             shared,
@@ -141,7 +138,15 @@ fn run(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, what: Confirm)
         drop(boot);
         let _ = shown.await;
         let (ok, note) = match result {
-            Ok(outcome) => (true, done_note(what, &outcome)),
+            Ok(outcome) => {
+                let note = done_note(what, &outcome);
+                let note = if what == Confirm::MoveAnyway {
+                    moved(&agents, &hub, agent, Placement::Local, note)
+                } else {
+                    note
+                };
+                (true, note)
+            }
             Err(why) => (false, why),
         };
         console

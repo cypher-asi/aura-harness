@@ -47,6 +47,28 @@ async fn offline_handback_survives_restart_and_preserves_the_machine() {
     reopened.shutdown();
 }
 
+#[tokio::test]
+async fn offline_handback_refuses_a_competing_transfer_without_fencing_the_member() {
+    let (hub, fake, _dir) = hub();
+    let agent = AgentId::generate();
+    place_on(&hub, &fake, agent, "unreachable", MachineStatus::Hibernated).await;
+    let moving = hub.begin_transfer(agent).expect("first move");
+    let token = hub.fallback_token(agent);
+    let before = fake.calls().len();
+
+    let result = hub.use_local_copy(agent).await;
+    assert!(
+        matches!(result, Err(crate::CloudError::Io { context, .. }) if context == "placement transfer")
+    );
+    assert!(hub.is_placed(agent));
+    assert!(!token.is_cancelled());
+    drop(moving);
+
+    assert_eq!(hub.use_local_copy(agent).await.unwrap(), vec![agent]);
+    assert!(token.is_cancelled());
+    assert_eq!(fake.calls().len(), before);
+}
+
 #[tokio::test(start_paused = true)]
 async fn offline_handback_interrupts_startup_retries() {
     let (hub, fake, _dir) = hub();

@@ -29,6 +29,8 @@ pub(super) fn build(inbox: &Inbox, part: &LoopPart) -> Snapshot {
         .collect();
     let threads = saved_threads(&state);
     let mut parked: Vec<String> = state.parked.iter().map(AgentId::to_hex).collect();
+    let mut stopped: Vec<_> = state.stopped.iter().map(AgentId::to_hex).collect();
+    stopped.sort();
     parked.sort();
     drop(state);
     Snapshot {
@@ -38,6 +40,7 @@ pub(super) fn build(inbox: &Inbox, part: &LoopPart) -> Snapshot {
         running: part.running.clone(),
         threads,
         parked,
+        stopped,
         flows: part.flows.clone(),
         ..Snapshot::default()
     }
@@ -91,6 +94,7 @@ pub(super) struct Restored {
     /// Each member's last finished assignment, `(subject, brief)`
     pub(super) finished: Vec<(AgentId, (String, String))>,
     pub(super) parked: Vec<AgentId>,
+    pub(super) stopped: Vec<AgentId>,
     /// The software factory's stages, put back once the queues are
     pub(super) flows: Vec<SavedFlow>,
 }
@@ -135,6 +139,11 @@ pub(super) fn live_entries(hub: &AgentHub, snapshot: Snapshot) -> Restored {
         queued: queued.collect(),
         outbox: outbox.collect(),
         running: running.collect(),
+        stopped: snapshot
+            .stopped
+            .iter()
+            .filter_map(|hex| live(hex))
+            .collect(),
         parked: snapshot.parked.iter().filter_map(|hex| live(hex)).collect(),
         flows: snapshot.flows,
         ..Restored::default()
@@ -201,8 +210,10 @@ pub(super) fn put_back(state: &mut LoopState<'_>, restored: Restored) -> Resume 
         reports,
         finished,
         parked,
+        stopped,
         flows,
     } = restored;
+    lock(&state.hub.inbox.state).stopped.extend(stopped);
     let counts = (owed.len(), queued.len(), outbox.len(), running.len());
     merge_owed(&state.hub.inbox, owed);
     put_threads(

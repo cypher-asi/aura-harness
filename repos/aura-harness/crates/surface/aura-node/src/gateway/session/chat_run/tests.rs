@@ -2,6 +2,25 @@ use super::attach::AttachGuard;
 use super::*;
 use crate::protocol::{AssistantMessageStart, TextDelta};
 
+#[tokio::test]
+async fn cloud_stop_only_cleans_the_run_owner_and_reports_failure() {
+    let owner = aura_core_types::AgentId::generate();
+    let mut targets = Vec::new();
+    for (cloud, agent) in [(false, Some(owner)), (true, None), (true, Some(owner))] {
+        let result = cleanup_cloud_commands(cloud, agent, |id| {
+            targets.push(id);
+            std::future::ready(Err("mock signal denied".into()))
+        })
+        .await;
+        if cloud && agent.is_some() {
+            assert_eq!(result.unwrap_err(), "mock signal denied");
+        } else {
+            assert_eq!(result, Ok(()));
+        }
+    }
+    assert_eq!(targets, [owner]);
+}
+
 fn text(s: &str) -> OutboundMessage {
     OutboundMessage::TextDelta(TextDelta {
         text: s.to_string(),
