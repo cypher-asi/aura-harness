@@ -1,1 +1,3 @@
-Desktop coordinator and agent chats now link only the visible web address in “description (URL)”, including when it wraps.
+### Only the web address is clickable in desktop chat
+
+In coordinator and agent replies, a description followed by a parenthesized web address stays plain. Clicking any wrapped portion of the address opens the original URL in the default browser.
