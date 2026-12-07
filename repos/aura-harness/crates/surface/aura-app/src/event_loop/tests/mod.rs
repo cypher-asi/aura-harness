@@ -82,6 +82,7 @@ mod local_fallback;
 mod member_terminal;
 mod memories;
 mod messages;
+mod model_picker;
 mod notice_lines;
 mod offline_cloud;
 mod open_plan;
