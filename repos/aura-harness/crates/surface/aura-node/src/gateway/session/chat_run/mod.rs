@@ -114,6 +114,36 @@ impl ChatEventChannel {
         let _ = self.broadcast.send(msg);
     }
 
+    /// Latest recognizable activity in the bounded replay window. Never copy
+    /// event payloads into a conflict response or look past a turn boundary.
+    pub(crate) fn busy_activity(&self) -> Option<&'static str> {
+        use OutboundMessage as Event;
+        let history = self
+            .history
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for event in history.iter().rev() {
+            return Some(match event {
+                Event::ToolResult(result) => match (result.name.as_str(), result.is_error) {
+                    ("run_command", true) => "command_error",
+                    (_, true) => "tool_error",
+                    ("run_command", false) => "command_finished",
+                    (_, false) => "tool_finished",
+                },
+                Event::ToolUseStart(start) if start.name == "run_command" => "command_started",
+                Event::ToolUseStart(_) => "tool_started",
+                Event::AssistantMessageStart(_) | Event::TextDelta(_) | Event::ThinkingDelta(_) => {
+                    "model_activity"
+                }
+                Event::AssistantMessageEnd(_) | Event::SessionReady(_) | Event::Error(_) => {
+                    return None
+                }
+                _ => continue,
+            });
+        }
+        None
+    }
+
     pub(crate) fn subscribe(&self) -> ChatEventSubscription {
         let history = self
             .history
@@ -296,7 +326,7 @@ pub(crate) fn register_run(
 pub(crate) fn busy_run_of(
     registry: &ChatRunRegistry,
     agent: aura_core_types::AgentId,
-) -> Option<String> {
+) -> Option<(String, Arc<ChatRunHandle>)> {
     registry
         .iter()
         .find(|run| {
@@ -305,7 +335,7 @@ pub(crate) fn busy_run_of(
                 && handle.agent == Some(agent)
                 && handle.activity.current().is_some()
         })
-        .map(|run| run.key().clone())
+        .map(|run| (run.key().clone(), Arc::clone(run.value())))
 }
 
 /// Spawn a [`super::chat::run_chat_driver`] task that owns `session`

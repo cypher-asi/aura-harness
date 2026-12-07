@@ -371,6 +371,9 @@ impl<'a> TurnChat<'a> {
                     .end(false, format!("Could not wake the machine: {err}"))
                     .await;
             }
+            RemoteEvent::Status(status) if status == crate::cloud::hub::WAITING => {
+                console.end(true, "Machine is awake.".to_string()).await;
+            }
             _ if self.reconnect => {
                 console
                     .end(true, "Reconnected; its turn runs on.".to_string())
