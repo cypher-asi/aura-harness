@@ -119,7 +119,7 @@ impl CloudHub {
             self.write_placements(&next)?;
             *placements = next;
         }
-        self.forget_placement(&hex, &placed.project);
+        self.clear_runtime_placement(&hex, &placed.project);
         self.fleet.detach(&hex);
         Ok(members)
     }

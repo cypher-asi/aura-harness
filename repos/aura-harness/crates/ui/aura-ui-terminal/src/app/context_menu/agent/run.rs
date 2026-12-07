@@ -51,9 +51,7 @@ impl App {
     fn do_agent_action(&mut self, action: AgentAction, id: &str) {
         match action {
             AgentAction::OpenChat => self.open_menu_agent_chat(id),
-            AgentAction::Stop => {
-                self.try_send_event(UiEvent::Cancel(id.to_string()));
-            }
+            AgentAction::Stop => self.request_stop(id),
             AgentAction::Retry => {
                 self.try_send_event(UiEvent::RetryAgent(id.to_string()));
             }

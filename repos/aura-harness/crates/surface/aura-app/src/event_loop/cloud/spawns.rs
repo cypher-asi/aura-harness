@@ -148,3 +148,19 @@ fn first_prompt(store: &dyn ReadStore, agent: AgentId) -> Option<String> {
         .find_map(|entry| entry.tx.prompt_payload())
         .map(|prompt| prompt.text)
 }
+
+/// Why `agent` takes no work, `/new` or move from here: it was spawned
+/// on cloud agent `root`'s machine, whose node writes its record.
+pub(super) fn spawned_on_machine(state: &LoopState<'_>, agent: AgentId, root: AgentId) -> String {
+    let registry = lock(&state.hub.registry);
+    let short = |id: AgentId| {
+        registry.find(id).map_or_else(
+            || id.to_hex()[..8].to_string(),
+            |found| found.code.clone().unwrap_or_else(|| found.name.clone()),
+        )
+    };
+    let (name, root) = (short(agent), short(root));
+    format!(
+        "{name} runs on {root}'s cloud machine: ask {root} to continue it, or bring {root} back (/local) to continue it here."
+    )
+}

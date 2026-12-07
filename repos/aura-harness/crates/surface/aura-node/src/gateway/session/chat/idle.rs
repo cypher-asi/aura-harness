@@ -111,7 +111,7 @@ async fn dispatch_idle_message(
             start_generation_request(&req, session, outbound_tx, ctx)
         }
         InboundMessage::Cancel => {
-            debug!(session_id = %session.session_id, "Cancel received but no turn is active");
+            super::cleanup_cancelled_commands(session, outbound_tx, ctx).await;
             IdleAction::Continue
         }
         InboundMessage::TurnInput(_) => {
