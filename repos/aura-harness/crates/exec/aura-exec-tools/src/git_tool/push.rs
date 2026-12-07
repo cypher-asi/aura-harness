@@ -115,6 +115,8 @@ pub(super) fn stderr_looks_unauthorized(stderr: &str) -> bool {
     UNAUTHORIZED_PUSH_STDERR.iter().any(|m| lower.contains(m))
 }
 
+mod workflow;
+
 /// Bounded backoff between push attempts: 1s, 2s, then 2s for every
 /// subsequent attempt.
 ///
@@ -461,6 +463,10 @@ impl FailedAttempt<'_> {
                 op: "push",
                 stderr: stderr.clone(),
             });
+        }
+        if let Some(hint) = workflow::workflow_rejection_hint(stderr) {
+            warn!(%remote, %branch, "GitHub rejected workflow update; not retrying");
+            return Some(GitToolError::WorkflowRejected(hint));
         }
         if stderr_looks_unauthorized(stderr) {
             warn!(
