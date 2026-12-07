@@ -151,6 +151,7 @@ impl CloudHub {
         hex: &str,
         boot: &BootReporter,
     ) -> CloudResult<Option<NodeClient>> {
+        self.ensure_adopted(hex, boot).await?;
         if self.fleet.reconnect_reported(hex, boot).await?.is_none() {
             return Ok(None);
         }
