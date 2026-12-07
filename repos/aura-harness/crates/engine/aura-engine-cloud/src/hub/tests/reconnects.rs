@@ -81,6 +81,7 @@ pub(super) async fn place_on(
         project: "p1".into(),
         project_dir: std::env::temp_dir(),
         machine: name.into(),
+        region: None,
         owner: None,
         owner_name: None,
         branch: None,

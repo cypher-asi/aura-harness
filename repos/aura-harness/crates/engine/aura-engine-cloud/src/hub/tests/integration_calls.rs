@@ -61,6 +61,7 @@ fn linked(
         project: "p1".into(),
         project_dir: dir.path().to_path_buf(),
         machine: "aura-sc01-0101".into(),
+        region: None,
         owner: None,
         owner_name: None,
         branch: None,

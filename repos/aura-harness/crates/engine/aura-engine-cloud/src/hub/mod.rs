@@ -84,6 +84,7 @@ mod outcomes;
 mod persist;
 mod place;
 mod place_snapshot;
+mod placed_region;
 mod plan_push;
 pub mod plans;
 mod previews;
@@ -266,6 +267,12 @@ pub struct PlacedAgent {
     pub project_dir: PathBuf,
     /// Machine name.
     pub machine: String,
+    /// The boxd region the machine lives in (`""`: the home region), so
+    /// a restarted hub asks for it there even when the cloud settings
+    /// now name another region. `None` in files from before regions
+    /// were kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
     /// The user who placed it (kept on this machine only; boxd sees the
     /// owner tag). `None` in files from before owners: the local user.
     #[serde(default, skip_serializing_if = "Option::is_none")]
