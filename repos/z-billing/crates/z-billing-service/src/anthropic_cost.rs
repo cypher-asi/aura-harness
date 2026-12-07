@@ -63,9 +63,9 @@ pub fn spawn_daily_sync(config: &ServiceConfig) {
     };
 
     tokio::spawn(async move {
-        let client = reqwest::Client::new();
+        let client = crate::outbound::client();
         loop {
-            sync_recent_days(&client, ANTHROPIC_API_BASE_URL, &admin_key, &mixpanel_token).await;
+            sync_recent_days(client, ANTHROPIC_API_BASE_URL, &admin_key, &mixpanel_token).await;
             tokio::time::sleep(SYNC_INTERVAL).await;
         }
     });
@@ -97,29 +97,30 @@ async fn sync_recent_days(
     }
 }
 
+/// The RFC 3339 start and end of the UTC day `date`.
+fn day_bounds(date: NaiveDate) -> Result<(String, String), String> {
+    let midnight = |day: NaiveDate| {
+        day.and_hms_opt(0, 0, 0)
+            .map(|t| t.and_utc().to_rfc3339_opts(SecondsFormat::Secs, true))
+    };
+    let next_date = date
+        .checked_add_days(Days::new(1))
+        .ok_or_else(|| "invalid cost report date".to_string())?;
+    let start = midnight(date).ok_or_else(|| "invalid cost report start time".to_string())?;
+    let end = midnight(next_date).ok_or_else(|| "invalid cost report end time".to_string())?;
+    Ok((start, end))
+}
+
 async fn fetch_cost_lines(
     client: &reqwest::Client,
     api_base_url: &str,
     admin_key: &str,
     date: NaiveDate,
 ) -> Result<Vec<DatedCostLine>, String> {
-    let next_date = date
-        .checked_add_days(Days::new(1))
-        .ok_or_else(|| "invalid cost report date".to_string())?;
-    let starting_at = date
-        .and_hms_opt(0, 0, 0)
-        .ok_or_else(|| "invalid cost report start time".to_string())?
-        .and_utc()
-        .to_rfc3339_opts(SecondsFormat::Secs, true);
-    let ending_at = next_date
-        .and_hms_opt(0, 0, 0)
-        .ok_or_else(|| "invalid cost report end time".to_string())?
-        .and_utc()
-        .to_rfc3339_opts(SecondsFormat::Secs, true);
+    let (starting_at, ending_at) = day_bounds(date)?;
     let url = format!("{api_base_url}/v1/organizations/cost_report");
     let mut page: Option<String> = None;
     let mut lines = Vec::new();
-
     loop {
         let mut query = vec![
             ("starting_at", starting_at.clone()),
@@ -132,26 +133,7 @@ async fn fetch_cost_lines(
         if let Some(cursor) = page.as_ref() {
             query.push(("page", cursor.clone()));
         }
-
-        let response = client
-            .get(&url)
-            .header("x-api-key", admin_key)
-            .header("anthropic-version", ANTHROPIC_VERSION)
-            .header(reqwest::header::USER_AGENT, "AURA-z-billing/1.0")
-            .query(&query)
-            .send()
-            .await
-            .map_err(|error| format!("request failed: {error}"))?;
-        if !response.status().is_success() {
-            let status = response.status();
-            let body = response.text().await.unwrap_or_default();
-            return Err(format!("Anthropic returned {status}: {body}"));
-        }
-        let report = response
-            .json::<CostReport>()
-            .await
-            .map_err(|error| format!("invalid response: {error}"))?;
-
+        let report = fetch_page(client, &url, admin_key, &query).await?;
         for bucket in report.data {
             for line in bucket.results {
                 lines.push(DatedCostLine {
@@ -162,15 +144,41 @@ async fn fetch_cost_lines(
             }
         }
         if !report.has_more {
-            break;
+            return Ok(lines);
         }
         page = report.next_page;
         if page.is_none() {
             return Err("Anthropic reported more pages without a cursor".to_string());
         }
     }
+}
 
-    Ok(lines)
+/// One page of the cost report.
+async fn fetch_page(
+    client: &reqwest::Client,
+    url: &str,
+    admin_key: &str,
+    query: &[(&str, String)],
+) -> Result<CostReport, String> {
+    let response = client
+        .get(url)
+        .timeout(crate::outbound::OUTBOUND_TIMEOUT)
+        .header("x-api-key", admin_key)
+        .header("anthropic-version", ANTHROPIC_VERSION)
+        .header(reqwest::header::USER_AGENT, "AURA-z-billing/1.0")
+        .query(query)
+        .send()
+        .await
+        .map_err(|error| format!("request failed: {error}"))?;
+    if !response.status().is_success() {
+        let status = response.status();
+        let body = response.text().await.unwrap_or_default();
+        return Err(format!("Anthropic returned {status}: {body}"));
+    }
+    response
+        .json::<CostReport>()
+        .await
+        .map_err(|error| format!("invalid response: {error}"))
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]

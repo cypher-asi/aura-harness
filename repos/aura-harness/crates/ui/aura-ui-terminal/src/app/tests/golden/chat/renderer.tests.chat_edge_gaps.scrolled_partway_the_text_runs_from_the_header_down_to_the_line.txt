@@ -37,7 +37,7 @@
  │                     │ ├────────────────────────────────────────────────┤ │                     │ 
  │                     │ │ +  Add a follow-up                             │ │                     │ 
  └─────────────────────┘ └────────────────────────────────────────────────┘ └─────────────────────┘ 
-   ⌂    ☺    ⚙                                           ● Ready  💻  local                          
+   ⌂    ☺    λ    ⚙                                      ● Ready  💻  local                          
 --
 0 2..6 White Reset NONE Reset
 0 6..10 Rgb(128, 128, 128) Reset NONE Reset
@@ -320,6 +320,7 @@
 39 3..5 Rgb(1, 244, 203) Reset NONE Reset
 39 8..10 Rgb(128, 128, 128) Reset NONE Reset
 39 13..15 Rgb(128, 128, 128) Reset NONE Reset
+39 18..20 Rgb(128, 128, 128) Reset NONE Reset
 39 57..59 Rgb(1, 244, 203) Reset NONE Reset
 39 59..64 Rgb(128, 128, 128) Reset NONE Reset
 39 66..67 Rgb(128, 128, 128) Reset NONE Reset

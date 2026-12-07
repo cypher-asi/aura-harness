@@ -26,7 +26,63 @@ fn alt_shift_letters_switch_apps_from_a_terminal_and_the_desktop() {
     // The desktop reports the plain letter with Alt and Shift held.
     app.handle_key(alt_shift('p'));
     assert_eq!(app.shell_app(), ShellApp::Profile);
+    app.handle_key(alt_shift('d'));
+    assert_eq!(app.shell_app(), ShellApp::Dev);
+    app.handle_key(KeyEvent::new(KeyCode::Char('D'), KeyModifiers::ALT));
+    assert_eq!(app.shell_app(), ShellApp::Dev);
     app.handle_key(alt_shift('h'));
+    assert_eq!(app.shell_app(), ShellApp::Home);
+}
+
+#[test]
+fn dev_sits_in_the_dock_just_left_of_settings() {
+    assert_eq!(
+        ShellApp::ALL,
+        [
+            ShellApp::Home,
+            ShellApp::Profile,
+            ShellApp::Dev,
+            ShellApp::Settings
+        ]
+    );
+    for (index, app) in ShellApp::ALL.into_iter().enumerate() {
+        assert_eq!(app.index(), index, "{app:?}");
+    }
+    assert_eq!(ShellApp::Dev.label(), "DEV");
+    assert_eq!(ShellApp::Dev.icon(), Some(aura_ui::icon::Icon::Code));
+    let (mut app, _rx) = app_with_agents();
+    screen(&mut app);
+    let cells = app.dock_chrome();
+    assert_eq!(cells.len(), ShellApp::COUNT);
+    let dev = cells[ShellApp::Dev.index()];
+    let settings = cells[ShellApp::Settings.index()];
+    assert_eq!((dev.app, settings.app), (ShellApp::Dev, ShellApp::Settings));
+    assert!(dev.area.right() < settings.area.x, "{dev:?} {settings:?}");
+    assert!(cells[ShellApp::Profile.index()].area.right() < dev.area.x);
+}
+
+#[test]
+fn cycling_passes_dev_between_profile_and_settings() {
+    let (mut app, _rx) = app_with_agents();
+    app.switch_shell_app(ShellApp::Profile);
+    app.cycle_shell_app(true);
+    assert_eq!(app.shell_app(), ShellApp::Dev);
+    app.cycle_shell_app(true);
+    assert_eq!(app.shell_app(), ShellApp::Settings);
+    app.cycle_shell_app(false);
+    assert_eq!(app.shell_app(), ShellApp::Dev);
+}
+
+#[test]
+fn slash_dev_opens_features_and_esc_goes_home() {
+    let (mut app, _rx) = app_with_agents();
+    super::super::tests_support::submit(&mut app, "/dev");
+    assert_eq!(app.shell_app(), ShellApp::Dev);
+    assert_eq!(app.shell_area_names(), ["Features"]);
+    let drawn = screen(&mut app);
+    assert!(text_of(&drawn, "DEV").is_some(), "{drawn}");
+    assert!(text_of(&drawn, "Features").is_some(), "{drawn}");
+    app.handle_key(key(KeyCode::Esc));
     assert_eq!(app.shell_app(), ShellApp::Home);
 }
 
@@ -56,7 +112,12 @@ fn commands_switch_apps_and_esc_goes_home() {
 #[test]
 fn clicking_a_dock_cell_brings_its_app_to_the_front() {
     let (mut app, _rx) = app_with_agents();
-    for target in [ShellApp::Settings, ShellApp::Profile, ShellApp::Home] {
+    for target in [
+        ShellApp::Settings,
+        ShellApp::Dev,
+        ShellApp::Profile,
+        ShellApp::Home,
+    ] {
         screen(&mut app);
         let cell = app.dock_chrome()[target.index()].area;
         click(&mut app, cell.x + cell.width / 2, cell.y);
@@ -116,7 +177,7 @@ fn profile_and_settings_hide_the_input_and_the_right_column() {
     let (mut app, _rx) = app_with_agents();
     let home = screen(&mut app);
     assert!(app.sandbox_panel_visible() || app.record_panel_visible());
-    assert_eq!(app.dock_chrome().len(), 3, "{home}");
+    assert_eq!(app.dock_chrome().len(), ShellApp::COUNT, "{home}");
     app.switch_shell_app(ShellApp::Profile);
     let drawn = screen(&mut app);
     assert!(!app.sandbox_panel_visible() && !app.record_panel_visible());

@@ -84,11 +84,12 @@ pub(crate) async fn sweep_archived(hub: &AgentHub) {
             .collect()
     };
     for (member, at, folder) in archived {
+        // An archive time is needed: without one nothing says the window
+        // ever started.
         let (Some(at), Some(folder)) = (at, folder) else {
             continue;
         };
-        let keep = i64::try_from(config_of(hub, member).keep_days).unwrap_or(36_500);
-        if now.signed_duration_since(at) < chrono::Duration::days(keep) {
+        if !super::config::past_window(Some(at), config_of(hub, member).keep_days, now) {
             continue;
         }
         let hex = member.to_hex();

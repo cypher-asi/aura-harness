@@ -9,6 +9,7 @@ use super::turn::record_user_prompt;
 use crate::gateway::session::Session;
 use aura_agent::{took_input, AgentRunnerHandle, SessionId, UserInput};
 use aura_agent_kernel::Kernel;
+use aura_core_protocol::TurnInput;
 use aura_core_types::PromptOrigin;
 use aura_model::Message;
 use tokio_util::sync::CancellationToken;
@@ -35,20 +36,30 @@ impl TurnInputs {
         self.handle.clone()
     }
 
-    /// Send `content` from `origin` into the turn of `session`.
-    pub(super) async fn send(
-        &mut self,
-        content: String,
-        origin: Option<PromptOrigin>,
-        session: &Session,
-    ) {
-        let input = UserInput::Message(content.clone());
-        if self.handle.send_user_input(input).await.is_err() {
+    /// Send `input`, with who it is from, into the turn of `session`. A
+    /// user's message ([`TurnInput::stop_commands`]) is urgent: it stops
+    /// the turn's model call under way, so the turn reads it at once.
+    /// Returns whether the turn took it.
+    pub(super) async fn send(&mut self, input: TurnInput, session: &Session) -> bool {
+        let TurnInput {
+            content,
+            origin,
+            stop_commands: urgent,
+        } = input;
+        let origin: Option<PromptOrigin> = origin.map(Into::into);
+        let message = UserInput::Message(content.clone());
+        let sent = if urgent {
+            self.handle.send_urgent_input(message).await
+        } else {
+            self.handle.send_user_input(message).await
+        };
+        if sent.is_err() {
             dropped(session);
-            return;
+            return false;
         }
         info!(session_id = %session.session_id, chars = content.len(), "Input sent into the running turn");
         self.sent.push((content, origin));
+        true
     }
 
     /// Stop taking input, and record through the turn's `kernel` what of
@@ -80,4 +91,18 @@ pub(super) fn dropped(session: &Session) {
             session.session_id
         )),
     );
+}
+
+/// Cut short the foreground commands the tool calls of `session`'s agent
+/// run, after input asking so (a user's message) went into its turn: the
+/// input is queued first, so the drain after the tool returns takes it.
+/// Signalling runs `kill`, so it goes on a blocking thread.
+pub(super) async fn interrupt_commands(session: &Session) {
+    let hex = session.agent_id.to_hex();
+    let stopped = tokio::task::spawn_blocking(move || aura_exec_tools::interrupt_commands(&hex))
+        .await
+        .unwrap_or(0);
+    if stopped > 0 {
+        info!(session_id = %session.session_id, stopped, "Cut short running commands for new input");
+    }
 }

@@ -35,21 +35,6 @@ pub(super) struct GatedProvider {
     pub(super) sent: SentLog,
 }
 
-/// One model request a kernel of the fixture sent, as its provider got
-/// it.
-#[derive(Clone, Debug)]
-pub(super) struct Sent {
-    /// The agent whose kernel sent it
-    pub(super) agent: AgentId,
-    /// Its system prompt, which tells Gate's calls from the work
-    pub(super) system: String,
-    /// Its prompt-cache scope
-    pub(super) cache_salt: Option<String>,
-}
-
-/// The requests the fixture's kernels sent, oldest first.
-pub(super) type SentLog = Arc<std::sync::Mutex<Vec<Sent>>>;
-
 /// How long the comparison judge of work "judged together" waits for a
 /// second judge.
 const JUDGED_TOGETHER: Duration = Duration::from_secs(5);
@@ -64,11 +49,10 @@ impl ModelProvider for GatedProvider {
     }
 
     async fn complete(&self, request: ModelRequest) -> Result<ModelResponse, ReasonerError> {
-        self.sent.lock().unwrap().push(Sent {
-            agent: self.agent,
-            system: request.system.clone(),
-            cache_salt: request.cache_salt.clone(),
-        });
+        self.sent
+            .lock()
+            .unwrap()
+            .push(Sent::capture(self.agent, &request));
         if request.model.as_str() == REFUSING_MODEL {
             return Err(ReasonerError::Api {
                 status: 401,
@@ -156,6 +140,10 @@ impl GatedProvider {
             return answer(request, last).await;
         }
         let auxiliary = request.metadata.kind == Some(aura_model::ModelRequestKind::Auxiliary);
+        if let Some(error) = super::selected_model_dispatch::weekly_limit(&request, auxiliary, last)
+        {
+            return Err(error);
+        }
         let slow = !auxiliary && last.is_some_and(|text| text.contains("slow"));
         if slow {
             self.gate.acquire().await.unwrap().forget();
@@ -256,7 +244,8 @@ async fn scripted_reply(
 }
 
 /// The command a turn whose last message is `last` runs: "run ls",
-/// "run passing check" or "run failing check".
+/// "run passing check", "run failing check", or "wait silently", a
+/// `sleep 30` that prints nothing.
 fn command_reply(last: Option<&str>) -> Option<MockProvider> {
     let check = |args: &[&str]| {
         MockResponse::tool_use(
@@ -271,6 +260,10 @@ fn command_reply(last: Option<&str>) -> Option<MockProvider> {
             "run_command",
             serde_json::json!({ "program": "ls", "args": ["."] }),
         )
+    } else if last.is_some_and(|text| text.contains("wait silently")) {
+        let input =
+            serde_json::json!({ "program": "sh", "args": ["-c", "sleep 30"], "timeout_secs": 120 });
+        MockResponse::tool_use("toolu_wait", "run_command", input)
     } else if last.is_some_and(|text| text.contains("run passing check")) {
         check(&["check", "--help"])
     } else if last.is_some_and(|text| text.contains("run failing check")) {

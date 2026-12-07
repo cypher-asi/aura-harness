@@ -145,13 +145,15 @@ pub fn stream_phase_line(phase: StreamPhase, elapsed: Duration) {
 
 /// Inputs to [`stream_timeout_block`]. Captures the state of the
 /// stalled stream at the moment the per-event liveness timeout fired.
-pub struct StreamTimeoutView {
-    /// Configured `stream_event_timeout`, in milliseconds.
+pub struct StreamTimeoutView<'a> {
+    /// Silence allowed before the timeout fired, in milliseconds.
     pub elapsed_ms: u64,
     /// Last streaming phase observed before the stall, if any frame
     /// arrived at all (`None` => the stream stalled before the first
     /// liveness frame, i.e. a slow time-to-first-byte).
     pub last_phase: Option<StreamPhase>,
+    /// The tool whose input was streaming when the stream went quiet.
+    pub open_tool: Option<&'a str>,
     /// Bytes of thinking content accumulated before the stall.
     pub thinking_bytes: usize,
     /// Bytes of assistant text accumulated before the stall.
@@ -163,7 +165,7 @@ pub struct StreamTimeoutView {
 /// [`aura_model::console::anthropic_response_block`] but red — turns the previously-silent
 /// 90s gap into an actionable box naming the stalled phase and how
 /// much content had streamed before the stream went quiet.
-pub fn stream_timeout_block(view: &StreamTimeoutView) {
+pub fn stream_timeout_block(view: &StreamTimeoutView<'_>) {
     let mut out = String::new();
     let header = "← stream_event_timeout".red().bold();
     let tag = destination_tag("aura-network", None);
@@ -187,6 +189,12 @@ pub fn stream_timeout_block(view: &StreamTimeoutView) {
             human_bytes(view.text_bytes),
         ),
     ));
+    if let Some(tool) = view.open_tool {
+        out.push_str(&wrap_row(
+            "open tool",
+            &format!("{tool} (input still streaming)"),
+        ));
+    }
     out.push_str(&format!("{}", "└─".dimmed()));
     info!(target: CONSOLE_TARGET, "{out}");
 }
@@ -311,14 +319,23 @@ mod tests {
         stream_timeout_block(&StreamTimeoutView {
             elapsed_ms: 90_000,
             last_phase: Some(StreamPhase::Thinking),
+            open_tool: None,
             thinking_bytes: 7_480,
             text_bytes: 0,
         });
         stream_timeout_block(&StreamTimeoutView {
             elapsed_ms: 90_000,
             last_phase: None,
+            open_tool: None,
             thinking_bytes: 0,
             text_bytes: 0,
+        });
+        stream_timeout_block(&StreamTimeoutView {
+            elapsed_ms: 240_000,
+            last_phase: Some(StreamPhase::ToolInput),
+            open_tool: Some("run_command"),
+            thinking_bytes: 0,
+            text_bytes: 12,
         });
     }
 

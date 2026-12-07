@@ -5,6 +5,7 @@
 
 mod activity;
 mod agent_row;
+pub mod billing;
 mod boot;
 mod button;
 mod code_block;
@@ -28,6 +29,7 @@ mod plan_card;
 mod popup;
 mod progress;
 mod relative_time;
+pub mod release_feed;
 mod row_badge;
 pub mod scrollbar;
 mod search_field;

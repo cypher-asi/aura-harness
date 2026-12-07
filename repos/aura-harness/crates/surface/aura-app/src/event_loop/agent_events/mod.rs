@@ -92,12 +92,6 @@ impl AgentUi {
             .is_none_or(|shown| shown.shows(self.agent_id))
     }
 
-    /// Send `command` for the whole app (the model selector and status
-    /// line), not this agent's chat.
-    pub(crate) async fn send_app(&self, command: UiCommand) {
-        let _ = self.commands.send(command).await;
-    }
-
     /// Send `command` to this agent's chat.
     pub(crate) async fn send(&self, command: UiCommand) {
         let _ = self.commands.send(self.for_agent(command)).await;

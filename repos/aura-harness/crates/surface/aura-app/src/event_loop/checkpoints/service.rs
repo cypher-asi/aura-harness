@@ -35,6 +35,8 @@ pub(crate) enum Why {
     Finished,
     /// Its coordinator asked (`checkpoint_now`)
     Asked,
+    /// Its coordinator recovered work into it (`recover_work`)
+    Recover,
 }
 
 impl Why {
@@ -46,6 +48,7 @@ impl Why {
             Self::Transition(transition) => transition.as_str(),
             Self::Finished => "task finished",
             Self::Asked => "asked",
+            Self::Recover => "recover",
         }
     }
 }

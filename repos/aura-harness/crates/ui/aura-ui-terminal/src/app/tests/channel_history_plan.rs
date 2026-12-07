@@ -40,6 +40,10 @@ fn at(role: Role, text: &str, ms: u64) -> MessageData {
 fn plan_app() -> (App, mpsc::Receiver<UiEvent>) {
     let (tx, rx) = mpsc::channel(64);
     let mut app = App::new().with_event_sender(tx);
+    // On a held clock: a jump's flash lasts as long as the test says,
+    // however long the machine takes between the frame that lit it and
+    // the test's look at it.
+    app.hold_frame_time();
     let member = |id: &str| AgentSummary {
         id: id.to_string(),
         name: id.to_string(),

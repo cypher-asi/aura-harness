@@ -91,7 +91,7 @@ mod spawns;
 #[cfg(test)]
 mod spawns_tests;
 pub(in crate::event_loop) mod steer;
-mod submit;
+pub(super) mod submit;
 #[cfg(test)]
 mod tests;
 mod tool_view;

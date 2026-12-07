@@ -14,6 +14,13 @@
 //! its block's key is its message's id, known only once the channel's
 //! chat is on screen with it, which going back from a member's chat may
 //! take a moment to load.
+//!
+//! Its times are the frame clock's: a jump is asked at the input's time
+//! ([`App::input_now`]), lands and starts its flash at the time of the
+//! frame that drew it ([`App::frame_now`]), and frames draw the flash as
+//! of their own time. Without a held clock these are the system clock at
+//! those moments; a test that holds it sees no time pass but what it
+//! moves the clock by.
 
 use super::{App, ChatTab};
 use crate::design::JUMP_FLASH;
@@ -54,7 +61,7 @@ impl App {
         }
         self.chat.jump.typed = None;
         self.chat.jump.flash = None;
-        self.chat.jump.pending = Some((key, Instant::now()));
+        self.chat.jump.pending = Some((key, self.input_now()));
         self.request_redraw();
     }
 
@@ -82,7 +89,7 @@ impl App {
             key,
             at_ms,
             member,
-            asked: Instant::now(),
+            asked: self.input_now(),
         });
         self.request_redraw();
     }
@@ -95,7 +102,7 @@ impl App {
         };
         let asked = jump.asked;
         let found = self.typed_message_block(jump.key, jump.at_ms, jump.member.as_deref());
-        if asked.elapsed() > JUMP_WAIT {
+        if self.next_frame_time().saturating_duration_since(asked) > JUMP_WAIT {
             self.chat.jump.typed = None;
         } else if let Some(block) = found {
             self.chat.jump.typed = None;
@@ -107,7 +114,7 @@ impl App {
     pub(crate) fn pending_chat_jump(&mut self) -> Option<u64> {
         self.resolve_typed_jump();
         let (key, asked) = self.chat.jump.pending?;
-        if asked.elapsed() > JUMP_WAIT {
+        if self.next_frame_time().saturating_duration_since(asked) > JUMP_WAIT {
             self.chat.jump.pending = None;
             return None;
         }
@@ -130,14 +137,16 @@ impl App {
         self.chat.jump.pending = None;
         self.chat.jump.flash = Some(ChatFlash {
             block: key,
-            started: Instant::now(),
+            started: self.frame_now(),
         });
     }
 
-    /// The block flashing after a jump, while it is.
+    /// The block flashing after a jump, while it is, as of the next
+    /// frame's time ([`Self::next_frame_time`]); a frame being drawn
+    /// asks [`Self::chat_flash_at`] its own time ([`Self::frame_now`]).
     #[must_use]
     pub(crate) fn chat_flash(&self) -> Option<ChatFlash> {
-        self.chat_flash_at(Instant::now())
+        self.chat_flash_at(self.next_frame_time())
     }
 
     /// The block flashing after a jump at `now`, while it is.

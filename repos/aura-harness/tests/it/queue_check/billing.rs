@@ -1,13 +1,12 @@
 //! The checks of z-billing, the billing service in `repos/z-billing`:
-//! its formatting and its own build or test,
-//! always with `--all-features`, and the fragment check for its changelog
-//! alone. No other project builds with it.
+//! its formatting and its own build or test, plain (it has no features),
+//! and the fragment check for its changelog alone. No other project
+//! builds with it. Its test check's Postgres is in `queue_check_postgres`.
 
 use super::*;
 
 /// What z-billing's test check runs.
-const BILLING_TEST: &str =
-    "test --all-features --manifest-path repos/z-billing/Cargo.toml --workspace";
+const BILLING_TEST: &str = "test --manifest-path repos/z-billing/Cargo.toml --workspace";
 const FRAGMENT_TEST: &str = "test -p aura --test it changelog_fragments::";
 
 /// A repo with z-billing beside the harness.
@@ -37,7 +36,7 @@ fn a_billing_change_runs_only_its_own_check_and_waits_for_it() {
     assert_eq!(calls, [BILLING_TEST], "nothing else builds with it");
     assert_eq!(
         repo.check("build").1,
-        ["build --lib --bins --tests --examples --all-features --manifest-path repos/z-billing/Cargo.toml --workspace"]
+        ["build --lib --bins --tests --examples --manifest-path repos/z-billing/Cargo.toml --workspace"]
     );
 }
 

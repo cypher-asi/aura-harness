@@ -1,7 +1,7 @@
-//! The Profile app: who is signed in, and what the UI already knows about
-//! their account and their work. It is kept modest: everything here comes
-//! from state the UI holds (`Account` and the lists), nothing is fetched
-//! for it.
+//! The Profile app: who is signed in, and what the UI knows about their
+//! account and their work. Overview, Plans and Activity come from state
+//! the UI holds (`Account` and the lists); Billing is the one area read
+//! from a service, z-billing through the gateway (see [`billing`]).
 //!
 //! - **Overview:** the display name or Guest, whether they are signed in
 //!   to zOS, the zID, user id and sign-in date of their session, and Sign
@@ -10,10 +10,14 @@
 //!   tier, email, masked token, link date, status), rows that link
 //!   another plan, and a row to the model defaults in Settings › Models
 //!   (see [`plans`]).
+//! - **Billing:** credits (balance and usage), the plan and its billing
+//!   period, credit history and payments, drawn as the widgets' `Billing`
+//!   zui component (see [`billing`]).
 //! - **Activity:** how many projects, agents, channels, permanent agents
 //!   and archived agents there are, the plan of the agent on screen and
 //!   its progress, and whether the API and the database sync are up.
 
+pub(crate) mod billing;
 mod plans;
 
 #[cfg(test)]
@@ -24,7 +28,10 @@ use super::App;
 use crate::components::Value;
 
 /// The areas of Profile, in the left panel's order.
-pub(crate) const AREAS: &[&str] = &["Overview", "Plans", "Activity"];
+pub(crate) const AREAS: &[&str] = &["Overview", "Plans", "Billing", "Activity"];
+
+/// Billing's index in [`AREAS`]: its page is a zui component, not rows.
+pub(crate) const BILLING_AREA: usize = 2;
 
 impl App {
     /// The rows of Profile's area `area`.
@@ -32,6 +39,7 @@ impl App {
         match area {
             0 => self.profile_overview(),
             1 => self.profile_plans(),
+            BILLING_AREA => Vec::new(),
             _ => self.profile_activity(),
         }
     }

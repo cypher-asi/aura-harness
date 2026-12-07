@@ -1042,10 +1042,83 @@ fragments skip it, as do the diagnosis's reruns of named tests
   charging the entry. Runner machines get rustfmt with rustup
   (`aura-engine-cloud` snapshots), and `rust-toolchain.toml` lists it.
 
-Clippy is left out on purpose: `cargo clippy --all-targets -- -D
-warnings` would add a full compile to every run. CI keeps that gate. If
-lint failures start landing through the queue, it can go in the build
-check, sharing that build's cache.
+### Lints next
+
+After the format and the file-size checks, before Postgres starts or
+anything is built, `.aura/queue-check.sh` runs clippy with `-D
+warnings` for each project the entry gets checked, in the build and the
+test check alike:
+
+| Project | Command |
+|---|---|
+| harness | `cargo clippy --all-targets <the picked -p crates, or --workspace> -- -D warnings`, in `repos/aura-harness` |
+| gateway | `cargo clippy --all-targets --manifest-path repos/aura-gateway/Cargo.toml --workspace -- -D warnings` |
+| aura-db | the same for `repos/aura-db`, under `SQLX_OFFLINE=true` as its build |
+| zui | the same for `repos/zui` |
+| z-billing | the same for `repos/z-billing` |
+
+- **The build's cache serves it.** It uses each project's build flags
+  and target folder, and `-D warnings` goes to clippy after `--`, not into
+  `RUSTFLAGS`, so nothing the build made is rebuilt. Clippy's check-mode
+  artifacts sit beside the build's: a cold cache checks every dependency
+  once, later runs lint only what changed. The test check finds the
+  build check's lint cached. It runs through the build's stale
+  incremental retry too.
+- **Any warning fails the entry**, one the target already has included
+  (unlike the format check's notes): with the toolchain pinned, a new
+  warning comes from code, or from a bump of the pin, and a bump runs
+  every project's check, so the bump fixes its lints before it lands.
+  The output ends with the fix, inside the lines the queue quotes:
+
+  ```text
+  queue-check: harness: clippy failed: fix the warnings above (`cargo clippy --workspace --all-targets -- -D warnings` in repos/aura-harness), commit and ship again
+  ```
+
+- **Skipped** for entries that only change docs, plans or changelog
+  fragments (the harness lints what it checks: nothing), for the
+  diagnosis's reruns of named tests (`AURA_QUEUE_TESTS`) and with
+  `AURA_QUEUE_CLIPPY=0`.
+- **Without clippy** the check exits 127 with `rustup component add
+  clippy` as the fix, which the queue reads as its runner's trouble;
+  `rust-toolchain.toml` lists the component.
+- **What it costs** (measured on a 4-vCPU machine, warm build cache):
+
+  | Entry | Lint | The build check after it |
+  |---|---|---|
+  | a leaf crate (`aura-cli`: lints `-p aura -p aura-cli`) | 31 s | 55 s |
+  | a core crate (`aura-core-modes`: nearly the whole harness) | 105 s | 307 s |
+  | the same commit again (the test check after the build check) | 1 s or less | |
+  | a warning in a leaf crate, failing (no build follows) | 50 s for the whole check | |
+
+  A cold cache lints the harness's dependencies once, about 3 to 4
+  minutes; the gateway takes about a minute, aura-db and z-billing
+  15 to 20 s, zui a second. So an entry's build check grows by 35 to
+  55% of its build time, less against the whole check (the tests take
+  minutes more), and the test check by about nothing.
+
+### Decided (COO2, 2026-12-06)
+
+Clippy errors had reached `main` twice: the queue's check ran no clippy,
+trusting CI with it, while the installed CI ran `cargo clippy` at the
+repo's top, where no workspace has been since the `repos/` move, and
+the toolchain followed `stable`, so a Rust release could add lints to an
+unchanged `main`.
+
+1. **Clippy runs in the queue's check** for every Rust workspace under
+   `repos/` an entry changes, with `-D warnings`, sharing the build's
+   cache ("Lints next" above). CI no longer keeps that gate alone.
+2. **CI runs fmt, clippy and tests in each project's folder**: the
+   workflows in `.github/ci-workflows/` (`ci.yml` for the harness,
+   `gateway.yml`, `aura-db.yml`, `zui.yml`, `z-billing.yml`), installed
+   by the user with `bash scripts/install-ci-workflows.sh`
+   (docs/monorepo.md 10.10). Each installs the pinned toolchain.
+3. **The toolchain is pinned** to a version, `1.100.1` in the top's
+   `rust-toolchain.toml`, not `stable`. New lints come only with a
+   deliberate bump of that file, which runs every project's full check
+   in the queue, lints included. The MSRV (1.88.0) stays CI's
+   `cargo +1.88.0 check`.
+
+### New config keys and older builds
 
 Hubs and runners from before 2026-12-04 evening read
 `.aura/merge-queue.toml` strictly and refuse a file with keys they don't

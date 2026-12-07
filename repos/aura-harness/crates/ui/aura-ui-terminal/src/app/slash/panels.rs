@@ -30,6 +30,7 @@ impl App {
             "bench" | "benchmarks" => self.bench_command(arg),
             "home" => self.switch_shell_app(ShellApp::Home),
             "profile" | "account" => self.switch_shell_app(ShellApp::Profile),
+            "dev" | "features" => self.switch_shell_app(ShellApp::Dev),
             "settings" | "prefs" | "preferences" => self.open_settings(arg),
             _ => return false,
         }

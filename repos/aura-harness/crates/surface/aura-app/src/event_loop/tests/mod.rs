@@ -75,6 +75,8 @@ mod lost_reports;
 mod machine_plan_progress;
 mod managed_members;
 mod member_backlog;
+// The terminals run POSIX shell lines, a cloud machine's played by `sh`.
+#[cfg(unix)]
 mod member_terminal;
 mod memories;
 mod messages;
@@ -95,6 +97,8 @@ mod release_feed;
 mod renewed_sign_in;
 mod restart;
 mod rewinding;
+mod selected_model_dispatch;
+mod sent;
 mod stall_fixes;
 mod stalls;
 mod startup_steps;
@@ -102,6 +106,7 @@ mod subtasks;
 pub(in crate::event_loop) mod support;
 mod todo_edits;
 mod typed_tasks;
+mod user_interrupts;
 mod wind_down;
 mod withdrawn_work;
 mod workflows;
@@ -115,4 +120,5 @@ use helpers::{
     checkpointed_turn, gate_on_zos, learn_questions, open_again, outcomes_of, prompts_of,
     record_of, route_lines, system_texts, todo, tool_results, turn, unrestricted, user_texts, yolo,
 };
-use provider::{mock_assessment, GatedProvider, Sent, SentLog, REFUSING_MODEL};
+use provider::{mock_assessment, GatedProvider, REFUSING_MODEL};
+use sent::{Sent, SentLog};

@@ -37,7 +37,11 @@ jobs:
         working-directory: repos/aura-harness
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
+      # The toolchain the top's rust-toolchain.toml pins, with its
+      # components: the queue lints with the same one.
+      - name: Install the pinned toolchain
+        working-directory: .
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: repos/aura-harness

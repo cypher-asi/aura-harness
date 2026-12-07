@@ -15,6 +15,7 @@ use crate::app::format::format_tokens;
 use crate::app::hud::context_usage::ring;
 use crate::app::{padded_button, HoverTarget};
 use crate::renderer::text::display_width;
+use crate::zui_look::cell_lines;
 use crate::{App, Theme};
 use ratatui::{
     layout::Rect,
@@ -102,7 +103,7 @@ pub(in crate::renderer) fn render_ring(
     let style = Style::default().fg(indicator.color(theme));
     if app.hover() == Some(HoverTarget::ContextRing) {
         let fill = Style::default().bg(theme.colors.surface_hover);
-        frame.buffer_mut().set_style(padded_button(area), fill);
+        cell_lines::ground(frame.buffer_mut(), padded_button(area), fill);
     }
     // The quarter glyph. A front end that draws the ring itself leaves
     // these cells blank and paints the exact share over them.

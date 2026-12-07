@@ -367,3 +367,59 @@ fn test_a_members_terminal_runs_the_line_as_its_command_not_a_message() {
         assert_eq!(app.active_agent_id(), "re");
     }
 }
+
+/// A cloud member's terminal is one shell session on its machine: after
+/// `cd src` the prompt names `src` while the typed line keeps the prompt
+/// it was typed at, and its chat reloaded from the notes shows each line
+/// at the folder it ran in.
+#[test]
+fn test_a_cloud_members_terminal_follows_its_cd_and_keeps_each_lines_prompt() {
+    use crate::events::{MessageData, MessageRole};
+    let (_dir, mut app, mut rx) = app_in_channel_with_events("co");
+    place_re_in_the_cloud(&mut app);
+    app.open_channel_member(1);
+    app.process_command(UiCommand::SetShellDir("/workspace".into()));
+    while rx.try_recv().is_ok() {}
+
+    type_keys(&mut app, "$");
+    type_keys(&mut app, "cd src");
+    app.handle_key(key(KeyCode::Enter));
+    let (ran, _) = ran_and_messaged(&mut rx);
+    assert_eq!(ran, [("re".to_string(), "cd src".to_string())]);
+    app.process_command(UiCommand::SetShellDir("/workspace/src".into()));
+    finish_re_command(&mut app, "");
+
+    assert!(
+        app.shell_prompt().ends_with(" src]$ "),
+        "{}",
+        app.shell_prompt()
+    );
+    let run = app.messages().back().and_then(Message::shell_run);
+    let typed_at = run.and_then(|run| run.prompt.as_deref());
+    assert!(
+        typed_at.is_some_and(|prompt| prompt.ends_with(" workspace]$ ")),
+        "{typed_at:?}"
+    );
+
+    let command = |line: &str, dir: &str| MessageData {
+        command: Some(line.to_string()),
+        command_dir: Some(dir.into()),
+        ..MessageData::new(MessageRole::User, line)
+    };
+    app.process_command(UiCommand::ForAgent {
+        agent_id: "re".to_string(),
+        command: Box::new(UiCommand::LoadConversation(vec![
+            command("cd src", "/workspace"),
+            command("ls", "/workspace/src"),
+        ])),
+    });
+    let prompts: Vec<&str> = app
+        .messages()
+        .iter()
+        .filter_map(Message::shell_run)
+        .filter_map(|run| run.prompt.as_deref())
+        .collect();
+    assert_eq!(prompts.len(), 2, "{prompts:?}");
+    assert!(prompts[0].ends_with(" workspace]$ "), "{prompts:?}");
+    assert!(prompts[1].ends_with(" src]$ "), "{prompts:?}");
+}

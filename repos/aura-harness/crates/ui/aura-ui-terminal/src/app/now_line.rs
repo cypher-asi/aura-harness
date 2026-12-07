@@ -235,13 +235,14 @@ impl NowState {
     /// from one step or resting line to another and `animate` is set, the
     /// old line slides out; a newer line restarts the swipe from the one
     /// that was coming in. Returns the line leaving, the one arriving and
-    /// how far the swipe has gone, until a frame shows the new line still.
+    /// how far the swipe has gone by `now`, the frame's time, until a
+    /// frame shows the new line still.
     fn advance(
         &mut self,
         agent: &str,
         named: Option<&Named>,
         shown: String,
-        animate: bool,
+        (animate, now): (bool, Instant),
     ) -> Option<(String, String, f32)> {
         let Some(motion) = self.motion.get_mut(agent) else {
             self.motion.insert(
@@ -250,7 +251,7 @@ impl NowState {
                     named: named.cloned(),
                     shown,
                     leaving: None,
-                    started: Instant::now(),
+                    started: now,
                     live_since: None,
                     drawn: true,
                 },
@@ -265,7 +266,7 @@ impl NowState {
             !same && swipes(named) && swipes(motion.named.as_ref()) && motion.shown != shown;
         if moved_on && animate {
             motion.leaving = Some(std::mem::replace(&mut motion.shown, shown));
-            motion.started = Instant::now();
+            motion.started = now;
         } else {
             if !same || !animate {
                 motion.leaving = None;
@@ -273,21 +274,22 @@ impl NowState {
             motion.shown = shown;
         }
         motion.named = named.cloned();
-        if motion.started.elapsed() >= SLIDE {
+        let elapsed = now.saturating_duration_since(motion.started);
+        if elapsed >= SLIDE {
             motion.leaving = None;
         }
         let leaving = motion.leaving.clone()?;
-        let t = motion.started.elapsed().as_secs_f32() / SLIDE.as_secs_f32();
+        let t = elapsed.as_secs_f32() / SLIDE.as_secs_f32();
         Some((leaving, motion.shown.clone(), t.min(0.999)))
     }
 
     /// Whether a row is between its old line and its new: until a frame
-    /// draws the new line in place, or for twice [`SLIDE`] when none draws
-    /// the row.
-    fn sliding(&self) -> bool {
-        self.motion
-            .values()
-            .any(|motion| motion.leaving.is_some() && motion.started.elapsed() < SLIDE * 2)
+    /// draws the new line in place, or for twice [`SLIDE`] by `now` when
+    /// none draws the row.
+    fn sliding(&self, now: Instant) -> bool {
+        self.motion.values().any(|motion| {
+            motion.leaving.is_some() && now.saturating_duration_since(motion.started) < SLIDE * 2
+        })
     }
 
     /// Start a frame: drop the last one's swipes, and forget the members
@@ -411,8 +413,10 @@ impl App {
                 self.ask_shorter(agent, id, &line.text);
             }
         }
-        let slide = self.now.advance(agent, line.named.as_ref(), shown, animate);
-        self.now.note_live(agent, line.is_live(), self.frame_now());
+        // The swipe runs on the frame's clock, as the rotation does.
+        let now = self.frame_now();
+        let slide = (self.now).advance(agent, line.named.as_ref(), shown, (animate, now));
+        self.now.note_live(agent, line.is_live(), now);
         let Some((from, to, t)) = slide else {
             return;
         };
@@ -483,7 +487,7 @@ impl App {
     /// Whether a member's status line is between its old text and its new.
     #[must_use]
     pub fn status_sliding(&self) -> bool {
-        self.now.sliding()
+        self.now.sliding(self.frame_now())
     }
 }
 

@@ -4,7 +4,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 
-use super::{agent_views, chat_drafts, files_tree, side_scope};
+use super::{agent_views, chat_drafts, chat_waiting, files_tree, side_scope};
 
 /// Agents most recently on screen whose chats are kept whole off screen,
 /// so going back and forth between a few costs no reload (see
@@ -18,8 +18,8 @@ pub(crate) struct AgentSwitch {
     /// Whether the chat on screen holds its agent's history, so showing
     /// it again needs no reload (see `agent_views`)
     pub(crate) chat_loaded: bool,
-    /// When the chat on screen started waiting for its history
-    pub(crate) chat_loading_since: Option<Instant>,
+    /// Since when the chat on screen has waited for its history
+    pub(crate) chat_wait: Option<chat_waiting::ChatWait>,
     /// Whether the session finished its startup steps (`StartupDone`):
     /// until then a long wait is the restore after a restart
     pub(crate) startup_done: bool,
@@ -62,7 +62,7 @@ impl Default for AgentSwitch {
             // The chat at startup gets its history without a switch; it
             // shows at once instead of fading in.
             chat_loaded: true,
-            chat_loading_since: None,
+            chat_wait: None,
             startup_done: false,
             chat_revealed_at: None,
             switch_sent: None,

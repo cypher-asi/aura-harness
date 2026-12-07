@@ -1,5 +1,12 @@
 //! Webhook handlers for Stripe and Lago.
+//!
+//! Each delivery is verified, then claimed in the store before it is
+//! handled: a concurrent or later redelivery of a claimed event is
+//! acknowledged without being handled again. A handler that fails
+//! releases its claim, so the sender's retry is handled; one that
+//! succeeds completes it.
 
+use std::future::Future;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -7,13 +14,14 @@ use axum::http::HeaderMap;
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
-use crate::crypto::{constant_time_eq, hmac_sha256_hex};
+use crate::crypto::{decode_signature, sha256_hex, verify_hmac_sha256};
 use crate::error::ApiError;
 use crate::state::AppState;
 
 mod lago_events;
 mod stripe_checkout;
 mod stripe_subscriptions;
+mod zos;
 use lago_events::{
     handle_lago_invoice_created, handle_lago_subscription_started,
     handle_lago_subscription_terminated, handle_lago_usage_threshold,
@@ -26,6 +34,7 @@ use stripe_subscriptions::{
     handle_invoice_paid, handle_payment_failed, handle_subscription_deleted,
     handle_subscription_update,
 };
+use zos::sync_pro_status_to_zos;
 
 /// Stripe webhook payload (simplified).
 #[derive(Debug, Deserialize)]
@@ -49,85 +58,8 @@ pub struct StripeEventData {
 /// Webhook response.
 #[derive(Debug, Serialize)]
 pub struct WebhookResponse {
-    /// Whether the webhook was processed.
+    /// Whether the webhook was received (always `true` on success).
     pub received: bool,
-}
-
-/// Handle Stripe webhooks.
-pub async fn stripe_webhook(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    body: String,
-) -> Result<Json<WebhookResponse>, ApiError> {
-    // Get signature header (required even if we skip verification)
-    let signature = headers
-        .get("stripe-signature")
-        .and_then(|v| v.to_str().ok());
-
-    // Verify signature -- reject if webhook secret or client is not configured
-    let stripe = state.stripe.as_ref().ok_or_else(|| {
-        tracing::error!("Stripe webhook received but Stripe client not configured");
-        ApiError::Internal("Webhook processing unavailable".into())
-    })?;
-
-    if state.config.stripe_webhook_secret.is_none() {
-        tracing::error!("Stripe webhook received but STRIPE_WEBHOOK_SECRET not configured");
-        return Err(ApiError::Internal("Webhook processing unavailable".into()));
-    }
-
-    let sig = signature.ok_or_else(|| ApiError::BadRequest("Missing Stripe signature".into()))?;
-
-    stripe.verify_webhook_signature(&body, sig).map_err(|e| {
-        tracing::warn!(error = %e, "Invalid Stripe webhook signature");
-        ApiError::BadRequest("Invalid webhook signature".into())
-    })?;
-
-    // Parse webhook payload
-    let webhook: StripeWebhook =
-        serde_json::from_str(&body).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-
-    tracing::info!(
-        event_type = %webhook.event_type,
-        event_id = %webhook.id,
-        "Received Stripe webhook"
-    );
-
-    // Replay protection: reject if this event was already processed
-    if state.store.has_webhook_event(&webhook.id)? {
-        tracing::warn!(event_id = %webhook.id, "Duplicate Stripe webhook event, skipping");
-        return Ok(Json(WebhookResponse { received: true }));
-    }
-
-    // Handle different event types
-    let event_type = webhook.event_type.as_str();
-    match event_type {
-        "checkout.session.completed" => {
-            handle_checkout_completed(&state, &webhook.data.object).await?;
-        }
-        "payment_intent.succeeded" => {
-            handle_payment_succeeded(&state, &webhook.data.object).await?;
-        }
-        "customer.subscription.created" | "customer.subscription.updated" => {
-            handle_subscription_update(&state, &webhook.data.object, event_type).await?;
-        }
-        "customer.subscription.deleted" => {
-            handle_subscription_deleted(&state, &webhook.data.object).await?;
-        }
-        "invoice.paid" => {
-            handle_invoice_paid(&state, &webhook.data.object).await?;
-        }
-        "invoice.payment_failed" => {
-            handle_payment_failed(&state, &webhook.data.object).await?;
-        }
-        _ => {
-            tracing::debug!(event_type = %webhook.event_type, "Unhandled Stripe event");
-        }
-    }
-
-    // Record event as processed for replay protection
-    state.store.record_webhook_event(&webhook.id, "stripe")?;
-
-    Ok(Json(WebhookResponse { received: true }))
 }
 
 /// Lago webhook payload.
@@ -142,163 +74,180 @@ pub struct LagoWebhook {
     pub data: serde_json::Value,
 }
 
+/// A string field of a JSON object.
+pub(super) fn str_field<'a>(data: &'a serde_json::Value, name: &str) -> Option<&'a str> {
+    data.get(name).and_then(serde_json::Value::as_str)
+}
+
+/// Run `handle` once per event: claim the event, run it, then complete
+/// the claim, or release it when the handler fails.
+async fn handle_once<F>(
+    state: &AppState,
+    event_id: &str,
+    source: &str,
+    handle: F,
+) -> Result<Json<WebhookResponse>, ApiError>
+where
+    F: Future<Output = Result<(), ApiError>>,
+{
+    let now = chrono::Utc::now();
+    if !state
+        .store
+        .claim_webhook_event(event_id, source, now)
+        .await?
+    {
+        tracing::info!(event_id = %event_id, source, "Webhook event already handled or in progress, skipping");
+        return Ok(Json(WebhookResponse { received: true }));
+    }
+    if let Err(error) = handle.await {
+        if let Err(release) = state.store.release_webhook_event(event_id).await {
+            // The claim expires after WEBHOOK_CLAIM_TTL; the retry waits.
+            tracing::error!(event_id = %event_id, error = %release, "Failed to release webhook claim");
+        }
+        return Err(error);
+    }
+    state.store.complete_webhook_event(event_id).await?;
+    Ok(Json(WebhookResponse { received: true }))
+}
+
+/// Handle Stripe webhooks.
+pub async fn stripe_webhook(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: String,
+) -> Result<Json<WebhookResponse>, ApiError> {
+    verify_stripe(&state, &headers, &body)?;
+    let webhook: StripeWebhook =
+        serde_json::from_str(&body).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    tracing::info!(event_type = %webhook.event_type, event_id = %webhook.id, "Received Stripe webhook");
+    let handler = dispatch_stripe(&state, &webhook);
+    handle_once(&state, &webhook.id, "stripe", handler).await
+}
+
+/// Check the `Stripe-Signature` header; without a configured Stripe client
+/// and webhook secret, every delivery is refused.
+fn verify_stripe(state: &AppState, headers: &HeaderMap, body: &str) -> Result<(), ApiError> {
+    let stripe = state.stripe.as_ref().ok_or_else(|| {
+        tracing::error!("Stripe webhook received but Stripe client not configured");
+        ApiError::Internal("Webhook processing unavailable".into())
+    })?;
+    if state.config.stripe_webhook_secret.is_none() {
+        tracing::error!("Stripe webhook received but STRIPE_WEBHOOK_SECRET not configured");
+        return Err(ApiError::Internal("Webhook processing unavailable".into()));
+    }
+    let signature = headers
+        .get("stripe-signature")
+        .and_then(|v| v.to_str().ok())
+        .ok_or_else(|| ApiError::BadRequest("Missing Stripe signature".into()))?;
+    let now = chrono::Utc::now().timestamp();
+    stripe
+        .verify_webhook_signature(body, signature, now)
+        .map_err(|e| {
+            tracing::warn!(error = %e, "Invalid Stripe webhook signature");
+            ApiError::BadRequest("Invalid webhook signature".into())
+        })
+}
+
+async fn dispatch_stripe(state: &AppState, webhook: &StripeWebhook) -> Result<(), ApiError> {
+    let data = &webhook.data.object;
+    let event_type = webhook.event_type.as_str();
+    match event_type {
+        "checkout.session.completed" => handle_checkout_completed(state, data).await,
+        "payment_intent.succeeded" => {
+            handle_payment_succeeded(data);
+            Ok(())
+        }
+        "customer.subscription.created" | "customer.subscription.updated" => {
+            handle_subscription_update(state, data, event_type).await
+        }
+        "customer.subscription.deleted" => handle_subscription_deleted(state, data).await,
+        "invoice.paid" => handle_invoice_paid(state, data).await,
+        "invoice.payment_failed" => handle_payment_failed(state, data).await,
+        _ => {
+            tracing::debug!(event_type = %event_type, "Unhandled Stripe event");
+            Ok(())
+        }
+    }
+}
+
 /// Handle Lago webhooks.
 pub async fn lago_webhook(
     State(state): State<Arc<AppState>>,
     headers: HeaderMap,
     body: String,
 ) -> Result<Json<WebhookResponse>, ApiError> {
-    // Verify webhook signature -- reject if secret is not configured
-    let webhook_secret = state.config.lago_webhook_secret.as_ref().ok_or_else(|| {
+    verify_lago(&state, &headers, &body)?;
+    let webhook: LagoWebhook =
+        serde_json::from_str(&body).map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    tracing::info!(webhook_type = %webhook.webhook_type, object_type = %webhook.object_type, "Received Lago webhook");
+    let dedup_key = lago_dedup_key(&webhook, &body);
+    let handler = dispatch_lago(&state, &webhook);
+    handle_once(&state, &dedup_key, "lago", handler).await
+}
+
+/// Check the `X-Lago-Signature` header: the HMAC-SHA256 of the body under
+/// `LAGO_WEBHOOK_SECRET`, in hex or base64.
+fn verify_lago(state: &AppState, headers: &HeaderMap, body: &str) -> Result<(), ApiError> {
+    let secret = state.config.lago_webhook_secret.as_deref().ok_or_else(|| {
         tracing::error!("Lago webhook received but LAGO_WEBHOOK_SECRET not configured");
         ApiError::Internal("Webhook processing unavailable".into())
     })?;
-
     let signature = headers
         .get("x-lago-signature")
         .and_then(|v| v.to_str().ok())
         .ok_or_else(|| ApiError::BadRequest("Missing Lago signature".into()))?;
+    let valid =
+        decode_signature(signature).is_some_and(|mac| verify_hmac_sha256(secret, body, &mac));
+    if valid {
+        Ok(())
+    } else {
+        tracing::warn!("Invalid Lago webhook signature");
+        Err(ApiError::BadRequest("Invalid webhook signature".into()))
+    }
+}
 
-    verify_lago_signature(&body, signature, webhook_secret).map_err(|e| {
-        tracing::warn!(error = %e, "Invalid Lago webhook signature");
-        ApiError::BadRequest("Invalid webhook signature".into())
-    })?;
-
-    // Parse webhook payload
-    let webhook: LagoWebhook =
-        serde_json::from_str(&body).map_err(|e| ApiError::BadRequest(e.to_string()))?;
-
-    tracing::info!(
-        webhook_type = %webhook.webhook_type,
-        object_type = %webhook.object_type,
-        "Received Lago webhook"
-    );
-
-    // Build dedup key from webhook_type + inner lago_id (Lago has no top-level event ID)
+/// Lago has no event ID: the key is the webhook type and the object's
+/// `lago_id`, else a SHA-256 of the body, so events without an ID are
+/// never mistaken for each other.
+fn lago_dedup_key(webhook: &LagoWebhook, body: &str) -> String {
     let lago_id = webhook
         .data
         .get(&webhook.object_type)
         .or_else(|| webhook.data.get("subscription"))
         .or_else(|| webhook.data.get("invoice"))
-        .and_then(|obj| obj.get("lago_id"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("unknown");
-    let dedup_key = format!("lago:{}:{}", webhook.webhook_type, lago_id);
-
-    // Replay protection: reject if this event was already processed
-    if state.store.has_webhook_event(&dedup_key)? {
-        tracing::warn!(dedup_key = %dedup_key, "Duplicate Lago webhook event, skipping");
-        return Ok(Json(WebhookResponse { received: true }));
+        .and_then(|obj| str_field(obj, "lago_id"));
+    match lago_id {
+        Some(id) => format!("lago:{}:{id}", webhook.webhook_type),
+        None => format!(
+            "lago:{}:sha256:{}",
+            webhook.webhook_type,
+            sha256_hex(body.as_bytes())
+        ),
     }
+}
 
-    // Handle different webhook types
+async fn dispatch_lago(state: &AppState, webhook: &LagoWebhook) -> Result<(), ApiError> {
+    let data = &webhook.data;
     match webhook.webhook_type.as_str() {
-        "subscription.started" => {
-            handle_lago_subscription_started(&state, &webhook.data).await?;
-        }
+        "subscription.started" => handle_lago_subscription_started(state, data).await,
         "subscription.terminated" => {
-            handle_lago_subscription_terminated(&state, &webhook.data).await?;
+            handle_lago_subscription_terminated(data);
+            Ok(())
         }
         "invoice.created" => {
-            handle_lago_invoice_created(&state, &webhook.data).await?;
+            handle_lago_invoice_created(data);
+            Ok(())
         }
         "subscription.usage_threshold_reached" => {
-            handle_lago_usage_threshold(&state, &webhook.data).await?;
+            handle_lago_usage_threshold(data);
+            Ok(())
         }
-        _ => {
-            tracing::debug!(webhook_type = %webhook.webhook_type, "Unhandled Lago event");
+        other => {
+            tracing::debug!(webhook_type = %other, "Unhandled Lago event");
+            Ok(())
         }
     }
-
-    // Record event as processed for replay protection
-    state.store.record_webhook_event(&dedup_key, "lago")?;
-
-    Ok(Json(WebhookResponse { received: true }))
-}
-
-// ============================================================================
-// Signature Verification Helpers
-// ============================================================================
-
-/// Verify Lago webhook signature using HMAC-SHA256.
-///
-/// Lago signs webhooks with HMAC-SHA256 using the webhook secret.
-/// The signature header contains the hex-encoded signature.
-fn verify_lago_signature(body: &str, signature: &str, secret: &str) -> Result<(), String> {
-    let expected = hmac_sha256_hex(secret, body);
-
-    // Use constant-time comparison to prevent timing attacks
-    if constant_time_eq(&expected, signature) {
-        Ok(())
-    } else {
-        Err("Signature mismatch".into())
-    }
-}
-
-/// Sync subscription pro status to zos-api.
-///
-/// Calls zos-api's internal billing endpoint to update the user's
-/// `isZeroPro` flag. Any paid tier (Pro/Crusader/Sage) sets it to true,
-/// Mortal (or no subscription) sets it to false.
-///
-/// Fire-and-forget: logs errors but does not fail the webhook handler.
-fn sync_pro_status_to_zos(state: &AppState, user_id: &z_billing_core::UserId, is_pro: bool) {
-    let zos_url = match &state.config.zos_api_url {
-        Some(url) => url.clone(),
-        None => return, // Not configured, skip silently
-    };
-    let zos_token = match &state.config.zos_api_internal_token {
-        Some(token) => token.clone(),
-        None => return,
-    };
-
-    let url = format!("{zos_url}/internal/billing/pro-status-changed");
-    let user_id_str = user_id.to_string();
-
-    tokio::spawn(async move {
-        let client = reqwest::Client::new();
-        match client
-            .post(&url)
-            .header("x-internal-token", &zos_token)
-            .json(&serde_json::json!({
-                "userId": user_id_str,
-                "isZeroPro": is_pro,
-            }))
-            .send()
-            .await
-        {
-            Ok(resp) if resp.status().is_success() => {
-                tracing::info!(
-                    user_id = %user_id_str,
-                    is_pro = %is_pro,
-                    "Synced pro status to zos-api"
-                );
-            }
-            Ok(resp) => {
-                let status = resp.status();
-                let body = resp.text().await.unwrap_or_default();
-                tracing::warn!(
-                    user_id = %user_id_str,
-                    status = %status,
-                    body = %body,
-                    "Failed to sync pro status to zos-api"
-                );
-            }
-            Err(err) => {
-                tracing::warn!(
-                    user_id = %user_id_str,
-                    error = %err,
-                    "Failed to sync pro status to zos-api"
-                );
-            }
-        }
-    });
 }
 
 #[cfg(test)]
-#[allow(
-    clippy::cast_precision_loss,
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss
-)]
 mod tests;

@@ -1,5 +1,5 @@
-//! The app shell in the window: the dock and the shortcuts reach Profile
-//! and Settings, whose screens show no chat.
+//! The app shell in the window: the dock and the shortcuts reach
+//! Profile, Dev and Settings, whose screens show no chat.
 
 use super::super::keys::Press;
 use super::stage;
@@ -44,7 +44,14 @@ fn the_dock_sits_in_the_footer_lane_under_the_agents_panel() {
     stage.shell.frame(stage.now);
     let tui = &stage.shell.tabs.front().tui;
     let cells = tui.dock_chrome();
-    assert_eq!(cells.len(), 3);
+    assert_eq!(cells.len(), ShellApp::COUNT);
+    // Dev's icon is the one just left of Settings'.
+    let (dev, settings) = (
+        cells[ShellApp::Dev.index()],
+        cells[ShellApp::Settings.index()],
+    );
+    assert_eq!((dev.app, settings.app), (ShellApp::Dev, ShellApp::Settings));
+    assert!(dev.area.right() < settings.area.x);
     let agents = tui
         .pane_chrome()
         .iter()
@@ -68,6 +75,71 @@ fn the_dock_sits_in_the_footer_lane_under_the_agents_panel() {
         assert!(!lane.contains(app.label()), "{lane:?}");
     }
     assert!(!lane.contains(['┌', '└', '│', '─']), "{lane:?}");
+}
+
+/// A landed change, `landed_ms` after the epoch, as the release feed
+/// keeps it.
+fn landed(
+    commit: &str,
+    landed_ms: u64,
+    kind: aura_core_types::release_feed::ReleaseKind,
+) -> aura_core_types::release_feed::ReleaseRecord {
+    aura_core_types::release_feed::ReleaseRecord {
+        merge_commit: commit.into(),
+        landed_ms,
+        repo: "aura".into(),
+        target: "main".into(),
+        kind,
+        title: format!("Shipped {commit}"),
+        summary: "What it changed.".into(),
+        area: "desktop".into(),
+        pr: Some(7),
+        branch: None,
+        author: None,
+        entry: None,
+        classified: aura_core_types::release_feed::Classification::Fallback {
+            reason: "backfill".into(),
+        },
+        reclassify: None,
+    }
+}
+
+#[test]
+fn alt_shift_d_opens_dev_and_its_features_show_the_feed_newest_first() {
+    use aura_core_types::release_feed::{ReleaseFeedPage, ReleaseFeedQuery, ReleaseKind};
+    let mut stage = stage();
+    stage.seed(false);
+    stage.shell.modifiers = ModifiersState::ALT | ModifiersState::SHIFT;
+    stage
+        .shell
+        .key_pressed(&Press::chord("d", "D", "D"), stage.now);
+    stage.shell.modifiers = ModifiersState::empty();
+    assert_eq!(stage.shell.tabs.front().tui.shell_app(), ShellApp::Dev);
+    stage.shell.frame(stage.now);
+    let text = stage.shell.text();
+    assert!(text.contains("Features"), "{text}");
+    assert!(text.contains("Loading what shipped"), "{text}");
+    stage.shell.commands([aura_ui::UiCommand::ReleaseFeed(
+        aura_ui::events::ReleaseFeedUpdate::Page {
+            query: ReleaseFeedQuery::newest(None),
+            page: ReleaseFeedPage {
+                records: vec![
+                    landed("aaa1111", 1_000, ReleaseKind::Fix),
+                    landed("bbb2222", 2_000, ReleaseKind::Feature),
+                ],
+                next: None,
+            },
+        },
+    )]);
+    stage.shell.frame(stage.now);
+    let text = stage.shell.text();
+    let (newer, older) = (text.find("Shipped bbb2222"), text.find("Shipped aaa1111"));
+    assert!(newer.is_some() && older.is_some(), "{text}");
+    assert!(newer < older, "newest first:\n{text}");
+    assert!(
+        text.contains("bug fix") && text.contains("feature"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -140,4 +212,94 @@ fn profile_plans_in_the_window_show_each_plan_with_its_token_masked() {
     for shown in ["CLAUDE MAX 20X", "ada@x.com", "••••abcd", "LINK A PLAN"] {
         assert!(text.contains(shown), "{shown} missing:\n{text}");
     }
+}
+
+/// Profile › Billing in the window, the session's first read asked.
+fn on_billing() -> super::Stage {
+    let mut stage = stage();
+    stage.seed(false);
+    stage.shell.modifiers = ModifiersState::ALT | ModifiersState::SHIFT;
+    stage
+        .shell
+        .key_pressed(&Press::chord("p", "P", "P"), stage.now);
+    stage.shell.modifiers = ModifiersState::empty();
+    // Billing is the area after Overview and Plans; reaching it asks.
+    for _ in 0..2 {
+        stage
+            .shell
+            .key_pressed(&Press::of(NamedKey::ArrowDown), stage.now);
+    }
+    stage.shell.frame(stage.now);
+    stage
+}
+
+/// A free account's billing with `balance_cents`, as the session sends it.
+fn free_billing(balance_cents: i64) -> aura_ui::UiCommand {
+    use aura_ui::events::{
+        BillingSnapshot, BillingUpdate, CreditsView, PaymentsView, SubscriptionView,
+    };
+    let snapshot = BillingSnapshot {
+        credits: CreditsView {
+            balance_cents,
+            ..CreditsView::default()
+        },
+        subscription: SubscriptionView {
+            plan: "mortal".into(),
+            monthly_credits: 2500,
+            ..SubscriptionView::default()
+        },
+        usage: None,
+        transactions: Vec::new(),
+        transactions_more: false,
+        payments: PaymentsView::Listed {
+            payments: Vec::new(),
+            more: false,
+        },
+    };
+    aura_ui::UiCommand::Billing(BillingUpdate::Loaded(Box::new(snapshot)))
+}
+
+#[test]
+fn profile_billing_in_the_window_shows_the_balance_the_session_sent() {
+    let mut stage = on_billing();
+    assert!(stage.shell.text().contains("Loading your billing"));
+    stage.shell.commands([free_billing(123_456)]);
+    stage.shell.frame(stage.now);
+    let text = stage.shell.text();
+    for shown in [
+        "CREDITS",
+        "123,456 credits",
+        "$1,234.56",
+        "No payments yet.",
+    ] {
+        assert!(text.contains(shown), "{shown} missing:\n{text}");
+    }
+}
+
+#[test]
+fn subscribing_in_the_window_asks_the_session_and_says_so() {
+    let mut stage = on_billing();
+    stage.shell.commands([free_billing(0)]);
+    stage.shell.frame(stage.now);
+    assert!(stage.shell.text().contains("$200 a month"));
+    stage.asked();
+    // Into the page, which picks Pro's Subscribe, and press it.
+    for _ in 0..2 {
+        stage
+            .shell
+            .key_pressed(&Press::of(NamedKey::Enter), stage.now);
+    }
+    let asked = stage.asked();
+    assert!(
+        asked
+            .iter()
+            .any(|event| event.contains("Act(Subscribe(Pro))")),
+        "{asked:?}"
+    );
+    stage.shell.frame(stage.now);
+    let text = stage.shell.text();
+    assert!(
+        text.contains("Opening Stripe Checkout for Pro…"),
+        "pending line missing:\n{text}"
+    );
 }

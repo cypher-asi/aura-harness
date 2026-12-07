@@ -5,7 +5,6 @@
 use super::route::{corners, half_cells, route, Frame};
 use super::*;
 use ratatui::layout::Rect;
-use std::time::{Duration, Instant};
 
 fn agent(id: &str, at: (u16, u16)) -> Node {
     Node {
@@ -231,34 +230,35 @@ fn a_node_moved_by_fractions_draws_its_edges_from_where_it_is() {
     assert_eq!(editor.edge_corners(1), Some(whole));
 }
 
+/// The index work of grabbing `n1` in a graph of `count` nodes and
+/// dragging it 200 cells across and back, and of building the graph's
+/// index once.
+fn drag_and_rebuild_work(count: u16) -> (usize, usize) {
+    let mut editor = Editor::new(rows_of(count));
+    editor.view.area = Rect::new(0, 0, 200, 60);
+    let before = super::index::work();
+    std::hint::black_box(Index::new(editor.graph()));
+    let rebuild = super::index::work() - before;
+    let before = super::index::work();
+    editor.press(75, 4);
+    for step in 0..200_u16 {
+        let x = 75 + step % 100;
+        editor.drag(x.min(199), 4 + step % 40);
+    }
+    let drag = super::index::work() - before;
+    editor.drag(75, 4);
+    editor.release(75, 4);
+    (drag, rebuild)
+}
+
 #[test]
 fn dragging_through_a_large_graph_costs_what_it_touches() {
-    let mut editor = Editor::new(rows_of(20_000));
-    editor.view.area = Rect::new(0, 0, 200, 60);
-    let rebuild = (0..3)
-        .map(|_| {
-            let start = Instant::now();
-            let index = Index::new(editor.graph());
-            std::hint::black_box(index);
-            start.elapsed()
-        })
-        .min()
-        .unwrap_or(Duration::MAX);
-    let mut drag = Duration::MAX;
-    for _ in 0..3 {
-        // Grab `n1` and drag it 200 cells across and back.
-        editor.press(75, 4);
-        let start = Instant::now();
-        for step in 0..200_u16 {
-            let x = 75 + step % 100;
-            editor.drag(x.min(199), 4 + step % 40);
-        }
-        drag = drag.min(start.elapsed());
-        editor.drag(75, 4);
-        editor.release(75, 4);
-    }
+    let (small, _) = drag_and_rebuild_work(2_000);
+    let (drag, rebuild) = drag_and_rebuild_work(20_000);
+    assert!(drag > 0, "the drag is counted");
+    assert_eq!(drag, small, "ten times the graph off screen costs nothing");
     assert!(
-        drag < rebuild * 2,
-        "200 drag steps took {drag:?}, a rebuild {rebuild:?}"
+        drag < rebuild,
+        "200 drag steps touched {drag} entries, a rebuild {rebuild}"
     );
 }

@@ -30,6 +30,9 @@ fn rows_of(app: &mut App, height: u16) -> Vec<String> {
     // `LOADING_DELAY`, then `Loading files…`. Draw past that from the first
     // frame, so frames compared whole differ only in what the test changed,
     // however long it takes.
+    // On a held clock: frames compared whole show the same timers on the
+    // items' agents, however long the machine takes between them.
+    app.hold_frame_time();
     app.backdate_files_wait(crate::app::run_log::LOADING_DELAY);
     let mut terminal =
         ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, height)).unwrap();

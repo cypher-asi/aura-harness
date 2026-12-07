@@ -54,7 +54,7 @@ pub(super) fn render_swarm(frame: &mut Frame, area: Rect, app: &mut App, theme: 
     let inner = block.inner(area);
     block.draw(frame.buffer_mut(), area, theme);
     clear_chat_layout(app, inner);
-    app.swarm_mut().set_drawn(Vec::new());
+    app.swarm_mut().set_drawn(Vec::new(), Vec::new());
     app.swarm_graph_mut().set_drawn(Vec::new());
     app.set_swarm_strip(Vec::new());
     // A view over the chat covers the tree.
@@ -90,8 +90,6 @@ fn render_list(frame: &mut Frame, (area, below): (Rect, Rect), app: &mut App, th
     let first = app.swarm_mut().sync_scroll(visible);
     let (rows, drawn) = rows_on_screen(app, (body.rows(), first), theme);
     let spans: Vec<usize> = app.swarm().rows().iter().map(|row| row.span()).collect();
-    app.swarm_mut().set_drawn(drawn);
-    app.swarm_mut().note_due(Instant::now());
     let list = ListView {
         rows,
         first,
@@ -104,7 +102,36 @@ fn render_list(frame: &mut Frame, (area, below): (Rect, Rect), app: &mut App, th
         first: spans.iter().take(first).sum(),
     };
     let tab = PaneTab::Chat(ChatTab::Swarm);
-    body.draw_rows(frame, app, (tab, list), scroll, theme);
+    let lines = body.draw_rows(frame, app, (tab, list), scroll, theme);
+    let links = link_spans(body.rows(), &lines);
+    app.swarm_mut().set_drawn(drawn, links);
+    app.swarm_mut().note_due(Instant::now());
+}
+
+/// Use the actual laid-out spans so clipping, code alignment and wide names
+/// have the same columns for painting and pointing. The first span of each
+/// item line is its inset and tree guides, not part of the link.
+fn link_spans(area: Rect, lines: &[ratatui::text::Line<'_>]) -> Vec<Rect> {
+    use unicode_width::UnicodeWidthStr;
+    let mut links = Vec::new();
+    for (y, line) in (area.y..area.bottom()).zip(lines) {
+        let mut x = area.x;
+        for (i, span) in line.spans.iter().enumerate() {
+            let cells = |width| u16::try_from(width).unwrap_or(u16::MAX);
+            let content = span.content.as_ref();
+            if i != 0 && !content.trim().is_empty() {
+                let left = x.saturating_add(cells(content.width() - content.trim_start().width()));
+                let right = x
+                    .saturating_add(cells(content.trim_end().width()))
+                    .min(area.right());
+                if left < right {
+                    links.push(Rect::new(left, y, right - left, 1));
+                }
+            }
+            x = x.saturating_add(cells(span.width()));
+        }
+    }
+    links
 }
 
 /// Nothing of the conversation is on screen to click or select.

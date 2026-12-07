@@ -1,6 +1,6 @@
 //! `.aura/queue-check.sh` with Postgres (`.aura/queue-postgres.sh`):
-//! a test check that runs aura-db or a crate depending on it directly
-//! gets a throwaway database named by `AURA_DB_TEST_URL`, as a
+//! a test check that runs aura-db, a crate depending on it directly, or
+//! z-billing gets a throwaway database named by `AURA_DB_TEST_URL`, as a
 //! non-superuser role; any other check, and every build, starts none; and
 //! without a container engine the live tests skip with a note, the check
 //! passing. A stub `docker` on `PATH` records how it was called.
@@ -159,8 +159,9 @@ fn a_test_of_aura_db_or_its_users_gets_its_own_postgres_as_a_non_superuser() {
         assert!(started[0].contains("-p 127.0.0.1::5432"), "{}", started[0]);
         assert_the_tests_saw_the_test_role(&repo, &ran);
         assert!(
-            ran.out
-                .contains("queue-check: note: postgres: aura-db's live tests ran on postgres:17"),
+            ran.out.contains(
+                "queue-check: note: postgres: the live database tests ran on postgres:17"
+            ),
             "the result says they ran: {}",
             ran.out
         );
@@ -220,7 +221,7 @@ fn without_a_container_engine_the_live_tests_skip_with_a_note_and_the_check_pass
         );
         assert!(
             ran.out.contains(
-                "queue-check: note: postgres: no Docker or podman here; aura-db's live tests skipped"
+                "queue-check: note: postgres: no Docker or podman here; the live database tests skipped"
             ),
             "{}",
             ran.out
@@ -228,4 +229,31 @@ fn without_a_container_engine_the_live_tests_skip_with_a_note_and_the_check_pass
         assert!(!ran.docker.iter().any(|c| c.starts_with("run ")));
         assert!(!ran.out.contains("live tests ran"), "{}", ran.out);
     }
+}
+
+#[test]
+fn a_z_billing_test_gets_its_own_postgres_and_its_build_none() {
+    let repo = harness_with_db();
+    repo.write("z-billing/Cargo.toml", "[workspace]\n");
+    repo.commit("z-billing");
+    repo.merge_entry_changing(&["z-billing/crates/z-billing-store/src/lib.rs"]);
+
+    let ran = run(&repo, "test", &[]);
+
+    assert!(ran.ok, "{}", ran.out);
+    assert_eq!(
+        ran.cargo,
+        ["test --manifest-path repos/z-billing/Cargo.toml --workspace"]
+    );
+    let started = ran.docker.iter().filter(|c| c.starts_with("run ")).count();
+    assert_eq!(started, 1, "{:?}", ran.docker);
+    assert_the_tests_saw_the_test_role(&repo, &ran);
+
+    let ran = run(&repo, "build", &[]);
+    assert!(ran.ok, "{}", ran.out);
+    assert!(
+        ran.docker.is_empty(),
+        "a build needs no database: {:?}",
+        ran.docker
+    );
 }

@@ -4,9 +4,10 @@
 //!
 //! Runs once per sampling attempt, not per streamed event.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use aura_model::{ModelProvider, ModelRequest, ReasonerError, ResponseEventStream};
+use tokio::time::Instant;
 use tracing::{error, warn};
 
 use crate::events::AgentLoopEvent;
@@ -18,6 +19,13 @@ use super::retry::{
 };
 use super::{emit_event, StreamPumpCtx, StreamPumpOutcome};
 
+/// Most times one sampling request is sent again after its stream went
+/// silent ([`StreamPumpOutcome::Stalled`]), within the overall retry
+/// budget. A stream that keeps going quiet at the same point is not
+/// fixed by asking again and again: past this, the stall ends the turn
+/// and the app's slower recovery takes over.
+pub(super) const MAX_STALL_RETRIES: u32 = 2;
+
 /// What opening the response stream produced.
 pub(super) enum Opened {
     /// The stream is open; drive it.
@@ -26,6 +34,8 @@ pub(super) enum Opened {
     Retry,
     /// Cancellation fired while opening.
     Cancelled,
+    /// Urgent input arrived while opening ([`super::urgent_input`]).
+    Interrupted,
     /// The open failed with a non-retryable error.
     Failed(ReasonerError),
 }
@@ -35,6 +45,7 @@ fn what_failed(err: &AgentError) -> &'static str {
     match err {
         AgentError::Reason(ReasonerError::Timeout) => "The model did not answer in time",
         AgentError::Reason(_) => "Could not reach the model",
+        AgentError::StreamTimeout { .. } => "The model stream went silent",
         _ => "Connection interrupted",
     }
 }
@@ -49,6 +60,8 @@ pub(super) struct Attempts {
     reset_bytes: (usize, usize),
     /// How long the last failed attempt ran, and what ended it.
     last_cut: (Duration, String),
+    /// Attempts whose stream went silent.
+    stalls: u32,
 }
 
 impl Attempts {
@@ -62,6 +75,7 @@ impl Attempts {
             transport_error: None,
             reset_bytes: (0, 0),
             last_cut: (Duration::ZERO, String::new()),
+            stalls: 0,
         }
     }
 
@@ -95,14 +109,13 @@ impl Attempts {
         // future cap raise.
         let delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
         self.announce_retry(ctx, attempt, delay_ms);
-        if let Some(token) = ctx.cancellation_token {
-            tokio::select! {
-                biased;
-                () = token.cancelled() => return Err(StreamPumpOutcome::Cancelled),
-                () = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
+        tokio::select! {
+            biased;
+            () = cancelled(ctx) => return Err(StreamPumpOutcome::Cancelled),
+            () = super::urgent_input(ctx.input_queue) => {
+                return Err(super::driver::stopped_before_output(ctx));
             }
-        } else {
-            tokio::time::sleep(Duration::from_millis(delay_ms)).await;
+            () = tokio::time::sleep(Duration::from_millis(delay_ms)) => {}
         }
         self.reset_stream(ctx, attempt, request);
         Ok(())
@@ -177,14 +190,11 @@ impl Attempts {
         request: &ModelRequest,
         attempt_started: Instant,
     ) -> Opened {
-        let opened = if let Some(token) = ctx.cancellation_token {
-            tokio::select! {
-                biased;
-                () = token.cancelled() => return Opened::Cancelled,
-                opened = provider.complete_response_stream(request.clone()) => opened,
-            }
-        } else {
-            provider.complete_response_stream(request.clone()).await
+        let opened = tokio::select! {
+            biased;
+            () = cancelled(ctx) => return Opened::Cancelled,
+            () = super::urgent_input(ctx.input_queue) => return Opened::Interrupted,
+            opened = provider.complete_response_stream(request.clone()) => opened,
         };
         match opened {
             Ok(s) => Opened::Stream(s),
@@ -234,6 +244,30 @@ impl Attempts {
         self.transport_error = Some(err);
     }
 
+    /// Record a stream that went silent: retried like a dropped
+    /// connection (or, with a tool input open, like a cut inside it)
+    /// until [`MAX_STALL_RETRIES`], then final.
+    fn record_stall(
+        &mut self,
+        reset_bytes: (usize, usize),
+        attempt_started: Instant,
+        error: AgentError,
+        partial_tool_use: Option<aura_model::PartialToolUse>,
+    ) -> Option<StreamPumpOutcome> {
+        self.stalls += 1;
+        if self.stalls > MAX_STALL_RETRIES {
+            return Some(StreamPumpOutcome::Error(error));
+        }
+        match partial_tool_use {
+            Some(partial) => {
+                let reason = error.to_string();
+                self.record_partial(reset_bytes, attempt_started, reason, Some(partial));
+            }
+            None => self.record_transport(reset_bytes, attempt_started, error),
+        }
+        None
+    }
+
     /// Fold a driven attempt's outcome: `None` retries, `Some` is final.
     pub(super) fn settle(
         &mut self,
@@ -251,7 +285,8 @@ impl Attempts {
                 thinking_bytes,
             } => {
                 let bytes = (text_bytes, thinking_bytes);
-                self.record_partial(bytes, attempt_started, reason, partial_tool_use);
+                let partial = partial_tool_use.map(|partial| *partial);
+                self.record_partial(bytes, attempt_started, reason, partial);
                 None
             }
             StreamPumpOutcome::RetryableTransport {
@@ -263,19 +298,22 @@ impl Attempts {
                 self.record_transport(bytes, attempt_started, err);
                 None
             }
+            StreamPumpOutcome::Stalled {
+                error,
+                partial_tool_use,
+                text_bytes,
+                thinking_bytes,
+            } => self.record_stall(
+                (text_bytes, thinking_bytes),
+                attempt_started,
+                *error,
+                partial_tool_use.map(|partial| *partial),
+            ),
             StreamPumpOutcome::Completed {
                 response,
                 tool_results,
             } => {
-                let duration_ms =
-                    u64::try_from(attempt_started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                super::super::streaming::emit_debug_llm_call(
-                    ctx.event_tx,
-                    provider.name(),
-                    model_name,
-                    &response,
-                    duration_ms,
-                );
+                report_completed(ctx, provider, model_name, attempt_started, &response);
                 Some(StreamPumpOutcome::Completed {
                     response,
                     tool_results,
@@ -319,6 +357,32 @@ impl Attempts {
     }
 }
 
+/// Resolves when `ctx`'s cancellation token fires; never without one.
+async fn cancelled(ctx: StreamPumpCtx<'_>) {
+    match ctx.cancellation_token {
+        Some(token) => token.cancelled().await,
+        None => std::future::pending().await,
+    }
+}
+
+/// Report a finished attempt's call, timed from `attempt_started`.
+fn report_completed(
+    ctx: StreamPumpCtx<'_>,
+    provider: &dyn ModelProvider,
+    model_name: &str,
+    attempt_started: Instant,
+    response: &aura_model::ModelResponse,
+) {
+    let duration_ms = u64::try_from(attempt_started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    super::super::streaming::emit_debug_llm_call(
+        ctx.event_tx,
+        provider.name(),
+        model_name,
+        response,
+        duration_ms,
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -330,6 +394,8 @@ mod tests {
         let cut = AgentError::Stream(aura_model::StreamError::TransportClosed {
             context: "missing message_stop".into(),
         });
+        let silent = AgentError::StreamTimeout { elapsed_ms: 90_000 };
+        assert_eq!(what_failed(&silent), "The model stream went silent");
         assert_eq!(what_failed(&timed_out), "The model did not answer in time");
         assert_eq!(what_failed(&unreachable), "Could not reach the model");
         assert_eq!(what_failed(&cut), "Connection interrupted");

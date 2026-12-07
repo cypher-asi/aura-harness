@@ -106,7 +106,12 @@ fn test_the_order_stays_put_as_a_split_batch_runs_and_lands() {
 #[test]
 fn test_a_click_under_a_later_heading_opens_that_merge_and_one_on_it_folds_the_day() {
     let mut app = queue_app();
-    send_queue(&mut app, two_day_queue());
+    let mut queue = two_day_queue();
+    // Keep the queued days fixed for folding, but give the running row
+    // the same elapsed time on every render of this golden.
+    queue.entries[0].started_at =
+        Some((chrono::Utc::now() - chrono::Duration::days(738)).to_rfc3339());
+    send_queue(&mut app, queue);
     let theme = test_theme();
     let buffer = queue_buffer(&mut app, &theme);
     let readme = row_of(&buffer, "readme");

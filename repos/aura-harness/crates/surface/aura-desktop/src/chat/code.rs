@@ -24,9 +24,8 @@ const CODE_INSET: f32 = 2.0;
 impl Cursor<'_, '_> {
     /// A fenced code block. Its text starts [`CODE_INSET`] cells into the
     /// box, where the grid's sat: past the box's border and a blank. A
-    /// row above the code holds its language and copy button, and an
-    /// empty row of the same height ends the box below it, so the code
-    /// sits as far from the box's bottom as from its top.
+    /// row above the code holds its language and copy button. One empty
+    /// row separates the header and the last code row from the box edges.
     pub(super) fn code(&mut self, code: &CodeView) {
         let (space, colors) = (self.pen.space, self.pen.colors);
         let pad = space.cell_w * CODE_INSET;
@@ -37,13 +36,15 @@ impl Cursor<'_, '_> {
         self.y += space.line / 2.0;
         let top = self.y;
         let (left, width) = (self.pen.left, self.pen.width);
+        let header_top = top + space.line;
+        self.y = header_top;
         if !code.language.is_empty() {
             let label = [plain(&code.language, Face::mono(false), colors.muted)];
             let layout = self.lay(0, &label, space.mono());
             self.write(&layout, pad, None);
         }
-        self.copy_button(Point::new(left + width - pad - space.cell_h, top));
-        self.y = top + space.line;
+        self.copy_button(Point::new(left + width - pad - space.cell_h, header_top));
+        self.y = header_top + space.line;
         for (row, line) in code.lines.iter().enumerate() {
             let mut spans = rich_spans(line, colors.text);
             for span in &mut spans {

@@ -51,7 +51,9 @@ fn the_built_ins_are_listed_through_the_registry() {
             ("github", "GitHub"),
             ("boxd", "boxd"),
             ("runpod", "Runpod"),
-            ("render-network", "Render Network")
+            ("render-network", "Render Network"),
+            ("render-hosting", "Render Hosting"),
+            ("vercel", "Vercel"),
         ]
     );
     let github = registry.get("github").unwrap().manifest();
@@ -63,6 +65,56 @@ fn the_built_ins_are_listed_through_the_registry() {
         github.tools.is_empty() && boxd.tools.is_empty(),
         "no agent tools yet"
     );
+}
+
+#[test]
+fn hosting_tools_mark_only_deploy_as_a_write() {
+    use aura_engine_integrations::ToolEffect::{Read, Write};
+
+    let registry = registry(builtin(BuiltinOptions::default()));
+    for id in ["render-hosting", "vercel"] {
+        let manifest = registry.get(id).unwrap().manifest();
+        for (name, effect) in [
+            ("list_targets", Read),
+            ("list_deployments", Read),
+            ("deploy", Write),
+        ] {
+            assert_eq!(manifest.tool(name).unwrap().effect, effect, "{id}: {name}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn hosting_deploy_denies_ungranted_callers_before_provider_dispatch() {
+    use aura_engine_integrations::Access;
+    use serde_json::json;
+
+    let registry = registry(builtin(BuiltinOptions::default()));
+    for id in ["render-hosting", "vercel"] {
+        registry
+            .set_access(
+                id,
+                Access::Only {
+                    agents: vec!["operator".into()],
+                    channels: vec![],
+                },
+            )
+            .await
+            .unwrap();
+        // Empty arguments cannot cause network I/O even if the grant check regresses.
+        // Expect the registry's denial, not a connection, config or provider argument error.
+        let local = registry
+            .call(id, "deploy", json!({}), ("observer", None))
+            .await;
+        let cloud = registry
+            .call_from_cloud(id, "deploy", json!({}), "observer")
+            .await;
+        for result in [local, cloud] {
+            assert!(
+                matches!(result, Err(IntegrationError::Denied { id: denied }) if denied.as_str() == id)
+            );
+        }
+    }
 }
 
 #[tokio::test]

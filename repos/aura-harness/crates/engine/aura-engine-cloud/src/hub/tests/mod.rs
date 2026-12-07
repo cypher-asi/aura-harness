@@ -1,5 +1,6 @@
 use super::*;
 
+use crate::fleet::MachineEnd;
 use crate::machine_env::WORKSPACE_DIR;
 use crate::mesh::Holder;
 use crate::{names, workspace, BootReporter, FakeProvider};
@@ -248,6 +249,7 @@ mod domain_moved;
 mod forged_mail;
 mod github;
 mod integration_calls;
+mod kept;
 pub(super) mod mail;
 mod mail_acks;
 mod node_log;

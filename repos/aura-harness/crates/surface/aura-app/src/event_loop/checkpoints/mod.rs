@@ -42,7 +42,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
 /// Longest a checkpoint of a cloud machine may take, its retries included.
-const CLOUD_LIMIT: Duration = Duration::from_secs(240);
+pub(crate) const CLOUD_LIMIT: Duration = Duration::from_secs(240);
 
 /// What the hub keeps for checkpoints, in [`crate::event_loop::coordinator_view::Coordinated`].
 #[derive(Default)]
@@ -108,6 +108,15 @@ pub(crate) fn config_of(hub: &AgentHub, member: AgentId) -> CheckpointConfig {
     folder.map_or_else(CheckpointConfig::default, |folder| {
         CheckpointConfig::load(&folder)
     })
+}
+
+/// What becomes of `member`'s cloud machine destroyed without a copy
+/// (R5.1): kept for its project's recovery window when its work isn't
+/// confirmed saved (as its project's `keep_machines` says), else
+/// destroyed. Read after the checkpoint taken before the destroy.
+pub(crate) fn machine_end(hub: &AgentHub, member: AgentId) -> aura_engine_cloud::fleet::MachineEnd {
+    let covered = hub.coordinated.checkpoints.book.covered(member);
+    config::machine_end(&config_of(hub, member), covered)
 }
 
 /// Checkpoint `member`'s work now, one at a time, for `why`, and record

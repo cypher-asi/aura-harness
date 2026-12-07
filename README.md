@@ -21,14 +21,16 @@ There is no workspace at the top: run `cargo` in a project's folder.
 ```sh
 cd repos/aura-harness && cargo run        # the harness's desktop window
 cd repos/aura-gateway && cargo run         # the gateway, on :3000
-cd repos/z-billing && cargo test --all-features   # the billing service's tests
+cd repos/z-billing && cargo test          # the billing service's tests
 ```
 
-One `rust-toolchain.toml` at the top pins the toolchain for every project.
+One `rust-toolchain.toml` at the top pins the toolchain for every project
+to a Rust version (1.100.1), bumped only on purpose.
 The merge queue checks each change with `.aura/queue-check.sh`, which runs
 the checks of the projects it touches, the harness's `cargo fmt --check`
 and the 500-line Rust file limit
-(`repos/aura-harness/scripts/check_file_size.sh`) first.
+(`repos/aura-harness/scripts/check_file_size.sh`) first, then
+`cargo clippy -- -D warnings`, then the build and tests.
 
 The CI workflows are kept in `.github/ci-workflows/`, which agents can
 push; a maintainer installs them into `.github/workflows/` with

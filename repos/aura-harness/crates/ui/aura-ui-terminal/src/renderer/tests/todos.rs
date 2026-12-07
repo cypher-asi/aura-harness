@@ -256,6 +256,9 @@ fn test_each_assigned_todo_names_its_member_with_its_status() {
     use crate::events::{TodoState, TodoView, UiCommand};
 
     let mut app = channels_app();
+    // On a held clock: the item has worked for no time when drawn, however
+    // long the machine takes to draw it.
+    app.hold_frame_time();
     let mut channels = app.channels().to_vec();
     channels[0].members[1].code = Some("WK7".to_string());
     channels[0].members[1].definition = Some("frontend-engineer".to_string());

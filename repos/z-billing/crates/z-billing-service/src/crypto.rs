@@ -1,65 +1,77 @@
-//! Cryptographic utilities for webhook verification.
+//! Cryptographic utilities: webhook signatures and key comparison.
 //!
-//! This module provides shared cryptographic functions for verifying webhook
-//! signatures from external services like Stripe and Lago.
+//! HMAC checks go through [`hmac::Mac::verify_slice`], which compares in
+//! constant time.
 
+use base64::Engine;
 use hmac::{Hmac, Mac};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 
 type HmacSha256 = Hmac<Sha256>;
 
-/// Compute HMAC-SHA256 and return hex-encoded result.
-///
-/// # Arguments
-///
-/// * `secret` - The secret key for HMAC computation
-/// * `message` - The message to sign
-///
-/// # Returns
-///
-/// A hex-encoded string of the HMAC-SHA256 result (64 characters).
-///
-/// # Panics
-///
-/// This function will never panic in practice. The `expect` call is guarded by
-/// the invariant that HMAC-SHA256 accepts keys of any size per RFC 2104.
-#[must_use]
-pub fn hmac_sha256_hex(secret: &str, message: &str) -> String {
-    // INVARIANT: HMAC-SHA256 accepts keys of any size per RFC 2104, so
-    // `new_from_slice` only fails if the Hmac implementation is broken.
-    // This is a library invariant, not a runtime condition.
-    let mut mac =
-        HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC-SHA256 accepts any key size");
-    mac.update(message.as_bytes());
-    let result = mac.finalize();
+/// A keyed HMAC-SHA256 over `message`. `None` only if the HMAC
+/// implementation refused the key, which RFC 2104 never does.
+fn mac(secret: &[u8], message: &[u8]) -> Option<HmacSha256> {
+    let mut mac = HmacSha256::new_from_slice(secret).ok()?;
+    mac.update(message);
+    Some(mac)
+}
 
-    hex::encode(result.into_bytes())
+/// The hex HMAC-SHA256 of `message` under `secret` (64 characters).
+#[must_use]
+pub fn hmac_sha256_hex(secret: &str, message: &str) -> Option<String> {
+    let mac = mac(secret.as_bytes(), message.as_bytes())?;
+    Some(hex::encode(mac.finalize().into_bytes()))
+}
+
+/// The standard-base64 HMAC-SHA256 of `message` under `secret`.
+#[must_use]
+pub fn hmac_sha256_base64(secret: &str, message: &str) -> Option<String> {
+    let mac = mac(secret.as_bytes(), message.as_bytes())?;
+    Some(base64::engine::general_purpose::STANDARD.encode(mac.finalize().into_bytes()))
+}
+
+/// Whether `signature` (raw MAC bytes) is the HMAC-SHA256 of `message`
+/// under `secret`, compared in constant time.
+#[must_use]
+pub fn verify_hmac_sha256(secret: &str, message: &str, signature: &[u8]) -> bool {
+    mac(secret.as_bytes(), message.as_bytes())
+        .is_some_and(|mac| mac.verify_slice(signature).is_ok())
+}
+
+/// Decode a signature sent as hex or as standard base64.
+#[must_use]
+pub fn decode_signature(signature: &str) -> Option<Vec<u8>> {
+    let signature = signature.trim();
+    if signature.len() == 64 {
+        if let Ok(bytes) = hex::decode(signature) {
+            return Some(bytes);
+        }
+    }
+    base64::engine::general_purpose::STANDARD
+        .decode(signature)
+        .ok()
+}
+
+/// The hex SHA-256 of `data`.
+#[must_use]
+pub fn sha256_hex(data: &[u8]) -> String {
+    hex::encode(Sha256::digest(data))
 }
 
 /// Constant-time string comparison to prevent timing attacks.
 ///
-/// This function compares two strings in constant time to prevent timing
-/// side-channel attacks when verifying cryptographic signatures.
-///
-/// # Arguments
-///
-/// * `a` - First string to compare
-/// * `b` - Second string to compare
-///
-/// # Returns
-///
-/// `true` if the strings are equal, `false` otherwise.
+/// Only the length can leak, which an attacker can't use to learn a key's
+/// bytes.
 #[must_use]
 pub fn constant_time_eq(a: &str, b: &str) -> bool {
     if a.len() != b.len() {
         return false;
     }
-
-    let mut result = 0u8;
-    for (x, y) in a.bytes().zip(b.bytes()) {
-        result |= x ^ y;
-    }
-    result == 0
+    a.bytes()
+        .zip(b.bytes())
+        .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+        == 0
 }
 
 #[cfg(test)]
@@ -67,38 +79,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hmac_sha256_produces_correct_length() {
-        let result = hmac_sha256_hex("key", "The quick brown fox jumps over the lazy dog");
-        assert_ne!(result, "");
-        assert_eq!(result.len(), 64); // SHA256 = 32 bytes = 64 hex chars
+    fn hmac_sha256_matches_the_rfc_4231_vector() {
+        // RFC 4231 test case 2.
+        let mac = hmac_sha256_hex("Jefe", "what do ya want for nothing?").unwrap();
+        assert_eq!(
+            mac,
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
+        );
     }
 
     #[test]
-    fn hmac_sha256_is_deterministic() {
-        let result1 = hmac_sha256_hex("secret", "message");
-        let result2 = hmac_sha256_hex("secret", "message");
-        assert_eq!(result1, result2);
+    fn verifies_hex_and_base64_signatures() {
+        let hex_sig = hmac_sha256_hex("secret", "body").unwrap();
+        let b64_sig = hmac_sha256_base64("secret", "body").unwrap();
+        for sig in [hex_sig.as_str(), b64_sig.as_str()] {
+            let bytes = decode_signature(sig).unwrap();
+            assert!(verify_hmac_sha256("secret", "body", &bytes));
+            assert!(!verify_hmac_sha256("secret", "other", &bytes));
+            assert!(!verify_hmac_sha256("wrong", "body", &bytes));
+        }
+        assert!(decode_signature("not base64 or hex!").is_none());
+        assert!(!verify_hmac_sha256("secret", "body", b""));
     }
 
     #[test]
-    fn hmac_sha256_different_inputs() {
-        let result1 = hmac_sha256_hex("secret", "message1");
-        let result2 = hmac_sha256_hex("secret", "message2");
-        assert_ne!(result1, result2);
+    fn sha256_hex_is_stable() {
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
     }
 
     #[test]
-    fn constant_time_eq_equal_strings() {
+    fn constant_time_eq_compares_whole_strings() {
         assert!(constant_time_eq("abc", "abc"));
         assert!(constant_time_eq("", ""));
-        assert!(constant_time_eq("longer string here", "longer string here"));
-    }
-
-    #[test]
-    fn constant_time_eq_different_strings() {
         assert!(!constant_time_eq("abc", "abd"));
         assert!(!constant_time_eq("abc", "ab"));
-        assert!(!constant_time_eq("ab", "abc"));
         assert!(!constant_time_eq("abc", "ABC"));
     }
 }

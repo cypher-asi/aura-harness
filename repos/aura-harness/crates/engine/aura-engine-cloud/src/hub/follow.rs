@@ -14,7 +14,7 @@
 
 use std::time::Duration;
 
-use aura_core_protocol::{InboundMessage, OutboundMessage};
+use aura_core_protocol::{InboundMessage, OutboundMessage, TurnInput};
 use aura_core_types::time::now_ms;
 use aura_core_types::{AgentId, TransactionType};
 use futures_util::{SinkExt, StreamExt};
@@ -30,7 +30,7 @@ use crate::{CloudError, CloudResult};
 use super::node_client::NodeClient;
 use super::outbound::map_outbound;
 use super::turn::{connect_run, NodeSocket, RemoteEvent};
-use super::turn_input::{input_frame, TurnText};
+use super::turn_input::input_frame;
 use super::{CloudHub, MIRROR_EVERY, TURN_TIMEOUT};
 use replay::{CaughtUpBy, Showing};
 
@@ -145,7 +145,7 @@ impl RunWatch<'_> {
     pub(super) async fn follow(
         &self,
         socket: Option<NodeSocket>,
-        input: &mut mpsc::UnboundedReceiver<TurnText>,
+        input: &mut mpsc::UnboundedReceiver<TurnInput>,
         mut shown: Shown,
         tx: &mpsc::Sender<RemoteEvent>,
         cancel: &CancellationToken,
@@ -304,7 +304,7 @@ impl RunWatch<'_> {
     async fn relay(
         &self,
         socket: NodeSocket,
-        input: &mut mpsc::UnboundedReceiver<TurnText>,
+        input: &mut mpsc::UnboundedReceiver<TurnInput>,
         shown: Shown,
         tx: &mpsc::Sender<RemoteEvent>,
         cancel: &CancellationToken,

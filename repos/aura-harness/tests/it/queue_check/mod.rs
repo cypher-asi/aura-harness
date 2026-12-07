@@ -19,7 +19,10 @@
 //! build with the text of the file `QUEUE_CHECK_FAIL_ONCE` names. Its
 //! `cargo fmt` passes unrecorded, fails as a cargo without rustfmt does
 //! under `QUEUE_CHECK_NO_RUSTFMT`, and is the real one under
-//! `QUEUE_CHECK_REAL_FMT`.
+//! `QUEUE_CHECK_REAL_FMT`. Its `cargo clippy` passes unrecorded too, is
+//! recorded under `QUEUE_CHECK_RECORD_CLIPPY`, is recorded and fails as a
+//! lint does under `QUEUE_CHECK_CLIPPY_WARNS`, and is missing under
+//! `QUEUE_CHECK_NO_CLIPPY`.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -27,33 +30,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const STUB_CARGO: &str = r#"#!/bin/sh
-case "$1" in
-  tree)
-    [ -f .members ] || exit 101
-    case " $* " in *" --depth 0 "*) cat .members; exit 0 ;; esac
-    prev=
-    for a in "$@"; do
-      if [ "$prev" = -i ]; then
-        echo "$a v0.1.0"
-        grep "^$a " .dependents 2>/dev/null | cut -d' ' -f2- | tr ' ' '\n'
-      fi
-      prev=$a
-    done
-    exit 0 ;;
-  nextest) if [ "$2" = --version ]; then [ -n "$QUEUE_CHECK_STUB_NEXTEST" ]; exit $?; fi ;;
-  fmt)
-    [ -n "$QUEUE_CHECK_NO_RUSTFMT" ] && { echo "error: no such command: \`fmt\`" >&2; exit 101; }
-    [ -n "$QUEUE_CHECK_REAL_FMT" ] && { export PATH="${PATH#*:}"; exec cargo "$@"; }
-    exit 0 ;;
-  build)
-    if [ -n "$QUEUE_CHECK_FAIL_ONCE" ] && [ -f "$QUEUE_CHECK_FAIL_ONCE" ]; then
-      echo "$@" >> "$CARGO_CALLS"; cat "$QUEUE_CHECK_FAIL_ONCE"; rm -f "$QUEUE_CHECK_FAIL_ONCE"; exit 101
-    fi ;;
-esac
-echo "$@" >> "$CARGO_CALLS"
-[ -z "$CARGO_DB_URLS" ] || echo "${AURA_DB_TEST_URL:-unset} ${DATABASE_URL:-unset}" >> "$CARGO_DB_URLS"
-"#;
+/// The stub `cargo`, `stub_cargo.sh` beside this file.
+const STUB_CARGO: &str = include_str!("stub_cargo.sh");
 const HARNESS_TEST: &str = "test --workspace";
 
 /// Where the harness is, from the top.
@@ -261,6 +239,10 @@ impl Repo {
             .env_remove("QUEUE_CHECK_STUB_NEXTEST")
             .env_remove("QUEUE_CHECK_NO_RUSTFMT")
             .env_remove("QUEUE_CHECK_REAL_FMT")
+            .env_remove("AURA_QUEUE_CLIPPY")
+            .env_remove("QUEUE_CHECK_NO_CLIPPY")
+            .env_remove("QUEUE_CHECK_CLIPPY_WARNS")
+            .env_remove("QUEUE_CHECK_RECORD_CLIPPY")
             .env_remove("QUEUE_CHECK_FAIL_ONCE")
             .env_remove("CARGO_DB_URLS")
             .env_remove("AURA_DB_TEST_URL")
@@ -489,6 +471,7 @@ fn without_a_workspace_to_read_or_with_selection_off_everything_is_tested() {
 
 mod billing;
 mod build;
+mod clippy;
 mod format;
 mod fragments;
 mod projects;

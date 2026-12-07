@@ -1,11 +1,38 @@
-//! What a charge sets off: forwarding to Lago and auto-refill.
+//! What a charge sets off besides auto-refill (`auto_refill`): forwarding
+//! to Lago, in the background; its failures are logged and never fail the
+//! charge.
 
-use crate::stripe::StripeClient;
 use std::time::Duration;
-use z_billing_core::{CreditTransaction, UserId};
-use z_billing_store::Store;
+
+use z_billing_core::UserId;
 
 use super::{UsageMetricRequest, LAGO_INITIAL_BACKOFF_MS, LAGO_MAX_BACKOFF_MS, LAGO_MAX_RETRIES};
+use crate::state::AppState;
+
+/// Forward usage to Lago if configured (with retries).
+pub(super) fn maybe_forward_to_lago(
+    state: &AppState,
+    event_id: &str,
+    user_id: UserId,
+    agent_id: Option<&str>,
+    metric: &UsageMetricRequest,
+) {
+    let Some(lago) = state.lago.clone() else {
+        return;
+    };
+    let event_id = event_id.to_string();
+    let user_id = user_id.to_string();
+    let agent_id = agent_id.map(String::from);
+    let metric = metric.clone();
+    tokio::spawn(async move {
+        let sent =
+            forward_to_lago_with_retry(&lago, &event_id, &user_id, agent_id.as_deref(), &metric)
+                .await;
+        if let Err(e) = sent {
+            tracing::error!(event_id = %event_id, error = %e, "Failed to forward usage to Lago after all retries");
+        }
+    });
+}
 
 /// Forward usage event to Lago for analytics with exponential backoff retry.
 pub(super) async fn forward_to_lago_with_retry(
@@ -66,16 +93,14 @@ pub(super) async fn forward_to_lago(
             input_tokens,
             output_tokens,
         } => {
-            lago.send_llm_usage(
-                event_id,
-                user_id,
+            let usage = crate::lago::LlmTokenUsage {
                 provider,
                 model,
                 agent_id,
-                *input_tokens,
-                *output_tokens,
-            )
-            .await
+                input_tokens: *input_tokens,
+                output_tokens: *output_tokens,
+            };
+            lago.send_llm_usage(event_id, user_id, &usage).await
         }
         UsageMetricRequest::Compute {
             cpu_hours,
@@ -96,71 +121,4 @@ pub(super) async fn forward_to_lago(
             Ok(())
         }
     }
-}
-
-/// Trigger an auto-refill purchase via Stripe.
-///
-/// This function is called when a user's balance drops below their configured
-/// auto-refill threshold. It initiates a Stripe payment for the configured
-/// refill amount.
-pub(super) async fn trigger_auto_refill(
-    stripe: Option<&StripeClient>,
-    store: &dyn Store,
-    user_id: UserId,
-    customer_id: Option<String>,
-    amount_cents: i64,
-) -> Result<(), String> {
-    let stripe = stripe.ok_or("Stripe not configured")?;
-    let customer_id = customer_id.ok_or("No Stripe customer ID linked to account")?;
-
-    tracing::info!(
-        user_id = %user_id,
-        customer_id = %customer_id,
-        amount_cents = %amount_cents,
-        "Triggering auto-refill"
-    );
-
-    // Create a payment intent for the auto-refill amount
-    // The customer must have a default payment method set up
-    let payment = stripe
-        .create_auto_refill_payment(&customer_id, amount_cents)
-        .await
-        .map_err(|e| format!("Failed to create payment: {e}"))?;
-
-    // If payment requires action (e.g., 3DS), we can't auto-complete it
-    if payment.status != "succeeded" {
-        tracing::warn!(
-            user_id = %user_id,
-            payment_id = %payment.id,
-            status = %payment.status,
-            "Auto-refill payment requires additional action"
-        );
-        return Err(format!(
-            "Payment requires additional action (status: {})",
-            payment.status
-        ));
-    }
-
-    // Payment succeeded, add credits to the account
-    let account = store
-        .get_account(&user_id)
-        .map_err(|e| format!("Failed to get account: {e}"))?
-        .ok_or("Account not found")?;
-
-    let new_balance = account.balance_cents + amount_cents;
-    let tx = CreditTransaction::auto_refill(user_id, amount_cents, new_balance);
-
-    let balance = store
-        .add_credits(&user_id, amount_cents, &tx)
-        .map_err(|e| format!("Failed to add credits: {e}"))?;
-
-    tracing::info!(
-        user_id = %user_id,
-        amount_cents = %amount_cents,
-        new_balance = %balance,
-        transaction_id = %tx.id,
-        "Auto-refill completed successfully"
-    );
-
-    Ok(())
 }

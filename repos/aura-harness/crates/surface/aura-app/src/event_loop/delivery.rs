@@ -83,7 +83,9 @@ pub(super) async fn deliver_notice(
 /// Whether `text` from `source` went into `agent_id`'s running turn,
 /// which still takes input: one here, or a cloud turn whose node takes
 /// input mid-turn ([`cloud::steer`]). The turn adds it to its
-/// conversation before its next model call.
+/// conversation before its next model call. A user's message also cuts
+/// short the command the turn runs ([`interrupt_commands`]), so that call
+/// is the next to read it; others wait for the step.
 pub(super) async fn steer(
     state: &LoopState<'_>,
     agent_id: AgentId,
@@ -97,8 +99,25 @@ pub(super) async fn steer(
     let sent = steering.send(source, text.to_string(), body).await;
     if sent {
         info!(%agent_id, ?source, "Sent a message into the running turn");
+        if source == SteerSource::User {
+            interrupt_commands(agent_id).await;
+        }
     }
     sent
+}
+
+/// Cut short the foreground commands `agent_id`'s tool calls run, after a
+/// message of the user went into its turn: the message is queued first,
+/// so the drain after the tool returns takes it. Signalling runs `kill`,
+/// so it goes on a blocking thread.
+pub(super) async fn interrupt_commands(agent_id: AgentId) {
+    let hex = agent_id.to_hex();
+    let stopped = tokio::task::spawn_blocking(move || aura_exec_tools::interrupt_commands(&hex))
+        .await
+        .unwrap_or(0);
+    if stopped > 0 {
+        info!(%agent_id, stopped, "Cut short running commands for a new message");
+    }
 }
 
 /// What the model gets for `text` sent into a running turn: a user's

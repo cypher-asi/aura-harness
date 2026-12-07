@@ -267,25 +267,38 @@ async fn sample_model(
         }
     };
 
-    let (response, batch) = flatten_outcome(outcome).ok_or_else(SamplingRequestResult::bailed)?;
+    let (response, batch) = flatten_outcome(outcome)?;
     emit_exchange(&response);
     Ok((response, batch))
 }
 
 /// Flatten a [`TransportOutcome`] into its `(ModelResponse, ToolBatch)`
-/// pair, or `None` when the transport observed cancellation.
-fn flatten_outcome(outcome: TransportOutcome) -> Option<(aura_model::ModelResponse, ToolBatch)> {
+/// pair, or the result to return without one: a bail when the transport
+/// observed cancellation, a follow-up when urgent input stopped the call
+/// (the turn's next step reads it).
+fn flatten_outcome(
+    outcome: TransportOutcome,
+) -> Result<(aura_model::ModelResponse, ToolBatch), SamplingRequestResult> {
     match outcome {
         TransportOutcome::Streamed(streamed) => {
             let crate::agent_loop::transport::StreamedOutcome {
                 response,
                 pre_executed,
             } = *streamed;
-            Some((response, ToolBatch::PreExecuted(pre_executed)))
+            Ok((response, ToolBatch::PreExecuted(pre_executed)))
         }
         TransportOutcome::Cancelled => {
             debug!("transport observed cancellation; bailing the sampling request");
-            None
+            Err(SamplingRequestResult::bailed())
+        }
+        TransportOutcome::Interrupted => {
+            debug!("urgent input stopped the model call; reading it next");
+            Err(SamplingRequestResult {
+                needs_follow_up: true,
+                broke_for_error: false,
+                produced_visible_output: false,
+                scrubbed_tool_markup: false,
+            })
         }
     }
 }

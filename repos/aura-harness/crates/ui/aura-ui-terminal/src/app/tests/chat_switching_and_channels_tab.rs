@@ -54,8 +54,7 @@ fn a_loading_chat_draws_no_welcome_and_says_it_loads_after_a_moment() {
     assert!(!text.contains("Type a message"), "{text}");
     assert!(!text.contains("Loading"), "a quick load says nothing");
 
-    app.switching.chat_loading_since =
-        Instant::now().checked_sub(super::super::run_log::LOADING_DELAY);
+    app.wait_for_chat_since(super::super::run_log::LOADING_DELAY);
     let text = drawn_text(&mut app);
     assert!(text.contains(crate::app::LOADING), "{text}");
 

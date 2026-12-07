@@ -1,5 +1,10 @@
 # Z-Billing v0.1.0 - Storage Layer
 
+> **Superseded.** The RocksDB backend described here was removed in
+> December 2026. Storage is PostgreSQL (`PgStore`) plus an in-memory
+> `MemoryStore` for tests; see `crates/z-billing-store/src/lib.rs` for
+> the `Store` trait and its invariants, and `README.md` ("Storage").
+
 This document specifies the storage layer using RocksDB for persistent data.
 
 ## Overview

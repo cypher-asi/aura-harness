@@ -1,6 +1,7 @@
 //! [`VmProvider`] for [`BoxdProvider`]: one boxd call per method, on the
 //! home endpoint or where the machine lives.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -85,23 +86,15 @@ impl VmProvider for BoxdProvider {
     }
 
     async fn destroy(&self, machine: &str) -> CloudResult<()> {
-        let request = proto::DestroyVmRequest {
-            vm_id: machine.to_string(),
-        };
-        match self
-            .unary(
-                "DestroyVm",
-                &self.endpoint_of(machine),
-                request,
-                CALL_TIMEOUT,
-                |mut c, r| async move { c.destroy_vm(r).await },
-            )
-            .await
-        {
-            Ok(_) => Ok(()),
-            Err(err) if err.is_not_found() => Ok(()),
-            Err(err) => Err(err),
-        }
+        self.destroy_machine(machine).await
+    }
+
+    async fn rename(&self, machine: &str, new_name: &str) -> CloudResult<()> {
+        self.rename_machine(machine, new_name).await
+    }
+
+    async fn set_labels(&self, machine: &str, set: &BTreeMap<String, String>) -> CloudResult<()> {
+        self.label_machine(machine, set).await
     }
 
     async fn hibernate(&self, machine: &str) -> CloudResult<()> {

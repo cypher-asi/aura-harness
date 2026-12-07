@@ -18,7 +18,9 @@ pub(super) const WINDOWS: [(f32, f32, f32); 5] = [
     (2880.0, 1800.0, 2.0),
 ];
 
-/// The window's pixel column through the middle of the agents panel.
+/// The window's pixel column through the middle of the agents panel, or
+/// past the dock's icons in the footer lane under it when one sits there,
+/// so only the panel is measured.
 fn agents_column(stage: &Stage) -> usize {
     let shell = &stage.shell;
     let tui = &shell.tabs.front().tui;
@@ -28,7 +30,18 @@ fn agents_column(stage: &Stage) -> usize {
         .find(|pane| pane.pane == Pane::Agents);
     let area = agents.expect("the agents panel is shown").area;
     let origin = shell.metrics.origin(shell.grid_area(), shell.cols);
-    let middle = f32::from(area.x) + f32::from(area.width) / 2.0;
+    let mut middle = f32::from(area.x) + f32::from(area.width) / 2.0;
+    let docked = tui.dock_chrome();
+    let under_icon = |at: f32| {
+        docked.iter().any(|cell| {
+            let (x, right) = (f32::from(cell.area.x), f32::from(cell.area.right()));
+            at > x - 1.0 && at < right + 1.0
+        })
+    };
+    if under_icon(middle) {
+        let past = docked.iter().map(|cell| cell.area.right()).max();
+        middle = past.map_or(middle, |right| f32::from(right) + 2.5);
+    }
     // Cell positions are a few thousand pixels at most.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let x = (origin.x + middle * shell.metrics.cell.width) as usize;

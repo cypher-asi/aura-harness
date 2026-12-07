@@ -63,15 +63,13 @@ pub(super) fn split_footer(frame: &mut Frame, row: Rect, app: &App, theme: &Them
     let button = padded_button(rect);
     if lit {
         let fill = Style::default().bg(theme.colors.surface_hover);
-        frame.buffer_mut().set_style(button, fill);
+        cell_lines::ground(frame.buffer_mut(), button, fill);
     }
     // Marked as the small button with words its padded cells are, so a
     // front end that draws pixels lights it as every text button. Before
     // the label, so a sweep's own mark on it wins while it runs.
     let mark = Button::new(ButtonContent::Label(label.clone()), ButtonSize::Small);
-    frame
-        .buffer_mut()
-        .set_style(button, mark.marked(Style::default()));
+    cell_lines::ground(frame.buffer_mut(), button, mark.marked(Style::default()));
     let spans = switch_spans(&state, label, (app, lit), theme);
     cell_lines::paragraph(frame.buffer_mut(), rect, Line::from(spans), (0, false));
     Rect {

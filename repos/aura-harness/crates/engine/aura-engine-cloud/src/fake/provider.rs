@@ -1,6 +1,7 @@
 //! [`VmProvider`] for [`FakeProvider`]: every call logged, answered
 //! from the maps.
 
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -93,8 +94,51 @@ impl VmProvider for FakeProvider {
         Ok(())
     }
 
+    async fn rename(&self, machine: &str, new_name: &str) -> CloudResult<()> {
+        self.log(format!("RenameVm({machine}, {new_name})"));
+        if self.refuses("RenameVm") {
+            return Err(status_error("RenameVm", "refused"));
+        }
+        let mut state = self.state.lock();
+        let found = Self::find(&state, machine).and_then(|name| state.machines.remove(&name));
+        let Some(mut info) = found else {
+            return Err(CloudError::NotFound {
+                what: "machine",
+                name: machine.to_string(),
+            });
+        };
+        let old = std::mem::replace(&mut info.name, new_name.to_string());
+        state.machines.insert(new_name.to_string(), info);
+        let moved: Vec<_> = state
+            .files
+            .keys()
+            .filter(|(owner, _)| *owner == old)
+            .cloned()
+            .collect();
+        for (owner, path) in moved {
+            if let Some(bytes) = state.files.remove(&(owner, path.clone())) {
+                state.files.insert((new_name.to_string(), path), bytes);
+            }
+        }
+        Ok(())
+    }
+
+    async fn set_labels(&self, machine: &str, set: &BTreeMap<String, String>) -> CloudResult<()> {
+        self.log(format!("UpdateVmLabels({machine}, {set:?})"));
+        if self.refuses("UpdateVmLabels") {
+            return Err(status_error("UpdateVmLabels", "refused"));
+        }
+        self.with_machine(machine, |info| {
+            info.labels.extend(set.clone());
+            Ok(())
+        })
+    }
+
     async fn hibernate(&self, machine: &str) -> CloudResult<()> {
         self.log(format!("Hibernate({machine})"));
+        if self.refuses("Hibernate") {
+            return Err(status_error("HibernateVm", "refused"));
+        }
         self.with_machine(machine, |info| {
             info.status = MachineStatus::Hibernated;
             Ok(())
@@ -151,6 +195,9 @@ impl VmProvider for FakeProvider {
 
     async fn set_delete_after(&self, machine: &str, secs: u64) -> CloudResult<()> {
         self.log(format!("SetDeleteAfter({machine}, {secs})"));
+        if self.refuses("SetDeleteAfter") {
+            return Err(status_error("SetDeleteAfter", "refused"));
+        }
         self.with_machine(machine, |_| Ok(()))
     }
 

@@ -247,3 +247,87 @@ fn checkpoint_audit_lines_name_the_member_and_its_commits_for_member_log() {
     assert!(found.contains("head=fedcba0987654321"), "{found}");
     assert!(found.contains("kind=\"auth\""), "{found}");
 }
+
+/// Everything `write` logs, as the app's log file holds it.
+fn captured_log(write: impl FnOnce()) -> String {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    tracing::subscriber::with_default(subscriber, write);
+    let bytes = captured.0.lock().unwrap().clone();
+    String::from_utf8(bytes).unwrap()
+}
+
+/// Write one of each transition, restore and recovery line about
+/// `member`, the recovery from `source`.
+fn write_transition_lines(member: AgentId, source: AgentId) {
+    use crate::event_loop::checkpoints::book::WorkEntry;
+    use crate::event_loop::checkpoints::guard::{log, Blocked, Passed};
+    use crate::event_loop::checkpoints::{archive, restore, Transition};
+    use crate::event_loop::coordinator_view::work::audit_recover;
+    use aura_exec_tools::git_tool::checkpoint::{FailKind, Failed, Restore, RestoreState, Saved};
+    let failed = Failed {
+        branch: Some("aura/x-cd34".into()),
+        head: Some("aaaa1111bbbb2222".into()),
+        ahead: vec!["aaaa111 unpushed work".to_string()].into(),
+        ..Failed::new(FailKind::Auth, "denied")
+    };
+    let blocked = Blocked {
+        transition: Transition::Archive,
+        failed: failed.clone(),
+    };
+    log(member, Transition::Archive, &Err(blocked));
+    log(
+        member,
+        Transition::Destroy,
+        &Ok(Passed::LossAccepted(failed)),
+    );
+    let restored = Restore {
+        sha: Some("cccc3333dddd4444".into()),
+        head: Some("aaaa1111bbbb2222".into()),
+        ..Restore::only(RestoreState::AlreadyThere, "already there")
+    };
+    restore::settle(member, &restored, 0);
+    let entry = WorkEntry {
+        head: Some("9999aaaa8888bbbb".into()),
+        ahead: 2,
+        ..WorkEntry::default()
+    };
+    archive::log_accepted_archive(member, Some(&entry));
+    let recovered = Saved {
+        sha: "eeee5555ffff6666".into(),
+        ..Saved::default()
+    };
+    audit_recover(source, member, "eeee5555", &Ok(recovered));
+}
+
+/// R8: a blocked transition, an accepted loss, a restore, the user's
+/// second `/archive` and a recovery each leave a line in the member's app
+/// log naming its commits.
+#[test]
+fn transition_restore_and_recovery_audit_lines_are_in_the_members_log() {
+    let member = AgentId::new([0xcd; 32]);
+    let source = AgentId::new([0xef; 32]);
+    let log = captured_log(|| write_transition_lines(member, source));
+    let id = member.to_hex();
+    let found = app_lines(&log, &id[..8], "RUS2");
+    assert!(found.starts_with("6 lines about RUS2"), "{found}");
+    for part in [
+        "A transition was refused",
+        "transition=\"archive\"",
+        "head=\"aaaa1111bbbb2222\"",
+        "accept_loss: a transition goes ahead",
+        "transition=\"machine destroy\"",
+        "Restore of a member's checkpoint",
+        "sha=\"cccc3333dddd4444\"",
+        "head=\"9999aaaa8888bbbb\"",
+        "sha=eeee5555ffff6666",
+        "why=\"recover\"",
+        &format!("from={}", source.to_hex()),
+    ] {
+        assert!(found.contains(part), "{part}: {found}");
+    }
+}

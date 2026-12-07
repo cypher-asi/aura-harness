@@ -129,8 +129,8 @@ impl App {
             UiCommand::SetVault(view) => self.set_vault(*view),
             UiCommand::CopySecret { name, value } => self.copy_secret(&name, &value),
             UiCommand::WorkflowUpdate(update) => self.workflow_update(update),
-            // Read by the Dev app's Features page, which is not built yet.
-            UiCommand::ReleaseFeed(_) => {}
+            UiCommand::ReleaseFeed(update) => self.release_feed_update(update),
+            UiCommand::Billing(update) => self.billing_update(update),
             UiCommand::BenchUpsert(view) => self.cmd_bench_upsert(*view),
             UiCommand::BenchSessions {
                 agent_id,
@@ -169,6 +169,7 @@ impl App {
                 plans,
                 thinking,
             } => {
+                self.note_sign_in(user.as_deref(), account.as_ref());
                 self.account.zos = account;
                 self.account.linked = linked;
                 self.cmd_set_models(options, current, route, user, plans, thinking);

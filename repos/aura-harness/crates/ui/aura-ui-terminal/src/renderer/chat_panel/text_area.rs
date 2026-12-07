@@ -10,10 +10,11 @@
 //! - A channel's chat (the open channel's coordinator on screen,
 //!   [`TextInset::Channel`]) reads like a messaging app, not a
 //!   conversation with one agent: its column runs the body's full width,
-//!   with no width cap and no centering, inset by the design system's
-//!   [`ROW_INSET`] on each side, as the to-do drawer's rows under it
-//!   are. The avatar gutter still comes off its left ([`chat_column`]),
-//!   so each avatar starts in the drawer's icon column.
+//!   with no width cap and no centering. Each side keeps [`CHANNEL_INSET`]
+//!   (nine columns), or [`NARROW_CHANNEL_INSET`] (three columns) below
+//!   [`NARROW_BODY`]. If the padding would consume the whole body, the
+//!   chat keeps all its columns. The avatar gutter then comes off the
+//!   column's left ([`chat_column`]); the drawer keeps its [`ROW_INSET`].
 //! - An agent's own chat, a channel member's chat included
 //!   ([`TextInset::Agent`]), keeps its reading column: inset, capped at
 //!   [`MAX_CHAT_WIDTH`], narrowed and centered.
@@ -33,7 +34,7 @@ pub(in crate::renderer) enum TextInset {
     Terminal,
     /// An agent's chat: the padded, capped and centered reading column
     Agent,
-    /// A channel's chat: the to-do drawer's insets, full width
+    /// A channel's chat: full width less the channel's side padding
     Channel,
 }
 
@@ -59,8 +60,8 @@ pub(in crate::renderer) fn chat_text_column(
 
 /// The text area of the chat and the terminal in `area`, the body's rows.
 /// The terminal keeps to the panel's side padding, so output starts at
-/// the top left like a terminal's. A channel's chat keeps the to-do
-/// drawer's [`ROW_INSET`] on each side. An agent's chat is inset by two
+/// the top left like a terminal's. A channel's chat uses the uncapped
+/// column from [`channel_text_area`]. An agent's chat is inset by two
 /// columns, or one on a narrow panel, stops at [`MAX_CHAT_WIDTH`]
 /// columns so long lines stay readable, then gives up
 /// [`CHAT_NARROW_PERCENT`] of that width and sits centered, with equal
@@ -73,10 +74,24 @@ pub(in crate::renderer) fn terminal_text_area(area: Rect, inset: TextInset) -> R
     }
 }
 
-/// `area` less the to-do drawer's [`ROW_INSET`] on each side; an area
-/// too narrow for it keeps its columns.
+/// Columns of padding per side for a channel transcript in a narrow body.
+const NARROW_CHANNEL_INSET: usize = 3 * ROW_INSET;
+
+/// Columns of padding per side for a channel transcript at normal widths.
+const CHANNEL_INSET: usize = 9 * ROW_INSET;
+
+/// Narrowest body, in columns, where a chat keeps its full side padding.
+const NARROW_BODY: u16 = 40;
+
+/// Inset both sides before allocating the avatar gutter. If the insets
+/// leave no text columns, use the whole body instead.
 fn channel_text_area(area: Rect) -> Rect {
-    let inset = u16::try_from(ROW_INSET).unwrap_or(1);
+    let columns = if area.width < NARROW_BODY {
+        NARROW_CHANNEL_INSET
+    } else {
+        CHANNEL_INSET
+    };
+    let inset = u16::try_from(columns).unwrap_or(1);
     if area.width <= 2 * inset {
         return area;
     }
@@ -118,7 +133,7 @@ fn narrowed(width: u16) -> u16 {
 /// Columns of blank space on each side of the chat: two, or one on narrow
 /// panels where every column of text counts.
 const fn chat_inset(width: u16) -> u16 {
-    if width < 40 {
+    if width < NARROW_BODY {
         1
     } else {
         2
@@ -163,8 +178,6 @@ mod tests {
 
     #[test]
     fn each_text_inset_keeps_its_columns() {
-        // The to-do drawer's rows keep `ROW_INSET` inside each border.
-        let row_inset = u16::try_from(ROW_INSET).unwrap();
         let body = Rect::new(31, 2, 140, 30);
         let cases = [
             // The panels' side padding.
@@ -172,11 +185,8 @@ mod tests {
             // The agent's reading column, as it always was: inset by 2,
             // capped at 110, 17% narrower (91) and centered.
             (TextInset::Agent, Rect::new(31 + 24, 2, 91, 30)),
-            // The to-do drawer's insets, full width.
-            (
-                TextInset::Channel,
-                Rect::new(31 + row_inset, 2, 140 - 2 * row_inset, 30),
-            ),
+            // Nine columns a side, without a width cap.
+            (TextInset::Channel, Rect::new(40, 2, 122, 30)),
         ];
         for (inset, want) in cases {
             assert_eq!(terminal_text_area(body, inset), want, "{inset:?}");
@@ -191,7 +201,17 @@ mod tests {
             terminal_text_area(narrow, TextInset::Agent),
             Rect::new(3, 0, 23, 5)
         );
-        let sliver = Rect::new(0, 0, 2, 5);
+        // The channel inset changes from three to nine at 40 columns.
+        assert_eq!(
+            terminal_text_area(narrow, TextInset::Channel),
+            Rect::new(3, 0, 24, 5)
+        );
+        let least = Rect::new(0, 0, 40, 5);
+        assert_eq!(
+            terminal_text_area(least, TextInset::Channel),
+            Rect::new(9, 0, 22, 5)
+        );
+        let sliver = Rect::new(0, 0, 6, 5);
         assert_eq!(terminal_text_area(sliver, TextInset::Channel), sliver);
     }
 

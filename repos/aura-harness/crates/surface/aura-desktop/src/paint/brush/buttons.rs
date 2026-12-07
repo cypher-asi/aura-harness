@@ -14,8 +14,8 @@
 //!
 //! A button with words carries a mark of its own ([`text_button_mark`]):
 //! its width and the column of its first glyph. Its words may be
-//! content-face text instead, as Send Now's are: those cells hold the
-//! content mark in place of the button's, and are taken as the button's
+//! content-face text instead, as Send Now's are: those cells are a
+//! content run in place of the button's mark, and are taken as the button's
 //! all the same, set in the proportional face. Its cells keep their
 //! glyphs but take the fill around the button, and while it is lit its
 //! hover fill is painted under them as the icon square's height and

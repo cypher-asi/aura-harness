@@ -328,7 +328,21 @@ fn the_back_arrow_is_appended_after_the_wire_end_one_column_wide() {
     assert_eq!(back.hosted().chars().count(), 1);
     assert_eq!(back.carbon_name(), "arrow--left");
     assert!(!back.segments().is_empty());
-    assert_eq!(Icon::ALL.last(), Some(&back));
+    assert_eq!(Icon::ALL.get(0x2F), Some(&back));
+}
+
+#[test]
+fn the_code_icon_is_appended_after_the_back_arrow_one_column_wide() {
+    let code = Icon::Code;
+    assert_eq!(u32::from(code.codepoint()), 0x10_F030);
+    // A lambda: one column in every terminal font, as the dock's others.
+    assert_eq!(code.fallback(), "\u{3bb}");
+    assert_eq!(code.hosted(), "\u{10F030}");
+    assert_eq!(code.carbon_name(), "code");
+    // The two chevrons and the slash between them.
+    assert_eq!(code.data().len(), 3);
+    assert!(!code.segments().is_empty());
+    assert_eq!(Icon::ALL.last(), Some(&code));
 }
 
 #[test]

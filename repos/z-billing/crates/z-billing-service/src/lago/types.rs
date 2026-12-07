@@ -221,3 +221,18 @@ pub mod plans {
     /// Enterprise plan (custom).
     pub const ENTERPRISE: &str = "enterprise";
 }
+
+/// The LLM tokens of one usage event, for [`super::LagoClient::send_llm_usage`].
+#[derive(Debug, Clone, Copy)]
+pub struct LlmTokenUsage<'a> {
+    /// Provider name, such as `anthropic`.
+    pub provider: &'a str,
+    /// Model name.
+    pub model: &'a str,
+    /// The agent that made the call, if known.
+    pub agent_id: Option<&'a str>,
+    /// Input tokens.
+    pub input_tokens: u64,
+    /// Output tokens.
+    pub output_tokens: u64,
+}

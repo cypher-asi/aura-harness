@@ -25,21 +25,45 @@
 //!
 //! Each line is bounded by [`COMMAND_TIMEOUT`], and can be stopped with
 //! the chat's other commands ([`aura_exec_tools::stop_commands`]).
+//!
+//! A cloud agent's terminal is the same session on its machine
+//! ([`machine`]): its home is the machine's project folder, each line
+//! runs there as a command of its own, and the folder and variables it
+//! ended with are kept here as a local terminal's are. A terminal whose
+//! agent moved between this computer and its machine opens again in its
+//! new home, as it does when its home moves: what it had exported on one
+//! never reaches the other.
 
 use aura_core_types::AgentId;
 use aura_exec_tools::{run_user_command, LiveOutput, ShellEnv, UserCommand, UserCommandRun};
 use kept::KeptPlace;
 use parking_lot::Mutex;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+mod machine;
+
 /// Longest a line typed in the terminal may run.
 pub(crate) const COMMAND_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+/// Which computer a terminal's shell is on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Machine {
+    /// This one
+    #[default]
+    Here,
+    /// The agent's cloud machine
+    Cloud,
+}
 
 /// Where one chat's terminal is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Place {
+    /// The computer its shell is on
+    pub(crate) machine: Machine,
     /// The chat's folder, which the terminal opened in
     pub(crate) home: PathBuf,
     /// The folder the terminal is in now
@@ -50,32 +74,40 @@ pub(crate) struct Place {
 }
 
 impl Place {
-    /// A terminal just opened in `home`.
+    /// A terminal just opened in `home`, here.
+    #[cfg(test)]
     pub(crate) fn new(home: &Path) -> Self {
+        Self::on(Machine::Here, home)
+    }
+
+    /// A terminal just opened in `home` on `machine`.
+    pub(crate) fn on(machine: Machine, home: &Path) -> Self {
         Self {
+            machine,
             home: home.to_path_buf(),
             cwd: home.to_path_buf(),
             env: None,
         }
     }
 
-    /// A terminal opened again in `home` after a restart: in the folder
-    /// `kept` says it was in, when `home` was its home then too.
-    fn restored(home: &Path, kept: Option<KeptPlace>) -> Self {
+    /// A terminal opened again in `home` on `machine` after a restart:
+    /// in the folder `kept` says it was in, when it was on that machine
+    /// with that home then too.
+    fn restored(machine: Machine, home: &Path, kept: Option<KeptPlace>) -> Self {
         match kept {
-            Some(kept) if kept.home == home => Self {
+            Some(kept) if kept.home == home && kept.machine == machine => Self {
                 cwd: kept.cwd,
-                ..Self::new(home)
+                ..Self::on(machine, home)
             },
-            _ => Self::new(home),
+            _ => Self::on(machine, home),
         }
     }
 
-    /// The terminal as it is with its chat's folder `home`: where it was
-    /// while that is unchanged, else moved to the new home.
-    pub(crate) fn follow(&mut self, home: &Path) {
-        if self.home != home {
-            *self = Self::new(home);
+    /// The terminal as it is with its chat's folder `home` on `machine`:
+    /// where it was while both are unchanged, else opened in the new home.
+    pub(crate) fn follow(&mut self, machine: Machine, home: &Path) {
+        if self.home != home || self.machine != machine {
+            *self = Self::on(machine, home);
         }
     }
 }
@@ -110,12 +142,13 @@ impl Terminals {
 
     /// The folder `agent`'s terminal is in, its chat working in `home`.
     pub(crate) async fn dir(&self, agent: AgentId, home: &Path) -> PathBuf {
-        self.place(agent, home).await.cwd
+        self.place(agent, Machine::Here, home).await.cwd
     }
 
-    /// Where `agent`'s terminal is, its chat working in `home`. A
-    /// terminal not asked for since the app started is where it was kept.
-    async fn place(&self, agent: AgentId, home: &Path) -> Place {
+    /// Where `agent`'s terminal is, its chat working in `home` on
+    /// `machine`. A terminal not asked for since the app started is where
+    /// it was kept.
+    async fn place(&self, agent: AgentId, machine: Machine, home: &Path) -> Place {
         let kept = match &self.kept_under {
             Some(root) if !self.places.lock().contains_key(&agent) => kept::read(root, agent).await,
             _ => None,
@@ -123,8 +156,8 @@ impl Terminals {
         let mut places = self.places.lock();
         let place = places
             .entry(agent)
-            .or_insert_with(|| Place::restored(home, kept));
-        place.follow(home);
+            .or_insert_with(|| Place::restored(machine, home, kept));
+        place.follow(machine, home);
         place.clone()
     }
 
@@ -145,7 +178,7 @@ impl Terminals {
         cols: u16,
         output: LiveOutput,
     ) -> Result<Ran, String> {
-        let Place { mut cwd, env, .. } = self.place(agent, home).await;
+        let Place { mut cwd, env, .. } = self.place(agent, Machine::Here, home).await;
         if !tokio::fs::try_exists(&cwd).await.unwrap_or(false) {
             cwd = home.to_path_buf();
         }
@@ -163,37 +196,52 @@ impl Terminals {
             .map_err(|e| format!("the terminal's task failed: {e}"))?
             .map_err(|e| e.to_string())?;
         let ended_in = run.cwd.clone().unwrap_or(cwd);
-        self.settle(agent, home, &ended_in, run.env.take()).await;
+        let at = Place {
+            machine: Machine::Here,
+            home: home.to_path_buf(),
+            cwd: ended_in.clone(),
+            env: run.env.take(),
+        };
+        self.settle(agent, at).await;
         Ok(Ran { run, cwd: ended_in })
     }
 
-    /// Keep `cwd` and `env` (when the line reported its variables) as
-    /// where `agent`'s terminal is, unless its home moved from `home`
-    /// while the line ran: then it is in its new home.
-    async fn settle(&self, agent: AgentId, home: &Path, cwd: &Path, env: Option<ShellEnv>) {
+    /// Keep `at`'s folder and its variables (when the line reported
+    /// them) as where `agent`'s terminal is, unless its home or machine
+    /// changed from `at`'s while the line ran: then it is in its new home.
+    async fn settle(&self, agent: AgentId, at: Place) {
+        let Place {
+            machine,
+            home,
+            cwd,
+            env,
+        } = at;
         let moved = {
             let mut places = self.places.lock();
-            let place = places.entry(agent).or_insert_with(|| Place::new(home));
-            if place.home != home {
+            let place = places
+                .entry(agent)
+                .or_insert_with(|| Place::on(machine, &home));
+            if place.home != home || place.machine != machine {
                 return;
             }
             if env.is_some() {
                 place.env = env;
             }
             let moved = place.cwd != cwd;
-            place.cwd = cwd.to_path_buf();
+            place.cwd.clone_from(&cwd);
             moved
         };
         if let (true, Some(root)) = (moved, &self.kept_under) {
-            let place = KeptPlace {
-                home: home.to_path_buf(),
-                cwd: cwd.to_path_buf(),
-            };
+            let place = KeptPlace { machine, home, cwd };
             kept::write(root, agent, &place).await;
         }
     }
 }
 
 mod kept;
+// The machine is played by a POSIX shell.
+#[cfg(test)]
+#[cfg(unix)]
+pub(crate) mod machine_tests;
 #[cfg(test)]
 mod tests;

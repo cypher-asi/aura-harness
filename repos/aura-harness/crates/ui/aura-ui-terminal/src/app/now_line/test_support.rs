@@ -5,15 +5,14 @@
 use super::SLIDE;
 use crate::app::App;
 use crate::components::Activity;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 impl App {
     /// Treat every swipe as over, so the next frame shows the new line
     /// still.
     pub(crate) fn expire_status_slides(&mut self) {
-        let started = Instant::now()
-            .checked_sub(SLIDE)
-            .unwrap_or_else(Instant::now);
+        let now = self.frame_now();
+        let started = now.checked_sub(SLIDE).unwrap_or(now);
         for motion in self.now.motion.values_mut() {
             motion.started = started;
         }

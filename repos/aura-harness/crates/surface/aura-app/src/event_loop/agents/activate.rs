@@ -246,6 +246,9 @@ pub(super) async fn show_active_agent(
         .commands
         .send(UiCommand::SetActiveAgent(agent_id.to_hex()))
         .await;
+    let choice = state.model_choice(agent_id);
+    state.models.show_choice(choice);
+    let _ = state.commands.send(state.models.ui_command()).await;
     // The lists go first: a new or restored agent shows up in them, and an
     // archived one leaves them, before its history is sent.
     if let Some(lists) = lists {
@@ -303,10 +306,8 @@ pub(super) async fn show_active_agent(
 pub(crate) async fn send_sandbox_root(state: &LoopState<'_>) {
     if state.cloud.machine_of(state.active).is_some() {
         let root = PathBuf::from(aura_engine_cloud::machine_env::WORKSPACE_DIR);
-        let _ = state
-            .commands
-            .send(UiCommand::SetShellDir(root.clone()))
-            .await;
+        let shell_dir = state.terminals.cloud_dir(state.active, &root).await;
+        let _ = state.commands.send(UiCommand::SetShellDir(shell_dir)).await;
         let _ = state.commands.send(UiCommand::SetSandboxRemote(root)).await;
         return;
     }

@@ -62,10 +62,12 @@
 mod busy;
 mod catch_up;
 mod checkpoint;
+mod checkpoint_aura;
 mod credit;
 mod disk_full;
 mod follow;
 mod integration_calls;
+mod kept;
 mod lifecycle;
 mod links;
 mod machine_files;

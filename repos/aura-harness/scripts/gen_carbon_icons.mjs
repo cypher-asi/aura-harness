@@ -7,9 +7,11 @@
 // It fetches the 32-unit SVGs of the pinned @carbon/icons from jsDelivr and
 // keeps only their path data, so nothing but strings is bundled. An icon
 // drawn with anything other than plain `<path d>` or a plain `<circle>`,
-// which becomes the same circle as two arcs (a rect, a transform past a
-// hundredth of a unit, a fill rule or an opacity), stops it: the Rust side
-// fills paths with the nonzero rule and nothing else.
+// which becomes the same circle as two arcs, or a polygon path of `M`,
+// `H`, `V` and `L` under a `rotate`, whose points are turned (Carbon's
+// `code`), stops it (a rect, a transform past a hundredth of a unit, a
+// fill rule or an opacity): the Rust side fills paths with the nonzero
+// rule and nothing else.
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -70,6 +72,7 @@ const ICONS = [
   ["DOT_MARK", "dot-mark"],
   ["CARET_RIGHT", "caret--right"],
   ["ARROW_LEFT", "arrow--left"],
+  ["CODE", "code"],
 ];
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -81,6 +84,53 @@ async function fetchText(url) {
     throw new Error(`${url}: HTTP ${response.status}`);
   }
   return response.text();
+}
+
+// The points of `d`, a polygon of absolute `M`, `H`, `V` and `L` closed
+// by `z`; anything else stops us.
+function polygon(name, d) {
+  const tokens = d.match(/[MHVLZz]|-?[\d.]+(?:e-?\d+)?/g) ?? [];
+  const points = [];
+  let [x, y] = [0, 0];
+  let command = null;
+  for (let i = 0; i < tokens.length; ) {
+    const token = tokens[i];
+    if (/^[MHVLZz]$/.test(token)) {
+      command = token;
+      i += 1;
+      if (/^[Zz]$/.test(command)) {
+        break;
+      }
+      continue;
+    }
+    if (command === "M" || command === "L") {
+      [x, y] = [Number(tokens[i]), Number(tokens[i + 1])];
+      i += 2;
+    } else if (command === "H") {
+      x = Number(token);
+      i += 1;
+    } else if (command === "V") {
+      y = Number(token);
+      i += 1;
+    } else {
+      throw new Error(`${name}: only M, H, V and L polygons can be rotated, found ${d}`);
+    }
+    points.push([x, y]);
+  }
+  return points;
+}
+
+// `d` turned by `rotate(angle cx cy)`, as a polygon of its turned points
+// to three decimals.
+function rotated(name, d, [angle, cx, cy]) {
+  const a = (angle * Math.PI) / 180;
+  const [cos, sin] = [Math.cos(a), Math.sin(a)];
+  const round = (v) => String(Math.round(v * 1000) / 1000);
+  const turned = polygon(name, d).map(([x, y]) => {
+    const [dx, dy] = [x - cx, y - cy];
+    return `${round(cx + dx * cos - dy * sin)} ${round(cy + dx * sin + dy * cos)}`;
+  });
+  return `M${turned.join(" ")}z`;
 }
 
 // The `d` of every `<path>` in `svg`, refusing anything else drawn.
@@ -99,6 +149,11 @@ function paths(name, svg) {
     if (circle) {
       const [cx, cy, r] = circle.slice(1).map(Number);
       out.push(`M${cx - r} ${cy}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`);
+      continue;
+    }
+    const turn = element.match(/^<path d="([^"]+)" transform="rotate\(([-\d.]+) ([-\d.]+) ([-\d.]+)\)"\s*\/>$/);
+    if (turn) {
+      out.push(rotated(name, turn[1], turn.slice(2).map(Number)));
       continue;
     }
     const path = element.match(/^<path d="([^"]+)"(?: transform="translate\(([-\d.]+)[ ,]+([-\d.]+)\)")?\s*\/>$/);

@@ -148,3 +148,32 @@ fn test_a_desktop_gets_swarm_as_a_pane_view() {
     );
     assert_eq!(app.hosted_canvas(), None, "no canvas");
 }
+
+#[test]
+fn swarm_whitespace_is_not_a_chat_link() {
+    use super::copy_buttons::click;
+    let (tx, _rx) = tokio::sync::mpsc::channel(64);
+    let mut app = swarm_app().with_event_sender(tx);
+    let screen = render_rows_sized(&mut app, 140, 40);
+    let (_, left, _) = chat_panel(&screen);
+    let rows = chat_rows(&screen);
+    let (y, line) = row(&rows, "R1 ");
+    let code = line.find("R1 ").unwrap();
+    let x = line[..code].chars().count();
+    assert!(line[..code].ends_with("  "));
+    let cell = |x, y| {
+        (
+            u16::try_from(left + 1 + x).unwrap(),
+            u16::try_from(y).unwrap(),
+        )
+    };
+    click(&mut app, cell(x, row(&rows, "ARCHIVED").0 + 2));
+    assert_eq!(app.chat_tab(), ChatTab::Swarm, "empty list background");
+    click(&mut app, cell(x - 2, y));
+    assert_eq!(app.chat_tab(), ChatTab::Swarm, "padding beside the code");
+    click(&mut app, cell(x, y));
+    assert_eq!(
+        app.member_chat().map(|member| member.id.as_str()),
+        Some("r1")
+    );
+}

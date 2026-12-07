@@ -7,6 +7,9 @@ license.workspace = true
 authors.workspace = true
 description = "Lago deployment and management for z-billing"
 
+[lib]
+doctest = false
+
 [dependencies]
 tokio = { workspace = true, features = ["process"] }
 thiserror = { workspace = true }

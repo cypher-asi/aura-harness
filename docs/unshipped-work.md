@@ -118,6 +118,12 @@ ignored files are never checkpointed and a planted fake key is flagged;
 `refs/aura/wip/...` refs are removed; (7) an archived member's worktree
 can be restored with `recover_work` within the 7-day window.
 
+## Archiving members on old cloud machines
+
+After restarting the hub on a build that supports old-node checkpoints, retry `manage_members` with `action: archive`. A previous `checkpoint_failed` is a record of the last attempt, not a veto: archive checks the workspace again. If the machine's installed Aura does not recognize `node checkpoint`, the hub runs a compatible cloud build beside it. There is no per-machine update or node restart. A successful checkpoint clears the failure and lets the archive proceed without `accept_loss`, including when the remote checkpoint holds work not yet shipped.
+
+If the hub cannot supply that build, or the provider reports `VM not found`, the reply explains why Aura could not read the workspace. A merged branch does not prove that the machine held no later edits, so the archive is still refused by default.
+
 ## How it was before
 
 Only `cloud_replace` looked for unsaved work (`CloudHub::unsaved_work`,
@@ -220,6 +226,7 @@ at_risk_minutes = 30         # "work at risk" after this long unsaved
 max_checkpoint_mb = 100      # per-checkpoint size limit
 keep_days = 7                # recovery window (phase 2)
 failures_before_at_risk = 3  # failed pushes before "work at risk"
+keep_machines = "unsaved"    # machines kept for keep_days: unsaved, all, none
 ```
 
 ## Decisions
@@ -243,11 +250,32 @@ failures_before_at_risk = 3  # failed pushes before "work at risk"
   never blocks the sleep.
 - **The book is not persisted.** Each member is checkpointed once per app
   run, which refills it.
-- **Old builds block.** A cloud build without `aura node checkpoint`
-  counts as unconfirmed; its transitions need `accept_loss` until it
-  updates.
+- **Old builds checkpoint with the hub's build beside them.** A machine
+  keeps the aura its snapshot had until its node is updated, which waits
+  for a moment no turn runs there, so a member that works without a
+  break could have no checkpoint for hours (seen live: "unrecognized
+  subcommand 'checkpoint'"). When the installed aura lacks the
+  subcommand, the hub puts its own cloud build at
+  `/var/tmp/aura-checkpoint-<digest>` (once per build, fetched or
+  uploaded as an update's is, under the agent's update lock, checked to
+  start) and runs the checkpoint or restore with it. Nothing restarts and
+  the installed aura is left alone. Only when the hub has no cloud build,
+  or the machine can't take it, is the checkpoint unconfirmed; its
+  transitions then need `accept_loss` until the node updates.
 - **Refs on a remote that refuses them** are not cleaned up locally:
   there is nothing to clean.
+- **Which machines are kept** (`keep_machines`). By default only a
+  machine destroyed without a copy (`/cloud destroy`, `/local force`, a
+  `cloud_replace`) whose member's work no confirmed checkpoint covers:
+  then the loss was accepted or the checkpoint failed, and the disk may
+  be all there is. A confirmed checkpoint already holds the work, and a
+  recall (`/local`, archive) copies it home into a worktree R5.1 keeps,
+  so those machines are destroyed as before. `all` keeps every machine
+  destroyed without a copy; `none` keeps none.
+- **What a kept machine costs.** It is hibernated, so boxd bills its
+  disk only, and boxd deletes it at the end of the window by its own
+  timer (`SetDeleteAfter`), whether or not Aura runs then. Its cost is
+  no longer followed in the member's ledger after the keep row.
 
 ## Acceptance tests
 
@@ -259,17 +287,18 @@ failures_before_at_risk = 3  # failed pushes before "work at risk"
 | 4 Ignored and secret | Snapshot and scan tests | Automated |
 | 5 Visibility | `members_now` on a fixed clock | Automated |
 | 6 Cleanup | `checkpoint/tests/history.rs` (a landed branch's refs deleted, another branch's kept, then a member's); `event_loop/checkpoints/tests` (only landings after the first look, once each) | Automated |
-| 7 Recovery | `checkpoint/tests/history.rs` (checkpoints listed newest first; an older one recovered for another member is what its restore brings back); a kept worktree is recovered by checkpointing it as the target | Automated at the git level; the tool by hand |
-| R8 Audit | `member_log/tests.rs`: checkpoint and failure lines carry the member and commit ids where `member_log source=app` finds them | Automated |
+| 7 Recovery | `checkpoint/tests/history.rs` (checkpoints listed newest first; an older one recovered for another member is what its restore brings back); `coordinator_view/work/tests.rs` (`recover_work` lists a member's checkpoints, refuses an unknown pick, and a picked one becomes another member's newest); `event_loop/checkpoints/tests` (the 7-day window, its boundary, no window and a huge one) | Automated |
+| R6 Tools | `coordinator_view/work/tests.rs` (only a coordinator; `unsaved_work` lists a member until `checkpoint_now` confirms its work on origin); `checkpoint/tests/tool.rs` (`git_checkpoint` saves to the caller's `refs/aura/wip/...` ref, no branch, then answers `unchanged`; no caller, no save) | Automated |
+| R5.1 Kept machines | `aura-engine-cloud` `hub/tests/kept.rs` (renamed, labeled, set to be deleted, hibernated; untouched by the orphan sweep and a new machine; a refused keep destroys; its work saved into another member, woken and hibernated again); `coordinator_view/work/tests.rs` (`recover_work` lists one and picks it); `event_loop/checkpoints/tests` (`keep_machines` decides) | Automated; a real boxd keep by hand |
+| R8 Audit | `member_log/tests.rs`: checkpoint and failure lines, a refused transition, an accepted loss, a restore, the user's second `/archive` and a recovery each carry the member and commit ids where `member_log source=app` finds them | Automated |
 
 ## Phase 2 (R5 to R8)
 
 - **R5.1 Recovery window.** Archiving no longer removes a member's
   worktree. `worktrees::release_archived` (at startup and once a day)
   removes those archived longer than `keep_days`, when clean, as before.
-  **Left over:** kept cloud VM disks. A destroyed machine's disk is not
-  kept; a confirmed checkpoint holds everything it had, and an
-  unconfirmed one needed `accept_loss`.
+  Cloud VM disks are kept too, since the finishing phase (see "Kept
+  machines" below).
 - **R5.2 `recover_work(member, pick?, into?)`** (coordinator and lead):
   lists the member's checkpoints (every ref's second-parent chain,
   fetched into the project folder, which only gains `refs/aura/wip/*`)
@@ -294,3 +323,52 @@ failures_before_at_risk = 3  # failed pushes before "work at risk"
   no Actions for pushes to non-branch refs unless a workflow names them,
   and lists no `refs/aura/*` as branches; another forge may need its CI
   told to ignore `refs/aura/*`.
+
+## Finishing R5 to R8
+
+What the two phases left, checked against the requirements:
+
+- **R8 is complete.** Every line names the member (`member = <hex>`) and
+  the commits: a checkpoint (`sha`, `head`) or its failure (`head`,
+  `ahead`); a transition refused (`transition`, `head`, `ahead`), from
+  the guard and from a `cloud_replace` that `loss_gate` refuses; an
+  accepted loss, from the guard, a replace and the user's second
+  `/archive` (which logs the last tip the book read, kept as
+  `WorkEntry::head`); a restore (`sha`, `head`, `replaced`); and a
+  `recover_work` pick (`why=recover` on the target with the checkpoint
+  it got, and a line naming both members, `from = <hex>`).
+- **One recovery window.** `checkpoints::config::past_window` decides
+  for both the worktrees `release_archived` removes and the refs
+  `sweep_archived` deletes; `keep_days` is capped at 100 years.
+- **The tools are tested** end to end (see the table above), no longer
+  by hand.
+
+## Kept machines
+
+A member's cloud machine that is destroyed without a copy is kept
+instead for its project's recovery window when `keep_machines` says so
+(`checkpoints::machine_end`, read after the checkpoint taken before the
+destroy). `VmFleet::end` with `MachineEnd::Keep`:
+
+1. renames the machine to `<name>-kept-<hex seconds>` (`RenameVm`), so
+   the member's next machine can take its name;
+2. labels it `aura.role=kept`, `aura.kept-until=<unix seconds>`,
+   `aura.kept-from=<old name>` and its install and agent
+   (`UpdateVmLabels`). The orphan sweep and a claim only take
+   `aura.role=agent` machines, so neither touches it;
+3. has boxd delete it at the end of the window (`SetDeleteAfter`);
+4. hibernates it (a failure is logged; boxd still deletes it);
+5. drops it from the fleet and writes a `hibernated` row whose reason
+   says until when it is kept. The app log line names the member, the
+   machine, its old name and the deadline (R8); the console says it.
+
+When step 1, 2 or 3 fails, the machine is destroyed as before: nothing
+is left that nobody deletes.
+
+`recover_work(member)` lists the member's kept machines
+(`CloudHub::kept_machines`, from boxd's list) next to its checkpoints
+and kept worktree. Picking one by name wakes it, runs `aura node
+checkpoint --member <into>` in its workspace, which pushes its work as
+the newest checkpoint of `into`, and hibernates it again
+(`CloudHub::checkpoint_kept`); `into` restores it as any recovery.
+

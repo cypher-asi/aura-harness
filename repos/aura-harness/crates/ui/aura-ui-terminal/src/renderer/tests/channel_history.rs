@@ -35,6 +35,10 @@ fn worker() -> ChannelPostAuthor {
 /// conversation before them, on the HISTORY tab.
 pub(super) fn history_app(posts: Vec<ChannelPostView>) -> crate::App {
     let mut app = channels_app();
+    // On a held clock: a jump's flash lasts as long as the test says,
+    // however long the machine takes between the frame that lit it and
+    // the test's look at it.
+    app.hold_frame_time();
     app.process_command(UiCommand::SetActiveAgent("co".to_string()));
     app.open_channel_by_id("c1");
     let filler: Vec<MessageData> = (0..80)

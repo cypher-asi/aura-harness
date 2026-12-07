@@ -115,3 +115,169 @@ async fn only_named_members_are_checkpointed_before_their_machine_sleeps() {
     assert!(reports[0].1.is_ok(), "{reports:?}");
     assert!(hub.take_sleep_checkpoints().is_empty(), "taken once");
 }
+
+/// A machine whose installed aura predates checkpoints (it answers as
+/// clap does) and whose build beside it, once put there, saves; every
+/// command it runs goes to `seen`.
+fn old_node(seen: Arc<Mutex<Vec<String>>>, workspace: PathBuf) -> crate::fake::ExecHandler {
+    use aura_exec_tools::git_tool::checkpoint::{checkpoint, CheckpointRequest};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let beside = Arc::new(AtomicBool::new(false));
+    Arc::new(move |_, command, _| {
+        seen.lock().push(command.to_string());
+        let answer = |code: i32, out: &str, err: &str| crate::ExecOutput {
+            exit_code: code,
+            stdout: out.as_bytes().to_vec(),
+            stderr: err.as_bytes().to_vec(),
+        };
+        if command.contains("/usr/local/bin/aura node") {
+            return answer(2, "", "error: unrecognized subcommand 'checkpoint'\n");
+        }
+        if command.starts_with("test -x /var/tmp/aura-checkpoint-") {
+            return answer(i32::from(!beside.load(Ordering::SeqCst)), "", "");
+        }
+        if command.contains("mv /tmp/aura.update /var/tmp/aura-checkpoint-") {
+            beside.store(true, Ordering::SeqCst);
+        }
+        if command.contains("/var/tmp/aura-checkpoint-") && command.contains("node checkpoint") {
+            assert!(beside.load(Ordering::SeqCst), "side build not installed");
+            let (_, args) = command.split_once(" node checkpoint --member ").unwrap();
+            let (member, max_mb) = args.split_once(" --max-mb ").unwrap();
+            let request = CheckpointRequest {
+                max_bytes: max_mb.parse::<u64>().unwrap().saturating_mul(1024 * 1024),
+                backoff: Vec::new(),
+                ..CheckpointRequest::new(member)
+            };
+            // FakeProvider's exec handler is synchronous; the node command is async.
+            let result = tokio::task::block_in_place(|| {
+                tokio::runtime::Handle::current().block_on(checkpoint(&workspace, &request))
+            });
+            let report = match result {
+                Ok(saved) => Report::Saved(saved),
+                Err(failed) => Report::Failed(failed),
+            };
+            return answer(0, &report.line(), "");
+        }
+        answer(0, "", "")
+    })
+}
+
+/// A placed agent on a machine whose installed aura predates
+/// checkpoints (it answers as clap does), on a hub with a cloud build
+/// when `with_build`; the commands the machine ran.
+async fn placed_on_an_old_node(
+    with_build: bool,
+) -> (
+    Arc<CloudHub>,
+    FakeProvider,
+    tempfile::TempDir,
+    AgentId,
+    Arc<Mutex<Vec<String>>>,
+) {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let build = dir.path().join("aura-linux");
+    std::fs::write(&build, b"the hub's aura build").expect("write");
+    let store: Arc<dyn Store> =
+        Arc::new(RocksStore::open(dir.path().join("db"), false).expect("open"));
+    let fake = FakeProvider::new();
+    let binary = if with_build {
+        AuraBinary::Upload(build)
+    } else {
+        AuraBinary::Installed
+    };
+    let hub = CloudHub::new(
+        CloudConfig::defaults(),
+        store,
+        dir.path().join("cloud"),
+        Arc::new(fake.clone()),
+        binary,
+    )
+    .expect("hub");
+    let ran = Arc::new(Mutex::new(Vec::new()));
+    fake.on_exec(old_node(Arc::clone(&ran), dir.path().join("workspace")));
+    let agent = AgentId::generate();
+    let project = dir.path().join("project");
+    std::fs::create_dir_all(&project).expect("mkdir");
+    adopt_machine_at(&hub, &fake, (agent, &project, None), "http://127.0.0.1:9").await;
+    ran.lock().clear();
+    (hub, fake, dir, agent, ran)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_old_nodes_checkpoint_runs_with_the_hubs_build_beside_it_put_there_once() {
+    let (hub, fake, dir, agent, ran) = placed_on_an_old_node(true).await;
+    let root = dir.path();
+    let origin = root.join("origin.git");
+    let workspace = root.join("workspace");
+    test_git(root, &["init", "--bare", "-b", "main", "origin.git"]);
+    test_git(root, &["clone", "origin.git", "workspace"]);
+    let shipped = test_commit(&workspace, "work.txt", "shipped");
+    test_git(&workspace, &["push", "-u", "origin", "main"]);
+
+    let recovery = format!("refs/aura/wip/{}/main", agent.to_hex());
+    let mut head = shipped.clone();
+    for (state, content) in ["shipped", "local commit", "dirty edit"]
+        .into_iter()
+        .enumerate()
+    {
+        if state == 1 {
+            head = test_commit(&workspace, "work.txt", content);
+        } else if state == 2 {
+            std::fs::write(workspace.join("work.txt"), content).expect("dirty file");
+        }
+        let saved = hub
+            .checkpoint_work(agent, 100, true, LIMIT)
+            .await
+            .expect("saved");
+        assert_eq!(saved.refname, recovery);
+        assert_eq!(saved.ahead.is_empty(), state == 0);
+        assert_eq!(saved.dirty.is_empty(), state != 2);
+        assert_eq!(test_git(&origin, &["rev-parse", &recovery]), saved.sha);
+        assert_eq!(
+            test_git(&origin, &["rev-parse", &format!("{recovery}^1")]),
+            head
+        );
+        assert_eq!(
+            test_git(&origin, &["show", &format!("{recovery}:work.txt")]),
+            content
+        );
+        assert_eq!(
+            test_git(&origin, &["rev-parse", "refs/heads/main"]),
+            shipped
+        );
+    }
+
+    assert_eq!(fake.calls_matching("Upload(").len(), 1, "put there once");
+    assert_side_commands(&ran.lock());
+}
+
+fn assert_side_commands(ran: &[String]) {
+    let side: Vec<&String> = ran
+        .iter()
+        .filter(|c| c.contains("/var/tmp/aura-checkpoint-") && c.contains("node checkpoint"))
+        .collect();
+    assert_eq!(side.len(), 3, "{ran:?}");
+    assert!(side[0].starts_with("cd \"/workspace\" && "), "{}", side[0]);
+    for untouched in ["/usr/local/bin/aura;", "install -m", "pkill", "systemctl"] {
+        assert!(
+            !ran.iter().any(|c| c.contains(untouched)),
+            "the installed aura and its node are left alone: {ran:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_old_node_on_a_hub_without_a_cloud_build_is_unconfirmed_and_says_why() {
+    let (hub, _fake, _dir, agent, _ran) = placed_on_an_old_node(false).await;
+    let failed = hub
+        .checkpoint_work(agent, 100, true, LIMIT)
+        .await
+        .expect_err("unconfirmed");
+    assert_eq!(failed.kind, FailKind::Other);
+    assert!(
+        failed.message.contains("older than checkpoints")
+            && failed.message.contains("no cloud build"),
+        "{}",
+        failed.message
+    );
+}

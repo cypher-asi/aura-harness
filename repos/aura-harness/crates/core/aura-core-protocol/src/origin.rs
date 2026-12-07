@@ -98,6 +98,7 @@ mod tests {
         let new = InboundMessage::TurnInput(TurnInput {
             content: "x".into(),
             origin: Some(MessageOrigin::Harness),
+            stop_commands: false,
         });
         let json = serde_json::to_string(&new).unwrap();
         assert!(json.contains(r#""origin":{"from":"harness"}"#), "{json}");

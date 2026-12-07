@@ -10,7 +10,12 @@ use winit::event::MouseButton;
 fn clicking_each_dock_icon_in_the_window_brings_its_app_to_the_front() {
     let mut stage = stage();
     stage.seed(false);
-    for target in [ShellApp::Settings, ShellApp::Profile, ShellApp::Home] {
+    for target in [
+        ShellApp::Settings,
+        ShellApp::Dev,
+        ShellApp::Profile,
+        ShellApp::Home,
+    ] {
         stage.draw();
         let cell = stage.shell.tabs.front().tui.dock_chrome()[target.index()].area;
         let at = cell_point(&stage, cell.x + cell.width / 2, cell.y);

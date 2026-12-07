@@ -106,14 +106,16 @@ pub(crate) fn decide(
 }
 
 /// Write a blocked transition or an accepted loss to the app log (R8).
-fn log(member: AgentId, transition: Transition, passed: &Result<Passed, Blocked>) {
+pub(crate) fn log(member: AgentId, transition: Transition, passed: &Result<Passed, Blocked>) {
     let member = member.to_hex();
     let transition = transition.as_str();
     match passed {
-        Err(blocked) => tracing::warn!(
-            %member, transition, head = blocked.failed.head.as_deref().unwrap_or("-"),
-            ahead = ?blocked.failed.ahead, dirty = blocked.failed.dirty.len(),
-            "A transition was refused: the member's work couldn't be saved"
+        Err(blocked) => log_refused(
+            &member,
+            transition,
+            blocked.failed.head.as_deref(),
+            &blocked.failed.ahead,
+            blocked.failed.dirty.len(),
         ),
         Ok(Passed::LossAccepted(failed)) => tracing::warn!(
             %member, transition, head = failed.head.as_deref().unwrap_or("-"),
@@ -122,4 +124,23 @@ fn log(member: AgentId, transition: Transition, passed: &Result<Passed, Blocked>
         ),
         Ok(_) => {}
     }
+}
+
+/// Write a transition refused for unsaved work to the app log (R8): the
+/// member (hex), the transition, its branch's tip and unpushed commits.
+pub(crate) fn log_refused(
+    member: &str,
+    transition: &str,
+    head: Option<&str>,
+    ahead: &[String],
+    dirty: usize,
+) {
+    tracing::warn!(
+        member,
+        transition,
+        head = head.unwrap_or("-"),
+        ?ahead,
+        dirty,
+        "A transition was refused: the member's work couldn't be saved"
+    );
 }

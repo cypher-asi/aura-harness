@@ -20,7 +20,13 @@ Status: **built.**
   `AURA_RELEASE_FEED=0` turns it off.
 - The Postgres backup is `aura-store-shadow`'s `release_feed` store
   (D6): each record, keyed by its merge commit, as table 42.
-- Not built yet: the Dev app's Features page.
+- The Dev app's Features page is built: `aura-ui-terminal`'s `app/dev`
+  holds the pages read (`ReleaseFeedState`: newest first, one record
+  per merge commit, live changes in their place) and asks for the next
+  page near the end; `renderer/shell/features.rs` draws it with the
+  `ReleaseFeed` zui component (`aura-ui-widgets`
+  `components/release_feed/`), in the terminal and the desktop app
+  (`docs/design-system.md`).
 
 ## 1. How a landing becomes a record
 

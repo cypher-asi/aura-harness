@@ -435,6 +435,30 @@ Runpod.
 `runpod_terminate_pod` also needs the pod id repeated in
 `confirm_pod_id`. Stopping a pod is never limited: it ends GPU billing.
 
+## Render.com and Vercel hosting
+
+In **Integrations**, choose **Render Hosting** (`render-hosting`, not the `render-network` GPU service) or **Vercel** (`vercel`). Create a Render API key in account settings, or a Vercel token scoped to the intended team. For Vercel, set **Team ID** (`team_id`) before connecting; this scope applies to every request and cannot be overridden by tool arguments. **Connect** tests the credential before sealing it in the provider's own slot. Alternatively set `RENDER_API_KEY` or `VERCEL_TOKEN` on the hub; a stored credential takes precedence. **Test** lists one page of targets: success confirms read access, not permission to deploy. Both integrations run on the hub, including calls from cloud agents; neither sends credentials to workers.
+
+Start with the narrowest provider account or team role that can read the intended targets and history. Grant deployment rights only if needed. Restrict **Access** before connecting: the default is all agents, and granting a provider grants all its tools, not just discovery or a particular environment. The registry rechecks caller access before dispatch. Reads and writes have different kernel mode and approval policies (see [Agent tools](#agent-tools)); the registry itself takes no mode or approval parameter, including for calls forwarded from cloud agents. Do not treat a target-name check or a `Write` label as deployment approval.
+
+### Discover, inspect, then deploy
+
+Use the IDs and exact names from discovery, not dashboard URLs. The examples show all required arguments. Only the four list tools also accept an optional nonempty string `cursor`. No extra fields are accepted.
+
+| Tool | Example JSON arguments |
+|---|---|
+| `render_hosting_list_targets` | `{}` |
+| `render_hosting_list_deployments` | `{"target_id":"srv-app"}` |
+| `render_hosting_deploy` | `{"target_id":"srv-app","target_name":"app","environment":"evm-stage","revision":"0123456789abcdef0123456789abcdef01234567"}` |
+| `vercel_list_targets` | `{}` |
+| `vercel_list_deployments` | `{"target_id":"prj_app"}` |
+| `vercel_deploy` | `{"target_id":"prj_app","target_name":"app","environment":"preview","deployment_id":"dpl_source"}` |
+
+Lists return up to 20 `targets` or `deployments`. Pass `next_cursor` unchanged as `cursor` on the same list until it is null (on Render, the final request can return an empty page). Targets include `target_id` and `target_name`; Render also returns `environment`. History and deploy results include `deployment_id`, `status` and `revision` (null if unavailable). A deploy result is not a promise that the build succeeded. If a deploy times out or its outcome is uncertain, **inspect deployment history before retrying**: the provider may already have accepted it.
+
+- **Render:** `environment` must match the service's actual environment ID, not a name like `staging`. A service without an environment ID cannot deploy through this tool. Aura rechecks the service ID, name and environment before requesting the exact 40-hex-digit Git commit. Only Git-backed static sites and supported web services, private services and background workers can be pinned; no cron jobs, image-based services, branch names or implicit latest revision.
+- **Vercel:** choose a source `deployment_id` from the project's history, not a Git SHA. Aura verifies the project ID, name and team, then checks that the source belongs to that project. Choose `preview` or `production` explicitly, regardless of the source environment. This creates a new deployment; there is no upload, first deployment, custom environment or unscoped personal-account mode.
+
 ## Render Network
 
 Render Network ([rendernetwork.com](https://rendernetwork.com)) renders

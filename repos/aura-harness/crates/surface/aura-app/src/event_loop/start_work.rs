@@ -173,6 +173,9 @@ async fn turn_task(
     let agent_id = session.agent_id();
     info!(%agent_id, text = %prompt.text, "Processing user message");
     state.hub.factory_flows.note_prompt(agent_id, &prompt.text);
+    for problem in subagents::lock(&state.hub.definitions).reload() {
+        warn!(%problem, "Skipping agent definition");
+    }
     if let Some(why) = unstartable(state, ui, agent_id).await {
         return Err(why);
     }
@@ -185,9 +188,8 @@ async fn turn_task(
         prompt: (!shown).then(|| ShownPrompt::new(prompt.text.clone(), prompt.origin.clone())),
     })
     .await;
-    let (agent_loop, tools, recorder, lead) = prepare_turn(state, session).await;
-    let gate = gate_turn(state, &agent_loop, lead).map(Box::new);
-    let routing = Box::new(routing(state, &agent_loop));
+    let models = state.dispatch_models(agent_id);
+    let (agent_loop, tools, recorder, lead) = prepare_turn(state, session, &models).await;
     if let Some(rec) = &recorder {
         rec.begin_turn(&prompt.text);
     }
@@ -207,8 +209,8 @@ async fn turn_task(
         steering: turn_steering,
         limits: state.hub.long_run,
         recorder,
-        gate,
-        routing,
+        gate: gate_turn(state, &models, lead).map(Box::new),
+        routing: Box::new(routing(&models)),
         uploads: super::uploads::store(&state.hub),
     };
     Ok(Launch {
@@ -295,10 +297,12 @@ fn compact_task(
 ) -> Launch {
     let agent_id = session.agent_id();
     state.sync_turn_base();
-    let (config, _) = state.hub.turn(
+    let (mut config, _) = state.hub.turn(
         session.definition.as_deref(),
         &session.kernel.agent_workspace(),
     );
+    let models = state.dispatch_models(agent_id);
+    models.limits().configure(&mut config, &models.turn_model());
     let row = Some(handlers::turn_summary(
         agent_id,
         "Summarizing older history",
@@ -340,20 +344,25 @@ async fn build_work(
 async fn prepare_turn(
     state: &mut LoopState<'_>,
     session: &mut AgentSession,
+    models: &crate::model_selection::ModelSelection,
 ) -> (
     AgentLoop,
     Vec<ToolDefinition>,
     Option<Arc<RunRecorder>>,
     Option<subagents::LeadProfile>,
 ) {
-    for problem in subagents::lock(&state.hub.definitions).reload() {
-        warn!(%problem, "Skipping agent definition");
-    }
     state.hub.send_definitions().await;
     state.sync_turn_base();
     let workspace = session.kernel.agent_workspace();
     let agent_id = session.agent_id();
     let (mut config, tools, lead) = state.hub.user_turn(session);
+    models.limits().configure(&mut config, &models.turn_model());
+    if !models.is_gate() {
+        config.system_prompt.push_str("\n\n");
+        config
+            .system_prompt
+            .push_str(&state.dispatch_context(agent_id, &config.model));
+    }
     state.hub.send_instructions(agent_id, &workspace).await;
     state
         .hub
@@ -393,18 +402,15 @@ async fn prepare_turn(
 /// it, and leads as `lead` says when the prompt calls for a lead.
 fn gate_turn(
     state: &LoopState<'_>,
-    agent_loop: &AgentLoop,
+    models: &crate::model_selection::ModelSelection,
     lead: Option<subagents::LeadProfile>,
 ) -> Option<GateTurn> {
-    state
-        .models
-        .route()
-        .filter(|preview| preview.id == agent_loop.config().model)?;
+    models.route()?;
     Some(GateTurn {
-        candidates: state.models.gate_candidates(),
-        limits: state.models.limits(),
+        candidates: models.gate_candidates(),
+        limits: models.limits(),
         live: Arc::clone(&state.hub.gate),
-        models: state.models.ui_command(),
+        models: models.ui_command(),
         lead,
         hub: Arc::clone(&state.hub),
     })
@@ -414,11 +420,10 @@ fn gate_turn(
 /// is Gate's default when Gate is selected and the agent doesn't name its
 /// own model (Gate's pick, or the local default when nothing else can
 /// run), else pinned.
-fn routing(state: &LoopState<'_>, agent_loop: &AgentLoop) -> Routing {
-    let gated = state.models.is_gate() && agent_loop.config().model == state.models.turn_model();
+fn routing(models: &crate::model_selection::ModelSelection) -> Routing {
     Routing {
-        classifier: state.models.classifier_model(),
-        reason: if gated {
+        classifier: models.classifier_model(),
+        reason: if models.is_gate() {
             RouteReason::Default
         } else {
             RouteReason::Pinned
@@ -429,12 +434,13 @@ fn routing(state: &LoopState<'_>, agent_loop: &AgentLoop) -> Routing {
 /// Re-probe Ollama when the selected model is local. Returns `true` after
 /// telling `ui` why it can't run and ending its turn.
 pub(super) async fn local_model_unavailable(state: &mut LoopState<'_>, ui: &AgentUi) -> bool {
-    if local_model_name(&state.models.turn_model()).is_none() {
+    let choice = state.model_choice(ui.agent_id());
+    if local_model_name(&state.models.for_choice(choice.as_deref()).turn_model()).is_none() {
         return false;
     }
     state.models.refresh_local().await;
     let _ = state.commands.send(state.models.ui_command()).await;
-    let Some(hint) = state.models.local_hint() else {
+    let Some(hint) = state.models.for_choice(choice.as_deref()).local_hint() else {
         return false;
     };
     info!("Skipping local turn; model server is not ready");

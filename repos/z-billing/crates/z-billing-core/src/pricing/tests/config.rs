@@ -34,167 +34,70 @@ fn maker_for_model_attributes_models_to_their_company_not_their_host() {
     assert_eq!(maker_for_model("totally-unknown-model"), None);
 }
 
-#[allow(
-    clippy::too_many_lines,
-    reason = "one assert per model ID the default table must hold"
-)]
+/// Model IDs the default table must price.
+const DEFAULT_MODEL_IDS: &[(&str, &str)] = &[
+    ("anthropic", "claude-sonnet-4-6"),
+    ("anthropic", "claude-sonnet-5"),
+    ("anthropic", "aura-claude-sonnet-5"),
+    ("anthropic", "claude-fable-5"),
+    ("anthropic", "aura-claude-fable-5"),
+    ("anthropic", "claude-opus-5-5"),
+    ("anthropic", "aura-claude-opus-5-5"),
+    ("anthropic", "claude-opus-5"),
+    ("anthropic", "claude-opus-4-6"),
+    ("anthropic", "claude-opus-4-7"),
+    ("anthropic", "claude-opus-4-8"),
+    ("anthropic", "aura-claude-opus-4-6"),
+    ("anthropic", "aura-claude-opus-4-7"),
+    ("anthropic", "aura-claude-opus-4-8"),
+    ("anthropic", "aura-claude-opus-5"),
+    ("openai", "aura-gpt-6-astra"),
+    ("openai", "aura-gpt-6-sol"),
+    ("openai", "aura-gpt-6-luna"),
+    ("openai", "aura-gpt-5-4"),
+    ("openai", "aura-gpt-5-5"),
+    ("xai", "aura-grok-4-7"),
+    ("xai", "grok-4.7"),
+    ("xai", "aura-grok-4-6"),
+    ("xai", "grok-4.6"),
+    ("xai", "aura-grok-4-5"),
+    ("xai", "grok-4.5"),
+    ("xai", "aura-grok-4-3"),
+    ("xai", "grok-4.3"),
+    ("xai", "aura-grok-build-0-1"),
+    ("xai", "xai/grok-build-0.1"),
+    ("deepseek", "aura-deepseek-v4-pro"),
+    ("deepseek", "deepseek-v4-flash"),
+    ("moonshot", "aura-kimi-k3"),
+    ("fireworks", "aura-kimi-k2-6"),
+    ("fireworks", "aura-kimi-k2-7-code"),
+    ("fireworks", "aura-oss-120b"),
+    ("fireworks", "accounts/fireworks/models/kimi-k2p6"),
+    ("fireworks", "accounts/fireworks/models/kimi-k2p5-turbo"),
+    ("fireworks", "accounts/fireworks/routers/kimi-k2p6-turbo"),
+    ("fireworks", "accounts/fireworks/models/kimi-k2-thinking"),
+    ("anthropic", "claude-3-5-sonnet"),
+    ("anthropic", "claude-fable-5-1"),
+    ("anthropic", "aura-claude-fable-5-1"),
+    ("anthropic", "claude-mythos-5-1"),
+    ("anthropic", "aura-claude-mythos-5-1"),
+    ("fireworks", "aura-minimax-m3"),
+    ("fireworks", "aura-minimax-m2-7"),
+    ("fireworks", "aura-glm-5-2"),
+    ("fireworks", "aura-glm-5-1"),
+    ("fireworks", "aura-qwen3-7-plus"),
+];
+
 #[test]
 fn default_pricing_config() {
     let config = PricingConfig::default();
     assert_eq!(config.z_credit_rate_usd, 0.01);
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "claude-sonnet-4-6")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "claude-sonnet-5")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "aura-claude-sonnet-5")));
-    for model in [
-        "claude-fable-5-1",
-        "aura-claude-fable-5-1",
-        "claude-mythos-5-1",
-        "aura-claude-mythos-5-1",
-    ] {
+    for (provider, model) in DEFAULT_MODEL_IDS {
         assert!(
             config
                 .llm_pricing
-                .contains_key(&ModelKey::new("anthropic", model)),
-            "missing fallback pricing for {model}"
+                .contains_key(&ModelKey::new(*provider, *model)),
+            "missing pricing for {provider}/{model}"
         );
     }
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "claude-fable-5")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "aura-claude-fable-5")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "claude-opus-5-5")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "aura-claude-opus-5-5")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "claude-opus-5")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "claude-opus-4-6")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "claude-opus-4-7")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "claude-opus-4-8")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "aura-claude-opus-4-6")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "aura-claude-opus-4-7")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "aura-claude-opus-4-8")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "aura-claude-opus-5")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("openai", "aura-gpt-6-astra")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("openai", "aura-gpt-6-sol")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("openai", "aura-gpt-6-luna")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("openai", "aura-gpt-5-4")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("openai", "aura-gpt-5-5")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("xai", "aura-grok-4-7")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("xai", "grok-4.7")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("xai", "aura-grok-4-6")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("xai", "grok-4.6")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("xai", "aura-grok-4-5")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("xai", "grok-4.5")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("xai", "aura-grok-4-3")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("xai", "grok-4.3")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("xai", "aura-grok-build-0-1")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("xai", "xai/grok-build-0.1")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("deepseek", "aura-deepseek-v4-pro")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("deepseek", "deepseek-v4-flash")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("moonshot", "aura-kimi-k3")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("fireworks", "aura-kimi-k2-6")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("fireworks", "aura-kimi-k2-7-code")));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("fireworks", "aura-oss-120b")));
-    for model in [
-        "aura-kimi-k2-7-code",
-        "aura-minimax-m3",
-        "aura-minimax-m2-7",
-        "aura-glm-5-2",
-        "aura-glm-5-1",
-        "aura-qwen3-7-plus",
-    ] {
-        assert!(
-            config
-                .llm_pricing
-                .contains_key(&ModelKey::new("fireworks", model)),
-            "missing pricing for {model}"
-        );
-    }
-    assert!(config.llm_pricing.contains_key(&ModelKey::new(
-        "fireworks",
-        "accounts/fireworks/models/kimi-k2p6"
-    )));
-    assert!(config.llm_pricing.contains_key(&ModelKey::new(
-        "fireworks",
-        "accounts/fireworks/models/kimi-k2p5-turbo"
-    )));
-    assert!(config.llm_pricing.contains_key(&ModelKey::new(
-        "fireworks",
-        "accounts/fireworks/routers/kimi-k2p6-turbo"
-    )));
-    assert!(config.llm_pricing.contains_key(&ModelKey::new(
-        "fireworks",
-        "accounts/fireworks/models/kimi-k2-thinking"
-    )));
-    assert!(config
-        .llm_pricing
-        .contains_key(&ModelKey::new("anthropic", "claude-3-5-sonnet")));
 }

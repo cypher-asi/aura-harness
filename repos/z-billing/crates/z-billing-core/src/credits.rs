@@ -279,6 +279,57 @@ impl TransactionType {
     pub const fn is_debit(&self) -> bool {
         matches!(self, Self::Usage)
     }
+
+    /// Whether a credit of this type was paid for (it counts towards
+    /// `lifetime_purchased_cents`); every other credit was granted.
+    #[must_use]
+    pub const fn is_paid(&self) -> bool {
+        matches!(self, Self::Purchase | Self::AutoRefill)
+    }
+
+    /// The stored name: the same `snake_case` string serde writes.
+    #[must_use]
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Purchase => "purchase",
+            Self::Usage => "usage",
+            Self::SubscriptionGrant => "subscription_grant",
+            Self::Refund => "refund",
+            Self::Bonus => "bonus",
+            Self::AutoRefill => "auto_refill",
+            Self::SignupGrant => "signup_grant",
+            Self::DailyGrant => "daily_grant",
+            Self::ReferralBonus => "referral_bonus",
+            Self::MonthlyAllowance => "monthly_allowance",
+        }
+    }
+
+    /// Every transaction type, for parsing and tests.
+    pub const ALL: [Self; 10] = [
+        Self::Purchase,
+        Self::Usage,
+        Self::SubscriptionGrant,
+        Self::Refund,
+        Self::Bonus,
+        Self::AutoRefill,
+        Self::SignupGrant,
+        Self::DailyGrant,
+        Self::ReferralBonus,
+        Self::MonthlyAllowance,
+    ];
+}
+
+impl std::str::FromStr for TransactionType {
+    type Err = crate::BillingError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::ALL
+            .into_iter()
+            .find(|kind| kind.as_str() == s)
+            .ok_or_else(|| {
+                crate::BillingError::Serialization(format!("unknown transaction type: {s}"))
+            })
+    }
 }
 
 #[cfg(test)]
@@ -328,6 +379,28 @@ mod tests {
         assert!(!TransactionType::SignupGrant.is_debit());
         assert!(!TransactionType::DailyGrant.is_debit());
         assert!(!TransactionType::ReferralBonus.is_debit());
+    }
+
+    #[test]
+    fn transaction_type_names_match_serde_and_parse_back() {
+        for kind in TransactionType::ALL {
+            let json = serde_json::to_string(&kind).unwrap();
+            assert_eq!(json, format!("\"{}\"", kind.as_str()));
+            assert_eq!(kind.as_str().parse::<TransactionType>().unwrap(), kind);
+        }
+        assert!("nonsense".parse::<TransactionType>().is_err());
+    }
+
+    #[test]
+    fn only_purchases_and_refills_are_paid() {
+        let paid: Vec<_> = TransactionType::ALL
+            .into_iter()
+            .filter(TransactionType::is_paid)
+            .collect();
+        assert_eq!(
+            paid,
+            [TransactionType::Purchase, TransactionType::AutoRefill]
+        );
     }
 
     #[test]

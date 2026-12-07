@@ -8,11 +8,12 @@ use std::time::Duration;
 use axum::routing::{delete, get, post};
 use axum::Router;
 use tower::limit::ConcurrencyLimitLayer;
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
+use crate::config::CorsOrigins;
 use crate::handlers::{
     accounts, checkout_pages, credits, health, subscriptions, usage, webhooks, ws,
 };
@@ -56,12 +57,11 @@ const API_MAX_CONCURRENT_REQUESTS: usize = 50;
 /// - `POST /webhooks/lago` - Lago webhooks
 pub fn create_router(state: AppState) -> Router {
     // Extract config values before moving state
-    let cors_origins = state.config.cors_origins.clone();
     let max_body_bytes = state.config.max_body_bytes;
     let request_timeout_seconds = state.config.request_timeout_seconds;
 
     // Build CORS layer
-    let cors = build_cors_layer(&cors_origins);
+    let cors = build_cors_layer(&state.config.cors_origins);
 
     let state = Arc::new(state);
 
@@ -131,8 +131,9 @@ pub fn create_router(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// Build the CORS layer from configured origins.
-fn build_cors_layer(origins: &[String]) -> CorsLayer {
+/// Build the CORS layer from configured origins. A missing setting
+/// mirrors any origin, as before `CORS_ORIGINS` was validated.
+fn build_cors_layer(origins: &CorsOrigins) -> CorsLayer {
     use axum::http::header;
 
     let allowed_headers = vec![
@@ -154,19 +155,13 @@ fn build_cors_layer(origins: &[String]) -> CorsLayer {
         axum::http::Method::OPTIONS,
     ];
 
-    if origins.iter().any(|o| o == "*") {
-        CorsLayer::new()
-            .allow_origin(tower_http::cors::AllowOrigin::mirror_request())
-            .allow_methods(allowed_methods)
-            .allow_headers(allowed_headers)
-            .allow_credentials(true)
-    } else {
-        let origins: Vec<_> = origins.iter().filter_map(|o| o.parse().ok()).collect();
-
-        CorsLayer::new()
-            .allow_origin(origins)
-            .allow_methods(allowed_methods)
-            .allow_headers(allowed_headers)
-            .allow_credentials(true)
-    }
+    let allow_origin = match origins {
+        CorsOrigins::Unset | CorsOrigins::Any => AllowOrigin::mirror_request(),
+        CorsOrigins::List { allowed, .. } => AllowOrigin::list(allowed.clone()),
+    };
+    CorsLayer::new()
+        .allow_origin(allow_origin)
+        .allow_methods(allowed_methods)
+        .allow_headers(allowed_headers)
+        .allow_credentials(true)
 }

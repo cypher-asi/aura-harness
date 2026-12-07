@@ -58,6 +58,23 @@ impl CloudHub {
     ///
     /// When the machine can't be woken or the call fails.
     pub async fn exec(&self, agent: AgentId, command: &str) -> CloudResult<crate::ExecOutput> {
+        self.exec_with_input(agent, command, None, Duration::from_secs(600))
+            .await
+    }
+
+    /// [`Self::exec`], with `stdin` and bounded by `timeout`.
+    ///
+    /// # Errors
+    ///
+    /// When the machine can't be woken, the call fails or it runs past
+    /// `timeout`.
+    pub async fn exec_with_input(
+        &self,
+        agent: AgentId,
+        command: &str,
+        stdin: Option<Vec<u8>>,
+        timeout: Duration,
+    ) -> CloudResult<crate::ExecOutput> {
         let hex = agent.to_hex();
         let view = self.fleet.ensure_awake(&hex).await?;
         let _guard = self.fleet.begin_work(&hex);
@@ -66,8 +83,8 @@ impl CloudHub {
             .exec(
                 &view.machine.name,
                 &format!("cd \"$AURA_WORKSPACE\" && {command}"),
-                None,
-                Duration::from_secs(600),
+                stdin,
+                timeout,
             )
             .await
     }

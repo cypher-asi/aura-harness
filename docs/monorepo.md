@@ -815,8 +815,9 @@ have. The README names a `.env.example` and a `docs/api.md` that
 z-billing never had.
 
 **The queue** checks a change there with `cargo fmt --check` and its own
-build or test with `--all-features` (`.aura/queue-check.sh`); no other
-project builds with it. Its changelog is `repos/z-billing/changelog.d/`
+build or test (`.aura/queue-check.sh`), plain since the review (no
+features are left), and gives its test check the throwaway Postgres for
+the store's live tests; no other project builds with it. Its changelog is `repos/z-billing/changelog.d/`
 (`aura changelog --project z-billing`), CODEOWNERS names
 `/repos/z-billing/`, and `.github/ci-workflows/z-billing.yml` is its
 CI (10.10).
@@ -830,6 +831,49 @@ CI (10.10).
   repo's 50-line function limit (`clippy.toml`), the `test-auth` login
   bypass, the missing `.env.example` and `docs/api.md`, and tests of
   `PgStore` against a live Postgres.
+
+**The review** (RUS612, 2026-12-06) settled what the import left open:
+
+- **The `test-auth` bypass is deleted**, not hidden behind a feature: the
+  tests sign real HS256 tokens with a test `AUTH_COOKIE_SECRET`, so no
+  build can reach a bypass.
+- **The RocksDB backend is removed.** Production runs on Postgres; the
+  tests use an in-memory `MemoryStore`. Plain `cargo test` builds and runs
+  every test, and nothing needs clang.
+- **The credit paths are race-free.** The `Store` trait is async, and each
+  balance change is one Postgres transaction under the account's row lock
+  (grants through guards). Webhooks are claimed before they're handled.
+  `docs/api.md`, "Changes in this review", lists the behaviour changes.
+- **`clippy.toml` sets the 50-line limit**, with `unwrap_used`,
+  `expect_used` and `too_many_lines` on for the workspace and no
+  `too_many_lines` allow left. Each crate's integration tests are one
+  `tests/it/` binary.
+- **`PgStore` is tested against a real Postgres**:
+  `crates/z-billing-store/tests/it` runs on `Z_BILLING_TEST_DATABASE_URL`,
+  else `AURA_DB_TEST_URL` (the queue's throwaway Postgres), and skips
+  without one. The queue (`.aura/queue-check.sh`) and CI
+  (`.github/ci-workflows/z-billing.yml`, a `postgres:17` service) give it
+  a Postgres, and neither passes `--all-features` any more.
+- `.env.example` and `docs/api.md` now exist.
+
+The three items the review left open were closed by RUS621 (2026-12-06;
+`repos/z-billing/docs/api.md`, "Changes after the review"):
+
+- **Auto-refill charges once per refill across instances.** The refill
+  is claimed under the account's row lock before the card is charged
+  (migration `0006_auto_refill_claims.sql`), and the charge carries a
+  Stripe `Idempotency-Key` per refill. An unknown outcome keeps its key
+  for the retry, and a paid refill is credited once.
+- **`CORS_ORIGINS` is validated.** Unset, it still allows any origin but
+  warns at startup; the user sets the real list when Render moves here.
+- **Settings edits are row-locked.** Handlers change an account through
+  `Store::edit_account`, which applies the edit to the locked row and
+  writes only the profile fields, never the balance, so a webhook and a
+  user change at once keep each other.
+
+Still open: Render builds from `cypher-asi/z-billing`; if its build
+passes `--features rocksdb-backend`, that flag has to go when it moves
+here.
 
 ### 10.8 Decided (COO2, for the user)
 
@@ -939,16 +983,20 @@ as a whole can't be ignored):
 
 | Workflow | Runs from | Runs when these change |
 |---|---|---|
-| `ci.yml` | `repos/aura-harness` | the harness, `repos/aura-db` (used by path), `rust-toolchain.toml` |
+| `ci.yml` | `repos/aura-harness`; its MSRV job runs `cargo +1.88.0` | the harness, `repos/aura-db` and `repos/zui` (used by path), `rust-toolchain.toml` |
 | `invariants.yml` | the harness; the file-size job from the top, as it covers every project | `repos/**` |
 | `security.yml` | the harness's manifest, lockfile and `deny.toml` | those files and aura-db's manifests; plus weekly |
 | `publish-ghcr.yml` | context the repo's top, `repos/aura-harness/Dockerfile.render` | the harness, aura-db, the toolchain on `main`; every `v*` tag |
 | `eval-live.yml` | the harness, `AURA_GATEWAY_JWT` from the `AURA_ROUTER_JWT` secret | run by hand only |
 | `gateway.yml` (new) | `repos/aura-gateway`; fmt, clippy with `-D warnings`, and tests | the gateway, the toolchain |
 | `aura-db.yml` (new) | `repos/aura-db`, `SQLX_OFFLINE=true`; live tests skip without `AURA_DB_TEST_URL` | aura-db, the toolchain |
-| `z-billing.yml` (new) | `repos/z-billing`; fmt, clippy with `-D warnings` and tests, all with `--all-features`; installs clang for RocksDB | z-billing, the toolchain |
+| `z-billing.yml` (new) | `repos/z-billing`; fmt, clippy with `-D warnings` and tests, with a `postgres:17` service for the store's live tests | z-billing, the toolchain |
+| `zui.yml` (new) | `repos/zui`; fmt, clippy with `-D warnings`, and tests | zui, the toolchain |
 
-Each workflow also runs when its own file changes. The image builds
+Each workflow also runs when its own file changes, and each installs
+the compiler the top's `rust-toolchain.toml` pins (`rustup toolchain
+install`, run from the top), the one the merge queue builds and lints
+with, so a new Rust release changes nothing until the pin is bumped. The image builds
 from the repo's top, not `repos/aura-harness` as D18 first said:
 `Dockerfile.render` needs the top's `rust-toolchain.toml` and
 `repos/aura-db`, which the harness uses by path. Its builder copies

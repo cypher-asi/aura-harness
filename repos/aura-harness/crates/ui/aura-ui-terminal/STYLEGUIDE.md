@@ -1338,6 +1338,11 @@ under a fold arrow, then the timeline, newest first.
   column's first cell; prose, list markers and a code box's
   left border sit on the column's first cell, and the code's text two
   cells in; a group of steps' arrow sits two cells in.
+  A channel's chat (the open channel's coordinator on screen) is not
+  capped or centered: its column is the body's full width less 3
+  columns a side, three times the to-do drawer's `ROW_INSET` (1 a side
+  below 40 columns), then the avatars' gutter as above. The desktop
+  paints its chat in the same column.
 - **Edge gaps**: the top keeps a gap, the same blank row that parts two
   messages, as part of what scrolls: scrolled to the top, a blank row
   heads the body and the first message starts on its second row;

@@ -35,11 +35,9 @@ pub enum UiEvent {
 
     /// User approved a pending tool request
     Approve(String),
-
     /// User approved a pending tool request and wants calls like it to run
     /// without asking in this project from now on
     ApproveAlways(String),
-
     /// User denied a pending tool request
     Deny(String),
 
@@ -494,6 +492,8 @@ pub enum UiEvent {
     WorkflowRequest(crate::events::WorkflowRequest),
     /// The release feed; see [`crate::events::ReleaseFeedRequest`]
     ReleaseFeed(crate::events::ReleaseFeedRequest),
+    /// Profile's Billing; see [`crate::events::BillingRequest`]
+    Billing(crate::events::BillingRequest),
     /// A working agent's status line is longer than its row. Ask the title
     /// model for a shorter one for this step.
     CondenseNow(crate::events::CondenseRequest),

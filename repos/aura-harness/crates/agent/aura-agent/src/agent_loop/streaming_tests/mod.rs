@@ -335,3 +335,4 @@ impl ModelProvider for DisconnectProvider {
 
 mod connection_reset;
 mod partial_retry;
+mod silent_stream;

@@ -41,7 +41,7 @@
  │ 🗁  AGENT … + │ ├──────────────────────────────────┤ │              │ 
  │    Agent 17  │ │ +  Ask anything                  │ │              │ 
  └──────────────┘ └──────────────────────────────────┘ └──────────────┘ 
-   ⌂    ☺    ⚙     2 queued         ● Ready  💻  local                   
+   ⌂    ☺    λ     2 queued         ● Ready  💻  local                   
 --
 0 2..6 White Reset NONE Reset
 0 6..10 Rgb(128, 128, 128) Reset NONE Reset

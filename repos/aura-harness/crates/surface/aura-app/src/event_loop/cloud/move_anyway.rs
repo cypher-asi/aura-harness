@@ -13,6 +13,7 @@
 use super::placement::set_project_default;
 use super::*;
 use crate::event_loop::checkpoints::{self, Transition, Why};
+use aura_engine_cloud::fleet::MachineEnd;
 use aura_engine_cloud::CloudError;
 use std::collections::HashMap;
 use std::time::Instant;
@@ -129,6 +130,7 @@ fn run(state: &LoopState<'_>, hub: Arc<CloudHub>, agent: AgentId, what: Confirm)
             ui,
             shared,
             workspace,
+            end: checkpoints::machine_end(&agents, agent),
         };
         let destroy = destroy_reported(destroying, "destroyed at the user's word", &boot);
         let result = console.within(destroy).await;
@@ -153,6 +155,8 @@ pub(super) struct Destroying {
     pub(super) shared: Arc<Shared>,
     /// The agent's project folder here, its sandbox once local
     pub(super) workspace: Option<std::path::PathBuf>,
+    /// Whether its machine is destroyed or kept for recovery
+    pub(super) end: MachineEnd,
 }
 
 /// Destroy the agent's machine without a copy from it, for `reason`,
@@ -170,8 +174,9 @@ pub(super) async fn destroy_reported(
         ui,
         shared,
         workspace,
+        end,
     } = destroying;
-    match hub.recall_anyway(agent, reason, boot).await {
+    match hub.recall_anyway(agent, reason, end, boot).await {
         Ok(outcome) => {
             shared.stale.lock().insert(agent);
             shared.plans.lock().remove(&agent);

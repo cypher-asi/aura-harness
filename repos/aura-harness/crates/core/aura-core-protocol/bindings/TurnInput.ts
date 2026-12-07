@@ -9,4 +9,12 @@ export type TurnInput = { content: string,
 /**
  * Who the text is from, as the hub says ([`UserMessage::origin`]).
  */
-origin: MessageOrigin | null, };
+origin: MessageOrigin | null, 
+/**
+ * The text is urgent, a message of the user (not a notice or
+ * another agent's follow-up): stop the turn's model call under way
+ * and cut short the foreground commands its tool calls run, so the
+ * model reads the text at once instead of after them. A node that
+ * predates the field ignores it.
+ */
+stop_commands: boolean, };

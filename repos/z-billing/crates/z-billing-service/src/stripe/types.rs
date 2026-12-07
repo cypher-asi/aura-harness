@@ -138,12 +138,11 @@ pub struct PaymentResponse {
 }
 
 impl From<&PaymentIntent> for PaymentResponse {
-    #[allow(clippy::cast_precision_loss)]
     fn from(pi: &PaymentIntent) -> Self {
         Self {
             id: pi.id.clone(),
             amount_cents: pi.amount,
-            amount_formatted: format!("${:.2}", pi.amount as f64 / 100.0),
+            amount_formatted: crate::state::format_cents(pi.amount),
             currency: pi.currency.clone(),
             status: pi.status.clone(),
             description: pi.description.clone(),

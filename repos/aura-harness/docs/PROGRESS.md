@@ -29,7 +29,7 @@ $env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
 ```
 
 ### All Platforms
-- Rust 1.88+ MSRV (via rustup); the checked-in `rust-toolchain.toml` uses stable for local builds.
+- Rust 1.88+ MSRV (via rustup); the repo's top `rust-toolchain.toml` pins Rust 1.100.1 for builds, lints and tests.
 - rustfmt: `rustup component add rustfmt`
 - clippy: `rustup component add clippy`
 
@@ -320,7 +320,7 @@ TypeScript gateway dependency removed.
 ```
 aura-harness/
 ├── Cargo.toml           # Workspace manifest + root `aura` binary
-├── rust-toolchain.toml  # Stable local toolchain; MSRV lives in Cargo.toml
+├── rust-toolchain.toml  # (at the repo top) pinned Rust version; MSRV lives in Cargo.toml
 ├── src/                 # Root `aura` binary shim into aura-cli
 ├── crates/              # 40 workspace crates in 12 layer folders, most fundamental first
 │   ├── core/            # IDs, modes, permissions, auth primitives, wire protocol

@@ -42,6 +42,7 @@ mod build_upload;
 mod claim;
 mod configure;
 mod domain;
+mod keep;
 mod machine_claim;
 mod provision;
 mod revive;
@@ -53,6 +54,7 @@ mod usage;
 mod wake;
 
 pub use self::build_fetch::BUILD_SOURCE_FACT;
+pub use self::keep::{Ended, KeptMachine, MachineEnd};
 pub use self::revive::Revival;
 pub use self::update::{build_digest, NodeUpdate, INSTALL_BINARY};
 pub use self::wake::{IdleMachine, WorkGuard};

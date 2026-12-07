@@ -43,11 +43,13 @@ pub(crate) fn hold(
     if members.is_empty() {
         return None;
     }
+    let book = &hub.coordinated.checkpoints.book;
     if take_confirm(hub, agent) {
-        tracing::warn!(member = %agent.to_hex(), "accept_loss: the user archives a member whose work couldn't be saved");
+        for &member in &members {
+            log_accepted_archive(member, book.entry(member).as_ref());
+        }
         return None;
     }
-    let book = &hub.coordinated.checkpoints.book;
     if members
         .iter()
         .all(|&id| book.covered(id) && !is_working(hub, id))
@@ -63,6 +65,19 @@ pub(crate) fn hold(
     Some(format!(
         "Saving {name}'s work to the remote before archiving it…"
     ))
+}
+
+/// Write the user's second `/archive` of `member`, which accepts losing
+/// its unsaved work, to the app log with the last tip and counts the
+/// book read (R8).
+pub(crate) fn log_accepted_archive(member: AgentId, entry: Option<&super::book::WorkEntry>) {
+    let head = entry.and_then(|entry| entry.head.as_deref()).unwrap_or("-");
+    let ahead = entry.map_or(0, |entry| entry.ahead);
+    let dirty = entry.map_or(0, |entry| entry.dirty);
+    tracing::warn!(
+        member = %member.to_hex(), transition = "archive", head, ahead, dirty,
+        "accept_loss: the user archives a member whose work couldn't be saved"
+    );
 }
 
 /// Whether `agent`'s `/archive` was refused within [`CONFIRM_WITHIN`];

@@ -97,7 +97,7 @@ fn the_dock_sits_on_the_model_selectors_row_under_the_left_panel() {
         assert!(footer.contains("qwen3:4b"), "the model's row:\n{screen}");
         let left = left_columns(&buffer);
         let cells = app.dock_chrome();
-        assert_eq!(cells.len(), 3, "{screen}");
+        assert_eq!(cells.len(), ShellApp::COUNT, "{screen}");
         for cell in cells {
             assert_eq!(cell.area.y, FOOTER_ROW, "{cell:?}");
             assert!(cell.area.x > left.start, "{cell:?} in {left:?}");

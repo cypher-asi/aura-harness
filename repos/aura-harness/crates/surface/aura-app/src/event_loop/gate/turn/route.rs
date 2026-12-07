@@ -162,7 +162,7 @@ impl GateTurn {
         if let UiCommand::SetModels { route, .. } = &mut models {
             *route = Some(decision.model.route_label());
         }
-        ui.send_app(models).await;
+        ui.send_if_shown(models).await;
     }
 }
 

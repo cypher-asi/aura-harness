@@ -18,17 +18,21 @@
 mod cancel;
 mod drain;
 mod events;
+mod interrupt;
 mod tool_dispatch;
+
+pub(in crate::agent_loop::stream_pump) use interrupt::stopped_before_output;
 
 use std::ops::ControlFlow;
 use std::pin::Pin;
 use std::time::{Duration, Instant};
 
-use aura_model::{ResponseEvent, ResponseEventStream, StopReason, StreamError, StreamPhase, Usage};
+use aura_model::{
+    PartialToolUse, ResponseEvent, ResponseEventStream, StopReason, StreamError, StreamPhase, Usage,
+};
 use futures_util::stream::FuturesUnordered;
 use futures_util::StreamExt;
 use tokio::time::timeout;
-use tokio_util::sync::CancellationToken;
 
 use crate::console;
 use crate::events::AgentLoopEvent;
@@ -41,6 +45,14 @@ use super::{emit_event, StreamPumpOutcome};
 /// call. Each snapshot carries the whole input so far, so one per wire
 /// delta would copy a large `write_file` body thousands of times.
 pub(in crate::agent_loop) const TOOL_INPUT_SNAPSHOT_INTERVAL: Duration = Duration::from_millis(250);
+
+/// Longest silence allowed while a `tool_use` block is open, when the
+/// configured `stream_event_timeout` is shorter. Anthropic buffers each
+/// tool-input key and value until it is complete (only tools with
+/// `eager_input_streaming` stream theirs), so a long string argument is
+/// legitimately silent while the model writes it. Kept under the SSE
+/// layer's 300 s idle deadline so the pump still names the stall.
+pub(in crate::agent_loop) const TOOL_INPUT_SILENCE: Duration = Duration::from_secs(240);
 
 /// The `tool_use` block currently streaming, announced to the client
 /// with `ToolStart` but not yet closed.
@@ -220,13 +232,13 @@ impl<'a> StreamDrive<'a> {
         state: &mut super::super::LoopState,
         model_name: &str,
     ) -> Result<Option<StopReason>, StreamPumpOutcome> {
-        let stream_event_timeout = self.ctx.config.stream_event_timeout;
         loop {
-            let next_step =
-                next_stream_step(stream, stream_event_timeout, self.ctx.cancellation_token).await;
+            let silence_allowed = self.silence_allowed();
+            let next_step = next_stream_step(stream, silence_allowed, self.ctx).await;
             match next_step {
                 StreamStep::Cancelled => return Err(self.cancelled_mid_stream(model_name)),
-                StreamStep::TimedOut => return Err(self.timed_out(stream_event_timeout)),
+                StreamStep::Interrupted => return Err(self.stopped_for_input(model_name)),
+                StreamStep::TimedOut => return Err(self.timed_out(silence_allowed)),
                 StreamStep::TransportErr(err) => return Err(self.interrupted(err)),
                 StreamStep::End => {
                     return Err(self.interrupted(StreamError::TransportClosed {
@@ -242,23 +254,51 @@ impl<'a> StreamDrive<'a> {
         }
     }
 
-    fn timed_out(&self, stream_event_timeout: Duration) -> StreamPumpOutcome {
-        let elapsed_ms = stream_event_timeout
-            .as_millis()
-            .try_into()
-            .unwrap_or(u64::MAX);
+    /// How long the next frame may take: the configured
+    /// `stream_event_timeout`, or [`TOOL_INPUT_SILENCE`] while a tool's
+    /// input is being written, whichever is longer.
+    fn silence_allowed(&self) -> Duration {
+        let configured = self.ctx.config.stream_event_timeout;
+        if self.open_tool.is_some() {
+            configured.max(TOOL_INPUT_SILENCE)
+        } else {
+            configured
+        }
+    }
+
+    /// The stream sent nothing for `silence_allowed`. Before any tool
+    /// call was admitted nothing has run, so the request is safe to
+    /// send again ([`StreamPumpOutcome::Stalled`]); after one, tools may
+    /// have had side effects and the turn ends on the timeout.
+    fn timed_out(&self, silence_allowed: Duration) -> StreamPumpOutcome {
+        let elapsed_ms = silence_allowed.as_millis().try_into().unwrap_or(u64::MAX);
         // Turn the previously-silent stall into an actionable
-        // box: which phase the stream died in and how much
-        // content had streamed before it went quiet.
-        let thinking_bytes = self.thinking_chunks.iter().map(|(t, _)| t.len()).sum();
-        let text_bytes = self.text_chunks.iter().map(String::len).sum();
+        // box: which phase the stream died in, which tool input
+        // was open, and how much content had streamed before it
+        // went quiet.
         console::stream_timeout_block(&console::StreamTimeoutView {
             elapsed_ms,
             last_phase: self.liveness.logged_phase,
-            thinking_bytes,
-            text_bytes,
+            open_tool: self.open_tool.as_ref().map(|tool| tool.name.as_str()),
+            thinking_bytes: self.thinking_bytes,
+            text_bytes: self.text_bytes,
         });
-        StreamPumpOutcome::Error(AgentError::StreamTimeout { elapsed_ms })
+        let error = AgentError::StreamTimeout { elapsed_ms };
+        if !self.tool_calls_seen.is_empty() {
+            return StreamPumpOutcome::Error(error);
+        }
+        StreamPumpOutcome::Stalled {
+            error: Box::new(error),
+            partial_tool_use: self.open_tool.as_ref().map(|tool| {
+                Box::new(PartialToolUse {
+                    tool_use_id: tool.id.clone(),
+                    tool_name: tool.name.clone(),
+                    partial_json: tool.input_json.clone(),
+                })
+            }),
+            text_bytes: self.text_bytes,
+            thinking_bytes: self.thinking_bytes,
+        }
     }
 
     fn interrupted(&self, err: StreamError) -> StreamPumpOutcome {
@@ -293,7 +333,7 @@ fn interrupted_outcome(
             partial_tool_use,
         } if no_tools_admitted => StreamPumpOutcome::AbortedWithPartial {
             reason,
-            partial_tool_use,
+            partial_tool_use: partial_tool_use.map(Box::new),
             text_bytes,
             thinking_bytes,
         },
@@ -305,6 +345,8 @@ enum StreamStep {
     Event(ResponseEvent),
     End,
     Cancelled,
+    /// Urgent input waits ([`super::urgent_input`]).
+    Interrupted,
     TimedOut,
     TransportErr(aura_model::StreamError),
 }
@@ -312,20 +354,22 @@ enum StreamStep {
 async fn next_stream_step(
     stream: &mut ResponseEventStream,
     stream_event_timeout: Duration,
-    cancellation_token: Option<&CancellationToken>,
+    ctx: super::StreamPumpCtx<'_>,
 ) -> StreamStep {
-    let polled = if let Some(token) = cancellation_token {
-        // `biased` ensures cancellation observed alongside an event
-        // always wins (Rule 6.3 cancellation precedence). Even if the
-        // stream and the token are both ready, we route to the
-        // cancellation arm.
-        tokio::select! {
-            biased;
-            () = token.cancelled() => return StreamStep::Cancelled,
-            polled = timeout(stream_event_timeout, stream.next()) => polled,
+    let cancelled = async {
+        match ctx.cancellation_token {
+            Some(token) => token.cancelled().await,
+            None => std::future::pending().await,
         }
-    } else {
-        timeout(stream_event_timeout, stream.next()).await
+    };
+    // `biased` ensures cancellation observed alongside an event always
+    // wins (Rule 6.3 cancellation precedence), then urgent input: even
+    // if the stream is ready too, the call stops for it.
+    let polled = tokio::select! {
+        biased;
+        () = cancelled => return StreamStep::Cancelled,
+        () = super::urgent_input(ctx.input_queue) => return StreamStep::Interrupted,
+        polled = timeout(stream_event_timeout, stream.next()) => polled,
     };
 
     match polled {

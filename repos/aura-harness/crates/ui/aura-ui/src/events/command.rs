@@ -14,10 +14,8 @@ pub enum UiCommand {
     AppendText(String),
     /// Start a new streaming message (clears any pending streaming content).
     StartStreaming,
-
     /// Finalize the streaming message and display it.
     FinishStreaming,
-
     /// The models of the turn so far and the level they thought at, for
     /// the replies shown since the last user message (sent again as each
     /// model call finishes)
@@ -497,4 +495,6 @@ pub enum UiCommand {
     WorkflowUpdate(crate::events::WorkflowUpdate),
     /// The release feed; see [`crate::events::ReleaseFeedUpdate`]
     ReleaseFeed(crate::events::ReleaseFeedUpdate),
+    /// Profile's Billing; see [`crate::events::BillingUpdate`]
+    Billing(crate::events::BillingUpdate),
 }

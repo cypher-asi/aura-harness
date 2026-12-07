@@ -1,3 +1,10 @@
+#![allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "test fixtures compute expected credit counts"
+)]
+
 use z_billing_core::Plan;
 
 use super::stripe_checkout::plan_from_invoice_lines_with_resolver;

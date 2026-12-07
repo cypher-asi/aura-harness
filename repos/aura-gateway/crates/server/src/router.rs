@@ -38,4 +38,26 @@ pub fn create_router() -> Router<AppState> {
             get(handlers::generate_video::generate_video_config),
         )
         .route("/v1/upload/presign", post(handlers::upload::presign_upload))
+        .route("/v1/billing/account", get(handlers::billing::account))
+        .route(
+            "/v1/billing/subscription",
+            get(handlers::billing::subscription),
+        )
+        .route(
+            "/v1/billing/transactions",
+            get(handlers::billing::transactions),
+        )
+        .route("/v1/billing/payments", get(handlers::billing::payments))
+        .route(
+            "/v1/billing/subscription/checkout",
+            post(handlers::billing::actions::checkout),
+        )
+        .route(
+            "/v1/billing/subscription/portal",
+            post(handlers::billing::actions::portal),
+        )
+        .route(
+            "/v1/billing/subscription/cancel",
+            post(handlers::billing::actions::cancel),
+        )
 }

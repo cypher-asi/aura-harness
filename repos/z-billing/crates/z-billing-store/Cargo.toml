@@ -5,19 +5,17 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "Storage layer for z-billing (PostgreSQL and RocksDB backends)"
+description = "Storage layer for z-billing: the Store trait, its PostgreSQL backend and an in-memory store for tests"
 
-[features]
-default = ["rocksdb-backend"]
-rocksdb-backend = ["dep:rocksdb", "dep:ciborium"]
+[lib]
+doctest = false
 
 [dependencies]
 z-billing-core = { path = "../z-billing-core" }
-rocksdb = { workspace = true, optional = true }
+async-trait = { workspace = true }
 sqlx = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-ciborium = { workspace = true, optional = true }
 thiserror = { workspace = true }
 chrono = { workspace = true }
 tracing = { workspace = true }
@@ -25,7 +23,7 @@ tokio = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
-tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true
