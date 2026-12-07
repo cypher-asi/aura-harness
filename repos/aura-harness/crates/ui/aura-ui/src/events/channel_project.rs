@@ -22,8 +22,8 @@ pub enum ChannelProjectEvent {
         channel_id: String,
         /// The repository's name now, `owner/name`
         candidate: String,
-        /// The repository's GitHub id, as the user read it on GitHub: only
-        /// needed, and only used, when no id was verified for it before
+        /// The repository's GitHub id the user expects: optional, and only
+        /// compared with the id GitHub reports
         repository_id: Option<u64>,
     },
 }

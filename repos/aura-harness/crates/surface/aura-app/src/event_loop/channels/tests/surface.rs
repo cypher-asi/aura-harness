@@ -199,57 +199,122 @@ async fn refresh_uses_the_link_member_and_accepts_only_a_repository_name() {
         .call(&member, refresh, valid)
         .await
         .unwrap_err()
-        .contains("verified repository ID"));
+        .contains("GitHub App"));
 }
 
-/// The agent's `refresh_repository` and Info → Project's edit go through
-/// one verified update: once the user confirmed the id, a member renames
-/// the repository again by name alone, and a name of another repository
-/// is refused.
-#[tokio::test]
-async fn a_member_refreshes_a_confirmed_repository_and_never_another() {
+type Ran = std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>;
+
+/// A member placed on `acme/old`, which GitHub renamed to `acme/new` (id
+/// 7); `acme/newer` is id 7 too and `acme/other` is id 8, both reachable by
+/// the App. Returns the member, its hub and the commands its machine ran.
+async fn renamed_member(
+    fixture: &Fixture,
+    dir: &std::path::Path,
+) -> (
+    String,
+    std::sync::Arc<aura_engine_cloud::hub::CloudHub>,
+    Ran,
+) {
     use aura_engine_cloud::github::{FakeRepoTokens, RepoRef};
-    let fixture = fixture("unused");
-    let channel = create_channel(&fixture.hub, new_channel("site"))
-        .await
-        .unwrap();
-    let member = add_member(&fixture, channel.coordinator, "reviewer").to_hex();
-    let dir = tempfile::tempdir().unwrap();
-    let (cloud, fake) = placed_cloud(&fixture, &member, dir.path());
-    let ran = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let channel = create_channel(&fixture.hub, new_channel("site")).await;
+    let member = add_member(fixture, channel.unwrap().coordinator, "reviewer").to_hex();
+    let (cloud, fake) = placed_cloud(fixture, &member, dir);
+    let ran: Ran = std::sync::Arc::default();
     let seen = std::sync::Arc::clone(&ran);
     fake.on_exec(std::sync::Arc::new(move |machine, command, _| {
-        seen.lock()
-            .unwrap()
-            .push((machine.to_string(), command.to_string()));
+        let run = (machine.to_string(), command.to_string());
+        seen.lock().unwrap().push(run);
         aura_engine_cloud::ExecOutput::default()
     }));
     let repo = |name: &str| RepoRef::from_full_name(&format!("acme/{name}")).unwrap();
     let tokens = std::sync::Arc::new(FakeRepoTokens::new("aura-agents"));
-    tokens.install_id(&repo("new"), 7, "ghs_new", u64::MAX);
-    tokens.install_id(&repo("newer"), 7, "ghs_newer", u64::MAX);
-    tokens.install_id(&repo("other"), 8, "ghs_other", u64::MAX);
+    tokens.install_id(&repo("old"), 7, "ghs_old", u64::MAX);
+    for (name, id) in [("new", 7), ("newer", 7), ("other", 8)] {
+        tokens.install_id(&repo(name), id, "ghs", u64::MAX);
+    }
+    tokens.rename(&repo("old"), &repo("new"));
     cloud.set_repo_tokens(Some(tokens));
-    cloud
-        .refresh_project_repository(&repo("old"), &repo("new"), Some(7))
-        .await
-        .expect("the user confirms the id once");
-    let tools = ChannelHubTools::new(&fixture.hub, std::sync::Arc::downgrade(&cloud));
-    let call = |name: &str| {
-        let args = serde_json::json!({"candidate": format!("acme/{name}")});
-        tools.call(&member, "refresh_repository", args)
-    };
+    (member, cloud, ran)
+}
+
+/// `refresh_repository` as a member calls it.
+async fn refresh(
+    fixture: &Fixture,
+    cloud: &std::sync::Arc<aura_engine_cloud::hub::CloudHub>,
+    member: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let tools = ChannelHubTools::new(&fixture.hub, std::sync::Arc::downgrade(cloud));
+    tools.call(member, "refresh_repository", args).await
+}
+
+/// A member whose project was placed before ids were kept sets the id
+/// itself, from what GitHub reports, then renames again by name alone.
+/// Its own clone gets each new name.
+#[tokio::test]
+async fn a_member_pins_its_renamed_repository_then_renames_it_again() {
+    let fixture = fixture("unused");
+    let dir = tempfile::tempdir().unwrap();
+    let (member, cloud, ran) = renamed_member(&fixture, dir.path()).await;
+    let fresh = serde_json::json!({"candidate": "acme/new", "repository_id": 7});
     assert_eq!(
-        call("newer").await.unwrap(),
+        refresh(&fixture, &cloud, &member, fresh).await.unwrap(),
+        serde_json::json!({"canonical": "acme/new", "repository_id": 7})
+    );
+    let again = serde_json::json!({"candidate": "acme/newer"});
+    assert_eq!(
+        refresh(&fixture, &cloud, &member, again).await.unwrap(),
         serde_json::json!({"canonical": "acme/newer", "repository_id": 7})
     );
-    assert!(call("other").await.is_err());
-    let binding = cloud.project_repository_binding(&repo("old")).await;
-    assert_eq!(binding.unwrap().unwrap().canonical, repo("newer"));
+    let old = aura_engine_cloud::github::RepoRef::from_full_name("acme/old").unwrap();
+    let binding = cloud
+        .project_repository_binding(&old)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(binding.canonical.full_name(), "acme/newer");
     let ran = ran.lock().unwrap();
     let (machine, command) = ran.last().unwrap();
     assert_eq!(machine, "fake-member", "the member's own clone is updated");
     assert!(command.contains("git remote set-url origin 'https://github.com/acme/newer.git'"));
+}
+
+/// A member can't pin its project to a repository GitHub doesn't confirm,
+/// nor move a pinned one to another id.
+#[tokio::test]
+async fn a_member_cannot_pin_or_move_its_repository_to_another() {
+    let fixture = fixture("unused");
+    let dir = tempfile::tempdir().unwrap();
+    let (member, cloud, _) = renamed_member(&fixture, dir.path()).await;
+    let call = |args: serde_json::Value| refresh(&fixture, &cloud, &member, args);
+    let old = aura_engine_cloud::github::RepoRef::from_full_name("acme/old").unwrap();
+    for args in [
+        serde_json::json!({"candidate": "acme/other"}),
+        serde_json::json!({"candidate": "acme/other", "repository_id": 8}),
+        serde_json::json!({"candidate": "acme/new", "repository_id": 8}),
+        serde_json::json!({"candidate": "acme/unreachable"}),
+    ] {
+        assert!(call(args.clone()).await.is_err(), "{args}");
+    }
+    assert_eq!(cloud.project_repository_binding(&old).await.unwrap(), None);
+    call(serde_json::json!({"candidate": "acme/new"}))
+        .await
+        .unwrap();
+    for args in [
+        serde_json::json!({"candidate": "acme/newer", "repository_id": 8}),
+        serde_json::json!({"candidate": "acme/other"}),
+    ] {
+        assert!(call(args.clone()).await.is_err(), "{args}");
+    }
+    let binding = cloud
+        .project_repository_binding(&old)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (binding.id, binding.canonical.full_name().as_str()),
+        (7, "acme/new")
+    );
 }
 
 #[tokio::test]
