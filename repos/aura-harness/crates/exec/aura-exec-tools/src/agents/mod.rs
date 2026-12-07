@@ -23,6 +23,7 @@ pub mod agent_lifecycle;
 pub mod delegate_task;
 pub mod get_agent_state;
 pub mod list_agents;
+mod model_picker;
 pub mod send_to_agent;
 pub mod spawn_agent;
 pub mod task;
@@ -38,7 +39,7 @@ pub use task::{TaskInput, TaskTool, TASK_DESCRIPTION_HELP};
 use crate::tool::Tool;
 use aura_core_types::{Capability, ToolDefinition};
 
-/// Static catalog metadata for the five cross-agent tools. Consumed by
+/// Catalog metadata for agent-profile tools, including the caller's model picker.
 /// [`crate::ToolCatalog::new`] to register every cross-agent tool
 /// unconditionally with its declared `required_capabilities`.
 #[must_use]
@@ -73,6 +74,16 @@ pub fn cross_agent_catalog_entries() -> Vec<(Box<dyn Tool>, ToolDefinition, Vec<
             Box::new(DelegateTaskTool),
             DelegateTaskTool::definition(),
             vec![Capability::ControlAgent],
+        ),
+        (
+            Box::new(model_picker::ModelPickerTool::List),
+            model_picker::ModelPickerTool::List.definition(),
+            vec![],
+        ),
+        (
+            Box::new(model_picker::ModelPickerTool::Select),
+            model_picker::ModelPickerTool::Select.definition(),
+            vec![],
         ),
         (
             Box::new(TaskTool),
