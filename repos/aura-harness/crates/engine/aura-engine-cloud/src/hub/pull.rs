@@ -33,7 +33,7 @@ impl CloudHub {
         let tree = patch.tree.clone();
         let outcome = self
             .apply_patch(&hex, &placed.project_dir, &patch.patch, patch.files)
-            .await;
+            .await?;
         if matches!(outcome, PatchOutcome::Applied { .. }) {
             // The machine keeps working; the next pull starts from what
             // this one took.
@@ -255,25 +255,15 @@ impl CloudHub {
         project: &Path,
         patch: &str,
         files: Vec<String>,
-    ) -> PatchOutcome {
+    ) -> CloudResult<PatchOutcome> {
         if patch.trim().is_empty() {
-            return PatchOutcome::Empty;
+            return Ok(PatchOutcome::Empty);
         }
         let dir = self.home.join(hex);
-        let path = dir.join(format!("changes-{}.patch", now_ms()));
-        if let Err(err) = tokio::fs::create_dir_all(&dir).await {
-            return PatchOutcome::Saved {
-                path,
-                reason: format!("could not save it: {err}"),
-            };
-        }
-        if let Err(err) = tokio::fs::write(&path, patch).await {
-            return PatchOutcome::Saved {
-                path,
-                reason: format!("could not save it: {err}"),
-            };
-        }
-        match git_apply(project, &path).await {
+        let path = dir.join(format!("changes-{}.patch", uuid::Uuid::new_v4()));
+        tokio::fs::create_dir_all(&dir).await.map_err(super::io("create patch folder"))?;
+        tokio::fs::write(&path, patch).await.map_err(super::io("save patch"))?;
+        Ok(match git_apply(project, &path).await {
             Ok(Ok(out)) if out.status.success() => {
                 let _ = tokio::fs::remove_file(&path).await;
                 PatchOutcome::Applied { files }
@@ -294,7 +284,7 @@ impl CloudHub {
                 path,
                 reason: "git apply took too long".into(),
             },
-        }
+        })
     }
 }
 

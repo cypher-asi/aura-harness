@@ -28,6 +28,7 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
             cols,
         } => {
             let agent_id = state.agent_or_active(&agent_id);
+            state.hub.inbox.set_stopped(agent_id, false);
             submit(state, agent_id, Work::Command { command, cols }).await;
         }
         UiEvent::Cancel(agent_id) => {
@@ -40,10 +41,12 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
         }
         UiEvent::Compact { agent_id, focus } => {
             let agent_id = state.agent_or_active(&agent_id);
+            state.hub.inbox.set_stopped(agent_id, false);
             submit(state, agent_id, Work::Compact { focus }).await;
         }
         UiEvent::BuildPlan { agent_id, path } => {
             let agent_id = state.agent_or_active(&agent_id);
+            state.hub.inbox.set_stopped(agent_id, false);
             submit(state, agent_id, Work::Build { path }).await;
         }
         UiEvent::CondenseNow(asked) => condense_now(state, asked.agent_id, asked.step, asked.text),
@@ -71,14 +74,40 @@ async fn cancel(state: &mut LoopState<'_>, agent_id: AgentId) {
     debug!(%agent_id, "Cancel received");
     // A call waiting for an answer holds the turn; deny it so the
     // turn sees the cancellation.
+    state.hub.inbox.set_stopped(agent_id, true);
+    crate::event_loop::inbox::save_now(state).await;
     state.approvals.cancel_agent(agent_id).await;
-    if state.cloud.cancel(agent_id) {
-        state.hub.inbox.interrupt(agent_id);
+    if crate::event_loop::cloud::cancel_start(state, agent_id, "its user cancelled its start").await {
         return;
     }
-    if state.hub.cancel(agent_id) {
+    state.queued.drop_all(agent_id);
+    crate::event_loop::hud::send_queued(state, agent_id).await;
+    if state.cloud.cancel(agent_id) {
         state.hub.inbox.interrupt(agent_id);
-    } else {
+        AgentUi::new(state.commands.clone(), agent_id)
+            .send(UiCommand::SetStatus("Stop requested on its machine".to_string()))
+            .await;
+        return;
+    }
+    let cancelled = state.hub.cancel(agent_id);
+    if cancelled {
+        state.hub.inbox.interrupt(agent_id);
+    }
+    if state.cloud.is_cloud(agent_id) {
+        AgentUi::new(state.commands.clone(), agent_id)
+            .send(UiCommand::SetStatus(
+                "Stop requested; the remote machine has not confirmed it stopped".to_string(),
+            ))
+            .await;
+        return;
+    }
+    if let Err(why) = crate::event_loop::os_processes::stop_owned(agent_id).await {
+        AgentUi::new(state.commands.clone(), agent_id)
+            .send(UiCommand::ShowWarning(format!("Stop requested; cleanup failed: {why}")))
+            .await;
+        return;
+    }
+    if !cancelled {
         AgentUi::new(state.commands.clone(), agent_id)
             .send(UiCommand::SetStatus("Cancelled".to_string()))
             .await;

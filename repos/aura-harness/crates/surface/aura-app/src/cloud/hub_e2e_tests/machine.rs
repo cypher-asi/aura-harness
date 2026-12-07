@@ -46,6 +46,7 @@ async fn the_machine_titles_the_chat_during_the_turn_and_records_the_call() {
 #[tokio::test]
 async fn a_machine_whose_aura_is_too_old_runs_no_turn_but_its_agent_can_come_back() {
     let p = placed_with(CloudConfig::defaults(), TestNode::older_exec_handler).await;
+    repo(&p.node_dir.path().join("ws"), "one\n");
     p.import().await;
     let node_head = p.node.store.get_head_seq(p.agent).expect("head");
 

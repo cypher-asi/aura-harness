@@ -72,7 +72,7 @@ impl CloudHub {
 
     /// The error of a recall no route got through, saying what a move
     /// without its copy loses.
-    fn unreachable(&self, agent: AgentId, placed: &PlacedAgent, why: &str) -> CloudError {
+    pub(super) fn unreachable(&self, agent: AgentId, placed: &PlacedAgent, why: &str) -> CloudError {
         CloudError::Unreachable {
             machine: placed.machine.clone(),
             why: why.to_string(),
@@ -126,6 +126,7 @@ impl CloudHub {
         end: MachineEnd,
         boot: &BootReporter,
     ) -> CloudResult<PullOutcome> {
+        let _transfer = self.begin_transfer(agent)?;
         let hex = agent.to_hex();
         let Some(placed) = self.placements.lock().agents.get(&hex).cloned() else {
             return Ok(PullOutcome::patch_only(PatchOutcome::Empty));
@@ -133,9 +134,7 @@ impl CloudHub {
         boot.fact("machine", placed.machine.clone());
         boot.plan(&[BootStage::PullChanges, BootStage::Destroy]);
         let outcome = boot
-            .run(BootStage::PullChanges, async {
-                Ok::<_, CloudError>(self.salvage(&hex, &placed, boot).await)
-            })
+            .run(BootStage::PullChanges, self.salvage(&hex, &placed, boot))
             .await?;
         record_placement(
             &self.ledger,
@@ -147,23 +146,23 @@ impl CloudHub {
             ),
         )?;
         tracing::warn!(agent = %hex, machine = %placed.machine, %reason, "moved without a copy from its machine, as the user confirmed");
-        self.forget_placement(&hex, &placed.project);
         self.destroy_recalled(&hex, &placed, (reason, end), boot)
             .await?;
+        self.forget_placement(&hex, &placed.project)?;
         Ok(outcome)
     }
 
     /// What can be saved of `hex`'s work without its node: the changes
     /// from its last sleep and the commits boxd's exec API can still
     /// fetch.
-    async fn salvage(&self, hex: &str, placed: &PlacedAgent, boot: &BootReporter) -> PullOutcome {
+    async fn salvage(&self, hex: &str, placed: &PlacedAgent, boot: &BootReporter) -> CloudResult<PullOutcome> {
         let why = format!("machine {} can't be reached", placed.machine);
-        let patch = self.saved_or_lost(hex, placed, &why, boot).await;
+        let patch = self.saved_or_lost(hex, placed, &why, boot).await?;
         boot.fact("changes", patch.describe());
         let commits = self.fetch_commits(hex, placed).await;
         if let Some(report) = commits.describe() {
             boot.fact("commits", report);
         }
-        PullOutcome { patch, commits }
+        Ok(PullOutcome { patch, commits })
     }
 }

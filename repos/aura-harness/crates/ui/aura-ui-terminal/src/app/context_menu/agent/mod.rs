@@ -130,13 +130,14 @@ pub(crate) fn agent_actions(facts: &AgentFacts) -> Vec<AgentAction> {
         actions.push(AgentAction::Unarchive);
         return actions;
     }
-    if facts.busy {
+    let foreign = facts.cloud.is_some_and(|cloud| !cloud.own);
+    // A start may already be queued while the last roster still says idle.
+    if facts.busy || !foreign {
         actions.push(AgentAction::Stop);
     }
     if facts.held {
         actions.push(AgentAction::Retry);
     }
-    let foreign = facts.cloud.is_some_and(|cloud| !cloud.own);
     if !facts.coordinator && !foreign {
         actions.push(AgentAction::Archive);
     }
