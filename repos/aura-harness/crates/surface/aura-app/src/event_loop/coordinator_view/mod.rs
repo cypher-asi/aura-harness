@@ -5,8 +5,9 @@
 //! their status, and replacing a stuck one), what its members did
 //! ([`member_log`]), its members themselves ([`members`]: archive, stop,
 //! retry, plan fallbacks), a notice as entries land, fail or park
-//! ([`notify`]), word of members held on trouble ([`troubles`]), and the
-//! fix for members held on a refused sign-in ([`sign_in`]).
+//! ([`notify`]), word of members held on trouble ([`troubles`]) and on a
+//! plan limit only the user lifts ([`plan_holds`]), and the fix for
+//! members held on a refused sign-in ([`sign_in`]).
 //!
 //! ## Invariants
 //!
@@ -19,13 +20,17 @@
 //! - Nothing secret is in what they return: branch names, shas, PR
 //!   addresses, task titles, cut test output, and redacted logs.
 //! - A coordinator is woken only for what it can act on: trouble it can't
-//!   fix goes to its channel, which wakes no model ([`troubles`]).
+//!   fix goes to its channel, which wakes no model ([`troubles`]). A plan
+//!   limit only the user lifts is the exception: the channel and the
+//!   coordinator hear of it at once, once per account and limit window
+//!   ([`plan_holds`]), so the coordinator stops sending work into it.
 
 pub(crate) mod actions;
 pub(crate) mod machines;
 pub(crate) mod member_log;
 pub(crate) mod members;
 pub(crate) mod notify;
+pub(crate) mod plan_holds;
 pub(crate) mod queue;
 pub(crate) mod sign_in;
 pub(crate) mod tasks;
@@ -46,6 +51,8 @@ pub(crate) struct Coordinated {
     pub(crate) machines: machines::MachineDesk,
     pub(crate) members: members::MemberDesk,
     pub(crate) troubles: troubles::Troubles,
+    /// Members stopped on a limit only the user lifts, per account window
+    pub(crate) plan_holds: plan_holds::PlanHolds,
     pub(crate) sign_in: sign_in::SignInDesk,
     pub(crate) local_git: super::local_git::LocalGitDesk,
     pub(crate) keep_going: super::keep_going::KeepGoing,

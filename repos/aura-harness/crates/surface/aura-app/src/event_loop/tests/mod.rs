@@ -86,6 +86,7 @@ mod offline_cloud;
 mod open_plan;
 mod placement_overrides;
 mod plan_fallback;
+mod plan_limit_alerts;
 mod plan_review;
 mod plan_row;
 mod power_stop;
