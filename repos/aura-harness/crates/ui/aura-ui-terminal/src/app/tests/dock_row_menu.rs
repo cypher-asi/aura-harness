@@ -140,6 +140,57 @@ fn delete_takes_the_todo_off_and_tells_the_session() {
     assert!(drawn_text(&mut app).contains("Tidy the docs"));
 }
 
+fn confirm_delete(app: &mut App, label: &str) {
+    let at = cell_of(app, label);
+    right_click(app, at);
+    app.pick_menu_item(MenuItem::Delete);
+    app.handle_key(KeyEvent::from(KeyCode::Char('y')));
+}
+
+#[test]
+fn stale_lists_hide_only_the_deleted_id_until_a_post_steer_list_omits_it() {
+    let (mut app, _rx) = docked_app(vec![todo("1", "Parse")], Vec::new());
+    confirm_delete(&mut app, "Parse");
+    let sibling = todo("2", "Updated sibling");
+    let stale = vec![todo("1", "Renamed target"), sibling.clone()];
+    // Absence before the turn accepted the delete isn't confirmation.
+    app.process_command(UiCommand::SetTodos(Vec::new()));
+    app.process_command(UiCommand::SetTodos(stale.clone()));
+    assert_eq!(app.hud.todos.as_slice(), std::slice::from_ref(&sibling));
+    app.process_command(UiCommand::TodoDeleteSteered("1".into()));
+    app.process_command(UiCommand::SetTodos(stale));
+    assert_eq!(app.hud.todos.as_slice(), std::slice::from_ref(&sibling));
+    app.process_command(UiCommand::SetTodos(vec![sibling.clone()]));
+    let recreated = vec![sibling, todo("1", "New task")];
+    app.process_command(UiCommand::SetTodos(recreated.clone()));
+    assert_eq!(app.hud.todos, recreated);
+}
+
+#[test]
+fn refused_delete_restores_the_latest_target_and_keeps_sibling_updates() {
+    let (mut app, _rx) = docked_app(vec![todo("1", "Parse"), todo("2", "Test")], Vec::new());
+    confirm_delete(&mut app, "Parse");
+    let latest = vec![todo("2", "Retest"), todo("1", "Reparse")];
+    app.process_command(UiCommand::SetTodos(latest.clone()));
+    assert_eq!(app.hud.todos, latest[..1]);
+    app.process_command(UiCommand::TodoDeleteFinished("1".into()));
+    assert_eq!(app.hud.todos, latest);
+}
+
+#[test]
+fn failed_dispatch_warns_and_leaves_the_confirmed_row_visible() {
+    let (mut app, rx) = docked_app(vec![todo("1", "Parse")], Vec::new());
+    drop(rx);
+    confirm_delete(&mut app, "Parse");
+    assert_eq!(app.hud.todos, [todo("1", "Parse")]);
+    assert_eq!(
+        app.notification().map(|(text, _)| text.as_str()),
+        Some("Could not send the to-do deletion")
+    );
+    app.process_command(UiCommand::SetTodos(vec![todo("1", "Reparse")]));
+    assert_eq!(app.hud.todos, [todo("1", "Reparse")]);
+}
+
 #[test]
 fn edit_opens_the_form_on_its_text_and_save_sends_the_new_one() {
     let waiting = TodoView::needs_you_content("Ship it", "approve the spend");
