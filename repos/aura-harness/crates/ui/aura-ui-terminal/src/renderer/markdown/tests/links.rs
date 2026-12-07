@@ -88,9 +88,19 @@ fn snake_case_in_a_url_is_not_emphasis() {
 #[test]
 fn source_ranges_exclude_markup_even_in_styled_labels() {
     let text = "é ![文 **docs**](<https://x.dev/a(b)> \"title\") [#ops](aura-channel:c1)";
-    let ranges = super::super::source_link_ranges(text, &theme(), &crate::app::AgentCodes::default());
+    let ranges =
+        super::super::source_link_ranges(text, &theme(), &crate::app::AgentCodes::default());
     let parts: Vec<_> = ranges.into_iter().map(|range| &text[range]).collect();
-    assert_eq!(parts, ["文 ", "docs", "https://x.dev/a(b)", "#ops", "aura-channel:c1"]);
+    assert_eq!(
+        parts,
+        [
+            "文 ",
+            "docs",
+            "https://x.dev/a(b)",
+            "#ops",
+            "aura-channel:c1"
+        ]
+    );
 }
 
 #[test]
@@ -100,7 +110,10 @@ fn source_ranges_follow_inline_and_fence_rules_at_original_byte_offsets() {
     let path = text.find("src/lib.rs").unwrap();
     assert_eq!(
         super::super::source_link_ranges(text, &theme(), &crate::app::AgentCodes::default()),
-        [start..start + "https://x.dev".len(), path..path + "src/lib.rs".len()]
+        [
+            start..start + "https://x.dev".len(),
+            path..path + "src/lib.rs".len()
+        ]
     );
 }
 

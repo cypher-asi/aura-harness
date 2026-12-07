@@ -20,7 +20,6 @@
 
 mod delimiters;
 
-use delimiters::{code_span, emphasis, escaped_char, run_length};
 use super::identifiers::{file_path, identifier_ranges};
 use super::repo_refs::repo_link;
 use super::urls::bare_url;
@@ -29,6 +28,7 @@ use crate::app::is_openable_url;
 use crate::design::{is_terminal_text, terminal_text};
 use crate::Theme;
 use aura_ui::channel_mention;
+use delimiters::{code_span, emphasis, escaped_char, run_length};
 use ratatui::{
     style::{Modifier, Style},
     text::Span,
@@ -205,12 +205,7 @@ impl<'t> Inline<'t> {
     /// Find agents in a literal run, never inside code, URLs or labels. A
     /// name may contain a styled identifier (`rust-engineer #401`), but
     /// must not match just part of one or overlap an existing link.
-    fn collect_prose_links(
-        &mut self,
-        text: &str,
-        start: usize,
-        codes: &crate::app::AgentCodes,
-    ) {
+    fn collect_prose_links(&mut self, text: &str, start: usize, codes: &crate::app::AgentCodes) {
         let identifiers: Vec<_> = identifier_ranges(text)
             .into_iter()
             .map(|r| {

@@ -7,7 +7,11 @@ fn resolved_mentions_are_byte_ranges_for_complete_tokens() {
     std::fs::write(dir.path().join("Makefile"), "").unwrap();
     let text = "é @re36, x@SUB2 @RE @Coordinator!\n@Makefile @missing.rs end";
     app.handle_paste(text);
-    let tokens: Vec<_> = app.resolved_input_mentions(text).into_iter().map(|r| &text[r]).collect();
+    let tokens: Vec<_> = app
+        .resolved_input_mentions(text)
+        .into_iter()
+        .map(|r| &text[r])
+        .collect();
     assert_eq!(tokens, ["@re36", "@Coordinator", "@Makefile"]);
 
     let (_dir, app) = app_in_channel("re");

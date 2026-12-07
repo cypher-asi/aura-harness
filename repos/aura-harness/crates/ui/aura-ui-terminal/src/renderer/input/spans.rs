@@ -96,7 +96,10 @@ pub(in crate::renderer) fn prose_spans<'a>(
                 mention,
             )
         } else if at_word_start && rest.starts_with('#') {
-            (picked_channel_len(rest, live), mention.fg(theme.colors.success))
+            (
+                picked_channel_len(rest, live),
+                mention.fg(theme.colors.success),
+            )
         } else {
             (live_chip_len(rest, live), token)
         };

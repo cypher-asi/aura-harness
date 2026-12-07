@@ -44,9 +44,9 @@ pub(super) use inline::show_input;
 pub(in crate::renderer) use ring::{render_ring, Indicator};
 use rows::shown_rows;
 pub(in crate::renderer) use rows::split_rows;
-use spans::select_spans;
 #[cfg(test)]
 pub(super) use spans::chat_spans;
+use spans::select_spans;
 pub(super) use spans::{prompt_spans, prose_spans};
 
 use super::text::display_width;

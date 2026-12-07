@@ -229,11 +229,16 @@ impl App {
             let name = if is_path(name) {
                 name
             } else {
-                let trimmed = name.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '"', '\'']);
+                let trimmed =
+                    name.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '"', '\'']);
                 let member = channel.is_some_and(|ch| {
-                    trimmed.eq_ignore_ascii_case("coordinator") || ch.members.iter().any(|m| {
-                        m.system.is_none() && m.code.as_deref().is_some_and(|code| code.eq_ignore_ascii_case(trimmed))
-                    })
+                    trimmed.eq_ignore_ascii_case("coordinator")
+                        || ch.members.iter().any(|m| {
+                            m.system.is_none()
+                                && m.code
+                                    .as_deref()
+                                    .is_some_and(|code| code.eq_ignore_ascii_case(trimmed))
+                        })
                 });
                 if trimmed.is_empty() || !(member || (trimmed != name && is_path(trimmed))) {
                     continue;
