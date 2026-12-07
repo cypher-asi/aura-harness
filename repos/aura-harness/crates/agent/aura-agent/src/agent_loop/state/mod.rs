@@ -100,6 +100,8 @@ pub(crate) struct LoopState {
     /// `tool_pipeline::track_tool_effects` (which calls
     /// `observe_tool` on every `(tool, result)` pair).
     pub(crate) steering: SteeringRegistry,
+    /// Failed assign attempts since the last successful assignment.
+    pub(crate) failed_assign_attempts: u32,
     /// Identical failed edit attempts, retained across intervening reads.
     pub(crate) failed_edit_attempts: std::collections::HashMap<String, u32>,
     /// Todo list as of the last open-todo nudge, and how many nudges in
@@ -165,6 +167,7 @@ impl LoopState {
                 config.phase_reset_signal.is_some(),
                 config.early_test_oracle.clone(),
             ),
+            failed_assign_attempts: 0,
             failed_edit_attempts: std::collections::HashMap::new(),
             decisions: Vec::new(),
             last_thinking_effort: config

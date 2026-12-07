@@ -133,12 +133,17 @@ fn responses_tools(provider: Provider, request: &Value) -> Result<Vec<Value>, St
             if provider == Provider::Xai && is_xai_server_tool(tool) {
                 tools.push(tool.clone());
             } else {
-                tools.push(json!({
+                let mut function = json!({
                     "type": "function",
                     "name": tool.get("name").and_then(Value::as_str).unwrap_or_default(),
                     "description": tool.get("description").and_then(Value::as_str).unwrap_or_default(),
                     "parameters": tool.get("input_schema").cloned().unwrap_or_else(|| json!({})),
-                }));
+                });
+                // Responses otherwise makes unused assignment selectors mandatory.
+                if function["name"] == "assign" {
+                    function["strict"] = json!(false);
+                }
+                tools.push(function);
             }
         }
     }

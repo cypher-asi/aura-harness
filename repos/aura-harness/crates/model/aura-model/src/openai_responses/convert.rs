@@ -47,12 +47,18 @@ fn function_tools(request: &ModelRequest, salt: Option<&str>) -> Vec<Value> {
         .tools
         .iter()
         .map(|tool| {
-            json!({
+            let mut function = json!({
                 "type": "function",
                 "name": tool.name,
                 "description": tool.description,
                 "parameters": tool.input_schema,
-            })
+            });
+            // Responses can otherwise make every selector mandatory. Assign
+            // needs the unused selector omitted, not a fabricated enum value.
+            if tool.name == "assign" {
+                function["strict"] = json!(false);
+            }
+            function
         })
         .collect();
     if let Some(last) = tools.last_mut() {

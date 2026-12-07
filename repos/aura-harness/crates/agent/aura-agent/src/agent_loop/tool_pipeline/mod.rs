@@ -222,8 +222,9 @@ pub(crate) async fn process_tool_results(
     // on `LoopState` because the circling-read gate consults them
     // directly.
     let any_write_success = track_tool_effects(&tool_calls, &all_results, state);
-    let repeated_edit_failure =
-        guard_failed_edits(&tool_calls, &all_results, state, &mut side_messages);
+    let repeated_tool_failure =
+        guard_failed_edits(&tool_calls, &all_results, state, &mut side_messages)
+            .or_else(|| guard_failed_assigns(&tool_calls, &all_results, state, &mut side_messages));
     state.decisions.extend(super::decisions::from_tool_results(
         &tool_calls,
         &all_results,
@@ -256,7 +257,7 @@ pub(crate) async fn process_tool_results(
     mark_task_done(state, &tool_calls, &all_results);
     warn_compaction_structural(&all_results);
 
-    let should_stop = repeated_edit_failure.is_some() || all_results.iter().any(|r| r.stop_loop);
+    let should_stop = repeated_tool_failure.is_some() || all_results.iter().any(|r| r.stop_loop);
 
     // Drain `all_results` into the trailing user message; carry side
     // messages (chunk-guard warnings + auto-build output) as
@@ -265,8 +266,8 @@ pub(crate) async fn process_tool_results(
     let pushed_results = std::mem::take(&mut all_results);
     push_tool_result_message(&mut state.messages, pushed_results, side_messages);
 
-    if let Some(message) = repeated_edit_failure {
-        report_repeated_edit_failure(state, ctx.event_tx, message);
+    if let Some(message) = repeated_tool_failure {
+        report_repeated_tool_failure(state, ctx.event_tx, message);
     }
 
     ProcessedToolResults { should_stop }
@@ -360,7 +361,7 @@ fn warn_compaction_structural(all_results: &[ToolCallResult]) {
     }
 }
 
-fn report_repeated_edit_failure(
+fn report_repeated_tool_failure(
     state: &mut LoopState,
     event_tx: Option<&Sender<AgentLoopEvent>>,
     message: String,
@@ -375,6 +376,35 @@ fn report_repeated_edit_failure(
             recoverable: true,
         },
     );
+}
+
+/// Count assignment failures across iterations, not by argument string: malformed
+/// retries can change their inputs without ever dispatching work to a member.
+fn guard_failed_assigns(
+    calls: &[ToolCallInfo],
+    results: &[ToolCallResult],
+    state: &mut LoopState,
+    side_messages: &mut Vec<String>,
+) -> Option<String> {
+    const MAX_FAILURES: u32 = 3;
+    for (call, result) in calls.iter().zip(results) {
+        if call.name != aura_exec_tools::todo::ASSIGN_TOOL_NAME {
+            continue;
+        }
+        if !result.is_error {
+            state.failed_assign_attempts = 0;
+        } else if result.kind != aura_core_types::ToolResultKind::CompactionStructural {
+            state.failed_assign_attempts = state.failed_assign_attempts.saturating_add(1);
+            tracing::warn!(tool_use_id = %call.id, failures = state.failed_assign_attempts, "assign failed");
+            if state.failed_assign_attempts == 1 {
+                side_messages.push("The assignment failed. For an existing member, set `to` to its code and omit `agent` and `placement` (or use null). For a new member, set `agent` and omit `to`. Check the specific error before retrying; if it cannot be corrected, report the blocker.".into());
+            }
+        }
+    }
+    (state.failed_assign_attempts >= MAX_FAILURES).then(|| format!(
+        "Aura stopped after {} failed assign calls without a successful assignment. Review the tool error before retrying.",
+        state.failed_assign_attempts
+    ))
 }
 
 /// Reads between retries do not make a failed edit new. A successful mutation
