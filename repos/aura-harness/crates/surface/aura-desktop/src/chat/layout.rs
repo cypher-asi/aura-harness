@@ -29,7 +29,7 @@ pub struct ElementId {
     /// Its place in the block
     pub element: usize,
     /// Which of the element's texts: a list item's mark or its words, a
-    /// line of code, a row of a table (`chat::select::text`)
+    /// line of code, a table cell (`chat::select::text`)
     pub part: usize,
 }
 

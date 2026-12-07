@@ -39,6 +39,7 @@ mod plan_card;
 mod rims;
 mod scroll;
 pub mod select;
+mod table;
 #[cfg(test)]
 mod tests;
 mod thumbs;
