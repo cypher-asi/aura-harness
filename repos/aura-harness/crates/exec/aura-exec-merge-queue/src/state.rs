@@ -440,6 +440,7 @@ fn new_entry(id: EntryId, request: MergeRequest, now: DateTime<Utc>) -> MergeEnt
         detail: None,
         merged: None,
         files: Vec::new(),
+        commits: crate::commits::CommitLog::default(),
         pr: None,
         failure: None,
         parked_at: None,

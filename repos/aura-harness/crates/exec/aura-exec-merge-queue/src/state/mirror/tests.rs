@@ -261,6 +261,29 @@ fn a_run_the_runner_dropped_waits_again_and_files_survive() {
 }
 
 #[test]
+fn the_hubs_commits_and_linked_todos_survive_a_runner_that_has_none() {
+    let now = Utc::now();
+    let (mut hub, mut runner) = (QueueState::default(), QueueState::default());
+    let mut linked = push("a", "a1");
+    linked.origin.agent = Some("ab".repeat(32));
+    linked.origin.todos = vec![crate::entry::LinkedTodo {
+        list: "cd".repeat(32),
+        id: "t1".into(),
+        text: "Draw the card".into(),
+    }];
+    let id = hub.enqueue(linked.clone(), now).id().clone();
+    let log = crate::commits::CommitLog::parse("abcdef12\u{1f}one", 1);
+    hub.record_commits(&id, "a1", log.clone());
+    let mut bare = linked;
+    bare.origin.todos.clear();
+    runner.enqueue(bare, now);
+    runner.claim_next(now);
+    hub.mirror(runner.entries.clone(), OWNER, now);
+    assert_eq!(hub.entries[0].commits, log, "kept from the hub");
+    assert_eq!(hub.entries[0].origin.todos.len(), 1, "kept from the hub");
+}
+
+#[test]
 fn the_hub_never_recovers_a_mirrored_run_and_takes_it_back_when_it_lands() {
     let now = Utc::now();
     let (mut hub, mut runner) = (QueueState::default(), QueueState::default());

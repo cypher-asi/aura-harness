@@ -40,8 +40,11 @@ pub(super) async fn scan(hub: &AgentHub, queue: &MergeQueue, target: &str, id: &
         return;
     };
     let repo = queue.repo();
-    match overlap::changed_files(repo, target, &entry, GIT_TIMEOUT).await {
-        Ok(files) => entry.files = files,
+    match overlap::scan_branch(repo, target, &entry, GIT_TIMEOUT).await {
+        Ok(scan) => {
+            entry.files = scan.files;
+            entry.commits = scan.commits;
+        }
         Err(why) => {
             warn!(entry = %entry.id, %why, "Could not read the files a queued push changes");
             return;
@@ -52,6 +55,12 @@ pub(super) async fn scan(hub: &AgentHub, queue: &MergeQueue, target: &str, id: &
         .await
     {
         warn!(entry = %entry.id, %why, "Could not record the files a queued push changes");
+    }
+    if let Err(why) = queue
+        .record_commits(&entry.id, &entry.head, entry.commits.clone())
+        .await
+    {
+        warn!(entry = %entry.id, %why, "Could not record the commits a queued push brings");
     }
     let local = local_work(hub, repo, target).await;
     let union = union_files(repo, target).await;

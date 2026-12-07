@@ -56,6 +56,7 @@
 mod batch;
 pub mod changelog;
 mod checks;
+pub mod commits;
 mod config;
 pub mod conflict_probe;
 pub mod credentials;
@@ -110,8 +111,10 @@ pub use config::{
     GIT_TIMEOUT,
 };
 pub use entry::{
-    short_sha, EntryId, MergeEntry, MergeRequest, MergeStatus, Origin, QueuedPush, MERGE_QUEUE_KEY,
+    short_sha, EntryId, LinkedTodo, MergeEntry, MergeRequest, MergeStatus, Origin, QueuedPush,
+    MERGE_QUEUE_KEY,
 };
+pub use commits::{CommitLog, EntryCommit};
 pub use error::QueueError;
 pub use follow::{BuildIntegrator, TargetFollower};
 pub use integrate::{CreditSource, GitIntegrator, Integrator, RepoPaths, LOGIN_EXPIRED};

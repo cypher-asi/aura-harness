@@ -180,6 +180,17 @@ impl QueueState {
     }
 }
 
+/// What a queued push's branch changes since it left the target: its
+/// files ([`own_files`]) and its commits
+/// ([`crate::commits::own_commits`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BranchScan {
+    /// The files it changes, sorted
+    pub files: Vec<String>,
+    /// Its own commits
+    pub commits: crate::commits::CommitLog,
+}
+
 /// The files `entry`'s branch itself changes since it left `target`
 /// ([`own_files`]): not the files of a main merged into it.
 ///
@@ -191,10 +202,26 @@ pub async fn changed_files(
     entry: &MergeEntry,
     timeout: std::time::Duration,
 ) -> Result<Vec<String>, QueueError> {
+    scan_branch(repo, target, entry, timeout)
+        .await
+        .map(|scan| scan.files)
+}
+
+/// What `entry`'s branch itself brings since it left `target`: the files
+/// it changes ([`own_files`]) and its own commits, read from one fetch.
+///
+/// # Errors
+/// The branch or the target can't be fetched or compared.
+pub async fn scan_branch(
+    repo: &RepoPaths,
+    target: &str,
+    entry: &MergeEntry,
+    timeout: std::time::Duration,
+) -> Result<BranchScan, QueueError> {
     let top = &repo.top;
     let Some(remote) = entry.remote.as_deref() else {
         let target = format!("refs/heads/{target}");
-        return own_files(top, &target, &entry.head, timeout).await;
+        return read_scan(top, &target, &entry.head, timeout).await;
     };
     let scan = format!("refs/aura-queue/scan/{}", entry.id);
     let (target_ref, head_ref) = (format!("{scan}/target"), format!("{scan}/head"));
@@ -208,15 +235,28 @@ pub async fn changed_files(
     ]
     .concat();
     let fetched = git::ok(top, &args, timeout).await;
-    let files = match fetched {
-        Ok(_) => own_files(top, &target_ref, &entry.head, timeout).await,
+    let scanned = match fetched {
+        Ok(_) => read_scan(top, &target_ref, &entry.head, timeout).await,
         Err(error) => Err(error),
     };
     for reference in [&target_ref, &head_ref] {
         // A ref left behind is overwritten by the next scan of the entry.
         let _ = git::run(top, &["update-ref", "-d", reference], timeout).await;
     }
-    files
+    scanned
+}
+
+/// The files and commits `head` brings since it left `target`, both
+/// already in the repo at `dir`.
+async fn read_scan(
+    dir: &Path,
+    target: &str,
+    head: &str,
+    timeout: std::time::Duration,
+) -> Result<BranchScan, QueueError> {
+    let files = own_files(dir, target, head, timeout).await?;
+    let commits = crate::commits::own_commits(dir, target, head, timeout).await?;
+    Ok(BranchScan { files, commits })
 }
 
 /// The branch checked out in the worktree at `dir`, and the files it
