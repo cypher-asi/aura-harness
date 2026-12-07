@@ -126,14 +126,17 @@ async fn run(
     acting: Acting,
 ) -> Vec<ActionOutcome> {
     let (tx, mut rx) = mpsc::channel(16);
-    act(tx, base, token.map(str::to_string), action, acting).await;
+    act(tx, 7, base, token.map(str::to_string), action, acting).await;
     let mut outcomes = Vec::new();
     while let Ok(command) = rx.try_recv() {
         match command {
-            UiCommand::Billing(BillingUpdate::Action {
-                action: was,
-                outcome,
-            }) => {
+            UiCommand::Billing(
+                7,
+                BillingUpdate::Action {
+                    action: was,
+                    outcome,
+                },
+            ) => {
                 assert_eq!(was, action);
                 outcomes.push(outcome);
             }
@@ -155,16 +158,7 @@ async fn subscribing_opens_checkout_then_is_done_once_subscribed() {
     let (opened, acting) = recording(true);
     let action = BillingAction::Subscribe(PaidPlan::Crusader);
     let outcomes = run(base, Some("good-token"), action, acting).await;
-    assert_eq!(
-        outcomes,
-        [
-            ActionOutcome::Opened {
-                url: CHECKOUT.into(),
-                opened: true
-            },
-            ActionOutcome::Done
-        ]
-    );
+    assert_eq!(outcomes, [ActionOutcome::Opened, ActionOutcome::Done]);
     assert_eq!(opened.lock().unwrap().as_slice(), [CHECKOUT]);
     assert_eq!(
         stub.lock().unwrap().checkouts,
@@ -176,26 +170,36 @@ async fn subscribing_opens_checkout_then_is_done_once_subscribed() {
 async fn subscribing_that_never_shows_is_not_yet() {
     let stub = stub_with(ok(json!({ "url": CHECKOUT })), vec![free()]);
     let base = serve(&stub).await;
-    let (_, mut acting) = recording(false);
+    let (_, mut acting) = recording(true);
     acting.subscribe = quick(30);
     let action = BillingAction::Subscribe(PaidPlan::Pro);
     let outcomes = run(base, Some("good-token"), action, acting).await;
+    assert_eq!(outcomes, [ActionOutcome::Opened, ActionOutcome::NotYet]);
+}
+
+#[tokio::test]
+async fn failed_browser_launch_never_discloses_the_session_or_watches() {
+    let stub = stub_with(ok(json!({"url": CHECKOUT})), vec![]);
+    let (_, acting) = recording(false);
+    let outcomes = run(
+        serve(&stub).await,
+        Some("token"),
+        BillingAction::Subscribe(PaidPlan::Pro),
+        acting,
+    )
+    .await;
     assert_eq!(
         outcomes,
-        [
-            ActionOutcome::Opened {
-                url: CHECKOUT.into(),
-                opened: false
-            },
-            ActionOutcome::NotYet
-        ]
+        [ActionOutcome::Failed(
+            "Stripe Checkout could not be opened: start a browser and try again.".into()
+        )]
     );
 }
 
 #[tokio::test]
-async fn a_link_that_is_not_plain_https_is_never_opened() {
+async fn a_link_for_the_wrong_action_is_never_opened() {
     let stub = stub_with(
-        ok(json!({"url": "http://checkout.example/pay"})),
+        ok(json!({"url": "https://billing.stripe.com/p/session/private"})),
         vec![free()],
     );
     let base = serve(&stub).await;
@@ -205,7 +209,10 @@ async fn a_link_that_is_not_plain_https_is_never_opened() {
     let [ActionOutcome::Failed(why)] = outcomes.as_slice() else {
         panic!("failed: {outcomes:?}");
     };
-    assert!(why.contains("not a plain https link"), "{why}");
+    assert_eq!(
+        why,
+        "Stripe Checkout could not be opened: unexpected Stripe link."
+    );
     assert!(opened.lock().unwrap().is_empty());
 }
 
@@ -240,13 +247,7 @@ async fn managing_opens_the_portal_and_does_not_watch() {
     let base = serve(&stub).await;
     let (opened, acting) = recording(true);
     let outcomes = run(base, Some("good-token"), BillingAction::Manage, acting).await;
-    assert_eq!(
-        outcomes,
-        [ActionOutcome::Opened {
-            url: portal.into(),
-            opened: true
-        }]
-    );
+    assert_eq!(outcomes, [ActionOutcome::Opened]);
     assert_eq!(opened.lock().unwrap().as_slice(), [portal]);
 }
 
@@ -329,7 +330,12 @@ async fn no_token_fails_without_a_call() {
 fn only_plain_https_links_are_safe_to_open() {
     let table = [
         (CHECKOUT, true),
-        ("https://billing.stripe.com/p/session/x?y=1&z=2#top", true),
+        ("https://checkout.stripe.com/c/pay/x?y=1&z=2#top", true),
+        ("https://billing.stripe.com/p/session/x", false),
+        ("https://checkout.stripe.com.evil.example/pay", false),
+        ("https://checkout.stripe.com@evil.example/pay", false),
+        ("https://user@checkout.stripe.com/pay", false),
+        ("https://checkout.stripe.com:8080/pay", false),
         ("http://checkout.stripe.com/c", false),
         ("https://", false),
         ("javascript:alert(1)", false),
@@ -342,10 +348,53 @@ fn only_plain_https_links_are_safe_to_open() {
         (" https://a.example/", false),
     ];
     for (url, safe) in table {
-        assert_eq!(is_safe_link(url), safe, "{url:?}");
+        assert_eq!(is_safe_link(url, "checkout.stripe.com"), safe, "{url:?}");
     }
-    assert!(!is_safe_link(&format!(
-        "https://a.example/{}",
-        "x".repeat(5000)
-    )));
+    assert!(!is_safe_link(
+        &format!("https://checkout.stripe.com/{}", "x".repeat(5000)),
+        "checkout.stripe.com"
+    ));
+}
+
+/// Invoked by the real gateway's loopback fixture, never a deployed gateway.
+#[tokio::test]
+#[ignore = "run desktop_gateway_provider from the gateway workspace"]
+async fn profile_fixture_client() {
+    let port: u16 = std::env::var("FIXTURE_PORT").unwrap().parse().unwrap();
+    let base = format!("http://127.0.0.1:{port}");
+    let alice = std::env::var("FIXTURE_ALICE").unwrap();
+    let bob = std::env::var("FIXTURE_BOB").unwrap();
+    for (token, balance) in [(&alice, 110), (&bob, 220)] {
+        let BillingUpdate::Loaded(snapshot) = super::load(&base, Some(token.clone())).await else {
+            panic!("expected a billing snapshot")
+        };
+        assert_eq!(snapshot.credits.balance_cents, balance);
+        assert_eq!(snapshot.transactions[0].amount_cents, balance);
+        assert_eq!(snapshot.subscription.plan, "mortal");
+        assert!(matches!(
+            snapshot.payments,
+            aura_ui::events::PaymentsView::Listed { .. }
+        ));
+    }
+    let (opened, acting) = recording(true);
+    for (action, outcomes) in [
+        (
+            BillingAction::Subscribe(PaidPlan::Sage),
+            vec![ActionOutcome::Opened, ActionOutcome::Done],
+        ),
+        (BillingAction::Manage, vec![ActionOutcome::Opened]),
+        (BillingAction::Cancel, vec![ActionOutcome::Done]),
+    ] {
+        assert_eq!(
+            run(base.clone(), Some(&alice), action, acting.clone()).await,
+            outcomes
+        );
+    }
+    assert_eq!(
+        opened.lock().unwrap().as_slice(),
+        [
+            "https://checkout.stripe.com/c/pay/fixture",
+            "https://billing.stripe.com/p/session/fixture"
+        ]
+    );
 }

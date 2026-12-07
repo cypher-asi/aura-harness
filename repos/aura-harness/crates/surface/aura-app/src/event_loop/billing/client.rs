@@ -52,6 +52,8 @@ pub(crate) enum ReadError {
     NotServed,
     /// z-billing said the thing does not exist
     NotFound(String),
+    /// A recognized deployment/configuration gap, never a provider diagnostic.
+    Capability(&'static str),
     /// The gateway or z-billing could not be reached, or timed out
     Unavailable,
     /// Anything else, with what was said
@@ -66,6 +68,7 @@ impl ReadError {
                 "Your zOS sign-in was not accepted. Sign out and in again in Profile › Overview."
                     .to_string()
             }
+            Self::Capability(reason) => (*reason).into(),
             Self::NotServed => format!("The gateway at {base} does not serve billing yet."),
             Self::NotFound(why) => format!("No billing account was found: {why}"),
             Self::Unavailable => "Billing is unavailable right now.".to_string(),
@@ -78,11 +81,17 @@ impl ReadError {
     /// `You already have a subscription.`, are shown as they are.
     pub(crate) fn action_message(&self, base: &str, what: &str) -> String {
         match self {
-            Self::Unauthorized | Self::Unavailable => self.message(base),
+            Self::Unauthorized | Self::Unavailable | Self::Capability(_) => self.message(base),
             Self::NotServed => {
                 format!("{what}: the gateway at {base} does not offer subscriptions yet.")
             }
-            Self::NotFound(why) | Self::Other(why) => format!("{what}: {why}"),
+            Self::NotFound(why) | Self::Other(why) => match why.as_str() {
+                "You already have a subscription."
+                | "No active subscription"
+                | "No Stripe customer found." => format!("{what}: {why}"),
+                // Provider errors can contain private session URLs and credentials.
+                _ => format!("{what}: the billing service refused the request."),
+            },
         }
     }
 }
@@ -90,14 +99,23 @@ impl ReadError {
 impl Gateway {
     /// The gateway at `base`, its reads signed in with `token`.
     pub(crate) fn new(base: &str, token: String) -> Result<Self, String> {
+        let url = reqwest::Url::parse(base).ok().filter(|url| {
+            let loopback = url.host_str().is_some_and(|host| {
+                host == "localhost" || host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip|ip.is_loopback())
+            });
+            (url.scheme() == "https" || (url.scheme() == "http" && loopback))
+                && url.host_str().is_some() && url.username().is_empty() && url.password().is_none()
+                && url.query().is_none() && url.fragment().is_none()
+        }).ok_or_else(|| "Billing requires an HTTPS gateway URL (or HTTP loopback) without credentials, query or fragment.".to_owned())?;
         let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(READ_TIMEOUT)
             .connect_timeout(CONNECT_TIMEOUT)
             .build()
             .map_err(|e| format!("Billing could not start a connection: {e}"))?;
         Ok(Self {
             http,
-            base: base.trim_end_matches('/').to_string(),
+            base: url.as_str().trim_end_matches('/').to_string(),
             token,
         })
     }
@@ -160,7 +178,7 @@ impl Gateway {
         let body = response.bytes().await.map_err(|_| ReadError::Unavailable)?;
         if status.is_success() {
             return serde_json::from_slice(&body)
-                .map_err(|e| ReadError::Other(format!("an answer that did not read ({e})")));
+                .map_err(|_| ReadError::Other("invalid billing response".into()));
         }
         Err(status_error(status, &body))
     }
@@ -208,9 +226,25 @@ impl Gateway {
 
 /// The error a failed status and its body say.
 fn status_error(status: StatusCode, body: &[u8]) -> ReadError {
-    let said = serde_json::from_slice::<ErrorWire>(body)
+    let error = serde_json::from_slice::<ErrorWire>(body)
         .ok()
-        .map(|e| e.error.message);
+        .map(|wire| wire.error);
+    match (status, error.as_ref().map(|e| e.code.as_str())) {
+        (StatusCode::NOT_IMPLEMENTED, _) => {
+            return ReadError::Capability("The billing provider does not offer this operation.")
+        }
+        (StatusCode::SERVICE_UNAVAILABLE, Some("PAYMENTS_NOT_CONFIGURED")) => {
+            return ReadError::Capability("Hosted payments are not configured.")
+        }
+        _ => {}
+    }
+    // Older gateways forwarded provider text. Accept only known, nonsecret literals.
+    let said = error.map(|e| match e.message.as_str() {
+        "No Stripe customer linked to account"
+        | "No active subscription"
+        | "You already have a subscription." => e.message,
+        _ => "Billing request failed".into(),
+    });
     match status {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => ReadError::Unauthorized,
         // An error body is z-billing's; none is a route the gateway lacks.
@@ -227,10 +261,13 @@ fn status_error(status: StatusCode, body: &[u8]) -> ReadError {
 fn payments_view(read: Result<PaymentsWire, ReadError>) -> PaymentsView {
     match read {
         Ok(wire) => map::payments(&wire),
-        Err(ReadError::NotFound(_)) => PaymentsView::Listed {
-            payments: Vec::new(),
-            more: false,
-        },
+        Err(ReadError::Capability(why)) => PaymentsView::Unavailable(why.into()),
+        Err(ReadError::NotFound(why)) if why == "No Stripe customer linked to account" => {
+            PaymentsView::Listed {
+                payments: Vec::new(),
+                more: false,
+            }
+        }
         Err(_) => PaymentsView::Unavailable("Payments could not be read right now.".to_string()),
     }
 }

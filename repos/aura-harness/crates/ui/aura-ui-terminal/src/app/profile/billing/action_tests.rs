@@ -19,7 +19,7 @@ use tokio::sync::mpsc;
 fn asked(rx: &mut mpsc::Receiver<UiEvent>) -> Vec<BillingRequest> {
     std::iter::from_fn(|| rx.try_recv().ok())
         .filter_map(|event| match event {
-            UiEvent::Billing(request) => Some(request),
+            UiEvent::Billing(_, request) => Some(request),
             _ => None,
         })
         .collect()
@@ -36,10 +36,10 @@ fn in_page(snapshot: crate::events::BillingSnapshot) -> (App, mpsc::Receiver<UiE
 }
 
 fn tell(app: &mut App, action: BillingAction, outcome: ActionOutcome) {
-    app.process_command(UiCommand::Billing(BillingUpdate::Action {
-        action,
-        outcome,
-    }));
+    app.process_command(UiCommand::Billing(
+        app.shell.billing.scope.generation,
+        BillingUpdate::Action { action, outcome },
+    ));
 }
 
 /// The plan's actions as the page shows them.
@@ -134,12 +134,11 @@ fn subscribing_asks_once_then_follows_the_sessions_answers() {
     press(&mut app, KeyCode::Enter);
     assert!(asked(&mut rx).is_empty());
 
-    let url = "https://checkout.stripe.com/c/pay/cs_1".to_string();
-    tell(
-        &mut app,
-        crusader,
-        ActionOutcome::Opened { url, opened: true },
-    );
+    tell(&mut app, crusader, ActionOutcome::Opened);
+    press(&mut app, KeyCode::Enter);
+    app.press_billing(2);
+    assert!(asked(&mut rx).is_empty(), "checkout is still being watched");
+    assert!((0..3).all(|i| shown(&app).button(i).is_some_and(|b| b.disabled)));
     let (line, tone) = status(&app);
     assert!(line.starts_with("Finish subscribing to Crusader"), "{line}");
     assert_eq!(tone, Tone::Plain);
@@ -153,22 +152,13 @@ fn subscribing_asks_once_then_follows_the_sessions_answers() {
 }
 
 #[test]
-fn a_link_no_browser_opened_is_shown() {
-    let (mut app, _rx) = in_page(empty());
-    press(&mut app, KeyCode::Enter);
-    let pro = BillingAction::Subscribe(PaidPlan::Pro);
-    let url = "https://checkout.stripe.com/c/pay/cs_2";
-    tell(
-        &mut app,
-        pro,
-        ActionOutcome::Opened {
-            url: url.into(),
-            opened: false,
-        },
-    );
-    let (line, _) = status(&app);
-    assert!(line.starts_with("Open this link"), "{line}");
-    assert!(line.ends_with(url), "{line}");
+fn portal_buttons_are_available_again_after_launch() {
+    let (mut app, mut rx) = in_page(sample());
+    app.press_billing(0);
+    tell(&mut app, BillingAction::Manage, ActionOutcome::Opened);
+    app.press_billing(1);
+    assert!(app.is_confirming_cancel());
+    assert_eq!(asked(&mut rx), [BillingRequest::Act(BillingAction::Manage)]);
 }
 
 #[test]
@@ -269,6 +259,51 @@ fn a_failure_shows_why_until_the_page_is_reloaded() {
     press(&mut app, KeyCode::Char('r'));
     assert_eq!(asked(&mut rx), [BillingRequest::Load]);
     assert_eq!(shown(&app).status, None);
+}
+
+#[test]
+fn old_replies_cannot_complete_the_new_identitys_load_or_action() {
+    fn next(rx: &mut mpsc::Receiver<UiEvent>, expected: BillingRequest) -> u64 {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .find_map(|event| match event {
+                UiEvent::Billing(scope, request) if request == expected => Some(scope.generation),
+                _ => None,
+            })
+            .expect("billing request")
+    }
+
+    let (mut app, mut rx) = in_page(sample());
+    let action = BillingAction::Manage;
+    app.press_billing(0);
+    let old = next(&mut rx, BillingRequest::Act(action));
+    app.load_billing();
+    assert_eq!(next(&mut rx, BillingRequest::Load), old);
+
+    app.note_sign_in(Some("other"), None);
+    let new = next(&mut rx, BillingRequest::Load);
+    assert_ne!(old, new);
+    app.process_command(UiCommand::Billing(
+        old,
+        BillingUpdate::Loaded(Box::new(empty())),
+    ));
+    assert_eq!(app.billing_body(), BillingBody::Loading);
+    app.process_command(UiCommand::Billing(
+        new,
+        BillingUpdate::Loaded(Box::new(sample())),
+    ));
+    app.press_billing(0);
+    assert_eq!(next(&mut rx, BillingRequest::Act(action)), new);
+    let opened = BillingUpdate::Action {
+        action,
+        outcome: ActionOutcome::Opened,
+    };
+    app.process_command(UiCommand::Billing(old, opened.clone()));
+    assert_eq!(
+        app.shell.billing.actions.stage,
+        ActionStage::Pending(action)
+    );
+    app.process_command(UiCommand::Billing(new, opened));
+    assert_eq!(app.shell.billing.actions.stage, ActionStage::Opened(action));
 }
 
 #[test]

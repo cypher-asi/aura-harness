@@ -89,13 +89,7 @@ pub enum BillingAction {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ActionOutcome {
     /// A Stripe page to finish in
-    Opened {
-        /// The page's `https` link
-        url: String,
-        /// Whether a browser was started on it; when not, the page shows
-        /// the link
-        opened: bool,
-    },
+    Opened,
     /// z-billing shows the change: the page loads again
     Done,
     /// Stripe took it but z-billing did not show it in time

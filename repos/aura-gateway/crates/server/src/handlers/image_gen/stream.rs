@@ -43,7 +43,7 @@ pub async fn generate_image_stream(
     // upstream rate limiter in aura-os-server.
     if !auth.is_public_guest() {
         let balance = billing::check_credits(
-            &state.http_client,
+            &state.billing_client,
             &state.z_billing_url,
             &state.z_billing_api_key,
             &auth.user_id,
@@ -225,7 +225,7 @@ pub async fn generate_image_stream(
         // Debit credits (skip for public-guest)
         if !gen_is_public_guest {
             let _ = billing::report_image_usage(
-                &gen_state.http_client,
+                &gen_state.billing_client,
                 &gen_state.z_billing_url,
                 &gen_state.z_billing_api_key,
                 &billing::ImageUsage {
