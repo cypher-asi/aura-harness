@@ -23,9 +23,10 @@ use ratatui::text::Line;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// Headers display local time: keep their wall clock fixed on every runner.
+/// Headers use the current local offset: fix their wall clock on every runner.
 fn timestamp() -> DateTime<Utc> {
-    Local
+    Local::now()
+        .offset()
         .with_ymd_and_hms(2026, 5, 28, 20, 26, 40)
         .earliest()
         .expect("a fixed local time")
