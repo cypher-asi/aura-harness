@@ -437,17 +437,14 @@ impl RunnerLink {
         if !self.match_pause(page).await {
             return LinkState::Fallback;
         }
+        if let Err(error) = self.api.handoff(entries).await {
+            tracing::warn!(%error, "The runner didn't take the hub's queue; retaining the lease");
+            return LinkState::Fallback;
+        }
         self.gate.store(false, Ordering::SeqCst);
         if let Err(error) = self.lease.release().await {
-            tracing::warn!(%error, "Could not release the landing lease; it expires on its own");
-        }
-        match self.api.handoff(entries).await {
-            Ok(changed) => {
-                tracing::info!(changed, "Handed the merge queue back to its runner");
-            }
-            Err(error) => {
-                tracing::warn!(%error, "The runner didn't take the hub's queue; it is sent again");
-            }
+            tracing::warn!(%error, "Could not release the landing lease");
+            return LinkState::Fallback;
         }
         LinkState::Runner
     }

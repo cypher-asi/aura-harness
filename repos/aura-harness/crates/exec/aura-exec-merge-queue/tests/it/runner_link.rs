@@ -52,6 +52,10 @@ impl RunnerApi for Remote {
         self.up()?;
         RunnerApi::handoff(self.runner.read().await.as_ref(), entries).await
     }
+    async fn drain(&self, hold: std::time::Duration) -> Result<bool, RunnerError> {
+        self.up()?;
+        RunnerApi::drain(self.runner.read().await.as_ref(), hold).await
+    }
     async fn release(&self) -> Result<RunnerPage, RunnerError> {
         self.up()?;
         RunnerApi::release(self.runner.read().await.as_ref()).await
@@ -270,6 +274,20 @@ async fn the_hub_falls_back_when_the_runner_is_gone_and_hands_back_when_it_retur
     let back = start_runner(&world).await;
     *remote.runner.write().await = Arc::clone(&back);
     remote.down.store(false, Ordering::SeqCst);
+    // A readable page alone isn't a successful import. Make the runner's
+    // queue unwritable and verify the hub keeps its lease for a retry.
+    let file = back
+        .queue()
+        .repo()
+        .queue_dir()
+        .join(aura_exec_merge_queue::QUEUE_FILE);
+    let saved = file.with_extension("saved");
+    std::fs::rename(&file, &saved).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    assert_eq!(hub.link.sync(10).await, LinkState::Fallback);
+    assert!(hub.lease.holds().await);
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::rename(saved, file).unwrap();
     assert_eq!(hub.link.sync(10).await, LinkState::Runner);
     assert!(!hub.lease.holds().await);
     assert_eq!(hub.integrator.own_landing().await, Ownership::Standby);

@@ -32,6 +32,7 @@ pub(crate) mod members;
 pub(crate) mod notify;
 pub(crate) mod plan_holds;
 pub(crate) mod queue;
+pub(crate) mod runner;
 pub(crate) mod sign_in;
 pub(crate) mod tasks;
 pub(crate) mod troubles;
@@ -120,6 +121,7 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
     .chain([
         member_log::definition(),
         members::definition(),
+        runner::definition(),
         sign_in::definition(),
         super::local_git::tool::definition(),
     ])

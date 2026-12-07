@@ -325,17 +325,21 @@ impl QueueService {
         let Some(runner) = repo_queue.runner.clone() else {
             return;
         };
-        let job = super::runner::PollJob {
+        let job = self.poll_job(repo_queue);
+        let following =
+            Arc::clone(&runner).follow_live(repo_queue.queue.clone(), self.quit.child_token());
+        tokio::spawn(following);
+        tokio::spawn(runner.run(job));
+    }
+
+    fn poll_job(&self, repo_queue: &RepoQueue) -> super::runner::PollJob {
+        super::runner::PollJob {
             agents: Arc::clone(&self.hub),
             queue: repo_queue.queue.clone(),
             target: Arc::clone(&repo_queue.follower),
             top: repo_queue.queue.repo().top.clone(),
             quit: self.quit.child_token(),
-        };
-        let following =
-            Arc::clone(&runner).follow_live(repo_queue.queue.clone(), self.quit.child_token());
-        tokio::spawn(following);
-        tokio::spawn(runner.run(job));
+        }
     }
 
     fn spawn_processor(self: &Arc<Self>, repo_queue: &Arc<RepoQueue>) {
@@ -470,4 +474,24 @@ fn linked_todos(hub: &AgentHub, agent: AgentId) -> Vec<LinkedTodo> {
             text,
         })
         .collect()
+}
+
+/// Run a channel placement request against the same queue its pushes use.
+pub(crate) async fn switch_repo(
+    path: &std::path::Path,
+    requested: Option<bool>,
+) -> Result<String, String> {
+    let service = SERVICE.get().ok_or("Merge queue service unavailable")?;
+    let repo = RepoPaths::of(path)
+        .await
+        .map_err(|error| error.to_string())?;
+    let queue = service.queue_for(repo).await?;
+    let Some(hook) = &queue.runner else {
+        return if requested == Some(true) {
+            Err("Requested cloud; effective local. A cloud runner requires a GitHub queue".into())
+        } else {
+            Ok("Requested local; effective local (local-only repository); no handoff".into())
+        };
+    };
+    hook.switch(&service.poll_job(&queue), requested).await
 }

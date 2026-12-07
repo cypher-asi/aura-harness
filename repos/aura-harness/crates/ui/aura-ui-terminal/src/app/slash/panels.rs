@@ -14,6 +14,7 @@ impl App {
             }
             "kernel" | "record" | "k" | "r" => self.toggle_record_panel(),
             "cloud" | "local" | "host" | "links" => self.handle_cloud_command(cmd, arg),
+            "runner" => self.runner_command(arg),
             "repo" => self.show_repo(arg),
             "members" | "team" => self.show_members(),
             "policies" | "policy" | "perms" | "permissions" => self.show_policies(),
@@ -35,6 +36,28 @@ impl App {
             _ => return false,
         }
         true
+    }
+
+    /// `/runner [status|local|cloud]` controls the channel's merge queue, not its agents.
+    fn runner_command(&mut self, arg: &str) {
+        let event = match (self.open_channel(), arg) {
+            (None, _) => Err("Open a channel to use /runner."),
+            (Some(channel), "" | "status" | "local" | "cloud") => Ok(UiEvent::SwitchMergeRunner {
+                channel_id: channel.id.clone(),
+                requested: match arg {
+                    "local" => Some(false),
+                    "cloud" => Some(true),
+                    _ => None,
+                },
+            }),
+            _ => Err("Usage: /runner [status|local|cloud]"),
+        };
+        match event {
+            Ok(event) => self.send_command_event(event),
+            Err(why) => self
+                .notifications
+                .show(Some((why.to_string(), super::NotificationType::Warning))),
+        }
     }
 
     /// `/record`: show or hide the Record panel. With the right column

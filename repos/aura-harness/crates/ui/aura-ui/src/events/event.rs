@@ -445,6 +445,13 @@ pub enum UiEvent {
 
     /// Resolve a recorded GitHub object for an explicit external click.
     ResolveQueuePage(String),
+    /// Query or change where this channel's repository lands merges.
+    SwitchMergeRunner {
+        /// Channel whose checkout identifies the repository
+        channel_id: String,
+        /// Cloud (`true`), local (`false`), or status only (`None`)
+        requested: Option<bool>,
+    },
     /// A queue action on an entry (requeue, cancel, prioritize or unpark)
     /// or the queue itself (hold, resume or clear history).
     QueueAction {
