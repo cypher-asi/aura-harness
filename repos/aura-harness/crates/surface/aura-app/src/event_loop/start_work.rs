@@ -27,6 +27,9 @@ struct Launch {
 
 /// Run `work` on `agent_id` in the background.
 pub(super) async fn start_work(state: &mut LoopState<'_>, agent_id: AgentId, work: Work) {
+    if state.hub.inbox.is_stopped(agent_id) {
+        return;
+    }
     let ui = AgentUi::new(state.commands.clone(), agent_id);
     let Some(mut session) = take_session(state, agent_id, &ui).await else {
         return;

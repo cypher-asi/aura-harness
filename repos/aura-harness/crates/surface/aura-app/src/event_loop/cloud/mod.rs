@@ -62,7 +62,11 @@ mod call_usage;
 mod cancel_start;
 pub(in crate::event_loop) mod canceller;
 mod carry_work;
+<<<<<<< upstream
 mod connection;
+=======
+mod chat_reload;
+>>>>>>> feature
 mod copy_note;
 mod disk_watch;
 mod ended;
@@ -72,7 +76,11 @@ pub(in crate::event_loop) mod follow;
 #[cfg(test)]
 mod follow_tests;
 pub(in crate::event_loop) mod forward;
+<<<<<<< upstream
 mod local_fallback;
+=======
+mod host_action;
+>>>>>>> feature
 mod machine;
 mod member_start;
 mod move_anyway;
@@ -115,6 +123,7 @@ use cancel_start::{settled_cancelled, until_cancelled, Starts, CANCELLED_NOTE};
 use connection::connect;
 pub(super) use connection::finish_connection;
 pub(super) use ended::handle_ended;
+pub(super) use host_action::handle_host_action;
 #[cfg(test)]
 pub(in crate::event_loop) use machine::machine_views;
 pub(in crate::event_loop) use machine::node_offers_ship;
@@ -129,12 +138,13 @@ use owners::foreign_owner;
 #[cfg(test)]
 use owners::refusal_for;
 pub(super) use placement::{
-    handle_host_action, handle_set_placement, handle_setup, on_archive, refresh_reach,
+    handle_set_placement, handle_setup, on_archive, refresh_reach, remember_destination,
 };
 pub(super) use plan_push::on_auth_change;
 use publish::start_publisher;
 pub(super) use publish::{mark_saved_agents, start};
 pub(super) use replace::handle_machine_ask;
+use spawns::spawned_on_machine;
 #[cfg(test)]
 use submit::plan_of_model;
 #[cfg(test)]
@@ -372,6 +382,7 @@ async fn system(state: &LoopState<'_>, agent: AgentId, text: impl Into<String>) 
         .await;
 }
 
+<<<<<<< upstream
 /// Why `agent` takes no work, `/new` or move from here: it was spawned
 /// on cloud agent `root`'s machine, whose node writes its record.
 fn spawned_on_machine(state: &LoopState<'_>, agent: AgentId, root: AgentId) -> String {
@@ -386,6 +397,113 @@ fn spawned_on_machine(state: &LoopState<'_>, agent: AgentId, root: AgentId) -> S
     format!(
         "{name} runs on {root}'s cloud machine: ask {root} to continue it, or bring {root} back (/local) to continue it here."
     )
+=======
+/// Build the hub if a boxd key is set now, attach it to the agent host
+/// and start the HOST publisher, showing on `boot` what it waits on.
+async fn ensure_hub(
+    state: &mut LoopState<'_>,
+    boot: &BootReporter,
+) -> Result<Arc<CloudHub>, String> {
+    if let Some(hub) = state.cloud.hub() {
+        return Ok(hub);
+    }
+    let config = boot
+        .wait(
+            BootStage::Connect,
+            "reading the cloud settings",
+            None,
+            // The panel's stored key over the environment's (blocking IO).
+            tokio::task::spawn_blocking(|| {
+                aura_config::CloudConfig::reload().map(crate::integrations::cloud::cloud_config)
+            }),
+        )
+        .await
+        .map_err(|err| err.to_string())?
+        .map_err(|err| err.to_string())?;
+    if !config.is_configured() {
+        return Err(aura_config::MISSING_CREDENTIAL_NOTICE.to_string());
+    }
+    let store = state
+        .cloud
+        .store
+        .clone()
+        .ok_or_else(|| "cloud agents need the main store".to_string())?;
+    let hub = CloudHub::from_config(config, store, cloud_home()).map_err(|err| err.to_string())?;
+    attach_app(state, &hub);
+    // Machines' commits credit the user, once their account is known.
+    if let Some(integrations) = crate::integrations::get() {
+        integrations.attach_cloud_hub(&hub);
+    }
+    follow::bring_back_archived(state, &hub).await;
+    let keep: HashSet<String> = lock(&state.hub.registry)
+        .agents()
+        .iter()
+        .filter(|agent| !agent.archived && !agent.removed)
+        .map(|agent| agent.agent_id().to_hex())
+        .collect();
+    hub.start_reported(&keep, boot).await;
+    // Reaches live on the hub only: what members mail goes through the
+    // inbox from the start.
+    crate::event_loop::inbox::refresh_reach(&state.hub, &hub).await;
+    *state.cloud.shared.hub.lock() = Some(Arc::clone(&hub));
+    state
+        .processes
+        .set_remote(Arc::new(MachineRows(Arc::downgrade(&hub))));
+    follow::follow_unfinished(state, &hub).await;
+    start_publisher(state);
+    Ok(hub)
+}
+
+/// Give a new `hub` what it shares with the app: the agent host, the
+/// inbox members' requests from their machines are filed in, the session
+/// checkpoints, the record observer, the trace store, the current owner
+/// and the users' plan credentials.
+fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
+    crate::event_loop::factory::runner::attach_cloud(hub);
+    crate::event_loop::checkpoints::attach_cloud(&state.hub, hub);
+    if let Some(agents) = &state.hub.agents {
+        hub.attach_host(agents.host());
+    }
+    hub.attach_desk(Arc::new(crate::event_loop::inbox::MachineMail(
+        Arc::downgrade(&state.hub),
+    )));
+    if let Some(checkpoints) = &state.hub.factory.checkpoints {
+        hub.attach_sessions(checkpoints.clone());
+    }
+    if let Some(observer) = &state.hub.factory.record_observer {
+        hub.attach_observer(Arc::clone(observer));
+    }
+    if let Some(traces) = state.hub.traces.store() {
+        hub.attach_traces(traces);
+    }
+    hub.set_current_owner(state.auth.owner());
+    let tools = super::channels::surface::ChannelHubTools::new(&state.hub, Arc::downgrade(hub));
+    hub.set_app_tools(Arc::new(tools));
+    plan_push::attach(&state.auth, hub);
+}
+
+/// The hub, started if need be. With a `console`, it shows at once, the
+/// start as its first stage with each machine taken back.
+async fn connect(
+    state: &mut LoopState<'_>,
+    console: Option<&BootConsoleUi>,
+) -> Result<Arc<CloudHub>, String> {
+    let Some(console) = console else {
+        return ensure_hub(state, &BootReporter::none()).await;
+    };
+    console.begin().await;
+    if let Some(hub) = state.cloud.hub() {
+        return Ok(hub);
+    }
+    let (boot, events) = BootReporter::channel();
+    let shown = console.pump(events);
+    let hub = console
+        .within(boot.run(BootStage::Connect, ensure_hub(state, &boot)))
+        .await;
+    drop(boot);
+    let _ = shown.await;
+    hub
+>>>>>>> feature
 }
 
 impl Drop for CloudState {

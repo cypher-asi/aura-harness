@@ -33,6 +33,42 @@ async fn act(
     answer.await.unwrap()
 }
 
+#[tokio::test]
+async fn an_already_local_move_pins_the_member_and_a_refusal_preserves_it() {
+    use aura_store_db::ChannelPlacement;
+
+    let (fixture, _commands) = fixture();
+    let coordinator = channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    let local = act(&mut state, coordinator, MemberAction::MoveLocal, &[member]).await;
+    assert_eq!(local, [Ok("already local".into())]);
+    let check_local = || {
+        let store = fixture.hub.channels.as_ref().unwrap();
+        let channel = store.channel_of(&member).unwrap().unwrap();
+        let row = store
+            .members(&channel)
+            .unwrap()
+            .into_iter()
+            .find(|row| row.agent_id == member)
+            .unwrap();
+        assert_eq!(row.placement, Some(ChannelPlacement::Local));
+        assert!(!subagents::lock(&fixture.hub.cloud_members).contains(&member));
+        let loaded =
+            channels::load_channels(Some(store), &mut subagents::lock(&fixture.hub.registry));
+        assert!(!loaded.cloud.contains(&member));
+    };
+    check_local();
+    state.cloud.begin_test_move(member);
+    let refused = act(&mut state, coordinator, MemberAction::MoveCloud, &[member]).await;
+    let [Err(why)] = refused.as_slice() else {
+        panic!("expected one refused move, got {refused:?}");
+    };
+    assert!(why.contains("starting or moving"), "{why}");
+    check_local();
+}
+
 fn archived(state: &LoopState<'_>, agent: AgentId) -> bool {
     subagents::lock(&state.hub.registry)
         .find(agent)
