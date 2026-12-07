@@ -374,14 +374,43 @@ fn body(
                 BlockRole::User => style(theme.colors.foreground, Breaks::Lines),
                 _ => style(theme.colors.text, Breaks::Paragraphs),
             };
-            let lines: Vec<&str> = content.lines().collect();
-            content::build(&mut text, &lines, style, false);
+            if role != BlockRole::User || !file_card_caption(message) {
+                let lines: Vec<&str> = content.lines().collect();
+                content::build(&mut text, &lines, style, false);
+            }
             if let Some(to) = moved {
                 super::moved::add_mark(&mut text, to, theme);
             }
             text
         }
     }
+}
+
+/// Whether the whole source is just the chips for the file cards, in order.
+/// Match before markdown layout so styled or quoted references remain authored text.
+fn file_card_caption(message: &Message) -> bool {
+    let attachments = message.attachments();
+    if !attachments
+        .iter()
+        .any(|a| a.kind == crate::events::AttachmentKind::File)
+    {
+        return false;
+    }
+    let mut rest = message.content().trim();
+    for (index, attachment) in attachments.iter().enumerate() {
+        if attachment.label == 0 {
+            return false;
+        }
+        if index > 0 && !rest.starts_with(char::is_whitespace) {
+            return false;
+        }
+        let chip = attachment.kind.chip(attachment.label);
+        let Some(after) = rest.trim_start().strip_prefix(chip.as_str()) else {
+            return false;
+        };
+        rest = after;
+    }
+    rest.is_empty()
 }
 
 /// A message from the harness, added to `text`: an error it showed, else
