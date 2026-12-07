@@ -159,11 +159,8 @@ pub enum UiEvent {
     /// User requested a new agent (with optional display name)
     CreateAgent(Option<String>),
 
-    /// User picked a folder for a project. A new project, named after the
-    /// folder, gets a default agent working in it; a folder that is a
-    /// project already opens that project. With `switch` (NEW PROJECT),
-    /// the screen moves to that agent; the channel form stays open and
-    /// selects the project once it is listed.
+    /// Open the exact selected folder, creating a project and default agent if needed.
+    /// New Project switches to the agent; New Channel stays in the form.
     CreateProject {
         /// Folder the project's agents work in
         folder: PathBuf,
@@ -398,13 +395,13 @@ pub enum UiEvent {
     },
     /// `/cloud setup`: put a boxd API key in `AURA_HOME/.env`
     CloudSetup,
+    /// Inspect `folder` without changing it; `generation` identifies the selection.
+    ProbeChannelCheckout { generation: u64, folder: PathBuf },
     /// User made a channel
     CreateChannel {
         /// Short unique name it is addressed by, such as `release`
         slug: String,
-        /// What it is called
         title: String,
-        /// What it is for
         description: String,
         /// Project its agents work in (`None`: no project)
         project_id: Option<String>,

@@ -54,7 +54,9 @@ impl ChannelForm {
         } else {
             FOLDER_HINT.to_string()
         };
-        let error = if self.folder_missing() {
+        let error = if self.checking_folder && self.submit_tried {
+            Some("Checking folder…".to_string())
+        } else if self.folder_missing() {
             Some(FOLDER_REQUIRED.to_string())
         } else {
             let needs = self.is_edit() && self.cloud_without_project() && !self.is_new_project();

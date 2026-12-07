@@ -156,6 +156,12 @@ pub(crate) struct ChannelForm {
     choices: Vec<ChannelProjectView>,
     /// Which project is chosen
     pick: ProjectPick,
+    /// Worktree root reported for the current New Channel folder selection.
+    pub(super) detected_checkout: Option<PathBuf>,
+    /// Selection identity echoed by the asynchronous checkout probe.
+    checkout_probe: Option<(u64, PathBuf)>,
+    /// A matching reply must arrive before creation can use the repo choice.
+    checking_folder: bool,
     /// Folder of a project just asked for, until that project is listed
     pending_folder: Option<PathBuf>,
     /// The project the session opened for [`Self::pending_folder`], once
@@ -315,7 +321,11 @@ impl ChannelForm {
     /// Whether `field` takes the cursor: all but the repo URL while no
     /// repo is chosen.
     pub(crate) fn is_focusable(&self, field: ChannelField) -> bool {
-        field != ChannelField::RepoUrl || self.repo_url_enabled()
+        match field {
+            ChannelField::Repo => self.detected_checkout.is_none(),
+            ChannelField::RepoUrl => self.repo_url_enabled(),
+            _ => true,
+        }
     }
 
     /// Whether it edits channel `channel_id`.
@@ -372,6 +382,9 @@ impl ChannelForm {
     /// refused, and, editing, the project while "New project" has none
     /// yet or agents are to run in the cloud without one.
     pub(super) fn submission(&self) -> Result<UiEvent, ChannelField> {
+        if self.checking_folder {
+            return Err(ChannelField::Project);
+        }
         let repo = self.checked_repo()?;
         let typed_title = self.text(ChannelField::Title).trim();
         let description = self.text(ChannelField::Description).trim().to_string();

@@ -96,6 +96,85 @@ async fn create_and_finish(
 }
 
 #[tokio::test]
+async fn checkout_probe_reports_worktree_roots_without_setting_up_a_repo() {
+    let temp = TempDir::new().unwrap();
+    let plain = temp.path().canonicalize().unwrap();
+    let repo = plain.join("main");
+    let nested = repo.join("src");
+    std::fs::create_dir_all(&nested).unwrap();
+    git(&repo, &["init", "--quiet"]);
+    git(&repo, &["commit", "--allow-empty", "-m", "first"]);
+    git(&repo, &["worktree", "add", "--detach", "../linked"]);
+    let linked = plain.join("linked");
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let mut state = loop_state(&fixture, &mut b);
+    for (folder, expected) in [
+        (&plain, None),
+        (&repo, Some(&repo)),
+        (&nested, Some(&repo)),
+        (&linked, Some(&linked)),
+    ] {
+        let event = UiEvent::ProbeChannelCheckout {
+            generation: 42,
+            folder: folder.clone(),
+        };
+        handle_ui_event(&mut state, event, &links).await;
+        let reply = tokio::time::timeout(SET_UP_WITHIN, commands.recv())
+            .await
+            .unwrap();
+        assert!(
+            matches!(reply, Some(UiCommand::Channel(ChannelCommand::CheckoutProbed {
+            generation: 42, folder: picked, root,
+        })) if picked == *folder && root.as_ref() == expected)
+        );
+    }
+    assert!(!plain.join(".git").exists());
+    assert!(!nested.join(".git").exists());
+    assert!(git(&repo, &["remote"]).is_empty());
+}
+
+#[tokio::test]
+async fn detected_repo_keeps_the_nested_project_in_the_channel_store() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let mut state = loop_state(&fixture, &mut b);
+    let dir = TempDir::new().unwrap();
+    git(dir.path(), &["init", "--quiet"]);
+    let (parent, root) = open_project(&fixture.hub, dir.path());
+    let nested = root.join("src");
+    std::fs::create_dir(&nested).unwrap();
+    let event = UiEvent::CreateProject {
+        folder: nested.clone(),
+        switch: false,
+    };
+    handle_ui_event(&mut state, event, &links).await;
+    let project = drain(&mut commands)
+        .into_iter()
+        .find_map(|(_, command)| match command {
+            UiCommand::ProjectOpened(opened) => Some(opened.project_id),
+            _ => None,
+        })
+        .unwrap();
+    assert_ne!(project, parent);
+    let event = create_site(&project, ChannelRepoSetup::Existing { url: None });
+    let sent = create_and_finish(&mut state, &mut commands, &links, event).await;
+    assert!(errors(&sent).is_empty(), "{sent:?}");
+    let store = fixture.hub.channels.as_ref().unwrap();
+    let saved = store.by_slug("site").unwrap().unwrap();
+    assert_eq!(saved.project_id.as_ref(), Some(&project));
+    let registry = fixture.hub.registry.lock().unwrap();
+    assert_eq!(
+        registry.project_of(saved.coordinator).unwrap().folder,
+        nested
+    );
+    assert!(!nested.join(".git").exists());
+    assert!(git(&root, &["remote"]).is_empty());
+}
+
+#[tokio::test]
 async fn a_new_repo_is_started_in_the_folder_and_the_channel_made() {
     let (fixture, mut commands) = fixture();
     let mut b = borrowed(&fixture);
