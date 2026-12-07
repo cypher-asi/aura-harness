@@ -18,18 +18,24 @@ use aura_core_types::attachments::AttachmentKind;
 use aura_ui::events::AttachmentView;
 use aura_ui_terminal::view::chat::{ChatFlash, Element, HostedChat, RowCopied};
 use aura_ui_terminal::{App, Message, MessageRole, Theme};
-use chrono::{TimeZone, Utc};
+use chrono::{DateTime, Local, TimeZone, Utc};
 use ratatui::text::Line;
 use std::sync::Arc;
 use std::time::Instant;
 
-/// `text` from `role`, sent at a fixed moment: a header shows its time.
+/// Headers use the current local offset: fix their wall clock on every runner.
+fn timestamp() -> DateTime<Utc> {
+    Local::now()
+        .offset()
+        .with_ymd_and_hms(2026, 5, 28, 20, 26, 40)
+        .earliest()
+        .expect("a fixed local time")
+        .with_timezone(&Utc)
+}
+
+/// `text` from `role`, sent at the header's fixed wall-clock time.
 fn message(role: MessageRole, text: &str) -> Message {
-    let at = Utc
-        .timestamp_opt(1_780_000_000, 0)
-        .single()
-        .expect("a moment");
-    Message::new(role, text).with_timestamp(at)
+    Message::new(role, text).with_timestamp(timestamp())
 }
 
 /// What a golden changes of the canvas.
@@ -246,11 +252,7 @@ fn steps_rows_with_a_row_copy_just_copied() {
     let tool = aura_ui_terminal::Activity::tool("c1", "read_file", "{\"path\":\"a.rs\"}");
     let mut step = Message::activity(tool, false);
     step.update_activity(|activity| activity.finish("read"));
-    let at = Utc
-        .timestamp_opt(1_780_000_000, 0)
-        .single()
-        .expect("a moment");
-    app.add_message(step.with_timestamp(at));
+    app.add_message(step.with_timestamp(timestamp()));
     let reply = "Some words of prose.\n\n- read it\n\n```rust\nfn main() {}\n```";
     app.add_message(message(MessageRole::Assistant, reply));
     hosted(&mut app);

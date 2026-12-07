@@ -380,6 +380,7 @@ impl std::fmt::Debug for AgentRegistry {
 mod code;
 mod create;
 mod edit;
+mod folders;
 mod load;
 mod lookup;
 mod migrate;

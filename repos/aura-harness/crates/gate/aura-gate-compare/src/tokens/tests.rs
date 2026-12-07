@@ -13,7 +13,6 @@ fn usage(input: u64, output: u64, write: Option<u64>, read: Option<u64>) -> Usag
 /// A call to `model` whose record keeps no route, as older ones don't.
 fn call(model: &str, usage: Usage) -> ModelCall {
     ModelCall {
-        cost: Default::default(),
         model: model.to_string(),
         route: None,
         purpose: None,
@@ -197,8 +196,8 @@ fn the_answering_model_s_price_wins_over_the_route_s() {
         "openrouter/openai/gpt-6.1-sol",
         tokens(),
     );
-    assert_eq!(slug.list_price(), Some(4.0));
-    assert_eq!(slug.estimate_cost_usd(), Some(4.0));
+    assert_eq!(slug.list_price(), Some(2.0));
+    assert_eq!(slug.estimate_cost_usd(), Some(2.0));
     // A local route is free to `list_price`, unpriced to the estimate.
     let local = routed("qwen3:4b", "local/qwen3:4b", tokens());
     assert_eq!(local.list_price(), Some(0.0));

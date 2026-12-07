@@ -1,4 +1,4 @@
-//! An explicitly opened folder is a project even inside another checkout.
+//! A folder inside a project's git checkout is that project, not a new one.
 
 use super::*;
 
@@ -12,7 +12,7 @@ fn checkout(parent: &Path, name: &str) -> std::path::PathBuf {
 }
 
 #[test]
-fn nested_project_and_checkout_root_remain_distinct_after_reload() {
+fn a_subfolder_of_a_projects_checkout_opens_that_project() {
     let dir = tempfile::tempdir().unwrap();
     let launch = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
@@ -22,28 +22,14 @@ fn nested_project_and_checkout_root_remain_distinct_after_reload() {
     assert_eq!(opened, Opened::Created);
     let projects = registry.projects().len();
 
-    let nested = top.join("repos/inner");
-    let (child, opened) = registry.open_project(&nested).unwrap();
-    assert_eq!(opened, Opened::Created);
-    assert_ne!(child.project_id, first.project_id);
-    drop(registry);
-
-    let mut registry = open(dir.path(), launch.path());
-    for (folder, agent) in [(top, first), (nested, child)] {
-        let canonical = folder.canonicalize().unwrap();
-        assert!(registry.listed_projects().iter().any(|project| {
-            project.folder == canonical && Some(&project.id) == agent.project_id.as_ref()
-        }));
-        assert_eq!(
-            registry.open_project(&folder.join(".")).unwrap(),
-            (agent, Opened::Existing)
-        );
-    }
-    assert_eq!(registry.projects().len(), projects + 1);
+    let (found, opened) = registry.open_project(&top.join("repos/inner")).unwrap();
+    assert_eq!(opened, Opened::Existing);
+    assert_eq!(found, first);
+    assert_eq!(registry.projects().len(), projects);
 }
 
 #[test]
-fn only_the_exact_folder_revives_a_removed_project() {
+fn a_removed_project_comes_back_for_a_subfolder_of_its_checkout() {
     let dir = tempfile::tempdir().unwrap();
     let launch = tempfile::tempdir().unwrap();
     let parent = tempfile::tempdir().unwrap();
@@ -54,13 +40,10 @@ fn only_the_exact_folder_revives_a_removed_project() {
     registry.remove_project(&project).unwrap();
     let projects = registry.projects().len();
 
-    let (_, opened) = registry.open_project(&top.join("repos")).unwrap();
-    assert_eq!(opened, Opened::Created);
-    assert!(registry.project(&project).unwrap().removed);
-    let (agent, opened) = registry.open_project(&top).unwrap();
+    let (agent, opened) = registry.open_project(&top.join("repos")).unwrap();
     assert_eq!(opened, Opened::Revived);
     assert_eq!(agent.project_id.as_deref(), Some(project.as_str()));
-    assert_eq!(registry.projects().len(), projects + 1);
+    assert_eq!(registry.projects().len(), projects);
 }
 
 #[test]

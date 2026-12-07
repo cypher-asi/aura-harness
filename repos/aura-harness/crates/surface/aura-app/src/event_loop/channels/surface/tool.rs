@@ -7,6 +7,7 @@
 use super::post::{may_post, post_now};
 use super::{screen, PostKind, Refusal, MAX_CHARS};
 use crate::event_loop::inbox::HubLink;
+use crate::event_loop::model_tools;
 use crate::event_loop::subagents::AgentHub;
 use async_trait::async_trait;
 use aura_core_protocol::cloud::HubTool;
@@ -203,27 +204,61 @@ fn hub_tool() -> HubTool {
     }
 }
 
+impl ChannelHubTools {
+    /// `refresh_repository` for `member`, a channel member placed with a
+    /// repository.
+    async fn refresh(
+        &self,
+        hub: &AgentHub,
+        member: AgentId,
+        args: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        if !may_post(hub, member) {
+            return Err("only a channel member can refresh its repository".into());
+        }
+        if !args.is_object() {
+            return Err("expected an object containing a candidate repository".into());
+        }
+        let args: RefreshArgs = serde_json::from_value(args)
+            .map_err(|_| "expected only a candidate repository".to_string())?;
+        let candidate = RepoRef::from_full_name(&args.candidate)
+            .ok_or_else(|| "expected a GitHub owner/name".to_string())?;
+        let cloud = self.cloud.upgrade().ok_or("the cloud hub is unavailable")?;
+        let binding = cloud
+            .refresh_repository(member, &candidate, args.repository_id)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(serde_json::json!({
+            "canonical": binding.canonical.full_name(),
+            "repository_id": binding.id,
+        }))
+    }
+}
+
 #[async_trait]
 impl HubIntegrations for ChannelHubTools {
+    /// The model picker's tools for every agent placed here, whose turns
+    /// this app dispatches; a channel member's post besides, and its
+    /// repository refresh when it has a repository.
     fn tools_for(&self, agent: &str) -> Vec<HubTool> {
         let (Some(hub), Ok(agent)) = (self.agents.upgrade(), AgentId::from_hex(agent)) else {
             return Vec::new();
         };
+        let placed = self
+            .cloud
+            .upgrade()
+            .and_then(|cloud| cloud.placed_agent(agent));
+        let mut tools = Vec::new();
+        if placed.is_some() {
+            tools.extend(model_tools::hub_tools());
+        }
         if may_post(&hub, agent) {
-            let mut tools = vec![hub_tool()];
-            if self
-                .cloud
-                .upgrade()
-                .and_then(|cloud| cloud.placed_agent(agent))
-                .and_then(|p| p.repo)
-                .is_some()
-            {
+            tools.push(hub_tool());
+            if placed.and_then(|p| p.repo).is_some() {
                 tools.push(refresh_tool());
             }
-            tools
-        } else {
-            Vec::new()
         }
+        tools
     }
 
     async fn call(
@@ -234,26 +269,11 @@ impl HubIntegrations for ChannelHubTools {
     ) -> Result<serde_json::Value, String> {
         let hub = self.agents.upgrade().ok_or("the app is shutting down")?;
         let member = AgentId::from_hex(agent).map_err(|e| format!("agent {agent}: {e}"))?;
+        if model_tools::is_model_tool(tool) {
+            return model_tools::call_for_hub(&hub, member, tool, &args).await;
+        }
         if tool == REFRESH {
-            if !may_post(&hub, member) {
-                return Err("only a channel member can refresh its repository".into());
-            }
-            if !args.is_object() {
-                return Err("expected an object containing a candidate repository".into());
-            }
-            let args: RefreshArgs = serde_json::from_value(args)
-                .map_err(|_| "expected only a candidate repository".to_string())?;
-            let candidate = RepoRef::from_full_name(&args.candidate)
-                .ok_or_else(|| "expected a GitHub owner/name".to_string())?;
-            let cloud = self.cloud.upgrade().ok_or("the cloud hub is unavailable")?;
-            let binding = cloud
-                .refresh_repository(member, &candidate, args.repository_id)
-                .await
-                .map_err(|e| e.to_string())?;
-            return Ok(serde_json::json!({
-                "canonical": binding.canonical.full_name(),
-                "repository_id": binding.id,
-            }));
+            return self.refresh(&hub, member, args).await;
         }
         if tool != POST_TO_CHANNEL_TOOL_NAME {
             return Err(format!("the app runs no tool {tool} for cloud agents"));

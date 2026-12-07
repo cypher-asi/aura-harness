@@ -51,6 +51,7 @@ mod escalation;
 mod factory_restart;
 mod factory_restart_together;
 mod finished_members;
+mod finished_subagents;
 mod fixture;
 mod flow;
 mod follow_ups;
@@ -76,10 +77,12 @@ mod machine_plan_progress;
 mod managed_members;
 mod member_backlog;
 // The terminals run POSIX shell lines, a cloud machine's played by `sh`.
+mod local_fallback;
 #[cfg(unix)]
 mod member_terminal;
 mod memories;
 mod messages;
+mod model_picker;
 mod notice_lines;
 mod offline_cloud;
 mod open_plan;
@@ -102,6 +105,7 @@ mod selected_model_dispatch;
 mod sent;
 mod stall_fixes;
 mod stalls;
+mod startup_cloud;
 mod startup_steps;
 mod subtasks;
 pub(in crate::event_loop) mod support;

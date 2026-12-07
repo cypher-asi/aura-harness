@@ -24,7 +24,6 @@ fn block(id: u64, elements: Vec<Element>) -> Arc<ChatBlock> {
         elements,
         links: Vec::new(),
         copies: Vec::new(),
-        steps: Vec::new(),
     })
 }
 

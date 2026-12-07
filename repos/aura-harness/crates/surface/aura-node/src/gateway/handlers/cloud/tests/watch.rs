@@ -1,7 +1,9 @@
 //! What the hub socket is told as it changes: record hints, the turns
 //! under way and the spawned agents.
 
-use super::super::watch::{node_processes, spawned_row, watch_heads};
+use super::super::watch::{
+    node_processes, node_spawns_done, spawn_process_watch, spawned_row, watch_heads,
+};
 use super::support::{call, claim, cloud_state, import, NODE_TOKEN};
 use crate::gateway::RouterState;
 use aura_core_protocol::cloud::MeshFrame;
@@ -157,4 +159,24 @@ async fn the_hub_can_ask_a_claimed_node_what_runs_there() {
     assert_eq!(body, serde_json::json!([]), "nothing runs on a fresh node");
     let (status, _) = call(&state, "GET", "/v1/cloud/processes", Some("test"), None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "only its hub may ask");
+}
+
+#[tokio::test]
+async fn the_first_look_tells_the_hub_which_spawns_are_done() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = cloud_state(dir.path());
+    claim(&state);
+    state.cloud.host(AgentId::new([1; 32]));
+    assert!(
+        node_spawns_done(&state).is_empty(),
+        "no task child reported yet"
+    );
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let watcher = spawn_process_watch(tx, state.clone());
+    let first = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await;
+    watcher.abort();
+    assert!(
+        matches!(first, Ok(Some(MeshFrame::SpawnsDone { agents })) if agents.is_empty()),
+        "sent even when empty, so the hub drops what an earlier socket said"
+    );
 }

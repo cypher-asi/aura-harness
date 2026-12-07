@@ -59,6 +59,7 @@
 //! - [`setup`]: `aura cloud setup`, which puts a boxd API key in
 //!   `AURA_HOME/.env`.
 
+mod adoption;
 mod busy;
 mod catch_up;
 mod checkpoint;
@@ -70,6 +71,7 @@ mod integration_calls;
 mod kept;
 mod lifecycle;
 mod links;
+mod local_fallback;
 mod machine_files;
 mod machine_work;
 mod machines;
@@ -103,6 +105,7 @@ mod seed;
 mod session;
 pub mod setup;
 mod skills;
+mod spawns_done;
 mod state;
 pub mod store;
 #[doc(hidden)]
@@ -316,6 +319,9 @@ struct PlacementFile {
     /// Placed agents by hex id.
     #[serde(default)]
     agents: BTreeMap<String, PlacedAgent>,
+    /// Machines left untouched during an explicit offline handback.
+    #[serde(default)]
+    offline: BTreeMap<String, PlacedAgent>,
     /// The last placement chosen in each project, for new agents.
     #[serde(default)]
     projects: BTreeMap<String, Placement>,
@@ -360,7 +366,7 @@ pub struct CloudHub {
     links: Mutex<HashMap<String, Link>>,
     tracks: Mutex<HashMap<String, HostTrack>>,
     /// One copy per agent at a time: its record, session or runs.
-    mirrors: Mutex<HashMap<AgentId, Arc<tokio::sync::Mutex<()>>>>,
+    replicas: local_fallback::Replicas,
     /// Agents with a background copy running, and whether another hint
     /// came in while it ran ([`Self::copy_soon`]).
     copies: Mutex<HashMap<AgentId, bool>>,
@@ -397,6 +403,8 @@ pub struct CloudHub {
     current_owner: Mutex<Owner>,
     /// What each link's node has under way for its agent, by agent hex.
     work: Mutex<HashMap<String, machine_work::MachineWork>>,
+    /// The `task` sub-agents each link's node says are done ([`spawns_done`]).
+    spawns_done: Mutex<spawns_done::SpawnsDone>,
     /// The chat run each agent's turn is streamed from, by agent hex.
     streaming: Mutex<HashMap<String, turn_input::StreamedRun>>,
     /// Each machine's preview links, by agent hex ([`previews`]).

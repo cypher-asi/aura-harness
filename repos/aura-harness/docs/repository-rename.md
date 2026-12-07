@@ -113,7 +113,10 @@ checkpoint retried then pushes the member's unpushed commits.
   shared lock on `<git-common-dir>/aura-repository.lock`, reads the
   effective push URL, and checks that GitHub gives that name the pinned
   ID. A runner with a GitHub origin and no ID refuses to start. A runner
-  whose build doesn't answer the ID is held, and the hub keeps the queue.
+  whose build doesn't answer the ID (one from before the check) is linked
+  all the same and upgraded onto the hub's build between entries: it lands
+  either way, and holding it only kept the hub from reading its queue
+  (2026-12-07, q1389 to q1398). One that answers another ID is refused.
 - A checkpoint checks the workspace's fetch and push URLs against the
   binding under the same shared lock before it pushes. When its first push
   is refused for authentication, it retries once with the placement's own

@@ -46,8 +46,6 @@ pub enum SpotKind {
     RowCopy { index: usize },
     /// A row that opens or closes the block's steps
     Toggle,
-    /// A single step's disclosure marker in the block's mono body
-    Step { step: u64 },
     /// Attachment `index` of the block
     Attachment { index: usize },
     /// The plan card the block is, which opens its plan
@@ -79,10 +77,6 @@ pub enum ChatHit {
     },
     Toggle {
         block: u64,
-    },
-    Step {
-        block: u64,
-        step: u64,
     },
     Attachment {
         block: u64,
@@ -129,7 +123,6 @@ impl ChatHit {
             Self::Link { block, link } => Some(ChatAction::OpenLink { block, link }),
             Self::Copy { block, element } => Some(ChatAction::CopyCode { block, element }),
             Self::RowCopy { block, index } => Some(ChatAction::CopyRow { block, index }),
-            Self::Step { block, step } => Some(ChatAction::ToggleStep { block, step }),
             Self::Toggle { block } => Some(ChatAction::ToggleGroup { block }),
             Self::Attachment { block, index } => Some(ChatAction::OpenAttachment { block, index }),
             Self::Plan { block } | Self::PlanTodo { block, .. } => {
@@ -170,7 +163,6 @@ pub fn hit_in(block: u64, spots: &[Spot], top: f32, at: Point) -> Option<ChatHit
         return match spot.kind {
             SpotKind::Copy { element } => Some(ChatHit::Copy { block, element }),
             SpotKind::RowCopy { index } => Some(ChatHit::RowCopy { block, index }),
-            SpotKind::Step { step } => Some(ChatHit::Step { block, step }),
             SpotKind::Toggle => Some(ChatHit::Toggle { block }),
             SpotKind::Attachment { index } => Some(ChatHit::Attachment { block, index }),
             SpotKind::Plan => Some(ChatHit::Plan { block }),

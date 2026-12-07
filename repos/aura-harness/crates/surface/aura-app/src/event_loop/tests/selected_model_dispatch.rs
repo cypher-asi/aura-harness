@@ -2,6 +2,7 @@
 
 use super::inbox::{assign_footer_asking, channel_with_member, code};
 use super::*;
+use crate::event_loop::model_tools::PickerAction;
 use crate::event_loop::recover::{retry_now_for, Retrier};
 use aura_core_auth::ProviderKind;
 
@@ -93,7 +94,57 @@ async fn member_selection_reaches_the_next_local_send() {
 }
 
 #[tokio::test]
+async fn member_picker_reaches_the_next_local_send_with_another_chat_open() {
+    let (f, _commands) = fixture();
+    let (_, member) = member_on_claude(&f).await;
+    let mut b = borrowed(&f);
+    let links = b.links.clone();
+    let mut done = std::mem::replace(&mut b.done, mpsc::channel(1).1);
+    let mut state = loop_state(&f, &mut b);
+    plans(&mut state);
+    assert_ne!(state.active, member);
+    state
+        .model_picker(member, &PickerAction::Select(ASTRA.into()))
+        .await
+        .unwrap();
+    turn(&mut state, &mut done, &links, member, "check links").await;
+    let sent = calls(&f, member);
+    assert_eq!(sent.len(), 1, "{sent:?}");
+    assert_eq!(sent[0].model, ASTRA);
+}
+
+#[tokio::test]
 async fn channel_selection_reaches_the_held_members_continuation() {
+    held_member_continuation(false).await;
+}
+
+#[tokio::test]
+async fn background_coordinator_picker_reaches_the_held_members_continuation() {
+    held_member_continuation(true).await;
+}
+
+/// Pick [`ASTRA`] for `coordinator`: with its picker tool while another
+/// chat is open, or as the user does, opening its chat first.
+async fn pick_astra_for(
+    state: &mut LoopState<'_>,
+    coordinator: AgentId,
+    links: &mpsc::Sender<auth::LinkOutcome>,
+    background_picker: bool,
+) {
+    if background_picker {
+        assert_ne!(state.active, coordinator);
+        state
+            .model_picker(coordinator, &PickerAction::Select(ASTRA.into()))
+            .await
+            .unwrap();
+    } else {
+        handle_ui_event(state, UiEvent::SelectAgent(coordinator.to_hex()), links).await;
+        handle_ui_event(state, UiEvent::SelectModel(ASTRA.into()), links).await;
+        assert_eq!(state.models.current(), ASTRA);
+    }
+}
+
+async fn held_member_continuation(background_picker: bool) {
     let (f, _commands) = fixture();
     let (coordinator, member) = member_on_claude(&f).await;
     let mut notices = f.hub.take_notices();
@@ -102,12 +153,6 @@ async fn channel_selection_reaches_the_held_members_continuation() {
     let mut done = std::mem::replace(&mut b.done, mpsc::channel(1).1);
     let mut state = loop_state(&f, &mut b);
     plans(&mut state);
-    handle_ui_event(
-        &mut state,
-        UiEvent::SelectAgent(coordinator.to_hex()),
-        &links,
-    )
-    .await;
     let task = LIMITED_TASK;
     assign_footer_asking(&f, coordinator, &code(&f, member), task).await;
     notices::handle_notice(&mut state, notices.try_recv().unwrap()).await;
@@ -117,8 +162,7 @@ async fn channel_selection_reaches_the_held_members_continuation() {
     assert_eq!(sent[0].model, CLAUDE);
     assert!(state.hub.recovery.plan_wait(member).is_some());
 
-    handle_ui_event(&mut state, UiEvent::SelectModel(ASTRA.into()), &links).await;
-    assert_eq!(state.models.current(), ASTRA);
+    pick_astra_for(&mut state, coordinator, &links, background_picker).await;
     assert!(state.hub.recovery.plan_wait(member).is_some());
     assert_eq!(state.hub.inbox.owed_by(member), 1);
     assert!(!state.hub.is_running(member));

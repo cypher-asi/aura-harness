@@ -101,7 +101,7 @@ pub async fn messages(
     if !is_public_guest {
         // Pre-check credits using the z-billing pricing table when possible.
         let balance = billing::check_credits(
-            &state.billing_client,
+            &state.http_client,
             &state.z_billing_url,
             &state.z_billing_api_key,
             &auth.user_id,

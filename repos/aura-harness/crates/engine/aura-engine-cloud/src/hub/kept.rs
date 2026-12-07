@@ -56,7 +56,15 @@ impl CloudHub {
     ///
     /// When boxd can't list them.
     pub async fn kept_machines(&self, agent: AgentId) -> CloudResult<Vec<KeptMachine>> {
-        self.fleet.kept_machines(&agent.to_hex()).await
+        let mut offline = self.offline_machines(agent);
+        match self.fleet.kept_machines(&agent.to_hex()).await {
+            Ok(kept) => offline.extend(kept),
+            Err(err) if offline.is_empty() => return Err(err),
+            Err(err) => {
+                tracing::warn!(%err, "Only locally recorded recovery machines are available");
+            }
+        }
+        Ok(offline)
     }
 
     /// Save the work on the kept machine as the newest checkpoint of its

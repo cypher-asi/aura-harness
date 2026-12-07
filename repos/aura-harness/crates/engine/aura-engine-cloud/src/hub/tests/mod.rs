@@ -254,6 +254,7 @@ mod integration_calls;
 mod kept;
 #[cfg(unix)]
 mod kept_origin;
+mod local_fallback;
 pub(super) mod mail;
 mod mail_acks;
 mod node_log;
@@ -268,6 +269,8 @@ mod reopen;
 mod restart_adoption;
 mod seeding;
 mod spawns;
+mod spawns_done;
+mod startup_outage;
 mod task_branches;
 mod tools_note;
 mod turn_input;
