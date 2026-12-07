@@ -104,8 +104,13 @@ async fn an_agent_not_open_here_is_not_changed_and_the_user_is_told() {
 
     handle_ui_event(&mut state, edit(second, "1", TodoChange::Delete), &links).await;
 
-    let warned = drain(&mut commands).into_iter().any(|(_, c)| {
-        matches!(c, UiCommand::ShowWarning(text) if text == crate::event_loop::ui_events::todos::NOT_NOW)
+    let replies = drain(&mut commands);
+    let target = Some(second.to_hex());
+    assert!(replies.iter().any(|(agent, command)| {
+        agent == &target && matches!(command, UiCommand::TodoDeleteFinished(id) if id == "1")
+    }), "NotNow must release the pending delete for the addressed agent");
+    let warned = replies.into_iter().any(|(agent, c)| {
+        agent == target && matches!(c, UiCommand::ShowWarning(text) if text == crate::event_loop::ui_events::todos::NOT_NOW)
     });
     assert!(warned);
 }
