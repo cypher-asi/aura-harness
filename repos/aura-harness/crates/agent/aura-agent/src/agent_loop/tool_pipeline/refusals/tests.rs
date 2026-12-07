@@ -157,3 +157,30 @@ fn a_success_or_a_new_validation_error_gets_a_fresh_budget() {
     .is_none());
     assert_eq!(state.failed_tool_attempts.len(), 1);
 }
+
+#[test]
+fn a_failed_assignment_gets_contract_guidance_once_per_refusal() {
+    let mut state = state();
+    let mut warnings = vec![];
+    for _ in 0..2 {
+        assert!(attempt(
+            &mut state,
+            &mut warnings,
+            "assign",
+            json!({"to": "RUS685"}),
+            Some("unknown agent")
+        )
+        .is_none());
+    }
+    assert_eq!(warnings.len(), 1);
+    assert!(warnings[0].contains("existing member, set `to`"));
+    assert!(attempt(
+        &mut state,
+        &mut warnings,
+        "run_command",
+        json!({}),
+        Some("exit code 1")
+    )
+    .is_none());
+    assert_eq!(warnings.len(), 1);
+}

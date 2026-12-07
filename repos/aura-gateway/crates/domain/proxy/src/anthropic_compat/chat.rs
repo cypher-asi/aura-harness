@@ -424,3 +424,44 @@ fn extract_openai_text(content: Option<&Value>) -> Option<String> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod assignment_contract_tests {
+    use super::*;
+
+    #[test]
+    fn assign_wire_preserves_optional_nullable_selectors() {
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "agent": {"type": ["string", "null"], "enum": ["researcher", null]},
+                "to": {"type": ["string", "null"]},
+                "subject": {"type": "string"},
+                "prompt": {"type": "string"},
+                "placement": {"type": "string", "enum": ["local", "cloud"]}
+            },
+            "required": ["subject", "prompt"],
+            "additionalProperties": false
+        });
+        let request = json!({
+            "tools": [{"name": "assign", "input_schema": schema}],
+            "messages": [{"role": "user", "content": "Assign work"}]
+        });
+
+        for provider in [Provider::OpenAi, Provider::Xai] {
+            let wire = anthropic_request_to_responses(provider, &request, "model").unwrap();
+            assert_eq!(wire["tools"][0]["parameters"], schema);
+            assert_eq!(wire["tools"][0]["strict"], false);
+        }
+        let chat = anthropic_request_to_openai(&request, "model").unwrap();
+        assert_eq!(chat["tools"][0]["function"]["parameters"], schema);
+
+        let gemini = google_compat::request_to_gemini("model", &request).unwrap();
+        let declaration = &gemini["tools"][0]["functionDeclarations"][0];
+        assert_eq!(declaration["parametersJsonSchema"], schema);
+        assert!(declaration.get("parameters").is_none());
+
+        let native = request_to_upstream(Provider::Anthropic, "model", &request).unwrap();
+        assert_eq!(native["tools"][0]["input_schema"], schema);
+    }
+}

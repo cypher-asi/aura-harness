@@ -8,6 +8,9 @@ use serde_json::json;
 
 const WARN_AFTER: u32 = 3;
 const STOP_AFTER: u32 = 4;
+const ASSIGN_HINT: &str = "The assignment failed. For an existing member, set `to` to its code \
+    and omit `agent` and `placement` (or use null). For a new member, set `agent` and omit `to`. \
+    Check the specific error before retrying; if it cannot be corrected, report the blocker.";
 
 pub(super) fn guard(
     calls: &[ToolCallInfo],
@@ -38,6 +41,9 @@ pub(super) fn guard(
             .or_default();
         *count = count.saturating_add(1);
         let count = *count;
+        if call.name == "assign" && count == 1 {
+            warnings.push(ASSIGN_HINT.into());
+        }
         if count == WARN_AFTER {
             warnings.push(format!(
                 "{} has failed {count} times with the same refusal. Correct the arguments or \
