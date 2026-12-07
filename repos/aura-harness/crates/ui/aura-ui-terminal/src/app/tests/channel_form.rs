@@ -1,4 +1,5 @@
 use super::*;
+use crate::events::ChannelProjectEvent::ProbeCheckout as Probe;
 use crate::host::PlacementView;
 
 // Channel form
@@ -53,7 +54,7 @@ fn focus_project(app: &mut App) {
 
 pub(super) fn checkout_probe(rx: &mut mpsc::Receiver<UiEvent>) -> (u64, std::path::PathBuf) {
     match rx.try_recv().unwrap() {
-        UiEvent::ProbeChannelCheckout { generation, folder } => (generation, folder),
+        UiEvent::ChannelProject(Probe { generation, folder }) => (generation, folder),
         other => panic!("expected a checkout probe, got {other:?}"),
     }
 }

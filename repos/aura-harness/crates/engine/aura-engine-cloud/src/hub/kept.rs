@@ -16,6 +16,7 @@ use aura_core_types::AgentId;
 use aura_exec_tools::git_tool::checkpoint::{FailKind, Failed, Report};
 
 use super::checkpoint::CheckpointResult;
+use super::checkpoint_aura::AuraRun;
 use super::CloudHub;
 use crate::fleet::KeptMachine;
 use crate::CloudResult;
@@ -60,7 +61,22 @@ impl CloudHub {
         }
         let hex = into.to_hex();
         let args = format!("node checkpoint --member {hex} --max-mb {max_mb}");
-        let result = match self.run_aura(machine, machine, &args, timeout).await {
+        // The recipient's repository is where its checkpoint may go: the
+        // kept machine's origin is checked against it before the push, but
+        // it never borrows the recipient's token.
+        let original = self
+            .placements
+            .lock()
+            .agents
+            .get(&hex)
+            .and_then(|placed| placed.repo.clone());
+        let run = AuraRun {
+            machine,
+            key: machine,
+            args: &args,
+            timeout,
+        };
+        let result = match self.run_aura_on(&run, original.as_ref(), false).await {
             Ok(Report::Saved(saved)) => Ok(saved),
             Ok(Report::Failed(failed)) | Err(failed) => Err(failed),
             Ok(Report::Restore(_)) => Err(Failed::new(

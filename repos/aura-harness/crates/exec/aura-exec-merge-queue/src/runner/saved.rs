@@ -69,6 +69,7 @@ mod tests {
 
     fn spec() -> RunnerSpec {
         RunnerSpec {
+            repository_id: None,
             repo: "/home/boxd/aura-queue/ab/repo".into(),
             work: "/home/boxd/aura-queue/ab/work".into(),
             remote: "origin".into(),

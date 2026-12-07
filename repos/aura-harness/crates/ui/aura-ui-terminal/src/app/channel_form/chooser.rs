@@ -31,7 +31,9 @@ impl ChannelForm {
         let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
         self.checking_folder = true;
         self.checkout_probe = Some((generation, folder.clone()));
-        Some(crate::events::UiEvent::ProbeChannelCheckout { generation, folder })
+        Some(crate::events::UiEvent::ChannelProject(
+            crate::events::ChannelProjectEvent::ProbeCheckout { generation, folder },
+        ))
     }
 
     pub(in crate::app) fn checkout_probed(

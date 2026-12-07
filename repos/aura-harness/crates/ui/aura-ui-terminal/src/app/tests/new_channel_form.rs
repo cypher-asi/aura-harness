@@ -18,7 +18,11 @@ fn test_keys_make_a_cloud_channel_on_an_existing_repo() {
     }
     assert_eq!(form_focus(&app), Some(ChannelField::Project));
     app.handle_key(key(KeyCode::Right));
-    let UiEvent::ProbeChannelCheckout { folder, generation } = rx.try_recv().unwrap() else {
+    let UiEvent::ChannelProject(crate::events::ChannelProjectEvent::ProbeCheckout {
+        folder,
+        generation,
+    }) = rx.try_recv().unwrap()
+    else {
         panic!("expected a probe of the chosen project");
     };
     app.process_command(UiCommand::Channel(
@@ -66,7 +70,11 @@ fn detected_checkout_is_shown_and_submitted_without_a_url() {
         app.handle_key(key(KeyCode::Tab));
     }
     app.handle_key(key(KeyCode::Right));
-    let UiEvent::ProbeChannelCheckout { folder, generation } = rx.try_recv().unwrap() else {
+    let UiEvent::ChannelProject(crate::events::ChannelProjectEvent::ProbeCheckout {
+        folder,
+        generation,
+    }) = rx.try_recv().unwrap()
+    else {
         panic!("expected a probe of the chosen project");
     };
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));

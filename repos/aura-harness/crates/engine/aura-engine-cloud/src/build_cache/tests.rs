@@ -103,6 +103,7 @@ fn build_ids_and_hashes_are_checked_before_they_reach_a_shell() {
 #[test]
 fn the_cache_folder_sits_next_to_the_runners_clone() {
     let spec = RunnerSpec {
+        repository_id: None,
         repo: "/home/boxd/aura-queue/abcd1234/repo".into(),
         work: "/home/boxd/aura-queue/abcd1234/work".into(),
         remote: "origin".into(),
