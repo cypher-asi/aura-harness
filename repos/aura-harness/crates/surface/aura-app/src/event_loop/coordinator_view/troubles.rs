@@ -15,7 +15,9 @@
 //! `refresh_sign_in` ([`super::sign_in`]) sets every machine's again.
 //! What only the user can fix (every account spent, credits, a local
 //! sign-in, an account a sign-in fix found refused) is posted in the
-//! channel instead, which runs no model.
+//! channel instead, which runs no model; a plan or credit limit of those
+//! goes to [`super::plan_holds`], which tells the channel and the
+//! coordinator at once, once per account and limit window.
 //!
 //! ## Invariants
 //!
@@ -24,8 +26,8 @@
 //!   plan-limit hold comes back each time another agent's call lets it
 //!   go; that tells nothing new, so a coordinator's own calls can't wake
 //!   it again through its members.
-//! - Only a member that owes a report is told of: nothing else waits on
-//!   one that doesn't.
+//! - Only a member that owes a report is told of here: nothing else waits
+//!   on one that doesn't.
 //! - Lines wait per coordinator and per channel, and go out together
 //!   once the first waited [`GATHER`]: the loop wakes for them
 //!   ([`Troubles::due`]).
@@ -93,8 +95,15 @@ struct Inner {
 
 impl Troubles {
     /// Whether `member` was told of since it last went on.
+    #[cfg(test)]
     pub(crate) fn told(&self, member: AgentId) -> bool {
         lock(&self.inner).told.contains(&member)
+    }
+
+    /// Note `member` as told of, its hold told elsewhere
+    /// ([`super::plan_holds`]): it goes on as one told here does.
+    pub(crate) fn mark_told(&self, member: AgentId) {
+        lock(&self.inner).told.insert(member);
     }
 
     /// Wait `line` for `hearer` from `now`, unless its member was told
@@ -294,7 +303,7 @@ fn quoted(why: &str) -> String {
 }
 
 /// The plan `why` names, of those that link accounts.
-fn plan_named(why: &str) -> Option<ProviderKind> {
+pub(crate) fn plan_named(why: &str) -> Option<ProviderKind> {
     let why = why.to_ascii_lowercase();
     [ProviderKind::Claude, ProviderKind::Chatgpt]
         .into_iter()
@@ -302,15 +311,14 @@ fn plan_named(why: &str) -> Option<ProviderKind> {
 }
 
 /// `member` was held on `trouble`: read the hold once, and wait its line
-/// for whoever can fix it ([`diagnose`]). Nothing for a member that owes
-/// no report, was told of already, or is in no channel.
-pub(crate) fn note_hold(state: &LoopState<'_>, member: AgentId, trouble: &Trouble) {
+/// for whoever can fix it ([`diagnose`]); a plan or credit limit only the
+/// user lifts is told at once instead ([`super::plan_holds`]). Nothing
+/// for a member that owes no report, was told of already, or is in no
+/// channel.
+pub(crate) async fn note_hold(state: &LoopState<'_>, member: AgentId, trouble: &Trouble) {
     let hub = &state.hub;
     let troubles = &hub.coordinated.troubles;
-    let quiet = matches!(trouble, Trouble::Transient(_))
-        || troubles.told(member)
-        || hub.inbox.owed_by(member) == 0;
-    if quiet {
+    if matches!(trouble, Trouble::Transient(_)) || hub.inbox.owed_by(member) == 0 {
         return;
     }
     let Some((channel_id, coordinator, boss)) =
@@ -318,6 +326,37 @@ pub(crate) fn note_hold(state: &LoopState<'_>, member: AgentId, trouble: &Troubl
     else {
         return;
     };
+    let Some((fixable, text)) = diagnosis(state, member, trouble) else {
+        return;
+    };
+    if let (Trouble::PlanLimit(why), false) = (trouble, fixable) {
+        troubles.mark_told(member);
+        let stopped = super::plan_holds::Stopped {
+            member,
+            why,
+            owes: true,
+        };
+        return super::plan_holds::note(state, stopped).await;
+    }
+    let hearer = if fixable {
+        Hearer::Coordinator(boss)
+    } else {
+        Hearer::Channel(channel_id, coordinator)
+    };
+    let line = Line {
+        member,
+        name: super::plan_holds::member_name(hub, member),
+        text,
+        accounts: accounts_of(trouble),
+    };
+    if troubles.tell(hearer, line, Instant::now()) {
+        info!(%member, fixable, "A held member's trouble waits to be told");
+    }
+}
+
+/// [`diagnose`] of `member`, held on `trouble`, as the hub sees it.
+fn diagnosis(state: &LoopState<'_>, member: AgentId, trouble: &Trouble) -> Option<(bool, String)> {
+    let hub = &state.hub;
     let plan = match trouble {
         Trouble::PlanLimit(why) => plan_named(why).map(|plan| (plan, has_room(state, plan))),
         _ => None,
@@ -325,33 +364,13 @@ pub(crate) fn note_hold(state: &LoopState<'_>, member: AgentId, trouble: &Troubl
     let cloud = state.cloud.is_cloud(member) || lock(&hub.cloud_members).contains(&member);
     let retried = (hub.coordinated.members).retried_lately(member, Instant::now());
     let refused = (hub.coordinated.sign_in).refused_lately(Instant::now());
-    let Some((fixable, text)) = diagnose(&Held {
+    diagnose(&Held {
         trouble,
         cloud,
         plan,
         retried,
         refused: refused.as_deref(),
-    }) else {
-        return;
-    };
-    let hearer = if fixable {
-        Hearer::Coordinator(boss)
-    } else {
-        Hearer::Channel(channel_id, coordinator)
-    };
-    let name = lock(&hub.registry).find(member).map_or_else(
-        || member.to_hex(),
-        |found| found.code.clone().unwrap_or_else(|| found.name.clone()),
-    );
-    let line = Line {
-        member,
-        name,
-        text,
-        accounts: accounts_of(trouble),
-    };
-    if troubles.tell(hearer, line, Instant::now()) {
-        info!(%member, fixable, "A held member's trouble waits to be told");
-    }
+    })
 }
 
 /// The accounts `trouble` names.

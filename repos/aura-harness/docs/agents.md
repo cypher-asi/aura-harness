@@ -141,6 +141,44 @@ These are the choices made for this rule. Each can be changed.
 - **The coordinator's reply opens with the posted text**, so it knows exactly what the
   channel already has. Its channel activity digest lists member posts too.
 
+## Members held on a plan limit
+
+When a member's turn stops on a plan or credit limit that only the user can lift, the user
+and the coordinator hear about it at once, once per account and limit window
+(`coordinator_view/plan_holds.rs`). A limit only the user can lift means every linked account
+of the plan is spent, or the member runs on this computer. A cloud member whose plan has
+another account with room is the coordinator's to retry, and it still hears of that through
+the held-member notice (`coordinator_view/troubles.rs`).
+
+- **When it fires:** the first member a limit stops opens a hold for its channel, the account
+  its error names and the limit's window (`weekly`, `5-hour`). At that moment the channel
+  gets a post, and the coordinator gets a harness notice that steers into its running turn
+  or waits for its next one. Nothing waits for a gather window.
+- **What it says:** the account, the window, the members held, and those only stopped (they
+  owed no report), when the limit resets, and the options: link another account of the plan,
+  allow zOS credits for them, or wait.
+- **Later members** the same limit stops join the open hold. No new post or notice goes out.
+- **When it clears:** a hold whose error names a reset lasts until that reset, which the
+  once-a-minute recovery tick checks. A hold naming no reset (a credit limit) clears once a
+  model call of one of its members works. Clearing drops the coordinator's notice if it is
+  still queued (the notices share a topic) and leaves a line in the coordinator's chat. The
+  next limit on that account is a new alert.
+
+### Decisions
+
+- **Why it was late before:** these holds went only to a channel post gathered for 15 seconds
+  per member, and the coordinator got nothing, by design ("trouble it can't fix wakes no
+  model"). A member that owed no report was never reported at all: the first word came when
+  later work sent to it hit the same limit, under an unrelated coordinator turn.
+- **Members owing nothing count:** they aren't held (nothing waits on them), but they open or
+  join the alert as "stopped", since the account is spent either way.
+- **Signing in or linking an account doesn't clear a hold.** A member held again on the same
+  account in the same window isn't news. Only the reset clears it.
+- **The post is the coordinator's,** as the other harness posts are. Channel posts have no
+  system author.
+- **No channel post when the limit resets.** The held members carry on by themselves, and
+  their rows show it.
+
 ## Long tasks
 
 A member works a long or multi-part task through to the end in one turn. It is never told to
