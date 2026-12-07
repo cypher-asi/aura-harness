@@ -56,7 +56,7 @@ pub(super) fn merge_lines(
     let cell = cell_style(theme, CellState::Normal, content_text(theme));
     let mut lines = wrapped_list_row(room, 0, icon, &merge_text(entry, room), cell, None);
     let (said, bad) = match stuck {
-        Some(quiet) => (format!("no word for {} min", quiet.secs / 60), true),
+        Some(quiet) => (quiet.label(), true),
         None => state(entry, live, now),
     };
     let style = if bad {

@@ -6,9 +6,13 @@
 
 use aura_exec_merge_queue::estimate::{expected, starts_at};
 use aura_exec_merge_queue::{
-    run_order, EntryId, Feed, LiveEvent, LiveKind, MergeEntry, MergeStatus, QueuePage, Stage, Tone,
+    run_order, EntryId, Feed, LiveEvent, LiveKind, MergeEntry, MergeStatus, Pulse, QueuePage,
+    Stage, Tone,
 };
-use aura_ui::events::{FeedLineView, FeedTone, LiveUpdate, MergeLiveView, StageView};
+use aura_ui::events::{
+    CheckView, FeedLineView, FeedTone, LiveUpdate, MergeLiveView, PulseView, RunningTestView,
+    StageView,
+};
 use chrono::{DateTime, Duration, Utc};
 use std::collections::HashMap;
 
@@ -62,7 +66,11 @@ fn live_view(
         ..MergeLiveView::default()
     };
     if running {
-        view.heard = ours.iter().map(|event| event.at.timestamp()).max();
+        // A heartbeat says how the run's check does, not that it spoke.
+        view.heard = (ours.iter())
+            .filter(|event| !matches!(event.kind, LiveKind::Pulse(_)))
+            .map(|event| event.at.timestamp())
+            .max();
         let mut stage = None;
         for event in ours {
             if let LiveKind::Stage { stage: now, .. } = &event.kind {
@@ -161,7 +169,32 @@ pub(crate) fn update_of(event: &LiveEvent) -> Option<LiveUpdate> {
         })),
         LiveKind::Status { text } => Some(LiveUpdate::Status(text.clone())),
         LiveKind::Tests { done, total } => Some(LiveUpdate::Tests(*done, *total)),
+        LiveKind::Pulse(pulse) => Some(LiveUpdate::Pulse(pulse_view(pulse, event.at))),
         LiveKind::Stage { .. } | LiveKind::Ended { .. } => None,
+    }
+}
+
+/// `pulse`, sent `at`, as the tab takes it.
+fn pulse_view(pulse: &Pulse, at: DateTime<Utc>) -> PulseView {
+    PulseView {
+        at: at.timestamp(),
+        every: i64::from(pulse.every_secs),
+        check: pulse.check.as_ref().map(|check| CheckView {
+            command: check.command.clone(),
+            running: check.running.clone(),
+            alive: check.alive,
+            processes: check.processes,
+            cpu_secs: check.cpu_secs,
+            idle_secs: check.idle_secs,
+            compiled: check.compiled,
+            tests_finished: check.tests_finished,
+            tests_running: (check.tests_running.iter())
+                .map(|test| RunningTestView {
+                    name: test.name.clone(),
+                    secs: test.secs,
+                })
+                .collect(),
+        }),
     }
 }
 

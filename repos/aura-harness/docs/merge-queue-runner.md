@@ -497,10 +497,18 @@ opening anything; and the run's whole output when that isn't enough.
   newest feed event), and the queue view when the cloud runner last
   answered a poll (`runner_heard`). A detail shows `Where`, `Heard` and,
   for a cloud run, `Runner  seen 4 min ago`.
-- **Quiet, then stuck.** A run that has said nothing for 3 minutes reads
-  `quiet 4 min` in IN FLIGHT and `Quiet for 4 min` in its detail; past
-  10 minutes it reads `no word for 12 min`, in red, its dot drawn failed,
-  and the MERGE RUNNER row turns red with `q830: no word from the run for
+- **Quiet, then what it does.** A run that has said nothing for 3
+  minutes reads `quiet 4 min` in IN FLIGHT and `Quiet 4 min` in its
+  detail, and the runner's heartbeat says what it does meanwhile ("Heartbeat
+  and run state" below): `quiet 17 min, working` while its check uses
+  CPU, `idle 6 min, likely hung` once its processes sat still for 5
+  minutes, `no heartbeat for 3 min` or `its check's processes are gone`
+  when it is dead. Idle past 5 minutes and dead read as stuck: red, the
+  dot drawn failed, and the MERGE RUNNER row turns red with `q830: idle 6
+  min, likely hung`. Working never does, however long it is silent.
+  Without a heartbeat (a runner from before it beat, or a step that runs
+  no check) silence alone decides, as before: past 10 minutes the run
+  reads `no word for 12 min` and the row `q830: no word from the run for
   12 min`. A queue with a merge under test is published again every
   30 s while nothing changes, so a run that went silent still turns
   stuck on screen.
@@ -560,7 +568,49 @@ opening anything; and the run's whole output when that isn't enough.
   ran past its usual time), `tests` (`done`, `total`), the newest 5
   feed lines (`last_lines`, each cut to 200 characters, a failed one
   marked `failed`), `heard_at`, `quiet_minutes` once it has been quiet
-  3 minutes, `stuck` past 10, and for a cloud run `runner_heard_at`.
+  3 minutes, `state` (`talking`, `quiet`, `working`, `idle`, `dead`) and
+  `state_said` (its label), `stuck` as the state says, `heartbeat_at`,
+  `check` (the heartbeat's facts of the check running, below), and for
+  a cloud run `runner_heard_at`.
+- **Heartbeat and run state.** Output silence alone can't tell a busy
+  run from a hung or dead one: q1381 read `quiet 17 minutes, stuck, 97%,
+  compiling aura` in its test step, then landed (PR #843). So the run's
+  feed beats (`live/pulse.rs`): from `Feed::begin` to `Feed::end`, every
+  15 s, a `pulse` event for each entry of the run, which the feed keeps
+  as each entry's latest (like the status), not as history. While a
+  check runs (`followed_check` hands it a `CheckWatch`, which
+  `run_check_on`'s process group and the log follower's counts fill in),
+  the pulse carries the check: its `command`; what it `running` now (its
+  first cargo command, else its newest process that isn't a shell);
+  whether its group is `alive`, its `processes`, the CPU seconds they
+  used (`cpu_secs`, those of children they waited for included); how
+  long it has gone without moving (`idle_secs`: under 2% of a CPU, no
+  crate compiled, no test finished); `compiled` and `tests_finished` from
+  its log; and `tests_running`, the longest first with their seconds:
+  each nextest test process (`deps/<crate>-<hash> --exact <test>`), each
+  libtest binary, and each test libtest said runs over 60 s. Processes
+  are read from `/proc` on Linux; elsewhere `alive` is unknown and only
+  the log's counts move it. The hub mirrors the pulses like every other
+  event, and the tab takes them (`LiveUpdate::Pulse`) without counting
+  them as the run speaking. From the latest pulse, a quiet run is
+  `working` (its check moves), `idle` (alive, but still for 3 minutes;
+  stuck after 5), or `dead`: its check's processes are all gone, or the
+  heartbeat is late by three beats (at least 60 s), which is also what a
+  hub whose live socket to the runner dropped sees. A pulse without a
+  check, or no pulse at all, leaves silence to decide (`quiet`). An
+  example of a run's `testing.live` entry in its test step:
+
+  ```json
+  {"id": "q1381", "step": "test", "percent": 97,
+   "status": "compiling aura", "quiet_minutes": 17,
+   "state": "working", "state_said": "quiet 17 min, working",
+   "stuck": false, "heartbeat_at": "2026-12-09T10:41:05+00:00",
+   "check": {"command": "bash .aura/queue-check.sh test",
+     "running": "cargo nextest run --no-tests=pass -p aura-app",
+     "alive": true, "processes": 6, "cpu_seconds": 2480,
+     "idle_seconds": 0, "crates_compiled": 412, "tests_finished": 0,
+     "tests_running": []}}
+  ```
 - **A line when a run starts.** As each attempt starts testing, the
   channel's coordinator gets a line in its chat at once, which starts no
   turn: `Merge queue: q830 started testing: #424 RUS271
