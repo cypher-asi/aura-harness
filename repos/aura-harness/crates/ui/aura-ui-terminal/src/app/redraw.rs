@@ -33,17 +33,23 @@ impl App {
     /// Cancel the turn of the agent on screen.
     pub fn cancel(&mut self) {
         if self.is_busy() {
-            // The event loop denies the waiting call when it cancels the
-            // turn, so the prompts can go now.
-            for approval in std::mem::take(&mut self.pending.approvals) {
-                self.mark_awaiting_approval(&approval.id, false);
-            }
-            self.chat_state = AppState::Idle;
-            self.status = "Cancelled".to_string();
-            if let Some(tx) = &self.link.event_tx {
-                let _ = tx.try_send(UiEvent::Cancel(self.active_agent_id.clone()));
-            }
+            self.request_stop(self.active_agent_id.clone());
         }
+    }
+
+    /// Queue the request; only session commands can confirm the turn ended.
+    pub(super) fn request_stop(&mut self, agent_id: String) {
+        let active = agent_id == self.active_agent_id;
+        let (message, kind) = if self.try_send_event(UiEvent::Cancel(agent_id.clone())) {
+            ("Stop requested", NotificationType::Success)
+        } else {
+            ("Could not send Stop request", NotificationType::Error)
+        };
+        if active {
+            self.status = message.to_string();
+        }
+        self.notifications
+            .show(Some((format!("{message}: {agent_id}"), kind)));
     }
 
     /// Stop the commands the agent on screen is running. Its turn goes on

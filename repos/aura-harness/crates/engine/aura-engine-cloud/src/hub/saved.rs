@@ -29,7 +29,7 @@ pub struct SavedPlacement {
 /// can't be read.
 #[must_use]
 pub fn saved_placements(home: &Path) -> HashMap<AgentId, SavedPlacement> {
-    let saved = load_placements(&home.join("placements.json"));
+    let saved = load_placements(&home.join("placements.json")).unwrap_or_default();
     let mut placements = HashMap::new();
     for (hex, placed) in &saved.agents {
         let Ok(root) = AgentId::from_hex(hex) else {

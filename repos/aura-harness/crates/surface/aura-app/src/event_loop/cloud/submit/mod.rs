@@ -24,6 +24,9 @@ pub(in crate::event_loop) async fn submit(
     agent: AgentId,
     work: Work,
 ) -> Option<Work> {
+    if state.hub.inbox.is_stopped(agent) {
+        return None;
+    }
     if is_withdrawn(state, agent, &work).await {
         return None;
     }
@@ -369,7 +372,7 @@ pub(super) fn watch_turn(
             extras.show_record().await;
         }
         let failure = match end {
-            _ if stopped => Some(STOPPED.to_string()),
+            TurnEnd::Failed(why) if stopped => Some(format!("Stop requested, not confirmed: {why}")),
             TurnEnd::Done => None,
             TurnEnd::Failed(why) => Some(why),
         };

@@ -162,6 +162,104 @@ fn parse_cmdline(raw: &[u8]) -> String {
         .join(" ")
 }
 
+/// Stop the tagged processes of `agent_id` from this harness, including those
+/// that have detached. Never signal a process group: it may have other owners.
+///
+/// # Errors
+/// Returns an error if discovery is unsupported or an owned process could
+/// not be signalled.
+#[cfg(target_os = "linux")]
+pub async fn stop_owned(agent_id: aura_core_types::AgentId) -> Result<(), String> {
+    tokio::task::spawn_blocking(move || {
+        let entries = std::fs::read_dir("/proc").map_err(|e| format!("reading /proc: {e}"))?;
+        let pids = entries
+            .filter_map(Result::ok)
+            .filter_map(|entry| entry.file_name().to_str()?.parse::<u32>().ok());
+        let harness = std::process::id();
+        let agent = agent_id.to_hex();
+        stop_matching(
+            pids,
+            |pid| {
+                if pid <= 1 || pid == harness {
+                    return false;
+                }
+                std::fs::read(format!("/proc/{pid}/environ"))
+                    .is_ok_and(|raw| owned_environment(&raw, &agent, harness))
+            },
+            pin_process,
+            |fd| {
+                use rustix::process::{pidfd_send_signal, Signal};
+                match pidfd_send_signal(fd, Signal::KILL) {
+                    Ok(()) | Err(rustix::io::Errno::SRCH) => Ok(()),
+                    Err(e) => Err(e.to_string()),
+                }
+            },
+        )
+    })
+    .await
+    .map_err(|e| format!("joining process scan: {e}"))?
+}
+
+#[cfg(target_os = "linux")]
+fn pin_process(pid: u32) -> Result<Option<rustix::fd::OwnedFd>, String> {
+    use rustix::process::{pidfd_open, Pid, PidfdFlags};
+    let pid = i32::try_from(pid)
+        .ok()
+        .and_then(Pid::from_raw)
+        .ok_or("invalid pid")?;
+    match pidfd_open(pid, PidfdFlags::empty()) {
+        Ok(fd) => Ok(Some(fd)),
+        Err(rustix::io::Errno::SRCH) => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn owned_environment(raw: &[u8], agent: &str, harness: u32) -> bool {
+    let tags = parse_environ(raw);
+    tags.agent_id.as_deref() == Some(agent) && tags.harness_pid == Some(harness)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn stop_matching<H>(
+    pids: impl IntoIterator<Item = u32>,
+    mut owned: impl FnMut(u32) -> bool,
+    mut pin: impl FnMut(u32) -> Result<Option<H>, String>,
+    mut stop: impl FnMut(H) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut errors = Vec::new();
+    for pid in pids {
+        if !owned(pid) {
+            continue;
+        }
+        // Recheck the tags after pinning: the pid might have been recycled
+        // since discovery. After this check the handle, unlike the number,
+        // cannot be redirected to a replacement process.
+        let result = match pin(pid) {
+            Ok(Some(handle)) if owned(pid) => stop(handle),
+            Ok(_) => Ok(()),
+            Err(e) => Err(e),
+        };
+        if let Err(e) = result {
+            errors.push(format!("stopping pid {pid}: {e}"));
+        }
+    }
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
+    }
+}
+
+/// Tagged OS process discovery requires Linux procfs.
+///
+/// # Errors
+/// Always returns an unsupported-platform error.
+#[cfg(not(target_os = "linux"))]
+pub async fn stop_owned(_agent_id: aura_core_types::AgentId) -> Result<(), String> {
+    Err("stopping tagged processes requires Linux".into())
+}
+
 /// Stop `process` and everything in its process group when it leads one.
 ///
 /// # Errors
@@ -188,6 +286,53 @@ pub fn kill(process: &OsProcess) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_owned_mock_requires_both_exact_tags() {
+        let environments: &[&[u8]] = &[
+            b"AURA_AGENT_ID=a\0AURA_HARNESS_PID=77\0",
+            b"AURA_AGENT_ID=ab\0AURA_HARNESS_PID=77\0",
+            b"AURA_AGENT_ID=a\0AURA_HARNESS_PID=88\0",
+            b"AURA_AGENT_ID=a\0",
+            b"",
+            // A reparented child retains the tags; no ancestry is required.
+            b"AURA_HARNESS_PID=77\0AURA_AGENT_ID=a\0",
+        ];
+        let mut stopped = Vec::new();
+        stop_matching(
+            100..106,
+            |pid| owned_environment(environments[(pid - 100) as usize], "a", 77),
+            |pid| Ok(Some(pid)),
+            |handle| {
+                stopped.push(handle);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(stopped, [100, 105]);
+    }
+
+    #[test]
+    fn stop_owned_mock_rechecks_after_pin_and_continues_after_error() {
+        let mut checked_first = false;
+        let mut stopped = Vec::new();
+        let error = stop_matching(
+            100..104,
+            |pid| pid != 100 || !std::mem::replace(&mut checked_first, true),
+            |pid| Ok((pid != 101).then_some(pid)), // 101 already exited
+            |handle| {
+                stopped.push(handle);
+                if handle == 102 {
+                    Err("denied".into())
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .unwrap_err();
+        assert_eq!(error, "stopping pid 102: denied");
+        assert_eq!(stopped, [102, 103]);
+    }
 
     #[test]
     fn stat_fields_are_counted_after_the_command_name() {
