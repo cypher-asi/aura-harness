@@ -68,13 +68,13 @@ async fn fill_with(cloud: Option<&CloudHub>, summaries: &mut [ChannelSummary]) {
 }
 
 /// Info → Project's repository edit: the name the user typed, and the
-/// GitHub id they confirmed, if they gave one.
+/// GitHub id they expect, if they gave one (checked, never trusted).
 pub(in crate::event_loop) struct RepositoryEdit<'a> {
     /// The channel whose project it is
     pub(in crate::event_loop) channel_id: &'a str,
     /// The repository's name now, `owner/name`
     pub(in crate::event_loop) candidate: &'a str,
-    /// Its GitHub id, for a repository never verified before
+    /// The GitHub id expected, compared with what GitHub reports
     pub(in crate::event_loop) repository_id: Option<u64>,
 }
 
@@ -180,7 +180,7 @@ mod tests {
         let config = "[remote \"origin\"]\n\turl = https://github.com/cypher-asi/z-billing.git\n";
         fs::write(git.join("config"), config).unwrap();
         let folder = root.path().join("z-billing").display().to_string();
-        let store: std::sync::Arc<dyn aura_store_db::Store> = std::sync::Arc::new(
+        let store = std::sync::Arc::new(
             aura_store_db::RocksStore::open(root.path().join("db"), false).unwrap(),
         );
         let cloud = CloudHub::new(
@@ -194,7 +194,9 @@ mod tests {
         let tokens = std::sync::Arc::new(FakeRepoTokens::new("aura-agents"));
         let old = RepoRef::from_full_name("cypher-asi/z-billing").unwrap();
         let new = RepoRef::from_full_name("cypher-asi/zpay").unwrap();
+        tokens.install_id(&old, 1_147_726_526, "ghs_old", u64::MAX);
         tokens.install_id(&new, 1_147_726_526, "ghs_new", u64::MAX);
+        tokens.rename(&old, &new);
         cloud.set_repo_tokens(Some(tokens));
         let binding = cloud
             .refresh_project_repository(&old, &new, Some(1_147_726_526))
