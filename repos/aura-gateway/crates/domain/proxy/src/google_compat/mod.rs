@@ -56,16 +56,25 @@ pub fn request_to_gemini(_upstream_model: &str, request: &Value) -> Result<Value
         let declarations: Vec<Value> = tools
             .iter()
             .map(|tool| {
-                json!({
-                    "name": tool.get("name").and_then(Value::as_str).unwrap_or_default(),
+                let name = tool.get("name").and_then(Value::as_str).unwrap_or_default();
+                let mut declaration = json!({
+                    "name": name,
                     "description": tool
                         .get("description")
                         .and_then(Value::as_str)
                         .unwrap_or_default(),
-                    "parameters": sanitize_schema(
-                        tool.get("input_schema").cloned().unwrap_or_else(|| json!({})),
-                    ),
-                })
+                });
+                let schema = tool
+                    .get("input_schema")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
+                if name == "assign" {
+                    // The protobuf Schema field cannot carry JSON type unions or null enum values.
+                    declaration["parametersJsonSchema"] = schema;
+                } else {
+                    declaration["parameters"] = sanitize_schema(schema);
+                }
+                declaration
             })
             .collect();
         if !declarations.is_empty() {

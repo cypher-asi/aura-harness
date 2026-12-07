@@ -13,7 +13,7 @@ pub(crate) struct AssignArgs {
     /// Permanent agent to start a new member from
     #[serde(default)]
     pub agent: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub subject: String,
     pub prompt: String,
     #[serde(default)]
@@ -22,7 +22,7 @@ pub(crate) struct AssignArgs {
     pub todo_id: Option<String>,
     /// Take back the work given to `to` that it hasn't started, instead
     /// of giving it more
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub withdraw: bool,
     /// Start the member's work on a fresh conversation (`true`), or carry
     /// its conversation on (`false`); unset, it carries on ([`starts_fresh`])
@@ -40,8 +40,17 @@ pub(crate) struct AssignArgs {
     pub delivery: Option<DeliveryMode>,
     /// Plan only: the member's plan waits for the user's review before
     /// anything is built ([`super::plan_only`])
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub plan_only: bool,
+}
+
+/// Providers may encode an unused field as JSON null instead of omitting it.
+fn null_as_default<'de, D, T>(deserializer: D) -> Result<T, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(deserializer)?.unwrap_or_default())
 }
 
 /// `assign`: how a channel's coordinator hands work to the channel's
@@ -114,6 +123,16 @@ pub(crate) async fn assign(
     said
 }
 
+fn validate_target(args: &AssignArgs) -> Result<(), String> {
+    super::placement::refuse_moving(args)?;
+    if named(args.to.as_deref()).is_some() && named(args.agent.as_deref()).is_some() {
+        return Err(
+            "assign: give an existing member in `to` or a new member's `agent`, not both".into(),
+        );
+    }
+    Ok(())
+}
+
 /// [`assign`], before it is saved.
 async fn assign_now(
     hub: &Arc<AgentHub>,
@@ -124,12 +143,12 @@ async fn assign_now(
         .await
         .filter(Circle::coordinates)
         .ok_or_else(|| "assign: only a channel's coordinator assigns work".to_string())?;
+    validate_target(&args)?;
     if args.withdraw {
         return take_back(hub, caller, &circle, &args).await;
     }
     let brief = brief_of(&args)?;
     refuse_fresh_follow_up(&args)?;
-    super::placement::refuse_moving(&args)?;
     let refs = crate::event_loop::uploads::forwarded(hub, caller, brief, args.attachments.as_ref())
         .await?;
     let (peer, new) = assignee(hub, caller, &circle, &args).await?;
