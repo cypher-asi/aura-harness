@@ -392,7 +392,7 @@ fn render_list_item(
     let hang_width: usize = prefix.iter().map(Span::width).sum();
     let hang = vec![Span::raw(" ".repeat(hang_width))];
 
-    let linked = item_spans(item, base, theme);
+    let linked = item_spans(item, base, theme, parse_linked);
     out.wrap(linked, width, (&prefix, &hang), measure);
     hang_width
 }
@@ -401,7 +401,12 @@ fn render_list_item(
 /// apart from the names; a bold one keeps the emphasis its author gave
 /// it. Whether it is muted depends on the item alone, so a label does not
 /// change color while the items after it stream in.
-fn item_spans(item: &ListItem<'_>, base: Style, theme: &Theme) -> Linked {
+fn item_spans(
+    item: &ListItem<'_>,
+    base: Style,
+    theme: &Theme,
+    parse: fn(&str, Style, &Theme) -> Linked,
+) -> Linked {
     let plain = item
         .task
         .is_none()
@@ -409,13 +414,13 @@ fn item_spans(item: &ListItem<'_>, base: Style, theme: &Theme) -> Linked {
         .flatten()
         .filter(|label| !label.bold);
     let Some(label) = plain else {
-        return parse_linked(item.body, base, theme);
+        return parse(item.body, base, theme);
     };
     let mut linked = Linked::plain(vec![Span::styled(
         format!("{}:", label.text),
         base.fg(theme.colors.muted),
     )]);
-    linked.append(parse_linked(label.rest, base, theme));
+    linked.append(parse(label.rest, base, theme));
     linked
 }
 

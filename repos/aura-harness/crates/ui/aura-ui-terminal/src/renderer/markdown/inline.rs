@@ -19,6 +19,8 @@
 //! as a link to its channel.
 
 mod delimiters;
+mod links;
+use links::{autolink, link, Link};
 
 use super::identifiers::{file_path, identifier_ranges};
 use super::repo_refs::repo_link;
@@ -73,18 +75,23 @@ pub(crate) fn parse_inline(text: &str, base: Style, theme: &Theme) -> Vec<Span<'
 
 /// [`parse_inline`], keeping which spans are links a click may open.
 pub(crate) fn parse_linked(text: &str, base: Style, theme: &Theme) -> Linked {
-    parse_with(text, base, (theme, true))
+    parse_with(text, base, Inline::new(theme, true))
 }
 
 /// A table cell's inline markdown: as [`parse_inline`], but identifiers
 /// in it stay as written, as the cells are on the grid already.
 pub(crate) fn parse_cell(text: &str, base: Style, theme: &Theme) -> Vec<Span<'static>> {
-    parse_with(text, base, (theme, false)).spans
+    parse_with(text, base, Inline::new(theme, false)).spans
 }
 
-/// Parse `text`, with identifiers made terminal text when `identifiers`.
-fn parse_with(text: &str, base: Style, (theme, identifiers): (&Theme, bool)) -> Linked {
-    let mut parser = Inline::new(theme, identifiers);
+/// Desktop shows a web link as prose followed by the clickable address.
+pub(super) fn desktop_linked(text: &str, base: Style, theme: &Theme) -> Linked {
+    let mut parser = Inline::new(theme, true);
+    parser.presentation = Presentation::Desktop;
+    parse_with(text, base, parser)
+}
+
+fn parse_with(text: &str, base: Style, mut parser: Inline<'_>) -> Linked {
     parser.parse(text, base);
     let (spans, links) = parser
         .pieces
@@ -118,7 +125,17 @@ fn link_style(base: Style, theme: &Theme) -> Style {
     base.fg(theme.colors.muted)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Presentation {
+    Terminal,
+    Desktop,
+    // Parse the label's formatting under its outer link (no nested links),
+    // but do not assign its displayed glyphs a hit target.
+    DesktopDescription,
+}
+
 struct Inline<'t> {
+    presentation: Presentation,
     pieces: Vec<(String, Style, Option<usize>)>,
     urls: Vec<Arc<str>>,
     /// The link what is pushed now is part of
@@ -167,6 +184,7 @@ fn source_range(source: &str, text: &str) -> Option<Range<usize>> {
 impl<'t> Inline<'t> {
     fn new(theme: &'t Theme, identifiers: bool) -> Self {
         Self {
+            presentation: Presentation::Terminal,
             pieces: Vec::new(),
             urls: Vec::new(),
             link: None,
@@ -193,7 +211,9 @@ impl<'t> Inline<'t> {
         if text.is_empty() {
             return;
         }
-        let link = self.link;
+        let link = self
+            .link
+            .filter(|_| self.presentation != Presentation::DesktopDescription);
         match self.pieces.last_mut() {
             Some((last, last_style, last_link)) if *last_style == style && *last_link == link => {
                 last.push_str(text);
@@ -356,39 +376,6 @@ impl<'t> Inline<'t> {
         }
         Some(end)
     }
-
-    /// The label in the link color, then a muted ` (url)` when the URL
-    /// is not the label and is one a reader wants to see: a channel
-    /// mention shows its `#slug` alone. Both are the one link; the
-    /// parentheses are not.
-    fn push_link(&mut self, link: &Link<'_>, style: Style) {
-        let label_style = link_style(style, self.theme);
-        if link.is_image && self.source.is_none() {
-            self.push_display("[image] ", style.fg(self.theme.colors.muted));
-        }
-        let target = self.new_link(link.url);
-        if link.label.is_empty() {
-            self.push_in(target, |parser| parser.push(link.url, label_style));
-            return;
-        }
-        // Even a label with a rejected destination is not ordinary prose.
-        let codes = self.codes.take();
-        self.push_in(target, |parser| parser.parse(link.label, label_style));
-        self.codes = codes;
-        // The destination is present in the source even when the renderer
-        // elides it (channel mentions and URLs used as their own label).
-        if self.source.is_some() {
-            self.push_in(target, |parser| parser.push(link.url, label_style));
-            return;
-        }
-        let shown = channel_mention::channel_id(link.url).is_none();
-        if shown && !link.url.is_empty() && link.url != link.label {
-            let muted = style.fg(self.theme.colors.muted);
-            self.push_display(" (", muted);
-            self.push_in(target, |parser| parser.push(link.url, muted));
-            self.push_display(")", muted);
-        }
-    }
 }
 
 /// An inline element found in the text.
@@ -400,72 +387,4 @@ enum Element<'a> {
     Link(Link<'a>),
     /// A URL that is its own label
     Url(&'a str),
-}
-
-struct Link<'a> {
-    label: &'a str,
-    url: &'a str,
-    is_image: bool,
-    end: usize,
-}
-
-/// `[label](url "title")` or `![alt](url)` starting at `i`.
-fn link(text: &str, i: usize) -> Option<Link<'_>> {
-    let bytes = text.as_bytes();
-    let is_image = bytes[i] == b'!';
-    let open = if is_image { i + 1 } else { i };
-    if bytes.get(open) != Some(&b'[') {
-        return None;
-    }
-    let label_end = matching(bytes, open, b'[', b']')?;
-    if bytes.get(label_end + 1) != Some(&b'(') {
-        return None;
-    }
-    let url_end = matching(bytes, label_end + 1, b'(', b')')?;
-    let target = text[label_end + 2..url_end].trim();
-    let url = target.split_whitespace().next().unwrap_or(target);
-    let url = url
-        .strip_prefix('<')
-        .and_then(|u| u.strip_suffix('>'))
-        .unwrap_or(url);
-    Some(Link {
-        label: &text[open + 1..label_end],
-        url,
-        is_image,
-        end: url_end + 1,
-    })
-}
-
-/// Index of the bracket closing the one at `open`, honoring nesting and
-/// backslash escapes.
-fn matching(bytes: &[u8], open: usize, open_byte: u8, close_byte: u8) -> Option<usize> {
-    let mut depth = 0usize;
-    let mut j = open;
-    while j < bytes.len() {
-        match bytes[j] {
-            b'\\' => j += 1,
-            b if b == open_byte => depth += 1,
-            b if b == close_byte => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(j);
-                }
-            }
-            _ => {}
-        }
-        j += 1;
-    }
-    None
-}
-
-/// `<https://example.com>`: the URL and the index past `>`.
-fn autolink(text: &str, i: usize) -> Option<(&str, usize)> {
-    let rest = &text[i + 1..];
-    let close = rest.find('>')?;
-    let url = &rest[..close];
-    let is_url = ["http://", "https://", "mailto:"]
-        .iter()
-        .any(|scheme| url.starts_with(scheme))
-        && !url.contains(char::is_whitespace);
-    is_url.then_some((url, i + 1 + close + 1))
 }

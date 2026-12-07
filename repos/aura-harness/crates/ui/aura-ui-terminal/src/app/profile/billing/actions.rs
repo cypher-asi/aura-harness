@@ -38,12 +38,8 @@ pub(crate) enum ActionStage {
     Confirming,
     /// Asked of the session, no answer yet
     Pending(BillingAction),
-    /// A Stripe page was opened, or its link is shown
-    Opened {
-        action: BillingAction,
-        url: String,
-        opened: bool,
-    },
+    /// A Stripe page was opened
+    Opened(BillingAction),
     /// z-billing shows the change
     Done(BillingAction),
     /// Stripe took it but z-billing did not show it in time
@@ -53,15 +49,19 @@ pub(crate) enum ActionStage {
 }
 
 impl ActionStage {
+    const fn busy(&self) -> bool {
+        matches!(
+            self,
+            Self::Pending(_) | Self::Opened(BillingAction::Subscribe(_))
+        )
+    }
+
     /// Whether an answer about `action` is still awaited.
     pub(crate) fn awaits(&self, action: BillingAction) -> bool {
         match self {
             Self::Pending(waiting) => *waiting == action,
             // After Checkout the session watches for the subscription.
-            Self::Opened {
-                action: opened @ BillingAction::Subscribe(_),
-                ..
-            } => *opened == action,
+            Self::Opened(opened @ BillingAction::Subscribe(_)) => *opened == action,
             _ => false,
         }
     }
@@ -137,7 +137,7 @@ impl App {
 
     /// Press button `index` of the plan's actions.
     pub(crate) fn press_billing(&mut self, index: usize) {
-        if matches!(self.shell.billing.actions.stage, ActionStage::Pending(_)) {
+        if self.shell.billing.actions.stage.busy() {
             return;
         }
         let Some(&target) = self.billing_targets().get(index) else {
@@ -179,7 +179,10 @@ impl App {
     /// Ask the session for `action`.
     fn act_on_billing(&mut self, action: BillingAction) {
         self.shell.billing.actions.stage = ActionStage::Pending(action);
-        self.send_command_event(UiEvent::Billing(BillingRequest::Act(action)));
+        self.send_command_event(UiEvent::Billing(
+            self.shell.billing.scope.clone(),
+            BillingRequest::Act(action),
+        ));
     }
 
     /// The session's answer about `action`; dropped unless the stage waits
@@ -189,11 +192,7 @@ impl App {
             return;
         }
         self.shell.billing.actions.stage = match outcome {
-            ActionOutcome::Opened { url, opened } => ActionStage::Opened {
-                action,
-                url,
-                opened,
-            },
+            ActionOutcome::Opened => ActionStage::Opened(action),
             ActionOutcome::Done => ActionStage::Done(action),
             ActionOutcome::NotYet => ActionStage::NotYet(action),
             ActionOutcome::Failed(why) => ActionStage::Failed(why),
@@ -220,7 +219,7 @@ impl App {
         hovered: Option<usize>,
     ) -> PlanActions {
         let actions = &self.shell.billing.actions;
-        let disabled = matches!(actions.stage, ActionStage::Pending(_));
+        let disabled = actions.stage.busy();
         let buttons = targets(sub, &actions.stage);
         let picked = actions.picked.min(buttons.len().saturating_sub(1));
         let mut shown = PlanActions {
@@ -282,11 +281,7 @@ fn status(stage: &ActionStage, sub: &SubscriptionView) -> Option<(String, Tone)>
     let line = match stage {
         ActionStage::Idle | ActionStage::Confirming => return None,
         ActionStage::Pending(action) => (pending(*action), Tone::Muted),
-        ActionStage::Opened {
-            action,
-            url,
-            opened,
-        } => (opened_line(*action, url, *opened), Tone::Plain),
+        ActionStage::Opened(action) => (opened_line(*action), Tone::Plain),
         ActionStage::Done(BillingAction::Cancel) => (
             format!("Your plan is cancelled. It stays on {}.", until(sub)),
             Tone::Success,
@@ -308,25 +303,16 @@ fn pending(action: BillingAction) -> String {
     }
 }
 
-fn opened_line(action: BillingAction, url: &str, opened: bool) -> String {
-    match (action, opened) {
-        (BillingAction::Subscribe(plan), true) => format!(
+fn opened_line(action: BillingAction) -> String {
+    match action {
+        BillingAction::Subscribe(plan) => format!(
             "Finish subscribing to {} in Stripe Checkout in your browser. This page updates \
              once you have paid.",
             plan.name()
         ),
-        (BillingAction::Subscribe(plan), false) => format!(
-            "Open this link to subscribe to {} in Stripe Checkout. This page updates once you \
-             have paid: {url}",
-            plan.name()
-        ),
-        (_, true) => "The Stripe billing portal is open in your browser. Press r to reload \
+        _ => "The Stripe billing portal is open in your browser. Press r to reload \
                       after changes."
             .to_string(),
-        (_, false) => format!(
-            "Open this link for the Stripe billing portal, then press r to reload after \
-             changes: {url}"
-        ),
     }
 }
 

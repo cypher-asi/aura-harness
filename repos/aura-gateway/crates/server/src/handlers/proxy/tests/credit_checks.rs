@@ -3,6 +3,40 @@
 use super::*;
 
 #[tokio::test]
+async fn credit_check_errors_do_not_echo_the_service_key_or_provider_diagnostics() {
+    let app = Router::new().route(
+        "/v1/usage/check",
+        post(|headers: axum::http::HeaderMap| async move {
+            assert_eq!(headers["x-api-key"], "billing-test-key");
+            assert!(!headers.contains_key(header::AUTHORIZATION));
+            (
+                StatusCode::FORBIDDEN,
+                "private upstream detail: billing-test-key",
+            )
+        }),
+    );
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let state = test_state("cookie-secret", url, "unused".into(), None, None);
+    let error = billing::check_credits(
+        &state.billing_client,
+        &state.z_billing_url,
+        &state.z_billing_api_key,
+        "user",
+        1,
+        None,
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Billing service error: z-billing check failed (403 Forbidden)"
+    );
+}
+
+#[tokio::test]
 async fn uses_requested_aura_model_for_model_aware_credit_check() {
     let cookie_secret = "test-cookie-secret";
     let jwt = test_jwt(cookie_secret, "user-credit-check");

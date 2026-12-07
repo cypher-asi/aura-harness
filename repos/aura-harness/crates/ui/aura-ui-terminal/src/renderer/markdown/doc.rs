@@ -6,7 +6,7 @@
 //! same blank rows between blocks, so both front ends part a reply the
 //! same way. Wrapping is left to the front end.
 
-use super::inline::{parse_linked, Linked};
+use super::inline::{desktop_linked, Linked};
 use super::urls::linked_plain;
 use super::{expand_tabs, fields, heading, is_rule, item_spans, list_item, table};
 use super::{Block, Breaks, BULLETS};
@@ -116,7 +116,7 @@ impl DocText {
         let element = if trimmed.is_empty() {
             Element::Space
         } else if let Some((level, title)) = heading(trimmed) {
-            let linked = parse_linked(title, base.fg(theme.colors.text), theme);
+            let linked = desktop_linked(title, base.fg(theme.colors.text), theme);
             Element::Heading {
                 level: u8::try_from(level).unwrap_or(6),
                 spans: self.spans(linked),
@@ -131,7 +131,7 @@ impl DocText {
             } else {
                 BULLETS[(indent / 2) % BULLETS.len()].to_string()
             };
-            let linked = item_spans(&item, base, theme);
+            let linked = item_spans(&item, base, theme, desktop_linked);
             Element::List {
                 marker,
                 depth: u16::try_from(indent / 2).unwrap_or(u16::MAX),
@@ -139,7 +139,7 @@ impl DocText {
                 spans: self.spans(linked),
             }
         } else {
-            let linked = parse_linked(trimmed, base, theme);
+            let linked = desktop_linked(trimmed, base, theme);
             Element::Paragraph(self.spans(linked))
         };
         self.elements.push(element);
@@ -153,7 +153,7 @@ impl DocText {
             depth = depth.saturating_add(1);
             rest = inner.strip_prefix(' ').unwrap_or(inner);
         }
-        let linked = parse_linked(rest.trim(), base.add_modifier(Modifier::ITALIC), theme);
+        let linked = desktop_linked(rest.trim(), base.add_modifier(Modifier::ITALIC), theme);
         Element::Quote {
             depth,
             spans: self.spans(linked),

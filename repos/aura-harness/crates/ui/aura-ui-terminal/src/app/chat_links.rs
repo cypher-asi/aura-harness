@@ -23,24 +23,15 @@ const OPENABLE_SCHEMES: [&str; 3] = ["http://", "https://", "mailto:"];
 
 /// Whether a click may hand `url` to the system's opener: a web page or
 /// a mail address, with something after the scheme, and nothing a URL
-/// has to escape. On Windows the opener goes through `cmd /C start`,
-/// which reads `&` and `%` itself, so a URL with either does not open.
+/// has to escape. The platform opener receives the address as data.
 pub(crate) fn is_openable_url(url: &str) -> bool {
-    is_openable(url, cfg!(windows))
-}
-
-/// [`is_openable_url`], `through_cmd` when the opener is `cmd.exe`.
-fn is_openable(url: &str, through_cmd: bool) -> bool {
     let Some(rest) = OPENABLE_SCHEMES
         .iter()
         .find_map(|scheme| strip_prefix_ignore_case(url, scheme))
     else {
         return false;
     };
-    !rest.is_empty()
-        && url
-            .chars()
-            .all(|c| is_url_char(c) && !(through_cmd && matches!(c, '&' | '%')))
+    !rest.is_empty() && url.chars().all(is_url_char)
 }
 
 /// Whether `c` may stand unescaped in a URL written in text: not

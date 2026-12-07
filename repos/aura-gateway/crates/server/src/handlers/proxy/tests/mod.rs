@@ -167,6 +167,7 @@ pub(crate) fn test_state(
         internal_token: InternalToken("internal-test-token".to_string()),
         public_rate_limiter: std::sync::Arc::new(aura_gateway_auth::PublicRateLimiter::new()),
         http_client: reqwest::Client::new(),
+        billing_client: crate::handlers::billing::client().unwrap(),
         rate_limiter: std::sync::Arc::new(aura_gateway_proxy::rate_limit::RateLimiter::new(
             120, 60,
         )),

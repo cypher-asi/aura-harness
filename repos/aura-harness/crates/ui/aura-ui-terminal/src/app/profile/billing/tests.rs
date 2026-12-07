@@ -110,7 +110,7 @@ pub(super) fn on_billing() -> (App, mpsc::Receiver<UiEvent>) {
 
 pub(super) fn loads_sent(rx: &mut mpsc::Receiver<UiEvent>) -> usize {
     std::iter::from_fn(|| rx.try_recv().ok())
-        .filter(|event| matches!(event, UiEvent::Billing(BillingRequest::Load)))
+        .filter(|event| matches!(event, UiEvent::Billing(_, BillingRequest::Load)))
         .count()
 }
 
@@ -119,9 +119,10 @@ pub(super) fn press(app: &mut App, code: KeyCode) {
 }
 
 pub(super) fn answer(app: &mut App, snapshot: BillingSnapshot) {
-    app.process_command(UiCommand::Billing(BillingUpdate::Loaded(Box::new(
-        snapshot,
-    ))));
+    app.process_command(UiCommand::Billing(
+        app.shell.billing.scope.generation,
+        BillingUpdate::Loaded(Box::new(snapshot)),
+    ));
 }
 
 #[test]
@@ -155,12 +156,18 @@ fn an_answer_nobody_waits_for_is_dropped() {
 #[test]
 fn signed_out_and_failed_answers_show_their_bodies() {
     let (mut app, _rx) = on_billing();
-    app.process_command(UiCommand::Billing(BillingUpdate::SignedOut));
+    app.process_command(UiCommand::Billing(
+        app.shell.billing.scope.generation,
+        BillingUpdate::SignedOut,
+    ));
     assert_eq!(app.billing_body(), BillingBody::SignedOut);
     press(&mut app, KeyCode::Char('r'));
-    app.process_command(UiCommand::Billing(BillingUpdate::Failed {
-        message: "Billing is unavailable right now.".into(),
-    }));
+    app.process_command(UiCommand::Billing(
+        app.shell.billing.scope.generation,
+        BillingUpdate::Failed {
+            message: "Billing is unavailable right now.".into(),
+        },
+    ));
     assert_eq!(
         app.billing_body(),
         BillingBody::Failed("Billing is unavailable right now.".into())

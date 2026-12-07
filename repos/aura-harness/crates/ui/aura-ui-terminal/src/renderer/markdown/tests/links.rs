@@ -254,3 +254,25 @@ fn a_channel_mention_shows_its_label_alone_and_links_to_its_channel() {
     );
     assert!(linked("[#x](aura-channel:) [#y](aura-channels:c1)").is_empty());
 }
+
+#[test]
+fn desktop_styles_only_the_visible_web_address() {
+    let theme = theme();
+    let url = "HTTPS://example.com/a_b_c?q=1&x=%20#top";
+    for input in [
+        format!("Read [the guide]({url})."),
+        format!("Read the guide ({url})."),
+    ] {
+        let parsed = super::super::inline::desktop_linked(&input, base(), &theme);
+        assert_eq!(
+            parsed.spans,
+            [
+                Span::styled("Read the guide (", base()),
+                Span::styled(url, base().fg(theme.colors.muted)),
+                Span::styled(").", base()),
+            ]
+        );
+        assert_eq!(parsed.links, [None, Some(0), None]);
+        assert_eq!(parsed.urls[0].as_ref(), url);
+    }
+}

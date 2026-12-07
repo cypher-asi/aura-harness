@@ -2,8 +2,8 @@
 //! /v1/billing/subscription/checkout`, `/portal` and `/cancel`.
 //!
 //! As the reads do, each route checks the caller's JWT, then forwards the
-//! same bearer token to z-billing and passes its status and JSON body back
-//! unchanged, so z-billing decides what a user may change.
+//! same bearer token to z-billing, which decides what a user may change.
+//! Successful answers are forwarded; error bodies are not.
 //!
 //! - Nothing here charges money. Checkout and the portal answer a Stripe
 //!   URL the user opens and confirms in; cancelling sets the subscription

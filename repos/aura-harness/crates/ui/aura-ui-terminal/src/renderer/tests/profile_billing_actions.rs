@@ -20,9 +20,10 @@ fn billing_app(snapshot: crate::events::BillingSnapshot) -> crate::App {
     let mut app = app_with_model(None);
     app.switch_shell_app(ShellApp::Profile);
     app.pick_shell_area(BILLING_AREA);
-    app.process_command(UiCommand::Billing(BillingUpdate::Loaded(Box::new(
-        snapshot,
-    ))));
+    app.process_command(UiCommand::Billing(
+        app.shell.billing.scope.generation,
+        BillingUpdate::Loaded(Box::new(snapshot)),
+    ));
     press(&mut app, KeyCode::Enter);
     app
 }
@@ -32,10 +33,10 @@ fn press(app: &mut crate::App, code: KeyCode) {
 }
 
 fn tell(app: &mut crate::App, action: BillingAction, outcome: ActionOutcome) {
-    app.process_command(UiCommand::Billing(BillingUpdate::Action {
-        action,
-        outcome,
-    }));
+    app.process_command(UiCommand::Billing(
+        app.shell.billing.scope.generation,
+        BillingUpdate::Action { action, outcome },
+    ));
 }
 
 fn draw(app: &mut crate::App) -> Buffer {
@@ -84,12 +85,7 @@ fn each_subscribing_stage_matches_its_golden() {
         ],
     );
 
-    let url = "https://checkout.stripe.com/c/pay/cs_test_1".to_string();
-    tell(
-        &mut app,
-        CRUSADER,
-        ActionOutcome::Opened { url, opened: true },
-    );
+    tell(&mut app, CRUSADER, ActionOutcome::Opened);
     golden(
         &mut app,
         "billing.checkout_opened",
@@ -101,9 +97,10 @@ fn each_subscribing_stage_matches_its_golden() {
     subscribed.subscription.plan = "crusader".into();
     subscribed.subscription.monthly_credits = PaidPlan::Crusader.monthly_credits();
     subscribed.subscription.monthly_price_cents = Some(PaidPlan::Crusader.monthly_price_cents());
-    app.process_command(UiCommand::Billing(BillingUpdate::Loaded(Box::new(
-        subscribed,
-    ))));
+    app.process_command(UiCommand::Billing(
+        app.shell.billing.scope.generation,
+        BillingUpdate::Loaded(Box::new(subscribed)),
+    ));
     golden(
         &mut app,
         "billing.subscribed",

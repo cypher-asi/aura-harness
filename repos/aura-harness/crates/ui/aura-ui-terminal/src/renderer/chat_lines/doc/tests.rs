@@ -126,9 +126,10 @@ fn links_and_inline_code_keep_what_they_are() {
         .filter(|span| span.link.is_some())
         .map(|span| (span.text.as_str(), span.link))
         .collect();
-    assert!(linked
-        .iter()
-        .any(|(text, link)| *text == "docs" && *link == Some(0)));
+    assert_eq!(
+        linked,
+        [("https://docs.dev", Some(0)), ("https://x.dev", Some(1))]
+    );
     assert_eq!(block.links[0].as_ref(), "https://docs.dev");
     assert_eq!(block.links[1].as_ref(), "https://x.dev");
     let code = spans.iter().find(|span| span.text == "cargo test").unwrap();

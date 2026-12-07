@@ -42,7 +42,10 @@ fn shown(buffer: &Buffer) -> String {
 }
 
 fn answer(app: &mut crate::App, update: BillingUpdate) {
-    app.process_command(UiCommand::Billing(update));
+    app.process_command(UiCommand::Billing(
+        app.shell.billing.scope.generation,
+        update,
+    ));
 }
 
 fn golden(app: &mut crate::App, name: &str, wants: &[&str]) {
