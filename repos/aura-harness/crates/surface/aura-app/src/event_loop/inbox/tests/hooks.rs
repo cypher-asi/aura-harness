@@ -45,6 +45,27 @@ async fn member_hooks() -> Hooked {
 }
 
 #[tokio::test]
+async fn picker_returns_the_loops_answer_for_the_calling_member() {
+    let hooked = member_hooks().await;
+    let (sender, mut requests) = tokio::sync::mpsc::unbounded_channel();
+    assert!(hooked.fixture.hub.loop_work.picker.set(sender).is_ok());
+    let (result, ()) = tokio::join!(hooked.hooks.model_picker(Some("unknown")), async {
+        let ask = requests.recv().await.unwrap();
+        assert_eq!(ask.caller, hooked.member);
+        assert_eq!(ask.id.as_deref(), Some("unknown"));
+        ask.reply.send(Err("unknown model".into())).unwrap();
+    });
+    assert_eq!(result.unwrap_err(), "unknown model");
+    drop(requests);
+    assert!(hooked
+        .hooks
+        .model_picker(None)
+        .await
+        .unwrap_err()
+        .contains("closed"));
+}
+
+#[tokio::test]
 async fn peer_hooks_reach_peers_and_go_on_with_the_last_subject() {
     let mut hooked = member_hooks().await;
     let (coordinator, member) = (hooked.coordinator, hooked.member);

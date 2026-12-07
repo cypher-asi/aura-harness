@@ -177,6 +177,29 @@ impl PeerHooks {
 
 #[async_trait]
 impl AgentControlHook for PeerHooks {
+    async fn model_picker(&self, id: Option<&str>) -> Result<serde_json::Value, String> {
+        let hub = self
+            .link
+            .hub()
+            .ok_or("model picker unavailable: no live app")?;
+        let picker = hub
+            .loop_work
+            .picker
+            .get()
+            .ok_or("model picker unavailable: no live event loop")?;
+        let (reply, answer) = tokio::sync::oneshot::channel();
+        picker
+            .send(crate::event_loop::run::PickerAsk {
+                caller: self.caller,
+                id: id.map(str::to_owned),
+                reply,
+            })
+            .map_err(|_| "model picker unavailable: event loop closed")?;
+        answer
+            .await
+            .map_err(|_| "model picker unavailable: event loop dropped reply")?
+    }
+
     async fn deliver_message(&self, message: AgentMessage<'_>) -> Result<(), String> {
         self.deliver_message_in_thread(message, None).await
     }
