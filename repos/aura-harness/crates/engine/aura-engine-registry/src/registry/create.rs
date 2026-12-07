@@ -77,6 +77,28 @@ impl AgentRegistry {
         &mut self,
         folder: &Path,
     ) -> Result<(RegisteredAgent, Opened), AgentRegistryError> {
+        self.open_project_matching(folder, false)
+    }
+
+    /// Open the folder explicitly selected for a new project, even when
+    /// it is inside another project's checkout. Existing exact matches
+    /// are reused, including projects reopened from the archive.
+    ///
+    /// # Errors
+    /// Returns an error if `folder` is not a directory or the registry
+    /// cannot be written.
+    pub fn open_project_exact(
+        &mut self,
+        folder: &Path,
+    ) -> Result<(RegisteredAgent, Opened), AgentRegistryError> {
+        self.open_project_matching(folder, true)
+    }
+
+    fn open_project_matching(
+        &mut self,
+        folder: &Path,
+        exact: bool,
+    ) -> Result<(RegisteredAgent, Opened), AgentRegistryError> {
         let folder = folder
             .canonicalize()
             .map_err(|source| AgentRegistryError::OpenFolder {
@@ -86,7 +108,12 @@ impl AgentRegistry {
         if !folder.is_dir() {
             return Err(AgentRegistryError::NotAFolder { folder });
         }
-        let known = covering_project(&self.file.projects, &folder).map(|p| p.id.clone());
+        let known = if exact {
+            self.file.projects.iter().find(|p| p.folder == folder)
+        } else {
+            covering_project(&self.file.projects, &folder)
+        }
+        .map(|p| p.id.clone());
         let Some(id) = known else {
             let id = self.project_for(&folder);
             let agent = self.push(RegisteredAgent {
