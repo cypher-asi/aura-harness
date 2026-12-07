@@ -261,9 +261,7 @@ fn retention_reason(result: Option<&CheckpointResult>) -> Option<String> {
     if !saved.ahead.is_empty() {
         remaining.push(format!("{} unpushed commit(s)", saved.ahead.len()));
     }
-    if !saved.dirty.is_empty() {
-        remaining.push(format!("{} uncommitted file(s)", saved.dirty.len()));
-    }
+    describe_files(&saved.dirty, &mut remaining);
     if !saved.skipped.is_empty() {
         remaining.push(format!(
             "{} file(s) excluded from the checkpoint",
@@ -276,10 +274,68 @@ fn retention_reason(result: Option<&CheckpointResult>) -> Option<String> {
     ))
 }
 
+/// A push carries commits, not the working tree. Recognizing a plan path
+/// only changes its label: plans can contain authored work and unknown
+/// siblings in the same folder must never be treated as generated.
+fn describe_files(status: &[String], remaining: &mut Vec<String>) {
+    let mut plans = 0;
+    let mut untracked = 0;
+    let mut tracked = 0;
+    for line in status {
+        match line.strip_prefix("?? ") {
+            Some(path) if is_working_plan(path) => plans += 1,
+            Some(_) => untracked += 1,
+            None => tracked += 1,
+        }
+    }
+    if tracked > 0 {
+        remaining.push(format!("{tracked} uncommitted file(s)"));
+    }
+    if untracked > 0 {
+        remaining.push(format!("{untracked} untracked item(s)"));
+    }
+    if plans > 0 {
+        remaining.push(format!("{plans} untracked working-plan file(s)"));
+    }
+}
+
+fn is_working_plan(path: &str) -> bool {
+    // Plans may be written at a nested project's root.
+    let path = path
+        .rfind("/.aura/plans/")
+        .map_or(path, |at| &path[at + 1..]);
+    aura_exec_tools::plan_tools::is_plan_path(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use aura_exec_tools::git_tool::checkpoint::{FailKind, Failed, Saved};
+
+    #[test]
+    fn eng75_push_does_not_clear_untracked_work() {
+        let mut saved = Saved {
+            ahead: vec!["5d48480 task".into()],
+            dirty: vec![
+                "?? app/.aura/plans/task.plan.md".into(),
+                "?? app/.aura/plans/notes".into(),
+            ],
+            ..Saved::default()
+        };
+        let reason = |saved: &Saved| retention_reason(Some(&Ok(saved.clone()))).unwrap();
+        let before = reason(&saved);
+        assert!(before.contains("1 unpushed commit"));
+        saved.ahead.clear();
+        let after = reason(&saved);
+        assert!(!after.contains("unpushed commit"));
+        for note in [&before, &after] {
+            assert!(note.contains("1 untracked working-plan file"));
+            assert!(note.contains("1 untracked item"));
+        }
+        // Older nodes may report only the folder: it has unknown contents.
+        saved.dirty = vec!["?? .aura/plans/".into()];
+        assert!(reason(&saved).contains("1 untracked item"));
+    }
 
     #[test]
     fn finished_member_retains_checkpoint_only_work_without_repeating_the_notice() {

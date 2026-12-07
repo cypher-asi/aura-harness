@@ -113,6 +113,84 @@ async fn a_landed_branchs_checkpoint_refs_are_deleted_and_others_kept() {
     assert!(git(&fixture.origin, &["for-each-ref", WIP_PREFIX]).is_empty());
 }
 
+#[tokio::test]
+async fn eng75_landing_a_pushed_commit_preserves_private_untracked_plan_files() {
+    if !git_available() {
+        return;
+    }
+    let fixture = Fixture::new();
+    let repo = fixture.clone_as("member");
+    git(&repo, &["checkout", "-q", "-b", "work"]);
+    write(&repo, "lib.rs", "// ready to land\n");
+    commit_all(&repo, "ready to land");
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    let private = [
+        (".aura/plans/unknown.txt", "keep this too\n"),
+        (".aura/plans/working.plan.md", "unfinished plan\n"),
+    ];
+    for (path, contents) in private {
+        write(&repo, path, contents);
+    }
+
+    let before = checkpoint(&repo, &request(1_000)).await.expect("saved");
+    assert_eq!(before.ahead.len(), 1, "{before:?}");
+    assert!(git(&fixture.origin, &["branch", "--list", "work"]).is_empty());
+    for (path, contents) in private {
+        assert_eq!(
+            git(
+                &fixture.origin,
+                &["show", &format!("{}:{path}", before.sha)]
+            ),
+            contents.trim_end()
+        );
+    }
+
+    git(&repo, &["push", "-qu", "origin", "HEAD:refs/heads/work"]);
+    let after = checkpoint(&repo, &request(2_000)).await.expect("saved");
+    assert!(after.ahead.is_empty(), "{after:?}");
+    for (path, _) in private {
+        assert!(after.dirty.contains(&format!("?? {path}")), "{after:?}");
+    }
+    assert_eq!(
+        git(&fixture.origin, &["rev-parse", "refs/heads/work"]),
+        head
+    );
+    assert!(git(
+        &fixture.origin,
+        &["ls-tree", "-r", "work", "--", ".aura/plans"]
+    )
+    .is_empty());
+
+    assert_private_files_recover(&fixture, &head, &after, &private).await;
+}
+
+async fn assert_private_files_recover(
+    fixture: &Fixture,
+    head: &str,
+    after: &Saved,
+    private: &[(&str, &str)],
+) {
+    let project = fixture.clone_as("project");
+    let deleted = delete_refs(
+        &project,
+        Which::Landed {
+            branch: "work",
+            head,
+        },
+    )
+    .await
+    .expect("checked");
+    assert!(deleted.is_empty(), "{deleted:?}");
+    let target = fixture.clone_as("recover");
+    let restored = restore(&target, MEMBER).await;
+    assert_eq!(restored.state, RestoreState::Restored, "{restored:?}");
+    assert_eq!(restored.sha.as_deref(), Some(after.sha.as_str()));
+    assert_eq!(git(&target, &["rev-parse", "HEAD"]), head);
+    for &(path, contents) in private {
+        assert_eq!(read(&target, path), contents);
+    }
+}
+
 #[test]
 fn refs_match_by_branch_or_member() {
     let refname = "refs/aura/wip/ab12/aura/task-ab12";
