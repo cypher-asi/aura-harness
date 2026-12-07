@@ -15,6 +15,12 @@ and the decisions taken on the way. Code: `aura-exec-tools`
 guards, restores and what coordinators see), `aura-cli` `aura node
 checkpoint|restore`.
 
+## Interpreting a completion report
+
+In C009, ENG73 ran a Vercel CI skill command that printed instructions. It reported no edit or new commit and pushed branch tip `02adadc`. The harness saved `d6807bda` under `refs/aura/wip`, reporting zero commits ahead and one changed file. Then q18 tested the branch and reported it landed. These observations refer to different Git objects: q18's result applies to the branch, not the file in the checkpoint. The report alone does not establish what that file contained.
+
+Use the target's history to decide whether there is a branch tip to queue. Use the worktree and checkpoint evidence, independently, to decide whether work remains. A clean, already-integrated tip needs neither a queue entry nor a warning; the same tip with a meaningful uncommitted file needs preservation, not a queue entry for the old commit. A previously committed but not yet integrated tip can still need the queue even when this turn created no commit.
+
 ## Requirements
 
 Goal: losing work to a machine change costs at most a few minutes,
@@ -90,7 +96,7 @@ never a whole phase. No transition destroys unsaved work silently.
 **R7. Cleanup and limits (should)**
 
 - R7.1 Checkpoint refs for a branch are deleted once that branch lands
-  through the merge queue, or a set time after the member is archived.
+  through the merge queue **if the landed head covers the checkpoint**, or a set time after the member is archived.
 - R7.2 Per-checkpoint size limit (default 100 MB). Above it, commits are
   still checkpointed but large untracked files are skipped and what was
   skipped is recorded.
@@ -314,7 +320,7 @@ keep_machines = "unsaved"    # machines kept for keep_days: unsaved, all, none
   queue never takes it, and an outdated cloud node is held back from it
   like the other commit tools.
 - **R7.1** A landing (the queue service's `tell_coordinators`) deletes
-  `refs/aura/wip/*/<branch>` on origin and in the project's repo, for
+  only those `refs/aura/wip/*/<branch>` whose branch tip is in the landed history and whose snapshot adds no files or edits beyond that tip. The deletion is conditional on the checked SHA, for
   landings after the app's first look at the queue; once a day the refs
   of members archived longer than `keep_days` are deleted. A cloud
   machine's own local ref can outlive its remote one; it only marks an

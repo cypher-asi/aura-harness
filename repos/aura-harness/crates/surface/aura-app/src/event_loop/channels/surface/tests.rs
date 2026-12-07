@@ -183,6 +183,6 @@ fn a_landing_names_the_branch_and_pr() {
     entry.pr = Some(pr());
     assert_eq!(
         merge_line(&entry, "main").as_deref(),
-        Some("Landed in main: aura/x-rus1 (#12).")
+        Some("Landed in main: aura/x-rus1 at 01234567 (#12).")
     );
 }

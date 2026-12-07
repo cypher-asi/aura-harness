@@ -114,10 +114,12 @@ async fn channel_prompt_gives_the_coordinator_the_channel_and_how_it_works() {
         "Run independent work side by side",
         "Set `after` on a todo",
         "Set that todo's `needs_user`",
+        "keep every other todo moving",
         "Lead with the result or the choice you made.",
     ] {
         assert!(prompt.contains(rule), "{rule}: {prompt}");
     }
+    assert_verification_rules(&prompt);
     let nobody = format!("marks \"{}\"", super::super::open_todos::NOBODY_ON_IT);
     assert!(prompt.contains(&nobody), "{nobody}: {prompt}");
     assert!(prompt.ends_with("</channel>"));
@@ -445,4 +447,18 @@ async fn a_members_cloud_turns_bring_its_prompt_and_turn_off_what_its_agent_leav
     let plain = fixture.hub.cloud_turn(own);
     assert_eq!(plain.system_prompt, None);
     assert!(plain.tools_off.is_empty(), "{:?}", plain.tools_off);
+}
+
+fn assert_verification_rules(prompt: &str) {
+    for rule in [
+        "Assign routine verification to a member",
+        "report what it observed",
+        "A manual check is not by itself a reason to ask the user",
+        "disposable fixture for checks that change state",
+        "keep live channels and long-lived infrastructure read-only during verification",
+        "first find out whether a member already has it",
+        "Ask only for the missing user-only step",
+    ] {
+        assert!(prompt.contains(rule), "{rule}: {prompt}");
+    }
 }

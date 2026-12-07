@@ -40,7 +40,12 @@ pub async fn checkpoint(root: &Path, request: &CheckpointRequest) -> Result<Save
         ));
     }
     let head = head_of(root).await?;
-    let (ahead, dirty) = unsaved_lists(root).await;
+    let (ahead, dirty) = unsaved_lists(root).await.map_err(|error| {
+        Failed::new(
+            FailKind::Other,
+            format!("could not check workspace: {error}"),
+        )
+    })?;
     let unsaved = |failed: Failed| Failed {
         branch: Some(head.branch.clone()),
         head: Some(head.head.clone()),
