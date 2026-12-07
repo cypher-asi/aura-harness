@@ -42,6 +42,30 @@ async fn flush(state: &LoopState<'_>) {
     troubles::flush_at(state, Instant::now() + GATHER).await;
 }
 
+/// `member`, just held on [`LIMIT`], was told of at once: one post the
+/// user reads, and a notice for `coordinator`.
+fn told_at_once(
+    state: &LoopState<'_>,
+    (coordinator, member): (AgentId, AgentId),
+    notices: &mut tokio::sync::mpsc::UnboundedReceiver<crate::event_loop::notices::Notice>,
+) {
+    let posted = posts(state, member);
+    assert_eq!(posted.len(), 1, "{posted:?}");
+    let heading = "Plan limit reached on an account the error doesn't name (weekly window):\n";
+    assert!(
+        posted[0].starts_with(&format!("{heading}- Held: ")),
+        "{}",
+        posted[0]
+    );
+    let told = notices.try_recv().expect("the coordinator hears at once");
+    assert_eq!(told.to, coordinator);
+    assert!(
+        told.prompt.contains("The user was just told"),
+        "{}",
+        told.prompt
+    );
+}
+
 /// A cloud hub that places `member` on a machine of its own, as moving it
 /// to the cloud does, outside any cloud channel.
 fn hub_placing(member: AgentId, dir: &Path) -> Arc<CloudHub> {
@@ -153,6 +177,7 @@ async fn a_member_held_on_a_spent_plan_shows_held_and_its_channel_hears_once() {
     spend_plan(&mut state, member).await;
     assert!(state.hub.recovery.plan_wait(member).is_some());
     assert_eq!(state.hub.inbox.owed_by(member), 1, "its work waits");
+    told_at_once(&state, (coordinator, member), &mut notices);
     let view = crate::event_loop::standing::state_of(&state.hub, member);
     assert_eq!(view.state, "waiting on a plan limit");
     let now = channels::members_now(&state.hub, coordinator).unwrap();
@@ -163,25 +188,17 @@ async fn a_member_held_on_a_spent_plan_shows_held_and_its_channel_hears_once() {
     assert!(said.contains("held on a plan limit"), "{said}");
     let _second = notices.try_recv().unwrap();
 
-    // Nothing before the gather window is over; then one post, which no
-    // model reads, and no notice: only the user can fix a spent plan.
-    troubles::flush_due(&state).await;
-    assert!(posts(&state, member).is_empty());
+    // Nothing gathers for a later post.
     flush(&state).await;
-    let posted = posts(&state, member);
-    assert_eq!(posted.len(), 1, "{posted:?}");
-    assert!(
-        posted[0].contains("waiting on a plan limit"),
-        "{}",
-        posted[0]
-    );
-    assert!(notices.try_recv().is_err(), "no turn for the coordinator");
+    assert_eq!(posts(&state, member).len(), 1);
+    assert!(notices.try_recv().is_err(), "one notice");
 
     // Held again as the plan is still spent: nothing new.
     let spent = Trouble::PlanLimit(LIMIT.to_string());
     assert!(recover::hold_turn(&state, member, &spent).await);
     flush(&state).await;
     assert_eq!(posts(&state, member).len(), 1);
+    assert!(notices.try_recv().is_err(), "still one notice");
 
     // The coordinator's call works, which says nothing of the member's
     // account: it waits for the reset its limit named.
