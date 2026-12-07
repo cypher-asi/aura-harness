@@ -143,7 +143,6 @@ fn hosted_bars_and_bodies() {
 
 #[test]
 fn the_review_bar() {
-    let mut mismatches = Vec::new();
     for (name, theme) in themes() {
         let (_dir, mut app) = app_in_channel("co");
         app.process_command(UiCommand::Channel(ChannelCommand::PlanReviews {
@@ -159,11 +158,6 @@ fn the_review_bar() {
                 at_ms: 1,
             }],
         }));
-        let buf = draw(&mut app, &theme, WIDTH);
-        let result = std::panic::catch_unwind(|| check(&format!("review_{name}"), &buf));
-        if result.is_err() {
-            mismatches.push(name);
-        }
+        check(&format!("review_{name}"), &draw(&mut app, &theme, WIDTH));
     }
-    assert!(mismatches.is_empty(), "changed themes: {mismatches:?}");
 }
