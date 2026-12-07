@@ -1,1 +1,3 @@
-Desktop chat shows sent files as individual cards with the filename and size on separate lines. File-only messages no longer repeat the attachment markers above the cards.
+### File attachments fit their desktop chat cards
+
+Sent files show their full, wrapping filename above the size and file reference. Messages with only attachment markers no longer repeat those markers above the cards.
