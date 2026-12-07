@@ -91,8 +91,9 @@ fn take_confirm(hub: &AgentHub, agent: AgentId) -> bool {
 /// that its work is on the remote, then archive it or tell its
 /// coordinator why not. Returns whether it was taken up (its work is
 /// checkpointed); else the caller archives it now.
-pub(crate) fn verify_finished(state: &LoopState<'_>, agent: AgentId) -> bool {
-    if place_of(&state.hub, agent).is_none() {
+pub(crate) fn verify_finished(state: &LoopState<'_>, agent: AgentId, subtree: &[AgentId]) -> bool {
+    let members = checkable(&state.hub, subtree);
+    if members.is_empty() {
         return false;
     }
     let job = Job {
@@ -100,8 +101,19 @@ pub(crate) fn verify_finished(state: &LoopState<'_>, agent: AgentId) -> bool {
         commands: state.commands.clone(),
         agent,
     };
-    tokio::spawn(job.verify_then_archive());
+    let Some(ticket) = state.hub.factory_flows.begin_check(agent, members.clone()) else {
+        return true;
+    };
+    tokio::spawn(job.verify_then_archive(ticket, members));
     true
+}
+
+pub(crate) fn checkable(hub: &AgentHub, subtree: &[AgentId]) -> Vec<AgentId> {
+    subtree
+        .iter()
+        .copied()
+        .filter(|&id| place_of(hub, id).is_some())
+        .collect()
 }
 
 struct Job {
@@ -128,18 +140,33 @@ impl Job {
         self.archive(MemberAction::ArchiveChecked).await;
     }
 
-    async fn verify_then_archive(self) {
-        let result = checkpoint_member(&self.hub, self.agent, Why::Finished, true).await;
-        match self
-            .hub
-            .coordinated
-            .checkpoints
-            .finished(self.agent, result.as_ref())
-        {
-            Finished::Archive => self.archive(MemberAction::ArchiveFinished).await,
-            Finished::Retain(Some(reason)) => self.tell_coordinator(&reason).await,
-            Finished::Retain(None) => {}
+    async fn verify_then_archive(self, ticket: u64, members: Vec<AgentId>) {
+        for member in members {
+            let result = checkpoint_member(&self.hub, member, Why::Finished, true).await;
+            match self
+                .hub
+                .coordinated
+                .checkpoints
+                .finished(member, result.as_ref())
+            {
+                Finished::Archive => continue,
+                Finished::Retain(reason) => {
+                    if self
+                        .hub
+                        .factory_flows
+                        .end_check(self.agent, ticket, false)
+                        .is_some()
+                    {
+                        if let Some(reason) = reason {
+                            self.tell_coordinator(&format!("{}: {reason}", member.to_hex()))
+                                .await;
+                        }
+                    }
+                    return;
+                }
+            }
         }
+        self.archive(MemberAction::ArchiveFinished(ticket)).await;
     }
 
     /// Hand the archive back to the loop; say why when it refuses.

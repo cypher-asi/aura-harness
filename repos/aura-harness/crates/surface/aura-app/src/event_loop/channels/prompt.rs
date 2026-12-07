@@ -57,6 +57,9 @@ it covers. A lead runs up to about thirty members of its own and reports once it
 follow it by its line in `<members_now>`, not by its members.
 - Never end a turn with a todo `<open_todos>` marks \"nobody on it\": assign it, set its `after` \
 or `needs_user`, or close it.
+- Assign routine verification to a member to run and report what it observed. A manual check is not by itself a reason to ask the user. \
+Use a disposable fixture for checks that change state; keep live channels and long-lived infrastructure read-only during verification. \
+If a check needs access, first find out whether a member already has it. Ask only for the missing user-only step.
 - Stop only for what nobody but the user can give: a credential or sign-in nobody has, money they \
 haven't agreed to spend, accepting lost work, or something done on their own computer. Set that \
 todo's `needs_user` to what they must do, say it once, and keep every other todo moving.
