@@ -144,6 +144,36 @@ pub fn head_commit(project: &Path) -> CloudResult<String> {
     Ok(git(project, &["rev-parse", "HEAD"])?.trim().to_string())
 }
 
+/// A tree with nothing uncommitted under it: its `HEAD`, and its folder
+/// within its repository (empty at the repository's top).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CleanTree {
+    /// The commit `HEAD` points at
+    pub head: String,
+    /// `project`'s path from the repository's top, without a trailing `/`
+    pub dir: String,
+}
+
+/// `project` as a [`CleanTree`], or `None` when anything under it has
+/// uncommitted changes (untracked files included).
+///
+/// # Errors
+///
+/// When `project` is not a git repository with a commit.
+pub fn clean_tree(project: &Path) -> CloudResult<Option<CleanTree>> {
+    if !git(project, &["status", "--porcelain", "--", "."])?
+        .trim()
+        .is_empty()
+    {
+        return Ok(None);
+    }
+    let prefix = git(project, &["rev-parse", "--show-prefix"])?;
+    Ok(Some(CleanTree {
+        head: head_commit(project)?,
+        dir: prefix.trim().trim_end_matches('/').to_string(),
+    }))
+}
+
 /// Whether `project` has `commit` (a snapshot's commit can be gone after
 /// a rebase, a `git gc` or a fresh clone).
 #[must_use]
