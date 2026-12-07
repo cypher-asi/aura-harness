@@ -378,7 +378,10 @@ impl Inbox {
         let with_todo = || owed.iter().filter(|owed| owed.todo.is_some());
         let taken: Vec<&Owed> = with_todo().filter(|owed| owed.taken).collect();
         let current = if taken.is_empty() {
-            with_todo().find(|owed| !owed.withdrawn).into_iter().collect()
+            with_todo()
+                .find(|owed| !owed.withdrawn)
+                .into_iter()
+                .collect()
         } else {
             taken
         };

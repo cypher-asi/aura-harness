@@ -29,7 +29,8 @@
 //! summary once the session sent one, else the message cut at a word.
 //! Line breaks fold into spaces. The time is local: the minute for today,
 //! the month, day and minute before. The pointer lights the item under
-//! it.
+//! it; on a landed merge's name it underlines the name and opens the
+//! merge's hover card (`merge_card`), as QUEUE's title does.
 
 use super::chrome::{Body, ScrollView};
 use super::day_heading::day_heading;
@@ -115,7 +116,8 @@ fn history_item(
     width: usize,
     theme: &Theme,
 ) -> ListItem {
-    let hovered = app.hover() == Some(HoverTarget::ChannelHistoryRow(index));
+    let on_name = app.hover() == Some(HoverTarget::ChannelHistoryMerge(index));
+    let hovered = on_name || app.hover() == Some(HoverTarget::ChannelHistoryRow(index));
     let state = CellState::of(false, hovered);
     let room = width.saturating_sub(2 * ROW_INSET + AURA_WIDTH + 1);
     let dot = match item.kind {
@@ -129,6 +131,7 @@ fn history_item(
             text: detail_text(channel, item),
             color: theme.colors.muted,
         }),
+        name_underlined: on_name,
         ..ListItem::new(state, icon, shown_text(item, room))
     }
 }
@@ -172,7 +175,7 @@ fn merged_into(item: &HistoryItem) -> String {
 
 /// What an item shows in `room` columns: its summary when it has one and
 /// is long enough to want one, else its text, cut at a word to fit.
-pub(super) fn shown_text(item: &HistoryItem, room: usize) -> String {
+pub(crate) fn shown_text(item: &HistoryItem, room: usize) -> String {
     let text = item
         .summary
         .as_deref()

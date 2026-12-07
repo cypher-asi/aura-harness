@@ -158,7 +158,10 @@ async fn a_push_delivers_the_todo_of_the_work_its_member_took_up() {
         [footer],
         "the oldest until a turn takes one up"
     );
-    let header = sent.iter().find(|sent| sent.prompt.contains("Header")).unwrap();
+    let header = sent
+        .iter()
+        .find(|sent| sent.prompt.contains("Header"))
+        .unwrap();
     take_up(hub, member, &header.prompt);
     assert_eq!(
         hub.inbox.linked_todos(member),

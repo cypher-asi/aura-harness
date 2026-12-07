@@ -77,10 +77,14 @@ fn test_an_agent_the_app_can_open_lights_in_the_accent_without_a_label() {
         .collect();
     assert!(!below.contains("rust-engineer"), "no hover label: {below}");
 
-    // The title beside it is no link: the entry lights, the code does not.
+    // The title beside it is the merge card's link: the code is back at
+    // rest.
     let (title, _) = find_cell(&lit, at.1, "lexer").unwrap();
     mouse_at(&mut app, MouseEventKind::Moved, (title, at.1));
-    assert!(!app.hovers_link(), "the title is no link");
+    assert!(
+        app.hovered_merge_card().is_some(),
+        "the title shows the card"
+    );
     let off = draw(&mut app);
     assert!(!off[at].modifier.contains(Modifier::UNDERLINED));
 }

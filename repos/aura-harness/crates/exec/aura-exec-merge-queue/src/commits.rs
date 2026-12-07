@@ -96,8 +96,12 @@ pub(crate) async fn own_commits(
     let base = git::ok(dir, &["merge-base", target, head], timeout).await?;
     let range = format!("{base}..{head}");
     let own = ["--first-parent", "--no-merges"];
-    let counted = git::ok(dir, &[&["rev-list", "--count"][..], &own, &[&range]].concat(), timeout)
-        .await?;
+    let counted = git::ok(
+        dir,
+        &[&["rev-list", "--count"][..], &own, &[&range]].concat(),
+        timeout,
+    )
+    .await?;
     let most = format!("--max-count={SHOWN_COMMITS}");
     let format = format!("--format=%H{SEPARATOR}%s");
     let listed = git::ok(
@@ -106,7 +110,10 @@ pub(crate) async fn own_commits(
         timeout,
     )
     .await?;
-    Ok(CommitLog::parse(&listed, counted.trim().parse().unwrap_or(0)))
+    Ok(CommitLog::parse(
+        &listed,
+        counted.trim().parse().unwrap_or(0),
+    ))
 }
 
 impl QueueState {

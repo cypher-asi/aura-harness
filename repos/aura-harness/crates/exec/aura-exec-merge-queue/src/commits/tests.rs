@@ -40,7 +40,12 @@ fn a_long_log_keeps_the_newest_and_counts_them_all() {
 
 #[test]
 fn a_count_never_reads_fewer_than_listed_and_junk_lines_are_skipped() {
-    let listed = [line("abcdef12", "one"), "no separator".into(), line("", "x")].join("\n");
+    let listed = [
+        line("abcdef12", "one"),
+        "no separator".into(),
+        line("", "x"),
+    ]
+    .join("\n");
     let log = CommitLog::parse(&listed, 0);
     assert_eq!(log.shown.len(), 1);
     assert_eq!(log.total, 1);
@@ -61,7 +66,10 @@ fn a_log_is_recorded_for_the_head_it_was_read_from_only() {
     };
     let id = state.enqueue(request, chrono::Utc::now()).id().clone();
     let log = CommitLog::parse(&line("abcdef12", "one"), 1);
-    assert!(!state.record_commits(&id, "h0", log.clone()), "another head");
+    assert!(
+        !state.record_commits(&id, "h0", log.clone()),
+        "another head"
+    );
     assert!(state.entries[0].commits.is_empty());
     assert!(state.record_commits(&id, "h1", log.clone()));
     assert_eq!(state.entries[0].commits, log);

@@ -22,6 +22,7 @@ mod graph_pinned;
 mod integration_page;
 mod list_rows;
 mod member_card;
+mod merge_card;
 mod native_chat;
 mod panel_docs;
 mod panel_items;

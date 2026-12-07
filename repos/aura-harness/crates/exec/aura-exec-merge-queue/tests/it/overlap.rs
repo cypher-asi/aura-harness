@@ -255,7 +255,15 @@ async fn a_scan_lists_the_branchs_own_commits_newest_first_without_mains() {
     let subjects: Vec<&str> = (scan.commits.shown.iter())
         .map(|commit| commit.subject.as_str())
         .collect();
-    assert_eq!(subjects, ["docs/a.md", "src/a.rs"], "not main's n.rs nor the merge");
+    assert_eq!(
+        subjects,
+        ["docs/a.md", "src/a.rs"],
+        "not main's n.rs nor the merge"
+    );
     assert_eq!(scan.commits.total, 2);
-    assert!(scan.commits.shown.iter().all(|commit| commit.sha.len() == 8));
+    assert!(scan
+        .commits
+        .shown
+        .iter()
+        .all(|commit| commit.sha.len() == 8));
 }

@@ -50,7 +50,7 @@
 //! (`modals::member_card`), built by the same [`card_of`] and
 //! [`card_lines`], so the two cannot drift apart.
 
-use super::hover_card::{self, place, FRAME_COLUMNS, FRAME_ROWS, MAX_WIDTH, MIN_WIDTH};
+use super::hover_card::{self, FRAME_COLUMNS, FRAME_ROWS};
 use super::plans::{marker, marker_color, todo_style};
 use crate::app::hud::SessionStats;
 use crate::app::MemberCardSpot;
@@ -114,19 +114,13 @@ pub(super) fn card_of(app: &App, member: &AgentSummary) -> MemberCard {
 /// of the panel when that is less, never under [`MIN_WIDTH`] unless the
 /// screen is narrower still.
 fn card_width(screen: Rect, rows: Rect) -> usize {
-    let room = usize::from(rows.x.saturating_sub(screen.x + 1));
-    MAX_WIDTH
-        .min(room)
-        .max(MIN_WIDTH)
-        .min(usize::from(screen.width))
-        .max(FRAME_COLUMNS + 1)
+    hover_card::width_left_of(screen, rows)
 }
 
 /// Where a card of `size` goes for `spot`: its right edge a column left
 /// of the rows, its top on the member's row, kept on `screen`.
 fn area_of(screen: Rect, spot: &MemberCardSpot<'_>, size: (u16, u16)) -> Rect {
-    let x = spot.rows.x.saturating_sub(size.0.saturating_add(1));
-    place(screen, (x, spot.row), size)
+    hover_card::left_of(screen, (spot.row, spot.rows), size)
 }
 
 /// What the member's session used as its HUD keeps it, once it made a
@@ -292,6 +286,7 @@ fn todo_lines(card: &MemberCard, width: usize, theme: &Theme) -> Vec<Line<'stati
 
 #[cfg(test)]
 mod tests {
+    use super::hover_card::{MAX_WIDTH, MIN_WIDTH};
     use super::*;
 
     #[test]
