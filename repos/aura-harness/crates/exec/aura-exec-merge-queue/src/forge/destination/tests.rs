@@ -37,8 +37,8 @@ async fn resumed_forge_refuses_a_push_override_and_accepts_a_verified_rename() {
     let gh = top.join("gh");
     let writes = top.join("writes");
     aura_core_types::test_support::write_executable(&gh, &format!(
-            "#!/bin/sh\ncase \"$1:$4\" in api:repos/o/renamed) echo 42;; api:repos/o/other) echo 43;; pr:*) cat >/dev/null; echo \"$*\" >> '{}' ;; *) exit 1;; esac\n", writes.display()
-        )).unwrap();
+        "#!/bin/sh\ncase \"$1:$4\" in api:repos/o/renamed) echo 42;; api:repos/o/other) echo 43;; pr:*) cat >/dev/null; echo \"$*\" >> '{}' ;; *) exit 1;; esac\n", writes.display()
+    )).unwrap();
     let forge = GhForge::new(RepoSlug::from_remote_url("https://github.com/o/old").unwrap())
         .with_runner_destination(top.to_owned(), "origin".into(), 42)
         .with_program(gh);
