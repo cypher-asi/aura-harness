@@ -104,9 +104,8 @@ impl LoopState<'_> {
         }
     }
 
-    /// Show the focused chat's model again after another chat's pick
-    /// changed: the focused chat may inherit that pick, or have its own.
-    async fn show_focused_choice(&mut self) {
+    /// Publish the focused chat's effective next-turn choice on navigation or pick changes.
+    pub(in crate::event_loop) async fn show_focused_choice(&mut self) {
         let focused = self.model_choice(self.active);
         self.models.show_choice(focused);
         let _ = self.commands.send(self.models.ui_command()).await;
@@ -165,9 +164,7 @@ pub(in crate::event_loop) async fn announce_models(state: &mut LoopState<'_>) {
         show_system_message(state, note).await;
     }
     state.models.refresh_route(state.agent_loop.config_mut());
-    let choice = state.model_choice(state.active);
-    state.models.show_choice(choice);
-    let _ = state.commands.send(state.models.ui_command()).await;
+    state.show_focused_choice().await;
     if let Some(hint) = state.dispatch_models(state.active).local_hint() {
         show_system_message(state, hint).await;
     }

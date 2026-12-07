@@ -93,7 +93,7 @@ impl ModelSelection {
         };
         self.thinking = effort;
         config.user_thinking_effort = effort;
-        self.persist();
+        self.persist_global();
         Ok(())
     }
 
@@ -110,7 +110,7 @@ impl ModelSelection {
     /// Switch to `id`. Returns a user-facing problem when the switch is refused.
     pub fn select(&mut self, config: &mut AgentLoopConfig, id: &str) -> Result<(), String> {
         self.use_for_run(config, id)?;
-        self.persist();
+        self.persist_global();
         Ok(())
     }
 
@@ -263,16 +263,19 @@ impl ModelSelection {
         ModelLimits(self.router_limits)
     }
 
-    pub(super) fn persist(&self) {
+    fn persist_global(&self) {
+        self.persist(|prefs| {
+            prefs.model = Some(self.current.clone());
+            prefs.thinking = self.thinking.map(|effort| thinking_name(effort).to_string());
+        });
+    }
+
+    pub(super) fn persist(&self, update: impl FnOnce(&mut TuiPrefs)) {
         let Some(path) = &self.prefs_path else {
             return;
         };
-        let prefs = TuiPrefs {
-            model: Some(self.current.clone()),
-            thinking: self
-                .thinking
-                .map(|effort| thinking_name(effort).to_string()),
-        };
+        let mut prefs = load_prefs(path).unwrap_or_default();
+        update(&mut prefs);
         let result = path
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
