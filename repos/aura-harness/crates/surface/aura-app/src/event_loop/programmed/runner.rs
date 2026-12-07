@@ -8,6 +8,7 @@
 use aura_engine_cloud::queue_runner::status::RunnerState;
 use aura_ui::events::{
     pr_number, InstancePlace, InstanceState, MergeEntryView, MergeQueueView, MergeStateView,
+    RunState,
 };
 
 /// What a repo's cloud runner says of itself, for its member row.
@@ -220,17 +221,19 @@ fn running_title(view: &MergeQueueView, running: &[&MergeEntryView]) -> String {
     format!("{}{owned} · {step}{since}", first.id)
 }
 
-/// `q830: no word from the run for 12 min`, for the first merge under
-/// test that is stuck at `now`.
+/// `q830: no word from the run for 12 min` (or what its heartbeat says:
+/// `q830: idle 6 min, likely hung`), for the first merge under test that
+/// is stuck at `now`.
 fn stuck_line(view: &MergeQueueView, running: &[&MergeEntryView], now: i64) -> Option<String> {
     running.iter().find_map(|entry| {
         let quiet = view.live_of(&entry.id)?.quiet_at(now)?;
-        quiet.stuck.then(|| {
-            format!(
+        quiet.stuck.then(|| match quiet.state {
+            RunState::Talking | RunState::Quiet => format!(
                 "{}: no word from the run for {} min",
                 entry.id,
                 quiet.secs / 60
-            )
+            ),
+            _ => format!("{}: {}", entry.id, quiet.label()),
         })
     })
 }

@@ -226,3 +226,55 @@ fn a_run_whose_events_have_not_come_shows_none_of_the_last_runs() {
         "2 minutes into its run, counted from its start"
     );
 }
+
+#[test]
+fn a_heartbeat_reaches_the_view_without_counting_as_the_run_speaking() {
+    let state = queue();
+    let page = QueuePage {
+        entries: state.entries.clone(),
+        ..QueuePage::default()
+    };
+    let run = &state.entries[1];
+    let event = |minute, kind| LiveEvent {
+        id: run.id.clone(),
+        branch: run.branch.clone(),
+        head: run.head.clone(),
+        at: at(minute),
+        kind,
+    };
+    let feed = Feed::new();
+    let status = LiveKind::Status {
+        text: "compiling aura".to_string(),
+    };
+    feed.send(event(101, status));
+    let pulse = aura_exec_merge_queue::Pulse {
+        every_secs: 15,
+        check: Some(aura_exec_merge_queue::CheckPulse {
+            command: "bash .aura/queue-check.sh test".to_string(),
+            alive: Some(true),
+            cpu_secs: 900,
+            tests_running: vec![aura_exec_merge_queue::RunningTest {
+                name: "aura_app tests::slow".to_string(),
+                secs: 70,
+            }],
+            ..aura_exec_merge_queue::CheckPulse::default()
+        }),
+    };
+    feed.send(event(118, LiveKind::Pulse(pulse)));
+
+    let views = live_views(&page, &feed, at(118));
+    let view = &views[0];
+    assert_eq!(
+        view.heard,
+        Some(at(101).timestamp()),
+        "the status, not the beat"
+    );
+    let beat = view.pulse.as_ref().unwrap();
+    assert_eq!((beat.at, beat.every), (at(118).timestamp(), 15));
+    let check = beat.check.as_ref().unwrap();
+    assert_eq!((check.alive, check.cpu_secs), (Some(true), 900));
+    assert_eq!(check.tests_running[0].name, "aura_app tests::slow");
+    let quiet = view.quiet_at(at(118).timestamp()).unwrap();
+    assert_eq!(quiet.label(), "quiet 17 min, working");
+    assert!(!quiet.stuck);
+}

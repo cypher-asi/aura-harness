@@ -72,7 +72,8 @@ pub use views::integrations::{
 };
 pub use views::mail::{MailDelivery, MailView, SteeredMail};
 pub use views::merge_live::{
-    FeedLineView, FeedTone, LiveUpdate, MergeLiveView, Progress, Quiet, StageView, FEED_LINES,
+    CheckView, Death, FeedLineView, FeedTone, LiveUpdate, MergeLiveView, Progress, PulseView,
+    Quiet, RunState, RunningTestView, StageView, FEED_LINES, IDLE_AFTER, IDLE_STUCK_AFTER,
     QUIET_AFTER, STUCK_AFTER,
 };
 pub use views::merge_queue::{

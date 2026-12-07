@@ -10,6 +10,7 @@
 
 mod libtest;
 
+use super::pulse::{CheckWatch, LogCounts};
 use super::{Feed, Tone};
 use libtest::{libtest_line, Libtest};
 use std::path::PathBuf;
@@ -52,13 +53,15 @@ pub(crate) struct Parser {
     binary: Option<String>,
     /// Tests libtest ran so far, in every binary
     ran: u32,
+    /// What the heartbeat reports of it
+    counts: LogCounts,
 }
 
 impl Parser {
     /// What `line` says at `now`: kept lines at once, a status and the
     /// count when [`EVERY`] passed since the last.
     pub(crate) fn read(&mut self, line: &str, now: Instant) -> Vec<Said> {
-        let mut said: Vec<Said> = self.kept(line.trim_end()).into_iter().collect();
+        let mut said: Vec<Said> = self.kept(line.trim_end(), now).into_iter().collect();
         if self.last_out.is_none_or(|last| now - last >= EVERY) {
             said.extend(self.flush());
             if said.iter().any(|s| !matches!(s, Said::Line(..))) {
@@ -80,8 +83,13 @@ impl Parser {
         said
     }
 
+    /// What the heartbeat reports of the log so far.
+    pub(crate) const fn counts(&self) -> &LogCounts {
+        &self.counts
+    }
+
     /// A line to keep, noting the status and count on the way.
-    fn kept(&mut self, line: &str) -> Option<Said> {
+    fn kept(&mut self, line: &str, now: Instant) -> Option<Said> {
         let trimmed = line.trim_start();
         if let Some(rest) = line.strip_prefix("queue-check: ") {
             return Some(script_line(rest));
@@ -89,18 +97,19 @@ impl Parser {
         if let Some(rest) = trimmed.strip_prefix("Compiling ") {
             let name = rest.split_whitespace().next().unwrap_or(rest);
             self.status = Some(format!("compiling {name}"));
+            self.counts.compiled = self.counts.compiled.saturating_add(1);
             return None;
         }
         if trimmed.starts_with("error[") || trimmed.starts_with("error: ") {
             return Some(Said::Line(cut(trimmed), Tone::Bad));
         }
-        self.test_line(trimmed)
+        self.test_line(trimmed, now)
     }
 
     /// nextest's and cargo test's lines.
-    fn test_line(&mut self, trimmed: &str) -> Option<Said> {
+    fn test_line(&mut self, trimmed: &str, now: Instant) -> Option<Said> {
         if let Some(line) = libtest_line(trimmed) {
-            return self.libtest(line, trimmed);
+            return self.libtest(line, trimmed, now);
         }
         if let Some(total) = nextest_start(trimmed) {
             (self.done, self.total, self.in_summary) = (0, total, false);
@@ -121,6 +130,7 @@ impl Parser {
         }
         let (verdict, name) = nextest_result(trimmed)?;
         self.done = self.done.saturating_add(1);
+        self.counts.finished = self.counts.finished.saturating_add(1);
         self.count_changed = true;
         (verdict != "PASS").then(|| Said::Line(cut(&format!("{verdict}: {name}")), Tone::Bad))
     }
@@ -128,7 +138,7 @@ impl Parser {
     /// libtest's `line`, `trimmed` as it came: the binary and tests run
     /// go into the status; a failure, a slow test and a failed binary's
     /// result are lines.
-    fn libtest(&mut self, line: Libtest<'_>, trimmed: &str) -> Option<Said> {
+    fn libtest(&mut self, line: Libtest<'_>, trimmed: &str, now: Instant) -> Option<Said> {
         let said = match line {
             Libtest::Binary(binary) => {
                 self.binary = Some(binary);
@@ -136,13 +146,22 @@ impl Parser {
             }
             Libtest::Ran { name, failed } => {
                 self.ran = self.ran.saturating_add(1);
+                self.counts.finished = self.counts.finished.saturating_add(1);
+                self.counts.slow.retain(|(slow, _)| slow != name);
                 failed.then(|| Said::Line(cut(&format!("FAILED: {name}")), Tone::Bad))
             }
-            Libtest::Slow(name) => Some(Said::Line(
-                cut(&format!("{name}: running for over 60 s")),
-                Tone::Plain,
-            )),
-            Libtest::Result { failed } => failed.then(|| Said::Line(cut(trimmed), Tone::Bad)),
+            Libtest::Slow(name) => {
+                self.counts.slow.push((name.to_string(), now));
+                Some(Said::Line(
+                    cut(&format!("{name}: running for over 60 s")),
+                    Tone::Plain,
+                ))
+            }
+            Libtest::Result { failed } => {
+                // A binary's tests ended: none of its slow ones runs on.
+                self.counts.slow.clear();
+                failed.then(|| Said::Line(cut(trimmed), Tone::Bad))
+            }
         };
         self.status = Some(match &self.binary {
             Some(binary) => format!("testing {binary}: {} tests run", self.ran),
@@ -210,11 +229,12 @@ pub(crate) struct LogTail {
 }
 
 impl LogTail {
-    /// Follow `log` into `feed`'s run under way.
-    pub(crate) fn follow(log: PathBuf, feed: Feed) -> Self {
+    /// Follow `log` into `feed`'s run under way, counting what the
+    /// heartbeat reports into `watch`.
+    pub(crate) fn follow(log: PathBuf, feed: Feed, watch: CheckWatch) -> Self {
         let stop = CancellationToken::new();
         let token = stop.clone();
-        let task = tokio::spawn(async move { tail(log, feed, token).await });
+        let task = tokio::spawn(async move { tail(log, (feed, watch), token).await });
         Self { stop, task }
     }
 
@@ -236,7 +256,7 @@ struct Reading {
     parser: Parser,
 }
 
-async fn tail(log: PathBuf, feed: Feed, stop: CancellationToken) {
+async fn tail(log: PathBuf, (feed, watch): (Feed, CheckWatch), stop: CancellationToken) {
     let mut reading = Reading::default();
     loop {
         let stopping = tokio::select! {
@@ -244,6 +264,7 @@ async fn tail(log: PathBuf, feed: Feed, stop: CancellationToken) {
             () = tokio::time::sleep(READ_EVERY) => false,
         };
         while reading.read_more(&log, &feed).await {}
+        watch.counted(reading.parser.counts());
         if stopping {
             break;
         }
