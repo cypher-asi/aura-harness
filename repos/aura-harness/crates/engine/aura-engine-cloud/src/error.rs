@@ -38,6 +38,14 @@ pub enum CloudError {
         /// The limit it hit.
         after: Duration,
     },
+    /// The node answered busy until this attempt stopped waiting to start.
+    #[error("This turn did not start: it waited {} minutes for the agent to become free. {observed} Only the wait timed out; it did not cancel the other turn. Check for queued follow-ups before retrying after that turn ends.", after.as_secs() / 60)]
+    BusyWaitExpired {
+        /// The wait budget.
+        after: Duration,
+        /// Safe details from the last busy response.
+        observed: crate::hub::node_client::BusyRun,
+    },
     /// The connection to boxd could not be made.
     #[error("could not reach boxd at {endpoint}: {message}")]
     Transport {
