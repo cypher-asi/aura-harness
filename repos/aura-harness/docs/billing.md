@@ -55,6 +55,7 @@ sequenceDiagram
 
 **Release on hold.** Keep production unchanged. All gates below remain open
 until supporting evidence is attached; this checklist does not authorize deployment.
+See the [caller inventory, fixture results and access requests](billing-cutover-evidence.md) before repeating checks.
 
 ENG41 reported that billing candidate `aa0a7f6de87d` built but was not
 deployed. Upstream checks returned only unauthenticated responses, and earlier
