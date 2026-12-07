@@ -417,15 +417,9 @@ mod tests {
         let ctrl_c = Press::chord("c", "c", "\u{3}");
         stage.key(CTRL, ctrl_c.clone());
         assert_eq!(stage.asked(), [r#"Cancel("a1")"#]);
-        assert!(
-            stage.shell.take_effects().is_empty(),
-            "the agent was working"
-        );
+        assert!(stage.shell.take_effects().is_empty());
         stage.key(CTRL, ctrl_c.clone());
-        assert!(
-            stage.shell.take_effects().is_empty(),
-            "cancellation is still pending"
-        );
+        assert!(stage.shell.take_effects().is_empty());
 
         stage.shell.commands([aura_ui::events::UiCommand::Complete]);
         stage.key(CTRL, ctrl_c);
