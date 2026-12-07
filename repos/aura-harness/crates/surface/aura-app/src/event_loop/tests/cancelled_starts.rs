@@ -117,6 +117,27 @@ async fn a_member_stopped_at_each_step_of_its_start_never_starts() {
     assert_eq!(again, Err("it isn't working".to_string()));
 }
 
+#[tokio::test]
+async fn ui_cancel_blocks_stale_start_and_retry_after_restart() {
+    let (fixture, _commands) = fixture();
+    let member = fixture.second;
+    let mut notices = fixture.hub.take_notices();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let mut state = loop_state(&fixture, &mut b);
+    crate::event_loop::inbox::restore_saved(&mut state).await;
+    let start = state.cloud.begin_test_start(&state.hub, member);
+    handle_ui_event(&mut state, UiEvent::Cancel(member.to_hex()), &links).await;
+    assert!(start.is_cancelled());
+    assert_settles_to_nothing(&mut state, member).await;
+    let resume = super::inbox_restart::restart(&mut state, &mut notices).await;
+    crate::event_loop::inbox::resume_saved(&mut state, resume).await;
+    assert!(state.hub.inbox.is_stopped(member));
+    assert!(!cloud::start_in_cloud(&mut state, member, cloud::StartCause::Retry).await);
+    assert!(!state.cloud.is_moving(member));
+    assert!(state.hub.status.failure(member).is_none());
+}
+
 /// A new channel `#site` whose agents run in the cloud, in a project at
 /// `dir`. Returns its coordinator.
 async fn cloud_channel(fixture: &Fixture, dir: &std::path::Path) -> AgentId {

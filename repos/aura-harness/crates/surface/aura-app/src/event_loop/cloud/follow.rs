@@ -89,6 +89,9 @@ async fn follow(state: &LoopState<'_>, hub: &Arc<CloudHub>, agent: AgentId, mark
         FOLLOWED,
     )))
     .await;
+    if state.hub.inbox.is_stopped(agent) {
+        cancel.cancel();
+    }
     let rx = hub.follow_turn(agent, mark, cancel.clone());
     watch_turn(state, agent, ui, rx, extras, cancel);
 }
