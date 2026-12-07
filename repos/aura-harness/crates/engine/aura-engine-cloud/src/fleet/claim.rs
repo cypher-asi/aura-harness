@@ -321,14 +321,34 @@ impl VmFleet {
         plans: Vec<PlanTemplate>,
         git: Option<GitClaim>,
     ) -> CloudResult<MachineView> {
-        let info = self
-            .provider
-            .get(machine)
+        self.adopt_if_present(agent, agent_zns, project, machine, plans, git)
             .await?
             .ok_or_else(|| CloudError::NotFound {
                 what: "machine",
                 name: machine.to_string(),
-            })?;
+            })
+    }
+
+    /// [`Self::adopt`], with `Ok(None)` when boxd answered that the
+    /// machine is gone. A lookup that failed (a timeout, an outage) is
+    /// an error: it says nothing about the machine.
+    pub(crate) async fn adopt_if_present(
+        &self,
+        agent: &str,
+        agent_zns: &str,
+        project: &str,
+        machine: &str,
+        plans: Vec<PlanTemplate>,
+        git: Option<GitClaim>,
+    ) -> CloudResult<Option<MachineView>> {
+        let gate = self.claim_gate(agent);
+        let _guard = gate.lock().await;
+        if let Some(view) = self.view(agent) {
+            return Ok(Some(view));
+        }
+        let Some(info) = self.provider.get(machine).await? else {
+            return Ok(None);
+        };
         let state = match info.status {
             MachineStatus::Standby => VmState::Standby,
             MachineStatus::Hibernated | MachineStatus::Stopped => VmState::Hibernated,
@@ -363,7 +383,7 @@ impl VmFleet {
                 domain_pinned: false,
             },
         );
-        self.view(agent).ok_or(CloudError::NotFound {
+        self.view(agent).map(Some).ok_or(CloudError::NotFound {
             what: "machine",
             name: machine.to_string(),
         })
