@@ -268,6 +268,7 @@ mod tests {
             detail: None,
             merged: None,
             files: Vec::new(),
+            commit_node: None,
             pr: None,
             failure: None,
             parked_at: None,

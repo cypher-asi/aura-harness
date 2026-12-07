@@ -102,6 +102,7 @@ fn failed_detail_app() -> crate::App {
         failure_excerpt: Some(
             "---- cli_golden_top_level_help stdout ----\n+  changelog".to_string(),
         ),
+        pr_node: Some("PR12".into()),
         pr: Some("https://github.com/o/r/pull/12".to_string()),
         ..queue.entries[1].clone()
     };
