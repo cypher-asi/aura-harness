@@ -23,14 +23,17 @@ pub(super) fn refuse_busy_agent(
         return Ok(());
     };
     match crate::gateway::session::busy_run_of(&state.chat_runs, agent) {
-        Some(run_id) => Err((
-            StatusCode::CONFLICT,
-            Json(serde_json::json!({
+        Some((run_id, run)) => {
+            let mut body = serde_json::json!({
                 "error": format!("agent {agent} has a turn under way in run {run_id}"),
                 "code": "agent_busy",
                 "run_id": run_id,
-            })),
-        )),
+            });
+            if let Some(activity) = run.events.busy_activity() {
+                body["busy_activity"] = activity.into();
+            }
+            Err((StatusCode::CONFLICT, Json(body)))
+        }
         None => Ok(()),
     }
 }
