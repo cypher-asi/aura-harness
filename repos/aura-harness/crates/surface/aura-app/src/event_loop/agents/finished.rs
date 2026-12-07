@@ -30,39 +30,84 @@ pub(crate) const ARCHIVED_DONE: &str =
 /// checked on the remote first, and archived after. Returns whether it
 /// was archived now.
 pub(crate) async fn archive_finished(state: &mut LoopState<'_>, agent: AgentId) -> bool {
-    if !state.hub.factory_flows.take_finished(agent) || kept(state, agent) {
+    if !state.hub.factory_flows.defer_finished(agent) {
         return false;
     }
-    if crate::event_loop::checkpoints::archive::verify_finished(state, agent) {
-        return false;
-    }
-    archive_verified(state, agent).await.is_ok()
-}
-
-/// Whether finished `agent` is kept: work waits on it or its subagents,
-/// or it isn't the user's to archive.
-fn kept(state: &LoopState<'_>, agent: AgentId) -> bool {
     let subtree = lock(&state.hub.registry).subtree(agent);
-    let busy = subtree.iter().any(|&id| {
-        state.hub.is_working(id) || state.queued.len(id) > 0 || state.hub.inbox.owed_by(id) > 0
-    });
-    let kept = busy || cloud::archive_refusal(state, &subtree).is_some();
-    if kept {
-        info!(%agent, "A member finished its task but is kept: work waits on it");
+    if !eligible(state, agent, &subtree) {
+        return false;
     }
-    kept
+    if crate::event_loop::checkpoints::archive::verify_finished(state, agent, &subtree) {
+        return false;
+    }
+    archive_done(state, agent, &subtree).await.is_ok()
 }
 
-/// Archive finished `agent`, its work checked. Returns what was done.
+/// Machine spawns, queued work and task-board entries can settle without
+/// another turn ending for their parent. Retry only signalled completions.
+pub(crate) async fn retry_finished(state: &mut LoopState<'_>) {
+    let mut archived = false;
+    for agent in state.hub.factory_flows.pending_finished() {
+        archived |= archive_finished(state, agent).await;
+    }
+    if archived {
+        send_agent_list(state).await;
+    }
+}
+
+fn eligible(state: &LoopState<'_>, agent: AgentId, subtree: &[AgentId]) -> bool {
+    let hub = &state.hub;
+    let protected = {
+        let registry = lock(&hub.registry);
+        registry.find(agent).is_none_or(|a| a.archived || a.removed)
+            || subtree.iter().any(|&id| {
+                registry.find(id).is_some_and(|a| {
+                    crate::event_loop::channels::runs_members(a.definition.as_deref())
+                })
+            })
+    };
+    if protected || cloud::archive_refusal(state, subtree).is_some() {
+        hub.factory_flows.take_finished(agent);
+        return false;
+    }
+    !subtree.iter().any(|&id| {
+        hub.is_working(id)
+            || state.cloud.is_running(id)
+            || state.cloud.is_moving(id)
+            || cloud::start_under_way(state, id)
+            || state.queued.len(id) > 0
+            || hub.inbox.owed_by(id) > 0
+            || hub.recovery.is_held(id)
+            || hub.factory.tasks.has_current(id)
+            || hub.factory_flows.stage_of(id).is_some()
+    })
+}
+
 pub(crate) async fn archive_verified(
     state: &mut LoopState<'_>,
     agent: AgentId,
+    ticket: u64,
 ) -> Result<String, String> {
-    if kept(state, agent) {
-        return Err("work waits on it".to_string());
-    }
+    let checked = state
+        .hub
+        .factory_flows
+        .end_check(agent, ticket, true)
+        .ok_or("completion superseded")?;
     let subtree = lock(&state.hub.registry).subtree(agent);
-    if let Err(error) = super::archive::archive_subtree(state, agent, &subtree).await {
+    if !eligible(state, agent, &subtree)
+        || checked != crate::event_loop::checkpoints::archive::checkable(&state.hub, &subtree)
+    {
+        return Err("work or membership changed during verification".into());
+    }
+    archive_done(state, agent, &subtree).await
+}
+
+async fn archive_done(
+    state: &mut LoopState<'_>,
+    agent: AgentId,
+    subtree: &[AgentId],
+) -> Result<String, String> {
+    if let Err(error) = super::archive::archive_subtree(state, agent, subtree).await {
         warn!(%agent, error = %error, "Could not archive a member whose task is done");
         return Err(error.to_string());
     }

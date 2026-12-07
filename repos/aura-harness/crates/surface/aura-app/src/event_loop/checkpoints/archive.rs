@@ -91,8 +91,9 @@ fn take_confirm(hub: &AgentHub, agent: AgentId) -> bool {
 /// that its work is on the remote, then archive it or tell its
 /// coordinator why not. Returns whether it was taken up (its work is
 /// checkpointed); else the caller archives it now.
-pub(crate) fn verify_finished(state: &LoopState<'_>, agent: AgentId) -> bool {
-    if place_of(&state.hub, agent).is_none() {
+pub(crate) fn verify_finished(state: &LoopState<'_>, agent: AgentId, subtree: &[AgentId]) -> bool {
+    let members = checkable(&state.hub, subtree);
+    if members.is_empty() {
         return false;
     }
     let job = Job {
@@ -100,8 +101,19 @@ pub(crate) fn verify_finished(state: &LoopState<'_>, agent: AgentId) -> bool {
         commands: state.commands.clone(),
         agent,
     };
-    tokio::spawn(job.verify_then_archive());
+    let Some(ticket) = state.hub.factory_flows.begin_check(agent, members.clone()) else {
+        return true;
+    };
+    tokio::spawn(job.verify_then_archive(ticket, members));
     true
+}
+
+pub(crate) fn checkable(hub: &AgentHub, subtree: &[AgentId]) -> Vec<AgentId> {
+    subtree
+        .iter()
+        .copied()
+        .filter(|&id| place_of(hub, id).is_some())
+        .collect()
 }
 
 struct Job {
@@ -128,18 +140,33 @@ impl Job {
         self.archive(MemberAction::ArchiveChecked).await;
     }
 
-    async fn verify_then_archive(self) {
-        let result = checkpoint_member(&self.hub, self.agent, Why::Finished, true).await;
-        match self
-            .hub
-            .coordinated
-            .checkpoints
-            .finished(self.agent, result.as_ref())
-        {
-            Finished::Archive => self.archive(MemberAction::ArchiveFinished).await,
-            Finished::Retain(Some(reason)) => self.tell_coordinator(&reason).await,
-            Finished::Retain(None) => {}
+    async fn verify_then_archive(self, ticket: u64, members: Vec<AgentId>) {
+        for member in members {
+            let result = checkpoint_member(&self.hub, member, Why::Finished, true).await;
+            match self
+                .hub
+                .coordinated
+                .checkpoints
+                .finished(member, result.as_ref())
+            {
+                Finished::Archive => continue,
+                Finished::Retain(reason) => {
+                    if self
+                        .hub
+                        .factory_flows
+                        .end_check(self.agent, ticket, false)
+                        .is_some()
+                    {
+                        if let Some(reason) = reason {
+                            self.tell_coordinator(&format!("{}: {reason}", member.to_hex()))
+                                .await;
+                        }
+                    }
+                    return;
+                }
+            }
         }
+        self.archive(MemberAction::ArchiveFinished(ticket)).await;
     }
 
     /// Hand the archive back to the loop; say why when it refuses.
@@ -234,9 +261,7 @@ fn retention_reason(result: Option<&CheckpointResult>) -> Option<String> {
     if !saved.ahead.is_empty() {
         remaining.push(format!("{} unpushed commit(s)", saved.ahead.len()));
     }
-    if !saved.dirty.is_empty() {
-        remaining.push(format!("{} uncommitted file(s)", saved.dirty.len()));
-    }
+    describe_files(&saved.dirty, &mut remaining);
     if !saved.skipped.is_empty() {
         remaining.push(format!(
             "{} file(s) excluded from the checkpoint",
@@ -249,10 +274,68 @@ fn retention_reason(result: Option<&CheckpointResult>) -> Option<String> {
     ))
 }
 
+/// A push carries commits, not the working tree. Recognizing a plan path
+/// only changes its label: plans can contain authored work and unknown
+/// siblings in the same folder must never be treated as generated.
+fn describe_files(status: &[String], remaining: &mut Vec<String>) {
+    let mut plans = 0;
+    let mut untracked = 0;
+    let mut tracked = 0;
+    for line in status {
+        match line.strip_prefix("?? ") {
+            Some(path) if is_working_plan(path) => plans += 1,
+            Some(_) => untracked += 1,
+            None => tracked += 1,
+        }
+    }
+    if tracked > 0 {
+        remaining.push(format!("{tracked} uncommitted file(s)"));
+    }
+    if untracked > 0 {
+        remaining.push(format!("{untracked} untracked item(s)"));
+    }
+    if plans > 0 {
+        remaining.push(format!("{plans} untracked working-plan file(s)"));
+    }
+}
+
+fn is_working_plan(path: &str) -> bool {
+    // Plans may be written at a nested project's root.
+    let path = path
+        .rfind("/.aura/plans/")
+        .map_or(path, |at| &path[at + 1..]);
+    aura_exec_tools::plan_tools::is_plan_path(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use aura_exec_tools::git_tool::checkpoint::{FailKind, Failed, Saved};
+
+    #[test]
+    fn eng75_push_does_not_clear_untracked_work() {
+        let mut saved = Saved {
+            ahead: vec!["5d48480 task".into()],
+            dirty: vec![
+                "?? app/.aura/plans/task.plan.md".into(),
+                "?? app/.aura/plans/notes".into(),
+            ],
+            ..Saved::default()
+        };
+        let reason = |saved: &Saved| retention_reason(Some(&Ok(saved.clone()))).unwrap();
+        let before = reason(&saved);
+        assert!(before.contains("1 unpushed commit"));
+        saved.ahead.clear();
+        let after = reason(&saved);
+        assert!(!after.contains("unpushed commit"));
+        for note in [&before, &after] {
+            assert!(note.contains("1 untracked working-plan file"));
+            assert!(note.contains("1 untracked item"));
+        }
+        // Older nodes may report only the folder: it has unknown contents.
+        saved.dirty = vec!["?? .aura/plans/".into()];
+        assert!(reason(&saved).contains("1 untracked item"));
+    }
 
     #[test]
     fn finished_member_retains_checkpoint_only_work_without_repeating_the_notice() {

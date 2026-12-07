@@ -16,6 +16,11 @@ pub(crate) struct Spawned<'a> {
 }
 
 impl TaskBoard {
+    /// A task may still await its tool result after the child's turn ends.
+    pub(crate) fn has_current(&self, agent: AgentId) -> bool {
+        lock(&self.board).current.contains_key(&agent)
+    }
+
     /// `agent`, named `name`, was asked `prompt` by the user in
     /// `workspace`, working on the plan at `plan`; `builds` when the
     /// request is the one that builds that plan. Nothing is kept until
