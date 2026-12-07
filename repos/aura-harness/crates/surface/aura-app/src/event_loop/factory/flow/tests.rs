@@ -254,3 +254,22 @@ fn a_late_workspace_check_cannot_consume_a_new_tasks_completion() {
     assert_eq!(flows.end_check(agent, old, false), None);
     assert_eq!(flows.end_check(agent, new, true), Some(vec![agent]));
 }
+
+#[test]
+fn a_delivered_report_is_pending_until_new_work_calls_it_off() {
+    let flows = Flows::default();
+    let (sub_agent, member) = (AgentId::new([7; 32]), AgentId::new([8; 32]));
+    flows.report_delivered(sub_agent);
+    assert_eq!(flows.pending_finished(), vec![sub_agent], "settled already");
+    assert!(flows.work_came(sub_agent));
+    assert!(flows.pending_finished().is_empty());
+    assert!(!flows.work_came(sub_agent), "called off once");
+
+    // A member's completion is not a sub-agent's: work for it keeps it.
+    flows.hand_out(member);
+    flows.begin(member);
+    flows.turn_ended(member, end(None));
+    assert!(flows.defer_finished(member));
+    assert!(!flows.work_came(member));
+    assert_eq!(flows.pending_finished(), vec![member]);
+}

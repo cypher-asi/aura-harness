@@ -22,7 +22,10 @@
 //! or its planning found nothing to plan, marks the agent finished, which
 //! the loop takes as the turn settles to archive a channel member
 //! ([`Flows::take_finished`]). A typed task never does: the user is
-//! working with that member.
+//! working with that member. A `task` sub-agent whose final report
+//! reached its parent is marked finished the same way
+//! ([`Flows::report_delivered`]), and new work for it takes that back
+//! ([`Flows::work_came`]).
 //!
 //! The stages outlive the app: they are saved with the inbox and put back
 //! when it starts ([`super::saved`]). [`Flows::records`] and
@@ -165,6 +168,9 @@ pub(crate) struct Flows {
     /// ([`finishes`]), until the loop takes it ([`Flows::take_finished`])
     /// as the turn settles
     finished: Mutex<HashMap<AgentId, finished::Completion>>,
+    /// The agents of `finished` that are `task` sub-agents whose report
+    /// reached their parent ([`Flows::report_delivered`])
+    reported: Mutex<HashSet<AgentId>>,
     next_check: AtomicU64,
     /// The plan each cloud member builds, with its steps' progress, for
     /// its plan row ([`super::plan_row`])
@@ -302,6 +308,7 @@ impl Flows {
         locked(&self.resumed).clear();
         locked(&self.handed_out).clear();
         locked(&self.finished).clear();
+        locked(&self.reported).clear();
         locked(&self.reviews).clear();
         self.progress.forget_all();
     }
