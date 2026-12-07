@@ -58,7 +58,7 @@ impl VmProvider for BoxdProvider {
                 self.remember(&info);
                 Ok(Some(info))
             }
-            Err(err) if err.is_not_found() => Ok(None),
+            Err(CloudError::Rpc { op: "GetVm", code, .. }) if code == "NotFound" => Ok(None),
             Err(err) => Err(err),
         }
     }
