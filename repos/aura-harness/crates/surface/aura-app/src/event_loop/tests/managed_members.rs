@@ -96,6 +96,10 @@ async fn a_held_member_is_retried_once_in_a_while_and_a_working_one_is_stopped_n
     let _assignment = notices.try_recv().unwrap();
     let spent = Trouble::PlanLimit(LIMIT.to_string());
     assert!(recover::hold_turn(&state, member, &spent).await);
+    let plan_limit = notices
+        .try_recv()
+        .expect("the coordinator hears of the limit");
+    assert_eq!(plan_limit.to, coordinator);
     let troubles = &state.hub.coordinated.troubles;
     assert!(troubles.told(member));
 
