@@ -1,1 +1,3 @@
-Confirmed to-do deletions stay hidden while the agent processes them. If the agent cannot accept the deletion, the drawer shows the current list and a warning.
+### Deleted tasks stay off the dock
+
+Confirming Delete in a task’s right-click menu removes it immediately. A stale refresh no longer brings it back, and a failed deletion leaves the task visible.
