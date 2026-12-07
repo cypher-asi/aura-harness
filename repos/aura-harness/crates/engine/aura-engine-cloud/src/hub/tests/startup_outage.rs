@@ -18,6 +18,8 @@ async fn startup_keeps_cloud_placements_and_turns_until_the_provider_recovers() 
     )
     .await;
     hub.mark_turn(agent, mark("unfinished"));
+    // A restarted hub has persisted placements but no warm fleet entries.
+    hub.fleet.detach(&agent.to_hex());
     fake.refuse("GetVm");
     let starting = Arc::clone(&hub);
     let task = tokio::spawn(async move { starting.start(&HashSet::from([agent.to_hex()])).await });
@@ -55,6 +57,7 @@ async fn shutdown_ends_startup_while_the_provider_is_unavailable() {
         MachineStatus::Hibernated,
     )
     .await;
+    hub.fleet.detach(&agent.to_hex());
     fake.refuse("GetVm");
     let starting = Arc::clone(&hub);
     let task = tokio::spawn(async move { starting.start(&HashSet::from([agent.to_hex()])).await });
@@ -80,6 +83,7 @@ async fn a_confirmed_missing_machine_can_still_return_to_local() {
         MachineStatus::Hibernated,
     )
     .await;
+    hub.fleet.detach(&agent.to_hex());
     fake.destroy("gone-machine").await.unwrap();
     hub.start(&HashSet::from([agent.to_hex()])).await;
     assert!(!hub.is_placed(agent));
