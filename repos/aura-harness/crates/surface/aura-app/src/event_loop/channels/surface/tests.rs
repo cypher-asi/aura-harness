@@ -143,6 +143,7 @@ fn ended(outcome: RunOutcome) -> MergeEntry {
 
 fn pr() -> PrRef {
     PrRef {
+        node_id: None,
         number: 12,
         url: "https://github.com/o/r/pull/12".to_string(),
     }

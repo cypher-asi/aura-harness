@@ -35,7 +35,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
 
 /// The fields every PR read asks for.
-const PR_FIELDS: &str = "number,url,state,headRefOid,mergeCommit";
+const PR_FIELDS: &str = "number,url,id,state,headRefOid,mergeCommit";
 /// Longest commit status description GitHub takes.
 const STATUS_TEXT_CHARS: usize = 140;
 
@@ -469,6 +469,7 @@ impl Forge for GhForge {
     }
 }
 
+mod commit;
 mod default_branch;
 mod list;
 mod read;
