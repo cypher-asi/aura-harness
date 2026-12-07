@@ -119,6 +119,9 @@ impl CloudHub {
         let base = self.snapshots.ensure_base_reported(boot).await?;
         let repos = self.repo_sync();
         let status = repos.ensure(repo).await?;
+        let binding = repos.binding(repo).await?.ok_or_else(|| CloudError::InvalidResponse {
+            op: "queue repository identity", message: "no verified repository ID".into(),
+        })?;
         let identity = repos.identity().await;
         let plan = self
             .runner_plan(repo, config, &base.name, &status.secret)
@@ -127,13 +130,14 @@ impl CloudHub {
         let (machine, quiet) = self.runner_machine(&plan, boot).await?;
         let git = Self::git_claim(
             Some(target),
-            Some(repo),
+            Some(&binding.canonical),
             Some(status.secret),
             identity.as_ref(),
         );
         let claim = self.claim_runner(&machine, git, quiet, boot).await?;
-        let spec = runner_spec(&machine.name, &repo.full_name());
-        self.clone_on(&machine.name, (&repo.https_url(), target), &spec)
+        let mut spec = runner_spec(&machine.name, &repo.full_name());
+        spec.repository_id = Some(binding.id);
+        self.clone_on(&machine.name, (&binding.canonical.https_url(), target), &spec)
             .await?;
         let client = NodeClient::new(machine.name.clone(), machine.url(), claim.token);
         client

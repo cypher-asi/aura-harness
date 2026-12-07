@@ -73,13 +73,30 @@ impl CloudHub {
         args: &str,
         timeout: Duration,
     ) -> Result<Report, Failed> {
+        let started = std::time::Instant::now();
+        // Placement and credential names stay stable. Only the verified binding
+        // supplies a replacement destination; never infer one from the clone.
+        let original = self.placements.lock().agents.get(key)
+            .filter(|p| p.machine == machine)
+            .and_then(|p| p.repo.clone());
+        let binding = match &original {
+            Some(repo) => self.project_repository_binding(repo).await.map_err(|_| {
+                Failed::new(FailKind::Other, "can't read the verified repository binding")
+            })?,
+            None => None,
+        };
+        let invocation = |binary: &str| {
+            let command = format!("{binary} {args}");
+            match binding.as_ref().map(|b| &b.canonical).or(original.as_ref()) {
+                Some(repo) => format!("{{\n{}\n{command}\n}}", origin_guard(repo)),
+                None => command,
+            }
+        };
         let output = self
-            .exec_in_workspace(machine, &format!("{AURA} {args}"), timeout)
+            .exec_in_workspace(machine, &invocation(AURA), timeout)
             .await?;
-        if !lacks_subcommand(&output) {
-            return read_report(&output);
-        }
-        let beside = self.build_beside(machine, key).await.map_err(|why| {
+        let (binary, output) = if lacks_subcommand(&output) {
+            let beside = self.build_beside(machine, key).await.map_err(|why| {
             tracing::warn!(%machine, %why, "an old node's aura can't checkpoint, and the hub's build couldn't be put beside it");
             Failed::new(
                 FailKind::Other,
@@ -88,9 +105,29 @@ impl CloudHub {
         })?;
         tracing::debug!(%machine, %beside, "checkpointing with the hub's build beside an old node's aura");
         let output = self
-            .exec_in_workspace(machine, &format!("{beside} {args}"), timeout)
+            .exec_in_workspace(machine, &invocation(&beside), timeout)
             .await?;
-        read_report(&output)
+            (beside, output)
+        } else {
+            (AURA.to_string(), output)
+        };
+        let report = read_report(&output)?;
+        if !matches!(&report, Report::Failed(f) if f.kind == FailKind::Auth) {
+            return Ok(report);
+        }
+        // Retry only for the placement that owns this machine. In particular,
+        // a kept machine must not borrow the recovery recipient's credential.
+        let Some(original) = original else { return Ok(report) };
+        let destination = binding.as_ref().map_or(&original, |b| &b.canonical);
+        let secret = self.repo_sync().secret_name(&original);
+        let Some(command) = authenticated_command(destination, &secret, &format!("{binary} {args}")) else {
+            return Ok(report);
+        };
+        let Some(remaining) = timeout.checked_sub(started.elapsed()) else { return Ok(report) };
+        let retry = self.exec_in_workspace(machine, &command, remaining).await?;
+        // No matching origin/placeholder, or no usable report: keep the
+        // original auth failure and its inventory. Never surface shell output.
+        Ok(Report::parse(&retry.stdout_text()).unwrap_or(report))
     }
 
     /// The hub's build on `machine` beside its installed aura: put there
@@ -150,6 +187,53 @@ impl CloudHub {
             Ok(Ok(output)) => Ok(output),
         }
     }
+}
+
+/// Hold the refresh writer's clone lock from the destination check through
+/// push and confirmation. A partially delivered rename must not use a stale URL.
+fn origin_guard(repo: &crate::github::RepoRef) -> String {
+    if crate::github::RepoRef::from_full_name(&repo.full_name()).as_ref() != Some(repo) {
+        return "exit 1".into();
+    }
+    let url = repo.https_url();
+    format!(r#"set -eu
+exec 9>"$(git rev-parse --git-common-dir)/aura-repository.lock"
+flock -s -w 60 9
+expected='{url}'
+# Preserve every output line, including an empty second destination.
+fetch=$(git remote get-url --all origin && printf .)
+push=$(git remote get-url --push --all origin && printf .)
+[ "$push" = "$fetch" ] || exit 1
+case "$fetch" in
+    "$(printf '%s\n.' "$expected")") actual=$expected ;;
+    "$(printf '%s\n.' "${{expected%.git}}")") actual=${{expected%.git}} ;;
+    *) exit 1 ;;
+esac"#)
+}
+
+/// A login shell sees boxd's current placeholders even without a running
+/// node. Give git a read-only helper for this invocation; never interpolate
+/// the value in command text, or let a rejected push erase the claim's store.
+fn authenticated_command(repo: &crate::github::RepoRef, secret: &str, command: &str) -> Option<String> {
+    let url = repo.https_url();
+    if crate::github::RepoRef::from_remote(&url).as_ref() != Some(repo)
+        || !crate::names::is_repo_secret(secret) {
+        return None;
+    }
+    let guard = origin_guard(repo);
+    let script = format!(r#"
+set -eu
+cd "$1"
+# Validate with the same config layers the credential-scoped command will use.
+export GIT_CONFIG_COUNT=0
+{guard}
+case "${{{secret}:-}}" in *[![:graph:]]*) exit 1 ;; bxds_?*) ;; *) exit 1 ;; esac
+export GIT_CONFIG_COUNT=2 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=/bin/false
+export GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=''
+export GIT_CONFIG_KEY_1="credential.$actual.helper"
+export GIT_CONFIG_VALUE_1='!f() {{ if [ "$1" = get ]; then printf "username=x-access-token\npassword=%s\n" "${secret}"; fi; }}; f'
+exec {command}"#);
+    Some(format!("bash -lc '{}' checkpoint \"$PWD\"", script.replace('\'', "'\\''")))
 }
 
 /// Longest the look for the build beside may take.

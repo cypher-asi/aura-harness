@@ -18,6 +18,7 @@ use std::time::Duration;
 
 mod gh;
 mod origin;
+pub(crate) mod destination;
 
 pub use gh::{origin_slug, GhForge, RepoSlug, TokenSource};
 pub use origin::{origin_key, origin_key_of};

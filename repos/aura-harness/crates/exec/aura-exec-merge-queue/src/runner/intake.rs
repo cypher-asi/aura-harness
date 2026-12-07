@@ -193,7 +193,7 @@ impl QueueRunner {
             for look in 0_u64.. {
                 if look.is_multiple_of(PRUNE_EVERY) && runner.lease.holds().await {
                     let top = runner.queue.repo().top.clone();
-                    match scratch.prune(&top, &runner.spec.remote).await {
+                    match scratch.prune_verified(&top, &runner.spec.remote, runner.spec.repository_id).await {
                         Ok(0) => {}
                         Ok(gone) => tracing::info!(gone, "The runner deleted stale pre-ship refs"),
                         Err(error) => {

@@ -97,6 +97,7 @@ pub type TokenSource = std::sync::Arc<dyn Fn() -> Option<String> + Send + Sync>;
 #[derive(Clone)]
 pub struct GhForge {
     slug: RepoSlug,
+    runner: Option<(PathBuf, String, u64)>,
     token: Option<String>,
     /// Asked for a token on each call when `token` is unset: a token the
     /// hub stores, which may change while the queue runs
@@ -138,6 +139,7 @@ impl GhForge {
     pub fn new(slug: RepoSlug) -> Self {
         Self {
             slug,
+            runner: None,
             token: None,
             token_source: None,
             gh: PathBuf::from("gh"),
@@ -169,6 +171,23 @@ impl GhForge {
         self
     }
 
+    /// Require the saved identity before using this repository label.
+    #[must_use]
+    pub fn with_runner_destination(mut self, top: PathBuf, remote: String, id: u64) -> Self {
+        self.runner = Some((top, remote, id));
+        self
+    }
+
+    /// Resolve this label on github.com, never against the CLI's default host.
+    ///
+    /// # Errors
+    /// The repository metadata could not be read or has no positive numeric ID.
+    pub async fn repository_id(&self) -> Result<u64, ForgeError> {
+        let path = format!("repos/{}", self.slug);
+        let id = self.gh_unchecked(&["api", "--hostname", "github.com", &path, "--jq", ".id"], None).await?;
+        id.parse().ok().filter(|id| *id > 0).ok_or_else(|| ForgeError::Failed("missing GitHub repository ID".into()))
+    }
+
     /// The repo it works on.
     #[must_use]
     pub const fn slug(&self) -> &RepoSlug {
@@ -177,6 +196,30 @@ impl GhForge {
 
     /// Run `gh <args>` with `stdin`; its standard output.
     async fn gh(&self, args: &[&str], stdin: Option<&str>) -> Result<String, ForgeError> {
+        if let Some((top, remote, id)) = &self.runner {
+            let dest = super::destination::verify_push_with(top, remote, *id, |slug| Self { slug, ..self.clone() }).await.map_err(|e| ForgeError::Unavailable(e.to_string()))?;
+            let mut routed = args.to_vec();
+            let name = dest.slug.to_string();
+            let path;
+            match args {
+                ["pr", ..] => {
+                    let pos = args.iter().position(|a| *a == "--repo").ok_or_else(|| ForgeError::Failed("missing PR repository".into()))?;
+                    *routed.get_mut(pos + 1).ok_or_else(|| ForgeError::Failed("missing PR repository".into()))? = &name;
+                }
+                ["api", "--method", _, endpoint, ..] => {
+                    let prefix = format!("repos/{}", self.slug);
+                    let suffix = endpoint.strip_prefix(&prefix).filter(|s| s.is_empty() || s.starts_with('/')).ok_or_else(|| ForgeError::Failed("unexpected repository endpoint".into()))?;
+                    path = format!("repos/{name}{suffix}");
+                    routed[3] = &path;
+                }
+                _ => return Err(ForgeError::Failed("unverified forge operation".into())),
+            }
+            return self.gh_unchecked(&routed, stdin).await;
+        }
+        self.gh_unchecked(args, stdin).await
+    }
+
+    async fn gh_unchecked(&self, args: &[&str], stdin: Option<&str>) -> Result<String, ForgeError> {
         let mut command = self.command(args, stdin.is_some());
         let what = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
         let run = self.spawn(&mut command, stdin, &what);
@@ -200,6 +243,9 @@ impl GhForge {
     /// a pipe for its input when it takes one.
     fn command(&self, args: &[&str], takes_input: bool) -> Command {
         let mut command = Command::new(&self.gh);
+        if self.runner.is_some() {
+            command.env("GH_HOST", "github.com");
+        }
         command
             .args(args)
             .env("GH_PROMPT_DISABLED", "1")

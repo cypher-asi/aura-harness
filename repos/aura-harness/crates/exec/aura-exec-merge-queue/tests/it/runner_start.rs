@@ -32,6 +32,7 @@ async fn a_start_that_hangs_on_its_queue_file_gives_up_in_time() {
     }
     let world = world();
     let spec = RunnerSpec {
+        repository_id: None,
         repo: world.hub.clone(),
         work: world.root.path().join("runner-work"),
         remote: "origin".to_string(),

@@ -22,7 +22,12 @@
 //!   and a later install reaches running machines on a later tick.
 //! - One repository's failing mint backs off alone; others keep syncing.
 
+mod binding;
+pub use binding::RepoBinding;
+use binding::{refused, validate, Bindings};
+
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -83,6 +88,7 @@ struct RepoState {
 
 /// Keeps every placed project's repository secret in boxd.
 pub struct RepoSync {
+    bindings: Bindings,
     provider: Arc<dyn VmProvider>,
     /// `None` when no App is configured: every secret holds [`UNLINKED`].
     tokens: Option<Arc<dyn RepoTokens>>,
@@ -139,9 +145,50 @@ impl RepoSync {
             provider,
             tokens,
             install: install.into(),
+            bindings: Bindings::default(),
             repos: Mutex::new(HashMap::new()),
             gates: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Keep pins across hub restarts and credential reconfiguration.
+    #[must_use]
+    pub fn with_binding_home(mut self, home: &Path) -> Self {
+        self.bindings.dir = Some(home.join("repo-bindings").join(blake3::hash(self.install.as_bytes()).to_hex().as_str()));
+        self
+    }
+
+    /// Look up the binding under its original placement key.
+    ///
+    /// # Errors
+    /// When a stored pin is unreadable or invalid.
+    pub async fn binding(&self, original: &RepoRef) -> CloudResult<Option<RepoBinding>> {
+        self.bindings.get(original)
+    }
+
+    /// Rotate the original secret after proving the new name identifies its pin.
+    ///
+    /// # Errors
+    /// Missing pin, failed verification, token delivery, or persistence.
+    pub async fn refresh(&self, original: &RepoRef, candidate: &RepoRef) -> CloudResult<RepoBinding> {
+        validate(candidate)?;
+        let gate = self.gate(original);
+        let _one = gate.lock().await;
+        let pinned = self.bindings.get(original)?.ok_or_else(|| refused("no previously verified repository ID"))?;
+        let tokens = self.tokens.as_ref().ok_or_else(|| refused(NOT_CONFIGURED))?;
+        let discovered = tokens.mint(candidate).await.map_err(refused)?;
+        if discovered.repository_id != pinned.id {
+            return Err(refused("candidate identifies a different repository"));
+        }
+        let token = tokens.mint_id(candidate, pinned.id).await.map_err(refused)?;
+        if token.repository_id != pinned.id {
+            return Err(refused("token scope differs from pinned repository"));
+        }
+        self.set(original, &token.token, Some(token.expires_at_ms)).await?;
+        let binding = RepoBinding { id: pinned.id, canonical: token.canonical };
+        self.bindings.save(original, &binding, false)?;
+        self.note(original, None, None, true);
+        Ok(binding)
     }
 
     /// Whether a GitHub App is configured here.
@@ -258,7 +305,7 @@ impl RepoSync {
             expires_at_ms,
             error,
             install_url,
-        }) = self.mint(tokens.as_ref(), repo).await
+        }) = self.mint(tokens.as_ref(), repo).await?
         else {
             return Ok(());
         };
@@ -277,14 +324,26 @@ impl RepoSync {
     /// Mint `repo`'s token with `tokens`: what its secret is set to, or
     /// `None` to keep what it holds (the mint failed, and the secret was
     /// set before).
-    async fn mint(&self, tokens: &dyn RepoTokens, repo: &RepoRef) -> Option<Minted> {
-        match tokens.mint(repo).await {
-            Ok(token) => Some(Minted {
+    async fn mint(&self, tokens: &dyn RepoTokens, repo: &RepoRef) -> CloudResult<Option<Minted>> {
+        let pinned = self.bindings.get(repo)?;
+        let result = match &pinned {
+            Some(binding) => tokens.mint_id(&binding.canonical, binding.id).await,
+            None => tokens.mint(repo).await,
+        };
+        Ok(match result {
+            Ok(token) => {
+                match pinned {
+                    Some(binding) if binding.id != token.repository_id => return Err(refused("token scope differs from pinned repository")),
+                    None => self.bindings.save(repo, &RepoBinding { id: token.repository_id, canonical: token.canonical }, true)?,
+                    Some(_) => (),
+                }
+                Some(Minted {
                 value: token.token,
                 expires_at_ms: Some(token.expires_at_ms),
                 error: None,
                 install_url: None,
-            }),
+            })
+            },
             Err(err @ GithubError::NotInstalled { .. }) => {
                 let install_url = match &err {
                     GithubError::NotInstalled { install_url, .. } => install_url.clone(),
@@ -303,7 +362,7 @@ impl RepoSync {
                 self.fail(repo, err.to_string(), None);
                 (!known).then(|| Minted::unlinked(err.to_string(), None))
             }
-        }
+        })
     }
 
     /// Record how the last sync of `repo` went. A sync that gave no token

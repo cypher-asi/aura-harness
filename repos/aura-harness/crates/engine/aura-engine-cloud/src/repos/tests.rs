@@ -122,6 +122,41 @@ async fn a_failing_mint_keeps_the_old_token_and_backs_off_alone() {
 }
 
 #[tokio::test]
+async fn refresh_requires_a_pin_and_rotates_the_original_secret_across_restart() {
+    let (sync, fake, tokens) = sync();
+    let dir = tempfile::tempdir().expect("binding home");
+    let sync = sync.with_binding_home(dir.path());
+    let original = repo("app");
+    let candidate = RepoRef { owner: "moved".into(), name: "renamed".into() };
+    tokens.install_id(&candidate, 41, "new", in_minutes(10));
+    assert!(sync.refresh(&original, &candidate).await.is_err());
+    assert_eq!(tokens.mints(&candidate), 0);
+
+    tokens.install_id(&original, 41, "first", in_minutes(60));
+    let secret = sync.ensure(&original).await.expect("initial pin").secret;
+    tokens.install(&repo("other"), "wrong", in_minutes(60));
+    assert!(sync.refresh(&original, &repo("other")).await.is_err());
+    assert_eq!(fake.secret_value(&secret).as_deref(), Some("first"));
+    assert_eq!(sync.binding(&original).await.unwrap().unwrap().canonical, original);
+
+    let binding = sync.refresh(&original, &candidate).await.expect("refresh");
+    assert_eq!(binding, RepoBinding { id: 41, canonical: candidate.clone() });
+    assert_eq!(fake.secret_value(&secret).as_deref(), Some("new"));
+    drop(sync);
+    let sync = RepoSync::new(Arc::new(fake.clone()), Some(tokens.clone()), "inst01abcdef").with_binding_home(dir.path());
+    assert_eq!(sync.binding(&original).await.unwrap(), Some(binding));
+    assert_eq!(sync.binding(&candidate).await.unwrap(), None);
+    tokens.install_id(&original, 91, "recycled", in_minutes(60));
+    tokens.install(&candidate, "rotated", in_minutes(10));
+    sync.tick(std::slice::from_ref(&original)).await;
+    assert_eq!(fake.secret_value(&secret).as_deref(), Some("rotated"));
+    tokens.install_id(&candidate, 92, "also-recycled", in_minutes(60));
+    sync.tick(&[original]).await;
+    assert_eq!(fake.secret_value(&secret).as_deref(), Some(UNLINKED));
+    assert_eq!(fake.secrets().len(), 1);
+}
+
+#[tokio::test]
 async fn without_an_app_every_repo_holds_unlinked() {
     let fake = FakeProvider::new();
     let sync = RepoSync::new(Arc::new(fake.clone()), None, "inst01");

@@ -58,7 +58,7 @@ impl CloudHub {
             .await?;
         report_env(&view, boot);
         warn_if_not_chosen(&view, prepared.version);
-        let remote_url = github.repo.as_ref().map(RepoRef::https_url);
+        let remote_url = github.canonical.as_ref().map(RepoRef::https_url);
         let seed = self.seed(
             &request,
             &view,
@@ -95,7 +95,7 @@ impl CloudHub {
         let github = self.share_repo(request, boot).await?;
         let mut git = Self::git_claim(
             Some(&branch),
-            github.repo.as_ref(),
+            github.canonical.as_ref(),
             github.secret.clone(),
             github.identity.as_ref(),
         );
@@ -294,6 +294,7 @@ impl CloudHub {
                     format!("no GitHub access for this machine: {err}"),
                 );
                 return Ok(RepoShare {
+                    canonical: Some(repo.clone()),
                     repo: Some(repo.clone()),
                     ..RepoShare::default()
                 });
@@ -306,7 +307,9 @@ impl CloudHub {
         } else {
             None
         };
+        let canonical = sync.binding(&repo).await?.map_or_else(|| repo.clone(), |binding| binding.canonical);
         Ok(RepoShare {
+            canonical: Some(canonical),
             repo: Some(repo.clone()),
             secret: Some(status.secret),
             identity,

@@ -52,6 +52,15 @@ impl GitIntegrator {
         git::run_with(&self.repo.top, args, self.config.git_timeout, options).await
     }
 
+    /// Verify the actual entry remote before pushing a PR branch or landing.
+    pub(super) async fn checked_push(&self, remote: &str, args: &[&str]) -> Result<GitOutput, QueueError> {
+        let _destination = match &self.lease {
+            Some(lease) => lease.verify_push(remote).await?,
+            None => None,
+        };
+        self.remote_git(args).await
+    }
+
     /// [`Self::remote_git`], failing on a non-zero exit ([`git::ok`]).
     pub(super) async fn remote_ok(&self, args: &[&str]) -> Result<String, QueueError> {
         let login = self.login().await;

@@ -55,6 +55,7 @@ impl CloudHub {
             mail: MailBook::new(),
             home,
             placements: Mutex::new(placements),
+            repository_refresh: tokio::sync::Mutex::new(()),
             host: Mutex::new(None),
             desk: Mutex::new(None),
             reach: Mutex::new(HashMap::new()),
@@ -187,9 +188,16 @@ impl CloudHub {
             .plan_sync()
             .map(|plans| plans.templates(&agent.owner()))
             .unwrap_or_default();
+        let canonical = match &agent.repo {
+            Some(repo) => match repos.binding(repo).await {
+                Ok(binding) => Some(binding.map_or_else(|| repo.clone(), |b| b.canonical)),
+                Err(error) => { tracing::warn!(%error, agent = %hex, "could not read repository identity; not reclaiming machine"); return; }
+            },
+            None => None,
+        };
         let mut git = Self::git_claim(
             agent.branch.as_deref(),
-            agent.repo.as_ref(),
+            canonical.as_ref(),
             agent.repo.as_ref().map(|repo| repos.secret_name(repo)),
             identity,
         );
@@ -304,7 +312,7 @@ impl MachineParts {
             Arc::clone(&provider),
             github_tokens(config),
             placements.install.clone(),
-        ));
+        ).with_binding_home(home));
         let snapshots = Arc::new(SnapshotBuilder::new(
             provider,
             Arc::clone(ledger) as Arc<dyn crate::fleet::VmLedger>,
