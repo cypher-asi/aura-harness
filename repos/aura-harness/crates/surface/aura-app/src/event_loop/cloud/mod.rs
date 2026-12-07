@@ -62,6 +62,7 @@ mod call_usage;
 mod cancel_start;
 pub(in crate::event_loop) mod canceller;
 mod carry_work;
+mod connection;
 mod copy_note;
 mod disk_watch;
 mod ended;
@@ -71,6 +72,7 @@ pub(in crate::event_loop) mod follow;
 #[cfg(test)]
 mod follow_tests;
 pub(in crate::event_loop) mod forward;
+mod local_fallback;
 mod machine;
 mod member_start;
 mod move_anyway;
@@ -110,6 +112,8 @@ pub(super) use boot::{fail_start_events, show_start_events, show_turn_events};
 use boot::{BootConsoleUi, BootKind};
 pub(in crate::event_loop) use cancel_start::{cancel_start, is_letting_go, start_under_way};
 use cancel_start::{settled_cancelled, until_cancelled, Starts, CANCELLED_NOTE};
+use connection::connect;
+pub(super) use connection::finish_connection;
 pub(super) use ended::handle_ended;
 #[cfg(test)]
 pub(in crate::event_loop) use machine::machine_views;
@@ -183,6 +187,8 @@ struct Shared {
     /// Cloud agents with a turn running, and how to stop it.
     running: Mutex<std::collections::HashMap<AgentId, CancellationToken>>,
     steered: steer::Steered,
+    /// Old cloud completions that must resume locally, not settle their tasks.
+    fallback_turns: Mutex<HashSet<AgentId>>,
     /// Agents whose local session is older than their record.
     stale: Mutex<HashSet<AgentId>>,
     /// Where an ended turn or move is said, once the loop listens
@@ -240,6 +246,7 @@ pub(crate) struct CloudState {
     store: Option<Arc<dyn Store>>,
     shared: Arc<Shared>,
     publisher: Option<tokio::task::JoinHandle<()>>,
+    connecting: Option<connection::Connection>,
     /// The hub's folder, whose saved placements name the cloud agents
     /// while the hub is down ([`offline`])
     saved: Option<PathBuf>,
@@ -252,6 +259,7 @@ impl CloudState {
             store,
             shared: Arc::default(),
             publisher: None,
+            connecting: None,
             saved: Some(cloud_home()),
         }
     }
@@ -273,7 +281,7 @@ impl CloudState {
     /// Whether the local kernel must leave `agent`'s record alone: it
     /// runs on a cloud machine, whose node writes it, or is being moved.
     pub(super) fn node_writes(&self, agent: AgentId) -> bool {
-        self.is_moving(agent) || self.machine_of(agent).is_some()
+        self.is_moving(agent) || self.machine_of(agent).is_some() || self.awaiting_connection(agent)
     }
 
     /// The cloud agent on whose machine `agent` was spawned, by it or by
@@ -364,113 +372,6 @@ async fn system(state: &LoopState<'_>, agent: AgentId, text: impl Into<String>) 
         .await;
 }
 
-/// Build the hub if a boxd key is set now, attach it to the agent host
-/// and start the HOST publisher, showing on `boot` what it waits on.
-async fn ensure_hub(
-    state: &mut LoopState<'_>,
-    boot: &BootReporter,
-) -> Result<Arc<CloudHub>, String> {
-    if let Some(hub) = state.cloud.hub() {
-        return Ok(hub);
-    }
-    let config = boot
-        .wait(
-            BootStage::Connect,
-            "reading the cloud settings",
-            None,
-            // The panel's stored key over the environment's (blocking IO).
-            tokio::task::spawn_blocking(|| {
-                aura_config::CloudConfig::reload().map(crate::integrations::cloud::cloud_config)
-            }),
-        )
-        .await
-        .map_err(|err| err.to_string())?
-        .map_err(|err| err.to_string())?;
-    if !config.is_configured() {
-        return Err(aura_config::MISSING_CREDENTIAL_NOTICE.to_string());
-    }
-    let store = state
-        .cloud
-        .store
-        .clone()
-        .ok_or_else(|| "cloud agents need the main store".to_string())?;
-    let hub = CloudHub::from_config(config, store, cloud_home()).map_err(|err| err.to_string())?;
-    attach_app(state, &hub);
-    // Machines' commits credit the user, once their account is known.
-    if let Some(integrations) = crate::integrations::get() {
-        integrations.attach_cloud_hub(&hub);
-    }
-    follow::bring_back_archived(state, &hub).await;
-    let keep: HashSet<String> = lock(&state.hub.registry)
-        .agents()
-        .iter()
-        .filter(|agent| !agent.archived && !agent.removed)
-        .map(|agent| agent.agent_id().to_hex())
-        .collect();
-    hub.start_reported(&keep, boot).await;
-    // Reaches live on the hub only: what members mail goes through the
-    // inbox from the start.
-    crate::event_loop::inbox::refresh_reach(&state.hub, &hub).await;
-    *state.cloud.shared.hub.lock() = Some(Arc::clone(&hub));
-    state
-        .processes
-        .set_remote(Arc::new(MachineRows(Arc::downgrade(&hub))));
-    follow::follow_unfinished(state, &hub).await;
-    start_publisher(state);
-    Ok(hub)
-}
-
-/// Give a new `hub` what it shares with the app: the agent host, the
-/// inbox members' requests from their machines are filed in, the session
-/// checkpoints, the record observer, the trace store, the current owner
-/// and the users' plan credentials.
-fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
-    crate::event_loop::factory::runner::attach_cloud(hub);
-    crate::event_loop::checkpoints::attach_cloud(&state.hub, hub);
-    if let Some(agents) = &state.hub.agents {
-        hub.attach_host(agents.host());
-    }
-    hub.attach_desk(Arc::new(crate::event_loop::inbox::MachineMail(
-        Arc::downgrade(&state.hub),
-    )));
-    if let Some(checkpoints) = &state.hub.factory.checkpoints {
-        hub.attach_sessions(checkpoints.clone());
-    }
-    if let Some(observer) = &state.hub.factory.record_observer {
-        hub.attach_observer(Arc::clone(observer));
-    }
-    if let Some(traces) = state.hub.traces.store() {
-        hub.attach_traces(traces);
-    }
-    hub.set_current_owner(state.auth.owner());
-    let tools = super::channels::surface::ChannelHubTools::new(&state.hub, Arc::downgrade(hub));
-    hub.set_app_tools(Arc::new(tools));
-    plan_push::attach(&state.auth, hub);
-}
-
-/// The hub, started if need be. With a `console`, it shows at once, the
-/// start as its first stage with each machine taken back.
-async fn connect(
-    state: &mut LoopState<'_>,
-    console: Option<&BootConsoleUi>,
-) -> Result<Arc<CloudHub>, String> {
-    let Some(console) = console else {
-        return ensure_hub(state, &BootReporter::none()).await;
-    };
-    console.begin().await;
-    if let Some(hub) = state.cloud.hub() {
-        return Ok(hub);
-    }
-    let (boot, events) = BootReporter::channel();
-    let shown = console.pump(events);
-    let hub = console
-        .within(boot.run(BootStage::Connect, ensure_hub(state, &boot)))
-        .await;
-    drop(boot);
-    let _ = shown.await;
-    hub
-}
-
 /// Why `agent` takes no work, `/new` or move from here: it was spawned
 /// on cloud agent `root`'s machine, whose node writes its record.
 fn spawned_on_machine(state: &LoopState<'_>, agent: AgentId, root: AgentId) -> String {
@@ -489,6 +390,7 @@ fn spawned_on_machine(state: &LoopState<'_>, agent: AgentId, root: AgentId) -> S
 
 impl Drop for CloudState {
     fn drop(&mut self) {
+        self.connecting.take();
         if let Some(publisher) = self.publisher.take() {
             publisher.abort();
         }

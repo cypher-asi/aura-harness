@@ -175,12 +175,6 @@ impl CloudHub {
                 end,
                 guard,
             } = tried;
-            // The busy reply describes someone else's run. Its end was not observed:
-            // don't mark the old node idle, copy a partial session or attempt an update.
-            if let StreamEnd::Seen(Err(err @ CloudError::BusyWaitExpired { .. })) = &end {
-                let _ = tx.send(RemoteEvent::Failed(err.to_string())).await;
-                return;
-            }
             hub.finish_turn(&node, agent, run_id.as_deref(), end, guard, &tx)
                 .await;
             drop(tx);
@@ -189,7 +183,14 @@ impl CloudHub {
             // build, so the next turn has its commit tools.
             hub.update_after_turn(&hex).await;
         };
-        tokio::spawn(task.instrument(tracing::info_span!("turn", %agent)));
+        let local = self.fallback_token(agent);
+        tokio::spawn(async move {
+            tokio::select! {
+                biased;
+                () = local.cancelled() => {}
+                () = task.instrument(tracing::info_span!("turn", %agent)) => {}
+            }
+        });
         rx
     }
 

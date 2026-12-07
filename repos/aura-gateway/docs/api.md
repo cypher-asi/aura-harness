@@ -307,7 +307,8 @@ app's Billing section reads it here (`repos/aura-harness/docs/billing.md`).
 
 Each route requires a valid JWT (`Authorization: Bearer <token>`, `401`
 without one). The gateway then forwards **the caller's own token** to
-the matching z-billing user endpoint and passes successful JSON back unchanged, so z-billing decides what the user may read
+the matching z-billing user endpoint and passes z-billing's status and
+JSON body back unchanged, so z-billing decides what the user may read
 and the gateway's service key is never used. z-billing gets 10 s to
 answer; unreachable or slower is `503 BILLING_UNAVAILABLE`.
 
@@ -322,13 +323,11 @@ Only `limit` (at most 100) and `offset` (at most 100,000; transactions
 only) are forwarded, as numbers; a value that is not a number is `400`,
 and any other query parameter is dropped.
 
-Profile billing does not follow upstream redirects. Errors do not expose upstream diagnostics: an unrecognized provider route yields `501 CAPABILITY_UNAVAILABLE`, a recognized missing Stripe configuration `503 PAYMENTS_NOT_CONFIGURED`, and a confirmed missing payment customer `404 NO_CUSTOMER`. Other failures preserve the error status with a sanitized body. These are z-billing routes, not a verified ZERO Payments contract.
-
 ### Changing the subscription
 
 Three `POST` routes change the caller's subscription the same way: the
 JWT is checked, the caller's own token is forwarded and z-billing's
-successful JSON comes back unchanged. None of them charges money:
+status and body come back unchanged. None of them charges money:
 checkout and the portal answer a Stripe URL the user opens and confirms
 in, and cancelling ends the subscription with its period.
 

@@ -96,11 +96,6 @@ impl MentionIndex {
         }
     }
 
-    /// Exact picker path in this workspace's cached walk (no I/O).
-    pub(super) fn contains(&self, root: &Path, path: &str) -> bool {
-        self.root == root && self.entries.iter().any(|entry| entry.path == path)
-    }
-
     pub(super) fn is_fresh_for(&self, root: &Path) -> bool {
         self.root == root && self.built_at.elapsed() < INDEX_TTL
     }

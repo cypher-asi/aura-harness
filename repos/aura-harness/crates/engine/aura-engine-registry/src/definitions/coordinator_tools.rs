@@ -31,6 +31,8 @@ pub const COORDINATOR_TOOLS: &[&str] = &[
     QUEUE_RUNNER_TOOL_NAME,
     SEND_TO_AGENT_TOOL_NAME,
     LIST_AGENTS_TOOL_NAME,
+    "list_models",
+    "select_model",
     GET_AGENT_STATE_TOOL_NAME,
     TODO_WRITE_TOOL_NAME,
 ];
@@ -51,6 +53,8 @@ pub const LEAD_TOOLS: &[&str] = &[
     RECOVER_WORK_TOOL_NAME,
     SEND_TO_AGENT_TOOL_NAME,
     LIST_AGENTS_TOOL_NAME,
+    "list_models",
+    "select_model",
     GET_AGENT_STATE_TOOL_NAME,
     TODO_WRITE_TOOL_NAME,
 ];

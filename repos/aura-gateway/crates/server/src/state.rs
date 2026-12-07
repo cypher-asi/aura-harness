@@ -10,7 +10,6 @@ pub struct AppState {
     pub internal_token: InternalToken,
     pub public_rate_limiter: Arc<PublicRateLimiter>,
     pub http_client: reqwest::Client,
-    pub billing_client: reqwest::Client,
     pub rate_limiter: Arc<RateLimiter>,
 
     // Provider API keys

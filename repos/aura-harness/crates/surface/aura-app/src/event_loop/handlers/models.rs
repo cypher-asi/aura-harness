@@ -40,6 +40,78 @@ impl LoopState<'_> {
             })
     }
 
+    /// Carry out an agent's picker tool call for `caller`: show its
+    /// next-turn model, pin it to an exact, runnable picker entry, or drop
+    /// its own pick. A tool call never changes which chat is focused or
+    /// which model an in-flight turn uses.
+    pub(crate) async fn model_picker(
+        &mut self,
+        caller: aura_core_types::AgentId,
+        action: &crate::event_loop::model_tools::PickerAction,
+    ) -> Result<serde_json::Value, String> {
+        use crate::event_loop::model_tools::PickerAction;
+        match action {
+            PickerAction::List => {}
+            PickerAction::Select(id) => {
+                self.runnable_option(caller, id)?;
+                self.models.select_for(caller, id)?;
+                info!(agent = %caller, model = %id, "An agent selected its model");
+                self.show_focused_choice().await;
+            }
+            PickerAction::FollowDefault => {
+                self.models.clear_for(caller);
+                info!(agent = %caller, "An agent dropped its model selection");
+                self.show_focused_choice().await;
+            }
+        }
+        let models = self.dispatch_models(caller);
+        let scope = self
+            .scoped_model_choice(caller)
+            .map_or("application default", |(_, scope)| scope);
+        Ok(serde_json::json!({
+            "current": models.current(),
+            "turn_model": models.turn_model(),
+            "scope": scope,
+            "options": self.picker_options(caller),
+        }))
+    }
+
+    /// The picker's choices as `caller` may take them: a cloud agent's
+    /// machine runs no local model.
+    fn picker_options(
+        &self,
+        caller: aura_core_types::AgentId,
+    ) -> Vec<aura_ui::events::ModelOptionView> {
+        let cloud = self.cloud.is_cloud(caller);
+        let mut options = self.dispatch_models(caller).picker_options();
+        for option in &mut options {
+            option.available &= !(cloud && option.local);
+        }
+        options
+    }
+
+    /// Refuse `id` unless it is a picker entry `caller` can run now.
+    fn runnable_option(&self, caller: aura_core_types::AgentId, id: &str) -> Result<(), String> {
+        let option = self
+            .picker_options(caller)
+            .into_iter()
+            .find(|option| option.id == id)
+            .ok_or_else(|| format!("Model is not in the picker: {id}. Call list_models."))?;
+        if option.available {
+            Ok(())
+        } else {
+            Err(format!("Model is not available to you now: {id}"))
+        }
+    }
+
+    /// Show the focused chat's model again after another chat's pick
+    /// changed: the focused chat may inherit that pick, or have its own.
+    async fn show_focused_choice(&mut self) {
+        let focused = self.model_choice(self.active);
+        self.models.show_choice(focused);
+        let _ = self.commands.send(self.models.ui_command()).await;
+    }
+
     pub(crate) fn dispatch_context(&self, agent: aura_core_types::AgentId, model: &str) -> String {
         let scope = self
             .scoped_model_choice(agent)

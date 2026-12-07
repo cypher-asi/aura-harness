@@ -1,4 +1,4 @@
-use super::is_openable_url;
+use super::is_openable;
 
 #[test]
 fn only_web_and_mail_links_open() {
@@ -7,9 +7,8 @@ fn only_web_and_mail_links_open() {
         "http://localhost:8080/a?b=1",
         "HTTPS://EXAMPLE.COM/",
         "mailto:dev@example.com",
-        "https://x.dev/a%20b?first=1&second=2",
     ] {
-        assert!(is_openable_url(url), "{url}");
+        assert!(is_openable(url, false), "{url}");
     }
     for url in [
         "file:///etc/passwd",
@@ -24,6 +23,14 @@ fn only_web_and_mail_links_open() {
         "https://x.dev/\n",
         "",
     ] {
-        assert!(!is_openable_url(url), "{url:?}");
+        assert!(!is_openable(url, false), "{url:?}");
+    }
+}
+
+#[test]
+fn a_link_that_cmd_would_read_does_not_open_through_it() {
+    for url in ["https://x.dev/?a=1&b=2", "https://x.dev/%20"] {
+        assert!(is_openable(url, false), "{url}");
+        assert!(!is_openable(url, true), "{url}");
     }
 }

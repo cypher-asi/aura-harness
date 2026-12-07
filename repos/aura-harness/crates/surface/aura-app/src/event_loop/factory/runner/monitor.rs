@@ -6,6 +6,25 @@ impl RunnerHook {
     /// stops it, its [`supervisor`] taking each poll's step. One the app
     /// handed back, in this run of it or the last, is tried again later.
     pub(in crate::event_loop::factory) async fn run(self: Arc<Self>, job: PollJob) {
+        loop {
+            let local = self.local_token();
+            if !local.is_cancelled() {
+                tokio::select! {
+                    biased;
+                    () = local.cancelled() => {}
+                    () = self.run_cloud(&job) => {}
+                }
+            }
+            // Local by request: only an explicit request for cloud
+            // ([`Self::switch`]) starts polling the runner again.
+            tokio::select! {
+                () = job.quit.cancelled() => return,
+                () = self.resume.notified() => {}
+            }
+        }
+    }
+
+    async fn run_cloud(&self, job: &PollJob) {
         let mut tried: Option<Instant> = None;
         let opened = Instant::now();
         let mut ladder = ladder::load(&self.ladder_path);
@@ -34,14 +53,17 @@ impl RunnerHook {
             }
             let link = self.link.read().await.clone();
             let state = match link {
-                Some(link) => Some(self.poll(&link, &job).await),
-                None => None,
+                Some(link) => Some(self.poll(&link, job).await),
+                None => {
+                    facts::settle_mirrored(&job.queue).await;
+                    None
+                }
             };
             self.note(state, &job.queue).await;
             let facts = self.facts(state, &job.queue, &mut lease).await;
             let action = self.climb(&facts, &mut ladder);
             let healthy = state == Some(LinkState::Runner);
-            if !self.take(action, healthy, &job, (&mut tried, opened)).await {
+            if !self.take(action, healthy, job, (&mut tried, opened)).await {
                 continue;
             }
             let pause = self.pause(&job.queue).await;

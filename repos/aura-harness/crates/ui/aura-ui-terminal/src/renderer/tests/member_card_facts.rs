@@ -57,7 +57,7 @@ fn a_member_at_work_shows_its_model_tokens_cost_session_and_branch() {
         "Model    claude-opus-4-1",
         "Tokens   12.4k in · 3.1k out",
         "Cache    1.2M read · 84.0k write",
-        "Cost     est. $1.24",
+        "Cost     $1.24",
         "Session  1h 12m",
         "Repo     cypher-asi/aura-harness",
         "Branch   aura/member-card",
@@ -99,7 +99,7 @@ fn a_session_with_no_price_or_start_leaves_them_out() {
     for text in [
         "Models   local/qwen3, openrouter/z-ai/glm-9",
         "Tokens   950 in · 0 out",
-        "Cost     1 call missing rate or usage",
+        "Cost     Not priced",
     ] {
         assert!(card.contains(text), "no {text:?} on the card:\n{screen}");
     }
@@ -128,7 +128,7 @@ fn a_cloud_member_shows_what_its_machine_cost() {
     app.process_command(totals(seventy_two_minutes_ago()));
     app.process_command(on_a_machine(false));
     let (screen, card) = hovering(&mut app, "RUS433");
-    assert!(card.contains("Cost     est. $1.24"), "{screen}");
+    assert!(card.contains("Cost     $1.24"), "{screen}");
     assert!(card.contains("Machine  €0.4210 · €0.0510/h"), "{screen}");
 
     app.process_command(on_a_machine(true));
@@ -163,7 +163,7 @@ fn an_open_card_updates_live_and_draws_only_for_a_change() {
     );
     let (screen, card) = hovering(&mut app, "RUS433");
     assert!(card.contains("Tokens   13.4k in · 4.0k out"), "{screen}");
-    assert!(card.contains("Cost     est. $1.74"), "{screen}");
+    assert!(card.contains("Cost     $1.74"), "{screen}");
 
     app.take_redraw();
     app.process_command(on_a_machine(false));

@@ -52,13 +52,13 @@ mod facts;
 mod host;
 mod ladder;
 mod live;
+mod local;
 mod monitor;
-mod switch;
-
 mod preship;
 mod start;
 mod status;
 mod supervisor;
+mod switch;
 mod update;
 
 pub(super) use host::update_of;
@@ -103,6 +103,10 @@ pub(super) struct RunnerHook {
     operation: tokio::sync::Mutex<()>,
     submissions: RwLock<()>,
     placement: std::sync::Mutex<Option<switch::Placement>>,
+    /// Cancelled while the user chose local; replaced by an explicit
+    /// request for cloud, which `resume` then wakes the poll for.
+    local: std::sync::Mutex<CancellationToken>,
+    resume: Notify,
     /// What its HOST row shows, and the QUEUE tab says of it
     status: std::sync::Mutex<status::Shown>,
     /// What the QUEUE tab says of it changed
@@ -150,6 +154,7 @@ impl RunnerHook {
         config.enabled = true;
         let hook = Arc::new(Self::new(config, repo, Some(credentials)));
         if local {
+            hook.local_token().cancel();
             hook.gate.store(true, Ordering::SeqCst);
             hook.show(|shown| shown.stopped(None));
         }
@@ -163,7 +168,12 @@ impl RunnerHook {
         credentials: Option<Arc<dyn GitCredentials>>,
     ) -> Self {
         // Shut: merges wait for the runner, even before it is up.
-        let gate = Arc::new(AtomicBool::new(false));
+        let local = local::requested(&repo.queue_dir());
+        let gate = Arc::new(AtomicBool::new(local.is_cancelled()));
+        let mut shown = status::Shown::new(repo_name(repo));
+        if local.is_cancelled() {
+            shown.stopped(None);
+        }
         let mut lease = RemoteLease::new(
             repo.top.clone(),
             "origin",
@@ -184,13 +194,20 @@ impl RunnerHook {
             placement: Default::default(),
             operation: Default::default(),
             submissions: Default::default(),
-            status: std::sync::Mutex::new(status::Shown::new(repo_name(repo))),
+            local: std::sync::Mutex::new(local),
+            resume: Notify::new(),
+            status: std::sync::Mutex::new(shown),
             changed: Notify::new(),
             ladder_path: ladder::path_in(&repo.queue_dir()),
             outdated: std::sync::Mutex::default(),
             linked_build: std::sync::Mutex::default(),
             drain: std::sync::Mutex::default(),
         }
+    }
+
+    /// The current local choice: cancelled while merges land here by request.
+    fn local_token(&self) -> CancellationToken {
+        lock(&self.local).clone()
     }
 
     /// The lease the hub's integrator lands with.
@@ -315,16 +332,23 @@ impl RunnerHook {
 
     /// Whether the runner the app handed back is tried again now:
     /// [`supervisor::CLOUD_AGAIN_AFTER`] on, with nothing waiting or
-    /// running here and no lease held, so one owner lands at a time.
-    /// Shows it starting when it is.
+    /// running here and no lease held, so one owner lands at a time; or
+    /// at once when the runner renewed its lease since, as the hand-back
+    /// never reached it ([`supervisor::runner_kept_lease`]). Meanwhile the
+    /// runs the hub mirrored that landed are settled. Shows it starting
+    /// when it is.
     async fn may_return(&self, ladder: &mut Ladder, queue: &MergeQueue) -> bool {
-        if ladder.handed_back(chrono::Utc::now())
+        facts::settle_mirrored(queue).await;
+        if self.runner_kept_lease(ladder).await {
+            info!("The cloud runner still lands the merge queue after it was handed back here; following it again");
+        } else if ladder.handed_back(chrono::Utc::now())
             || queue_busy(queue).await
             || self.lease.holds().await
         {
             return false;
+        } else {
+            info!("Trying the merge queue's cloud runner again after handing the queue back");
         }
-        info!("Trying the merge queue's cloud runner again after handing the queue back");
         ladder.handed_back_at = None;
         ladder.handed_back_why = None;
         ladder::save(&self.ladder_path, ladder);
@@ -362,31 +386,6 @@ impl RunnerHook {
     /// so polls don't keep an idle runner awake.
     async fn pause(&self, queue: &MergeQueue) -> Duration {
         idle_pause(queue_busy(queue).await, &self.config)
-    }
-
-    /// Stop the runner: hand the queue and the lease back to the hub and
-    /// hibernate its machine; merges land on this computer from then on.
-    /// Says how it went.
-    pub(super) async fn stop(&self) -> String {
-        let _operation = self.operation.lock().await;
-        self.stop_because(None).await
-    }
-
-    /// [`Self::stop`], by the user or (`why`) by the app.
-    async fn stop_because(&self, why: Option<&str>) -> String {
-        let link = {
-            let mut slot = self.link.write().await;
-            self.show(|shown| shown.stopped(why));
-            slot.take()
-        };
-        self.wake.notify_one();
-        let machine = lock(&self.status).machine();
-        let (Some(link), Some(machine), Some(cloud)) = (link, machine, cloud()) else {
-            // No runner was linked: nothing holds the queue back now.
-            self.gate.store(true, Ordering::SeqCst);
-            return "No merge queue runner runs now; merges land on this computer.".to_string();
-        };
-        host::stop_runner(&cloud, &link, &machine).await
     }
 }
 

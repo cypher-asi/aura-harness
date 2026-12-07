@@ -40,9 +40,10 @@ fn merges_wait_for_the_runner_from_the_start() {
 
 #[tokio::test]
 async fn a_stop_before_the_runner_started_lets_the_hub_land() {
-    let (hook, _) = hook();
+    let dir = tempfile::tempdir().unwrap();
+    let (hook, _) = hook_in(dir.path());
     let said = hook.stop().await;
-    assert!(said.contains("merges land on this computer"), "{said}");
+    assert!(said.contains("run on this computer"), "{said}");
     assert!(hook.gate.load(Ordering::SeqCst));
     assert!(hook.line().contains("stopped"));
 }
@@ -121,4 +122,110 @@ fn a_runner_the_hub_rebuilt_past_after_its_link_is_upgraded_between_entries() {
     assert_eq!(idle, Action::Upgrade);
     let busy = supervisor::decide(&facts(true, true), &mut Ladder::default());
     assert_eq!(busy, Action::Drain);
+}
+
+#[tokio::test]
+async fn user_local_handback_survives_restart_without_opening_a_cloud_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hook, _) = hook_in(dir.path());
+    hook.stop().await;
+    assert!(hook.local.is_cancelled());
+    let (reopened, _) = hook_in(dir.path());
+    assert!(reopened.gate.load(Ordering::SeqCst));
+    assert!(reopened.local.is_cancelled());
+    assert!(lock(&reopened.status).is_stopped());
+    assert!(
+        !lock(&reopened.status).stopped_by_app(),
+        "no automatic cloud retry"
+    );
+}
+
+/// Never asked to land anything.
+struct Unused;
+
+#[async_trait::async_trait]
+impl aura_exec_merge_queue::Integrator for Unused {
+    async fn integrate(
+        &self,
+        _entry: &aura_exec_merge_queue::MergeEntry,
+    ) -> aura_exec_merge_queue::RunOutcome {
+        aura_exec_merge_queue::RunOutcome::Failed("not in this test".into())
+    }
+}
+
+/// A runner that never answers.
+struct Silent;
+
+#[async_trait::async_trait]
+impl aura_exec_merge_queue::runner::RunnerApi for Silent {
+    async fn start(
+        &self,
+        _spec: &aura_exec_merge_queue::runner::RunnerSpec,
+    ) -> Result<aura_exec_merge_queue::runner::RunnerPage, aura_exec_merge_queue::runner::RunnerError>
+    {
+        Err(aura_exec_merge_queue::runner::RunnerError("silent".into()))
+    }
+    async fn enqueue(
+        &self,
+        _request: &aura_exec_merge_queue::runner::EnqueueRequest,
+    ) -> Result<
+        aura_exec_merge_queue::runner::EnqueueAnswer,
+        aura_exec_merge_queue::runner::RunnerError,
+    > {
+        Err(aura_exec_merge_queue::runner::RunnerError("silent".into()))
+    }
+    async fn page(
+        &self,
+        _finished: usize,
+    ) -> Result<aura_exec_merge_queue::runner::RunnerPage, aura_exec_merge_queue::runner::RunnerError>
+    {
+        Err(aura_exec_merge_queue::runner::RunnerError("silent".into()))
+    }
+    async fn handoff(
+        &self,
+        _entries: Vec<aura_exec_merge_queue::MergeEntry>,
+    ) -> Result<usize, aura_exec_merge_queue::runner::RunnerError> {
+        Err(aura_exec_merge_queue::runner::RunnerError("silent".into()))
+    }
+    async fn release(
+        &self,
+    ) -> Result<aura_exec_merge_queue::runner::RunnerPage, aura_exec_merge_queue::runner::RunnerError>
+    {
+        Err(aura_exec_merge_queue::runner::RunnerError("silent".into()))
+    }
+}
+
+#[tokio::test]
+async fn a_recycle_that_never_put_the_machine_to_sleep_keeps_following_the_runner() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hook, repo) = hook_in(dir.path());
+    let queue = MergeQueue::open(
+        repo,
+        Arc::new(Unused),
+        aura_exec_merge_queue::Limits::default(),
+    )
+    .await
+    .unwrap();
+    let old = Arc::new(RunnerLink::new(
+        Arc::new(Silent),
+        queue,
+        hook.lease(),
+        Arc::clone(&hook.gate),
+    ));
+    let linked = |hook: &RunnerHook| {
+        let slot = hook.link.try_read().unwrap();
+        slot.as_ref().is_some_and(|link| Arc::ptr_eq(link, &old))
+    };
+
+    hook.relink_awake(Some(Arc::clone(&old)), false).await;
+    assert!(
+        !linked(&hook),
+        "asleep: nothing is sent to a sleeping machine"
+    );
+    hook.relink_awake(Some(Arc::clone(&old)), true).await;
+    assert!(linked(&hook), "it never slept: the hub reads it again");
+
+    hook.stop().await;
+    hook.relink_awake(Some(Arc::clone(&old)), true).await;
+    assert!(!linked(&hook), "a stop wins");
 }

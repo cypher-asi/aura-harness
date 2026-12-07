@@ -308,6 +308,7 @@ fn coordinator_turns_only_assign_and_check_in() {
             "forget",
             "get_agent_state",
             "list_agents",
+            "list_models",
             "local_git",
             "manage_members",
             "member_log",
@@ -323,6 +324,7 @@ fn coordinator_turns_only_assign_and_check_in() {
             "recover_work",
             "refresh_sign_in",
             "remember",
+            "select_model",
             "send_to_agent",
             "todo_write",
             "unsaved_work"
@@ -382,6 +384,8 @@ async fn members_always_keep_task_and_their_inbox_but_subagents_get_what_they_li
         "send_to_agent",
         "list_agents",
         "get_agent_state",
+        "list_models",
+        "select_model",
         "read_file",
     ] {
         assert!(top.iter().any(|name| name == tool), "{tool}: {top:?}");

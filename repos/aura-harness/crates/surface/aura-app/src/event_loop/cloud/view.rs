@@ -124,6 +124,18 @@ pub(super) async fn build_view(
     // A runner is stopped from its merge-runner instance in AGENTS (or
     // `/cloud stop-runner`); HOST lists its machine and costs.
     view.runners = crate::event_loop::factory::runner::rows();
+    let saved = shared.saved.lock().contains_key(&agent);
+    if (saved || cloud.is_some_and(|hub| hub.is_placed(placed)))
+        && !view.actions.contains(&HostAction::MoveAnyway)
+    {
+        view.actions.push(HostAction::MoveAnyway);
+    }
+    if saved || cloud.is_some_and(|hub| !hub.placed().is_empty()) || !view.runners.is_empty() {
+        view.actions.push(HostAction::LocalAll);
+    }
+    if !view.runners.is_empty() {
+        view.actions.push(HostAction::StopRunner);
+    }
     Some(view)
 }
 

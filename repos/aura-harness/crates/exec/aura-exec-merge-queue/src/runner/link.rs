@@ -36,6 +36,7 @@ mod drain;
 mod live;
 mod pause;
 mod preship;
+mod stop;
 
 pub use preship::{PreshipAsk, PRESHIP_POLL};
 
@@ -89,6 +90,7 @@ pub struct RunnerLink {
     local: MergeQueue,
     lease: Arc<RemoteLease>,
     gate: Arc<AtomicBool>,
+    gate_change: std::sync::Mutex<()>,
     misses: AtomicU32,
     /// Why the last poll missed, until one answers
     last_error: std::sync::Mutex<Option<String>>,
@@ -96,6 +98,7 @@ pub struct RunnerLink {
     fallback: bool,
     origins: Option<OriginFill>,
     stopped: AtomicBool,
+    stop: tokio_util::sync::CancellationToken,
     /// Woken when the runner's live feed says a step began or a run ended
     poll_now: tokio::sync::Notify,
 }
@@ -116,11 +119,13 @@ impl RunnerLink {
             local,
             lease,
             gate,
+            gate_change: std::sync::Mutex::new(()),
             misses: AtomicU32::new(0),
             last_error: std::sync::Mutex::new(None),
             fallback: true,
             origins: None,
             stopped: AtomicBool::new(false),
+            stop: tokio_util::sync::CancellationToken::new(),
             poll_now: tokio::sync::Notify::new(),
         }
     }
@@ -246,12 +251,14 @@ impl RunnerLink {
     /// ([`MergeQueue::mirror`]), so its notices and broken-target reports
     /// go on as when the hub lands.
     pub async fn poll(&self, finished: usize) -> Poll {
-        if self.stopped.load(Ordering::SeqCst) {
-            return Poll {
-                state: LinkState::Stopped,
-                added: Vec::new(),
-            };
+        tokio::select! {
+            biased;
+            () = self.stop.cancelled() => Poll { state: LinkState::Stopped, added: Vec::new() },
+            poll = self.poll_running(finished) => poll,
         }
+    }
+
+    async fn poll_running(&self, finished: usize) -> Poll {
         let page = match self.api.page(finished).await {
             Ok(page) => page,
             Err(error) => {
@@ -271,7 +278,12 @@ impl RunnerLink {
                 added: Vec::new(),
             };
         }
-        self.gate.store(false, Ordering::SeqCst);
+        if !self.close_gate() {
+            return Poll {
+                state: LinkState::Stopped,
+                added: Vec::new(),
+            };
+        }
         let entries = self.filled(page.entries.clone());
         let added = match self
             .local
@@ -331,32 +343,6 @@ impl RunnerLink {
             tracing::warn!("The hub may land the merge queue once the runner's lease expires");
         }
         LinkState::Fallback
-    }
-
-    /// Stop the runner for good and take the queue back: the runner stops
-    /// landing and releases the lease, the hub takes in its queue as it
-    /// ended, and the hub's gate opens, so its processor takes the lease
-    /// and lands from the next entry on. A runner that can't be reached
-    /// is stopped all the same: its lease expires, and only then may the
-    /// hub take it, so nothing lands twice. Polls end here.
-    ///
-    /// # Errors
-    /// The runner couldn't be told (the hub takes over once its lease
-    /// expires), or the hub's queue couldn't be saved.
-    pub async fn stop(&self) -> Result<(), StopError> {
-        self.stopped.store(true, Ordering::SeqCst);
-        let released = self.api.release().await;
-        let imported = match &released {
-            Ok(page) => self
-                .local
-                .mirror(self.filled(page.entries.clone()), &page.owner, None)
-                .await
-                .map(|_| ()),
-            Err(_) => Ok(()),
-        };
-        self.gate.store(true, Ordering::SeqCst);
-        released.map_err(StopError::Runner)?;
-        imported.map_err(StopError::Queue)
     }
 
     /// Why the last poll couldn't reach the runner; `None` once one did.
@@ -441,7 +427,9 @@ impl RunnerLink {
             tracing::warn!(%error, "The runner didn't take the hub's queue; retaining the lease");
             return LinkState::Fallback;
         }
-        self.gate.store(false, Ordering::SeqCst);
+        if !self.close_gate() {
+            return LinkState::Stopped;
+        }
         if let Err(error) = self.lease.release().await {
             tracing::warn!(%error, "Could not release the landing lease");
             return LinkState::Fallback;

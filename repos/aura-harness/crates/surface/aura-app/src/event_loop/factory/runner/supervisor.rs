@@ -14,9 +14,10 @@
 //! - The runner is in trouble only while work waits on it and the queue
 //!   doesn't hold on purpose ([`trouble`]): its lease ran out (only a
 //!   runner whose processor stopped lets it run out), its node hasn't
-//!   answered for [`SILENT_AFTER`], it started nothing for
-//!   [`IDLE_AFTER`] while entries waited, or its run hasn't moved for
-//!   [`RUN_AFTER`].
+//!   answered for [`SILENT_AFTER`] (unless its lease is live: a runner
+//!   that renews it works, and the hub links it again), it started
+//!   nothing for [`IDLE_AFTER`] while entries waited, or its run hasn't
+//!   moved for [`RUN_AFTER`].
 //! - Trouble recycles the runner ([`Action::Recycle`]) at most
 //!   [`RECYCLES`] times, each given [`RECYCLE_WAIT`] to get going; then
 //!   the queue is handed back to this computer ([`Action::HandBack`]),
@@ -228,7 +229,7 @@ pub(super) fn trouble(facts: &Facts, ladder: &Ladder) -> Option<String> {
     }
     let now = facts.now;
     if let Some(LeaseSeen::Expired { owner, at }) = &facts.lease {
-        if owner.starts_with("runner:") {
+        if owner.starts_with(RUNNER_OWNER) {
             return Some(format!(
                 "its lease ran out at {} UTC, so it stopped working",
                 at.format("%H:%M")
@@ -236,7 +237,10 @@ pub(super) fn trouble(facts: &Facts, ladder: &Ladder) -> Option<String> {
         }
     }
     let minutes = |since: DateTime<Utc>| (now - since).num_minutes();
-    if let Some(since) = ladder.silent_since.filter(|&at| now - at >= SILENT_AFTER) {
+    let silent = ladder
+        .silent_since
+        .filter(|&at| now - at >= SILENT_AFTER && !runner_renews(facts.lease.as_ref()));
+    if let Some(since) = silent {
         return Some(format!("it hasn't answered for {} min", minutes(since)));
     }
     let waited = facts.waiting_since.filter(|&at| now - at >= IDLE_AFTER);
@@ -254,6 +258,37 @@ pub(super) fn trouble(facts: &Facts, ladder: &Ladder) -> Option<String> {
     }
     None
 }
+
+/// Whether `lease` is a cloud runner's, live: the runner renews it, so it
+/// works, whether or not the hub can reach or link it. The hub then links
+/// it again rather than recycle it.
+fn runner_renews(lease: Option<&LeaseSeen>) -> bool {
+    matches!(lease, Some(LeaseSeen::Live { owner, .. }) if owner.starts_with(RUNNER_OWNER))
+}
+
+/// Whether a queue handed back to this computer at `handed_back_at` is
+/// still the runner's, as the lease `seen` says: a runner renewed it
+/// since (it outlives the hand-back by more than its `ttl`), so the
+/// hand-back never reached the runner, which goes on landing. The hub
+/// then follows the runner again at once: it can land nothing while the
+/// runner holds the lease, and only the runner's state is the queue's
+/// (2026-12-07: a hand-back that never told the runner left the hub blind
+/// to q1389 to q1398 while the runner landed them).
+pub(super) fn runner_kept_lease(
+    seen: &LeaseSeen,
+    handed_back_at: Option<DateTime<Utc>>,
+    ttl: Duration,
+) -> bool {
+    match seen {
+        LeaseSeen::Live { owner, until } if owner.starts_with(RUNNER_OWNER) => {
+            handed_back_at.is_none_or(|at| *until > at + ttl)
+        }
+        _ => false,
+    }
+}
+
+/// How a cloud runner names itself as the lease's owner.
+const RUNNER_OWNER: &str = "runner:";
 
 /// For a runner that answers on another build than the hub's, unless it
 /// was upgraded to that build within [`UPGRADE_EVERY`]:
