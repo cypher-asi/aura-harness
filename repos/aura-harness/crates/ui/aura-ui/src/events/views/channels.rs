@@ -54,7 +54,7 @@ pub struct ChannelSummary {
 pub struct ChannelProjectView {
     /// Project id
     pub id: String,
-    /// What it is called: its folder's name
+    /// The verified repository name, or the project name without a binding
     pub name: String,
     /// Full path of its folder
     pub folder: String,
@@ -72,7 +72,15 @@ impl ChannelProjectView {
     #[must_use]
     pub fn github_page(&self) -> Option<String> {
         let slug = self.github.as_deref()?.trim();
-        let (owner, name) = slug.split_once('/')?;
+        Self::valid_github_slug(slug).then(|| format!("https://github.com/{slug}"))
+    }
+
+    /// Whether the editor and the link accept this literal GitHub owner/name.
+    #[must_use]
+    pub fn valid_github_slug(slug: &str) -> bool {
+        let Some((owner, name)) = slug.split_once('/') else {
+            return false;
+        };
         let plain = |part: &str| {
             !part.is_empty()
                 && part != "."
@@ -81,7 +89,7 @@ impl ChannelProjectView {
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
         };
-        (plain(owner) && plain(name)).then(|| format!("https://github.com/{owner}/{name}"))
+        plain(owner) && plain(name)
     }
 }
 

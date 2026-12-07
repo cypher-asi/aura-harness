@@ -91,6 +91,8 @@ pub(crate) enum HoverTarget {
     ChannelInfoRepoLink,
     /// The arrow at the right end of that link's row, which opens it too
     ChannelInfoRepoArrow,
+    /// Edit the channel project's canonical GitHub name
+    ChannelInfoRepoEdit,
     /// A time of a channel's QUEUE tab, by its place among them
     ChannelQueueTime(usize),
     /// A link of the merge over the chat, by its place among them

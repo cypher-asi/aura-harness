@@ -53,7 +53,12 @@ impl ScratchRefs {
     ///
     /// # Errors
     /// The remote couldn't be listed.
-    pub async fn prune(&mut self, top: &Path, remote: &str) -> Result<usize, crate::QueueError> {
+    pub(crate) async fn prune_verified(
+        &mut self,
+        top: &Path,
+        remote: &str,
+        id: Option<u64>,
+    ) -> Result<usize, crate::QueueError> {
         let pattern = format!("{PRESHIP_REFS}*");
         let listed = git::ok(top, &["ls-remote", remote, &pattern], GIT_TIMEOUT).await?;
         let listed: Vec<(String, String)> = listed
@@ -66,6 +71,10 @@ impl ScratchRefs {
         let mut gone = 0;
         for (name, sha) in self.note(&listed, Instant::now(), SCRATCH_TTL) {
             let lease = format!("--force-with-lease={name}:{sha}");
+            let _destination = match id {
+                Some(id) => Some(crate::forge::destination::verify_push(top, remote, id).await?),
+                None => None,
+            };
             let deleted = git::run(
                 top,
                 &["push", remote, &lease, "--delete", &name],
