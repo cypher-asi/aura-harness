@@ -101,12 +101,11 @@ async fn send_repo_setups(state: &LoopState<'_>) {
 /// Tell the user what the repo set-up did in `folder`, and what went
 /// wrong without stopping it.
 async fn tell_repo_outcome(state: &LoopState<'_>, folder: &Path, outcome: &RepoOutcome) {
-    let notice = match (outcome.warning(), outcome.summary(folder)) {
-        (Some(warning), _) => Err(warning.to_string()),
-        (None, Some(summary)) => Ok(summary),
+    let command = match (outcome.warning(), outcome.summary(folder)) {
+        (Some(warning), _) => UiCommand::ShowWarning(warning.to_string()),
+        (None, Some(summary)) => UiCommand::ShowSuccess(summary),
         (None, None) => return,
     };
-    let command = UiCommand::Channel(ChannelCommand::RepoNotice(notice));
     let _ = state.commands.send(command).await;
 }
 

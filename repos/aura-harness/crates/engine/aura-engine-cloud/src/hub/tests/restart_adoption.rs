@@ -67,10 +67,6 @@ fn insert_machine_in(hub: &CloudHub, fake: &FakeProvider, agent: AgentId, region
 }
 
 /// A hub restarted with `agent` placed on [`MACHINE`].
-async fn restart_placed(hub: &Arc<CloudHub>, agent: AgentId) {
-    restart_placed_in(hub, agent, None).await;
-}
-
 /// [`restart_placed`], with the region its placement keeps.
 async fn restart_placed_in(hub: &Arc<CloudHub>, agent: AgentId, region: Option<&str>) {
     let placed = PlacedAgent {
@@ -78,8 +74,30 @@ async fn restart_placed_in(hub: &Arc<CloudHub>, agent: AgentId, region: Option<&
         ..placed()
     };
     hub.placements.lock().agents.insert(agent.to_hex(), placed);
+    hub.start(&HashSet::from([agent.to_hex()])).await;
+}
+
+async fn restart_placed(
+    hub: &Arc<CloudHub>,
+    fake: &FakeProvider,
+    agent: AgentId,
+) -> tokio::task::JoinHandle<()> {
+    hub.placements
+        .lock()
+        .agents
+        .insert(agent.to_hex(), placed());
+
     let keep = HashSet::from([agent.to_hex()]);
-    hub.start(&keep).await;
+    let hub = Arc::clone(hub);
+    let startup = tokio::spawn(async move { hub.start(&keep).await });
+    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        while fake.calls_matching(&format!("Get({MACHINE}")).is_empty() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("startup looked up the persisted machine");
+    startup
 }
 
 #[tokio::test]
@@ -89,7 +107,8 @@ async fn a_lookup_that_times_out_at_start_keeps_the_agent_on_its_machine() {
     insert_machine(&hub, &fake, agent);
     fake.refuse("GetVm");
 
-    restart_placed(&hub, agent).await;
+    let startup = restart_placed(&hub, &fake, agent).await;
+    assert!(!startup.is_finished(), "startup waits for cloud recovery");
 
     assert!(
         hub.is_placed(agent),
@@ -99,6 +118,7 @@ async fn a_lookup_that_times_out_at_start_keeps_the_agent_on_its_machine() {
     assert!(fake.machine(MACHINE).is_some(), "the machine was destroyed");
     assert!(fake.calls_matching("Destroy").is_empty());
     hub.shutdown();
+    startup.await.unwrap();
 }
 
 #[tokio::test]
@@ -107,7 +127,7 @@ async fn work_while_boxd_still_times_out_fails_without_moving_the_agent() {
     let agent = AgentId::generate();
     insert_machine(&hub, &fake, agent);
     fake.refuse("GetVm");
-    restart_placed(&hub, agent).await;
+    let startup = restart_placed(&hub, &fake, agent).await;
 
     let woken = hub.wake(agent, &BootReporter::none()).await;
     let recalled = hub.recall(agent, "test", &BootReporter::none()).await;
@@ -118,6 +138,7 @@ async fn work_while_boxd_still_times_out_fails_without_moving_the_agent() {
     assert!(fake.machine(MACHINE).is_some());
     assert!(fake.calls_matching("Create").is_empty());
     hub.shutdown();
+    startup.await.unwrap();
 }
 
 #[tokio::test]
@@ -127,7 +148,7 @@ async fn the_next_wake_after_boxd_answers_takes_back_the_same_machine() {
     let agent = AgentId::generate();
     insert_machine(&hub, &fake, agent);
     fake.refuse("GetVm");
-    restart_placed(&hub, agent).await;
+    let startup = restart_placed(&hub, &fake, agent).await;
 
     fake.allow("GetVm");
     hub.wake(agent, &BootReporter::none())
@@ -144,6 +165,7 @@ async fn the_next_wake_after_boxd_answers_takes_back_the_same_machine() {
     );
     assert_eq!(fake.machine_names(), [MACHINE]);
     hub.shutdown();
+    startup.await.unwrap();
 }
 
 #[tokio::test]
@@ -151,7 +173,7 @@ async fn a_machine_boxd_reports_gone_at_start_brings_the_agent_back_here() {
     let (hub, fake, _dir) = hub();
     let agent = AgentId::generate();
 
-    restart_placed(&hub, agent).await;
+    restart_placed(&hub, &fake, agent).await.await.unwrap();
 
     assert!(
         !hub.is_placed(agent),

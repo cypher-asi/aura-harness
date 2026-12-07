@@ -145,6 +145,20 @@ impl AgentInfo {
     }
 }
 
+/// A `task` child whose final report reached its parent and that was then
+/// let go, nothing more having come for it since
+/// ([`AgentHost::answered`](super::AgentHost::answered)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnsweredChild {
+    pub agent_id: AgentId,
+    /// The agent its report reached.
+    pub parent: AgentId,
+    /// The root of its tree.
+    pub root: AgentId,
+    /// When it was let go, Unix milliseconds.
+    pub answered_ms: u64,
+}
+
 /// Lifecycle actions accepted by [`AgentHost::lifecycle`](super::AgentHost::lifecycle).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LifecycleAction {

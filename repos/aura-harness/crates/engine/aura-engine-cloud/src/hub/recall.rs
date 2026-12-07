@@ -239,7 +239,9 @@ impl CloudHub {
     pub(super) fn forget_placement(&self, hex: &str, project: &str) {
         self.placements.lock().agents.remove(hex);
         self.save_placements();
-        self.forget_saved_patch(hex);
+        if !self.placements.lock().offline.contains_key(hex) {
+            self.forget_saved_patch(hex);
+        }
         if let Ok(agent) = AgentId::from_hex(hex) {
             self.sync.lock().remove(&agent);
         }

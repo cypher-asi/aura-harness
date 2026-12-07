@@ -275,3 +275,45 @@ async fn a_mispathed_members_session_moves_its_worktree_back() {
     );
     assert_eq!(git(&folder, &["status", "--porcelain"]), "?? wip.md");
 }
+
+#[tokio::test]
+async fn local_fallback_gives_cloud_members_isolated_persistent_worktrees() {
+    if !has_git() {
+        return;
+    }
+    let fixture = fixture("unused");
+    let root = tempfile::tempdir().unwrap();
+    let (repo, _, shipped) = shared_checkout_mid_task(root.path());
+    let (project_id, project_folder) = open_project(&fixture.hub, &repo);
+    let channel = create_channel(&fixture.hub, new_channel_in("fallback", &project_id))
+        .await
+        .unwrap();
+    let member = add_agent_placed(
+        &fixture.hub,
+        channel.coordinator,
+        "reviewer",
+        Some(ChannelPlacement::Cloud),
+    )
+    .unwrap()
+    .agent_id();
+    assert!(lock(&fixture.hub.cloud_members).contains(&member));
+    super::super::local::prepare(&fixture.hub, member).unwrap();
+    super::super::local::default_here(&fixture.hub, member).unwrap();
+    let folder = lock(&fixture.hub.registry).project_folder(member).unwrap();
+    assert_ne!(folder, project_folder);
+    assert_eq!(git(&folder, &["rev-parse", "HEAD"]), shipped);
+    assert!(!folder.join("theirs.md").exists());
+    assert!(!lock(&fixture.hub.cloud_members).contains(&member));
+    let store = fixture.hub.channels.as_ref().unwrap();
+    let row = store
+        .members(&channel.id)
+        .unwrap()
+        .into_iter()
+        .find(|m| m.agent_id == member)
+        .unwrap();
+    assert_eq!(row.placement, Some(ChannelPlacement::Local));
+    assert_eq!(
+        super::support::stored_placement(&fixture, member).1,
+        Some(folder)
+    );
+}

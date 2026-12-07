@@ -23,9 +23,7 @@ pub(super) async fn handle(
         UiEvent::LinkCode(code) => auth::handle_link_code(state, &code).await,
         UiEvent::Unlink(provider) => auth::handle_unlink(state, &provider).await,
         UiEvent::UnlockKeyring => super::keyring::unlock(state).await,
-        UiEvent::Billing(scope, request) => {
-            crate::event_loop::billing::handle(state, scope, request).await;
-        }
+        UiEvent::Billing(request) => crate::event_loop::billing::handle(state, request),
         // `domain_of` routes no other event here.
         _ => {}
     }

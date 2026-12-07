@@ -2,9 +2,9 @@
 //! the hub's own queue, the lease read from GitHub, and whether the
 //! runner's node answered.
 
-use super::supervisor::{Facts, Reach};
+use super::supervisor::{self, Facts, Ladder, Reach};
 use super::RunnerHook;
-use aura_exec_merge_queue::lease::{LeaseSeen, RemoteLease};
+use aura_exec_merge_queue::lease::{LeaseSeen, LeaseTimes, RemoteLease};
 use aura_exec_merge_queue::runner::LinkState;
 use aura_exec_merge_queue::MergeQueue;
 use std::time::{Duration, Instant};
@@ -65,5 +65,34 @@ impl RunnerHook {
             facts.lease = lease.read(&self.lease).await;
         }
         facts
+    }
+}
+
+impl RunnerHook {
+    /// Whether the GitHub lease says the runner kept landing after the
+    /// queue was handed back here ([`supervisor::runner_kept_lease`]); not
+    /// when the lease can't be read.
+    pub(super) async fn runner_kept_lease(&self, ladder: &Ladder) -> bool {
+        match self.lease.seen().await {
+            Ok(seen) => supervisor::runner_kept_lease(
+                &seen,
+                ladder.handed_back_at,
+                LeaseTimes::default().ttl,
+            ),
+            Err(error) => {
+                tracing::debug!(%error, "Could not read the merge queue's landing lease");
+                false
+            }
+        }
+    }
+}
+
+/// Finish each run the hub only mirrored that the target holds, while
+/// no runner is linked to report it ([`MergeQueue::settle_landed_runs`]):
+/// a hub that can't read its runner must not show a landed run testing
+/// for good, nor count it as work waiting here.
+pub(super) async fn settle_mirrored(queue: &MergeQueue) {
+    if let Err(error) = queue.settle_landed_runs().await {
+        tracing::warn!(%error, "Could not settle the runner's landed runs; tried again next poll");
     }
 }

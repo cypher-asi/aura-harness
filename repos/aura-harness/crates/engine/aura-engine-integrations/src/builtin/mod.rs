@@ -48,7 +48,6 @@ pub fn builtin(options: BuiltinOptions) -> Vec<Arc<dyn Integration>> {
         Arc::new(render_network(options.dir, options.render_transfers)),
         Arc::new(hosting::Hosting::render()),
         Arc::new(hosting::Hosting::vercel()),
-        Arc::new(hosting::Hosting::heroku()),
     ]
 }
 

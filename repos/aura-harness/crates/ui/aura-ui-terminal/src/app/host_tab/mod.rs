@@ -179,6 +179,7 @@ impl App {
     /// `/host`.
     pub(super) fn handle_cloud_command(&mut self, cmd: &str, arg: &str) {
         match (cmd, arg) {
+            ("local", "all") => self.request_host_action(HostAction::LocalAll),
             ("local", "force") => self.request_host_action(HostAction::MoveAnyway),
             ("local", _) => self.request_placement(PlacementView::Local),
             ("host" | "links", _) => self.show_side_tab(SidePanelTab::Host),

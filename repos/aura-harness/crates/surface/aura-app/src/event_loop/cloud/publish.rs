@@ -23,7 +23,7 @@ pub(in crate::event_loop) async fn start(state: &mut LoopState<'_>) {
         .await
         .unwrap_or(false);
     if configured {
-        if let Err(err) = ensure_hub(state, &BootReporter::none()).await {
+        if let Err(err) = super::connection::begin_connection(state).await {
             warn!(error = %err, "cloud agents unavailable");
         }
     }
@@ -174,6 +174,9 @@ impl Publisher {
             }
         }
         changed |= self.take_update_notices(cloud).await;
+        // Only a node's word that a spawn is done archives it, never its
+        // leaving the working set above.
+        spawns::take_done(&self.hub, cloud);
         if changed {
             self.hub.refresh_agent_list().await;
         }

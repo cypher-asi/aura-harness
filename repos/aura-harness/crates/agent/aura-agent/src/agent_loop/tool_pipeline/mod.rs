@@ -38,7 +38,6 @@ use super::event_sink::emit as emit_event;
 use super::{AgentLoop, LoopState};
 
 mod effects;
-pub(super) mod failed_assignments;
 mod heartbeat;
 mod results;
 mod stop_dispatch;
@@ -223,10 +222,8 @@ pub(crate) async fn process_tool_results(
     // on `LoopState` because the circling-read gate consults them
     // directly.
     let any_write_success = track_tool_effects(&tool_calls, &all_results, state);
-    let repeated_tool_failure =
-        guard_failed_edits(&tool_calls, &all_results, state, &mut side_messages).or_else(|| {
-            failed_assignments::guard(&tool_calls, &all_results, state, &mut side_messages)
-        });
+    let repeated_edit_failure =
+        guard_failed_edits(&tool_calls, &all_results, state, &mut side_messages);
     state.decisions.extend(super::decisions::from_tool_results(
         &tool_calls,
         &all_results,
@@ -259,7 +256,7 @@ pub(crate) async fn process_tool_results(
     mark_task_done(state, &tool_calls, &all_results);
     warn_compaction_structural(&all_results);
 
-    let should_stop = repeated_tool_failure.is_some() || all_results.iter().any(|r| r.stop_loop);
+    let should_stop = repeated_edit_failure.is_some() || all_results.iter().any(|r| r.stop_loop);
 
     // Drain `all_results` into the trailing user message; carry side
     // messages (chunk-guard warnings + auto-build output) as
@@ -268,8 +265,8 @@ pub(crate) async fn process_tool_results(
     let pushed_results = std::mem::take(&mut all_results);
     push_tool_result_message(&mut state.messages, pushed_results, side_messages);
 
-    if let Some(message) = repeated_tool_failure {
-        report_repeated_tool_failure(state, ctx.event_tx, message);
+    if let Some(message) = repeated_edit_failure {
+        report_repeated_edit_failure(state, ctx.event_tx, message);
     }
 
     ProcessedToolResults { should_stop }
@@ -363,7 +360,7 @@ fn warn_compaction_structural(all_results: &[ToolCallResult]) {
     }
 }
 
-fn report_repeated_tool_failure(
+fn report_repeated_edit_failure(
     state: &mut LoopState,
     event_tx: Option<&Sender<AgentLoopEvent>>,
     message: String,
@@ -375,9 +372,7 @@ fn report_repeated_tool_failure(
         AgentLoopEvent::Error {
             code: "tool_no_progress".to_string(),
             message,
-            // This turn is stopped, not waiting for an automatic retry. The
-            // UI also uses this flag to avoid reporting the same error twice.
-            recoverable: false,
+            recoverable: true,
         },
     );
 }

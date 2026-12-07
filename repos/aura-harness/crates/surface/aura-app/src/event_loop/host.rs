@@ -37,7 +37,8 @@ pub fn agent_tool_definitions() -> Vec<ToolDefinition> {
         .collect()
 }
 
-/// The [`agent_tool_definitions`] agents talk to each other with. Every
+/// The [`agent_tool_definitions`] agents talk to each other with, and the
+/// model picker's tools, which act on the caller's own chat. Every
 /// top-level agent has them, background agents or not: they reach its
 /// peers through their inboxes (see `inbox`), and the agents it spawned.
 #[must_use]
@@ -45,6 +46,7 @@ pub fn inbox_tool_definitions() -> Vec<ToolDefinition> {
     agent_tool_definitions()
         .into_iter()
         .filter(|definition| is_inbox_tool(&definition.name))
+        .chain(super::model_tools::definitions())
         .collect()
 }
 
@@ -63,7 +65,7 @@ pub(crate) fn is_inbox_tool(name: &str) -> bool {
     matches!(
         name,
         SEND_TO_AGENT_TOOL_NAME | LIST_AGENTS_TOOL_NAME | GET_AGENT_STATE_TOOL_NAME
-    )
+    ) || super::model_tools::is_model_tool(name)
 }
 
 /// Gives spawned agents the tools the terminal's agents have.

@@ -8,7 +8,9 @@ use aura_agent::checkpoint::{Checkpoints, SessionCheckpoint};
 use tokio::sync::mpsc;
 
 pub(in crate::event_loop) mod model;
+mod queue;
 mod terminal;
+pub(in crate::event_loop) use queue::start_queued;
 #[cfg(test)]
 mod terminal_tests;
 
@@ -30,6 +32,7 @@ pub(in crate::event_loop) async fn submit(
     if !super::offline::connect_for(state, agent).await {
         return None;
     }
+    let work = queue::after_connection(state, agent, work).await?;
     if let Some(root) = state.cloud.machine_root(agent) {
         let note = spawned_on_machine(state, agent, root);
         // A command ends in the terminal it was typed in.
@@ -138,30 +141,6 @@ pub(in crate::event_loop) async fn refused(state: &LoopState<'_>, agent: AgentId
         .send(UiCommand::ShowError(why))
         .await;
     crate::event_loop::agents::send_agent_list(state).await;
-}
-
-/// Start the work queued for `agent` where it runs now, through
-/// [`submit`]: on its machine an item at a time while it has no turn
-/// running, as one that starts none (a command, a refusal) leaves the
-/// next free to; else the first item on this computer. The messages
-/// behind the first go in with it
-/// ([`crate::event_loop::gather::take_next`]). Nothing starts while it
-/// moves.
-pub(in crate::event_loop) async fn start_queued(state: &mut LoopState<'_>, agent: AgentId) {
-    // A held agent's queue waits for the recovery to let it go.
-    if state.hub.recovery.is_held(agent) {
-        return;
-    }
-    while !state.cloud.is_running(agent) && !state.cloud.is_moving(agent) {
-        let Some(work) = crate::event_loop::gather::take_next(state, agent) else {
-            return;
-        };
-        crate::event_loop::hud::send_queued(state, agent).await;
-        if let Some(work) = submit(state, agent, work).await {
-            crate::event_loop::start_work::start_work(state, agent, work).await;
-            return;
-        }
-    }
 }
 
 /// Run `work` on cloud agent `agent`, which has no turn running.
@@ -422,7 +401,7 @@ pub(super) async fn copied_session(
         .ok()
         .flatten()?;
     ui.send(UiCommand::SetSessionTotals(
-        crate::event_loop::hud::copied_session_totals(&copied.usage, copied.started_ms),
+        crate::event_loop::hud::session_totals(&copied.usage, copied.started_ms),
     ))
     .await;
     Some(copied)

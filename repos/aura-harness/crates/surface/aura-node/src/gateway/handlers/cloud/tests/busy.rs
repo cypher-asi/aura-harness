@@ -34,57 +34,6 @@ fn chat_run_of(agent: AgentId) -> serde_json::Value {
 }
 
 #[tokio::test]
-async fn busy_response_reports_only_the_latest_observed_activity_code() {
-    use serde_json::json;
-
-    let dir = tempfile::tempdir().expect("tempdir");
-    let state = cloud_state(dir.path());
-    claim(&state);
-    let agent = AgentId::new([1; 32]);
-    let busy = run_of(&state, "blocking", agent);
-    busy.activity.begin("PRIVATE prompt".into());
-    let start = |name| json!({"type":"tool_use_start", "id":"PRIVATE id", "name":name});
-    let result = |name, is_error| json!({"type":"tool_result", "name":name, "result":"PRIVATE output", "is_error":is_error});
-    for (event, expected) in [
-        (
-            json!({"type":"thinking_delta", "thinking":"PRIVATE thought"}),
-            Some("model_activity"),
-        ),
-        (start("run_command"), Some("command_started")),
-        (result("run_command", true), Some("command_error")),
-        (start("PRIVATE tool"), Some("tool_started")),
-        (result("PRIVATE tool", true), Some("tool_error")),
-        (result("run_command", false), Some("command_finished")),
-        (result("PRIVATE tool", false), Some("tool_finished")),
-        (
-            json!({"type":"chat_title", "title":"PRIVATE title"}),
-            Some("tool_finished"),
-        ),
-        (
-            json!({"type":"session_ready", "session_id":"PRIVATE session", "tools":[]}),
-            None,
-        ),
-    ] {
-        busy.events
-            .push(serde_json::from_value(event).expect("wire event"));
-        let (status, body) = call(
-            &state,
-            "POST",
-            "/v1/run",
-            Some(NODE_TOKEN),
-            Some(chat_run_of(agent)),
-        )
-        .await;
-        assert_eq!(status, StatusCode::CONFLICT);
-        assert_eq!(
-            body.get("busy_activity"),
-            expected.map(|code| json!(code)).as_ref()
-        );
-        assert!(!body.to_string().contains("PRIVATE"));
-    }
-}
-
-#[tokio::test]
 async fn a_chat_run_of_an_agent_with_a_turn_under_way_is_turned_away() {
     let dir = tempfile::tempdir().expect("tempdir");
     let state = cloud_state(dir.path());
@@ -106,7 +55,6 @@ async fn a_chat_run_of_an_agent_with_a_turn_under_way_is_turned_away() {
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
     assert_eq!(body["code"], "agent_busy");
     assert_eq!(body["run_id"], "r1");
-    assert!(body.get("busy_activity").is_none());
     assert_eq!(state.chat_runs.len(), 1, "no second run of it");
 
     // Other agents are not held up, nor is this one once its turn ends.

@@ -65,9 +65,10 @@ Status:
   that code (state, size, the build its node runs and whether that is
   this app's, cost per hour and today's estimated spend; §3, "Reading a
   runner from outside"), and **Stop** on the instance (or
-  `/cloud stop-runner` for every repo): `RunnerLink::stop` has the runner release the
-  lease and hands its queue to the hub, whose gate opens, and the
-  machine hibernates (`queue_runner::status::stop`). The QUEUE tab says
+  `/cloud stop-runner` for every repo): local eligibility opens immediately and
+  the choice survives restart. Release, queue import and hibernation are attempted
+  with a timeout in the background. The hub still waits for the remote lease;
+  see [cloud outages](cloud-outages.md). The QUEUE tab says
   under the repo where merges land, or why they wait.
 
 ## 1. Where the time goes today
@@ -380,7 +381,9 @@ With the runner on, the hub:
    ran out; the node hasn't answered for 3 minutes; entries waited 5
    minutes with nothing running; a run hasn't moved for 3 h 15 min (past
    the runner's own 3-hour limit). A held queue, or one with nothing to
-   do, is never in trouble. In trouble, the app **recycles** the runner's
+   do, is never in trouble, and a node the hub can't reach is not while
+   the runner's lease is live: a runner that renews it lands, and the hub
+   links it again instead. In trouble, the app **recycles** the runner's
    machine (`CloudHub::recycle_queue_runner`): it hibernates it, waits
    until boxd says it sleeps, and starts it again as a woken runner,
    which installs the hub's cloud build before the node starts. So
@@ -389,7 +392,15 @@ With the runner on, the hub:
    two, the queue is **handed back** to this computer (the gate opens and
    the hub takes the lease once it expired) and the runner is tried again
    an hour later, once this computer has nothing waiting. Any start or end
-   of a run starts the ladder over. The ladder (recycles, when, any hand-back
+   of a run starts the ladder over. A recycle whose machine never went to
+   sleep keeps the old link, so the hub goes on reading a runner that
+   goes on landing. While no runner is linked, and while the queue is
+   handed back, the hub still settles the mirrored runs the target holds.
+   A hand-back the runner never heard of (its lease renewed after it) is
+   undone at once: the hub follows the runner again rather than wait the
+   hour behind entries it can't land (2026-12-07: the hub showed q1389
+   testing and numbered pushes itself while the runner landed q1389 to
+   q1398). The ladder (recycles, when, any hand-back
    and why) is saved next to the queue (`merge-queue.runner.json`), with
    wall-clock times, so quitting or restarting the app doesn't reset it.
    A runner on another build than the hub's is recycled onto it once per
@@ -737,7 +748,7 @@ switch-over, the new owner starts from the union of both (§6).
 | Runner unreachable, lease still live | The hub keeps journalling pushes and retrying. It doesn't land, because the runner may still be landing behind a network partition. |
 | Runner unreachable, lease expired (≥ 12 min) | The app's hub keeps waiting and starts the runner again every 2 minutes; merges land on the runner only. With a fallback, the hub would take the lease (epoch + 1), recover its local copy (running entries go back in their place) and land locally. |
 | Runner back while the hub holds the lease (with a fallback) | The runner sees a lease that isn't its own and only serves reads. The hub finishes its running entry and hands back as on turn-on. Entries the runner finished since the hub's last mirror are reconciled by `updated_at`: the newer record wins. |
-| Runner stopped (its instance's Stop in AGENTS, `/cloud stop-runner`) | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. The runner starts again with the app unless `AURA_QUEUE_RUNNER=0`. |
+| Runner stopped (its instance's Stop in AGENTS, `/cloud stop-runner`) | `release` on the runner, `handoff` in reverse: the hub imports the runner's queue and takes the lease. A user stop persists across app restart. Local eligibility opens before remote cleanup; a live remote lease still fences landing. See [cloud outages](cloud-outages.md). |
 | Runner landed but never reported it | The runner pushed the merge (and renewed the lease in the same push), then stopped before saving the entry as merged, and still answers polls with it under test. The hub sees the entry's head on the target, and on the next poll, with the runner still reporting it running, records it merged with the landing merge commit (§4 item 2). With no run left and its lease run out, the app's supervisor recycles the runner (§4 item 5). |
 | The app recycles a runner | A start of the same spec only answers with the runner the node already runs, stuck or not, and a stuck node may not answer a restart (`POST /v1/queue/restart` is still served, but nothing relies on it). So a recycle works on the machine: hibernate, wait until asleep, wake with the hub's build installed, claim, start. The new runner takes its own lease back (same owner, kept on disk) and recovers its run, which finds a landed head on the target and is recorded merged without landing twice. Two recycles that land nothing hand the queue back to the hub, which takes the lease once it expired. |
 

@@ -144,7 +144,6 @@ impl PairJudging<'_> {
         match tokio::time::timeout(JUDGE_TIMEOUT, self.session.kernel.reason(request)).await {
             Ok(Ok(result)) => {
                 let call = ModelCall {
-                    cost: Default::default(),
                     model: result.response.trace.model.clone(),
                     route: Some(plan.judge.clone()),
                     purpose: Some(ModelCallPurpose::Judge),

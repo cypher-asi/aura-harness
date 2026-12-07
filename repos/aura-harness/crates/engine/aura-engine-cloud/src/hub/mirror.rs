@@ -69,7 +69,7 @@ impl CloudHub {
     ) -> CloudResult<usize> {
         // One mirror per agent at a time: two racing copies of the same
         // page would have the loser refused by the store.
-        let gate = Arc::clone(self.mirrors.lock().entry(agent).or_default());
+        let gate = Arc::clone(self.replicas.gates.lock().entry(agent).or_default());
         let _one = gate.lock().await;
         let sink = StoreSink {
             store: Arc::clone(&self.store),
@@ -81,7 +81,7 @@ impl CloudHub {
                 Ok(head) => head,
                 Err(err) => break Err(err),
             };
-            let page = match node.record(agent, head + 1).await {
+            let page = match self.while_cloud(agent, node.record(agent, head + 1)).await {
                 Ok(page) => page,
                 Err(err) => break Err(err),
             };

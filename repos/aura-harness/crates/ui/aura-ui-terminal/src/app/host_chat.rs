@@ -188,11 +188,6 @@ impl App {
             ChatAction::CopyCode { block, element } => self.copy_chat_code(block, element),
             ChatAction::CopyRow { block, index } => self.copy_chat_row(block, index),
             ChatAction::ToggleGroup { block } => self.toggle_chat_block(block),
-            ChatAction::ToggleStep { block, step } => {
-                self.hosted_block(block)
-                    .is_some_and(|b| b.steps.iter().any(|s| s.step == step))
-                    && self.toggle_chat_message(step)
-            }
             ChatAction::OpenAttachment { block, index } => self.open_attachment(block, index),
             ChatAction::OpenPlan { block } => self.open_plan_card(block),
             ChatAction::TogglePlan { block } => self.toggle_plan_card(block),
@@ -288,10 +283,6 @@ impl App {
             self.chat.group_open.insert(id, !open);
             return true;
         }
-        self.toggle_chat_message(id)
-    }
-
-    fn toggle_chat_message(&mut self, id: u64) -> bool {
         let Some(message) = self.messages.iter_mut().find(|m| m.version().0 == id) else {
             return false;
         };

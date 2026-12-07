@@ -465,3 +465,15 @@ fn a_run_the_runner_lost_has_no_place() {
     assert_eq!(lost.status, MergeStatus::Queued);
     assert_eq!(lost.place, None);
 }
+
+#[test]
+fn a_late_runner_handback_cannot_overwrite_a_run_already_started_locally() {
+    let now = Utc::now();
+    let (mut hub, runner) = hub_and_runner(now);
+    let running = hub.claim_next(now).unwrap();
+    hub.mirror(runner.entries.clone(), OWNER, now + Duration::seconds(1));
+    let ours = by_branch(&hub, "a")[0];
+    assert_eq!(ours.id, running.id);
+    assert_eq!(ours.status, MergeStatus::Running);
+    assert!(ours.tested_by.is_none());
+}
