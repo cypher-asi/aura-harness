@@ -1,6 +1,6 @@
 //! Channels and the mail agents send each other.
 
-use crate::app::App;
+use crate::app::{App, NotificationType};
 use crate::events::{ChannelCommand, UiCommand};
 
 impl App {
