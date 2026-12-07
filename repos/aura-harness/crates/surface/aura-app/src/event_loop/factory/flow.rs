@@ -33,6 +33,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicU64;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+mod finished;
 mod review;
 pub(crate) use review::{Review, ReviewMark, ReviewedPlan};
 
@@ -163,7 +164,8 @@ pub(crate) struct Flows {
     /// Agents whose latest turn finished a task handed out to them
     /// ([`finishes`]), until the loop takes it ([`Flows::take_finished`])
     /// as the turn settles
-    finished: Mutex<HashSet<AgentId>>,
+    finished: Mutex<HashMap<AgentId, finished::Completion>>,
+    next_check: AtomicU64,
     /// The plan each cloud member builds, with its steps' progress, for
     /// its plan row ([`super::plan_row`])
     pub(crate) progress: super::plan_row::PlanProgress,
@@ -308,7 +310,7 @@ impl Flows {
     pub(crate) fn assign(&self, agent: AgentId) {
         self.stages().insert(agent, Stage::Assigned);
         locked(&self.handed_out).remove(&agent);
-        locked(&self.finished).remove(&agent);
+        self.take_finished(agent);
     }
 
     /// `agent` got a new task handed out to it, by its coordinator or as
@@ -317,12 +319,6 @@ impl Flows {
     pub(crate) fn hand_out(&self, agent: AgentId) {
         self.assign(agent);
         locked(&self.handed_out).insert(agent);
-    }
-
-    /// Whether `agent`'s latest turn finished its task, which only the
-    /// first call after it hears.
-    pub(crate) fn take_finished(&self, agent: AgentId) -> bool {
-        locked(&self.finished).remove(&agent)
     }
 
     /// `agent`'s work starts: a task waiting for it plans now. Returns
@@ -399,7 +395,7 @@ impl Flows {
             let (stage, next) = review::advance_reviewed(before, end, review.as_ref());
             let done = finishes(before, &end) && stage.is_none();
             if done && locked(&self.handed_out).contains(&agent) {
-                locked(&self.finished).insert(agent);
+                locked(&self.finished).insert(agent, finished::Completion::Fresh);
             }
             if let Some(stage) = stage {
                 stages.insert(agent, stage);
