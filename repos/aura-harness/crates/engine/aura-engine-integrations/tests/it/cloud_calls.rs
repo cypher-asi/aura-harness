@@ -188,6 +188,12 @@ fn built_ins_that_run_tools_on_the_hub_for_cloud_agents() {
         .collect();
     assert_eq!(
         on_hub,
-        ["runpod", "render-network", "render-hosting", "vercel"]
+        [
+            "runpod",
+            "render-network",
+            "render-hosting",
+            "vercel",
+            "heroku"
+        ]
     );
 }

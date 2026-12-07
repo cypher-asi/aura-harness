@@ -54,6 +54,7 @@ fn the_built_ins_are_listed_through_the_registry() {
             ("render-network", "Render Network"),
             ("render-hosting", "Render Hosting"),
             ("vercel", "Vercel"),
+            ("heroku", "Heroku"),
         ]
     );
     let github = registry.get("github").unwrap().manifest();
@@ -72,7 +73,7 @@ fn hosting_tools_mark_only_deploy_as_a_write() {
     use aura_engine_integrations::ToolEffect::{Read, Write};
 
     let registry = registry(builtin(BuiltinOptions::default()));
-    for id in ["render-hosting", "vercel"] {
+    for id in ["render-hosting", "vercel", "heroku"] {
         let manifest = registry.get(id).unwrap().manifest();
         for (name, effect) in [
             ("list_targets", Read),
@@ -90,7 +91,7 @@ async fn hosting_deploy_denies_ungranted_callers_before_provider_dispatch() {
     use serde_json::json;
 
     let registry = registry(builtin(BuiltinOptions::default()));
-    for id in ["render-hosting", "vercel"] {
+    for id in ["render-hosting", "vercel", "heroku"] {
         registry
             .set_access(
                 id,
