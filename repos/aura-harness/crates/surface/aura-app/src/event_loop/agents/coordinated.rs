@@ -14,6 +14,7 @@ use crate::event_loop::coordinator_view::members::{MemberAction, MemberAsk, RETR
 use crate::event_loop::handlers::{system_message, zos_signed_in};
 use crate::event_loop::{cloud, inbox, recover};
 use aura_model::PlanLimitFallback;
+use aura_ui::host::PlacementView;
 
 /// Do what `ask` asks to each of its members in turn, then answer.
 pub(crate) async fn handle_member_ask(state: &mut LoopState<'_>, ask: MemberAsk) {
@@ -56,6 +57,8 @@ async fn act(
     member: AgentId,
 ) -> Result<String, String> {
     match action {
+        MemberAction::MoveLocal => request_move(state, by, member, PlacementView::Local).await,
+        MemberAction::MoveCloud => request_move(state, by, member, PlacementView::Cloud).await,
         MemberAction::Archive => archive(state, by, member).await,
         MemberAction::Unarchive => unarchive(state, member).await,
         MemberAction::Stop => stop(state, by, member).await,
@@ -71,6 +74,54 @@ async fn act(
             super::finished::archive_verified(state, member, ticket).await
         }
     }
+}
+
+/// Recheck the resolved member when the loop takes the ask: it may have
+/// left the channel or been archived while the ask waited.
+async fn request_move(
+    state: &mut LoopState<'_>,
+    by: AgentId,
+    member: AgentId,
+    destination: PlacementView,
+) -> Result<String, String> {
+    let hex = member.to_hex();
+    crate::event_loop::coordinator_view::members::check_move_member(&state.hub, by, member).await?;
+    if state.hub.is_working(member) || state.cloud.is_running(member) {
+        return Err("it is working; stop it or wait before moving it".into());
+    }
+    if state.cloud.is_moving(member) || cloud::start_under_way(state, member) {
+        return Err("it is starting or moving; wait for that to finish".into());
+    }
+    if state.cloud.machine_root(member).is_some() {
+        return Err("it runs on another agent's cloud machine and cannot move independently".into());
+    }
+    if let Some(why) = cloud::archive_refusal(state, &[member]) {
+        return Err(why);
+    }
+    match destination {
+        PlacementView::Local if state.cloud.runs_here(member).await => {
+            cloud::remember_destination(&state.hub, member, destination)?;
+            return Ok("already local".into());
+        }
+        PlacementView::Cloud if state.cloud.is_cloud(member) => {
+            cloud::remember_destination(&state.hub, member, destination)?;
+            return Ok("already in the cloud".into());
+        }
+        PlacementView::Cloud if lock(&state.hub.registry).project_folder(member).is_none() => {
+            return Err("it has no project folder to run in the cloud".into());
+        }
+        _ => {}
+    }
+    cloud::handle_set_placement(state, &hex, destination).await;
+    if state.cloud.hub().is_none() {
+        return Err("could not connect to the cloud; see the member's chat".into());
+    }
+    if let Some(why) = cloud::archive_refusal(state, &[member]) {
+        return Err(why);
+    }
+    // The UI path reports failures in chat. Even an immediately refused
+    // move can retain its moving mark until the loop drains Ended::Move.
+    Ok("move requested, not confirmed; check the member's chat for the outcome".into())
 }
 
 /// What the coordinator hears of a member stopped while it started.
@@ -199,6 +250,8 @@ async fn unarchive(state: &mut LoopState<'_>, member: AgentId) -> Result<String,
 async fn stop(state: &mut LoopState<'_>, by: AgentId, member: AgentId) -> Result<String, String> {
     if !state.hub.is_running(member) && !state.cloud.is_running(member) {
         if cloud::start_under_way(state, member) {
+            state.hub.inbox.set_stopped(member, true);
+            inbox::save_now(state).await;
             inbox::take_back(&state.hub, by, member);
             cloud::cancel_start(state, member, START_CANCELLED).await;
             info!(%member, coordinator = %by, "A coordinator stopped a member's start");
@@ -214,9 +267,19 @@ async fn stop(state: &mut LoopState<'_>, by: AgentId, member: AgentId) -> Result
     inbox::take_back(&state.hub, by, member);
     // A call waiting for an answer holds the turn; deny it so the turn
     // sees the cancellation.
+    state.hub.inbox.set_stopped(member, true);
+    state.queued.drop_all(member);
+    inbox::save_now(state).await;
+    crate::event_loop::hud::send_queued(state, member).await;
     state.approvals.cancel_agent(member).await;
-    if !state.cloud.cancel(member) {
-        state.hub.cancel(member);
+    if state.cloud.cancel(member) {
+        return Ok("stop requested on its machine; its turn has not yet confirmed it stopped".to_string());
+    }
+    state.hub.cancel(member);
+    if !state.cloud.is_cloud(member) {
+        crate::event_loop::os_processes::stop_owned(member)
+            .await
+            .map_err(|why| format!("stop requested; cleanup failed: {why}"))?;
     }
     info!(%member, coordinator = %by, "A coordinator stopped a member's turn");
     Ok("stopped; your work for it was taken back: assign again to go on".to_string())
@@ -325,13 +388,15 @@ fn chat_line(action: MemberAction, reason: Option<&str>) -> Option<String> {
             "archived this member; it is under ARCHIVED in the channel's MEMBERS"
         }
         MemberAction::Unarchive => "brought this member back from the Archive",
-        MemberAction::Stop => "stopped this member",
+        MemberAction::Stop => "requested a stop for this member",
         MemberAction::CancelStart => {
             "took back this member's only work before it started, so its start was cancelled"
         }
         MemberAction::CancelReview => {
             "took back this member's plan, so nothing was built and the member is archived"
         }
+        MemberAction::MoveLocal => "requested local placement for this member",
+        MemberAction::MoveCloud => "requested cloud placement for this member",
         MemberAction::Retry => "had this member try again now",
         MemberAction::FallbackZos => {
             "let this member go on with zOS credits at its Claude plan's limit, with the \

@@ -36,6 +36,7 @@ pub mod http_tool;
 pub mod intent_classifier;
 pub mod jobs;
 pub mod memory;
+pub mod owned_processes;
 mod path_locks;
 pub mod permissions;
 pub mod plan_tools;

@@ -126,6 +126,7 @@ use owners::foreign_owner;
 use owners::refusal_for;
 pub(super) use placement::{
     handle_host_action, handle_set_placement, handle_setup, on_archive, refresh_reach,
+    remember_destination,
 };
 pub(super) use plan_push::on_auth_change;
 use publish::start_publisher;
