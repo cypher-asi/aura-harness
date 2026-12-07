@@ -266,7 +266,9 @@ impl ModelSelection {
     fn persist_global(&self) {
         self.persist(|prefs| {
             prefs.model = Some(self.current.clone());
-            prefs.thinking = self.thinking.map(|effort| thinking_name(effort).to_string());
+            prefs.thinking = self
+                .thinking
+                .map(|effort| thinking_name(effort).to_string());
         });
     }
 

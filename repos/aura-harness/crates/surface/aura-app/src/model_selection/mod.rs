@@ -115,13 +115,14 @@ impl ModelSelection {
         let picks = prefs
             .picks
             .into_iter()
-            .filter_map(|(hex, model)| Some((aura_core_types::AgentId::from_hex(&hex).ok()?, model)))
+            .filter_map(|(hex, model)| {
+                Some((aura_core_types::AgentId::from_hex(&hex).ok()?, model))
+            })
             .collect();
         let persisted = prefs.model;
         let default_local = model_catalog::default_local_model_id();
-        let current = resolve_startup_model(env_model, persisted.as_deref(), |id| {
-            usable(&auth, id)
-        });
+        let current =
+            resolve_startup_model(env_model, persisted.as_deref(), |id| usable(&auth, id));
         let mut selection = Self {
             current: String::new(),
             default_local,
