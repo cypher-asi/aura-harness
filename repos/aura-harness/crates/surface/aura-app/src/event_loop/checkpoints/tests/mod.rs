@@ -184,31 +184,43 @@ fn a_restore_note_names_the_checkpoint_its_time_and_what_changed() {
 }
 
 #[test]
-fn only_landings_after_the_first_look_are_cleaned_once_each() {
+fn only_new_landings_are_cleaned_once_with_the_exact_queued_head() {
     use aura_exec_merge_queue::{MergeEntry, MergeStatus};
+    use std::path::Path;
+
     let landings = super::cleanup::Landings::default();
-    let top = std::path::Path::new("/repo");
-    let entry = |id: u64, branch: &str, status: MergeStatus| {
-        let mut entry: MergeEntry = serde_json::from_value(serde_json::json!({
-            "id": format!("q{id}"), "branch": branch, "head": "abc", "origin": {},
-            "status": "queued", "enqueued_at": "2026-01-01T00:00:00Z"
+    let repo = Path::new("/repo");
+    let other = Path::new("/other");
+    let entry = |id: &str, head: &str, status: MergeStatus| -> MergeEntry {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "branch": "aura/task", "head": head, "origin": {},
+            "status": status, "enqueued_at": "2026-01-01T00:00:00Z"
         }))
-        .unwrap();
-        entry.status = status;
-        entry
+        .unwrap()
     };
-    let old = entry(1, "aura/old", MergeStatus::Merged);
-    assert!(
-        landings
-            .new_landings(top, std::slice::from_ref(&old))
-            .is_empty(),
-        "history is left alone"
+    let old = entry("q1", "aaa", MergeStatus::Merged);
+    let queued = entry("q2", "bbb", MergeStatus::Queued);
+    assert!(landings.new_landings(repo, &[old, queued]).is_empty());
+    assert!(landings.new_landings(other, &[]).is_empty());
+
+    let entries = [
+        entry("q1", "aaa", MergeStatus::Merged),
+        entry("q2", "bbb", MergeStatus::Merged),
+        entry("q3", "ccc", MergeStatus::Merged),
+        entry("q4", "ddd", MergeStatus::Queued),
+    ];
+    assert_eq!(
+        landings.new_landings(repo, &entries),
+        [
+            ("aura/task".into(), "bbb".into()),
+            ("aura/task".into(), "ccc".into()),
+        ]
     );
-    let new = entry(2, "aura/new", MergeStatus::Merged);
-    let queued = entry(3, "aura/queued", MergeStatus::Queued);
-    let all = [old, new, queued];
-    assert_eq!(landings.new_landings(top, &all), ["aura/new"]);
-    assert!(landings.new_landings(top, &all).is_empty(), "once");
+    assert!(landings.new_landings(repo, &entries).is_empty());
+    assert_eq!(
+        landings.new_landings(other, &entries[..1]),
+        [("aura/task".into(), "aaa".into())]
+    );
 }
 
 #[test]

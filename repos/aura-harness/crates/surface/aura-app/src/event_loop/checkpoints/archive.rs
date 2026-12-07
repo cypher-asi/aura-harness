@@ -14,7 +14,7 @@ use crate::event_loop::handlers::system_message;
 use crate::event_loop::subagents::{lock, AgentHub};
 use crate::event_loop::LoopState;
 use aura_core_types::AgentId;
-use aura_exec_tools::git_tool::checkpoint::Saved;
+use aura_engine_cloud::hub::CheckpointResult;
 use aura_ui::UiCommand;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -130,21 +130,16 @@ impl Job {
 
     async fn verify_then_archive(self) {
         let result = checkpoint_member(&self.hub, self.agent, Why::Finished, true).await;
-        match result {
-            Some(Ok(saved)) if saved.ahead.is_empty() && saved.dirty.is_empty() => {}
-            Some(Ok(saved)) => return self.tell_coordinator(&not_shipped(&saved)).await,
-            Some(Err(failed)) if failed.branch.is_some() && !failed.has_work() => {}
-            Some(Err(failed)) => {
-                let text = format!(
-                    "I reported my task done, but Aura found work of mine that isn't on origin \
-                     and couldn't save it: {}. I stay a member until that is shipped.",
-                    unsaved_text(&failed).trim_start_matches("its work couldn't be saved ")
-                );
-                return self.tell_coordinator(&text).await;
-            }
-            None => {}
+        match self
+            .hub
+            .coordinated
+            .checkpoints
+            .finished(self.agent, result.as_ref())
+        {
+            Finished::Archive => self.archive(MemberAction::ArchiveFinished).await,
+            Finished::Retain(Some(reason)) => self.tell_coordinator(&reason).await,
+            Finished::Retain(None) => {}
         }
-        self.archive(MemberAction::ArchiveFinished).await;
     }
 
     /// Hand the archive back to the loop; say why when it refuses.
@@ -193,16 +188,119 @@ impl Job {
     }
 }
 
-/// What a member that says it is done is told of work Aura found not on
-/// origin, though saved in `saved`.
-fn not_shipped(saved: &Saved) -> String {
-    format!(
-        "I reported my task done, but Aura found {} commit(s) and {} changed file(s) on my branch \
-         {} that aren't on origin. They are saved in checkpoint {} (refs/aura/wip), not shipped; \
-         I stay a member until they are shipped or dropped.",
-        saved.ahead.len(),
-        saved.dirty.len(),
-        saved.branch,
-        super::book::short(&saved.sha)
-    )
+#[derive(Debug, PartialEq, Eq)]
+enum Finished {
+    Archive,
+    Retain(Option<String>),
+}
+
+impl super::Checkpoints {
+    fn finished(&self, member: AgentId, result: Option<&CheckpointResult>) -> Finished {
+        let reason = retention_reason(result);
+        let mut last = lock(&self.finish_notices);
+        match reason {
+            None => {
+                last.remove(&member);
+                Finished::Archive
+            }
+            Some(text) if last.get(&member) == Some(&text) => Finished::Retain(None),
+            Some(text) => {
+                last.insert(member, text.clone());
+                Finished::Retain(Some(text))
+            }
+        }
+    }
+}
+
+/// No notice (and automatic archive) only when the check found no local work.
+fn retention_reason(result: Option<&CheckpointResult>) -> Option<String> {
+    let saved = match result {
+        None => {
+            return Some(
+                "Task reported done; member retained because the workspace check was skipped."
+                    .into(),
+            )
+        }
+        Some(Err(failed)) if failed.branch.is_some() && !failed.has_work() => return None,
+        Some(Err(failed)) => {
+            return Some(format!(
+                "Task reported done; member retained: {}.",
+                unsaved_text(failed)
+            ))
+        }
+        Some(Ok(saved)) => saved,
+    };
+    let mut remaining = Vec::new();
+    if !saved.ahead.is_empty() {
+        remaining.push(format!("{} unpushed commit(s)", saved.ahead.len()));
+    }
+    if !saved.dirty.is_empty() {
+        remaining.push(format!("{} uncommitted file(s)", saved.dirty.len()));
+    }
+    if !saved.skipped.is_empty() {
+        remaining.push(format!(
+            "{} file(s) excluded from the checkpoint",
+            saved.skipped.len()
+        ));
+    }
+    (!remaining.is_empty()).then(|| format!(
+        "Task reported done; member retained: {} on {} (checkpoint {}). Review this work separately from any branch landing.",
+        remaining.join(", "), saved.branch, super::book::short(&saved.sha)
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aura_exec_tools::git_tool::checkpoint::{FailKind, Failed, Saved};
+
+    #[test]
+    fn finished_member_retains_checkpoint_only_work_without_repeating_the_notice() {
+        let checks = super::super::Checkpoints::default();
+        let member = AgentId::new([73; 32]);
+        let changed = Ok(Saved {
+            branch: "aura/task".into(),
+            head: "02adadc".into(),
+            sha: "d6807bda".into(),
+            dirty: vec![" M README".into()],
+            ..Saved::default()
+        });
+        let first = checks.finished(member, Some(&changed));
+        assert!(
+            matches!(&first, Finished::Retain(Some(note)) if note.contains("1 uncommitted file") && note.contains("d6807bda") && !note.contains("unpushed commit"))
+        );
+        assert_eq!(
+            checks.finished(member, Some(&changed)),
+            Finished::Retain(None)
+        );
+        let ahead = Ok(Saved {
+            ahead: vec!["c1 work".into()],
+            ..Saved::default()
+        });
+        assert!(
+            matches!(checks.finished(member, Some(&ahead)), Finished::Retain(Some(note)) if note.contains("1 unpushed commit"))
+        );
+        assert_eq!(
+            checks.finished(member, Some(&Ok(Saved::default()))),
+            Finished::Archive
+        );
+        assert_eq!(checks.finished(member, Some(&changed)), first);
+    }
+
+    #[test]
+    fn skipped_unread_or_partially_saved_workspace_is_not_archived() {
+        let checks = super::super::Checkpoints::default();
+        let member = AgentId::new([73; 32]);
+        let unread = Err(Failed::new(FailKind::Network, "offline"));
+        let skipped = Ok(Saved {
+            skipped: vec!["large.bin".into()],
+            ..Saved::default()
+        });
+        for result in [None, Some(&unread), Some(&skipped)] {
+            assert!(matches!(
+                checks.finished(member, result),
+                Finished::Retain(Some(_))
+            ));
+        }
+    }
 }

@@ -64,14 +64,41 @@ async fn a_landed_branchs_checkpoint_refs_are_deleted_and_others_kept() {
     }
     let fixture = Fixture::new();
     let (repo, _) = three_checkpoints(&fixture).await;
+    let landed = git(&repo, &["rev-parse", "HEAD"]);
+    let which = Which::Landed {
+        branch: "work",
+        head: &landed,
+    };
+    let project = fixture.clone_as("project");
+    // C009: the exact branch tip landed, but the latest snapshot also
+    // contains an uncommitted file. Another clone can still recover it.
+    assert!(delete_refs(&project, which)
+        .await
+        .expect("checked")
+        .is_empty());
+    let target = fixture.clone_as("recover");
+    assert_eq!(restore(&target, MEMBER).await.state, RestoreState::Restored);
+    assert_eq!(read(&target, "notes.md"), "draft 3\n");
+    git(&repo, &["add", "notes.md"]);
+    git(&repo, &["commit", "-qm", "actual work"]);
+    checkpoint(&repo, &request(4_000)).await.expect("saved");
+    assert!(delete_refs(&project, which)
+        .await
+        .expect("checked")
+        .is_empty());
+    let head = git(&repo, &["rev-parse", "HEAD"]);
     git(&repo, &["checkout", "-q", "-b", "other"]);
     write(&repo, "notes.md", "other branch\n");
     checkpoint(&repo, &request(5_000)).await.expect("saved");
-    let project = fixture.clone_as("project");
-
-    let deleted = delete_refs(&project, Which::Branch("work"))
-        .await
-        .expect("deleted");
+    let deleted = delete_refs(
+        &project,
+        Which::Landed {
+            branch: "work",
+            head: &head,
+        },
+    )
+    .await
+    .expect("deleted");
 
     assert_eq!(deleted, [wip_ref(MEMBER, "work")]);
     let left = git(
@@ -91,11 +118,17 @@ fn refs_match_by_branch_or_member() {
     let refname = "refs/aura/wip/ab12/aura/task-ab12";
     assert!(super::super::history::matches_ref(
         refname,
-        Which::Branch("aura/task-ab12")
+        Which::Landed {
+            branch: "aura/task-ab12",
+            head: ""
+        }
     ));
     assert!(!super::super::history::matches_ref(
         refname,
-        Which::Branch("task-ab12")
+        Which::Landed {
+            branch: "task-ab12",
+            head: ""
+        }
     ));
     assert!(super::super::history::matches_ref(
         refname,

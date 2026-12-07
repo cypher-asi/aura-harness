@@ -198,8 +198,8 @@ fn is_hex(sha: &str) -> bool {
 /// Which checkpoint refs [`delete_refs`] deletes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Which<'a> {
-    /// Every member's refs of this branch: it landed
-    Branch(&'a str),
+    /// Only a snapshot fully covered by this landed commit.
+    Landed { branch: &'a str, head: &'a str },
     /// Every ref of this member: archived past its window
     Member(&'a str),
 }
@@ -214,25 +214,69 @@ pub async fn delete_refs(root: &Path, which: Which<'_>) -> Result<Vec<String>, F
     let listed = git_env(root, "ls-remote", &["origin", &pattern], &[], NETWORK)
         .await
         .map_err(|e| Failed::new(FailKind::Network, e.to_string()))?;
-    let refs: Vec<String> = listed
-        .lines()
-        .filter_map(|line| line.split_whitespace().nth(1))
-        .filter(|refname| matches_ref(refname, which))
-        .map(str::to_string)
-        .collect();
-    if refs.is_empty() {
-        return Ok(refs);
-    }
-    let deletes: Vec<String> = refs.iter().map(|r| format!(":{r}")).collect();
-    let mut args = vec!["-q", "--no-verify", "origin"];
-    args.extend(deletes.iter().map(String::as_str));
-    git_env(root, "push", &args, &[], NETWORK)
+    let mut deleted = Vec::new();
+    for (sha, name) in listed.lines().filter_map(|line| line.split_once('\t')) {
+        if !matches_ref(name, which) || !is_object_id(sha) {
+            continue;
+        }
+        if let Which::Landed { head, .. } = which {
+            if !covered(root, name, sha, head).await {
+                continue;
+            }
+        }
+        // A later checkpoint may arrive between inspection and deletion.
+        let lease = format!("--force-with-lease={name}:{sha}");
+        let delete = format!(":{name}");
+        git_env(
+            root,
+            "push",
+            &["-q", "--no-verify", &lease, "origin", &delete],
+            &[],
+            NETWORK,
+        )
         .await
         .map_err(|e| Failed::new(FailKind::Other, e.to_string()))?;
-    for refname in &refs {
-        let _ = git_env(root, "update-ref", &["-d", refname], &[], STEP).await;
+        // Only remove the same tip locally, never a newer recovery point.
+        let _ = git_env(root, "update-ref", &["-d", name, sha], &[], STEP).await;
+        deleted.push(name.to_string());
     }
-    Ok(refs)
+    Ok(deleted)
+}
+
+fn is_object_id(value: &str) -> bool {
+    matches!(value.len(), 40 | 64) && is_hex(value)
+}
+
+/// The snapshot must have no work beyond its first parent, and that
+/// parent must have landed. On any uncertainty leave it for recovery.
+async fn covered(root: &Path, name: &str, sha: &str, landed: &str) -> bool {
+    if !is_object_id(landed) {
+        return false;
+    }
+    if git_ok(root, "cat-file", &["-e", sha]).await.is_none()
+        && git_env(
+            root,
+            "fetch",
+            &["--no-write-fetch-head", "--no-tags", "origin", name],
+            &[],
+            NETWORK,
+        )
+        .await
+        .is_err()
+    {
+        return false;
+    }
+    let parent = format!("{sha}^1");
+    git_ok(
+        root,
+        "diff",
+        &["--quiet", "--no-ext-diff", &parent, sha, "--"],
+    )
+    .await
+    .is_some()
+        && git_ok(root, "merge-base", &["--is-ancestor", &parent, landed])
+            .await
+            .is_some()
 }
 
 /// Whether checkpoint ref `refname` (`refs/aura/wip/<member>/<branch>`)
@@ -245,7 +289,7 @@ pub(crate) fn matches_ref(refname: &str, which: Which<'_>) -> bool {
         return false;
     };
     match which {
-        Which::Branch(wanted) => branch == wanted,
+        Which::Landed { branch: wanted, .. } => branch == wanted,
         Which::Member(wanted) => member == wanted,
     }
 }

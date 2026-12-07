@@ -13,6 +13,34 @@ use aura_exec_merge_queue::Origin;
 use support::forge::FakeForge;
 use support::*;
 
+#[tokio::test]
+async fn observed_push_is_skipped_only_when_its_head_is_on_target() {
+    use aura_exec_merge_queue::scan::branches::holds_push;
+
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let push = agent_pushes(&world, "aura/topic-rus1", "topic", "work\n").push;
+    assert!(!holds_push(&world.agent, "main", &push).await);
+    git(&world.agent, &["push", "origin", "HEAD:main"]);
+    assert!(holds_push(&world.hub, "main", &push).await);
+
+    // The target advanced outside the hub; its tracking ref is stale.
+    commit(&world.agent, "later", "later\n");
+    git(&world.agent, &["push", "origin", "HEAD:main"]);
+    let draft = world.hub.join("README");
+    std::fs::write(&draft, "staged\n").unwrap();
+    git(&world.hub, &["add", "README"]);
+    std::fs::write(&draft, "unfinished\n").unwrap();
+    let before = git(&world.hub, &["rev-parse", "HEAD"]);
+    assert!(holds_push(&world.hub, "main", &push).await);
+    assert_eq!(git(&world.hub, &["rev-parse", "HEAD"]), before);
+    assert_eq!(git(&world.hub, &["show", ":README"]), "staged");
+    assert_eq!(std::fs::read_to_string(draft).unwrap(), "unfinished\n");
+    assert!(!holds_push(&world.hub, "missing-target", &push).await);
+}
+
 /// Every agent code belongs to the agent `RUS1`.
 fn owner(code: &str) -> Option<Origin> {
     (code == "rus1").then(|| Origin {
