@@ -459,6 +459,7 @@ impl LinkSocket<'_> {
                 }
             }
             MeshFrame::Processes { processes } => hub.note_processes(hex, processes),
+            MeshFrame::SpawnsDone { agents } => hub.note_spawns_done(hex, agents),
             MeshFrame::Previews { links } => hub.note_previews(hex, links),
             MeshFrame::IntegrationCall(call) => hub.take_integration_call(hex, call),
             MeshFrame::Ping { ms } => {

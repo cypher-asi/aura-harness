@@ -39,9 +39,9 @@ use std::time::{Duration, Instant};
 use aura_agent::checkpoint::{SessionCheckpoint, CHECKPOINT_VERSION};
 use aura_agent_kernel::{ExecutorRouter, Kernel, KernelConfig};
 use aura_core_protocol::cloud::{
-    MeshFrame, MeshMail, MeshMailKind, MeshPeer, MeshProcess, SealResponse, SessionSaved,
-    SessionStarted, SyncImport, SyncImported, TracePage, WorkspacePatch, MESH_PROCESS_AGENT,
-    MESH_PROTOCOL,
+    MeshFrame, MeshMail, MeshMailKind, MeshPeer, MeshProcess, MeshSpawnDone, SealResponse,
+    SessionSaved, SessionStarted, SyncImport, SyncImported, TracePage, WorkspacePatch,
+    MESH_PROCESS_AGENT, MESH_PROTOCOL,
 };
 use aura_core_types::{AgentId, Transaction};
 use aura_engine::agents::{AgentInfo, AgentState, MessageKind, RemoteMail, RemoteRouter, ThreadId};

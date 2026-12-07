@@ -159,6 +159,7 @@ impl HostInner {
                 Body::Root { inbox } => (Some((inbox.clone(), envelope)), mail),
                 Body::Hosted { queue, .. } => {
                     queue.push_back(envelope);
+                    entry.received += 1;
                     (None, mail)
                 }
             }
