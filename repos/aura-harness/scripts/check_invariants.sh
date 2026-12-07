@@ -208,8 +208,11 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #   * `crates/surface/aura-app/src/event_loop/channels/repo_setup/git.rs` —
 #     a new channel's repo, set up from the new-channel form before the
 #     channel or any agent exists: `init`, `clone` into an empty folder,
-#     `remote add origin`, `fetch origin`, an empty first commit and reads.
-#     Closed allowlist of whole command shapes; no push. Declared in
+#     `remote add origin`, `fetch origin`, an empty first commit and reads;
+#     for a checkout of another repo, `remote set-url` (a rename) or a
+#     switch (`remote rename origin`, `branch --move`, `checkout -b` of the
+#     new default branch on a clean tree). Closed allowlist of whole command
+#     shapes; no push, force, reset or delete. Declared in
 #     docs/invariants.md.
 #   * Test files.
 run_band "§1" "Command::new(\"git\") outside the GitExecutor / declared exceptions" \

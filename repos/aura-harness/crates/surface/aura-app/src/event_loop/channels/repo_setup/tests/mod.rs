@@ -1,6 +1,8 @@
 //! The repo set-up against real git: a bare repo in a tempdir stands in
 //! for the remote.
 
+mod switch;
+
 use super::*;
 use crate::local_git::tests::git;
 use std::fs;
@@ -8,7 +10,7 @@ use tempfile::TempDir;
 
 /// A bare repo holding one commit of `README.md`, as a remote; its URL
 /// is its path.
-fn remote(root: &TempDir, name: &str) -> String {
+pub(super) fn remote(root: &TempDir, name: &str) -> String {
     let work = root.path().join(format!("{name}-work"));
     fs::create_dir_all(&work).unwrap();
     git(&work, &["init", "--quiet", "--initial-branch=main"]);
@@ -95,22 +97,6 @@ async fn a_checkout_with_no_origin_is_linked_and_fetched() {
 }
 
 #[tokio::test]
-async fn a_checkout_of_another_repo_is_refused() {
-    let root = TempDir::new().unwrap();
-    let site = remote(&root, "site");
-    let other = remote(&root, "other");
-    git(root.path(), &["clone", "--quiet", &site, "checkout"]);
-    let checkout = root.path().join("checkout");
-    let error = set_up(&checkout, &existing(Some(&other)))
-        .await
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("is a checkout of"), "{error}");
-    assert!(error.contains(&other), "names the URL: {error}");
-    assert_eq!(origin_of(&checkout), site, "left as it was");
-}
-
-#[tokio::test]
 async fn a_folder_with_files_that_is_no_checkout_is_refused_untouched() {
     let root = TempDir::new().unwrap();
     let url = remote(&root, "site");
@@ -186,20 +172,4 @@ async fn a_new_repo_is_refused_inside_a_checkout() {
         .to_string();
     assert!(error.contains("choose Existing repo"), "{error}");
     assert!(!inner.join(".git").exists());
-}
-
-#[test]
-fn urls_name_the_same_repo_by_github_slug_or_trimmed() {
-    for (a, b, same) in [
-        (
-            "git@github.com:Acme/Site.git",
-            "https://github.com/acme/site",
-            true,
-        ),
-        ("https://github.com/acme/site.git", "acme/other", false),
-        ("/srv/git/site.git", "/srv/git/site/", true),
-        ("/srv/git/site", "/srv/git/other", false),
-    ] {
-        assert_eq!(same_repo(a, b), same, "{a} {b}");
-    }
 }
