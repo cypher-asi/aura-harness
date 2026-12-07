@@ -53,43 +53,22 @@ fn focus_project(app: &mut App) {
     );
 }
 
-fn checkout_probe(rx: &mut mpsc::Receiver<UiEvent>) -> (u64, std::path::PathBuf) {
+pub(super) fn checkout_probe(rx: &mut mpsc::Receiver<UiEvent>) -> (u64, std::path::PathBuf) {
     match rx.try_recv().unwrap() {
         UiEvent::ProbeChannelCheckout { generation, folder } => (generation, folder),
         other => panic!("expected a checkout probe, got {other:?}"),
     }
 }
 
-#[test]
-fn checkout_probe_rejects_late_replies_after_reselecting_the_same_folder() {
-    use crate::events::ChannelCommand;
-    let (mut app, mut rx) = app_with_channel_form_and_projects();
-    focus_project(&mut app);
-    app.handle_key(key(KeyCode::Right));
-    let (first, folder) = checkout_probe(&mut rx);
-    let reply = |generation| UiCommand::Channel(ChannelCommand::CheckoutProbed {
-        generation,
-        folder: folder.clone(),
-        root: Some(folder.clone()),
-    });
-    app.process_command(reply(first));
-    assert_eq!(app.channel_form().unwrap().detected_checkout.as_ref(), Some(&folder));
-    app.handle_key(key(KeyCode::Left));
-    assert!(app.channel_form().unwrap().detected_checkout.is_none());
-    app.handle_key(key(KeyCode::Right));
-    let (second, picked) = checkout_probe(&mut rx);
-    assert_eq!(picked, folder);
-    assert_ne!(first, second);
-    app.process_command(reply(first));
-    assert!(app.channel_form().unwrap().detected_checkout.is_none());
-    app.process_command(UiCommand::Channel(ChannelCommand::CheckoutProbed {
-        generation: second,
-        folder: folder.join("other"),
-        root: Some(folder.clone()),
-    }));
-    assert!(app.channel_form().unwrap().detected_checkout.is_none());
-    app.process_command(reply(second));
-    assert_eq!(app.channel_form().unwrap().detected_checkout.as_ref(), Some(&folder));
+fn no_checkout(app: &mut App, rx: &mut mpsc::Receiver<UiEvent>) {
+    let (generation, folder) = checkout_probe(rx);
+    app.process_command(UiCommand::Channel(
+        crate::events::ChannelCommand::CheckoutProbed {
+            generation,
+            folder,
+            root: None,
+        },
+    ));
 }
 
 #[test]
@@ -218,7 +197,7 @@ fn test_a_valid_form_submits_create_channel_and_closes() {
         Some(super::super::channel_form::ChannelField::Placement),
         "Enter on the repo skips its URL while there is none"
     );
-    checkout_probe(&mut rx);
+    no_checkout(&mut app, &mut rx);
     assert!(rx.try_recv().is_err(), "not submitted yet");
     app.handle_key(key(KeyCode::Enter));
 
@@ -257,6 +236,7 @@ fn test_a_new_channel_needs_a_folder_and_says_so_once_refused() {
     assert!(text.contains(FOLDER_REQUIRED), "{text}");
 
     app.handle_key(key(KeyCode::Right));
+    no_checkout(&mut app, &mut rx);
     let text = drawn_text(&mut app);
     assert!(!text.contains(FOLDER_REQUIRED), "{text}");
     assert!(text.contains("on a cloud machine of its own"), "{text}");
@@ -370,6 +350,7 @@ fn test_new_project_picks_a_folder_and_the_form_selects_it() {
         }) => folder,
         other => panic!("expected a project that stays put, got {other:?}"),
     };
+    no_checkout(&mut app, &mut rx);
     assert!(rx.try_recv().is_err());
 
     app.process_command(UiCommand::SetProjects(vec![
@@ -398,6 +379,8 @@ fn test_enter_on_agents_run_submits_the_chosen_project() {
     focus_project(&mut app);
     app.handle_key(key(KeyCode::Right));
     app.handle_key(key(KeyCode::Right));
+    no_checkout(&mut app, &mut rx);
+    no_checkout(&mut app, &mut rx);
     for _ in 0..2 {
         app.handle_key(key(KeyCode::Enter));
         assert_eq!(app.state(), AppState::Form, "Enter goes on");

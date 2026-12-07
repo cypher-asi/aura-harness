@@ -12,7 +12,10 @@ use std::path::Path;
 impl App {
     /// Send a read-only probe if the active New Channel folder changed.
     pub(in crate::app) fn apply_channel_folder_choice(&mut self) {
-        if let Some(event) = self.channel_form_mut().and_then(ChannelForm::apply_folder_choice) {
+        if let Some(event) = self
+            .channel_form_mut()
+            .and_then(ChannelForm::apply_folder_choice)
+        {
             if !self.try_send_event(event) {
                 // No reply can arrive for an event the session never received.
                 if let Some(form) = self.channel_form_mut() {

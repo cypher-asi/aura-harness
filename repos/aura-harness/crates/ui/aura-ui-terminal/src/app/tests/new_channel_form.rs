@@ -21,11 +21,13 @@ fn test_keys_make_a_cloud_channel_on_an_existing_repo() {
     let UiEvent::ProbeChannelCheckout { folder, generation } = rx.try_recv().unwrap() else {
         panic!("expected a probe of the chosen project");
     };
-    app.process_command(UiCommand::Channel(crate::events::ChannelCommand::CheckoutProbed {
-        generation,
-        folder,
-        root: None,
-    }));
+    app.process_command(UiCommand::Channel(
+        crate::events::ChannelCommand::CheckoutProbed {
+            generation,
+            folder,
+            root: None,
+        },
+    ));
     app.handle_key(key(KeyCode::Tab));
     assert_eq!(form_focus(&app), Some(ChannelField::Repo));
     app.handle_key(key(KeyCode::Right));
@@ -68,7 +70,10 @@ fn detected_checkout_is_shown_and_submitted_without_a_url() {
         panic!("expected a probe of the chosen project");
     };
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
-    assert!(rx.try_recv().is_err(), "must not submit before the probe replies");
+    assert!(
+        rx.try_recv().is_err(),
+        "must not submit before the probe replies"
+    );
     assert!(drawn_text(&mut app).contains("Checking folder"));
     app.process_command(UiCommand::Channel(ChannelCommand::CheckoutProbed {
         generation,
@@ -103,4 +108,49 @@ fn test_a_slug_whose_repo_is_being_set_up_is_refused() {
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
     assert!(rx.try_recv().is_err(), "nothing sent");
     assert_eq!(form_focus(&app), Some(ChannelField::Slug));
+}
+
+#[test]
+fn checkout_probe_rejects_late_replies_after_reselecting_the_same_folder() {
+    use super::channel_form::checkout_probe;
+    use crate::events::ChannelCommand;
+    let (mut app, mut rx) = app_with_channel();
+    app.process_command(alpha_and_beta());
+    app.start_new_channel();
+    for _ in 0..3 {
+        app.handle_key(key(KeyCode::Tab));
+    }
+    app.handle_key(key(KeyCode::Right));
+    let (first, folder) = checkout_probe(&mut rx);
+    let reply = |generation| {
+        UiCommand::Channel(ChannelCommand::CheckoutProbed {
+            generation,
+            folder: folder.clone(),
+            root: Some(folder.clone()),
+        })
+    };
+    app.process_command(reply(first));
+    assert_eq!(
+        app.channel_form().unwrap().detected_checkout.as_ref(),
+        Some(&folder)
+    );
+    app.handle_key(key(KeyCode::Left));
+    assert!(app.channel_form().unwrap().detected_checkout.is_none());
+    app.handle_key(key(KeyCode::Right));
+    let (second, picked) = checkout_probe(&mut rx);
+    assert_eq!(picked, folder);
+    assert_ne!(first, second);
+    app.process_command(reply(first));
+    assert!(app.channel_form().unwrap().detected_checkout.is_none());
+    app.process_command(UiCommand::Channel(ChannelCommand::CheckoutProbed {
+        generation: second,
+        folder: folder.join("other"),
+        root: Some(folder.clone()),
+    }));
+    assert!(app.channel_form().unwrap().detected_checkout.is_none());
+    app.process_command(reply(second));
+    assert_eq!(
+        app.channel_form().unwrap().detected_checkout.as_ref(),
+        Some(&folder)
+    );
 }

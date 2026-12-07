@@ -21,7 +21,11 @@ impl App {
     /// Apply a command for one channel's tabs.
     fn channel_command(&mut self, command: ChannelCommand) {
         match command {
-            ChannelCommand::CheckoutProbed { generation, folder, root } => {
+            ChannelCommand::CheckoutProbed {
+                generation,
+                folder,
+                root,
+            } => {
                 if let Some(form) = self.channel_form_mut() {
                     form.checkout_probed(generation, folder, root);
                 }

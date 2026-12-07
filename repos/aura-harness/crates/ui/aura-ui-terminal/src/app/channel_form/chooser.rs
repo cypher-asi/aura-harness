@@ -21,7 +21,9 @@ impl ChannelForm {
         if self.is_edit() {
             return None;
         }
-        let folder = self.pending_folder().or_else(|| self.project().map(|p| Path::new(&p.folder)));
+        let folder = self
+            .pending_folder()
+            .or_else(|| self.project().map(|p| Path::new(&p.folder)));
         if folder == self.checkout_probe.as_ref().map(|(_, p)| p.as_path()) {
             return None;
         }
@@ -34,7 +36,12 @@ impl ChannelForm {
         Some(crate::events::UiEvent::ProbeChannelCheckout { generation, folder })
     }
 
-    pub(in crate::app) fn checkout_probed(&mut self, generation: u64, folder: PathBuf, root: Option<PathBuf>) {
+    pub(in crate::app) fn checkout_probed(
+        &mut self,
+        generation: u64,
+        folder: PathBuf,
+        root: Option<PathBuf>,
+    ) {
         if self.checking_folder && self.checkout_probe.as_ref() == Some(&(generation, folder)) {
             self.checking_folder = false;
             self.detected_checkout = root;

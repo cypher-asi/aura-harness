@@ -110,13 +110,25 @@ async fn checkout_probe_reports_worktree_roots_without_setting_up_a_repo() {
     let mut b = borrowed(&fixture);
     let links = b.links.clone();
     let mut state = loop_state(&fixture, &mut b);
-    for (folder, expected) in [(&plain, None), (&repo, Some(&repo)), (&nested, Some(&repo)), (&linked, Some(&linked))] {
-        let event = UiEvent::ProbeChannelCheckout { generation: 42, folder: folder.clone() };
+    for (folder, expected) in [
+        (&plain, None),
+        (&repo, Some(&repo)),
+        (&nested, Some(&repo)),
+        (&linked, Some(&linked)),
+    ] {
+        let event = UiEvent::ProbeChannelCheckout {
+            generation: 42,
+            folder: folder.clone(),
+        };
         handle_ui_event(&mut state, event, &links).await;
-        let reply = tokio::time::timeout(SET_UP_WITHIN, commands.recv()).await.unwrap();
-        assert!(matches!(reply, Some(UiCommand::Channel(ChannelCommand::CheckoutProbed {
+        let reply = tokio::time::timeout(SET_UP_WITHIN, commands.recv())
+            .await
+            .unwrap();
+        assert!(
+            matches!(reply, Some(UiCommand::Channel(ChannelCommand::CheckoutProbed {
             generation: 42, folder: picked, root,
-        })) if picked == *folder && root.as_ref() == expected));
+        })) if picked == *folder && root.as_ref() == expected)
+        );
     }
     assert!(!plain.join(".git").exists());
     assert!(!nested.join(".git").exists());
@@ -154,7 +166,10 @@ async fn detected_repo_keeps_the_nested_project_in_the_channel_store() {
     let saved = store.by_slug("site").unwrap().unwrap();
     assert_eq!(saved.project_id.as_ref(), Some(&project));
     let registry = fixture.hub.registry.lock().unwrap();
-    assert_eq!(registry.project_of(saved.coordinator).unwrap().folder, nested);
+    assert_eq!(
+        registry.project_of(saved.coordinator).unwrap().folder,
+        nested
+    );
     assert!(!nested.join(".git").exists());
     assert!(git(&root, &["remote"]).is_empty());
 }
