@@ -76,6 +76,7 @@ pub(crate) fn classify(what: &str, stderr: &str) -> ForgeError {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct GhPr {
+    id: Option<String>,
     number: u64,
     url: String,
     state: String,
@@ -98,6 +99,7 @@ impl From<GhPr> for PullRequest {
         };
         Self {
             pr: PrRef {
+                node_id: pr.id,
                 number: pr.number,
                 url: pr.url,
             },
@@ -118,6 +120,7 @@ pub(crate) fn parse_pr(json: &str) -> Result<PullRequest, ForgeError> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct GhOpenPr {
+    id: Option<String>,
     number: u64,
     url: String,
     head_ref_name: String,
@@ -129,7 +132,8 @@ struct GhOpenPr {
 }
 
 /// The fields the scan lists.
-pub(crate) const OPEN_FIELDS: &str = "number,url,headRefName,headRefOid,isDraft,isCrossRepository";
+pub(crate) const OPEN_FIELDS: &str =
+    "number,url,id,headRefName,headRefOid,isDraft,isCrossRepository";
 
 pub(crate) fn parse_open_pulls(json: &str) -> Result<Vec<OpenPull>, ForgeError> {
     let prs = serde_json::from_str::<Vec<GhOpenPr>>(json)
@@ -138,6 +142,7 @@ pub(crate) fn parse_open_pulls(json: &str) -> Result<Vec<OpenPull>, ForgeError> 
         .into_iter()
         .map(|pr| OpenPull {
             pr: PrRef {
+                node_id: pr.id,
                 number: pr.number,
                 url: pr.url,
             },

@@ -230,6 +230,7 @@ impl FakeForge {
     fn shown(pr: &FakePr) -> PullRequest {
         PullRequest {
             pr: PrRef {
+                node_id: None,
                 number: pr.number,
                 url: format!("https://github.com/o/r/pull/{}", pr.number),
             },

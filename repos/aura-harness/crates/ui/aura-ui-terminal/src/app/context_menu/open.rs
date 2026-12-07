@@ -90,6 +90,7 @@ impl App {
             MenuItem::ShowLog => "Show log",
             MenuItem::Kill => "Kill",
             MenuItem::OpenPage => "Open PR page",
+            MenuItem::OpenCommitPage => "Open commit page",
             MenuItem::OpenPlan => "Open plan",
             MenuItem::GoToTask => "Go to task",
             MenuItem::OpenInGraph => "Open in graph",

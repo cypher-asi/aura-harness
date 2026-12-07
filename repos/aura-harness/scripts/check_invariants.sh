@@ -161,7 +161,8 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #     Declared exception in docs/invariants.md.
 #   * Cloud agents (declared exception in docs/invariants.md):
 #     `crates/engine/aura-engine-cloud/src/delta.rs` reads the project
-#     (`rev-parse`, `rev-list`, `diff`, `ls-files`, `config`), runs
+#     (`rev-parse`, `rev-list`, `diff`, `ls-files`, `config`, and `status`
+#     for `snapshots/adopt.rs`, which reads only through it), runs
 #     `bundle create` of its commits for a machine (snapshots build
 #     through it), and fetches an agent's branch from the bundle its
 #     machine made into the project's branch of the same name,
@@ -198,6 +199,12 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #     reading landings (`log`, `show`, `diff`, `rev-list`, `cat-file`) and
 #     fetching the target into its private ref. Closed subcommand
 #     allowlist; declared exception in docs/invariants.md.
+#   * `crates/engine/aura-engine-cloud/src/build_cache/publish.rs` — the
+#     merge queue runner's cloud build cache: `rev-parse` / `show` in the
+#     runner's clone, then `clone` / `fetch` / `checkout` / `clean` of the
+#     cache's own clone, by local path. No push, no remote. Its
+#     subcommands are pinned by the check after this band; declared
+#     exception in docs/invariants.md.
 #   * `crates/surface/aura-app/build.rs` — the build script stamps the
 #     binary with the commit it is built from (`AURA_GIT_SHA`): `rev-parse
 #     --short=12 HEAD`, `symbolic-ref -q HEAD` and `rev-parse --git-path`
@@ -217,7 +224,28 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #   * Test files.
 run_band "§1" "Command::new(\"git\") outside the GitExecutor / declared exceptions" \
     'Command::new\("git"\)' \
-    '^(crates/exec/aura-exec-tools/src/git_tool/|crates/exec/aura-exec-merge-queue/src/git\.rs|crates/exec/aura-exec-release-feed/src/git\.rs|crates/agent/aura-agent/src/git\.rs|crates/surface/aura-app/src/isolation/mod\.rs|crates/surface/aura-app/src/isolation/member\.rs|crates/surface/aura-app/src/local_git/git\.rs|crates/surface/aura-app/src/event_loop/channels/repo_setup/git\.rs|crates/surface/aura-app/src/isolation/changes/mod\.rs|crates/surface/aura-node/src/gateway/handlers/safe_workspace/git\.rs|crates/engine/aura-engine-cloud/src/delta(\.rs|/)|crates/surface/aura-cli/src/changelog_commands\.rs|crates/engine/aura-engine-cloud/src/hub/pull\.rs|crates/surface/aura-node/src/gateway/handlers/cloud/patch\.rs|crates/surface/aura-app/build\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
+    '^(crates/exec/aura-exec-tools/src/git_tool/|crates/exec/aura-exec-merge-queue/src/git\.rs|crates/exec/aura-exec-release-feed/src/git\.rs|crates/agent/aura-agent/src/git\.rs|crates/surface/aura-app/src/isolation/mod\.rs|crates/surface/aura-app/src/isolation/member\.rs|crates/surface/aura-app/src/local_git/git\.rs|crates/surface/aura-app/src/event_loop/channels/repo_setup/git\.rs|crates/surface/aura-app/src/isolation/changes/mod\.rs|crates/surface/aura-node/src/gateway/handlers/safe_workspace/git\.rs|crates/engine/aura-engine-cloud/src/delta(\.rs|/)|crates/engine/aura-engine-cloud/src/build_cache/publish\.rs|crates/surface/aura-cli/src/changelog_commands\.rs|crates/engine/aura-engine-cloud/src/hub/pull\.rs|crates/surface/aura-node/src/gateway/handlers/cloud/patch\.rs|crates/surface/aura-app/build\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
+
+# §1 — the build cache publisher (`build_cache/publish.rs`) runs git only
+# through its `git(dir, &[...])` helper, the one `Command::new("git")` in
+# the file, and each call's subcommand (the first literal of its `&[`) is
+# one its row in docs/invariants.md lists. A call whose arguments aren't
+# a literal list (`<dynamic>`) fails too: it could run anything.
+publish_file='crates/engine/aura-engine-cloud/src/build_cache/publish.rs'
+if [[ "$(rg -c '"git"' "$publish_file" || true)" != "1" || "$(rg -c 'Command::new\("git"\)' "$publish_file" || true)" != "1" ]]; then
+    report "§1" "expected exactly one \"git\", in Command::new(\"git\")" "$publish_file"
+fi
+publish_allowed='^(rev-parse|show|clone|fetch|checkout|clean)$'
+publish_calls=$(perl -0777 -ne 's/\n#\[cfg\(test\)\].*//s; while (/(?<!fn )\bgit\(([^;]*?)\)\s*\.await/sg) { my $c = $1; print(($c =~ /&\[\s*"([^"]+)"/) ? "$1\n" : "<dynamic>\n") }' "$publish_file")
+if [[ -z "$publish_calls" ]]; then
+    report "§1" "no git calls found to check in ${publish_file}" "$publish_file"
+fi
+while IFS= read -r subcommand; do
+    [[ -z "$subcommand" ]] && continue
+    if [[ ! "$subcommand" =~ $publish_allowed ]]; then
+        report "§1" "git ${subcommand} is not one of the build cache publisher's subcommands" "$publish_file"
+    fi
+done <<<"$publish_calls"
 
 # §1 — aura-app's build script reads git and nothing else. It holds one
 # `Command::new("git")`, inside its `git` helper, which takes its arguments
@@ -252,11 +280,11 @@ done <<<"$build_calls"
 # §1 — `sh -c` processes run only where a command is the point: the
 # command tool (`fs_tools/cmd/spawn.rs`, `confine.rs`), the verify runner,
 # the evals, and the merge queue's build and test checks
-# (`aura-exec-merge-queue/src/checks.rs`, run in the queue's own worktree
-# in a process group of their own). Declared in docs/invariants.md.
+# (`aura-exec-merge-queue/src/checks/mod.rs`, run in the queue's own
+# worktree in a process group of their own). Declared in docs/invariants.md.
 run_band "§1" "Command::new(\"sh\") outside the declared command runners" \
     'Command::new\("sh"\)' \
-    '^(crates/exec/aura-exec-tools/src/fs_tools/cmd/spawn\.rs|crates/exec/aura-exec-tools/src/confine\.rs|crates/agent/aura-agent/src/verify/runner/mod\.rs|crates/surface/aura-cli/src/evals/run\.rs|crates/exec/aura-exec-merge-queue/src/checks\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
+    '^(crates/exec/aura-exec-tools/src/fs_tools/cmd/spawn\.rs|crates/exec/aura-exec-tools/src/confine\.rs|crates/agent/aura-agent/src/verify/runner/mod\.rs|crates/surface/aura-cli/src/evals/run\.rs|crates/exec/aura-exec-merge-queue/src/checks/mod\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
 
 # §1 — the git subcommands `changes/mod.rs` runs outside its tests (the first
 # literal of each `.arg(` / `.args([`) stay in the local-only set its row in

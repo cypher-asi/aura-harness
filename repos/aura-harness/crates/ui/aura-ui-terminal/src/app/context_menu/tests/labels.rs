@@ -43,6 +43,7 @@ const ITEMS: &[MenuItem] = &[
     MenuItem::ShowLog,
     MenuItem::Kill,
     MenuItem::OpenPage,
+    MenuItem::OpenCommitPage,
     MenuItem::OpenPlan,
     MenuItem::GoToTask,
     MenuItem::OpenInGraph,

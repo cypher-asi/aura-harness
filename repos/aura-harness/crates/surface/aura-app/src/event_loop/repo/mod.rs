@@ -13,6 +13,7 @@
 //! - `github`: the repo's PRs
 
 mod github;
+pub(super) use github::queue_page::resolve_queue_page;
 mod load;
 mod open;
 mod parse;
