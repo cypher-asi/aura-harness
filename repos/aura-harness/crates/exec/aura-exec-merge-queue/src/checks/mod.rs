@@ -19,6 +19,7 @@
 //! a line per crate it compiles and libtest one per test (and one for a
 //! test running past 60 s), so a working check is never silent that long.
 
+use crate::live::CheckWatch;
 use std::io::SeekFrom;
 use std::path::Path;
 use std::process::{ExitStatus, Stdio};
@@ -112,7 +113,21 @@ pub async fn run_check_on(
     log: &Path,
     env: &[(String, String)],
 ) -> Result<(), CheckFailure> {
-    let limits = limits.into();
+    run_check_watched(dir, command, limits.into(), (log, env), None).await
+}
+
+/// [`run_check_on`], telling `watch` the process group the check leads
+/// once it started, for the run's heartbeat ([`crate::live`]).
+///
+/// # Errors
+/// As [`run_check_on`].
+pub(crate) async fn run_check_watched(
+    dir: &Path,
+    command: &str,
+    limits: CheckLimits,
+    (log, env): (&Path, &[(String, String)]),
+    watch: Option<&CheckWatch>,
+) -> Result<(), CheckFailure> {
     let failure = |reason: String| CheckFailure {
         command: command.to_string(),
         reason,
@@ -122,6 +137,9 @@ pub async fn run_check_on(
     let mut child = spawn(dir, command, log, env)
         .await
         .map_err(|e| failure(format!("could not start: {e}")))?;
+    if let (Some(watch), Some(group)) = (watch, child.id()) {
+        watch.started(group);
+    }
     // Dropped on every way out of here, a cancelled future included.
     let group = GroupGuard::of(&child);
     let ended = tokio::select! {

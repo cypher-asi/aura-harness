@@ -115,7 +115,10 @@ pub use entry::{
 pub use error::QueueError;
 pub use follow::{BuildIntegrator, TargetFollower};
 pub use integrate::{CreditSource, GitIntegrator, Integrator, RepoPaths, LOGIN_EXPIRED};
-pub use live::{Feed, LiveEvent, LiveKind, LogChunk, LogQuery, RunLogs, Stage, StageMark, Tone};
+pub use live::{
+    CheckPulse, Feed, LiveEvent, LiveKind, LogChunk, LogQuery, Pulse, RunLogs, RunningTest, Stage,
+    StageMark, Tone, PULSE_EVERY,
+};
 pub use lock::FileLock;
 pub use processor::{Limits, MergeQueue, Processor, QueueEvent, QueuePage};
 pub use report::{Failure, FailureKind, Hold, HoldKind, PrRef, Suspect};
