@@ -205,11 +205,11 @@ pub(super) const CLOSED_EARLY: &str = "its machine stopped answering before the 
 impl TurnEnd {
     /// The PROCESSES status of a turn that ended so, when the user
     /// `stopped` it or not.
-    pub(super) const fn status(&self, stopped: bool) -> ProcessStatus {
-        match (self, stopped) {
-            (_, true) => ProcessStatus::Killed,
-            (Self::Done, false) => ProcessStatus::Exited,
-            (Self::Failed(_), false) => ProcessStatus::Failed,
+    pub(super) const fn status(&self, _requested: bool) -> ProcessStatus {
+        // A cancelled watcher is not an acknowledgement from the node.
+        match self {
+            Self::Done => ProcessStatus::Exited,
+            Self::Failed(_) => ProcessStatus::Failed,
         }
     }
 }
@@ -358,7 +358,7 @@ impl<'a> TurnChat<'a> {
         match event {
             RemoteEvent::Failed(_) if self.cancel.is_cancelled() => {
                 console
-                    .end(false, "The turn was stopped.".to_string())
+                    .end(false, "Stop requested; its machine has not confirmed the stop.".to_string())
                     .await;
             }
             RemoteEvent::Failed(err) if self.reconnect => {
@@ -438,7 +438,7 @@ impl<'a> TurnChat<'a> {
             }
             RemoteEvent::Failed(err) if self.cancel.is_cancelled() => {
                 info!(error = %err, "Cancelled cloud turn ended with an error");
-                ui.send(UiCommand::ShowWarning("Turn cancelled".to_string()))
+                ui.send(UiCommand::ShowWarning("Stop requested; its machine has not confirmed the stop.".to_string()))
                     .await;
                 return Some(TurnEnd::Failed(err));
             }

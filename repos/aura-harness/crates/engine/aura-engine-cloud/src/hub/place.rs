@@ -30,6 +30,7 @@ impl CloudHub {
         request: PlaceRequest,
         boot: &BootReporter,
     ) -> CloudResult<MachineView> {
+        let _transfer = self.begin_transfer(request.agent)?;
         let hex = request.agent.to_hex();
         if self.is_placed(request.agent) {
             return self.fleet.view(&hex).ok_or_else(|| CloudError::NotFound {
@@ -81,7 +82,10 @@ impl CloudHub {
             return Err(err);
         }
         let placed = placed_agent(&request, &view, branch, github.repo);
-        self.commit_placement(&hex, &placed, &view, owner_tag)?;
+        if let Err(err) = self.commit_placement(&hex, &placed, &view, owner_tag) {
+            let _ = self.fleet.destroy(&hex, "placement commit failed").await;
+            return Err(err);
+        }
         Ok(self.fleet.view(&hex).unwrap_or(view))
     }
 
@@ -253,11 +257,14 @@ impl CloudHub {
             )
             .with_owner(Some(owner_tag)),
         )?;
-        self.placements
-            .lock()
-            .agents
-            .insert(hex.to_string(), placed.clone());
-        self.save_placements();
+        {
+            let mut placements = self.placements.lock();
+            placements.agents.insert(hex.to_string(), placed.clone());
+            if let Err(err) = self.write_placements(&placements) {
+                placements.agents.remove(hex);
+                return Err(err);
+            }
+        }
         self.place_in_directory(hex, placed, view);
         self.open_link(hex);
         Ok(())

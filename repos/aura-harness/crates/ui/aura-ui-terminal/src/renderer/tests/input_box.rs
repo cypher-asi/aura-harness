@@ -118,7 +118,7 @@ fn test_idle_input_has_no_stop_button() {
     submit_message(&mut app, "hi");
     render_rows(&mut app, 120);
     assert!(app.input_stop_area().is_some());
-    app.cancel();
+    app.process_command(crate::events::UiCommand::Complete);
     let screen = render_rows(&mut app, 120).join("\n");
     assert!(!screen.contains(" ■  │"), "{screen}");
     assert_eq!(app.input_stop_area(), None);
