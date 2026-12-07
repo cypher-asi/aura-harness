@@ -14,6 +14,15 @@
 //! own (`checkpoints::archive::verify_finished`), and archived only when
 //! its branch is on the remote with nothing left over; otherwise it stays
 //! and its coordinator is told.
+//!
+//! A `task` sub-agent goes the same way once its final report reached its
+//! parent: locally as the `task` call hands its result back or sends its
+//! notice, on a cloud machine only when that machine's node says so
+//! (`MeshFrame::SpawnsDone`); one that merely stopped working there is
+//! not done. Every attempt's instance is marked
+//! (`factory::flow::Flows::report_delivered`), new work for it calls the
+//! archive off (`Flows::work_came`), and only its own subtree goes: its
+//! parent and its permanent agent stay.
 
 use super::*;
 use crate::event_loop::cloud;
@@ -22,6 +31,11 @@ use crate::event_loop::handlers::system_message;
 /// What the chat of a member archived once its task was done says.
 pub(crate) const ARCHIVED_DONE: &str =
     "Task done, so this member is archived: it is under ARCHIVED in the channel's MEMBERS.";
+
+/// What the chat of a sub-agent outside any channel says once it is
+/// archived after its report reached its parent.
+pub(crate) const ARCHIVED_REPORTED: &str =
+    "Report delivered, so this sub-agent is archived: it is in the Archive tab.";
 
 /// After a turn of `agent` settled: archive it when that turn finished
 /// its task and nothing else waits on it or its subagents (no work queued
@@ -107,13 +121,21 @@ async fn archive_done(
     agent: AgentId,
     subtree: &[AgentId],
 ) -> Result<String, String> {
+    let member = crate::event_loop::inbox::member_channel(&state.hub, agent).is_some();
     if let Err(error) = super::archive::archive_subtree(state, agent, subtree).await {
         warn!(%agent, error = %error, "Could not archive a member whose task is done");
         return Err(error.to_string());
     }
     info!(%agent, "Archived a member whose task is done");
     AgentUi::new(state.commands.clone(), agent)
-        .send(system_message(ARCHIVED_DONE.to_string()))
+        .send(system_message(
+            if member {
+                ARCHIVED_DONE
+            } else {
+                ARCHIVED_REPORTED
+            }
+            .to_string(),
+        ))
         .await;
     Ok("archived".to_string())
 }

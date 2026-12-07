@@ -135,12 +135,15 @@ impl AgentHub {
             let last = report.last();
             hub.post_mail(mail.reply(last.child, &last.name, report.outcome()));
             let pushes = report.pushes();
-            let _ = hub.notices.send(task_notice(
+            let sent = hub.notices.send(task_notice(
                 parent,
                 &shown,
                 (todo.as_deref(), pushes.as_deref()),
                 report.outcome(),
             ));
+            if sent.is_ok() {
+                hub.report_delivered(&report);
+            }
         });
         SubagentResult::completed(
             child_id,
@@ -170,7 +173,22 @@ impl AgentHub {
         if let Err(reason) = &last.reply {
             warn!(child = %last.name, %reason, "Permanent agent failed");
         }
+        // Handed back from here, the result is the parent's tool result.
+        self.report_delivered(&report);
         report.result_for(todo.as_deref())
+    }
+
+    /// `report`, a subtask's final report, reached its parent: every
+    /// attempt's instance is finished, and the loop archives it once
+    /// nothing waits on it ([`crate::event_loop::agents::retry_finished`]).
+    /// An instance already at work again (a message came for it) stays.
+    fn report_delivered(&self, report: &TaskReport) {
+        for child in report.children() {
+            if !self.is_running(child) {
+                self.factory_flows.report_delivered(child);
+            }
+        }
+        self.spawn_finished.notify_one();
     }
 
     /// The INBOX thread of the `task` `parent` gave `child`, shown as

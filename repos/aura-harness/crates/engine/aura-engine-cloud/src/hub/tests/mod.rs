@@ -264,6 +264,7 @@ mod reconnects;
 mod reopen;
 mod seeding;
 mod spawns;
+mod spawns_done;
 mod task_branches;
 mod tools_note;
 mod turn_input;

@@ -42,13 +42,12 @@ impl CloudHub {
         binary: AuraBinary,
     ) -> CloudResult<Arc<Self>> {
         let placements = open_placements(&home)?;
-        let ledger = Arc::new(StoreLedger::new(Arc::clone(&store)));
-        let parts = MachineParts::new(&config, &ledger, provider, binary, &home, &placements);
+        let parts = MachineParts::new(&config, &store, provider, binary, &home, &placements);
         let hub = Arc::new(Self {
             costs: CostModel::from_config(&config),
             config,
             store,
-            ledger,
+            ledger: parts.ledger,
             fleet: parts.fleet,
             snapshots: parts.snapshots,
             directory: Directory::new(),
@@ -76,6 +75,7 @@ impl CloudHub {
             sessions: Mutex::new(None),
             current_owner: Mutex::new(Owner::Local),
             work: Mutex::new(HashMap::new()),
+            spawns_done: Mutex::default(),
             streaming: Mutex::new(HashMap::new()),
             previews: Mutex::new(HashMap::new()),
             skills_sent: Mutex::new(HashMap::new()),
@@ -280,6 +280,7 @@ impl CloudHub {
 /// The parts of a hub that make and keep this install's machines, all
 /// writing their rows through one ledger.
 struct MachineParts {
+    ledger: Arc<StoreLedger>,
     fleet: Arc<VmFleet>,
     repos: Arc<RepoSync>,
     snapshots: Arc<SnapshotBuilder>,
@@ -288,12 +289,13 @@ struct MachineParts {
 impl MachineParts {
     fn new(
         config: &CloudConfig,
-        ledger: &Arc<StoreLedger>,
+        store: &Arc<dyn Store>,
         provider: Arc<dyn VmProvider>,
         binary: AuraBinary,
         home: &Path,
         placements: &PlacementFile,
     ) -> Self {
+        let ledger = &Arc::new(StoreLedger::new(Arc::clone(store)));
         let settings = crate::fleet::FleetSettings::from_config(config, placements.install.clone());
         let fleet = Arc::new(VmFleet::new(
             Arc::clone(&provider),
@@ -321,6 +323,7 @@ impl MachineParts {
             fleet.set_build_sidecar(crate::build_cache::sidecar_path(&binary));
         }
         Self {
+            ledger: Arc::clone(ledger),
             fleet,
             repos,
             snapshots,

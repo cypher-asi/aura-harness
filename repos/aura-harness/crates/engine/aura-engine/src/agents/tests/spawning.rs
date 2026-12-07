@@ -115,6 +115,10 @@ async fn task_child_is_visible_while_it_runs() {
         .unwrap();
     let result = run.await.unwrap().unwrap();
     assert_eq!(result.exit, SubagentExit::Cancelled);
+    assert!(
+        h.host.answered(h.root).is_empty(),
+        "a stopped child never reported"
+    );
 }
 
 #[tokio::test]
@@ -170,4 +174,51 @@ async fn detached_task_result_reaches_the_parent() {
     assert_eq!(message.from, child);
     assert_eq!(message.kind, MessageKind::Reply);
     assert_eq!(message.text, "leaf");
+}
+
+#[tokio::test]
+async fn task_children_whose_report_reached_their_parent_are_answered() {
+    let h = harness(AgentHostConfig::default());
+
+    let result = h
+        .hooks
+        .dispatch(task_request(h.root, "level 2"))
+        .await
+        .unwrap();
+
+    assert_eq!(result.exit, SubagentExit::Completed, "{result:?}");
+    let child = result.child_agent_id.unwrap();
+    let answered = h.host.answered(h.root);
+    assert_eq!(answered.len(), 2, "the child and the one it spawned");
+    let (grandchild, child_row) = (&answered[0], &answered[1]);
+    assert_eq!((child_row.agent_id, child_row.parent), (child, h.root));
+    assert_eq!(grandchild.parent, child, "its report reached the child");
+    assert!(answered.iter().all(|row| row.root == h.root));
+    assert!(h.host.answered(child).is_empty(), "kept by root");
+}
+
+#[tokio::test]
+async fn a_detached_child_is_answered_once_its_reply_reached_the_parent() {
+    let mut h = harness(AgentHostConfig::default());
+    let mut request = task_request(h.root, "level 1");
+    request.spawn_mode = Some(SpawnMode::Detached);
+
+    let child = h
+        .hooks
+        .dispatch(request)
+        .await
+        .unwrap()
+        .child_agent_id
+        .unwrap();
+    let message = next_message(&mut h.inbox).await;
+    assert_eq!(message.from, child);
+    for _ in 0..200 {
+        if !h.host.answered(h.root).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let answered = h.host.answered(h.root);
+    assert_eq!(answered.len(), 1);
+    assert_eq!((answered[0].agent_id, answered[0].parent), (child, h.root));
 }

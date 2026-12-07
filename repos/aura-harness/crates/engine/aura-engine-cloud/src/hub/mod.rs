@@ -101,6 +101,7 @@ mod seed;
 mod session;
 pub mod setup;
 mod skills;
+mod spawns_done;
 mod state;
 pub mod store;
 #[doc(hidden)]
@@ -385,6 +386,8 @@ pub struct CloudHub {
     current_owner: Mutex<Owner>,
     /// What each link's node has under way for its agent, by agent hex.
     work: Mutex<HashMap<String, machine_work::MachineWork>>,
+    /// The `task` sub-agents each link's node says are done ([`spawns_done`]).
+    spawns_done: Mutex<spawns_done::SpawnsDone>,
     /// The chat run each agent's turn is streamed from, by agent hex.
     streaming: Mutex<HashMap<String, turn_input::StreamedRun>>,
     /// Each machine's preview links, by agent hex ([`previews`]).
