@@ -30,6 +30,7 @@ impl CloudHub {
         reason: &str,
         boot: &BootReporter,
     ) -> CloudResult<PullOutcome> {
+        let _transfer = self.begin_transfer(agent)?;
         let hex = agent.to_hex();
         let Some(placed) = self.placements.lock().agents.get(&hex).cloned() else {
             return Ok(PullOutcome::patch_only(PatchOutcome::Empty));
@@ -37,7 +38,7 @@ impl CloudHub {
         boot.fact("machine", placed.machine.clone());
         boot.fact("project folder", placed.project_dir.display().to_string());
         if self.fleet.view(&hex).is_none() {
-            return Ok(self.recall_without_machine(&hex, &placed, boot).await);
+            return Err(self.unreachable(agent, &placed, "machine is not tracked by the fleet"));
         }
         boot.plan(&[
             BootStage::Seal,
@@ -55,9 +56,7 @@ impl CloudHub {
         )
         .await?;
         let outcome = boot
-            .run(BootStage::PullChanges, async {
-                Ok::<_, CloudError>(self.pull_back(&node, &hex, &placed, boot).await)
-            })
+            .run(BootStage::PullChanges, self.pull_back(&node, &hex, &placed, boot))
             .await?;
         record_placement(
             &self.ledger,
@@ -68,25 +67,13 @@ impl CloudHub {
                 Some(placed.machine.clone()),
             ),
         )?;
-        self.forget_placement(&hex, &placed.project);
+        // Keep local execution fenced until the source machine's end is
+        // acknowledged. A failed or interrupted destroy must not publish
+        // the member as local on the next boot.
         self.destroy_recalled(&hex, &placed, (reason, MachineEnd::Destroy), boot)
             .await?;
+        self.forget_placement(&hex, &placed.project)?;
         Ok(outcome)
-    }
-
-    /// Recall `hex` when its machine is gone (deleted outside aura): what
-    /// was copied already is all there is, with the changes saved at its
-    /// last sleep.
-    async fn recall_without_machine(
-        &self,
-        hex: &str,
-        placed: &PlacedAgent,
-        boot: &BootReporter,
-    ) -> PullOutcome {
-        let why = format!("machine {} no longer exists", placed.machine);
-        let outcome = self.saved_or_lost(hex, placed, &why, boot).await;
-        self.forget_placement(hex, &placed.project);
-        PullOutcome::patch_only(outcome)
     }
 
     /// The changes saved at `hex`'s last sleep, applied to the project;
@@ -97,7 +84,7 @@ impl CloudHub {
         placed: &PlacedAgent,
         why: &str,
         boot: &BootReporter,
-    ) -> PatchOutcome {
+    ) -> CloudResult<PatchOutcome> {
         match self.saved_patch(hex) {
             Some(saved) => {
                 boot.fact(
@@ -115,10 +102,10 @@ impl CloudHub {
                 )
                 .await
             }
-            None => PatchOutcome::Saved {
+            None => Ok(PatchOutcome::Saved {
                 path: self.home.join(hex),
                 reason: format!("{why}; its unsynced work is lost"),
-            },
+            }),
         }
     }
 
@@ -167,30 +154,25 @@ impl CloudHub {
         hex: &str,
         placed: &PlacedAgent,
         boot: &BootReporter,
-    ) -> PullOutcome {
-        let patch = match node.patch().await {
-            Ok(patch) => {
-                self.apply_patch(hex, &placed.project_dir, &patch.patch, patch.files)
-                    .await
-            }
-            Err(err) => PatchOutcome::Saved {
-                path: self.home.join(hex),
-                reason: format!("could not read the machine's changes: {err}"),
-            },
-        };
+    ) -> CloudResult<PullOutcome> {
+        let changes = node.patch().await?;
+        let commits = self.fetch_commits(hex, placed).await;
+        if commits.kept_any() {
+            return Err(CloudError::io("recall commits", std::io::Error::other(commits.describe().unwrap_or_default())));
+        }
+        let patch = self.apply_patch(hex, &placed.project_dir, &changes.patch, changes.files).await?;
         if let PatchOutcome::Applied { files } = &patch {
             for file in files {
                 boot.log(BootStage::PullChanges, false, format!("M {file}"));
             }
         }
         boot.fact("changes", patch.describe());
-        let commits = self.fetch_commits(hex, placed).await;
         if let Some(report) = commits.describe() {
             let kept = commits.kept_any();
             boot.log(BootStage::PullChanges, kept, report.clone());
             boot.fact("commits", report);
         }
-        PullOutcome { patch, commits }
+        Ok(PullOutcome { patch, commits })
     }
 
     /// End the recalled agent's machine as `end` says: destroyed with its
@@ -225,20 +207,23 @@ impl CloudHub {
                 boot.fact("kept for recovery", note);
             }
             Err(err) => {
-                tracing::warn!(agent = %hex, error = %err, "could not destroy the machine; the orphan sweep will");
-                boot.log(
-                    BootStage::Destroy,
-                    true,
-                    format!("could not destroy it ({err}); the orphan sweep will"),
-                );
+                return Err(err);
             }
         }
         Ok(())
     }
 
-    pub(super) fn forget_placement(&self, hex: &str, project: &str) {
-        self.placements.lock().agents.remove(hex);
-        self.save_placements();
+    pub(super) fn forget_placement(&self, hex: &str, project: &str) -> CloudResult<()> {
+        {
+            let mut placements = self.placements.lock();
+            let removed = placements.agents.remove(hex);
+            if let Err(err) = self.write_placements(&placements) {
+                if let Some(placed) = removed {
+                    placements.agents.insert(hex.to_owned(), placed);
+                }
+                return Err(err);
+            }
+        }
         self.forget_saved_patch(hex);
         if let Ok(agent) = AgentId::from_hex(hex) {
             self.sync.lock().remove(&agent);
@@ -250,6 +235,7 @@ impl CloudHub {
         }
         self.tracks.lock().remove(hex);
         self.forget_quiet(hex);
+        Ok(())
     }
 }
 

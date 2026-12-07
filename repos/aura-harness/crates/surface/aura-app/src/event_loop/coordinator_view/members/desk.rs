@@ -35,6 +35,10 @@ pub(crate) enum MemberAction {
     FallbackZos,
     /// Stop at a Claude plan's limit again
     FallbackOff,
+    /// Request a move to this computer
+    MoveLocal,
+    /// Request a move to a cloud machine
+    MoveCloud,
     /// Cancel the start of a member whose only work its coordinator took
     /// back (`assign` with `withdraw`): the app's own, never a call's
     #[serde(skip_deserializing)]
@@ -55,13 +59,15 @@ pub(crate) enum MemberAction {
 
 impl MemberAction {
     /// Every action, as a call names it.
-    pub(crate) const NAMES: [&'static str; 6] = [
+    pub(crate) const NAMES: [&'static str; 8] = [
         "archive",
         "unarchive",
         "stop",
         "retry",
         "fallback_zos",
         "fallback_off",
+        "move_local",
+        "move_cloud",
     ];
 
     /// What a call names it.
@@ -73,6 +79,8 @@ impl MemberAction {
             Self::Retry => Self::NAMES[3],
             Self::FallbackZos => Self::NAMES[4],
             Self::FallbackOff => Self::NAMES[5],
+            Self::MoveLocal => Self::NAMES[6],
+            Self::MoveCloud => Self::NAMES[7],
             Self::CancelStart => "cancel_start",
             Self::CancelReview => "cancel_review",
             Self::ArchiveChecked => "archive_checked",

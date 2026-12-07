@@ -1,3 +1,4 @@
+use super::recall_home::{recall, Recall};
 use super::*;
 
 /// The footer switch, `/cloud` and `/local`.
@@ -6,7 +7,14 @@ pub(in crate::event_loop) async fn handle_set_placement(
     agent_hex: &str,
     placement: PlacementView,
 ) {
-    let agent = state.agent_or_active(agent_hex);
+    let agent = if agent_hex.is_empty() {
+        state.active
+    } else if let Ok(agent) = AgentId::from_hex(agent_hex) {
+        agent
+    } else {
+        state.cloud.shared.publish_now();
+        return;
+    };
     if let Some(root) = state.cloud.machine_root(agent) {
         // The switch showed a move when it was clicked; put it right.
         state.cloud.shared.publish_now();
@@ -45,8 +53,7 @@ pub(in crate::event_loop) async fn handle_set_placement(
             if !hub.is_placed(agent) {
                 return;
             }
-            set_project_default(state, &hub, agent, Placement::Local);
-            super::recall_home::recall(state, &hub, agent, "returned to local", mark);
+            recall(state, &hub, agent, Recall::Move, mark);
         }
     }
 }
@@ -71,19 +78,56 @@ async fn turned_down(state: &LoopState<'_>, agent: AgentId) -> bool {
     true
 }
 
-/// Make `placement` the default of `agent`'s project, if it has one.
-pub(super) fn set_project_default(
-    state: &LoopState<'_>,
+/// Commit the user's preference only once the move actually succeeded.
+/// Keep the registry lock across the row and live-set updates, as channel joins do.
+/// A storage failure doesn't undo the physical move; report it on its console.
+pub(super) fn moved(
+    agents: &AgentHub,
     hub: &CloudHub,
     agent: AgentId,
     placement: Placement,
-) {
-    let project = lock(&state.hub.registry)
-        .project_of(agent)
-        .map(|p| p.id.clone());
-    if let Some(project) = &project {
-        hub.set_project_default(project, placement);
+    note: String,
+) -> String {
+    let registry = lock(&agents.registry);
+    if let Some(project) = registry.project_of(agent) {
+        hub.set_project_default(&project.id, placement);
     }
+    match remember_member(agents, agent, placement) {
+        Ok(()) => note,
+        Err(err) => format!("{note} Could not save the member's placement: {err}"),
+    }
+}
+
+fn remember_member(agents: &AgentHub, agent: AgentId, placement: Placement) -> anyhow::Result<()> {
+    use aura_store_db::{ChannelPlacement, MemberRole, WriteBatch};
+
+    let Some(store) = &agents.channels else {
+        return Ok(());
+    };
+    let Some(channel) = store.channel_of(&agent)? else {
+        return Ok(());
+    };
+    let Some(mut member) = store
+        .members(&channel)?
+        .into_iter()
+        .find(|row| row.agent_id == agent && row.role == MemberRole::Agent)
+    else {
+        return Ok(());
+    };
+    member.placement = Some(match placement {
+        Placement::Cloud => {
+            lock(&agents.cloud_members).insert(agent);
+            ChannelPlacement::Cloud
+        }
+        Placement::Local => {
+            lock(&agents.cloud_members).remove(&agent);
+            ChannelPlacement::Local
+        }
+    });
+    let mut batch = WriteBatch::default();
+    store.stage_member(&channel, &member, &mut batch)?;
+    store.write(batch)?;
+    Ok(())
 }
 
 /// Place `agent` on a cloud machine, showing the move on `console` and
@@ -110,7 +154,6 @@ async fn move_to_cloud(
             .await;
         return;
     };
-    set_project_default(state, &hub, agent, Placement::Cloud);
     place(state, hub, request, console, (mark, Start::Move));
 }
 
@@ -142,8 +185,9 @@ pub(super) fn place(
     state.idle.remove(&agent);
     state.hub.traces.close(agent);
     let ui = AgentUi::new(state.commands.clone(), agent);
+    let agents = Arc::clone(&state.hub);
     let carry = (start == Start::Move).then(|| super::carry_work::CarryWork {
-        agents: Arc::clone(&state.hub),
+        agents: Arc::clone(&agents),
         accept_loss: shared
             .confirms
             .take(agent, move_anyway::Confirm::MoveUnsaved),
@@ -159,7 +203,7 @@ pub(super) fn place(
         let (boot, events) = BootReporter::channel();
         let shown = console.pump(events);
         let placing = Placing {
-            hub,
+            hub: Arc::clone(&hub),
             ui,
             shared,
             start,
@@ -170,6 +214,11 @@ pub(super) fn place(
             .await;
         drop(boot);
         let _ = shown.await;
+        let note = if ok && start == Start::Move {
+            moved(&agents, &hub, agent, Placement::Cloud, note)
+        } else {
+            note
+        };
         console.end(ok, note).await;
         // After the console's last line, so queued work shows below it.
         drop(mark);
@@ -284,7 +333,7 @@ pub(in crate::event_loop) fn on_archive(state: &LoopState<'_>, agents: &[AgentId
         .filter(|agent| hub.is_placed(*agent) && !starts.holds(*agent))
     {
         let mark = MoveMark::take(&state.cloud.shared, agent);
-        super::recall_home::recall(state, &hub, agent, "agent archived", mark);
+        recall(state, &hub, agent, Recall::Archive, mark);
     }
 }
 
@@ -457,4 +506,61 @@ fn env_file() -> PathBuf {
     aura_config::AuraHome::resolve()
         .map_or_else(|_| PathBuf::from("aura_data"), |home| home.path)
         .join(".env")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event_loop::{channels, subagents::tests::fixture};
+    use aura_engine_cloud::{snapshots::AuraBinary, FakeProvider};
+    use aura_store_db::{ChannelPlacement, NewChannel};
+
+    #[tokio::test]
+    async fn explicit_member_moves_change_live_and_reloaded_placement_both_ways() {
+        let fixture = fixture("unused");
+        let agents = &fixture.hub;
+        let channel = channels::create_channel(
+            agents,
+            NewChannel {
+                slug: "site".into(),
+                title: "Site".into(),
+                ..NewChannel::default()
+            },
+        )
+        .await
+        .unwrap();
+        let member = channels::add_agent(agents, channel.coordinator, "reviewer")
+            .unwrap()
+            .agent_id();
+        let dir = tempfile::tempdir().unwrap();
+        let hub = CloudHub::new(
+            aura_config::CloudConfig::defaults(),
+            fixture.records.clone(),
+            dir.path().join("cloud"),
+            Arc::new(FakeProvider::new()),
+            AuraBinary::Installed,
+        )
+        .unwrap();
+        let store = agents.channels.as_ref().unwrap();
+        for (placement, expected) in [
+            (Placement::Cloud, ChannelPlacement::Cloud),
+            (Placement::Local, ChannelPlacement::Local),
+        ] {
+            assert_eq!(
+                moved(agents, &hub, member, placement, "done".into()),
+                "done"
+            );
+            let cloud = placement == Placement::Cloud;
+            assert_eq!(lock(&agents.cloud_members).contains(&member), cloud);
+            let row = store
+                .members(&channel.id)
+                .unwrap()
+                .into_iter()
+                .find(|row| row.agent_id == member)
+                .unwrap();
+            assert_eq!(row.placement, Some(expected));
+            let reloaded = channels::load_channels(Some(store), &mut lock(&agents.registry));
+            assert_eq!(reloaded.cloud.contains(&member), cloud);
+        }
+    }
 }
