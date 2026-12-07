@@ -47,18 +47,15 @@ fn function_tools(request: &ModelRequest, salt: Option<&str>) -> Vec<Value> {
         .tools
         .iter()
         .map(|tool| {
-            let mut function = json!({
+            json!({
                 "type": "function",
                 "name": tool.name,
                 "description": tool.description,
                 "parameters": tool.input_schema,
-            });
-            // Responses can otherwise make every selector mandatory. Assign
-            // needs the unused selector omitted, not a fabricated enum value.
-            if tool.name == "assign" {
-                function["strict"] = json!(false);
-            }
-            function
+                // Keep Aura's optional fields optional. Responses otherwise
+                // tries strict normalization, making every property required.
+                "strict": false,
+            })
         })
         .collect();
     if let Some(last) = tools.last_mut() {

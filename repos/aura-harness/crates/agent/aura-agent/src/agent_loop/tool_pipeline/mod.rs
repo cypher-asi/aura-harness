@@ -39,6 +39,7 @@ use super::{AgentLoop, LoopState};
 
 mod effects;
 mod heartbeat;
+mod refusals;
 mod results;
 mod stop_dispatch;
 
@@ -224,7 +225,7 @@ pub(crate) async fn process_tool_results(
     let any_write_success = track_tool_effects(&tool_calls, &all_results, state);
     let repeated_tool_failure =
         guard_failed_edits(&tool_calls, &all_results, state, &mut side_messages)
-            .or_else(|| guard_failed_assigns(&tool_calls, &all_results, state, &mut side_messages));
+            .or_else(|| refusals::guard(&tool_calls, &all_results, state, &mut side_messages));
     state.decisions.extend(super::decisions::from_tool_results(
         &tool_calls,
         &all_results,
@@ -376,35 +377,6 @@ fn report_repeated_tool_failure(
             recoverable: true,
         },
     );
-}
-
-/// Count assignment failures across iterations, not by argument string: malformed
-/// retries can change their inputs without ever dispatching work to a member.
-fn guard_failed_assigns(
-    calls: &[ToolCallInfo],
-    results: &[ToolCallResult],
-    state: &mut LoopState,
-    side_messages: &mut Vec<String>,
-) -> Option<String> {
-    const MAX_FAILURES: u32 = 3;
-    for (call, result) in calls.iter().zip(results) {
-        if call.name != aura_exec_tools::todo::ASSIGN_TOOL_NAME {
-            continue;
-        }
-        if !result.is_error {
-            state.failed_assign_attempts = 0;
-        } else if result.kind != aura_core_types::ToolResultKind::CompactionStructural {
-            state.failed_assign_attempts = state.failed_assign_attempts.saturating_add(1);
-            tracing::warn!(tool_use_id = %call.id, failures = state.failed_assign_attempts, "assign failed");
-            if state.failed_assign_attempts == 1 {
-                side_messages.push("The assignment failed. For an existing member, set `to` to its code and omit `agent` and `placement` (or use null). For a new member, set `agent` and omit `to`. Check the specific error before retrying; if it cannot be corrected, report the blocker.".into());
-            }
-        }
-    }
-    (state.failed_assign_attempts >= MAX_FAILURES).then(|| format!(
-        "Aura stopped after {} failed assign calls without a successful assignment. Review the tool error before retrying.",
-        state.failed_assign_attempts
-    ))
 }
 
 /// Reads between retries do not make a failed edit new. A successful mutation
