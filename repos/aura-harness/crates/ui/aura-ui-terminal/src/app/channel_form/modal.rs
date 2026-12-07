@@ -47,14 +47,18 @@ impl ChannelForm {
         let detail = if self.is_new_project() {
             self.pending_folder()
                 .map_or_else(|| NEW_PROJECT_HINT.to_string(), |f| f.display().to_string())
-        } else if let Some(project) = self.project() {
-            project.folder.clone()
+        } else if let Some(folder) = self.selected_folder() {
+            folder.display().to_string()
         } else if self.is_edit() {
             String::new()
         } else {
             FOLDER_HINT.to_string()
         };
-        let error = if self.folder_missing() {
+        let error = if self.pending_folder().is_some() {
+            Some("No matching project yet; choose another folder or wait for it to open".into())
+        } else if self.checking_folder && self.submit_tried {
+            Some("Checking folder…".to_string())
+        } else if self.folder_missing() {
             Some(FOLDER_REQUIRED.to_string())
         } else {
             let needs = self.is_edit() && self.cloud_without_project() && !self.is_new_project();
@@ -158,13 +162,15 @@ impl CreateForm for ChannelForm {
     }
 
     fn action(&self, field: usize) -> Option<FormAction> {
-        let new_project =
-            self.field_at(field) == Some(ChannelField::Project) && self.is_new_project();
-        new_project.then_some(FormAction::BrowseFolder)
+        (self.field_at(field) == Some(ChannelField::Project)).then_some(FormAction::BrowseFolder)
     }
 
     fn folder_picked(&mut self, folder: PathBuf) -> Option<UiEvent> {
         self.await_created_folder(folder.clone());
+        self.claim_created_project();
+        if self.project().is_some() {
+            return None;
+        }
         Some(UiEvent::CreateProject {
             folder,
             switch: false,

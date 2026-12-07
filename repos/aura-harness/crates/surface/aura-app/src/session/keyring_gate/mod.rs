@@ -62,7 +62,7 @@ pub(super) fn spawn(locked: LockedStore, session: Deferred) -> SessionTask {
             return Ok(None);
         };
         let _ = commands.send(UiCommand::SetStatus(String::new())).await;
-        match open_session(&args, requested_mode, store, events, commands.clone(), true).await {
+        match open_session(&args, requested_mode, store, events, commands.clone(), None).await {
             Ok(running) => Ok(Some(running)),
             Err(e) => {
                 let said = format!("Could not open the session after the unlock: {e:#}");

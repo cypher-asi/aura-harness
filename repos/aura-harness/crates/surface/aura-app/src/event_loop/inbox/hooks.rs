@@ -136,7 +136,19 @@ impl PeerHooks {
     ) -> Option<Result<(), String>> {
         let (hub, circle) = self.circle().await?;
         let peer = circle.find(message.target_agent_id)?;
+        let refs = match crate::event_loop::uploads::forwarded(
+            &hub,
+            circle.me.agent_id,
+            message.content,
+            message.attachments.as_ref(),
+        )
+        .await
+        {
+            Ok(refs) => refs,
+            Err(problem) => return Some(Err(problem)),
+        };
         let letter = Letter {
+            refs: &refs,
             subject,
             delivery: message.delivery,
             ..Letter::new(InboxKind::Request, message.content)
@@ -327,15 +339,19 @@ impl MailDesk for MachineMail {
                 .map_or_else(|| unknown_agent(&to), |circle| unknown_in(&to, circle)));
         };
         let subject = Some(mail.subject.as_str()).filter(|subject| !subject.is_empty());
-        let sent = send(
+        let refs = crate::event_loop::uploads::forwarded(
             &hub,
-            circle,
-            InboxKind::Request,
-            peer,
-            subject,
+            mail.from,
             &mail.text,
-            None,
-        );
+            mail.attachments.as_ref(),
+        )
+        .await?;
+        let letter = Letter {
+            subject,
+            refs: &refs,
+            ..Letter::new(InboxKind::Request, &mail.text)
+        };
+        let sent = send_letter(&hub, circle, peer, letter);
         match &sent {
             Ok(_) => {
                 hub.inbox

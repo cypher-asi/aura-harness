@@ -40,7 +40,7 @@ pub struct ModelOptionView {
 }
 
 /// Data for displaying a message.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MessageData {
     /// Message role (user or assistant)
     pub role: MessageRole,

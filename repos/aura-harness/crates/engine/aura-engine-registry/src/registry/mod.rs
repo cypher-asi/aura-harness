@@ -59,8 +59,8 @@ const COMPARE_ARM_ZNS_PREFIX: &str = "0://terminal/compare-arm/";
 /// Where a channel's coordinator lives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CoordinatorHome {
-    /// At the top of the project with this id, working in its folder.
-    Project(String),
+    /// In the project with this id, optionally working in a selected subdirectory.
+    Project(String, Option<PathBuf>),
     /// In the launch directory's project, working in this folder (the
     /// channel's own, for a channel without a project).
     Folder(PathBuf),
@@ -384,7 +384,6 @@ impl std::fmt::Debug for AgentRegistry {
 mod code;
 mod create;
 mod edit;
-mod folders;
 mod load;
 mod lookup;
 mod migrate;

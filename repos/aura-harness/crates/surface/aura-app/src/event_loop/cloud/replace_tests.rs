@@ -55,6 +55,7 @@ async fn world(probe: &'static str) -> World {
         .code
         .clone();
     let args = AssignArgs {
+        attachments: None,
         to: Some(code.unwrap_or_else(|| member.to_hex())),
         agent: None,
         subject: "Check the footer".into(),

@@ -13,7 +13,7 @@ use ratatui::{
 };
 use std::sync::Arc;
 
-/// `[claude-sonnet-5-5 ×2 · 27.9k tok · $0.040 · via Claude plan]`
+/// `[claude-sonnet-5-5 ×2 · 27.9k tok · est. $0.040 · via Claude plan]`
 /// — the dim line closing a turn. `meta` (see [`reply_meta`]) loses its
 /// trailing parts when it doesn't fit in `width`.
 pub(super) fn reply_footer(meta: &[String], width: usize, theme: &Theme) -> Option<Line<'static>> {
@@ -104,9 +104,9 @@ fn fit_meta(meta: &[String], room: usize) -> Option<String> {
 /// models, then its tokens and cost, then who paid for them.
 ///
 /// With a single sign-in its totals are the turn's, so only its name is
-/// added: `m · 1.6M tok · $0.998 · via Claude plan`. With several, each
+/// added: `m · 1.6M tok · est. $0.998 · via Claude plan`. With several, each
 /// sign-in's share replaces the totals:
-/// `m · via Claude plan 25.1k tok · OpenRouter 2.8k tok $0.004`.
+/// `m · via Claude plan 25.1k tok · OpenRouter 2.8k tok est. <$0.01`.
 pub(super) fn reply_meta(
     model: Option<&str>,
     usage: Option<CallUsage>,

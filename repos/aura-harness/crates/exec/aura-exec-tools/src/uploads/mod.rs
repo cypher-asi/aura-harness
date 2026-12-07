@@ -26,6 +26,7 @@
 //! Every error names the path or file it is about. File work runs on the
 //! blocking pool under [`IO_TIMEOUT`], so a hung disk can't stall a turn.
 
+mod blob;
 #[cfg(test)]
 mod tests;
 mod write;
@@ -47,6 +48,9 @@ const MAX_READ_BYTES: u64 = MAX_FILE_BYTES;
 /// Why an attachment could not be stored or read.
 #[derive(Debug, thiserror::Error)]
 pub enum UploadError {
+    /// A private Blob operation failed (never includes credentials or response bodies).
+    #[error("private Blob: {0}")]
+    Blob(&'static str),
     /// The message's attachments break a limit
     #[error(transparent)]
     Limit(#[from] AttachmentLimitError),
@@ -93,6 +97,10 @@ impl UploadError {
     }
 }
 
+fn missing(error: &UploadError) -> bool {
+    matches!(error, UploadError::Io { source, .. } if source.kind() == io::ErrorKind::NotFound)
+}
+
 /// One attachment to stage: what the user picked, with its bytes.
 #[derive(Debug, Clone, Copy)]
 pub struct NewAttachment<'a> {
@@ -113,13 +121,51 @@ pub struct NewAttachment<'a> {
 #[derive(Debug, Clone)]
 pub struct UploadStore {
     root: PathBuf,
+    blob: Option<std::sync::Arc<BlobCell>>,
 }
+
+type BlobCell = tokio::sync::OnceCell<Result<blob::Blob, &'static str>>;
 
 impl UploadStore {
     /// A store kept in `root` (created on the first write).
     #[must_use]
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self {
+            root: root.into(),
+            blob: None,
+        }
+    }
+
+    /// Hub store: `private-blob.token` lives beside the uploads directory.
+    #[must_use]
+    pub fn private(root: impl Into<PathBuf>) -> Self {
+        let root = root.into();
+        Self {
+            root,
+            blob: Some(Default::default()),
+        }
+    }
+
+    async fn backend(&self) -> Result<Option<&blob::Blob>, UploadError> {
+        let Some(cell) = &self.blob else {
+            return Ok(None);
+        };
+        let backend = cell
+            .get_or_init(|| async {
+                let root = self.root.clone();
+                tokio::time::timeout(
+                    IO_TIMEOUT,
+                    tokio::task::spawn_blocking(move || blob::Blob::from_root(&root)),
+                )
+                .await
+                .map_err(|_| "token read timed out")?
+                .map_err(|_| "token read interrupted")?
+            })
+            .await;
+        backend
+            .as_ref()
+            .map(Some)
+            .map_err(|why| UploadError::Blob(why))
     }
 
     /// The folder it keeps uploads in.
@@ -141,6 +187,10 @@ impl UploadStore {
         attachments: &[NewAttachment<'_>],
     ) -> Result<Vec<AttachmentRef>, UploadError> {
         let names = message_names(attachments)?;
+        if names.is_empty() {
+            return Ok(Vec::new());
+        }
+        let blob = self.backend().await?;
         let upload_id = UploadId::generate(now_ms);
         let mut refs = Vec::with_capacity(attachments.len());
         for (attachment, name) in attachments.iter().zip(names) {
@@ -153,6 +203,9 @@ impl UploadStore {
                 label: attachment.label,
             };
             self.put(&reference, attachment.data).await?;
+            if let Some(blob) = blob {
+                blob.put(&reference, attachment.data).await?;
+            }
             refs.push(reference);
         }
         Ok(refs)
@@ -183,6 +236,41 @@ impl UploadStore {
     /// [`UploadError::TooLarge`] for a file over any limit, or the read's
     /// error.
     pub async fn read(&self, reference: &AttachmentRef) -> Result<Vec<u8>, UploadError> {
+        match self.read_local(reference).await {
+            Err(err @ UploadError::Io { .. }) if missing(&err) => match self.backend().await? {
+                Some(blob) => blob.get(reference).await?.ok_or(err),
+                None => Err(err),
+            },
+            other => other,
+        }
+    }
+
+    /// Confirm the immutable copy, or backfill it from a legacy local original.
+    /// A local-only store just verifies the original is readable.
+    ///
+    /// # Errors
+    /// Returns an error for missing, conflicting or unreadable originals or a Blob failure.
+    pub async fn ensure_durable(&self, reference: &AttachmentRef) -> Result<(), UploadError> {
+        let local = self.read_local(reference).await;
+        let Some(blob) = self.backend().await? else {
+            return local.map(drop);
+        };
+        let local = match local {
+            Ok(bytes) => Some(bytes),
+            Err(err) if missing(&err) => None,
+            Err(err) => return Err(err),
+        };
+        match (local, blob.get(reference).await?) {
+            (Some(local), Some(remote)) if local != remote => {
+                Err(UploadError::Blob("immutable original differs"))
+            }
+            (_, Some(_)) => Ok(()),
+            (Some(local), None) => blob.put(reference, &local).await,
+            (None, None) => Err(UploadError::Blob("original not found")),
+        }
+    }
+
+    async fn read_local(&self, reference: &AttachmentRef) -> Result<Vec<u8>, UploadError> {
         let path = self.path_of(reference)?;
         let read = path.clone();
         write::blocking(&path, move || write::read_bounded(&read)).await

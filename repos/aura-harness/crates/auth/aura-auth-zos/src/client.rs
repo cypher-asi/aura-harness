@@ -67,6 +67,7 @@ struct ZosErrorBody {
 /// Client for zOS authentication APIs.
 pub struct ZosClient {
     http: reqwest::Client,
+    origin: String,
 }
 
 impl ZosClient {
@@ -76,11 +77,37 @@ impl ZosClient {
     ///
     /// Returns an error if the HTTP client cannot be built.
     pub fn new() -> Result<Self, ZosError> {
+        let origin = std::env::var("AURA_IDENTITY_ORIGIN").unwrap_or_else(|_| {
+            option_env!("AURA_IDENTITY_ORIGIN")
+                .unwrap_or(ZOS_API_URL)
+                .to_owned()
+        });
+        Self::at_origin(&origin)
+    }
+
+    /// Connect using the ZOS wire contract at a deployment-selected origin.
+    pub fn at_origin(origin: &str) -> Result<Self, ZosError> {
+        let url = reqwest::Url::parse(origin).map_err(|_| ZosError::InvalidOrigin)?;
+        let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+        if url.host().is_none()
+            || !(url.scheme() == "https" || (local && url.scheme() == "http"))
+            || !url.username().is_empty()
+            || url.password().is_some()
+            || url.query().is_some()
+            || url.fragment().is_some()
+            || url.path() != "/"
+        {
+            return Err(ZosError::InvalidOrigin);
+        }
         let http = reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(REQUEST_TIMEOUT)
             .connect_timeout(CONNECT_TIMEOUT)
             .build()?;
-        Ok(Self { http })
+        Ok(Self {
+            http,
+            origin: url.origin().ascii_serialization(),
+        })
     }
 
     /// Authenticate with email and password.
@@ -97,7 +124,7 @@ impl ZosClient {
 
         let res = self
             .http
-            .post(format!("{ZOS_API_URL}/api/v2/accounts/login"))
+            .post(format!("{}/api/v2/accounts/login", self.origin))
             .json(&serde_json::json!({ "email": email, "password": password }))
             .send()
             .await?;
@@ -132,7 +159,7 @@ impl ZosClient {
 
         let res = self
             .http
-            .get(format!("{ZOS_API_URL}/api/users/current"))
+            .get(format!("{}/api/users/current", self.origin))
             .bearer_auth(token)
             .send()
             .await?;
@@ -152,7 +179,7 @@ impl ZosClient {
 
         let result = self
             .http
-            .delete(format!("{ZOS_API_URL}/authentication/session"))
+            .delete(format!("{}/authentication/session", self.origin))
             .bearer_auth(token)
             .send()
             .await;

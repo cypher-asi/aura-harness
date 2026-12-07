@@ -29,6 +29,7 @@ async fn cloud_channel(fixture: &Fixture, dir: Option<&std::path::Path>) -> Agen
 /// its todo 5.
 fn footer_for_new_reviewer() -> AssignArgs {
     AssignArgs {
+        attachments: None,
         to: None,
         agent: Some("reviewer".to_string()),
         subject: "Footer".to_string(),

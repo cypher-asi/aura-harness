@@ -80,6 +80,7 @@ pub(crate) fn call_stats(call: &ModelCall, context_limit: Option<u64>) -> CallSt
 pub(crate) fn call_session_usage(stats: &CallStats) -> SessionUsage {
     SessionUsage {
         calls: 1,
+        per_call: true,
         input_tokens: stats.input_tokens,
         cache_read_tokens: stats.cache_read_tokens,
         cache_write_tokens: stats.cache_write_tokens,
@@ -128,11 +129,15 @@ pub(super) fn remote_context_view(
     }
 }
 
-/// `usage` of the session started at `started_ms` as the UI shows it,
-/// priced when a node that priced nothing copied it
-/// ([`super::hud_pricing::priced_copy`]).
+/// Copied nodes keep provider-shaped usage at the session's model, so
+/// an entirely missing price can be estimated before restoring the HUD.
+pub(super) fn copied_session_totals(usage: &SessionUsage, started_ms: u64) -> SessionTotals {
+    session_totals(&super::hud_pricing::priced_copy(usage), started_ms)
+}
+
+/// Local checkpoints already contain the billed token buckets and the
+/// route-aware price. A free route can report the name of a paid model.
 pub(super) fn session_totals(usage: &SessionUsage, started_ms: u64) -> SessionTotals {
-    let usage = &super::hud_pricing::priced_copy(usage);
     SessionTotals {
         calls: usage.calls,
         input_tokens: usage.input_tokens,
@@ -196,7 +201,7 @@ pub(super) async fn send_session_of(state: &LoopState<'_>, agent_id: AgentId) {
         if let Ok(Some(checkpoint)) = copied {
             ui.send(UiCommand::SetTodos(todo_views(&checkpoint.todos)))
                 .await;
-            ui.send(UiCommand::SetSessionTotals(session_totals(
+            ui.send(UiCommand::SetSessionTotals(copied_session_totals(
                 &checkpoint.usage,
                 checkpoint.started_ms,
             )))
@@ -231,6 +236,7 @@ mod tests {
 
     fn routed(model: &str, route: Option<&str>, usage: Usage) -> ModelCall {
         ModelCall {
+            cost: Default::default(),
             model: model.to_string(),
             route: route.map(str::to_string),
             purpose: None,
@@ -280,6 +286,8 @@ mod tests {
         let local = call_stats(&local, None);
         assert_eq!(local.cost_usd, None);
         assert!(!local.unpriced);
+        let local_history = call_session_usage(&local);
+        assert_eq!(session_totals(&local_history, 1_000).cost_usd, None);
         // A model with no known price is unpriced.
         let unknown = routed("mystery/model-x", Some("openrouter/mystery/model-x"), usage);
         let unknown = call_stats(&unknown, None);

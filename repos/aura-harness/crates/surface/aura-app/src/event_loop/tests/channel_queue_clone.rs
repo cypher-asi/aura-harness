@@ -93,6 +93,7 @@ async fn channel_on(
         description: String::new(),
         project_id: Some(project_id),
         placement: aura_ui::host::PlacementView::Local,
+        working_folder: None,
         target_branch: None,
         repo: aura_ui::events::ChannelRepoSetup::None,
     };

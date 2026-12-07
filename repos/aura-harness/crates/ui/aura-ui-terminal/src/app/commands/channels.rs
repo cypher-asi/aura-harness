@@ -1,6 +1,6 @@
 //! Channels and the mail agents send each other.
 
-use crate::app::App;
+use crate::app::{App, NotificationType};
 use crate::events::{ChannelCommand, UiCommand};
 
 impl App {
@@ -21,6 +21,15 @@ impl App {
     /// Apply a command for one channel's tabs.
     fn channel_command(&mut self, command: ChannelCommand) {
         match command {
+            ChannelCommand::CheckoutProbed {
+                generation,
+                folder,
+                root,
+            } => {
+                if let Some(form) = self.channel_form_mut() {
+                    form.checkout_probed(generation, folder, root);
+                }
+            }
             ChannelCommand::Post { channel_id, post } => self.add_channel_post(channel_id, post),
             ChannelCommand::SetPosts { channel_id, posts } => {
                 self.set_channel_posts(channel_id, posts);
@@ -52,6 +61,12 @@ impl App {
                 slug,
                 reason,
             } => self.channel_slug_refused(&channel_id, slug, reason),
+            ChannelCommand::RepoNotice(notice) => {
+                self.notifications.show(Some(match notice {
+                    Ok(text) => (text, NotificationType::Success),
+                    Err(text) => (text, NotificationType::Warning),
+                }));
+            }
             ChannelCommand::RepoSetups(setups) => self.set_channel_setups(setups),
         }
     }

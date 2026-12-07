@@ -57,13 +57,19 @@ impl Endpoint {
     }
 
     pub async fn command(&self, token: &str, cmd: &Command) -> anyhow::Result<()> {
-        self.http
+        let response = self
+            .http
             .post(self.base.join("v1/account/commands")?)
             .bearer_auth(token)
             .json(cmd)
             .send()
             .await?
             .error_for_status()?;
+        anyhow::ensure!(
+            response.status() == StatusCode::NO_CONTENT,
+            "Unexpected command response: {}",
+            response.status()
+        );
         Ok(())
     }
 }

@@ -355,6 +355,7 @@ mod tests {
     fn cache_hit_rate_counts_every_prompt_token() {
         let usage = SessionUsage {
             calls: 2,
+            per_call: true,
             input_tokens: 100,
             cache_read_tokens: 800,
             cache_write_tokens: 100,

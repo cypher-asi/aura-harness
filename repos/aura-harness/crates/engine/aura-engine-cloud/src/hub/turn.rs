@@ -175,6 +175,12 @@ impl CloudHub {
                 end,
                 guard,
             } = tried;
+            // The busy reply describes someone else's run. Its end was not observed:
+            // don't mark the old node idle, copy a partial session or attempt an update.
+            if let StreamEnd::Seen(Err(err @ CloudError::BusyWaitExpired { .. })) = &end {
+                let _ = tx.send(RemoteEvent::Failed(err.to_string())).await;
+                return;
+            }
             hub.finish_turn(&node, agent, run_id.as_deref(), end, guard, &tx)
                 .await;
             drop(tx);

@@ -39,6 +39,7 @@ async fn mail_from_a_peer_reaches_nobody_unknown() {
 
 fn mail_from(node: &str, id: u64) -> MeshMail {
     MeshMail {
+        attachments: None,
         id,
         from_node: node.into(),
         thread: format!("{node}:t1"),
@@ -86,6 +87,7 @@ fn mail_for_the_hub_is_sent_to_each_hub_socket_until_the_hub_acks_it() {
 #[test]
 fn mesh_mail_maps_to_host_mail() {
     let mail = MeshMail {
+        attachments: None,
         id: 3,
         from_node: "hub".into(),
         thread: "hub:t1".into(),

@@ -1,9 +1,7 @@
 use super::*;
 use crate::host::PlacementView;
 
-// ========================================================================
 // Channel form
-// ========================================================================
 
 /// `app_with_channel` with the search row's "+" chosen.
 fn app_with_channel_form() -> (App, mpsc::Receiver<UiEvent>) {
@@ -53,6 +51,24 @@ fn focus_project(app: &mut App) {
     );
 }
 
+pub(super) fn checkout_probe(rx: &mut mpsc::Receiver<UiEvent>) -> (u64, std::path::PathBuf) {
+    match rx.try_recv().unwrap() {
+        UiEvent::ProbeChannelCheckout { generation, folder } => (generation, folder),
+        other => panic!("expected a checkout probe, got {other:?}"),
+    }
+}
+
+fn no_checkout(app: &mut App, rx: &mut mpsc::Receiver<UiEvent>) {
+    let (generation, folder) = checkout_probe(rx);
+    app.process_command(UiCommand::Channel(
+        crate::events::ChannelCommand::CheckoutProbed {
+            generation,
+            folder,
+            root: None,
+        },
+    ));
+}
+
 #[test]
 fn test_new_channel_row_opens_the_form() {
     let (mut app, mut rx) = app_with_channel_form();
@@ -95,23 +111,43 @@ fn test_the_form_offers_every_project_not_only_those_listed_here() {
 }
 
 #[test]
-fn test_a_folder_picked_for_the_form_selects_the_project_the_session_names() {
+fn a_browsed_subdirectory_is_probed_and_saved_with_its_deepest_project() {
+    use crate::app::folder_picker::FolderPicker;
+    use crate::events::ChannelCommand;
+
+    let temp = tempfile::tempdir().unwrap();
+    let outer = temp.path().canonicalize().unwrap();
+    let inner = outer.join("repo");
+    let picked = inner.join("src");
+    std::fs::create_dir_all(&picked).unwrap();
     let (mut app, mut rx) = app_with_channel_form_and_projects();
+    let mut projects = Vec::new();
+    for (id, path) in [("outer", &outer), ("inner", &inner)] {
+        let mut project = project_summary(id, id);
+        project.folder = path.display().to_string();
+        projects.push(project);
+    }
+    app.process_command(UiCommand::SetProjects(projects));
+    type_keys(&mut app, "grid");
     focus_project(&mut app);
-    app.handle_key(key(KeyCode::Left));
-    let folder = std::path::PathBuf::from("/src/beta/repos/inner");
-    app.return_to_form_with_folder(folder.clone());
-    assert!(matches!(
-        rx.try_recv(),
-        Ok(UiEvent::CreateProject { switch: false, .. })
-    ));
-    assert_eq!(form_project(&app), None);
-    app.process_command(UiCommand::ProjectOpened(crate::events::ProjectOpened {
+    app.handle_key(key(KeyCode::Enter));
+    app.project_list.folder_picker = Some(FolderPicker::open(inner.clone()).unwrap());
+    app.handle_key(key(KeyCode::End));
+    app.handle_key(key(KeyCode::Enter));
+    app.handle_key(key(KeyCode::Enter));
+    let (generation, folder) = checkout_probe(&mut rx);
+    assert_eq!(folder, picked);
+    assert_eq!(form_project(&app).as_deref(), Some("inner"));
+    assert!(drawn_text(&mut app).contains(&picked.display().to_string()));
+    app.process_command(UiCommand::Channel(ChannelCommand::CheckoutProbed {
+        generation,
         folder,
-        project_id: "p2".into(),
-        new: false,
+        root: Some(inner),
     }));
-    assert_eq!(form_project(&app).as_deref(), Some("p2"));
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
+    assert!(matches!(rx.try_recv(), Ok(UiEvent::CreateChannel {
+        project_id: Some(id), working_folder: Some(path), repo: crate::events::ChannelRepoSetup::Existing { url: None }, ..
+    }) if id == "inner" && path == picked));
 }
 
 #[test]
@@ -167,11 +203,11 @@ fn test_a_valid_form_submits_create_channel_and_closes() {
         "Enter on the description goes to the project"
     );
     app.handle_key(key(KeyCode::Right));
-    app.handle_key(key(KeyCode::Enter));
+    app.handle_key(key(KeyCode::Tab));
     assert_eq!(
         form_focus(&app),
         Some(super::super::channel_form::ChannelField::Repo),
-        "Enter on the folder goes to the repo"
+        "Tab on the folder goes to the repo"
     );
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(
@@ -179,6 +215,7 @@ fn test_a_valid_form_submits_create_channel_and_closes() {
         Some(super::super::channel_form::ChannelField::Placement),
         "Enter on the repo skips its URL while there is none"
     );
+    no_checkout(&mut app, &mut rx);
     assert!(rx.try_recv().is_err(), "not submitted yet");
     app.handle_key(key(KeyCode::Enter));
 
@@ -217,6 +254,7 @@ fn test_a_new_channel_needs_a_folder_and_says_so_once_refused() {
     assert!(text.contains(FOLDER_REQUIRED), "{text}");
 
     app.handle_key(key(KeyCode::Right));
+    no_checkout(&mut app, &mut rx);
     let text = drawn_text(&mut app);
     assert!(!text.contains(FOLDER_REQUIRED), "{text}");
     assert!(text.contains("on a cloud machine of its own"), "{text}");
@@ -330,6 +368,7 @@ fn test_new_project_picks_a_folder_and_the_form_selects_it() {
         }) => folder,
         other => panic!("expected a project that stays put, got {other:?}"),
     };
+    no_checkout(&mut app, &mut rx);
     assert!(rx.try_recv().is_err());
 
     app.process_command(UiCommand::SetProjects(vec![
@@ -358,9 +397,11 @@ fn test_enter_on_agents_run_submits_the_chosen_project() {
     focus_project(&mut app);
     app.handle_key(key(KeyCode::Right));
     app.handle_key(key(KeyCode::Right));
-    for _ in 0..2 {
-        app.handle_key(key(KeyCode::Enter));
-        assert_eq!(app.state(), AppState::Form, "Enter goes on");
+    no_checkout(&mut app, &mut rx);
+    no_checkout(&mut app, &mut rx);
+    for code in [KeyCode::Tab, KeyCode::Enter] {
+        app.handle_key(key(code));
+        assert_eq!(app.state(), AppState::Form, "advance to placement");
     }
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.state(), AppState::Idle);

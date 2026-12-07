@@ -243,7 +243,7 @@ async fn first_commit(folder: &Path) -> Result<(), GitError> {
 }
 
 /// The top of the checkout `folder` is in, if it is in one.
-async fn checkout_top(folder: &Path) -> anyhow::Result<Option<PathBuf>> {
+pub(in crate::event_loop) async fn checkout_top(folder: &Path) -> anyhow::Result<Option<PathBuf>> {
     let output = git::run(folder, &["rev-parse", "--show-toplevel"])
         .await
         .with_context(|| format!("checking whether {} is a checkout", folder.display()))?;

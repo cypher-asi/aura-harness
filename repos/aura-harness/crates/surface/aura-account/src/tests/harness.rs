@@ -5,9 +5,28 @@ use std::{path::Path, time::Duration};
 
 #[test]
 fn closed_clients_and_server_restart_preserve_a_turn() {
+    restart_with(None);
+}
+#[test]
+#[ignore = "requires a disposable PostgreSQL database"]
+fn postgres_copy_and_reopened_workspace_have_the_same_agent() {
+    restart_with(Some(
+        &std::env::var("AURA_ACCOUNT_TEST_DATABASE_URL").unwrap(),
+    ));
+}
+fn restart_with(database: Option<&str>) {
     let root = tempfile::tempdir().unwrap();
     for phase in ["send", "reopen"] {
-        let output = std::process::Command::new(std::env::current_exe().unwrap())
+        let mut process = std::process::Command::new(std::env::current_exe().unwrap());
+        if let Some(database) = database {
+            process
+                .env("DATABASE_URL", database)
+                .env("AURA_DB_MODE", "read")
+                .env("AURA_VERIFY_PG", "1");
+        } else {
+            process.env("AURA_DB_MODE", "off");
+        }
+        let output = process
             .args(["--exact", "tests::harness::isolated_boot", "--nocapture"])
             .current_dir(root.path())
             .env("AURA_ACCOUNT_TEST_PHASE", phase)
@@ -36,6 +55,14 @@ async fn isolated_boot() {
         .with_max_level(tracing_subscriber::filter::LevelFilter::INFO)
         .try_init();
     let dir = std::env::current_dir().unwrap().join("data");
+    let pool = if std::env::var_os("AURA_VERIFY_PG").is_some() {
+        let config = aura_db::DbConfig::from_env().unwrap().unwrap();
+        let pool = aura_db::connect(&config).await.unwrap();
+        aura_db::migrate(&pool).await.unwrap();
+        Some(pool)
+    } else {
+        None
+    };
     let (svc, task) = boot(&dir).await;
     let mut snapshots = svc.state.subscribe();
     let agent = tokio::time::timeout(
@@ -94,6 +121,9 @@ async fn isolated_boot() {
             .count(),
         1
     );
+    if let Some(pool) = pool {
+        assert_record_in_postgres(&pool, &agent).await;
+    }
     task.finish().await.unwrap();
 }
 
@@ -107,7 +137,7 @@ async fn boot(dir: &Path) -> (Shared, session::SessionTask) {
         open_on: journal.coordinator.clone().map(session::OpenOn::Agent),
         ..Default::default()
     };
-    let session = session::start_account(&opts).await.unwrap();
+    let session = session::start_account(&opts, "account-a").await.unwrap();
     let (state, _) = watch::channel(Snapshot {
         revision: Uuid::new_v4(),
         account: Account {
@@ -126,4 +156,24 @@ async fn boot(dir: &Path) -> (Shared, session::SessionTask) {
     });
     tokio::spawn(project(svc.clone(), session.commands));
     (svc, session.task)
+}
+
+async fn assert_record_in_postgres(pool: &aura_db::PgPool, agent: &str) {
+    tokio::time::timeout(Duration::from_secs(35), async {
+        loop {
+            if let Some(tenant) = aura_db::find_personal_org(pool, "account-a").await.unwrap() {
+                let mut tx = aura_db::TenantTx::begin(pool, tenant).await.unwrap();
+                let heads = aura_db::heads(&mut tx).await.unwrap();
+                if heads.iter().any(|(key, head)| {
+                    head.seq > 0
+                        && key.0.iter().map(|b| format!("{b:02x}")).collect::<String>() == agent
+                }) {
+                    return;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    })
+    .await
+    .expect("account owner and agent record should be present in PostgreSQL");
 }

@@ -40,9 +40,25 @@ Choose **Phone view** in the running desktop app to constrain the same screen to
 
 [Channel picker](native-app-preview.png) · [Conversation](native-app-chat.png) · [Channel settings](native-app-settings.png)
 
-The **+** beside the composer opens message tools. On iOS, choose **Add photo or file** to open Photos or Files. You can also paste a photo, write a multiline message, or send with Command-Return on a hardware keyboard. The desktop phone preview uses the system file picker and accepts file drops in a conversation. Text and attachments autosave together, so another signed-in client can resume a draft or send it. Message tools also list attached files, previous prompts, agent commands and queued messages. HTTP and HTTPS links have preview cards in drafts and conversations. iOS uses Link Presentation for rich previews when the destination supplies metadata.
+The **+** beside the composer opens message tools. On iOS, choose **Add photo or file** to open Photos or Files. You can also paste a photo, write a multiline message, or send with Command-Return on a hardware keyboard. The desktop phone preview uses the system file picker and accepts file drops in a conversation. Photos accepts an ordered selection of up to five images. Each attachment has an inline chip. Removing a chip drops that file from the draft. Text and attachments autosave together, so another signed-in client can resume a draft or send it. For cloud delivery, configure the owner hub’s private attachment storage as described in [Attachments](attachments.md). The account reports the harness’s storage result for each batch. Message tools also list attached files, previous prompts, agent commands and queued messages. HTTP and HTTPS links have preview cards in drafts and conversations. iOS uses Link Presentation for rich previews when the destination supplies metadata.
 
 The account publishes the agent roster, transcripts, streaming replies, approvals, draft revisions and work summaries. Drafts autosave after typing pauses. A concurrent edit presents **Use shared** and **Keep mine**. Navigation, keyboard focus and scroll position belong to each window. The original workstation panels and terminal interface are available with `aura desktop --standalone` and `aura --terminal`. Those standalone sessions use the workstation store.
+
+### One sign-in origin for multiple accounts
+
+Run one directory process in front of the owner hubs. Set `AURA_ACCOUNT_DIRECTORY` to an operator-owned JSON file, `DATABASE_URL` to the migrated harness database, and `AURA_ACCOUNT_LISTEN` to its listen address. A route file associates each existing personal organization with its private hub origin, for example:
+
+```json
+{"49242bb7-ee8a-43f6-b295-b17d18b0c762":"https://account-a.internal.example"}
+```
+
+Build or configure the native clients with the directory's public HTTPS origin as `AURA_ACCOUNT_URL`. A device signs in with ZOS. The directory verifies the token, looks up the immutable user ID's personal organization in Postgres, then forwards the request to the registered hub. The hub also verifies the owner. Requests, draft revisions and command IDs pass through both hops. Restart the directory after an operator changes the routes. A personal organization without a provisioned hub has no route.
+
+For Postgres-backed record reads, set `DATABASE_URL` and `AURA_DB_MODE=read` on the owner hub. It uses `AURA_ACCOUNT_OWNER` for tenant selection. An existing workspace needs its original hub data, home and sealing key. A fresh client device only needs the service origin and its own sign-in. See [Postgres migration](postgres-migration.md) for which data lives in Postgres.
+
+`AURA_IDENTITY_ORIGIN` configures the identity provider on the directory and hubs, and at native client build time. The default is the existing ZOS service. The adapter currently uses the ZOS login, current-user and logout endpoints. The new Zero Auth service must implement that contract or supply an adapter before production sign-in can switch.
+
+In chat, **Message tools** includes model and thinking pickers that preserve the draft. Type `/cost` to see session usage. The native composer uses the desktop inline `/plan` syntax, supports `/rewind`, `/compare`, `/diff`, `/resume` and new sessions, and lets the coordinator review, edit, build or decline a returned channel plan.
 
 ### Explicit workstation execution
 

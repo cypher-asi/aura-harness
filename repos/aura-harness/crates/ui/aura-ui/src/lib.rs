@@ -45,3 +45,5 @@ pub use appearance::{
 pub use events::{UiCommand, UiEvent};
 pub use history::InputHistory;
 pub use mode_command::{ApprovalLevel, ModeCommandError, PermissionMode, SlashModeCommand};
+
+pub mod plan_input;

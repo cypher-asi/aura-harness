@@ -80,22 +80,36 @@ impl Keeper {
 /// # Errors
 /// When the loop is gone: the terminal is shutting down.
 pub(super) fn send(hub: &AgentHub, notice: Notice) -> Result<(), ()> {
+    send_with_refs(hub, notice, Vec::new())
+}
+
+/// The durable outbox owns the selected refs until this notice becomes a prompt.
+pub(super) fn send_with_refs(
+    hub: &AgentHub,
+    notice: Notice,
+    refs: Vec<AttachmentRef>,
+) -> Result<(), ()> {
     if let Some(kind) = notice.inbox {
-        lock(&hub.inbox.saved.outbox).push(snapshot::saved_notice(&notice, kind));
+        lock(&hub.inbox.saved.outbox).push(snapshot::saved_notice(&notice, kind, refs));
     }
     hub.notices.send(notice).map_err(|_| ())
 }
 
 /// The loop is giving `notice` to its agent: it leaves the outbox.
-pub(in crate::event_loop) fn delivered(hub: &AgentHub, to: AgentId, prompt: &str) {
+pub(in crate::event_loop) fn delivered(
+    hub: &AgentHub,
+    to: AgentId,
+    prompt: &str,
+) -> Vec<AttachmentRef> {
     let to = to.to_hex();
     let mut outbox = lock(&hub.inbox.saved.outbox);
     if let Some(at) = outbox
         .iter()
         .position(|saved| saved.to == to && saved.prompt == prompt)
     {
-        outbox.remove(at);
+        return outbox.remove(at).attachments;
     }
+    Vec::new()
 }
 
 /// The inbox message `prompt` went into `to`'s running turn: it stays in

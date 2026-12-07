@@ -106,7 +106,7 @@ pub(crate) const NEW_PROJECT_HINT: &str = "Enter picks a folder";
 pub(crate) const CHOOSE_FOLDER: &str = "Choose a folder";
 
 /// What a new channel's folder chooser says under it while it has none.
-pub(crate) const FOLDER_HINT: &str = "Required: Left/Right picks a project";
+pub(crate) const FOLDER_HINT: &str = "Browse folders or choose a listed project";
 
 /// What a new channel's folder chooser says once a submit without a
 /// folder was refused.
@@ -156,10 +156,18 @@ pub(crate) struct ChannelForm {
     choices: Vec<ChannelProjectView>,
     /// Which project is chosen
     pick: ProjectPick,
+    /// A browsed subdirectory; listed choices use the project root.
+    working_folder: Option<PathBuf>,
+    /// Worktree root reported for the current New Channel folder selection.
+    pub(super) detected_checkout: Option<PathBuf>,
+    /// Selection identity echoed by the asynchronous checkout probe.
+    checkout_probe: Option<(u64, PathBuf)>,
+    /// A matching reply must arrive before creation can use the repo choice.
+    checking_folder: bool,
     /// Folder of a project just asked for, until that project is listed
     pending_folder: Option<PathBuf>,
     /// The project the session opened for [`Self::pending_folder`], once
-    /// it said which: that folder's own, or one whose folder holds it
+    /// it said which: only accepted once its listed directory matches
     pending_project: Option<String>,
     /// Where the members the channel starts run
     placement: PlacementView,
@@ -227,6 +235,7 @@ impl ChannelForm {
                 .map_or(ProjectPick::None, |project| {
                     ProjectPick::Listed(project.id.clone())
                 }),
+            working_folder: channel.working_folder.clone(),
             placement: channel.placement,
             target: channel.target.clone(),
             ..Self::default()
@@ -268,6 +277,13 @@ impl ChannelForm {
             return None;
         };
         self.choices.iter().find(|choice| choice.id == *id)
+    }
+
+    /// Effective folder for rendering and for the checkout probe.
+    fn selected_folder(&self) -> Option<&Path> {
+        self.pending_folder()
+            .or(self.working_folder.as_deref())
+            .or_else(|| self.project().map(|p| Path::new(&p.folder)))
     }
 
     /// Whether the chooser is on "New project".
@@ -315,7 +331,11 @@ impl ChannelForm {
     /// Whether `field` takes the cursor: all but the repo URL while no
     /// repo is chosen.
     pub(crate) fn is_focusable(&self, field: ChannelField) -> bool {
-        field != ChannelField::RepoUrl || self.repo_url_enabled()
+        match field {
+            ChannelField::Repo => self.detected_checkout.is_none(),
+            ChannelField::RepoUrl => self.repo_url_enabled(),
+            _ => true,
+        }
     }
 
     /// Whether it edits channel `channel_id`.
@@ -372,6 +392,9 @@ impl ChannelForm {
     /// refused, and, editing, the project while "New project" has none
     /// yet or agents are to run in the cloud without one.
     pub(super) fn submission(&self) -> Result<UiEvent, ChannelField> {
+        if self.checking_folder {
+            return Err(ChannelField::Project);
+        }
         let repo = self.checked_repo()?;
         let typed_title = self.text(ChannelField::Title).trim();
         let description = self.text(ChannelField::Description).trim().to_string();
@@ -391,6 +414,7 @@ impl ChannelForm {
                     title,
                     description,
                     project_id,
+                    working_folder: self.working_folder.clone(),
                     placement,
                     // A new channel's form has no target branch field.
                     target_branch: None,
@@ -411,6 +435,7 @@ impl ChannelForm {
                     title,
                     description,
                     project_id,
+                    working_folder: self.working_folder.clone(),
                     placement,
                     target_branch,
                 }
@@ -437,18 +462,18 @@ impl ChannelForm {
     }
 }
 
-/// Whether `listed` is the folder `picked`, once both are canonical when
-/// they can be. The registry stores a canonical path; the browser may
-/// hand back one that is not.
-fn folders_match(listed: &str, picked: &Path) -> bool {
-    let listed = Path::new(listed);
-    if listed == picked {
-        return true;
+/// Registry roots are canonical; unavailable paths may only be compared
+/// lexically when they contain no unresolved parent components.
+fn comparable_path(path: &Path) -> Option<PathBuf> {
+    if path.as_os_str().is_empty() {
+        return None;
     }
-    match (listed.canonicalize(), picked.canonicalize()) {
-        (Ok(listed), Ok(picked)) => listed == picked,
-        _ => false,
-    }
+    path.canonicalize().ok().or_else(|| {
+        (!path
+            .components()
+            .any(|c| c == std::path::Component::ParentDir))
+        .then(|| path.to_owned())
+    })
 }
 
 /// Whether `slug` matches `[a-z0-9-]{1,40}`.

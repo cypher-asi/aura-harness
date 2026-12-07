@@ -147,6 +147,9 @@ pub unsafe extern "C" fn aura_controls(p: *mut c_void) -> *mut c_char {
                     Field::Password => "password",
                     Field::Composer => "composer",
                     Field::Search => "search",
+                    Field::ChannelTitle => "channelTitle",
+                    Field::ChannelSlug => "channelSlug",
+                    Field::PlanText => "planText",
                     Field::QueueEdit => "queueEdit",
                 });
                 // The password stays in the secure native field until login.

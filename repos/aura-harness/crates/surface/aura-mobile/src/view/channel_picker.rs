@@ -3,6 +3,7 @@ use crate::Screen;
 use aura_client::ChannelSummary;
 type Row<'a> = (&'a str, &'a str, Tap);
 impl View {
+    #[allow(clippy::too_many_lines)] // Header and footer controls share the picker viewport.
     pub(super) fn picker_screen(
         &mut self,
         app: &App,
@@ -20,10 +21,20 @@ impl View {
         );
         if channels && desktop {
             self.button(
-                Rect::new(end - 116., 14., 104., 44.),
+                Rect::new(end - 176., 14., 104., 44.),
                 "Desktop view",
                 Tap::Preview,
             );
+        }
+        if channels && !app.account.coordinator.is_empty() {
+            self.button(
+                Rect::new(end - 64., 14., 48., 44.),
+                "+",
+                Tap::Screen(Screen::NewChannel),
+            );
+            if let Some(add) = self.controls.last_mut() {
+                add.label = "Create channel".into();
+            }
         }
         if !channels {
             self.button(
@@ -169,4 +180,37 @@ fn rows<'a>(app: &'a App, channels: bool, channel: Option<&'a ChannelSummary>) -
         });
     }
     rows
+}
+
+impl View {
+    pub(super) fn new_channel(&mut self, app: &App, r: Rect) {
+        self.label(
+            "New channel",
+            Rect::new(r.x + 16., 16., r.w - 108., 40.),
+            24.,
+            true,
+        );
+        self.button(
+            Rect::new(r.x + r.w - 82., 10., 70., 44.),
+            "Back",
+            Tap::Screen(Screen::Channels),
+        );
+        self.field(
+            app,
+            Field::ChannelTitle,
+            Rect::new(r.x + 16., 82., r.w - 32., 48.),
+            "Channel title",
+        );
+        self.field(
+            app,
+            Field::ChannelSlug,
+            Rect::new(r.x + 16., 146., r.w - 32., 48.),
+            "Channel name (a-z, 0-9, -)",
+        );
+        self.button(
+            Rect::new(r.x + 16., 210., 140., 48.),
+            "Create channel",
+            Tap::CreateChannel,
+        );
+    }
 }

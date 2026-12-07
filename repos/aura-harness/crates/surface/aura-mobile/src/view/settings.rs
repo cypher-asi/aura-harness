@@ -54,6 +54,7 @@ impl View {
             Tab::Queue,
             Tab::Tasks,
             Tab::Info,
+            Tab::Usage,
             Tab::History,
         ];
         for (i, t) in tabs.into_iter().enumerate() {
@@ -99,8 +100,43 @@ fn settings_rows(app: &App, c: Option<&ChannelSummary>) -> Vec<String> {
                 .flatten()
                 .cloned(),
         ),
+        Tab::Usage => {
+            if let Some(chat) = app.account.agents.get(&app.agent) {
+                let usage = &chat.totals;
+                let context = &chat.context;
+                if context.total_tokens > 0 {
+                    rows.push(format!("Context · {} tokens", context.total_tokens));
+                    if let Some(limit) = context.limit_tokens {
+                        rows.push(format!("Context window · {limit} tokens"));
+                    }
+                }
+                if !chat.selected_model.is_empty() {
+                    rows.push(chat.selected_model.clone());
+                }
+                rows.extend([
+                    format!("{} model calls", usage.calls),
+                    format!("{} input tokens", usage.input_tokens),
+                    format!(
+                        "{} cache read · {} cache write",
+                        usage.cache_read_tokens, usage.cache_write_tokens
+                    ),
+                    format!("{} output tokens", usage.output_tokens),
+                ]);
+                if let Some(cost) = usage.cost_usd {
+                    rows.push(format!("Estimated cost · ${cost:.4}"));
+                }
+                if usage.unpriced_calls > 0 {
+                    rows.push(format!("{} unpriced calls", usage.unpriced_calls));
+                }
+            }
+        }
         Tab::Tasks => {
-            if let Some(chat) = app.account.agents.get(coordinator) {
+            if let Some(chat) = app.account.agents.get(&app.agent) {
+                rows.extend(
+                    chat.todos
+                        .iter()
+                        .map(|t| format!("{:?} · {}", t.state, t.content)),
+                );
                 rows.extend(
                     chat.tasks
                         .iter()
@@ -109,6 +145,16 @@ fn settings_rows(app: &App, c: Option<&ChannelSummary>) -> Vec<String> {
             }
         }
         Tab::Info => {
+            if let Some(line) = &app.account.database_status {
+                rows.push(line.clone());
+            }
+            rows.push(
+                if app.account.agents.get(&app.agent).is_some_and(|c| c.busy) {
+                    "Agent working".into()
+                } else {
+                    "Agent idle".into()
+                },
+            );
             if let Some(c) = c {
                 rows.extend([format!("#{}", c.slug), c.description.clone()]);
                 if let Some(p) = &c.project {

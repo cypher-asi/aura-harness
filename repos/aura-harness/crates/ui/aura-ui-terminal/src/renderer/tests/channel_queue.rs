@@ -59,7 +59,12 @@ pub(super) fn zode_queue() -> MergeQueueView {
         target: "main".to_string(),
         repo: "/src/zode".to_string(),
         entries: vec![
-            entry("q3", "feat/lexer", MergeStateView::Running),
+            MergeEntryView {
+                // The queue date anchors the day heading; the running duration
+                // in the snapshots must not grow with the wall clock.
+                started_at: Some((chrono::Utc::now() - chrono::Duration::days(738)).to_rfc3339()),
+                ..entry("q3", "feat/lexer", MergeStateView::Running)
+            },
             MergeEntryView {
                 finished_at: Some(FINISHED_AT.to_string()),
                 attempts: 2,

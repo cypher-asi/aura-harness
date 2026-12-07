@@ -21,43 +21,8 @@ use uuid::Uuid;
 use worker::{Update, Work, Worker};
 use zeroize::Zeroizing;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Field {
-    Search,
-    QueueEdit,
-    Origin,
-    Email,
-    Password,
-    Composer,
-}
-#[derive(Clone)]
-pub enum Tap {
-    Field(Field),
-    Connect,
-    ChangeService,
-    Login,
-    Logout,
-    Send,
-    Save,
-    UseShared,
-    KeepEdit,
-    Cancel,
-    Select(String),
-    Respond(String, bool),
-    List,
-    Screen(Screen),
-    Channel(String),
-    Tab(Tab),
-    Attach,
-    EditQueued(u64, String),
-    Queue(u64, aura_client::QueueChange),
-    Insert(String),
-    Link(String),
-    RemoveUpload(usize),
-    Work,
-    Preview,
-    Place(aura_client::Location),
-}
+mod input;
+pub use input::{Field, Tap};
 
 pub struct App {
     worker: Worker,
@@ -68,6 +33,9 @@ pub struct App {
     pub email: String,
     search: String,
     queue_edit: (u64, String),
+    channel_title: String,
+    channel_slug: String,
+    plan_edit: Option<(aura_client::PlanReviewView, String)>,
     password: Zeroizing<String>,
     pub field: Option<Field>,
     pub signed_in: bool,
@@ -105,6 +73,9 @@ impl App {
             origin,
             email: String::new(),
             search: String::new(),
+            channel_title: String::new(),
+            channel_slug: String::new(),
+            plan_edit: None,
             queue_edit: Default::default(),
             password: Default::default(),
             field: None,
@@ -191,6 +162,9 @@ impl App {
         self.pending = None;
         self.edits.clear();
         self.conflicts.clear();
+        self.channel_title.clear();
+        self.channel_slug.clear();
+        self.plan_edit = None;
         self.send_after_save = None;
         self.save_at.clear();
         self.retry_at = None;
@@ -322,7 +296,10 @@ impl App {
 
     pub fn value(&self, field: Field) -> &str {
         match field {
+            Field::ChannelTitle => &self.channel_title,
+            Field::ChannelSlug => &self.channel_slug,
             Field::Search => &self.search,
+            Field::PlanText => self.plan_edit.as_ref().map_or("", |(_, text)| text),
             Field::QueueEdit => &self.queue_edit.1,
             Field::Origin => &self.origin,
             Field::Email => &self.email,
@@ -337,9 +314,16 @@ impl App {
 
     pub fn edit(&mut self, field: Field, text: String) {
         match field {
+            Field::ChannelTitle => self.channel_title = text,
+            Field::ChannelSlug => self.channel_slug = text,
             Field::Search => {
                 self.search = text;
                 self.scroll = 0.;
+            }
+            Field::PlanText => {
+                if let Some((_, body)) = &mut self.plan_edit {
+                    *body = text;
+                }
             }
             Field::QueueEdit => self.queue_edit.1 = text,
             Field::Origin => self.origin = text,
@@ -350,15 +334,17 @@ impl App {
                     self.agent.clone(),
                     Instant::now() + Duration::from_millis(700),
                 );
-                self.edits
-                    .entry(self.agent.clone())
-                    .or_insert_with(|| {
-                        self.account
-                            .agents
-                            .get(&self.agent)
-                            .map_or_else(Draft::default, |c| c.draft.clone())
-                    })
-                    .text = text;
+                let draft = self.edits.entry(self.agent.clone()).or_insert_with(|| {
+                    self.account
+                        .agents
+                        .get(&self.agent)
+                        .map_or_else(Draft::default, |c| c.draft.clone())
+                });
+                let text = aura_client::edit_chips(&draft.text, text, &draft.uploads);
+                draft
+                    .uploads
+                    .retain(|u| u.chip().is_none_or(|chip| text.contains(&chip)));
+                draft.text = text;
             }
         }
     }
@@ -401,7 +387,11 @@ impl App {
             }
             nav @ (Tap::Screen(_)
             | Tap::Tab(_)
+            | Tap::CreateChannel
             | Tap::Channel(_)
+            | Tap::Configure(_)
+            | Tap::ReadPlan(_)
+            | Tap::DecidePlan(_)
             | Tap::EditQueued(..)
             | Tap::Queue(..)
             | Tap::Link(_)
@@ -410,6 +400,7 @@ impl App {
             | Tap::RemoveUpload(_)
             | Tap::Select(_)) => self.phone_action(nav),
             Tap::Cancel => self.submit(Action::Cancel),
+            Tap::AllowAlways(request) => self.submit(Action::AllowAlways { request }),
             Tap::Respond(request, allow) => self.submit(Action::Respond { request, allow }),
             Tap::UseShared => {
                 self.edits.remove(&self.agent);

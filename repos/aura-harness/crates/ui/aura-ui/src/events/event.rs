@@ -9,6 +9,8 @@ use std::path::PathBuf;
 /// Events sent from the UI to the application logic.
 #[derive(Debug, Clone)]
 pub enum UiEvent {
+    /// Apply a session control to the chat selected on the originating device.
+    SessionControl(String, super::SessionAction),
     /// User submitted a message to an agent
     UserMessage {
         /// Agent the chat showed (hex id)
@@ -22,7 +24,6 @@ pub enum UiEvent {
         /// `[image N]` or `[file N]` chip for each
         attachments: Vec<Attachment>,
     },
-
     /// User typed a shell command to run in the agent's workspace
     RunCommand {
         /// Agent the chat showed (hex id)
@@ -32,7 +33,6 @@ pub enum UiEvent {
         /// Width of the terminal the command's output is shown in
         cols: u16,
     },
-
     /// User approved a pending tool request
     Approve(String),
     /// User approved a pending tool request and wants calls like it to run
@@ -159,11 +159,8 @@ pub enum UiEvent {
     /// User requested a new agent (with optional display name)
     CreateAgent(Option<String>),
 
-    /// User picked a folder for a project. A new project, named after the
-    /// folder, gets a default agent working in it; a folder that is a
-    /// project already opens that project. With `switch` (NEW PROJECT),
-    /// the screen moves to that agent; the channel form stays open and
-    /// selects the project once it is listed.
+    /// Open the exact selected folder, creating a project and default agent if needed.
+    /// New Project switches to the agent; New Channel stays in the form.
     CreateProject {
         /// Folder the project's agents work in
         folder: PathBuf,
@@ -398,16 +395,17 @@ pub enum UiEvent {
     },
     /// `/cloud setup`: put a boxd API key in `AURA_HOME/.env`
     CloudSetup,
+    /// Inspect `folder` without changing it; `generation` identifies the selection.
+    ProbeChannelCheckout { generation: u64, folder: PathBuf },
     /// User made a channel
     CreateChannel {
         /// Short unique name it is addressed by, such as `release`
         slug: String,
-        /// What it is called
         title: String,
-        /// What it is for
         description: String,
         /// Project its agents work in (`None`: no project)
         project_id: Option<String>,
+        working_folder: Option<PathBuf>,
         /// Where the members it starts run
         placement: crate::host::PlacementView,
         /// The branch its merge queue lands on (`None`: detect it)
@@ -469,6 +467,7 @@ pub enum UiEvent {
         /// Project its agents work in; the edit form always sends the full
         /// state, so `None` clears the project
         project_id: Option<String>,
+        working_folder: Option<PathBuf>,
         /// Where the members it starts from now on run; members it has
         /// stay where they are
         placement: crate::host::PlacementView,
@@ -493,7 +492,7 @@ pub enum UiEvent {
     /// The release feed; see [`crate::events::ReleaseFeedRequest`]
     ReleaseFeed(crate::events::ReleaseFeedRequest),
     /// Profile's Billing; see [`crate::events::BillingRequest`]
-    Billing(crate::events::BillingRequest),
+    Billing(crate::events::BillingScope, crate::events::BillingRequest),
     /// A working agent's status line is longer than its row. Ask the title
     /// model for a shorter one for this step.
     CondenseNow(crate::events::CondenseRequest),

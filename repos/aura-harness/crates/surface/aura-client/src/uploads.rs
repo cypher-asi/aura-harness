@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub struct Upload {
     pub name: String,
     pub media_type: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    label: Option<usize>,
     data: String,
 }
 impl std::fmt::Debug for Upload {
@@ -21,28 +23,95 @@ impl Upload {
         Self {
             name: sanitize_file_name(name),
             media_type: media_type.into(),
+            label: None,
             data: STANDARD.encode(data),
         }
     }
 }
-pub fn attachments(files: &[Upload]) -> anyhow::Result<Vec<Attachment>> {
-    let mut items = Vec::new();
-    for (i, file) in files.iter().enumerate() {
-        let data = STANDARD.decode(&file.data)?;
-        let kind = if matches!(
-            file.media_type.as_str(),
+impl Upload {
+    fn kind(&self) -> AttachmentKind {
+        if matches!(
+            self.media_type.as_str(),
             "image/png" | "image/jpeg" | "image/webp" | "image/gif"
         ) {
             AttachmentKind::Image
         } else {
             AttachmentKind::File
-        };
+        }
+    }
+    pub fn chip(&self) -> Option<String> {
+        self.label.map(|label| self.kind().chip(label))
+    }
+    pub fn label_after(&mut self, files: &[Self]) -> anyhow::Result<String> {
+        let kind = self.kind();
+        let previous = files
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.kind() == kind)
+            .map(|(i, f)| f.label.unwrap_or(i + 1))
+            .max()
+            .unwrap_or(0);
+        let label = previous
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("Attachment label is too large"))?;
+        self.label = Some(label);
+        Ok(kind.chip(label))
+    }
+}
+
+/// An edit inside a live chip acts on the whole attachment. A selection that
+/// spans ordinary text is already represented by the native control's value.
+pub fn edit_chips(previous: &str, next: String, files: &[Upload]) -> String {
+    if files.is_empty() || previous == next {
+        return next;
+    }
+    let start = previous
+        .chars()
+        .zip(next.chars())
+        .take_while(|(a, b)| a == b)
+        .map(|(c, _)| c.len_utf8())
+        .sum::<usize>();
+    let suffix = previous[start..]
+        .chars()
+        .rev()
+        .zip(next[start..].chars().rev())
+        .take_while(|(a, b)| a == b)
+        .map(|(c, _)| c.len_utf8())
+        .sum::<usize>();
+    let end = previous.len() - suffix;
+    let inserted = &next[start..next.len() - suffix];
+    for chip in files.iter().filter_map(Upload::chip) {
+        for (left, _) in previous.match_indices(&chip) {
+            let right = left + chip.len();
+            if start < left || end > right || start >= right || end <= left {
+                continue;
+            }
+            if start == end {
+                return format!("{}{inserted}{}", &previous[..right], &previous[right..]);
+            }
+            return format!("{}{inserted}{}", &previous[..left], &previous[right..]);
+        }
+    }
+    next
+}
+
+pub fn attachments(files: &[Upload]) -> anyhow::Result<Vec<Attachment>> {
+    let mut items = Vec::new();
+    let mut labels = std::collections::BTreeSet::new();
+    for (i, file) in files.iter().enumerate() {
+        let data = STANDARD.decode(&file.data)?;
+        let kind = file.kind();
+        let label = file.label.unwrap_or(i + 1);
+        anyhow::ensure!(
+            label > 0 && labels.insert(kind.chip(label)),
+            "Duplicate or empty attachment label"
+        );
         items.push(Attachment {
             kind,
             name: sanitize_file_name(&file.name),
             media_type: file.media_type.clone(),
             data: data.into(),
-            label: i + 1,
+            label,
         });
     }
     check_limits(

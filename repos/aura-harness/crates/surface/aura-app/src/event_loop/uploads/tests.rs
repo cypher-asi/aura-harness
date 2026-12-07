@@ -180,12 +180,11 @@ async fn the_chat_is_told_when_attachments_are_stored_or_fail() {
     let [UiCommand::Uploads(UploadOutcome::Failed {
         attachments,
         reason,
-    }), UiCommand::ShowWarning(warning)] = commands.as_slice()
+    })] = commands.as_slice()
     else {
         panic!("a failure and a warning: {commands:?}");
     };
     assert_eq!(reason, "disk full");
-    assert!(warning.contains("without its attachments: disk full"));
     assert_eq!(attachments.len(), 2);
     assert!(attachments.iter().all(|view| view.preview.is_none()));
     assert_eq!(attachments[0].name, "notes.md");

@@ -364,6 +364,7 @@ impl App {
         if let Some(event) = event {
             self.try_send_event(event);
         }
+        self.apply_channel_folder_choice();
     }
 
     /// The folder browser the dialog opened was closed with no folder:

@@ -435,6 +435,44 @@ Runpod.
 `runpod_terminate_pod` also needs the pod id repeated in
 `confirm_pod_id`. Stopping a pod is never limited: it ends GPU billing.
 
+<a id="rendercom-and-vercel-hosting"></a>
+
+## Render.com, Vercel and Heroku hosting
+
+In **Integrations**, choose your provider. Sign in to the provider in your browser and paste only the API key or token into **Connect**. No provider CLI is needed, and Aura never needs your account password.
+
+| Integration | Where to get the credential | Hub environment fallback |
+|---|---|---|
+| **Render Hosting** (`render-hosting`, not the `render-network` GPU service) | Create an API key in [Render account settings](https://dashboard.render.com/u/settings#api-keys). | `RENDER_API_KEY` |
+| **Vercel** (`vercel`) | Create a token on the [Vercel tokens page](https://vercel.com/account/tokens) scoped to the intended team. Set **Team ID** (`team_id`) in Aura before connecting; tools cannot override it. | `VERCEL_TOKEN` |
+| **Heroku** (`heroku`) | Reveal and copy the **API Key** in [Heroku account settings](https://dashboard.heroku.com/account). | `HEROKU_API_KEY` |
+
+**Connect** tests the credential before storing it in the provider's vault slot. A stored credential takes precedence over the environment fallback. **Test** lists one page of targets: success confirms read access, not permission to deploy. All three integrations run on the hub; even when a cloud agent calls a tool, credentials stay off the worker.
+
+Start with the narrowest provider account or team role that can read the intended targets and history. Grant deployment rights only if needed. Restrict **Access** before connecting: the default is all agents, and granting a provider grants all its tools, not just discovery or a particular environment. The registry rechecks caller access before dispatch. Reads and writes have different kernel mode and approval policies (see [Agent tools](#agent-tools)); the registry itself takes no mode or approval parameter, including for calls forwarded from cloud agents. Do not treat a target-name check or a `Write` label as deployment approval.
+
+### Discover, inspect, then deploy
+
+Use the IDs and exact names from discovery, not dashboard URLs. The examples show all required arguments. Only list tools accept an optional nonempty string `cursor`. No extra fields are accepted.
+
+| Tool | Example JSON arguments |
+|---|---|
+| `render_hosting_list_targets` | `{}` |
+| `render_hosting_list_deployments` | `{"target_id":"srv-app"}` |
+| `render_hosting_deploy` | `{"target_id":"srv-app","target_name":"app","environment":"evm-stage","revision":"0123456789abcdef0123456789abcdef01234567"}` |
+| `heroku_list_targets` | `{}` |
+| `heroku_list_deployments` | `{"target_id":"12345678-1234-4567-89ab-0123456789ab"}` |
+| `heroku_deploy` | `{"target_id":"12345678-1234-4567-89ab-0123456789ab","target_name":"app","source_url":"https://example.com/app.tar.gz","source_checksum":"SHA256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}` |
+| `vercel_list_targets` | `{}` |
+| `vercel_list_deployments` | `{"target_id":"prj_app"}` |
+| `vercel_deploy` | `{"target_id":"prj_app","target_name":"app","environment":"preview","deployment_id":"dpl_source"}` |
+
+Lists return up to 20 `targets` or `deployments`. Pass `next_cursor` unchanged as `cursor` on the same list until it is null (on Render, the final request can return an empty page). Targets include `target_id` and `target_name`; Render also returns `environment`. For Render and Vercel, history and deploy results include `deployment_id`, `status` and `revision` (null if unavailable). A deploy result is not a promise that the build succeeded. If a deploy times out or its outcome is uncertain, **inspect deployment history before retrying**: the provider may already have accepted it.
+
+- **Render:** `environment` must match the service's actual environment ID, not a name like `staging`. A service without an environment ID cannot deploy through this tool. Aura rechecks the service ID, name and environment before requesting the exact 40-hex-digit Git commit. Only Git-backed static sites and supported web services, private services and background workers can be pinned; no cron jobs, image-based services, branch names or implicit latest revision.
+- **Vercel:** choose a source `deployment_id` from the project's history, not a Git SHA. Aura verifies the project ID, name and team, then checks that the source belongs to that project. Choose `preview` or `production` explicitly. A preview redeploy requires a verified preview source: Vercel must report `target` as `null` or `preview`, with no custom environment. A production source or missing target cannot be used for preview. This creates a new deployment; there is no upload, first deployment, custom environment or unscoped personal-account mode.
+- **Heroku:** the target is the app, not an `environment`. Aura confirms the app UUID and exact name before submitting a build. Supply an HTTPS source archive URL without userinfo or a fragment, and the archive's actual checksum (`SHA256:` followed by 64 hexadecimal digits). `heroku_deploy` returns a `build_id` and `status`, not a release ID or confirmation that the app is live. `heroku_list_deployments` lists **releases**, not builds: each `deployment_id` is a release ID, alongside its `version` and `status`. A pending build may not have a release yet; check the build before resubmitting. See the [Heroku Platform API reference](https://devcenter.heroku.com/articles/platform-api-reference) for builds and releases.
+
 ## Render Network
 
 Render Network ([rendernetwork.com](https://rendernetwork.com)) renders

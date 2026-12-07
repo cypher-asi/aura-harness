@@ -127,7 +127,7 @@ fn publish_command(svc: &Shared, cmd: &Command, journal: &Journal) {
             if let Some(draft) = journal.drafts.get(&cmd.agent) {
                 chat.draft.clone_from(draft);
             }
-            if let Action::Respond { request, .. } = &cmd.action {
+            if let Action::Respond { request, .. } | Action::AllowAlways { request } = &cmd.action {
                 chat.approvals.remove(request);
             }
         }
@@ -135,6 +135,7 @@ fn publish_command(svc: &Shared, cmd: &Command, journal: &Journal) {
     });
 }
 
+#[allow(clippy::too_many_lines)] // Each account action is validated against the same snapshot.
 fn prepare(svc: &Shared, cmd: &Command, next: &mut Journal) -> Result<Option<UiEvent>, StatusCode> {
     let view = svc.state.borrow();
     let conversation = view
@@ -143,6 +144,59 @@ fn prepare(svc: &Shared, cmd: &Command, next: &mut Journal) -> Result<Option<UiE
         .get(&cmd.agent)
         .ok_or(StatusCode::NOT_FOUND)?;
     Ok(match &cmd.action {
+        Action::CreateChannel { slug, title } => {
+            if cmd.agent != view.account.coordinator
+                || title.trim().is_empty()
+                || !aura_store_db::valid_slug(slug)
+            {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            if view.account.channels.iter().any(|c| &c.slug == slug) {
+                return Err(StatusCode::CONFLICT);
+            }
+            Some(UiEvent::CreateChannel {
+                slug: slug.clone(),
+                title: title.trim().into(),
+                description: String::new(),
+                project_id: None,
+                working_folder: None,
+                placement: aura_ui::host::PlacementView::Cloud,
+                target_branch: None,
+                repo: Default::default(),
+            })
+        }
+        Action::Configure(preference) => Some(
+            preference
+                .event(&cmd.agent)
+                .map_err(|_| StatusCode::BAD_REQUEST)?,
+        ),
+        Action::ReviewPlan {
+            channel,
+            member,
+            at_ms,
+            expected_text,
+            decision,
+        } => {
+            let account = &view.account;
+            if !account
+                .channels
+                .iter()
+                .any(|c| &c.id == channel && c.coordinator_id == cmd.agent)
+            {
+                return Err(StatusCode::NOT_FOUND);
+            }
+            let current = account.reviews.get(channel).into_iter().flatten().any(|r| {
+                &r.member == member && r.at_ms == *at_ms && !r.revising && &r.text == expected_text
+            });
+            if !current {
+                return Err(StatusCode::CONFLICT);
+            }
+            Some(UiEvent::ReviewPlan(aura_ui::events::PlanReviewAnswer {
+                coordinator: cmd.agent.clone(),
+                member: member.clone(),
+                decision: decision.clone(),
+            }))
+        }
         Action::Queue { id, change } => {
             Some(queue_event(conversation, cmd.agent.clone(), *id, change)?)
         }
@@ -170,6 +224,16 @@ fn prepare(svc: &Shared, cmd: &Command, next: &mut Journal) -> Result<Option<UiE
             draft_version,
             uploads,
         } => prepare_send(&view.account, cmd, next, text, *draft_version, uploads)?,
+        Action::AllowAlways { request } => {
+            if !conversation
+                .approvals
+                .get(request)
+                .is_some_and(|r| !r.always.is_empty())
+            {
+                return Err(StatusCode::CONFLICT);
+            }
+            Some(UiEvent::ApproveAlways(request.clone()))
+        }
         Action::Respond { request, allow } => Some(approval_event(conversation, request, *allow)?),
         Action::Cancel => Some(UiEvent::Cancel(cmd.agent.clone())),
         Action::OpenChannel { channel } => Some(UiEvent::OpenChannel(
@@ -203,6 +267,7 @@ fn prepare_send(
     let chips = attachments
         .iter()
         .map(|a| a.chip())
+        .filter(|chip| !text.contains(chip))
         .collect::<Vec<_>>()
         .join(" ");
     let body = if chips.is_empty() {

@@ -197,9 +197,9 @@ impl Spent {
         self.unpriced_calls = self.unpriced_calls.saturating_add(usage.unpriced_calls);
     }
 
-    /// `None` when the calls used no tokens.
+    /// Keep recorded cost and missing-input evidence even without tokens.
     fn usage(self) -> Option<CallUsage> {
-        (self.tokens > 0).then_some(CallUsage {
+        (self.tokens > 0 || self.priced || self.unpriced_calls > 0).then_some(CallUsage {
             tokens: self.tokens,
             cost_usd: self.priced.then_some(self.cost_usd),
             unpriced_calls: self.unpriced_calls,

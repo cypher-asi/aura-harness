@@ -1,0 +1,47 @@
+use crate::{Screen, Tab};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    Search,
+    QueueEdit,
+    PlanText,
+    ChannelTitle,
+    ChannelSlug,
+    Origin,
+    Email,
+    Password,
+    Composer,
+}
+#[derive(Clone)]
+pub enum Tap {
+    Field(Field),
+    Connect,
+    ChangeService,
+    Login,
+    Logout,
+    Send,
+    Save,
+    UseShared,
+    KeepEdit,
+    Cancel,
+    Select(String),
+    Respond(String, bool),
+    AllowAlways(String),
+    List,
+    Screen(Screen),
+    Channel(String),
+    CreateChannel,
+    Tab(Tab),
+    Attach,
+    EditQueued(u64, String),
+    ReadPlan(String),
+    Configure(aura_client::composer::Preference),
+    DecidePlan(bool),
+    Queue(u64, aura_client::QueueChange),
+    Insert(String),
+    Link(String),
+    RemoveUpload(usize),
+    Work,
+    Preview,
+    Place(aura_client::Location),
+}

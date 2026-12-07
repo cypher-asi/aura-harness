@@ -53,7 +53,7 @@ impl StepNumber {
     }
 
     /// Columns the step takes before its marker.
-    fn lead_width(self) -> usize {
+    pub(super) fn lead_width(self) -> usize {
         LABEL_COLUMN + self.width + 1
     }
 }

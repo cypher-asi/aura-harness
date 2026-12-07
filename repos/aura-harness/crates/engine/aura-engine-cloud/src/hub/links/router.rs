@@ -55,6 +55,7 @@ impl RemoteRouter for HubRouter {
                 MessageKind::Request => MeshMailKind::Request,
                 MessageKind::Reply => MeshMailKind::Reply,
             },
+            attachments: mail.attachments,
             text: mail.text,
             sent_ms: now_ms(),
         };

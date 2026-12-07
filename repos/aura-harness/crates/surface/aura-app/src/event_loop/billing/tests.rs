@@ -329,3 +329,35 @@ async fn payments_fail_on_their_own_and_no_customer_is_none() {
         }
     );
 }
+
+#[test]
+fn invalid_gateway_configuration_fails_before_forwarding_a_token() {
+    for url in [
+        "http://router.example",
+        "https://someone:private@router.example",
+        "https://router.example?auth=private",
+        "not a url",
+    ] {
+        let error = Gateway::new(url, "fixture".into())
+            .err()
+            .expect("configuration error");
+        assert!(error.contains("HTTPS gateway"));
+        assert!(!error.contains("private"));
+    }
+}
+
+#[tokio::test]
+async fn missing_payment_configuration_is_not_an_empty_payment_history() {
+    let missing = (
+        StatusCode::SERVICE_UNAVAILABLE,
+        json!({"error":{"code":"PAYMENTS_NOT_CONFIGURED"}}),
+    );
+    let base = stub([account(), subscription(), transactions(), missing]).await;
+    let BillingUpdate::Loaded(snapshot) = load(&base, "good-token").await else {
+        panic!("expected partial page");
+    };
+    assert_eq!(
+        snapshot.payments,
+        PaymentsView::Unavailable("Hosted payments are not configured.".into())
+    );
+}

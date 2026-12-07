@@ -172,6 +172,8 @@ const fn is_zero_u16(n: &u16) -> bool {
 /// An inbox message sent but not yet given to its agent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct SavedNotice {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub attachments: Vec<aura_core_types::attachments::AttachmentRef>,
     pub to: String,
     pub shown: String,
     pub prompt: String,

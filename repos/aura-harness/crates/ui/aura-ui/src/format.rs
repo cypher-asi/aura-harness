@@ -422,15 +422,18 @@ pub fn format_cost(usd: f64) -> String {
     }
 }
 
-/// A total of calls of which `unpriced_calls` had no known price:
-/// [`format_cost`] of `usd` when every call had one, `$0.042+?` when
-/// some had none, and `None` when none had one (`usd` is `None`).
+/// A list-price estimate, not a charge. Name any calls excluded from it,
+/// even when there is no priced subtotal to show.
 pub fn format_partial_cost(usd: Option<f64>, unpriced_calls: u32) -> Option<String> {
-    let cost = format_cost(usd?);
-    Some(if unpriced_calls == 0 {
-        cost
-    } else {
-        cost + crate::benchmarks::UNPRICED_MARK
+    let estimate = usd.map(|usd| format!("est. {}", format_cost(usd)));
+    if unpriced_calls == 0 {
+        return estimate;
+    }
+    let calls = if unpriced_calls == 1 { "call" } else { "calls" };
+    let missing = format!("{unpriced_calls} {calls} missing rate or usage");
+    Some(match estimate {
+        Some(cost) => format!("{cost} ({missing})"),
+        None => missing,
     })
 }
 

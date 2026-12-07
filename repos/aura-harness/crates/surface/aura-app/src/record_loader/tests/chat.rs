@@ -315,6 +315,71 @@ fn reply_restores_the_tokens_and_cost_of_its_call() {
     assert_eq!(local.cost_usd, None);
 }
 
+fn append_mixed_costs(store: &RocksStore, agent: AgentId) {
+    let entries = [
+        text_tx(agent, TransactionType::UserPrompt, "work"),
+        text_tx(
+            agent,
+            TransactionType::Reasoning,
+            r#"{"model":"gpt-6.2-astra","route":"chatgpt/gpt-6.2-astra","input_tokens":100000,"cache_read_input_tokens":50000,"output_tokens":1000}"#,
+        ),
+        text_tx(
+            agent,
+            TransactionType::Reasoning,
+            r#"{"model":"gpt-6.2-astra","input_tokens":100000,"output_tokens":1000,"cost_usd":4.54}"#,
+        ),
+        text_tx(
+            agent,
+            TransactionType::Reasoning,
+            r#"{"model":"gpt-6.2-astra","cost_usd":0.0}"#,
+        ),
+        text_tx(
+            agent,
+            TransactionType::Reasoning,
+            r#"{"model":"gpt-6.2-astra"}"#,
+        ),
+        text_tx(agent, TransactionType::AgentMsg, "done"),
+    ];
+    for (seq, tx) in (1..).zip(entries) {
+        append(store, seq, tx);
+    }
+}
+
+#[test]
+fn mixed_history_displays_reported_and_estimated_cost_once_and_marks_missing_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = RocksStore::open(dir.path(), false).unwrap();
+    let agent = AgentId::generate();
+    append_mixed_costs(&store, agent);
+    use crate::session_checkpoint::{SessionCheckpoint, SessionUsage};
+    let saved = SessionUsage {
+        calls: 4,
+        input_tokens: 150_000,
+        cache_read_tokens: 50_000,
+        output_tokens: 2_000,
+        priced: true,
+        cost_usd: 4.54,
+        unpriced_calls: 2,
+        ..Default::default()
+    };
+    let mut checkpoint = SessionCheckpoint::new(0, 6, vec![], vec![], saved);
+    crate::event_loop::history_cost::recover(&store, agent, &mut checkpoint);
+    assert_eq!(checkpoint.usage.unpriced_calls, 1);
+    assert!((checkpoint.usage.cost_usd - 5.0).abs() < 1e-10);
+    let history = conversation_history(&store, agent).unwrap();
+    let total = history
+        .iter()
+        .find(|msg| msg.content == "done")
+        .unwrap()
+        .usage
+        .unwrap();
+    assert_eq!(total.unpriced_calls, 1);
+    // $0.40 uncached + $0.02 cached + $0.04 output + $4.54 reported.
+    let label = aura_ui::format::format_partial_cost(total.cost_usd, total.unpriced_calls).unwrap();
+    assert!(label.contains("est. $5.00"), "{label}");
+    assert!(label.contains("1 call"), "{label}");
+}
+
 #[test]
 fn policy_line_is_hidden_only_for_allowed_user_commands() {
     let (t, _) = policy_decision_tx(AgentId::generate());

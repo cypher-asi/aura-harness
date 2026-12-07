@@ -1,10 +1,10 @@
+mod attachments;
+
 use super::*;
 use crate::components::{Activity, Message, MessageRole};
-use crate::events::{AttachmentKind, AttachmentView};
 use crate::renderer::chat_lines::{ChatLineCache, GroupState};
 use crate::renderer::text::Measure;
 use crate::view::chat::{BlockRole, ChatBlock, ColumnAlign, Element, NoticeView, Span};
-use aura_core_types::attachments::UploadId;
 use std::collections::{HashMap, VecDeque};
 
 fn source<'a>(members: &'a [&'a Message], revision: u64) -> BlockSource<'a> {
@@ -17,6 +17,7 @@ fn source<'a>(members: &'a [&'a Message], revision: u64) -> BlockSource<'a> {
         meta: None,
         rows: &[],
         copies: &[],
+        toggles: &[],
         plan_open: false,
     }
 }
@@ -125,62 +126,15 @@ fn links_and_inline_code_keep_what_they_are() {
         .filter(|span| span.link.is_some())
         .map(|span| (span.text.as_str(), span.link))
         .collect();
-    assert!(linked
-        .iter()
-        .any(|(text, link)| *text == "docs" && *link == Some(0)));
+    assert_eq!(
+        linked,
+        [("https://docs.dev", Some(0)), ("https://x.dev", Some(1))]
+    );
     assert_eq!(block.links[0].as_ref(), "https://docs.dev");
     assert_eq!(block.links[1].as_ref(), "https://x.dev");
     let code = spans.iter().find(|span| span.text == "cargo test").unwrap();
     assert!(code.style.code);
     assert!(code.link.is_none());
-}
-
-fn view(kind: AttachmentKind, name: &str, label: usize, upload: Option<&str>) -> AttachmentView {
-    AttachmentView {
-        upload_id: upload.map(|id| UploadId::parse(id).unwrap()),
-        kind,
-        name: name.to_string(),
-        media_type: "image/png".to_string(),
-        bytes: 2048,
-        label,
-        workspace_path: String::new(),
-        local_path: None,
-        preview: (kind == AttachmentKind::Image).then(|| Arc::from(vec![1_u8, 2, 3])),
-        state: aura_ui::events::UploadState::Stored,
-    }
-}
-
-#[test]
-fn a_message_with_images_and_files_keeps_their_labels_and_keys() {
-    let views = vec![
-        view(AttachmentKind::Image, "a.png", 1, Some("1-abcdef")),
-        view(AttachmentKind::File, "notes.txt", 1, Some("1-abcdef")),
-        view(AttachmentKind::File, "b.pdf", 0, None),
-    ];
-    let message =
-        Message::new(MessageRole::User, "look at [image 1] and [file 1]").with_attachments(views);
-    let block = built(&message);
-    assert_eq!(block.role, BlockRole::User);
-    let Element::Paragraph(spans) = &block.elements[0] else {
-        panic!("the text first");
-    };
-    assert!(text(spans).contains("[image 1]"), "chips stay in the text");
-    let items = block.attachments();
-    assert_eq!(items.len(), 3);
-    assert_eq!(block.count_of(AttachmentKind::Image), 1);
-    assert_eq!(items[0].chip().as_deref(), Some("[image 1]"));
-    assert_eq!(items[1].chip().as_deref(), Some("[file 1]"));
-    assert_eq!(items[2].chip(), None);
-    assert!(items[0].has_thumbnail());
-    assert!(!items[1].has_thumbnail());
-    assert_eq!(
-        items[1].key.upload_id.as_ref().map(UploadId::as_str),
-        Some("1-abcdef")
-    );
-    assert_eq!(items[1].key.name, "notes.txt");
-    assert_eq!(items[2].key.upload_id, None);
-    assert_eq!(items[2].index, 2);
-    assert_eq!(items[2].size(), "2 KB");
 }
 
 #[test]

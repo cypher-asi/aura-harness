@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+aura-store-db = { path = "../../store/aura-store-db" }
+aura-db = { path = "../../../../aura-db/crates/aura-db" }
+reqwest.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 blake3.workspace = true
@@ -25,6 +28,3 @@ workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-reqwest.workspace = true

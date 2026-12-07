@@ -33,10 +33,10 @@ use super::plan_card;
 use super::senders::Heading;
 use super::timeline::is_notice;
 use crate::app::agent_links::AgentCodes;
-use crate::app::CodeCopyHit;
+use crate::app::{CodeCopyHit, ToggleRow, ToggleTarget};
 use crate::components::{Message, MessageRole, PlanCard};
 use crate::renderer::markdown::{notice_view, Breaks, DocText};
-use crate::view::chat::{BlockRole, ChatBlock, ChatDoc, Element, RowCopy};
+use crate::view::chat::{BlockRole, ChatBlock, ChatDoc, Element, RowCopy, RowStep};
 use crate::Theme;
 use content::{Settled, TextStyle};
 use ratatui::style::Style;
@@ -65,6 +65,8 @@ pub(crate) struct BlockSource<'a> {
     pub(crate) rows: &'a [Line<'static>],
     /// The copy buttons drawn in `rows`
     pub(crate) copies: &'a [CodeCopyHit],
+    /// Fold rows from the same layout as `rows`.
+    pub(crate) toggles: &'a [ToggleRow],
     /// Whether it is open, when it is a plan card
     pub(crate) plan_open: bool,
 }
@@ -250,7 +252,24 @@ fn build_block(
         elements,
         links,
         copies: row_copies(role, source),
+        steps: grouped_steps(source),
     }
+}
+
+/// Use only the numbered children of a group. Its summary and its first
+/// member share an id, but their disclosure actions are distinct.
+fn grouped_steps(source: &BlockSource<'_>) -> Vec<RowStep> {
+    source
+        .toggles
+        .iter()
+        .filter_map(|hit| {
+            let ToggleTarget::GroupStep { step, column } = hit.target else {
+                return None;
+            };
+            let row = hit.line.checked_sub(source.header_rows())?;
+            Some(RowStep { row, column, step })
+        })
+        .collect()
 }
 
 /// The elements of a block of one message drawn its own way: a plan
@@ -355,14 +374,43 @@ fn body(
                 BlockRole::User => style(theme.colors.foreground, Breaks::Lines),
                 _ => style(theme.colors.text, Breaks::Paragraphs),
             };
-            let lines: Vec<&str> = content.lines().collect();
-            content::build(&mut text, &lines, style, false);
+            if role != BlockRole::User || !file_card_caption(message) {
+                let lines: Vec<&str> = content.lines().collect();
+                content::build(&mut text, &lines, style, false);
+            }
             if let Some(to) = moved {
                 super::moved::add_mark(&mut text, to, theme);
             }
             text
         }
     }
+}
+
+/// Whether the whole source is just the chips for the file cards, in order.
+/// Match before markdown layout so styled or quoted references remain authored text.
+fn file_card_caption(message: &Message) -> bool {
+    let attachments = message.attachments();
+    if !attachments
+        .iter()
+        .any(|a| a.kind == crate::events::AttachmentKind::File)
+    {
+        return false;
+    }
+    let mut rest = message.content().trim();
+    for (index, attachment) in attachments.iter().enumerate() {
+        if attachment.label == 0 {
+            return false;
+        }
+        if index > 0 && !rest.starts_with(char::is_whitespace) {
+            return false;
+        }
+        let chip = attachment.kind.chip(attachment.label);
+        let Some(after) = rest.trim_start().strip_prefix(chip.as_str()) else {
+            return false;
+        };
+        rest = after;
+    }
+    rest.is_empty()
 }
 
 /// A message from the harness, added to `text`: an error it showed, else

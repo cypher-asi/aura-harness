@@ -149,7 +149,7 @@ fn reconcile_projects(store: &ChannelStore, registry: &mut AgentRegistry) {
             );
             continue;
         }
-        let home = CoordinatorHome::Project(project_id.clone());
+        let home = CoordinatorHome::Project(project_id.clone(), channel.working_folder.clone());
         let moved = store
             .members(&channel.id)
             .with_context(|| format!("reading the members of channel {}", channel.id))

@@ -496,5 +496,5 @@ pub enum UiCommand {
     /// The release feed; see [`crate::events::ReleaseFeedUpdate`]
     ReleaseFeed(crate::events::ReleaseFeedUpdate),
     /// Profile's Billing; see [`crate::events::BillingUpdate`]
-    Billing(crate::events::BillingUpdate),
+    Billing(u64, crate::events::BillingUpdate),
 }

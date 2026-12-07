@@ -60,7 +60,7 @@ impl View {
         let mut bottom = area.y + area.h + app.scroll;
         let mut height = 0.;
         let rows = timeline(app);
-        for (_, author, text) in rows.into_iter().rev() {
+        for (_, author, text, footer) in rows.into_iter().rev() {
             let w = (area.w * 0.87).max(1.);
             let x = if author == "You" {
                 area.x + area.w - w
@@ -70,7 +70,8 @@ impl View {
             let body = self.layout(text, (w - 24.).max(1.), 16., false);
             let url = text.split_whitespace().find_map(super::phone::web_url);
             let extra = if url.is_some() { 60. } else { 0. };
-            let h = body.height / self.scale + 50. + extra;
+            let footer_height = if footer.is_some() { 24. } else { 0. };
+            let h = body.height / self.scale + 50. + extra + footer_height;
             height += h;
             let top = bottom - h;
             if bottom > area.y && top < area.y + area.h {
@@ -95,6 +96,14 @@ impl View {
                     &body,
                     Point::new((x + 12.) * self.scale, (top + 30.) * self.scale),
                 );
+                if let Some(footer) = &footer {
+                    self.label(
+                        footer,
+                        Rect::new(x + 12., top + 32. + body.height / self.scale, w - 24., 21.),
+                        12.,
+                        false,
+                    );
+                }
                 if let Some(url) = url {
                     let y = bottom - 68.;
                     if y >= area.y && y + 54. <= area.y + area.h {
@@ -137,7 +146,7 @@ impl View {
         }
     }
 }
-fn timeline(app: &App) -> Vec<(u64, &str, &str)> {
+fn timeline(app: &App) -> Vec<(u64, &str, &str, Option<String>)> {
     let Some(chat) = app.account.agents.get(&app.agent) else {
         return vec![];
     };
@@ -154,6 +163,12 @@ fn timeline(app: &App) -> Vec<(u64, &str, &str)> {
                 m.at_ms.unwrap_or(u64::MAX),
                 m.author.as_str(),
                 m.text.as_str(),
+                m.detail.as_ref().and_then(|detail| {
+                    detail.model.as_ref().map(|model| match detail.usage {
+                        Some(usage) => format!("{model} · {} tokens", usage.tokens),
+                        None => model.clone(),
+                    })
+                }),
             )
         })
         .collect();
@@ -166,12 +181,16 @@ fn timeline(app: &App) -> Vec<(u64, &str, &str)> {
                     aura_client::ChannelPostAuthor::Agent { name, .. } => name.as_str(),
                 },
                 p.text.as_str(),
+                None,
             )
         }));
         rows.sort_by_key(|r| r.0);
     }
+    if !chat.thinking.is_empty() {
+        rows.push((u64::MAX, "Thinking", &chat.thinking, None));
+    }
     if !chat.streaming.is_empty() {
-        rows.push((u64::MAX, "AURA", &chat.streaming));
+        rows.push((u64::MAX, "AURA", &chat.streaming, None));
     }
     rows
 }

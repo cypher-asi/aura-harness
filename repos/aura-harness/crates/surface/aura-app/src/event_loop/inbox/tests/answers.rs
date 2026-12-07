@@ -129,6 +129,7 @@ async fn a_finished_assignment_reports_back_and_closes_the_coordinators_todo() {
     let member = start(&mut fixture, coordinator, "reviewer").await;
     take_all(&mut notices);
     let args = AssignArgs {
+        attachments: None,
         to: Some(code_of(&fixture, member)),
         agent: None,
         subject: "Footer".to_string(),

@@ -6,6 +6,8 @@
 //! [`UiEvent`]s and applies the [`UiCommand`]s it receives. The ratatui
 //! terminal and the native desktop app (`aura-desktop`) both run on it.
 
+mod database;
+
 use crate::agent_definitions::AgentDefinitions;
 use crate::agent_registry::{AgentRegistry, RegisteredAgent};
 use crate::harness::{
@@ -102,18 +104,19 @@ pub async fn start(
     args: &SessionOptions,
     requested_mode: Option<aura_core_modes::AgentMode>,
 ) -> anyhow::Result<UiSession> {
-    start_with(args, requested_mode, true).await
+    start_with(args, requested_mode, None).await
 }
 
 /// Start a remotely accessible account session without the desktop's loopback file server.
-pub async fn start_account(args: &SessionOptions) -> anyhow::Result<UiSession> {
-    start_with(args, None, false).await
+pub async fn start_account(args: &SessionOptions, owner: &str) -> anyhow::Result<UiSession> {
+    anyhow::ensure!(!owner.trim().is_empty(), "Missing account owner");
+    start_with(args, None, Some(owner)).await
 }
 
 async fn start_with(
     args: &SessionOptions,
     requested_mode: Option<aura_core_modes::AgentMode>,
-    local_api: bool,
+    owner: Option<&str>,
 ) -> anyhow::Result<UiSession> {
     let (ui_tx, ui_rx) = mpsc::channel::<UiEvent>(100);
     let (cmd_tx, cmd_rx) = mpsc::channel::<UiCommand>(UI_COMMANDS);
@@ -125,11 +128,10 @@ async fn start_with(
         .with_context(|| format!("opening {}", store_path.display()))?;
     let task = match opening {
         StoreOpening::Open(store) => {
-            let running =
-                open_session(args, requested_mode, store, ui_rx, cmd_tx, local_api).await?;
+            let running = open_session(args, requested_mode, store, ui_rx, cmd_tx, owner).await?;
             SessionTask::running(running)
         }
-        StoreOpening::Locked(locked) if !local_api => {
+        StoreOpening::Locked(locked) if owner.is_some() => {
             anyhow::bail!("Cannot open the account store: {}. Unlock the host keyring or configure AURA_STATE_KEY_FILE.", locked.reason());
         }
         StoreOpening::Locked(locked) => {
@@ -158,13 +160,13 @@ async fn open_session(
     store: Arc<aura_store_db::RocksStore>,
     events: mpsc::Receiver<UiEvent>,
     cmd_tx: mpsc::Sender<UiCommand>,
-    local_api: bool,
+    owner: Option<&str>,
 ) -> anyhow::Result<Running> {
     let (workspace, opening) = open_workspace(args, store, &cmd_tx).await?;
-    if local_api {
+    if owner.is_none() {
         api_server::start_api_server(cmd_tx.clone(), workspace.root.clone()).await;
     }
-    let (side, run, inbox) = agent_side(args, requested_mode, &cmd_tx, &workspace)?;
+    let (side, run, inbox) = agent_side(args, requested_mode, &cmd_tx, &workspace, owner)?;
     let history = workspace.data_dir.join(PROCESS_HISTORY_FILE);
     let harness = build_hub(hub_setup(workspace, side, &run, &cmd_tx));
     launch(harness, run, opening, inbox, events, cmd_tx, history).await
@@ -277,12 +279,13 @@ fn agent_side(
     requested_mode: Option<aura_core_modes::AgentMode>,
     cmd_tx: &mpsc::Sender<UiCommand>,
     workspace: &Workspace,
+    account_owner: Option<&str>,
 ) -> anyhow::Result<(HubSide, LoopSide, event_loop::FlowInbox)> {
     let tools = agent_tools(args.allow_unrestricted_full_access);
     let (config, auth, models) = select_model()?;
     // Postgres shadow, read or primary mode, when asked for: needs the
     // store and the sign-in, both known here; does nothing in `off`.
-    let record_reads = start_db_sync(workspace, &auth, cmd_tx);
+    let record_reads = database::open(workspace, account_owner, auth.owner(), cmd_tx)?;
     let agent_loop = AgentLoop::new(config.clone());
     let (process_manager, process_completions) = background_process_manager();
     // `mock` for explicit test / offline mode; otherwise the routed
@@ -319,20 +322,6 @@ fn agent_side(
         cloud_store: Arc::clone(&workspace.store) as Arc<dyn aura_store_db::Store>,
     };
     Ok((hub, run, flow_inbox))
-}
-
-/// Start `AURA_DB_MODE`'s sync for the workspace's store; the store the
-/// app reads records with in read and primary modes.
-fn start_db_sync(
-    workspace: &Workspace,
-    auth: &AuthManager,
-    cmd_tx: &mpsc::Sender<UiCommand>,
-) -> Option<Arc<dyn aura_store_db::ReadStore>> {
-    let around = crate::db_shadow::Surroundings {
-        data_dir: &workspace.data_dir,
-        ui: cmd_tx,
-    };
-    crate::db_shadow::start(&workspace.store, &auth.owner(), &around)
 }
 
 /// The agent config, sign-in state and model terminal agents start with.

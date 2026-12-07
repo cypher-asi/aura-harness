@@ -322,6 +322,59 @@ fn update_with_a_refused_update_stages_and_writes_nothing() {
 }
 
 #[test]
+fn working_folder_survives_reopen_and_follows_project_updates() {
+    use std::path::Path;
+
+    for sealed in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let created = {
+            let store = open(sealed, dir.path());
+            let channels = ChannelStore::for_store(&store);
+            let new = NewChannel {
+                working_folder: Some("proj-a/nested".into()),
+                ..new_channel_in("grid", "proj-a")
+            };
+            channels.create(new, &agent("zns-coord", 0), ts(1)).unwrap()
+        };
+        let store = open(sealed, dir.path());
+        let channels = ChannelStore::for_store(&store);
+        assert_eq!(channels.get(&created.id).unwrap(), Some(created.clone()));
+        assert_eq!(
+            created.working_folder.as_deref(),
+            Some(Path::new("proj-a/nested"))
+        );
+
+        for (json, expected) in [
+            (r#"{"title":"New title"}"#, Some("proj-a/nested")),
+            (r#"{"project_id":"proj-a"}"#, Some("proj-a/nested")),
+            (r#"{"working_folder":null}"#, None),
+            (r#"{"working_folder":"proj-a/sub"}"#, Some("proj-a/sub")),
+            (r#"{"project_id":"proj-b"}"#, None),
+            (
+                r#"{"project_id":"proj-c","working_folder":"proj-c/sub"}"#,
+                Some("proj-c/sub"),
+            ),
+            (r#"{"project_id":null}"#, None),
+        ] {
+            let update: ChannelUpdate = serde_json::from_str(json).unwrap();
+            assert_eq!(
+                serde_json::to_value(&update).unwrap().get("working_folder"),
+                serde_json::from_str::<serde_json::Value>(json)
+                    .unwrap()
+                    .get("working_folder")
+            );
+            let record = channels.update(&created.id, update, ts(2)).unwrap();
+            assert_eq!(
+                record.working_folder.as_deref(),
+                expected.map(Path::new),
+                "{json}"
+            );
+            assert_eq!(channels.get(&created.id).unwrap(), Some(record));
+        }
+    }
+}
+
+#[test]
 fn the_target_branch_is_kept_set_and_cleared() {
     let dir = tempfile::tempdir().unwrap();
     let store = open(false, dir.path());

@@ -62,7 +62,10 @@ pub use local::{
     local_model_name, probe_local_server, LocalServerStatus,
 };
 pub use output_limits::max_output_tokens;
-pub use pricing::{billed_tokens, call_tokens, estimate_cost_usd, supersedes, BilledTokens};
+pub use pricing::{
+    billed_tokens, call_tokens, estimate_billed_cost_usd, estimate_billed_total_usd,
+    estimate_cost_usd, supersedes, BilledTokens,
+};
 pub use selector::{catalog, catalog_with_plans};
 
 /// Prefix that marks a model as served by the local endpoint.
@@ -346,7 +349,10 @@ pub(super) fn is_snapshot_of(name: &str, key: &str) -> bool {
     match name.strip_prefix(key) {
         Some("") => true,
         Some(rest) => rest.strip_prefix('-').is_some_and(|date| {
-            date.len() >= 8 && date.bytes().take(4).all(|b| b.is_ascii_digit())
+            let digits = |s: &str| s.bytes().all(|b| b.is_ascii_digit());
+            (date.len() == 8 && digits(date))
+                || matches!(date.split('-').collect::<Vec<_>>().as_slice(), [y, m, d]
+                    if y.len() == 4 && m.len() == 2 && d.len() == 2 && digits(y) && digits(m) && digits(d))
         }),
         None => false,
     }

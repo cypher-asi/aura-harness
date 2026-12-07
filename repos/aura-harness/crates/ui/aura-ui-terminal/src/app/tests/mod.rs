@@ -29,6 +29,7 @@ mod approvals_and_mentions;
 mod attached_files;
 mod basics;
 mod channel_chat;
+mod channel_edit_picker;
 mod channel_form;
 mod channel_groups;
 mod channel_history_plan;

@@ -137,7 +137,12 @@ impl AgentSession {
     }
 
     /// Continue the session saved in `checkpoint`.
-    pub fn restore(&mut self, checkpoint: SessionCheckpoint) {
+    pub fn restore(&mut self, mut checkpoint: SessionCheckpoint) {
+        super::history_cost::recover(
+            self.kernel.store().as_ref(),
+            self.agent_id(),
+            &mut checkpoint,
+        );
         self.messages = checkpoint.messages;
         if !is_resumable(&self.messages) {
             self.messages.pop();

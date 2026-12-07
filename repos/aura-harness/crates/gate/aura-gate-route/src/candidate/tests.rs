@@ -151,13 +151,11 @@ fn an_older_version_of_a_model_is_not_current() {
     assert_eq!(
         kept,
         [
-            "claude/claude-fable-5-1",
             "claude/claude-fable-5-2",
             "claude/claude-haiku-5-5",
             NEW_OPUS,
             NEW_SONNET,
-        ],
-        "fable 5.2 has no known price, so nothing is known against 5.1"
+        ]
     );
     assert_eq!(fixed_pick(&all).map(|c| c.id.as_str()), Some(NEW_SONNET));
 }

@@ -22,6 +22,7 @@ async fn reported_pushes(
     let member = start(&mut fixture, coordinator, "reviewer").await;
     take_all(&mut notices);
     let args = AssignArgs {
+        attachments: None,
         to: Some(code_of(&fixture, member)),
         agent: None,
         subject: "Footer".to_string(),

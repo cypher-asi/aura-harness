@@ -32,6 +32,8 @@ pub(crate) struct ChannelEdit {
     pub(crate) description: String,
     /// Project its agents work in (`None`, or blank: no project)
     pub(crate) project_id: Option<String>,
+    /// Selected directory within the project (`None`: its root)
+    pub(crate) working_folder: Option<PathBuf>,
     /// Where the members it starts from now on run; members it has stay
     /// where they are
     pub(crate) placement: ChannelPlacement,
@@ -81,6 +83,7 @@ pub(crate) async fn update_channel(
         title: (!title.is_empty()).then(|| title.to_string()),
         description: Some(edit.description.trim().to_string()),
         project_id: None,
+        working_folder: Some(edit.working_folder),
         placement: Some(edit.placement),
         target_branch: Some(crate::event_loop::channel_target::checked(
             edit.target_branch,
@@ -107,11 +110,19 @@ fn apply_update(
     // needs can come before the lock. Turns start from the event loop,
     // which waits for this update.
     let before = open_record(store, channel_id)?;
-    if before.project_id.as_deref() != project_id && hub.is_running(before.coordinator) {
+    let selected = checked_folder(
+        &lock(&hub.registry),
+        project_id,
+        update.working_folder.as_ref().and_then(Option::as_deref),
+    )?;
+    update.working_folder = Some(selected.clone());
+    if (before.project_id.as_deref() != project_id || before.working_folder != selected)
+        && hub.is_running(before.coordinator)
+    {
         return Err(CoordinatorBusy { slug: before.slug }.into());
     }
     let folder = match project_id {
-        Some(_) => None,
+        Some(_) => selected.clone(),
         None => Some(make_folder(hub, before.slug_at_creation())?),
     };
 
@@ -122,12 +133,8 @@ fn apply_update(
         moved: false,
         retargeted: update.target_branch.as_ref() != Some(&channel.target_branch),
     };
-    if channel.project_id.as_deref() == project_id {
-        let updated = store
-            .update(channel_id, update, chrono::Utc::now())
-            .map_err(|error| super::rename::refused(store, error.into()))
-            .with_context(|| format!("updating channel {channel_id}"))?;
-        super::rename::log_rename(&channel, &updated);
+    if channel.project_id.as_deref() == project_id && channel.working_folder == selected {
+        write_unmoved(store, &channel, update)?;
         return Ok(unchanged);
     }
     let home = new_home(&registry, channel_id, project_id, folder)?;
@@ -145,7 +152,6 @@ fn apply_update(
         slug = %channel.slug,
         from = channel.project_id.as_deref().unwrap_or(""),
         project_id = project_id.unwrap_or(""),
-        members = members.len(),
         moved = placements.len(),
         "Changed the channel's project"
     );
@@ -153,6 +159,19 @@ fn apply_update(
         moved: true,
         ..unchanged
     })
+}
+
+fn write_unmoved(
+    store: &ChannelStore,
+    channel: &ChannelRecord,
+    update: ChannelUpdate,
+) -> anyhow::Result<()> {
+    let updated = store
+        .update(&channel.id, update, chrono::Utc::now())
+        .map_err(|error| super::rename::refused(store, error.into()))
+        .with_context(|| format!("updating channel {}", channel.id))?;
+    super::rename::log_rename(channel, &updated);
+    Ok(())
 }
 
 /// Write `update` of channel `channel_id` and the rows of the agents
@@ -192,9 +211,9 @@ fn new_home(
     folder: Option<PathBuf>,
 ) -> anyhow::Result<CoordinatorHome> {
     Ok(match (project_id, folder) {
-        (Some(project_id), _) => {
+        (Some(project_id), folder) => {
             check_project(registry, project_id)?;
-            CoordinatorHome::Project(project_id.to_string())
+            CoordinatorHome::Project(project_id.to_string(), folder)
         }
         (None, Some(folder)) => CoordinatorHome::Folder(folder),
         // Unreachable: the folder is made whenever there is no project.

@@ -35,6 +35,10 @@ pub struct SessionUsage {
     pub cache_write_tokens: u64,
     pub output_tokens: u64,
     pub cost_usd: f64,
+    /// At least one turn used route-aware, already-normalized token buckets.
+    /// Such a copy must not be reinterpreted as legacy provider-shaped usage.
+    #[serde(default)]
+    pub per_call: bool,
     /// Whether any call had a price
     pub priced: bool,
     /// Calls with no known price, which `cost_usd` leaves out. 0 in
@@ -59,6 +63,7 @@ impl SessionUsage {
         self.output_tokens += other.output_tokens;
         self.cost_usd += other.cost_usd;
         self.priced |= other.priced;
+        self.per_call |= other.per_call;
         self.unpriced_calls = self.unpriced_calls.saturating_add(other.unpriced_calls);
         if other.calls > 0 {
             self.context_tokens = other.context_tokens;

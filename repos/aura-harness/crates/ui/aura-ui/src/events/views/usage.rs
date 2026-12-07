@@ -69,7 +69,7 @@ impl CallStats {
 }
 
 /// Usage of a session so far.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SessionTotals {
     /// Model calls made
     pub calls: u32,

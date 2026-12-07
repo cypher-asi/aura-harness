@@ -64,7 +64,16 @@ async fn the_built_ins_are_listed_after_the_service_own_integrations() {
         .collect();
     assert_eq!(
         ids,
-        ["echo-svc", "github", "boxd", "runpod", "render-network"]
+        [
+            "echo-svc",
+            "github",
+            "boxd",
+            "runpod",
+            "render-network",
+            "render-hosting",
+            "vercel",
+            "heroku"
+        ]
     );
 }
 

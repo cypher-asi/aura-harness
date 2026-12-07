@@ -2,6 +2,7 @@ use super::*;
 use crate::Screen;
 use aura_client::ChannelSummary;
 impl View {
+    #[allow(clippy::too_many_lines)] // Controls reserve height in the order they appear above the transcript.
     pub(super) fn conversation_screen(
         &mut self,
         app: &App,
@@ -42,6 +43,18 @@ impl View {
                 );
             }
             floor = self.approval(chat, r.x, r.w, floor);
+            if channel.is_some_and(|c| c.coordinator_id == app.agent) {
+                if let Some(reviews) = app.account.reviews.get(&app.channel) {
+                    if let Some(p) = reviews.first() {
+                        floor -= 48.;
+                        self.button(
+                            Rect::new(r.x + 12., floor, r.w - 24., 44.),
+                            &format!("Review plan · {}", p.name),
+                            Tap::ReadPlan(p.member.clone()),
+                        );
+                    }
+                }
+            }
             floor = self.completions(app, r, channel, floor);
             let url = app
                 .value(Field::Composer)

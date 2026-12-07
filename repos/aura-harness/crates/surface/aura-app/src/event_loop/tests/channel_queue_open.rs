@@ -95,6 +95,7 @@ async fn a_channel_opened_late_gets_its_queue_as_it_stands() {
         description: String::new(),
         project_id: Some(project_id),
         placement: aura_ui::host::PlacementView::Local,
+        working_folder: None,
         target_branch: None,
         repo: aura_ui::events::ChannelRepoSetup::None,
     };

@@ -34,7 +34,11 @@ pub fn run(
             .or_else(|_| std::env::var("AURA_LOCAL_ACCOUNT_URL"))
             .unwrap_or_else(|_| "http://127.0.0.1:8787".into())
     } else {
-        std::env::var("AURA_ACCOUNT_URL").unwrap_or_default()
+        std::env::var("AURA_ACCOUNT_URL").unwrap_or_else(|_| {
+            option_env!("AURA_ACCOUNT_URL")
+                .unwrap_or_default()
+                .to_owned()
+        })
     };
     let mut app = if demo {
         App::preview()
@@ -169,7 +173,11 @@ impl Host {
                     Field::Email => Tap::Field(Field::Password),
                     Field::Password => Tap::Login,
                     Field::Composer => Tap::Send,
-                    Field::QueueEdit | Field::Search => return,
+                    Field::ChannelTitle
+                    | Field::ChannelSlug
+                    | Field::PlanText
+                    | Field::QueueEdit
+                    | Field::Search => return,
                 });
                 return;
             }

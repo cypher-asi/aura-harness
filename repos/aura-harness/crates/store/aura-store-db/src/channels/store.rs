@@ -25,7 +25,13 @@ fn apply_update(record: &mut ChannelRecord, update: ChannelUpdate) {
         record.description = description;
     }
     if let Some(project_id) = update.project_id {
+        if record.project_id != project_id {
+            record.working_folder = None;
+        }
         record.project_id = project_id;
+    }
+    if let Some(folder) = update.working_folder {
+        record.working_folder = folder;
     }
     if let Some(placement) = update.placement {
         record.placement = placement;
@@ -105,6 +111,7 @@ impl ChannelStore {
             updated_at: now,
             archived: false,
             project_id: new.project_id,
+            working_folder: new.working_folder,
             placement: new.placement,
             target_branch: new.target_branch,
             created_slug: None,

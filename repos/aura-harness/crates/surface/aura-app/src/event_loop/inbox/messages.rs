@@ -10,6 +10,7 @@ use super::*;
 ///
 /// # Errors
 /// As [`send_letter`].
+#[cfg(test)]
 pub(super) fn send(
     hub: &AgentHub,
     circle: &Circle,
@@ -31,6 +32,7 @@ pub(super) fn send(
 /// a busy recipient.
 #[derive(Clone, Copy)]
 pub(super) struct Letter<'a> {
+    pub refs: &'a [AttachmentRef],
     pub kind: InboxKind,
     pub text: &'a str,
     /// What it is about; `None` decides as [`send_letter`] says
@@ -51,6 +53,7 @@ impl<'a> Letter<'a> {
             text,
             subject: None,
             todo: None,
+            refs: &[],
             delivery: None,
             fresh: false,
         }
@@ -90,7 +93,7 @@ pub(super) fn send_letter(
     let Some((sent, thread)) = filed else {
         return Err(thread_full(circle, to));
     };
-    envelope.post(hub, &sent.subject, &thread, letter.text)?;
+    envelope.post(hub, &sent.subject, &thread, &letter)?;
     Ok(sent)
 }
 
@@ -135,6 +138,10 @@ impl Envelope<'_> {
         }
         state.subjects.insert(pair, subject.clone());
         let mode = super::follow_up::settle_mode(state, self.to.agent_id, &self.id, |owed| {
+            // Steering accepts only text; file-bearing mail needs a full prompt.
+            if !letter.refs.is_empty() {
+                return DeliveryMode::Queue;
+            }
             letter.delivery.unwrap_or_else(|| {
                 let about = (thread.as_str(), letter.todo);
                 super::follow_up::default_mode(
@@ -188,7 +195,14 @@ impl Envelope<'_> {
     ///
     /// # Errors
     /// What the sender is told when the terminal is shutting down.
-    fn post(&self, hub: &AgentHub, subject: &str, thread: &str, text: &str) -> Result<(), String> {
+    fn post(
+        &self,
+        hub: &AgentHub,
+        subject: &str,
+        thread: &str,
+        letter: &Letter<'_>,
+    ) -> Result<(), String> {
+        let text = letter.text;
         let (kind, from, recipient) = (self.kind, self.from, self.to);
         let header = inbox::header(kind, &self.id, from.short(), &from.name, subject);
         // The sender's words follow the header the harness wrote from the
@@ -216,7 +230,8 @@ impl Envelope<'_> {
             topic: None,
             urgent: self.urgent,
         };
-        super::saved::send(hub, notice).map_err(|()| "the terminal is shutting down".to_string())
+        super::saved::send_with_refs(hub, notice, letter.refs.to_vec())
+            .map_err(|()| "the terminal is shutting down".to_string())
     }
 }
 
@@ -329,7 +344,7 @@ pub(in crate::event_loop) async fn deliver(
     if super::follow_up::deliver_busy(state, to, mode, &prompt, &shown).await {
         return;
     }
-    super::saved::delivered(&state.hub, to, &prompt);
+    let attachments = super::saved::delivered(&state.hub, to, &prompt);
     if kind == InboxKind::Assignment {
         crate::event_loop::factory::hooks::on_assignment(state, to);
         // A member may have joined: every placed member reaches it now.
@@ -354,6 +369,7 @@ pub(in crate::event_loop) async fn deliver(
     };
     let work = Work::Prompt {
         prompt: Prompt {
+            attachments,
             urgent,
             ..Prompt::inbox(prompt, request)
         },

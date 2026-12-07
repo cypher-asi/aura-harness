@@ -22,14 +22,16 @@ pub(super) use picture::image_quad;
 
 use super::block::Pen;
 use super::hits::{Spot, SpotKind};
-use super::layout::{ElementId, LayoutKey};
-use super::look::{plain, ChatColors, SANS};
+use super::layout::{content_of, ChatLayouts, ElementId, LayoutKey};
+use super::look::{plain, ChatColors, Spacing, SANS};
 use crate::geom::{Point, Rectangle, Size};
 use crate::scene::{Layers, Quad};
+use crate::text::{RichLayout, RichMetrics, RichSpan};
 use crate::zui_paint;
 use aura_ui::events::UploadState;
 use aura_ui::icon::Icon;
 use aura_ui_terminal::view::chat::AttachmentItem;
+use std::sync::Arc;
 
 /// The most a thumbnail takes: this many grid rows tall, and as wide as
 /// this many times that height (and the text's width).
@@ -45,14 +47,9 @@ const HOVER_ALPHA: u8 = 26;
 /// A file card's width, in cells.
 const CARD_CELLS: f32 = 28.0;
 
-/// The size of what `item` is shown as: an image its own shape, shrunk
-/// to fit the thumbnail's most and never enlarged; a file its card.
-pub fn size_of(item: &AttachmentItem, pen: &mut Pen<'_>) -> Size {
+/// An image's own shape, shrunk to fit and never enlarged.
+fn thumbnail_size(item: &AttachmentItem, pen: &mut Pen<'_>) -> Size {
     let space = pen.space;
-    if !item.has_thumbnail() {
-        let width = (space.cell_w * CARD_CELLS).min(pen.width).round();
-        return Size::new(width, (space.cell_h * 2.0).round());
-    }
     let tallest = (space.cell_h * THUMB_ROWS).round();
     let widest = (tallest * THUMB_WIDEST).min(pen.width).round();
     let pixels = (item.preview.as_ref()).and_then(|bytes| pen.thumbs.dimensions(&item.key, bytes));
@@ -85,18 +82,22 @@ pub fn paint(
     let top = y + pen.space.line / 2.0;
     let (mut x, mut row_top, mut row_height) = (0.0_f32, top, 0.0_f32);
     for item in items {
-        let size = size_of(item, pen);
+        let card = (!item.has_thumbnail())
+            .then(|| Card::layout(item, pen.layouts, pen.colors, pen.space, pen.width));
+        let size = card
+            .as_ref()
+            .map_or_else(|| thumbnail_size(item, pen), |card| card.size);
         if x > 0.0 && x + size.width > pen.width {
             x = 0.0;
             row_top += row_height + gap;
             row_height = 0.0;
         }
         let rect = Rectangle::new(Point::new(pen.left + x, row_top), size);
-        let reach = if item.has_thumbnail() {
-            thumbnail(pen, item, rect, out)
-        } else {
-            card(pen, item, rect, out);
+        let reach = if let Some(card) = card {
+            card.paint(pen, rect, out);
             rect
+        } else {
+            thumbnail(pen, item, rect, out)
         };
         spots.push(Spot {
             rect: corners(reach),
@@ -189,51 +190,88 @@ fn placeholder(pen: &mut Pen<'_>, rect: Rectangle, out: &mut Layers) {
     );
 }
 
-/// A file's card: its icon, its name and its size.
-fn card(pen: &mut Pen<'_>, item: &AttachmentItem, rect: Rectangle, out: &mut Layers) {
-    let fill = zui_paint::rgba_quad(
-        [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height],
-        pen.colors.card,
-        0,
-    );
-    out.under.extend(fill.map(|quad| quad.rounded(6)));
-    let side = rect.height;
-    let icon = Rectangle::new(Point::new(rect.x, rect.y), Size::new(side, side));
-    let size = (pen.space.cell_h * 0.9).round();
-    zui_paint::icon(
-        (&mut *pen.text, &mut out.over),
-        Icon::File,
-        (icon, size),
-        pen.colors.muted,
-    );
-    let label = match item.chip() {
-        Some(chip) => format!("{chip} {} \u{b7} {}", item.name, item.size()),
-        None => format!("{} \u{b7} {}", item.name, item.size()),
-    };
-    let state = item.state_word().map(|word| format!(" \u{b7} {word}"));
-    let state_color = match item.state {
-        UploadState::Failed(_) => pen.colors.error,
-        _ => pen.colors.muted,
-    };
-    let mut spans = vec![plain(&label, SANS, pen.colors.text)];
-    spans.extend(state.as_deref().map(|word| plain(word, SANS, state_color)));
-    let metrics = pen.space.prose(f32::INFINITY);
-    let element = ElementId {
-        block: item_key(item),
-        content: crate::text::hash_of(&(item.bytes, &state)),
-        bytes: label.len(),
-        element: item.index,
-        part: 0,
-    };
-    let layout = pen
-        .layouts
-        .layout(LayoutKey::new(element, metrics, 1), || spans.to_vec());
-    let text_y = rect.y + ((rect.height - layout.height) / 2.0).round();
-    pen.text
-        .write_rich(&mut out.over, &layout, Point::new(rect.x + side, text_y));
+/// A measured card. Row placement, painting and pointer hits use the same size.
+struct Card {
+    size: Size,
+    icon_column: f32,
+    name: Arc<RichLayout>,
+    detail: Arc<RichLayout>,
 }
 
-/// A key for an attachment's label, from what tells it apart.
-fn item_key(item: &AttachmentItem) -> u64 {
-    crate::text::hash_of(&item.key)
+impl Card {
+    fn layout(
+        item: &AttachmentItem,
+        layouts: &mut ChatLayouts,
+        colors: ChatColors,
+        space: Spacing,
+        available: f32,
+    ) -> Self {
+        let width = (space.cell_w * CARD_CELLS).min(available).floor();
+        let pad = space.cell_w.round().min(width / 8.0);
+        let icon_column = (space.cell_h + pad * 2.0).min(width / 4.0).round();
+        let text_width = (width - icon_column - pad).max(1.0);
+        let primary = space.prose(text_width);
+        let secondary = RichMetrics {
+            size: primary.size * 0.875,
+            line_height: primary.line_height * 0.875,
+            ..primary
+        };
+        let block = crate::text::hash_of(&item.key);
+        let mut line = |part, metrics, spans: &[RichSpan<'_>]| {
+            let element = ElementId {
+                block,
+                content: content_of(spans),
+                bytes: spans.iter().map(|span| span.text.len()).sum(),
+                element: item.index,
+                part,
+            };
+            layouts.layout(LayoutKey::new(element, metrics, 0), || spans.to_vec())
+        };
+        let name = line(0, primary, &[plain(&item.name, SANS, colors.text)]);
+        let size = item.size();
+        let label = match item.chip() {
+            Some(chip) => format!("{chip} · {size}"),
+            None => size,
+        };
+        let state = item.state_word().map(|word| format!(" · {word}"));
+        let state_color = match item.state {
+            UploadState::Failed(_) => colors.error,
+            _ => colors.muted,
+        };
+        let mut spans = vec![plain(&label, SANS, colors.muted)];
+        spans.extend(state.as_deref().map(|word| plain(word, SANS, state_color)));
+        let detail = line(1, secondary, &spans);
+        let height = (name.height + detail.height + pad * 2.0).max(icon_column);
+        Self {
+            size: Size::new(width, height.ceil()),
+            icon_column,
+            name,
+            detail,
+        }
+    }
+
+    fn paint(&self, pen: &mut Pen<'_>, rect: Rectangle, out: &mut Layers) {
+        let fill = zui_paint::rgba_quad(corners(rect), pen.colors.card, 0);
+        out.under.extend(fill.map(|quad| quad.rounded(6)));
+        let icon = Rectangle::new(
+            Point::new(rect.x, rect.y),
+            Size::new(self.icon_column, rect.height),
+        );
+        let size = (pen.space.cell_h * 0.9).round().min(self.icon_column);
+        zui_paint::icon(
+            (&mut *pen.text, &mut out.over),
+            Icon::File,
+            (icon, size),
+            pen.colors.muted,
+        );
+        let x = rect.x + self.icon_column;
+        let y = rect.y + ((rect.height - self.name.height - self.detail.height) / 2.0).round();
+        pen.text
+            .write_rich(&mut out.over, &self.name, Point::new(x, y));
+        pen.text.write_rich(
+            &mut out.over,
+            &self.detail,
+            Point::new(x, y + self.name.height),
+        );
+    }
 }

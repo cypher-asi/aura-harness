@@ -10,6 +10,15 @@ use super::{
 /// merge queue of its repo.
 #[derive(Debug, Clone)]
 pub enum ChannelCommand {
+    /// Result of a New Channel folder probe.
+    CheckoutProbed {
+        /// Echo of the selection generation.
+        generation: u64,
+        /// Echo of the selected folder, not necessarily the root.
+        folder: std::path::PathBuf,
+        /// Worktree root if Git recognized the folder.
+        root: Option<std::path::PathBuf>,
+    },
     /// A new post in a channel
     Post {
         /// Channel id
@@ -75,6 +84,9 @@ pub enum ChannelCommand {
         /// Why, in a sentence the edit form shows under the slug
         reason: String,
     },
+    /// Repo setup or target feedback for the user, not a chat message.
+    /// A recoverable setup problem is shown as a warning.
+    RepoNotice(Result<String, String>),
     /// Every new channel whose repo is being set up, oldest first; empty
     /// when none is. Each is made once its repo is (or not at all).
     RepoSetups(Vec<ChannelSetupView>),

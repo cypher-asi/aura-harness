@@ -5,6 +5,15 @@ use aura_ui::{UiCommand, UiEvent};
 
 /// Sessions, models and session tools.
 pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
+    let event = match event {
+        UiEvent::SessionControl(agent, action) => {
+            let Some(event) = scope(state, agent, action).await else {
+                return;
+            };
+            event
+        }
+        event => event,
+    };
     match event {
         UiEvent::Clear => {
             if handlers::handle_new_session(state).await {
@@ -69,4 +78,43 @@ async fn handle_tool(state: &mut LoopState<'_>, event: UiEvent) {
         // `domain_of` routes no other event here.
         _ => {}
     }
+}
+
+async fn scope(
+    state: &mut LoopState<'_>,
+    agent: String,
+    action: aura_ui::events::SessionAction,
+) -> Option<UiEvent> {
+    // Focus and dispatch in one event-loop turn. Another device may have
+    // selected a different chat since the originating client drew its UI.
+    if state.active.to_hex() != agent {
+        super::super::agents::handle_focus_agent(state, &agent).await;
+        if state.active.to_hex() != agent {
+            return None;
+        }
+    }
+    Some(match action {
+        aura_ui::events::SessionAction::Plan(text, attachments) => {
+            let id = state.active;
+            if state.hub.mode_of(id) != aura_ui::PermissionMode::Plan {
+                super::super::modes::set_mode(state, id, aura_ui::PermissionMode::Plan).await;
+            }
+            if state.hub.mode_of(id) == aura_ui::PermissionMode::Plan {
+                super::chat::handle(
+                    state,
+                    UiEvent::UserMessage {
+                        agent_id: agent,
+                        text,
+                        attachments,
+                        shown: false,
+                    },
+                )
+                .await;
+            }
+            return None;
+        }
+        aura_ui::events::SessionAction::New => UiEvent::Clear,
+        aura_ui::events::SessionAction::Model(id) => UiEvent::SelectModel(id),
+        aura_ui::events::SessionAction::Thinking(level) => UiEvent::SetThinking(level),
+    })
 }

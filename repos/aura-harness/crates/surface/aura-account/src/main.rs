@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 mod auth;
 mod commands;
+mod directory;
 mod placement;
 mod projection;
 #[cfg(test)]
@@ -44,6 +45,13 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .try_init()
         .ok();
+    if let Some(file) = std::env::var_os("AURA_ACCOUNT_DIRECTORY") {
+        return directory::serve(&PathBuf::from(file)).await;
+    }
+    serve_account().await
+}
+
+async fn serve_account() -> anyhow::Result<()> {
     let (owner, dir) = account_paths()?;
     tokio::fs::create_dir_all(&dir).await?;
     let _volume_lock =
@@ -69,7 +77,7 @@ async fn main() -> anyhow::Result<()> {
         open_on: journal.coordinator.clone().map(session::OpenOn::Agent),
         ..Default::default()
     };
-    let session = session::start_account(&options).await?;
+    let session = session::start_account(&options, &owner).await?;
     let state = initial_state(&host, journal.desired);
     let svc = Arc::new(Service {
         epoch: Uuid::new_v4(),

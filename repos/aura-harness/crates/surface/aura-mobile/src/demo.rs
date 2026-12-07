@@ -7,10 +7,10 @@ pub(super) fn account() -> Account {
     let chat = Conversation {
         name: "Coordinator".into(),
         messages: vec![
-            Message { at_ms:None, author:"You".into(),text:"Check whether the mobile build is ready.".into() },
-            Message { at_ms:None, author:"AURA".into(),text:"The desktop preview and iPhone share a renderer. I’m ready to run the integration tests.".into() },
+            Message { detail: None, at_ms:None, author:"You".into(),text:"Check whether the mobile build is ready.".into() },
+            Message { detail: None, at_ms:None, author:"AURA".into(),text:"The desktop preview and iPhone share a renderer. I’m ready to run the integration tests.".into() },
         ],
-        approvals:BTreeMap::from([("verify".into(),Approval{tool:"Run tests".into(),description:"cargo test -p aura-client".into()})]),
+        approvals:BTreeMap::from([("verify".into(),Approval{always:String::new(),tool:"Run tests".into(),description:"cargo test -p aura-client".into()})]),
         ..Default::default()
     };
     Account {
@@ -35,11 +35,13 @@ pub(super) fn apply(chat: &mut Conversation, action: Action) {
     match action {
         Action::Send { text, .. } => {
             chat.messages.push(Message {
+                detail: None,
                 at_ms: None,
                 author: "You".into(),
                 text,
             });
             chat.messages.push(Message {
+                detail: None,
                 at_ms: None,
                 author: "Preview".into(),
                 text: "Message received in the desktop fixture.".into(),
@@ -53,9 +55,13 @@ pub(super) fn apply(chat: &mut Conversation, action: Action) {
             chat.draft.uploads = uploads;
             chat.draft.version += 1;
         }
+        Action::AllowAlways { request } => {
+            chat.approvals.remove(&request);
+        }
         Action::Respond { request, allow } => {
             if let Some(approval) = chat.approvals.remove(&request) {
                 chat.messages.push(Message {
+                    detail: None,
                     at_ms: None,
                     author: approval.tool,
                     text: if allow { "Approved" } else { "Denied" }.into(),
@@ -63,8 +69,18 @@ pub(super) fn apply(chat: &mut Conversation, action: Action) {
             }
         }
         Action::Cancel => chat.busy = false,
-        Action::Queue { .. } | Action::OpenChannel { .. } | Action::Open | Action::Place { .. } => {
+        Action::Configure(aura_client::composer::Preference::Model(value)) => {
+            chat.selected_model = value;
         }
+        Action::Configure(aura_client::composer::Preference::Thinking(value)) => {
+            chat.thinking_level = (value != "auto").then_some(value);
+        }
+        Action::CreateChannel { .. }
+        | Action::ReviewPlan { .. }
+        | Action::Queue { .. }
+        | Action::OpenChannel { .. }
+        | Action::Open
+        | Action::Place { .. } => {}
     }
 }
 

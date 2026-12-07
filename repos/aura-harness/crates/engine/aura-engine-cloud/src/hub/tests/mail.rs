@@ -6,6 +6,7 @@ async fn mail_for_a_local_agent_without_a_host_is_refused_and_resends_are_retrie
     let (hub, _fake, _dir) = hub();
     place_cloud(&hub, AgentId::new([2; 32]), "aura-x", &Owner::Local);
     let mail = MeshMail {
+        attachments: None,
         id: 1,
         from_node: "aura-x".into(),
         thread: "aura-x:t1".into(),

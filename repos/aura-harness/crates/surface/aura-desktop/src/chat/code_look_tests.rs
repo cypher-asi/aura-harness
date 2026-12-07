@@ -96,14 +96,53 @@ fn each_stretch_of_code_has_its_own_box_and_identifiers_none() {
 }
 
 #[test]
-fn a_code_block_is_padded_as_much_below_its_code_as_above() {
-    let out = painted("```rust\nfn main() {}\n```", 120);
-    let line = Spacing::of(&Metrics::new(14.0)).line;
-    let code_box = (out.under.iter())
-        .find(|quad| quad.color == surface() && quad.w > 200)
-        .expect("the code box");
-    // The language row, the code's row and a row as tall below it.
-    #[allow(clippy::cast_precision_loss)]
-    let height = code_box.h as f32;
-    assert!((height - line * 3.0).abs() <= 1.0, "{code_box:?}");
+#[allow(clippy::cast_precision_loss)] // Window coordinates at the test's fixed size.
+fn code_box_insets_its_header_and_keeps_the_icon_clickable() {
+    let metrics = Metrics::new(14.0);
+    let line = Spacing::of(&metrics).line;
+    for language in ["bash", "rust", ""] {
+        let mut app = App::new();
+        let reply = format!("Before.\n\n```{language}\necho hi\n```\n\nAfter.");
+        app.add_message(Message::new(MessageRole::Assistant, &reply));
+        hosted(&mut app);
+        let mut painter = ChatPainter::default();
+        let (out, _) = paint(&app, &mut painter);
+        let frame = out
+            .under
+            .iter()
+            .find(|q| q.color == surface() && q.w > 200)
+            .unwrap();
+        let top = frame.y as f32;
+        let header = top + line;
+        let body = header + line;
+        let bottom = frame.bottom() as f32;
+        assert!((bottom - body - metrics.cell.height - line).abs() <= 1.0);
+        let mut label = false;
+        let mut icon = false;
+        let mut code = false;
+        for q in out
+            .over
+            .iter()
+            .filter(|q| frame.y <= q.y && q.bottom() <= frame.bottom())
+        {
+            assert!(q.y as f32 >= header - 1.0 && q.bottom() as f32 <= bottom - line + 1.0);
+            if q.y as f32 >= body - 1.0 {
+                code = true;
+            } else if q.x < frame.x + 100 {
+                label = true;
+            } else {
+                icon = true;
+                let center = crate::geom::Point::new(
+                    (q.x + q.right()) as f32 / 2.0,
+                    (q.y + q.bottom()) as f32 / 2.0,
+                );
+                assert!(matches!(
+                    painter.hit(center),
+                    Some(super::hits::ChatHit::Copy { .. })
+                ));
+            }
+        }
+        assert_eq!(label, !language.is_empty(), "{language:?}");
+        assert!(icon && code);
+    }
 }

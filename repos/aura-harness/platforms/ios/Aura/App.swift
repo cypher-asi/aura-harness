@@ -30,8 +30,8 @@ private final class ComposerEditor: UITextView {
     var pastePhoto: ((UIImage) -> Void)?
     var pasteFile: ((URL) -> Void)?
     override func paste(_ sender: Any?) {
-        if let image=UIPasteboard.general.image {pastePhoto?(image);return}
-        if let url=UIPasteboard.general.url, url.isFileURL {pasteFile?(url);return}
+        if let pastePhoto, let image=UIPasteboard.general.image {pastePhoto(image);return}
+        if let pasteFile, let url=UIPasteboard.general.url, url.isFileURL {pasteFile(url);return}
         super.paste(sender)
     }
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
@@ -128,7 +128,12 @@ final class AuraController: UIViewController, UITextFieldDelegate, UITextViewDel
                 let editor=editors[key] ?? makeEditor(key)
                 editor.frame=c.bounds; editor.tag=index; editor.accessibilityLabel=c.label; editors[key]=editor
                 if let text=editor as? UITextField, !text.isFirstResponder, let value=c.value {text.text=value}
-                if let text=editor as? UITextView, !text.isFirstResponder {text.text=c.value ?? ""}
+                if let text=editor as? UITextView, text.markedTextRange == nil, text.text != (c.value ?? "") {
+                    let selection = text.selectedRange
+                    text.text = c.value ?? ""
+                    let length = (text.text as NSString).length
+                    text.selectedRange = NSRange(location:min(selection.location,length),length:0)
+                }
                 accessible.append(editor)
             } else if let url=c.url {
                 let card=links[url] ?? LPLinkView(url:url)
@@ -162,14 +167,16 @@ final class AuraController: UIViewController, UITextFieldDelegate, UITextViewDel
     }
     private func makeEditor(_ key:String) -> UIView {
         let editor:UIView
-        if key=="composer" || key=="queueEdit" {
+        if key=="composer" || key=="queueEdit" || key=="planText" {
             let text=ComposerEditor()
-            text.pastePhoto={ [weak self] image in
-                guard let self, let data=image.jpegData(compressionQuality:0.8) else {return}
-                self.attachPhoto(data)
-            }
-            text.pasteFile={ [weak self] url in
-                do {try self?.addFile(url)} catch {self?.report(error.localizedDescription)}
+            if key=="composer" {
+                text.pastePhoto={ [weak self] image in
+                    guard let self, let data=Self.photoData(image) else {return}
+                    self.attachPhoto(data)
+                }
+                text.pasteFile={ [weak self] url in
+                    do {try self?.addFile(url)} catch {self?.report(error.localizedDescription)}
+                }
             }
             text.delegate=self;text.textColor = .white
             text.font = .preferredFont(forTextStyle:.body);text.adjustsFontForContentSizeCategory=true
@@ -177,7 +184,7 @@ final class AuraController: UIViewController, UITextFieldDelegate, UITextViewDel
         } else {
             let text=UITextField();text.delegate=self;text.textColor = .white;text.borderStyle = .roundedRect
             text.autocapitalizationType = .none;text.autocorrectionType = .no;text.isSecureTextEntry=key=="password"
-            text.placeholder=["password":"ZOS password","email":"ZOS email","origin":"Account service URL","search":"Search channels"][key]
+            text.placeholder=["password":"ZOS password","email":"ZOS email","origin":"Account service URL","search":"Search channels","channelTitle":"Channel title","channelSlug":"Channel name (a-z, 0-9, -)"][key]
             if key=="email" {text.keyboardType = .emailAddress;text.textContentType = .username}
             if key=="origin" {text.keyboardType = .URL}
             if key=="password" {text.textContentType = .password}
@@ -223,7 +230,8 @@ extension AuraController: UIDocumentPickerDelegate, PHPickerViewControllerDelega
         menu.addAction(UIAlertAction(title:"Photo library",style:.default){ _ in
             var configuration=PHPickerConfiguration()
             configuration.filter = .images
-            configuration.selectionLimit=1
+            configuration.selectionLimit=5
+            configuration.selection = .ordered
             let picker=PHPickerViewController(configuration:configuration)
             picker.delegate=self
             self.present(picker,animated:true)
@@ -239,9 +247,22 @@ extension AuraController: UIDocumentPickerDelegate, PHPickerViewControllerDelega
         menu.popoverPresentationController?.sourceRect=sender.bounds
         present(menu,animated:true)
     }
-    private func attachPhoto(_ data:Data) {
+    private static func photoData(_ image: UIImage) -> Data? {
+        // Keep large camera photos within the harness image byte limit.
+        let limit = 3 * 1024 * 1024 + 768 * 1024
+        if let original = image.jpegData(compressionQuality: 0.8), original.count <= limit { return original }
+        let scale = min(1, 2048 / max(image.size.width, image.size.height, 1))
+        let size = CGSize(width: max(1, image.size.width * scale), height: max(1, image.size.height * scale))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let resized = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        return resized.jpegData(compressionQuality: 0.75)
+    }
+    private func attachPhoto(_ data:Data, name:String = "Photo.jpg") {
         data.withUnsafeBytes { buffer in
-            aura_attach(handle,"Photo.jpg","image/jpeg",buffer.bindMemory(to:UInt8.self).baseAddress,data.count)
+            aura_attach(handle,name,"image/jpeg",buffer.bindMemory(to:UInt8.self).baseAddress,data.count)
         }
     }
     private func addFile(_ url:URL) throws {
@@ -261,17 +282,25 @@ extension AuraController: UIDocumentPickerDelegate, PHPickerViewControllerDelega
         for url in urls { do {try addFile(url)} catch {report(error.localizedDescription);break} }
     }
     func picker(_ picker:PHPickerViewController,didFinishPicking results:[PHPickerResult]){
-        guard let provider=results.first?.itemProvider else {picker.dismiss(animated:true);return}
-        // Keep the conversation covered until the asynchronous photo conversion completes.
-        picker.view.isUserInteractionEnabled=false
-        provider.loadObject(ofClass:UIImage.self){ object,error in
-            let data=(object as? UIImage)?.jpegData(compressionQuality:0.80)
-            DispatchQueue.main.async {
-                picker.dismiss(animated:true){
-                    guard let data else {self.report(error?.localizedDescription ?? "Could not read photo.");return}
-                    self.attachPhoto(data)
+        guard !results.isEmpty else { picker.dismiss(animated: true); return }
+        picker.view.isUserInteractionEnabled = false
+        func importPhoto(_ index: Int) {
+            guard index < results.count else { picker.dismiss(animated: true); return }
+            let provider = results[index].itemProvider
+            provider.loadObject(ofClass: UIImage.self) { object, error in
+                let data = (object as? UIImage).flatMap(Self.photoData)
+                DispatchQueue.main.async {
+                    guard let data else {
+                        picker.dismiss(animated: true) { self.report(error?.localizedDescription ?? "Could not read photo.") }
+                        return
+                    }
+                    let suggested = provider.suggestedName ?? "Photo-\(index + 1)"
+                    let name = (suggested as NSString).deletingPathExtension + ".jpg"
+                    self.attachPhoto(data, name: name)
+                    importPhoto(index + 1)
                 }
             }
         }
+        importPhoto(0)
     }
 }

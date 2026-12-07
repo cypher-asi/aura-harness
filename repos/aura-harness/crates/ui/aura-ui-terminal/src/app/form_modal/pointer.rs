@@ -49,6 +49,17 @@ impl App {
         };
         let outcome = self.form.as_mut().and_then(|open| {
             let message = open.feed(Some(event))?;
+            // A choice can also have a browse action: clicking its row opens
+            // the same picker as Enter, while Left/Right still cycles it.
+            if let (
+                MouseEventKind::Down(MouseButton::Left),
+                zui_kit::ModalMessage::Focused(zui_kit::ModalFocus::Field(field)),
+            ) = (mouse.kind, &message)
+            {
+                if let Some(action) = open.kind.form().action(*field) {
+                    return Some(super::FormOutcome::Run(action));
+                }
+            }
             Some(open.message(message))
         });
         if let Some(outcome) = outcome {

@@ -141,7 +141,7 @@ pub struct QueuedItemView {
 }
 
 /// Estimated make-up of an agent's context.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextView {
     /// System prompt
     pub system_tokens: u64,

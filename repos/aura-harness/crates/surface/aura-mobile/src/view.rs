@@ -273,6 +273,13 @@ impl View {
                 "Deny",
                 Tap::Respond(id.clone(), false),
             );
+            if !approval.always.is_empty() {
+                self.button(
+                    Rect::new(x + 188., floor + 48., (w - 201.).min(118.), 44.),
+                    "Always allow",
+                    Tap::AllowAlways(id.clone()),
+                );
+            }
         }
         floor
     }

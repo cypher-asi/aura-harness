@@ -37,6 +37,7 @@ async fn site_in_a(
         description: String::new(),
         project_id: Some(a.clone()),
         placement: aura_ui::host::PlacementView::Local,
+        working_folder: None,
         target_branch: None,
         repo: aura_ui::events::ChannelRepoSetup::None,
     };
@@ -78,6 +79,7 @@ pub(super) fn update(
         description: description.to_string(),
         project_id: project_id.map(str::to_string),
         placement: aura_ui::host::PlacementView::Local,
+        working_folder: None,
         target_branch: None,
     }
 }

@@ -254,6 +254,7 @@ async fn a_start_held_for_a_retry_is_let_go_and_not_tried_again() {
 /// What the coordinator asks to take back what `code` hasn't started.
 fn take_back_from(code: &str) -> AssignArgs {
     AssignArgs {
+        attachments: None,
         to: Some(code.to_string()),
         agent: None,
         subject: String::new(),

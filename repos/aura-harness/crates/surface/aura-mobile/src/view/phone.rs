@@ -7,7 +7,11 @@ impl View {
         match app.screen {
             Screen::Channels | Screen::Chats => self.picker_screen(app, r, desktop, channel),
             Screen::Chat => self.conversation_screen(app, r, channel),
+            Screen::History => self.history(app, r),
+            Screen::NewChannel => self.new_channel(app, r),
+            Screen::Review => self.review_plan(app, r),
             Screen::EditQueue => self.queue_editor(app, r),
+            Screen::Models | Screen::Thinking => self.session_options(app, r),
             Screen::Tools => self.message_tools(app, r),
             Screen::Settings => self.channel_settings(app, r, channel),
         }

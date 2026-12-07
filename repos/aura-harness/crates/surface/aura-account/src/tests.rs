@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use std::collections::BTreeMap;
 use tempfile::TempDir;
 
-struct Identities;
+pub(crate) struct Identities;
 #[async_trait::async_trait]
 impl auth::Identity for Identities {
     async fn user(&self, token: &str) -> Result<String, StatusCode> {
@@ -16,7 +16,7 @@ impl auth::Identity for Identities {
     }
 }
 
-async fn instance(
+pub(crate) async fn instance(
     dir: &TempDir,
 ) -> (
     Endpoint,
@@ -58,7 +58,7 @@ async fn instance(
     (Endpoint::new(&url).unwrap(), svc, rx, task)
 }
 
-fn cmd(action: Action) -> Command {
+pub(crate) fn cmd(action: Action) -> Command {
     Command {
         id: Uuid::new_v4(),
         agent: "alpha".into(),
@@ -211,3 +211,5 @@ async fn channel_opens_before_its_agent_transcript_and_preserves_member_drafts()
     assert_eq!(svc.state.borrow().account.agents["member"].name, "Reviewer");
     server.abort();
 }
+
+mod chat;
