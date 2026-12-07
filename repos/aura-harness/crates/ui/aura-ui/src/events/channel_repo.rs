@@ -18,7 +18,9 @@ pub enum ChannelRepoSetup {
     #[default]
     None,
     /// Use an existing repo: clone `url` into the folder, link a checkout
-    /// with no `origin` to it, or use a checkout of it as it is. Without a
+    /// with no `origin` to it, use a checkout of it as it is, or point a
+    /// checkout of another repo at it (following a rename, or switching
+    /// a clean checkout and keeping the old repo as a remote). Without a
     /// URL the folder must already be a checkout, used as it is.
     Existing {
         /// The repo, as [`parse_repo_url`] gave it
