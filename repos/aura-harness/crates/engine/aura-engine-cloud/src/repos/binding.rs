@@ -6,7 +6,7 @@
 //!   placed with (its *original*), which never changes: the runner's
 //!   machine, the boxd secret and every placement keep that key.
 //! - `id` is GitHub's immutable repository id, written once from a token
-//!   grant (or a user's confirmation) and never replaced: a later grant for
+//!   grant (or GitHub confirming a rename) and never replaced: a later grant for
 //!   another id is refused, whatever its name.
 //! - `aliases` lists every name verified for `id` before `canonical`, so a
 //!   delivery interrupted between two renames can still be retried.

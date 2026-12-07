@@ -49,7 +49,8 @@ fn refused(message: &str) -> CloudError {
 impl CloudHub {
     /// Refresh the repository of placed `agent` to `candidate`: the agent
     /// tool's entry point. The repository is the one the agent was placed
-    /// with, never one it names, and it must already be pinned.
+    /// with, never one it names. `claimed_id` is checked against what
+    /// GitHub reports, never trusted alone.
     ///
     /// # Errors
     /// As [`Self::refresh_project_repository`], and when `agent` is not
@@ -58,6 +59,7 @@ impl CloudHub {
         &self,
         agent: AgentId,
         candidate: &RepoRef,
+        claimed_id: Option<u64>,
     ) -> CloudResult<RepoBinding> {
         let hex = agent.to_hex();
         if !self.placed_by_current_user(&hex) {
@@ -70,7 +72,7 @@ impl CloudHub {
             .get(&hex)
             .and_then(|p| p.repo.clone())
             .ok_or_else(|| refused("no GitHub repository on this placement"))?;
-        self.refresh_project_repository(&original, candidate, None)
+        self.refresh_project_repository(&original, candidate, claimed_id)
             .await
     }
 
@@ -88,12 +90,12 @@ impl CloudHub {
     /// Verify `candidate` as the repository `original` names now and give
     /// it to every clone of it: the Info → Project edit's entry point, and
     /// the agent tool's. `original` comes from trusted state (the project
-    /// folder's origin, a placement), never from the edit. `confirmed_id`,
-    /// which only the user can give, pins a repository known from before
-    /// pins were kept; it never overrides a pin.
+    /// folder's origin, a placement), never from the edit. A repository
+    /// with no pinned id gets the one GitHub reports for it
+    /// ([`crate::repos::RepoSync::refresh`]); `claimed_id` must equal it.
     ///
     /// # Errors
-    /// No verified id, a candidate GitHub knows under another id, another
+    /// An id GitHub doesn't confirm, a candidate GitHub knows under another id, another
     /// operator's machines on the project, or a clone that could not be
     /// updated. The binding is saved before delivery, so a retry with the
     /// same name finishes it.
@@ -101,13 +103,13 @@ impl CloudHub {
         &self,
         original: &RepoRef,
         candidate: &RepoRef,
-        confirmed_id: Option<u64>,
+        claimed_id: Option<u64>,
     ) -> CloudResult<RepoBinding> {
         let _one = self.repository_refresh.lock().await;
         let machines = self.machines_of_repo(original)?;
         let binding = self
             .repo_sync()
-            .refresh(original, candidate, confirmed_id)
+            .refresh(original, candidate, claimed_id)
             .await?;
         for (machine, dir) in self.runner_clones(original).await? {
             self.deliver_name(&machine, &dir, original, &binding)

@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
 use super::{
-    BotIdentity, GithubError, RepoRef, RepoToken, RepoTokens, API_BASE, API_VERSION,
+    BotIdentity, GithubError, RepoIdentity, RepoRef, RepoToken, RepoTokens, API_BASE, API_VERSION,
     ASSUMED_TOKEN_LIFETIME_MS, CALL_TIMEOUT, CONNECT_TIMEOUT, JWT_BACKDATE_SECS, JWT_LIFETIME_SECS,
 };
 
@@ -285,6 +285,34 @@ impl RepoTokens for GithubApp {
 
     async fn mint_id(&self, repo: &RepoRef, id: u64) -> Result<RepoToken, GithubError> {
         self.mint_scoped(repo, Some(id)).await
+    }
+
+    async fn identify(&self, repo: &RepoRef, via: &RepoToken) -> Result<RepoIdentity, GithubError> {
+        const OP: &str = "repository lookup";
+        let url = format!("{}/repos/{}/{}", self.api, repo.owner, repo.name);
+        // GitHub answers an old name with a redirect to the repository it
+        // became, on the same host, which the client follows with the token.
+        let request = self.http.get(url).bearer_auth(via.token.as_str());
+        let (status, body) = self.call(OP, request).await?;
+        if status != 200 {
+            return Err(Self::api_error(OP, status, &body));
+        }
+        let found = Self::parse::<Repository>(OP, &body)?;
+        let canonical =
+            RepoRef::from_full_name(&found.full_name).ok_or(GithubError::InvalidResponse {
+                op: OP,
+                message: "invalid repository full_name".into(),
+            })?;
+        if found.id == 0 {
+            return Err(GithubError::InvalidResponse {
+                op: OP,
+                message: "no repository id".into(),
+            });
+        }
+        Ok(RepoIdentity {
+            id: found.id,
+            canonical,
+        })
     }
 }
 
