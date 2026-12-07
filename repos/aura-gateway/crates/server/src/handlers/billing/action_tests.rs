@@ -43,7 +43,7 @@ async fn start_stub() -> (String, Seen) {
                     "/v1/subscriptions/checkout" if body["plan"] == "crusader" => (
                         StatusCode::BAD_REQUEST,
                         Json(json!({"error": {"code": "bad_request",
-                            "message": "You already have a subscription."}})),
+                            "message": "PRIVATE_PROVIDER_DETAIL"}})),
                     ),
                     "/v1/subscriptions/checkout" => (
                         StatusCode::OK,
@@ -144,7 +144,10 @@ async fn z_billings_refusal_of_a_checkout_is_passed_through() {
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(body["error"]["message"], "You already have a subscription.");
+    assert_eq!(
+        body,
+        json!({"error": {"code": "BAD_REQUEST", "message": "Billing request failed"}})
+    );
 }
 
 #[tokio::test]

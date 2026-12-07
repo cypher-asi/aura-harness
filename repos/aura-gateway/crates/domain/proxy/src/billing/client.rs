@@ -33,19 +33,18 @@ pub async fn check_credits(
         .json(&request_body)
         .send()
         .await
-        .map_err(|e| AppError::BillingError(format!("z-billing unreachable: {e}")))?;
+        .map_err(|_| AppError::BillingError("z-billing unreachable".into()))?;
 
     if !resp.status().is_success() {
         let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
         return Err(AppError::BillingError(format!(
-            "z-billing check failed ({status}): {body}"
+            "z-billing check failed ({status})"
         )));
     }
 
     resp.json::<CheckBalanceResponse>()
         .await
-        .map_err(|e| AppError::BillingError(format!("z-billing response parse error: {e}")))
+        .map_err(|_| AppError::BillingError("Invalid z-billing response".into()))
 }
 
 /// Report image generation usage and debit a flat cost.
@@ -75,12 +74,11 @@ pub async fn report_image_usage(
         }))
         .send()
         .await
-        .map_err(|e| AppError::BillingError(format!("z-billing unreachable: {e}")))?;
+        .map_err(|_| AppError::BillingError("z-billing unreachable".into()))?;
 
     if !resp.status().is_success() {
         let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        tracing::warn!(status = %status, body = %body, "z-billing image usage report failed");
+        tracing::warn!(status = %status, "z-billing image usage report failed");
         return Err(AppError::BillingError(format!(
             "z-billing usage report failed ({status})"
         )));
@@ -88,7 +86,7 @@ pub async fn report_image_usage(
 
     resp.json::<UsageResponse>()
         .await
-        .map_err(|e| AppError::BillingError(format!("z-billing response parse error: {e}")))
+        .map_err(|_| AppError::BillingError("Invalid z-billing response".into()))
 }
 
 /// Report LLM usage and debit credits.
@@ -134,12 +132,11 @@ pub async fn report_usage(
         .json(&body)
         .send()
         .await
-        .map_err(|e| AppError::BillingError(format!("z-billing unreachable: {e}")))?;
+        .map_err(|_| AppError::BillingError("z-billing unreachable".into()))?;
 
     if !resp.status().is_success() {
         let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        tracing::warn!(status = %status, body = %body, "z-billing usage report failed");
+        tracing::warn!(status = %status, "z-billing usage report failed");
         return Err(AppError::BillingError(format!(
             "z-billing usage report failed ({status})"
         )));
@@ -147,5 +144,5 @@ pub async fn report_usage(
 
     resp.json::<UsageResponse>()
         .await
-        .map_err(|e| AppError::BillingError(format!("z-billing response parse error: {e}")))
+        .map_err(|_| AppError::BillingError("Invalid z-billing response".into()))
 }

@@ -78,7 +78,7 @@ pub(super) fn spawn_post_request_tasks(
 
     // Debit z-billing (skip for public-guest — no billing account)
     if !is_public_guest(user_id) {
-        let client = state.http_client.clone();
+        let client = state.billing_client.clone();
         let billing_url = state.z_billing_url.clone();
         let billing_key = state.z_billing_api_key.clone();
         let user_id = user_id_owned.clone();

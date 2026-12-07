@@ -91,6 +91,7 @@ impl Wanted {
 /// the UI over `commands` what came of it.
 pub(crate) async fn act(
     commands: mpsc::Sender<UiCommand>,
+    generation: u64,
     base: String,
     token: Option<String>,
     action: BillingAction,
@@ -101,7 +102,7 @@ pub(crate) async fn act(
         async move {
             let update = BillingUpdate::Action { action, outcome };
             // A closed channel means the UI is gone; nobody is left to tell.
-            let _ = commands.send(UiCommand::Billing(update)).await;
+            let _ = commands.send(UiCommand::Billing(generation, update)).await;
         }
     };
     let Some(token) = token else {
@@ -115,8 +116,14 @@ pub(crate) async fn act(
     match action {
         BillingAction::Subscribe(plan) => {
             let link = gateway.checkout(plan).await;
-            let opened = open(&gateway, link, &acting, "Stripe Checkout");
-            let watching = matches!(opened, ActionOutcome::Opened { .. });
+            let opened = open(
+                &gateway,
+                link,
+                &acting,
+                "Stripe Checkout",
+                "checkout.stripe.com",
+            );
+            let watching = matches!(opened, ActionOutcome::Opened);
             say(opened).await;
             if watching {
                 say(watch(&gateway, acting.subscribe, Wanted::Subscribed).await).await;
@@ -124,19 +131,25 @@ pub(crate) async fn act(
         }
         BillingAction::Manage => {
             let link = gateway.portal().await;
-            say(open(&gateway, link, &acting, "The Stripe billing portal")).await;
+            say(open(
+                &gateway,
+                link,
+                &acting,
+                "The Stripe billing portal",
+                "billing.stripe.com",
+            ))
+            .await;
         }
-        BillingAction::Cancel => match gateway.cancel().await {
-            Ok(()) => say(watch(&gateway, acting.cancel, Wanted::Cancelled).await).await,
-            Err(error) => {
-                tracing::warn!(?error, "Billing cancel failed");
-                let what = "Your plan could not be cancelled";
-                say(ActionOutcome::Failed(
-                    error.action_message(gateway.base(), what),
-                ))
-                .await;
-            }
-        },
+        BillingAction::Cancel => say(cancel(&gateway, acting.cancel).await).await,
+    }
+}
+
+async fn cancel(gateway: &Gateway, polling: Watch) -> ActionOutcome {
+    match gateway.cancel().await {
+        Ok(()) => watch(gateway, polling, Wanted::Cancelled).await,
+        Err(error) => ActionOutcome::Failed(
+            error.action_message(gateway.base(), "Your plan could not be cancelled"),
+        ),
     }
 }
 
@@ -150,33 +163,38 @@ fn open(
     link: Result<String, ReadError>,
     acting: &Acting,
     page: &str,
+    host: &str,
 ) -> ActionOutcome {
     let what = format!("{page} could not be opened");
     let url = match link {
         Ok(url) => url,
         Err(error) => {
-            tracing::warn!(?error, page, "Billing link failed");
+            tracing::warn!(page, "Billing link failed");
             return ActionOutcome::Failed(error.action_message(gateway.base(), &what));
         }
     };
-    if !is_safe_link(&url) {
-        tracing::warn!(page, "Billing link refused: not a plain https link");
-        return ActionOutcome::Failed(format!(
-            "{what}: the link it gave is not a plain https link."
-        ));
+    if !is_safe_link(&url, host) {
+        tracing::warn!(page, "Billing link refused");
+        return ActionOutcome::Failed(format!("{what}: unexpected Stripe link."));
     }
-    let opened = (acting.open)(&url);
-    ActionOutcome::Opened { url, opened }
+    if !(acting.open)(&url) {
+        return ActionOutcome::Failed(format!("{what}: start a browser and try again."));
+    }
+    ActionOutcome::Opened
 }
 
 /// Whether `url` may be handed to the browser: `https`, not too long,
 /// and with no blank, quote, angle bracket or control character that a
 /// shell or a terminal could take as more than a link.
-pub(crate) fn is_safe_link(url: &str) -> bool {
+pub(crate) fn is_safe_link(url: &str, host: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else {
         return false;
     };
-    !rest.is_empty()
+    // Compare the entire literal authority; reject userinfo, explicit ports and
+    // encoded delimiters rather than depending on browser normalization.
+    rest.split(['/', '?', '#'])
+        .next()
+        .is_some_and(|authority| authority.eq_ignore_ascii_case(host))
         && url.len() <= MAX_LINK
         && !url
             .chars()
@@ -194,11 +212,13 @@ async fn watch(gateway: &Gateway, watch: Watch, wanted: Wanted) -> ActionOutcome
                     return ActionOutcome::Done;
                 }
             }
-            Err(error @ (ReadError::Unauthorized | ReadError::NotServed)) => {
+            Err(
+                error @ (ReadError::Unauthorized | ReadError::NotServed | ReadError::Capability(_)),
+            ) => {
                 return ActionOutcome::Failed(error.message(gateway.base()));
             }
             // Passing: the next read may work.
-            Err(error) => tracing::debug!(?error, "Billing watch read failed"),
+            Err(_) => tracing::debug!("Billing watch read failed"),
         }
         if tokio::time::Instant::now() + watch.every > deadline {
             return ActionOutcome::NotYet;
