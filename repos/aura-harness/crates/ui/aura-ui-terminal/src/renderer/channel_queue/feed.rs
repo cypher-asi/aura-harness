@@ -22,7 +22,7 @@
 
 use super::in_flight::span;
 use crate::components::{truncate_line, Info, StatusDot, Value};
-use crate::events::{FeedLineView, FeedTone, MergeLiveView, StageView};
+use crate::events::{CheckView, FeedLineView, FeedTone, MergeLiveView, StageView};
 use crate::renderer::run_output::{shown_text, styled, OutputLook};
 use crate::Theme;
 use ratatui::text::{Line, Span};
@@ -59,13 +59,15 @@ pub(in crate::renderer) fn live_section(
     };
     info.section("LIVE", Some(&note));
     if let Some(quiet) = live.quiet_at(now) {
-        let minutes = quiet.secs / 60;
-        let (text, kind) = if quiet.stuck {
-            (format!("No word for {minutes} min"), Value::Error)
+        let kind = if quiet.stuck {
+            Value::Error
         } else {
-            (format!("Quiet for {minutes} min"), Value::Flag)
+            Value::Flag
         };
-        info.text(&text, kind);
+        info.text(&sentence(&quiet.label()), kind);
+    }
+    if let Some(check) = live.pulse.as_ref().and_then(|pulse| pulse.check.as_ref()) {
+        check_rows(info, check);
     }
     let width = live.stages.iter().map(|s| s.stage.len()).max().unwrap_or(0);
     let look = OutputLook::of(theme);
@@ -77,6 +79,41 @@ pub(in crate::renderer) fn live_section(
     }
     if let Some(now_line) = right_now(live) {
         info.text(&now_line, Value::Quiet);
+    }
+}
+
+/// Running tests the detail names, the longest running first.
+const TESTS_SHOWN: usize = 3;
+
+/// `text` with its first letter capital.
+fn sentence(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_uppercase().chain(chars).collect()
+    })
+}
+
+/// What the runner's heartbeat says of the check running: the command it
+/// runs now, whether its processes live and use CPU, what it compiled and
+/// tested, and its longest running tests.
+fn check_rows(info: &mut Info<'_>, check: &CheckView) {
+    if let Some(running) = &check.running {
+        info.fact("Running", running, Value::Quiet);
+    }
+    let alive = match check.alive {
+        Some(true) => format!("{} processes", check.processes),
+        Some(false) => "processes gone".to_string(),
+        None => "processes unknown".to_string(),
+    };
+    let cpu = span(i64::try_from(check.cpu_secs).unwrap_or(i64::MAX));
+    let said = format!(
+        "{alive} · CPU {cpu} · {} crates compiled · {} tests finished",
+        check.compiled, check.tests_finished
+    );
+    info.fact("Check", &said, Value::Quiet);
+    for test in check.tests_running.iter().take(TESTS_SHOWN) {
+        let ran = span(i64::try_from(test.secs).unwrap_or(i64::MAX));
+        info.fact("Testing", &format!("{} · {ran}", test.name), Value::Quiet);
     }
 }
 

@@ -3,10 +3,10 @@
 
 use super::trouble::{Check, Settled};
 use super::{GitIntegrator, Step, Stop};
-use crate::checks::{run_check_on, CheckFailure, BASE_ENV, BATCH_ENV};
+use crate::checks::{run_check_watched, CheckFailure, BASE_ENV, BATCH_ENV};
 use crate::config::QueueConfig;
 use crate::git;
-use crate::live::{LogTail, Stage};
+use crate::live::{CheckWatch, LogTail, Stage};
 use crate::report::{Failure, FailureKind};
 use std::path::Path;
 
@@ -142,8 +142,12 @@ impl GitIntegrator {
         if let Err(error) = tokio::fs::remove_file(log).await {
             tracing::trace!(%error, "No check log to clear");
         }
-        let tail = LogTail::follow(log.to_path_buf(), self.feed.clone());
-        let checked = run_check_on(worktree, command, config.check_limits(), log, env).await;
+        let watch = CheckWatch::new(command);
+        let tail = LogTail::follow(log.to_path_buf(), self.feed.clone(), watch.clone());
+        self.feed.watch(Some(watch.clone()));
+        let limits = config.check_limits();
+        let checked = run_check_watched(worktree, command, limits, (log, env), Some(&watch)).await;
+        self.feed.watch(None);
         tail.finish().await;
         checked
     }

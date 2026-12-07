@@ -3,13 +3,15 @@
 //! without opening the tab. Per run: where it is tested, its step and
 //! what the step said it does, how far along it is against the usual
 //! times, its test count, its last feed lines, when it last said
-//! anything, how long it has been quiet and whether that reads as stuck
-//! (`aura_ui::events::STUCK_AFTER`), and for the cloud runner when the
+//! anything, how long it has been quiet, what it does meanwhile by the
+//! runner's heartbeat (`state`: talking, quiet, working, idle or dead,
+//! with its check's processes under `check`) and whether that reads as
+//! stuck (`aura_ui::events::RunState`), and for the cloud runner when the
 //! runner last answered.
 
 use crate::event_loop::factory::view::tested_on;
 use aura_exec_merge_queue::{MergeEntry, MergeStatus, QueuePage};
-use aura_ui::events::{FeedTone, MergeLiveView};
+use aura_ui::events::{CheckView, FeedTone, MergeLiveView, RunState, QUIET_AFTER};
 use chrono::{DateTime, TimeZone, Utc};
 use serde_json::{json, Value};
 
@@ -47,6 +49,8 @@ fn run_json(
     let secs = now.timestamp();
     let progress = view.and_then(|view| view.progress_at(secs));
     let quiet = view.and_then(|view| view.quiet_at(secs));
+    let state = view.and_then(|view| view.state_at(secs));
+    let pulse = view.and_then(|view| view.pulse.as_ref());
     let step = view.and_then(MergeLiveView::open_stage);
     json!({
         "id": entry.id.to_string(),
@@ -61,9 +65,34 @@ fn run_json(
         "tests": view.and_then(|view| view.tests).map(|(done, total)| json!({"done": done, "total": total})),
         "last_lines": view.map(last_lines).unwrap_or_default(),
         "heard_at": view.and_then(|view| view.heard).and_then(rfc3339),
-        "quiet_minutes": quiet.map(|quiet| quiet.secs / 60),
+        "quiet_minutes": quiet.filter(|quiet| quiet.secs >= QUIET_AFTER).map(|quiet| quiet.secs / 60),
         "stuck": quiet.is_some_and(|quiet| quiet.stuck),
+        "state": state.map(RunState::name),
+        "state_said": quiet.map(|quiet| quiet.label()).or_else(|| state.map(|s| s.name().to_string())),
+        "heartbeat_at": pulse.and_then(|pulse| rfc3339(pulse.at)),
+        "check": pulse.and_then(|pulse| pulse.check.as_ref()).map(check_json),
         "runner_heard_at": runner_heard.filter(|_| entry.tested_by.is_some()).and_then(rfc3339),
+    })
+}
+
+/// A running check as its latest heartbeat said: the exact command
+/// running, whether its processes live and use CPU, what it compiled and
+/// tested, and the tests running now with their minutes, so a hung one
+/// stands out.
+fn check_json(check: &CheckView) -> Value {
+    let running: Vec<Value> = (check.tests_running.iter())
+        .map(|test| json!({"name": test.name, "seconds": test.secs}))
+        .collect();
+    json!({
+        "command": check.command,
+        "running": check.running,
+        "alive": check.alive,
+        "processes": check.processes,
+        "cpu_seconds": check.cpu_secs,
+        "idle_seconds": check.idle_secs,
+        "crates_compiled": check.compiled,
+        "tests_finished": check.tests_finished,
+        "tests_running": running,
     })
 }
 

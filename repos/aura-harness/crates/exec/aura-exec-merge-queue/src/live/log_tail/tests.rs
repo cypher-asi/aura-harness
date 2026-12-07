@@ -164,6 +164,29 @@ fn a_long_line_is_cut() {
     assert!(text.ends_with('…'));
 }
 
+#[test]
+fn the_heartbeat_counts_crates_compiled_tests_finished_and_slow_tests() {
+    let mut parser = Parser::default();
+    let start = Instant::now();
+    let log = "   Compiling serde v1.0.0\n   Compiling aura v0.1.0\n\
+               Starting 3 tests across 1 binary\n\
+               PASS [   0.012s] aura tests::one\n\
+               Running unittests src/lib.rs (target/debug/deps/aura_ui-1a2b3c4d5e6f7a8b)\n\
+               test tests::two ... ok\n\
+               test tests::waits has been running for over 60 seconds\n\
+               test tests::stalls has been running for over 60 seconds\n\
+               test tests::waits ... ok\n";
+    for line in log.lines() {
+        parser.read(line, start);
+    }
+    let counts = parser.counts();
+    assert_eq!(counts.compiled, 2);
+    assert_eq!(counts.finished, 3);
+    assert_eq!(counts.slow, [("tests::stalls".to_string(), start)]);
+    parser.read("test result: ok. 2 passed; 0 failed", start);
+    assert!(parser.counts().slow.is_empty(), "its binary ended");
+}
+
 #[tokio::test]
 async fn a_growing_log_is_followed_into_the_feed_and_a_replaced_one_from_its_start() {
     let dir = tempfile::tempdir().unwrap();
@@ -172,7 +195,7 @@ async fn a_growing_log_is_followed_into_the_feed_and_a_replaced_one_from_its_sta
     let entry = crate::live::tests::entry("q1", "aura/x");
     feed.begin(std::slice::from_ref(&entry));
     let (_, mut rx) = feed.subscribe();
-    let tail = LogTail::follow(log.clone(), feed.clone());
+    let tail = LogTail::follow(log.clone(), feed.clone(), CheckWatch::new("check"));
     tokio::fs::write(&log, "queue-check: harness: cargo build -p x\n")
         .await
         .unwrap();

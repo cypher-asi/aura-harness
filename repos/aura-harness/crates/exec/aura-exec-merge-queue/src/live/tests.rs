@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::entry::{MergeRequest, Origin, QueuedPush};
+use chrono::DateTime;
 
 /// A queued entry `id` of `branch`.
 pub(crate) fn entry(id: &str, branch: &str) -> MergeEntry {
