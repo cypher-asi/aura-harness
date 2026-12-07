@@ -62,6 +62,7 @@ mod call_usage;
 mod cancel_start;
 pub(in crate::event_loop) mod canceller;
 mod carry_work;
+mod chat_reload;
 mod copy_note;
 mod disk_watch;
 mod ended;
@@ -71,6 +72,7 @@ pub(in crate::event_loop) mod follow;
 #[cfg(test)]
 mod follow_tests;
 pub(in crate::event_loop) mod forward;
+mod host_action;
 mod machine;
 mod member_start;
 mod move_anyway;
@@ -111,6 +113,7 @@ use boot::{BootConsoleUi, BootKind};
 pub(in crate::event_loop) use cancel_start::{cancel_start, is_letting_go, start_under_way};
 use cancel_start::{settled_cancelled, until_cancelled, Starts, CANCELLED_NOTE};
 pub(super) use ended::handle_ended;
+pub(super) use host_action::handle_host_action;
 #[cfg(test)]
 pub(in crate::event_loop) use machine::machine_views;
 pub(in crate::event_loop) use machine::node_offers_ship;
@@ -125,12 +128,13 @@ use owners::foreign_owner;
 #[cfg(test)]
 use owners::refusal_for;
 pub(super) use placement::{
-    handle_host_action, handle_set_placement, handle_setup, on_archive, refresh_reach,
+    handle_set_placement, handle_setup, on_archive, refresh_reach, remember_destination,
 };
 pub(super) use plan_push::on_auth_change;
 use publish::start_publisher;
 pub(super) use publish::{mark_saved_agents, start};
 pub(super) use replace::handle_machine_ask;
+use spawns::spawned_on_machine;
 #[cfg(test)]
 use submit::plan_of_model;
 #[cfg(test)]
@@ -469,22 +473,6 @@ async fn connect(
     drop(boot);
     let _ = shown.await;
     hub
-}
-
-/// Why `agent` takes no work, `/new` or move from here: it was spawned
-/// on cloud agent `root`'s machine, whose node writes its record.
-fn spawned_on_machine(state: &LoopState<'_>, agent: AgentId, root: AgentId) -> String {
-    let registry = lock(&state.hub.registry);
-    let short = |id: AgentId| {
-        registry.find(id).map_or_else(
-            || id.to_hex()[..8].to_string(),
-            |found| found.code.clone().unwrap_or_else(|| found.name.clone()),
-        )
-    };
-    let (name, root) = (short(agent), short(root));
-    format!(
-        "{name} runs on {root}'s cloud machine: ask {root} to continue it, or bring {root} back (/local) to continue it here."
-    )
 }
 
 impl Drop for CloudState {

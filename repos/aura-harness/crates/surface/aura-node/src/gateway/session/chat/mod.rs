@@ -177,6 +177,13 @@ async fn drive_turns(
                     active_turn = None;
                     activity.end();
                 }
+                TurnAction::Cancel => {
+                    match turn {
+                        ActiveTurn::Agent(agent) => agent.cancel_token.cancel(),
+                        ActiveTurn::Generation(gen) => gen.cancel_token.cancel(),
+                    }
+                    cleanup_cancelled_commands(session, outbound_tx, ctx).await;
+                }
                 TurnAction::Close => break,
                 TurnAction::Continue => {}
             }
@@ -224,7 +231,35 @@ fn turn_label(session: &Session, turn: &ActiveTurn) -> String {
     )
 }
 
+/// An explicit cancel may reach the driver just after its turn finished.
+/// Detached commands still belong to the authenticated cloud session, not
+/// to an id supplied in the inbound frame.
+async fn cleanup_cancelled_commands(
+    session: &Session,
+    outbound_tx: &mpsc::Sender<OutboundMessage>,
+    ctx: &WsContext,
+) {
+    if let Err(why) = super::chat_run::cleanup_cloud_commands(
+        ctx.cloud.is_some(),
+        Some(session.agent_id),
+        aura_exec_tools::owned_processes::stop_owned,
+    )
+    .await
+    {
+        tracing::warn!(agent = %session.agent_id, %why, "Stop requested; command cleanup failed");
+        let _ = outbound_tx
+            .send(OutboundMessage::Error(ErrorMsg {
+                code: "stop_cleanup_failed".into(),
+                message: format!("Stop requested; command cleanup failed: {why}"),
+                recoverable: true,
+                support_id: None,
+            }))
+            .await;
+    }
+}
+
 enum TurnAction {
+    Cancel,
     TurnFinished,
     Close,
     Continue,
@@ -254,16 +289,7 @@ async fn drive_active_turn(
                     TurnAction::Close
                 }
                 cmd = commands_rx.recv() => {
-                    match cmd {
-                        Some(msg) => {
-                            handle_msg_during_agent_turn(msg, agent, session, outbound_tx).await;
-                            TurnAction::Continue
-                        }
-                        // Command channel fully closed: registry entry
-                        // removed AND every attach gone. Close the run
-                        // (post-loop teardown cancels the turn).
-                        None => TurnAction::Close,
-                    }
+                    active_agent_command(cmd, agent, session, outbound_tx).await
                 }
                 join_result = &mut agent.join_handle => {
                     complete_agent_turn(join_result, agent, session, outbound_tx).await;
@@ -281,8 +307,9 @@ async fn drive_active_turn(
                 }
                 cmd = commands_rx.recv() => {
                     match cmd {
+                        Some(InboundMessage::Cancel) => TurnAction::Cancel,
                         Some(msg) => {
-                            handle_msg_during_turn(msg, &gen.cancel_token, session, outbound_tx);
+                            handle_msg_during_turn(msg, session, outbound_tx);
                             TurnAction::Continue
                         }
                         None => TurnAction::Close,
@@ -294,6 +321,25 @@ async fn drive_active_turn(
                 }
             }
         }
+    }
+}
+
+async fn active_agent_command(
+    cmd: Option<InboundMessage>,
+    agent: &mut AgentTurn,
+    session: &mut Session,
+    outbound_tx: &mpsc::Sender<OutboundMessage>,
+) -> TurnAction {
+    match cmd {
+        Some(InboundMessage::Cancel) => TurnAction::Cancel,
+        Some(msg) => {
+            handle_msg_during_agent_turn(msg, agent, session, outbound_tx).await;
+            TurnAction::Continue
+        }
+        // Command channel fully closed: registry entry
+        // removed AND every attach gone. Close the run
+        // (post-loop teardown cancels the turn).
+        None => TurnAction::Close,
     }
 }
 
@@ -367,21 +413,16 @@ async fn handle_msg_during_agent_turn(
                 input::interrupt_commands(session).await;
             }
         }
-        msg => handle_msg_during_turn(msg, &agent.cancel_token, session, outbound_tx),
+        msg => handle_msg_during_turn(msg, session, outbound_tx),
     }
 }
 
 fn handle_msg_during_turn(
     msg: InboundMessage,
-    cancel_token: &CancellationToken,
     session: &Session,
     outbound_tx: &mpsc::Sender<OutboundMessage>,
 ) {
     match msg {
-        InboundMessage::Cancel => {
-            info!(session_id = %session.session_id, "Cancelling active turn");
-            cancel_token.cancel();
-        }
         InboundMessage::ToolApprovalResponse(resp) => {
             respond_tool_approval(resp, session, outbound_tx);
         }

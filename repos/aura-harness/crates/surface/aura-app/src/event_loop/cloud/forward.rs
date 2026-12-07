@@ -4,6 +4,7 @@
 //! from the record as the hub copies it.
 
 use super::call_usage::counts_model_call;
+pub(super) use super::chat_reload::{chat_reload, ChatReload};
 use super::tool_view::{failure_hint, show_tool};
 pub(super) use super::turn_marks::WaitingMark;
 use super::turn_marks::{console_kind, follows_todos, shows_plan_fallback, wakes};
@@ -52,31 +53,6 @@ impl Titles {
             (self.sink)(title).await;
         }
     }
-}
-
-/// Shows a cloud chat as its copied record has it now: when the record
-/// grew past the chat last shown, or, forced, whatever was shown since.
-pub(super) type ChatReload = Box<dyn Fn(bool) -> BoxFuture<'static, ()> + Send + Sync>;
-
-/// Shows `agent`'s chat in `ui` as its record has it: when the record
-/// grew past the chat last shown, or always when `force` is passed.
-pub(super) fn chat_reload(agents: Arc<AgentHub>, ui: AgentUi, agent: AgentId) -> ChatReload {
-    Box::new(move |force| {
-        let agents = Arc::clone(&agents);
-        let ui = ui.clone();
-        Box::pin(async move {
-            let read = move || {
-                if force {
-                    crate::event_loop::agents::current_chat(&agents, agent)
-                } else {
-                    crate::event_loop::agents::newer_chat(&agents, agent)
-                }
-            };
-            if let Some(chat) = tokio::task::spawn_blocking(read).await.ok().flatten() {
-                ui.send(UiCommand::LoadConversation(chat)).await;
-            }
-        })
-    })
 }
 
 /// What a cloud turn shows outside its chat's stream.
@@ -205,11 +181,11 @@ pub(super) const CLOSED_EARLY: &str = "its machine stopped answering before the 
 impl TurnEnd {
     /// The PROCESSES status of a turn that ended so, when the user
     /// `stopped` it or not.
-    pub(super) const fn status(&self, stopped: bool) -> ProcessStatus {
-        match (self, stopped) {
-            (_, true) => ProcessStatus::Killed,
-            (Self::Done, false) => ProcessStatus::Exited,
-            (Self::Failed(_), false) => ProcessStatus::Failed,
+    pub(super) const fn status(&self, _requested: bool) -> ProcessStatus {
+        // A cancelled watcher is not an acknowledgement from the node.
+        match self {
+            Self::Done => ProcessStatus::Exited,
+            Self::Failed(_) => ProcessStatus::Failed,
         }
     }
 }
@@ -358,7 +334,10 @@ impl<'a> TurnChat<'a> {
         match event {
             RemoteEvent::Failed(_) if self.cancel.is_cancelled() => {
                 console
-                    .end(false, "The turn was stopped.".to_string())
+                    .end(
+                        false,
+                        "Stop requested; its machine has not confirmed the stop.".to_string(),
+                    )
                     .await;
             }
             RemoteEvent::Failed(err) if self.reconnect => {
@@ -426,20 +405,15 @@ impl<'a> TurnChat<'a> {
                 return Some(TurnEnd::Done);
             }
             RemoteEvent::Done(usage) => {
-                let limit = context_limit.or_else(|| {
-                    (!usage.model.is_empty())
-                        .then(|| aura_engine::context_window_for_model(&usage.model))
-                });
-                ui.send(UiCommand::SetContext(
-                    crate::event_loop::hud::remote_context_view(&usage, limit),
-                ))
-                .await;
+                self.show_usage(&usage, context_limit).await;
                 return Some(TurnEnd::Done);
             }
             RemoteEvent::Failed(err) if self.cancel.is_cancelled() => {
                 info!(error = %err, "Cancelled cloud turn ended with an error");
-                ui.send(UiCommand::ShowWarning("Turn cancelled".to_string()))
-                    .await;
+                ui.send(UiCommand::ShowWarning(
+                    "Stop requested; its machine has not confirmed the stop.".to_string(),
+                ))
+                .await;
                 return Some(TurnEnd::Failed(err));
             }
             RemoteEvent::Failed(err) => {
@@ -452,6 +426,21 @@ impl<'a> TurnChat<'a> {
             }
         }
         None
+    }
+
+    async fn show_usage(
+        &self,
+        usage: &aura_core_protocol::SessionUsage,
+        context_limit: Option<u64>,
+    ) {
+        let limit = context_limit.or_else(|| {
+            (!usage.model.is_empty()).then(|| aura_engine::context_window_for_model(&usage.model))
+        });
+        self.ui
+            .send(UiCommand::SetContext(
+                crate::event_loop::hud::remote_context_view(usage, limit),
+            ))
+            .await;
     }
 
     async fn append_text(&mut self, text: String) {
