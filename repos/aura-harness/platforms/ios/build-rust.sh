@@ -8,10 +8,13 @@ case "${PLATFORM_NAME}:${CURRENT_ARCH:-arm64}" in
   *) echo "Unsupported Xcode platform: $PLATFORM_NAME" >&2; exit 1 ;;
 esac
 cd "$SRCROOT/../.."
-profile=debug
-flags=()
-if [[ "$CONFIGURATION" == Release ]]; then profile=release; flags+=(--release); fi
+profile=dev
+output_dir=debug
+if [[ "$CONFIGURATION" == Release ]]; then
+  profile=release
+  output_dir=release
+fi
 export CARGO_TARGET_DIR="${AURA_CARGO_TARGET_DIR:-$SRCROOT/../../target}"
-cargo build --locked --target "$target" -p aura-ios "${flags[@]}"
+cargo build --locked --profile "$profile" --target "$target" -p aura-ios
 mkdir -p "$BUILT_PRODUCTS_DIR"
-cp "$CARGO_TARGET_DIR/$target/$profile/libaura_ios.a" "$BUILT_PRODUCTS_DIR/libaura_ios.a"
+cp "$CARGO_TARGET_DIR/$target/$output_dir/libaura_ios.a" "$BUILT_PRODUCTS_DIR/libaura_ios.a"
