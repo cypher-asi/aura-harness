@@ -4,15 +4,27 @@
 #[cfg(test)]
 mod tests;
 
-use crate::estimate::list_price;
 use aura_core_types::ModelTokens;
 use aura_model::model_catalog::{
-    backend_for, billed_tokens, estimate_cost_usd, model_key, BilledTokens, ModelBackend,
+    backend_for, billed_tokens, estimate_billed_cost_usd, model_key, BilledTokens, ModelBackend,
     OPENROUTER_PREFIX,
 };
 use aura_model::{ModelCallPurpose, Usage};
 use std::borrow::Cow;
 use std::collections::BTreeMap;
+
+/// Evidence available to price one recorded call. A reported amount replaces,
+/// never supplements, its token estimate.
+#[derive(Default, Debug, Clone, Copy)]
+pub enum CostEvidence {
+    /// Both required usage counters were recorded.
+    #[default]
+    Tokens,
+    /// The record omitted an input or output count.
+    MissingTokens,
+    /// A nonnegative USD amount recorded for this call.
+    Reported(f64),
+}
 
 /// One model call a run's record holds.
 ///
@@ -40,6 +52,8 @@ pub struct ModelCall {
     /// Gate writing a turn's acceptance criteria; `None` for the work
     /// itself.
     pub purpose: Option<ModelCallPurpose>,
+    /// Which cost inputs survived in the record.
+    pub cost: CostEvidence,
     /// What the call used.
     pub usage: Usage,
 }
@@ -50,10 +64,11 @@ impl ModelCall {
     /// used no tokens (one that failed), `None` when no price is known.
     #[must_use]
     pub fn list_price(&self) -> Option<f64> {
-        if used_nothing(&self.usage) {
-            return Some(0.0);
-        }
-        self.priced_by(list_price)
+        self.estimate_cost_usd().or_else(|| {
+            (backend_for(self.endpoint()) == ModelBackend::Local
+                || (matches!(self.cost, CostEvidence::Tokens) && used_nothing(&self.usage)))
+            .then_some(0.0)
+        })
     }
 
     /// The call's [`estimate_cost_usd`], by the model the route says
@@ -61,7 +76,14 @@ impl ModelCall {
     /// when no price is known.
     #[must_use]
     pub fn estimate_cost_usd(&self) -> Option<f64> {
-        self.priced_by(estimate_cost_usd)
+        match self.cost {
+            CostEvidence::Reported(cost) => Some(cost),
+            CostEvidence::MissingTokens => None,
+            CostEvidence::Tokens => {
+                let tokens = self.billed_tokens();
+                self.priced_by(|model| estimate_billed_cost_usd(model, tokens))
+            }
+        }
     }
 
     /// The model id of the endpoint that reported `usage`, which decides
@@ -79,8 +101,7 @@ impl ModelCall {
         billed_tokens(self.endpoint(), &self.usage)
     }
 
-    fn priced_by(&self, price: impl Fn(&str, &Usage) -> Option<f64>) -> Option<f64> {
-        let by = |model: &str| price(model, &self.usage);
+    fn priced_by(&self, by: impl Fn(&str) -> Option<f64>) -> Option<f64> {
         let Some(route) = self.route.as_deref() else {
             return by(&self.model);
         };

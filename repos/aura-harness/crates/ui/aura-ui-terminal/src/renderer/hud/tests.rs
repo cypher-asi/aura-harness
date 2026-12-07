@@ -40,7 +40,7 @@ fn agent_mode_is_left_out_of_the_status() {
 }
 
 #[test]
-fn the_status_marks_a_partly_priced_total_and_drops_an_unpriced_one() {
+fn the_status_labels_estimates_and_counts_even_wholly_unpriced_calls() {
     use crate::app::hud::SessionStats;
     let theme = Theme::default();
     let cost_part = |stats: SessionStats| {
@@ -51,7 +51,7 @@ fn the_status_marks_a_partly_priced_total_and_drops_an_unpriced_one() {
         status_parts(&hud, FooterModel::Gate, &theme)
             .into_iter()
             .map(|(text, _)| text)
-            .find(|text| text.contains('$'))
+            .find(|text| text.starts_with("est.") || text.ends_with("missing rate or usage"))
     };
     let stats = |priced, unpriced_calls| SessionStats {
         calls: 3,
@@ -60,9 +60,15 @@ fn the_status_marks_a_partly_priced_total_and_drops_an_unpriced_one() {
         unpriced_calls,
         ..SessionStats::default()
     };
-    assert_eq!(cost_part(stats(true, 0)).as_deref(), Some("$0.250"));
-    assert_eq!(cost_part(stats(true, 2)).as_deref(), Some("$0.250+?"));
-    assert_eq!(cost_part(stats(false, 3)), None);
+    assert_eq!(cost_part(stats(true, 0)).as_deref(), Some("est. $0.250"));
+    assert_eq!(
+        cost_part(stats(true, 2)).as_deref(),
+        Some("est. $0.250 (2 calls missing rate or usage)")
+    );
+    assert_eq!(
+        cost_part(stats(false, 3)).as_deref(),
+        Some("3 calls missing rate or usage")
+    );
 }
 
 #[test]

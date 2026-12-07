@@ -85,6 +85,72 @@ fn snake_case_in_a_url_is_not_emphasis() {
     );
 }
 
+#[test]
+fn source_ranges_exclude_markup_even_in_styled_labels() {
+    let text = "é ![文 **docs**](<https://x.dev/a(b)> \"title\") [#ops](aura-channel:c1)";
+    let ranges =
+        super::super::source_link_ranges(text, &theme(), &crate::app::AgentCodes::default());
+    let parts: Vec<_> = ranges.into_iter().map(|range| &text[range]).collect();
+    assert_eq!(
+        parts,
+        [
+            "文 ",
+            "docs",
+            "https://x.dev/a(b)",
+            "#ops",
+            "aura-channel:c1"
+        ]
+    );
+}
+
+#[test]
+fn source_ranges_follow_inline_and_fence_rules_at_original_byte_offsets() {
+    let text = "`curl https://x.dev` [no](file:///tmp/no)\r\n  ```rs\r\nhttps://x.dev\r\n```\r\né https://x.dev, `src/lib.rs`\n```\nhttps://x.dev";
+    let start = text.find("https://x.dev,").unwrap();
+    let path = text.find("src/lib.rs").unwrap();
+    assert_eq!(
+        super::super::source_link_ranges(text, &theme(), &crate::app::AgentCodes::default()),
+        [
+            start..start + "https://x.dev".len(),
+            path..path + "src/lib.rs".len()
+        ]
+    );
+}
+
+#[test]
+fn source_ranges_match_agents_only_in_eligible_prose() {
+    let codes = crate::app::AgentCodes::of(&[crate::events::AgentSummary {
+        id: "a1".into(),
+        code: Some("RUS401".into()),
+        name: "rust-engineer #401".into(),
+        ..Default::default()
+    }]);
+    let text = concat!(
+        "\n\r\n![](https://image.dev) []() ![alt](https://img.dev)\n",
+        "é **RUS401** rust-engineer #401 and src/RUS401.rs\r\n",
+        "`RUS401` [RUS401](file:///invalid) https://x.dev/RUS401, ",
+        "[docs](https://x.dev \"RUS401\")\n```\nRUS401\n```",
+    );
+    let parts: Vec<_> = super::super::source_link_ranges(text, &theme(), &codes)
+        .into_iter()
+        .map(|r| &text[r])
+        .collect();
+    assert_eq!(
+        parts,
+        [
+            "https://image.dev",
+            "alt",
+            "https://img.dev",
+            "RUS401",
+            "rust-engineer #401",
+            "src/RUS401.rs",
+            "https://x.dev/RUS401",
+            "docs",
+            "https://x.dev",
+        ]
+    );
+}
+
 fn hits(text: &str, width: usize) -> (Vec<String>, Vec<LinkHit>) {
     let (rendered, _) = super::super::render_markdown_linked(
         text,

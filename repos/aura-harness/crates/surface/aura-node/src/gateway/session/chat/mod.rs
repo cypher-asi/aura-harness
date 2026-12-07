@@ -54,7 +54,7 @@ enum ActiveTurn {
 struct AgentTurn {
     cancel_token: CancellationToken,
     join_handle: JoinHandle<anyhow::Result<AgentLoopResult>>,
-    stream_forward_handle: JoinHandle<()>,
+    stream_forward_handle: JoinHandle<helpers::TurnUsage>,
     message_id: String,
     /// The turn's kernel, which records its reply when it ends.
     kernel: Arc<Kernel>,
@@ -306,12 +306,14 @@ async fn complete_agent_turn(
     outbound_tx: &mpsc::Sender<OutboundMessage>,
 ) {
     let message_id = agent.message_id.clone();
-    if let Err(e) = (&mut agent.stream_forward_handle).await {
-        error!(
-            session_id = %session.session_id,
-            error = %e,
-            "Stream forward task failed"
-        );
+    let calls = (&mut agent.stream_forward_handle)
+        .await
+        .unwrap_or_else(|e| {
+            error!(session_id = %session.session_id, error = %e, "Stream forward task failed");
+            helpers::TurnUsage::default()
+        });
+    if let Ok(Ok(result)) = &join_result {
+        session.usage.add(&calls.finish(result));
     }
     // The title goes out before the turn's end, which is where a client
     // stops reading. A cancelled turn ends without waiting for it.

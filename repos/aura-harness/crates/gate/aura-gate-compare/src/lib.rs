@@ -40,4 +40,4 @@ pub use summary::{
     judge_cost_usd, judge_unpriced_calls, summarize, task_cells, too_close, turn_cells, ArmSummary,
     TaskCell, TurnCell,
 };
-pub use tokens::{tally, ModelCall};
+pub use tokens::{tally, CostEvidence, ModelCall};

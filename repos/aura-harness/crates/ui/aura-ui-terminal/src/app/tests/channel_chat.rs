@@ -2,6 +2,23 @@ use super::*;
 use crate::events::ChannelCommand;
 
 #[test]
+fn resolved_mentions_are_byte_ranges_for_complete_tokens() {
+    let (dir, mut app) = app_in_channel("co");
+    std::fs::write(dir.path().join("Makefile"), "").unwrap();
+    let text = "é @re36, x@SUB2 @RE @Coordinator!\n@Makefile @missing.rs end";
+    app.handle_paste(text);
+    let tokens: Vec<_> = app
+        .resolved_input_mentions(text)
+        .into_iter()
+        .map(|r| &text[r])
+        .collect();
+    assert_eq!(tokens, ["@re36", "@Coordinator", "@Makefile"]);
+
+    let (_dir, app) = app_in_channel("re");
+    assert!(app.resolved_input_mentions("@coordinator @RE36").is_empty());
+}
+
+#[test]
 fn test_at_in_a_coordinator_chat_lists_members_before_files() {
     let (_dir, mut app) = app_in_channel("co");
     type_keys(&mut app, "ask @");

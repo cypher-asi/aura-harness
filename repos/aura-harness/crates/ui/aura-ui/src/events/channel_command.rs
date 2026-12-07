@@ -84,6 +84,9 @@ pub enum ChannelCommand {
         /// Why, in a sentence the edit form shows under the slug
         reason: String,
     },
+    /// Repo setup or target feedback for the user, not a chat message.
+    /// A recoverable setup problem is shown as a warning.
+    RepoNotice(Result<String, String>),
     /// Every new channel whose repo is being set up, oldest first; empty
     /// when none is. Each is made once its repo is (or not at all).
     RepoSetups(Vec<ChannelSetupView>),
