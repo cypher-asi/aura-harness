@@ -1,7 +1,7 @@
 //! The channel form's project chooser: the projects it offers, and the
 //! one it waits on after "New project" picked a folder.
 
-use super::{folders_match, listed_choices, ChannelForm, FormMode, ProjectPick};
+use super::{comparable_path, listed_choices, ChannelForm, FormMode, ProjectPick};
 use crate::events::ProjectSummary;
 use std::path::{Path, PathBuf};
 
@@ -21,9 +21,7 @@ impl ChannelForm {
         if self.is_edit() {
             return None;
         }
-        let folder = self
-            .pending_folder()
-            .or_else(|| self.project().map(|p| Path::new(&p.folder)));
+        let folder = self.selected_folder();
         if folder == self.checkout_probe.as_ref().map(|(_, p)| p.as_path()) {
             return None;
         }
@@ -51,6 +49,7 @@ impl ChannelForm {
     /// stay on "New project" meanwhile.
     pub(super) fn await_created_folder(&mut self, folder: PathBuf) {
         self.invalidate_checkout();
+        self.working_folder = None;
         self.pick = ProjectPick::New;
         self.pending_folder = Some(folder);
         self.pending_project = None;
@@ -83,23 +82,27 @@ impl ChannelForm {
         self.drop_vanished_project();
     }
 
-    /// Select the project opened for the folder the form is waiting on,
-    /// once it is listed: the one the session named, else one in that
-    /// very folder.
+    /// Resolve a picked directory to its deepest enclosing registered root.
     pub(super) fn claim_created_project(&mut self) {
-        let Some(folder) = self.pending_folder.clone() else {
+        let Some(folder) = self.pending_folder().and_then(comparable_path) else {
             return;
         };
-        let named = self.pending_project.as_deref();
-        let id = self
+        let matched = self
             .choices
             .iter()
-            .find(|choice| {
-                named.is_none_or(|id| choice.id == id) && folders_match(&choice.folder, &folder)
+            .filter_map(|choice| {
+                let root = comparable_path(Path::new(&choice.folder))?;
+                folder.starts_with(&root).then_some((choice, root))
             })
-            .map(|choice| choice.id.clone());
-        if let Some(id) = id {
-            self.pick = ProjectPick::Listed(id);
+            .max_by_key(|(choice, root)| {
+                (
+                    root.components().count(),
+                    Some(&choice.id) == self.pending_project.as_ref(),
+                )
+            });
+        if let Some((choice, root)) = matched {
+            self.pick = ProjectPick::Listed(choice.id.clone());
+            self.working_folder = (folder != root).then_some(folder);
             self.forget_pending();
         }
     }
@@ -110,6 +113,7 @@ impl ChannelForm {
         };
         if !self.choices.iter().any(|choice| choice.id == *id) {
             self.pick = ProjectPick::None;
+            self.working_folder = None;
             self.forget_pending();
         }
     }
@@ -120,6 +124,7 @@ impl ChannelForm {
     /// waiting on.
     pub(super) fn cycle_project(&mut self, forward: bool) {
         self.invalidate_checkout();
+        self.working_folder = None;
         let listed = self.choices.len();
         let positions = listed + 2;
         let current = match &self.pick {

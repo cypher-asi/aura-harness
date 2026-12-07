@@ -26,6 +26,7 @@ async fn open_site(
         description: String::new(),
         project_id: None,
         placement,
+        working_folder: None,
         target_branch: None,
         repo: aura_ui::events::ChannelRepoSetup::None,
     };

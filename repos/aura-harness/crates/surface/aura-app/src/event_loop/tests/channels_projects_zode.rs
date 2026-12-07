@@ -21,6 +21,7 @@ async fn open_zode(
         description: String::new(),
         project_id: None,
         placement: aura_ui::host::PlacementView::Local,
+        working_folder: None,
         target_branch: None,
         repo: aura_ui::events::ChannelRepoSetup::None,
     };
@@ -126,6 +127,7 @@ async fn a_project_a_channel_works_in_cannot_be_removed() {
         description: String::new(),
         project_id: Some(project_id.clone()),
         placement: aura_ui::host::PlacementView::Local,
+        working_folder: None,
         target_branch: None,
         repo: aura_ui::events::ChannelRepoSetup::None,
     };

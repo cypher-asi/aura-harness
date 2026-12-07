@@ -11,6 +11,7 @@ fn create(slug: &str) -> UiEvent {
         description: String::new(),
         project_id: None,
         placement: aura_ui::host::PlacementView::Local,
+        working_folder: None,
         target_branch: None,
         repo: aura_ui::events::ChannelRepoSetup::None,
     }
@@ -25,6 +26,7 @@ fn rename(channel_id: &str, slug: &str) -> UiEvent {
         description: String::new(),
         project_id: None,
         placement: aura_ui::host::PlacementView::Local,
+        working_folder: None,
         target_branch: None,
     }
 }

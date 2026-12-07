@@ -21,6 +21,9 @@ pub struct ChannelSummary {
     /// The project the channel's agents work in
     #[serde(default)]
     pub project: Option<ChannelProjectView>,
+    /// A selected directory within the project; absent uses the project root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_folder: Option<std::path::PathBuf>,
     /// Coordinator first, then its agents, each followed by its subagents
     /// (depth-first by parent); the coordinator and its agents are at
     /// depth 0. See [`nest_members`].

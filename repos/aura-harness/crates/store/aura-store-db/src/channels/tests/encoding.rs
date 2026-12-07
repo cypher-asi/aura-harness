@@ -48,7 +48,7 @@ fn channel_column_families_are_registered_and_sealed() {
 }
 
 #[test]
-fn channel_row_without_project_id_decodes_with_none() {
+fn legacy_channel_row_without_project_or_working_folder_decodes_with_none() {
     for (mode, store, _dir) in stores() {
         let channels = ChannelStore::for_store(&store);
         let ch = channels
@@ -61,6 +61,7 @@ fn channel_row_without_project_id_decodes_with_none() {
 
         // Rewrite the row as one from before the field existed.
         let mut legacy = serde_json::to_value(&ch).unwrap();
+        assert!(legacy.get("working_folder").is_none());
         let removed = legacy.as_object_mut().unwrap().remove("project_id");
         assert_eq!(removed, Some(serde_json::json!("proj-a")), "{mode}");
         let value = channels.encode(&legacy, "legacy channel").unwrap();
@@ -91,6 +92,7 @@ fn channel_record_without_a_project_serializes_without_the_key() {
         updated_at: ts(2),
         archived: false,
         project_id: None,
+        working_folder: None,
         placement: ChannelPlacement::Local,
         target_branch: None,
         created_slug: None,

@@ -155,12 +155,9 @@ fn info_rows(
 fn copy_text(channel: &ChannelSummary, section: InfoSection) -> Option<(String, &'static str)> {
     match section {
         InfoSection::Channel => Some((format!("#{}", channel.slug), "the channel's name")),
-        InfoSection::Project => channel
-            .project
-            .as_ref()
-            .map(|project| project.folder.clone())
-            .filter(|folder| !folder.is_empty())
-            .map(|folder| (folder, "the project's folder")),
+        InfoSection::Project => {
+            channel_folder(channel).map(|folder| (folder, "the project's folder"))
+        }
         _ => None,
     }
 }
@@ -288,15 +285,21 @@ fn channel_lines(info: &mut Info<'_>, channel: &ChannelSummary) {
     }
 }
 
+fn channel_folder(channel: &ChannelSummary) -> Option<String> {
+    let project = channel.project.as_ref()?;
+    let path = channel
+        .working_folder
+        .as_deref()
+        .unwrap_or_else(|| std::path::Path::new(&project.folder));
+    (!path.as_os_str().is_empty()).then(|| path.display().to_string())
+}
+
 /// The project and its folder, or that the channel has none, then the
 /// branch its merge queue lands on once read. A project the app no
 /// longer lists comes without a folder.
 fn project_lines(info: &mut Info<'_>, channel: &ChannelSummary) {
     match &channel.project {
-        Some(project) => info.item(
-            &project.name,
-            Some(project.folder.as_str()).filter(|folder| !folder.is_empty()),
-        ),
+        Some(project) => info.item(&project.name, channel_folder(channel).as_deref()),
         None => info.text(NO_PROJECT, Value::Quiet),
     }
     // Read only: "Edit channel" changes it.

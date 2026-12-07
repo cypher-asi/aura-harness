@@ -97,6 +97,7 @@ fn retarget(project_id: &str, target: Option<&str>) -> ChannelEdit {
         title: String::new(),
         description: String::new(),
         project_id: Some(project_id.to_string()),
+        working_folder: None,
         placement: ChannelPlacement::Local,
         target_branch: target.map(str::to_string),
     }

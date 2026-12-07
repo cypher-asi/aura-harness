@@ -23,10 +23,10 @@ pub(crate) async fn create_channel(
         bail!("channels are not available without the agent database");
     };
     ensure_free_slug(&store, &slug).await?;
-    let home = coordinator_home(hub, new.project_id.as_deref(), &slug).await?;
+    let home = coordinator_home(hub, &mut new).await?;
     let made_folder = match &home {
         CoordinatorHome::Folder(folder) => Some(folder.clone()),
-        CoordinatorHome::Project(_) => None,
+        CoordinatorHome::Project(..) => None,
     };
     let (draft, row) = {
         let mut registry = lock(&hub.registry);
@@ -85,11 +85,9 @@ pub(crate) async fn repo_folder(hub: &AgentHub, new: &NewChannel) -> anyhow::Res
         bail!("a repo needs the channel's folder: choose its project");
     };
     let registry = lock(&hub.registry);
-    check_project(&registry, &project_id)?;
-    registry
-        .project(&project_id)
-        .map(|project| project.folder.clone())
-        .with_context(|| format!("there is no project {project_id}"))
+    let root = check_project(&registry, &project_id)?;
+    let selected = checked_folder(&registry, Some(&project_id), new.working_folder.as_deref())?;
+    Ok(selected.unwrap_or_else(|| root.to_path_buf()))
 }
 
 /// Fail if a channel has `slug`, now or before a rename, saying which.
@@ -108,13 +106,18 @@ async fn ensure_free_slug(store: &ChannelStore, slug: &str) -> anyhow::Result<()
 
 /// Where the coordinator of a new channel `slug` works: in `project_id`,
 /// or, without one, in the channel's folder, made here.
-async fn coordinator_home(
-    hub: &AgentHub,
-    project_id: Option<&str>,
-    slug: &str,
-) -> anyhow::Result<CoordinatorHome> {
+async fn coordinator_home(hub: &AgentHub, new: &mut NewChannel) -> anyhow::Result<CoordinatorHome> {
+    let project_id = new.project_id.as_deref();
+    let slug = &new.slug;
+    new.working_folder = checked_folder(
+        &lock(&hub.registry),
+        project_id,
+        new.working_folder.as_deref(),
+    )?;
     Ok(match project_id {
-        Some(project_id) => CoordinatorHome::Project(project_id.to_string()),
+        Some(project_id) => {
+            CoordinatorHome::Project(project_id.to_string(), new.working_folder.clone())
+        }
         None => {
             let folder = channel_folder(lock(&hub.registry).data_dir(), slug);
             tokio::fs::create_dir_all(&folder)
@@ -158,6 +161,7 @@ fn trimmed(new: NewChannel) -> NewChannel {
         description: new.description.trim().to_string(),
         slug,
         project_id: trimmed_project(new.project_id),
+        working_folder: new.working_folder,
         placement: new.placement,
         target_branch: new.target_branch,
     }

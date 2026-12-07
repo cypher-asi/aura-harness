@@ -13,7 +13,7 @@ fn edit_with_twins() -> (App, mpsc::Receiver<UiEvent>, tempfile::TempDir) {
     let mut projects = Vec::new();
     for id in ["original", "replacement"] {
         let folder = root.path().join(id).join("repo");
-        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir_all(folder.join("src")).unwrap();
         let mut project = project_summary(id, "repo");
         project.folder = folder.display().to_string();
         projects.push(project);
@@ -50,7 +50,9 @@ fn pick_replacement(app: &mut App, root: &Path) {
     *picker = FolderPicker::open(root.join("replacement")).unwrap();
     app.handle_key(key(KeyCode::End)); // repo, the only subfolder
     app.handle_key(key(KeyCode::Enter));
-    let picked = root.join("replacement").join("repo");
+    app.handle_key(key(KeyCode::End)); // src, inside the replacement project
+    app.handle_key(key(KeyCode::Enter));
+    let picked = root.join("replacement").join("repo").join("src");
     assert_eq!(app.folder_picker().unwrap().dir(), picked);
     app.handle_key(key(KeyCode::Enter)); // Use this folder
     assert_eq!(app.state(), AppState::Form);
@@ -83,10 +85,44 @@ fn save_after_picking_the_other_repo_sends_its_id_not_its_namesakes() {
     );
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
     assert_eq!(app.state(), AppState::Idle);
-    assert!(matches!(rx.try_recv(), Ok(UiEvent::UpdateChannel {
-        channel_id, slug, title, description, project_id: Some(project),
-        placement: PlacementView::Local, target_branch: None,
-    }) if channel_id == "c1" && slug == "zode" && title == "Zode release"
-        && description == "Ship the zode crate" && project == "replacement"));
+    let UiEvent::UpdateChannel {
+        channel_id,
+        slug,
+        title,
+        description,
+        project_id: Some(project),
+        working_folder,
+        placement: PlacementView::Local,
+        target_branch: None,
+    } = rx.try_recv().unwrap()
+    else {
+        panic!("expected a channel update")
+    };
+    assert_eq!(
+        (channel_id.as_str(), slug.as_str(), title.as_str()),
+        ("c1", "zode", "Zode release")
+    );
+    assert_eq!(description, "Ship the zode crate");
+    assert_eq!(project, "replacement");
+    let repo = root.path().join("replacement/repo").canonicalize().unwrap();
+    let picked = repo.join("src");
+    assert_eq!(working_folder.as_ref(), Some(&picked));
     assert!(rx.try_recv().is_err(), "exactly one update");
+
+    let mut saved_project = project_view(&project, "repo");
+    saved_project.folder = repo.display().to_string();
+    app.process_command(UiCommand::SetChannels(vec![
+        crate::events::ChannelSummary {
+            project: Some(saved_project),
+            working_folder,
+            ..zode("aa")
+        },
+    ]));
+    open_edit_form(&mut app);
+    assert_eq!(form_project(&app).as_deref(), Some("replacement"));
+    assert!(drawn_text(&mut app).contains(&picked.display().to_string()));
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
+    assert!(
+        matches!(rx.try_recv(), Ok(UiEvent::UpdateChannel { working_folder: Some(path), .. }) if path == picked)
+    );
 }

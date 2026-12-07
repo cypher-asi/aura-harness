@@ -104,6 +104,7 @@ async fn a_channel_opens_with_its_posts_before_its_chat_and_loads_it_once() {
         description: String::new(),
         project_id: None,
         placement: aura_ui::host::PlacementView::Local,
+        working_folder: None,
         target_branch: None,
         repo: aura_ui::events::ChannelRepoSetup::None,
     };

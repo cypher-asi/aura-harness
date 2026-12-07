@@ -120,11 +120,17 @@ impl App {
     }
 
     /// Make channel `slug` in `project_id` (or none); it as listed.
-    async fn create_channel(&mut self, slug: &str, project_id: Option<&str>) -> ChannelSummary {
+    async fn create_channel(
+        &mut self,
+        slug: &str,
+        project_id: Option<&str>,
+        working_folder: Option<PathBuf>,
+    ) -> ChannelSummary {
         self.send(UiEvent::CreateChannel {
             slug: slug.to_string(),
             title: slug.to_string(),
             description: String::new(),
+            working_folder,
             project_id: project_id.map(str::to_string),
             placement: PlacementView::Local,
             target_branch: None,
@@ -186,13 +192,14 @@ impl App {
     }
 
     /// Give `channel` the project `project_id`, as Edit channel does.
-    async fn change_project(&mut self, channel: &ChannelSummary, project_id: &str) {
+    async fn change_project(&mut self, channel: &ChannelSummary, project_id: &str, folder: &Path) {
         self.send(UiEvent::UpdateChannel {
             channel_id: channel.id.clone(),
             slug: channel.slug.clone(),
             title: channel.title.clone(),
             description: channel.description.clone(),
             project_id: Some(project_id.to_string()),
+            working_folder: Some(folder.to_owned()),
             placement: channel.placement,
             target_branch: None,
         })
@@ -200,6 +207,7 @@ impl App {
         self.wait_for("the channel's new project to be listed", |command| {
             listed(command, |listed| {
                 listed.id == channel.id
+                    && listed.working_folder.as_deref() == Some(folder)
                     && listed
                         .project
                         .as_ref()
@@ -241,34 +249,41 @@ fn canonical(path: &Path) -> PathBuf {
 /// moves to B when its project changes to B, the `cd` dropped.
 async fn a_project_channel_follows_its_project(app: &mut App, root: &Path) {
     let (a, b) = (root.join("project-a"), root.join("project-b"));
-    for folder in [a.join("src"), b.join("src")] {
+    for folder in [a.join("src/docs"), b.join("src")] {
         std::fs::create_dir_all(folder).unwrap();
     }
     let project_a = app.open_project(&a).await;
-    let channel = app.create_channel("term-project", Some(&project_a)).await;
+    let channel = app
+        .create_channel("term-project", Some(&project_a), Some(a.join("src")))
+        .await;
     let coordinator = channel.coordinator_id.clone();
 
-    assert_eq!(app.pwd(&coordinator).await, canonical(&a), "opens in A");
-    app.run(&coordinator, "cd src").await;
     assert_eq!(
         app.pwd(&coordinator).await,
         canonical(&a.join("src")),
+        "opens in the selected subfolder"
+    );
+    app.run(&coordinator, "cd docs").await;
+    assert_eq!(
+        app.pwd(&coordinator).await,
+        canonical(&a.join("src/docs")),
         "`cd` carries over to the next line"
     );
 
     let project_b = app.open_project(&b).await;
     app.wait_idle(&channel).await;
-    app.change_project(&channel, &project_b).await;
+    app.change_project(&channel, &project_b, &canonical(&b.join("src")))
+        .await;
     assert_eq!(
         app.pwd(&coordinator).await,
-        canonical(&b),
+        canonical(&b.join("src")),
         "moved to B with the `cd` made in A dropped"
     );
 }
 
 /// A channel without a project opens its terminal in its channel folder.
 async fn a_channel_without_a_project_opens_in_its_folder(app: &mut App, data_dir: &Path) {
-    let channel = app.create_channel("term-solo", None).await;
+    let channel = app.create_channel("term-solo", None, None).await;
     assert_eq!(
         app.pwd(&channel.coordinator_id).await,
         canonical(&data_dir.join("channels").join("term-solo"))
