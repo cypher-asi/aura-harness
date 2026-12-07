@@ -45,7 +45,7 @@ pub(crate) struct Pending {
     /// takes it
     pub(crate) workspace_move: Option<WorkspaceMove>,
     /// A to-do or queued message waiting for `y` to be deleted
-    pub(crate) delete_dock_row: Option<super::context_menu::DockRow>,
+    pub(crate) delete_dock_row: Option<(String, super::context_menu::DockRow)>,
     /// An agent's Stop or Archive, from its menu, waiting for `y`, with
     /// the agent's id
     pub(crate) agent_action: Option<(AgentAction, String)>,

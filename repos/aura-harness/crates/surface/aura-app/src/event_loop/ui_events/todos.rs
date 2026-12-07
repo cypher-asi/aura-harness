@@ -47,7 +47,16 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
     };
     let agent_id = state.agent_or_active(&edit.agent_id);
     let note = note_of(&edit);
-    match apply_note(state, agent_id, &note).await {
+    let outcome = apply_note(state, agent_id, &note).await;
+    if matches!(edit.change, TodoChange::Delete) {
+        let command = if outcome == NoteOutcome::Steered {
+            UiCommand::TodoDeleteSteered(edit.todo_id.clone())
+        } else {
+            UiCommand::TodoDeleteFinished(edit.todo_id.clone())
+        };
+        AgentUi::new(state.commands.clone(), agent_id).send(command).await;
+    }
+    match outcome {
         NoteOutcome::Applied | NoteOutcome::Unchanged => {}
         NoteOutcome::Steered => {
             debug!(%agent_id, todo = %edit.todo_id, "Todo edit sent into the running turn");
