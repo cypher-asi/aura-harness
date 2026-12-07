@@ -10,12 +10,15 @@
 //! - **Existing repo, with a URL.** A folder inside a checkout whose
 //!   `origin` is that repo is used as it is. A checkout with no `origin`
 //!   gets the URL as its `origin` (`remote add`), then fetches it; a
-//!   fetch that fails is a warning, as the link is made. A checkout of
-//!   another repo is refused. A folder in no checkout is cloned into
-//!   when it is empty, and refused, with nothing written, when it holds
-//!   files. Two URLs name the same repo when their GitHub `owner/name`
-//!   match (ignoring case), else when they are equal once a trailing `/`
-//!   and `.git` are trimmed.
+//!   fetch that fails is a warning, as the link is made. A checkout whose
+//!   `origin` is another URL follows the repo's rename, or is switched to
+//!   the repo asked for, keeping the old one as a remote and refusing,
+//!   with nothing changed, while it holds uncommitted work (see
+//!   [`switch`]). A folder in no checkout is cloned into when it is
+//!   empty, and refused, with nothing written, when it holds files. Two
+//!   URLs name the same repo when their host and path match, whatever
+//!   the scheme, user, port, case, trailing `/` and `.git` (see
+//!   [`urls`]).
 //! - **Existing repo, no URL** means the repo the folder holds: it must
 //!   be inside a checkout, used as it is.
 //! - **New repo** refuses a folder already inside a checkout (choose
@@ -65,15 +68,18 @@
 
 mod git;
 mod running;
+mod switch;
 #[cfg(test)]
 mod tests;
+mod urls;
 
 use anyhow::{bail, Context};
-use aura_exec_merge_queue::forge::RepoSlug;
 use aura_ui::events::ChannelRepoSetup;
 use git::{GitError, INITIAL_BRANCH, INITIAL_COMMIT};
 pub(crate) use running::{RepoSetups, SetUpDone};
 use std::path::{Path, PathBuf};
+use switch::Switch;
+use urls::same_repo;
 
 /// Who makes a new repo's first commit when git has no `user.email`.
 const FALLBACK_NAME: &str = "Aura";
@@ -91,6 +97,16 @@ pub(crate) enum RepoOutcome {
         /// Why its fetch failed, if it did
         warning: Option<String>,
     },
+    /// The checkout's `origin` was the repo asked for under its old
+    /// name, and now has the new one.
+    Renamed {
+        /// The old `origin`'s URL
+        previous: String,
+        /// Why its fetch failed, if it did
+        warning: Option<String>,
+    },
+    /// The checkout was of another repo and now is of the one asked for.
+    Switched(Switch),
     /// The repo was cloned into the empty folder.
     Cloned,
     /// A new repo was started there.
@@ -108,6 +124,10 @@ impl RepoOutcome {
             Self::Untouched => return None,
             Self::UsedAsIs => format!("The channel uses the repo in {folder}"),
             Self::Linked { .. } => format!("Linked the checkout in {folder} to its origin"),
+            Self::Renamed { previous, .. } => {
+                format!("{previous} was renamed: pointed the origin of {folder} at its new URL")
+            }
+            Self::Switched(switch) => switch_summary(switch, &folder.to_string()),
             Self::Cloned => format!("Cloned the channel's repo into {folder}"),
             Self::Initialized { .. } => {
                 format!("Started a new repo in {folder} on branch {INITIAL_BRANCH}")
@@ -118,19 +138,43 @@ impl RepoOutcome {
     /// What went wrong without stopping the set-up.
     pub(crate) fn warning(&self) -> Option<&str> {
         match self {
-            Self::Linked { warning } | Self::Initialized { warning } => warning.as_deref(),
+            Self::Linked { warning }
+            | Self::Renamed { warning, .. }
+            | Self::Initialized { warning } => warning.as_deref(),
+            Self::Switched(switch) => switch.warning.as_deref(),
             _ => None,
         }
     }
 }
 
+/// What switching `folder` to another repo did, for the user.
+fn switch_summary(switch: &Switch, folder: &str) -> String {
+    let Switch {
+        previous,
+        url,
+        kept_remote,
+        ..
+    } = switch;
+    let mut text = format!(
+        "Switched {folder} from {previous} to {url}; the old repo stays as remote {kept_remote}"
+    );
+    if let Some(branch) = &switch.branch {
+        text.push_str(&format!(", and the folder is on {url}'s {branch}"));
+    }
+    if let (Some(branch), Some(kept)) = (&switch.branch, &switch.kept_branch) {
+        text.push_str(&format!(" (your old {branch} is now {kept})"));
+    }
+    text
+}
+
 /// Set up `folder`'s repo as `setup` asks.
 ///
 /// # Errors
-/// The folder can't take the repo asked for (a checkout of another repo,
-/// files where a clone would go, a checkout where a new repo would go, no
-/// checkout where its own is asked for), or git failed; the error names
-/// the folder and the URL.
+/// The folder can't take the repo asked for (a checkout of another repo
+/// with uncommitted work, or a URL that can't be reached, files where a
+/// clone would go, a checkout where a new repo would go, no checkout
+/// where its own is asked for), or git failed; the error names the
+/// folder and the URL, and says what the user can do.
 pub(crate) async fn set_up(folder: &Path, setup: &ChannelRepoSetup) -> anyhow::Result<RepoOutcome> {
     match setup {
         ChannelRepoSetup::None => Ok(RepoOutcome::Untouched),
@@ -155,19 +199,15 @@ async fn existing(folder: &Path, url: Option<&str>) -> anyhow::Result<RepoOutcom
 }
 
 /// `folder` is in the checkout at `top`: use it when its `origin` is
-/// `url`, give it `url` as its `origin` when it has none.
+/// `url`, give it `url` as its `origin` when it has none, and follow a
+/// rename or switch repos when its `origin` is another URL.
 async fn link(folder: &Path, top: &Path, url: &str) -> anyhow::Result<RepoOutcome> {
     let origin = git::run(folder, &["remote", "get-url", "origin"]).await?;
     if origin.ok && !origin.stdout.is_empty() {
         if same_repo(&origin.stdout, url) {
             return Ok(RepoOutcome::UsedAsIs);
         }
-        bail!(
-            "{} is a checkout of {}, not {url}: choose another folder, or Existing repo \
-             with no URL to use it",
-            top.display(),
-            origin.stdout
-        );
+        return switch::mismatched(folder, top, &origin.stdout, url).await;
     }
     git::ok(folder, &["remote", "add", "origin", url])
         .await
@@ -260,20 +300,4 @@ async fn is_empty_folder(folder: &Path) -> anyhow::Result<bool> {
         .await
         .with_context(|| format!("reading {}", folder.display()))?;
     Ok(first.is_none())
-}
-
-/// Whether remote URLs `a` and `b` name the same repo.
-fn same_repo(a: &str, b: &str) -> bool {
-    match (RepoSlug::from_remote_url(a), RepoSlug::from_remote_url(b)) {
-        (Some(a), Some(b)) => {
-            a.owner.eq_ignore_ascii_case(&b.owner) && a.name.eq_ignore_ascii_case(&b.name)
-        }
-        _ => bare_url(a) == bare_url(b),
-    }
-}
-
-/// `url` without a trailing `/` and `.git`.
-fn bare_url(url: &str) -> &str {
-    let url = url.trim().trim_end_matches('/');
-    url.strip_suffix(".git").unwrap_or(url)
 }
