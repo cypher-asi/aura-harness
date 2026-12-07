@@ -355,6 +355,15 @@ pub(super) fn cloud_routes() -> Router<RouterState> {
         .route("/v1/workspace/patch", get(cloud::workspace_patch_handler))
         .route("/v1/mesh/mail", post(cloud::mesh_mail_handler))
         .route("/v1/mesh", get(cloud::mesh_ws_handler))
+        .merge(queue_routes())
+        .route(
+            "/v1/builds/{build}/packed",
+            get(cloud::builds_packed_handler),
+        )
+}
+
+fn queue_routes() -> Router<RouterState> {
+    Router::new()
         .route("/v1/queue/start", post(cloud::queue_start_handler))
         .route("/v1/queue/entries", post(cloud::queue_enqueue_handler))
         .route("/v1/queue/files", post(cloud::queue_files_handler))
@@ -362,6 +371,10 @@ pub(super) fn cloud_routes() -> Router<RouterState> {
         .route(
             "/v1/queue/handoff",
             post(cloud::queue_handoff_handler).route_layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+        )
+        .route(
+            "/v1/queue/release-if-drained",
+            post(cloud::queue_release_if_drained_handler),
         )
         .route("/v1/queue/release", post(cloud::queue_release_handler))
         .route("/v1/queue/restart", post(cloud::queue_restart_handler))
@@ -374,8 +387,4 @@ pub(super) fn cloud_routes() -> Router<RouterState> {
         .route("/v1/queue/act", post(cloud::queue_act_handler))
         .route("/v1/queue/live", get(cloud::queue_live_handler))
         .route("/v1/queue/log", post(cloud::queue_log_handler))
-        .route(
-            "/v1/builds/{build}/packed",
-            get(cloud::builds_packed_handler),
-        )
 }

@@ -31,6 +31,7 @@ mod run_record;
 mod runner;
 #[cfg(target_os = "linux")]
 mod runner_crash;
+mod runner_handback;
 mod runner_hold;
 mod runner_hub;
 mod runner_ids;
@@ -41,6 +42,7 @@ mod runner_mirror;
 mod runner_preship;
 mod runner_runs;
 mod runner_start;
+mod runner_switch;
 mod runner_trouble;
 mod scan;
 mod support;

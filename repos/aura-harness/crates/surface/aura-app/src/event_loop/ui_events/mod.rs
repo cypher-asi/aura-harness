@@ -99,6 +99,7 @@ fn domain_of(event: &UiEvent) -> Domain {
         E::CreateChannel { .. } | E::OpenChannel(_) | E::CloseChannel => Domain::Places,
         E::ResolveQueuePage(_)
         | E::LoadOlderMerges { .. }
+        | E::SwitchMergeRunner { .. }
         | E::QueueAction { .. }
         | E::Integration { .. } => Domain::Places,
         E::UpdateChannel { .. } | E::ArchiveChannel(_) | E::PlanInChannel { .. } => Domain::Places,

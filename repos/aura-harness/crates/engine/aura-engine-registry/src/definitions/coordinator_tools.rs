@@ -28,6 +28,7 @@ pub const COORDINATOR_TOOLS: &[&str] = &[
     RECOVER_WORK_TOOL_NAME,
     REFRESH_SIGN_IN_TOOL_NAME,
     LOCAL_GIT_TOOL_NAME,
+    QUEUE_RUNNER_TOOL_NAME,
     SEND_TO_AGENT_TOOL_NAME,
     LIST_AGENTS_TOOL_NAME,
     "list_models",
@@ -60,6 +61,9 @@ pub const LEAD_TOOLS: &[&str] = &[
 
 /// A coordinator's read-only view of its channel's merge queue.
 pub const QUEUE_STATUS_TOOL_NAME: &str = "queue_status";
+
+/// Query or change the runner for the channel's merge queue.
+pub const QUEUE_RUNNER_TOOL_NAME: &str = "queue_runner";
 
 /// A coordinator's read-only view of its channel's tasks and plans.
 pub const CHANNEL_TASKS_TOOL_NAME: &str = "channel_tasks";

@@ -23,6 +23,35 @@ impl MergeQueue {
         Ok(imported.changed)
     }
 
+    /// Final mirror at a switch: keep the runner's queue order, followed by
+    /// pushes only the hub knows, in their original relative order.
+    pub(crate) async fn import_mirror(
+        &self,
+        entries: Vec<MergeEntry>,
+        owner: String,
+    ) -> Result<(), QueueError> {
+        let imported = self
+            .change(move |state| {
+                let order: std::collections::HashMap<_, _> = entries
+                    .iter()
+                    .enumerate()
+                    .map(|(i, e)| ((e.branch.clone(), e.head.clone()), i))
+                    .collect();
+                let imported = state.mirror(entries, &owner, Utc::now());
+                state.entries.sort_by_cached_key(|e| {
+                    order
+                        .get(&(e.branch.clone(), e.head.clone()))
+                        .copied()
+                        .unwrap_or(usize::MAX)
+                });
+                imported
+            })
+            .await?;
+        self.announce(QueueEvent::Changed);
+        self.announce_finished(imported.finished);
+        Ok(())
+    }
+
     /// Mirror the queue another process lands (the cloud runner, holding
     /// the lease as `owner`): take in its `entries` as it has them
     /// ([`crate::QueueState::mirror`]), announce each that finished there as

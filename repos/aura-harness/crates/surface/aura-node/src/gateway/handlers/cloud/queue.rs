@@ -327,16 +327,54 @@ impl RouterState {
 pub(in crate::gateway) async fn queue_release_handler(
     State(state): State<RouterState>,
 ) -> ApiResult<impl IntoResponse> {
-    let runner = runner(&state).await?;
-    state.queue.lock().await.take();
-    let path = saved_spec_path(&state);
-    if let Err(error) = RunnerSpec::forget(&path).await {
-        tracing::warn!(%error, "Could not drop the released merge queue runner's spec; it starts again at the next boot");
+    release_queue(&state, false).await
+}
+
+pub(in crate::gateway) async fn queue_release_if_drained_handler(
+    State(state): State<RouterState>,
+) -> ApiResult<impl IntoResponse> {
+    release_queue(&state, true).await
+}
+
+async fn release_queue(state: &RouterState, conditional: bool) -> ApiResult<Json<RunnerPage>> {
+    if !state.cloud.enabled() {
+        return Err(not_cloud());
     }
-    let page = runner.page(MAX_FINISHED).await;
+    // Serialize the entire release with start/restart. Don't acknowledge
+    // a handoff if a reboot would immediately start the old owner again.
+    let mut slot = state.queue.lock().await;
+    let runner = slot
+        .as_ref()
+        .ok_or_else(|| (StatusCode::CONFLICT, "no merge queue runs here".to_string()))?;
+    let reservation = if conditional {
+        let guard = runner.queue().reserve_drained().ok_or_else(|| {
+            (
+                StatusCode::CONFLICT,
+                "runner not idle and drained".to_string(),
+            )
+        })?;
+        if runner
+            .page(0)
+            .await
+            .entries
+            .iter()
+            .any(|e| e.status == aura_exec_merge_queue::MergeStatus::Running)
+        {
+            return Err((StatusCode::CONFLICT, "runner has a running entry".into()));
+        }
+        Some(guard)
+    } else {
+        None
+    };
+    RunnerSpec::forget(&saved_spec_path(state))
+        .await
+        .map_err(|error| (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()))?;
     runner
         .release()
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let page = runner.page(MAX_FINISHED).await;
+    drop(reservation);
+    slot.take();
     Ok(Json(page))
 }

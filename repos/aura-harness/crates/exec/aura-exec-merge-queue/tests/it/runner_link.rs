@@ -52,6 +52,10 @@ impl RunnerApi for Remote {
         self.up()?;
         RunnerApi::handoff(self.runner.read().await.as_ref(), entries).await
     }
+    async fn drain(&self, hold: std::time::Duration) -> Result<bool, RunnerError> {
+        self.up()?;
+        RunnerApi::drain(self.runner.read().await.as_ref(), hold).await
+    }
     async fn release(&self) -> Result<RunnerPage, RunnerError> {
         self.up()?;
         RunnerApi::release(self.runner.read().await.as_ref()).await
@@ -108,7 +112,7 @@ pub(crate) struct Hub {
 }
 
 /// The hub, in a clone of its own, linked to `remote`.
-pub(crate) async fn hub(world: &World, remote: Arc<Remote>) -> Hub {
+pub(crate) async fn hub(world: &World, remote: Arc<impl RunnerApi + 'static>) -> Hub {
     let path: PathBuf = world.root.path().join("hub2");
     git(
         world.root.path(),
@@ -270,6 +274,20 @@ async fn the_hub_falls_back_when_the_runner_is_gone_and_hands_back_when_it_retur
     let back = start_runner(&world).await;
     *remote.runner.write().await = Arc::clone(&back);
     remote.down.store(false, Ordering::SeqCst);
+    // A readable page alone isn't a successful import. Make the runner's
+    // queue unwritable and verify the hub keeps its lease for a retry.
+    let file = back
+        .queue()
+        .repo()
+        .queue_dir()
+        .join(aura_exec_merge_queue::QUEUE_FILE);
+    let saved = file.with_extension("saved");
+    std::fs::rename(&file, &saved).unwrap();
+    std::fs::create_dir(&file).unwrap();
+    assert_eq!(hub.link.sync(10).await, LinkState::Fallback);
+    assert!(hub.lease.holds().await);
+    std::fs::remove_dir(&file).unwrap();
+    std::fs::rename(saved, file).unwrap();
     assert_eq!(hub.link.sync(10).await, LinkState::Runner);
     assert!(!hub.lease.holds().await);
     assert_eq!(hub.integrator.own_landing().await, Ownership::Standby);
@@ -435,52 +453,4 @@ async fn queue_b_behind_an_entry_only_the_runner_has(
         .find(|e| e.branch == "aura/b")
         .map(|e| e.id)
         .unwrap()
-}
-
-#[tokio::test]
-async fn offline_handback_interrupts_a_hung_poll_without_stealing_a_live_lease() {
-    if !has_git() {
-        return;
-    }
-    let world = world();
-    let runner = start_runner(&world).await;
-    let remote = Arc::new(Remote {
-        runner: tokio::sync::RwLock::new(Arc::clone(&runner)),
-        down: AtomicBool::new(false),
-    });
-    let hub = hub(&world, Arc::clone(&remote)).await;
-    hub.link
-        .forward(agent_pushes(&world, "aura/a", "a.txt", "a\n"))
-        .await
-        .unwrap();
-    runner_merged(&runner, "aura/a").await;
-    // Keep the provider call pending after it began, as a broken proxy does.
-    let held = remote.runner.write().await;
-    let poll = hub.link.poll(10);
-    tokio::pin!(poll);
-    assert!(
-        tokio::time::timeout(std::time::Duration::from_millis(20), &mut poll)
-            .await
-            .is_err()
-    );
-    hub.link.take_local();
-    assert!(
-        hub.gate.load(Ordering::SeqCst),
-        "local eligibility does not wait on release"
-    );
-    assert_eq!(poll.await.state, LinkState::Stopped);
-    assert!(
-        matches!(hub.integrator.own_landing().await,
-        Ownership::HeldBy { owner, .. } if owner == "runner:r1"),
-        "live remote lease still fences landing"
-    );
-    drop(held);
-    assert_eq!(
-        hub.link.sync(10).await,
-        LinkState::Stopped,
-        "a late reply cannot return to cloud"
-    );
-    runner.stop().await;
-    hub.clock.store(60, Ordering::SeqCst);
-    assert_eq!(hub.integrator.own_landing().await, Ownership::Owned);
 }
