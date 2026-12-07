@@ -139,3 +139,93 @@ async fn user_local_handback_survives_restart_without_opening_a_cloud_link() {
         "no automatic cloud retry"
     );
 }
+
+/// Never asked to land anything.
+struct Unused;
+
+#[async_trait::async_trait]
+impl aura_exec_merge_queue::Integrator for Unused {
+    async fn integrate(
+        &self,
+        _entry: &aura_exec_merge_queue::MergeEntry,
+    ) -> aura_exec_merge_queue::RunOutcome {
+        aura_exec_merge_queue::RunOutcome::Failed("not in this test".into())
+    }
+}
+
+/// A runner that never answers.
+struct Silent;
+
+#[async_trait::async_trait]
+impl aura_exec_merge_queue::runner::RunnerApi for Silent {
+    async fn start(
+        &self,
+        _spec: &aura_exec_merge_queue::runner::RunnerSpec,
+    ) -> Result<aura_exec_merge_queue::runner::RunnerPage, aura_exec_merge_queue::runner::RunnerError>
+    {
+        Err(aura_exec_merge_queue::runner::RunnerError("silent".into()))
+    }
+    async fn enqueue(
+        &self,
+        _request: &aura_exec_merge_queue::runner::EnqueueRequest,
+    ) -> Result<
+        aura_exec_merge_queue::runner::EnqueueAnswer,
+        aura_exec_merge_queue::runner::RunnerError,
+    > {
+        Err(aura_exec_merge_queue::runner::RunnerError("silent".into()))
+    }
+    async fn page(
+        &self,
+        _finished: usize,
+    ) -> Result<aura_exec_merge_queue::runner::RunnerPage, aura_exec_merge_queue::runner::RunnerError>
+    {
+        Err(aura_exec_merge_queue::runner::RunnerError("silent".into()))
+    }
+    async fn handoff(
+        &self,
+        _entries: Vec<aura_exec_merge_queue::MergeEntry>,
+    ) -> Result<usize, aura_exec_merge_queue::runner::RunnerError> {
+        Err(aura_exec_merge_queue::runner::RunnerError("silent".into()))
+    }
+    async fn release(
+        &self,
+    ) -> Result<aura_exec_merge_queue::runner::RunnerPage, aura_exec_merge_queue::runner::RunnerError>
+    {
+        Err(aura_exec_merge_queue::runner::RunnerError("silent".into()))
+    }
+}
+
+#[tokio::test]
+async fn a_recycle_that_never_put_the_machine_to_sleep_keeps_following_the_runner() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hook, repo) = hook_in(dir.path());
+    let queue = MergeQueue::open(
+        repo,
+        Arc::new(Unused),
+        aura_exec_merge_queue::Limits::default(),
+    )
+    .await
+    .unwrap();
+    let old = Arc::new(RunnerLink::new(
+        Arc::new(Silent),
+        queue,
+        hook.lease(),
+        Arc::clone(&hook.gate),
+    ));
+    let linked = |hook: &RunnerHook| {
+        let slot = hook.link.try_read().unwrap();
+        slot.as_ref().is_some_and(|link| Arc::ptr_eq(link, &old))
+    };
+
+    hook.relink_awake(Some(Arc::clone(&old)), false).await;
+    assert!(
+        !linked(&hook),
+        "asleep: nothing is sent to a sleeping machine"
+    );
+    hook.relink_awake(Some(Arc::clone(&old)), true).await;
+    assert!(linked(&hook), "it never slept: the hub reads it again");
+
+    hook.stop().await;
+    hook.relink_awake(Some(Arc::clone(&old)), true).await;
+    assert!(!linked(&hook), "a stop wins");
+}
