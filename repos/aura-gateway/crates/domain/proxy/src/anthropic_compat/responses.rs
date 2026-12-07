@@ -141,7 +141,7 @@ fn responses_tools(provider: Provider, request: &Value) -> Result<Vec<Value>, St
                 });
                 // Anthropic schemas have optional properties. Responses must
                 // not silently normalize those into required arguments.
-                if provider == Provider::OpenAi {
+                if provider == Provider::OpenAi || function["name"] == "assign" {
                     function["strict"] = json!(false);
                 }
                 tools.push(function);
