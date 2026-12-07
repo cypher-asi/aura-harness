@@ -233,16 +233,25 @@ fn hover_pane(hover: HoverTarget) -> Option<Pane> {
         | HoverTarget::ChannelQueueLink(_)
         | HoverTarget::ChannelQueueRow(_)
         | HoverTarget::ChannelQueueDay(_)
-        | HoverTarget::ChannelInfoHeading(_)
-        | HoverTarget::ChannelInfoRepoLink
-        | HoverTarget::ChannelInfoRepoArrow
-        | HoverTarget::CopyButton(CopyKey::ChannelInfo(_))
         | HoverTarget::ChannelQueueTime(_)
         | HoverTarget::WorkflowTab(_)
         | HoverTarget::WorkflowRun(_)
         | HoverTarget::WorkflowLink(_) => Some(Pane::Side),
+        hover if is_channel_info(hover) => Some(Pane::Side),
         _ => None,
     }
+}
+
+/// Whether `hover` is on the channel's INFO tab.
+fn is_channel_info(hover: HoverTarget) -> bool {
+    matches!(
+        hover,
+        HoverTarget::ChannelInfoHeading(_)
+            | HoverTarget::ChannelInfoRepoLink
+            | HoverTarget::ChannelInfoRepoEdit
+            | HoverTarget::ChannelInfoRepoArrow
+            | HoverTarget::CopyButton(CopyKey::ChannelInfo(_))
+    )
 }
 
 /// What `hover` is, as a [`TargetKind`].
@@ -285,9 +294,9 @@ fn kind_of(hover: HoverTarget) -> TargetKind {
         HoverTarget::HostLink(index) | HoverTarget::WorkflowLink(index) => {
             TargetKind::Link { index }
         }
-        HoverTarget::ChannelInfoRepoLink | HoverTarget::ChannelInfoRepoArrow => {
-            TargetKind::Link { index: 0 }
-        }
+        HoverTarget::ChannelInfoRepoLink
+        | HoverTarget::ChannelInfoRepoEdit
+        | HoverTarget::ChannelInfoRepoArrow => TargetKind::Link { index: 0 },
         HoverTarget::ChannelQueueLink(link) => TargetKind::Link {
             index: link_index(link),
         },

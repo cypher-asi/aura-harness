@@ -1,9 +1,9 @@
-//! An exclusive lock on a file, held by the operating system for as long
+//! An advisory lock on a file, held by the operating system for as long
 //! as the [`FileLock`] lives and released when it is dropped or its
 //! process dies, however it dies. Nothing has to refresh it, and no one
 //! can take it over from a holder that is still alive.
 //!
-//! - Unix: `flock(LOCK_EX)` on the open file. The kernel ties that lock
+//! - Unix: `flock(LOCK_EX)` or `flock(LOCK_SH)` on the open file. The kernel ties that lock
 //!   to the open file description, not the descriptor, and frees it only
 //!   when the last descriptor sharing the description closes. A process
 //!   another thread is spawning holds a copy of every descriptor until it
@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 /// How often [`FileLock::exclusive`] tries a held lock again.
 const RETRY: Duration = Duration::from_millis(20);
 
-/// An exclusive lock on one file.
+/// An OS lock on one file.
 #[derive(Debug)]
 pub struct FileLock {
     // Held for the lock: unlocked, then closed, on drop.
@@ -43,6 +43,12 @@ impl Drop for FileLock {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Mode {
+    Shared,
+    Exclusive,
+}
+
 impl FileLock {
     /// Take the lock on `path` (created if missing); `None` while another
     /// holder, in this process or another, has it.
@@ -50,10 +56,14 @@ impl FileLock {
     /// # Errors
     /// The file can't be created or locked for another reason.
     pub fn try_exclusive(path: &Path) -> Result<Option<Self>, QueueError> {
+        Self::try_lock(path, Mode::Exclusive)
+    }
+
+    fn try_lock(path: &Path, mode: Mode) -> Result<Option<Self>, QueueError> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| QueueError::io(dir, e))?;
         }
-        Ok(os::try_lock(path)
+        Ok(os::try_lock(path, mode)
             .map_err(|e| QueueError::io(path, e))?
             .map(|file| Self { file }))
     }
@@ -63,9 +73,19 @@ impl FileLock {
     /// # Errors
     /// It is still held after `wait`, or it can't be taken.
     pub fn exclusive(path: &Path, wait: Duration) -> Result<Self, QueueError> {
+        Self::acquire(path, wait, Mode::Exclusive)
+    }
+
+    /// Share the lock with other verified writers, but not with a rename.
+    /// Windows uses the stronger existing exclusive lock.
+    pub(crate) fn shared(path: &Path, wait: Duration) -> Result<Self, QueueError> {
+        Self::acquire(path, wait, Mode::Shared)
+    }
+
+    fn acquire(path: &Path, wait: Duration, mode: Mode) -> Result<Self, QueueError> {
         let deadline = Instant::now() + wait;
         loop {
-            if let Some(lock) = Self::try_exclusive(path)? {
+            if let Some(lock) = Self::try_lock(path, mode)? {
                 return Ok(lock);
             }
             if Instant::now() >= deadline {
@@ -88,14 +108,18 @@ mod os {
     use std::fs::{File, OpenOptions};
     use std::path::Path;
 
-    pub(super) fn try_lock(path: &Path) -> std::io::Result<Option<File>> {
+    pub(super) fn try_lock(path: &Path, mode: super::Mode) -> std::io::Result<Option<File>> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
             .open(path)?;
-        match flock(&file, FlockOperation::NonBlockingLockExclusive) {
+        let operation = match mode {
+            super::Mode::Shared => FlockOperation::NonBlockingLockShared,
+            super::Mode::Exclusive => FlockOperation::NonBlockingLockExclusive,
+        };
+        match flock(&file, operation) {
             Ok(()) => Ok(Some(file)),
             Err(e) if e == rustix::io::Errno::WOULDBLOCK => Ok(None),
             Err(e) => Err(e.into()),
@@ -116,7 +140,7 @@ mod os {
     /// `ERROR_SHARING_VIOLATION`: another handle has the file open.
     const SHARING_VIOLATION: i32 = 32;
 
-    pub(super) fn try_lock(path: &Path) -> std::io::Result<Option<File>> {
+    pub(super) fn try_lock(path: &Path, _mode: super::Mode) -> std::io::Result<Option<File>> {
         match OpenOptions::new()
             .read(true)
             .write(true)
@@ -142,7 +166,7 @@ mod os {
     use std::fs::File;
     use std::path::Path;
 
-    pub(super) fn try_lock(path: &Path) -> std::io::Result<Option<File>> {
+    pub(super) fn try_lock(path: &Path, _mode: super::Mode) -> std::io::Result<Option<File>> {
         Err(std::io::Error::new(
             std::io::ErrorKind::Unsupported,
             format!("no file locks on this platform for {}", path.display()),

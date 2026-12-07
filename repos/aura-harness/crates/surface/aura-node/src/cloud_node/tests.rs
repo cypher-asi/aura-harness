@@ -196,10 +196,6 @@ fn git_files_hold_only_the_placeholder_and_only_the_user_reads_them() {
     assert!(config.contains("name = aura-agents[bot]"), "{config}");
     assert!(config.contains("email = 4242+aura-agents[bot]@users.noreply.github.com"));
     assert!(config.contains("default = current"));
-    assert!(config.contains(&format!(
-        "helper = store --file {}",
-        files.credentials.display()
-    )));
     assert!(!config.contains("bxds_"), "no token in git's own settings");
     assert_eq!(
         std::fs::read_to_string(&files.credentials).expect("store"),
@@ -225,6 +221,51 @@ fn git_files_hold_only_the_placeholder_and_only_the_user_reads_them() {
     let err = write_git_files(home.path(), &git_claim(Some("ghs_real"))).expect_err("real");
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
     assert!(!files.credentials.exists());
+}
+
+#[test]
+fn git_files_keep_the_claim_placeholder_after_git_rejects_it() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let home = tempfile::tempdir().expect("tempdir");
+    write_git_files(home.path(), &git_claim(Some("bxds_test"))).expect("written");
+    let credential = |action: &str, input: &[u8]| {
+        let mut child = Command::new("git")
+            .args(["credential", action])
+            .current_dir(home.path())
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").expect("PATH"))
+            .env("HOME", home.path())
+            .env(
+                "GIT_CEILING_DIRECTORIES",
+                home.path().parent().expect("parent"),
+            )
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("git credential");
+        child
+            .stdin
+            .take()
+            .expect("stdin")
+            .write_all(input)
+            .expect("write");
+        child.wait_with_output().expect("git result")
+    };
+    let reject = credential(
+        "reject",
+        b"protocol=https\nhost=github.com\nusername=x-access-token\npassword=bxds_test\n\n",
+    );
+    assert!(reject.status.success(), "{reject:?}");
+    let fill = credential("fill", b"protocol=https\nhost=github.com\n\n");
+    assert!(fill.status.success(), "{fill:?}");
+    let fields = std::str::from_utf8(&fill.stdout).expect("credential fields");
+    assert!(fields.lines().any(|line| line == "username=x-access-token"));
+    assert!(fields.lines().any(|line| line == "password=bxds_test"));
 }
 
 #[test]

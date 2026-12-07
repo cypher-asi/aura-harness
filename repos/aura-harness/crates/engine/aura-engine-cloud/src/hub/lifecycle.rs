@@ -44,7 +44,20 @@ impl CloudHub {
         let placements = open_placements(&home)?;
         let ledger = Arc::new(StoreLedger::new(Arc::clone(&store)));
         let parts = MachineParts::new(&config, &ledger, provider, binary, &home, &placements);
-        let hub = Arc::new(Self {
+        let hub = Self::from_parts(config, store, home, ledger, parts, placements);
+        hub.save_placements();
+        Ok(hub)
+    }
+
+    fn from_parts(
+        config: CloudConfig,
+        store: Arc<dyn Store>,
+        home: PathBuf,
+        ledger: Arc<StoreLedger>,
+        parts: MachineParts,
+        placements: PlacementFile,
+    ) -> Arc<Self> {
+        Arc::new(Self {
             costs: CostModel::from_config(&config),
             config,
             store,
@@ -55,6 +68,7 @@ impl CloudHub {
             mail: MailBook::new(),
             home,
             placements: Mutex::new(placements),
+            repository_refresh: tokio::sync::Mutex::new(()),
             host: Mutex::new(None),
             desk: Mutex::new(None),
             reach: Mutex::new(HashMap::new()),
@@ -88,9 +102,7 @@ impl CloudHub {
             quiet: Mutex::new(HashMap::new()),
             unsettled: Mutex::new(HashSet::new()),
             stop: CancellationToken::new(),
-        });
-        hub.save_placements();
-        Ok(hub)
+        })
     }
 
     /// A hub over boxd itself, from the cloud settings.
@@ -173,6 +185,31 @@ impl CloudHub {
         tokio::spawn(async move { maintain(hub, stop).await });
     }
 
+    async fn adopt_git_claim(
+        &self,
+        agent: &PlacedAgent,
+        repos: &RepoSync,
+        identity: Option<&BotIdentity>,
+    ) -> CloudResult<Option<aura_core_protocol::cloud::GitClaim>> {
+        let canonical = match &agent.repo {
+            Some(repo) => Some(
+                repos
+                    .binding(repo)
+                    .await?
+                    .map_or_else(|| repo.clone(), |b| b.canonical),
+            ),
+            None => None,
+        };
+        let mut git = Self::git_claim(
+            agent.branch.as_deref(),
+            canonical.as_ref(),
+            agent.repo.as_ref().map(|repo| repos.secret_name(repo)),
+            identity,
+        );
+        self.add_commit_credit(&mut git, agent.code.as_deref(), identity);
+        Ok(git)
+    }
+
     /// Take back `hex`'s machine, or run it here again when the machine
     /// is gone.
     async fn adopt_placed(
@@ -187,13 +224,13 @@ impl CloudHub {
             .plan_sync()
             .map(|plans| plans.templates(&agent.owner()))
             .unwrap_or_default();
-        let mut git = Self::git_claim(
-            agent.branch.as_deref(),
-            agent.repo.as_ref(),
-            agent.repo.as_ref().map(|repo| repos.secret_name(repo)),
-            identity,
-        );
-        self.add_commit_credit(&mut git, agent.code.as_deref(), identity);
+        let git = match self.adopt_git_claim(agent, repos, identity).await {
+            Ok(git) => git,
+            Err(error) => {
+                tracing::warn!(%hex, %error, "could not read repository identity; not reclaiming machine");
+                return;
+            }
+        };
         let adopted = boot
             .wait(
                 BootStage::Connect,
@@ -300,11 +337,14 @@ impl MachineParts {
             Arc::clone(ledger) as Arc<dyn crate::fleet::VmLedger>,
             settings,
         ));
-        let repos = Arc::new(RepoSync::new(
-            Arc::clone(&provider),
-            github_tokens(config),
-            placements.install.clone(),
-        ));
+        let repos = Arc::new(
+            RepoSync::new(
+                Arc::clone(&provider),
+                github_tokens(config),
+                placements.install.clone(),
+            )
+            .with_binding_home(home),
+        );
         let snapshots = Arc::new(SnapshotBuilder::new(
             provider,
             Arc::clone(ledger) as Arc<dyn crate::fleet::VmLedger>,

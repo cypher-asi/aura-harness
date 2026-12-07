@@ -126,8 +126,11 @@ fn write_token_files(files: &GitFiles, placeholder: &str, name: &str) -> std::io
         ),
     )?;
     // The empty helper drops any helper set elsewhere for GitHub.
+    // The host rotates the backing token. Git must neither erase the
+    // placeholder after a rejection nor replace it after an approval.
     Ok(format!(
-        "[credential \"https://github.com\"]\n\thelper =\n\thelper = store --file {store}\n"
+        "[credential \"https://github.com\"]\n\thelper =\n\t\
+         helper = \"!f() {{ if test \\\"$1\\\" = get; then git credential-store --file {store} get; fi; }}; f\"\n"
     ))
 }
 

@@ -303,7 +303,7 @@ impl GitIntegrator {
         let lease = format!("--force-with-lease={branch}:{expected}");
         let spec = format!(":{branch}");
         let deleted = self
-            .remote_git(&["push", "--porcelain", &lease, remote, &spec])
+            .checked_push(remote, &["push", "--porcelain", &lease, remote, &spec])
             .await;
         match deleted {
             Ok(out) if out.ok => {

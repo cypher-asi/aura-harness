@@ -124,6 +124,7 @@ pub(crate) use plan::{is_coordinator_agent, plan_in_channel, start_planner};
 #[cfg(test)]
 pub(crate) use plan::{PLANNER_DEFINITION, PLANNER_WAITS, PLANS_HERE};
 pub(crate) use project_repos::fill as fill_project_repos;
+pub(in crate::event_loop) use project_repos::{handle_repository_refresh, RepositoryEdit};
 pub(crate) use prompt::{
     channel_prompt, code_or_name, is_channel_agent, is_coordinator, members_now, state_word,
 };

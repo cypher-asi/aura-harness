@@ -395,8 +395,8 @@ pub enum UiEvent {
     },
     /// `/cloud setup`: put a boxd API key in `AURA_HOME/.env`
     CloudSetup,
-    /// Inspect `folder` without changing it; `generation` identifies the selection.
-    ProbeChannelCheckout { generation: u64, folder: PathBuf },
+    /// A channel's project: its folder probed, or its repository renamed
+    ChannelProject(super::ChannelProjectEvent),
     /// User made a channel
     CreateChannel {
         /// Short unique name it is addressed by, such as `release`
