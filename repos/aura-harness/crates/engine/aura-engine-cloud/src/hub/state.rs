@@ -34,13 +34,43 @@ impl CloudHub {
         &self.fleet
     }
 
-    pub(super) fn save_placements(&self) {
-        let path = self.home.join("placements.json");
-        let bytes = serde_json::to_vec_pretty(&*self.placements.lock()).unwrap_or_default();
-        let tmp = path.with_extension("json.tmp");
-        if let Err(err) = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, &path)) {
-            tracing::warn!(path = %path.display(), error = %err, "could not save cloud placements");
+    pub(super) fn begin_transfer(
+        &self,
+        agent: AgentId,
+    ) -> CloudResult<tokio::sync::OwnedMutexGuard<()>> {
+        let gate = Arc::clone(self.transfers.lock().entry(agent).or_default());
+        let guard = gate.try_lock_owned().map_err(|_| {
+            CloudError::io(
+                "placement transfer",
+                std::io::Error::other("agent is already moving"),
+            )
+        })?;
+        if self.turn_marked(&agent.to_hex()) {
+            return Err(CloudError::io(
+                "placement transfer",
+                std::io::Error::other("agent has an unfinished cloud turn"),
+            ));
         }
+        Ok(guard)
+    }
+
+    pub(super) fn save_placements(&self) {
+        let placements = self.placements.lock();
+        if let Err(err) = self.write_placements(&placements) {
+            tracing::warn!(error = %err, "could not save cloud placements");
+        }
+    }
+
+    // Call with the placements lock held through rename: an older snapshot
+    // must not overwrite one committed by a concurrent turn or transfer.
+    pub(super) fn write_placements(&self, placements: &super::PlacementFile) -> CloudResult<()> {
+        let path = self.home.join("placements.json");
+        let bytes = serde_json::to_vec_pretty(placements)
+            .map_err(|err| CloudError::io("encode placements", err.into()))?;
+        let tmp = path.with_extension("json.tmp");
+        std::fs::write(&tmp, bytes)
+            .and_then(|()| std::fs::rename(&tmp, &path))
+            .map_err(super::io(format!("save {}", path.display())))
     }
 
     /// Hand placed agents' nodes the app's session checkpoints, kept in

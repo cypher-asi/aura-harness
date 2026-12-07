@@ -136,6 +136,11 @@ impl Envelope<'_> {
             }
             *carried += 1;
         }
+        // Only a newly filed assignment releases an explicit stop. Replaying a
+        // saved notice never goes through file(), so it cannot reopen the barrier.
+        if self.kind == InboxKind::Assignment {
+            state.stopped.remove(&self.to.agent_id);
+        }
         state.subjects.insert(pair, subject.clone());
         let mode = super::follow_up::settle_mode(state, self.to.agent_id, &self.id, |owed| {
             // Steering accepts only text; file-bearing mail needs a full prompt.
@@ -339,6 +344,11 @@ pub(in crate::event_loop) async fn deliver(
         urgent,
         ..
     } = notice;
+    if state.hub.inbox.is_stopped(to) {
+        super::saved::delivered(&state.hub, to, &prompt);
+        super::take_withdrawn(&state.hub, to, &prompt);
+        return;
+    }
     info!(agent = %to, %shown, "Delivering an inbox message");
     let mode = super::follow_up::take_mode(&state.hub, &prompt);
     if super::follow_up::deliver_busy(state, to, mode, &prompt, &shown).await {

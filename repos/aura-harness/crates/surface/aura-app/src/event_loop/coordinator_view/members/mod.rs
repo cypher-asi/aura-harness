@@ -48,12 +48,11 @@ const NOT_COORDINATOR: &str = "only a channel's coordinator acts on its members"
 pub(crate) fn definition() -> ToolDefinition {
     ToolDefinition::new(
         MANAGE_MEMBERS_TOOL_NAME,
-        "Act on members of your channel: `archive` finished or still-starting ones (unshipped \
-         work is saved first; if that fails, refused unless `accept_loss`, the user's yes), \
-         `unarchive`, `stop` a turn or a start at any step (its machine is let go; your work \
-         for it is taken back), `retry` a held one now, `fallback_zos` let one go on with zOS \
-         credits at its Claude plan's limit (costs money: only with `user_approved` once the \
-         user said yes), `fallback_off`. Their chats are told.",
+        "Act on channel members: `archive` (saves unshipped work; `accept_loss` only with the \
+         user's yes), `unarchive`, `stop` a turn or cancel a start (releases its machine and \
+         takes back your work), `retry` a hold, `move_local` or `move_cloud` (request, not \
+         confirmation), `fallback_zos` spend zOS credits at a Claude plan limit (only with the \
+         user's yes and `user_approved`), `fallback_off`.",
         json!({
             "type": "object",
             "properties": {
@@ -148,6 +147,23 @@ async fn run(hub: &Arc<AgentHub>, caller: AgentId, args: &Args) -> Result<Value,
         outcomes.extend(found.into_iter().map(|(_, name)| name).zip(done));
     }
     Ok(json!({"action": args.action.as_str(), "results": grouped(&outcomes)}))
+}
+
+/// Resolve the exact queued id again at dispatch, not a possibly reused name.
+pub(crate) async fn check_move_member(
+    hub: &Arc<AgentHub>,
+    by: AgentId,
+    member: AgentId,
+) -> Result<(), String> {
+    let (current, _) = inbox::channel_member(hub, by, &member.to_hex()).await?;
+    if current != member {
+        return Err("it is no longer a member of your channel".into());
+    }
+    match crate::event_loop::subagents::lock(&hub.registry).find(member) {
+        Some(agent) if !agent.archived => Ok(()),
+        Some(_) => Err("it has been archived".into()),
+        None => Err("it is no longer an agent here".into()),
+    }
 }
 
 /// The members of `found` whose unshipped work is checkpointed on the

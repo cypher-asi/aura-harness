@@ -70,7 +70,8 @@ mod ended_tests;
 pub(in crate::event_loop) mod follow;
 #[cfg(test)]
 mod follow_tests;
-pub(in crate::event_loop) mod forward;
+pub(in crate::event_loop) mod chat_reload;
+mod forward;
 mod machine;
 mod member_start;
 mod move_anyway;
@@ -78,6 +79,7 @@ mod moving;
 mod new_session;
 mod offline;
 mod owners;
+mod host_action;
 mod placement;
 mod plan_push;
 mod publish;
@@ -124,8 +126,10 @@ pub(super) use owners::archive_refusal;
 use owners::foreign_owner;
 #[cfg(test)]
 use owners::refusal_for;
+pub(super) use host_action::handle_host_action;
 pub(super) use placement::{
-    handle_host_action, handle_set_placement, handle_setup, on_archive, refresh_reach,
+    handle_set_placement, handle_setup, on_archive, refresh_reach,
+    remember_destination,
 };
 pub(super) use plan_push::on_auth_change;
 use publish::start_publisher;

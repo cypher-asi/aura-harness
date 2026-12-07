@@ -1,3 +1,4 @@
+use super::recall_home::{recall, Recall};
 use super::*;
 
 /// The footer switch, `/cloud` and `/local`.
@@ -6,7 +7,14 @@ pub(in crate::event_loop) async fn handle_set_placement(
     agent_hex: &str,
     placement: PlacementView,
 ) {
-    let agent = state.agent_or_active(agent_hex);
+    let agent = if agent_hex.is_empty() {
+        state.active
+    } else if let Ok(agent) = AgentId::from_hex(agent_hex) {
+        agent
+    } else {
+        state.cloud.shared.publish_now();
+        return;
+    };
     if let Some(root) = state.cloud.machine_root(agent) {
         // The switch showed a move when it was clicked; put it right.
         state.cloud.shared.publish_now();
@@ -17,6 +25,19 @@ pub(in crate::event_loop) async fn handle_set_placement(
     if turned_down(state, agent).await {
         return;
     }
+    // A known-local member needs no cloud credentials to stay local. Check
+    // before taking the mark: runs_here deliberately excludes moving agents.
+    if matches!(placement, PlacementView::Local) && state.cloud.runs_here(agent).await {
+        state.cloud.shared.publish_now();
+        if let Err(note) = remember_destination(&state.hub, agent, placement) {
+            system(state, agent, note).await;
+        }
+        return;
+    }
+    move_agent(state, agent, placement).await;
+}
+
+async fn move_agent(state: &mut LoopState<'_>, agent: AgentId, placement: PlacementView) {
     // A move shows from the moment it's asked for, connecting included.
     let mark = MoveMark::take(&state.cloud.shared, agent);
     let placed = state.cloud.hub().is_some_and(|hub| hub.is_placed(agent));
@@ -36,24 +57,33 @@ pub(in crate::event_loop) async fn handle_set_placement(
         refuse(state, console.as_ref(), agent, refusal).await;
         return;
     }
+    if matches!(placement, PlacementView::Cloud) == hub.is_placed(agent) {
+        let saved = remember_destination(&state.hub, agent, placement);
+        if let Some(console) = console {
+            let ok = saved.is_ok();
+            let note = saved
+                .err()
+                .unwrap_or_else(|| "This agent already runs in the cloud.".into());
+            console.end(ok, note).await;
+        } else if let Err(note) = saved {
+            system(state, agent, note).await;
+        }
+        return;
+    }
     match placement {
         PlacementView::Cloud => {
             let Some(console) = console else { return };
             move_to_cloud(state, hub, agent, console, mark).await;
         }
         PlacementView::Local => {
-            if !hub.is_placed(agent) {
-                return;
-            }
-            set_project_default(state, &hub, agent, Placement::Local);
-            super::recall_home::recall(state, &hub, agent, "returned to local", mark);
+            recall(state, &hub, agent, Recall::Move, mark);
         }
     }
 }
 
 /// Turn down a move of `agent` while it works or is already moving.
 /// Returns whether it was turned down.
-async fn turned_down(state: &LoopState<'_>, agent: AgentId) -> bool {
+pub(super) async fn turned_down(state: &LoopState<'_>, agent: AgentId) -> bool {
     let busy = state.hub.is_running(agent) || state.cloud.is_running(agent);
     if !busy && !state.cloud.is_moving(agent) {
         return false;
@@ -71,19 +101,70 @@ async fn turned_down(state: &LoopState<'_>, agent: AgentId) -> bool {
     true
 }
 
-/// Make `placement` the default of `agent`'s project, if it has one.
-pub(super) fn set_project_default(
-    state: &LoopState<'_>,
+/// Commit the user's preference only once the move actually succeeded.
+/// Keep the registry lock across the row and live-set updates, as channel joins do.
+/// A storage failure doesn't undo the physical move; report it on its console.
+pub(super) fn moved(
+    agents: &AgentHub,
     hub: &CloudHub,
     agent: AgentId,
     placement: Placement,
-) {
-    let project = lock(&state.hub.registry)
-        .project_of(agent)
-        .map(|p| p.id.clone());
-    if let Some(project) = &project {
-        hub.set_project_default(project, placement);
+    note: String,
+) -> String {
+    let registry = lock(&agents.registry);
+    if let Some(project) = registry.project_of(agent) {
+        hub.set_project_default(&project.id, placement);
     }
+    match remember_member(agents, agent, placement) {
+        Ok(()) => note,
+        Err(err) => format!("{note} Could not save the member's placement: {err}"),
+    }
+}
+
+/// An explicit request for the current host still pins the member there.
+/// No project default changes when no machine moves.
+pub(in crate::event_loop) fn remember_destination(
+    agents: &AgentHub,
+    agent: AgentId,
+    destination: PlacementView,
+) -> Result<(), String> {
+    let _registry = lock(&agents.registry);
+    let placement = match destination {
+        PlacementView::Cloud => Placement::Cloud,
+        PlacementView::Local => Placement::Local,
+    };
+    remember_member(agents, agent, placement)
+        .map_err(|err| format!("Could not save the member's placement: {err}"))
+}
+
+fn remember_member(agents: &AgentHub, agent: AgentId, placement: Placement) -> anyhow::Result<()> {
+    use aura_store_db::{ChannelPlacement, MemberRole, WriteBatch};
+
+    let Some(store) = &agents.channels else {
+        return Ok(());
+    };
+    let Some(channel) = store.channel_of(&agent)? else {
+        return Ok(());
+    };
+    let Some(mut member) = store
+        .members(&channel)?
+        .into_iter()
+        .find(|row| row.agent_id == agent && row.role == MemberRole::Agent)
+    else {
+        return Ok(());
+    };
+    member.placement = Some(match placement {
+        Placement::Cloud => ChannelPlacement::Cloud,
+        Placement::Local => ChannelPlacement::Local,
+    });
+    let mut batch = WriteBatch::default();
+    store.stage_member(&channel, &member, &mut batch)?;
+    store.write(batch)?;
+    match placement {
+        Placement::Cloud => lock(&agents.cloud_members).insert(agent),
+        Placement::Local => lock(&agents.cloud_members).remove(&agent),
+    };
+    Ok(())
 }
 
 /// Place `agent` on a cloud machine, showing the move on `console` and
@@ -95,12 +176,6 @@ async fn move_to_cloud(
     console: BootConsoleUi,
     mark: MoveMark,
 ) {
-    if hub.is_placed(agent) {
-        console
-            .end(true, "This agent already runs in the cloud.".to_string())
-            .await;
-        return;
-    }
     let Some(request) = place_request(state, &hub, agent, false) else {
         console
             .end(
@@ -110,7 +185,6 @@ async fn move_to_cloud(
             .await;
         return;
     };
-    set_project_default(state, &hub, agent, Placement::Cloud);
     place(state, hub, request, console, (mark, Start::Move));
 }
 
@@ -142,8 +216,9 @@ pub(super) fn place(
     state.idle.remove(&agent);
     state.hub.traces.close(agent);
     let ui = AgentUi::new(state.commands.clone(), agent);
+    let agents = Arc::clone(&state.hub);
     let carry = (start == Start::Move).then(|| super::carry_work::CarryWork {
-        agents: Arc::clone(&state.hub),
+        agents: Arc::clone(&agents),
         accept_loss: shared
             .confirms
             .take(agent, move_anyway::Confirm::MoveUnsaved),
@@ -159,7 +234,7 @@ pub(super) fn place(
         let (boot, events) = BootReporter::channel();
         let shown = console.pump(events);
         let placing = Placing {
-            hub,
+            hub: Arc::clone(&hub),
             ui,
             shared,
             start,
@@ -170,6 +245,11 @@ pub(super) fn place(
             .await;
         drop(boot);
         let _ = shown.await;
+        let note = if ok && start == Start::Move {
+            moved(&agents, &hub, agent, Placement::Cloud, note)
+        } else {
+            note
+        };
         console.end(ok, note).await;
         // After the console's last line, so queued work shows below it.
         drop(mark);
@@ -284,120 +364,8 @@ pub(in crate::event_loop) fn on_archive(state: &LoopState<'_>, agents: &[AgentId
         .filter(|agent| hub.is_placed(*agent) && !starts.holds(*agent))
     {
         let mark = MoveMark::take(&state.cloud.shared, agent);
-        super::recall_home::recall(state, &hub, agent, "agent archived", mark);
+        recall(state, &hub, agent, Recall::Archive, mark);
     }
-}
-
-/// A HOST button or `/cloud pull|sleep|wake`.
-pub(in crate::event_loop) async fn handle_host_action(
-    state: &mut LoopState<'_>,
-    agent_hex: &str,
-    action: HostAction,
-) {
-    let agent = state.agent_or_active(agent_hex);
-    if action == HostAction::StopRunner {
-        stop_runner(state, agent);
-        return;
-    }
-    let (Some(hub), Some(placed)) = (state.cloud.hub(), state.cloud.machine_of(agent)) else {
-        system(
-            state,
-            agent,
-            "This agent runs on this machine; `/cloud` moves it to a cloud machine.",
-        )
-        .await;
-        return;
-    };
-    if let Some(refusal) = foreign_owner(state, &hub, placed) {
-        system(state, agent, refusal).await;
-        return;
-    }
-    if action == HostAction::Replace {
-        // The agent's own machine: one it was spawned on isn't its to
-        // replace, which the replace's checks say.
-        super::user_replace::handle(state, &hub, agent).await;
-        return;
-    }
-    if matches!(action, HostAction::MoveAnyway | HostAction::Destroy) {
-        if turned_down(state, placed).await {
-            return;
-        }
-        move_anyway::handle(state, hub, placed, action).await;
-        return;
-    }
-    let ui = AgentUi::new(state.commands.clone(), agent);
-    let agents = Arc::clone(&state.hub);
-    let span = tracing::info_span!("host", %agent, ?action);
-    tokio::spawn(async move {
-        let noting = host_action_note(&hub, &agents, placed, action, &ui);
-        let Some(note) = tracing::Instrument::instrument(noting, span).await else {
-            return;
-        };
-        ui.send(UiCommand::ShowMessage(MessageData::new(
-            MessageRole::System,
-            note,
-        )))
-        .await;
-    });
-}
-
-/// Stop the merge queue's cloud runners, saying how in `agent`'s chat.
-fn stop_runner(state: &LoopState<'_>, agent: AgentId) {
-    let ui = AgentUi::new(state.commands.clone(), agent);
-    tokio::spawn(async move {
-        let note = crate::event_loop::factory::runner::stop_all().await;
-        ui.send(UiCommand::ShowMessage(MessageData::new(
-            MessageRole::System,
-            note,
-        )))
-        .await;
-    });
-}
-
-/// Run `action` on `agent`'s machine, `agents` naming who in a wake's
-/// records. Returns the note to show, or `None` when there is none (a
-/// wake's console already says how it went).
-async fn host_action_note(
-    hub: &Arc<CloudHub>,
-    agents: &Arc<AgentHub>,
-    agent: AgentId,
-    action: HostAction,
-    ui: &AgentUi,
-) -> Option<String> {
-    let note = match action {
-        HostAction::Pull => match hub.pull(agent).await {
-            Ok(outcome) => format!("Cloud changes: {}.", outcome.describe()),
-            Err(err) => format!("Could not pull the cloud changes: {err}"),
-        },
-        HostAction::Sleep => match hub.sleep(agent).await {
-            Ok(()) => "The cloud machine is asleep; it wakes on the next message.".to_string(),
-            Err(err) => format!("Could not put the machine to sleep: {err}"),
-        },
-        HostAction::Wake => {
-            let console = BootConsoleUi::new(ui.clone(), BootKind::Wake)
-                .about(agents)
-                .cause("user");
-            let (boot, events) = BootReporter::channel();
-            let shown = console.pump(events);
-            let result = console.within(hub.wake(agent, &boot)).await;
-            drop(boot);
-            let _ = shown.await;
-            let (ok, note) = match result {
-                Ok(()) => (true, "The cloud machine is awake.".to_string()),
-                Err(err) => (false, format!("Could not wake the machine: {err}")),
-            };
-            if console.end(ok, note.clone()).await {
-                return None;
-            }
-            note
-        }
-        HostAction::Flip
-        | HostAction::StopRunner
-        | HostAction::MoveAnyway
-        | HostAction::Destroy
-        | HostAction::Replace => return None,
-    };
-    Some(note)
 }
 
 /// `/cloud setup`: sign in to boxd and store a key in `AURA_HOME/.env`,
@@ -457,4 +425,61 @@ fn env_file() -> PathBuf {
     aura_config::AuraHome::resolve()
         .map_or_else(|_| PathBuf::from("aura_data"), |home| home.path)
         .join(".env")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::event_loop::{channels, subagents::tests::fixture};
+    use aura_engine_cloud::{snapshots::AuraBinary, FakeProvider};
+    use aura_store_db::{ChannelPlacement, NewChannel};
+
+    #[tokio::test]
+    async fn explicit_member_moves_change_live_and_reloaded_placement_both_ways() {
+        let fixture = fixture("unused");
+        let agents = &fixture.hub;
+        let channel = channels::create_channel(
+            agents,
+            NewChannel {
+                slug: "site".into(),
+                title: "Site".into(),
+                ..NewChannel::default()
+            },
+        )
+        .await
+        .unwrap();
+        let member = channels::add_agent(agents, channel.coordinator, "reviewer")
+            .unwrap()
+            .agent_id();
+        let dir = tempfile::tempdir().unwrap();
+        let hub = CloudHub::new(
+            aura_config::CloudConfig::defaults(),
+            fixture.records.clone(),
+            dir.path().join("cloud"),
+            Arc::new(FakeProvider::new()),
+            AuraBinary::Installed,
+        )
+        .unwrap();
+        let store = agents.channels.as_ref().unwrap();
+        for (placement, expected) in [
+            (Placement::Cloud, ChannelPlacement::Cloud),
+            (Placement::Local, ChannelPlacement::Local),
+        ] {
+            assert_eq!(
+                moved(agents, &hub, member, placement, "done".into()),
+                "done"
+            );
+            let cloud = placement == Placement::Cloud;
+            assert_eq!(lock(&agents.cloud_members).contains(&member), cloud);
+            let row = store
+                .members(&channel.id)
+                .unwrap()
+                .into_iter()
+                .find(|row| row.agent_id == member)
+                .unwrap();
+            assert_eq!(row.placement, Some(expected));
+            let reloaded = channels::load_channels(Some(store), &mut lock(&agents.registry));
+            assert_eq!(reloaded.cloud.contains(&member), cloud);
+        }
+    }
 }

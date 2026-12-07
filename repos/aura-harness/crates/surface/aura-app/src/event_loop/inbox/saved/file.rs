@@ -228,6 +228,8 @@ pub(super) struct Snapshot {
     /// Hex ids of the agents the user stopped to carry on
     #[serde(default)]
     pub parked: Vec<String>,
+    #[serde(default)]
+    pub stopped: Vec<String>,
     /// The software factory's stages ([`crate::event_loop::factory`])
     #[serde(default)]
     pub flows: Vec<SavedFlow>,
@@ -243,6 +245,7 @@ impl Default for Snapshot {
             running: Vec::new(),
             threads: SavedThreads::default(),
             parked: Vec::new(),
+            stopped: Vec::new(),
             flows: Vec::new(),
         }
     }

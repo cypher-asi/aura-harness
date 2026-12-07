@@ -30,6 +30,7 @@ impl CloudHub {
         request: PlaceRequest,
         boot: &BootReporter,
     ) -> CloudResult<MachineView> {
+        let _transfer = self.begin_transfer(request.agent)?;
         let hex = request.agent.to_hex();
         if self.is_placed(request.agent) {
             return self.fleet.view(&hex).ok_or_else(|| CloudError::NotFound {
@@ -37,15 +38,7 @@ impl CloudHub {
                 name: hex.clone(),
             });
         }
-        // An agent that runs on a machine this hub lost track of must not
-        // get a second one: two copies would work on the same task.
-        if let Some(machine) = self.fleet.machine_listed_for(&hex).await? {
-            tracing::warn!(agent = %hex, %machine, "the agent already has a machine this hub has no placement for");
-            return Err(CloudError::AlreadyHasMachine {
-                agent: request.name.clone(),
-                machine,
-            });
-        }
+        self.ensure_no_untracked_machine(&hex, &request.name).await?;
         let owner_tag = names::owner_tag(&request.owner);
         boot.fact("agent", request.name.clone());
         boot.plan(&PLACE_STAGES);
@@ -81,8 +74,24 @@ impl CloudHub {
             return Err(err);
         }
         let placed = placed_agent(&request, &view, branch, github.repo);
-        self.commit_placement(&hex, &placed, &view, owner_tag)?;
+        if let Err(err) = self.commit_placement(&hex, &placed, &view, owner_tag) {
+            let _ = self.fleet.destroy(&hex, "placement commit failed").await;
+            return Err(err);
+        }
         Ok(self.fleet.view(&hex).unwrap_or(view))
+    }
+
+    async fn ensure_no_untracked_machine(&self, hex: &str, name: &str) -> CloudResult<()> {
+        // An agent that runs on a machine this hub lost track of must not
+        // get a second one: two copies would work on the same task.
+        if let Some(machine) = self.fleet.machine_listed_for(hex).await? {
+            tracing::warn!(agent = %hex, %machine, "the agent already has a machine this hub has no placement for");
+            return Err(CloudError::AlreadyHasMachine {
+                agent: name.to_owned(),
+                machine,
+            });
+        }
+        Ok(())
     }
 
     /// Give the new machine the repository's name as verified now, when a
@@ -253,11 +262,14 @@ impl CloudHub {
             )
             .with_owner(Some(owner_tag)),
         )?;
-        self.placements
-            .lock()
-            .agents
-            .insert(hex.to_string(), placed.clone());
-        self.save_placements();
+        {
+            let mut placements = self.placements.lock();
+            placements.agents.insert(hex.to_string(), placed.clone());
+            if let Err(err) = self.write_placements(&placements) {
+                placements.agents.remove(hex);
+                return Err(err);
+            }
+        }
         self.place_in_directory(hex, placed, view);
         self.open_link(hex);
         Ok(())
