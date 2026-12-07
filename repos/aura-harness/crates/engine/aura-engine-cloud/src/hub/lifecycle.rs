@@ -190,6 +190,38 @@ impl CloudHub {
         tokio::spawn(async move { maintain(hub, stop).await });
     }
 
+    async fn restore_placement(
+        &self,
+        hex: &str,
+        agent: &PlacedAgent,
+        repos: &RepoSync,
+        identity: Option<&BotIdentity>,
+        boot: &BootReporter,
+    ) -> bool {
+        match self.adopt_placed(hex, agent, repos, identity, boot).await {
+            Ok(Some(_)) => {}
+            Ok(None) => {
+                boot.log(
+                    BootStage::Connect,
+                    true,
+                    format!("{} is gone; {} runs here again", agent.machine, agent.name),
+                );
+                self.placements.lock().agents.remove(hex);
+                self.forget_quiet(hex);
+            }
+            Err(err) => {
+                tracing::warn!(agent = %hex, machine = %agent.machine, error = %err, "could not reclaim machine; keeping placement");
+                boot.log(
+                    BootStage::Connect,
+                    true,
+                    format!("keeping {} for retry: {err}", agent.machine),
+                );
+                return false;
+            }
+        }
+        true
+    }
+
     async fn adopt_git_claim(
         &self,
         agent: &PlacedAgent,
@@ -234,7 +266,7 @@ impl CloudHub {
                 biased;
                 () = local.cancelled() => return true,
                 () = self.stop.cancelled() => return false,
-                resolved = self.adopt_placed(hex, agent, repos, identity, boot) => resolved,
+                resolved = self.restore_placement(hex, agent, repos, identity, boot) => resolved,
             };
             if resolved {
                 return true;
@@ -247,8 +279,8 @@ impl CloudHub {
         }
     }
 
-    /// Take back `hex`'s machine, or run it here again only when the
-    /// provider confirms it is gone. False means its placement must be retried.
+    /// Take back `hex`'s machine. Only a confirmed missing machine returns
+    /// `None`; lookup failures keep the placement available for retry.
     async fn adopt_placed(
         &self,
         hex: &str,
@@ -256,24 +288,18 @@ impl CloudHub {
         repos: &RepoSync,
         identity: Option<&BotIdentity>,
         boot: &BootReporter,
-    ) -> bool {
+    ) -> CloudResult<Option<crate::fleet::MachineView>> {
         let templates = self
             .plan_sync()
             .map(|plans| plans.templates(&agent.owner()))
             .unwrap_or_default();
-        let git = match self.adopt_git_claim(agent, repos, identity).await {
-            Ok(git) => git,
-            Err(error) => {
-                tracing::warn!(%hex, %error, "could not read repository identity; not reclaiming machine");
-                return false;
-            }
-        };
+        let git = self.adopt_git_claim(agent, repos, identity).await?;
         let adopted = boot
             .wait(
                 BootStage::Connect,
                 format!("boxd is looking up {} ({})", agent.machine, agent.name),
                 Some(boxd::CALL_TIMEOUT),
-                self.fleet.adopt(
+                self.fleet.adopt_if_present(
                     hex,
                     &agent.zns,
                     &agent.project,
@@ -282,51 +308,58 @@ impl CloudHub {
                     git,
                 ),
             )
-            .await;
-        self.adopted(hex, agent, adopted, boot)
-    }
-
-    fn adopted(
-        &self,
-        hex: &str,
-        agent: &PlacedAgent,
-        adopted: CloudResult<crate::fleet::MachineView>,
-        boot: &BootReporter,
-    ) -> bool {
+            .await?;
         if !self.placements.lock().agents.contains_key(hex) {
             self.fleet.detach(hex);
-            return true;
+            return Ok(None);
         }
-        match adopted {
-            Ok(view) => {
-                boot.log(
-                    BootStage::Connect,
-                    false,
-                    format!("{} is {}", agent.machine, view.state.label()),
-                );
-                self.place_in_directory(hex, agent, &view);
-            }
-            Err(err) if err.is_not_found() => {
-                tracing::warn!(agent = %hex, machine = %agent.machine, error = %err, "cloud machine is gone; the agent runs here again");
-                boot.log(
-                    BootStage::Connect,
-                    true,
-                    format!("{} is gone; {} runs here again", agent.machine, agent.name),
-                );
-                self.placements.lock().agents.remove(hex);
-                self.forget_quiet(hex);
-            }
-            Err(err) => {
-                tracing::warn!(agent = %hex, machine = %agent.machine, error = %err, "cloud machine could not be checked; keeping its placement and retrying");
-                boot.log(
-                    BootStage::Connect,
-                    true,
-                    format!("{} could not be checked; retrying: {err}", agent.machine),
-                );
-                return false;
-            }
+        if let Some(view) = &adopted {
+            boot.log(
+                BootStage::Connect,
+                false,
+                format!("{} is {}", agent.machine, view.state.label()),
+            );
+            self.place_in_directory(hex, agent, view);
         }
-        true
+        Ok(adopted)
+    }
+
+    /// A cold fleet entry need not mean a missing machine: boot's lookup
+    /// may have failed. Reuse the persisted claim rather than provisioning.
+    pub(super) async fn existing_machine(
+        &self,
+        hex: &str,
+        boot: &BootReporter,
+    ) -> CloudResult<Option<crate::fleet::MachineView>> {
+        if let Some(view) = self.fleet.view(hex) {
+            return Ok(Some(view));
+        }
+        let placed = self.placements.lock().agents.get(hex).cloned();
+        let Some(agent) = placed else { return Ok(None) };
+        let repos = self.repo_sync();
+        let identity = if agent.repo.is_some() {
+            repos.identity().await
+        } else {
+            None
+        };
+        self.adopt_placed(hex, &agent, &repos, identity.as_ref(), boot)
+            .await
+    }
+
+    /// The machine `hex` runs on, taken back from boxd first when this
+    /// hub has not yet: a wake, a turn reconnect or a repeated placement
+    /// needs it.
+    pub(super) async fn ensure_adopted(
+        &self,
+        hex: &str,
+        boot: &BootReporter,
+    ) -> CloudResult<crate::fleet::MachineView> {
+        self.existing_machine(hex, boot)
+            .await?
+            .ok_or_else(|| crate::CloudError::NotFound {
+                what: "machine",
+                name: hex.to_string(),
+            })
     }
 
     /// Destroy this install's machines that no agent in `owned` owns.

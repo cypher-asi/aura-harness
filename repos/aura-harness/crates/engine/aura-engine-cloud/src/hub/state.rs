@@ -313,6 +313,7 @@ impl CloudHub {
         agent: &str,
         boot: &BootReporter,
     ) -> CloudResult<NodeClient> {
+        self.ensure_adopted(agent, boot).await?;
         self.fleet.ensure_awake_reported(agent, boot).await?;
         self.node(agent)
     }

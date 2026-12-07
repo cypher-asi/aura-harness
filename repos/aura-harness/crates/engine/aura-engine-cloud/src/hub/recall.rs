@@ -36,7 +36,7 @@ impl CloudHub {
         };
         boot.fact("machine", placed.machine.clone());
         boot.fact("project folder", placed.project_dir.display().to_string());
-        if self.fleet.view(&hex).is_none() {
+        if self.existing_machine(&hex, boot).await?.is_none() {
             return Ok(self.recall_without_machine(&hex, &placed, boot).await);
         }
         boot.plan(&[

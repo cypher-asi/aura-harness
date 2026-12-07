@@ -1,4 +1,4 @@
-//! An unavailable sign-in service is not evidence that a machine is gone.
+//! An unavailable provider is not evidence that a machine is gone.
 
 use super::reconnects::{mark, place_on};
 use super::*;

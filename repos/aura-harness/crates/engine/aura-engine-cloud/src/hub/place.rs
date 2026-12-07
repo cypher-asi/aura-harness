@@ -32,10 +32,7 @@ impl CloudHub {
     ) -> CloudResult<MachineView> {
         let hex = request.agent.to_hex();
         if self.is_placed(request.agent) {
-            return self.fleet.view(&hex).ok_or_else(|| CloudError::NotFound {
-                what: "machine",
-                name: hex.clone(),
-            });
+            return self.ensure_adopted(&hex, boot).await;
         }
         self.check_new_placement(&request, &hex).await?;
         let owner_tag = names::owner_tag(&request.owner);
