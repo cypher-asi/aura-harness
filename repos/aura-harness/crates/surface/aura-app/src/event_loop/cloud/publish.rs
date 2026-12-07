@@ -174,6 +174,9 @@ impl Publisher {
             }
         }
         changed |= self.take_update_notices(cloud).await;
+        // Only a node's word that a spawn is done archives it, never its
+        // leaving the working set above.
+        spawns::take_done(&self.hub, cloud);
         if changed {
             self.hub.refresh_agent_list().await;
         }

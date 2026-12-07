@@ -104,9 +104,13 @@ impl HostInner {
         let (result, messages) = self.observed_execute(&hosted, input).await;
         drop(handles.claim);
         let replier = self.record_turn_end(agent_id, &result, messages);
-        match handles.waiter {
+        let received = replier.as_ref().map(|replier| replier.received);
+        let reached_parent = match handles.waiter {
             Some(waiter) => self.answer_waiter(agent_id, answer, waiter, result),
             None => self.route_answer(agent_id, answer, replier, &result),
+        };
+        if let Some(received) = received.filter(|_| reached_parent) {
+            self.mark_reported(agent_id, received);
         }
         if !self.retire_if_done(agent_id) {
             self.pump(agent_id);
@@ -154,19 +158,29 @@ impl HostInner {
             Replier {
                 parent: entry.parent(),
                 parent_thread: entry.parent_thread.clone(),
+                received: entry.received,
             }
         })
     }
 
+    /// Note that `agent_id`'s answer reached its parent when it had been
+    /// sent `received` messages: its final report, unless more come.
+    fn mark_reported(&self, agent_id: AgentId, received: u64) {
+        if let Some(entry) = self.agents.lock().get_mut(&agent_id) {
+            entry.reported_at = Some(received);
+        }
+    }
+
     /// Hand a waiting `task` its result. That result never goes through
     /// `enqueue`, so it is posted as mail here, before the parent hears it.
+    /// Returns whether the parent was still waiting for it.
     fn answer_waiter(
         &self,
         agent_id: AgentId,
         answer: TurnAnswer,
         waiter: oneshot::Sender<SubagentResult>,
         result: SubagentResult,
-    ) {
+    ) -> bool {
         if let Some(parent) = answer.from {
             let to_name = self
                 .agents
@@ -187,17 +201,18 @@ impl HostInner {
                 subject_from_text: false,
             });
         }
-        let _ = waiter.send(result);
+        waiter.send(result).is_ok()
     }
 
     /// Send the turn's answer as a reply to wherever [`reply_route`] says.
+    /// Returns whether it went to the agent's parent.
     fn route_answer(
         self: &Arc<Self>,
         agent_id: AgentId,
         answer: TurnAnswer,
         replier: Option<Replier>,
         result: &SubagentResult,
-    ) {
+    ) -> bool {
         let TurnAnswer {
             from,
             kind,
@@ -205,6 +220,7 @@ impl HostInner {
             subject,
             ..
         } = answer;
+        let parent = replier.as_ref().and_then(|replier| replier.parent);
         let route = replier.and_then(|replier| {
             reply_route(
                 kind,
@@ -215,30 +231,44 @@ impl HostInner {
                 subject,
             )
         });
-        if let Some((to, choice)) = route {
-            let text = reply_text(result);
-            let envelope = self.envelope(Some(agent_id), to, MessageKind::Reply, text, choice);
-            if let Err(err) = self.enqueue(to, envelope) {
+        let Some((to, choice)) = route else {
+            return false;
+        };
+        let text = reply_text(result);
+        let envelope = self.envelope(Some(agent_id), to, MessageKind::Reply, text, choice);
+        match self.enqueue(to, envelope) {
+            Ok(()) => parent == Some(to),
+            Err(err) => {
                 warn!(agent = %agent_id, %err, "could not deliver reply");
+                false
             }
         }
     }
 
     /// Remove a `task` child, and everything it started, once it has
     /// nothing left to do. Returns whether it was removed.
+    /// One whose final report reached its parent is kept among the
+    /// answered children ([`super::AgentHost::answered`]).
     pub(super) fn retire_if_done(&self, agent_id: AgentId) -> bool {
-        let dropped = {
+        let (dropped, answered) = {
             let mut agents = self.agents.lock();
-            let done = agents.get(&agent_id).is_some_and(|entry| {
+            let Some(entry) = agents.get(&agent_id).filter(|entry| {
                 entry.one_shot
                     && !entry.running
                     && matches!(&entry.body, Body::Hosted { queue, .. } if queue.is_empty())
-            });
-            if !done {
+            }) else {
                 return false;
-            }
-            self.remove_subtree(&mut agents, agent_id, true)
+            };
+            let answered = answered_child(agent_id, entry);
+            (self.remove_subtree(&mut agents, agent_id, true), answered)
         };
+        if let Some(answered) = answered {
+            let mut kept = self.answered.lock();
+            if kept.len() >= super::MAX_ANSWERED {
+                kept.pop_front();
+            }
+            kept.push_back(answered);
+        }
         self.notify_dropped(dropped);
         true
     }
@@ -315,6 +345,20 @@ struct TurnInput<'a> {
 struct Replier {
     parent: Option<AgentId>,
     parent_thread: Option<(ThreadId, String)>,
+    /// Messages it had been sent when its turn ended
+    received: u64,
+}
+
+/// `entry`, agent `agent_id` being let go, as an answered child: when its
+/// last answer reached its parent and nothing came for it since.
+fn answered_child(agent_id: AgentId, entry: &super::AgentEntry) -> Option<super::AnsweredChild> {
+    let root = entry.root(agent_id);
+    (entry.reported_at == Some(entry.received)).then(|| super::AnsweredChild {
+        agent_id,
+        parent: entry.parent().unwrap_or(root),
+        root,
+        answered_ms: now_ms(),
+    })
 }
 
 /// Where a turn's message came from, which decides where its answer goes.

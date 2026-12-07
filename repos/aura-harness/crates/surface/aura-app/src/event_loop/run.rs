@@ -225,6 +225,8 @@ async fn handle(
         Arrived::WaveDue => recover::wave_due(state).await,
         Arrived::SpawnFinished => {
             state.park_finished_spawns().await;
+            // A sub-agent whose report reached its parent goes now.
+            agents::retry_finished(state).await;
             agents::send_agent_list(state).await;
         }
         Arrived::Completion(tx) => handle_completion(state, tx).await,

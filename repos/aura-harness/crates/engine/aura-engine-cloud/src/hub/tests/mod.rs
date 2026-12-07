@@ -268,6 +268,7 @@ mod reopen;
 mod restart_adoption;
 mod seeding;
 mod spawns;
+mod spawns_done;
 mod startup_outage;
 mod task_branches;
 mod tools_note;

@@ -89,7 +89,7 @@ mod replace;
 mod replace_tests;
 #[cfg(test)]
 mod saved_tests;
-mod spawns;
+pub(in crate::event_loop) mod spawns;
 #[cfg(test)]
 mod spawns_tests;
 pub(in crate::event_loop) mod steer;
