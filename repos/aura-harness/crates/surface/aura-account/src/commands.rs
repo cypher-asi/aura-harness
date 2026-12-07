@@ -137,15 +137,6 @@ fn publish_command(svc: &Shared, cmd: &Command, journal: &Journal) {
 
 fn prepare(svc: &Shared, cmd: &Command, next: &mut Journal) -> Result<Option<UiEvent>, StatusCode> {
     let view = svc.state.borrow();
-    if let Action::OpenChannel { channel } = &cmd.action {
-        return view
-            .account
-            .channels
-            .iter()
-            .find(|c| &c.id == channel && c.coordinator_id == cmd.agent)
-            .map(|c| Some(UiEvent::OpenChannel(c.id.clone())))
-            .ok_or(StatusCode::NOT_FOUND);
-    }
     let conversation = view
         .account
         .agents
@@ -153,32 +144,7 @@ fn prepare(svc: &Shared, cmd: &Command, next: &mut Journal) -> Result<Option<UiE
         .ok_or(StatusCode::NOT_FOUND)?;
     Ok(match &cmd.action {
         Action::Queue { id, change } => {
-            use aura_client::QueueChange;
-            let entry = conversation
-                .queue
-                .iter()
-                .find(|q| q.id == *id)
-                .ok_or(StatusCode::CONFLICT)?;
-            let agent_id = cmd.agent.clone();
-            let id = *id;
-            Some(match change {
-                QueueChange::Send => UiEvent::SendQueuedItemNow { agent_id, id },
-                QueueChange::Remove => UiEvent::RemoveQueued { agent_id, id },
-                QueueChange::Move { index } => UiEvent::MoveQueued {
-                    agent_id,
-                    id,
-                    to: *index,
-                },
-                QueueChange::Edit { text } if entry.editable && !text.trim().is_empty() => {
-                    UiEvent::EditQueued {
-                        agent_id,
-                        id,
-                        text: text.clone(),
-                        attachments: vec![],
-                    }
-                }
-                QueueChange::Edit { .. } => return Err(StatusCode::BAD_REQUEST),
-            })
+            Some(queue_event(conversation, cmd.agent.clone(), *id, change)?)
         }
         Action::Place { target, proof } => {
             if !svc.host.owns(proof) {
@@ -204,18 +170,17 @@ fn prepare(svc: &Shared, cmd: &Command, next: &mut Journal) -> Result<Option<UiE
             draft_version,
             uploads,
         } => prepare_send(&view.account, cmd, next, text, *draft_version, uploads)?,
-        Action::Respond { request, allow } => {
-            if !conversation.approvals.contains_key(request) {
-                return Err(StatusCode::CONFLICT);
-            }
-            Some(if *allow {
-                UiEvent::Approve(request.clone())
-            } else {
-                UiEvent::Deny(request.clone())
-            })
-        }
+        Action::Respond { request, allow } => Some(approval_event(conversation, request, *allow)?),
         Action::Cancel => Some(UiEvent::Cancel(cmd.agent.clone())),
-        Action::OpenChannel { .. } => unreachable!(),
+        Action::OpenChannel { channel } => Some(UiEvent::OpenChannel(
+            view.account
+                .channels
+                .iter()
+                .find(|c| &c.id == channel && c.coordinator_id == cmd.agent)
+                .ok_or(StatusCode::NOT_FOUND)?
+                .id
+                .clone(),
+        )),
         Action::Open => Some(UiEvent::SelectAgent(cmd.agent.clone())),
     })
 }
@@ -271,4 +236,52 @@ fn update_draft(
     draft.text = text.to_owned();
     draft.uploads = uploads.to_vec();
     Ok(())
+}
+
+fn queue_event(
+    conversation: &aura_client::Conversation,
+    agent_id: String,
+    id: u64,
+    change: &aura_client::QueueChange,
+) -> Result<UiEvent, StatusCode> {
+    use aura_client::QueueChange;
+    let entry = conversation
+        .queue
+        .iter()
+        .find(|q| q.id == id)
+        .ok_or(StatusCode::CONFLICT)?;
+
+    Ok(match change {
+        QueueChange::Send => UiEvent::SendQueuedItemNow { agent_id, id },
+        QueueChange::Remove => UiEvent::RemoveQueued { agent_id, id },
+        QueueChange::Move { index } => UiEvent::MoveQueued {
+            agent_id,
+            id,
+            to: *index,
+        },
+        QueueChange::Edit { text } if entry.editable && !text.trim().is_empty() => {
+            UiEvent::EditQueued {
+                agent_id,
+                id,
+                text: text.clone(),
+                attachments: vec![],
+            }
+        }
+        QueueChange::Edit { .. } => return Err(StatusCode::BAD_REQUEST),
+    })
+}
+
+fn approval_event(
+    chat: &aura_client::Conversation,
+    request: &str,
+    allow: bool,
+) -> Result<UiEvent, StatusCode> {
+    if !chat.approvals.contains_key(request) {
+        return Err(StatusCode::CONFLICT);
+    }
+    Ok(if allow {
+        UiEvent::Approve(request.to_owned())
+    } else {
+        UiEvent::Deny(request.to_owned())
+    })
 }

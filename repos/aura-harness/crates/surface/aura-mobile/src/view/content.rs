@@ -55,50 +55,11 @@ impl View {
             .collect::<Vec<_>>();
         self.scene.quads.extend(clipped);
     }
+    #[allow(clippy::too_many_lines)] // The bubble, hit targets and clipping share one measured rectangle.
     pub(super) fn transcript(&mut self, app: &App, area: Rect) {
-        use aura_client::Message;
-        let Some(chat) = app.account.agents.get(&app.agent) else {
-            return;
-        };
-        let live = Message {
-            at_ms: None,
-            author: "AURA".into(),
-            text: chat.streaming.clone(),
-        };
         let mut bottom = area.y + area.h + app.scroll;
         let mut height = 0.;
-        let channel = app
-            .account
-            .channels
-            .iter()
-            .find(|c| c.id == app.channel && c.coordinator_id == app.agent);
-        let mut rows: Vec<_> = chat
-            .messages
-            .iter()
-            .map(|m| {
-                (
-                    m.at_ms.unwrap_or(u64::MAX),
-                    m.author.as_str(),
-                    m.text.as_str(),
-                )
-            })
-            .collect();
-        if let Some(posts) = channel.and_then(|c| app.account.posts.get(&c.id)) {
-            rows.extend(posts.iter().filter(|p| p.planner.is_none()).map(|p| {
-                (
-                    p.at_ms,
-                    match &p.author {
-                        aura_client::ChannelPostAuthor::User => "You",
-                        aura_client::ChannelPostAuthor::Agent { name, .. } => name.as_str(),
-                    },
-                    p.text.as_str(),
-                )
-            }));
-            rows.sort_by_key(|r| r.0);
-        }
-        if !live.text.is_empty() {
-            rows.push((u64::MAX, &live.author, &live.text));
-        }
+        let rows = timeline(app);
         for (_, author, text) in rows.into_iter().rev() {
             let w = (area.w * 0.87).max(1.);
             let x = if author == "You" {
@@ -137,24 +98,10 @@ impl View {
                 if let Some(url) = url {
                     let y = bottom - 68.;
                     if y >= area.y && y + 54. <= area.y + area.h {
-                        self.link_card(x + 10., y, w - 20., url);
+                        self.link_card(x + 10., y, w - 20., &url);
                     }
                 }
-                if top + 8. >= area.y && top + 44. <= area.y + area.h {
-                    let rect = Rect::new(x + w - 62., top + 4., 60., 40.);
-                    self.label(
-                        "Reply",
-                        Rect::new(rect.x + 6., rect.y + 6., 52., 24.),
-                        12.,
-                        false,
-                    );
-                    let reply = aura_client::composer::ReplyTo::new(author, None, text);
-                    self.controls.push(Control {
-                        rect,
-                        label: format!("Reply to {author}"),
-                        action: Tap::Insert(reply.wrap(app.value(Field::Composer))),
-                    });
-                }
+                self.reply_button(app, area, Rect::new(x, top, w, h), author, text);
                 self.clip_rows(start, area);
                 self.reading.push(ReaderItem {
                     rect: Rect::new(
@@ -171,4 +118,60 @@ impl View {
         self.scroll_limit = (height - area.h).max(0.);
         self.reading.reverse();
     }
+    fn reply_button(&mut self, app: &App, area: Rect, bubble: Rect, author: &str, text: &str) {
+        let (x, top, w) = (bubble.x, bubble.y, bubble.w);
+        if top + 8. >= area.y && top + 44. <= area.y + area.h {
+            let rect = Rect::new(x + w - 62., top + 4., 60., 40.);
+            self.label(
+                "Reply",
+                Rect::new(rect.x + 6., rect.y + 6., 52., 24.),
+                12.,
+                false,
+            );
+            let reply = aura_client::composer::ReplyTo::new(author, None, text);
+            self.controls.push(Control {
+                rect,
+                label: format!("Reply to {author}"),
+                action: Tap::Insert(reply.wrap(app.value(Field::Composer))),
+            });
+        }
+    }
+}
+fn timeline(app: &App) -> Vec<(u64, &str, &str)> {
+    let Some(chat) = app.account.agents.get(&app.agent) else {
+        return vec![];
+    };
+    let channel = app
+        .account
+        .channels
+        .iter()
+        .find(|c| c.id == app.channel && c.coordinator_id == app.agent);
+    let mut rows: Vec<_> = chat
+        .messages
+        .iter()
+        .map(|m| {
+            (
+                m.at_ms.unwrap_or(u64::MAX),
+                m.author.as_str(),
+                m.text.as_str(),
+            )
+        })
+        .collect();
+    if let Some(posts) = channel.and_then(|c| app.account.posts.get(&c.id)) {
+        rows.extend(posts.iter().filter(|p| p.planner.is_none()).map(|p| {
+            (
+                p.at_ms,
+                match &p.author {
+                    aura_client::ChannelPostAuthor::User => "You",
+                    aura_client::ChannelPostAuthor::Agent { name, .. } => name.as_str(),
+                },
+                p.text.as_str(),
+            )
+        }));
+        rows.sort_by_key(|r| r.0);
+    }
+    if !chat.streaming.is_empty() {
+        rows.push((u64::MAX, "AURA", &chat.streaming));
+    }
+    rows
 }

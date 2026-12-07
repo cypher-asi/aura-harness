@@ -175,3 +175,39 @@ async fn two_devices_share_state_retry_and_authorization() {
 }
 
 mod harness;
+
+#[tokio::test]
+async fn channel_opens_before_its_agent_transcript_and_preserves_member_drafts() {
+    use aura_ui::events::{AgentSummary, ChannelSummary, UiCommand};
+    let dir = tempfile::tempdir().unwrap();
+    let (endpoint, svc, mut events, server) = instance(&dir).await;
+    svc.state.send_modify(|s| {
+        let mut focus = String::new();
+        projection::apply(
+            &mut s.account,
+            &mut focus,
+            UiCommand::SetChannels(vec![ChannelSummary {
+                id: "eng".into(),
+                coordinator_id: "lead".into(),
+                members: vec![AgentSummary {
+                    id: "member".into(),
+                    name: "Reviewer".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }]),
+        );
+        projection::apply(&mut s.account, &mut focus, UiCommand::SetAgents(vec![]));
+    });
+    let command = Command {
+        id: Uuid::new_v4(),
+        agent: "lead".into(),
+        action: Action::OpenChannel {
+            channel: "eng".into(),
+        },
+    };
+    endpoint.command("phone", &command).await.unwrap();
+    assert!(matches!(events.recv().await,Some(UiEvent::OpenChannel(id)) if id=="eng"));
+    assert_eq!(svc.state.borrow().account.agents["member"].name, "Reviewer");
+    server.abort();
+}

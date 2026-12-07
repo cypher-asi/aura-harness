@@ -16,32 +16,7 @@ pub(super) fn account() -> Account {
     Account {
         coordinator: id.clone(),
         location: Some(Location::Cloud),
-        channels: vec![
-            (
-                "engineering",
-                "Engineering",
-                &id,
-                "Mobile builds and release work",
-            ),
-            (
-                "design",
-                "Design studio",
-                &"design-lead".to_string(),
-                "Interface studies and feedback",
-            ),
-        ]
-        .into_iter()
-        .map(
-            |(slug, title, agent, description)| aura_client::ChannelSummary {
-                id: slug.into(),
-                slug: slug.into(),
-                title: title.into(),
-                description: description.into(),
-                coordinator_id: agent.clone(),
-                ..Default::default()
-            },
-        )
-        .collect(),
+        channels: channels(&id),
         agents: BTreeMap::from([
             (id, chat),
             (
@@ -91,4 +66,33 @@ pub(super) fn apply(chat: &mut Conversation, action: Action) {
         Action::Queue { .. } | Action::OpenChannel { .. } | Action::Open | Action::Place { .. } => {
         }
     }
+}
+
+fn channels(id: &str) -> Vec<aura_client::ChannelSummary> {
+    vec![
+        (
+            "engineering",
+            "Engineering",
+            id,
+            "Mobile builds and release work",
+        ),
+        (
+            "design",
+            "Design studio",
+            "design-lead",
+            "Interface studies and feedback",
+        ),
+    ]
+    .into_iter()
+    .map(
+        |(slug, title, agent, description)| aura_client::ChannelSummary {
+            id: slug.into(),
+            slug: slug.into(),
+            title: title.into(),
+            description: description.into(),
+            coordinator_id: agent.into(),
+            ..Default::default()
+        },
+    )
+    .collect()
 }

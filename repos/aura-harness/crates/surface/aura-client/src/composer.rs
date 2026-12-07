@@ -22,20 +22,15 @@ pub fn submission(
     channel: bool,
 ) -> anyhow::Result<UiEvent> {
     let agent_id = agent.to_owned();
+    if !text.trim_start().starts_with('/') {
+        return Ok(message(agent_id, text, attachments));
+    }
     let (command, arg) = text
         .trim()
         .split_once(char::is_whitespace)
         .unwrap_or((text.trim(), ""));
     let arg = arg.trim();
     let argument = (!arg.is_empty()).then(|| arg.to_owned());
-    if !command.starts_with('/') {
-        return Ok(UiEvent::UserMessage {
-            agent_id,
-            text,
-            attachments,
-            shown: false,
-        });
-    }
     anyhow::ensure!(
         attachments.is_empty() || (command == "/plan" && channel),
         "This command does not accept attachments"
@@ -74,4 +69,13 @@ pub fn submission(
         },
         _ => anyhow::bail!("Unsupported command or arguments: {command}"),
     })
+}
+
+fn message(agent_id: String, text: String, attachments: Vec<Attachment>) -> UiEvent {
+    UiEvent::UserMessage {
+        agent_id,
+        text,
+        attachments,
+        shown: false,
+    }
 }

@@ -1465,6 +1465,7 @@ dependencies = [
  "image",
  "keyring",
  "reqwest",
+ "rfd",
  "serde",
  "serde_json",
  "tokio",

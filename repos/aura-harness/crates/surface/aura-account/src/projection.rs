@@ -34,8 +34,10 @@ fn message(row: MessageData) -> Option<Message> {
 }
 
 pub fn apply(state: &mut Account, focus: &mut String, command: UiCommand) -> bool {
-    use aura_ui::events::ChannelCommand;
     match command {
+        UiCommand::ForAgent { command, .. } if matches!(*command, UiCommand::Channel(_)) => {
+            apply(state, focus, *command)
+        }
         UiCommand::ForAgent { agent_id, command } => {
             chat(state.agents.entry(agent_id).or_default(), *command)
         }
@@ -47,41 +49,25 @@ pub fn apply(state: &mut Account, focus: &mut String, command: UiCommand) -> boo
             *focus = id;
             true
         }
-        UiCommand::Channel(ChannelCommand::SetPosts { channel_id, posts }) => {
-            state.posts.insert(channel_id, posts);
-            true
-        }
-        UiCommand::Channel(ChannelCommand::Post { channel_id, post }) => {
-            let posts = state.posts.entry(channel_id).or_default();
-            match posts.binary_search_by_key(&post.seq, |p| p.seq) {
-                Ok(i) => posts[i] = post,
-                Err(i) => posts.insert(i, post),
-            }
-            true
-        }
-        UiCommand::Channel(ChannelCommand::SetMergeQueue { channel_id, queue }) => {
-            state.queues.insert(
-                channel_id,
-                queue
-                    .entries
-                    .iter()
-                    .map(|e| format!("{} · {:?}", e.branch, e.state))
-                    .collect(),
-            );
-            true
-        }
+        UiCommand::Channel(update) => channel_update(state, update),
         UiCommand::SetProjects(projects) => {
             state.projects = projects;
             true
         }
         UiCommand::SetChannels(channels) => {
-            state.channels = channels;
+            set_channels(state, channels);
             true
         }
         UiCommand::SetAgents(agents) => {
             let listed: std::collections::BTreeSet<_> =
                 agents.iter().map(|a| a.id.as_str()).collect();
-            state.agents.retain(|id, _| listed.contains(id.as_str()));
+            state.agents.retain(|id, _| {
+                listed.contains(id.as_str())
+                    || state
+                        .channels
+                        .iter()
+                        .any(|c| &c.coordinator_id == id || c.members.iter().any(|m| &m.id == id))
+            });
             for agent in agents {
                 let conversation = state.agents.entry(agent.id).or_default();
                 conversation.name = agent.name;
@@ -184,4 +170,50 @@ fn activity(state: &mut Conversation, command: UiCommand) -> bool {
         _ => return false,
     }
     true
+}
+
+fn set_channels(state: &mut Account, channels: Vec<aura_client::ChannelSummary>) {
+    for c in &channels {
+        state.agents.entry(c.coordinator_id.clone()).or_default();
+        for m in &c.members {
+            let agent = state.agents.entry(m.id.clone()).or_default();
+            agent.name.clone_from(&m.name);
+        }
+    }
+    state
+        .posts
+        .retain(|id, _| channels.iter().any(|c| &c.id == id));
+    state
+        .queues
+        .retain(|id, _| channels.iter().any(|c| &c.id == id));
+    state.channels = channels;
+}
+fn channel_update(state: &mut Account, update: aura_ui::events::ChannelCommand) -> bool {
+    use aura_ui::events::ChannelCommand;
+    match update {
+        ChannelCommand::SetPosts { channel_id, posts } => {
+            state.posts.insert(channel_id, posts);
+            true
+        }
+        ChannelCommand::Post { channel_id, post } => {
+            let posts = state.posts.entry(channel_id).or_default();
+            match posts.binary_search_by_key(&post.seq, |p| p.seq) {
+                Ok(i) => posts[i] = post,
+                Err(i) => posts.insert(i, post),
+            }
+            true
+        }
+        ChannelCommand::SetMergeQueue { channel_id, queue } => {
+            state.queues.insert(
+                channel_id,
+                queue
+                    .entries
+                    .iter()
+                    .map(|e| format!("{} · {:?}", e.branch, e.state))
+                    .collect(),
+            );
+            true
+        }
+        _ => false,
+    }
 }

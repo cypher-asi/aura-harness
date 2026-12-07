@@ -151,21 +151,7 @@ impl App {
                     self.field = None;
                 }
                 Update::SignedOut => {
-                    self.signed_in = false;
-                    self.connected = true;
-                    self.agent.clear();
-                    self.channel.clear();
-                    self.search.clear();
-                    self.screen = Screen::Channels;
-                    self.account = Account::default();
-                    self.pending = None;
-                    self.edits.clear();
-                    self.conflicts.clear();
-                    self.send_after_save = None;
-                    self.save_at.clear();
-                    self.retry_at = None;
-                    self.field = Some(Field::Email);
-                    self.notice.clear();
+                    self.reset_session();
                 }
                 Update::State(s) => {
                     self.account = s.account;
@@ -194,6 +180,24 @@ impl App {
         changed
     }
 
+    fn reset_session(&mut self) {
+        self.signed_in = false;
+        self.connected = true;
+        self.agent.clear();
+        self.channel.clear();
+        self.search.clear();
+        self.screen = Screen::Channels;
+        self.account = Account::default();
+        self.pending = None;
+        self.edits.clear();
+        self.conflicts.clear();
+        self.send_after_save = None;
+        self.save_at.clear();
+        self.retry_at = None;
+        self.field = Some(Field::Email);
+        self.notice.clear();
+        self.queue_edit = Default::default();
+    }
     fn failed(&mut self, id: Uuid, retry: bool, why: String) {
         self.notice = why;
         if self.pending.as_ref().is_some_and(|(c, _)| c.id == id) {
@@ -248,6 +252,11 @@ impl App {
                 edit.version = version;
             }
         }
+        self.finish_deferred_send();
+        self.notice.clear();
+    }
+
+    fn finish_deferred_send(&mut self) {
         if let Some((agent, body, uploads)) = self.send_after_save.take() {
             if let Some(chat) = self.account.agents.get(&agent) {
                 let current = self.edits.get(&agent).unwrap_or(&chat.draft);
@@ -266,9 +275,7 @@ impl App {
                 }
             }
         }
-        self.notice.clear();
     }
-
     fn conflict(&mut self, cmd: &Command) {
         if self.pending.as_ref().is_some_and(|(c, _)| c.id == cmd.id) {
             self.pending = None;
@@ -349,14 +356,14 @@ impl App {
                         self.account
                             .agents
                             .get(&self.agent)
-                            .map(|c| c.draft.clone())
-                            .unwrap_or_default()
+                            .map_or_else(Draft::default, |c| c.draft.clone())
                     })
                     .text = text;
             }
         }
     }
 
+    #[allow(clippy::too_many_lines)] // One exhaustive dispatch table for user gestures.
     pub fn activate(&mut self, tap: Tap) {
         self.notice.clear();
         match tap {
@@ -392,39 +399,16 @@ impl App {
                 self.list = !self.list;
                 self.field = None;
             }
-            Tap::Screen(screen) => self.show(screen),
-            Tap::Tab(tab) => {
-                self.tab = tab;
-                self.scroll = 0.;
-            }
-            Tap::Channel(id) => self.open_channel(id),
-            Tap::EditQueued(id, text) => {
-                self.queue_edit = (id, text);
-                self.show(Screen::EditQueue);
-            }
-            Tap::Queue(id, change) => {
-                self.submit(Action::Queue { id, change });
-                self.show(Screen::Tools);
-            }
-            Tap::Link(url) => self.notice = url,
-            Tap::Insert(value) => {
-                self.show(Screen::Chat);
-                self.edit(Field::Composer, value);
-                self.field = Some(Field::Composer);
-            }
-            Tap::Attach => {
-                self.notice = "Choose a photo or file, or drop a file onto the preview.".into()
-            }
-            Tap::RemoveUpload(i) => {
-                self.remove_upload(i);
-            }
-            Tap::Select(id) => {
-                self.show(Screen::Chat);
-                self.agent = id;
-                self.list = false;
-                self.scroll = 0.;
-                self.submit(Action::Open);
-            }
+            nav @ (Tap::Screen(_)
+            | Tap::Tab(_)
+            | Tap::Channel(_)
+            | Tap::EditQueued(..)
+            | Tap::Queue(..)
+            | Tap::Link(_)
+            | Tap::Insert(_)
+            | Tap::Attach
+            | Tap::RemoveUpload(_)
+            | Tap::Select(_)) => self.phone_action(nav),
             Tap::Cancel => self.submit(Action::Cancel),
             Tap::Respond(request, allow) => self.submit(Action::Respond { request, allow }),
             Tap::UseShared => {

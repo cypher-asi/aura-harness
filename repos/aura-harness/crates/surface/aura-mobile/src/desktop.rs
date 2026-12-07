@@ -1,4 +1,5 @@
 //! Desktop host and live compact preview. The same App and View survive resize.
+mod picker;
 mod touch;
 use crate::{view::View, App, Field, Tap};
 use aura_ui_wgpu::gpu::Gpu;
@@ -58,6 +59,7 @@ pub fn run(
         gpu: None,
         cursor: PhysicalPosition::default(),
         failure: None,
+        picker: None,
         ime: false,
         touch: TouchInput::default(),
     };
@@ -75,6 +77,7 @@ struct Host {
     gpu: Option<Gpu>,
     cursor: PhysicalPosition<f64>,
     failure: Option<anyhow::Error>,
+    picker: Option<picker::Pending>,
     ime: bool,
     touch: TouchInput,
 }
@@ -107,7 +110,15 @@ impl Host {
             {
                 let _ = w.request_inner_size(LogicalSize::new(1060., 740.));
             }
-            self.app.activate(t);
+            match t {
+                Tap::Attach => self.pick_files(),
+                Tap::Link(url) => {
+                    if let Err(e) = picker::open_link(&url) {
+                        self.app.notice = e.to_string();
+                    }
+                }
+                _ => self.app.activate(t),
+            }
         }
     }
 
@@ -211,6 +222,7 @@ impl ApplicationHandler for Host {
             }
         }
     }
+    #[allow(clippy::too_many_lines)] // One winit callback dispatches input and redraw events.
     fn window_event(&mut self, el: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
         let Some(w) = self.window.clone() else {
             return;
@@ -245,27 +257,7 @@ impl ApplicationHandler for Host {
             WindowEvent::DroppedFile(path)
                 if self.app.signed_in && self.app.screen == crate::Screen::Chat =>
             {
-                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("File");
-                let mime = match path
-                    .extension()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("")
-                    .to_ascii_lowercase()
-                    .as_str()
-                {
-                    "png" => "image/png",
-                    "jpeg" | "jpg" => "image/jpeg",
-                    "gif" => "image/gif",
-                    "webp" => "image/webp",
-                    _ => "application/octet-stream",
-                };
-                match path.metadata() {
-                    Ok(m) if m.len() <= 10 * 1024 * 1024 => match std::fs::read(&path) {
-                        Ok(data) => self.app.attach(name, mime, &data),
-                        Err(e) => self.app.notice = e.to_string(),
-                    },
-                    _ => self.app.notice = "Could not attach this file (10 MiB maximum).".into(),
-                }
+                self.attach_path(&path);
             }
             WindowEvent::Touch(contact) => {
                 self.touch_event(&w, contact);
@@ -289,7 +281,8 @@ impl ApplicationHandler for Host {
         w.request_redraw();
     }
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
-        if self.app.poll() {
+        let picked = self.poll_picker();
+        if self.app.poll() || picked {
             if let Some(w) = &self.window {
                 w.request_redraw();
             }

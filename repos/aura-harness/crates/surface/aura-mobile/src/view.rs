@@ -2,8 +2,11 @@
 //! Coordinates exposed to either host are logical points.
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // Convert layout points to raster pixels.
 use crate::{App, Field, Tap};
+mod channel_picker;
 mod content;
+mod conversation;
 mod phone;
+mod settings;
 mod tools;
 use aura_ui_wgpu::{
     geom::{Color, Point},
