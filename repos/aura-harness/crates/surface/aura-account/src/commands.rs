@@ -137,12 +137,49 @@ fn publish_command(svc: &Shared, cmd: &Command, journal: &Journal) {
 
 fn prepare(svc: &Shared, cmd: &Command, next: &mut Journal) -> Result<Option<UiEvent>, StatusCode> {
     let view = svc.state.borrow();
+    if let Action::OpenChannel { channel } = &cmd.action {
+        return view
+            .account
+            .channels
+            .iter()
+            .find(|c| &c.id == channel && c.coordinator_id == cmd.agent)
+            .map(|c| Some(UiEvent::OpenChannel(c.id.clone())))
+            .ok_or(StatusCode::NOT_FOUND);
+    }
     let conversation = view
         .account
         .agents
         .get(&cmd.agent)
         .ok_or(StatusCode::NOT_FOUND)?;
     Ok(match &cmd.action {
+        Action::Queue { id, change } => {
+            use aura_client::QueueChange;
+            let entry = conversation
+                .queue
+                .iter()
+                .find(|q| q.id == *id)
+                .ok_or(StatusCode::CONFLICT)?;
+            let agent_id = cmd.agent.clone();
+            let id = *id;
+            Some(match change {
+                QueueChange::Send => UiEvent::SendQueuedItemNow { agent_id, id },
+                QueueChange::Remove => UiEvent::RemoveQueued { agent_id, id },
+                QueueChange::Move { index } => UiEvent::MoveQueued {
+                    agent_id,
+                    id,
+                    to: *index,
+                },
+                QueueChange::Edit { text } if entry.editable && !text.trim().is_empty() => {
+                    UiEvent::EditQueued {
+                        agent_id,
+                        id,
+                        text: text.clone(),
+                        attachments: vec![],
+                    }
+                }
+                QueueChange::Edit { .. } => return Err(StatusCode::BAD_REQUEST),
+            })
+        }
         Action::Place { target, proof } => {
             if !svc.host.owns(proof) {
                 return Err(StatusCode::FORBIDDEN);
@@ -153,14 +190,20 @@ fn prepare(svc: &Shared, cmd: &Command, next: &mut Journal) -> Result<Option<UiE
             next.desired = *target;
             Some(super::placement::event(&cmd.agent, *target))
         }
-        Action::SaveDraft { text, version } => {
-            update_draft(next, &cmd.agent, *version, text)?;
+        Action::SaveDraft {
+            text,
+            version,
+            uploads,
+        } => {
+            aura_client::attachments(uploads).map_err(|_| StatusCode::BAD_REQUEST)?;
+            update_draft(next, &cmd.agent, *version, text, uploads)?;
             None
         }
         Action::Send {
             text,
             draft_version,
-        } => prepare_send(&view.account, cmd, next, text, *draft_version)?,
+            uploads,
+        } => prepare_send(&view.account, cmd, next, text, *draft_version, uploads)?,
         Action::Respond { request, allow } => {
             if !conversation.approvals.contains_key(request) {
                 return Err(StatusCode::CONFLICT);
@@ -172,6 +215,7 @@ fn prepare(svc: &Shared, cmd: &Command, next: &mut Journal) -> Result<Option<UiE
             })
         }
         Action::Cancel => Some(UiEvent::Cancel(cmd.agent.clone())),
+        Action::OpenChannel { .. } => unreachable!(),
         Action::Open => Some(UiEvent::SelectAgent(cmd.agent.clone())),
     })
 }
@@ -182,26 +226,42 @@ fn prepare_send(
     next: &mut Journal,
     text: &str,
     draft_version: u64,
+    uploads: &[aura_client::Upload],
 ) -> Result<Option<UiEvent>, StatusCode> {
     if cmd.agent == account.coordinator && account.location != Some(next.desired) {
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     }
-    if text.trim().is_empty() {
+    let attachments = aura_client::attachments(uploads).map_err(|_| StatusCode::BAD_REQUEST)?;
+    if text.trim().is_empty() && attachments.is_empty() {
         return Err(StatusCode::BAD_REQUEST);
     }
-    update_draft(next, &cmd.agent, draft_version, "")?;
-    Ok(Some(UiEvent::UserMessage {
-        agent_id: cmd.agent.clone(),
-        text: text.to_owned(),
-        shown: false,
-        attachments: vec![],
-    }))
+    let chips = attachments
+        .iter()
+        .map(|a| a.chip())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let body = if chips.is_empty() {
+        text.to_owned()
+    } else if text.is_empty() {
+        chips
+    } else {
+        format!("{text} {chips}")
+    };
+    update_draft(next, &cmd.agent, draft_version, "", &[])?;
+    let channel = account
+        .channels
+        .iter()
+        .any(|c| c.coordinator_id == cmd.agent);
+    aura_client::composer::submission(&cmd.agent, body, attachments, channel)
+        .map(Some)
+        .map_err(|_| StatusCode::BAD_REQUEST)
 }
 fn update_draft(
     journal: &mut Journal,
     agent: &str,
     version: u64,
     text: &str,
+    uploads: &[aura_client::Upload],
 ) -> Result<(), StatusCode> {
     let draft = journal.drafts.entry(agent.to_owned()).or_default();
     if draft.version != version {
@@ -209,5 +269,6 @@ fn update_draft(
     }
     draft.version = version.checked_add(1).ok_or(StatusCode::CONFLICT)?;
     draft.text = text.to_owned();
+    draft.uploads = uploads.to_vec();
     Ok(())
 }

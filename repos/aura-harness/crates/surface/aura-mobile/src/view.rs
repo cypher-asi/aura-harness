@@ -3,6 +3,8 @@
 #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)] // Convert layout points to raster pixels.
 use crate::{App, Field, Tap};
 mod content;
+mod phone;
+mod tools;
 use aura_ui_wgpu::{
     geom::{Color, Point},
     gpu::Gpu,
@@ -29,6 +31,7 @@ pub struct View {
     pub controls: Vec<Control>,
     pub reading: Vec<ReaderItem>,
     pub scroll_limit: f32,
+    pub scroll_sign: f32,
 }
 
 impl Default for View {
@@ -42,6 +45,7 @@ impl Default for View {
             controls: vec![],
             reading: vec![],
             scroll_limit: 0.,
+            scroll_sign: 1.,
         }
     }
 }
@@ -77,13 +81,19 @@ impl View {
         let left = (width - pane) / 2.;
         let area = Rect::new(left, 0., pane, height);
         self.block(area, [19, 20, 22], 0);
-        self.header(app, left, pane, preview_control);
-        if app.work && app.signed_in {
-            self.work(app, area);
-        } else if !app.signed_in {
-            self.login(app, area);
+        self.scroll_limit = 0.;
+        self.scroll_sign = 1.;
+        if app.signed_in && (app.compact || !preview_control || width < 670.) {
+            self.phone(app, area, preview_control);
         } else {
-            self.account(app, area);
+            self.header(app, left, pane, preview_control);
+            if app.work && app.signed_in {
+                self.work(app, area);
+            } else if !app.signed_in {
+                self.login(app, area);
+            } else {
+                self.account(app, area);
+            }
         }
         if !app.notice.is_empty() {
             self.label(
@@ -350,7 +360,18 @@ impl View {
         )
     }
     fn label(&mut self, text: &str, r: Rect, size: f32, bold: bool) {
-        let layout = self.layout(text, r.w, size, bold);
+        self.paint_label(text, r, size, bold, false);
+    }
+    fn muted(&mut self, text: &str, r: Rect, size: f32, bold: bool) {
+        self.paint_label(text, r, size, bold, true);
+    }
+    fn paint_label(&mut self, text: &str, r: Rect, size: f32, bold: bool, muted: bool) {
+        let mut layout = self.layout(text, r.w, size, bold);
+        if muted {
+            for span in &mut layout.spans {
+                span.color = [166, 167, 176, 255];
+            }
+        }
         let start = self.scene.quads.len();
         self.text.write_rich(
             &mut self.scene.quads,
@@ -378,7 +399,7 @@ impl View {
         );
     }
     fn button(&mut self, r: Rect, title: &str, action: Tap) {
-        self.block(r, [45, 47, 51], 6);
+        self.block(r, [45, 47, 51], 18);
         self.label(
             title,
             Rect::new(r.x + 10., r.y + 11., r.w - 16., r.h - 13.),
@@ -433,47 +454,4 @@ impl View {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn preview_and_phone_use_identical_controls_and_hit_regions() {
-        let mut app = App::preview();
-        let mut view = View::default();
-        view.arrange(&app, 393, 852, 1., false);
-        let phone: Vec<_> = view
-            .controls
-            .iter()
-            .map(|c| (c.label.clone(), c.rect))
-            .collect();
-        view.arrange(&app, 393, 852, 1., true);
-        let desktop: Vec<_> = view
-            .controls
-            .iter()
-            .filter(|c| c.label != "Desktop view")
-            .map(|c| (c.label.clone(), c.rect))
-            .collect();
-        assert_eq!(phone, desktop);
-        assert!(phone
-            .iter()
-            .all(|(_, r)| r.x >= 0. && r.y >= 0. && r.x + r.w <= 393. && r.y + r.h <= 852.));
-        let (_, r) = phone.iter().find(|(label, _)| label == "Allow").unwrap();
-        app.activate(view.hit(r.x + r.w / 2., r.y + r.h / 2.).unwrap());
-        assert!(app.account.agents["coordinator"].approvals.is_empty());
-    }
-
-    /// Explicit GPU smoke test on a developer workstation or a graphics-enabled runner.
-    #[test]
-    #[ignore = "requires a graphics adapter"]
-    fn render_phone_frame() {
-        let app = App::preview();
-        let mut view = View::default();
-        view.arrange(&app, 393, 852, 1., false);
-        let mut gpu = aura_ui_wgpu::gpu::Offscreen::new().unwrap();
-        let pixels = gpu.read(&view.scene, view.text.atlas_mut());
-        assert_eq!(pixels.len(), 393 * 852 * 4);
-        assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] > 170));
-        if let Some(path) = std::env::var_os("AURA_PREVIEW_IMAGE") {
-            image::save_buffer(path, &pixels, 393, 852, image::ColorType::Rgba8).unwrap();
-        }
-    }
-}
+mod tests;

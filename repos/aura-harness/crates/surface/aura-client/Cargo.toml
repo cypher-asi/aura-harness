@@ -5,6 +5,8 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+base64.workspace = true
+aura-core-types = { path = "../../core/aura-core-types" }
 anyhow.workspace = true
 aura-ui = { path = "../../ui/aura-ui" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }

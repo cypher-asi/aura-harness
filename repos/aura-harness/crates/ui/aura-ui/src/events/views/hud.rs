@@ -125,7 +125,7 @@ pub struct JobView {
 }
 
 /// One message or command waiting in an agent's queue.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct QueuedItemView {
     /// Id of the entry, stable while it waits; events naming the entry
     /// use it

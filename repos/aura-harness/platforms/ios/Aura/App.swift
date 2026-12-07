@@ -1,5 +1,8 @@
 import UIKit
 import QuartzCore
+import PhotosUI
+import UniformTypeIdentifiers
+import LinkPresentation
 
 @main
 final class AppDelegate: UIResponder, UIApplicationDelegate {
@@ -23,12 +26,28 @@ private final class MetalView: UIView {
     override class var layerClass: AnyClass { CAMetalLayer.self }
 }
 
+private final class ComposerEditor: UITextView {
+    var pastePhoto: ((UIImage) -> Void)?
+    var pasteFile: ((URL) -> Void)?
+    override func paste(_ sender: Any?) {
+        if let image=UIPasteboard.general.image {pastePhoto?(image);return}
+        if let url=UIPasteboard.general.url, url.isFileURL {pasteFile?(url);return}
+        super.paste(sender)
+    }
+    override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(paste(_:)), UIPasteboard.general.hasImages {return true}
+        return super.canPerformAction(action,withSender:sender)
+    }
+}
+
 private struct Control: Decodable {
     let i: Int?
     let label: String
     let frame: [CGFloat]
     let field: String?
     let value: String?
+    let picker: Bool?
+    let url: URL?
     var bounds: CGRect { CGRect(x:frame[0],y:frame[1],width:frame[2],height:frame[3]) }
 }
 
@@ -40,6 +59,8 @@ final class AuraController: UIViewController, UITextFieldDelegate, UITextViewDel
     private var active = false
     private var controls: [Control] = []
     private var editors: [String:UIView] = [:]
+    private var links: [URL:LPLinkView] = [:]
+    private var providers: [URL:LPMetadataProvider] = [:]
     private var buttons: [Int:UIButton] = [:]
 
     override func viewDidLoad() {
@@ -94,8 +115,13 @@ final class AuraController: UIViewController, UITextFieldDelegate, UITextViewDel
     private func reconcile() {
         let fields = Set(controls.compactMap(\.field))
         for key in Array(editors.keys) where !fields.contains(key) { editors.removeValue(forKey:key)?.removeFromSuperview() }
-        let ids = Set(controls.filter { $0.field == nil }.compactMap(\.i))
+        let ids = Set(controls.filter { $0.field == nil && $0.url == nil }.compactMap(\.i))
         for id in Array(buttons.keys) where !ids.contains(id) { buttons.removeValue(forKey:id)?.removeFromSuperview() }
+        let urls = Set(controls.compactMap(\.url))
+        for key in Array(links.keys) where !urls.contains(key) {
+            links.removeValue(forKey:key)?.removeFromSuperview()
+            providers.removeValue(forKey:key)?.cancel()
+        }
         var accessible: [Any] = []
         for c in controls {
             if let key=c.field,let index=c.i {
@@ -104,6 +130,24 @@ final class AuraController: UIViewController, UITextFieldDelegate, UITextViewDel
                 if let text=editor as? UITextField, !text.isFirstResponder, let value=c.value {text.text=value}
                 if let text=editor as? UITextView, !text.isFirstResponder {text.text=c.value ?? ""}
                 accessible.append(editor)
+            } else if let url=c.url {
+                let card=links[url] ?? LPLinkView(url:url)
+                if links[url] == nil {
+                    links[url]=card
+                    canvas.addSubview(card)
+                    let provider=LPMetadataProvider()
+                    provider.timeout=6
+                    providers[url]=provider
+                    provider.startFetchingMetadata(for:url) { [weak self, weak card] metadata,_ in
+                        DispatchQueue.main.async {
+                            guard let self, let card, self.links[url] === card else { return }
+                            if let metadata { card.metadata=metadata }
+                            self.providers[url]=nil
+                        }
+                    }
+                }
+                card.frame=c.bounds
+                accessible.append(card)
             } else if let i=c.i {
                 let button=buttons[i] ?? UIButton(type:.custom)
                 if buttons[i] == nil {button.tag=i; button.addTarget(self,action:#selector(tap(_:)),for:.touchUpInside);canvas.addSubview(button);buttons[i]=button}
@@ -118,14 +162,22 @@ final class AuraController: UIViewController, UITextFieldDelegate, UITextViewDel
     }
     private func makeEditor(_ key:String) -> UIView {
         let editor:UIView
-        if key=="composer" {
-            let text=UITextView();text.delegate=self;text.textColor = .white
+        if key=="composer" || key=="queueEdit" {
+            let text=ComposerEditor()
+            text.pastePhoto={ [weak self] image in
+                guard let self, let data=image.jpegData(compressionQuality:0.8) else {return}
+                self.attachPhoto(data)
+            }
+            text.pasteFile={ [weak self] url in
+                do {try self?.addFile(url)} catch {self?.report(error.localizedDescription)}
+            }
+            text.delegate=self;text.textColor = .white
             text.font = .preferredFont(forTextStyle:.body);text.adjustsFontForContentSizeCategory=true
             text.textContainerInset=UIEdgeInsets(top:10,left:6,bottom:8,right:6);editor=text
         } else {
             let text=UITextField();text.delegate=self;text.textColor = .white;text.borderStyle = .roundedRect
             text.autocapitalizationType = .none;text.autocorrectionType = .no;text.isSecureTextEntry=key=="password"
-            text.placeholder=["password":"ZOS password","email":"ZOS email","origin":"Account service URL"][key]
+            text.placeholder=["password":"ZOS password","email":"ZOS email","origin":"Account service URL","search":"Search channels"][key]
             if key=="email" {text.keyboardType = .emailAddress;text.textContentType = .username}
             if key=="origin" {text.keyboardType = .URL}
             if key=="password" {text.textContentType = .password}
@@ -133,11 +185,12 @@ final class AuraController: UIViewController, UITextFieldDelegate, UITextViewDel
         }
         editor.overrideUserInterfaceStyle = .dark
         editor.backgroundColor=UIColor(white:0.15,alpha:1)
-        editor.layer.cornerRadius=5
+        editor.layer.cornerRadius=(key=="search" || key=="composer") ? 20 : 5
         canvas.addSubview(editor);return editor
     }
     @objc private func tap(_ sender:UIButton) {
         if controls.indices.contains(sender.tag) {
+            if controls[sender.tag].picker == true { chooseAttachment(sender); return }
             switch controls[sender.tag].label {
             case "Connect":
                 if let origin=(editors["origin"] as? UITextField)?.text { UserDefaults.standard.set(origin,forKey:"AuraAccountOrigin") }
@@ -148,10 +201,77 @@ final class AuraController: UIViewController, UITextFieldDelegate, UITextViewDel
         }
         view.endEditing(true);aura_activate(handle,sender.tag)
     }
+    override var keyCommands:[UIKeyCommand]? {
+        guard editors["composer"]?.isFirstResponder == true else {return super.keyCommands}
+        return [UIKeyCommand(input:"\r",modifierFlags:.command,action:#selector(sendFromKeyboard))]
+    }
+    @objc private func sendFromKeyboard(){
+        guard let id=controls.first(where:{$0.label=="Send"})?.i else {return}
+        view.endEditing(true);aura_activate(handle,id)
+    }
     @objc private func edit(_ sender:UITextField) { aura_edit(handle,sender.tag,sender.text ?? "") }
     func textViewDidChange(_ textView:UITextView) { aura_edit(handle,textView.tag,textView.text) }
     func textFieldShouldReturn(_ textField:UITextField)->Bool {textField.resignFirstResponder();return true}
     @objc private func pan(_ g:UIPanGestureRecognizer) {
         let delta=g.translation(in:canvas);aura_scroll(handle,Float(delta.y));g.setTranslation(.zero,in:canvas)
+    }
+}
+
+extension AuraController: UIDocumentPickerDelegate, PHPickerViewControllerDelegate {
+    private func chooseAttachment(_ sender:UIView) {
+        let menu=UIAlertController(title:nil,message:nil,preferredStyle:.actionSheet)
+        menu.addAction(UIAlertAction(title:"Photo library",style:.default){ _ in
+            var configuration=PHPickerConfiguration()
+            configuration.filter = .images
+            configuration.selectionLimit=1
+            let picker=PHPickerViewController(configuration:configuration)
+            picker.delegate=self
+            self.present(picker,animated:true)
+        })
+        menu.addAction(UIAlertAction(title:"Browse files",style:.default){ _ in
+            let picker=UIDocumentPickerViewController(forOpeningContentTypes:[.data],asCopy:true)
+            picker.allowsMultipleSelection=true
+            picker.delegate=self
+            self.present(picker,animated:true)
+        })
+        menu.addAction(UIAlertAction(title:"Cancel",style:.cancel))
+        menu.popoverPresentationController?.sourceView=sender
+        menu.popoverPresentationController?.sourceRect=sender.bounds
+        present(menu,animated:true)
+    }
+    private func attachPhoto(_ data:Data) {
+        data.withUnsafeBytes { buffer in
+            aura_attach(handle,"Photo.jpg","image/jpeg",buffer.bindMemory(to:UInt8.self).baseAddress,data.count)
+        }
+    }
+    private func addFile(_ url:URL) throws {
+        let values=try url.resourceValues(forKeys:[.fileSizeKey,.contentTypeKey])
+        guard (values.fileSize ?? 0)<=10*1024*1024 else {throw CocoaError(.fileReadTooLarge)}
+        let data=try Data(contentsOf:url,options:.mappedIfSafe)
+        data.withUnsafeBytes { buffer in
+            aura_attach(handle,url.lastPathComponent,values.contentType?.preferredMIMEType ?? "application/octet-stream",buffer.bindMemory(to:UInt8.self).baseAddress,data.count)
+        }
+    }
+    private func report(_ message:String) {
+        let alert=UIAlertController(title:"Attachment",message:message,preferredStyle:.alert)
+        alert.addAction(UIAlertAction(title:"OK",style:.default))
+        present(alert,animated:true)
+    }
+    func documentPicker(_ controller:UIDocumentPickerViewController,didPickDocumentsAt urls:[URL]){
+        for url in urls { do {try addFile(url)} catch {report(error.localizedDescription);break} }
+    }
+    func picker(_ picker:PHPickerViewController,didFinishPicking results:[PHPickerResult]){
+        guard let provider=results.first?.itemProvider else {picker.dismiss(animated:true);return}
+        // Keep the conversation covered until the asynchronous photo conversion completes.
+        picker.view.isUserInteractionEnabled=false
+        provider.loadObject(ofClass:UIImage.self){ object,error in
+            let data=(object as? UIImage)?.jpegData(compressionQuality:0.80)
+            DispatchQueue.main.async {
+                picker.dismiss(animated:true){
+                    guard let data else {self.report(error?.localizedDescription ?? "Could not read photo.");return}
+                    self.attachPhoto(data)
+                }
+            }
+        }
     }
 }

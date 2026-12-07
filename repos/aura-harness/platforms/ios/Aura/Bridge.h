@@ -11,3 +11,5 @@ void aura_edit(void *,size_t,const char *);
 void aura_scroll(void *,float);
 char *aura_controls(void *);
 void aura_free_string(char *);
+
+void aura_attach(void *,const char *,const char *,const uint8_t *,size_t);

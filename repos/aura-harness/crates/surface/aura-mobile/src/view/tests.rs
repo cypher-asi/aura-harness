@@ -1,0 +1,72 @@
+use super::*;
+#[test]
+fn preview_and_phone_use_identical_controls_and_hit_regions() {
+    let mut app = App::preview();
+    let mut view = View::default();
+    view.arrange(&app, 393, 852, 1., false);
+    let phone: Vec<_> = view
+        .controls
+        .iter()
+        .map(|c| (c.label.clone(), c.rect))
+        .collect();
+    view.arrange(&app, 393, 852, 1., true);
+    let desktop: Vec<_> = view
+        .controls
+        .iter()
+        .filter(|c| c.label != "Desktop view")
+        .map(|c| (c.label.clone(), c.rect))
+        .collect();
+    assert_eq!(phone, desktop);
+    assert!(phone
+        .iter()
+        .all(|(_, r)| r.x >= 0. && r.y >= 0. && r.x + r.w <= 393. && r.y + r.h <= 852.));
+    assert!(phone.iter().any(|(label, _)| label == "Design studio"));
+    for label in [
+        "Engineering",
+        "Chats",
+        "Engineering",
+        "Settings",
+        "History",
+        "Back",
+    ] {
+        let action = view
+            .controls
+            .iter()
+            .find(|c| c.label == label)
+            .unwrap()
+            .action
+            .clone();
+        app.activate(action);
+        view.arrange(&app, 393, 852, 1., false);
+    }
+    let r = view
+        .controls
+        .iter()
+        .find(|c| c.label == "Allow")
+        .unwrap()
+        .rect;
+    app.activate(view.hit(r.x + r.w / 2., r.y + r.h / 2.).unwrap());
+    assert!(app.account.agents["coordinator"].approvals.is_empty());
+}
+
+/// Explicit GPU smoke test on a developer workstation or a graphics-enabled runner.
+#[test]
+#[ignore = "requires a graphics adapter"]
+fn render_phone_frame() {
+    let mut app = App::preview();
+    let mut view = View::default();
+    if let Ok(screen) = std::env::var("AURA_PREVIEW_SCREEN") {
+        app.activate(Tap::Channel("engineering".into()));
+        if screen == "settings" {
+            app.activate(Tap::Screen(crate::Screen::Settings));
+        }
+    }
+    view.arrange(&app, 393, 852, 1., false);
+    let mut gpu = aura_ui_wgpu::gpu::Offscreen::new().unwrap();
+    let pixels = gpu.read(&view.scene, view.text.atlas_mut());
+    assert_eq!(pixels.len(), 393 * 852 * 4);
+    assert!(pixels.as_chunks::<4>().0.iter().any(|p| p[0] > 170));
+    if let Some(path) = std::env::var_os("AURA_PREVIEW_IMAGE") {
+        image::save_buffer(path, &pixels, 393, 852, image::ColorType::Rgba8).unwrap();
+    }
+}

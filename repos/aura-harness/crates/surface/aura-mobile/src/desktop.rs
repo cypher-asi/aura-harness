@@ -125,7 +125,8 @@ impl Host {
     }
 
     fn scroll(&mut self, dy: f32) {
-        self.app.scroll = (self.app.scroll + dy).clamp(0., self.view.scroll_limit);
+        self.app.scroll =
+            (self.app.scroll + dy * self.view.scroll_sign).clamp(0., self.view.scroll_limit);
     }
     fn commit_text(&mut self, s: &str) {
         self.ime = false;
@@ -157,6 +158,7 @@ impl Host {
                     Field::Email => Tap::Field(Field::Password),
                     Field::Password => Tap::Login,
                     Field::Composer => Tap::Send,
+                    Field::QueueEdit | Field::Search => return,
                 });
                 return;
             }
@@ -238,6 +240,31 @@ impl ApplicationHandler for Host {
                     .synthetic_mouse(self.cursor.to_logical::<f32>(scale))
                 {
                     self.click(&w);
+                }
+            }
+            WindowEvent::DroppedFile(path)
+                if self.app.signed_in && self.app.screen == crate::Screen::Chat =>
+            {
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("File");
+                let mime = match path
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or("")
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "png" => "image/png",
+                    "jpeg" | "jpg" => "image/jpeg",
+                    "gif" => "image/gif",
+                    "webp" => "image/webp",
+                    _ => "application/octet-stream",
+                };
+                match path.metadata() {
+                    Ok(m) if m.len() <= 10 * 1024 * 1024 => match std::fs::read(&path) {
+                        Ok(data) => self.app.attach(name, mime, &data),
+                        Err(e) => self.app.notice = e.to_string(),
+                    },
+                    _ => self.app.notice = "Could not attach this file (10 MiB maximum).".into(),
                 }
             }
             WindowEvent::Touch(contact) => {

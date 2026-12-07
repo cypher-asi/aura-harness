@@ -83,7 +83,9 @@ async fn two_devices_share_state_retry_and_authorization() {
             status
         );
     }
+    let file = aura_client::Upload::new("change.txt", "text/plain", b"hello from desktop");
     let saved = cmd(Action::SaveDraft {
+        uploads: vec![file.clone()],
         text: "Review the change".into(),
         version: 0,
     });
@@ -97,20 +99,23 @@ async fn two_devices_share_state_retry_and_authorization() {
         .command(
             "phone",
             &cmd(Action::SaveDraft {
+                uploads: vec![],
                 text: "Stale".into(),
                 version: 0
             })
         )
         .await
         .is_err());
+    assert_eq!(state.account.agents["alpha"].draft.uploads, vec![file]);
     let send = cmd(Action::Send {
+        uploads: state.account.agents["alpha"].draft.uploads.clone(),
         text: "Review the change".into(),
         draft_version: 1,
     });
     phone.command("phone", &send).await.unwrap();
     desktop.command("desktop", &send).await.unwrap();
     assert!(
-        matches!(events.recv().await,Some(UiEvent::UserMessage {text,..}) if text=="Review the change")
+        matches!(events.recv().await,Some(UiEvent::UserMessage {text,attachments,..}) if text=="Review the change [file 1]" && attachments[0].data.as_ref()==b"hello from desktop")
     );
     assert!(events.try_recv().is_err());
     let mut focus = "alpha".into();

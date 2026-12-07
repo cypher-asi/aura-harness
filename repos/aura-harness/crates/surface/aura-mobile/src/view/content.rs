@@ -41,7 +41,7 @@ impl View {
             }
         }
     }
-    fn clip_rows(&mut self, start: usize, area: Rect) {
+    pub(super) fn clip_rows(&mut self, start: usize, area: Rect) {
         let clipped = self
             .scene
             .quads
@@ -61,29 +61,100 @@ impl View {
             return;
         };
         let live = Message {
+            at_ms: None,
             author: "AURA".into(),
             text: chat.streaming.clone(),
         };
         let mut bottom = area.y + area.h + app.scroll;
         let mut height = 0.;
-        for row in chat
+        let channel = app
+            .account
+            .channels
+            .iter()
+            .find(|c| c.id == app.channel && c.coordinator_id == app.agent);
+        let mut rows: Vec<_> = chat
             .messages
             .iter()
-            .chain((!live.text.is_empty()).then_some(&live))
-            .rev()
-        {
-            let body = self.layout(&row.text, area.w, 16., false);
-            let h = body.height / self.scale + 38.;
+            .map(|m| {
+                (
+                    m.at_ms.unwrap_or(u64::MAX),
+                    m.author.as_str(),
+                    m.text.as_str(),
+                )
+            })
+            .collect();
+        if let Some(posts) = channel.and_then(|c| app.account.posts.get(&c.id)) {
+            rows.extend(posts.iter().filter(|p| p.planner.is_none()).map(|p| {
+                (
+                    p.at_ms,
+                    match &p.author {
+                        aura_client::ChannelPostAuthor::User => "You",
+                        aura_client::ChannelPostAuthor::Agent { name, .. } => name.as_str(),
+                    },
+                    p.text.as_str(),
+                )
+            }));
+            rows.sort_by_key(|r| r.0);
+        }
+        if !live.text.is_empty() {
+            rows.push((u64::MAX, &live.author, &live.text));
+        }
+        for (_, author, text) in rows.into_iter().rev() {
+            let w = (area.w * 0.87).max(1.);
+            let x = if author == "You" {
+                area.x + area.w - w
+            } else {
+                area.x
+            };
+            let body = self.layout(text, (w - 24.).max(1.), 16., false);
+            let url = text.split_whitespace().find_map(super::phone::web_url);
+            let extra = if url.is_some() { 60. } else { 0. };
+            let h = body.height / self.scale + 50. + extra;
             height += h;
             let top = bottom - h;
             if bottom > area.y && top < area.y + area.h {
                 let start = self.scene.quads.len();
-                self.label(&row.author, Rect::new(area.x, top, area.w, 20.), 13., true);
+                self.block(
+                    Rect::new(x, top + 3., w, h - 10.),
+                    if author == "You" {
+                        [56, 51, 71]
+                    } else {
+                        [35, 36, 40]
+                    },
+                    14,
+                );
+                self.label(
+                    author,
+                    Rect::new(x + 12., top + 9., w - 24., 20.),
+                    13.,
+                    true,
+                );
                 self.text.write_rich(
                     &mut self.scene.quads,
                     &body,
-                    Point::new(area.x * self.scale, (top + 21.) * self.scale),
+                    Point::new((x + 12.) * self.scale, (top + 30.) * self.scale),
                 );
+                if let Some(url) = url {
+                    let y = bottom - 68.;
+                    if y >= area.y && y + 54. <= area.y + area.h {
+                        self.link_card(x + 10., y, w - 20., url);
+                    }
+                }
+                if top + 8. >= area.y && top + 44. <= area.y + area.h {
+                    let rect = Rect::new(x + w - 62., top + 4., 60., 40.);
+                    self.label(
+                        "Reply",
+                        Rect::new(rect.x + 6., rect.y + 6., 52., 24.),
+                        12.,
+                        false,
+                    );
+                    let reply = aura_client::composer::ReplyTo::new(author, None, text);
+                    self.controls.push(Control {
+                        rect,
+                        label: format!("Reply to {author}"),
+                        action: Tap::Insert(reply.wrap(app.value(Field::Composer))),
+                    });
+                }
                 self.clip_rows(start, area);
                 self.reading.push(ReaderItem {
                     rect: Rect::new(
@@ -92,7 +163,7 @@ impl View {
                         area.w,
                         (bottom.min(area.y + area.h) - top.max(area.y)).max(0.),
                     ),
-                    text: format!("{}: {}", row.author, row.text),
+                    text: format!("{author}: {text}"),
                 });
             }
             bottom = top;

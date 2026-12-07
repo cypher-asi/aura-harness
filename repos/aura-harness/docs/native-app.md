@@ -36,7 +36,11 @@ cargo run --locked -- desktop --mobile-preview
 cargo run --locked -p aura-mobile --bin aura-mobile-preview -- --demo
 ```
 
-Choose **Phone view** in the running desktop app to constrain the same screen to phone width. **Desktop view** expands it again. The live preview shares the connected session. Demo starts with an in-memory conversation and an approval. [View the 393 × 852 wgpu frame from the preview test.](native-app-preview.png)
+Choose **Phone view** in the running desktop app to constrain the same screen to phone width. **Desktop view** expands it again. The live preview shares the connected session. Demo opens a searchable, full-screen channel list with two example channels. Open Engineering, then use the upper-left Chats button to switch between channel and member conversations. Settings opens Members, Queue, Tasks, Info and History in a right-hand tab rail. The preview and iOS use the same Rust layout.
+
+[Channel picker](native-app-preview.png) · [Conversation](native-app-chat.png) · [Channel settings](native-app-settings.png)
+
+The **+** beside the composer opens message tools. On iOS, choose **Add photo or file** to open Photos or Files. You can also paste a photo, write a multiline message, or send with Command-Return on a hardware keyboard. The desktop phone preview accepts file drops in a conversation. Text and attachments autosave together, so another signed-in client can resume a draft or send it. Message tools also list attached files, previous prompts, agent commands and queued messages. HTTP and HTTPS links have preview cards in drafts and conversations. iOS uses Link Presentation for rich previews when the destination supplies metadata.
 
 The account publishes the agent roster, transcripts, streaming replies, approvals, draft revisions and work summaries. Drafts autosave after typing pauses. A concurrent edit presents **Use shared** and **Keep mine**. Navigation, keyboard focus and scroll position belong to each window. The original workstation panels and terminal interface are available with `aura desktop --standalone` and `aura --terminal`. Those standalone sessions use the workstation store.
 

@@ -117,7 +117,7 @@ pub unsafe extern "C" fn aura_edit(p: *mut c_void, index: usize, text: *const c_
 #[no_mangle]
 pub unsafe extern "C" fn aura_scroll(p: *mut c_void, dy: f32) {
     if let Some(h) = unsafe { host(p) } {
-        h.app.scroll = (h.app.scroll + dy).clamp(0., h.view.scroll_limit);
+        h.app.scroll = (h.app.scroll + dy * h.view.scroll_sign).clamp(0., h.view.scroll_limit);
         h.dirty = true;
     }
 }
@@ -134,12 +134,20 @@ pub unsafe extern "C" fn aura_controls(p: *mut c_void) -> *mut c_char {
         .map(|(i, c)| {
             let r = c.rect;
             let mut row = json!({"i":i,"label":c.label,"frame":[r.x,r.y,r.w,r.h]});
+            if matches!(c.action, Tap::Attach) {
+                row["picker"] = json!(true);
+            }
+            if let Tap::Link(ref url) = c.action {
+                row["url"] = json!(url);
+            }
             if let Tap::Field(f) = c.action {
                 row["field"] = json!(match f {
                     Field::Origin => "origin",
                     Field::Email => "email",
                     Field::Password => "password",
                     Field::Composer => "composer",
+                    Field::Search => "search",
+                    Field::QueueEdit => "queueEdit",
                 });
                 // The password stays in the secure native field until login.
                 if f != Field::Password {
@@ -161,5 +169,29 @@ pub unsafe extern "C" fn aura_controls(p: *mut c_void) -> *mut c_char {
 pub unsafe extern "C" fn aura_free_string(p: *mut c_char) {
     if !p.is_null() {
         drop(unsafe { CString::from_raw(p) });
+    }
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn aura_attach(
+    p: *mut c_void,
+    name: *const c_char,
+    mime: *const c_char,
+    data: *const u8,
+    len: usize,
+) {
+    if let Some(h) = unsafe { host(p) } {
+        if len > 10 * 1024 * 1024 {
+            h.app.notice = "File exceeds the 10 MiB message limit.".into();
+        } else if !data.is_null() || len == 0 {
+            let bytes = if len == 0 {
+                &[]
+            } else {
+                unsafe { std::slice::from_raw_parts(data, len) }
+            };
+            h.app
+                .attach(&unsafe { string(name) }, &unsafe { string(mime) }, bytes);
+        }
+        h.dirty = true;
     }
 }

@@ -11,20 +11,30 @@ fn message(row: MessageData) -> Option<Message> {
     };
     if let Some(ActivityData::Tool { name, result, .. }) = row.activity {
         return Some(Message {
+            at_ms: row.timestamp_ms,
             author: name,
             text: result.unwrap_or_default(),
         });
     }
-    if row.content.is_empty() {
+    let mut body = row.content;
+    for file in row.attachments {
+        if !body.is_empty() {
+            body.push('\n');
+        }
+        body.push_str(&file.name);
+    }
+    if body.is_empty() {
         return None;
     }
     Some(Message {
+        at_ms: row.timestamp_ms,
         author: author.into(),
-        text: row.content,
+        text: body,
     })
 }
 
 pub fn apply(state: &mut Account, focus: &mut String, command: UiCommand) -> bool {
+    use aura_ui::events::ChannelCommand;
     match command {
         UiCommand::ForAgent { agent_id, command } => {
             chat(state.agents.entry(agent_id).or_default(), *command)
@@ -35,6 +45,29 @@ pub fn apply(state: &mut Account, focus: &mut String, command: UiCommand) -> boo
             }
             state.agents.entry(id.clone()).or_default();
             *focus = id;
+            true
+        }
+        UiCommand::Channel(ChannelCommand::SetPosts { channel_id, posts }) => {
+            state.posts.insert(channel_id, posts);
+            true
+        }
+        UiCommand::Channel(ChannelCommand::Post { channel_id, post }) => {
+            let posts = state.posts.entry(channel_id).or_default();
+            match posts.binary_search_by_key(&post.seq, |p| p.seq) {
+                Ok(i) => posts[i] = post,
+                Err(i) => posts.insert(i, post),
+            }
+            true
+        }
+        UiCommand::Channel(ChannelCommand::SetMergeQueue { channel_id, queue }) => {
+            state.queues.insert(
+                channel_id,
+                queue
+                    .entries
+                    .iter()
+                    .map(|e| format!("{} · {:?}", e.branch, e.state))
+                    .collect(),
+            );
             true
         }
         UiCommand::SetProjects(projects) => {
@@ -63,6 +96,7 @@ pub fn apply(state: &mut Account, focus: &mut String, command: UiCommand) -> boo
 
 fn chat(state: &mut Conversation, command: UiCommand) -> bool {
     match command {
+        UiCommand::SetQueue(queue) => state.queue = queue,
         UiCommand::SetTasks(tasks) => state.tasks = tasks,
         UiCommand::SetPlans(plans) => state.plans = plans,
         UiCommand::UpsertTask(task) => {
@@ -90,6 +124,7 @@ fn chat(state: &mut Conversation, command: UiCommand) -> bool {
         UiCommand::FinishStreaming => {
             if !state.streaming.is_empty() {
                 state.messages.push(Message {
+                    at_ms: None,
                     author: "AURA".into(),
                     text: std::mem::take(&mut state.streaming),
                 });
@@ -117,20 +152,24 @@ fn activity(state: &mut Conversation, command: UiCommand) -> bool {
             state.busy = true;
             if let Some(prompt) = prompt {
                 state.messages.push(Message {
+                    at_ms: None,
                     author: "You".into(),
                     text: prompt.text,
                 });
             }
         }
         UiCommand::ShowTool(tool) => state.messages.push(Message {
+            at_ms: None,
             author: tool.name,
             text: tool.args,
         }),
         UiCommand::CompleteTool { result, .. } => state.messages.push(Message {
+            at_ms: None,
             author: "Tool result".into(),
             text: result,
         }),
         UiCommand::ShowError(error) => state.messages.push(Message {
+            at_ms: None,
             author: "Error".into(),
             text: error,
         }),

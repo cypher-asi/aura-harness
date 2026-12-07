@@ -123,7 +123,7 @@ fn router(svc: Shared) -> Router {
     Router::new()
         .route("/v1/account/state", get(commands::snapshot))
         .route("/v1/account/commands", post(commands::command))
-        .layer(DefaultBodyLimit::max(128 * 1024))
+        .layer(DefaultBodyLimit::max(15 * 1024 * 1024))
         .route_layer(middleware::from_fn_with_state(svc.clone(), authorize))
         .route("/health", get(health))
         .with_state(svc)

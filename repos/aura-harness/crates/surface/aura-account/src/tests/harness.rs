@@ -54,6 +54,7 @@ async fn isolated_boot() {
             id: Uuid::new_v4(),
             agent: agent.clone(),
             action: Action::Send {
+                uploads: vec![],
                 text: "Native account test".into(),
                 draft_version: 0,
             },

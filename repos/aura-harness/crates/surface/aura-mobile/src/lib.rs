@@ -1,7 +1,10 @@
 //! One Rust application for the desktop window, compact preview and iPhone.
 //!
 //! Layer: surface
+mod composer;
 mod demo;
+mod phone;
+pub use phone::{Screen, Tab};
 #[cfg(not(target_os = "ios"))]
 pub mod desktop;
 #[cfg(test)]
@@ -20,6 +23,8 @@ use zeroize::Zeroizing;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Field {
+    Search,
+    QueueEdit,
     Origin,
     Email,
     Password,
@@ -40,6 +45,15 @@ pub enum Tap {
     Select(String),
     Respond(String, bool),
     List,
+    Screen(Screen),
+    Channel(String),
+    Tab(Tab),
+    Attach,
+    EditQueued(u64, String),
+    Queue(u64, aura_client::QueueChange),
+    Insert(String),
+    Link(String),
+    RemoveUpload(usize),
     Work,
     Preview,
     Place(aura_client::Location),
@@ -52,17 +66,23 @@ pub struct App {
     request_local: bool,
     pub origin: String,
     pub email: String,
+    search: String,
+    queue_edit: (u64, String),
     password: Zeroizing<String>,
     pub field: Option<Field>,
     pub signed_in: bool,
     pub connected: bool,
     pub account: Account,
     pub agent: String,
+    pub screen: Screen,
+    pub channel: String,
+    pub tab: Tab,
+
     pub notice: String,
     edits: BTreeMap<String, Draft>,
     pending: Option<(Command, String)>,
     conflicts: BTreeSet<String>,
-    send_after_save: Option<(String, String)>,
+    send_after_save: Option<(String, String, Vec<aura_client::Upload>)>,
     save_at: BTreeMap<String, Instant>,
     retry_at: Option<Instant>,
     pub compact: bool,
@@ -84,12 +104,17 @@ impl App {
             request_local: false,
             origin,
             email: String::new(),
+            search: String::new(),
+            queue_edit: Default::default(),
             password: Default::default(),
             field: None,
             signed_in: false,
             connected: false,
             account: Account::default(),
             agent: String::new(),
+            screen: Screen::Channels,
+            channel: String::new(),
+            tab: Tab::Members,
             notice: String::new(),
             edits: BTreeMap::new(),
             pending: None,
@@ -129,6 +154,9 @@ impl App {
                     self.signed_in = false;
                     self.connected = true;
                     self.agent.clear();
+                    self.channel.clear();
+                    self.search.clear();
+                    self.screen = Screen::Channels;
                     self.account = Account::default();
                     self.pending = None;
                     self.edits.clear();
@@ -141,7 +169,12 @@ impl App {
                 }
                 Update::State(s) => {
                     self.account = s.account;
-                    if !self.account.agents.contains_key(&self.agent) {
+                    if !self.account.agents.contains_key(&self.agent)
+                        && !self.account.channels.iter().any(|c| {
+                            c.coordinator_id == self.agent
+                                || c.members.iter().any(|m| m.id == self.agent)
+                        })
+                    {
                         self.agent.clone_from(&self.account.coordinator);
                     }
                 }
@@ -182,9 +215,17 @@ impl App {
         let Some((cmd, text)) = self.pending.take() else {
             return;
         };
-        let (version, stored) = match cmd.action {
-            Action::SaveDraft { version, text } => (version, text),
-            Action::Send { draft_version, .. } => (draft_version, String::new()),
+        let (version, stored, sent_files, cleared) = match cmd.action {
+            Action::SaveDraft {
+                version,
+                text,
+                uploads,
+            } => (version, text, uploads, false),
+            Action::Send {
+                draft_version,
+                uploads,
+                ..
+            } => (draft_version, String::new(), uploads, true),
             _ => return,
         };
         let version = version.saturating_add(1);
@@ -193,26 +234,32 @@ impl App {
                 chat.draft = Draft {
                     version,
                     text: stored,
+                    uploads: if cleared { vec![] } else { sent_files.clone() },
                 };
             }
         }
         if let Some(edit) = self.edits.get_mut(&cmd.agent) {
-            if edit.text == text {
+            if edit.text == text && edit.uploads == sent_files {
                 self.edits.remove(&cmd.agent);
             } else {
+                if cleared && edit.uploads == sent_files {
+                    edit.uploads.clear();
+                }
                 edit.version = version;
             }
         }
-        if let Some((agent, body)) = self.send_after_save.take() {
+        if let Some((agent, body, uploads)) = self.send_after_save.take() {
             if let Some(chat) = self.account.agents.get(&agent) {
                 let current = self.edits.get(&agent).unwrap_or(&chat.draft);
-                if current.text == body {
+                if current.text == body && current.uploads == uploads {
                     let version = current.version;
                     self.save_at.remove(&agent);
+
                     self.submit_for(
                         agent,
                         Action::Send {
                             text: body,
+                            uploads,
                             draft_version: version,
                         },
                     );
@@ -259,6 +306,7 @@ impl App {
                     Action::SaveDraft {
                         version: d.version,
                         text: d.text,
+                        uploads: d.uploads,
                     },
                 );
             }
@@ -267,6 +315,8 @@ impl App {
 
     pub fn value(&self, field: Field) -> &str {
         match field {
+            Field::Search => &self.search,
+            Field::QueueEdit => &self.queue_edit.1,
             Field::Origin => &self.origin,
             Field::Email => &self.email,
             Field::Password => &self.password,
@@ -280,6 +330,11 @@ impl App {
 
     pub fn edit(&mut self, field: Field, text: String) {
         match field {
+            Field::Search => {
+                self.search = text;
+                self.scroll = 0.;
+            }
+            Field::QueueEdit => self.queue_edit.1 = text,
             Field::Origin => self.origin = text,
             Field::Email => self.email = text,
             Field::Password => self.password = Zeroizing::new(text),
@@ -288,16 +343,14 @@ impl App {
                     self.agent.clone(),
                     Instant::now() + Duration::from_millis(700),
                 );
-                let base = self
-                    .account
-                    .agents
-                    .get(&self.agent)
-                    .map_or(0, |c| c.draft.version);
                 self.edits
                     .entry(self.agent.clone())
-                    .or_insert_with(|| Draft {
-                        version: base,
-                        text: String::new(),
+                    .or_insert_with(|| {
+                        self.account
+                            .agents
+                            .get(&self.agent)
+                            .map(|c| c.draft.clone())
+                            .unwrap_or_default()
                     })
                     .text = text;
             }
@@ -339,7 +392,34 @@ impl App {
                 self.list = !self.list;
                 self.field = None;
             }
+            Tap::Screen(screen) => self.show(screen),
+            Tap::Tab(tab) => {
+                self.tab = tab;
+                self.scroll = 0.;
+            }
+            Tap::Channel(id) => self.open_channel(id),
+            Tap::EditQueued(id, text) => {
+                self.queue_edit = (id, text);
+                self.show(Screen::EditQueue);
+            }
+            Tap::Queue(id, change) => {
+                self.submit(Action::Queue { id, change });
+                self.show(Screen::Tools);
+            }
+            Tap::Link(url) => self.notice = url,
+            Tap::Insert(value) => {
+                self.show(Screen::Chat);
+                self.edit(Field::Composer, value);
+                self.field = Some(Field::Composer);
+            }
+            Tap::Attach => {
+                self.notice = "Choose a photo or file, or drop a file onto the preview.".into()
+            }
+            Tap::RemoveUpload(i) => {
+                self.remove_upload(i);
+            }
             Tap::Select(id) => {
+                self.show(Screen::Chat);
                 self.agent = id;
                 self.list = false;
                 self.scroll = 0.;
@@ -389,40 +469,6 @@ impl App {
             let _ = self.worker.send.send(Work::Act(cmd));
         }
     }
-    fn composer(&mut self, save: bool) {
-        if self.conflicts.contains(&self.agent) {
-            return;
-        }
-        if let Some((pending, _)) = &self.pending {
-            if pending.agent == self.agent {
-                if !save && matches!(pending.action, Action::SaveDraft { .. }) {
-                    self.send_after_save =
-                        Some((self.agent.clone(), self.value(Field::Composer).to_owned()));
-                }
-                // Reuse the request ID after a lost response. A pending autosave
-                // must complete before a send can consume its draft version.
-                let _ = self.worker.send.send(Work::Act(pending.clone()));
-                self.notice = "Waiting for the account to confirm the previous change.".into();
-            }
-            return;
-        }
-        self.save_at.remove(&self.agent);
-        let text = self.value(Field::Composer).to_owned();
-        let draft = self
-            .edits
-            .get(&self.agent)
-            .or_else(|| self.account.agents.get(&self.agent).map(|c| &c.draft));
-        let version = draft.map_or(0, |d| d.version);
-        if save {
-            self.submit(Action::SaveDraft { text, version });
-        } else if !text.trim().is_empty() {
-            self.submit(Action::Send {
-                text,
-                draft_version: version,
-            });
-        }
-    }
-
     fn submit(&mut self, action: Action) {
         self.submit_for(self.agent.clone(), action);
     }
@@ -430,8 +476,10 @@ impl App {
     fn submit_for(&mut self, agent: String, action: Action) {
         if self.demo {
             if let Some(chat) = self.account.agents.get_mut(&agent) {
+                if matches!(action, Action::Send { .. } | Action::SaveDraft { .. }) {
+                    self.edits.remove(&agent);
+                }
                 demo::apply(chat, action);
-                self.edits.remove(&agent);
             }
             return;
         }
