@@ -154,16 +154,16 @@ impl App {
             format!("Delete {what} \"{quoted}\"? Press y to confirm"),
             NotificationType::Warning,
         )));
-        self.pending.delete_dock_row = Some(row);
+        self.pending.delete_dock_row = Some((self.active_agent_id.clone(), row));
     }
 
     /// Resolve a pending delete of a docked row with `key`: `y` deletes
     /// it, any other key cancels. Returns `false` when none was pending.
     pub(in crate::app) fn handle_pending_dock_delete(&mut self, key: KeyEvent) -> bool {
-        let Some(row) = self.pending.delete_dock_row.take() else {
+        let Some((owner, row)) = self.pending.delete_dock_row.take() else {
             return false;
         };
-        if !matches!(key.code, KeyCode::Char('y' | 'Y')) {
+        if !matches!(key.code, KeyCode::Char('y' | 'Y')) || owner != self.active_agent_id {
             self.notifications
                 .show(Some(("Cancelled".to_string(), NotificationType::Warning)));
             return true;
@@ -177,8 +177,14 @@ impl App {
                     todo_id: id,
                     change: TodoChange::Delete,
                 };
-                self.note_todo_edit(&edit);
-                self.try_send_event(UiEvent::EditTodo(edit));
+                if self.try_send_event(UiEvent::EditTodo(edit.clone())) {
+                    self.note_todo_edit(&edit);
+                } else {
+                    self.notifications.show(Some((
+                        "Could not send the to-do deletion".to_string(),
+                        NotificationType::Warning,
+                    )));
+                }
             }
         }
         true
@@ -196,17 +202,21 @@ impl App {
 
     /// Show `edit` on the list on screen ahead of the agent's answer.
     pub(in crate::app) fn note_todo_edit(&mut self, edit: &TodoEdit) {
-        let mut todos = self.hud.todos.clone();
-        let Some(at) = (todos.iter()).position(|todo| todo.id.as_ref() == Some(&edit.todo_id))
-        else {
+        if edit.agent_id != self.active_agent_id {
             return;
-        };
+        }
+        let mut todos = self.hud.unfiltered_todos.as_ref().unwrap_or(&self.hud.todos).clone();
         match &edit.change {
             TodoChange::Delete => {
-                todos.remove(at);
+                self.hud.todo_deletes.insert(edit.todo_id.clone(), false);
+                self.drop_todo_drawer_hover();
+                self.set_todo_item_hits(Vec::new());
+                if self.select.docked {
+                    self.clear_selection();
+                }
             }
             TodoChange::Content(text) => {
-                if let Some(todo) = todos.get_mut(at) {
+                if let Some(todo) = todos.iter_mut().find(|todo| todo.id.as_ref() == Some(&edit.todo_id)) {
                     // What only the user can do for it stays after its text.
                     let own = todo.own_content().len();
                     let rest = todo.content.get(own..).unwrap_or_default();
@@ -214,7 +224,7 @@ impl App {
                 }
             }
         }
-        self.cmd_set_todos(todos);
+        self.project_todos(todos);
         self.ticks.redraw = true;
     }
 }
