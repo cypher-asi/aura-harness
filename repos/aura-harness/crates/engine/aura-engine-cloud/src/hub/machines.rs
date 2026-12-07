@@ -47,6 +47,7 @@ impl CloudHub {
     /// When it has no machine or waking fails.
     pub async fn wake(self: &Arc<Self>, agent: AgentId, boot: &BootReporter) -> CloudResult<()> {
         let hex = agent.to_hex();
+        self.ensure_adopted(&hex, boot).await?;
         self.fleet.ensure_awake_reported(&hex, boot).await?;
         self.open_link(&hex);
         Ok(())
@@ -76,6 +77,7 @@ impl CloudHub {
         timeout: Duration,
     ) -> CloudResult<crate::ExecOutput> {
         let hex = agent.to_hex();
+        self.ensure_adopted(&hex, &BootReporter::none()).await?;
         let view = self.fleet.ensure_awake(&hex).await?;
         let _guard = self.fleet.begin_work(&hex);
         self.fleet
