@@ -1,1 +1,8 @@
-- Merge queue: the repository-destination tests moved from `forge/destination.rs` into `forge/destination/tests.rs`, so their `git` fixture calls sit in a test file and `main` passes the invariant check (§1) again. Behavior is unchanged.
+### Repository destination tests pass the invariant check
+
+##### Fixed
+
+- The merge queue's repository destination tests moved from
+  `forge/destination.rs` into `forge/destination/tests.rs`. Their `git`
+  fixture calls now sit in a test file, so `main` passes invariant §1
+  again. Behavior is unchanged.
