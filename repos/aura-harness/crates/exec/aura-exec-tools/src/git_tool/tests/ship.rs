@@ -78,6 +78,23 @@ async fn ship_commits_pulls_main_pushes_and_queues() {
 }
 
 #[tokio::test]
+async fn integrated_read_only_task_finishes_without_pushing_or_queuing() {
+    if !git_available() {
+        return;
+    }
+    let (_parent, repo, origin) = origin_with_main_ahead("new.txt", "later").await;
+    let result = git_ship_impl(&repo, request("read instructions"))
+        .await
+        .unwrap()
+        .to_json();
+    assert_eq!(result["outcome"], "clean_noop");
+    assert_eq!(result["pushed"], false);
+    assert_eq!(result["queued"], false);
+    assert!(QueuedPush::from_tool_output(&result.to_string()).is_none());
+    assert!(git(&origin, &["branch", "--list", "work"]).await.is_empty());
+}
+
+#[tokio::test]
 async fn ship_with_nothing_to_commit_still_pushes_the_branch() {
     if !git_available() {
         return;
@@ -291,7 +308,7 @@ async fn ship_takes_the_merge_the_queue_put_on_its_branch_before_pushing() {
         return;
     }
     let (parent, repo, origin) = origin_with_main_ahead("m.txt", "main\n").await;
-    std::fs::write(repo.join("a.txt"), b"a").unwrap();
+    std::fs::write(repo.join("a.txt"), b"new work").unwrap();
     git_ship_impl(&repo, request("first try")).await.unwrap();
     // The queue tested a merge and put it on the PR's branch.
     let queue = parent.path().join("queue");

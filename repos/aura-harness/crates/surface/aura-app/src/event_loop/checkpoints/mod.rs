@@ -59,8 +59,10 @@ pub(crate) struct Checkpoints {
     pub(crate) restored: Mutex<std::collections::HashSet<AgentId>>,
     /// Agents whose `/archive` was refused for unsaved work, and when
     archive_confirms: Mutex<HashMap<AgentId, std::time::Instant>>,
-    /// The merge queue landings whose branches' refs were deleted
-    pub(crate) landings: cleanup::Landings,
+    /// Landings already observed for checkpoint cleanup this run.
+    landings: cleanup::Landings,
+    /// Last reason given for retaining each finished member, until rechecked clean.
+    finish_notices: Mutex<HashMap<AgentId, String>>,
 }
 
 /// Where a member's work lives.

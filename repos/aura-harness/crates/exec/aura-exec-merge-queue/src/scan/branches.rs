@@ -196,6 +196,54 @@ pub fn pick_branches(heads: &[BranchHead], screen_by: &Screen<'_>, judge_by: &Ju
     judged
 }
 
+/// Whether the queue's target already contains this observed push. Only a
+/// positive git result skips admission: a missing target (first landing)
+/// or an unreadable remote must not silently drop a push. Never consult
+/// the agent's current HEAD, index or working tree.
+pub async fn holds_push(top: &Path, target: &str, push: &crate::QueuedPush) -> bool {
+    let timeout = crate::config::GIT_TIMEOUT;
+    let head = &push.head;
+    if !matches!(head.len(), 40 | 64) || !head.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return false;
+    }
+    let reference = format!("refs/heads/{target}");
+    let tip = match push.remote.as_deref() {
+        None => reference,
+        Some("origin") => {
+            let Ok(listed) = git::ok(top, &["ls-remote", "origin", &reference], timeout).await
+            else {
+                return false;
+            };
+            let Some((tip, name)) = listed.trim().split_once('\t') else {
+                return false;
+            };
+            if name != reference {
+                return false;
+            }
+            if tip == head {
+                return true;
+            }
+            // A hub clone need not have the remote tip. Fetch its objects
+            // without moving any local ref (including FETCH_HEAD).
+            if git::ok(top, &["cat-file", "-e", tip], timeout)
+                .await
+                .is_err()
+            {
+                let mut args = git::FETCH_ARGS.to_vec();
+                args.extend(["--no-write-fetch-head", "origin", tip]);
+                if git::ok(top, &args, timeout).await.is_err() {
+                    return false;
+                }
+            }
+            tip.to_string()
+        }
+        Some(_) => return false,
+    };
+    git::run(top, &["merge-base", "--is-ancestor", head, &tip], timeout)
+        .await
+        .is_ok_and(|out| out.ok)
+}
+
 /// What the repo at `top` says of each of `candidates`' heads, after one
 /// fetch of `target` and their branches from `remote`. A head the fetch
 /// didn't bring (its branch moved meanwhile) has no facts.

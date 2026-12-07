@@ -8,7 +8,7 @@
 //! one of those tools ([`UiCommand::ShowTool`] names it), so another
 //! tool's output (a `run_command` echoing a marker) can't queue anything.
 //! A cloud turn's conversation is read again when it ends
-//! ([`super::turn::pushes`]), so a push whose stream was cut off still
+//! ([`super::turn::shipping`]), so a push whose stream was cut off still
 //! lands in the queue; the queue drops the repeat.
 //!
 //! Like the chat notes, the sink is process-wide: it is set once, when

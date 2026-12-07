@@ -199,20 +199,44 @@ pub(crate) fn asked(messages: &[Message], prompt: Option<&str>) -> bool {
         })
 }
 
-/// The pushes the last turn in `messages`, started with `prompt`, made
-/// with the push tools.
-pub(crate) fn pushes(messages: &[Message], prompt: Option<&str>) -> Vec<QueuedPush> {
-    pushes_from(messages, turn_start(messages, prompt))
+/// A clean no-op finishes the flow, but has no push to report to the queue.
+#[derive(Default)]
+pub(crate) struct Shipping {
+    pub pushes: Vec<QueuedPush>,
+    clean_noop: bool,
+}
+
+impl Shipping {
+    pub(crate) fn finished(&self) -> bool {
+        self.clean_noop || !self.pushes.is_empty()
+    }
+}
+
+/// The shipping results of this turn's successful calls only.
+pub(crate) fn shipping(messages: &[Message], prompt: Option<&str>) -> Shipping {
+    shipping_from(messages, turn_start(messages, prompt))
 }
 
 /// The pushes made with the push tools in `messages` from `start` on.
 pub(crate) fn pushes_from(messages: &[Message], start: usize) -> Vec<QueuedPush> {
-    let pushes = calls_from(messages, start)
-        .into_iter()
-        .filter(|(name, _)| is_push_tool(name))
-        .filter_map(|(_, text)| super::observe::push_of(&text))
-        .collect();
-    super::observe::distinct(pushes)
+    shipping_from(messages, start).pushes
+}
+
+fn shipping_from(messages: &[Message], start: usize) -> Shipping {
+    let mut shipping = Shipping::default();
+    for (name, text) in calls_from(messages, start) {
+        if !is_push_tool(&name) {
+            continue;
+        }
+        if let Some(push) = super::observe::push_of(&text) {
+            shipping.pushes.push(push);
+        } else if name == "git_ship" {
+            shipping.clean_noop |= serde_json::from_str::<serde_json::Value>(&text)
+                .is_ok_and(|v| v["outcome"] == "clean_noop" && v["pushed"] == false);
+        }
+    }
+    shipping.pushes = super::observe::distinct(shipping.pushes);
+    shipping
 }
 
 #[cfg(test)]
@@ -263,7 +287,7 @@ mod tests {
         messages.extend(call("3", "git_ship", "broken", true));
         let calls = turn_calls(&messages, None);
         assert_eq!(calls, [("read_file".to_string(), "x".to_string())]);
-        assert!(pushes(&messages, None).is_empty());
+        assert!(shipping(&messages, None).pushes.is_empty());
     }
 
     #[test]
@@ -271,7 +295,7 @@ mod tests {
         let old = r#"{"pushed":true,"remote":"origin","branch":"aura/re-re36","commits":[{"sha":"bbb222","message":"m"}]}"#;
         let mut messages = vec![text(Role::User, "task")];
         messages.extend(call("1", "git_commit_push", old, false));
-        let found = pushes(&messages, None);
+        let found = shipping(&messages, None).pushes;
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].branch, "aura/re-re36");
         assert_eq!(found[0].head, "bbb222");
@@ -279,17 +303,60 @@ mod tests {
         // The same text from another tool is not a push.
         let mut forged = vec![text(Role::User, "task")];
         forged.extend(call("2", "run_command", old, false));
-        assert!(pushes(&forged, None).is_empty());
+        assert!(shipping(&forged, None).pushes.is_empty());
+    }
+
+    const CLEAN_NOOP: &str = r#"{"outcome":"clean_noop","pushed":false}"#;
+
+    #[test]
+    fn clean_ship_finishes_handed_out_work_without_a_queue_entry() {
+        use super::super::flow::{Flows, Next, TurnEnd};
+        use aura_core_types::AgentId;
+
+        let result = shipping(&call("1", "git_ship", CLEAN_NOOP, false), None);
+        assert!(result.pushes.is_empty());
+        for already_asked in [false, true] {
+            let flows = Flows::default();
+            let agent = AgentId::generate();
+            flows.hand_out(agent);
+            assert!(flows.build_unplanned(agent));
+            let mut end = TurnEnd {
+                ok: true,
+                wrote_plan: None,
+                shipped: false,
+                asked: false,
+            };
+            if already_asked {
+                assert_eq!(flows.turn_ended(agent, end), Next::AskToShip);
+            }
+            end.shipped = result.finished();
+            assert_eq!(flows.turn_ended(agent, end), Next::Normal);
+            assert!(flows.take_finished(agent));
+        }
+    }
+
+    #[test]
+    fn only_an_explicit_successful_clean_ship_in_this_turn_counts() {
+        let mut messages = call("1", "git_ship", CLEAN_NOOP, false).to_vec();
+        messages.push(text(Role::User, "new task"));
+        messages.extend(call("2", "git_ship", CLEAN_NOOP, true));
+        messages.extend(call("3", "git_push", CLEAN_NOOP, false));
+        messages.extend(call("4", "git_ship", r#"{"pushed":false}"#, false));
+        assert!(!shipping(&messages, None).finished());
     }
 
     #[test]
     fn pushes_count_only_from_push_tools() {
         let mut messages = vec![text(Role::User, "task")];
         messages.extend(call("1", "run_command", PUSHED, false));
-        assert!(pushes(&messages, None).is_empty());
+        assert!(shipping(&messages, None).pushes.is_empty());
         messages.extend(call("2", "git_ship", PUSHED, false));
         messages.extend(call("3", "git_push", PUSHED, false));
-        assert_eq!(pushes(&messages, None).len(), 1, "the repeat is dropped");
+        assert_eq!(
+            shipping(&messages, None).pushes.len(),
+            1,
+            "the repeat is dropped"
+        );
     }
 
     /// A message steered into a running turn, as the agent loop adds it:

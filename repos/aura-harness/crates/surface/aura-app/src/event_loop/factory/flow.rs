@@ -59,7 +59,7 @@ pub(crate) struct TurnEnd<'a> {
     pub ok: bool,
     /// The plan the turn wrote with `create_plan`, if it did
     pub wrote_plan: Option<&'a str>,
-    /// The turn pushed its work (a push tool succeeded in it)
+    /// The turn pushed its work or `git_ship` explicitly reported a clean no-op.
     pub shipped: bool,
     /// The turn's reply asks the user something: a planning turn that
     /// writes no plan waits for the answer only then

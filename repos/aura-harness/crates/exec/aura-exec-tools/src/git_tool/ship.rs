@@ -33,6 +33,8 @@ use aura_exec_merge_queue::{QueuedPush, MERGE_QUEUE_KEY};
 use tokio::time::Instant;
 use tracing::{info, instrument};
 
+mod completion;
+
 use super::commit::git_commit_credited;
 use super::executor::{head_commit, spawn_git};
 use super::preship::PreshipHook;
@@ -40,6 +42,7 @@ use super::push::{
     check_branch_name, current_branch, git_push_impl, remote_url, resolve_branch, REMOTE,
 };
 use super::{GitToolError, PushPolicy, PushTarget, Pushed};
+use completion::already_finished;
 
 /// How [`Shipped::pulled`] starts when nothing was pulled.
 const SKIPPED: &str = "skipped:";
@@ -74,6 +77,8 @@ pub struct ShipRequest<'a> {
 /// A finished `git_ship`.
 #[derive(Debug, Clone)]
 pub struct Shipped {
+    /// Target already contains this head and the worktree is clean.
+    pub clean_noop: bool,
     /// The commit of the uncommitted changes; `None` when there were none.
     pub commit: Option<String>,
     /// What the pull did: `merged origin/<target>`, `up to date` or
@@ -93,7 +98,7 @@ pub struct Shipped {
 impl Shipped {
     /// The merge queue's marker for this ship.
     #[must_use]
-    pub fn marker(&self) -> QueuedPush {
+    fn marker(&self) -> QueuedPush {
         self.pushed.as_ref().map_or_else(
             || QueuedPush {
                 branch: self.branch.clone(),
@@ -106,6 +111,10 @@ impl Shipped {
 
     /// The tool result.
     pub(super) fn to_json(&self) -> serde_json::Value {
+        if self.clean_noop {
+            return serde_json::json!({"outcome": "clean_noop", "shipped": false, "pushed": false,
+                "queued": false, "branch": self.branch, "head": self.head, "commit": self.commit});
+        }
         serde_json::json!({
             "shipped": true,
             "commit": self.commit,
@@ -183,6 +192,11 @@ pub(super) async fn git_ship_hooked(
     let branch = branch_to_ship(workspace, &request).await?;
     let commit =
         git_commit_credited(workspace, request.message, request.credit, request.timeout).await?;
+    if commit.is_none() {
+        if let Some(done) = already_finished(workspace, &branch, &request).await? {
+            return Ok(done);
+        }
+    }
     let branch = match follow_up(workspace, &branch, &request).await? {
         Some(moved) => moved,
         None => branch,
@@ -197,6 +211,7 @@ pub(super) async fn git_ship_hooked(
         let head = head_commit(workspace, request.timeout).await?;
         info!(%branch, %head, "no origin: shipped the local branch");
         return Ok(Shipped {
+            clean_noop: false,
             commit,
             pulled: "skipped: this workspace has no `origin` remote".to_string(),
             branch,
@@ -206,9 +221,21 @@ pub(super) async fn git_ship_hooked(
         });
     }
 
-    let own = pull_branch(workspace, &branch, &request).await?;
-    let pulled = pull_branch(workspace, request.target, &request).await?;
-    let preship = check_before_push(workspace, &branch, &pulled, &request, deadline, hook).await?;
+    ship_remote(workspace, branch, commit, &request, deadline, hook).await
+}
+
+/// Merge the remote branch and target, validate the result, and push it.
+async fn ship_remote(
+    workspace: &Path,
+    branch: String,
+    commit: Option<String>,
+    request: &ShipRequest<'_>,
+    deadline: Instant,
+    hook: Option<&dyn PreshipHook>,
+) -> Result<Shipped, GitToolError> {
+    let own = pull_branch(workspace, &branch, request).await?;
+    let pulled = pull_branch(workspace, request.target, request).await?;
+    let preship = check_before_push(workspace, &branch, &pulled, request, deadline, hook).await?;
     let pulled = if own.starts_with("merged") {
         format!("{own}; {pulled}")
     } else {
@@ -217,6 +244,7 @@ pub(super) async fn git_ship_hooked(
     let pushed = git_push_impl(workspace, request.push, request.push_policy).await?;
     info!(branch = %pushed.branch, head = %pushed.head, %pulled, "shipped");
     Ok(Shipped {
+        clean_noop: false,
         commit,
         pulled,
         branch: pushed.branch.clone(),
