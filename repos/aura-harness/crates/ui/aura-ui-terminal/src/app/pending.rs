@@ -12,6 +12,8 @@ use super::{PendingApproval, WorkspaceMove};
 /// Things waiting on the user or the host.
 #[derive(Debug, Default)]
 pub(crate) struct Pending {
+    /// Identity of the latest external Queue click; unsolicited replies do not open pages.
+    pub(crate) queue_page: Option<String>,
     /// Calls waiting for an answer, oldest first; the front one is shown.
     /// Calls of one turn ask together, so one prompt must not replace
     /// another.

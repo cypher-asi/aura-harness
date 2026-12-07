@@ -62,10 +62,7 @@ fn queue() -> QueueState {
         RunOutcome::Merged {
             merged: "1a2b3c4d5e6f".to_string(),
             note: "ok".to_string(),
-            pr: Some(PrRef {
-                number: 226,
-                url: "https://github.com/o/r/pull/226".to_string(),
-            }),
+            pr: Some(PrRef::unverified(226, "https://github.com/o/r/pull/226")),
         },
         at(20),
     );

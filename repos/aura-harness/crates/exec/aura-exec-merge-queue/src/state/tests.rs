@@ -75,12 +75,23 @@ fn a_failed_entry_keeps_its_reason() {
 #[test]
 fn a_new_push_of_a_queued_branch_keeps_its_place() {
     let mut state = QueueState::default();
-    state.enqueue(request("a", "h1"), at(0));
+    let found = crate::PrRef {
+        node_id: Some("PR_kw".into()),
+        ..crate::PrRef::unverified(7, "https://github.com/o/r/pull/7")
+    };
+    state.enqueue_observed(request("a", "h1"), at(0), Some(found), Some("C_one".into()));
+    assert_eq!(state.entries[0].commit_node.as_deref(), Some("C_one"));
     state.enqueue(request("b", "h1"), at(1));
     let again = state.enqueue(request("a", "h2"), at(2));
     assert!(matches!(again, Enqueued::Updated(_)));
     assert_eq!(state.entries.len(), 2);
     let next = state.claim_next(at(3)).unwrap();
+    assert_eq!(
+        next.commit_node, None,
+        "a moved head loses its old identity"
+    );
+    let pr = next.pr.as_ref().and_then(|pr| pr.node_id.as_deref());
+    assert_eq!(pr, Some("PR_kw"), "a re-push keeps the PR found before");
     assert_eq!((next.branch.as_str(), next.head.as_str()), ("a", "h2"));
     assert_eq!(next.enqueued_at, at(0));
 }

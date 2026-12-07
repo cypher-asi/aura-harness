@@ -283,9 +283,21 @@ impl MergeQueue {
     /// # Errors
     /// The queue can't be saved; the request is not queued then.
     pub async fn enqueue(&self, request: MergeRequest) -> Result<Enqueued, QueueError> {
+        let commit_node =
+            crate::forge::GhForge::intake_commit_node(&self.repo().top, &request.push).await;
+        self.enqueue_observed(request, None, commit_node).await
+    }
+
+    /// [`Self::enqueue`] with the PR and head node intake verified.
+    pub(crate) async fn enqueue_observed(
+        &self,
+        request: MergeRequest,
+        pr: Option<crate::PrRef>,
+        commit_node: Option<String>,
+    ) -> Result<Enqueued, QueueError> {
         let now = Utc::now();
         let enqueued = self
-            .change(move |state| state.enqueue(request, now))
+            .change(move |state| state.enqueue_observed(request, now, pr, commit_node))
             .await?;
         self.inner.wake.notify_one();
         self.announce(QueueEvent::Changed);
