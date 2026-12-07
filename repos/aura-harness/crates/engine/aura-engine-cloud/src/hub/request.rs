@@ -11,6 +11,9 @@ use aura_core_types::AgentId;
 /// What one turn of a cloud agent asks its node for.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TurnAsk {
+    /// Recover the existing turn after a restart, if the node still has
+    /// one. The recovery prompt is sent only when no turn survived.
+    pub resume_existing: bool,
     /// What the agent is asked.
     pub prompt: String,
     /// The model to run, else the node's own.

@@ -34,6 +34,7 @@ use super::turn_input::input_frame;
 use super::{CloudHub, MIRROR_EVERY, TURN_TIMEOUT};
 use replay::{CaughtUpBy, Showing};
 
+mod activity;
 mod replay;
 
 /// First wait before attaching to a run again; it doubles each time, up
@@ -222,7 +223,7 @@ impl RunWatch<'_> {
             Ok(false) => Attempt::Gone(self.ended_unseen(tx).await),
             Ok(true) => match connect_run(self.node, self.run_id).await {
                 Ok(socket) => {
-                    let status = RemoteEvent::Status(super::turn::WORKING.into());
+                    let status = RemoteEvent::Status(super::RECONNECTED.into());
                     let _ = tx.send(status).await;
                     Attempt::Attached(Box::new(socket))
                 }
@@ -311,6 +312,7 @@ impl RunWatch<'_> {
     ) -> Relayed {
         let (mut sink, mut stream) = socket.split();
         let mut showing = Showing::new(shown);
+        let mut activity = activity::Clock::default();
         let mut mirror = tokio::time::interval(MIRROR_EVERY);
         mirror.tick().await;
         // From a node that never marks the end of its replay, the replay
@@ -327,7 +329,7 @@ impl RunWatch<'_> {
                 }
                 () = self.hub.stop.cancelled() => return Relayed::Ended(StreamEnd::Left),
                 _ = mirror.tick() => {
-                    if !self.copy(showing.shown(), tx).await {
+                    if !self.copy(showing.shown(), tx).await || !activity.show_if_quiet(tx).await {
                         return Relayed::Ended(StreamEnd::Left);
                     }
                 }
@@ -342,6 +344,7 @@ impl RunWatch<'_> {
                     let _ = sink.send(input_frame(sent)).await;
                 }
                 frame = stream.next() => {
+                    activity.hear(frame.as_ref());
                     settle.as_mut().reset(replay::settles_at(opened, Instant::now()));
                     if let Some(relayed) = self.on_frame(frame, &mut showing, tx).await {
                         return relayed;

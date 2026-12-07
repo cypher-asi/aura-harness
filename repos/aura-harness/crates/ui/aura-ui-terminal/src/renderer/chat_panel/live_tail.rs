@@ -5,6 +5,7 @@
 //! drawer above the input, not here.
 
 use crate::components::IconView;
+use crate::renderer::command::wrap_spans;
 use crate::renderer::text::wrap_words;
 use crate::{App, Theme};
 use ratatui::{
@@ -76,7 +77,10 @@ pub(super) fn live_tail(app: &App, width: u16, theme: &Theme) -> LiveTail {
     let Some(line) = working_indicator_line(app, theme) else {
         return LiveTail::default();
     };
-    let mut lines = vec![line];
+    let mut lines: Vec<Line<'static>> = wrap_spans(line.spans, usize::from(width))
+        .into_iter()
+        .map(Line::from)
+        .collect();
     let mut thought_row = None;
     if let Some(thought) = app.running_thought() {
         if !thought.open {

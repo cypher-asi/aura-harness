@@ -45,6 +45,19 @@ pub(in crate::event_loop) enum Request {
 }
 
 impl Prompt {
+    /// A restart resumes the surviving cloud turn rather than queuing a
+    /// second turn behind it. The topic survives the saved work queue.
+    pub(in crate::event_loop) fn restart_resume(text: String) -> Self {
+        Self {
+            topic: Some("restart_resume".into()),
+            ..Self::notice(text)
+        }
+    }
+
+    pub(in crate::event_loop) fn resumes_existing(&self) -> bool {
+        self.origin == PromptOrigin::Harness && self.topic.as_deref() == Some("restart_resume")
+    }
+
     /// A message typed by the user, with what was attached to it.
     pub(in crate::event_loop) const fn typed(
         text: String,

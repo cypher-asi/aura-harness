@@ -89,7 +89,7 @@ impl CloudHub {
             })
             .await;
         if let Ok(Some(why)) = held {
-            let why = format!("{why}; {TOOLS_OFF}");
+            let why = format!("{why}; update deferred until the running turn ends");
             for stage in &UPDATE_STAGES[1..] {
                 boot.skip(*stage, why.clone());
             }

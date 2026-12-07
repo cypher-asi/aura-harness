@@ -106,14 +106,14 @@ async fn resume_turn(state: &mut LoopState<'_>, agent: AgentId) {
 async fn carry_on(state: &mut LoopState<'_>, agent: AgentId, cut_short: bool) {
     let prompt = resume_prompt_for(state, agent, cut_short);
     info!(%agent, cut_short, "After the restart: asking it to carry on");
-    crate::event_loop::delivery::deliver(
-        state,
-        agent,
-        crate::event_loop::steering::SteerSource::Harness,
-        prompt,
-        false,
-    )
-    .await;
+    let work = crate::event_loop::turns::Work::Prompt {
+        prompt: crate::event_loop::turns::Prompt::restart_resume(format!(
+            "{}{prompt}",
+            crate::event_loop::steering::SteerSource::Harness.prefix()
+        )),
+        shown: false,
+    };
+    crate::event_loop::delivery::submit(state, agent, work).await;
 }
 
 /// The prompt asking `agent` to carry on after the restart, naming the

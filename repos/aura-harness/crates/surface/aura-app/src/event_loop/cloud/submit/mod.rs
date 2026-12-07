@@ -230,8 +230,10 @@ async fn run_prompt(
     state.hub.factory_flows.note_prompt(agent, &prompt.text);
     super::board::begin(&state.hub, agent, &prompt).await;
     crate::event_loop::swarm_log::turn_started(&state.hub, agent, &prompt, true);
+    let resume_existing = prompt.resumes_existing();
     let text = with_restore_note(agent, prompt.text);
     let ask = TurnAsk {
+        resume_existing,
         attachments,
         origin: Some(prompt.origin),
         prompt: text,

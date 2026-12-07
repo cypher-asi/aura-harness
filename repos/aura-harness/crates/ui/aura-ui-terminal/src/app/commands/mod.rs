@@ -82,6 +82,7 @@ impl App {
         if self.lists_nothing_new(&cmd) {
             return;
         }
+        self.clear_wait_on_progress(&cmd);
         if !matches!(cmd, UiCommand::ForAgent { .. }) {
             self.ticks.redraw = true;
             // The chat on screen is the active agent's, or a held one
