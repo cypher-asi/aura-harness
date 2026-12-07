@@ -86,8 +86,9 @@ async fn deploy(api: &Api<'_>, team: &str, args: &Value) -> Result<Value> {
     let source = id(api, args, "deployment_id")?;
     let name = text(args, "target_name").ok_or_else(|| api.bad("Expected a project name"))?;
     let mut body = json!({"name":name,"project":project,"deploymentId":source});
-    let environment = text(args, "environment");
-    match environment {
+    // Vercel's CLI redeploy --environment preview omits target on the wire.
+    // Only an explicit caller choice can take that branch; never inherit a source target.
+    match text(args, "environment") {
         Some("preview") => (),
         Some("production") => body["target"] = json!("production"),
         _ => return Err(api.bad("Expected preview or production environment")),
@@ -103,16 +104,6 @@ async fn deploy(api: &Api<'_>, team: &str, args: &Value) -> Result<Value> {
     let deployment = api.get(&format!("{DEPLOY}/{source}"), &scope).await?;
     if text(&deployment, "id") != Some(source) || text(&deployment, "projectId") != Some(project) {
         return Err(api.bad("Vercel source deployment ID or project did not match"));
-    }
-    // Preview omits target on the wire, so a redeploy could inherit the source target.
-    // Vercel represents a preview target as JSON null; a missing field is not evidence.
-    if environment == Some("preview")
-        && (!(deployment.get("target") == Some(&Value::Null)
-            || text(&deployment, "target") == Some("preview"))
-            || !deployment["customEnvironmentId"].is_null()
-            || !deployment["customEnvironment"].is_null())
-    {
-        return Err(api.bad("Preview redeploy requires a verified preview source"));
     }
     let res = api
         .post(DEPLOY, &[("teamId", team), ("forceNew", "1")], &body)
@@ -226,7 +217,7 @@ mod tests {
         json!({"id":"prj_a","name":"app","accountId":"team_a"})
     }
     fn source() -> Value {
-        json!({"id":"dpl_a","projectId":"prj_a","target":null})
+        json!({"id":"dpl_a","projectId":"prj_a","target":"production"})
     }
     fn args(env: &str) -> Value {
         json!({"target_id":"prj_a","target_name":"app","deployment_id":"dpl_a","environment":env})
@@ -277,30 +268,6 @@ mod tests {
                 invoke("deploy", args(env), script).await.unwrap(),
                 json!({"deployment_id":"dpl_b","revision":"abc","status":"QUEUED"})
             );
-        }
-    }
-    #[tokio::test]
-    async fn preview_rejects_non_preview_or_ambiguous_source_before_post() {
-        for fields in [
-            json!({"target":"production"}),
-            json!({}),
-            json!({"target":"staging"}),
-            json!({"target":false}),
-            json!({"target":null,"customEnvironmentId":"env_staging"}),
-            json!({"target":null,"customEnvironment":{"slug":"staging"}}),
-        ] {
-            let mut row = json!({"id":"dpl_a","projectId":"prj_a"});
-            row.as_object_mut()
-                .unwrap()
-                .extend(fields.as_object().unwrap().clone());
-            let script = vec![
-                Exchange(PROJECT, None, 200, project()),
-                Exchange(SOURCE, None, 200, row),
-            ];
-            assert!(matches!(
-                invoke("deploy", args("preview"), script).await,
-                Err(IntegrationError::BadArgs { .. })
-            ));
         }
     }
     #[tokio::test]

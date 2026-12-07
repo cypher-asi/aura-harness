@@ -29,9 +29,7 @@ use super::BILLING_AREA;
 use crate::app::shell::{ScreenFocus, ShellApp, ShellHover};
 use crate::app::App;
 use crate::components::billing::BillingBody;
-use crate::events::{
-    BillingRequest, BillingScope, BillingSnapshot, BillingUpdate, UiEvent, ZosAccountView,
-};
+use crate::events::{BillingRequest, BillingSnapshot, BillingUpdate, UiEvent, ZosAccountView};
 use actions::PlanActionsState;
 use std::time::{Duration, Instant};
 
@@ -83,7 +81,6 @@ impl BillingState {
 /// The page: its read and how far it is scrolled.
 #[derive(Debug, Default)]
 pub(crate) struct BillingPage {
-    pub(crate) scope: BillingScope,
     pub(crate) state: BillingState,
     /// Rows scrolled off the top; the renderer keeps it in range
     pub(crate) scroll: u16,
@@ -108,18 +105,12 @@ impl App {
     pub(crate) fn load_billing(&mut self) {
         let shown = self.shell.billing.state.shown().cloned();
         self.shell.billing.state = BillingState::Loading(shown);
-        self.send_command_event(UiEvent::Billing(
-            self.shell.billing.scope.clone(),
-            BillingRequest::Load,
-        ));
+        self.send_command_event(UiEvent::Billing(BillingRequest::Load));
         self.request_redraw();
     }
 
     /// The session's answer to a load; dropped when none is under way.
-    pub(crate) fn billing_update(&mut self, generation: u64, update: BillingUpdate) {
-        if generation != self.shell.billing.scope.generation {
-            return;
-        }
+    pub(crate) fn billing_update(&mut self, update: BillingUpdate) {
         if let BillingUpdate::Action { action, outcome } = update {
             self.billing_action_update(action, outcome);
             return;
@@ -143,19 +134,14 @@ impl App {
     /// Forget the page when who is signed in changes from what the UI
     /// holds to `user` and `zos`, loading it again if it is in view.
     pub(crate) fn note_sign_in(&mut self, user: Option<&str>, zos: Option<&ZosAccountView>) {
-        let was = &self.shell.billing.scope;
-        let session = zos.map(|z| (z.user_id.clone(), z.signed_in_at_ms));
-        if was.user.as_deref() == user && was.session == session {
+        let was = (
+            self.account.user.as_deref(),
+            self.account.zos.as_ref().map(|z| z.user_id.as_str()),
+        );
+        if was == (user, zos.map(|z| z.user_id.as_str())) {
             return;
         }
-        self.shell.billing = BillingPage {
-            scope: BillingScope {
-                generation: was.generation + 1,
-                user: user.map(str::to_owned),
-                session,
-            },
-            ..BillingPage::default()
-        };
+        self.shell.billing = BillingPage::default();
         // The new identity is applied after this returns; the load reads
         // the session's token, which already changed.
         self.show_billing();

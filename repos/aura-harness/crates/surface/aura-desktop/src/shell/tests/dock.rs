@@ -256,7 +256,7 @@ fn free_billing(balance_cents: i64) -> aura_ui::UiCommand {
             more: false,
         },
     };
-    aura_ui::UiCommand::Billing(0, BillingUpdate::Loaded(Box::new(snapshot)))
+    aura_ui::UiCommand::Billing(BillingUpdate::Loaded(Box::new(snapshot)))
 }
 
 #[test]

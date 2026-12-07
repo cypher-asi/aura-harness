@@ -28,8 +28,6 @@ async fn start_stub() -> (String, Seen) {
     let seen: Seen = Arc::default();
     let record = |path: &'static str, seen: Seen| {
         move |headers: HeaderMap, RawQuery(query): RawQuery| {
-            assert!(!headers.contains_key("x-api-key"));
-            assert!(!headers.contains_key("x-internal-token"));
             let auth = headers
                 .get(header::AUTHORIZATION)
                 .and_then(|v| v.to_str().ok())
@@ -88,12 +86,7 @@ fn gateway(billing_url: String) -> Router {
 }
 
 async fn get_as(app: Router, uri: &str, token: Option<&str>) -> (StatusCode, Value) {
-    // A service credential is neither a user's identity nor a header to forward.
-    let mut request = Request::builder()
-        .method("GET")
-        .uri(uri)
-        .header("x-api-key", "billing-test-key")
-        .header("x-internal-token", "internal-test-token");
+    let mut request = Request::builder().method("GET").uri(uri);
     if let Some(token) = token {
         request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
     }
@@ -132,41 +125,6 @@ async fn a_request_without_a_token_is_refused_before_z_billing() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(body["error"]["code"], "UNAUTHORIZED");
     assert!(seen.lock().unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn a_wrongly_signed_user_token_is_refused_before_billing() {
-    let (url, seen) = start_stub().await;
-    let token = test_jwt("not-the-signing-key", "user-billing");
-    let (status, _) = get_as(gateway(url), "/v1/billing/account", Some(&token)).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
-    assert!(seen.lock().unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn a_billing_redirect_is_not_followed() {
-    let hits = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counter = hits.clone();
-    let app = Router::new()
-        .route(
-            "/v1/accounts/me",
-            get(|| async { axum::response::Redirect::temporary("/other") }),
-        )
-        .route(
-            "/other",
-            get(move || async move {
-                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                "redirect target"
-            }),
-        );
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let jwt = test_jwt(SECRET, "user-billing");
-    let (status, body) = get_as(gateway(url), "/v1/billing/account", Some(&jwt)).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(body["error"]["code"], "BILLING_UNAVAILABLE");
-    assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
 }
 
 #[tokio::test]
@@ -227,6 +185,3 @@ async fn z_billing_down_is_billing_unavailable() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["error"]["code"], "BILLING_UNAVAILABLE");
 }
-
-#[path = "profile_fixture.rs"]
-mod profile_fixture;

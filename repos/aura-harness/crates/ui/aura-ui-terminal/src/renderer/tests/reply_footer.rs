@@ -67,7 +67,7 @@ fn test_reply_footer_shows_model_tokens_and_cost_after_the_turn() {
         unpriced_calls: 0,
     };
     let footer = reply_footer_row("claude-opus-4-7", Some(usage), 200);
-    assert_eq!(footer, "[claude-opus-4-7 · 12.4k tok · est. $0.042]");
+    assert_eq!(footer, "[claude-opus-4-7 · 12.4k tok · $0.042]");
 }
 
 #[test]
@@ -77,19 +77,17 @@ fn test_reply_footer_marks_a_partly_priced_turn() {
         cost_usd: Some(0.0418),
         unpriced_calls: 2,
     };
-    let footer = reply_footer_row("claude-opus-4-7 · glm-9", Some(usage), 340);
-    assert_eq!(
-        footer,
-        "[claude-opus-4-7 · glm-9 · 12.4k tok · est. $0.042 (2 calls missing rate or usage)]"
-    );
+    let footer = reply_footer_row("claude-opus-4-7 · glm-9", Some(usage), 200);
+    assert_eq!(footer, "[claude-opus-4-7 · glm-9 · 12.4k tok · $0.042+?]");
     let unpriced = CallUsage {
         tokens: 900,
         cost_usd: None,
         unpriced_calls: 2,
     };
     assert_eq!(
-        reply_footer_row("glm-9", Some(unpriced), 340),
-        "[glm-9 · 900 tok · 2 calls missing rate or usage]"
+        reply_footer_row("glm-9", Some(unpriced), 200),
+        "[glm-9 · 900 tok]",
+        "nothing priced shows no cost, as before"
     );
 }
 
@@ -126,10 +124,7 @@ fn test_reply_footer_drops_cost_then_tokens_when_narrow() {
                 .collect::<String>()
         })
     };
-    assert_eq!(
-        footer(50).unwrap(),
-        "[claude-opus-4-7 · 1.2M tok · est. $3.50]"
-    );
+    assert_eq!(footer(50).unwrap(), "[claude-opus-4-7 · 1.2M tok · $3.50]");
     assert_eq!(footer(30).unwrap(), "[claude-opus-4-7 · 1.2M tok]");
     assert_eq!(footer(20).unwrap(), "[claude-opus-4-7]");
     assert_eq!(footer(12).unwrap(), "[claude-op…]");
@@ -149,9 +144,9 @@ fn test_reply_meta_formats_tokens_and_cost() {
         };
         reply_meta(Some("m"), Some(usage), &[]).join(" · ")
     };
-    assert_eq!(meta(842, Some(0.004)), "m · 842 tok · est. <$0.01");
-    assert_eq!(meta(12_449, Some(0.0418)), "m · 12.4k tok · est. $0.042");
-    assert_eq!(meta(240_000, Some(1.234)), "m · 240k tok · est. $1.23");
+    assert_eq!(meta(842, Some(0.004)), "m · 842 tok · <$0.01");
+    assert_eq!(meta(12_449, Some(0.0418)), "m · 12.4k tok · $0.042");
+    assert_eq!(meta(240_000, Some(1.234)), "m · 240k tok · $1.23");
     assert_eq!(meta(3_400_000, None), "m · 3.4M tok");
     assert_eq!(reply_meta(None, None, &[]), Vec::<String>::new());
 }
@@ -217,7 +212,7 @@ fn test_reply_meta_lists_each_sign_ins_share() {
     let usage = split_usage();
     assert_eq!(
         super::super::segments::reply_meta(Some("m"), Some(usage), &sources).join(" · "),
-        "m · via Claude plan 25.1k tok · OpenRouter 2.8k tok est. <$0.01"
+        "m · via Claude plan 25.1k tok · OpenRouter 2.8k tok <$0.01"
     );
     let partly = [
         sources[0].clone(),
@@ -228,7 +223,7 @@ fn test_reply_meta_lists_each_sign_ins_share() {
     ];
     assert_eq!(
         super::super::segments::reply_meta(Some("m"), Some(usage), &partly).join(" · "),
-        "m · via Claude plan 25.1k tok · OpenRouter 2.8k tok est. <$0.01 (1 call missing rate or usage)"
+        "m · via Claude plan 25.1k tok · OpenRouter 2.8k tok <$0.01+?"
     );
 }
 
@@ -282,6 +277,6 @@ fn test_reply_footer_names_a_lone_sign_in_without_repeating_its_totals() {
     );
     assert_eq!(
         meta.join(" · "),
-        "claude-opus-5-5 ×28 · high thinking · 1.6M tok · est. $0.998 · via Claude plan"
+        "claude-opus-5-5 ×28 · high thinking · 1.6M tok · $0.998 · via Claude plan"
     );
 }

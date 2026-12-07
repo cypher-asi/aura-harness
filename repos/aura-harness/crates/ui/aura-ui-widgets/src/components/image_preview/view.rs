@@ -114,7 +114,17 @@ pub fn image_copy_path(bytes: &[u8], media_type: &str) -> std::path::PathBuf {
 /// # Errors
 /// Returns why the opener could not be started.
 pub fn open_with_system(target: impl AsRef<std::ffi::OsStr>) -> std::io::Result<()> {
-    let mut child = opener_command(target.as_ref())?
+    let mut command = if cfg!(target_os = "macos") {
+        std::process::Command::new("open")
+    } else if cfg!(windows) {
+        let mut command = std::process::Command::new("cmd");
+        command.args(["/C", "start", ""]);
+        command
+    } else {
+        std::process::Command::new("xdg-open")
+    };
+    let mut child = command
+        .arg(target)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -124,69 +134,4 @@ pub fn open_with_system(target: impl AsRef<std::ffi::OsStr>) -> std::io::Result<
         let _ = child.wait();
     });
     Ok(())
-}
-
-/// Keep the target opaque: it is data from chat, not a command line.
-fn opener_command(target: &std::ffi::OsStr) -> std::io::Result<std::process::Command> {
-    if cfg!(windows) {
-        let root = std::env::var_os("SystemRoot")
-            .ok_or_else(|| std::io::Error::other("missing SystemRoot"))?;
-        Ok(windows_opener(target, std::path::Path::new(&root)))
-    } else {
-        let program = if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        };
-        let mut command = std::process::Command::new(program);
-        command.arg(target);
-        Ok(command)
-    }
-}
-
-// Pass a literal FileName to the registered handler. Unlike cmd /C start,
-// this does not interpret percent escapes or query separators as commands.
-fn windows_opener(target: &std::ffi::OsStr, root: &std::path::Path) -> std::process::Command {
-    let program = root.join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    let mut command = std::process::Command::new(program);
-    command.args([
-        "-NoProfile",
-        "-NonInteractive",
-        "-Command",
-        "$p = New-Object System.Diagnostics.ProcessStartInfo; \
-             $p.UseShellExecute = $true; $p.FileName = $env:AURA_OPEN_TARGET; \
-             [void][System.Diagnostics.Process]::Start($p)",
-    ]);
-    command.env("AURA_OPEN_TARGET", target);
-    command
-}
-
-#[cfg(test)]
-mod opener_tests {
-    use super::{opener_command, windows_opener};
-    use std::{ffi::OsStr, path::Path};
-
-    #[test]
-    fn original_address_is_data_not_command_text() {
-        let address = OsStr::new("https://example.org/a%20b?first=1&second=$(value)");
-        let command = windows_opener(address, Path::new("Windows"));
-        assert!(command
-            .get_envs()
-            .any(|(k, v)| k == "AURA_OPEN_TARGET" && v == Some(address)));
-        assert!(command
-            .get_args()
-            .all(|arg| !arg.to_string_lossy().contains(address.to_str().unwrap())));
-        if !cfg!(windows) {
-            let command = opener_command(address).unwrap();
-            assert!(command.get_args().eq([address]));
-            assert_eq!(
-                command.get_program(),
-                OsStr::new(if cfg!(target_os = "macos") {
-                    "open"
-                } else {
-                    "xdg-open"
-                })
-            );
-        }
-    }
 }

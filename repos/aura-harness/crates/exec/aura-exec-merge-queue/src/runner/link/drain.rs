@@ -15,8 +15,6 @@ impl RunnerLink {
     /// The runner is busy, unreachable, or reconciliation/release failed. Retry
     /// with the same link. A failed drain expires without interrupting the run.
     pub async fn switch_local(&self) -> Result<(), String> {
-        use std::sync::atomic::Ordering;
-
         let hold = Duration::from_secs(120);
         let started = tokio::time::Instant::now();
         let remote_error =
@@ -24,7 +22,9 @@ impl RunnerLink {
         if self.is_stopped() {
             return Err("runner link already stopped".to_string());
         }
-        self.gate.store(false, Ordering::SeqCst);
+        if !self.close_gate() {
+            return Err("runner link already stopped".to_string());
+        }
         if !self.drain(hold).await.map_err(remote_error)? {
             return Err("runner is busy; retry later".to_string());
         }
@@ -46,8 +46,7 @@ impl RunnerLink {
         }
         let final_page = self.api.release_if_drained().await.map_err(remote_error)?;
         self.reconcile_switch_page(final_page).await?;
-        self.stopped.store(true, Ordering::SeqCst);
-        self.gate.store(true, Ordering::SeqCst);
+        self.take_local();
         Ok(())
     }
 

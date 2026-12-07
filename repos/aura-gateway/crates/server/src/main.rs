@@ -88,7 +88,6 @@ async fn main() -> anyhow::Result<()> {
         internal_token: InternalToken(internal_token),
         public_rate_limiter,
         http_client: reqwest::Client::new(),
-        billing_client: handlers::billing::client()?,
         rate_limiter: std::sync::Arc::new(aura_gateway_proxy::rate_limit::RateLimiter::new(
             rate_limit_rpm,
             60,

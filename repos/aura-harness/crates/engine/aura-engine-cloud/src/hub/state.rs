@@ -35,11 +35,9 @@ impl CloudHub {
     }
 
     pub(super) fn save_placements(&self) {
-        let path = self.home.join("placements.json");
-        let bytes = serde_json::to_vec_pretty(&*self.placements.lock()).unwrap_or_default();
-        let tmp = path.with_extension("json.tmp");
-        if let Err(err) = std::fs::write(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, &path)) {
-            tracing::warn!(path = %path.display(), error = %err, "could not save cloud placements");
+        let placements = self.placements.lock();
+        if let Err(error) = self.write_placements(&placements) {
+            tracing::warn!(%error, "could not save cloud placements");
         }
     }
 

@@ -20,11 +20,13 @@ enum Arrived {
     Sweep,
     Done(Box<WorkDone>),
     CloudEnded(cloud::Ended),
+    CloudConnected(Option<Arc<crate::cloud::CloudHub>>),
     SpawnFinished,
     Completion(Transaction),
     Notice(notices::Notice),
     Mail(mail::MailItem),
     Link(auth::LinkOutcome),
+    Picker(super::model_tools::PickerAsk),
     Ui(UiEvent),
     /// A coordinator's ask of a member's cloud machine
     Machine(coordinator_view::machines::MachineAsk),
@@ -55,12 +57,14 @@ impl Arrived {
             Self::Sweep => "stall sweep",
             Self::Done(_) => "work done",
             Self::CloudEnded(_) => "cloud turn ended",
+            Self::CloudConnected(_) => "cloud connected",
             Self::SpawnFinished => "spawn finished",
             Self::Completion(_) => "command completed",
             Self::Notice(notice) if notice.inbox.is_some() => "inbox message",
             Self::Notice(_) => "notice",
             Self::Mail(_) => "mail view",
             Self::Link(_) => "sign-in link",
+            Self::Picker(_) => "model picker",
             Self::Ui(_) => "ui event",
             Self::Machine(_) => "machine ask",
             Self::Member(_) => "member ask",
@@ -80,6 +84,7 @@ impl Arrived {
 struct Waits {
     hub: Arc<AgentHub>,
     cloud_ended: mpsc::UnboundedReceiver<cloud::Ended>,
+    picker: mpsc::UnboundedReceiver<super::model_tools::PickerAsk>,
     machine_asks: mpsc::UnboundedReceiver<coordinator_view::machines::MachineAsk>,
     member_asks: mpsc::UnboundedReceiver<coordinator_view::members::MemberAsk>,
     sign_in: mpsc::UnboundedReceiver<coordinator_view::sign_in::SignInMsg>,
@@ -94,7 +99,10 @@ impl Waits {
         fn none<T>() -> mpsc::UnboundedReceiver<T> {
             mpsc::unbounded_channel().1
         }
+        let (sender, picker) = mpsc::unbounded_channel();
+        *subagents::lock(&hub.loop_work.picker) = Some(sender);
         Self {
+            picker,
             cloud_ended: state.cloud.take_ended(),
             machine_asks: hub.coordinated.machines.take_asks().unwrap_or_else(none),
             member_asks: hub.coordinated.members.take_asks().unwrap_or_else(none),
@@ -122,10 +130,13 @@ async fn next_arrival(
         Err(mpsc::error::TryRecvError::Empty) => {}
     }
     let hub = &waits.hub;
+    let startup_ready = startup.may_run(state);
     let arrived = tokio::select! {
         _ = waits.sweeps.tick() => Arrived::Sweep,
         Some(done) = inbox.done_rx.recv() => Arrived::Done(Box::new(done)),
         Some(ended) = waits.cloud_ended.recv() => Arrived::CloudEnded(ended),
+        hub = state.cloud.connected() => Arrived::CloudConnected(hub),
+        Some(ask) = waits.picker.recv() => Arrived::Picker(ask),
         Some(ask) = waits.machine_asks.recv() => Arrived::Machine(ask),
         Some(ask) = waits.member_asks.recv() => Arrived::Member(ask),
         Some(msg) = waits.sign_in.recv() => Arrived::SignIn(msg),
@@ -142,7 +153,7 @@ async fn next_arrival(
         () = hub.coordinated.troubles.due() => Arrived::HeldDue,
         () = inbox.quit.cancelled() => return None,
         event = state.events.recv() => Arrived::Ui(event?),
-        () = std::future::ready(()), if startup.may_run(state) => Arrived::Startup,
+        () = std::future::ready(()), if startup_ready => Arrived::Startup,
     };
     Some(arrived)
 }
@@ -175,7 +186,7 @@ pub(super) async fn run_loop(
         let saves = !matches!(arrived, Arrived::SaveDue);
         let started = Instant::now();
         crate::app_log::swarm::loop_began(kind);
-        let end = handle(state, inbox, arrived).await;
+        let end = handle(state, inbox, arrived, startup).await;
         hub.loop_work.timings.record(kind, started.elapsed());
         if let Some(end) = end {
             return end;
@@ -195,7 +206,12 @@ pub(super) async fn run_loop(
 }
 
 /// Handle `arrived`. Returns how the loop ends, when it is to stop.
-async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> Option<LoopEnd> {
+async fn handle(
+    state: &mut LoopState<'_>,
+    inbox: &Inbox,
+    arrived: Arrived,
+    startup: &startup::Startup,
+) -> Option<LoopEnd> {
     match arrived {
         Arrived::Sweep => {
             agents::retry_finished(state).await;
@@ -207,6 +223,10 @@ async fn handle(state: &mut LoopState<'_>, inbox: &Inbox, arrived: Arrived) -> O
         }
         Arrived::Done(done) => handle_work_done(state, *done).await,
         Arrived::CloudEnded(ended) => cloud::handle_ended(state, ended).await,
+        Arrived::CloudConnected(hub) => {
+            cloud::finish_connection(state, hub, startup.resume_pending()).await;
+        }
+        Arrived::Picker(ask) => ask.handle(state).await,
         Arrived::Machine(ask) => cloud::handle_machine_ask(state, ask).await,
         Arrived::Member(ask) => agents::handle_member_ask(state, ask).await,
         Arrived::SignIn(msg) => recover::resync::handle(state, msg).await,

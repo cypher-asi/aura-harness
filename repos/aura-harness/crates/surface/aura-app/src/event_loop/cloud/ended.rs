@@ -9,6 +9,24 @@ use crate::event_loop::{agents, channels, inbox, swarm_log};
 /// member whose task the turn finished ([`agents::archive_finished`]),
 /// then start what it queued meanwhile where it runs now.
 pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended: Ended) {
+    if let Ended::Turn(agent, _) = &ended {
+        let agent = *agent;
+        if state.cloud.shared.fallback_turns.lock().remove(&agent) {
+            state.cloud.free(ended);
+            lock(&state.hub.cloud_turns).remove(&agent);
+            requeue_unseen(state, agent, None);
+            let prompt = inbox::resume_prompt_for(state, agent, true);
+            crate::event_loop::delivery::deliver(
+                state,
+                agent,
+                crate::event_loop::steering::SteerSource::Harness,
+                prompt,
+                false,
+            )
+            .await;
+            return;
+        }
+    }
     if let Ended::Restored(agent) = ended {
         // A member's worktree restore held its work: start it now.
         state.cloud.free(ended);

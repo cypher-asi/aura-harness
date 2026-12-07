@@ -45,6 +45,7 @@ pub(in crate::event_loop) async fn resume_saved(state: &mut LoopState<'_>, resum
         if resumed.insert(agent) && !is_busy(state, agent) {
             resume_turn(state, agent).await;
         }
+        lock(&state.hub.inbox.saved.pending_resume).retain(|run| run.agent != agent.to_hex());
     }
     let owing: Vec<AgentId> = state
         .hub
@@ -65,7 +66,15 @@ pub(in crate::event_loop) async fn resume_saved(state: &mut LoopState<'_>, resum
     for (agent, dropped) in overlaps_dropped {
         note(state, agent, dropped_overlaps_note(dropped)).await;
     }
-    for agent in queued {
+    resume_queues(state, queued).await;
+}
+
+/// Include work sent while cloud startup waited, after interrupted turns
+/// have resumed. Existing saved queues retain their order.
+async fn resume_queues(state: &mut LoopState<'_>, mut queued: Vec<AgentId>) {
+    queued.extend(state.queued.items().into_iter().map(|(agent, _)| agent));
+    let mut seen = HashSet::new();
+    for agent in queued.into_iter().filter(|agent| seen.insert(*agent)) {
         if !is_busy(state, agent) {
             crate::event_loop::start_next(state, agent).await;
         }

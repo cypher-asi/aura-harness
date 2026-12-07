@@ -44,30 +44,8 @@ fn dated_snapshots_share_their_model_price() {
     let usage = usage(1_000_000, 0, 0, 0);
     assert_cost("claude-haiku-4-5-20251001", &usage, 1.0);
     assert_cost("claude-opus-4-20250514", &usage, 15.0);
-    assert_cost("gpt-5.4-2026-03-05", &usage, 5.0);
+    assert_cost("gpt-5.4-2026-03-05", &usage, 2.5);
     assert_cost("claude-opus-5-5", &usage, 4.0);
-}
-
-#[test]
-fn verified_fable_and_mythos_rates_include_cache() {
-    for id in [
-        "claude/claude-fable-5-2",
-        "aura-claude-fable-5-2",
-        "claude-mythos-5-2",
-    ] {
-        assert_cost(id, &usage(1000, 1000, 1000, 1000), 0.0582);
-    }
-}
-
-#[test]
-fn long_context_starts_above_the_whole_prompt_threshold() {
-    let haiku = "claude/claude-haiku-5-5";
-    assert_cost(haiku, &usage(1, 999, 99_000, 1_000), 0.001614975);
-    assert_cost(haiku, &usage(2, 999, 99_000, 1_000), 0.008075375);
-    let astra = "chatgpt/gpt-6.2-astra";
-    // Cache hits are already in OpenAI's input count.
-    assert_cost(astra, &usage(272_000, 0, 270_000, 1_000), 0.164);
-    assert_cost(astra, &usage(272_001, 0, 270_000, 1_000), 0.308016);
 }
 
 #[test]

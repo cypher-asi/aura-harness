@@ -130,7 +130,7 @@ impl App {
             UiCommand::CopySecret { name, value } => self.copy_secret(&name, &value),
             UiCommand::WorkflowUpdate(update) => self.workflow_update(update),
             UiCommand::ReleaseFeed(update) => self.release_feed_update(update),
-            UiCommand::Billing(generation, update) => self.billing_update(generation, update),
+            UiCommand::Billing(update) => self.billing_update(update),
             UiCommand::BenchUpsert(view) => self.cmd_bench_upsert(*view),
             UiCommand::BenchSessions {
                 agent_id,

@@ -1,22 +1,32 @@
 //! Explicit placement is a request, never proof of ownership. Only a read
 //! of the landing lease names an effective runner. Failed calls retain
 //! their diagnosis, including when the release reply was lost.
+use super::local::FILE as LOCAL_FILE;
 use super::{cloud, lock, status, LinkState, PollJob, RepoPaths, RunnerHook};
 use aura_exec_merge_queue::lease::LeaseSeen;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 
 const PREFERENCE: &str = "merge-queue.placement";
 const DRAIN: Duration = Duration::from_secs(600);
 
+/// The saved choice: local while main's `merge-queue.local` marker
+/// exists (it wins, as the HOST tab's Stop writes it too), cloud when an
+/// explicit request saved it, else `None`: the settings decide.
 pub(super) async fn saved_cloud(repo: &RepoPaths) -> Option<bool> {
-    let path = repo.queue_dir().join(PREFERENCE);
-    match tokio::fs::read(&path).await {
-        Ok(data) if data == b"local" => Some(false),
+    let dir = repo.queue_dir();
+    if tokio::fs::try_exists(dir.join(LOCAL_FILE))
+        .await
+        .unwrap_or(true)
+    {
+        return Some(false);
+    }
+    match tokio::fs::read(dir.join(PREFERENCE)).await {
         Ok(data) if data == b"cloud" => Some(true),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         _ => {
-            tracing::warn!(path = %path.display(), "Unreadable runner placement; not starting a cloud machine");
+            tracing::warn!(repo = %repo.top.display(), "Unreadable runner placement; not starting a cloud machine");
             Some(false)
         }
     }
@@ -144,6 +154,7 @@ impl RunnerHook {
             );
         }
         slot.take();
+        self.local_token().cancel();
         self.show(|shown| shown.stopped(None));
         self.gate.store(true, Ordering::SeqCst);
         Ok(())
@@ -188,17 +199,49 @@ impl RunnerHook {
             Err("cloud start failed; local ownership was not released".into())
         };
         job.queue.drain_for(Duration::ZERO);
+        if result.is_ok() {
+            *lock(&self.local) = CancellationToken::new();
+            self.resume.notify_one();
+        } else if self.local_token().is_cancelled() {
+            // Nothing polls a link while merges land here by request; the
+            // hub kept the lease, so tearing the link down keeps them here.
+            self.stop_because(None).await;
+        }
         result
     }
 }
 
-async fn save_preference(repo: &RepoPaths, cloud: bool) -> Result<(), String> {
-    let path = repo.queue_dir().join(PREFERENCE);
+pub(super) async fn save_preference(repo: &RepoPaths, cloud: bool) -> Result<(), String> {
+    let dir = repo.queue_dir();
+    let local = dir.join(LOCAL_FILE);
+    let path = dir.join(PREFERENCE);
+    let failed = |what: &str, error: std::io::Error| format!("could not {what}: {error}");
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| failed("save placement", e))?;
+    if !cloud {
+        tokio::fs::write(&local, b"local\n")
+            .await
+            .map_err(|e| failed("save placement", e))?;
+        return remove(&path)
+            .await
+            .map_err(|e| failed("clear placement", e));
+    }
     let aside = path.with_extension("placement.tmp");
-    tokio::fs::write(&aside, if cloud { "cloud" } else { "local" })
+    tokio::fs::write(&aside, "cloud")
         .await
-        .map_err(|error| format!("could not save placement: {error}"))?;
-    tokio::fs::rename(aside, path)
+        .map_err(|e| failed("save placement", e))?;
+    tokio::fs::rename(aside, &path)
         .await
-        .map_err(|error| format!("could not commit placement: {error}"))
+        .map_err(|e| failed("commit placement", e))?;
+    remove(&local)
+        .await
+        .map_err(|e| failed("clear local choice", e))
+}
+
+async fn remove(path: &std::path::Path) -> std::io::Result<()> {
+    match tokio::fs::remove_file(path).await {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }

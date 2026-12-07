@@ -39,7 +39,7 @@ pub(crate) enum Chat {
 pub(crate) async fn handle_create_project(state: &mut LoopState<'_>, folder: &Path, switch: bool) {
     let opened = {
         let mut registry = lock(&state.hub.registry);
-        registry.open_project(folder).map(|(agent, opened)| {
+        registry.open_project_exact(folder).map(|(agent, opened)| {
             let project = registry.project_of(agent.agent_id()).cloned();
             (agent, opened, project)
         })
@@ -71,6 +71,13 @@ pub(crate) async fn handle_create_project(state: &mut LoopState<'_>, folder: &Pa
     }
     let notice = match opened {
         Opened::Created => UiCommand::ShowSuccess(format!("Created project {name} in {path}")),
+        Opened::Existing
+            if folder
+                .canonicalize()
+                .is_ok_and(|picked| picked != project.folder) =>
+        {
+            UiCommand::ShowWarning(format!("{} is in project {name}, {path}", folder.display()))
+        }
         Opened::Existing => UiCommand::ShowWarning(format!("{path} is already project {name}")),
         Opened::Revived => UiCommand::ShowSuccess(format!("Reopened project {name}")),
     };

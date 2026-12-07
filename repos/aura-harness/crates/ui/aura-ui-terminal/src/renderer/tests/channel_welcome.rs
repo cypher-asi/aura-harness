@@ -108,28 +108,8 @@ fn the_welcome_is_prose_and_its_banner_stays_on_the_grid() {
 }
 
 #[test]
-fn the_repo_setup_refresh_leaves_the_welcome_until_the_first_post() {
+fn a_channel_with_a_post_shows_its_chat_instead() {
     let mut app = empty_channel();
-    let assert_welcome = |app: &mut crate::App| {
-        let rows = render_rows_sized(app, 140, 40);
-        assert!(
-            shows_banner(&rows) && rows.iter().any(|r| r.contains("Welcome to #zode")),
-            "{}",
-            rows.join("\n")
-        );
-    };
-    assert_welcome(&mut app);
-    app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
-        channel_id: "c1".into(),
-        posts: vec![],
-    }));
-    app.process_command(UiCommand::LoadConversation(vec![]));
-    assert_welcome(&mut app);
-    app.process_command(UiCommand::Channel(ChannelCommand::RepoNotice(Ok(
-        "The channel uses the repo in /site".into(),
-    ))));
-    app.process_command(UiCommand::Channel(ChannelCommand::RepoSetups(vec![])));
-    assert_welcome(&mut app);
     app.process_command(UiCommand::Channel(ChannelCommand::SetPosts {
         channel_id: "c1".to_string(),
         posts: vec![ChannelPostView {

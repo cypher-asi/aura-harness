@@ -249,7 +249,7 @@ fn the_card_shows_the_members_usage_and_branch_or_says_they_are_unknown() {
         "Model    claude-opus-4-1",
         "Tokens   12.4k in · 3.1k out",
         "Cache    1.2M read · 84.0k write",
-        "Cost     est. $1.24",
+        "Cost     $1.24",
         "Session  5m 0",
         "Repo     cypher-asi/aura-harness",
         "Branch   aura/member-card",
@@ -303,7 +303,7 @@ fn the_open_card_shows_the_machines_cost_and_keeps_up_with_new_calls() {
     h.shell.frame(h.now);
     for text in [
         "Tokens   13.4k in · 4.0k out",
-        "Cost     est. $1.74",
+        "Cost     $1.74",
         "Machine  €0.4210 · €0.0510/h",
     ] {
         assert!(grid_says(&h, text), "no {text:?} in the card");

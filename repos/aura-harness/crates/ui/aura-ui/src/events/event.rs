@@ -493,7 +493,7 @@ pub enum UiEvent {
     /// The release feed; see [`crate::events::ReleaseFeedRequest`]
     ReleaseFeed(crate::events::ReleaseFeedRequest),
     /// Profile's Billing; see [`crate::events::BillingRequest`]
-    Billing(crate::events::BillingScope, crate::events::BillingRequest),
+    Billing(crate::events::BillingRequest),
     /// A working agent's status line is longer than its row. Ask the title
     /// model for a shorter one for this step.
     CondenseNow(crate::events::CondenseRequest),

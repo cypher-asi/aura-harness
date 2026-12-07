@@ -72,6 +72,12 @@ impl KernelParts {
             executor.register(tool);
         }
         executor.register(Box::new(TodoWriteTool));
+        self.register_hub_tools(executor);
+    }
+
+    /// Register the tools that act through the hub: channel work, the
+    /// queue, members, the model picker and `load_skill`.
+    fn register_hub_tools(&self, executor: &mut ToolExecutor) {
         executor.register(Box::new(event_loop::AssignTool::new(self.hub.clone())));
         executor.register(Box::new(event_loop::QueueStatusTool::new(self.hub.clone())));
         executor.register(Box::new(event_loop::ChannelTasksTool::new(
@@ -90,6 +96,12 @@ impl KernelParts {
         executor.register(Box::new(event_loop::PostToChannelTool::new(
             self.hub.clone(),
         )));
+        for kind in event_loop::ModelToolKind::ALL {
+            executor.register(Box::new(event_loop::ModelPickerTool::new(
+                self.hub.clone(),
+                kind,
+            )));
+        }
         executor.register(Box::new(event_loop::ManageMembersTool::new(
             self.hub.clone(),
         )));
