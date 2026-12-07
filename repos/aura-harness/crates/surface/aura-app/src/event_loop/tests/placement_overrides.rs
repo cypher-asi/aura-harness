@@ -50,6 +50,7 @@ async fn channel(
 /// todo 5, running where `placement` says.
 fn new_reviewer(placement: Option<ChannelPlacement>) -> AssignArgs {
     AssignArgs {
+        attachments: None,
         to: None,
         agent: Some("reviewer".to_string()),
         subject: "Footer".to_string(),

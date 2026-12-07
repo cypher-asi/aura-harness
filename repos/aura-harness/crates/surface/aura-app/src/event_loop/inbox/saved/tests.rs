@@ -46,6 +46,7 @@ fn sample() -> Snapshot {
             "PRC1: Footer\n(inbox assignment 1 from PRC1, x)",
         )],
         outbox: vec![SavedNotice {
+            attachments: Vec::new(),
             to: b,
             shown: "✉ REN4 replied: Footer".to_string(),
             prompt: "REN4 replied: Footer\n(inbox reply 9 from REN4, y)\n\nDone.".to_string(),

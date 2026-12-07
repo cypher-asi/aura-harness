@@ -190,21 +190,19 @@ async fn node_attachments(
     state: &LoopState<'_>,
     agent: AgentId,
     prompt: &Prompt,
-) -> Vec<aura_core_protocol::MessageAttachment> {
+) -> Result<Vec<aura_core_protocol::MessageAttachment>, String> {
     if prompt.attachments.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let store = crate::event_loop::uploads::store(&state.hub);
     let (wire, failed) = crate::event_loop::uploads::for_node(&store, &prompt.attachments).await;
-    for (name, why) in failed {
-        system(
-            state,
-            agent,
-            format!("{name} was not sent to the cloud agent: {why}"),
-        )
-        .await;
+    if let Some((name, why)) = failed.first() {
+        return Err(format!(
+            "Attachment {name} was not sent: {why}. Retry the message or reattach the original."
+        ));
     }
-    wire
+    crate::event_loop::uploads::authorize_delivery(&store, agent, &prompt.attachments).await?;
+    Ok(wire)
 }
 
 /// Send `prompt` to cloud agent `agent` as a turn, unless its model's plan
@@ -231,11 +229,42 @@ async fn run_prompt(
             return;
         }
     };
+    let attachments = match node_attachments(state, agent, &prompt).await {
+        Ok(wire) => wire,
+        Err(reason) => {
+            refused(state, agent, reason).await;
+            return;
+        }
+    };
     let (title_model, titles) = turn_titles(state, &hub, agent, &prompt, &linked).await;
     if let Some(peers) = crate::event_loop::inbox::reach_of(&state.hub, agent).await {
         hub.set_reach(agent, peers);
     }
-    let extras = TurnExtras {
+    let extras = prompt_extras(state, agent, &ui, titles, &ask);
+    crate::event_loop::factory::hooks::plan_first_in_cloud(state, agent, &prompt).await;
+    state.hub.factory_flows.note_prompt(agent, &prompt.text);
+    super::board::begin(&state.hub, agent, &prompt).await;
+    crate::event_loop::swarm_log::turn_started(&state.hub, agent, &prompt, true);
+    let text = with_restore_note(agent, prompt.text);
+    let ask = TurnAsk {
+        attachments,
+        origin: Some(prompt.origin),
+        prompt: text,
+        title_model,
+        auth_jwt: zos_token(state),
+        ..ask
+    };
+    start_turn(state, &hub, agent, ui, ask, extras).await;
+}
+
+fn prompt_extras(
+    state: &LoopState<'_>,
+    agent: AgentId,
+    ui: &AgentUi,
+    titles: Option<Titles>,
+    ask: &TurnAsk,
+) -> TurnExtras {
+    TurnExtras {
         said: String::new(),
         copy_failed: None,
         titles,
@@ -250,22 +279,7 @@ async fn run_prompt(
             agent,
         }),
         cut_short: None,
-    };
-    crate::event_loop::factory::hooks::plan_first_in_cloud(state, agent, &prompt).await;
-    state.hub.factory_flows.note_prompt(agent, &prompt.text);
-    super::board::begin(&state.hub, agent, &prompt).await;
-    crate::event_loop::swarm_log::turn_started(&state.hub, agent, &prompt, true);
-    let attachments = node_attachments(state, agent, &prompt).await;
-    let text = with_restore_note(agent, prompt.text);
-    let ask = TurnAsk {
-        attachments,
-        origin: Some(prompt.origin),
-        prompt: text,
-        title_model,
-        auth_jwt: zos_token(state),
-        ..ask
-    };
-    start_turn(state, &hub, agent, ui, ask, extras).await;
+    }
 }
 
 /// `text` for `agent`, after the note that its work was restored on this

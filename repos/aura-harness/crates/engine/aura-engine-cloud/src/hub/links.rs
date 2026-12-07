@@ -267,6 +267,7 @@ pub(super) fn remote_mail(mail: &MeshMail) -> Result<RemoteMail, String> {
         },
         thread: ThreadId(mail.thread.clone()),
         subject: mail.subject.clone(),
+        attachments: mail.attachments.clone(),
         text: mail.text.clone(),
     })
 }

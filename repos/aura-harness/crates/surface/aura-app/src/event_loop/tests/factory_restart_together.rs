@@ -28,6 +28,7 @@ async fn plain_member_mid_turn(
     // checkpoint restore, which this test is not about.
     crate::event_loop::subagents::lock(&state.hub.coordinated.checkpoints.restored).insert(agent);
     let args = AssignArgs {
+        attachments: None,
         to: Some(code(fixture, agent).to_lowercase()),
         agent: None,
         subject: "Header".to_string(),

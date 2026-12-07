@@ -205,6 +205,7 @@ async fn every_members_reach_comes_at_once_as_it_comes_alone() {
 fn machine_request(from: AgentId, to: AgentId, text: &str) -> aura_engine::RemoteMail {
     use aura_engine::{MessageKind, RemoteMail, ThreadId};
     RemoteMail {
+        attachments: None,
         from,
         from_name: "its name on the machine".into(),
         to,

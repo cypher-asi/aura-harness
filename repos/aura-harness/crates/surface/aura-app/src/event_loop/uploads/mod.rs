@@ -30,19 +30,18 @@ pub(crate) fn store(hub: &AgentHub) -> UploadStore {
 
 /// The upload store of the app whose data dir is `data_dir`.
 pub(crate) fn store_in(data_dir: &Path) -> UploadStore {
-    UploadStore::new(data_dir.join(UPLOADS_FOLDER))
+    UploadStore::private(data_dir.join(UPLOADS_FOLDER))
 }
 
 /// Stage `attachments` of a message to `agent` in the upload store.
-/// When they can't be (a limit, a full disk), the message goes without
-/// them and its chat says why.
+/// Failure leaves the message unsent; the caller explains how to retry.
 pub(super) async fn stage(
     state: &LoopState<'_>,
     agent: AgentId,
     attachments: &[Attachment],
-) -> Vec<AttachmentRef> {
+) -> Result<Vec<AttachmentRef>, String> {
     if attachments.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let store = store(&state.hub);
     let staged = stage_in(&store, attachments).await;
@@ -50,13 +49,10 @@ pub(super) async fn stage(
     for command in staged_commands(&store, attachments, &staged) {
         ui.send(command).await;
     }
-    match staged {
-        Ok(refs) => {
-            info!(%agent, count = refs.len(), "Staged attachments");
-            refs
-        }
-        Err(_) => Vec::new(),
+    if let Ok(refs) = &staged {
+        info!(%agent, count = refs.len(), "Staged attachments");
     }
+    staged
 }
 
 /// What the chat is told of `attachments` once staging them in `store`
@@ -84,15 +80,10 @@ pub(crate) fn staged_commands(
                 })
                 .collect(),
         ))],
-        Err(problem) => vec![
-            UiCommand::Uploads(UploadOutcome::Failed {
-                attachments: attachments.iter().map(unsent_without_bytes).collect(),
-                reason: problem.clone(),
-            }),
-            UiCommand::ShowWarning(format!(
-                "The message was sent without its attachments: {problem}"
-            )),
-        ],
+        Err(problem) => vec![UiCommand::Uploads(UploadOutcome::Failed {
+            attachments: attachments.iter().map(unsent_without_bytes).collect(),
+            reason: problem.clone(),
+        })],
     }
 }
 
@@ -231,6 +222,9 @@ pub(crate) fn image_block(reference: &AttachmentRef, data: &[u8]) -> ContentBloc
         },
     }
 }
+
+mod grants;
+pub(crate) use grants::{authorize_delivery, forwarded};
 
 mod reload;
 #[cfg(test)]

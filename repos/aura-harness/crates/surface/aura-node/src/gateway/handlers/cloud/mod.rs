@@ -313,6 +313,7 @@ impl MeshNode {
                 MessageKind::Request => MeshMailKind::Request,
                 MessageKind::Reply => MeshMailKind::Reply,
             },
+            attachments: mail.attachments.clone(),
             text: mail.text.clone(),
             sent_ms: u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap_or(0),
         }
@@ -336,6 +337,7 @@ fn remote_mail(mail: &MeshMail) -> Result<RemoteMail, String> {
         },
         thread: ThreadId(mail.thread.clone()),
         subject: mail.subject.clone(),
+        attachments: mail.attachments.clone(),
         text: mail.text.clone(),
     })
 }

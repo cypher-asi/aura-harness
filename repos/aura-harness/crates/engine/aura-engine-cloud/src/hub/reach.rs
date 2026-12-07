@@ -80,7 +80,16 @@ impl Filing {
     /// File `mail` at the desk, as from its root when it has one.
     pub(super) async fn file(&self, mail: RemoteMail) -> Result<(), String> {
         let mail = match self.root {
-            Some(root) => on_behalf_of(mail, root),
+            Some(root) => {
+                // The root vouches for this child's mail, not for its access to files.
+                let mail = on_behalf_of(mail, root);
+                if mail.attachments.is_some() || mail.text.contains(concat!(".aura/uploads", "/")) {
+                    return Err(
+                        "a spawned agent cannot forward its machine owner's attachments".into(),
+                    );
+                }
+                mail
+            }
             None => mail,
         };
         self.desk.file(mail).await

@@ -248,6 +248,14 @@ pub fn assign_tool_definition(definitions: &AgentDefinitions) -> Option<ToolDefi
     ))
 }
 
+fn attachment_paths_schema() -> serde_json::Value {
+    serde_json::json!({
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Exact workspace paths of received attachments to give the member, one .aura/uploads/<id>/<name> string per file."
+    })
+}
+
 /// The `assign` tool's input schema, offering the permanent agents
 /// `names` to start new members from.
 fn assign_tool_schema(names: &[&str]) -> serde_json::Value {
@@ -279,6 +287,7 @@ fn assign_tool_schema(names: &[&str]) -> serde_json::Value {
                 "type": "boolean",
                 "description": "Start the member on a fresh conversation (true) or carry its conversation on (false, the default): a fix or tweak builds on what it did. Its memories, plans and workspace stay either way."
             },
+            "attachments": attachment_paths_schema(),
             "withdraw": {
                 "type": "boolean",
                 "description": "Take back the work given to the member in `to` that it hasn't started, instead of assigning more: it won't start. Work already under way is not stopped. A member still starting whose only work this was stops starting. `subject` and `prompt` may then say why."

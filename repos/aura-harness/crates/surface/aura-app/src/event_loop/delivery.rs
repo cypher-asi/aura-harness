@@ -35,7 +35,20 @@ pub(crate) async fn deliver_with_attachments(
     attachments: Vec<Attachment>,
     shown: bool,
 ) {
-    let staged = super::uploads::stage(state, agent_id, &attachments).await;
+    let staged = match super::uploads::stage(state, agent_id, &attachments).await {
+        Ok(staged) => staged,
+        Err(problem) => {
+            let ui = AgentUi::new(state.commands.clone(), agent_id);
+            if shown && !state.hub.is_running(agent_id) {
+                ui.send(UiCommand::Complete).await;
+            }
+            ui.send(UiCommand::ShowWarning(format!(
+                "Message not sent: {problem}. Reattach the files and send again."
+            )))
+            .await;
+            return;
+        }
+    };
     if !staged.is_empty() {
         let work = Work::Prompt {
             prompt: Prompt::typed(text, staged),

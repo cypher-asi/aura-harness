@@ -99,6 +99,55 @@ async fn remove_queued_drops_the_entry_and_reshows_the_queue() {
     fixture.gate.add_permits(1);
 }
 
+/// An attachment too large to stage, without depending on disk permissions.
+fn oversized_file() -> aura_ui::events::Attachment {
+    aura_ui::events::Attachment {
+        kind: aura_ui::events::AttachmentKind::File,
+        name: "large.bin".to_string(),
+        media_type: "application/octet-stream".to_string(),
+        data: vec![0; 11 * 1024 * 1024].into(),
+        label: 1,
+    }
+}
+
+#[tokio::test]
+async fn staging_failure_neither_starts_a_turn_nor_changes_a_queue_entry() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let first = fixture.first;
+    let mut state = loop_state(&fixture, &mut b);
+
+    let send = UiEvent::UserMessage {
+        agent_id: first.to_hex(),
+        shown: true,
+        text: "read [file 1]".to_string(),
+        attachments: vec![oversized_file()],
+    };
+    handle_ui_event(&mut state, send, &links).await;
+    assert!(!state.hub.is_running(first));
+    assert!(state.queued.is_empty());
+    assert!(warnings_for(&mut commands, first)
+        .iter()
+        .any(|w| w.contains("Message not sent") && w.contains("large.bin")));
+
+    busy_with_queue(&mut state, &links, first, &["original"]).await;
+    let id = id_of(&state, first, "original");
+    let edit = UiEvent::EditQueued {
+        agent_id: first.to_hex(),
+        id,
+        text: "replacement [file 1]".to_string(),
+        attachments: vec![oversized_file()],
+    };
+    handle_ui_event(&mut state, edit, &links).await;
+    assert_eq!(queue_texts(&state, first), ["original"]);
+    assert_eq!(id_of(&state, first, "original"), id);
+    assert!(warnings_for(&mut commands, first)
+        .iter()
+        .any(|w| w.contains("Queue edit not saved") && w.contains("large.bin")));
+    fixture.gate.add_permits(2);
+}
+
 /// Warnings shown to `agent_id`.
 fn warnings_for(commands: &mut mpsc::Receiver<UiCommand>, agent_id: AgentId) -> Vec<String> {
     let hex = agent_id.to_hex();

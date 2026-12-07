@@ -48,7 +48,16 @@ pub(in crate::event_loop) async fn model_message(
     if attachments.is_empty() {
         return Message::user(text);
     }
-    let delivered = deliver_local(uploads, &workspace, &attachments).await;
+    let mut delivered = deliver_local(uploads, &workspace, &attachments).await;
+    if let Err(why) = crate::event_loop::uploads::authorize_delivery(
+        uploads,
+        session.agent_id(),
+        &delivered.placed,
+    )
+    .await
+    {
+        delivered.failed.push(("Forwarding permission".into(), why));
+    }
     info!(
         placed = delivered.placed.len(),
         images = delivered.images.len(),

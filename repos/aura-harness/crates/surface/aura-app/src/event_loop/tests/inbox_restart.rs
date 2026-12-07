@@ -178,6 +178,7 @@ async fn work_taken_back_stays_taken_back_across_a_restart() {
     let assignment = notices.try_recv().unwrap();
     queue(&mut state, member, &assignment);
     let withdraw = AssignArgs {
+        attachments: None,
         to: Some(worker.to_lowercase()),
         agent: None,
         subject: String::new(),

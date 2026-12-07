@@ -86,6 +86,9 @@ pub struct MeshMail {
     pub kind: MeshMailKind,
     /// Body.
     pub text: String,
+    /// Explicit workspace-path selectors, checked against sender grants at the hub.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attachments: Option<serde_json::Value>,
     /// When it was sent, Unix milliseconds.
     pub sent_ms: u64,
 }
@@ -242,6 +245,7 @@ mod tests {
 
     fn mail() -> MeshMail {
         MeshMail {
+            attachments: None,
             id: 7,
             from_node: "aura-re36-3f9c".into(),
             thread: "hub:t17".into(),
