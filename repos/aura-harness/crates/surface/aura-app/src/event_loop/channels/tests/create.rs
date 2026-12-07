@@ -274,13 +274,45 @@ fn the_coordinator_can_assign_each_3d_specialist_and_knows_what_each_is_for() {
 }
 
 #[test]
+fn assign_schema_requires_only_the_brief_and_accepts_null_options() {
+    use serde_json::json;
+
+    let fixture = fixture("unused");
+    let assign = assign_tool_definition(&lock(&fixture.hub.definitions)).unwrap();
+    let schema = &assign.input_schema;
+    assert_eq!(schema["required"], json!(["subject", "prompt"]));
+    let properties = &schema["properties"];
+    for key in ["subject", "prompt"] {
+        assert_eq!(properties[key]["type"], "string", "{key}");
+    }
+    for (key, kind) in [
+        ("to", "string"),
+        ("agent", "string"),
+        ("todo_id", "string"),
+        ("placement", "string"),
+        ("delivery", "string"),
+        ("attachments", "array"),
+        ("fresh", "boolean"),
+        ("withdraw", "boolean"),
+        ("plan_only", "boolean"),
+    ] {
+        assert_eq!(properties[key]["type"], json!([kind, "null"]), "{key}");
+    }
+    assert_eq!(properties["attachments"]["items"]["type"], "string");
+    assert!(properties["agent"]["enum"]
+        .as_array()
+        .unwrap()
+        .contains(&json!(null)));
+}
+
+#[test]
 fn the_coordinator_is_told_how_to_reach_a_busy_member() {
     let fixture = fixture("unused");
     let assign = assign_tool_definition(&lock(&fixture.hub.definitions)).unwrap();
     let delivery = &assign.input_schema["properties"]["delivery"];
     assert_eq!(
         delivery["enum"],
-        serde_json::json!(["inject", "interrupt", "queue"])
+        serde_json::json!(["inject", "interrupt", "queue", null])
     );
     let rules = super::super::prompt::COORDINATOR_RULES;
     for word in ["`inject`", "`interrupt`", "`queue`"] {

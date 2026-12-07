@@ -292,7 +292,13 @@ async fn the_assign_tool_offers_the_placement_and_says_when_to_use_it() {
     let definitions = subagents::lock(&fixture.hub.definitions);
     let assign = assign_tool_definition(&definitions).unwrap();
     let placement = &assign.input_schema["properties"]["placement"];
-    assert_eq!(placement["enum"], serde_json::json!(["local", "cloud"]));
+    assert_eq!(
+        placement["enum"],
+        serde_json::json!(["local", "cloud", null])
+    );
+    assert!(assign
+        .description
+        .contains("cloud-only channel, never use `local`"));
     assert!(
         !assign.input_schema["required"]
             .as_array()
