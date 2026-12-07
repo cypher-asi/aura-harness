@@ -62,7 +62,11 @@ pub fn host_tool_definitions() -> Vec<ToolDefinition> {
 pub(crate) fn is_inbox_tool(name: &str) -> bool {
     matches!(
         name,
-        SEND_TO_AGENT_TOOL_NAME | LIST_AGENTS_TOOL_NAME | GET_AGENT_STATE_TOOL_NAME
+        SEND_TO_AGENT_TOOL_NAME
+            | LIST_AGENTS_TOOL_NAME
+            | GET_AGENT_STATE_TOOL_NAME
+            | "list_models"
+            | "select_model"
     )
 }
 
