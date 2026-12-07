@@ -220,7 +220,10 @@ impl<'a> Api<'a> {
             .expose();
         let mut headers = reqwest::header::HeaderMap::new();
         if matches!(provider, Provider::Heroku) {
-            headers.insert(reqwest::header::ACCEPT, reqwest::header::HeaderValue::from_static(heroku::ACCEPT));
+            headers.insert(
+                reqwest::header::ACCEPT,
+                reqwest::header::HeaderValue::from_static(heroku::ACCEPT),
+            );
         }
         let http = reqwest::Client::builder()
             .default_headers(headers)
@@ -270,7 +273,9 @@ impl<'a> Api<'a> {
         query: &[(&str, &str)],
         body: &Value,
     ) -> Result<Value, IntegrationError> {
-        self.request(path, query, Some(body), None).await.map(|(v, _)| v)
+        self.request(path, query, Some(body), None)
+            .await
+            .map(|(v, _)| v)
     }
 
     async fn request(
@@ -299,18 +304,27 @@ impl<'a> Api<'a> {
             req = req.header(reqwest::header::RANGE, range);
         }
         let error = |message| self.failure(if body.is_some() { UNCERTAIN } else { message });
-        let mut res = req
+        let res = req
             .query(query)
             .bearer_auth(self.token)
             .send()
             .await
             .map_err(|_| error("Hosting request failed"))?;
+        self.decode_response(res, body.is_some()).await
+    }
+
+    async fn decode_response(
+        &self,
+        mut res: reqwest::Response,
+        write: bool,
+    ) -> Result<(Value, Option<String>), IntegrationError> {
+        let error = |message| self.failure(if write { UNCERTAIN } else { message });
         let status = res.status();
         if !status.is_success() {
             return Err(IntegrationError::Http {
                 id: self.ctx.id().clone(),
                 status: status.as_u16(),
-                message: if body.is_some() {
+                message: if write {
                     UNCERTAIN
                 } else {
                     "Hosting request was unsuccessful"
@@ -318,10 +332,18 @@ impl<'a> Api<'a> {
                 .into(),
             });
         }
-        let next_range = res.headers().get("next-range").map(|value| {
-            value.to_str().ok().filter(|s| valid_range(s)).map(str::to_owned)
-                .ok_or_else(|| error("Invalid hosting range cursor"))
-        }).transpose()?;
+        let next_range = res
+            .headers()
+            .get("next-range")
+            .map(|value| {
+                value
+                    .to_str()
+                    .ok()
+                    .filter(|s| valid_range(s))
+                    .map(str::to_owned)
+                    .ok_or_else(|| error("Invalid hosting range cursor"))
+            })
+            .transpose()?;
         let mut bytes = Vec::new();
         while let Some(chunk) = res
             .chunk()
@@ -333,7 +355,8 @@ impl<'a> Api<'a> {
             }
             bytes.extend_from_slice(&chunk);
         }
-        let value = serde_json::from_slice(&bytes).map_err(|_| error("Invalid hosting response"))?;
+        let value =
+            serde_json::from_slice(&bytes).map_err(|_| error("Invalid hosting response"))?;
         Ok((value, next_range))
     }
 }

@@ -20,10 +20,11 @@ fn text<'a>(v: &'a Value, key: &str) -> Option<&'a str> {
 }
 
 fn app_id(id: &str) -> bool {
-    id.len() == 36 && id.bytes().enumerate().all(|(i, b)| match i {
-        8 | 13 | 18 | 23 => b == b'-',
-        _ => b.is_ascii_hexdigit(),
-    })
+    id.len() == 36
+        && id.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            _ => b.is_ascii_hexdigit(),
+        })
 }
 
 fn argument<'a>(api: &Api<'_>, args: &'a Value, key: &str) -> Result<&'a str> {
@@ -34,7 +35,11 @@ async fn list(api: &Api<'_>, args: &Value, apps: bool) -> Result<Value> {
     let (path, default_range, key) = if apps {
         ("/apps".to_owned(), "id ..; max=20", "targets")
     } else {
-        (format!("/apps/{}/releases", argument(api, args, "target_id")?), "version ..; order=desc,max=20", "deployments")
+        (
+            format!("/apps/{}/releases", argument(api, args, "target_id")?),
+            "version ..; order=desc,max=20",
+            "deployments",
+        )
     };
     let range = text(args, "cursor").unwrap_or(default_range);
     let (response, next) = api.request(&path, &[], None, Some(range)).await?;
@@ -53,26 +58,41 @@ async fn list(api: &Api<'_>, args: &Value, apps: bool) -> Result<Value> {
 
 async fn deploy(api: &Api<'_>, args: &Value) -> Result<Value> {
     let source = argument(api, args, "source_url")?;
-    let url = reqwest::Url::parse(source).ok().filter(|u| {
-        source.starts_with("https://") && !source.contains('\\') && !source.chars().any(char::is_whitespace)
-            && u.scheme() == "https" && u.host().is_some() && u.username().is_empty()
-            && u.password().is_none() && u.fragment().is_none()
-    }).ok_or_else(|| api.bad("Expected an HTTPS archive URL without userinfo or fragment"))?;
+    let url = reqwest::Url::parse(source)
+        .ok()
+        .filter(|u| {
+            source.starts_with("https://")
+                && !source.contains('\\')
+                && !source.chars().any(char::is_whitespace)
+                && u.scheme() == "https"
+                && u.host().is_some()
+                && u.username().is_empty()
+                && u.password().is_none()
+                && u.fragment().is_none()
+        })
+        .ok_or_else(|| api.bad("Expected an HTTPS archive URL without userinfo or fragment"))?;
     let checksum = argument(api, args, "source_checksum")?;
-    if !checksum.strip_prefix("SHA256:").is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())) {
+    if !checksum
+        .strip_prefix("SHA256:")
+        .is_some_and(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
         return Err(api.bad("Expected a SHA256 archive checksum"));
     }
     let id = argument(api, args, "target_id")?;
     let path = format!("/apps/{id}");
     let app = api.get(&path, &[]).await?;
-    if text(&app,"id") != Some(id) || text(&app,"name") != text(args,"target_name") {
+    if text(&app, "id") != Some(id) || text(&app, "name") != text(args, "target_name") {
         return Err(api.bad("Heroku app ID or name did not match"));
     }
     let body = json!({"source_blob":{"url":url.as_str(),"checksum":checksum}});
     let build = api.post(&format!("{path}/builds"), &[], &body).await?;
     let invalid = || api.failure(UNCERTAIN);
-    if build.get("app").is_some() && text(&build["app"],"id") != Some(id) { return Err(invalid()); }
-    Ok(json!({"build_id":text(&build,"id").ok_or_else(invalid)?,"status":text(&build,"status").ok_or_else(invalid)?}))
+    if build.get("app").is_some() && text(&build["app"], "id") != Some(id) {
+        return Err(invalid());
+    }
+    Ok(
+        json!({"build_id":text(&build,"id").ok_or_else(invalid)?,"status":text(&build,"status").ok_or_else(invalid)?}),
+    )
 }
 
 pub(super) async fn call(api: &Api<'_>, tool: &str, args: &Value) -> Result<Value> {
@@ -82,14 +102,20 @@ pub(super) async fn call(api: &Api<'_>, tool: &str, args: &Value) -> Result<Valu
         "deploy" => (DEPLOY, &[]),
         _ => return Err(api.bad("Unknown Heroku tool")),
     };
-    let fields = args.as_object().ok_or_else(|| api.bad("Expected tool argument object"))?;
-    if required.iter().any(|k| text(args,k).is_none()) || fields.keys().any(|k| {
-        (!required.contains(&k.as_str()) && !optional.contains(&k.as_str())) || text(args,k).is_none()
-    }) || text(args,"target_id").is_some_and(|id| !app_id(id)) {
+    let fields = args
+        .as_object()
+        .ok_or_else(|| api.bad("Expected tool argument object"))?;
+    if required.iter().any(|k| text(args, k).is_none())
+        || fields.keys().any(|k| {
+            (!required.contains(&k.as_str()) && !optional.contains(&k.as_str()))
+                || text(args, k).is_none()
+        })
+        || text(args, "target_id").is_some_and(|id| !app_id(id))
+    {
         return Err(api.bad("Missing or invalid Heroku tool arguments"));
     }
     match tool {
-        "deploy" => deploy(api,args).await,
-        _ => list(api,args,tool == "list_targets").await,
+        "deploy" => deploy(api, args).await,
+        _ => list(api, args, tool == "list_targets").await,
     }
 }

@@ -290,7 +290,9 @@ mod tests {
             json!({"target":null,"customEnvironment":{"slug":"staging"}}),
         ] {
             let mut row = json!({"id":"dpl_a","projectId":"prj_a"});
-            row.as_object_mut().unwrap().extend(fields.as_object().unwrap().clone());
+            row.as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
             let script = vec![
                 Exchange(PROJECT, None, 200, project()),
                 Exchange(SOURCE, None, 200, row),
