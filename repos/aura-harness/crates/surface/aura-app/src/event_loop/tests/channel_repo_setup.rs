@@ -117,10 +117,10 @@ async fn checkout_probe_reports_worktree_roots_without_setting_up_a_repo() {
         (&nested, Some(&repo)),
         (&linked, Some(&linked)),
     ] {
-        let event = UiEvent::ProbeChannelCheckout {
+        let event = UiEvent::ChannelProject(aura_ui::events::ChannelProjectEvent::ProbeCheckout {
             generation: 42,
             folder: folder.clone(),
-        };
+        });
         handle_ui_event(&mut state, event, &links).await;
         let reply = tokio::time::timeout(SET_UP_WITHIN, commands.recv())
             .await

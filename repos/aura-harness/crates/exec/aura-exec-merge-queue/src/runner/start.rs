@@ -59,12 +59,13 @@ impl QueueRunner {
         tokio::fs::create_dir_all(&cache)
             .await
             .map_err(|e| QueueError::io(&cache, e))?;
-        let lease = Arc::new(RemoteLease::new(
-            repo.top.clone(),
-            &spec.remote,
-            &spec.owner,
-            times,
-        ));
+        if let Some(id) = spec.repository_id {
+            drop(crate::forge::destination::verify_push(&repo.top, &spec.remote, id).await?);
+        }
+        let lease = Arc::new(
+            RemoteLease::new(repo.top.clone(), &spec.remote, &spec.owner, times)
+                .with_repository_id(spec.repository_id),
+        );
         let cache_env = ("CARGO_TARGET_DIR".to_string(), cache.display().to_string());
         let build = {
             let (repo, lease, forge) = (repo.clone(), Arc::clone(&lease), forge.clone());

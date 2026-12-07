@@ -27,7 +27,9 @@ mod named;
 mod pointer;
 mod project;
 mod props;
+mod repository;
 mod secret;
+pub(crate) use repository::RepositoryForm;
 #[cfg(test)]
 mod tests;
 mod todo;
@@ -190,6 +192,8 @@ pub(crate) enum FormKind {
     Project(ProjectForm),
     /// A new permanent agent or workflow, by its name
     Name(NameForm),
+    /// Edit a channel project repository
+    Repository(RepositoryForm),
     /// A new vault secret
     Secret(SecretForm),
     /// A new text for an item of an agent's to-do list
@@ -205,6 +209,7 @@ impl FormKind {
             Self::Channel(form) => form.as_ref(),
             Self::Project(form) => form,
             Self::Name(form) => form,
+            Self::Repository(form) => form,
             Self::Secret(form) => form,
             Self::Todo(form) => form,
             Self::Integration(form) => form.as_ref(),
@@ -217,6 +222,7 @@ impl FormKind {
             Self::Channel(form) => form.as_mut(),
             Self::Project(form) => form,
             Self::Name(form) => form,
+            Self::Repository(form) => form,
             Self::Secret(form) => form,
             Self::Todo(form) => form,
             Self::Integration(form) => form.as_mut(),
