@@ -6,18 +6,6 @@
 //!
 //! Credits are z-billing's cents: one credit is one cent of a US dollar.
 
-/// Nonsecret identity attached to a billing request. The session echoes the
-/// generation on every reply and checks the account before changing a plan.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BillingScope {
-    /// Advances whenever the UI changes identity, including a return to a previous account.
-    pub generation: u64,
-    /// Displayed sign-in (also distinguishes environment-token sign-ins).
-    pub user: Option<String>,
-    /// Stored session's user id and sign-in time, if available.
-    pub session: Option<(String, i64)>,
-}
-
 /// A request of the UI about billing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BillingRequest {

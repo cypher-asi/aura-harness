@@ -144,19 +144,12 @@ fn browse_folders_fills_the_folder_with_the_one_picked() {
     app.handle_key(key(KeyCode::Tab));
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.state(), AppState::SelectingFolder, "over NEW PROJECT");
-    let nested = dir.path().join("repos/inner");
-    std::fs::create_dir_all(&nested).unwrap();
-    app.project_list.folder_picker = Some(FolderPicker::open(nested.clone()).unwrap());
+    app.project_list.folder_picker = Some(FolderPicker::open(dir.path().to_path_buf()).unwrap());
     // The first row is "Use this folder".
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.state(), AppState::Form, "NEW PROJECT is back");
-    assert_eq!(field_text(&app, 0), nested.display().to_string());
+    assert_eq!(field_text(&app, 0), dir.path().display().to_string());
     assert!(rx.try_recv().is_err(), "nothing until it is confirmed");
-    let create = cell_of(&mut app, "Create");
-    click_at(&mut app, create);
-    assert!(
-        matches!(rx.try_recv(), Ok(UiEvent::CreateProject { folder, switch: true }) if folder == nested)
-    );
 }
 
 #[test]

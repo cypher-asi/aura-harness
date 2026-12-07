@@ -21,8 +21,8 @@
 //! - The last step tells the UI startup is done
 //!   ([`UiCommand::StartupDone`]).
 //!
-//! A step runs to its end once started (the cloud connect included), so
-//! a UI event that comes in meanwhile waits for that step alone.
+//! Cloud machine lookups run in the background. Later startup steps wait
+//! for them, while the loop keeps handling UI events and queues cloud work.
 
 use super::inbox::{self, Resume};
 use super::{agents, cloud, handlers, hud, modes, plan_mode, policies, LoopState};
@@ -85,7 +85,11 @@ impl Startup {
     /// Whether the next step may run now: one is left and no UI event
     /// waits, as the user's input always goes first.
     pub(super) fn may_run(&self, state: &LoopState<'_>) -> bool {
-        !self.steps.is_empty() && state.events.is_empty()
+        !self.steps.is_empty() && state.events.is_empty() && !state.cloud.connecting()
+    }
+
+    pub(super) fn resume_pending(&self) -> bool {
+        self.restored.is_some()
     }
 
     /// The step that runs next.

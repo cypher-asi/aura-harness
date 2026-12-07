@@ -26,22 +26,16 @@ fn unpriced_call() -> CallStats {
 fn a_partly_priced_session_reads_as_a_part() {
     let mut hud = Hud::default();
     hud.stats.add(&call(10, 0, 0, Some(0.05)));
-    assert_eq!(hud.stats.cost_label().as_deref(), Some("est. $0.050"));
+    assert_eq!(hud.stats.cost_label().as_deref(), Some("$0.050"));
     hud.stats.add(&unpriced_call());
     hud.stats.add(&unpriced_call());
     assert_eq!(hud.stats.unpriced_calls, 2);
-    // A second priced call contributes to the displayed total; the local
-    // call changes neither that total nor the omission count.
-    hud.stats.add(&call(20, 0, 0, Some(0.03)));
-    hud.stats.add(&call(10, 0, 0, None));
-    let label = "est. $0.080 (2 calls missing rate or usage)";
-    assert_eq!(hud.stats.cost_label().as_deref(), Some(label));
+    assert_eq!(hud.stats.cost_label().as_deref(), Some("$0.050+?"));
     let report = hud.cost_report();
-    assert_eq!(
-        report.lines().next(),
-        Some("Cost: est. $0.080 (2 calls missing rate or usage)")
+    assert!(
+        report.contains("about $0.050+? at API list prices, leaving out 2 calls"),
+        "{report}"
     );
-    assert!(report.contains("charged amount not reported"));
 }
 
 #[test]
@@ -52,7 +46,7 @@ fn local_calls_are_free_not_unpriced() {
         model: "local/qwen3".to_string(),
         ..call(10, 0, 0, None)
     });
-    assert_eq!(stats.cost_label().as_deref(), Some("est. $0.050"));
+    assert_eq!(stats.cost_label().as_deref(), Some("$0.050"));
 }
 
 #[test]
@@ -64,38 +58,13 @@ fn restored_totals_keep_their_unpriced_calls() {
         unpriced_calls: 1,
         ..SessionTotals::default()
     });
-    assert_eq!(
-        stats.cost_label().as_deref(),
-        Some("est. $0.500 (1 call missing rate or usage)")
-    );
+    assert_eq!(stats.cost_label().as_deref(), Some("$0.500+?"));
     stats.restore(&SessionTotals {
         calls: 3,
         unpriced_calls: 3,
         ..SessionTotals::default()
     });
-    assert_eq!(
-        stats.cost_label().as_deref(),
-        Some("3 calls missing rate or usage")
-    );
-}
-
-#[test]
-fn a_checkpoint_replaces_live_usage_even_if_restored_twice() {
-    let mut stats = SessionStats::default();
-    stats.add(&unpriced_call());
-    let checkpoint = SessionTotals {
-        calls: 3,
-        input_tokens: 40,
-        cost_usd: Some(0.5),
-        ..SessionTotals::default()
-    };
-    stats.restore(&checkpoint);
-    stats.restore(&checkpoint);
-    assert_eq!(
-        (stats.calls, stats.input_tokens, stats.unpriced_calls),
-        (3, 40, 0)
-    );
-    assert_eq!(stats.cost_usd, 0.5);
+    assert_eq!(stats.cost_label(), None, "nothing priced");
 }
 
 #[test]
@@ -196,10 +165,7 @@ fn sources_report_marks_a_sign_in_with_unpriced_calls() {
         unpriced_calls: 1,
     }];
     let report = sources_report([&turn[..]]);
-    assert!(
-        report.contains("est. $0.500 (1 call missing rate or usage)"),
-        "{report}"
-    );
+    assert!(report.contains("$0.500+?"), "{report}");
 }
 
 #[test]

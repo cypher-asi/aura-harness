@@ -158,6 +158,63 @@ fn a_runner_that_does_not_answer_is_recycled_after_three_minutes() {
     );
 }
 
+fn live_lease(owner: &str, until: i64) -> LeaseSeen {
+    LeaseSeen::Live {
+        owner: owner.to_string(),
+        until: at(until),
+    }
+}
+
+#[test]
+fn a_runner_the_hub_cannot_reach_but_that_renews_its_lease_is_not_recycled() {
+    let entries = tonight();
+    let mut ladder = Ladder::default();
+    let away = |now, lease| Facts {
+        reach: Reach::Silent,
+        lease: Some(lease),
+        ..Facts::of(&entries, now)
+    };
+    let renewing = live_lease("runner:aura-queue-8ca31cee", 55);
+    assert_eq!(
+        decide(&away(at(29), renewing.clone()), &mut ladder),
+        Action::Wait
+    );
+    assert_eq!(
+        decide(&away(at(45), renewing), &mut ladder),
+        Action::Wait,
+        "it lands: the hub links it again instead"
+    );
+    let ours = live_lease("hub:1234abcd", 60);
+    let gone = decide(&away(at(46), ours), &mut ladder);
+    assert!(
+        matches!(&gone, Action::Recycle { why, .. } if why.contains("hasn't answered for 17 min")),
+        "a lease that isn't a runner's says nothing of it: {gone:?}"
+    );
+}
+
+#[test]
+fn a_hand_back_the_runner_never_heard_of_returns_the_queue_to_it() {
+    let ttl = Duration::minutes(10);
+    let handed_back = Some(at(0));
+    let runner = |until| live_lease("runner:aura-queue-8ca31cee", until);
+    assert!(
+        !runner_kept_lease(&runner(8), handed_back, ttl),
+        "the lease it held at the hand-back, not renewed since"
+    );
+    assert!(
+        runner_kept_lease(&runner(14), handed_back, ttl),
+        "renewed after the hand-back: it never stopped landing"
+    );
+    assert!(runner_kept_lease(&runner(1), None, ttl));
+    assert!(!runner_kept_lease(
+        &live_lease("hub:1234abcd", 30),
+        handed_back,
+        ttl
+    ));
+    assert!(!runner_kept_lease(&runner_lease(20), handed_back, ttl));
+    assert!(!runner_kept_lease(&LeaseSeen::None, handed_back, ttl));
+}
+
 #[test]
 fn a_run_that_never_moves_is_trouble_only_past_the_runners_own_limit() {
     let mut entries = tonight();

@@ -227,6 +227,8 @@ pub enum HostAction {
     /// `/local force`: bring the agent back without copying from its
     /// machine, which no route reaches, once its loss was shown.
     MoveAnyway,
+    /// `/local all`: use saved local copies and hand back every merge queue.
+    LocalAll,
     /// `/cloud destroy`: destroy the agent's machine, keeping the agent
     /// (it runs here until `/cloud` places it again). Asked twice: the
     /// first shows what it loses.
@@ -248,7 +250,8 @@ impl HostAction {
             Self::Wake => "wake",
             Self::Flip => "move",
             Self::StopRunner => "stop queue runner",
-            Self::MoveAnyway => "move anyway",
+            Self::MoveAnyway => "run locally from saved copy",
+            Self::LocalAll => "run all locally",
             Self::Destroy => "destroy machine",
             Self::Replace => "replace machine",
         }

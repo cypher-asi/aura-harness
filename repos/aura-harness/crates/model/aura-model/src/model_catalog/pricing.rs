@@ -22,14 +22,10 @@ const fn price(input: f64, output: f64, cache_write: f64, cache_read: f64) -> Pr
     }
 }
 
-/// Standard API list prices, not subscription charges. Keys write `.` as
-/// `-`. Cache writes use the short lifetime (Claude 5m, GPT-6 30m);
-/// `Usage` does not distinguish longer retention or service tiers.
-/// Sources: <https://platform.claude.com/docs/en/about-claude/pricing>
-/// and <https://developers.openai.com/api/docs/pricing/>.
+/// Standard short-context list prices (Anthropic and OpenAI, November
+/// 2026). Keys write `.` as `-`; a key also covers its dated snapshots.
+/// Anthropic cache writes are the 5-minute rate.
 const PRICES: &[(&str, Price)] = &[
-    ("claude-fable-5-2", price(8.0, 40.0, 10.0, 0.2)),
-    ("claude-mythos-5-2", price(8.0, 40.0, 10.0, 0.2)),
     ("claude-fable-5-1", price(10.0, 50.0, 12.5, 0.25)),
     ("claude-fable-5", price(10.0, 50.0, 12.5, 1.0)),
     ("claude-mythos-5-1", price(10.0, 50.0, 12.5, 0.25)),
@@ -189,61 +185,13 @@ pub fn call_tokens(model: &str, usage: &Usage) -> u64 {
 /// What a model call costs at API list prices, in USD. `None` for local
 /// models and models without a known price.
 #[must_use]
+#[allow(clippy::cast_precision_loss)]
 pub fn estimate_cost_usd(model: &str, usage: &Usage) -> Option<f64> {
-    estimate_billed_cost_usd(model, billed_tokens(model, usage))
-}
-
-/// Price one call using the answering model's rates and the reporting
-/// endpoint's token split. These can differ for a routed call.
-#[must_use]
-#[allow(clippy::cast_precision_loss)]
-pub fn estimate_billed_cost_usd(model: &str, tokens: BilledTokens) -> Option<f64> {
-    estimate_billed_total_usd(model, tokens, 1)
-}
-
-/// Price a single-model aggregate only if the per-call tier can be established.
-#[must_use]
-#[allow(clippy::cast_precision_loss)]
-pub fn estimate_billed_total_usd(model: &str, tokens: BilledTokens, calls: u32) -> Option<f64> {
     let price = list_price(model)?;
-    let prompt = tokens
-        .uncached_input
-        .saturating_add(tokens.cache_write)
-        .saturating_add(tokens.cache_read);
-    let key = model_key(model);
-    let (input_factor, output_factor) =
-        if prompt > 100_000 && is_snapshot_of(&key, "claude-haiku-5-5") {
-            (5.0, 5.0)
-        } else if prompt > 272_000
-            && [
-                "gpt-6-2-astra",
-                "gpt-6-2-sol",
-                "gpt-6-astra",
-                "gpt-6-1-sol",
-                "gpt-6-1-terra",
-                "gpt-6-sol",
-                "gpt-6-luna",
-                "gpt-5-6-sol",
-                "gpt-5-6-terra",
-                "gpt-5-6-luna",
-                "gpt-5-5",
-                "gpt-5-4",
-                "gpt-5-4-pro",
-            ]
-            .iter()
-            .any(|name| is_snapshot_of(&key, name))
-        {
-            (2.0, 1.5)
-        } else {
-            (1.0, 1.0)
-        };
-    if calls > 1 && input_factor > 1.0 {
-        return None;
-    }
-    let micro_usd = (tokens.uncached_input as f64 * price.input
+    let tokens = billed_tokens(model, usage);
+    let micro_usd = tokens.uncached_input as f64 * price.input
         + tokens.cache_write as f64 * price.cache_write
-        + tokens.cache_read as f64 * price.cache_read)
-        * input_factor
-        + tokens.output as f64 * price.output * output_factor;
+        + tokens.cache_read as f64 * price.cache_read
+        + tokens.output as f64 * price.output;
     Some(micro_usd / 1_000_000.0)
 }

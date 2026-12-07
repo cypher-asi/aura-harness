@@ -125,6 +125,11 @@ opt-level = 1
 # entries takes ~30 ms; optimized, ~8 ms.
 [profile.dev.package.aura-store-db]
 opt-level = 2
+# Rust 1.90's optimized incremental build has produced an inconsistent
+# archive here: object files reference hidden LLVM symbols whose defining
+# objects have different IDs, so `cargo run` fails at link time. Rebuild
+# this crate as a unit; `test` inherits this override from `dev`.
+incremental = false
 
 [profile.dev.package.aura-core-types]
 opt-level = 2

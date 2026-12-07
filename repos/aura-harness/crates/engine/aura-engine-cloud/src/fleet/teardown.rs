@@ -8,6 +8,11 @@ use std::collections::HashSet;
 use super::{VmFleet, VmState};
 
 impl VmFleet {
+    /// Stop managing a machine without contacting or destroying it.
+    pub(crate) fn detach(&self, agent: &str) {
+        self.machines.lock().remove(agent);
+    }
+
     /// Destroy `agent`'s machine for `reason` and write its `destroyed`
     /// row. Returns the machine id, for [`Self::settle_usage`].
     ///

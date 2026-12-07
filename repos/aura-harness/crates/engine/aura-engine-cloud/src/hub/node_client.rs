@@ -473,7 +473,8 @@ impl NodeClient {
         let body = response.text().await.unwrap_or_default();
         let answer: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
         if status == reqwest::StatusCode::CONFLICT && answer["code"] == "agent_busy" {
-            return Ok(RunStart::Busy(BusyRun::from_answer(&answer)));
+            let run = answer["run_id"].as_str().unwrap_or_default().to_string();
+            return Ok(RunStart::Busy(run));
         }
         Err(self.fail("run", failure_text(&self.node, status, &body)))
     }
@@ -485,11 +486,9 @@ pub enum RunStart {
     /// Started: its JSON answer (`run_id`, `event_stream_url`).
     Started(serde_json::Value),
     /// Turned away: the agent has a turn under way in this run.
-    Busy(BusyRun),
+    Busy(String),
 }
 
-mod busy_run;
-pub use busy_run::BusyRun;
 mod health;
 mod over_exec;
 mod queue;

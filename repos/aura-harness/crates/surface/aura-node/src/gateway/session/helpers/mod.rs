@@ -8,7 +8,6 @@ mod sink;
 #[cfg(test)]
 mod tests;
 mod turn_price;
-pub(super) use turn_price::TurnUsage;
 
 pub(crate) use init::{prepare_chat_session, ChatRequestError};
 

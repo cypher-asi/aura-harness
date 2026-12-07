@@ -132,7 +132,7 @@ fn own_folder(registry: &AgentRegistry, agent: AgentId) -> Option<std::path::Pat
 
 /// Write the agent row of `member` and its member row of `channel_id` in
 /// one batch, the member working in `own` when given.
-fn write_member(
+pub(super) fn write_member(
     store: &ChannelStore,
     registry: &mut AgentRegistry,
     channel_id: &str,
