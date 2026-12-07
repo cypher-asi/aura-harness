@@ -21,6 +21,83 @@ fn png(width: u32, height: u32) -> Arc<[u8]> {
     Arc::from(bytes.into_inner())
 }
 
+fn file() -> AttachmentView {
+    AttachmentView {
+        upload_id: None,
+        kind: AttachmentKind::File,
+        name: format!("{}.zip", "archive名".repeat(6)),
+        media_type: "application/zip".into(),
+        bytes: 133 * 1024,
+        label: 1,
+        workspace_path: String::new(),
+        local_path: None,
+        preview: None,
+        state: UploadState::Stored,
+    }
+}
+
+#[test]
+fn a_narrow_card_wraps_the_whole_name_above_its_details() {
+    let item = super::AttachmentItem::of(0, &file());
+    let mut layouts = super::ChatLayouts::new();
+    let space = super::Spacing::of(&Metrics::new(14.0));
+    let mut layout = |width| super::Card::layout(&item, &mut layouts, colors(), space, width);
+    let wide = layout(320.0);
+    let narrow = layout(110.0);
+    assert_eq!(narrow.name.text, item.name);
+    assert!(narrow.name.lines.len() > wide.name.lines.len());
+    let last_line = narrow.name.lines.last().unwrap();
+    assert_eq!(
+        narrow.name.line_glyphs(last_line).last().unwrap().end,
+        item.name.len(),
+        "the wrapped layout includes the final glyph, not just the source text"
+    );
+    assert!(narrow.size.height > wide.size.height);
+    for row in [&narrow.name, &narrow.detail] {
+        assert!(narrow.icon_column + row.width < narrow.size.width);
+    }
+    assert!(narrow.size.height > narrow.name.height + narrow.detail.height);
+    assert!(narrow.name.lines[0].height > narrow.detail.lines[0].height);
+}
+
+#[test]
+fn file_card_type_tracks_chat_zoom() {
+    let item = super::AttachmentItem::of(0, &file());
+    let mut layouts = super::ChatLayouts::new();
+    for zoom_size in [10.0, 24.0] {
+        let space = super::Spacing::of(&Metrics::new(zoom_size));
+        let card = super::Card::layout(&item, &mut layouts, colors(), space, 240.0);
+        let name_size = card.name.glyphs[0].font_size;
+        let detail_size = card.detail.glyphs[0].font_size;
+        assert!((name_size - space.prose).abs() < 0.01);
+        assert!((detail_size / name_size - 0.875).abs() < 0.01);
+    }
+}
+
+#[test]
+fn metadata_keeps_the_chip_size_and_current_upload_state() {
+    let mut item = super::AttachmentItem::of(0, &file());
+    let mut layouts = super::ChatLayouts::new();
+    let space = super::Spacing::of(&Metrics::new(14.0));
+    let colors = colors();
+    let base = format!("[file 1] · {}", item.size());
+    for (state, suffix, color) in [
+        (UploadState::Pending, " · sending…", colors.muted),
+        (
+            UploadState::Failed("offline".into()),
+            " · failed",
+            colors.error,
+        ),
+        (UploadState::Stored, "", colors.muted),
+    ] {
+        item.state = state;
+        let card = super::Card::layout(&item, &mut layouts, colors, space, 200.0);
+        assert_eq!(card.detail.text, format!("{base}{suffix}"));
+        assert_eq!(card.detail.spans[0].color, colors.muted);
+        assert_eq!(card.detail.spans.last().unwrap().color, color);
+    }
+}
+
 /// A hosted chat with one message carrying a `width` × `height` image.
 fn chat_with_image(width: u32, height: u32) -> App {
     let mut app = App::new();
@@ -78,6 +155,32 @@ fn frame(
         &mut out,
     );
     out
+}
+
+#[test]
+#[allow(clippy::cast_possible_truncation)]
+fn the_wrapped_file_card_is_its_attachment_hit_area() {
+    let mut app = App::new();
+    app.add_message(Message::new(MessageRole::User, "[file 1]").with_attachments(vec![file()]));
+    crate::chat::tests::hosted(&mut app);
+    let mut painter = ChatPainter::default();
+    let out = frame(&app, &mut painter, &mut TextSystem::new(), None);
+    let block = app.chat_view().unwrap().doc.blocks[0].id;
+    let top = painter.top_of(block).unwrap().round();
+    let spots = painter.painted_spots();
+    let spot = spots
+        .iter()
+        .flat_map(|(_, spots)| spots.iter())
+        .find(|spot| matches!(spot.kind, SpotKind::Attachment { index: 0 }))
+        .expect("whole-card attachment hit");
+    let [x0, y0, x1, y1] = spot.rect;
+    let rect = [
+        x0.round() as i32,
+        (top + y0).round() as i32,
+        x1.round() as i32,
+        (top + y1).round() as i32,
+    ];
+    assert!(solid_in(&out.under, colors().card).contains(&rect));
 }
 
 /// What a painted image is: its frame, its quad and its spot, in the

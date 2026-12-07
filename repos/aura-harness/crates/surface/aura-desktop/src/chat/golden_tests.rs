@@ -176,7 +176,14 @@ fn a_reply_shows_its_quote_on_one_line() {
 
 #[test]
 fn a_message_with_attachments_and_a_reply() {
-    let app = attachments_chat();
+    let mut app = attachments_chat();
+    let archive = AttachmentView {
+        bytes: 133 * 1024,
+        media_type: "application/zip".into(),
+        ..attachment(AttachmentKind::File, "zero-payments-server-main.zip")
+    };
+    app.add_message(message(MessageRole::User, "[file 1]").with_attachments(vec![archive]));
+    hosted(&mut app);
     golden("chat-attachments", &app, &view(&app), &Pointing::default());
 }
 
