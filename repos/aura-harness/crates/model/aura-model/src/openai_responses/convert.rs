@@ -52,6 +52,11 @@ fn function_tools(request: &ModelRequest, salt: Option<&str>) -> Vec<Value> {
                 "name": tool.name,
                 "description": tool.description,
                 "parameters": tool.input_schema,
+                // Aura's shared schemas use omitted optional fields and
+                // serde defaults. Responses otherwise attempts strict-mode
+                // normalization, making those fields mandatory (e.g. forcing
+                // assign's `placement` even when `to` names an existing member).
+                "strict": false,
             })
         })
         .collect();

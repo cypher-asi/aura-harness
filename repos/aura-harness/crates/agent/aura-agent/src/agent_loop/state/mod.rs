@@ -102,6 +102,8 @@ pub(crate) struct LoopState {
     pub(crate) steering: SteeringRegistry,
     /// Identical failed edit attempts, retained across intervening reads.
     pub(crate) failed_edit_attempts: std::collections::HashMap<String, u32>,
+    /// Assignment errors by recipient and reason, across reworded briefs.
+    pub(crate) failed_assignment_attempts: std::collections::HashMap<(String, String), u32>,
     /// Todo list as of the last open-todo nudge, and how many nudges in
     /// a row left it unchanged. See `turn::open_todo_nudge`.
     pub(crate) todos_at_last_nudge: Option<Vec<aura_exec_tools::todo::TodoItem>>,
@@ -166,6 +168,7 @@ impl LoopState {
                 config.early_test_oracle.clone(),
             ),
             failed_edit_attempts: std::collections::HashMap::new(),
+            failed_assignment_attempts: std::collections::HashMap::new(),
             decisions: Vec::new(),
             last_thinking_effort: config
                 .initial_thinking_effort
