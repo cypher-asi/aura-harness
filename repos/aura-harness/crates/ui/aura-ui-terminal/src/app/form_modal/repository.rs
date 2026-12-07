@@ -53,7 +53,7 @@ impl CreateForm for RepositoryForm {
             ModalField::text("GitHub owner/name")
                 .required()
                 .error((!self.valid()).then(|| "Expected owner/name".into())),
-            ModalField::text("Repository ID (only if never verified)")
+            ModalField::text("Repository ID (optional, checked with GitHub)")
                 .error(self.id().is_err().then(|| "Expected a number".into())),
         ]
     }

@@ -161,16 +161,26 @@ const REFRESH: &str = "refresh_repository";
 #[serde(deny_unknown_fields)]
 struct RefreshArgs {
     candidate: String,
+    #[serde(default)]
+    repository_id: Option<u64>,
 }
 
 fn refresh_tool() -> HubTool {
     HubTool {
         name: REFRESH.into(),
-        description: "Refresh the name of this member's placed GitHub repository after a rename."
+        description: "Point your project's GitHub repository at its new name after a rename \
+            on GitHub. Checkpoints and the merge queue use the new name from then on; your \
+            branch, commits and queued entries stay as they are. GitHub must confirm the \
+            repository: the new name must be the one your project's old name now leads to. \
+            The repository ID is recorded from what GitHub reports; give it only to check it."
             .into(),
         input_schema: serde_json::json!({
             "type": "object", "additionalProperties": false,
-            "properties": {"candidate": {"type": "string", "description": "New GitHub owner/name"}},
+            "properties": {
+                "candidate": {"type": "string", "description": "The repository's GitHub owner/name now"},
+                "repository_id": {"type": "integer", "minimum": 1,
+                    "description": "Optional: the numeric GitHub repository ID you expect; refused if GitHub reports another"}
+            },
             "required": ["candidate"]
         }),
         read_only: false,
@@ -237,7 +247,7 @@ impl HubIntegrations for ChannelHubTools {
                 .ok_or_else(|| "expected a GitHub owner/name".to_string())?;
             let cloud = self.cloud.upgrade().ok_or("the cloud hub is unavailable")?;
             let binding = cloud
-                .refresh_repository(member, &candidate)
+                .refresh_repository(member, &candidate, args.repository_id)
                 .await
                 .map_err(|e| e.to_string())?;
             return Ok(serde_json::json!({
