@@ -38,6 +38,8 @@ pub struct RemoteMail {
     pub subject: String,
     /// Body.
     pub text: String,
+    /// Untrusted selectors, not file data or proof of access.
+    pub attachments: Option<serde_json::Value>,
 }
 
 /// Carries mail to agents held by other nodes. Implementations must not

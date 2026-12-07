@@ -94,6 +94,27 @@ Writes go through `aura_exec_tools::uploads`:
 - File work runs on the blocking pool under a 30 second timeout, and every
   error names its path.
 
+## Private storage on the hub
+
+Provision a **private** Vercel Blob store. On the hub, mount its read-write
+credential as a secret file at `<data dir>/private-blob.token`, or provision a
+restricted local file there. It must be a regular file, not a symlink, containing
+only `vercel_blob_rw_<store-id>_<secret>` (a trailing newline is fine). Use
+mode `0400` or `0600` on Unix, or restrict access to the hub account with ACLs.
+Keep the data directory outside all agent workspaces and inaccessible to agent
+shells. Do not put `BLOB_READ_WRITE_TOKEN` in the `aura-app` environment:
+agent shells inherit it, and the hub does not read the token from it. Cloud
+workers must not mount the secret file or the hub data directory. Use the same
+private store on replacement hubs.
+
+New hub uploads require both a local original and an immutable Blob at
+`uploads/<upload id>/<name>`. Missing credentials or a failed PUT fails
+staging; a local copy alone does not count as success. Existing local
+originals remain readable without credentials. On a local miss the hub
+reads from the token's private store, never from a URL supplied by a
+message. `ensure_durable` can copy a legacy local original into that
+store without replacing an existing object. Thumbnails stay local.
+
 ## What is saved
 
 The bytes are never in the record. The `UserPrompt` payload
@@ -125,3 +146,47 @@ To a cloud agent's node, attachments travel in `UserMessage.attachments`
 the node writes it and how the note names it. The node sanitizes names
 and checks the limits again. A `text` attachment, or one without an
 `upload_id`, is handled as before: inlined in the message.
+
+## Assignments, forwarding, and recovery
+
+To assign a file, include its exact `.aura/uploads/<id>/<name>` path in
+`assign`'s brief. To forward specific files, use `send_to_agent` with
+`attachments: [".aura/uploads/<id>/<name>"]`. A bare chip like `[file 1]`
+is not a file reference. No file is shared just because it was in a previous
+turn. Only a sender that received the file can select it. Attachment mail
+waits for a full turn rather than injecting a path into a running turn.
+
+Back up the hub data directory, including `uploads/.grants`, alongside its
+inbox and queues. Do not mount that directory in agent sandboxes. A private
+Blob store holds bytes, not a backup of recipient permissions. If an old
+local upload has no recipient grant, reattach the original in the intended
+chat. A trusted queued prompt carrying a legacy ref can still be delivered;
+a later forward promotes its original without overwriting an existing Blob.
+Do not infer ownership by scanning another checkout or reconstruct grants
+from filenames. If both copies are gone, request a resend from the owner.
+
+Use a dedicated **private hub data directory outside all agent workspaces**.
+The default relative `./aura_data` is not suitable in a shared checkout.
+An unrestricted command running as the hub OS user can read hub files;
+use isolated nodes or OS-enforced sandboxing when agents are not trusted.
+
+### Deployment acceptance check
+
+With an approved private staging store and matching hub and node builds:
+
+1. Attach a synthetic ZIP containing a known manifest. Assign its path to
+   an agent in a fresh checkout. Open the delivered ZIP and read that entry.
+2. Forward it to another clean node. To exercise Blob recovery, temporarily
+   move **only the test object's local cache file** aside on the hub first;
+   leave its grants in place. Check the recipient's manifest again.
+3. Try forwarding the same path from an unrelated agent. The call must fail
+   and must not queue a message. An unauthenticated GET to the private object
+   must not return its contents.
+4. Disable the staging credential, try a new upload and verify the message
+   is not submitted. Restore the credential, reattach and resend. Clean up
+   staging fixtures under the operator's retention policy.
+
+Offline checkout smoke test (uses Git and Python's ZIP reader, no service
+credentials): `cargo test -p aura-app --lib synthetic_zip_opens_in_fresh_checkout -- --ignored`.
+The separate `cargo test -p aura-exec-tools --lib uploads::blob` suite uses a
+loopback service. Neither test provisions storage or verifies deployed IAM.

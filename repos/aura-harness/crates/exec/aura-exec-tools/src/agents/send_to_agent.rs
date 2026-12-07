@@ -136,7 +136,11 @@ impl SendToAgentTool {
                                         work). Default: `inject` for a follow-up on the work \
                                         it is doing for you, `queue` otherwise."
                     },
-                    "attachments": {}
+                    "attachments": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "Exact workspace paths of received attachments to forward, one .aura/uploads/<id>/<name> string per file."
+                    }
                 },
                 "required": ["agent_id", "content"]
             }),

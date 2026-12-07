@@ -11,6 +11,7 @@ use aura_store_db::NewChannel;
 /// What the coordinator asks for to take back what `code` hasn't started.
 fn take_back_from(code: &str) -> AssignArgs {
     AssignArgs {
+        attachments: None,
         to: Some(code.to_string()),
         agent: None,
         subject: String::new(),

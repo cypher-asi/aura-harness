@@ -106,6 +106,7 @@ pub(super) async fn assign_footer_asking(
         &fixture.hub,
         coordinator,
         AssignArgs {
+            attachments: None,
             to: Some(worker.to_lowercase()),
             agent: None,
             subject: "Footer".to_string(),

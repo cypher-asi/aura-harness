@@ -19,6 +19,7 @@ pub(super) fn new_channel(slug: &str, project_id: Option<String>) -> NewChannel 
 /// What a coordinator asks for to start a new member from `agent`.
 pub(super) fn to_new(agent: &str, subject: &str, prompt: &str) -> AssignArgs {
     AssignArgs {
+        attachments: None,
         to: None,
         agent: Some(agent.to_string()),
         subject: subject.to_string(),
@@ -35,6 +36,7 @@ pub(super) fn to_new(agent: &str, subject: &str, prompt: &str) -> AssignArgs {
 /// What a coordinator asks for to give work to the member `to`.
 pub(super) fn to_member(to: &str, prompt: &str) -> AssignArgs {
     AssignArgs {
+        attachments: None,
         to: Some(to.to_string()),
         agent: None,
         subject: String::new(),

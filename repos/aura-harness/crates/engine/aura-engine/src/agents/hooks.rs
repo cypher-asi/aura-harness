@@ -199,17 +199,22 @@ impl AgentControlHook for AgentHooks {
     ) -> Result<(), String> {
         let host = self.host()?;
         let target_agent_id = message.target_agent_id;
-        let target = match self.local_target(&host, target_agent_id)? {
-            Some(target) => Some(target),
-            None => self.remote_target(&host, target_agent_id)?,
-        };
-        if let Some(target) = target {
+        if let Some(target) = self.local_target(&host, target_agent_id)? {
             return host.deliver_message(
                 Some(self.caller),
                 target,
                 MessageKind::Request,
                 message.content.to_string(),
                 subject,
+            );
+        }
+        if let Some(target) = self.remote_target(&host, target_agent_id)? {
+            return host.send_remote_request(
+                self.caller,
+                target,
+                message.content.to_string(),
+                subject,
+                message.attachments,
             );
         }
         match self.env().and_then(|env| env.remote_control) {

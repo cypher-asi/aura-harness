@@ -352,6 +352,7 @@ mod tests {
     fn resent_mail_is_dropped() {
         let book = MailBook::new();
         let mail = MeshMail {
+            attachments: None,
             id: 1,
             from_node: "n1".into(),
             thread: "n1:t1".into(),

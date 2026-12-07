@@ -124,6 +124,7 @@ async fn the_sweep_never_asks_for_work_its_coordinator_took_back() {
     assign_footer(&fixture, coordinator, &worker).await;
     let _lost = notices.try_recv().unwrap();
     let take_back = AssignArgs {
+        attachments: None,
         to: Some(worker),
         agent: None,
         subject: String::new(),

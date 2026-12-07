@@ -78,6 +78,25 @@ impl HostInner {
         self.enqueue(to, envelope)
     }
 
+    /// Keep a remote tool call's selectors intact until the hub checks them.
+    pub(in crate::agents) fn send_remote_request(
+        &self,
+        from: AgentId,
+        to: AgentId,
+        text: String,
+        subject: Option<&str>,
+        attachments: Option<serde_json::Value>,
+    ) -> Result<(), String> {
+        let envelope = self.envelope(
+            Some(from),
+            to,
+            MessageKind::Request,
+            text,
+            ThreadChoice::Resolve(subject),
+        );
+        self.route_remote(to, envelope, attachments)
+    }
+
     /// Send the request `text` from `from` to `to` in a thread of its
     /// own, as a delegated task starts one.
     pub(in crate::agents) fn deliver_in_new_thread(
@@ -130,7 +149,7 @@ impl HostInner {
             let mut agents = self.agents.lock();
             let Some(entry) = agents.get_mut(&to) else {
                 drop(agents);
-                return self.route_remote(to, envelope);
+                return self.route_remote(to, envelope, None);
             };
             let mut mail = unsent_mail(&envelope, to, &entry.name);
             if let Some(mail) = mail.as_mut() {
@@ -195,7 +214,12 @@ impl HostInner {
 
     /// Send `envelope` for `to` to the node holding it, or fail as an
     /// unknown agent when no node does.
-    fn route_remote(&self, to: AgentId, envelope: Envelope) -> Result<(), String> {
+    fn route_remote(
+        &self,
+        to: AgentId,
+        envelope: Envelope,
+        attachments: Option<serde_json::Value>,
+    ) -> Result<(), String> {
         let router = self.remote.lock().clone();
         let unknown = || format!("unknown agent {to}");
         let Some(router) = router else {
@@ -209,6 +233,7 @@ impl HostInner {
         };
         let mut mail = unsent_mail(&envelope, to, &to_name);
         router.route(RemoteMail {
+            attachments,
             from,
             from_name: envelope.from_name,
             to,

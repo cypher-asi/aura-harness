@@ -38,6 +38,7 @@ async fn mail_never_crosses_users() {
     assert!(router.name_of(alice_cloud).is_some());
     let err = router
         .route(RemoteMail {
+            attachments: None,
             from: local,
             from_name: "local".into(),
             to: bob_cloud,
@@ -69,6 +70,7 @@ async fn a_signed_in_user_still_manages_a_machine_placed_while_signed_out() {
     assert!(router.name_of(machine).is_some());
     router
         .route(RemoteMail {
+            attachments: None,
             from: coordinator,
             from_name: "coordinator".into(),
             to: machine,

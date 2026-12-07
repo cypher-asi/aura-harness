@@ -89,7 +89,18 @@ async fn edit(
 ) {
     let before = state.queued.text_of(agent_id, id).unwrap_or_default();
     let after = text.clone();
-    let added = uploads::stage(state, agent_id, &attachments).await;
+    let added = match uploads::stage(state, agent_id, &attachments).await {
+        Ok(added) => added,
+        Err(problem) => {
+            hud::send_queued(state, agent_id).await;
+            AgentUi::new(state.commands.clone(), agent_id)
+                .send(UiCommand::ShowWarning(format!(
+                    "Queue edit not saved: {problem}. Edit the original message and reattach the files to retry."
+                )))
+                .await;
+            return;
+        }
+    };
     let outcome = state.queued.edit(agent_id, id, (text, added));
     if outcome == queue::EditOutcome::Applied {
         inbox::settle_dropped(&state.hub, agent_id, (&before, &after), EDITED_BY_USER);

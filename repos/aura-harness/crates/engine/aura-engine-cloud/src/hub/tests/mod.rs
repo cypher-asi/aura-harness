@@ -216,6 +216,7 @@ fn bob() -> Owner {
 
 fn mail_to(from: AgentId, from_node: &str, to: AgentId, id: u64) -> MeshMail {
     MeshMail {
+        attachments: None,
         id,
         from_node: from_node.into(),
         thread: format!("{from_node}:t1"),

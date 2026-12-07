@@ -83,7 +83,7 @@ fn saved_threads(state: &State) -> SavedThreads {
 pub(super) struct Restored {
     pub(super) owed: Vec<(AgentId, Owed)>,
     pub(super) queued: Vec<(AgentId, SavedQueued)>,
-    pub(super) outbox: Vec<Notice>,
+    pub(super) outbox: Vec<(Notice, Vec<AttachmentRef>)>,
     pub(super) running: Vec<(AgentId, SavedRunning)>,
     pub(super) requests: Vec<(String, u32)>,
     pub(super) subjects: Vec<((AgentId, AgentId), String)>,
@@ -114,14 +114,17 @@ pub(super) fn live_entries(hub: &AgentHub, snapshot: Snapshot) -> Restored {
         .into_iter()
         .filter_map(|saved| Some((live(&saved.agent)?, saved)));
     let outbox = snapshot.outbox.into_iter().filter_map(|saved| {
-        Some(Notice {
-            to: live(&saved.to)?,
-            shown: saved.shown,
-            prompt: saved.prompt,
-            inbox: Some(kind_of(saved.kind)),
-            topic: None,
-            urgent: saved.urgent,
-        })
+        Some((
+            Notice {
+                to: live(&saved.to)?,
+                shown: saved.shown,
+                prompt: saved.prompt,
+                inbox: Some(kind_of(saved.kind)),
+                topic: None,
+                urgent: saved.urgent,
+            },
+            saved.attachments,
+        ))
     });
     let running = snapshot
         .running
@@ -222,8 +225,8 @@ pub(super) fn put_back(state: &mut LoopState<'_>, restored: Restored) -> Resume 
             resume.queued.push(agent);
         }
     }
-    for notice in outbox {
-        if super::send(&state.hub, notice).is_err() {
+    for (notice, refs) in outbox {
+        if super::send_with_refs(&state.hub, notice, refs).is_err() {
             warn!("A saved inbox message could not be sent again: the terminal is shutting down");
         }
     }
@@ -329,8 +332,13 @@ fn merge_owed(inbox: &Inbox, restored: Vec<(AgentId, Owed)>) {
 }
 
 /// `notice`, an inbox message, as the outbox keeps it.
-pub(super) fn saved_notice(notice: &Notice, kind: InboxKind) -> SavedNotice {
+pub(super) fn saved_notice(
+    notice: &Notice,
+    kind: InboxKind,
+    attachments: Vec<AttachmentRef>,
+) -> SavedNotice {
     SavedNotice {
+        attachments,
         to: notice.to.to_hex(),
         shown: notice.shown.clone(),
         prompt: notice.prompt.clone(),

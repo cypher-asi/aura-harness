@@ -37,6 +37,7 @@ async fn mail_from_another_node_reaches_a_root_in_its_thread() {
     let remote = AgentId::generate();
     h.host
         .deliver_remote(RemoteMail {
+            attachments: None,
             from: remote,
             from_name: "cloud-scout".into(),
             to: h.root,

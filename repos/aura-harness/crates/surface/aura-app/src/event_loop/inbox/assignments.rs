@@ -17,6 +17,8 @@ pub(crate) struct AssignArgs {
     pub subject: String,
     pub prompt: String,
     #[serde(default)]
+    pub attachments: Option<serde_json::Value>,
+    #[serde(default)]
     pub todo_id: Option<String>,
     /// Take back the work given to `to` that it hasn't started, instead
     /// of giving it more
@@ -128,6 +130,8 @@ async fn assign_now(
     let brief = brief_of(&args)?;
     refuse_fresh_follow_up(&args)?;
     super::placement::refuse_moving(&args)?;
+    let refs = crate::event_loop::uploads::forwarded(hub, caller, brief, args.attachments.as_ref())
+        .await?;
     let (peer, new) = assignee(hub, caller, &circle, &args).await?;
     let subject = Some(args.subject.as_str()).filter(|subject| !subject.trim().is_empty());
     let fresh = starts_fresh(new, &args);
@@ -135,6 +139,7 @@ async fn assign_now(
     let text = super::plan_only::brief_for(brief, plan_only);
     let letter = Letter {
         subject,
+        refs: &refs,
         todo: args.todo_id.as_deref(),
         delivery: args.delivery,
         fresh,

@@ -72,6 +72,7 @@ fn ids(circle: &Circle) -> Vec<AgentId> {
 
 fn mail(from: AgentId, to: AgentId, text: &str) -> RemoteMail {
     RemoteMail {
+        attachments: None,
         from,
         from_name: "spawned".to_string(),
         to,

@@ -76,6 +76,7 @@ use super::{submit, LoopState};
 use crate::agent_definitions::COORDINATOR_DEFINITION;
 use crate::agent_registry::{AgentRegistry, RegisteredAgent};
 use async_trait::async_trait;
+use aura_core_types::attachments::AttachmentRef;
 use aura_core_types::time::now_ms;
 use aura_core_types::{AgentId, ToolDefinition, ToolResult};
 use aura_engine::AgentHooks;
@@ -123,7 +124,9 @@ pub(super) use dropped::{settle_dropped, REMOVED_BY_USER};
 pub use hooks::PeerHooks;
 pub(super) use hooks::{reach_of, refresh_reach, MachineMail};
 pub(super) use messages::deliver;
-use messages::{mail_view, new_id, send, send_letter, shown, Letter};
+#[cfg(test)]
+use messages::send;
+use messages::{mail_view, new_id, send_letter, shown, Letter};
 pub(crate) use peers::{
     agent_channel, archived_member, channel_member, coordinates, member_channel,
 };
@@ -151,6 +154,8 @@ pub(crate) const THREAD_REQUESTS: u32 = 8;
 /// What the inboxes keep on the hub.
 #[derive(Default)]
 pub(crate) struct Inbox {
+    #[cfg(test)]
+    pub(crate) test_uploads: std::sync::OnceLock<aura_exec_tools::uploads::UploadStore>,
     state: Mutex<State>,
     /// The "not delivered" notices told lately ([`refusals`])
     refusals: refusals::Refusals,

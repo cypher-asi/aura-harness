@@ -141,6 +141,7 @@ impl Driver {
 
     async fn assign(&self, code: &str, at: Duration) {
         let args = AssignArgs {
+            attachments: None,
             to: Some(code.to_lowercase()),
             agent: None,
             subject: format!("Task at {}", at.as_millis()),
