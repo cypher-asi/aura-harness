@@ -20,7 +20,7 @@ use crate::event_loop::{inbox, HubLink};
 use async_trait::async_trait;
 use aura_core_types::{AgentId, ToolDefinition, ToolResult};
 use aura_engine_cloud::fleet::KeptMachine;
-use aura_engine_cloud::hub::CheckpointResult;
+use aura_engine_cloud::hub::{CheckpointResult, KeptCheckpoint};
 use aura_exec_tools::git_tool::checkpoint::{
     adopt, checkpoint, list_checkpoints, CheckpointRequest, Listed,
 };
@@ -295,11 +295,19 @@ impl Sources {
         if let Some(machine) = self.machines.iter().find(|m| m.name == pick) {
             let cloud = checkpoints::cloud_of(hub)
                 .ok_or("the cloud isn't connected to wake kept machine")?;
-            let max_mb = checkpoints::config_of(hub, into).max_checkpoint_mb;
-            let limit = checkpoints::CLOUD_LIMIT;
-            return Ok(cloud
-                .checkpoint_kept(&machine.name, into, max_mb, limit)
-                .await);
+            // The recipient's project names the repository its checkpoint
+            // may go to; the hub checks the kept machine's origin against it.
+            let project_dir = lock(&hub.registry)
+                .project_of(into)
+                .map_or_else(|| self.folder.clone(), |project| project.folder.clone());
+            let kept = KeptCheckpoint {
+                machine: &machine.name,
+                into,
+                project_dir: &project_dir,
+                max_mb: checkpoints::config_of(hub, into).max_checkpoint_mb,
+                timeout: checkpoints::CLOUD_LIMIT,
+            };
+            return Ok(cloud.checkpoint_kept(&kept).await);
         }
         let found = self
             .listed

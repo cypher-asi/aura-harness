@@ -50,6 +50,12 @@ pub(super) fn read_report(output: &ExecOutput) -> Result<Report, Failed> {
     Report::parse(&output.stdout_text()).ok_or_else(|| {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stderr = stderr.trim();
+        if stderr.lines().any(|line| line == REFUSED) {
+            return Failed::new(
+                FailKind::Other,
+                "its origin isn't the project's verified GitHub repository; nothing was pushed",
+            );
+        }
         let skip = stderr.chars().count().saturating_sub(300);
         let tail: String = stderr.chars().skip(skip).collect();
         Failed::new(
@@ -253,20 +259,24 @@ fn origin_guard(repo: &crate::github::RepoRef) -> String {
     let url = repo.https_url();
     format!(
         r#"set -eu
+refuse() {{ echo '{REFUSED}' >&2; exit 1; }}
 exec 9>"$(git rev-parse --git-common-dir)/aura-repository.lock"
 flock -s -w 60 9
 expected='{url}'
 # Preserve every output line, including an empty second destination.
 fetch=$(git remote get-url --all origin && printf .)
 push=$(git remote get-url --push --all origin && printf .)
-[ "$push" = "$fetch" ] || exit 1
+[ "$push" = "$fetch" ] || refuse
 case "$fetch" in
     "$(printf '%s\n.' "$expected")") actual=$expected ;;
     "$(printf '%s\n.' "${{expected%.git}}")") actual=${{expected%.git}} ;;
-    *) exit 1 ;;
+    *) refuse ;;
 esac"#
     )
 }
+
+/// What the origin guard prints when it refuses a destination.
+const REFUSED: &str = "aura: origin is not the verified repository; nothing was pushed";
 
 /// A login shell sees boxd's current placeholders even without a running
 /// node. Give git a read-only helper for this invocation; never interpolate
