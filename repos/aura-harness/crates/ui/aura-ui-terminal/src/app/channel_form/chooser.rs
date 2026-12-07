@@ -86,7 +86,7 @@ impl ChannelForm {
     /// Select the project opened for the folder the form is waiting on,
     /// once it is listed: the one the session named, else one in that
     /// very folder.
-    fn claim_created_project(&mut self) {
+    pub(super) fn claim_created_project(&mut self) {
         let Some(folder) = self.pending_folder.clone() else {
             return;
         };
@@ -94,9 +94,8 @@ impl ChannelForm {
         let id = self
             .choices
             .iter()
-            .find(|choice| match named {
-                Some(named) => choice.id == named,
-                None => folders_match(&choice.folder, &folder),
+            .find(|choice| {
+                named.is_none_or(|id| choice.id == id) && folders_match(&choice.folder, &folder)
             })
             .map(|choice| choice.id.clone());
         if let Some(id) = id {

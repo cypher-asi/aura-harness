@@ -11,7 +11,7 @@
                   │                                                              │                  
                   │    Folder                                                    │                  
                   │      ‹ Choose a folder ›                                     │                  
-                  │      Required: Left/Right picks a project                    │                  
+                  │      Browse folders or choose a listed project               │                  
                   │    Repo                                                      │                  
                   │      ‹ None ›                                                │                  
                   │      The folder is used as it is                             │                  

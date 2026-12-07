@@ -1,0 +1,92 @@
+//! Picking a listed project in EDIT changes the draft, not the channel, until Save.
+
+use super::channel_form::{form_focus, form_project};
+use super::channel_menu::open_edit_form;
+use super::*;
+use crate::app::channel_form::ChannelField;
+use crate::app::folder_picker::FolderPicker;
+use crate::host::PlacementView;
+use std::path::Path;
+
+fn edit_with_twins() -> (App, mpsc::Receiver<UiEvent>, tempfile::TempDir) {
+    let root = tempfile::tempdir().unwrap();
+    let mut projects = Vec::new();
+    for id in ["original", "replacement"] {
+        let folder = root.path().join(id).join("repo");
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut project = project_summary(id, "repo");
+        project.folder = folder.display().to_string();
+        projects.push(project);
+    }
+    let mut original = project_view("original", "repo");
+    original.folder.clone_from(&projects[0].folder);
+    let (mut app, rx) = app_with_channel();
+    app.process_command(UiCommand::SetProjects(projects));
+    app.process_command(UiCommand::SetChannels(vec![
+        crate::events::ChannelSummary {
+            project: Some(original),
+            description: "Ship the zode crate".into(),
+            ..zode("aa")
+        },
+    ]));
+    open_edit_form(&mut app);
+    (app, rx, root)
+}
+
+fn pick_replacement(app: &mut App, root: &Path) {
+    app.handle_key(key(KeyCode::Tab));
+    app.handle_key(key(KeyCode::Tab));
+    assert_eq!(form_focus(app), Some(ChannelField::Project));
+    assert_eq!(form_project(app).as_deref(), Some("original"));
+    app.handle_key(key(KeyCode::Enter));
+    assert_eq!(app.state(), AppState::SelectingFolder);
+
+    // Root the open shared browser in the fixture, independent of the launch directory.
+    let picker = app
+        .project_list
+        .folder_picker
+        .as_mut()
+        .expect("folder browser");
+    *picker = FolderPicker::open(root.join("replacement")).unwrap();
+    app.handle_key(key(KeyCode::End)); // repo, the only subfolder
+    app.handle_key(key(KeyCode::Enter));
+    let picked = root.join("replacement").join("repo");
+    assert_eq!(app.folder_picker().unwrap().dir(), picked);
+    app.handle_key(key(KeyCode::Enter)); // Use this folder
+    assert_eq!(app.state(), AppState::Form);
+    let text = drawn_text(app);
+    assert!(text.contains(&picked.display().to_string()), "{text}");
+    assert_eq!(form_project(app).as_deref(), Some("replacement"));
+}
+
+#[test]
+fn cancel_after_picking_the_other_repo_reopens_on_the_original() {
+    let (mut app, mut rx, root) = edit_with_twins();
+    pick_replacement(&mut app, root.path());
+    app.handle_key(key(KeyCode::Esc));
+    assert_eq!(app.state(), AppState::Idle);
+    open_edit_form(&mut app);
+    assert_eq!(form_project(&app).as_deref(), Some("original"));
+    let text = drawn_text(&mut app);
+    let original = root.path().join("original").join("repo");
+    assert!(text.contains(&original.display().to_string()), "{text}");
+    assert!(rx.try_recv().is_err(), "cancel sent nothing");
+}
+
+#[test]
+fn save_after_picking_the_other_repo_sends_its_id_not_its_namesakes() {
+    let (mut app, mut rx, root) = edit_with_twins();
+    pick_replacement(&mut app, root.path());
+    assert!(
+        rx.try_recv().is_err(),
+        "picking a listed folder only edits the draft"
+    );
+    app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
+    assert_eq!(app.state(), AppState::Idle);
+    assert!(matches!(rx.try_recv(), Ok(UiEvent::UpdateChannel {
+        channel_id, slug, title, description, project_id: Some(project),
+        placement: PlacementView::Local, target_branch: None,
+    }) if channel_id == "c1" && slug == "zode" && title == "Zode release"
+        && description == "Ship the zode crate" && project == "replacement"));
+    assert!(rx.try_recv().is_err(), "exactly one update");
+}
