@@ -395,8 +395,8 @@ pub enum UiEvent {
     },
     /// `/cloud setup`: put a boxd API key in `AURA_HOME/.env`
     CloudSetup,
-    /// Inspect `folder` without changing it; `generation` identifies the selection.
-    ProbeChannelCheckout { generation: u64, folder: PathBuf },
+    /// A channel's project: its folder probed, or its repository renamed
+    ChannelProject(super::ChannelProjectEvent),
     /// User made a channel
     CreateChannel {
         /// Short unique name it is addressed by, such as `release`
@@ -443,9 +443,10 @@ pub enum UiEvent {
         entry: Option<String>,
     },
 
-    /// User changed the channel's merge queue from its QUEUE tab:
-    /// `requeue`, `cancel`, `prioritize`, `unpark` (each with an entry
-    /// id), `hold`, `resume` or `clear_history` (asked to confirm first)
+    /// Resolve a recorded GitHub object for an explicit external click.
+    ResolveQueuePage(String),
+    /// A queue action on an entry (requeue, cancel, prioritize or unpark)
+    /// or the queue itself (hold, resume or clear history).
     QueueAction {
         /// Channel id
         channel_id: String,

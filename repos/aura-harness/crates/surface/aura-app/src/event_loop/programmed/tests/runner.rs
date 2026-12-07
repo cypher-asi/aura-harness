@@ -2,7 +2,7 @@
 
 use super::super::runner::{instance_title, runner_state, runner_status};
 use super::*;
-use aura_ui::events::{MergeLiveView, StageView, QUIET_AFTER};
+use aura_ui::events::{CheckView, MergeLiveView, PulseView, StageView, QUIET_AFTER};
 
 /// A queue with `q830` of RUS271's PR #424 under test since `started`
 /// (Unix seconds), in its test step, last heard at `heard`, and one
@@ -82,6 +82,29 @@ fn a_merge_silent_past_the_stuck_time_shows_in_red() {
         stuck.error.as_deref(),
         Some("q830: no word from the run for 12 min")
     );
+}
+
+#[test]
+fn a_silent_merge_is_red_only_when_its_heartbeat_says_its_check_hangs() {
+    let started = 1_700_000_000;
+    let now = started + 17 * 60;
+    let beating = |idle_secs: u64| {
+        let mut queue = testing(started, started);
+        queue.live[0].pulse = Some(PulseView {
+            at: now - 5,
+            every: 15,
+            check: Some(CheckView {
+                alive: Some(true),
+                idle_secs,
+                ..CheckView::default()
+            }),
+        });
+        queue
+    };
+    let working = runner_status(&beating(0), None, now);
+    assert_eq!(working.error, None, "17 min silent but working");
+    let hung = runner_status(&beating(7 * 60), None, now);
+    assert_eq!(hung.error.as_deref(), Some("q830: idle 7 min, likely hung"));
 }
 
 #[test]

@@ -206,7 +206,7 @@ fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
     }
     hub.set_current_owner(state.auth.owner());
     hub.set_app_tools(Arc::new(
-        crate::event_loop::channels::surface::ChannelHubTools::new(&state.hub),
+        crate::event_loop::channels::surface::ChannelHubTools::new(&state.hub, Arc::downgrade(hub)),
     ));
     plan_push::attach(&state.auth, hub);
 }

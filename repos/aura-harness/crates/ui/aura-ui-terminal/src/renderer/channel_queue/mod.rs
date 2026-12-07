@@ -69,6 +69,7 @@ use std::time::{Duration, Instant};
 
 mod agents;
 mod buttons;
+mod card;
 mod detail;
 mod drawn;
 mod feed;
@@ -79,7 +80,9 @@ mod modal;
 mod rows;
 mod target;
 mod timing;
+mod underline;
 
+pub(super) use card::{card_lines as merge_card_lines, MergeCard};
 pub(super) use detail::state_dot;
 pub(super) use feed::live_section;
 pub(super) use rows::title;

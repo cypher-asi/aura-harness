@@ -73,7 +73,7 @@
 # trouble and holds on. The queue's diagnosis reruns of named tests skip
 # it.
 #
-# Lints come after the format and size checks, before Postgres or any
+# Lints come after the format, size and invariant checks, before Postgres or any
 # build: `cargo clippy --all-targets ... -- -D warnings` for each project
 # the entry gets checked, in both checks (the test check finds it cached
 # from the build check's run, so it costs seconds there). The harness
@@ -95,9 +95,22 @@
 # output ends with each such file and its line count. The queue's
 # diagnosis reruns skip it.
 #
+# The architectural invariant bands come right after it, for every entry
+# and both checks: `repos/aura-harness/scripts/check_invariants.sh`
+# (docs/invariants.md), which scans the harness with ripgrep in about a
+# second. Before, only the GitHub `invariants.yml` workflow ran it, which
+# the queue doesn't wait for. It fails on the violations in files the
+# change brings, and on every violation when the change edits the script
+# itself (its allowlists) or the script can't tell what changed; those
+# the target already has are noted. Its output is shown, ending with the
+# violations and the fix. A run that fails without naming a file (the
+# script broke) fails the entry. Without ripgrep the step exits 127, the
+# runner's trouble. The queue's diagnosis reruns skip it.
+#
 # Switches: `AURA_QUEUE_SELECT=0` checks the whole harness workspace;
 # `AURA_QUEUE_NEXTEST=0` tests with `cargo test`; `AURA_QUEUE_FMT=0` skips
 # the format check; `AURA_QUEUE_SIZE=0` skips the file-size check;
+# `AURA_QUEUE_INVARIANTS=0` skips the invariant check;
 # `AURA_QUEUE_CLIPPY=0` skips the lints.
 #
 # The queue's diagnosis of a failing test (integrate/diagnose.rs) runs the
@@ -185,6 +198,8 @@ FMT_CONFIG="(^|/)\\.?rustfmt\\.toml\$|^(${HARNESS_DIR}/)?rust-toolchain(\\.toml)
 FMT_LISTED=20
 # The 500-line limit on every project's Rust files (.cursor/rules.md 2.5).
 SIZE_CHECK=repos/aura-harness/scripts/check_file_size.sh
+# The architectural invariant bands (docs/invariants.md), over the harness.
+INVARIANTS_CHECK=repos/aura-harness/scripts/check_invariants.sh
 
 usage() {
     echo "usage: $0 build|test" >&2
@@ -667,6 +682,73 @@ check_size() {
     echo "queue-check: note: size: the target already has $(wc -l <<<"$over") file(s) over 500 lines this change doesn't touch: ${theirs}"
 }
 
+# Whether the invariant check runs: it isn't switched off, and this isn't
+# the queue's diagnosis rerunning named tests. It runs for every entry:
+# a harness file it scans can change through any project's entry (a
+# batch, a top-level file), and it takes a second.
+needs_invariants_check() {
+    [[ "${AURA_QUEUE_INVARIANTS:-1}" != 0 ]] || return 1
+    [[ -z "${AURA_QUEUE_TESTS:-}" ]]
+}
+
+# Of the `::error file=` lines `$1` of the invariant check, those naming a
+# file the change brings (`$invariant_files`: harness files, or `all`).
+# The script names a file relative to the harness, maybe after `./`, and
+# follows it with `:` (`:line:match` or `::message`).
+invariant_culprits() {
+    if [[ "$invariant_files" == all ]]; then
+        printf '%s\n' "$1"
+        return
+    fi
+    awk 'NR == FNR { brought[$0] = 1; next }
+        {
+            path = $0
+            sub(/^::error file=/, "", path)
+            sub(/^\.\//, "", path)
+            sub(/:.*$/, "", path)
+            if (path in brought) print
+        }' <(printf '%s\n' "$invariant_files") <(printf '%s\n' "$1")
+}
+
+# The invariant check ($INVARIANTS_CHECK, which CI runs too). Fails on the
+# violations in files the change brings; notes those the target already
+# has. A failure that names no file means the script itself broke: its
+# output is shown and the entry fails. Without ripgrep: exit 127, the
+# runner's trouble.
+check_invariants() {
+    if [[ ! -f "$INVARIANTS_CHECK" ]]; then
+        echo "queue-check: note: invariants: no ${INVARIANTS_CHECK}; skipped"
+        return 0
+    fi
+    if ! command -v rg >/dev/null 2>&1; then
+        echo "queue-check: invariants: ripgrep (rg) is not installed, so the invariant check can't run"
+        echo "queue-check: invariants: install ripgrep on the queue's machine"
+        return 127
+    fi
+    echo "queue-check: bash ${INVARIANTS_CHECK}"
+    local out status=0 errors ours theirs
+    out=$(bash "$INVARIANTS_CHECK" 2>&1) || status=$?
+    ((status != 0)) || return 0
+    errors=$(grep '^::error file=' <<<"$out" || true)
+    if [[ -z "$errors" ]]; then
+        tail -n 20 <<<"$out"
+        echo "queue-check: invariants: ${INVARIANTS_CHECK} failed (exit ${status}) without naming a violation; fix the script or what it reads, commit and ship again"
+        return 1
+    fi
+    ours=$(invariant_culprits "$errors")
+    if [[ -n "$ours" ]]; then
+        printf '%s\n' "$out"
+        echo "queue-check: invariants: invariant check failed: $(wc -l <<<"$ours") violation(s) in harness files this change brings:"
+        # `  path[:line]: Invariant <band> violation (<what>)`; a line the
+        # pattern doesn't fit is printed whole.
+        sed -E 's/^::error file=(\.\/)?([^:]+)(:[0-9]+)?.*::(Invariant [^ ]+ violation \(([^()]|\([^()]*\))*\)): .*$/  \2\3: \4/' <<<"$ours"
+        echo "queue-check: invariants: route the call through its declared seam, or, for a sanctioned new call site, add it to the band's allowlist in ${INVARIANTS_CHECK} and docs/invariants.md together; commit and ship again"
+        return 1
+    fi
+    theirs=$(sed -E 's/^::error file=(\.\/)?([^:]+):.*$/\2/' <<<"$errors" | sort -u | head -n 5 | paste -sd ' ' -)
+    echo "queue-check: note: invariants: the target already has $(wc -l <<<"$errors") invariant violation(s) in files this change doesn't touch: ${theirs}"
+}
+
 # Whether the lints run: they aren't switched off, and this isn't the
 # queue's diagnosis rerunning named tests.
 needs_clippy() {
@@ -740,6 +822,9 @@ fmt_files=all
 # The files the change brings, relative to the top, for the size check;
 # `all` when it can't tell.
 size_files=all
+# The harness files the change brings, relative to the harness, for the
+# invariant check; `all` when it can't tell or changes the check itself.
+invariant_files=all
 if files=$(changed_files); then
     size_files=$files
     grep -q "^${GATEWAY_DIR}/" <<<"$files" && gateway=true
@@ -759,6 +844,7 @@ if files=$(changed_files); then
     # The harness's files relative to its own root, as its checks see them.
     harness_files=$(sed -n "s|^${HARNESS_DIR}/||p" <<<"$files")
     grep -qE "$FMT_CONFIG" <<<"$files" || fmt_files=$harness_files
+    grep -qFx "$INVARIANTS_CHECK" <<<"$files" || invariant_files=$harness_files
     grep -qE "$FRAGMENT_FILES" <<<"$harness_files" && fragments=true
     top_files=$(grep -v '^repos/' <<<"$files" || true)
     top_code=$(grep -vE "$TOP_NO_CRATE" <<<"$top_files" | grep -v '^$' || true)
@@ -809,6 +895,11 @@ fi
 # The file-size limit next: a second at most.
 if needs_size_check; then
     check_size
+fi
+
+# The invariant bands next: a second too, before any compile.
+if needs_invariants_check; then
+    check_invariants
 fi
 
 # Lints next: a check-mode compile, before Postgres or any build.

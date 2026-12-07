@@ -171,7 +171,9 @@ impl CloudHub {
     /// Mint GitHub tokens with `tokens` from now on (`None`: no App).
     pub fn set_repo_tokens(&self, tokens: Option<Arc<dyn RepoTokens>>) {
         let install = self.placements.lock().install.clone();
-        *self.repos.lock() = Arc::new(RepoSync::new(self.fleet.provider(), tokens, install));
+        *self.repos.lock() = Arc::new(
+            RepoSync::new(self.fleet.provider(), tokens, install).with_binding_home(&self.home),
+        );
     }
 
     pub(super) fn repo_sync(&self) -> Arc<RepoSync> {

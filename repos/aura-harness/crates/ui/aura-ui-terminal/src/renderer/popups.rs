@@ -1,6 +1,6 @@
 //! The popups over the frame: the context card, the slash and mention
-//! menus, the hover cards of a channel's agents at work and of a channel
-//! member, the right-click menu, and the power menu. Each is drawn as a
+//! menus, the hover cards of a channel's agents at work, of a channel
+//! member and of a merge, the right-click menu, and the power menu. Each is drawn as a
 //! terminal shows it and says where it was drawn; together they are kept
 //! as the frame's overlay (`app::Overlay`), with the cells under them as
 //! they were before any popup, so the frame can be recorded for a front
@@ -12,7 +12,8 @@
 //! is the exception that proves it: it is the modal, and the one popup.
 
 use super::{
-    channel_active_card, context_menu, context_popup, member_card, mention_menu, modals, slash_menu,
+    channel_active_card, context_menu, context_popup, member_card, mention_menu, merge_card,
+    modals, slash_menu,
 };
 use crate::app::{Overlay, PowerStage};
 use crate::{App, Theme};
@@ -51,6 +52,7 @@ pub(super) fn render(frame: &mut Frame, chat: Rect, app: &mut App, theme: &Theme
     areas.extend(mention);
     areas.extend(channel_active_card::render(frame, app, theme));
     areas.extend(member_card::render(frame, app, theme));
+    areas.extend(merge_card::render(frame, app, theme));
     let context = context_menu::render_context_menu(frame, app, theme);
     #[cfg(test)]
     if mention.is_some() || slash.is_some() || !context.is_empty() {

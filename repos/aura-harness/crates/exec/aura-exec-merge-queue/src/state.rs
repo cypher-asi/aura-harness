@@ -143,6 +143,17 @@ pub enum RunOutcome {
 impl QueueState {
     /// Queue `request` at `now` (see [`Enqueued`]).
     pub fn enqueue(&mut self, request: MergeRequest, now: DateTime<Utc>) -> Enqueued {
+        self.enqueue_observed(request, now, None, None)
+    }
+
+    /// [`Self::enqueue`] with the scan's PR and the head's GitHub node.
+    pub(crate) fn enqueue_observed(
+        &mut self,
+        request: MergeRequest,
+        now: DateTime<Utc>,
+        pr: Option<PrRef>,
+        commit_node: Option<String>,
+    ) -> Enqueued {
         let waits = self.throttle_note(&request.push.branch, now);
         let push = &request.push;
         if let Some(entry) = self
@@ -161,6 +172,9 @@ impl QueueState {
             entry.pushed_at = Some(now);
             entry.updated_at = Some(now);
             entry.head.clone_from(&push.head);
+            // A re-push keeps a PR found before; the node is the new head's.
+            entry.pr = pr.or(entry.pr.take());
+            entry.commit_node = commit_node;
             entry.remote.clone_from(&push.remote);
             entry.origin = request.origin;
             if waits.is_some() {
@@ -183,7 +197,7 @@ impl QueueState {
         let id = EntryId::from_seq(self.next_seq);
         self.next_seq += 1;
         let mut entry = new_entry(id.clone(), request, now);
-        entry.detail = waits;
+        (entry.pr, entry.commit_node, entry.detail) = (pr, commit_node, waits);
         self.entries.push(entry);
         Enqueued::Added(id)
     }
@@ -440,7 +454,9 @@ fn new_entry(id: EntryId, request: MergeRequest, now: DateTime<Utc>) -> MergeEnt
         detail: None,
         merged: None,
         files: Vec::new(),
+        commits: crate::commits::CommitLog::default(),
         pr: None,
+        commit_node: None,
         failure: None,
         parked_at: None,
         superseded_by: None,

@@ -95,6 +95,7 @@ mod recall;
 mod recall_anyway;
 mod reconnect;
 mod reopen;
+mod repository_refresh;
 mod request;
 mod revive;
 mod saved;
@@ -115,6 +116,7 @@ mod vault;
 pub use self::busy::WAITING;
 pub use self::checkpoint::CheckpointResult;
 pub use self::integration_calls::{HubIntegrations, MAX_CALLS_IN_FLIGHT};
+pub use self::kept::KeptCheckpoint;
 pub use self::marks::TurnMark;
 pub use self::node_log::MAX_NODE_LOG_LINES;
 pub use self::node_update::{outdated_note, ToolsDecision, COMMIT_TOOLS};
@@ -227,6 +229,8 @@ pub struct PlaceRequest {
 /// What a new machine gets of its project's GitHub repository.
 #[derive(Default)]
 struct RepoShare {
+    /// Effective remote; the original key below still selects the machine secret.
+    canonical: Option<RepoRef>,
     /// The repository, when origin is on GitHub.
     repo: Option<RepoRef>,
     /// Its secret's name, once boxd holds it.
@@ -344,6 +348,7 @@ pub struct CloudHub {
     mail: MailBook,
     home: PathBuf,
     placements: Mutex<PlacementFile>,
+    repository_refresh: tokio::sync::Mutex<()>,
     host: Mutex<Option<AgentHost>>,
     /// Where requests to the agents placed agents reach are filed.
     desk: Mutex<Option<Arc<dyn MailDesk>>>,

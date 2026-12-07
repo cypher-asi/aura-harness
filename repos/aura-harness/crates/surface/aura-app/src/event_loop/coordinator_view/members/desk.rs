@@ -50,7 +50,7 @@ pub(crate) enum MemberAction {
     /// Archive a member whose task is done, once Aura checked its work is
     /// on the remote (R4.3): the app's own, never a call's
     #[serde(skip_deserializing)]
-    ArchiveFinished,
+    ArchiveFinished(u64),
 }
 
 impl MemberAction {
@@ -76,7 +76,7 @@ impl MemberAction {
             Self::CancelStart => "cancel_start",
             Self::CancelReview => "cancel_review",
             Self::ArchiveChecked => "archive_checked",
-            Self::ArchiveFinished => "archive_finished",
+            Self::ArchiveFinished(_) => "archive_finished",
         }
     }
 }

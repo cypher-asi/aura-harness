@@ -37,6 +37,8 @@ fn queue(web: Option<&str>) -> MergeQueueView {
     queue.entries[1].failing_tests = vec!["parser::escapes".to_string()];
     queue.entries[1].failure_excerpt = Some("assertion `left == right` failed".to_string());
     queue.entries[1].tested_on = Some("aura-queue-1a2b".to_string());
+    queue.entries[1].commit_node = Some("C2".into());
+    queue.entries[2].pr_node = Some("PR12".into());
     queue.entries[2].pr = Some("https://github.com/o/r/pull/12".to_string());
     queue
 }
@@ -81,28 +83,58 @@ fn open_details(app: &mut crate::App, branch: &str) -> Vec<String> {
 }
 
 #[test]
-fn test_the_arrow_opens_the_pr_else_the_branch_and_is_left_out_with_neither() {
+fn test_the_arrow_requests_the_pr_else_the_commit() {
     let (mut app, _rx) = app();
     let rows = screen(&mut app);
     let pr = arrow_by(&rows, "docs/readme").expect("an arrow by the PR's entry");
     click(&mut app, pr);
-    assert_eq!(app.opened_links(), ["https://github.com/o/r/pull/12"]);
+    assert_eq!(app.opened_links(), ["aura-github:pr:PR12"]);
     assert_eq!(app.dialog(), None, "the arrow opens no details");
 
     let branch = arrow_by(&rows, "fix/escapes").expect("an arrow with no PR");
     click(&mut app, branch);
     assert_eq!(
         app.opened_links().last().map(String::as_str),
-        Some("https://github.com/o/r/tree/fix/escapes")
+        Some("aura-github:commit:C2")
     );
+}
 
-    send_queue(&mut app, queue(None));
+/// The #zpay case: a row landed before its repo was renamed keeps its
+/// cached PR address and the queue still has a repo page, but no verified
+/// identity. Its history reads as it was; nothing it shows opens a page.
+#[test]
+fn test_legacy_history_with_a_cached_pr_and_repo_page_opens_nothing() {
+    let (mut app, _rx) = app();
+    let mut stale = queue(Some("https://github.com/o/renamed"));
+    stale.entries[1].commit_node = None;
+    stale.entries[2].pr_node = None;
+    send_queue(&mut app, stale);
     let rows = screen(&mut app);
-    assert_eq!(arrow_by(&rows, "fix/escapes"), None, "neither PR nor page");
-    assert!(
-        arrow_by(&rows, "docs/readme").is_some(),
-        "the PR still opens"
-    );
+    assert_eq!(arrow_by(&rows, "docs/readme"), None, "no arrow");
+    assert_eq!(arrow_by(&rows, "fix/escapes"), None, "no branch guess");
+    let details = open_details(&mut app, "docs/readme").join("\n");
+    assert!(details.contains("#12, no verified link"), "{details}");
+    assert!(!details.contains("Open PR"), "{details}");
+    press(&mut app, KeyCode::Esc);
+    click(&mut app, at(&rows, "PR #12"));
+    assert!(app.opened_links().is_empty(), "the old number is history");
+
+    super::channel_queue::open_entry(&mut app, "escapes");
+    let rows = screen(&mut app);
+    click(&mut app, at(&rows, "fix/escapes"));
+    assert!(app.opened_links().is_empty(), "a branch name never opens");
+    assert!(rows.join("\n").contains("no verified link"));
+}
+
+#[test]
+fn test_the_detail_panel_names_the_branch_and_links_the_recorded_commit() {
+    let (mut app, _rx) = app();
+    super::channel_queue::open_entry(&mut app, "escapes");
+    let rows = screen(&mut app);
+    click(&mut app, at(&rows, "fix/escapes"));
+    assert!(app.opened_links().is_empty(), "the branch is a label");
+    click(&mut app, at(&rows, "on GitHub"));
+    assert_eq!(app.opened_links(), ["aura-github:commit:C2"]);
 }
 
 #[test]
@@ -135,7 +167,7 @@ fn test_the_details_show_every_fact_and_esc_closes_them() {
         "cargo test failed",
         "parser::escapes",
         "assertion `left == right` failed",
-        "Open branch",
+        "Open commit",
     ] {
         assert!(shown.contains(fact), "{fact}:\n{shown}");
     }
@@ -225,9 +257,9 @@ fn test_a_press_off_the_details_closes_them_as_it_closes_the_picker() {
 fn test_the_details_arrow_opens_the_pr_and_the_agent_opens_the_agent() {
     let (mut app, mut rx) = app();
     let shown = open_details(&mut app, "docs/readme");
-    assert!(shown.join("\n").contains("PR        #12"), "{shown:?}");
+    assert!(shown.join("\n").contains("#12"), "{shown:?}");
     click(&mut app, at(&shown, "Open PR"));
-    assert_eq!(app.opened_links(), ["https://github.com/o/r/pull/12"]);
+    assert_eq!(app.opened_links(), ["aura-github:pr:PR12"]);
     assert_eq!(app.dialog(), Some(Dialog::MergeEntry), "still open");
 
     let shown = screen(&mut app);

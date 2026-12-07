@@ -300,3 +300,69 @@ async fn a_planning_member_whose_work_is_given_up_leaves_plan_mode() {
         "out of plan mode"
     );
 }
+
+fn finish_handed_out(hub: &AgentHub, member: AgentId) {
+    use crate::event_loop::factory::flow::TurnEnd;
+    hub.factory_flows.hand_out(member);
+    hub.factory_flows.begin(member);
+    hub.factory_flows.turn_ended(
+        member,
+        TurnEnd {
+            ok: true,
+            wrote_plan: None,
+            shipped: false,
+            asked: false,
+        },
+    );
+}
+
+#[tokio::test]
+async fn deferred_parent_retries_only_after_the_descendants_turn_and_task_have_settled() {
+    use crate::event_loop::agents::{archive_finished, retry_finished};
+    let (fixture, _commands) = fixture();
+    let parent = fixture.second;
+    let hub = &fixture.hub;
+    let zns = lock_registry_agent(&fixture, parent).zns_id;
+    let child = lock(&hub.registry)
+        .create_child("child", &zns, None)
+        .unwrap()
+        .agent_id();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    finish_handed_out(hub, parent);
+    lock(&hub.machine_working).insert(child);
+    assert!(!archive_finished(&mut state, parent).await);
+    hub.factory.tasks.begin_request(
+        child,
+        fixture.workspace.clone(),
+        "child",
+        "review",
+        None,
+        false,
+    );
+    lock(&hub.machine_working).remove(&child);
+    retry_finished(&mut state).await;
+    assert!(!lock(&hub.registry).find(parent).unwrap().archived);
+    hub.factory
+        .tasks
+        .end_request(child, |_| aura_ui::events::TaskState::Completed, None)
+        .await;
+    retry_finished(&mut state).await;
+    assert!(lock(&hub.registry).find(parent).unwrap().archived);
+    assert!(hub.factory_flows.pending_finished().is_empty());
+}
+
+#[tokio::test]
+async fn finishing_a_parent_does_not_retire_a_nested_lead() {
+    let (fixture, _commands) = fixture();
+    let parent = fixture.second;
+    let zns = lock_registry_agent(&fixture, parent).zns_id;
+    lock(&fixture.hub.registry)
+        .create_instance(crate::agent_definitions::LEAD_DEFINITION, Some(zns))
+        .unwrap();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    finish_handed_out(&state.hub, parent);
+    assert!(!crate::event_loop::agents::archive_finished(&mut state, parent).await);
+    assert!(!lock(&state.hub.registry).find(parent).unwrap().archived);
+}

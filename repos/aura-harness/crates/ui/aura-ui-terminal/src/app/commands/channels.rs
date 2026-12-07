@@ -38,6 +38,9 @@ impl App {
                 channel_id,
                 summaries,
             } => self.set_post_summaries(channel_id, summaries),
+            ChannelCommand::QueuePage { request, url } => {
+                self.open_resolved_queue_page(&request, url.as_deref());
+            }
             ChannelCommand::SetMergeQueue { channel_id, queue } => {
                 self.set_merge_queue(channel_id, queue);
             }
@@ -61,7 +64,29 @@ impl App {
                 slug,
                 reason,
             } => self.channel_slug_refused(&channel_id, slug, reason),
+            ChannelCommand::RepoNotice(notice) => {
+                self.show_repo_notice(notice);
+            }
             ChannelCommand::RepoSetups(setups) => self.set_channel_setups(setups),
+        }
+    }
+    fn show_repo_notice(&mut self, notice: Result<String, String>) {
+        self.notifications.show(Some(match notice {
+            Ok(text) => (text, NotificationType::Success),
+            Err(text) => (text, NotificationType::Warning),
+        }));
+    }
+
+    /// A late lookup or unsolicited reply cannot launch a browser.
+    fn open_resolved_queue_page(&mut self, request: &str, url: Option<&str>) {
+        if self.pending.queue_page.as_deref() != Some(request) {
+            return;
+        }
+        self.pending.queue_page = None;
+        if let Some(url) = url.filter(|url| url.starts_with("https://github.com/")) {
+            self.open_link(url);
+        } else {
+            self.queue_page_unavailable();
         }
     }
 }

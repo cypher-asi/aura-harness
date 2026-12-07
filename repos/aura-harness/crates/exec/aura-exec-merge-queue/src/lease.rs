@@ -118,6 +118,7 @@ struct Held {
 
 /// The lease on one repo's remote, as one queue holds it.
 pub struct RemoteLease {
+    repository_id: Option<u64>,
     top: PathBuf,
     remote: String,
     owner: String,
@@ -153,6 +154,7 @@ impl RemoteLease {
     #[must_use]
     pub fn new(top: PathBuf, remote: &str, owner: &str, times: LeaseTimes) -> Self {
         Self {
+            repository_id: None,
             top,
             remote: remote.to_string(),
             owner: owner.to_string(),
@@ -174,8 +176,30 @@ impl RemoteLease {
         self
     }
 
+    pub(crate) fn with_repository_id(mut self, id: Option<u64>) -> Self {
+        self.repository_id = id;
+        self
+    }
+
+    pub(crate) async fn verify_push(
+        &self,
+        remote: &str,
+    ) -> Result<Option<crate::forge::destination::VerifiedPush>, QueueError> {
+        if let Some(id) = self.repository_id {
+            return crate::forge::destination::verify_push(&self.top, remote, id)
+                .await
+                .map(Some);
+        }
+        Ok(None)
+    }
+
     /// `git <args>` against the remote, with the login when there is one.
     async fn remote_git(&self, args: &[&str]) -> Result<git::GitOutput, QueueError> {
+        let _destination = if args.first() == Some(&"push") {
+            self.verify_push(&self.remote).await?
+        } else {
+            None
+        };
         let login = Login::of(self.credentials.as_deref()).await;
         let options = git::Options {
             login: login.as_ref(),

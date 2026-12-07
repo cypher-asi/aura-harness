@@ -16,6 +16,7 @@ fn entry(status: MergeStatus, merged: Option<&str>) -> MergeEntry {
     entry.merged = merged.map(str::to_string);
     entry.finished_at = Some(Utc.timestamp_millis_opt(1_765_000_000_000).unwrap());
     entry.pr = Some(PrRef {
+        node_id: None,
         number: 812,
         url: "https://github.com/o/r/pull/812".to_string(),
     });

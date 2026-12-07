@@ -57,9 +57,9 @@ pub(crate) use activate::*;
 pub(crate) use archive::BACK_FOR_WORK;
 pub(crate) use archive::{bring_back_for_work, restore_archived};
 pub(crate) use coordinated::{archive as archive_member, handle_member_ask, handle_retry_agent};
-pub(crate) use finished::archive_finished;
 #[cfg(test)]
 pub(crate) use finished::ARCHIVED_DONE;
+pub(crate) use finished::{archive_finished, retry_finished};
 pub(crate) use handlers::*;
 pub use kernel::*;
 pub(crate) use user_archive::{archive_checked, handle_archive_agent};

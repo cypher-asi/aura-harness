@@ -6,6 +6,7 @@
 
 mod channel_command;
 mod channel_move;
+mod channel_project;
 mod channel_repo;
 mod command;
 mod condense;
@@ -31,6 +32,7 @@ pub use crate::run_log::{
 };
 pub use channel_command::ChannelCommand;
 pub use channel_move::{moved_content, moved_slug, ChannelMove, MoveItem, MovedTo, MOVED_TO};
+pub use channel_project::ChannelProjectEvent;
 pub use channel_repo::{parse_repo_url, ChannelRepoSetup, ChannelSetupView, RepoUrlError};
 pub use command::UiCommand;
 pub use condense::CondenseRequest;
@@ -68,8 +70,10 @@ pub use views::integrations::{
     IntegrationView, LoginLabels,
 };
 pub use views::mail::{MailDelivery, MailView, SteeredMail};
+pub use views::merge_contents::{EntryCommitView, EntryTodoView};
 pub use views::merge_live::{
-    FeedLineView, FeedTone, LiveUpdate, MergeLiveView, Progress, Quiet, StageView, FEED_LINES,
+    CheckView, Death, FeedLineView, FeedTone, LiveUpdate, MergeLiveView, Progress, PulseView,
+    Quiet, RunState, RunningTestView, StageView, FEED_LINES, IDLE_AFTER, IDLE_STUCK_AFTER,
     QUIET_AFTER, STUCK_AFTER,
 };
 pub use views::merge_queue::{

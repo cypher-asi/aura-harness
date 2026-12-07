@@ -58,6 +58,7 @@ mod info;
 mod layout;
 mod list;
 mod member_card;
+pub(crate) mod merge_card;
 pub(crate) mod output_rows;
 mod queue;
 mod queue_menu;
@@ -77,8 +78,11 @@ pub(crate) use history::{HistoryItem, HistoryKind, HISTORY_ROWS};
 pub(crate) use history::{LandedMerge, PLANNER_GONE};
 pub(crate) use info::InfoRepoSpot;
 pub(crate) use member_card::{channel_member_label, MemberCardSpot};
+pub(crate) use merge_card::DeliveredTodo;
 pub(crate) use output_rows::{OutputRows, RowsKey};
-pub(crate) use queue::{entry_actions, EntryAction, QueueLink, CLEAR_HISTORY, QUEUE_ROWS};
+pub(crate) use queue::{
+    entry_actions, EntryAction, QueueLink, CLEAR_HISTORY, ENTRY_TITLE, QUEUE_ROWS,
+};
 pub(crate) use rows::ChannelRow;
 pub(crate) use runner_panel::RunnerPanel;
 pub(crate) use side::CHANNEL_MEMBER_ROWS;

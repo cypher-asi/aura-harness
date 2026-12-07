@@ -81,6 +81,7 @@ impl RunnerApi for Remote {
 
 pub(crate) fn runner_spec(world: &World) -> RunnerSpec {
     RunnerSpec {
+        repository_id: None,
         repo: world.hub.clone(),
         work: world.root.path().join("runner-work"),
         remote: "origin".to_string(),

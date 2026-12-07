@@ -1,61 +1,64 @@
-//! Deleting checkpoint refs once nothing needs them (R7.1): a branch's
-//! refs once it lands through the merge queue, and an archived member's
-//! once its project's recovery window (`keep_days`) is over.
+//! Delete checkpoints proven covered by a new landing. Leave other refs
+//! for the archive sweep after the member's recovery window expires.
 
 use super::config_of;
 use crate::event_loop::subagents::{lock, AgentHub};
 use aura_core_types::AgentId;
-use aura_exec_merge_queue::{MergeEntry, MergeStatus};
+use aura_exec_merge_queue::{EntryId, MergeEntry, MergeStatus};
 use aura_exec_tools::git_tool::checkpoint::{delete_refs, Which};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// The landings seen, by entry id, and the repos seen once.
+/// Entry ids are unique within a repo's queue, not across repos.
 #[derive(Default)]
 pub(crate) struct Landings {
-    seen: Mutex<(HashSet<String>, HashSet<PathBuf>)>,
+    seen: Mutex<HashMap<PathBuf, HashSet<EntryId>>>,
 }
 
 impl Landings {
-    /// The branches of `entries` that landed since the queue of the repo
-    /// at `top` was last looked at. The first look only notes them:
-    /// landings from before this run are left to the archive sweep.
-    pub(crate) fn new_landings(&self, top: &Path, entries: &[MergeEntry]) -> Vec<String> {
-        let mut seen = lock(&self.seen);
-        let first = seen.1.insert(top.to_path_buf());
-        let mut branches = Vec::new();
-        for entry in entries.iter().filter(|e| e.status == MergeStatus::Merged) {
-            if seen.0.insert(entry.id.to_string()) && !first && !branches.contains(&entry.branch) {
-                branches.push(entry.branch.clone());
-            }
-        }
-        branches
+    /// A repo's first look records history without triggering cleanup.
+    pub(crate) fn new_landings(
+        &self,
+        common: &Path,
+        entries: &[MergeEntry],
+    ) -> Vec<(String, String)> {
+        let mut repos = lock(&self.seen);
+        let first = !repos.contains_key(common);
+        let seen = repos.entry(common.to_path_buf()).or_default();
+        entries
+            .iter()
+            .filter(|entry| entry.status == MergeStatus::Merged)
+            .filter(|entry| seen.insert(entry.id.clone()) && !first)
+            .map(|entry| (entry.branch.clone(), entry.head.clone()))
+            .collect()
     }
 }
 
-/// The queue of the repo at `top` holds `entries`: delete the checkpoint
-/// refs of the branches that landed since it was last looked at, on a
-/// task of its own.
-pub(crate) fn landed(hub: &AgentHub, top: &Path, entries: &[MergeEntry]) {
-    let branches = hub
+/// Run the coverage check and conditional deletion off the event loop.
+pub(crate) fn landed(hub: &AgentHub, common: &Path, top: &Path, entries: &[MergeEntry]) {
+    let landings = hub
         .coordinated
         .checkpoints
         .landings
-        .new_landings(top, entries);
-    if branches.is_empty() {
+        .new_landings(common, entries);
+    if landings.is_empty() {
         return;
     }
     let top = top.to_path_buf();
     tokio::spawn(async move {
-        for branch in branches {
-            match delete_refs(&top, Which::Branch(&branch)).await {
+        for (branch, head) in landings {
+            let which = Which::Landed {
+                branch: &branch,
+                head: &head,
+            };
+            match delete_refs(&top, which).await {
                 Ok(deleted) if !deleted.is_empty() => {
-                    tracing::info!(%branch, refs = ?deleted, "Deleted the checkpoints of a landed branch");
+                    tracing::info!(%branch, %head, refs = ?deleted, "Deleted checkpoints covered by the landed head");
                 }
                 Ok(_) => {}
                 Err(failed) => {
-                    tracing::warn!(%branch, error = %failed.message, "Could not delete a landed branch's checkpoints");
+                    tracing::warn!(%branch, %head, error = %failed.message, "Could not clean up landed checkpoints");
                 }
             }
         }

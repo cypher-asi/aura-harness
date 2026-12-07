@@ -195,7 +195,7 @@ pub(crate) async fn send_channels_with(
         Ok(summaries) if summaries.is_empty() && !even_empty => {}
         Ok(mut summaries) => {
             super::workspaces::fill(hub, &mut summaries).await;
-            super::project_repos::fill(&mut summaries).await;
+            super::project_repos::fill(hub, &mut summaries).await;
             if begun.load(std::sync::atomic::Ordering::SeqCst) == turn {
                 let _ = hub.commands().send(UiCommand::SetChannels(summaries)).await;
             }

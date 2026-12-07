@@ -366,6 +366,31 @@ impl Inbox {
             .collect()
     }
 
+    /// The todos the work `agent` is on is for, each as `(the agent whose
+    /// todo it is, its id, the request's subject)`: those of the requests
+    /// a turn of `agent` took up, else of its oldest one not taken back.
+    /// A push `agent` makes now delivers them.
+    pub(crate) fn linked_todos(&self, agent: AgentId) -> Vec<(AgentId, String, String)> {
+        let state = lock(&self.state);
+        let Some(owed) = state.owed.get(&agent) else {
+            return Vec::new();
+        };
+        let with_todo = || owed.iter().filter(|owed| owed.todo.is_some());
+        let taken: Vec<&Owed> = with_todo().filter(|owed| owed.taken).collect();
+        let current = if taken.is_empty() {
+            with_todo()
+                .find(|owed| !owed.withdrawn)
+                .into_iter()
+                .collect()
+        } else {
+            taken
+        };
+        current
+            .into_iter()
+            .filter_map(|owed| Some((owed.from, owed.todo.clone()?, owed.subject.clone())))
+            .collect()
+    }
+
     /// Whether the user stopped `agent` to carry on ([`Self::park`]).
     pub(crate) fn is_parked(&self, agent: AgentId) -> bool {
         lock(&self.state).parked.contains(&agent)

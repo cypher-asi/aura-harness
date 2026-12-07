@@ -268,6 +268,8 @@ mod tests {
             detail: None,
             merged: None,
             files: Vec::new(),
+            commits: aura_exec_merge_queue::CommitLog::default(),
+            commit_node: None,
             pr: None,
             failure: None,
             parked_at: None,

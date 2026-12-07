@@ -56,6 +56,7 @@
 mod batch;
 pub mod changelog;
 mod checks;
+pub mod commits;
 mod config;
 pub mod conflict_probe;
 pub mod credentials;
@@ -105,17 +106,22 @@ pub use checks::{
     run_check_on, CheckFailure, CheckLimits, BASE_ENV, BATCH_ENV, DEFAULT_CHECK_SILENCE, TESTS_ENV,
     TIP_ENV,
 };
+pub use commits::{CommitLog, EntryCommit};
 pub use config::{
     cloud_build_in, preship_in, target_in, Landing, QueueConfig, CONFIG_PATH, DEFAULT_TARGET,
     GIT_TIMEOUT,
 };
 pub use entry::{
-    short_sha, EntryId, MergeEntry, MergeRequest, MergeStatus, Origin, QueuedPush, MERGE_QUEUE_KEY,
+    short_sha, EntryId, LinkedTodo, MergeEntry, MergeRequest, MergeStatus, Origin, QueuedPush,
+    MERGE_QUEUE_KEY,
 };
 pub use error::QueueError;
 pub use follow::{BuildIntegrator, TargetFollower};
 pub use integrate::{CreditSource, GitIntegrator, Integrator, RepoPaths, LOGIN_EXPIRED};
-pub use live::{Feed, LiveEvent, LiveKind, LogChunk, LogQuery, RunLogs, Stage, StageMark, Tone};
+pub use live::{
+    CheckPulse, Feed, LiveEvent, LiveKind, LogChunk, LogQuery, Pulse, RunLogs, RunningTest, Stage,
+    StageMark, Tone, PULSE_EVERY,
+};
 pub use lock::FileLock;
 pub use processor::{Limits, MergeQueue, Processor, QueueEvent, QueuePage};
 pub use report::{Failure, FailureKind, Hold, HoldKind, PrRef, Suspect};

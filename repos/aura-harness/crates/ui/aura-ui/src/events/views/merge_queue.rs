@@ -83,7 +83,13 @@ pub struct MergeEntryView {
     /// the conflicting files
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure_excerpt: Option<String>,
-    /// The PR it lands through
+    /// GitHub's immutable GraphQL node ID of the recorded PR, if known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pr_node: Option<String>,
+    /// GitHub's immutable GraphQL node ID of the recorded commit, if known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_node: Option<String>,
+    /// The PR it lands through (a historical label, not a click destination)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pr: Option<String>,
     /// Waiting behind a broken target, until it moves or is let run
@@ -110,6 +116,18 @@ pub struct MergeEntryView {
     /// in one; `None` out of a tree, and in views from before it was sent
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<TreePlaceView>,
+    /// The newest commits its branch brings, newest first, as recorded
+    /// when it was queued; empty before that and in older views
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commits: Vec<super::merge_contents::EntryCommitView>,
+    /// How many commits its branch brings in all, those not in
+    /// [`Self::commits`] too; 0 when not known
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub commit_count: usize,
+    /// The todos on other agents' lists it delivers, as its push linked
+    /// them
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub todos: Vec<super::merge_contents::EntryTodoView>,
 }
 
 /// Where a tree of checks has an entry: the leaf that holds it, and how
@@ -248,37 +266,21 @@ impl MergeQueueView {
             })
     }
 
-    /// The page `entry`'s external-link arrow opens: its PR, else its
-    /// branch on GitHub ([`Self::branch_url`]); `None` with neither.
+    /// A request to resolve the recorded object at click time. Never use
+    /// a cached URL or a mutable branch name as an entry's destination.
     #[must_use]
     pub fn entry_page(&self, entry: &MergeEntryView) -> Option<String> {
-        let pr = entry
-            .pr
-            .as_deref()
-            .map(str::trim)
-            .filter(|pr| !pr.is_empty());
-        pr.map(str::to_string)
-            .or_else(|| self.branch_url(&entry.branch))
-    }
-
-    /// The page of `branch` on github.com, under [`Self::web`]: `None`
-    /// without a repo page, for an empty branch, or for one with a part
-    /// that is no plain path segment.
-    #[must_use]
-    pub fn branch_url(&self, branch: &str) -> Option<String> {
-        let web = self.web.as_deref()?.trim_end_matches('/');
-        if !web.starts_with("https://github.com/") || branch.trim().is_empty() {
-            return None;
-        }
-        let mut path = String::new();
-        for segment in branch.trim().split('/') {
-            if segment.is_empty() || segment == "." || segment == ".." {
-                return None;
-            }
-            path.push('/');
-            path.push_str(&encode_segment(segment));
-        }
-        Some(format!("{web}/tree{path}"))
+        [("pr", &entry.pr_node), ("commit", &entry.commit_node)]
+            .into_iter()
+            .find_map(|(kind, id)| {
+                let id = id.as_deref()?;
+                (!id.is_empty()
+                    && id.len() <= 256
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_+/=".contains(&b)))
+                .then(|| format!("aura-github:{kind}:{id}"))
+            })
     }
 }
 
@@ -302,19 +304,6 @@ pub struct HistoryClearedView {
     pub at: String,
     /// How many finished merges it cleared from view
     pub merges: u64,
-}
-
-/// `segment` with every byte but an unreserved one percent-encoded.
-fn encode_segment(segment: &str) -> String {
-    let mut out = String::with_capacity(segment.len());
-    for byte in segment.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
 }
 
 /// The link a QUEUE action reads as: `aura-queue:<action>[:<entry id>]`.
@@ -404,27 +393,43 @@ mod tests {
         assert!(!serde_json::to_string(&queue).unwrap().contains("leaves"));
     }
 
-    #[test]
-    fn a_branch_links_to_its_tree_on_github() {
-        let queue = queue(Some("https://github.com/o/r"));
-        assert_eq!(
-            queue.branch_url("aura/x").as_deref(),
-            Some("https://github.com/o/r/tree/aura/x")
-        );
-        assert_eq!(
-            queue.branch_url("feat/a b#c").as_deref(),
-            Some("https://github.com/o/r/tree/feat/a%20b%23c")
-        );
+    fn entry(pr: Option<&str>, pr_node: Option<&str>, commit_node: Option<&str>) -> MergeEntryView {
+        MergeEntryView {
+            id: "q16".into(),
+            branch: "aura/old-name".into(),
+            pr: pr.map(str::to_string),
+            pr_node: pr_node.map(str::to_string),
+            commit_node: commit_node.map(str::to_string),
+            ..MergeEntryView::default()
+        }
     }
 
     #[test]
-    fn no_link_without_a_github_page_or_a_plain_branch() {
-        assert_eq!(queue(None).branch_url("aura/x"), None);
-        let elsewhere = queue(Some("https://gitlab.com/o/r"));
-        assert_eq!(elsewhere.branch_url("aura/x"), None);
-        let github = queue(Some("https://github.com/o/r/"));
-        for branch in ["", "a//b", "../x", "a/./b"] {
-            assert_eq!(github.branch_url(branch), None, "{branch:?}");
+    fn a_legacy_row_with_a_cached_pr_and_repo_page_opens_nothing() {
+        let queue = queue(Some("https://github.com/o/renamed"));
+        let legacy = entry(Some("https://github.com/o/old/pull/16"), None, None);
+        assert_eq!(queue.entry_page(&legacy), None);
+    }
+
+    #[test]
+    fn a_row_asks_for_its_recorded_pr_first_then_its_commit() {
+        let queue = queue(None);
+        let both = entry(None, Some("PR_kw1"), Some("C_kw2"));
+        assert_eq!(
+            queue.entry_page(&both).as_deref(),
+            Some("aura-github:pr:PR_kw1")
+        );
+        let commit = entry(None, None, Some("C_kw2"));
+        assert_eq!(
+            queue.entry_page(&commit).as_deref(),
+            Some("aura-github:commit:C_kw2")
+        );
+        for bad in ["", "a b", "x:y", "../z"] {
+            assert_eq!(
+                queue.entry_page(&entry(None, Some(bad), None)),
+                None,
+                "{bad:?}"
+            );
         }
     }
 }

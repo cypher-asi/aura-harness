@@ -2,6 +2,7 @@
 //! integrations and workflows.
 
 use crate::event_loop::{channels, cloud, factory, LoopState};
+use aura_ui::events::ChannelProjectEvent;
 use aura_ui::UiEvent;
 
 /// Channels and cloud placement.
@@ -19,6 +20,9 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
         UiEvent::ReadSandboxFile(path) => cloud::read_sandbox_file(state, path),
         UiEvent::Integration { id, action } => {
             crate::integrations::act(state.commands.clone(), id, action);
+        }
+        UiEvent::ResolveQueuePage(request) => {
+            crate::event_loop::repo::resolve_queue_page(state, request);
         }
         UiEvent::Vault(action) => {
             crate::integrations::act_on_vault(state.commands.clone(), action);
@@ -54,18 +58,7 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
 /// channel's chat.
 async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
     match event {
-        UiEvent::ProbeChannelCheckout { generation, folder } => {
-            let commands = state.commands.clone();
-            tokio::spawn(async move {
-                let root = channels::checkout_top(&folder).await.ok().flatten();
-                let reply = aura_ui::events::ChannelCommand::CheckoutProbed {
-                    generation,
-                    folder,
-                    root,
-                };
-                let _ = commands.send(aura_ui::UiCommand::Channel(reply)).await;
-            });
-        }
+        UiEvent::ChannelProject(event) => project_event(state, event).await,
         UiEvent::CreateChannel {
             slug,
             title,
@@ -100,6 +93,37 @@ async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
         }
         // `domain_of` routes no other event here.
         _ => {}
+    }
+}
+
+/// A channel project's repository edited in Info → Project, and a folder
+/// the new-channel form probes.
+async fn project_event(state: &mut LoopState<'_>, event: ChannelProjectEvent) {
+    match event {
+        ChannelProjectEvent::RefreshRepository {
+            channel_id,
+            candidate,
+            repository_id,
+        } => {
+            let edit = channels::RepositoryEdit {
+                channel_id: &channel_id,
+                candidate: &candidate,
+                repository_id,
+            };
+            channels::handle_repository_refresh(state, &edit).await;
+        }
+        ChannelProjectEvent::ProbeCheckout { generation, folder } => {
+            let commands = state.commands.clone();
+            tokio::spawn(async move {
+                let root = channels::checkout_top(&folder).await.ok().flatten();
+                let reply = aura_ui::events::ChannelCommand::CheckoutProbed {
+                    generation,
+                    folder,
+                    root,
+                };
+                let _ = commands.send(aura_ui::UiCommand::Channel(reply)).await;
+            });
+        }
     }
 }
 

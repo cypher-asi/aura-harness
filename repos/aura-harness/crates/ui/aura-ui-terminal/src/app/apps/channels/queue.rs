@@ -49,10 +49,16 @@ pub(crate) enum QueueLink {
     /// entry in full, by its place among them
     Line(usize),
     /// Link `nth` of list entry `entry`: its agent's code (0), its branch
-    /// (1), which opens its details, its PR (2), and the arrow (3) that
-    /// opens its PR or branch on GitHub
+    /// (1), which opens its details, its PR (2), the arrow (3) that
+    /// opens its PR or branch on GitHub, and its title
+    /// ([`ENTRY_TITLE`]), which shows its hover card
     Entry(usize, usize),
 }
+
+/// Which link of a QUEUE entry its title is ([`QueueLink::Entry`]):
+/// under the pointer it underlines and the entry's hover card shows
+/// (`renderer::merge_card`); a click opens the entry as its row does.
+pub(crate) const ENTRY_TITLE: usize = 4;
 
 /// Something that can be done to an entry by hand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -319,6 +325,13 @@ impl App {
             .map(|(key, _, url)| (*key, url.as_str()))
     }
 
+    /// Where QUEUE drew link `key` this frame, if it did.
+    pub(in crate::app) fn channel_queue_link_area(&self, key: QueueLink) -> Option<Rect> {
+        (self.channels.queue.links.iter())
+            .find(|(drawn, _, _)| *drawn == key)
+            .map(|(_, area, _)| *area)
+    }
+
     /// What the pointer lights on QUEUE at a screen cell: a link, which
     /// underlines, a time, which shows in full, or an entry or a day
     /// heading, which fills.
@@ -368,10 +381,13 @@ impl App {
     /// highlights it and opens it over the chat, and on a day heading
     /// folds or opens that day.
     pub(in crate::app) fn click_channel_queue(&mut self, column: u16, row: u16) {
-        let Some(url) = self
+        let link = self
             .channel_queue_link(column, row)
-            .map(|(_, url)| url.to_string())
-        else {
+            .map(|(key, url)| (key, url.to_string()));
+        let Some(url) = link.and_then(|(key, url)| match key {
+            QueueLink::Entry(_, ENTRY_TITLE) => None,
+            _ => Some(url),
+        }) else {
             match self.channel_queue_row_at(column, row) {
                 Some((_, DayRow::Day(day))) => self.toggle_channel_day(DayList::Queue, day),
                 Some((_, DayRow::Item(index))) => {
@@ -396,9 +412,26 @@ impl App {
             self.open_entry_modal(entry_id);
         } else if let Some((action, id)) = parse_queue_action(url) {
             self.send_queue_action(action, id);
+        } else if url.starts_with("aura-github:") {
+            if self.chat.hold_links {
+                self.chat.opened_links.push(url.to_string());
+            }
+            if self.try_send_event(UiEvent::ResolveQueuePage(url.to_string())) {
+                self.pending.queue_page = Some(url.to_string());
+            } else if !self.chat.hold_links {
+                self.queue_page_unavailable();
+            }
         } else {
-            self.open_link(url);
+            self.queue_page_unavailable();
         }
+    }
+
+    pub(in crate::app) fn queue_page_unavailable(&mut self) {
+        self.notifications.show(Some((
+            "Queue link unavailable: GitHub could not verify the recorded PR or commit."
+                .to_string(),
+            NotificationType::Warning,
+        )));
     }
 
     /// Ask the session to do `action` to entry `id` of the open channel's

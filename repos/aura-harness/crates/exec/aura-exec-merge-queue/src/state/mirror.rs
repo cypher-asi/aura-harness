@@ -306,8 +306,14 @@ fn as_mirrored(theirs: MergeEntry, ours: &MergeEntry, owner: &str) -> MergeEntry
     if mirrored.files.is_empty() && mirrored.head == ours.head {
         mirrored.files.clone_from(&ours.files);
     }
+    if mirrored.commits.is_empty() && mirrored.head == ours.head {
+        mirrored.commits.clone_from(&ours.commits);
+    }
     if mirrored.origin.agent.is_none() && ours.origin.agent.is_some() {
         mirrored.origin.clone_from(&ours.origin);
+    }
+    if mirrored.origin.todos.is_empty() {
+        mirrored.origin.todos.clone_from(&ours.origin.todos);
     }
     mirrored.tested_by = ran_there(&mirrored).then(|| owner.to_string());
     mirrored

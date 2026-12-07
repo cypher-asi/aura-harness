@@ -11,7 +11,9 @@ const WEEK: Duration = Duration::from_secs(7 * 24 * 3600);
 const MACHINE: &str = "aura-sc01-0101";
 
 /// A placed agent, its machine left with `end`; the kept machine's name.
-async fn left_with(end: MachineEnd) -> (Arc<CloudHub>, FakeProvider, tempfile::TempDir, AgentId) {
+pub(super) async fn left_with(
+    end: MachineEnd,
+) -> (Arc<CloudHub>, FakeProvider, tempfile::TempDir, AgentId) {
     let (hub, fake, dir) = hub();
     let agent = AgentId::generate();
     let project = dir.path().join("project");
@@ -23,7 +25,7 @@ async fn left_with(end: MachineEnd) -> (Arc<CloudHub>, FakeProvider, tempfile::T
     (hub, fake, dir, agent)
 }
 
-fn kept_name(fake: &FakeProvider) -> String {
+pub(super) fn kept_name(fake: &FakeProvider) -> String {
     let names = fake.machine_names();
     assert_eq!(names.len(), 1, "{names:?}");
     names[0].clone()
@@ -149,8 +151,15 @@ async fn a_kept_machines_work_is_saved_for_another_member_then_it_sleeps_again()
     let into = AgentId::generate();
     let before = fake.calls().len();
 
+    let elsewhere = tempfile::tempdir().expect("tempdir");
     let got = hub
-        .checkpoint_kept(&kept, into, 100, Duration::from_secs(5))
+        .checkpoint_kept(&KeptCheckpoint {
+            machine: &kept,
+            into,
+            project_dir: elsewhere.path(),
+            max_mb: 100,
+            timeout: Duration::from_secs(5),
+        })
         .await
         .expect("saved");
 

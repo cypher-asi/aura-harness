@@ -7,6 +7,7 @@ use crate::report::PrRef;
 fn pr(state: PrState, head: &str, merge_commit: Option<&str>) -> PullRequest {
     PullRequest {
         pr: PrRef {
+            node_id: None,
             number: 7,
             url: "https://github.com/o/r/pull/7".to_string(),
         },
@@ -53,10 +54,11 @@ fn the_pr_number_is_read_from_the_address_gh_prints() {
 #[test]
 fn a_pr_is_read_from_gh_json() {
     let read = parse_pr(
-        r#"{"number":5,"url":"https://github.com/o/r/pull/5","state":"MERGED",
+        r#"{"number":5,"id":"PR_five","url":"https://github.com/o/r/pull/5","state":"MERGED",
             "headRefOid":"abc","mergeCommit":{"oid":"def"}}"#,
     )
     .unwrap();
+    assert_eq!(read.pr.node_id.as_deref(), Some("PR_five"));
     assert_eq!(read.pr.number, 5);
     assert_eq!(read.state, PrState::Merged);
     assert_eq!(read.merge_commit.as_deref(), Some("def"));
@@ -240,13 +242,15 @@ async fn a_gh_that_ends_without_reading_its_input_is_judged_by_its_exit() {
 #[test]
 fn the_scans_list_reads_drafts_and_forks() {
     let json = r#"[
-        {"number":172,"url":"https://github.com/o/r/pull/172","headRefName":"aura/x-rus1",
+        {"number":172,"id":"PR_172","url":"https://github.com/o/r/pull/172","headRefName":"aura/x-rus1",
          "headRefOid":"abc","isDraft":false,"isCrossRepository":false},
         {"number":9,"url":"https://github.com/o/r/pull/9","headRefName":"aura/y-rus2",
          "headRefOid":"def","isDraft":true,"isCrossRepository":true}
     ]"#;
     let pulls = super::parse_open_pulls(json).unwrap();
     assert_eq!(pulls.len(), 2);
+    assert_eq!(pulls[0].pr.node_id.as_deref(), Some("PR_172"));
+    assert_eq!(pulls[1].pr.node_id, None);
     assert_eq!(
         (
             pulls[0].pr.number,

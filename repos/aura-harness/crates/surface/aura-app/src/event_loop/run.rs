@@ -207,6 +207,7 @@ async fn handle(
 ) -> Option<LoopEnd> {
     match arrived {
         Arrived::Sweep => {
+            agents::retry_finished(state).await;
             stalls::sweep(state).await;
             keep_going::sweep(state).await;
             recover::tick(state).await;

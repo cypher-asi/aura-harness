@@ -11,7 +11,8 @@ use crate::event_loop::subagents::AgentHub;
 use async_trait::async_trait;
 use aura_core_protocol::cloud::HubTool;
 use aura_core_types::{AgentId, ToolDefinition, ToolResult};
-use aura_engine_cloud::hub::HubIntegrations;
+use aura_engine_cloud::github::RepoRef;
+use aura_engine_cloud::hub::{CloudHub, HubIntegrations};
 use aura_exec_tools::{Tool, ToolContext, ToolError};
 use serde::Deserialize;
 use std::sync::{Arc, Weak};
@@ -138,13 +139,53 @@ impl Tool for PostToChannelTool {
     }
 }
 
-/// The app's own tools for cloud agents, which the hub runs here: a
-/// member's `post_to_channel`.
-pub(crate) struct ChannelHubTools(Weak<AgentHub>);
+/// Channel tools whose calls arrive over a placed agent's authenticated link.
+/// Both references are weak: the cloud hub owns this dispatcher.
+pub(crate) struct ChannelHubTools {
+    agents: Weak<AgentHub>,
+    cloud: Weak<CloudHub>,
+}
 
 impl ChannelHubTools {
-    pub(crate) fn new(hub: &Arc<AgentHub>) -> Self {
-        Self(Arc::downgrade(hub))
+    pub(crate) fn new(hub: &Arc<AgentHub>, cloud: Weak<CloudHub>) -> Self {
+        Self {
+            agents: Arc::downgrade(hub),
+            cloud,
+        }
+    }
+}
+
+const REFRESH: &str = "refresh_repository";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RefreshArgs {
+    candidate: String,
+    #[serde(default)]
+    repository_id: Option<u64>,
+}
+
+fn refresh_tool() -> HubTool {
+    HubTool {
+        name: REFRESH.into(),
+        description: "Point your project's GitHub repository at its new name after a rename \
+            on GitHub. Checkpoints and the merge queue use the new name from then on; your \
+            branch, commits and queued entries stay as they are. GitHub must confirm the \
+            repository: the new name must be the one your project's old name now leads to. \
+            The repository ID is recorded from what GitHub reports; give it only to check it."
+            .into(),
+        input_schema: serde_json::json!({
+            "type": "object", "additionalProperties": false,
+            "properties": {
+                "candidate": {"type": "string", "description": "The repository's GitHub owner/name now"},
+                "repository_id": {"type": "integer", "minimum": 1,
+                    "description": "Optional: the numeric GitHub repository ID you expect; refused if GitHub reports another"}
+            },
+            "required": ["candidate"]
+        }),
+        read_only: false,
+        timeout_ms: 180_000,
+        node_transfer: None,
     }
 }
 
@@ -165,11 +206,21 @@ fn hub_tool() -> HubTool {
 #[async_trait]
 impl HubIntegrations for ChannelHubTools {
     fn tools_for(&self, agent: &str) -> Vec<HubTool> {
-        let (Some(hub), Ok(agent)) = (self.0.upgrade(), AgentId::from_hex(agent)) else {
+        let (Some(hub), Ok(agent)) = (self.agents.upgrade(), AgentId::from_hex(agent)) else {
             return Vec::new();
         };
         if may_post(&hub, agent) {
-            vec![hub_tool()]
+            let mut tools = vec![hub_tool()];
+            if self
+                .cloud
+                .upgrade()
+                .and_then(|cloud| cloud.placed_agent(agent))
+                .and_then(|p| p.repo)
+                .is_some()
+            {
+                tools.push(refresh_tool());
+            }
+            tools
         } else {
             Vec::new()
         }
@@ -181,11 +232,32 @@ impl HubIntegrations for ChannelHubTools {
         tool: &str,
         args: serde_json::Value,
     ) -> Result<serde_json::Value, String> {
+        let hub = self.agents.upgrade().ok_or("the app is shutting down")?;
+        let member = AgentId::from_hex(agent).map_err(|e| format!("agent {agent}: {e}"))?;
+        if tool == REFRESH {
+            if !may_post(&hub, member) {
+                return Err("only a channel member can refresh its repository".into());
+            }
+            if !args.is_object() {
+                return Err("expected an object containing a candidate repository".into());
+            }
+            let args: RefreshArgs = serde_json::from_value(args)
+                .map_err(|_| "expected only a candidate repository".to_string())?;
+            let candidate = RepoRef::from_full_name(&args.candidate)
+                .ok_or_else(|| "expected a GitHub owner/name".to_string())?;
+            let cloud = self.cloud.upgrade().ok_or("the cloud hub is unavailable")?;
+            let binding = cloud
+                .refresh_repository(member, &candidate, args.repository_id)
+                .await
+                .map_err(|e| e.to_string())?;
+            return Ok(serde_json::json!({
+                "canonical": binding.canonical.full_name(),
+                "repository_id": binding.id,
+            }));
+        }
         if tool != POST_TO_CHANNEL_TOOL_NAME {
             return Err(format!("the app runs no tool {tool} for cloud agents"));
         }
-        let hub = self.0.upgrade().ok_or("the app is shutting down")?;
-        let member = AgentId::from_hex(agent).map_err(|e| format!("agent {agent}: {e}"))?;
         let args: PostArgs = serde_json::from_value(args)
             .map_err(|e| format!("{POST_TO_CHANNEL_TOOL_NAME}: {e}"))?;
         let said = post_for(&hub, member, args).await?;

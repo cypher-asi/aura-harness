@@ -95,9 +95,12 @@ fn domain_of(event: &UiEvent) -> Domain {
         E::AddDefinitionToProject(_) | E::EditDefinition(_) => Domain::Roster,
         E::CreateDefinition(_) | E::DeleteDefinition(_) | E::DefinitionEdited(_) => Domain::Roster,
         E::SetPlacement { .. } | E::HostAction { .. } | E::CloudSetup => Domain::Places,
-        E::ProbeChannelCheckout { .. } => Domain::Places,
+        E::ChannelProject(_) => Domain::Places,
         E::CreateChannel { .. } | E::OpenChannel(_) | E::CloseChannel => Domain::Places,
-        E::LoadOlderMerges { .. } | E::QueueAction { .. } | E::Integration { .. } => Domain::Places,
+        E::ResolveQueuePage(_)
+        | E::LoadOlderMerges { .. }
+        | E::QueueAction { .. }
+        | E::Integration { .. } => Domain::Places,
         E::UpdateChannel { .. } | E::ArchiveChannel(_) | E::PlanInChannel { .. } => Domain::Places,
         E::ReviewPlan(_) | E::SendToChannel(_) => Domain::Places,
         E::ListSandbox(_) | E::ReadSandboxFile(_) | E::WatchMergeRunner { .. } => Domain::Places,

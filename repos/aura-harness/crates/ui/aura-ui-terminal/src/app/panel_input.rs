@@ -214,39 +214,81 @@ fn hover_pane(hover: HoverTarget) -> Option<Pane> {
         | HoverTarget::InboxRow(_)
         | HoverTarget::MemoryRow(_)
         | HoverTarget::MemoryBack => Some(Pane::Records),
-        HoverTarget::SideTab(_)
-        | HoverTarget::SideScope
-        | HoverTarget::ExpandSide
-        | HoverTarget::SideToggle
-        | HoverTarget::SandboxRow(_)
-        | HoverTarget::ProcessRow(_)
-        | HoverTarget::HostButton(_)
-        | HoverTarget::HostLink(_)
-        | HoverTarget::TraceRow(_)
-        | HoverTarget::TaskRow(_)
-        | HoverTarget::RepoFilter(_)
-        | HoverTarget::RepoRow(_)
-        | HoverTarget::ChannelMemberRow(_)
-        | HoverTarget::ChannelMemberCode(_)
-        | HoverTarget::ChannelMemberName(_)
-        | HoverTarget::ChannelHistoryRow(_)
-        | HoverTarget::ChannelQueueLink(_)
-        | HoverTarget::ChannelQueueRow(_)
-        | HoverTarget::ChannelQueueDay(_)
-        | HoverTarget::ChannelInfoHeading(_)
-        | HoverTarget::ChannelInfoRepoLink
-        | HoverTarget::ChannelInfoRepoArrow
-        | HoverTarget::CopyButton(CopyKey::ChannelInfo(_))
-        | HoverTarget::ChannelQueueTime(_)
-        | HoverTarget::WorkflowTab(_)
-        | HoverTarget::WorkflowRun(_)
-        | HoverTarget::WorkflowLink(_) => Some(Pane::Side),
+        _ if is_side(hover) => Some(Pane::Side),
         _ => None,
     }
 }
 
+/// Whether `hover` is on the side panel.
+const fn is_side(hover: HoverTarget) -> bool {
+    matches!(
+        hover,
+        HoverTarget::SideTab(_)
+            | HoverTarget::SideScope
+            | HoverTarget::ExpandSide
+            | HoverTarget::SideToggle
+            | HoverTarget::SandboxRow(_)
+            | HoverTarget::ProcessRow(_)
+            | HoverTarget::HostButton(_)
+            | HoverTarget::HostLink(_)
+            | HoverTarget::TraceRow(_)
+            | HoverTarget::TaskRow(_)
+            | HoverTarget::RepoFilter(_)
+            | HoverTarget::RepoRow(_)
+            | HoverTarget::ChannelMemberRow(_)
+            | HoverTarget::ChannelMemberCode(_)
+            | HoverTarget::ChannelMemberName(_)
+            | HoverTarget::ChannelHistoryRow(_)
+            | HoverTarget::ChannelHistoryMerge(_)
+            | HoverTarget::ChannelQueueLink(_)
+            | HoverTarget::ChannelQueueRow(_)
+            | HoverTarget::ChannelQueueDay(_)
+            | HoverTarget::ChannelInfoHeading(_)
+            | HoverTarget::ChannelInfoRepoLink
+            | HoverTarget::ChannelInfoRepoEdit
+            | HoverTarget::ChannelInfoRepoArrow
+            | HoverTarget::CopyButton(CopyKey::ChannelInfo(_))
+            | HoverTarget::ChannelQueueTime(_)
+            | HoverTarget::WorkflowTab(_)
+            | HoverTarget::WorkflowRun(_)
+            | HoverTarget::WorkflowLink(_)
+    )
+}
+
 /// What `hover` is, as a [`TargetKind`].
 fn kind_of(hover: HoverTarget) -> TargetKind {
+    if let Some(index) = row_index(hover) {
+        return TargetKind::Item {
+            index,
+            part: ItemPart::Row,
+        };
+    }
+    match hover {
+        HoverTarget::AddToProject(index)
+        | HoverTarget::ArchiveAgent(index)
+        | HoverTarget::HostButton(index) => TargetKind::Item {
+            index,
+            part: ItemPart::Button,
+        },
+        HoverTarget::HostLink(index) | HoverTarget::WorkflowLink(index) => {
+            TargetKind::Link { index }
+        }
+        HoverTarget::ChannelInfoRepoLink
+        | HoverTarget::ChannelInfoRepoEdit
+        | HoverTarget::ChannelInfoRepoArrow => TargetKind::Link { index: 0 },
+        HoverTarget::ChannelQueueLink(link) => TargetKind::Link {
+            index: link_index(link),
+        },
+        HoverTarget::AgentTab(_)
+        | HoverTarget::RecordTab(_)
+        | HoverTarget::SideTab(_)
+        | HoverTarget::WorkflowTab(_) => TargetKind::Tab,
+        _ => TargetKind::Chrome,
+    }
+}
+
+/// The index of the row `hover` is on, when it lights a whole row.
+const fn row_index(hover: HoverTarget) -> Option<usize> {
     match hover {
         HoverTarget::ProjectRow(index)
         | HoverTarget::DefinitionRow(index)
@@ -270,32 +312,11 @@ fn kind_of(hover: HoverTarget) -> TargetKind {
         | HoverTarget::ChannelMemberCode(index)
         | HoverTarget::ChannelMemberName(index)
         | HoverTarget::ChannelHistoryRow(index)
+        | HoverTarget::ChannelHistoryMerge(index)
         | HoverTarget::ChannelQueueRow(index)
         | HoverTarget::ChannelQueueTime(index)
-        | HoverTarget::WorkflowRun(index) => TargetKind::Item {
-            index,
-            part: ItemPart::Row,
-        },
-        HoverTarget::AddToProject(index)
-        | HoverTarget::ArchiveAgent(index)
-        | HoverTarget::HostButton(index) => TargetKind::Item {
-            index,
-            part: ItemPart::Button,
-        },
-        HoverTarget::HostLink(index) | HoverTarget::WorkflowLink(index) => {
-            TargetKind::Link { index }
-        }
-        HoverTarget::ChannelInfoRepoLink | HoverTarget::ChannelInfoRepoArrow => {
-            TargetKind::Link { index: 0 }
-        }
-        HoverTarget::ChannelQueueLink(link) => TargetKind::Link {
-            index: link_index(link),
-        },
-        HoverTarget::AgentTab(_)
-        | HoverTarget::RecordTab(_)
-        | HoverTarget::SideTab(_)
-        | HoverTarget::WorkflowTab(_) => TargetKind::Tab,
-        _ => TargetKind::Chrome,
+        | HoverTarget::WorkflowRun(index) => Some(index),
+        _ => None,
     }
 }
 

@@ -10,10 +10,11 @@
 //!    unknown agent), the chat's agent link when the app can open that
 //!    agent. Nothing covers it when the entry is lit: the entry's actions
 //!    are in its right-click menu and its detail, never on the row. A
-//!    narrow row drops the code;
+//!    narrow row drops the code. The title underlines under the pointer
+//!    and opens the merge's hover card (`renderer::merge_card`);
 //! 2. the branch, a link that opens the entry's details in a modal over
 //!    the screen, and at its right end a small arrow button that opens
-//!    the entry's PR, else its branch on GitHub, left out with neither;
+//!    the entry's PR, else its recorded commit, left out with neither;
 //! 3. its id, which other entries' rows name it by, then its state and
 //!    timing: `q855 · queued 3 minutes ago`, `in batch of 3 · 2
 //!    min`, `landed 5 minutes ago`, `failed 5 minutes ago · attempt 2`;
@@ -31,11 +32,11 @@
 //! colored, and the agent link under the pointer in the accent; the
 //! other links underline.
 
-use super::detail::pr_label;
+use super::detail::{recorded_pr, PR_PAGE};
 use super::QueueLook;
 use crate::animation::AURA_WIDTH;
 use crate::app::agent_links::AGENT_LINK_SCHEME;
-use crate::app::{QueueLink, QUEUE_ROWS};
+use crate::app::{QueueLink, ENTRY_TITLE, QUEUE_ROWS};
 use crate::components::{
     cell_style, detail_row, list_primary, list_row, Button, CellState, StatusDot, StatusIcon,
     ROW_INSET,
@@ -236,12 +237,40 @@ fn title_row(
     let icon = StatusIcon::new(glyph, color).hosted(ctx.look.icons);
     let room = ctx.width - end.width;
     let mut line = list_row(room, 0, icon, title(entry), cell, None);
+    title_link(ctx, (index, entry), &mut line, links);
     line.spans.extend(end.spans);
     links.extend(end.links.into_iter().map(|link| RowLink {
         x: room + link.x,
         ..link
     }));
     line
+}
+
+/// The title on row 1, `line` before its end, as the link that opens the
+/// entry's hover card (`renderer::merge_card`): underlined under the
+/// pointer, its click opening the entry as the row's does.
+fn title_link(
+    ctx: &RowCtx<'_>,
+    (index, entry): (usize, &MergeEntryView),
+    line: &mut Line<'static>,
+    links: &mut Vec<RowLink>,
+) {
+    let id = entry.id.trim();
+    let width = super::underline::text_width_at(line, LEAD);
+    if id.is_empty() || width == 0 {
+        return;
+    }
+    let key = QueueLink::Entry(index, ENTRY_TITLE);
+    if ctx.look.hovered_link == Some(key) {
+        super::underline::underline_columns(line, LEAD, width);
+    }
+    links.push(RowLink {
+        key,
+        line: 0,
+        x: LEAD,
+        width,
+        url: entry_details_url(id),
+    });
 }
 
 /// The fewest columns of the branch row 2 keeps beside its arrow; a
@@ -291,7 +320,7 @@ fn branch_row(
 }
 
 /// Row 2's right end: a small square arrow button (`Icon::Launch`) that
-/// opens the entry's PR, else its branch on GitHub
+/// opens the entry's PR, else its recorded commit
 /// ([`MergeQueueView::entry_page`]), lit under the pointer, then the
 /// row's inset. Nothing when there is neither page, or when the branch
 /// would keep fewer than [`MIN_BRANCH`] columns.
@@ -359,13 +388,17 @@ fn last_row(
     if let Some(reason) = stop_reason(ctx, entry) {
         return detail_row(ctx.width, "", &reason, (bg, style), ctx.theme);
     }
-    let pr = entry
-        .pr
-        .as_deref()
-        .map(str::trim)
-        .filter(|pr| !pr.is_empty());
-    let pr_text = pr.map(|pr| format!("PR {}", pr_label(pr)));
-    let mut parts: Vec<String> = pr_text.iter().cloned().collect();
+    // The recorded PR number is history and always shows; it links only
+    // when the view carries the PR's verified identity.
+    let recorded = entry.pr.as_deref().is_some_and(|pr| !pr.trim().is_empty());
+    let label = recorded.then(|| {
+        recorded_pr(entry).map_or_else(|| "PR".to_string(), |number| format!("PR {number}"))
+    });
+    let page = ctx
+        .queue
+        .entry_page(entry)
+        .filter(|page| page.starts_with(PR_PAGE));
+    let mut parts: Vec<String> = label.iter().cloned().collect();
     let waiting = live_now(ctx, entry).or_else(|| entry.waiting.clone());
     if let Some(waiting) = waiting.filter(|waiting| !waiting.trim().is_empty()) {
         parts.push(waiting.trim().to_string());
@@ -382,7 +415,7 @@ fn last_row(
         None => {}
     }
     let mut line = detail_row(ctx.width, "", &parts.join(" · "), (bg, style), ctx.theme);
-    if let (Some(pr), Some(text)) = (pr, pr_text) {
+    if let (Some(url), Some(text)) = (page, label) {
         let key = QueueLink::Entry(index, 2);
         let width = line
             .spans
@@ -397,7 +430,7 @@ fn last_row(
             line: 3,
             x: LEAD,
             width,
-            url: pr.to_string(),
+            url,
         });
     }
     line

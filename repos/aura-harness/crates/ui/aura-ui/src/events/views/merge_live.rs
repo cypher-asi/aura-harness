@@ -5,40 +5,18 @@
 
 use serde::{Deserialize, Serialize};
 
+mod state;
+pub use state::{
+    CheckView, Death, PulseView, Quiet, RunState, RunningTestView, IDLE_AFTER, IDLE_STUCK_AFTER,
+    QUIET_AFTER, STUCK_AFTER,
+};
+
 /// Most feed lines a merge keeps; older ones drop off the top.
 pub const FEED_LINES: usize = 200;
 
 /// Of the usual time, the most a step still running counts as done: a
 /// bar never reads full before the step ends.
 const OPEN_CAP: f64 = 0.95;
-
-/// Seconds a running merge may say nothing before it reads as quiet.
-pub const QUIET_AFTER: i64 = 3 * 60;
-/// Seconds of silence after which a running merge reads as stuck: the
-/// landing lease's time to live, past which the runner's heal steps in.
-pub const STUCK_AFTER: i64 = 10 * 60;
-
-/// A running merge that said nothing for a while.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Quiet {
-    /// Seconds since it last said something
-    pub secs: i64,
-    /// Silent past [`STUCK_AFTER`]
-    pub stuck: bool,
-}
-
-impl Quiet {
-    /// `quiet 4 min`, or `no word for 12 min` once stuck.
-    #[must_use]
-    pub fn label(self) -> String {
-        let minutes = self.secs / 60;
-        if self.stuck {
-            format!("no word for {minutes} min")
-        } else {
-            format!("quiet {minutes} min")
-        }
-    }
-}
 
 /// How a feed line reads.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,9 +98,12 @@ pub struct MergeLiveView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub starts: Option<i64>,
     /// When its run last said anything (a step, a line, its status or
-    /// test count), Unix seconds
+    /// test count, not a heartbeat), Unix seconds
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heard: Option<i64>,
+    /// The runner's latest heartbeat for its run
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pulse: Option<PulseView>,
 }
 
 /// What a running merge just did, sent between whole queues.
@@ -134,6 +115,9 @@ pub enum LiveUpdate {
     Status(String),
     /// Tests run so far, of all
     Tests(u32, u32),
+    /// The runner's heartbeat, which says how its check does but not
+    /// that the run said anything
+    Pulse(PulseView),
 }
 
 /// How far along a run is at a moment.
@@ -163,24 +147,33 @@ impl MergeLiveView {
 
     /// Take in `update`, heard at `now` (Unix seconds).
     pub fn apply_at(&mut self, update: LiveUpdate, now: i64) {
-        self.heard = Some(self.heard.map_or(now, |heard| heard.max(now)));
+        if !matches!(update, LiveUpdate::Pulse(_)) {
+            self.heard = Some(self.heard.map_or(now, |heard| heard.max(now)));
+        }
         self.apply(update);
     }
 
-    /// How long a running merge has said nothing at `now`, once that is
-    /// past [`QUIET_AFTER`]; counted from its start when it said nothing
-    /// yet. `None` for one waiting or speaking up.
+    /// What a running merge is doing at `now` ([`RunState::of`]); `None`
+    /// for one waiting, or with no start to count from.
     #[must_use]
-    pub fn quiet_at(&self, now: i64) -> Option<Quiet> {
+    pub fn state_at(&self, now: i64) -> Option<RunState> {
         if !self.running {
             return None;
         }
         let since = self.heard.or(self.started)?;
+        Some(RunState::of((now - since).max(0), self.pulse.as_ref(), now))
+    }
+
+    /// How long a running merge has said nothing at `now` and what it is
+    /// doing, once that is past [`QUIET_AFTER`] or its runner or check is
+    /// gone; counted from its start when it said nothing yet. `None` for
+    /// one waiting or speaking up.
+    #[must_use]
+    pub fn quiet_at(&self, now: i64) -> Option<Quiet> {
+        let state = self.state_at(now)?;
+        let since = self.heard.or(self.started)?;
         let secs = (now - since).max(0);
-        (secs >= QUIET_AFTER).then_some(Quiet {
-            secs,
-            stuck: secs >= STUCK_AFTER,
-        })
+        (secs >= QUIET_AFTER || matches!(state, RunState::Dead(_))).then(|| Quiet::new(secs, state))
     }
 
     /// Take in `update`.
@@ -194,6 +187,7 @@ impl MergeLiveView {
             }
             LiveUpdate::Status(status) => self.status = Some(status),
             LiveUpdate::Tests(done, total) => self.tests = Some((done, total)),
+            LiveUpdate::Pulse(pulse) => self.pulse = Some(pulse),
         }
     }
 

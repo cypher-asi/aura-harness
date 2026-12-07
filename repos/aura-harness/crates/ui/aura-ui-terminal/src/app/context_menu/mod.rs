@@ -294,6 +294,7 @@ pub(crate) enum MenuItem {
     Kill,
     /// Opens the PR's page on GitHub
     OpenPage,
+    OpenCommitPage,
     OpenPlan,
     GoToTask,
     OpenInGraph,

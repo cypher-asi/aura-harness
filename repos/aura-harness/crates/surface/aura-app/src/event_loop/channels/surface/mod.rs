@@ -345,7 +345,11 @@ pub(crate) fn merge_line(entry: &MergeEntry, target: &str) -> Option<String> {
         .as_ref()
         .map_or(String::new(), |pr| format!(" (#{})", pr.number));
     match entry.status {
-        MergeStatus::Merged => Some(format!("Landed in {target}: {}{pr}.", entry.branch)),
+        MergeStatus::Merged => Some(format!(
+            "Landed in {target}: {} at {}{pr}.",
+            entry.branch,
+            entry.short_head()
+        )),
         MergeStatus::Failed if entry.is_open_failure() => {
             let failure = entry.failure.as_ref();
             if failure.is_some_and(|failure| failure.kind == FailureKind::Cancelled) {
