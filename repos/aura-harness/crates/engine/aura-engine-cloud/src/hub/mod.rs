@@ -59,6 +59,7 @@
 //! - [`setup`]: `aura cloud setup`, which puts a boxd API key in
 //!   `AURA_HOME/.env`.
 
+mod adoption;
 mod busy;
 mod catch_up;
 mod checkpoint;
