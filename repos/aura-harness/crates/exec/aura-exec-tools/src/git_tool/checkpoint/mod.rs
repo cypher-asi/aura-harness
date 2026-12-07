@@ -382,7 +382,7 @@ async fn unsaved_lists(root: &Path) -> Result<(Vec<String>, Vec<String>), GitToo
     let dirty = git_env(
         root,
         "status",
-        &["--porcelain", "--untracked-files=normal"],
+        &["--porcelain", "--untracked-files=all"],
         &[],
         STEP,
     )
