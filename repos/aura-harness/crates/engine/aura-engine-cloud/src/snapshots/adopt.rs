@@ -222,42 +222,22 @@ fn install(
 
 /// The source tree at `root`, when it is clean, and where it is.
 async fn source(root: &Path) -> Result<Source, String> {
-    let changes = git(root, &["status", "--porcelain", "--", "."]).await?;
-    if !changes.is_empty() {
-        return Err("the source tree has uncommitted changes".into());
-    }
-    let head = git(root, &["rev-parse", "HEAD"]).await?;
-    let prefix = git(root, &["rev-parse", "--show-prefix"]).await?;
+    let dir = root.to_path_buf();
+    let read = tokio::task::spawn_blocking(move || crate::delta::clean_tree(&dir));
+    let tree = tokio::time::timeout(GIT_TIMEOUT, read)
+        .await
+        .map_err(|_| "reading the source tree took too long".to_string())?
+        .map_err(|e| format!("reading the source tree: {e}"))?
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "the source tree has uncommitted changes".to_string())?;
     let slug = origin_slug(root)
         .await
         .ok_or_else(|| "the source tree's origin isn't on GitHub".to_string())?;
     Ok(Source {
-        head,
-        dir: prefix.trim_end_matches('/').to_string(),
+        head: tree.head,
+        dir: tree.dir,
         repo: slug.to_string(),
     })
-}
-
-/// `git -C dir args`'s trimmed stdout.
-async fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
-    let run = tokio::process::Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .kill_on_drop(true)
-        .output();
-    let output = tokio::time::timeout(GIT_TIMEOUT, run)
-        .await
-        .map_err(|_| format!("git {args:?} took too long"))?
-        .map_err(|e| format!("git {args:?}: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "git {args:?}: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 #[cfg(test)]
