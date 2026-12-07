@@ -384,8 +384,12 @@ impl App {
                         .map(HoverTarget::ChannelMemberRow)
                 }),
             SidePanelTab::ChannelHistory => self
-                .channel_history_row_at(column, row)
-                .map(HoverTarget::ChannelHistoryRow),
+                .channel_history_merge_at(column, row)
+                .map(HoverTarget::ChannelHistoryMerge)
+                .or_else(|| {
+                    self.channel_history_row_at(column, row)
+                        .map(HoverTarget::ChannelHistoryRow)
+                }),
             SidePanelTab::ChannelQueue => self.hovered_channel_queue(column, row),
             SidePanelTab::ChannelInfo => self.hovered_channel_info(column, row),
         }

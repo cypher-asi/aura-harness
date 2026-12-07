@@ -7,9 +7,16 @@
 //! alone. Picking one opens the entry in full over the chat, as its
 //! QUEUE row does.
 
-use super::{HistoryItem, HistoryKind};
-use crate::app::App;
+use super::super::merge_card::MergeCardSpot;
+use super::{HistoryItem, HistoryKind, HISTORY_ROWS};
+use crate::animation::AURA_WIDTH;
+use crate::app::days::{self, DayRow};
+use crate::app::{App, HoverTarget};
+use crate::components::ROW_INSET;
 use crate::events::{MergeEntryView, MergeQueueView, MergeStateView};
+use crate::renderer::display_width;
+use crate::renderer::history_shown_text as shown_text;
+use ratatui::layout::Rect;
 
 /// What HISTORY shows of a landed merge beyond its branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,6 +89,58 @@ impl App {
         if let Some(landed) = &item.landed {
             self.open_merge_entry(&landed.entry);
         }
+    }
+
+    /// The row of HISTORY, by its index in the list, whose landed merge's
+    /// name is under a screen cell: on the item's first row, the columns
+    /// its name is drawn in (`renderer::channel_history::shown_text`).
+    pub(in crate::app) fn channel_history_merge_at(&self, column: u16, row: u16) -> Option<usize> {
+        let (index, DayRow::Item(item)) = self.channel_history_hit(column, row)? else {
+            return None;
+        };
+        let (top, rows) = self.history_row_top(index)?;
+        let items = self.channel_history();
+        let item = items.get(item).filter(|item| item.landed.is_some())?;
+        if row != top {
+            return None;
+        }
+        let room = usize::from(rows.width).saturating_sub(2 * ROW_INSET + AURA_WIDTH + 1);
+        let width = display_width(&shown_text(item, room));
+        let start = ROW_INSET + AURA_WIDTH + 1;
+        let offset = usize::from(column.checked_sub(rows.x)?);
+        (start..start + width).contains(&offset).then_some(index)
+    }
+
+    /// The screen row the top of HISTORY's row `index` is drawn on, and
+    /// where its rows were drawn, while it is on screen.
+    fn history_row_top(&self, index: usize) -> Option<(u16, Rect)> {
+        let state = &self.channels.history;
+        let area = state.rows_area?;
+        let rows = self.channel_history_rows(&self.channel_history());
+        let line = days::line_of(&rows, HISTORY_ROWS, index).checked_sub(days::line_of(
+            &rows,
+            HISTORY_ROWS,
+            state.scroll,
+        ))?;
+        let offset = u16::try_from(line).ok().filter(|&at| at < area.height)?;
+        Some((area.y + offset, area))
+    }
+
+    /// The landed merge whose name in HISTORY is under the pointer, with
+    /// the screen row its item is on and where HISTORY's rows are.
+    pub(in crate::app) fn hovered_history_merge(&self) -> Option<MergeCardSpot<'_>> {
+        let Some(HoverTarget::ChannelHistoryMerge(index)) = self.hover() else {
+            return None;
+        };
+        let items = self.channel_history();
+        let rows = self.channel_history_rows(&items);
+        let Some(DayRow::Item(item)) = rows.get(index) else {
+            return None;
+        };
+        let id = items.get(*item)?.landed.as_ref()?.entry.clone();
+        let (row, rows) = self.history_row_top(index)?;
+        let entry = (self.open_channel_queue()?.entries.iter()).find(|entry| entry.id == id)?;
+        Some(MergeCardSpot { entry, row, rows })
     }
 }
 
