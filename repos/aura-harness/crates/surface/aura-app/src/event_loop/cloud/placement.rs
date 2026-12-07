@@ -6,7 +6,14 @@ pub(in crate::event_loop) async fn handle_set_placement(
     agent_hex: &str,
     placement: PlacementView,
 ) {
-    let agent = state.agent_or_active(agent_hex);
+    let agent = if agent_hex.is_empty() {
+        state.active
+    } else if let Ok(agent) = AgentId::from_hex(agent_hex) {
+        agent
+    } else {
+        state.cloud.shared.publish_now();
+        return;
+    };
     if let Some(root) = state.cloud.machine_root(agent) {
         // The switch showed a move when it was clicked; put it right.
         state.cloud.shared.publish_now();

@@ -90,11 +90,15 @@ pub(super) fn send_letter(
         urgent: letter.kind == InboxKind::Request && circle.coordinates(),
     };
     let filed = envelope.file(&mut lock(&hub.inbox.state), &letter);
-    let Some((sent, thread)) = filed else {
-        return Err(thread_full(circle, to));
-    };
-    envelope.post(hub, &sent.subject, &thread, &letter)?;
-    Ok(sent)
+    if let Some((sent, thread)) = filed {
+        if letter.kind == InboxKind::Assignment {
+            hub.inbox.set_stopped(to.agent.agent_id, false);
+        }
+        envelope.post(hub, &sent.subject, &thread, &letter)?;
+        Ok(sent)
+    } else {
+        Err(thread_full(circle, to))
+    }
 }
 
 /// What a message is and who it goes between.
@@ -339,6 +343,10 @@ pub(in crate::event_loop) async fn deliver(
         urgent,
         ..
     } = notice;
+    if state.hub.inbox.is_stopped(to) {
+        super::saved::delivered(&state.hub, to, &prompt);
+        return;
+    }
     info!(agent = %to, %shown, "Delivering an inbox message");
     let mode = super::follow_up::take_mode(&state.hub, &prompt);
     if super::follow_up::deliver_busy(state, to, mode, &prompt, &shown).await {

@@ -50,6 +50,38 @@ async fn a_followed_turn_is_owned_from_its_first_step_until_it_is_settled() {
 }
 
 #[tokio::test]
+async fn reopened_hub_wont_move_an_agent_whose_turn_never_settled() {
+    let (old, fake, _dir) = hub();
+    let agent = AgentId::generate();
+    let machine = "aura-sc01-0203";
+    place_on(&old, &fake, agent, machine, MachineStatus::Running).await;
+    old.mark_turn(agent, mark("still-running"));
+    let store = Arc::clone(&old.store);
+    let home = old.home.clone();
+    drop(old);
+    let reopened = CloudHub::new(CloudConfig::defaults(), store, home, Arc::new(fake.clone()), AuraBinary::Installed).expect("reopen");
+    assert!(reopened.recall(agent, "local", &BootReporter::none()).await.is_err());
+    assert_eq!(reopened.unfinished_turns()[0].1.run_id, "still-running");
+    assert!(fake.machine(machine).is_some());
+}
+
+#[tokio::test]
+async fn a_failed_placement_write_keeps_the_old_identity_and_releases_the_transfer() {
+    let (hub, fake, _dir) = hub();
+    let agent = AgentId::generate();
+    place_on(&hub, &fake, agent, "aura-sc01-0204", MachineStatus::Running).await;
+    hub.save_placements();
+    let guard = hub.begin_transfer(agent).expect("first move");
+    assert!(hub.recall(agent, "duplicate", &BootReporter::none()).await.is_err());
+    drop(guard);
+    assert!(hub.begin_transfer(agent).is_ok());
+    std::fs::create_dir(hub.home.join("placements.json.tmp")).expect("block write");
+    assert!(hub.forget_placement(&agent.to_hex(), "p1").is_err());
+    assert!(hub.is_placed(agent));
+    assert!(super::super::saved::saved_cloud_agents(&hub.home).contains(&agent));
+}
+
+#[tokio::test]
 async fn an_agent_with_no_turn_followed_is_copied_on_hints() {
     let (hub, fake, _dir) = hub();
     let agent = AgentId::generate();

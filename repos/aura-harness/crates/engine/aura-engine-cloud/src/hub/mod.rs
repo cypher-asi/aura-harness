@@ -344,6 +344,7 @@ pub struct CloudHub {
     mail: MailBook,
     home: PathBuf,
     placements: Mutex<PlacementFile>,
+    transfers: Mutex<HashMap<AgentId, Arc<tokio::sync::Mutex<()>>>>,
     repository_refresh: tokio::sync::Mutex<()>,
     host: Mutex<Option<AgentHost>>,
     /// Where requests to the agents placed agents reach are filed.
@@ -452,11 +453,13 @@ fn choose_binary(env: Option<&Path>, home: &Path, current_exe: Option<PathBuf>) 
     }
 }
 
-fn load_placements(path: &Path) -> PlacementFile {
-    std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+fn load_placements(path: &Path) -> CloudResult<PlacementFile> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .map_err(|err| CloudError::io(format!("decode {}", path.display()), err.into())),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(PlacementFile::default()),
+        Err(err) => Err(CloudError::io(format!("read {}", path.display()), err)),
+    }
 }
 
 /// The agent id a ZNS id has; re-exported for callers of the hub.
