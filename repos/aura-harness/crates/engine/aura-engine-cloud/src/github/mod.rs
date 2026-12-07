@@ -264,6 +264,23 @@ pub trait RepoTokens: Send + Sync {
     /// # Errors
     /// When the installation cannot issue a token for that ID.
     async fn mint_id(&self, repo: &RepoRef, id: u64) -> Result<RepoToken, GithubError>;
+
+    /// The repository GitHub serves at `repo` now, read with `via`: after a
+    /// rename GitHub redirects the old name to the repository it became, so
+    /// this is GitHub's own word on which repository an old name means.
+    ///
+    /// # Errors
+    /// When GitHub serves nothing `via` may read there, or can't be asked.
+    async fn identify(&self, repo: &RepoRef, via: &RepoToken) -> Result<RepoIdentity, GithubError>;
+}
+
+/// A repository as GitHub reports it: its immutable id and its name now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RepoIdentity {
+    /// Numeric GitHub repository ID.
+    pub id: u64,
+    /// Its `owner/name` now.
+    pub canonical: RepoRef,
 }
 
 #[cfg(test)]

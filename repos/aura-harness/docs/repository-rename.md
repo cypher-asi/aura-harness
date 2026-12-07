@@ -31,24 +31,54 @@ match the binding. A channel or project label is never taken as identity.
 ## Refreshing a rename
 
 There are two entry points. Both call
-`CloudHub::refresh_project_repository`:
+`CloudHub::refresh_project_repository`, and both verify the same way:
 
-- **Info → Project → Edit repository**, in the channel's INFO tab. Type the
-  new `owner/name`. A repository whose ID was never verified (one placed
-  before IDs were kept) also needs its **Repository ID**, which GitHub
-  shows on the repository's API page (`api.github.com/repos/<owner>/<name>`,
-  field `id`). Only a user can confirm that ID. It never overrides an ID
-  already pinned.
 - **`refresh_repository`**, an app tool offered to a channel member placed
-  in the cloud with a GitHub repository: `{"candidate": "owner/name"}`.
-  The repository is the one the member was placed with, never one it
-  names, and its ID must already be pinned. The answer is
+  in the cloud with a GitHub repository:
+
+  ```json
+  {"candidate": "owner/name", "repository_id": 1147726526}
+  ```
+
+  `repository_id` is optional. The repository is the one the member was
+  placed with, never one it names. The answer is
   `{"canonical": ..., "repository_id": ...}`.
+- **Info → Project → Edit repository**, in the channel's INFO tab. Type the
+  new `owner/name`, and optionally the repository ID to check it.
 
-The refresh:
+Nobody has to look up or confirm the ID. It is recorded from what GitHub
+reports, and an ID that an agent or the user gives is only compared with
+that report.
 
-1. Mints a token for the candidate scoped by the pinned ID. A name GitHub
-   reports under another ID fails here, and nothing changes.
+### The first refresh records the ID
+
+A repository with no ID recorded yet (one placed before IDs were kept, like
+#zpay) gets one only when GitHub confirms all of this:
+
+1. The App can mint a token for the candidate by name. The grant reports
+   the candidate's ID and name. A repository the App can't reach is
+   refused.
+2. GitHub serves that same repository at the project's original name.
+   After a rename, GitHub redirects the old name to the repository it
+   became (`GET /repos/<old owner>/<old name>`, read with that token). A
+   candidate that is not what the old name became is refused, even when
+   the App can reach it. So a member can't point its project at another
+   repository its credentials happen to cover.
+3. A given `repository_id` must equal the reported ID.
+
+The ID is then saved. It can't be saved twice: a concurrent first save
+fails rather than replacing it.
+
+### Later refreshes keep the ID
+
+With an ID recorded, the token is minted by that ID for the candidate, and
+the grant must name the candidate. A given `repository_id` that differs
+from the recorded one is refused. Nothing replaces a recorded ID.
+
+### What a refresh does
+
+1. Checks the repository as above. If any check fails, nothing is saved
+   and the secret keeps its value.
 2. Saves the binding, then rotates the original secret's value. The
    placeholder stays, so running machines use the new token on their next
    request.
@@ -59,8 +89,22 @@ The refresh:
    rewrite. Anything else is refused and reported, never overwritten.
 
 A refresh that stops part way returns an error. Retry it with the same name.
-The saved aliases still match clones that kept an earlier name. A
-project that also has another operator's machines is refused whole.
+The saved aliases still match clones that kept an earlier name. A project
+that also has another operator's machines is refused whole.
+
+### Fixing #zpay
+
+Once the #zpay node runs this build, any #zpay member placed in the cloud
+calls:
+
+```json
+refresh_repository {"candidate": "cypher-asi/zpay"}
+```
+
+(optionally with `"repository_id": 1147726526` to check it). The answer
+should be `{"canonical": "cypher-asi/zpay", "repository_id": 1147726526}`.
+After that the runner and the checkpoints use `cypher-asi/zpay`. A
+checkpoint retried then pushes the member's unpushed commits.
 
 ## Writes check the destination
 
