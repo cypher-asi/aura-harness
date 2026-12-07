@@ -5,6 +5,8 @@
 //! The token is read here and sent to api.github.com alone; it goes in no
 //! log, view or error.
 
+pub(super) mod queue_page;
+
 use async_trait::async_trait;
 use aura_core_types::ErrorChain;
 use serde::Deserialize;

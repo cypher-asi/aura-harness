@@ -18,12 +18,12 @@
 //! ```
 //!
 //! The agent's code is the chat's agent link. The arrow opens the PR,
-//! else the branch on GitHub, and is left out with neither; a running
+//! else the recorded commit, and is left out with neither; a running
 //! entry has Live run, which opens its live run in the entry panel over
 //! the chat.
 
 use super::buttons::add_button;
-use super::detail::{agent_fact, pr_label, state_dot, time_fact};
+use super::detail::{agent_fact, github_fact, state_dot, time_fact, PR_PAGE};
 use super::{Marks, QueueDoc, QueueLook};
 use crate::app::LIVE_RUN_SCHEME;
 use crate::components::{ButtonContent, Info, Value};
@@ -79,8 +79,10 @@ fn run_facts(info: &mut Info<'_>, queue: &MergeQueueView, entry: &MergeEntryView
     {
         info.fact("Runner", on.trim(), Value::Plain);
     }
-    if let Some(pr) = entry.pr.as_deref().filter(|pr| !pr.trim().is_empty()) {
-        info.fact("PR", &pr_label(pr), Value::Plain);
+    let page = queue.entry_page(entry);
+    if let Some((label, text, linked)) = github_fact(entry, page.as_deref()) {
+        let value = if linked { Value::Plain } else { Value::Quiet };
+        info.fact(label, &text, value);
     }
     if let Some(merged) = entry.merged.as_deref().filter(|sha| !sha.trim().is_empty()) {
         info.fact("Landed", merged.trim(), Value::Plain);
@@ -131,8 +133,8 @@ fn buttons(
     marks: &mut Marks<'_>,
 ) {
     if let Some(url) = queue.entry_page(entry) {
-        let has_pr = entry.pr.as_deref().is_some_and(|pr| !pr.trim().is_empty());
-        let label = if has_pr { "Open PR" } else { "Open branch" };
+        let has_pr = url.starts_with(PR_PAGE);
+        let label = if has_pr { "Open PR" } else { "Open commit" };
         let content = ButtonContent::IconLabel(Icon::Launch, label.to_string());
         add_button(info, marks, (content, url));
     }

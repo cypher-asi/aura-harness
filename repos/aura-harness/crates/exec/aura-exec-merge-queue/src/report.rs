@@ -8,10 +8,26 @@ use serde::{Deserialize, Serialize};
 /// A pull request on the forge.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PrRef {
+    /// GitHub's immutable GraphQL node ID, when recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node_id: Option<String>,
     /// Its number in the repo (`#12`)
     pub number: u64,
     /// Its web page
     pub url: String,
+}
+
+impl PrRef {
+    /// A PR recorded by number and page alone, as legacy records are:
+    /// no node ID, so the Queue tab never links it.
+    #[must_use]
+    pub fn unverified(number: u64, url: impl Into<String>) -> Self {
+        Self {
+            node_id: None,
+            number,
+            url: url.into(),
+        }
+    }
 }
 
 /// What kind of problem stopped an entry.

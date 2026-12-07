@@ -30,6 +30,7 @@ fn queued() -> QueueState {
     };
     state.enqueue(request, at(0));
     state.entries[0].pr = Some(PrRef {
+        node_id: None,
         number: 424,
         url: "https://github.com/o/r/pull/424".to_string(),
     });

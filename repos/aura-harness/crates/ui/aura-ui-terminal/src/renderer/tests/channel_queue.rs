@@ -16,6 +16,7 @@ const FINISHED_AT: &str = "2024-11-27T20:44:00Z";
 pub(super) fn queue_app() -> crate::App {
     use crate::app::{PaneTab, SidePanelTab};
     let mut app = channels_app();
+    app.hold_opened_links();
     app.open_channel_by_id("c1");
     app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelQueue));
     assert_eq!(app.side_tab(), SidePanelTab::ChannelQueue);
@@ -439,6 +440,7 @@ fn test_an_open_entry_says_what_it_waits_for_and_the_detail_where_it_came_from()
     let mut queue = zode_queue();
     queue.entries[0].found_on_github = true;
     queue.entries[0].waiting = Some("being built and tested on the cloud runner".to_string());
+    queue.entries[0].pr_node = Some("PR244".into());
     queue.entries[0].pr = Some("https://github.com/o/r/pull/244".to_string());
     queue.entries[0].overlaps = vec![
         "q2 fix/escapes (RE36): src/lexer.rs".to_string(),

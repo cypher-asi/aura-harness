@@ -135,6 +135,7 @@ fn test_the_tab_is_drawn_again_only_once_a_time_is_due() {
 fn queue_with_pr(app: &mut crate::App, pr: &str) {
     let mut queue = zode_queue();
     queue.web = Some("https://github.com/o/r".to_string());
+    queue.entries[2].pr_node = Some("PR12".into());
     queue.entries[2].pr = Some(pr.to_string());
     send_queue(app, queue);
 }
@@ -160,7 +161,7 @@ fn test_a_click_on_a_pr_opens_it_and_the_branch_opens_the_details() {
         MouseEventKind::Up(MouseButton::Left),
         (pr_x, u16::try_from(pr_row).unwrap()),
     );
-    assert_eq!(app.opened_links(), ["https://github.com/o/r/pull/12"]);
+    assert_eq!(app.opened_links(), ["aura-github:pr:PR12"]);
     mouse_at(
         &mut app,
         click,
@@ -171,7 +172,7 @@ fn test_a_click_on_a_pr_opens_it_and_the_branch_opens_the_details() {
         MouseEventKind::Up(MouseButton::Left),
         (branch_x, u16::try_from(branch_row).unwrap()),
     );
-    assert_eq!(app.opened_links(), ["https://github.com/o/r/pull/12"]);
+    assert_eq!(app.opened_links(), ["aura-github:pr:PR12"]);
     assert_eq!(app.entry_modal_id(), Some("q1"));
 }
 
@@ -203,20 +204,17 @@ fn test_the_pointer_on_a_pr_underlines_it_and_not_the_branch() {
 }
 
 #[test]
-fn test_a_pr_address_without_a_number_fits_its_row_and_still_opens() {
+fn test_a_pr_with_no_display_number_still_requests_its_identity() {
     let mut app = queue_app();
-    let url = "https://git.example.com/o/r/merge_requests/new?source=fix-escapes";
-    queue_with_pr(&mut app, url);
-    let rows = render_rows_sized(&mut app, 140, TALL);
-    let pr_row = line_with(&rows, "PR https://git");
-    assert!(
-        rows[pr_row].contains('…'),
-        "cut to its row: {}",
-        rows[pr_row]
+    queue_with_pr(
+        &mut app,
+        "https://git.example.com/o/r/merge_requests/new?source=fix-escapes",
     );
-    let x = u16::try_from(char_column(&rows[pr_row], "https://git")).unwrap();
+    let rows = render_rows_sized(&mut app, 140, TALL);
+    let pr_row = line_with(&rows, "PR · landed");
+    let x = u16::try_from(char_column(&rows[pr_row], "PR")).unwrap();
     let at = (x, u16::try_from(pr_row).unwrap());
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), at);
     mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), at);
-    assert_eq!(app.opened_links(), [url]);
+    assert_eq!(app.opened_links(), ["aura-github:pr:PR12"]);
 }

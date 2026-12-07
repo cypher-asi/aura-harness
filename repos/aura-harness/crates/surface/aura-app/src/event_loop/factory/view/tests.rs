@@ -1,3 +1,5 @@
+//! The QUEUE view of a queue's entries.
+
 use super::*;
 use aura_exec_merge_queue::{MergeRequest, Origin, QueueState, QueuedPush};
 
@@ -20,7 +22,17 @@ fn the_view_lists_the_newest_merge_first_with_its_details() {
             chrono::Utc::now(),
         );
     }
+    let old = entry_view(&state.entries[0]);
+    assert_eq!((&old.pr_node, &old.commit_node), (&None, &None));
+    state.entries[0].pr = Some(aura_exec_merge_queue::PrRef {
+        number: 12,
+        url: "https://github.com/old/name/pull/12".into(),
+        node_id: Some("PR_recorded".into()),
+    });
+    state.entries[1].commit_node = Some("C_recorded".into());
     let view = queue_view("main", "/repo", &state.entries, 7, None);
+    assert_eq!(view.entries[0].commit_node.as_deref(), Some("C_recorded"));
+    assert_eq!(view.entries[1].pr_node.as_deref(), Some("PR_recorded"));
     assert_eq!(view.older, 7);
     assert_eq!(view.target, "main");
     assert_eq!(view.entries[0].branch, "aura/new");
@@ -38,8 +50,9 @@ fn the_view_lists_the_newest_merge_first_with_its_details() {
     );
     assert_eq!(linked.web.as_deref(), Some("https://github.com/o/r"));
     assert_eq!(
-        linked.branch_url(&linked.entries[0].branch).as_deref(),
-        Some("https://github.com/o/r/tree/aura/new")
+        linked.entry_page(&old),
+        None,
+        "a repo page alone links no branch"
     );
 }
 

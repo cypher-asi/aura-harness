@@ -30,7 +30,7 @@
 //! else what happened); a waiting one what it waits for. Without linked
 //! todos or recorded commits the card says so in `muted`.
 
-use super::detail::pr_label;
+use super::detail::recorded_pr;
 use super::rows::{row_dot, title};
 use super::timing::state_text;
 use crate::app::DeliveredTodo;
@@ -206,12 +206,7 @@ fn fact_line(label: &str, value: &str, width: usize, theme: &Theme) -> Line<'sta
 fn facts(card: &MergeCard<'_>) -> Vec<(&'static str, String)> {
     let entry = card.entry;
     let mut facts = Vec::new();
-    let pr = entry
-        .pr
-        .as_deref()
-        .map(str::trim)
-        .filter(|pr| !pr.is_empty());
-    facts.extend(pr.map(|pr| ("PR", pr_label(pr))));
+    facts.extend(recorded_pr(entry).map(|pr| ("PR", pr)));
     facts.extend(known(&entry.branch).map(|branch| ("Branch", branch)));
     facts.extend(card.owner.and_then(known).map(|owner| ("Owner", owner)));
     facts.extend(when(Some(&entry.queued_at), card.now).map(|at| ("Queued", at)));

@@ -4,6 +4,7 @@ use crate::entry::{EntryId, MergeStatus};
 fn pull(number: u64, branch: &str, head: &str) -> OpenPull {
     OpenPull {
         pr: PrRef {
+            node_id: None,
             number,
             url: format!("https://github.com/o/r/pull/{number}"),
         },
@@ -32,6 +33,7 @@ fn entry(branch: &str, head: &str, status: MergeStatus) -> MergeEntry {
         merged: None,
         files: Vec::new(),
         commits: crate::commits::CommitLog::default(),
+        commit_node: None,
         pr: None,
         failure: None,
         parked_at: None,

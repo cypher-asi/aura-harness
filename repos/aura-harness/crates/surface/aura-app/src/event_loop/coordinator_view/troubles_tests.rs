@@ -217,10 +217,11 @@ fn lines_gather_per_hearer_and_a_cleared_members_line_is_dropped() {
 }
 
 #[test]
-fn five_members_held_with_every_account_out_make_one_post_and_no_notice() {
+fn five_members_signed_out_on_this_computer_make_one_post_and_no_notice() {
     let troubles = Troubles::default();
     let coordinator = AgentId::new([9; 32]);
-    let (fixable, text) = held(&plan_limit(), true, false).unwrap();
+    let signed_out = Trouble::SignIn("OAuth access token has been revoked".to_string());
+    let (fixable, text) = held(&signed_out, false, false).unwrap();
     assert!(!fixable, "only the user can fix it");
     let channel = Hearer::Channel("site".to_string(), coordinator);
     let now = Instant::now();

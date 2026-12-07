@@ -2,7 +2,7 @@
 //! them in the app's standard dialog, centred on the window at the model
 //! picker's width, whose close button or a click off it closes it; the
 //! arrow at the end of the branch's row opens the entry's PR in the
-//! browser, else its branch on GitHub.
+//! browser, else its recorded commit.
 
 use super::queue_menu::{channel_queue_stage, click_over_lists};
 use super::support::{cell_of, click_at};
@@ -22,6 +22,8 @@ fn merge(id: &str, branch: &str, pr: Option<&str>) -> MergeEntryView {
         state: MergeStateView::Failed,
         queued_at: "2026-12-01T12:00:00Z".into(),
         detail: Some("cargo test failed".into()),
+        pr_node: pr.map(|_| "P7".into()),
+        commit_node: Some("C8".into()),
         pr: pr.map(str::to_string),
         ..MergeEntryView::default()
     }
@@ -89,16 +91,16 @@ fn the_details_open_in_the_standard_centred_box_and_a_click_off_closes_them() {
 }
 
 #[test]
-fn the_arrow_opens_the_pr_else_the_branch_in_the_browser() {
+fn the_arrow_requests_the_recorded_pr_else_the_commit() {
     let mut stage = two_merges();
     let pr = arrow_by(&stage, "aura/with-pr").expect("an arrow by the PR");
     click_at(&mut stage, pr);
-    assert_eq!(opened(&stage), ["https://github.com/o/r/pull/7"]);
+    assert_eq!(opened(&stage), ["aura-github:pr:P7"]);
     let branch = arrow_by(&stage, "aura/no-pr").expect("an arrow with no PR");
     click_at(&mut stage, branch);
     assert_eq!(
         opened(&stage).last().map(String::as_str),
-        Some("https://github.com/o/r/tree/aura/no-pr")
+        Some("aura-github:commit:C8")
     );
     assert!(!stage.shell.text().contains("MERGE Q"), "no details");
 }
@@ -109,7 +111,7 @@ fn a_click_on_the_branch_opens_the_details_and_the_x_closes_them() {
     let branch = cell_of(&stage, "aura/no-pr").expect("the branch is listed");
     click_at(&mut stage, branch);
     let text = stage.shell.text();
-    for fact in ["MERGE Q8", "Branch", "cargo test failed", "Open branch"] {
+    for fact in ["MERGE Q8", "Branch", "cargo test failed", "Open commit"] {
         assert!(text.contains(fact), "{fact}:\n{text}");
     }
     assert!(opened(&stage).is_empty(), "the branch opens no page");

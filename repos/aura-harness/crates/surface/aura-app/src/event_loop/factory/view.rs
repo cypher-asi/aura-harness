@@ -94,6 +94,8 @@ fn entry_view(entry: &MergeEntry) -> MergeEntryView {
             .map(|failure| failure.tests.clone())
             .unwrap_or_default(),
         failure_excerpt: entry.failure.as_ref().and_then(failure_excerpt),
+        pr_node: entry.pr.as_ref().and_then(|pr| pr.node_id.clone()),
+        commit_node: entry.commit_node.clone(),
         pr: entry.pr.as_ref().map(|pr| pr.url.clone()),
         parked: entry.parked_at.is_some(),
         found_on_github: entry.origin.found_on_github,
@@ -101,21 +103,31 @@ fn entry_view(entry: &MergeEntry) -> MergeEntryView {
         tested_on: tested_on(entry),
         channel: entry.origin.channel.clone(),
         place: place_view(entry),
-        commits: (entry.commits.shown.iter())
-            .map(|commit| EntryCommitView {
-                sha: commit.sha.clone(),
-                subject: commit.subject.clone(),
-            })
-            .collect(),
+        commits: commit_views(entry),
         commit_count: entry.commits.total,
-        todos: (entry.origin.todos.iter())
-            .map(|todo| EntryTodoView {
-                list: todo.list.clone(),
-                id: todo.id.clone(),
-                text: todo.text.clone(),
-            })
-            .collect(),
+        todos: todo_views(entry),
     }
+}
+
+/// The commits `entry`'s push recorded, as its card lists them.
+fn commit_views(entry: &MergeEntry) -> Vec<EntryCommitView> {
+    (entry.commits.shown.iter())
+        .map(|commit| EntryCommitView {
+            sha: commit.sha.clone(),
+            subject: commit.subject.clone(),
+        })
+        .collect()
+}
+
+/// The todos `entry`'s push linked, as its card lists them.
+fn todo_views(entry: &MergeEntry) -> Vec<EntryTodoView> {
+    (entry.origin.todos.iter())
+        .map(|todo| EntryTodoView {
+            list: todo.list.clone(),
+            id: todo.id.clone(),
+            text: todo.text.clone(),
+        })
+        .collect()
 }
 
 /// Where the queue's tree of checks has `entry`, while it waits or runs:

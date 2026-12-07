@@ -55,6 +55,7 @@ fn entry(branch: &str, head: &str, remote: Option<&str>) -> MergeEntry {
         merged: None,
         files: Vec::new(),
         commits: aura_exec_merge_queue::CommitLog::default(),
+        commit_node: None,
         pr: None,
         failure: None,
         parked_at: None,

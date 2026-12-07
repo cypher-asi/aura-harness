@@ -96,8 +96,17 @@ pub(crate) async fn hold_turn(state: &LoopState<'_>, agent: AgentId, trouble: &T
             hub.recovery.pause_for_sign_in(agent, why, now);
             account::sign_in_note(why)
         }
-        // A turn owing nothing has nobody waiting on it: it fails as before.
-        Trouble::PlanLimit(_) if hub.inbox.owed_by(agent) == 0 => return false,
+        // A turn owing nothing has nobody waiting on it: it fails as before,
+        // but its channel still hears the account is spent.
+        Trouble::PlanLimit(why) if hub.inbox.owed_by(agent) == 0 => {
+            let stopped = super::coordinator_view::plan_holds::Stopped {
+                member: agent,
+                why,
+                owes: false,
+            };
+            super::coordinator_view::plan_holds::note(state, stopped).await;
+            return false;
+        }
         Trouble::PlanLimit(why) => {
             warn!(%agent, %why, "A plan or credit limit stopped the turn; its work waits");
             hub.recovery.pause_for_plan(agent, why, now);
@@ -115,7 +124,7 @@ pub(crate) async fn hold_turn(state: &LoopState<'_>, agent: AgentId, trouble: &T
         },
     };
     hub.inbox.park(agent);
-    super::coordinator_view::troubles::note_hold(state, agent, trouble);
+    super::coordinator_view::troubles::note_hold(state, agent, trouble).await;
     AgentUi::new(state.commands.clone(), agent)
         .send(UiCommand::ShowWarning(note))
         .await;
@@ -177,6 +186,7 @@ pub(crate) fn hold_for_cloud_binary(
 pub(crate) async fn model_worked(state: &mut LoopState<'_>, agent: AgentId) {
     state.hub.recovery.worked(agent);
     state.hub.coordinated.troubles.cleared(agent);
+    super::coordinator_view::plan_holds::worked(&state.hub, agent);
     tick(state).await;
 }
 
@@ -217,6 +227,7 @@ pub(crate) async fn tick(state: &mut LoopState<'_>) {
 /// next wave, [`state::RELEASE_GAP`] later.
 pub(crate) async fn tick_at(state: &mut LoopState<'_>, now: u64) {
     renewal::check(state).await;
+    super::coordinator_view::plan_holds::reset_due(&state.hub, now);
     if state.hub.recovery.waits_for_cloud_binary() {
         if let Some(hub) = state.cloud.hub() {
             if hub.cloud_binary_changed().await {
