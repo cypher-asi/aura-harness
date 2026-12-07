@@ -23,8 +23,9 @@
 //! - One repository's failing mint backs off alone; others keep syncing.
 
 mod binding;
+mod refresh;
 pub use binding::RepoBinding;
-use binding::{refused, validate, Bindings};
+use binding::{refused, Bindings};
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -167,59 +168,6 @@ impl RepoSync {
     /// When a stored pin is unreadable or invalid.
     pub async fn binding(&self, original: &RepoRef) -> CloudResult<Option<RepoBinding>> {
         self.bindings.get(original).await
-    }
-
-    /// Rotate the original secret after proving `candidate` is the
-    /// repository pinned for `original`, and record it as its name.
-    ///
-    /// Without a pin (a binding from before pins were kept), only a
-    /// `confirmed_id` the user typed can establish one: a name alone is
-    /// never evidence of identity. With a pin, a `confirmed_id` that differs
-    /// is refused.
-    ///
-    /// # Errors
-    /// No pin and no confirmation, a candidate GitHub reports under another
-    /// id or name, token delivery, or persistence.
-    pub async fn refresh(
-        &self,
-        original: &RepoRef,
-        candidate: &RepoRef,
-        confirmed_id: Option<u64>,
-    ) -> CloudResult<RepoBinding> {
-        validate(candidate)?;
-        let gate = self.gate(original);
-        let _one = gate.lock().await;
-        let previous = match (self.bindings.get(original).await?, confirmed_id) {
-            (Some(pinned), Some(id)) if pinned.id != id => {
-                return Err(refused(&"confirmed ID differs from the pinned repository"))
-            }
-            (Some(pinned), _) => pinned,
-            (None, Some(id)) if id != 0 => RepoBinding {
-                id,
-                canonical: original.clone(),
-                aliases: Vec::new(),
-            },
-            (None, _) => return Err(refused(&"no verified repository ID; confirm it first")),
-        };
-        let tokens = self
-            .tokens
-            .as_ref()
-            .ok_or_else(|| refused(&NOT_CONFIGURED))?;
-        // The grant is scoped by id; GitHub names the repository it scoped
-        // it to, which must be the candidate.
-        let token = tokens
-            .mint_id(candidate, previous.id)
-            .await
-            .map_err(|e| refused(&e))?;
-        if token.repository_id != previous.id {
-            return Err(refused(&"token scope differs from pinned repository"));
-        }
-        let binding = previous.renamed(token.canonical);
-        self.bindings.save(original, &binding, false).await?;
-        self.set(original, &token.token, Some(token.expires_at_ms))
-            .await?;
-        self.note(original, None, None, true);
-        Ok(binding)
     }
 
     /// Whether a GitHub App is configured here.
