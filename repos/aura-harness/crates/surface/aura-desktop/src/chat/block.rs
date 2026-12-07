@@ -15,6 +15,7 @@ use crate::grid::{Metrics, Palette};
 use crate::scene::{Layers, Quad};
 use crate::text::{RichLayout, RichMetrics, RichSpan, TextSystem};
 use crate::zui_paint;
+use aura_ui_terminal::design::ICON_COLUMNS;
 use aura_ui_terminal::view::chat::{BlockRole, ChatBlock, Element, Span};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -269,6 +270,7 @@ impl Cursor<'_, '_> {
     fn mono_rows(&mut self, lines: &[Line<'static>]) {
         self.toggle_spot(lines);
         self.row_copy_spots();
+        self.step_spots(lines);
         self.cells_spots(lines);
         let mut out = std::mem::take(&mut self.out);
         self.y += self.pen.mono(lines, self.y, &mut out);
@@ -282,6 +284,24 @@ impl Cursor<'_, '_> {
             self.spots.push(Spot {
                 rect: [left, y, left + self.pen.width, y + self.pen.space.cell_h],
                 kind: SpotKind::Toggle,
+            });
+        }
+    }
+
+    /// Only the painted arrow opens a member; the rest of its row is selectable.
+    #[allow(clippy::cast_precision_loss)]
+    fn step_spots(&mut self, lines: &[Line<'static>]) {
+        let (w, h) = (self.pen.space.cell_w, self.pen.space.cell_h);
+        for marker in &self.block.steps {
+            let x = self.pen.left + marker.column as f32 * w;
+            let right = (x + ICON_COLUMNS as f32 * w).min(self.pen.left + self.pen.width);
+            if marker.row >= lines.len() || x + w > self.pen.left + self.pen.width {
+                continue;
+            }
+            let y = self.y + marker.row as f32 * h;
+            self.spots.push(Spot {
+                rect: [x, y, right, y + h],
+                kind: SpotKind::Step { step: marker.step },
             });
         }
     }
@@ -413,7 +433,7 @@ fn kept_part(
     mut painted: Painted,
     block: &ChatBlock,
 ) -> Option<(usize, f32, Painted)> {
-    if painted.starts.len() != old.elements.len() + 1 {
+    if painted.starts.len() != old.elements.len() + 1 || old.steps != block.steps {
         return None;
     }
     let same = (old.elements.iter())

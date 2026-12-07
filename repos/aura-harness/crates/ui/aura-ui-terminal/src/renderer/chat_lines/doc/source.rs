@@ -45,6 +45,7 @@ impl ChatLineCache {
                 meta: place.meta.and_then(meta_text),
                 rows: &laid.lines,
                 copies: &laid.codes,
+                toggles: &laid.toggles,
                 plan_open: laid.plan_open.unwrap_or(false),
             })
         });

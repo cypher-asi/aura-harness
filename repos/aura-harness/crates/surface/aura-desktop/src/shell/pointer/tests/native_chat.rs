@@ -172,6 +172,129 @@ fn a_group_of_steps_opens_and_closes_from_its_row() {
     assert_ne!(before.1, after.1, "the step opened");
 }
 
+/// A short conversation containing two completed sibling reads.
+fn sibling_reads() -> (Stage, [u64; 2]) {
+    use aura_ui::events::ActivityData;
+    use aura_ui_terminal::{Activity, Message};
+
+    let mut stage = stage();
+    stage.seed(false);
+    let ids = [
+        ("a.rs", "file contents", false),
+        ("b.rs", "not found", true),
+    ]
+    .map(|(path, result, is_error)| {
+        let activity = Activity::from(&ActivityData::Tool {
+            id: path.into(),
+            name: "read_file".into(),
+            args: format!(r#"{{"path":"{path}"}}"#),
+            result: Some(result.into()),
+            is_error,
+            duration_ms: Some(10),
+            policy: None,
+        });
+        let message = Message::activity(activity, false);
+        let id = message.version().0;
+        stage.shell.tabs.front_mut().tui.add_message(message);
+        id
+    });
+    stage.draw();
+    stage.draw();
+
+    (stage, ids)
+}
+
+/// Check both cells of the rendered disclosure and the selectable text beside it.
+fn step_point(stage: &Stage, block: u64, step: u64, number: &str, open: bool) -> Point {
+    use crate::chat::hits::{columns_of, SpotKind};
+    use aura_ui::icon::Icon;
+
+    let chat = stage.shell.painter.chat();
+    let top = chat.top_of(block).unwrap().round();
+    let (_, spots) = chat
+        .painted_spots()
+        .into_iter()
+        .find(|(id, _)| *id == block)
+        .unwrap();
+    let icon = if open {
+        Icon::FoldOpen
+    } else {
+        Icon::FoldClosed
+    };
+    for spot in spots {
+        let SpotKind::Cells { text, cell, .. } = &spot.kind else {
+            continue;
+        };
+        let Some((lead, tail)) = text.split_once(icon.hosted()) else {
+            continue;
+        };
+        if lead.trim() != number {
+            continue;
+        }
+        let [left, y0, _, y1] = spot.rect;
+        let point = |col: f32| Point::new(left + (col + 0.5) * cell, top + (y0 + y1) / 2.0);
+        let arrow = columns_of(lead);
+        for col in [arrow, arrow + 1.0] {
+            assert_eq!(chat.hit(point(col)), Some(ChatHit::Step { block, step }));
+        }
+        let label = tail.find(char::is_alphanumeric).expect("step label");
+        let label_col = columns_of(&text[..text.len() - tail.len() + label]);
+        for col in [arrow + 2.0, label_col] {
+            assert!(
+                matches!(chat.hit(point(col)), Some(ChatHit::Text { block: id, .. }) if id == block)
+            );
+        }
+        return point(arrow + 1.0);
+    }
+    panic!("no rendered disclosure for step {number}");
+}
+
+fn click_and_finish_fold(stage: &mut Stage, at: Point) {
+    click(stage, at);
+    stage.draw();
+    stage.now += aura_ui::design::FOLD;
+    stage.draw();
+}
+
+#[test]
+fn successful_and_failed_steps_open_and_close_independently() {
+    use super::native_follow::view;
+
+    let (mut stage, [success, failed]) = sibling_reads();
+    let block = success; // A group is keyed by its first member.
+    let group = spot(&stage, |hit| *hit == ChatHit::Toggle { block });
+    click_and_finish_fold(&mut stage, group);
+    let details = |stage: &Stage, a, b| {
+        let doc = &view(stage).doc;
+        let group = doc.blocks.last().unwrap();
+        assert_eq!(group.id, block);
+        let ids: Vec<_> = group.steps.iter().map(|marker| marker.step).collect();
+        assert_eq!(ids, [success, failed], "both disclosures remain");
+        let text = stage.shell.painter.chat().shown_text(doc);
+        // The failure reason may also be in the collapsed header; look
+        // for its result row, not just the words anywhere in the group.
+        for (row, open) in [
+            ("path: a.rs", a),
+            ("│ file contents", a),
+            ("path: b.rs", b),
+            ("│ not found", b),
+        ] {
+            assert_eq!(text.contains(row), open, "{row}:\n{text}");
+        }
+    };
+    details(&stage, false, false);
+    for (step, number, was_open, a, b) in [
+        (success, "1", false, true, false),
+        (failed, "2", false, true, true),
+        (success, "1", true, false, true),
+        (failed, "2", true, false, false),
+    ] {
+        let at = step_point(&stage, block, step, number, was_open);
+        click_and_finish_fold(&mut stage, at);
+        details(&stage, a, b);
+    }
+}
+
 #[test]
 fn a_sent_images_thumbnail_is_decoded_and_painted() {
     let mut stage = native();
