@@ -94,6 +94,7 @@ mod recall;
 mod recall_anyway;
 mod reconnect;
 mod reopen;
+mod repository_refresh;
 mod request;
 mod revive;
 mod saved;
@@ -226,6 +227,8 @@ pub struct PlaceRequest {
 /// What a new machine gets of its project's GitHub repository.
 #[derive(Default)]
 struct RepoShare {
+    /// Effective remote; the original key below still selects the machine secret.
+    canonical: Option<RepoRef>,
     /// The repository, when origin is on GitHub.
     repo: Option<RepoRef>,
     /// Its secret's name, once boxd holds it.
@@ -340,6 +343,7 @@ pub struct CloudHub {
     mail: MailBook,
     home: PathBuf,
     placements: Mutex<PlacementFile>,
+    repository_refresh: tokio::sync::Mutex<()>,
     host: Mutex<Option<AgentHost>>,
     /// Where requests to the agents placed agents reach are filed.
     desk: Mutex<Option<Arc<dyn MailDesk>>>,

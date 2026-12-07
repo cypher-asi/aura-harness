@@ -71,6 +71,7 @@ pub(super) fn render_channel_info(
     theme: &Theme,
 ) {
     app.set_channel_info_headings(Vec::new());
+    app.set_channel_info_edit(None);
     app.set_channel_info_repo(None);
     let Some(channel) = app.open_channel().cloned() else {
         return;
@@ -82,6 +83,10 @@ pub(super) fn render_channel_info(
     let total = rows.len();
     let first = app.sync_channel_info_scroll(total, body.visible());
     app.set_document_rows(Pane::Side, body.rows(), first);
+    let edit = repo
+        .as_ref()
+        .and_then(|(index, _)| edit_spot(body.rows(), index + 1, first));
+    app.set_channel_info_edit(edit);
     let repo = repo.and_then(|(index, repo)| repo_spot((index, &repo), body.rows(), first));
     app.set_channel_info_repo(repo);
     let shown: Vec<(Option<InfoSection>, ListRow)> =
@@ -143,6 +148,15 @@ fn info_rows(
                 let line = std::mem::take(&mut row.line);
                 repo = Some((rows.len(), row));
                 rows.push((None, ListRow::Lines(vec![line])));
+                let mut edit = Info::new(text, theme).side_panel();
+                edit.link(
+                    EDIT_REPO,
+                    app.hover() == Some(HoverTarget::ChannelInfoRepoEdit),
+                );
+                rows.push((
+                    None,
+                    ListRow::Lines(edit.into_lines().into_iter().map(detail_line).collect()),
+                ));
             }
         }
     }
@@ -327,4 +341,24 @@ fn placement_lines(info: &mut Info<'_>, channel: &ChannelSummary) {
 const CLOUD_WITHOUT_PROJECT: &str = "Without a project new members run locally";
 
 /// What INFO says of a channel without a project.
+/// Where the edit action on row `row` of the list is drawn, when that row
+/// is on screen with the list scrolled to `first`.
+fn edit_spot(visible: Rect, row: usize, first: usize) -> Option<Rect> {
+    let offset = u16::try_from(row.checked_sub(first)?).ok()?;
+    if offset >= visible.height {
+        return None;
+    }
+    let inset = u16::try_from(DETAIL_LEAD.len()).unwrap_or(u16::MAX);
+    let width = u16::try_from(EDIT_REPO.len()).unwrap_or(u16::MAX);
+    Some(Rect::new(
+        visible.x.saturating_add(inset),
+        visible.y.saturating_add(offset),
+        visible.width.saturating_sub(inset).min(width),
+        1,
+    ))
+}
+
+/// Info → Project's action under the repo link: the repository's name
+/// after a rename on GitHub.
+const EDIT_REPO: &str = "Edit repository";
 const NO_PROJECT: &str = "No project — agents work in the channel's folder";

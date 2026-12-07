@@ -11,6 +11,42 @@ use aura_exec_merge_queue::runner::{QueueRunner, RunnerSpec};
 use aura_exec_merge_queue::{QueueError, QUEUE_FILE};
 use std::time::Duration;
 
+/// Reload the saved ID rather than deriving a new identity from the clone.
+/// No metadata service is needed to reject a local push override.
+#[tokio::test]
+async fn resumed_runner_refuses_an_unverifiable_push_destination_before_intake() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let mut spec = super::runner::spec(&world);
+    spec.repository_id = Some(42);
+    let path = world.root.path().join("saved.json");
+    spec.save(&path).await.unwrap();
+    let destination = world.root.path().join("wrong.git");
+    let run = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .current_dir(&world.hub)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{:?}", output.stderr);
+        output.stdout
+    };
+    let wrong = destination.to_str().unwrap();
+    run(&["init", "--bare", wrong]);
+    run(&["remote", "set-url", "--push", "origin", wrong]);
+    let saved = RunnerSpec::load(&path).await.unwrap().unwrap();
+    let error = QueueRunner::start(saved, None, LeaseTimes::default())
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("verify runner push destination"),
+        "{error}"
+    );
+    assert!(run(&["--git-dir", wrong, "for-each-ref"]).is_empty());
+}
+
 /// Open `fifo` for writing without blocking, and close it: a reader
 /// blocked on it reads its end. Tries for a while, since the reader may
 /// still be on its way to it; `false` when none came.
@@ -32,6 +68,7 @@ async fn a_start_that_hangs_on_its_queue_file_gives_up_in_time() {
     }
     let world = world();
     let spec = RunnerSpec {
+        repository_id: None,
         repo: world.hub.clone(),
         work: world.root.path().join("runner-work"),
         remote: "origin".to_string(),

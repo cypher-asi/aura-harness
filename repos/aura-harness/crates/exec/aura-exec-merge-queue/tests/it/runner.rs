@@ -27,6 +27,7 @@ pub(crate) fn main_tests_with(world: &World, test: &str) {
 
 pub(crate) fn spec(world: &World) -> RunnerSpec {
     RunnerSpec {
+        repository_id: None,
         repo: world.hub.clone(),
         work: world.root.path().join("runner-work"),
         remote: "origin".to_string(),

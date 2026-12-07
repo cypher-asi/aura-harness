@@ -1,0 +1,1 @@
+- Channel projects can refresh a GitHub repository rename against the repository's numeric ID without moving the project folder. Cloud checkpoints and the existing merge runner use the verified destination; a different repository is refused.

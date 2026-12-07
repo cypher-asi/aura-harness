@@ -54,18 +54,8 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
 /// channel's chat.
 async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
     match event {
-        UiEvent::ProbeChannelCheckout { generation, folder } => {
-            let commands = state.commands.clone();
-            tokio::spawn(async move {
-                let root = channels::checkout_top(&folder).await.ok().flatten();
-                let reply = aura_ui::events::ChannelCommand::CheckoutProbed {
-                    generation,
-                    folder,
-                    root,
-                };
-                let _ = commands.send(aura_ui::UiCommand::Channel(reply)).await;
-            });
-        }
+        event @ (UiEvent::RefreshProjectRepository { .. }
+        | UiEvent::ProbeChannelCheckout { .. }) => project_event(state, event).await,
         UiEvent::CreateChannel {
             slug,
             title,
@@ -99,6 +89,38 @@ async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
             plan_event(state, event).await;
         }
         // `domain_of` routes no other event here.
+        _ => {}
+    }
+}
+
+/// A channel project's repository edited in Info → Project, and a folder
+/// the new-channel form probes.
+async fn project_event(state: &mut LoopState<'_>, event: UiEvent) {
+    match event {
+        UiEvent::RefreshProjectRepository {
+            channel_id,
+            candidate,
+            repository_id,
+        } => {
+            let edit = channels::RepositoryEdit {
+                channel_id: &channel_id,
+                candidate: &candidate,
+                repository_id,
+            };
+            channels::handle_repository_refresh(state, &edit).await;
+        }
+        UiEvent::ProbeChannelCheckout { generation, folder } => {
+            let commands = state.commands.clone();
+            tokio::spawn(async move {
+                let root = channels::checkout_top(&folder).await.ok().flatten();
+                let reply = aura_ui::events::ChannelCommand::CheckoutProbed {
+                    generation,
+                    folder,
+                    root,
+                };
+                let _ = commands.send(aura_ui::UiCommand::Channel(reply)).await;
+            });
+        }
         _ => {}
     }
 }
