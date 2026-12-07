@@ -1,5 +1,5 @@
-//! A channel's chat runs full width, as a messaging app does, inset three
-//! times as far as the to-do drawer's rows; an agent's own chat, a
+//! A channel's chat runs full width with nine columns of padding per side
+//! (three in narrow bodies); an agent's own chat, a
 //! channel member's too, keeps its narrower, centered reading column.
 
 use super::channel_member_chat::channels_app_with_events;
@@ -60,7 +60,7 @@ fn padded_chat(app: &crate::App) -> Rect {
 }
 
 #[test]
-fn a_channels_chat_is_inset_three_times_the_drawers_rows() {
+fn a_channels_chat_is_inset_nine_times_the_drawers_rows() {
     let (mut app, _events) = channels_app_with_events();
     app.open_channel_by_id("c1");
     load(&mut app);
@@ -68,13 +68,13 @@ fn a_channels_chat_is_inset_three_times_the_drawers_rows() {
     let drawer = drawer_row(&buffer);
     let padded = padded_chat(&app);
     let row_inset = u16::try_from(ROW_INSET).unwrap();
-    let channel_inset = 3 * row_inset;
+    let channel_inset = 9 * row_inset;
 
     assert_eq!(drawer.icon, drawer.left_border + 1 + row_inset);
     assert_eq!(
         padded.x,
         drawer.left_border + 1 + channel_inset,
-        "avatars start three row insets in"
+        "avatars start nine row insets in"
     );
     assert_eq!(
         padded.right(),
@@ -84,6 +84,35 @@ fn a_channels_chat_is_inset_three_times_the_drawers_rows() {
     // The avatar is drawn where the column says.
     let y = row_of(&buffer, "the parser is fixed") - 1;
     assert_eq!(buffer[(padded.x, y)].symbol(), "\u{2580}", "the avatar");
+}
+
+#[test]
+fn a_long_channel_message_wraps_inside_both_side_insets() {
+    for (width, inset, gutter) in [(WIDTH, 9, AVATAR_GUTTER), (68, 3, 0)] {
+        let (mut app, _events) = channels_app_with_events();
+        app.open_channel_by_id("c1");
+        load(&mut app);
+        let message = ["ping"; 18].join(" ");
+        app.process_command(UiCommand::LoadConversation(vec![MessageData::new(
+            MessageRole::Assistant,
+            message.clone(),
+        )]));
+        let buffer = render_buffer(&mut app, width);
+        let drawer = drawer_row(&buffer);
+        let start = drawer.left_border + 1 + inset + gutter;
+        let end = drawer.right_border - inset;
+        let mut lines = Vec::new();
+        for y in 0..buffer.area.height {
+            if let Some((x, _)) = find_cell(&buffer, y, "ping") {
+                assert_eq!(x, start, "message start at width {width}");
+                assert!((end..drawer.right_border).all(|x| buffer[(x, y)].symbol() == " "));
+                let line: String = (start..end).map(|x| buffer[(x, y)].symbol()).collect();
+                lines.push(line.trim_end().to_owned());
+            }
+        }
+        assert!(lines.len() > 1, "message wraps at width {width}");
+        assert_eq!(lines.join(" "), message, "no clipped text at width {width}");
+    }
 }
 
 /// The body inside the drawer's borders: the chat panel's, since both
