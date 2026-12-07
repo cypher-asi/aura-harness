@@ -90,6 +90,7 @@ impl CloudHub {
             sessions: Mutex::new(None),
             current_owner: Mutex::new(Owner::Local),
             work: Mutex::new(HashMap::new()),
+            spawns_done: Mutex::default(),
             streaming: Mutex::new(HashMap::new()),
             previews: Mutex::new(HashMap::new()),
             skills_sent: Mutex::new(HashMap::new()),

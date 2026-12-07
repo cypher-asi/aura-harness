@@ -11,8 +11,8 @@
 //! [`super::gate::subtask`]); a routed subtask whose check fails or that
 //! errors has its file changes undone and is retried once on the next
 //! stronger model (`AgentHub::run_subtask` says which changes are
-//! undone). The instance stays in the agents list so the user can open
-//! it and keep talking to it.
+//! undone). Once its report reached the caller, each attempt's instance
+//! is archived when nothing waits on it (`Flows::report_delivered`).
 //!
 //! Instances of permanent agents that only read (their tools change no
 //! file) run side by side. The others claim the paths their call or its

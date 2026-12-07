@@ -1,5 +1,11 @@
 //! A completion belongs to one handed-out task. Only a completion observed by
 //! the settling turn and deferred by its guards may be retried by the timer.
+//!
+//! A `task` sub-agent's completion is its final report reaching its parent
+//! ([`Flows::report_delivered`]): its work has settled by then, so it starts
+//! out deferred. New work for it takes that completion back
+//! ([`Flows::work_came`]); a member's completion stays until it is archived
+//! or handed a new task ([`Flows::assign`]).
 use super::{locked, AgentId, Flows};
 
 #[derive(Debug)]
@@ -57,11 +63,31 @@ impl Flows {
         };
         if clean {
             finished.insert(agent, Completion::Deferred);
+        } else {
+            locked(&self.reported).remove(&agent);
         }
         Some(members)
     }
 
     pub(crate) fn take_finished(&self, agent: AgentId) -> bool {
+        locked(&self.reported).remove(&agent);
         locked(&self.finished).remove(&agent).is_some()
+    }
+
+    /// The final report of `agent`, a `task` sub-agent, reached its parent:
+    /// it is finished, to be archived once nothing waits on it. A check
+    /// already under way for it is left to finish.
+    pub(crate) fn report_delivered(&self, agent: AgentId) {
+        locked(&self.finished)
+            .entry(agent)
+            .or_insert(Completion::Deferred);
+        locked(&self.reported).insert(agent);
+    }
+
+    /// New work came for `agent`: when it is a sub-agent whose report was
+    /// delivered, its pending archive is called off. Returns whether one was.
+    pub(crate) fn work_came(&self, agent: AgentId) -> bool {
+        let reported = locked(&self.reported).remove(&agent);
+        reported && self.take_finished(agent)
     }
 }
