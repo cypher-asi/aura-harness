@@ -201,12 +201,12 @@ async fn a_stopped_cloud_turn_says_so_without_an_error() {
 
     let end = forward(&ui, &mut events, &mut TurnExtras::default(), &cancel).await;
 
-    assert_eq!(end.status(cancel.is_cancelled()), ProcessStatus::Killed);
+    assert_eq!(end.status(cancel.is_cancelled()), ProcessStatus::Failed);
     let sent = commands(&mut rx);
     ends_the_turn(&sent);
     assert!(
         sent.iter().any(
-            |command| matches!(command, UiCommand::ShowWarning(message) if message == "Turn cancelled")
+            |command| matches!(command, UiCommand::ShowWarning(message) if message.contains("not confirmed"))
         ),
         "{sent:?}"
     );
@@ -255,7 +255,7 @@ fn a_cloud_turn_s_row_ends_as_the_turn_did() {
         TurnEnd::Failed("boom".into()).status(false),
         ProcessStatus::Failed
     );
-    assert_eq!(TurnEnd::Done.status(true), ProcessStatus::Killed);
+    assert_eq!(TurnEnd::Done.status(true), ProcessStatus::Exited);
 }
 
 #[tokio::test]

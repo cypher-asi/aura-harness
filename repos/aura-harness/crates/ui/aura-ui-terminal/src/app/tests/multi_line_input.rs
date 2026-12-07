@@ -262,7 +262,7 @@ fn busy_app_with_stop_button() -> (
 }
 
 #[test]
-fn clicking_the_stop_button_cancels_the_turn() {
+fn clicking_the_stop_button_requests_a_stop_and_waits_for_completion() {
     use crossterm::event::{MouseButton, MouseEventKind};
 
     let (mut app, mut rx, mut terminal, stop) = busy_app_with_stop_button();
@@ -273,11 +273,13 @@ fn clicking_the_stop_button_cancels_the_turn() {
     let last = stop.right() - 1;
     app.handle_mouse(mouse(MouseEventKind::Down(MouseButton::Left), last, stop.y));
     assert!(matches!(rx.try_recv(), Ok(UiEvent::Cancel(id)) if id == "aa"));
-    assert_eq!(app.state(), AppState::Idle);
+    assert_eq!(app.state(), AppState::Processing);
+    assert_eq!(app.status(), "Stop requested");
     assert_eq!(app.hover(), None);
     app.handle_mouse(mouse(MouseEventKind::Up(MouseButton::Left), last, stop.y));
 
-    // Idle, the button is gone and its cells cancel nothing.
+    // Once the session confirms completion, the cells cancel nothing.
+    app.process_command(UiCommand::Complete);
     draw(&mut app, &mut terminal);
     assert_eq!(app.input_stop_area(), None);
     app.handle_mouse(mouse(
