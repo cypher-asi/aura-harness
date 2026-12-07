@@ -106,7 +106,7 @@ pub(crate) const NEW_PROJECT_HINT: &str = "Enter picks a folder";
 pub(crate) const CHOOSE_FOLDER: &str = "Choose a folder";
 
 /// What a new channel's folder chooser says under it while it has none.
-pub(crate) const FOLDER_HINT: &str = "Required: Left/Right picks a project";
+pub(crate) const FOLDER_HINT: &str = "Browse folders or choose a listed project";
 
 /// What a new channel's folder chooser says once a submit without a
 /// folder was refused.
@@ -165,7 +165,7 @@ pub(crate) struct ChannelForm {
     /// Folder of a project just asked for, until that project is listed
     pending_folder: Option<PathBuf>,
     /// The project the session opened for [`Self::pending_folder`], once
-    /// it said which: that folder's own, or one whose folder holds it
+    /// it said which: only accepted once its listed directory matches
     pending_project: Option<String>,
     /// Where the members the channel starts run
     placement: PlacementView,

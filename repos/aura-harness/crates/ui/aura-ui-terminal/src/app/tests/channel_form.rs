@@ -113,7 +113,7 @@ fn test_the_form_offers_every_project_not_only_those_listed_here() {
 }
 
 #[test]
-fn test_a_folder_picked_for_the_form_selects_the_project_the_session_names() {
+fn test_a_folder_picked_for_the_form_rejects_an_enclosing_project() {
     let (mut app, mut rx) = app_with_channel_form_and_projects();
     focus_project(&mut app);
     app.handle_key(key(KeyCode::Left));
@@ -129,7 +129,9 @@ fn test_a_folder_picked_for_the_form_selects_the_project_the_session_names() {
         project_id: "p2".into(),
         new: false,
     }));
-    assert_eq!(form_project(&app).as_deref(), Some("p2"));
+    assert_eq!(form_project(&app), None);
+    let text = drawn_text(&mut app);
+    assert!(text.contains("/src/beta/repos/inner"), "{text}");
 }
 
 #[test]
@@ -185,11 +187,11 @@ fn test_a_valid_form_submits_create_channel_and_closes() {
         "Enter on the description goes to the project"
     );
     app.handle_key(key(KeyCode::Right));
-    app.handle_key(key(KeyCode::Enter));
+    app.handle_key(key(KeyCode::Tab));
     assert_eq!(
         form_focus(&app),
         Some(super::super::channel_form::ChannelField::Repo),
-        "Enter on the folder goes to the repo"
+        "Tab on the folder goes to the repo"
     );
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(
@@ -381,9 +383,9 @@ fn test_enter_on_agents_run_submits_the_chosen_project() {
     app.handle_key(key(KeyCode::Right));
     no_checkout(&mut app, &mut rx);
     no_checkout(&mut app, &mut rx);
-    for _ in 0..2 {
-        app.handle_key(key(KeyCode::Enter));
-        assert_eq!(app.state(), AppState::Form, "Enter goes on");
+    for code in [KeyCode::Tab, KeyCode::Enter] {
+        app.handle_key(key(code));
+        assert_eq!(app.state(), AppState::Form, "advance to placement");
     }
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.state(), AppState::Idle);

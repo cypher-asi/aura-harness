@@ -13,7 +13,7 @@ fn right_click_on_channel_row(app: &mut App) {
 }
 
 /// Right-click `#zode`'s row and run "Edit channel", the first item.
-fn open_edit_form(app: &mut App) {
+pub(super) fn open_edit_form(app: &mut App) {
     right_click_on_channel_row(app);
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.state(), AppState::Form);
@@ -105,7 +105,7 @@ fn test_the_edit_form_submits_update_channel_with_the_new_project() {
     app.handle_key(key(KeyCode::Tab));
     app.handle_key(key(KeyCode::Left));
     assert_eq!(form_project(&app), Some("p1".to_string()));
-    app.handle_key(key(KeyCode::Enter));
+    app.handle_key(key(KeyCode::Tab));
     app.handle_key(key(KeyCode::Right));
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(
