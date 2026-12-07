@@ -32,10 +32,7 @@ impl CloudHub {
     ) -> CloudResult<MachineView> {
         let hex = request.agent.to_hex();
         if self.is_placed(request.agent) {
-            return self.fleet.view(&hex).ok_or_else(|| CloudError::NotFound {
-                what: "machine",
-                name: hex.clone(),
-            });
+            return self.ensure_adopted(&hex, boot).await;
         }
         // An agent that runs on a machine this hub lost track of must not
         // get a second one: two copies would work on the same task.

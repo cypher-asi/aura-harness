@@ -203,9 +203,14 @@ impl FakeProvider {
     }
 
     /// Make every later `op` call (`RenameVm`, `UpdateVmLabels`,
-    /// `SetDeleteAfter`, `Hibernate`) fail.
+    /// `SetDeleteAfter`, `Hibernate`) fail; `GetVm` times out.
     pub fn refuse(&self, op: &str) {
         self.state.lock().refused.insert(op.to_string());
+    }
+
+    /// Let `op` calls succeed again after [`Self::refuse`].
+    pub fn allow(&self, op: &str) {
+        self.state.lock().refused.remove(op);
     }
 
     /// Whether `op` calls fail.
