@@ -138,8 +138,25 @@ fn cancel_while_awaiting_approval_cancels_the_turn() {
     assert!(app.is_busy());
     app.cancel();
     assert!(matches!(rx.try_recv(), Ok(UiEvent::Cancel(id)) if id == "aa"));
+    assert_eq!(app.status(), "Stop requested");
+    assert_eq!(app.pending_approval().unwrap().id, "req-1");
+    assert_eq!(app.state(), AppState::AwaitingApproval);
+    app.process_command(UiCommand::CloseApproval("req-1".to_string()));
+    app.process_command(UiCommand::Complete);
     assert!(app.pending_approval().is_none());
     assert_eq!(app.state(), AppState::Idle);
+}
+
+#[test]
+fn a_disconnected_stop_request_does_not_end_the_turn() {
+    let (tx, rx) = mpsc::channel(1);
+    drop(rx);
+    let mut app = App::new().with_event_sender(tx);
+    app.process_command(UiCommand::SetActiveAgent("aa".to_string()));
+    app.process_command(UiCommand::TurnStarted { prompt: None });
+    app.cancel();
+    assert_eq!(app.status(), "Could not send Stop request");
+    assert_eq!(app.state(), AppState::Processing);
 }
 
 #[test]

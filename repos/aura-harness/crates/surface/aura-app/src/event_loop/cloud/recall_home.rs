@@ -4,14 +4,23 @@
 use super::*;
 use crate::event_loop::checkpoints::{self, Transition, Why};
 
+pub(super) enum Recall {
+    Move,
+    Archive,
+}
+
 /// Bring `agent` back to this machine, holding its `mark` until it is.
 pub(super) fn recall(
     state: &LoopState<'_>,
     hub: &Arc<CloudHub>,
     agent: AgentId,
-    reason: &'static str,
+    recall: Recall,
     mark: MoveMark,
 ) {
+    let reason = match recall {
+        Recall::Move => "returned to local",
+        Recall::Archive => "agent archived",
+    };
     let shared = Arc::clone(&state.cloud.shared);
     let hub = Arc::clone(hub);
     let ui = AgentUi::new(state.commands.clone(), agent);
@@ -38,10 +47,12 @@ pub(super) fn recall(
                 if let Some(workspace) = workspace {
                     ui.send(UiCommand::SetSandboxRoot(workspace)).await;
                 }
-                (
-                    true,
-                    format!("Back on this machine: {}.", outcome.describe()),
-                )
+                let note = format!("Back on this machine: {}.", outcome.describe());
+                let note = match recall {
+                    Recall::Move => placement::moved(&agents, &hub, agent, Placement::Local, note),
+                    Recall::Archive => note,
+                };
+                (true, note)
             }
             Err(err) => match move_anyway::unreachable_note(&err) {
                 Some(note) => {

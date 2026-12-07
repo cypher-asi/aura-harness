@@ -50,6 +50,7 @@ async fn placement_hands_the_node_the_conversation() {
 #[tokio::test]
 async fn bringing_an_agent_back_keeps_what_it_said_on_its_machine() {
     let p = placed(CloudConfig::defaults()).await;
+    repo(&p.node_dir.path().join("ws"), "one\n");
     p.import().await;
     append(
         p.node.store.as_ref(),
@@ -135,6 +136,7 @@ fn read_notes_with_a_tool() -> Vec<Message> {
 #[tokio::test]
 async fn after_bring_back_the_session_resumes_with_its_tool_calls() {
     let p = placed(CloudConfig::defaults()).await;
+    repo(&p.node_dir.path().join("ws"), "one\n");
     let sessions = Checkpoints::new(p.hub_dir.path());
     p.hub.attach_sessions(sessions.clone());
     p.import().await;
@@ -170,7 +172,7 @@ async fn after_bring_back_the_session_resumes_with_its_tool_calls() {
 }
 
 #[tokio::test]
-async fn bring_back_uses_the_changes_saved_at_sleep_when_the_machine_is_gone() {
+async fn bring_back_refuses_an_untracked_machine_even_with_changes_saved_at_sleep() {
     let p = placed(CloudConfig::defaults()).await;
     let project = p.hub_dir.path().join("project");
     let workspace = p.node_dir.path().join("ws");
@@ -191,23 +193,22 @@ async fn bring_back_uses_the_changes_saved_at_sleep_when_the_machine_is_gone() {
         .expect("destroyed");
     assert!(p.hub.fleet().view(&hex).is_none());
 
-    let outcome = p
+    let err = p
         .hub
         .recall(p.agent, "test", &BootReporter::none())
         .await
-        .expect("brought back");
-
-    assert!(
-        matches!(&outcome.patch, PatchOutcome::Applied { files } if files == &["notes.txt"]),
-        "{:?}",
-        outcome.patch
-    );
+        .expect_err("the saved patch cannot confirm a safe recall");
+    let aura_engine_cloud::CloudError::Unreachable { machine, why, .. } = err else {
+        panic!("expected an unreachable machine, got {err}");
+    };
+    assert_eq!(machine, MACHINE);
+    assert!(why.contains("not tracked"), "{why}");
+    assert!(p.hub.is_placed(p.agent));
+    assert!(hooks::has_saved_patch(&p.hub, &hex));
     assert_eq!(
         std::fs::read_to_string(project.join("notes.txt")).expect("notes"),
-        "one\ntwo\n"
+        "one\n"
     );
-    assert!(!p.hub.is_placed(p.agent));
-    assert!(!hooks::has_saved_patch(&p.hub, &hex), "dropped once used");
 }
 
 #[tokio::test]

@@ -48,7 +48,7 @@ fn check(cases: &[(&str, AgentFacts, Vec<A>)]) {
 }
 
 #[test]
-fn a_local_agent_offers_stop_only_while_busy() {
+fn a_local_agent_offers_stop_even_before_a_start_is_visible() {
     let held_busy = AgentFacts { busy: true, ..IDLE };
     let on_screen = AgentFacts {
         on_screen: true,
@@ -56,13 +56,13 @@ fn a_local_agent_offers_stop_only_while_busy() {
         ..IDLE
     };
     check(&[
-        ("idle", IDLE, vec![A::OpenChat, A::Archive]),
+        ("idle", IDLE, vec![A::OpenChat, A::Stop, A::Archive]),
         (
             "running or starting",
             held_busy,
             vec![A::OpenChat, A::Stop, A::Archive],
         ),
-        ("on screen: no Open chat", on_screen, vec![A::Archive]),
+        ("on screen: no Open chat", on_screen, vec![A::Stop, A::Archive]),
     ]);
 }
 
@@ -84,7 +84,7 @@ fn an_own_cloud_agent_offers_its_machine_as_it_stands() {
         A::DestroyMachine,
     ];
     let busy = [A::PullChanges, A::SleepMachine, A::DestroyMachine];
-    let idle = [A::OpenChat, A::Archive];
+    let idle = [A::OpenChat, A::Stop, A::Archive];
     check(&[
         ("idle awake", CLOUD, [&idle[..], &MACHINE].concat()),
         ("asleep", asleep, [&idle[..], &wake].concat()),
@@ -119,12 +119,12 @@ fn machine_status_shows_only_on_screen_where_host_shows() {
         (
             "where HOST shows",
             host,
-            [&[A::Archive][..], &status].concat(),
+            [&[A::Stop, A::Archive][..], &status].concat(),
         ),
         (
             "in a channel",
             in_channel,
-            [&[A::Archive][..], &MACHINE].concat(),
+            [&[A::Stop, A::Archive][..], &MACHINE].concat(),
         ),
     ]);
 }
@@ -178,11 +178,11 @@ fn a_held_agent_offers_retry_and_an_archived_one_does_not() {
         ..IDLE
     };
     check(&[
-        ("held local", held, vec![A::OpenChat, A::Retry, A::Archive]),
+        ("held local", held, vec![A::OpenChat, A::Stop, A::Retry, A::Archive]),
         (
             "held on its own machine",
             held_cloud,
-            [&[A::OpenChat, A::Retry, A::Archive][..], &MACHINE].concat(),
+            [&[A::OpenChat, A::Stop, A::Retry, A::Archive][..], &MACHINE].concat(),
         ),
         (
             "archived: nothing to retry",

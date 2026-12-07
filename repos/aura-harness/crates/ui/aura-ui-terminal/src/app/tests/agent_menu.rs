@@ -128,6 +128,7 @@ fn a_members_row_offers_what_fits_its_state() {
         actions(&app),
         [
             AgentAction::OpenChat,
+            AgentAction::Stop,
             AgentAction::Retry,
             AgentAction::Archive
         ]
@@ -166,6 +167,25 @@ fn archive_and_stop_wait_for_y_and_name_the_member() {
 }
 
 #[test]
+fn idle_and_starting_members_can_receive_a_stop_request() {
+    for starting in [false, true] {
+        let reviewer = AgentSummary {
+            starting,
+            ..member("re", "RE36", "Reviewer")
+        };
+        let (_dir, mut app, mut rx) = channel_app(vec![reviewer], Vec::new());
+        right_click_member(&mut app, "RE36");
+        assert!(actions(&app).contains(&AgentAction::Stop));
+        drain(&mut rx);
+        app.pick_menu_item(MenuItem::AgentAction(AgentAction::Stop));
+        assert!(drain(&mut rx).is_empty());
+        app.handle_key(key(KeyCode::Char('y')));
+        assert!(matches!(drain(&mut rx).as_slice(), [UiEvent::Cancel(id)] if id == "re"));
+        assert_eq!(app.notification().unwrap().0, "Stop requested: re");
+    }
+}
+
+#[test]
 fn a_cloud_members_machine_commands_go_to_that_member() {
     let (_dir, mut app, mut rx) = channel_app(vec![member("re", "RE36", "Reviewer")], Vec::new());
     place_in_cloud(&mut app, "re", true);
@@ -174,6 +194,7 @@ fn a_cloud_members_machine_commands_go_to_that_member() {
         actions(&app),
         [
             AgentAction::OpenChat,
+            AgentAction::Stop,
             AgentAction::Archive,
             AgentAction::PullChanges,
             AgentAction::WakeMachine,
@@ -275,7 +296,7 @@ fn the_bar_over_a_members_chat_opens_that_members_menu() {
     let bar = app.areas.chat_tabs.expect("the bar is drawn");
     right_click(&mut app, (bar.x + bar.width.saturating_sub(2), bar.y));
     assert_eq!(menu_agent(&app).as_deref(), Some("re"));
-    assert_eq!(actions(&app), [AgentAction::Archive], "it is on screen");
+    assert_eq!(actions(&app), [AgentAction::Stop, AgentAction::Archive], "it is on screen");
 
     // The channel's own chat is the channel's: its bar has no agent menu.
     app.handle_key(key(KeyCode::Esc));
@@ -295,7 +316,7 @@ fn an_agent_code_in_the_chat_opens_its_menu_and_plain_text_the_text_menu() {
     ));
     right_click_on_where(&mut app, "RE36", |row| row.contains("review the parser"));
     assert_eq!(menu_agent(&app).as_deref(), Some("re"));
-    assert_eq!(actions(&app), [AgentAction::OpenChat, AgentAction::Archive]);
+    assert_eq!(actions(&app), [AgentAction::OpenChat, AgentAction::Stop, AgentAction::Archive]);
 
     app.handle_key(key(KeyCode::Esc));
     right_click_on_where(&mut app, "parser", |_| true);
