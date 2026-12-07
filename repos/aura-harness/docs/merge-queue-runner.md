@@ -380,7 +380,9 @@ With the runner on, the hub:
    ran out; the node hasn't answered for 3 minutes; entries waited 5
    minutes with nothing running; a run hasn't moved for 3 h 15 min (past
    the runner's own 3-hour limit). A held queue, or one with nothing to
-   do, is never in trouble. In trouble, the app **recycles** the runner's
+   do, is never in trouble, and a node the hub can't reach is not while
+   the runner's lease is live: a runner that renews it lands, and the hub
+   links it again instead. In trouble, the app **recycles** the runner's
    machine (`CloudHub::recycle_queue_runner`): it hibernates it, waits
    until boxd says it sleeps, and starts it again as a woken runner,
    which installs the hub's cloud build before the node starts. So
@@ -389,7 +391,15 @@ With the runner on, the hub:
    two, the queue is **handed back** to this computer (the gate opens and
    the hub takes the lease once it expired) and the runner is tried again
    an hour later, once this computer has nothing waiting. Any start or end
-   of a run starts the ladder over. The ladder (recycles, when, any hand-back
+   of a run starts the ladder over. A recycle whose machine never went to
+   sleep keeps the old link, so the hub goes on reading a runner that
+   goes on landing. While no runner is linked, and while the queue is
+   handed back, the hub still settles the mirrored runs the target holds.
+   A hand-back the runner never heard of (its lease renewed after it) is
+   undone at once: the hub follows the runner again rather than wait the
+   hour behind entries it can't land (2026-12-07: the hub showed q1389
+   testing and numbered pushes itself while the runner landed q1389 to
+   q1398). The ladder (recycles, when, any hand-back
    and why) is saved next to the queue (`merge-queue.runner.json`), with
    wall-clock times, so quitting or restarting the app doesn't reset it.
    A runner on another build than the hub's is recycled onto it once per
