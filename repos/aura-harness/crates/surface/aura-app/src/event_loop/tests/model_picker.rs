@@ -105,6 +105,51 @@ async fn the_kernel_tool_changes_the_callers_chat_not_the_focused_one() {
 }
 
 #[tokio::test]
+async fn navigation_publishes_the_receivers_next_model() {
+    let (f, mut commands) = fixture();
+    let coordinator = inbox::channel_with_member(&f).await;
+    let channel = f.hub.channels.as_ref().unwrap().channel_of(&f.second).unwrap().unwrap();
+    let mut b = borrowed(&f);
+    let links = b.links.clone();
+    let mut state = loop_state(&f, &mut b);
+    sign_in(&mut state);
+    state.model_picker(coordinator, &select(OPUS)).await.unwrap();
+    state.model_picker(f.second, &select(CLAUDE)).await.unwrap();
+
+    let mut check = |state: &LoopState<'_>, agent, expected: &str| {
+        let current = drain(&mut commands).into_iter().rev().find_map(|(_, command)| {
+            match command {
+                UiCommand::SetModels { current, .. } => Some(current),
+                _ => None,
+            }
+        }).expect("navigation published the picker");
+        assert_eq!(state.active, agent);
+        assert_eq!(current, expected);
+        assert_eq!(current, state.dispatch_models(agent).turn_model());
+    };
+    for (event, agent, expected) in [
+        (UiEvent::OpenChannel(channel.clone()), coordinator, OPUS),
+        (UiEvent::OpenChannel(channel.clone()), coordinator, OPUS),
+        (UiEvent::SelectAgent(f.second.to_hex()), f.second, CLAUDE),
+        (UiEvent::FocusAgent(f.second.to_hex()), f.second, CLAUDE),
+    ] {
+        handle_ui_event(&mut state, event, &links).await;
+        check(&state, agent, expected);
+    }
+
+    state.model_picker(f.second, &PickerAction::FollowDefault).await.unwrap();
+    handle_ui_event(&mut state, UiEvent::SelectAgent(f.first.to_hex()), &links).await;
+    check(&state, f.first, CLAUDE);
+    handle_ui_event(&mut state, UiEvent::FocusAgent(f.second.to_hex()), &links).await;
+    check(&state, f.second, OPUS);
+    state.model_picker(coordinator, &PickerAction::FollowDefault).await.unwrap();
+    handle_ui_event(&mut state, UiEvent::OpenChannel(channel), &links).await;
+    check(&state, coordinator, CLAUDE);
+    handle_ui_event(&mut state, UiEvent::SelectAgent(f.second.to_hex()), &links).await;
+    check(&state, f.second, CLAUDE);
+}
+
+#[tokio::test]
 async fn rejected_choices_preserve_the_callers_previous_pick() {
     let (f, _commands) = fixture();
     let mut b = borrowed(&f);
