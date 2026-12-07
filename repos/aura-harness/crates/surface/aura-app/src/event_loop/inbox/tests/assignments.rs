@@ -147,6 +147,16 @@ async fn a_new_members_assignment_reaches_it_and_the_inbox_tab() {
     assert!(!item.view.reply);
 }
 
+fn existing_member_with_null_options(code: &str) -> AssignArgs {
+    serde_json::from_value(serde_json::json!({
+        "to": format!("@{}", code.to_lowercase()), "agent": null,
+        "prompt": "Now the header.", "subject": null, "todo_id": null,
+        "attachments": null, "fresh": null, "withdraw": null,
+        "plan_only": null, "delivery": null, "placement": null
+    }))
+    .unwrap()
+}
+
 #[tokio::test]
 async fn assigning_to_a_member_by_code_reuses_it() {
     let mut fixture = fixture("unused");
@@ -163,7 +173,7 @@ async fn assigning_to_a_member_by_code_reuses_it() {
     let said = assign(
         &fixture.hub,
         coordinator,
-        to_member(&format!("@{}", code.to_lowercase()), "Now the header."),
+        existing_member_with_null_options(&code),
     )
     .await
     .unwrap();
@@ -200,6 +210,81 @@ async fn assigning_to_a_member_by_code_reuses_it() {
         said.contains("(busy, 3 queued ahead: it starts after those)"),
         "the coordinator sees the backlog: {said}"
     );
+}
+
+#[tokio::test]
+async fn explicit_placement_is_only_for_a_new_member() {
+    use aura_store_db::{ChannelPlacement, NewChannel};
+    use serde_json::json;
+
+    let fixture = fixture("unused");
+    let mut notices = fixture.hub.take_notices();
+    let channel = create_channel(
+        &fixture.hub,
+        NewChannel {
+            placement: ChannelPlacement::Cloud,
+            ..new_channel("site", None)
+        },
+    )
+    .await
+    .unwrap();
+    let call = |value| {
+        assign(
+            &fixture.hub,
+            channel.coordinator,
+            serde_json::from_value(value).unwrap(),
+        )
+    };
+    call(json!({"to": null, "agent": "reviewer", "placement": "local", "prompt": "Check links."}))
+        .await
+        .unwrap();
+    let [notice] = take_all(&mut notices).try_into().unwrap();
+    let member = notice.to;
+    let code = code_of(&fixture, member);
+    let before = lock(&fixture.hub.registry).agents().len();
+
+    for withdraw in [false, true] {
+        let error = call(json!({"to": code, "agent": null, "placement": "cloud",
+            "prompt": "Check again.", "withdraw": withdraw}))
+        .await
+        .unwrap_err();
+        assert!(
+            error.contains("`placement` only sets where a new member runs"),
+            "{error}"
+        );
+    }
+    let error = call(json!({"to": code, "agent": "reviewer", "prompt": "Check again."}))
+        .await
+        .unwrap_err();
+    assert!(error.contains("not both"), "{error}");
+    assert_eq!(lock(&fixture.hub.registry).agents().len(), before);
+    assert!(take_all(&mut notices).is_empty());
+    assert_eq!(fixture.hub.inbox.owed_by(member), 1);
+    assert_eq!(
+        placement_of(&fixture, &channel, member),
+        Some(ChannelPlacement::Local)
+    );
+    assert!(!lock(&fixture.hub.cloud_members).contains(&member));
+}
+
+/// The placement `member`'s row in `channel` records.
+fn placement_of(
+    fixture: &Fixture,
+    channel: &ChannelRecord,
+    member: AgentId,
+) -> Option<aura_store_db::ChannelPlacement> {
+    let members = fixture
+        .hub
+        .channels
+        .as_ref()
+        .unwrap()
+        .members(&channel.id)
+        .unwrap();
+    members
+        .iter()
+        .find(|row| row.agent_id == member)
+        .unwrap()
+        .placement
 }
 
 #[tokio::test]
