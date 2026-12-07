@@ -44,7 +44,7 @@ pub struct MemberUsage {
     pub cache_read_tokens: u64,
     /// Prompt tokens written to the cache
     pub cache_write_tokens: u64,
-    /// What it cost as the app writes costs (`$0.042`, `$0.042+?`);
+    /// What it cost as the app writes costs (list-price estimate and any unpriced call count);
     /// `None` when no call had a price
     pub cost: Option<String>,
     /// When the session started, in Unix milliseconds, when known

@@ -31,6 +31,7 @@ mod flow_builder;
 pub(crate) mod gate;
 mod gather;
 pub(crate) mod handlers;
+pub(crate) mod history_cost;
 pub(crate) mod host;
 pub(crate) mod hud;
 mod hud_pricing;
