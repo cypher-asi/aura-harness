@@ -127,3 +127,41 @@ async fn a_reported_assignment_stays_the_members_task_done_until_one_stops() {
     let coordinator_reports = take_all(&mut notices);
     assert_eq!(coordinator_reports.len(), 1, "{coordinator_reports:?}");
 }
+
+#[tokio::test]
+async fn a_push_delivers_the_todo_of_the_work_its_member_took_up() {
+    let mut fixture = fixture("unused");
+    let mut notices = fixture.hub.take_notices();
+    let channel = create_channel(&fixture.hub, new_channel("site", None))
+        .await
+        .unwrap();
+    let coordinator = channel.coordinator;
+    let member = start(&mut fixture, coordinator, "reviewer").await;
+    let hub = &fixture.hub;
+    assert!(
+        hub.inbox.linked_todos(member).is_empty(),
+        "the kick-off is for no todo"
+    );
+    let code = code_of(&fixture, member);
+    for (subject, todo) in [("Footer", "t1"), ("Header", "t2")] {
+        let args = AssignArgs {
+            subject: subject.to_string(),
+            todo_id: Some(todo.to_string()),
+            ..to_member(&code, "Fix the links.")
+        };
+        assign(hub, coordinator, args).await.unwrap();
+    }
+    let sent = take_all(&mut notices);
+    let footer = (coordinator, "t1".to_string(), "Footer".to_string());
+    assert_eq!(
+        hub.inbox.linked_todos(member),
+        [footer],
+        "the oldest until a turn takes one up"
+    );
+    let header = sent.iter().find(|sent| sent.prompt.contains("Header")).unwrap();
+    take_up(hub, member, &header.prompt);
+    assert_eq!(
+        hub.inbox.linked_todos(member),
+        [(coordinator, "t2".to_string(), "Header".to_string())]
+    );
+}

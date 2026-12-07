@@ -23,6 +23,7 @@ fn entry(seq: u64) -> MergeEntry {
         detail: Some("x".repeat(700)),
         merged: None,
         files: Vec::new(),
+        commits: crate::commits::CommitLog::default(),
         pr: None,
         failure: None,
         parked_at: None,

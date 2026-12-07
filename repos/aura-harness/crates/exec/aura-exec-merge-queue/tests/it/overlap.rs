@@ -54,6 +54,7 @@ fn entry(branch: &str, head: &str, remote: Option<&str>) -> MergeEntry {
         detail: None,
         merged: None,
         files: Vec::new(),
+        commits: aura_exec_merge_queue::CommitLog::default(),
         pr: None,
         failure: None,
         parked_at: None,
@@ -237,4 +238,24 @@ async fn a_worktree_that_merged_main_does_not_change_mains_files() {
         .unwrap();
     assert_eq!(branch, "aura/a");
     assert_eq!(files, ["docs/a.md", "src/a.rs"]);
+}
+
+#[tokio::test]
+async fn a_scan_lists_the_branchs_own_commits_newest_first_without_mains() {
+    if !has_git() {
+        return;
+    }
+    use aura_exec_merge_queue::overlap::scan_branch;
+    let (dir, head) = branch_merged_a_newer_main();
+    let paths = RepoPaths::of(dir.path()).await.unwrap();
+    let scan = scan_branch(&paths, "main", &entry("aura/a", &head, None), TIMEOUT)
+        .await
+        .unwrap();
+    assert_eq!(scan.files, ["docs/a.md", "src/a.rs"]);
+    let subjects: Vec<&str> = (scan.commits.shown.iter())
+        .map(|commit| commit.subject.as_str())
+        .collect();
+    assert_eq!(subjects, ["docs/a.md", "src/a.rs"], "not main's n.rs nor the merge");
+    assert_eq!(scan.commits.total, 2);
+    assert!(scan.commits.shown.iter().all(|commit| commit.sha.len() == 8));
 }

@@ -183,6 +183,24 @@ pub struct Origin {
     /// by the agent's own push: the Queue tab marks it "found on GitHub"
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub found_on_github: bool,
+    /// The todos of other agents' lists the push delivers: those the
+    /// requests its agent was working on when it pushed were for
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub todos: Vec<LinkedTodo>,
+}
+
+/// A todo on an agent's list that a push delivers: the work an agent
+/// was handed for it, which it pushed this for.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkedTodo {
+    /// Hex id of the agent whose list it is on: the one that handed the
+    /// work out
+    pub list: String,
+    /// Its id on that list
+    pub id: String,
+    /// What it asked, as the work was handed out
+    #[serde(default)]
+    pub text: String,
 }
 
 /// A request to merge a push.
@@ -241,6 +259,10 @@ pub struct MergeEntry {
     /// queued ([`crate::overlap`]); empty until then
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// The commits the branch brings, recorded when it was queued
+    /// ([`crate::commits`]); empty until then
+    #[serde(default, skip_serializing_if = "crate::commits::CommitLog::is_empty")]
+    pub commits: crate::commits::CommitLog,
     /// The PR it lands through, once the queue found or opened it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pr: Option<crate::report::PrRef>,
@@ -418,6 +440,7 @@ mod tests {
             detail: Some("tests failed".to_string()),
             merged: None,
             files: vec!["src/a.rs".to_string()],
+            commits: crate::commits::CommitLog::default(),
             pr: Some(crate::report::PrRef {
                 number: 12,
                 url: "https://github.com/o/r/pull/12".to_string(),
