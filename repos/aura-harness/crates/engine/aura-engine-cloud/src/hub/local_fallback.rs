@@ -80,6 +80,9 @@ impl CloudHub {
     /// The local placement file could not be saved. Nothing runs locally
     /// until this succeeds.
     pub async fn use_local_copy(&self, agent: AgentId) -> CloudResult<Vec<AgentId>> {
+        // Explicit handback may abandon an unfinished turn, but must not
+        // race another placement transfer for the same machine.
+        let _transfer = self.lock_transfer(agent)?;
         let hex = agent.to_hex();
         let Some(placed) = self.placements.lock().agents.get(&hex).cloned() else {
             return Ok(Vec::new());
@@ -119,7 +122,7 @@ impl CloudHub {
             self.write_placements(&next)?;
             *placements = next;
         }
-        self.forget_placement(&hex, &placed.project);
+        self.clear_runtime_placement(&hex, &placed.project);
         self.fleet.detach(&hex);
         Ok(members)
     }

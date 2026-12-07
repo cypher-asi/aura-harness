@@ -9,14 +9,14 @@
  │                     │ │         ██      ██  ██  ██  ██  ██             │ │ ●  Review… ☁   RE36 │ 
  │                     │ │         ██████    ██    ████    ██████         ╭────────────────────────╮
  │                     │ │                                                │  Open chat             │
- │                     │ │         Welcome to #zode.                      │  Archive               │
- │                     │ │                                                │  Pull changes          │
- │                     │ │         I'm CO1, the coordinator. Tell         │  Wake machine          │
- │                     │ │         me what you need and I'll hand         │  Run on this machine   │
- │                     │ │         it to an agent, then report            │  Replace machine       │
- │                     │ │         back here.                             │  Destroy machine       │
- │                     │ │                                                ╰────────────────────────╯
- │                     │ │         Mention a member with @CODE to         │ │                     │ 
+ │                     │ │         Welcome to #zode.                      │  Stop                  │
+ │                     │ │                                                │  Archive               │
+ │                     │ │         I'm CO1, the coordinator. Tell         │  Pull changes          │
+ │                     │ │         me what you need and I'll hand         │  Wake machine          │
+ │                     │ │         it to an agent, then report            │  Run on this machine   │
+ │                     │ │         back here.                             │  Replace machine       │
+ │                     │ │                                                │  Destroy machine       │
+ │                     │ │         Mention a member with @CODE to         ╰────────────────────────╯
  │                     │ │         talk to it directly.                   │ │                     │ 
  │                     │ │                                                │ │                     │ 
  │                     │ │                                                │ │                     │ 
@@ -150,15 +150,15 @@
 11 25..26 Rgb(90, 90, 90) Reset NONE Reset
 11 35..52 Rgb(242, 242, 242) Reset NONE Reset
 11 74..75 Rgb(90, 90, 90) Rgb(36, 36, 36) NONE Reset
-11 75..84 Rgb(179, 179, 179) Rgb(36, 36, 36) NONE Reset
-11 84..99 Rgb(128, 128, 128) Rgb(36, 36, 36) NONE Reset
+11 75..81 Rgb(179, 179, 179) Rgb(36, 36, 36) NONE Reset
+11 81..99 Rgb(128, 128, 128) Rgb(36, 36, 36) NONE Reset
 11 99..100 Rgb(90, 90, 90) Rgb(36, 36, 36) NONE Reset
 12 1..2 Rgb(90, 90, 90) Reset NONE Reset
 12 23..24 Rgb(90, 90, 90) Reset NONE Reset
 12 25..26 Rgb(90, 90, 90) Reset NONE Reset
 12 74..75 Rgb(90, 90, 90) Rgb(36, 36, 36) NONE Reset
-12 75..89 Rgb(179, 179, 179) Rgb(36, 36, 36) NONE Reset
-12 89..99 Rgb(128, 128, 128) Rgb(36, 36, 36) NONE Reset
+12 75..84 Rgb(179, 179, 179) Rgb(36, 36, 36) NONE Reset
+12 84..99 Rgb(128, 128, 128) Rgb(36, 36, 36) NONE Reset
 12 99..100 Rgb(90, 90, 90) Rgb(36, 36, 36) NONE Reset
 13 1..2 Rgb(90, 90, 90) Reset NONE Reset
 13 23..24 Rgb(90, 90, 90) Reset NONE Reset
@@ -173,16 +173,16 @@
 14 25..26 Rgb(90, 90, 90) Reset NONE Reset
 14 35..65 Rgb(242, 242, 242) Reset NONE Reset
 14 74..75 Rgb(90, 90, 90) Rgb(36, 36, 36) NONE Reset
-14 75..96 Rgb(179, 179, 179) Rgb(36, 36, 36) NONE Reset
-14 96..99 Rgb(128, 128, 128) Rgb(36, 36, 36) NONE Reset
+14 75..89 Rgb(179, 179, 179) Rgb(36, 36, 36) NONE Reset
+14 89..99 Rgb(128, 128, 128) Rgb(36, 36, 36) NONE Reset
 14 99..100 Rgb(90, 90, 90) Rgb(36, 36, 36) NONE Reset
 15 1..2 Rgb(90, 90, 90) Reset NONE Reset
 15 23..24 Rgb(90, 90, 90) Reset NONE Reset
 15 25..26 Rgb(90, 90, 90) Reset NONE Reset
 15 35..62 Rgb(242, 242, 242) Reset NONE Reset
 15 74..75 Rgb(90, 90, 90) Rgb(36, 36, 36) NONE Reset
-15 75..92 Rgb(179, 179, 179) Rgb(36, 36, 36) NONE Reset
-15 92..99 Rgb(128, 128, 128) Rgb(36, 36, 36) NONE Reset
+15 75..96 Rgb(179, 179, 179) Rgb(36, 36, 36) NONE Reset
+15 96..99 Rgb(128, 128, 128) Rgb(36, 36, 36) NONE Reset
 15 99..100 Rgb(90, 90, 90) Rgb(36, 36, 36) NONE Reset
 16 1..2 Rgb(90, 90, 90) Reset NONE Reset
 16 23..24 Rgb(90, 90, 90) Reset NONE Reset
@@ -195,14 +195,15 @@
 17 1..2 Rgb(90, 90, 90) Reset NONE Reset
 17 23..24 Rgb(90, 90, 90) Reset NONE Reset
 17 25..26 Rgb(90, 90, 90) Reset NONE Reset
-17 74..100 Rgb(90, 90, 90) Rgb(36, 36, 36) NONE Reset
+17 74..75 Rgb(90, 90, 90) Rgb(36, 36, 36) NONE Reset
+17 75..92 Rgb(179, 179, 179) Rgb(36, 36, 36) NONE Reset
+17 92..99 Rgb(128, 128, 128) Rgb(36, 36, 36) NONE Reset
+17 99..100 Rgb(90, 90, 90) Rgb(36, 36, 36) NONE Reset
 18 1..2 Rgb(90, 90, 90) Reset NONE Reset
 18 23..24 Rgb(90, 90, 90) Reset NONE Reset
 18 25..26 Rgb(90, 90, 90) Reset NONE Reset
 18 35..65 Rgb(128, 128, 128) Reset NONE Reset
-18 74..75 Rgb(90, 90, 90) Reset NONE Reset
-18 76..77 Rgb(90, 90, 90) Reset NONE Reset
-18 98..99 Rgb(90, 90, 90) Reset NONE Reset
+18 74..100 Rgb(90, 90, 90) Rgb(36, 36, 36) NONE Reset
 19 1..2 Rgb(90, 90, 90) Reset NONE Reset
 19 23..24 Rgb(90, 90, 90) Reset NONE Reset
 19 25..26 Rgb(90, 90, 90) Reset NONE Reset
