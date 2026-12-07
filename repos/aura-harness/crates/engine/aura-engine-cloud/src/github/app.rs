@@ -24,8 +24,8 @@ pub struct GithubApp {
     config: GithubAppConfig,
     api: String,
     http: reqwest::Client,
-    /// Installation id of each repository looked up.
-    installations: Mutex<HashMap<RepoRef, u64>>,
+    /// Last installation lookup for each repository, including approval evidence.
+    installations: Mutex<HashMap<RepoRef, Installation>>,
     identity: Mutex<Option<BotIdentity>>,
     warned_key_mode: AtomicBool,
 }
@@ -39,9 +39,51 @@ impl std::fmt::Debug for GithubApp {
     }
 }
 
-#[derive(Deserialize)]
+// Keep only allowlisted evidence. Unexpected diagnostic fields must neither
+// prevent a mint nor put arbitrary response text in an operator log.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(from = "Value")]
+enum Workflows {
+    #[default]
+    Unknown,
+    None,
+    Read,
+    Write,
+}
+
+impl Workflows {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown",
+            Self::None => "none",
+            Self::Read => "read",
+            Self::Write => "write",
+        }
+    }
+}
+
+impl From<Value> for Workflows {
+    fn from(permissions: Value) -> Self {
+        let Some(map) = permissions.as_object() else {
+            return Self::Unknown;
+        };
+        match map.get("workflows") {
+            None => Self::None,
+            Some(value) => match value.as_str() {
+                Some("none") => Self::None,
+                Some("read") => Self::Read,
+                Some("write") => Self::Write,
+                _ => Self::Unknown,
+            },
+        }
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
 struct Installation {
     id: u64,
+    #[serde(default, rename = "permissions")]
+    workflows: Workflows,
 }
 
 #[derive(Deserialize)]
@@ -49,6 +91,8 @@ struct AccessToken {
     token: String,
     expires_at: Option<String>,
     repositories: [Repository; 1],
+    #[serde(default, rename = "permissions")]
+    workflows: Workflows,
 }
 
 #[derive(Deserialize)]
@@ -214,9 +258,13 @@ impl GithubApp {
         }
     }
 
-    async fn installation(&self, repo: &RepoRef, jwt: &str) -> Result<Option<u64>, GithubError> {
-        if let Some(id) = self.installations.lock().get(repo).copied() {
-            return Ok(Some(id));
+    async fn installation(
+        &self,
+        repo: &RepoRef,
+        jwt: &str,
+    ) -> Result<Option<Installation>, GithubError> {
+        if let Some(installation) = self.installations.lock().get(repo).copied() {
+            return Ok(Some(installation));
         }
         const OP: &str = "installation lookup";
         let url = format!(
@@ -226,9 +274,9 @@ impl GithubApp {
         let (status, body) = self.call(OP, self.http.get(url).bearer_auth(jwt)).await?;
         match status {
             200 => {
-                let id = Self::parse::<Installation>(OP, &body)?.id;
-                self.installations.lock().insert(repo.clone(), id);
-                Ok(Some(id))
+                let installation = Self::parse::<Installation>(OP, &body)?;
+                self.installations.lock().insert(repo.clone(), installation);
+                Ok(Some(installation))
             }
             404 => Ok(None),
             _ => Err(Self::api_error(OP, status, &body)),
@@ -330,8 +378,8 @@ impl GithubApp {
             return Err(self.not_installed(repo).await);
         };
         let url = format!(
-            "{}/app/installations/{installation}/access_tokens",
-            self.api
+            "{}/app/installations/{}/access_tokens",
+            self.api, installation.id
         );
         let mut grant = json!({"permissions": self.permissions()});
         match id {
@@ -341,7 +389,19 @@ impl GithubApp {
         let request = self.http.post(url).bearer_auth(jwt.as_str()).json(&grant);
         let (status, body) = self.call(OP, request).await?;
         match status {
-            200 | 201 => Self::parse_grant(OP, &body, repo, id),
+            200 | 201 => {
+                let (token, effective) = Self::parse_grant(OP, &body, repo, id)?;
+                tracing::info!(
+                    repo = %token.canonical,
+                    repository_id = token.repository_id,
+                    installation_id = installation.id,
+                    workflows_requested = if self.config.workflows { "write" } else { "none" },
+                    workflows_effective = effective.as_str(),
+                    workflows_installation_lookup = installation.workflows.as_str(),
+                    "minted repository-scoped GitHub App token"
+                );
+                Ok(token)
+            }
             // The installation is gone, or no longer includes the repo.
             404 | 422 => {
                 self.installations.lock().remove(repo);
@@ -356,11 +416,12 @@ impl GithubApp {
         body: &str,
         repo: &RepoRef,
         id: Option<u64>,
-    ) -> Result<RepoToken, GithubError> {
+    ) -> Result<(RepoToken, Workflows), GithubError> {
         let invalid = |message: String| GithubError::InvalidResponse { op, message };
         let AccessToken {
             token,
             expires_at,
+            workflows,
             repositories: [repository],
         } = Self::parse(op, body)?;
         let token = Zeroizing::new(token);
@@ -383,11 +444,50 @@ impl GithubApp {
         }
         let canonical = RepoRef::from_full_name(&repository.full_name)
             .ok_or_else(|| invalid("invalid repository full_name".into()))?;
-        Ok(RepoToken {
-            repository_id: repository.id,
-            canonical,
-            token,
-            expires_at_ms,
-        })
+        Ok((
+            RepoToken {
+                repository_id: repository.id,
+                canonical,
+                token,
+                expires_at_ms,
+            },
+            workflows,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mint_and_installation_report_only_known_workflows_permissions() {
+        let repo = RepoRef::from_full_name("acme/app").expect("repo");
+        for (permissions, expected) in [
+            (None, "unknown"),
+            (Some(Value::Null), "unknown"),
+            (Some(json!("unexpected")), "unknown"),
+            (Some(json!({"contents": "write"})), "none"),
+            (Some(json!({"workflows": "none"})), "none"),
+            (Some(json!({"workflows": "read"})), "read"),
+            (Some(json!({"workflows": "write"})), "write"),
+            (Some(json!({"workflows": "ghs_not_for_logs"})), "unknown"),
+            (Some(json!({"workflows": true})), "unknown"),
+        ] {
+            let mut lookup = json!({"id": 99});
+            let mut grant = json!({
+                "repositories": [{"id": 17, "full_name": "acme/app"}],
+                "token": "ghs_example",
+            });
+            if let Some(value) = permissions {
+                lookup["permissions"] = value.clone();
+                grant["permissions"] = value;
+            }
+            let installation: Installation = serde_json::from_value(lookup).expect("installation");
+            let (_, effective) = GithubApp::parse_grant("test", &grant.to_string(), &repo, None)
+                .expect("valid grant despite optional evidence");
+            assert_eq!(installation.workflows.as_str(), expected);
+            assert_eq!(effective.as_str(), expected);
+        }
     }
 }
