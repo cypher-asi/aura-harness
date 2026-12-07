@@ -75,7 +75,7 @@ impl RunnerHook {
         };
         // Nothing is sent to a machine going to sleep; the hub's queue
         // keeps every push, and the new link sends them on.
-        self.link.write().await.take();
+        let old = self.link.write().await.take();
         let recycled = cloud
             .recycle_queue_runner(
                 &machine,
@@ -89,7 +89,31 @@ impl RunnerHook {
             Err(error) => {
                 warn!(%machine, %error, "Could not recycle the merge queue runner; it is started again later");
                 self.show(|shown| shown.failed_start(&error.to_string()));
+                let awake = !status::is_asleep(cloud.fleet().provider().as_ref(), &machine).await;
+                self.relink_awake(old, awake).await;
             }
+        }
+    }
+
+    /// Put back the link `old` a failed recycle took, when the runner's
+    /// machine is still `awake` (it never went to sleep): the runner goes
+    /// on landing, and the hub must go on reading it. Without this the hub
+    /// stopped polling a runner that never stopped, queued pushes under
+    /// ids of its own that clash with the runner's, and its supervisor
+    /// handed the queue back without telling the runner (2026-12-07). A
+    /// stop, or a new link, since then wins.
+    pub(super) async fn relink_awake(&self, old: Option<Arc<RunnerLink>>, awake: bool) {
+        let Some(old) = old.filter(|old| awake && !old.is_stopped()) else {
+            return;
+        };
+        let mut slot = self.link.write().await;
+        if slot.is_none() && !lock(&self.status).is_stopped() {
+            info!(
+                "The merge queue runner's machine never went to sleep; the hub keeps following it"
+            );
+            *slot = Some(old);
+            drop(slot);
+            self.wake.notify_one();
         }
     }
 

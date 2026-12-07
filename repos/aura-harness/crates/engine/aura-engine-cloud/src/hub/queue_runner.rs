@@ -144,8 +144,11 @@ impl CloudHub {
         self.clone_on(&machine.name, (repo, &binding, target), &spec)
             .await?;
         let client = NodeClient::new(machine.name.clone(), machine.url(), claim.token);
-        start_bound(&client, &spec, binding.id).await?;
-        tracing::info!(machine = %machine.name, %size, outdated = claim.outdated.is_some(), "The merge queue runner is up");
+        // An unbound runner (a build from before the ID check) is linked
+        // all the same: it lands either way, and a linked one is upgraded
+        // onto the hub's build between entries (`bound.rs`).
+        let bound = start_bound(&client, &spec, binding.id).await?;
+        tracing::info!(machine = %machine.name, %size, outdated = claim.outdated.is_some(), bound, "The merge queue runner is up");
         Ok(StartedRunner {
             machine,
             client,
