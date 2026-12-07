@@ -58,6 +58,11 @@ impl<'a> AgentMessage<'a> {
 /// permission gate can be tested without wiring a real kernel writer.
 #[async_trait]
 pub trait AgentControlHook: Send + Sync {
+    /// Inspect the caller's picker (`None`) or set its next-turn model.
+    async fn model_picker(&self, _id: Option<&str>) -> Result<serde_json::Value, String> {
+        Err("model picker unavailable in this runtime".into())
+    }
+
     /// Deliver `message` to its target.
     async fn deliver_message(&self, message: AgentMessage<'_>) -> Result<(), String>;
 
