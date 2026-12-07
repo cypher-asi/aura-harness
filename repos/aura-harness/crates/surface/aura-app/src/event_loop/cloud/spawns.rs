@@ -111,6 +111,34 @@ fn register_ready(hub: &AgentHub, unlisted: &mut Vec<Unlisted>) -> Vec<Registere
     registered
 }
 
+/// Mark finished the agents `cloud`'s nodes said are done: their final
+/// report reached their parent ([`CloudHub::take_done_spawns`]). Each is
+/// taken once it is listed here, and archived by the loop once nothing
+/// waits on it. An agent that only stopped working on its machine is not
+/// done. Returns whether any was marked.
+pub(super) fn take_done(hub: &AgentHub, cloud: &CloudHub) -> bool {
+    let listed = |agent: AgentId| {
+        lock(&hub.registry)
+            .find(agent)
+            .is_some_and(|found| !found.archived && !found.removed)
+    };
+    report_done(hub, &cloud.take_done_spawns(listed))
+}
+
+/// `done`, agents spawned on cloud machines, delivered their final
+/// reports: mark them finished and wake the loop to archive them.
+/// Returns whether there were any.
+pub(in crate::event_loop) fn report_done(hub: &AgentHub, done: &[AgentId]) -> bool {
+    for &agent in done {
+        info!(agent = %agent.to_hex(), "A cloud machine says a spawned agent is done");
+        hub.factory_flows.report_delivered(agent);
+    }
+    if !done.is_empty() {
+        hub.spawn_finished.notify_one();
+    }
+    !done.is_empty()
+}
+
 /// The first prompt in `agent`'s record: what it was spawned to do.
 fn first_prompt(store: &dyn ReadStore, agent: AgentId) -> Option<String> {
     store

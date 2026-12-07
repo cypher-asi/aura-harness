@@ -38,7 +38,8 @@ mod tests;
 pub use factory::{ChildKernel, ChildKernelFactory, ChildKernelRequest};
 pub use hooks::AgentHooks;
 pub use host::{
-    AgentEnv, AgentHost, AgentHostConfig, AgentInfo, AgentState, LifecycleAction, RootAgent,
+    AgentEnv, AgentHost, AgentHostConfig, AgentInfo, AgentState, AnsweredChild, LifecycleAction,
+    RootAgent,
 };
 pub use inbox::{InboxMessage, MessageKind, ParentInbox};
 pub use mail::{MailMessage, MailObserver, ThreadId};

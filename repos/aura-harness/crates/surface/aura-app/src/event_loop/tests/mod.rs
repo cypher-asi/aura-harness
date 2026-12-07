@@ -51,6 +51,7 @@ mod escalation;
 mod factory_restart;
 mod factory_restart_together;
 mod finished_members;
+mod finished_subagents;
 mod fixture;
 mod flow;
 mod follow_ups;

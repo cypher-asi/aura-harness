@@ -362,6 +362,8 @@ impl HostInner {
                 turns: 0,
                 last_reply: None,
                 parent_thread: None,
+                received: 0,
+                reported_at: None,
                 body: Body::Hosted {
                     setup: Arc::new(setup),
                     history: Vec::new(),

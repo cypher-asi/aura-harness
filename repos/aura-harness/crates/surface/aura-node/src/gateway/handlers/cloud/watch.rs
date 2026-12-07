@@ -67,12 +67,24 @@ pub(super) async fn watch_heads(state: &RouterState, tx: &mpsc::UnboundedSender<
 }
 
 /// Tell the hub on `tx` what its agents have under way here whenever
-/// that changes: their turns, and the agents they spawned. The first
+/// that changes: their turns, and the agents they spawned; and which of
+/// those `task` sub-agents are done ([`node_spawns_done`]). The first
 /// look is always sent, so the hub drops what an earlier socket said.
 async fn watch_processes(state: &RouterState, tx: &mpsc::UnboundedSender<MeshFrame>) {
     let mut first_seen: HashMap<String, u64> = HashMap::new();
     let mut told: Option<Vec<MeshProcess>> = None;
+    let mut told_done: Option<Vec<MeshSpawnDone>> = None;
     loop {
+        let done = node_spawns_done(state);
+        if told_done.as_ref() != Some(&done) {
+            let frame = MeshFrame::SpawnsDone {
+                agents: done.clone(),
+            };
+            if tx.send(frame).is_err() {
+                return;
+            }
+            told_done = Some(done);
+        }
         let rows = node_processes(state, &mut first_seen);
         if told.as_ref() != Some(&rows) {
             let frame = MeshFrame::Processes {
@@ -137,6 +149,24 @@ pub(super) fn node_processes(
     first_seen.retain(|id, _| rows.iter().any(|row| row.id == *id));
     rows.sort_by(|a, b| a.id.cmp(&b.id));
     rows
+}
+
+/// The hosted agents' `task` sub-agents whose final report reached their
+/// parent and that were let go then: the only word the hub archives a
+/// spawned agent on. One that stopped, or merely isn't running, is not
+/// here.
+pub(super) fn node_spawns_done(state: &RouterState) -> Vec<MeshSpawnDone> {
+    state
+        .cloud
+        .hosted()
+        .into_iter()
+        .flat_map(|root| state.agent_host.answered(root))
+        .map(|child| MeshSpawnDone {
+            agent_id: child.agent_id.to_hex(),
+            parent: child.parent.to_hex(),
+            answered_ms: child.answered_ms,
+        })
+        .collect()
 }
 
 /// The row of `info`, an agent in `root`'s tree, unless it is `root`.

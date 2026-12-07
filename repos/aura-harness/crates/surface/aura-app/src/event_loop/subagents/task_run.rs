@@ -310,6 +310,11 @@ impl TaskReport {
         self.retry.as_ref().map_or(&self.first, |(retry, _)| retry)
     }
 
+    /// Every attempt's instance: the first, then the retry if any.
+    pub(super) fn children(&self) -> impl Iterator<Item = AgentId> + '_ {
+        std::iter::once(self.first.child).chain(self.retry.as_ref().map(|(retry, _)| retry.child))
+    }
+
     /// The compact result the caller gets.
     pub(super) fn text(&self) -> String {
         let retried = self

@@ -4,7 +4,7 @@ use super::*;
 use aura_core_protocol::cloud::{MeshProcess, MESH_PROCESS_AGENT};
 
 /// A placement whose machine spawned `children`, copied with it.
-fn placed_with(children: &[AgentId]) -> PlacedAgent {
+pub(super) fn placed_with(children: &[AgentId]) -> PlacedAgent {
     PlacedAgent {
         zns: "0://scout".into(),
         name: "scout".into(),

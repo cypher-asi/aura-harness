@@ -37,7 +37,12 @@ use super::remote::{RemoteMail, RemoteRouter};
 use super::write_claims::{Claim, WriteClaims};
 use crate::scheduler::Scheduler;
 
-pub use types::{AgentEnv, AgentHostConfig, AgentInfo, AgentState, LifecycleAction, RootAgent};
+pub use types::{
+    AgentEnv, AgentHostConfig, AgentInfo, AgentState, AnsweredChild, LifecycleAction, RootAgent,
+};
+
+/// Most answered `task` children kept ([`AgentHost::answered`]).
+const MAX_ANSWERED: usize = 256;
 
 /// Everything fixed about how a hosted agent runs its turns.
 struct RunSetup {
@@ -118,6 +123,11 @@ struct AgentEntry {
     /// Thread and subject of the last request this agent took from its
     /// parent. An answer to a child's reply goes up to the parent in it.
     parent_thread: Option<(ThreadId, String)>,
+    /// Messages queued for it so far
+    received: u64,
+    /// `received` when its last answer reached its parent: while nothing
+    /// came since, that answer is its final report
+    reported_at: Option<u64>,
     body: Body,
 }
 
@@ -190,6 +200,9 @@ pub(super) struct HostInner {
     /// Which `task` children that change files hold which paths of each
     /// shared workspace.
     write_claims: WriteClaims,
+    /// `task` children let go after their final report reached their
+    /// parent, oldest first, at most [`MAX_ANSWERED`]
+    answered: Mutex<VecDeque<AnsweredChild>>,
 }
 
 impl AgentHost {
@@ -213,6 +226,7 @@ impl AgentHost {
                 mail_observer: Mutex::new(None),
                 remote: Mutex::new(None),
                 write_claims: WriteClaims::default(),
+                answered: Mutex::new(VecDeque::new()),
             }),
         }
     }
@@ -288,6 +302,8 @@ impl AgentHost {
                 turns,
                 last_reply,
                 parent_thread: None,
+                received: 0,
+                reported_at: None,
                 body: Body::Root { inbox: root.inbox },
             },
         );
@@ -306,6 +322,22 @@ impl AgentHost {
             .lock()
             .get(&agent_id)
             .map(|entry| entry.info(agent_id))
+    }
+
+    /// The `task` children of `root`'s tree whose final report reached
+    /// their parent and that were then let go, nothing more having come
+    /// for them: they are done. One stopped, or whose last answer went
+    /// elsewhere, is not. Oldest first; the latest [`MAX_ANSWERED`] of
+    /// all trees are kept.
+    #[must_use]
+    pub fn answered(&self, root: AgentId) -> Vec<AnsweredChild> {
+        self.inner
+            .answered
+            .lock()
+            .iter()
+            .filter(|child| child.root == root)
+            .copied()
+            .collect()
     }
 
     /// Every agent in `root`'s tree, the root first.
