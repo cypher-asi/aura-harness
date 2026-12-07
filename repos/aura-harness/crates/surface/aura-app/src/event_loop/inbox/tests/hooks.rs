@@ -346,3 +346,57 @@ async fn a_message_is_from_its_true_sender_whatever_its_text_says() {
         other => panic!("from {other:?}"),
     }
 }
+
+#[tokio::test]
+async fn assignment_and_forward_only_carry_granted_files() {
+    use crate::event_loop::uploads::{authorize_delivery, deliver_local};
+    use aura_core_types::attachments::AttachmentKind;
+    use aura_exec_tools::uploads::{NewAttachment, UploadStore};
+    let mut hooked = member_hooks().await;
+    let hub = &hooked.fixture.hub;
+    let data = tempfile::tempdir().unwrap();
+    let store = UploadStore::new(data.path().join("hub-store"));
+    hub.inbox.test_uploads.set(store.clone()).unwrap();
+    let refs = store
+        .stage_all(
+            7,
+            &[NewAttachment {
+                name: "brief.txt",
+                media_type: "text/plain",
+                kind: AttachmentKind::File,
+                label: 1,
+                data: b"private brief",
+            }],
+        )
+        .await
+        .unwrap();
+    let path = refs[0].workspace_path();
+    authorize_delivery(&store, hooked.coordinator, &refs)
+        .await
+        .unwrap();
+    let send = || AgentMessage::new("coordinator", &path);
+    assert!(hooked.hooks.deliver_message(send()).await.is_err());
+    assert!(take_all(&mut hooked.notices).is_empty());
+    let args = super::support::to_member(&code_of(&hooked.fixture, hooked.member), &path);
+    assign(hub, hooked.coordinator, args).await.unwrap();
+    let [assignment] = take_all(&mut hooked.notices).try_into().unwrap();
+    let assigned = saved::delivered(hub, hooked.member, &assignment.prompt);
+    assert_eq!(assigned, refs);
+    let checkout = tempfile::tempdir().unwrap();
+    let placed = deliver_local(&store, checkout.path(), &assigned).await;
+    assert_eq!(
+        std::fs::read(checkout.path().join(&path)).unwrap(),
+        b"private brief"
+    );
+    authorize_delivery(&store, hooked.member, &placed.placed)
+        .await
+        .unwrap();
+    let mut forward = AgentMessage::new("coordinator", "Here is the brief.");
+    forward.attachments = Some(serde_json::json!([path]));
+    hooked.hooks.deliver_message(forward).await.unwrap();
+    let [mail] = take_all(&mut hooked.notices).try_into().unwrap();
+    assert_eq!(
+        saved::delivered(hub, hooked.coordinator, &mail.prompt),
+        refs
+    );
+}

@@ -4,6 +4,15 @@ use super::*;
 use crate::event_loop::delivery::deliver;
 use crate::event_loop::steering::SteerSource;
 
+// These tests exercise queueing and model delivery, not the Blob service.
+fn local_uploads(hub: &AgentHub) {
+    let root = crate::event_loop::uploads::store(hub).root().to_owned();
+    hub.inbox
+        .test_uploads
+        .set(aura_exec_tools::uploads::UploadStore::new(root))
+        .unwrap();
+}
+
 #[tokio::test]
 async fn another_agent_works_while_the_first_is_busy() {
     let (fixture, mut commands) = fixture();
@@ -150,6 +159,7 @@ async fn send_queued_now_puts_a_typed_message_into_the_running_turn() {
 #[tokio::test]
 async fn send_queued_now_stops_the_turn_for_work_it_cannot_take() {
     let (fixture, mut commands) = fixture();
+    local_uploads(&fixture.hub);
     let mut b = borrowed(&fixture);
     let links = b.links.clone();
     let first = fixture.first;
@@ -216,6 +226,7 @@ impl aura_agent_trace::TraceSink for HeldWriteUp {
 #[tokio::test]
 async fn send_queued_now_starts_the_message_before_the_run_is_written_up() {
     let (fixture, _commands) = fixture();
+    local_uploads(&fixture.hub);
     let mut b = borrowed(&fixture);
     let links = b.links.clone();
     let first = fixture.first;
@@ -351,6 +362,7 @@ async fn mentioned_files_reach_the_model_but_the_chat_keeps_the_typed_text() {
 #[tokio::test]
 async fn a_pasted_image_goes_to_the_model_as_an_image_block() {
     let (fixture, _commands) = fixture();
+    local_uploads(&fixture.hub);
     let mut b = borrowed(&fixture);
     let links = b.links.clone();
     let first = fixture.first;
@@ -384,6 +396,7 @@ async fn a_pasted_image_goes_to_the_model_as_an_image_block() {
 #[tokio::test]
 async fn an_image_for_a_busy_agent_waits_for_the_next_turn() {
     let (fixture, mut commands) = fixture();
+    local_uploads(&fixture.hub);
     let mut b = borrowed(&fixture);
     let links = b.links.clone();
     let first = fixture.first;

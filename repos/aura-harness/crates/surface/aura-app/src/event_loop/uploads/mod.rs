@@ -25,6 +25,10 @@ const UPLOADS_FOLDER: &str = "uploads";
 
 /// The app's upload store.
 pub(crate) fn store(hub: &AgentHub) -> UploadStore {
+    #[cfg(test)]
+    if let Some(store) = hub.inbox.test_uploads.get() {
+        return store.clone();
+    }
     store_in(lock(&hub.registry).data_dir())
 }
 

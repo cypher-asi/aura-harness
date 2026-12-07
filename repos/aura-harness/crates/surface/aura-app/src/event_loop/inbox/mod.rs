@@ -154,6 +154,8 @@ pub(crate) const THREAD_REQUESTS: u32 = 8;
 /// What the inboxes keep on the hub.
 #[derive(Default)]
 pub(crate) struct Inbox {
+    #[cfg(test)]
+    pub(crate) test_uploads: std::sync::OnceLock<aura_exec_tools::uploads::UploadStore>,
     state: Mutex<State>,
     /// The "not delivered" notices told lately ([`refusals`])
     refusals: refusals::Refusals,
