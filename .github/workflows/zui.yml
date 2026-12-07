@@ -1,0 +1,59 @@
+# Kept in `.github/ci-workflows/` and installed into `.github/workflows/`
+# by `scripts/install-ci-workflows.sh` (docs/monorepo.md, section 10.10):
+# edit it there and run the script again.
+name: zui
+
+# zui, the UI component framework, a Cargo workspace of its own in
+# `repos/zui` (docs/monorepo.md, section 10.7a). Runs only when it
+# changes; the harness's own CI (ci.yml) runs too, as it uses zui by path.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'repos/zui/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/zui.yml'
+      - '!repos/*/changelog.d/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'repos/zui/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/zui.yml'
+      - '!repos/*/changelog.d/**'
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: repos/zui
+
+jobs:
+  check:
+    name: fmt, clippy and test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      # The toolchain the top's rust-toolchain.toml pins, with its
+      # components: the queue lints with the same one.
+      - name: Install the pinned toolchain
+        working-directory: .
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/zui
+
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace --locked

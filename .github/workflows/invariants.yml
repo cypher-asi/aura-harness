@@ -1,13 +1,28 @@
+# Kept in `.github/ci-workflows/` and installed into `.github/workflows/`
+# by `scripts/install-ci-workflows.sh` (docs/monorepo.md, section 10.10):
+# edit it there and run the script again.
 name: Invariants
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'repos/**'
+      - '.github/workflows/invariants.yml'
+      - '!repos/*/changelog.d/**'
   pull_request:
     branches: [main]
+    paths:
+      - 'repos/**'
+      - '.github/workflows/invariants.yml'
+      - '!repos/*/changelog.d/**'
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    working-directory: repos/aura-harness
 
 jobs:
   rg-bands:
@@ -32,8 +47,12 @@ jobs:
   file-size:
     name: 500-line file limit
     runs-on: ubuntu-latest
+    # From the repo's top: the limit covers every project under `repos/`.
+    defaults:
+      run:
+        working-directory: .
     steps:
       - uses: actions/checkout@v5
 
       - name: Check Rust file sizes
-        run: bash scripts/check_file_size.sh
+        run: bash repos/aura-harness/scripts/check_file_size.sh

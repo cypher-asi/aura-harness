@@ -292,14 +292,15 @@ async fn origin_has_own_branch(top: &Path) -> bool {
 /// was what changed.
 pub(crate) async fn handle_edit(state: &LoopState<'_>, channel_id: &str, retargeted: bool) {
     let said = match edited(&state.hub, channel_id, retargeted).await {
-        Ok(Some(line)) if retargeted => Some(UiCommand::ShowSuccess(line)),
+        Ok(Some(line)) if retargeted => Some(Ok(line)),
         Ok(_) => None,
-        Err(error) => Some(UiCommand::ShowWarning(format!(
+        Err(error) => Some(Err(format!(
             "Could not apply the channel's target branch: {error:#}"
         ))),
     };
     if let Some(said) = said {
-        let _ = state.commands.send(said).await;
+        let command = UiCommand::Channel(aura_ui::events::ChannelCommand::RepoNotice(said));
+        let _ = state.commands.send(command).await;
     }
     super::local_git::refresh(state).await;
 }
