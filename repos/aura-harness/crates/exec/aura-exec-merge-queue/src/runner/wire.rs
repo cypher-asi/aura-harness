@@ -9,6 +9,9 @@ use std::path::PathBuf;
 /// What a runner runs: the hub's `POST /v1/queue/start`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunnerSpec {
+    /// Immutable GitHub repository ID supplied by the hub; absent in legacy specs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository_id: Option<u64>,
     /// The machine's clone of the repo
     pub repo: PathBuf,
     /// Where the queue's worktree, logs and cache live

@@ -16,6 +16,7 @@ use crate::report::PrRef;
 use async_trait::async_trait;
 use std::time::Duration;
 
+pub(crate) mod destination;
 mod gh;
 mod origin;
 

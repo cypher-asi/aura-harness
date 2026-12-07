@@ -15,6 +15,7 @@ type FakeMint = Result<(String, u64), GithubError>;
 #[derive(Debug)]
 pub struct FakeRepoTokens {
     identity: BotIdentity,
+    ids: Mutex<HashMap<RepoRef, u64>>,
     tokens: Mutex<HashMap<RepoRef, FakeMint>>,
     mints: Mutex<Vec<RepoRef>>,
 }
@@ -28,6 +29,7 @@ impl FakeRepoTokens {
                 slug: slug.to_string(),
                 account_id: Some(41_000_000),
             },
+            ids: Mutex::default(),
             tokens: Mutex::new(HashMap::new()),
             mints: Mutex::new(Vec::new()),
         }
@@ -36,9 +38,20 @@ impl FakeRepoTokens {
     /// From now on, minting for `repo` gives `token`, expiring at
     /// `expires_at_ms`.
     pub fn install(&self, repo: &RepoRef, token: &str, expires_at_ms: u64) {
+        {
+            let mut ids = self.ids.lock();
+            let next = ids.values().max().copied().unwrap_or_default() + 1;
+            ids.entry(repo.clone()).or_insert(next);
+        }
         self.tokens
             .lock()
             .insert(repo.clone(), Ok((token.to_string(), expires_at_ms)));
+    }
+
+    /// Serve an explicit repository ID (e.g. the same repository at a new name).
+    pub fn install_id(&self, repo: &RepoRef, id: u64, token: &str, expires_at_ms: u64) {
+        self.ids.lock().insert(repo.clone(), id);
+        self.install(repo, token, expires_at_ms);
     }
 
     /// From now on, minting for `repo` fails with `err`.
@@ -63,6 +76,8 @@ impl RepoTokens for FakeRepoTokens {
         self.mints.lock().push(repo.clone());
         match self.tokens.lock().get(repo).cloned() {
             Some(Ok((token, expires_at_ms))) => Ok(RepoToken {
+                repository_id: self.ids.lock()[repo],
+                canonical: repo.clone(),
                 token: Zeroizing::new(token),
                 expires_at_ms,
             }),
@@ -72,5 +87,16 @@ impl RepoTokens for FakeRepoTokens {
                 install_url: Some(self.identity.install_url()),
             }),
         }
+    }
+
+    async fn mint_id(&self, repo: &RepoRef, id: u64) -> Result<RepoToken, GithubError> {
+        let token = self.mint(repo).await?;
+        if token.repository_id != id {
+            return Err(GithubError::NotInstalled {
+                repo: repo.full_name(),
+                install_url: Some(self.identity.install_url()),
+            });
+        }
+        Ok(token)
     }
 }
