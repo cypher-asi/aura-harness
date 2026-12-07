@@ -111,7 +111,7 @@ async fn a_new_repo_is_started_in_the_folder_and_the_channel_made() {
     assert_eq!(git(&folder, &["rev-parse", "--abbrev-ref", "HEAD"]), "main");
     assert!(
         sent.iter()
-            .any(|(_, c)| matches!(c, UiCommand::ShowSuccess(text) if text.contains("new repo"))),
+            .any(|(_, c)| matches!(c, UiCommand::Channel(ChannelCommand::RepoNotice(Ok(text))) if text.contains("new repo"))),
         "{sent:?}"
     );
 }
