@@ -88,7 +88,8 @@ async fn resume_queues(state: &mut LoopState<'_>, mut queued: Vec<AgentId>) {
 /// the hub came up: the caller skips agents that run.
 async fn resume_turn(state: &mut LoopState<'_>, agent: AgentId) {
     // Parked, or its factory work is queued again and starts it.
-    if lock(&state.hub.inbox.state).parked.contains(&agent)
+    if state.hub.inbox.is_stopped(agent)
+        || lock(&state.hub.inbox.state).parked.contains(&agent)
         || state.hub.factory_flows.resumes_after_restart(agent)
     {
         return;

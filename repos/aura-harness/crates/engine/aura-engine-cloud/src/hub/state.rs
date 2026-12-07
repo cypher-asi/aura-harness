@@ -34,6 +34,33 @@ impl CloudHub {
         &self.fleet
     }
 
+    pub(super) fn begin_transfer(
+        &self,
+        agent: AgentId,
+    ) -> CloudResult<tokio::sync::OwnedMutexGuard<()>> {
+        let guard = self.lock_transfer(agent)?;
+        if self.turn_marked(&agent.to_hex()) {
+            return Err(CloudError::io(
+                "placement transfer",
+                std::io::Error::other("agent has an unfinished cloud turn"),
+            ));
+        }
+        Ok(guard)
+    }
+
+    pub(super) fn lock_transfer(
+        &self,
+        agent: AgentId,
+    ) -> CloudResult<tokio::sync::OwnedMutexGuard<()>> {
+        let gate = Arc::clone(self.transfers.lock().entry(agent).or_default());
+        gate.try_lock_owned().map_err(|_| {
+            CloudError::io(
+                "placement transfer",
+                std::io::Error::other("agent is already moving"),
+            )
+        })
+    }
+
     pub(super) fn save_placements(&self) {
         let placements = self.placements.lock();
         if let Err(error) = self.write_placements(&placements) {
