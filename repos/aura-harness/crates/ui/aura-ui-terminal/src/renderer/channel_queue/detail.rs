@@ -21,7 +21,7 @@
 //! ```
 //!
 //! A broken target's `BROKEN` comes first, then the entry: its state and
-//! sha, its branch (a link to it on GitHub when the repo is there), the
+//! sha, its branch (as pushed, never linked: a name can be reused), the
 //! tests that failed it and their output right under its branch, its run
 //! as it happens, then its facts and what can be done to it, each action
 //! a small button (see `buttons`), and last its run's output when the
@@ -92,17 +92,15 @@ fn entry_lines(
     let note = (!head.is_empty()).then_some(head);
     info.marked_section(state_dot(entry.state), entry.state.label(), note);
     let branch = entry.branch.trim();
-    match queue.and_then(|queue| queue.branch_url(branch)) {
-        Some(url) => {
-            let hovered = marks.next_hovered();
-            marks.links.push((info.link(branch, hovered), url));
-        }
-        None if !branch.is_empty() => info.item(branch, None),
-        None => {}
+    // The branch is the name it was pushed under: history, shown as is
+    // and never linked, since a branch name can be renamed or reused.
+    if !branch.is_empty() {
+        info.item(branch, None);
     }
+    let page = queue.and_then(|queue| queue.entry_page(entry));
     failure_first(info, entry, theme);
     live_first(info, queue, entry, theme, marks);
-    entry_facts(info, entry, marks);
+    entry_facts(info, entry, page, marks);
     where_facts(info, queue, entry, marks);
     action_lines(info, entry, marks);
 }
@@ -226,7 +224,12 @@ pub(super) fn agent_fact(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mu
 /// started and finished, its attempts when it ran more than once, what
 /// the target moved to, the other work that changes the same files, and
 /// what happened. None of it is colored.
-fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_>) {
+fn entry_facts(
+    info: &mut Info<'_>,
+    entry: &MergeEntryView,
+    page: Option<String>,
+    marks: &mut Marks<'_>,
+) {
     agent_fact(info, entry, marks);
     if entry.found_on_github {
         info.fact("Found", "on GitHub", Value::Quiet);
@@ -247,10 +250,13 @@ fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_
     if let Some(merged) = entry.merged.as_deref().filter(|sha| !sha.is_empty()) {
         info.fact("Landed", merged, Value::Quiet);
     }
-    if let Some(pr) = entry.pr.as_deref().filter(|pr| !pr.trim().is_empty()) {
-        let hovered = marks.next_hovered();
-        let line = info.link_fact("PR", &pr_label(pr), hovered);
-        marks.links.push((line, pr.trim().to_string()));
+    match github_fact(entry, page.as_deref()) {
+        Some((label, text, true)) => {
+            let line = info.link_fact(label, &text, marks.next_hovered());
+            marks.links.extend(page.map(|page| (line, page)));
+        }
+        Some((label, text, false)) => info.fact(label, &text, Value::Quiet),
+        None => {}
     }
     for (at, overlap) in entry.overlaps.iter().enumerate() {
         let label = if at == 0 { "Overlaps" } else { "" };
@@ -261,15 +267,45 @@ fn entry_facts(info: &mut Info<'_>, entry: &MergeEntryView, marks: &mut Marks<'_
     }
 }
 
-/// How a PR's address reads: `#12` for `.../pull/12`, else the address
-/// itself.
-pub(super) fn pr_label(url: &str) -> String {
-    let url = url.trim().trim_end_matches('/');
-    let number = url
-        .rsplit_once("/pull/")
-        .map(|(_, number)| number)
-        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()));
-    number.map_or_else(|| url.to_string(), |number| format!("#{number}"))
+/// The start of [`MergeQueueView::entry_page`]'s request for a PR.
+pub(super) const PR_PAGE: &str = "aura-github:pr:";
+
+/// What a finished entry with no verified GitHub object says.
+pub(super) const NO_LINK: &str =
+    "no verified link (renamed, moved or recorded before links were tied to it)";
+
+/// The number of the PR `entry` recorded, as `#12`, read from its
+/// recorded page for display only: it is never opened.
+pub(super) fn recorded_pr(entry: &MergeEntryView) -> Option<String> {
+    let url = entry.pr.as_deref()?.trim().trim_end_matches('/');
+    let (_, number) = url.rsplit_once("/pull/")?;
+    (!number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())).then(|| format!("#{number}"))
+}
+
+/// The GitHub fact of `entry` given `page`, its verified request: its
+/// label, its text and whether it links. A recorded PR keeps its number
+/// either way; one that can't be verified says so, as does a finished
+/// entry with nothing to open.
+pub(super) fn github_fact(
+    entry: &MergeEntryView,
+    page: Option<&str>,
+) -> Option<(&'static str, String, bool)> {
+    let pr_page = page.is_some_and(|page| page.starts_with(PR_PAGE));
+    match (recorded_pr(entry), page) {
+        (Some(number), _) if pr_page => Some(("PR", number, true)),
+        (Some(number), _) => Some(("PR", format!("{number}, {NO_LINK}"), false)),
+        (None, Some(_)) if pr_page => Some(("PR", "on GitHub".to_string(), true)),
+        (None, Some(_)) => Some(("Commit", "on GitHub".to_string(), true)),
+        (None, None) if is_finished(entry) => Some(("GitHub", NO_LINK.to_string(), false)),
+        (None, None) => None,
+    }
+}
+
+fn is_finished(entry: &MergeEntryView) -> bool {
+    matches!(
+        entry.state,
+        MergeStateView::Merged | MergeStateView::Failed | MergeStateView::Superseded
+    )
 }
 
 /// The dot of a merge's state: landed `Ok`, failed `Failed`, running

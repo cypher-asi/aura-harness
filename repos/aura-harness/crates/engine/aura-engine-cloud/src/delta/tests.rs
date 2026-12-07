@@ -141,3 +141,37 @@ fn a_shallow_clone_is_refused_with_what_to_do() {
 }
 
 mod start;
+
+#[test]
+fn clean_tree_reads_head_and_folder_and_refuses_changes_under_it() {
+    let dir = repo();
+    let sub = dir.path().join("sub");
+    std::fs::create_dir(&sub).expect("mkdir");
+    std::fs::write(sub.join("b.rs"), "fn b() {}").expect("write");
+    sh(dir.path(), &["add", "-A"]);
+    sh(dir.path(), &["commit", "-q", "-m", "sub"]);
+    let head = head_commit(dir.path()).expect("head");
+
+    let at_top = clean_tree(dir.path()).expect("read").expect("clean");
+    assert_eq!(
+        at_top,
+        CleanTree {
+            head: head.clone(),
+            dir: String::new()
+        }
+    );
+    let in_sub = clean_tree(&sub).expect("read").expect("clean");
+    assert_eq!(
+        in_sub,
+        CleanTree {
+            head,
+            dir: "sub".into()
+        }
+    );
+
+    // A change outside the folder leaves it clean; one inside doesn't.
+    std::fs::write(dir.path().join("a.rs"), "fn a() { 1; }").expect("write");
+    assert!(clean_tree(&sub).expect("read").is_some());
+    std::fs::write(sub.join("new.rs"), "").expect("write");
+    assert_eq!(clean_tree(&sub).expect("read"), None);
+}

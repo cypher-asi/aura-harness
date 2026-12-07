@@ -241,6 +241,9 @@ pub struct MergeEntry {
     /// queued ([`crate::overlap`]); empty until then
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<String>,
+    /// GitHub's immutable node ID for `head`, when verified at intake.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_node: Option<String>,
     /// The PR it lands through, once the queue found or opened it
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pr: Option<crate::report::PrRef>,
@@ -418,7 +421,9 @@ mod tests {
             detail: Some("tests failed".to_string()),
             merged: None,
             files: vec!["src/a.rs".to_string()],
+            commit_node: Some("C_head".into()),
             pr: Some(crate::report::PrRef {
+                node_id: Some("PR_recorded".into()),
                 number: 12,
                 url: "https://github.com/o/r/pull/12".to_string(),
             }),
@@ -437,6 +442,12 @@ mod tests {
         };
         let json = serde_json::to_string(&entry).unwrap();
         assert_eq!(serde_json::from_str::<MergeEntry>(&json).unwrap(), entry);
+        let mut old = serde_json::to_value(&entry).unwrap();
+        old.as_object_mut().unwrap().remove("commit_node");
+        old["pr"].as_object_mut().unwrap().remove("node_id");
+        let old: MergeEntry = serde_json::from_value(old).unwrap();
+        assert_eq!(old.commit_node, None);
+        assert_eq!(old.pr.unwrap().node_id, None);
         assert_eq!(entry.short_head(), "01234567");
     }
 }
