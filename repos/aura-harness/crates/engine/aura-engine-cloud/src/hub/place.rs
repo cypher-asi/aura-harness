@@ -34,15 +34,7 @@ impl CloudHub {
         if self.is_placed(request.agent) {
             return self.ensure_adopted(&hex, boot).await;
         }
-        // An agent that runs on a machine this hub lost track of must not
-        // get a second one: two copies would work on the same task.
-        if let Some(machine) = self.fleet.machine_listed_for(&hex).await? {
-            tracing::warn!(agent = %hex, %machine, "the agent already has a machine this hub has no placement for");
-            return Err(CloudError::AlreadyHasMachine {
-                agent: request.name.clone(),
-                machine,
-            });
-        }
+        self.check_new_placement(&request, &hex).await?;
         let owner_tag = names::owner_tag(&request.owner);
         boot.fact("agent", request.name.clone());
         boot.plan(&PLACE_STAGES);
@@ -80,6 +72,19 @@ impl CloudHub {
         let placed = placed_agent(&request, &view, branch, github.repo);
         self.commit_placement(&hex, &placed, &view, owner_tag)?;
         Ok(self.fleet.view(&hex).unwrap_or(view))
+    }
+
+    /// An offline or untracked machine must not get a second writer.
+    async fn check_new_placement(&self, request: &PlaceRequest, hex: &str) -> CloudResult<()> {
+        self.check_offline(request)?;
+        if let Some(machine) = self.fleet.machine_listed_for(hex).await? {
+            tracing::warn!(agent = %hex, %machine, "the agent already has a machine this hub has no placement for");
+            return Err(CloudError::AlreadyHasMachine {
+                agent: request.name.clone(),
+                machine,
+            });
+        }
+        Ok(())
     }
 
     /// Give the new machine the repository's name as verified now, when a

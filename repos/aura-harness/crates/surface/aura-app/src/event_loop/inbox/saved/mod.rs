@@ -62,6 +62,9 @@ pub(crate) struct Keeper {
     outbox: Mutex<Vec<SavedNotice>>,
     /// The loop's part as of its last save
     loop_part: Mutex<LoopPart>,
+    /// Interrupted turns still waiting for startup's resume step. UI
+    /// events and a second quit must not erase them while cloud connects.
+    pending_resume: Mutex<Vec<SavedRunning>>,
     /// Inbox mail sent into a running turn, by agent: it stays in the
     /// outbox until that turn ends ([`turn_ended`])
     in_turn: Mutex<Vec<(AgentId, String)>>,
@@ -157,6 +160,11 @@ pub(in crate::event_loop) async fn restore_saved(state: &mut LoopState<'_>) -> R
         flows: snapshot.flows.clone(),
     };
     let restored = snapshot::live_entries(&state.hub, snapshot);
+    *lock(&keeper.pending_resume) = restored
+        .running
+        .iter()
+        .map(|(_, run)| run.clone())
+        .collect();
     snapshot::put_back(state, restored)
 }
 
@@ -283,6 +291,14 @@ fn loop_part(state: &LoopState<'_>) -> LoopPart {
                 cloud: true,
             }),
     );
+    let active: std::collections::HashSet<String> =
+        running.iter().map(|run| run.agent.clone()).collect();
+    running.extend(
+        lock(&state.hub.inbox.saved.pending_resume)
+            .iter()
+            .filter(|run| !active.contains(&run.agent))
+            .cloned(),
+    );
     running.sort_by(|a, b| a.agent.cmp(&b.agent));
     LoopPart {
         queued: queue_items::saved_items(&items),
@@ -317,5 +333,6 @@ impl Inbox {
         *lock(&self.saved.last) = None;
         lock(&self.saved.outbox).clear();
         *lock(&self.saved.loop_part) = LoopPart::default();
+        lock(&self.saved.pending_resume).clear();
     }
 }

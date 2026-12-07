@@ -145,6 +145,9 @@ impl RunnerHook {
         let build = build_of(&started).await;
         let agents = Arc::clone(&job.agents);
         let fill = Arc::new(move |origin: &Origin| fill_origin(&agents, origin));
+        // Checked and linked under the link's lock, which a stop takes
+        // too: a stop either finds this link or is seen here.
+        let mut slot = self.link.write().await;
         let link = RunnerLink::new(
             Arc::new(started.client),
             job.queue.clone(),
@@ -155,10 +158,8 @@ impl RunnerHook {
         .with_origins(fill);
         let link = Arc::new(link);
         let machine = started.machine.name;
-        // Checked and linked under the link's lock, which a stop takes
-        // too: a stop either finds this link or is seen here.
-        let mut slot = self.link.write().await;
         if lock(&self.status).is_stopped() {
+            link.take_local();
             drop(slot);
             let said = host::stop_runner(cloud, &link, &machine).await;
             info!(%said, "The merge queue runner was stopped while it started");

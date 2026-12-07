@@ -7,6 +7,10 @@ pub(in crate::event_loop) async fn handle_set_placement(
     placement: PlacementView,
 ) {
     let agent = state.agent_or_active(agent_hex);
+    if placement == PlacementView::Local && state.cloud.connecting() {
+        super::local_fallback::handle(state, agent, false).await;
+        return;
+    }
     if let Some(root) = state.cloud.machine_root(agent) {
         // The switch showed a move when it was clicked; put it right.
         state.cloud.shared.publish_now();
@@ -295,6 +299,10 @@ pub(in crate::event_loop) async fn handle_host_action(
     action: HostAction,
 ) {
     let agent = state.agent_or_active(agent_hex);
+    if matches!(action, HostAction::MoveAnyway | HostAction::LocalAll) {
+        super::local_fallback::handle(state, agent, action == HostAction::LocalAll).await;
+        return;
+    }
     if action == HostAction::StopRunner {
         stop_runner(state, agent);
         return;
@@ -392,6 +400,7 @@ async fn host_action_note(
             note
         }
         HostAction::Flip
+        | HostAction::LocalAll
         | HostAction::StopRunner
         | HostAction::MoveAnyway
         | HostAction::Destroy

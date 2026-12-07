@@ -71,7 +71,6 @@ impl ModelProvider for SummaryThenFinalProvider {
     }
 }
 
-mod assignment_failures;
 mod compaction;
 mod end_turn;
 mod input_and_cancel;

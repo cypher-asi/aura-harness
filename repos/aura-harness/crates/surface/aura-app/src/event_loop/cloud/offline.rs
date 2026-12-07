@@ -59,7 +59,7 @@ pub(super) async fn connect_for(state: &mut LoopState<'_>, agent: AgentId) -> bo
         return true;
     }
     info!(%agent, "A cloud agent's work came while the cloud is down; connecting first");
-    let Err(why) = connect(state, None).await else {
+    let Err(why) = super::connection::begin_connection(state).await else {
         return true;
     };
     let note = offline_note(&why);

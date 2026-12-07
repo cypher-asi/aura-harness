@@ -54,6 +54,18 @@ Cargo keeps one build of a crate per set of features, flags and dependencies, an
 - Each checkout builds into its own `target/`, so worktrees building at the same time don't wait on one lock or overwrite each other's builds, and a new checkout compiles every dependency once. To share compiled dependencies between checkouts, run `scripts/setup-sccache.sh` once per machine: it installs [sccache](https://github.com/mozilla/sccache), runs it as a user service and makes it cargo's compiler wrapper in `~/.cargo/config.toml`. Cursor's sandboxed terminal builds into a folder of its own under `/tmp` instead; allowlisting `cargo` in Cursor makes agent builds use the checkout's `target/`.
 - `cargo build` and `cargo run` also build the desktop app, which the root package's default `desktop` feature brings in. When you don't need the window, `cargo run --no-default-features` leaves it out and `aura` runs the terminal UI: an edit to `aura-app` then rebuilds one crate fewer and links a smaller binary. Going back and forth between the two doesn't rebuild the crates they share.
 
+`aura-store-db` keeps its runtime optimization but disables incremental
+compilation in the dev profile (inherited by tests). Rust 1.90 produced
+inconsistent cached object files for this crate: references to hidden LLVM
+symbols no longer matched their definitions, and `cargo run` failed with
+`rust-lld: error: undefined hidden symbol`. This is a compiler artifact
+failure, consistent with [Rust's incremental linking issue](https://github.com/rust-lang/rust/issues/81280).
+The profile change makes Cargo rebuild the affected crate automatically;
+no full `cargo clean` is needed. Edits to the store rebuild that whole crate,
+while other crates still compile incrementally. Avoid setting
+`CARGO_INCREMENTAL=1` or `build.incremental = true` globally, since those
+[override the per-crate setting](https://doc.rust-lang.org/cargo/reference/profiles.html#incremental).
+
 ### Profiling under load
 
 The two load tests take their sizes from the environment:

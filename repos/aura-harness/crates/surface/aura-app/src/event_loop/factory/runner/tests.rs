@@ -40,9 +40,10 @@ fn merges_wait_for_the_runner_from_the_start() {
 
 #[tokio::test]
 async fn a_stop_before_the_runner_started_lets_the_hub_land() {
-    let (hook, _) = hook();
+    let dir = tempfile::tempdir().unwrap();
+    let (hook, _) = hook_in(dir.path());
     let said = hook.stop().await;
-    assert!(said.contains("merges land on this computer"), "{said}");
+    assert!(said.contains("run on this computer"), "{said}");
     assert!(hook.gate.load(Ordering::SeqCst));
     assert!(hook.line().contains("stopped"));
 }
@@ -121,6 +122,22 @@ fn a_runner_the_hub_rebuilt_past_after_its_link_is_upgraded_between_entries() {
     assert_eq!(idle, Action::Upgrade);
     let busy = supervisor::decide(&facts(true, true), &mut Ladder::default());
     assert_eq!(busy, Action::Drain);
+}
+
+#[tokio::test]
+async fn user_local_handback_survives_restart_without_opening_a_cloud_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hook, _) = hook_in(dir.path());
+    hook.stop().await;
+    assert!(hook.local.is_cancelled());
+    let (reopened, _) = hook_in(dir.path());
+    assert!(reopened.gate.load(Ordering::SeqCst));
+    assert!(reopened.local.is_cancelled());
+    assert!(lock(&reopened.status).is_stopped());
+    assert!(
+        !lock(&reopened.status).stopped_by_app(),
+        "no automatic cloud retry"
+    );
 }
 
 /// Never asked to land anything.

@@ -154,19 +154,16 @@ fn other_tools_are_unchanged() {
 }
 
 #[test]
-fn estimates_count_calls_missing_rate_or_usage() {
+fn a_partly_priced_total_is_marked_and_an_unpriced_one_is_left_out() {
     assert_eq!(
         format_partial_cost(Some(0.042), 0).as_deref(),
-        Some("est. $0.042")
+        Some("$0.042")
     );
     assert_eq!(
         format_partial_cost(Some(0.042), 2).as_deref(),
-        Some("est. $0.042 (2 calls missing rate or usage)")
+        Some("$0.042+?")
     );
-    assert_eq!(
-        format_partial_cost(None, 1).as_deref(),
-        Some("1 call missing rate or usage")
-    );
+    assert_eq!(format_partial_cost(None, 3), None);
     assert_eq!(format_partial_cost(None, 0), None);
 }
 

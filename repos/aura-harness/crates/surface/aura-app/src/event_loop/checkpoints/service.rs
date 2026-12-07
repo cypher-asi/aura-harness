@@ -13,6 +13,9 @@ use std::time::Duration;
 use tokio::sync::{mpsc, Semaphore};
 use tokio_util::sync::CancellationToken;
 
+#[cfg(test)]
+mod tests;
+
 /// Most checkpoints taken at once.
 const AT_ONCE: usize = 4;
 /// How often the timer looks for members due a checkpoint.
@@ -212,9 +215,11 @@ impl Service {
         let Some(cloud) = cloud_of(&self.hub) else {
             return;
         };
-        let members: HashSet<AgentId> = lock(&self.hub.channel_members)
-            .iter()
-            .copied()
+        // `place_of` takes the members lock too. Drop the guard before
+        // inspecting placement, so a tick cannot lock out channel traffic.
+        let members: Vec<AgentId> = lock(&self.hub.channel_members).iter().copied().collect();
+        let members = members
+            .into_iter()
             .filter(|&member| matches!(place_of(&self.hub, member), Some(Place::Cloud(_))))
             .collect();
         cloud.set_checkpoint_members(members);

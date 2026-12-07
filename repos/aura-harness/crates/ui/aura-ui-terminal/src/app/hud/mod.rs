@@ -88,7 +88,8 @@ impl SessionStats {
         };
     }
 
-    /// Session estimate and the number of calls it leaves out for lack of a price.
+    /// What the session cost so far: `$0.042`, `$0.042+?` when some calls
+    /// had no known price, `None` when none had one.
     #[must_use]
     pub fn cost_label(&self) -> Option<String> {
         format_partial_cost(self.priced.then_some(self.cost_usd), self.unpriced_calls)
@@ -243,11 +244,17 @@ impl Hud {
         if stats.calls == 0 {
             return "Cost: no model call yet".to_string();
         }
-        let cost = stats
-            .cost_label()
-            .unwrap_or_else(|| "no priced calls".to_string());
+        let cost = match stats.cost_label() {
+            Some(cost) if stats.unpriced_calls > 0 => format!(
+                "about {cost} at API list prices, leaving out {} call{} with no known price",
+                format_count(u64::from(stats.unpriced_calls)),
+                plural(stats.unpriced_calls)
+            ),
+            Some(cost) => format!("about {cost} at API list prices"),
+            None => "no priced calls (local or unpriced models)".to_string(),
+        };
         format!(
-            "Cost: {cost}\nAPI list prices; charged amount not reported.\n{} model call{}\n  new input   {:>8}\n  cache read  {:>8}\n  cache write {:>8}\n  output      {:>8}",
+            "Cost: {cost}\n{} model call{}\n  new input   {:>8}\n  cache read  {:>8}\n  cache write {:>8}\n  output      {:>8}",
             format_count(u64::from(stats.calls)),
             plural(stats.calls),
             format_tokens(stats.input_tokens),

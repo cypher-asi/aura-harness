@@ -58,7 +58,7 @@ pub fn copy_soon(hub: &Arc<CloudHub>, agent: AgentId) {
 
 /// The lock a copy of `agent`'s record holds while it runs.
 pub fn copy_gate(hub: &CloudHub, agent: AgentId) -> Arc<tokio::sync::Mutex<()>> {
-    Arc::clone(hub.mirrors.lock().entry(agent).or_default())
+    Arc::clone(hub.replicas.gates.lock().entry(agent).or_default())
 }
 
 /// The copies running, by agent: `true` when one more is owed.

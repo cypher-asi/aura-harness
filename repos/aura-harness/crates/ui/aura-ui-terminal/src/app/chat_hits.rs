@@ -126,7 +126,7 @@ impl App {
             ToggleTarget::Group(id) => {
                 self.chat.group_open.insert(id, !toggle.open);
             }
-            ToggleTarget::Step(id) | ToggleTarget::GroupStep { step: id, .. } => {
+            ToggleTarget::Step(id) => {
                 if self.open_tool_step(id) {
                     return true;
                 }

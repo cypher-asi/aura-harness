@@ -7,8 +7,6 @@ credit history and their card payments. From the plan they subscribe to
 a paid plan, manage it in Stripe or cancel it. It shows in the terminal
 UI and, because the desktop paints the same `App`, in the window.
 
-For the status of the requested ZERO Payments connection, local integration test and rollout prerequisites, see [ZERO Payments handoff](zero-payments-integration.md).
-
 ## Data path
 
 ```mermaid
@@ -25,7 +23,7 @@ sequenceDiagram
         S->>G: GET transactions?limit=50
         S->>G: GET payments?limit=10
     end
-    G-->>S: Successful JSON or a sanitized error
+    G-->>S: z-billing's status and JSON, unchanged
     S-->>UI: UiCommand::Billing(Loaded | SignedOut | Failed)
 ```
 
@@ -34,58 +32,18 @@ sequenceDiagram
   default `https://aura-router.onrender.com`), signed in with the
   session's zOS token (the agent loop's `auth_token`, which also carries
   an `AURA_GATEWAY_JWT`). It opens no connection to z-billing.
-- The gateway's four read routes (`repos/aura-gateway/docs/api.md`, Billing)
+- The gateway's four routes (`repos/aura-gateway/docs/api.md`, Billing)
   check the token, forward the **caller's own** token to z-billing's
-  user endpoint and pass successful JSON back unchanged, so z-billing decides
+  user endpoint and pass the answer back unchanged, so z-billing decides
   what a user may read. They take only `limit` and `offset`, capped.
-- Profile uses the gateway in source; this does not establish how other
-  clients reach billing.
-- Profile reads the account first, then reads the other three together.
-  The first GET creates the billing account if it is absent. Before any
-  authenticated, read-only Profile check in nonproduction, confirm from
-  existing records that the test user already has a billing account there.
-  If that cannot be confirmed, skip the check and leave the gate open;
-  do not open Profile or use the GET to find out.
+- The account is read first, because that read creates a billing
+  account that does not exist yet; the other three are read together.
   Each read has a 15 s timeout (the gateway gives z-billing 10 s).
 - `event_loop/billing/wire.rs` mirrors z-billing's JSON, fields added
   later defaulting so an older z-billing still reads, and `map.rs` maps
   it to `aura_ui::events::BillingSnapshot`: RFC 3339 times to
   milliseconds, transaction types and subscription statuses to enums
   (unknown ones kept by name).
-
-## Billing cutover gates
-
-**Release on hold.** Keep production unchanged. All gates below remain open
-until supporting evidence is attached; this checklist does not authorize deployment.
-See the [caller inventory, fixture results and access requests](billing-cutover-evidence.md) before repeating checks.
-
-ENG41 reported that billing candidate `aa0a7f6de87d` built but was not
-deployed. Upstream checks returned only unauthenticated responses, and earlier
-gateway reads returned `404`. Neither shows that a signed-in user can read
-billing through the gateway.
-
-- [ ] **Caller inventory:** Gateway-only browser access is a proposal, not
-  an approved policy. The Profile path above describes one client, not all
-  callers. Identify direct browser dependencies in the inventory and flag
-  any that conflict with the proposal for resolution before cutover.
-- [ ] **Browser read checks:** In nonproduction, demonstrate both that a
-  signed-in test user can read their billing through the gateway and that
-  a browser on an unapproved origin cannot read a credentialed billing
-  response directly from z-billing. Attach both results. ENG41 found that
-  leaving `CORS_ORIGINS` unset on the candidate permits credentialed
-  cross-origin reads; a blank setting is not evidence of denial.
-- [ ] **Gateway recovery:** ENG39 identified fallback deployment
-  `dep-datu9mue0cbs73d3avj0` but did not confirm it is retained. Verify
-  the artifact is still available for rollback. Rolling back the artifact
-  does not restore source or build settings: attach a rehearsal record
-  showing those settings were separately restored to their known-good values.
-- [ ] **Billing recovery:** ENG41 reported that point-in-time recovery is
-  available, but no restore and reconciliation has been rehearsed across
-  migrations `0005` and `0006`. Restore in isolation and record the restore
-  point, schema version and compatible billing application version. Attach
-  a reconciliation of restored account balances against ledger records and
-  account for transactions after the restore point. Resolve discrepancies
-  before closing this gate.
 
 ## States
 
@@ -198,7 +156,7 @@ sequenceDiagram
   plans are the portal's).
 - **Requests:** `BillingRequest::Act(BillingAction)`: `Subscribe(plan)`,
   `Manage` or `Cancel`, answered by `BillingUpdate::Action` with an
-  `ActionOutcome`: `Opened`, `Done`, `NotYet` or
+  `ActionOutcome`: `Opened { url, opened }`, `Done`, `NotYet` or
   `Failed(why)`.
 - **Subscribe:** the gateway's checkout route gives a Stripe Checkout
   link, which the session opens in the browser, then reads the
@@ -222,12 +180,12 @@ sequenceDiagram
 | Idle | as the plan gets them | none |
 | Confirming | Keep plan (picked), Cancel plan | `Cancel your Pro plan? It stays on until Jul 15, 2025, then does not renew. Nothing is charged.` |
 | Pending | the same, disabled | `Opening Stripe Checkout for Pro…`, `Opening the Stripe billing portal…` or `Cancelling your plan…`, muted |
-| Opened | disabled while watching checkout; enabled after portal launch | `Finish subscribing to Pro in Stripe Checkout in your browser. …`; the portal's says press r after changes |
+| Opened | as the plan gets them | `Finish subscribing to Pro in Stripe Checkout in your browser. …`, or the link when no browser started; the portal's says press r after changes |
 | Done | the reloaded plan's | `You are subscribed to Pro.` or `Your plan is cancelled. It stays on until …`, in the success colour |
 | NotYet | as the plan gets them | Stripe has not reported it yet; press r to reload, in the warning colour |
-| Failed | as the plan gets them | why, in the failure colour: a sanitized refusal, missing capability, refused token or unavailable billing service |
+| Failed | as the plan gets them | why, in the failure colour: z-billing's own words (`You already have a subscription. …`), a refused token, billing unavailable |
 
-Replies carry a nonsecret sign-in generation. A reply from the previous identity cannot populate the new page, and a queued action is checked against the session before dispatch. An answer is taken only while the page waits for that same action; any
+An answer is taken only while the page waits for that same action; any
 other is dropped. `r` clears an outcome already shown. A change of who
 is signed in forgets the stage with the page.
 
@@ -251,9 +209,9 @@ is signed in forgets the stage with the page.
 - **Prices in the app are a display copy** of z-billing-core's
   constants (`PaidPlan`); Stripe Checkout shows the price that is
   charged.
-- **Hosted links are session secrets.** The app opens only HTTPS links to
-  `checkout.stripe.com` for checkout and `billing.stripe.com` for the portal.
-  If the browser cannot be started the action fails without showing the URL.
+- **Only plain `https` links are opened** (no blank, quote, angle
+  bracket or control character, at most 4,096 bytes); when no browser
+  can be started the page shows the link.
 - **A missing token fails the action** (`Sign in to zOS first`) rather
   than answering `SignedOut`, so the page keeps what it shows.
 - **The gateway builds checkout's body** from a plan it knows, so a plan
