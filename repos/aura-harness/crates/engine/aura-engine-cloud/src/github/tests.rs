@@ -76,6 +76,8 @@ fn the_bot_identity_is_the_apps_noreply_account() {
 #[test]
 fn tokens_never_print() {
     let token = RepoToken {
+        repository_id: 17,
+        canonical: RepoRef::from_full_name("acme/app").expect("repo"),
         token: Zeroizing::new("ghs_supersecret".into()),
         expires_at_ms: 1,
     };
@@ -88,6 +90,7 @@ struct Mock {
     installed: HashMap<String, u64>,
     jwts: Vec<String>,
     token_requests: Vec<Value>,
+    token_response: Option<Value>,
 }
 
 type Shared = Arc<parking_lot::Mutex<Mock>>;
@@ -132,10 +135,14 @@ async fn access_token(
             Json(json!({ "message": "Not Found" })),
         );
     }
+    if let Some(response) = &mock.token_response {
+        return (StatusCode::CREATED, Json(response.clone()));
+    }
     (
         StatusCode::CREATED,
         Json(json!({
             "token": format!("ghs_minted_{id}"),
+            "repositories": [{"id": 17, "full_name": "Acme/App"}],
             "expires_at": "2030-01-01T00:00:00Z",
         })),
     )
@@ -214,9 +221,18 @@ async fn a_token_is_minted_for_one_repo_with_narrowed_permissions() {
     let token = github.mint(&repo).await.expect("mint");
     assert_eq!(token.token.as_str(), "ghs_minted_99");
     assert_eq!(token.expires_at_ms, 1_893_456_000_000);
-    github.mint(&repo).await.expect("mint again");
+    assert_eq!(token.repository_id, 17);
+    assert_eq!(token.canonical.full_name(), "Acme/App");
+    github
+        .mint_id(&repo, token.repository_id)
+        .await
+        .expect("rotate");
 
     let mock = mock.lock();
+    assert_eq!(
+        mock.token_requests[1],
+        json!({"repository_ids": [17], "permissions": {"contents":"write", "pull_requests":"write"}})
+    );
     assert_eq!(
         mock.token_requests[0],
         json!({
@@ -235,6 +251,45 @@ async fn a_token_is_minted_for_one_repo_with_narrowed_permissions() {
     assert!((now - 70..=now - 50).contains(&iat), "iat {iat} now {now}");
     assert_eq!(exp - iat, JWT_BACKDATE_SECS + JWT_LIFETIME_SECS);
     assert!(exp - now <= 600, "GitHub refuses JWTs over ten minutes");
+}
+
+#[tokio::test]
+async fn unverified_token_grants_are_rejected() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mock: Shared = Arc::default();
+    mock.lock().installed.insert("acme/app".into(), 99);
+    let base = serve(Arc::clone(&mock)).await;
+    let github = GithubApp::with_api(app_config(dir.path(), false), base).expect("app");
+    let repo = RepoRef::from_full_name("acme/app").expect("repo");
+    let grant = json!({"id": 17, "full_name": "acme/app"});
+    for repositories in [
+        None,
+        Some(json!([])),
+        Some(json!([grant, grant])),
+        Some(json!([{"id": 17}])),
+        Some(json!([{"full_name": "acme/app"}])),
+        Some(json!([{"id": 0, "full_name": "acme/app"}])),
+        Some(json!([{"id": 17, "full_name": "other/app"}])),
+    ] {
+        let mut response = json!({"token": "ghs_test"});
+        if let Some(repositories) = repositories {
+            response["repositories"] = repositories;
+        }
+        mock.lock().token_response = Some(response);
+        assert!(matches!(
+            github.mint(&repo).await,
+            Err(GithubError::InvalidResponse { .. })
+        ));
+        assert!(matches!(
+            github.mint_id(&repo, 17).await,
+            Err(GithubError::InvalidResponse { .. })
+        ));
+    }
+    mock.lock().token_response = None;
+    assert!(matches!(
+        github.mint_id(&repo, 18).await,
+        Err(GithubError::InvalidResponse { .. })
+    ));
 }
 
 #[tokio::test]

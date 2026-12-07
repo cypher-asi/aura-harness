@@ -138,7 +138,7 @@ impl CloudHub {
     /// Whether `hex` was placed by the user signed in here (or this
     /// computer's local profile, after a sign-in), whose credentials the
     /// integrations hold.
-    fn placed_by_current_user(&self, hex: &str) -> bool {
+    pub(super) fn placed_by_current_user(&self, hex: &str) -> bool {
         let Some(owner) = AgentId::from_hex(hex).ok().and_then(|a| self.owner_of(a)) else {
             return false;
         };

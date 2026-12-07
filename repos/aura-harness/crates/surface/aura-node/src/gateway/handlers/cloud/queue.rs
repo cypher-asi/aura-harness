@@ -59,6 +59,17 @@ pub(in crate::gateway) async fn queue_start_handler(
             format!("a runner for {} runs here", running.spec().repo.display()),
         ));
     }
+    if let Some(saved) = RunnerSpec::load(&saved_spec_path(&state))
+        .await
+        .map_err(|e| (StatusCode::CONFLICT, e.to_string()))?
+    {
+        if saved.repository_id.is_some() && saved.repository_id != spec.repository_id {
+            return Err((
+                StatusCode::CONFLICT,
+                "saved runner belongs to another repository ID".into(),
+            ));
+        }
+    }
     let started = start_runner(spec.clone())
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -85,11 +96,28 @@ async fn keep_spec(state: &RouterState, spec: &RunnerSpec) {
 }
 
 /// Start the runner `spec` says, landing through PRs on GitHub when its
-/// clone's `origin` is there.
+/// clone's `origin` is there. A GitHub origin needs the repository ID its
+/// hub verified: every write is checked against it, so a renamed or
+/// repointed origin is refused rather than written to. Without GitHub there
+/// is no forge to write through and no ID to check.
 pub(super) async fn start_runner(spec: RunnerSpec) -> Result<QueueRunner, QueueError> {
-    let forge: Option<Arc<dyn Forge>> = match origin_slug(&spec.repo).await {
-        Some(slug) => Some(Arc::new(GhForge::new(slug))),
-        None => None,
+    let forge: Option<Arc<dyn Forge>> = match (origin_slug(&spec.repo).await, spec.repository_id) {
+        (Some(slug), Some(id)) => Some(Arc::new(GhForge::new(slug).with_runner_destination(
+            spec.repo.clone(),
+            spec.remote.clone(),
+            id,
+        ))),
+        (Some(_), None) => {
+            return Err(QueueError::Corrupt(
+                "runner needs a repository ID from its hub before it may write to GitHub".into(),
+            ))
+        }
+        (None, Some(_)) => {
+            return Err(QueueError::Corrupt(
+                "runner has a repository ID but its origin is not on GitHub".into(),
+            ))
+        }
+        (None, None) => None,
     };
     QueueRunner::start(spec, forge, LeaseTimes::default()).await
 }

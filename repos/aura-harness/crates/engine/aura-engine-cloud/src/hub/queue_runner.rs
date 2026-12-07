@@ -36,7 +36,10 @@ use std::time::Duration;
 
 use aura_config::{MachineSize, QueueRunnerConfig};
 use aura_core_protocol::cloud::GitClaim;
-use aura_exec_merge_queue::runner::{RunnerApi, RunnerSpec};
+use aura_exec_merge_queue::runner::RunnerSpec;
+
+use super::repository_refresh::refresh_script;
+use crate::repos::RepoBinding;
 
 use super::node_client::NodeClient;
 use super::CloudHub;
@@ -48,8 +51,11 @@ use crate::provider::{MachineInfo, MachineOrigin};
 use crate::queue_runner::boot::{install_unit_script, NODE_UNIT, NO_SYSTEMD};
 use crate::queue_runner::{choose_size, ensure_runner, runner_spec, Provisioned, RunnerPlan};
 
+mod bound;
 mod build;
 mod target;
+
+use bound::{required_binding, start_bound};
 
 pub use build::other_build;
 use build::RunnerClaim;
@@ -119,6 +125,7 @@ impl CloudHub {
         let base = self.snapshots.ensure_base_reported(boot).await?;
         let repos = self.repo_sync();
         let status = repos.ensure(repo).await?;
+        let binding = required_binding(&repos, repo).await?;
         let identity = repos.identity().await;
         let plan = self
             .runner_plan(repo, config, &base.name, &status.secret)
@@ -127,22 +134,17 @@ impl CloudHub {
         let (machine, quiet) = self.runner_machine(&plan, boot).await?;
         let git = Self::git_claim(
             Some(target),
-            Some(repo),
+            Some(&binding.canonical),
             Some(status.secret),
             identity.as_ref(),
         );
         let claim = self.claim_runner(&machine, git, quiet, boot).await?;
-        let spec = runner_spec(&machine.name, &repo.full_name());
-        self.clone_on(&machine.name, (&repo.https_url(), target), &spec)
+        let mut spec = runner_spec(&machine.name, &repo.full_name());
+        spec.repository_id = Some(binding.id);
+        self.clone_on(&machine.name, (repo, &binding, target), &spec)
             .await?;
         let client = NodeClient::new(machine.name.clone(), machine.url(), claim.token);
-        client
-            .start(&spec)
-            .await
-            .map_err(|e| CloudError::InvalidResponse {
-                op: "queue runner start",
-                message: e.to_string(),
-            })?;
+        start_bound(&client, &spec, binding.id).await?;
         tracing::info!(machine = %machine.name, %size, outdated = claim.outdated.is_some(), "The merge queue runner is up");
         Ok(StartedRunner {
             machine,
@@ -313,13 +315,21 @@ impl CloudHub {
 
     /// Clone the repository at `url` where `spec` keeps it, or fetch it
     /// when it is there already.
+    ///
+    /// A clone already there is first given the verified name, as a
+    /// refresh does, under the same checks: a runner that slept through a
+    /// rename starts on the new name, and one whose origin was pointed
+    /// elsewhere is not started.
     async fn clone_on(
         &self,
         machine: &str,
-        (url, target): (&str, &str),
+        (original, binding, target): (&RepoRef, &RepoBinding, &str),
         spec: &RunnerSpec,
     ) -> CloudResult<()> {
-        let command = clone_script(url, &spec.repo.display().to_string(), target)?;
+        let dir = spec.repo.display().to_string();
+        let rename = refresh_script(&dir, &binding.known_names(original), &binding.canonical)?;
+        let clone = clone_script(&binding.canonical.https_url(), &dir, target)?;
+        let command = format!("if [ -d '{dir}/.git' ]; then ( {rename} ) || exit 1; fi; {clone}");
         let out = self
             .fleet
             .provider()

@@ -71,6 +71,7 @@ pub(super) fn render_channel_info(
     theme: &Theme,
 ) {
     app.set_channel_info_headings(Vec::new());
+    app.set_channel_info_edit(None);
     app.set_channel_info_repo(None);
     let Some(channel) = app.open_channel().cloned() else {
         return;
@@ -82,6 +83,24 @@ pub(super) fn render_channel_info(
     let total = rows.len();
     let first = app.sync_channel_info_scroll(total, body.visible());
     app.set_document_rows(Pane::Side, body.rows(), first);
+    if let Some((index, _)) = &repo {
+        let visible = body.rows();
+        if let Some(offset) = (index + 1)
+            .checked_sub(first)
+            .filter(|n| *n < usize::from(visible.height))
+        {
+            let inset = DETAIL_LEAD.len() as u16;
+            app.set_channel_info_edit(Some(Rect::new(
+                visible.x + inset,
+                visible.y + offset as u16,
+                visible
+                    .width
+                    .saturating_sub(inset)
+                    .min(EDIT_REPO.len() as u16),
+                1,
+            )));
+        }
+    }
     let repo = repo.and_then(|(index, repo)| repo_spot((index, &repo), body.rows(), first));
     app.set_channel_info_repo(repo);
     let shown: Vec<(Option<InfoSection>, ListRow)> =
@@ -143,6 +162,15 @@ fn info_rows(
                 let line = std::mem::take(&mut row.line);
                 repo = Some((rows.len(), row));
                 rows.push((None, ListRow::Lines(vec![line])));
+                let mut edit = Info::new(text, theme).side_panel();
+                edit.link(
+                    EDIT_REPO,
+                    app.hover() == Some(HoverTarget::ChannelInfoRepoEdit),
+                );
+                rows.push((
+                    None,
+                    ListRow::Lines(edit.into_lines().into_iter().map(detail_line).collect()),
+                ));
             }
         }
     }

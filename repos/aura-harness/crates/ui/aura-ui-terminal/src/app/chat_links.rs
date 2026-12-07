@@ -144,6 +144,7 @@ impl App {
                     | HoverTarget::HostLink(_)
                     | HoverTarget::WorkflowLink(_)
                     | HoverTarget::ChannelInfoRepoLink
+                    | HoverTarget::ChannelInfoRepoEdit
                     | HoverTarget::ChannelInfoRepoArrow
                     | HoverTarget::ChannelMemberName(_)
             )

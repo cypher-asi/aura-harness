@@ -46,7 +46,7 @@ impl GitIntegrator {
         }
         let spec = format!("{landing}:{branch}");
         let pushed = match self
-            .remote_git(&["push", "--porcelain", remote, &spec])
+            .checked_push(remote, &["push", "--porcelain", remote, &spec])
             .await
         {
             Ok(pushed) => pushed,
@@ -87,6 +87,10 @@ impl GitIntegrator {
             Ok(Fenced::NotOwner) => {
                 tracing::warn!(owner = %lease.owner(), "Lost the landing lease; landing nothing");
                 Err(Stop::Hold(Box::new(lease_lost())))
+            }
+            // An unverified push was never attempted. Do not infer success from a ref.
+            Err(crate::QueueError::UnverifiedDestination) => {
+                Err(Stop::from(crate::QueueError::UnverifiedDestination))
             }
             // A push cut off by its timeout may have landed all the same.
             Err(error) => match self.remote_holds(remote, landing).await {

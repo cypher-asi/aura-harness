@@ -58,7 +58,7 @@ impl CloudHub {
             .await?;
         report_env(&view, boot);
         warn_if_not_chosen(&view, prepared.version);
-        let remote_url = github.repo.as_ref().map(RepoRef::https_url);
+        let remote_url = github.canonical.as_ref().map(RepoRef::https_url);
         let seed = self.seed(
             &request,
             &view,
@@ -72,9 +72,33 @@ impl CloudHub {
             let _ = self.fleet.destroy(&hex, "placement failed").await;
             return Err(err);
         }
+        // A rename refreshed while this machine was made missed it: the
+        // refresh only reaches placements it saw. Catch it up under the
+        // refresh's lock, and register it there, so none is missed.
+        let _refresh = self.repository_refresh.lock().await;
+        if let Err(err) = self.catch_up_rename(&view, &github).await {
+            let _ = self.fleet.destroy(&hex, "placement failed").await;
+            return Err(err);
+        }
         let placed = placed_agent(&request, &view, branch, github.repo);
         self.commit_placement(&hex, &placed, &view, owner_tag)?;
         Ok(self.fleet.view(&hex).unwrap_or(view))
+    }
+
+    /// Give the new machine the repository's name as verified now, when a
+    /// refresh changed it after the machine got its own.
+    async fn catch_up_rename(&self, view: &MachineView, github: &RepoShare) -> CloudResult<()> {
+        let Some(original) = &github.repo else {
+            return Ok(());
+        };
+        let Some(binding) = self.repo_sync().binding(original).await? else {
+            return Ok(());
+        };
+        if github.canonical.as_ref() == Some(&binding.canonical) {
+            return Ok(());
+        }
+        self.deliver_name(&view.machine.name, WORKSPACE_DIR, original, &binding)
+            .await
     }
 
     /// Share the owner's plans and the project's repository, pick what
@@ -95,7 +119,7 @@ impl CloudHub {
         let github = self.share_repo(request, boot).await?;
         let mut git = Self::git_claim(
             Some(&branch),
-            github.repo.as_ref(),
+            github.canonical.as_ref(),
             github.secret.clone(),
             github.identity.as_ref(),
         );
@@ -294,6 +318,7 @@ impl CloudHub {
                     format!("no GitHub access for this machine: {err}"),
                 );
                 return Ok(RepoShare {
+                    canonical: Some(repo.clone()),
                     repo: Some(repo.clone()),
                     ..RepoShare::default()
                 });
@@ -306,7 +331,12 @@ impl CloudHub {
         } else {
             None
         };
+        let canonical = sync
+            .binding(&repo)
+            .await?
+            .map_or_else(|| repo.clone(), |binding| binding.canonical);
         Ok(RepoShare {
+            canonical: Some(canonical),
             repo: Some(repo.clone()),
             secret: Some(status.secret),
             identity,

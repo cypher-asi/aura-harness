@@ -8,13 +8,20 @@
 //! folder (a missing one), in no repo, or with no `origin` on github.com
 //! keeps none.
 
-use super::git_files;
+use super::{git_files, AgentHub, LoopState};
+use anyhow::Context;
+use aura_engine_cloud::{github::RepoRef, hub::CloudHub};
 use aura_ui::events::ChannelSummary;
 use std::path::PathBuf;
 use tracing::warn;
 
 /// Fill the `github` of each project of `summaries` that has a folder.
-pub(crate) async fn fill(summaries: &mut [ChannelSummary]) {
+pub(crate) async fn fill(hub: &AgentHub, summaries: &mut [ChannelSummary]) {
+    let cloud = crate::event_loop::checkpoints::cloud_of(hub);
+    fill_with(cloud.as_deref(), summaries).await;
+}
+
+async fn fill_with(cloud: Option<&CloudHub>, summaries: &mut [ChannelSummary]) {
     let folders: Vec<(usize, PathBuf)> = summaries
         .iter()
         .enumerate()
@@ -43,8 +50,59 @@ pub(crate) async fn fill(summaries: &mut [ChannelSummary]) {
     for (at, github) in repos {
         if let Some(project) = summaries.get_mut(at).and_then(|c| c.project.as_mut()) {
             project.github = github;
+            if let (Some(cloud), Some(original)) = (
+                cloud,
+                project.github.as_deref().and_then(RepoRef::from_full_name),
+            ) {
+                match cloud.project_repository_binding(&original).await {
+                    Ok(Some(binding)) => {
+                        project.github = Some(binding.canonical.full_name());
+                        project.name = binding.canonical.name;
+                    }
+                    Ok(None) => {}
+                    Err(error) => warn!(%error, "Could not read the project's repository binding"),
+                }
+            }
         }
     }
+}
+
+pub(in crate::event_loop) async fn handle_repository_refresh(
+    state: &mut LoopState<'_>,
+    channel_id: &str,
+    candidate: &str,
+) {
+    match refresh(&state.hub, channel_id, candidate).await {
+        Ok(()) => super::send_channels(&state.hub).await,
+        Err(error) => {
+            super::handlers::show_error(
+                state,
+                format!("Could not update the repository: {error:#}"),
+            )
+            .await
+        }
+    }
+}
+
+async fn refresh(hub: &AgentHub, channel_id: &str, candidate: &str) -> anyhow::Result<()> {
+    let candidate = RepoRef::from_full_name(candidate).context("expected GitHub owner/name")?;
+    let channel = super::open_channel_record(hub, channel_id).await?;
+    let id = channel
+        .project_id
+        .as_deref()
+        .context("channel has no project")?;
+    let folder = super::check_project(&super::lock(&hub.registry), id)?.to_owned();
+    let original = tokio::task::spawn_blocking(move || git_files::github_repo(&folder))
+        .await?
+        .as_deref()
+        .and_then(RepoRef::from_full_name)
+        .context("project has no GitHub origin")?;
+    let cloud =
+        crate::event_loop::checkpoints::cloud_of(hub).context("cloud hub is not connected")?;
+    cloud
+        .refresh_project_repository(&original, &candidate)
+        .await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -84,7 +142,7 @@ mod tests {
             channel("c", None),
             channel("d", Some(&bare)),
         ];
-        fill(&mut summaries).await;
+        fill_with(None, &mut summaries).await;
         let github: Vec<Option<&str>> = summaries
             .iter()
             .map(|c| c.project.as_ref().and_then(|p| p.github.as_deref()))
