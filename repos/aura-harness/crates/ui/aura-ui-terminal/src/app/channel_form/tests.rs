@@ -116,6 +116,7 @@ fn an_empty_title_becomes_the_slug() {
             project_id: Some(project),
             placement: PlacementView::Cloud,
             target_branch: None,
+            working_folder: None,
             repo: crate::events::ChannelRepoSetup::None,
         }) if slug == "zode" && title == "zode" && description.is_empty() && project == "p1"
     ));
@@ -337,11 +338,11 @@ fn a_picked_folder_becomes_the_chosen_project_once_it_is_listed() {
 }
 
 #[test]
-fn a_picked_folder_never_selects_an_enclosing_project() {
+fn a_common_string_prefix_is_not_an_enclosing_project() {
     let listed = [project("p1", "alpha"), project("p2", "beta")];
     let mut form = ChannelForm::create(&listed);
     form.cycle_project(false);
-    let picked = std::path::PathBuf::from("/src/beta/repos/inner");
+    let picked = std::path::PathBuf::from("/src/beta-sibling/repos/inner");
     form.await_created_folder(picked.clone());
 
     // Another folder's answer is not this form's.

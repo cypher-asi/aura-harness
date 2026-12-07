@@ -47,8 +47,8 @@ impl ChannelForm {
         let detail = if self.is_new_project() {
             self.pending_folder()
                 .map_or_else(|| NEW_PROJECT_HINT.to_string(), |f| f.display().to_string())
-        } else if let Some(project) = self.project() {
-            project.folder.clone()
+        } else if let Some(folder) = self.selected_folder() {
+            folder.display().to_string()
         } else if self.is_edit() {
             String::new()
         } else {

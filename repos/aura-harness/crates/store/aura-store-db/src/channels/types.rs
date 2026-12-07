@@ -32,6 +32,9 @@ pub struct ChannelRecord {
     /// in rows written before channels had a project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
+    /// Explicit channel directory within the project; absent uses the root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_folder: Option<std::path::PathBuf>,
     /// Where the channel's new members run by default; a member's own
     /// [`MemberRecord::placement`] wins over it. Left out of rows of local
     /// channels, and absent in rows written before channels had a
@@ -95,6 +98,9 @@ pub struct NewChannel {
     /// empty or blank.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<String>,
+    /// Explicit channel directory within the project; absent uses the root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub working_folder: Option<std::path::PathBuf>,
     /// Where the channel's new members run.
     #[serde(default)]
     pub placement: ChannelPlacement,
@@ -125,6 +131,13 @@ pub struct ChannelUpdate {
         deserialize_with = "present_option"
     )]
     pub project_id: Option<Option<String>>,
+    /// Absent keeps the directory unless the project changes; null restores the project root.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "present_option"
+    )]
+    pub working_folder: Option<Option<std::path::PathBuf>>,
     /// Where the channel's new members run from now on; members it has
     /// stay where they are.
     #[serde(default, skip_serializing_if = "Option::is_none")]

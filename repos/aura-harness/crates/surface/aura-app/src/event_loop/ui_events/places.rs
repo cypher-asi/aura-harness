@@ -71,6 +71,7 @@ async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
             title,
             description,
             project_id,
+            working_folder,
             placement,
             target_branch,
             repo,
@@ -80,6 +81,7 @@ async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
                 title,
                 description,
                 project_id,
+                working_folder,
                 placement: channels::channel_placement(placement),
                 target_branch,
             };
@@ -110,6 +112,7 @@ async fn update_channel(state: &mut LoopState<'_>, event: UiEvent) {
         title,
         description,
         project_id,
+        working_folder,
         placement,
         target_branch,
     } = event
@@ -121,6 +124,7 @@ async fn update_channel(state: &mut LoopState<'_>, event: UiEvent) {
         title,
         description,
         project_id,
+        working_folder,
         placement: channels::channel_placement(placement),
         target_branch,
     };

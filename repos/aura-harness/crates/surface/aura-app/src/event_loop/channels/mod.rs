@@ -21,8 +21,8 @@
 //!   switch of it to plan mode, starts a new member that plans in its own
 //!   chat instead ([`start_planner`]), then builds and ships the plan on
 //!   its own, as any member's task.
-//! * A channel with a project has its coordinator at the top of that
-//!   project (no folder of its own), so the coordinator and every agent
+//! * A channel with a project has its coordinator in that project, working
+//!   in the selected directory or the project root. The coordinator and every agent
 //!   under it are listed in the Projects tree. A channel without one has
 //!   its coordinator in the launch project working in
 //!   `<data_dir>/channels/<slug>/`, named after the slug the channel was
@@ -172,12 +172,41 @@ fn has_known_project(registry: &AgentRegistry, channel: &ChannelRecord) -> bool 
 }
 
 /// Fail unless `project_id` names a listed project of `registry`.
-fn check_project(registry: &AgentRegistry, project_id: &str) -> anyhow::Result<()> {
+fn check_project<'a>(registry: &'a AgentRegistry, project_id: &str) -> anyhow::Result<&'a Path> {
     match registry.project(project_id) {
-        Some(project) if !project.removed => Ok(()),
+        Some(project) if !project.removed => Ok(&project.folder),
         Some(project) => bail!("project {} was removed", project.name()),
         None => bail!("there is no project {project_id}"),
     }
+}
+
+/// Resolve an explicit channel directory against its project. Canonicalizing
+/// both paths also rejects escapes through symlinks or `..`.
+fn checked_folder(
+    registry: &AgentRegistry,
+    project_id: Option<&str>,
+    selected: Option<&Path>,
+) -> anyhow::Result<Option<PathBuf>> {
+    let Some(selected) = selected else {
+        return Ok(None);
+    };
+    let id = project_id.context("a working folder needs a project")?;
+    let project = check_project(registry, id)?;
+    let root = project
+        .canonicalize()
+        .with_context(|| format!("opening project folder {}", project.display()))?;
+    let folder = root
+        .join(selected)
+        .canonicalize()
+        .with_context(|| format!("opening working folder {}", selected.display()))?;
+    if !folder.starts_with(&root) || !folder.is_dir() {
+        bail!(
+            "working folder {} must be a directory within {}",
+            selected.display(),
+            root.display()
+        );
+    }
+    Ok((folder != root).then_some(folder))
 }
 
 /// `project_id` trimmed, `None` when blank.

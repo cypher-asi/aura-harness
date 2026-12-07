@@ -25,6 +25,7 @@ pub(super) fn create(slug: &str, project_id: Option<&str>, repo: ChannelRepoSetu
         description: String::new(),
         project_id: project_id.map(str::to_string),
         placement: PlacementView::Local,
+        working_folder: None,
         target_branch: None,
         repo,
     }

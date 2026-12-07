@@ -84,6 +84,7 @@ fn summarize(
         slug: channel.slug,
         title: channel.title,
         description: channel.description,
+        working_folder: channel.working_folder,
         coordinator_id,
         project,
         archived: channel.archived,

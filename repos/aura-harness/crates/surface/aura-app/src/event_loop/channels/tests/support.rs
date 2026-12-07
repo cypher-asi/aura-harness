@@ -29,6 +29,7 @@ pub(super) fn edit(title: &str, description: &str, project_id: Option<String>) -
         title: title.to_string(),
         description: description.to_string(),
         project_id,
+        working_folder: None,
         placement: ChannelPlacement::Local,
         target_branch: None,
     }

@@ -110,6 +110,7 @@ impl ChannelStore {
                 });
             if let Some(link) = earliest {
                 record.project_id = Some(link.project_id.clone());
+                record.working_folder = None;
                 dropped -= 1;
                 let value = self.encode(&record, &format!("channel {channel_id}"))?;
                 batch.put_cf(&channels, channel_key(channel_id), value);

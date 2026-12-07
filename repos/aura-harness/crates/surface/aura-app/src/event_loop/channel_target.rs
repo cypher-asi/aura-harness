@@ -107,7 +107,13 @@ async fn setters(hub: &AgentHub) -> Vec<Setter> {
     for record in records.into_iter().filter(|record| !record.archived) {
         let folder = record.project_id.as_deref().and_then(|id| {
             let registry = lock(&hub.registry);
-            registry.project(id).map(|project| project.folder.clone())
+            registry.project(id).map(|project| {
+                record
+                    .working_folder
+                    .as_ref()
+                    .unwrap_or(&project.folder)
+                    .clone()
+            })
         });
         let Some(folder) = folder else { continue };
         if let Ok(repo) = RepoPaths::of(&folder).await {
@@ -196,7 +202,10 @@ pub(crate) async fn refresh_views(hub: &AgentHub) {
         let Some(project) = &channel.project else {
             continue;
         };
-        let folder = Path::new(&project.folder);
+        let folder = channel
+            .working_folder
+            .as_deref()
+            .unwrap_or_else(|| Path::new(&project.folder));
         if let Some(view) = view_of(folder, channel.target_branch.as_deref()).await {
             views.insert(channel.id.clone(), view);
         }
@@ -319,7 +328,11 @@ pub(crate) async fn edited(
     let Some(project) = &channel.project else {
         return Ok(None);
     };
-    let Ok(repo) = RepoPaths::of(Path::new(&project.folder)).await else {
+    let folder = channel
+        .working_folder
+        .as_deref()
+        .unwrap_or_else(|| Path::new(&project.folder));
+    let Ok(repo) = RepoPaths::of(folder).await else {
         return Ok(None);
     };
     let target = apply(hub, &repo.top, retargeted).await?;

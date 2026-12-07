@@ -245,6 +245,7 @@ fn channel_views_round_trip_through_json() {
         slug: "release".into(),
         title: "Release".into(),
         description: "Ship 1.0".into(),
+        working_folder: Some("/code/aura/docs".into()),
         coordinator_id: "co".into(),
         project: Some(ChannelProjectView {
             id: "p1".into(),

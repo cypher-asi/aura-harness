@@ -9,6 +9,56 @@ use crate::event_loop::subagents::tests::fixture;
 use crate::event_loop::tests::support::open_project;
 
 #[tokio::test]
+async fn a_channel_uses_and_can_change_a_directory_within_its_project() {
+    let fixture = fixture("unused");
+    let dir = tempfile::tempdir().unwrap();
+    let (project, root) = open_project(&fixture.hub, dir.path());
+    let nested = root.join("checkout");
+    std::fs::create_dir(&nested).unwrap();
+    let mut new = new_channel_in("site", &project);
+    new.working_folder = Some(nested.clone());
+    assert_eq!(repo_folder(&fixture.hub, &new).await.unwrap(), nested);
+    let channel = create_channel(&fixture.hub, new).await.unwrap();
+    assert_eq!(channel.working_folder.as_ref(), Some(&nested));
+    assert_eq!(
+        stored_placement(&fixture, channel.coordinator).1,
+        Some(nested)
+    );
+
+    let outside = tempfile::tempdir().unwrap();
+    let mut change = edit("", "", Some(project.clone()));
+    change.working_folder = Some(outside.path().to_owned());
+    assert!(update_channel(&fixture.hub, &channel.id, change)
+        .await
+        .is_err());
+    assert_eq!(
+        stored_placement(&fixture, channel.coordinator).1,
+        channel.working_folder
+    );
+
+    let reset = edit("", "", Some(project.clone()));
+    assert!(
+        update_channel(&fixture.hub, &channel.id, reset)
+            .await
+            .unwrap()
+            .moved
+    );
+    assert_eq!(
+        stored_placement(&fixture, channel.coordinator),
+        (Some(project), None)
+    );
+    let summaries = channel_summaries(&fixture.hub).await.unwrap();
+    assert_eq!(
+        summaries
+            .iter()
+            .find(|c| c.id == channel.id)
+            .unwrap()
+            .working_folder,
+        None
+    );
+}
+
+#[tokio::test]
 async fn switching_projects_moves_every_member_and_frees_the_old_project() {
     let mut fixture = fixture("Looks good.");
     let (dir_a, dir_b) = (

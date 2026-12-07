@@ -156,6 +156,8 @@ pub(crate) struct ChannelForm {
     choices: Vec<ChannelProjectView>,
     /// Which project is chosen
     pick: ProjectPick,
+    /// A browsed subdirectory; listed choices use the project root.
+    working_folder: Option<PathBuf>,
     /// Worktree root reported for the current New Channel folder selection.
     pub(super) detected_checkout: Option<PathBuf>,
     /// Selection identity echoed by the asynchronous checkout probe.
@@ -233,6 +235,7 @@ impl ChannelForm {
                 .map_or(ProjectPick::None, |project| {
                     ProjectPick::Listed(project.id.clone())
                 }),
+            working_folder: channel.working_folder.clone(),
             placement: channel.placement,
             target: channel.target.clone(),
             ..Self::default()
@@ -274,6 +277,13 @@ impl ChannelForm {
             return None;
         };
         self.choices.iter().find(|choice| choice.id == *id)
+    }
+
+    /// Effective folder for rendering and for the checkout probe.
+    fn selected_folder(&self) -> Option<&Path> {
+        self.pending_folder()
+            .or(self.working_folder.as_deref())
+            .or_else(|| self.project().map(|p| Path::new(&p.folder)))
     }
 
     /// Whether the chooser is on "New project".
@@ -404,6 +414,7 @@ impl ChannelForm {
                     title,
                     description,
                     project_id,
+                    working_folder: self.working_folder.clone(),
                     placement,
                     // A new channel's form has no target branch field.
                     target_branch: None,
@@ -424,6 +435,7 @@ impl ChannelForm {
                     title,
                     description,
                     project_id,
+                    working_folder: self.working_folder.clone(),
                     placement,
                     target_branch,
                 }
@@ -450,18 +462,18 @@ impl ChannelForm {
     }
 }
 
-/// Whether `listed` is the folder `picked`, once both are canonical when
-/// they can be. The registry stores a canonical path; the browser may
-/// hand back one that is not.
-fn folders_match(listed: &str, picked: &Path) -> bool {
-    let listed = Path::new(listed);
-    if listed == picked {
-        return true;
+/// Registry roots are canonical; unavailable paths may only be compared
+/// lexically when they contain no unresolved parent components.
+fn comparable_path(path: &Path) -> Option<PathBuf> {
+    if path.as_os_str().is_empty() {
+        return None;
     }
-    match (listed.canonicalize(), picked.canonicalize()) {
-        (Ok(listed), Ok(picked)) => listed == picked,
-        _ => false,
-    }
+    path.canonicalize().ok().or_else(|| {
+        (!path
+            .components()
+            .any(|c| c == std::path::Component::ParentDir))
+        .then(|| path.to_owned())
+    })
 }
 
 /// Whether `slug` matches `[a-z0-9-]{1,40}`.

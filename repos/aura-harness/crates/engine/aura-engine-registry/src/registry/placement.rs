@@ -74,7 +74,7 @@ impl AgentRegistry {
     /// The project and own folder of an agent living in `home`.
     fn home_of(&mut self, home: CoordinatorHome) -> (Option<String>, Option<PathBuf>) {
         match home {
-            CoordinatorHome::Project(project_id) => (Some(project_id), None),
+            CoordinatorHome::Project(project_id, folder) => (Some(project_id), folder),
             CoordinatorHome::Folder(folder) => (Some(self.launch_project()), Some(folder)),
         }
     }
