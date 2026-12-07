@@ -13,6 +13,9 @@ pub(super) struct Basis {
     source: VmSource,
     /// The secret names it lists.
     secrets: Vec<String>,
+    /// The region it is made in, when not where new machines are made: a
+    /// fork's is its parent's.
+    region: Option<String>,
 }
 
 impl State {
@@ -79,6 +82,7 @@ impl State {
                 image: String::new(),
             },
             secrets: spec.secrets.clone(),
+            region: None,
         })
     }
 
@@ -98,6 +102,7 @@ impl State {
                 version: u32::try_from(snapshot.version).ok(),
             },
             secrets: spec.secrets.clone(),
+            region: None,
         })
     }
 
@@ -134,6 +139,7 @@ impl State {
                 parent: parent_name,
             },
             secrets,
+            region: Some(parent_info.region),
         })
     }
 
@@ -155,7 +161,7 @@ impl State {
             } else {
                 MachineStatus::Running
             },
-            region: String::new(),
+            region: basis.region.unwrap_or_else(|| self.region.clone()),
             vcpu: size.vcpu(),
             memory_bytes: size.memory_bytes(),
             disk_bytes: MACHINE_DISK_BYTES,
@@ -170,6 +176,7 @@ impl State {
             last_connected_ms: 0,
         };
         self.machines.insert(info.name.clone(), info.clone());
+        self.locate_seen(&info);
         self.machine_secrets
             .insert(info.name.clone(), basis.secrets);
         info

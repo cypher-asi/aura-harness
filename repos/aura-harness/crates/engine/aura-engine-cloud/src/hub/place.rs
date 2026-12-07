@@ -469,6 +469,7 @@ fn placed_agent(
         project: request.project_id.clone(),
         project_dir: request.project_dir.clone(),
         machine: view.machine.name.clone(),
+        region: Some(view.machine.region.clone()),
         owner: Some(request.owner.clone()),
         owner_name: request.owner_name.clone(),
         branch: Some(branch),

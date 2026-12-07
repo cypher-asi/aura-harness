@@ -328,8 +328,15 @@ pub struct Balance {
 pub trait VmProvider: Send + Sync {
     /// Create a machine from `origin`.
     async fn create(&self, spec: &NewMachine, origin: &MachineOrigin) -> CloudResult<MachineInfo>;
-    /// A machine by name or id; `None` when it is gone.
+    /// A machine by name or id; `None` when it is gone. Asked where the
+    /// machine was last seen or [`Self::locate`]d, else in the region new
+    /// machines are made in: a machine in another region may then answer
+    /// `None`.
     async fn get(&self, machine: &str) -> CloudResult<Option<MachineInfo>>;
+    /// Note that `machine` lives in `region` (`""`: the home region), so
+    /// [`Self::get`] and every later call about it go there. A restarted
+    /// hub learns it from its placements, not from boxd.
+    fn locate(&self, _machine: &str, _region: &str) {}
     /// Machines whose labels match every `key=value` selector.
     async fn list(&self, label_selector: &[String]) -> CloudResult<Vec<MachineInfo>>;
     /// Destroy a machine. A machine that is already gone is not an error.

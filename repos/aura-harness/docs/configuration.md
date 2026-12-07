@@ -143,7 +143,7 @@ Settings are read from the environment, which `.env` files can set: the `.env` f
 | `BOXD_API_KEY` | unset | boxd API key (`bxd_…`); required for cloud mode. Exchanged for a one-hour token; never sent to a machine. |
 | `BOXD_TOKEN` | unset | A boxd token you already hold; wins over the key. |
 | `BOXD_BASE_URL` | `https://boxd.sh:9443` | gRPC endpoint (older name: `BOXD_API_URL`). |
-| `BOXD_REGION` | Frankfurt | Region for new machines (`nyc` = New York). |
+| `BOXD_REGION` | Frankfurt | Region for new machines (`nyc` = New York). Changing it leaves existing machines where they are: each placement keeps its machine's region (`AURA_HOME/cloud/placements.json`), and a restarted app asks boxd for the machine there. A placement from before regions were kept is looked for in this region, then in Frankfurt, before its machine counts as gone. |
 | `BOXD_ORG` | key's org | Organization to act in. |
 | `AURA_CLOUD_SIZE` | `4x16` | Machine size: `1x4`, `2x8`, `4x16` or `8x32` (vCPU × GiB). Falls back one size when the org quota refuses it. |
 | `AURA_CLOUD_IDLE_HIBERNATE_SECS` | `300` | Idle seconds before a machine hibernates (disk-only billing, ~100 ms wake). |
