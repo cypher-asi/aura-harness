@@ -14,6 +14,12 @@ impl App {
             UiCommand::CallStats(call) => self.hud.stats.add(&call),
             UiCommand::Compacted(text) => self.cmd_compacted(&text),
             UiCommand::SetTodos(todos) => self.cmd_set_todos(todos),
+            UiCommand::TodoDeleteSteered(id) => {
+                if let Some(steered) = self.hud.todo_deletes.get_mut(&id) {
+                    *steered = true;
+                }
+            }
+            UiCommand::TodoDeleteFinished(id) => self.finish_todo_delete(&id),
             UiCommand::SetJobs(jobs) => self.hud.jobs = jobs,
             UiCommand::SetQueue(queue) => self.set_queue(queue),
             UiCommand::SetSessionTotals(totals) => self.hud.stats.restore(&totals),
@@ -30,7 +36,29 @@ impl App {
         self.add_message(Message::new(MessageRole::System, text));
     }
 
-    pub(in crate::app) fn cmd_set_todos(&mut self, todos: Vec<TodoView>) {
+    fn finish_todo_delete(&mut self, id: &str) {
+        if self.hud.todo_deletes.remove(id).is_some() {
+            if let Some(todos) = self.hud.unfiltered_todos.take() {
+                self.project_todos(todos);
+            }
+        }
+    }
+
+    fn cmd_set_todos(&mut self, todos: Vec<TodoView>) {
+        // A steered delete isn't applied until the running turn updates its list.
+        // Only an incoming list after the steering acknowledgement can settle it.
+        self.hud.todo_deletes.retain(|id, steered| {
+            !*steered || todos.iter().any(|todo| todo.id.as_ref() == Some(id))
+        });
+        self.project_todos(todos);
+    }
+
+    pub(in crate::app) fn project_todos(&mut self, mut todos: Vec<TodoView>) {
+        let deletes = &self.hud.todo_deletes;
+        self.hud.unfiltered_todos = (!deletes.is_empty()).then(|| todos.clone());
+        if !deletes.is_empty() {
+            todos.retain(|todo| !todo.id.as_ref().is_some_and(|id| deletes.contains_key(id)));
+        }
         let agent = self.active_agent_id().to_string();
         self.time_todos(&agent, &todos);
         self.hud.todos = todos;
