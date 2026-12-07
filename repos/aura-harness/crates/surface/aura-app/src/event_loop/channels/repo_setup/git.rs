@@ -6,8 +6,13 @@
 //! of its agents exists, so there is no agent kernel to route it
 //! through. It only ever makes a repo where there was none (`init`,
 //! `clone` into an empty folder), adds an `origin` where there was none,
-//! fetches it, reads, and makes one empty first commit. It never pushes,
-//! forces, resets or deletes anything.
+//! fetches it, reads, and makes one empty first commit. For a checkout of
+//! another repo it also points `origin` at a renamed repo's new URL
+//! (`remote set-url`), or switches it to another repo: renames the old
+//! `origin` (`remote rename`), renames a local branch in the way
+//! (`branch --move`, never `-M`) and checks out the new repo's default
+//! branch on a clean tree (`checkout -b`). It never pushes, forces,
+//! resets or deletes anything: every commit and remote stays reachable.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -67,15 +72,42 @@ fn is_safe_url(url: &str) -> bool {
         && !url.chars().any(char::is_whitespace)
 }
 
+/// Whether `name` is a remote or branch name the set-up passes: plain
+/// characters, never read as an option, never climbing out with `..`.
+pub(super) fn is_safe_name(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with(['-', '.', '/'])
+        && !name.contains("..")
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b))
+}
+
 /// Whether the guard lets `git <args>` run: only the shapes the repo
 /// set-up uses.
 pub(super) fn is_allowed(args: &[&str]) -> bool {
     match args {
         ["init", "--quiet", branch] => *branch == format!("--initial-branch={INITIAL_BRANCH}"),
-        ["clone", "--quiet", "--", url, "."] | ["remote", "add", "origin", url] => is_safe_url(url),
-        ["remote", "get-url", "origin"]
+        ["clone", "--quiet", "--", url, "."]
+        | ["remote", "add", "origin", url]
+        | ["remote", "set-url", "origin", url]
+        | ["ls-remote", "--quiet", "--heads", url] => is_safe_url(url),
+        ["remote", "rename", "origin", name] => is_safe_name(name) && *name != "origin",
+        ["branch", "--move", old, new] => is_safe_name(old) && is_safe_name(new),
+        ["show-ref", "--verify", "--quiet", reference] => reference
+            .strip_prefix("refs/heads/")
+            .is_some_and(is_safe_name),
+        ["checkout", "--quiet", "--track", "-b", branch, start] => {
+            is_safe_name(branch) && start.strip_prefix("origin/") == Some(*branch)
+        }
+        ["remote"]
+        | ["remote", "get-url", "origin"]
+        | ["remote", "set-head", "origin", "--auto"]
+        | ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]
         | ["fetch", "--quiet", "origin"]
+        | ["status", "--porcelain", "--untracked-files=normal"]
         | ["rev-parse", "--show-toplevel"]
+        | ["rev-parse", "--absolute-git-dir"]
         | ["config", "--get", "user.email"] => true,
         ["commit", "--quiet", "--allow-empty", "-m", message] => *message == INITIAL_COMMIT,
         _ => false,
@@ -171,6 +203,38 @@ mod tests {
             &["rev-parse", "--show-toplevel"],
             &["config", "--get", "user.email"],
             &["commit", "--quiet", "--allow-empty", "-m", "Initial commit"],
+            &["remote"],
+            &["remote", "set-url", "origin", "https://github.com/o/r.git"],
+            &["remote", "rename", "origin", "zero-id"],
+            &["remote", "set-head", "origin", "--auto"],
+            &["ls-remote", "--quiet", "--heads", "origin"],
+            &["ls-remote", "--quiet", "--heads", "https://github.com/o/r"],
+            &["status", "--porcelain", "--untracked-files=normal"],
+            &["rev-parse", "--absolute-git-dir"],
+            &[
+                "symbolic-ref",
+                "--quiet",
+                "--short",
+                "refs/remotes/origin/HEAD",
+            ],
+            &["show-ref", "--verify", "--quiet", "refs/heads/main"],
+            &["branch", "--move", "main", "zero-id-main"],
+            &[
+                "checkout",
+                "--quiet",
+                "--track",
+                "-b",
+                "main",
+                "origin/main",
+            ],
+            &[
+                "checkout",
+                "--quiet",
+                "--track",
+                "-b",
+                "dev/x",
+                "origin/dev/x",
+            ],
         ];
         for args in allowed {
             assert!(is_allowed(args), "{args:?}");
@@ -184,11 +248,31 @@ mod tests {
             &["clone", "--quiet", "--", "https://x/r", "/elsewhere"],
             &["remote", "add", "origin", "-x"],
             &["remote", "remove", "origin"],
+            &["remote", "set-url", "origin", "ext::sh"],
+            &["remote", "rename", "origin", "-f"],
+            &["remote", "rename", "origin", "origin"],
+            &["remote", "rename", "zero-id", "origin"],
+            &["ls-remote", "--quiet", "--heads", "--upload-pack=x"],
             &["fetch", "--quiet", "other"],
             &["config", "user.email", "x@y"],
             &["commit", "--quiet", "--allow-empty", "-m", "other"],
             &["commit", "-a", "-m", "Initial commit"],
             &["reset", "--hard"],
+            &["branch", "-M", "main", "old"],
+            &["branch", "--move", "main", "-f"],
+            &["branch", "--move", "main", "../x"],
+            &["branch", "--delete", "main"],
+            &["show-ref", "--verify", "--quiet", "refs/tags/v1"],
+            &[
+                "checkout",
+                "--quiet",
+                "--track",
+                "-b",
+                "main",
+                "zero-id/main",
+            ],
+            &["checkout", "--force", "main"],
+            &["checkout", "--", "."],
         ];
         for args in refused {
             assert!(!is_allowed(args), "{args:?}");
