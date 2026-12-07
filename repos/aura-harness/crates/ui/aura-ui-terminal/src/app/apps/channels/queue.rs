@@ -412,9 +412,26 @@ impl App {
             self.open_entry_modal(entry_id);
         } else if let Some((action, id)) = parse_queue_action(url) {
             self.send_queue_action(action, id);
+        } else if url.starts_with("aura-github:") {
+            if self.chat.hold_links {
+                self.chat.opened_links.push(url.to_string());
+            }
+            if self.try_send_event(UiEvent::ResolveQueuePage(url.to_string())) {
+                self.pending.queue_page = Some(url.to_string());
+            } else if !self.chat.hold_links {
+                self.queue_page_unavailable();
+            }
         } else {
-            self.open_link(url);
+            self.queue_page_unavailable();
         }
+    }
+
+    pub(in crate::app) fn queue_page_unavailable(&mut self) {
+        self.notifications.show(Some((
+            "Queue link unavailable: GitHub could not verify the recorded PR or commit."
+                .to_string(),
+            NotificationType::Warning,
+        )));
     }
 
     /// Ask the session to do `action` to entry `id` of the open channel's

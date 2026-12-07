@@ -52,6 +52,7 @@ mod channel_queue_links;
 mod channel_queue_live;
 mod channel_queue_owners;
 mod channel_queue_paging;
+mod channel_queue_resolve;
 mod channel_queue_rows;
 mod channel_queue_scrollbar;
 mod channel_sections;

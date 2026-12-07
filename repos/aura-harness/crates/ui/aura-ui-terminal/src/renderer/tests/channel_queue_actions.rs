@@ -149,24 +149,34 @@ fn test_each_entry_menu_offers_what_its_state_allows() {
 }
 
 #[test]
-fn test_an_entry_with_a_pr_offers_its_page() {
-    let mut queue = zode_queue();
-    queue.entries[2].pr = Some("https://github.com/o/r/pull/7".to_string());
-    let (mut app, mut rx) = app_with(queue);
-    assert_eq!(right_click(&mut app, "docs/readme"), ["Open PR page"]);
-    let rows = screen(&mut app);
-    mouse_at(
-        &mut app,
-        MouseEventKind::Down(MouseButton::Left),
-        at(&rows, "Open PR page"),
-    );
-    mouse_at(
-        &mut app,
-        MouseEventKind::Up(MouseButton::Left),
-        at(&rows, "Open PR page"),
-    );
-    assert_eq!(app.opened_links(), ["https://github.com/o/r/pull/7"]);
-    assert!(drain(&mut rx).is_empty(), "no QueueAction");
+fn test_the_page_action_uses_only_the_recorded_identity() {
+    for (pr, commit, label, request) in [
+        (Some("P"), Some("C"), "Open PR page", "aura-github:pr:P"),
+        (None, Some("C"), "Open commit page", "aura-github:commit:C"),
+        (None, None, "", ""),
+    ] {
+        let mut queue = zode_queue();
+        queue.entries[2].pr = Some("https://github.com/o/r/pull/7".into());
+        queue.entries[2].pr_node = pr.map(str::to_string);
+        queue.entries[2].commit_node = commit.map(str::to_string);
+        let (mut app, mut rx) = app_with(queue);
+        let items = right_click(&mut app, "docs/readme");
+        if label.is_empty() {
+            assert!(items.is_empty());
+            continue;
+        }
+        assert_eq!(items, [label]);
+        let point = at(&screen(&mut app), label);
+        mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), point);
+        mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), point);
+        assert_eq!(app.opened_links(), [request]);
+        assert!(
+            !drain(&mut rx)
+                .iter()
+                .any(|event| matches!(event, UiEvent::QueueAction { .. })),
+            "opening a page must not change the queue"
+        );
+    }
 }
 
 #[test]

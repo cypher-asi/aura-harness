@@ -36,6 +36,11 @@ pub enum ChannelCommand {
         channel_id: String,
         summaries: Vec<(u64, String)>,
     },
+    /// Result of a user-requested lookup by immutable GitHub object ID.
+    QueuePage {
+        request: String,
+        url: Option<String>,
+    },
     /// The merge queue of a channel's repo, for its QUEUE tab
     SetMergeQueue {
         channel_id: String,

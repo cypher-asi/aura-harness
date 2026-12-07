@@ -29,6 +29,7 @@ fn entry(branch: &str, head: &str, status: MergeStatus) -> MergeEntry {
         merged: None,
         files: Vec::new(),
         commits: crate::commits::CommitLog::default(),
+        commit_node: None,
         pr: None,
         failure: None,
         parked_at: None,

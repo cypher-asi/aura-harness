@@ -252,7 +252,9 @@ pub async fn scan(
         ..ScanReport::default()
     };
     for (pr, request) in picked {
-        let enqueued = queue.enqueue(request).await?;
+        let enqueued = queue
+            .enqueue_observed(request, Some(pr.clone()), None)
+            .await?;
         report.queued.push((pr, enqueued));
     }
     Ok(report)
