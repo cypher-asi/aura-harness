@@ -208,6 +208,12 @@ impl FakeProvider {
         self.state.lock().refused.insert(op.to_string());
     }
 
+    /// Stop injecting the failure selected by `refuse`.
+    #[cfg(test)]
+    pub(crate) fn allow(&self, op: &str) {
+        self.state.lock().refused.remove(op);
+    }
+
     /// Whether `op` calls fail.
     fn refuses(&self, op: &str) -> bool {
         self.state.lock().refused.contains(op)
