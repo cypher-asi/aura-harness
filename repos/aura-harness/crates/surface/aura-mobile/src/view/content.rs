@@ -67,9 +67,13 @@ impl View {
             } else {
                 area.x
             };
-            let body = self.layout(text, (w - 24.).max(1.), 16., false);
+            let plain = aura_client::composer::channel_mention::plain(text);
+            let body = self.layout(&plain, (w - 24.).max(1.), 16., false);
             let url = text.split_whitespace().find_map(super::phone::web_url);
-            let extra = if url.is_some() { 60. } else { 0. };
+            let channels: Vec<_> = aura_client::composer::channel_mention::links(text)
+                .filter(|(_, id)| app.account.channels.iter().any(|c| c.id == *id))
+                .collect();
+            let extra = (if url.is_some() { 60. } else { 0. }) + channels.len() as f32 * 48.;
             let footer_height = if footer.is_some() { 24. } else { 0. };
             let h = body.height / self.scale + 50. + extra + footer_height;
             height += h;
@@ -104,6 +108,17 @@ impl View {
                         false,
                     );
                 }
+                let mut y = bottom - extra - 8.;
+                for (label, id) in channels {
+                    if y >= area.y && y + 44. <= area.y + area.h {
+                        self.button(
+                            Rect::new(x + 10., y, w - 20., 44.),
+                            label,
+                            Tap::Channel(id.to_owned()),
+                        );
+                    }
+                    y += 48.;
+                }
                 if let Some(url) = url {
                     let y = bottom - 68.;
                     if y >= area.y && y + 54. <= area.y + area.h {
@@ -119,7 +134,7 @@ impl View {
                         area.w,
                         (bottom.min(area.y + area.h) - top.max(area.y)).max(0.),
                     ),
-                    text: format!("{author}: {text}"),
+                    text: format!("{author}: {plain}"),
                 });
             }
             bottom = top;

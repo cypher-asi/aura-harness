@@ -96,3 +96,32 @@ fn wide_desktop_opens_the_same_channel_composer_and_tools() {
     assert!(view.controls.iter().any(|c| c.label == "Message tools"));
     assert_eq!(app.value(Field::Composer), "working draft");
 }
+
+#[test]
+fn picked_channel_survives_sending_and_opens_by_id() {
+    let mut app = App::preview();
+    app.activate(Tap::Channel("engineering".into()));
+    app.edit(Field::Composer, "Visit #des".into());
+    let mut view = View::default();
+    view.arrange(&app, 393, 852, 1., false);
+    let pick = view
+        .controls
+        .iter()
+        .find(|c| c.label == "#design")
+        .unwrap()
+        .action
+        .clone();
+    app.activate(pick);
+    assert!(app.value(Field::Composer).contains("aura-channel:design"));
+    app.activate(Tap::Send);
+    view.arrange(&app, 393, 852, 1., false);
+    let link = view
+        .controls
+        .iter()
+        .find(|c| c.label == "#design")
+        .unwrap()
+        .action
+        .clone();
+    app.activate(link);
+    assert_eq!(app.channel, "design");
+}

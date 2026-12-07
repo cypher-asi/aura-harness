@@ -31,6 +31,42 @@ impl View {
     }
 }
 pub(super) fn web_url(word: &str) -> Option<reqwest::Url> {
-    let url = reqwest::Url::parse(word.trim_matches(['(', ')', '<', '>', ','])).ok()?;
-    (matches!(url.scheme(), "https" | "http") && url.host_str().is_some()).then_some(url)
+    let start = word.find("https://").or_else(|| word.find("http://"))?;
+    // Accept plain links, angle autolinks and Markdown destinations.
+    if start > 0 && !word[..start].ends_with(['(', '<', '[', '"', '\'']) {
+        return None;
+    }
+    let mut target =
+        word[start..].trim_end_matches(['.', ',', ';', ':', '!', '?', '>', '"', '\'', ']']);
+    let mut opens = target.bytes().filter(|&b| b == b'(').count();
+    for _ in 0..target.bytes().filter(|&b| b == b')').count() {
+        if opens > 0 {
+            opens -= 1;
+        } else if let Some(trimmed) = target.strip_suffix(')') {
+            target = trimmed;
+        }
+    }
+    let url = reqwest::Url::parse(target).ok()?;
+    url.host_str()?;
+    Some(url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::web_url;
+    #[test]
+    fn links_in_messages_keep_balanced_paths_and_drop_markdown_delimiters() {
+        assert_eq!(
+            web_url("[guide](https://docs.example/a_(b)).")
+                .unwrap()
+                .as_str(),
+            "https://docs.example/a_(b)"
+        );
+        assert_eq!(
+            web_url("<http://example.org>").unwrap().as_str(),
+            "http://example.org/"
+        );
+        assert!(web_url("file:///private/data").is_none());
+        assert!(web_url("prefixhttps://example.org").is_none());
+    }
 }

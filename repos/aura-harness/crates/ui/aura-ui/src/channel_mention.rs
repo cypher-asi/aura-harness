@@ -109,7 +109,7 @@ pub fn plain(text: &str) -> Cow<'_, str> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find("[#") {
-        let Some((label, len)) = token_at(&rest[at..]) else {
+        let Some((label, _, len)) = token_at(&rest[at..]) else {
             out.push_str(&rest[..at + 2]);
             rest = &rest[at + 2..];
             continue;
@@ -122,9 +122,13 @@ pub fn plain(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
-/// The label (`#slug`) of the channel token `text` starts with, and the
-/// token's length.
-fn token_at(text: &str) -> Option<(&str, usize)> {
+/// Recognized channel links as (visible label, stable channel ID).
+pub fn links(text: &str) -> impl Iterator<Item = (&str, &str)> {
+    text.match_indices("[#")
+        .filter_map(move |(at, _)| token_at(&text[at..]).map(|(label, id, _)| (label, id)))
+}
+
+fn token_at(text: &str) -> Option<(&str, &str, usize)> {
     let close = text.find(']')?;
     let label = &text[1..close];
     if !label.strip_prefix('#').is_some_and(is_slug) {
@@ -135,7 +139,8 @@ fn token_at(text: &str) -> Option<(&str, usize)> {
         return None;
     }
     let end = target.find(')')?;
-    Some((label, close + 2 + end + 1))
+    let url = target[..end].split_ascii_whitespace().next()?;
+    Some((label, channel_id(url)?, close + 2 + end + 1))
 }
 
 /// Characters a mention may be followed by that are not part of it.

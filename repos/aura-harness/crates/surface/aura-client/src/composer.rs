@@ -1,6 +1,6 @@
 //! Agent-scoped commands supported by the account protocol.
 use aura_ui::events::SessionAction;
-pub use aura_ui::reply::ReplyTo;
+pub use aura_ui::{channel_mention, reply::ReplyTo};
 use aura_ui::{
     events::Attachment,
     mode_command::{parse_approval_command, PermissionMode},

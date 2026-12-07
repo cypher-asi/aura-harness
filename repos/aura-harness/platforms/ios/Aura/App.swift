@@ -59,12 +59,14 @@ final class AuraController: UIViewController, UITextFieldDelegate, UITextViewDel
     private var active = false
     private var controls: [Control] = []
     private var editors: [String:UIView] = [:]
-    private var links: [URL:LPLinkView] = [:]
-    private var providers: [URL:LPMetadataProvider] = [:]
+    private var links: [Int:(url: URL, card: LPLinkView)] = [:]
+    private var providers: [Int:LPMetadataProvider] = [:]
+    private let metadataCache = NSCache<NSURL, LPLinkMetadata>()
     private var buttons: [Int:UIButton] = [:]
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        metadataCache.countLimit = 48
         view.backgroundColor = UIColor(white:0.07,alpha:1)
         view.addSubview(canvas)
         canvas.translatesAutoresizingMaskIntoConstraints = false
@@ -118,10 +120,9 @@ final class AuraController: UIViewController, UITextFieldDelegate, UITextViewDel
         for key in Array(editors.keys) where !fields.contains(key) { editors.removeValue(forKey:key)?.removeFromSuperview() }
         let ids = Set(controls.filter { $0.field == nil && $0.url == nil }.compactMap(\.i))
         for id in Array(buttons.keys) where !ids.contains(id) { buttons.removeValue(forKey:id)?.removeFromSuperview() }
-        let urls = Set(controls.compactMap(\.url))
-        for key in Array(links.keys) where !urls.contains(key) {
-            links.removeValue(forKey:key)?.removeFromSuperview()
-            providers.removeValue(forKey:key)?.cancel()
+        for (id, link) in links where !controls.indices.contains(id) || controls[id].url != link.url {
+            links.removeValue(forKey: id)?.card.removeFromSuperview()
+            providers.removeValue(forKey: id)?.cancel()
         }
         var accessible: [Any] = []
         for c in controls {
@@ -136,23 +137,9 @@ final class AuraController: UIViewController, UITextFieldDelegate, UITextViewDel
                     text.selectedRange = NSRange(location:min(selection.location,length),length:0)
                 }
                 accessible.append(editor)
-            } else if let url=c.url {
-                let card=links[url] ?? LPLinkView(url:url)
-                if links[url] == nil {
-                    links[url]=card
-                    canvas.addSubview(card)
-                    let provider=LPMetadataProvider()
-                    provider.timeout=6
-                    providers[url]=provider
-                    provider.startFetchingMetadata(for:url) { [weak self, weak card] metadata,_ in
-                        DispatchQueue.main.async {
-                            guard let self, let card, self.links[url] === card else { return }
-                            if let metadata { card.metadata=metadata }
-                            self.providers[url]=nil
-                        }
-                    }
-                }
-                card.frame=c.bounds
+            } else if let url = c.url, let id = c.i {
+                let card = linkCard(url: url, id: id)
+                card.frame = c.bounds
                 accessible.append(card)
             } else if let i=c.i {
                 let button=buttons[i] ?? UIButton(type:.custom)
@@ -165,6 +152,30 @@ final class AuraController: UIViewController, UITextFieldDelegate, UITextViewDel
             }
         }
         canvas.accessibilityElements=accessible
+    }
+    private func linkCard(url: URL, id: Int) -> LPLinkView {
+        if let link = links[id] { return link.card }
+        let card = LPLinkView(url: url)
+        links[id] = (url, card)
+        canvas.addSubview(card)
+        if let cached = metadataCache.object(forKey: url as NSURL) {
+            card.metadata = cached
+        } else {
+            let provider = LPMetadataProvider()
+            provider.timeout = 6
+            providers[id] = provider
+            provider.startFetchingMetadata(for: url) { [weak self, weak card] metadata, _ in
+                DispatchQueue.main.async {
+                    guard let self, let card, self.links[id]?.card === card else { return }
+                    if let metadata {
+                        self.metadataCache.setObject(metadata, forKey: url as NSURL)
+                        card.metadata = metadata
+                    }
+                    self.providers[id] = nil
+                }
+            }
+        }
+        return card
     }
     private func makeEditor(_ key:String) -> UIView {
         let editor:UIView

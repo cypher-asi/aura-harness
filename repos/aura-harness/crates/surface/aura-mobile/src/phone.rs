@@ -38,7 +38,6 @@ impl App {
         };
         self.agent = c.coordinator_id.clone();
         self.channel = id.clone();
-        self.tab = Tab::Members;
         self.show(Screen::Chat);
         self.submit(Action::OpenChannel { channel: id });
     }

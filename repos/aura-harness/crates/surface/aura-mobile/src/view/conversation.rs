@@ -124,39 +124,62 @@ impl View {
     ) -> f32 {
         let draft = app.value(Field::Composer);
         let last = draft.split_whitespace().last().unwrap_or("");
-        let suggestions: Vec<String> =
-            if draft.starts_with('/') && !draft.contains(char::is_whitespace) {
-                aura_client::composer::COMMANDS
-                    .iter()
-                    .filter(|s| s.starts_with(draft))
-                    .map(|s| format!("{s} "))
-                    .collect()
-            } else if !draft.ends_with(char::is_whitespace) && last.starts_with('@') {
-                let query = last[1..].to_lowercase();
-                channel
-                    .into_iter()
-                    .flat_map(|c| &c.members)
-                    .filter_map(|m| {
-                        let code = m.code.as_deref().unwrap_or(&m.name);
-                        (code.to_lowercase().starts_with(&query)
-                            || m.name.to_lowercase().starts_with(&query))
-                        .then(|| format!("{}@{} ", &draft[..draft.len() - last.len()], code))
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
-        for value in suggestions.into_iter().take(3).rev() {
+        let suggestions = suggestions(draft, last, channel, &app.account.channels);
+        for (label, value) in suggestions.into_iter().take(3).rev() {
             if floor < 120. {
                 break;
             }
             floor -= 44.;
             self.button(
                 Rect::new(r.x + 12., floor, r.w - 24., 42.),
-                value.split_whitespace().last().unwrap_or(""),
-                Tap::Insert(value.clone()),
+                &label,
+                Tap::Insert(value),
             );
         }
         floor
     }
+}
+
+fn suggestions(
+    draft: &str,
+    last: &str,
+    channel: Option<&ChannelSummary>,
+    channels: &[ChannelSummary],
+) -> Vec<(String, String)> {
+    if draft.starts_with('/') && !draft.contains(char::is_whitespace) {
+        return aura_client::composer::COMMANDS
+            .iter()
+            .filter(|s| s.starts_with(draft))
+            .map(|s| (s.to_string(), format!("{s} ")))
+            .collect();
+    }
+    if draft.ends_with(char::is_whitespace) {
+        return Vec::new();
+    }
+    let before = &draft[..draft.len() - last.len()];
+    if let Some(query) = last.strip_prefix('#') {
+        let query = query.to_lowercase();
+        return channels
+            .iter()
+            .filter(|c| c.slug.starts_with(&query) || c.title.to_lowercase().starts_with(&query))
+            .filter_map(|c| {
+                let token =
+                    aura_client::composer::channel_mention::token(&c.slug, &c.id, &c.title)?;
+                Some((format!("#{}", c.slug), format!("{before}{token} ")))
+            })
+            .collect();
+    }
+    let Some(query) = last.strip_prefix('@') else {
+        return Vec::new();
+    };
+    let query = query.to_lowercase();
+    channel
+        .into_iter()
+        .flat_map(|c| &c.members)
+        .filter_map(|m| {
+            let code = m.code.as_deref().unwrap_or(&m.name);
+            (code.to_lowercase().starts_with(&query) || m.name.to_lowercase().starts_with(&query))
+                .then(|| (format!("@{code}"), format!("{before}@{code} ")))
+        })
+        .collect()
 }
