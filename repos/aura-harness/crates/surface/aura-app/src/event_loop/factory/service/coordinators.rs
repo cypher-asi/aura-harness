@@ -110,8 +110,12 @@ impl QueueService {
             .coordinated
             .local_git
             .landed(&common, newest_landing);
-        let top = repo_queue.queue.repo().top.clone();
-        crate::event_loop::checkpoints::cleanup::landed(&self.hub, &top, &entries);
+        crate::event_loop::checkpoints::cleanup::landed(
+            &self.hub,
+            &common,
+            &repo_queue.queue.repo().top,
+            &entries,
+        );
         let coordinators = coordinators_on(&self.hub, repo_queue.key()).await;
         let gathered = self.notes.look(&common, &entries, &coordinators);
         for (to, line) in self.notes.take_starts() {

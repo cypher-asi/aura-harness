@@ -259,7 +259,7 @@ pub(crate) async fn after_local_turn(
     let written =
         super::review::for_review(&state.hub, agent, &session.messages, prompt.as_deref());
     let asked = turn::asked(&session.messages, prompt.as_deref());
-    let shipped = !turn::pushes(&session.messages, prompt.as_deref()).is_empty();
+    let shipped = turn::shipping(&session.messages, prompt.as_deref()).finished();
     let kernel = Arc::clone(&session.kernel);
     let folder = kernel.agent_workspace();
     let before = state.hub.factory_flows.stage(agent);
@@ -380,11 +380,11 @@ async fn not_shipped_here(state: &LoopState<'_>, agent: AgentId) {
 }
 
 /// Queue the pushes cloud `agent`'s turn (`messages`, started with
-/// `prompt`) made; returns whether it made any.
+/// `prompt`) made; returns whether shipping finished (including a clean no-op).
 fn note_pushes(hub: &AgentHub, agent: AgentId, messages: &[Message], prompt: Option<&str>) -> bool {
-    let pushes = turn::pushes(messages, prompt);
-    let shipped = !pushes.is_empty();
-    for push in pushes {
+    let shipping = turn::shipping(messages, prompt);
+    let shipped = shipping.finished();
+    for push in shipping.pushes {
         // Noted now, before the turn's report goes out: the queue hears of
         // the push later.
         crate::event_loop::inbox::note_push_now(hub, agent, &push.branch);

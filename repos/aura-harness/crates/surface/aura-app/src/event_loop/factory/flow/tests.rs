@@ -237,3 +237,20 @@ fn a_new_task_forgets_that_the_last_one_finished() {
     flows.turn_ended(agent, end(None));
     assert!(!flows.take_finished(agent));
 }
+
+#[test]
+fn a_late_workspace_check_cannot_consume_a_new_tasks_completion() {
+    let (flows, agent) = handed_out();
+    flows.turn_ended(agent, end(None));
+    assert!(flows.defer_finished(agent));
+    let old = flows.begin_check(agent, vec![agent]).unwrap();
+    assert!(flows.pending_finished().is_empty());
+    flows.hand_out(agent);
+    flows.begin(agent);
+    flows.turn_ended(agent, end(None));
+    assert!(flows.defer_finished(agent));
+    let new = flows.begin_check(agent, vec![agent]).unwrap();
+    assert_eq!(flows.end_check(agent, old, true), None);
+    assert_eq!(flows.end_check(agent, old, false), None);
+    assert_eq!(flows.end_check(agent, new, true), Some(vec![agent]));
+}

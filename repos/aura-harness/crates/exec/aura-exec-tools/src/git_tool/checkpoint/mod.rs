@@ -371,19 +371,21 @@ fn lines(text: &str) -> Vec<String> {
 
 /// What `root` holds that no remote branch has: its commits on no remote
 /// branch, and its changed and untracked files.
-async fn unsaved_lists(root: &Path) -> (Vec<String>, Vec<String>) {
+async fn unsaved_lists(root: &Path) -> Result<(Vec<String>, Vec<String>), GitToolError> {
     let limit = MAX_LIST.to_string();
-    let ahead = git_ok(
+    let ahead = git(
         root,
         "log",
         &["--format=%h %s", "-n", &limit, "HEAD", "--not", "--remotes"],
     )
-    .await
-    .map(|out| lines(&out))
-    .unwrap_or_default();
-    let dirty = git_env(root, "status", &["--porcelain"], &[], STEP)
-        .await
-        .map(|out| lines(&out))
-        .unwrap_or_default();
-    (ahead, dirty)
+    .await?;
+    let dirty = git_env(
+        root,
+        "status",
+        &["--porcelain", "--untracked-files=all"],
+        &[],
+        STEP,
+    )
+    .await?;
+    Ok((lines(&ahead), lines(&dirty)))
 }

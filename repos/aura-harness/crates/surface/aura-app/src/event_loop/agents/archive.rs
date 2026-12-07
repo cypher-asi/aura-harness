@@ -25,6 +25,9 @@ pub(super) async fn archive_subtree(
 ) -> Result<(), AgentRegistryError> {
     super::super::cloud::on_archive(state, subtree);
     lock(&state.hub.registry).archive(agent)?;
+    for &id in subtree {
+        state.hub.factory_flows.take_finished(id);
+    }
     crate::event_loop::local_git::members_changed(&state.hub);
     Ok(())
 }
