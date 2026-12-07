@@ -47,7 +47,8 @@ use crate::event_loop::subagents::{lock, AgentHub};
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::forge::origin_key;
 use aura_exec_merge_queue::{
-    Enqueued, HoldKind, MergeQueue, MergeRequest, MergeStatus, Origin, QueueEvent, RepoPaths,
+    Enqueued, HoldKind, LinkedTodo, MergeQueue, MergeRequest, MergeStatus, Origin, QueueEvent,
+    RepoPaths,
 };
 use aura_ui::events::ChannelCommand;
 use aura_ui::UiCommand;
@@ -453,5 +454,20 @@ pub(super) fn origin_of(hub: &AgentHub, agent: AgentId) -> Origin {
         agent_name,
         channel,
         found_on_github: false,
+        todos: linked_todos(hub, agent),
     }
+}
+
+/// The todos a push `agent` makes now delivers: those of the work it was
+/// handed and is on ([`crate::event_loop::inbox::Inbox::linked_todos`]).
+fn linked_todos(hub: &AgentHub, agent: AgentId) -> Vec<LinkedTodo> {
+    hub.inbox
+        .linked_todos(agent)
+        .into_iter()
+        .map(|(list, id, text)| LinkedTodo {
+            list: list.to_hex(),
+            id,
+            text,
+        })
+        .collect()
 }

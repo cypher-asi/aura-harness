@@ -71,6 +71,7 @@ pub use views::integrations::{
     IntegrationView, LoginLabels,
 };
 pub use views::mail::{MailDelivery, MailView, SteeredMail};
+pub use views::merge_contents::{EntryCommitView, EntryTodoView};
 pub use views::merge_live::{
     CheckView, Death, FeedLineView, FeedTone, LiveUpdate, MergeLiveView, Progress, PulseView,
     Quiet, RunState, RunningTestView, StageView, FEED_LINES, IDLE_AFTER, IDLE_STUCK_AFTER,

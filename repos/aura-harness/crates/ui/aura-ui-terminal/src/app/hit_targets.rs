@@ -74,6 +74,11 @@ pub(crate) enum HoverTarget {
     /// A row of a channel's HISTORY side tab, a day heading or an item,
     /// by its row in the list
     ChannelHistoryRow(usize),
+    /// The name of a landed merge on a channel's HISTORY tab, by its row
+    /// in the list: underlined as a link while the pointer is on it, the
+    /// merge's hover card shows (`renderer::merge_card`), and the row
+    /// lights as under the pointer. A click does what the row's does.
+    ChannelHistoryMerge(usize),
     /// A link of a channel's QUEUE tab: a branch, PR, agent or action
     ChannelQueueLink(QueueLink),
     /// An entry of a channel's QUEUE tab, on any of its rows

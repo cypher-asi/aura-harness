@@ -2,7 +2,10 @@
 
 use aura_exec_merge_queue::tree::{PlaceAt, TreePlace};
 use aura_exec_merge_queue::{short_sha, MergeEntry, MergeStatus};
-use aura_ui::events::{MergeEntryView, MergeQueueView, MergeStateView, TreeAtView, TreePlaceView};
+use aura_ui::events::{
+    EntryCommitView, EntryTodoView, MergeEntryView, MergeQueueView, MergeStateView, TreeAtView,
+    TreePlaceView,
+};
 
 /// The view of `entries` (oldest first) of the queue of the repo at
 /// `repo`, merging into `target`, with `older` finished merges not in
@@ -100,7 +103,31 @@ fn entry_view(entry: &MergeEntry) -> MergeEntryView {
         tested_on: tested_on(entry),
         channel: entry.origin.channel.clone(),
         place: place_view(entry),
+        commits: commit_views(entry),
+        commit_count: entry.commits.total,
+        todos: todo_views(entry),
     }
+}
+
+/// The commits `entry`'s push recorded, as its card lists them.
+fn commit_views(entry: &MergeEntry) -> Vec<EntryCommitView> {
+    (entry.commits.shown.iter())
+        .map(|commit| EntryCommitView {
+            sha: commit.sha.clone(),
+            subject: commit.subject.clone(),
+        })
+        .collect()
+}
+
+/// The todos `entry`'s push linked, as its card lists them.
+fn todo_views(entry: &MergeEntry) -> Vec<EntryTodoView> {
+    (entry.origin.todos.iter())
+        .map(|todo| EntryTodoView {
+            list: todo.list.clone(),
+            id: todo.id.clone(),
+            text: todo.text.clone(),
+        })
+        .collect()
 }
 
 /// Where the queue's tree of checks has `entry`, while it waits or runs:

@@ -10,7 +10,8 @@
 //!    unknown agent), the chat's agent link when the app can open that
 //!    agent. Nothing covers it when the entry is lit: the entry's actions
 //!    are in its right-click menu and its detail, never on the row. A
-//!    narrow row drops the code;
+//!    narrow row drops the code. The title underlines under the pointer
+//!    and opens the merge's hover card (`renderer::merge_card`);
 //! 2. the branch, a link that opens the entry's details in a modal over
 //!    the screen, and at its right end a small arrow button that opens
 //!    the entry's PR, else its recorded commit, left out with neither;
@@ -35,7 +36,7 @@ use super::detail::{recorded_pr, PR_PAGE};
 use super::QueueLook;
 use crate::animation::AURA_WIDTH;
 use crate::app::agent_links::AGENT_LINK_SCHEME;
-use crate::app::{QueueLink, QUEUE_ROWS};
+use crate::app::{QueueLink, ENTRY_TITLE, QUEUE_ROWS};
 use crate::components::{
     cell_style, detail_row, list_primary, list_row, Button, CellState, StatusDot, StatusIcon,
     ROW_INSET,
@@ -236,12 +237,40 @@ fn title_row(
     let icon = StatusIcon::new(glyph, color).hosted(ctx.look.icons);
     let room = ctx.width - end.width;
     let mut line = list_row(room, 0, icon, title(entry), cell, None);
+    title_link(ctx, (index, entry), &mut line, links);
     line.spans.extend(end.spans);
     links.extend(end.links.into_iter().map(|link| RowLink {
         x: room + link.x,
         ..link
     }));
     line
+}
+
+/// The title on row 1, `line` before its end, as the link that opens the
+/// entry's hover card (`renderer::merge_card`): underlined under the
+/// pointer, its click opening the entry as the row's does.
+fn title_link(
+    ctx: &RowCtx<'_>,
+    (index, entry): (usize, &MergeEntryView),
+    line: &mut Line<'static>,
+    links: &mut Vec<RowLink>,
+) {
+    let id = entry.id.trim();
+    let width = super::underline::text_width_at(line, LEAD);
+    if id.is_empty() || width == 0 {
+        return;
+    }
+    let key = QueueLink::Entry(index, ENTRY_TITLE);
+    if ctx.look.hovered_link == Some(key) {
+        super::underline::underline_columns(line, LEAD, width);
+    }
+    links.push(RowLink {
+        key,
+        line: 0,
+        x: LEAD,
+        width,
+        url: entry_details_url(id),
+    });
 }
 
 /// The fewest columns of the branch row 2 keeps beside its arrow; a

@@ -156,6 +156,20 @@ impl App {
         self.switching.views.get(agent_id).map(|view| &view.hud)
     }
 
+    /// Every agent's todos and queue the UI holds, with the agent: the
+    /// agent on screen's first, then the others' by their id.
+    #[must_use]
+    pub(crate) fn held_huds(&self) -> Vec<(&str, &Hud)> {
+        let mut others: Vec<(&str, &Hud)> = (self.switching.views.iter())
+            .filter(|(agent, _)| **agent != self.active_agent_id)
+            .map(|(agent, view)| (agent.as_str(), &view.hud))
+            .collect();
+        others.sort_by_key(|(agent, _)| *agent);
+        let mut held = vec![(self.active_agent_id.as_str(), &self.hud)];
+        held.extend(others);
+        held
+    }
+
     /// [`Self::agent_chat`]'s messages, to change in a test.
     #[cfg(test)]
     pub(crate) fn agent_messages_mut(&mut self, agent_id: &str) -> Option<&mut VecDeque<Message>> {

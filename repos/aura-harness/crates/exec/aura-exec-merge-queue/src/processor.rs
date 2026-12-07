@@ -223,6 +223,27 @@ impl MergeQueue {
         Ok(recorded)
     }
 
+    /// Record that entry `id` at `head` brings the commits of `log`
+    /// ([`QueueState::record_commits`]); returns whether it did.
+    ///
+    /// # Errors
+    /// The queue can't be saved.
+    pub async fn record_commits(
+        &self,
+        id: &EntryId,
+        head: &str,
+        log: crate::commits::CommitLog,
+    ) -> Result<bool, QueueError> {
+        let (id, head) = (id.clone(), head.to_string());
+        let recorded = self
+            .change(move |state| state.record_commits(&id, &head, log))
+            .await?;
+        if recorded {
+            self.announce(QueueEvent::Changed);
+        }
+        Ok(recorded)
+    }
+
     /// Hear what changes in this process from now on.
     #[must_use]
     pub fn subscribe(&self) -> broadcast::Receiver<QueueEvent> {

@@ -43,7 +43,7 @@ use crate::app::merge_is_open;
 use crate::components::{
     as_content, cell_style, content_text, list_row_with_detail, CellState, IconView, StatusIcon,
 };
-use crate::events::{MergeEntryView, MergeStateView, TodoProof, TodoState, TodoView};
+use crate::events::{MergeEntryView, MergeStateView, TodoState, TodoView};
 use crate::{App, Theme};
 #[cfg(test)]
 use fit::fit;
@@ -137,7 +137,7 @@ fn place_merges<'a>(rows: &mut Vec<Entry<'a>>, merges: Vec<&'a MergeEntryView>) 
             Entry::Open(todo) | Entry::Closed(todo) => todo
                 .proof
                 .as_ref()
-                .is_some_and(|proof| shipped_with(proof, merge)),
+                .is_some_and(|proof| merge.delivers(proof)),
             _ => false,
         });
         let mut at = item.map_or(rows.len(), |item| item + 1);
@@ -146,20 +146,6 @@ fn place_merges<'a>(rows: &mut Vec<Entry<'a>>, merges: Vec<&'a MergeEntryView>) 
         }
         rows.insert(at, Entry::Merge(merge));
     }
-}
-
-/// Whether `proof` is of the item `merge` lands: shipped with its branch,
-/// or landed as its merge commit.
-fn shipped_with(proof: &TodoProof, merge: &MergeEntryView) -> bool {
-    if proof.names(&merge.branch) {
-        return true;
-    }
-    let landed = merge
-        .merged
-        .as_deref()
-        .map(str::trim)
-        .filter(|sha| !sha.is_empty());
-    matches!((proof, landed), (TodoProof::Landed { merge: full }, Some(sha)) if full.starts_with(sha))
 }
 
 /// `2 active · 1 done · 3 closed · 1 dropped`, with `Working on` before it

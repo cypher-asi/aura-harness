@@ -11,6 +11,7 @@ pub(super) mod channels;
 pub(super) mod hud;
 pub(super) mod integrations;
 pub(super) mod mail;
+pub(super) mod merge_contents;
 pub(super) mod merge_live;
 pub(super) mod merge_queue;
 pub(super) mod merge_runner;

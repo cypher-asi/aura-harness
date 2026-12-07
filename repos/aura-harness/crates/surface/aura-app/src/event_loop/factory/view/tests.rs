@@ -354,3 +354,52 @@ fn entries_queued_at_the_same_time_list_the_higher_id_first() {
     state.entries.swap(0, 2);
     assert_eq!(listed(&state), ["q3", "q2", "q1"]);
 }
+
+#[test]
+fn an_entry_shows_the_commits_and_todos_its_push_recorded() {
+    let mut state = QueueState::default();
+    let origin = Origin {
+        agent_name: Some("RUS1".to_string()),
+        todos: vec![aura_exec_merge_queue::LinkedTodo {
+            list: "co".to_string(),
+            id: "t1".to_string(),
+            text: "Hover card".to_string(),
+        }],
+        ..Origin::default()
+    };
+    let push = QueuedPush {
+        branch: "aura/card".to_string(),
+        head: "0123456789abcdef".to_string(),
+        remote: None,
+    };
+    let id = state
+        .enqueue(MergeRequest { push, origin }, chrono::Utc::now())
+        .id()
+        .clone();
+    let log = aura_exec_merge_queue::CommitLog {
+        shown: vec![aura_exec_merge_queue::EntryCommit {
+            sha: "01234567".to_string(),
+            subject: "Draw the card".to_string(),
+        }],
+        total: 4,
+    };
+    state.record_commits(&id, "0123456789abcdef", log);
+    let view = queue_view("main", "/repo", &state.entries, 0, None);
+    let entry = &view.entries[0];
+    assert_eq!(entry.commit_count, 4);
+    assert_eq!(
+        entry.commits,
+        [EntryCommitView {
+            sha: "01234567".to_string(),
+            subject: "Draw the card".to_string(),
+        }]
+    );
+    assert_eq!(
+        entry.todos,
+        [EntryTodoView {
+            list: "co".to_string(),
+            id: "t1".to_string(),
+            text: "Hover card".to_string(),
+        }]
+    );
+}

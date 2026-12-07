@@ -116,6 +116,18 @@ pub struct MergeEntryView {
     /// in one; `None` out of a tree, and in views from before it was sent
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<TreePlaceView>,
+    /// The newest commits its branch brings, newest first, as recorded
+    /// when it was queued; empty before that and in older views
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commits: Vec<super::merge_contents::EntryCommitView>,
+    /// How many commits its branch brings in all, those not in
+    /// [`Self::commits`] too; 0 when not known
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub commit_count: usize,
+    /// The todos on other agents' lists it delivers, as its push linked
+    /// them
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub todos: Vec<super::merge_contents::EntryTodoView>,
 }
 
 /// Where a tree of checks has an entry: the leaf that holds it, and how

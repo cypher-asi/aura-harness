@@ -44,6 +44,27 @@ pub(super) fn height_of(lines: usize) -> u16 {
     u16::try_from(lines + FRAME_ROWS).unwrap_or(u16::MAX)
 }
 
+/// The columns of a card left of the panel whose rows are `rows`,
+/// borders included: [`MAX_WIDTH`], or the room left of the panel when
+/// that is less, never under [`MIN_WIDTH`] unless the screen is narrower
+/// still.
+pub(super) fn width_left_of(screen: Rect, rows: Rect) -> usize {
+    let room = usize::from(rows.x.saturating_sub(screen.x + 1));
+    MAX_WIDTH
+        .min(room)
+        .max(MIN_WIDTH)
+        .min(usize::from(screen.width))
+        .max(FRAME_COLUMNS + 1)
+}
+
+/// Where a card of `size` goes left of the panel whose rows are `rows`:
+/// its right edge a column left of them, its top on screen row `row`,
+/// kept on `screen`.
+pub(super) fn left_of(screen: Rect, (row, rows): (u16, Rect), size: (u16, u16)) -> Rect {
+    let x = rows.x.saturating_sub(size.0.saturating_add(1));
+    place(screen, (x, row), size)
+}
+
 /// Draw `lines` in a card over `area`, clearing what is under it. Its
 /// edges are the hosted characters while the front end draws shapes
 /// itself; a terminal with the icon font has no glyphs for them.
