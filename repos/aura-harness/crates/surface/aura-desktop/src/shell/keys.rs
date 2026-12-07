@@ -421,6 +421,13 @@ mod tests {
             stage.shell.take_effects().is_empty(),
             "the agent was working"
         );
+        stage.key(CTRL, ctrl_c.clone());
+        assert!(
+            stage.shell.take_effects().is_empty(),
+            "cancellation is still pending"
+        );
+
+        stage.shell.commands([aura_ui::events::UiCommand::Complete]);
         stage.key(CTRL, ctrl_c);
         assert_eq!(stage.shell.take_effects(), [Effect::Exit]);
 
