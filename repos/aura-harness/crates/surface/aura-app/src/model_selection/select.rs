@@ -46,6 +46,31 @@ impl ModelSelection {
             .collect()
     }
 
+    /// Agent-facing options expose a single availability flag for whether selection succeeds.
+    pub(crate) fn picker_options(&self) -> Vec<ModelOptionView> {
+        let mut options = self.options();
+        for option in &mut options {
+            option.available &= option.installed;
+        }
+        options
+    }
+
+    /// Pin an exact option from the caller's view without changing the focused chat's view.
+    pub(crate) fn pin_picker_option(
+        &mut self,
+        caller: aura_core_types::AgentId,
+        view: &Self,
+        id: &str,
+    ) -> Result<(), String> {
+        let option = view.picker_options().into_iter().find(|option| option.id == id)
+            .ok_or_else(|| format!("Model is not in the picker: {id}"))?;
+        if !option.available {
+            return Err(format!("Model is not available: {id}"));
+        }
+        Arc::make_mut(&mut self.picks).insert(caller, option.id);
+        Ok(())
+    }
+
     /// `UiCommand::SetModels` payload for the current state.
     pub fn ui_command(&self) -> aura_ui::UiCommand {
         if self.shown.is_some() {
