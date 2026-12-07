@@ -398,6 +398,13 @@ pub enum UiEvent {
     },
     /// `/cloud setup`: put a boxd API key in `AURA_HOME/.env`
     CloudSetup,
+    /// Inspect a selected New Channel folder without changing it.
+    ProbeChannelCheckout {
+        /// Identifies this selection across form lifetimes.
+        generation: u64,
+        /// Folder selected in the form.
+        folder: PathBuf,
+    },
     /// User made a channel
     CreateChannel {
         /// Short unique name it is addressed by, such as `release`

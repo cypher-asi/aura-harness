@@ -10,6 +10,17 @@ use crate::events::ProjectSummary;
 use std::path::Path;
 
 impl App {
+    /// Send a read-only probe if the active New Channel folder changed.
+    pub(in crate::app) fn apply_channel_folder_choice(&mut self) {
+        if let Some(event) = self.channel_form_mut().and_then(ChannelForm::apply_folder_choice) {
+            if !self.try_send_event(event) {
+                // No reply can arrive for an event the session never received.
+                if let Some(form) = self.channel_form_mut() {
+                    form.checking_folder = false;
+                }
+            }
+        }
+    }
     /// Open the new-channel form, empty, on its slug: no folder, no repo,
     /// agents in the cloud.
     pub(crate) fn start_new_channel(&mut self) {
@@ -98,6 +109,7 @@ impl App {
     ) {
         if let Some(form) = self.channel_form_mut() {
             form.project_opened(folder, project_id);
+            self.apply_channel_folder_choice();
         }
     }
 }

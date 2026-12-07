@@ -197,7 +197,7 @@ impl App {
             Some(FormKind::Secret(_))
         );
         match outcome {
-            FormOutcome::Stay => {}
+            FormOutcome::Stay => self.apply_channel_folder_choice(),
             FormOutcome::Close => self.close_form(),
             FormOutcome::Send(event) => {
                 if matches!(event, UiEvent::UpdateChannel { .. }) {
@@ -223,6 +223,7 @@ impl App {
         let projects = self.project_list.every().to_vec();
         if let Some(form) = self.channel_form_mut() {
             form.set_projects(&projects);
+            self.apply_channel_folder_choice();
         }
     }
 }

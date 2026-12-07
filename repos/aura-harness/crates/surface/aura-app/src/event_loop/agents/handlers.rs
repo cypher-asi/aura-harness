@@ -39,7 +39,12 @@ pub(crate) enum Chat {
 pub(crate) async fn handle_create_project(state: &mut LoopState<'_>, folder: &Path, switch: bool) {
     let opened = {
         let mut registry = lock(&state.hub.registry);
-        registry.open_project(folder).map(|(agent, opened)| {
+        let opened = if switch {
+            registry.open_project(folder)
+        } else {
+            registry.open_channel_project(folder)
+        };
+        opened.map(|(agent, opened)| {
             let project = registry.project_of(agent.agent_id()).cloned();
             (agent, opened, project)
         })

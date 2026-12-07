@@ -54,6 +54,18 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
 /// channel's chat.
 async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
     match event {
+        UiEvent::ProbeChannelCheckout { generation, folder } => {
+            let commands = state.commands.clone();
+            tokio::spawn(async move {
+                let root = channels::checkout_top(&folder).await.ok().flatten();
+                let reply = aura_ui::events::ChannelCommand::CheckoutProbed {
+                    generation,
+                    folder,
+                    root,
+                };
+                let _ = commands.send(aura_ui::UiCommand::Channel(reply)).await;
+            });
+        }
         UiEvent::CreateChannel {
             slug,
             title,

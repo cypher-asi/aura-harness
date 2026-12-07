@@ -6,9 +6,44 @@ use crate::events::ProjectSummary;
 use std::path::{Path, PathBuf};
 
 impl ChannelForm {
+    /// Forget the prior selection even when the new pick names the same path.
+    fn invalidate_checkout(&mut self) {
+        self.checkout_probe = None;
+        self.checking_folder = false;
+        self.detected_checkout = None;
+    }
+
+    /// Reconcile the probe with the chosen folder after a chooser or list change.
+    pub(super) fn apply_folder_choice(&mut self) -> Option<crate::events::UiEvent> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        // Replies can outlive a closed form (and a new form on the same folder).
+        static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
+        if self.is_edit() {
+            return None;
+        }
+        let folder = self.pending_folder().or_else(|| self.project().map(|p| Path::new(&p.folder)));
+        if folder == self.checkout_probe.as_ref().map(|(_, p)| p.as_path()) {
+            return None;
+        }
+        let folder = folder.map(Path::to_owned);
+        self.invalidate_checkout();
+        let folder = folder?;
+        let generation = NEXT_GENERATION.fetch_add(1, Ordering::Relaxed);
+        self.checking_folder = true;
+        self.checkout_probe = Some((generation, folder.clone()));
+        Some(crate::events::UiEvent::ProbeChannelCheckout { generation, folder })
+    }
+
+    pub(in crate::app) fn checkout_probed(&mut self, generation: u64, folder: PathBuf, root: Option<PathBuf>) {
+        if self.checking_folder && self.checkout_probe.as_ref() == Some(&(generation, folder)) {
+            self.checking_folder = false;
+            self.detected_checkout = root;
+        }
+    }
     /// Remember `folder` until the project made from it is listed, and
     /// stay on "New project" meanwhile.
     pub(super) fn await_created_folder(&mut self, folder: PathBuf) {
+        self.invalidate_checkout();
         self.pick = ProjectPick::New;
         self.pending_folder = Some(folder);
         self.pending_project = None;
@@ -78,6 +113,7 @@ impl ChannelForm {
     /// between them. Leaving "New project" forgets a folder it was
     /// waiting on.
     pub(super) fn cycle_project(&mut self, forward: bool) {
+        self.invalidate_checkout();
         let listed = self.choices.len();
         let positions = listed + 2;
         let current = match &self.pick {

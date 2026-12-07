@@ -85,6 +85,7 @@ mod plan;
 mod project_repos;
 mod prompt;
 mod rename;
+pub(super) use repo_setup::checkout_top;
 mod repo_setup;
 pub(crate) mod summaries;
 pub(crate) mod surface;

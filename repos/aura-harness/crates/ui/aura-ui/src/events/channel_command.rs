@@ -10,6 +10,15 @@ use super::{
 /// merge queue of its repo.
 #[derive(Debug, Clone)]
 pub enum ChannelCommand {
+    /// Result of a New Channel folder probe.
+    CheckoutProbed {
+        /// Echo of the selection generation.
+        generation: u64,
+        /// Echo of the selected folder, not necessarily the root.
+        folder: std::path::PathBuf,
+        /// Worktree root if Git recognized the folder.
+        root: Option<std::path::PathBuf>,
+    },
     /// A new post in a channel
     Post {
         /// Channel id

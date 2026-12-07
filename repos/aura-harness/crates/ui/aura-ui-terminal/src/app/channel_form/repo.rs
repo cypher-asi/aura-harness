@@ -75,12 +75,14 @@ impl ChannelForm {
     /// Whether the Repo URL takes the cursor and text: only once a repo
     /// is chosen.
     pub(super) fn repo_url_enabled(&self) -> bool {
-        self.repo != RepoPick::None
+        self.detected_checkout.is_none() && self.repo != RepoPick::None
     }
 
     /// Choose the repo choice after the chosen one, or the one before.
     pub(super) fn cycle_repo(&mut self, forward: bool) {
-        self.repo = self.repo.cycled(forward);
+        if self.detected_checkout.is_none() {
+            self.repo = self.repo.cycled(forward);
+        }
     }
 
     /// The repo set-up to send; text left in the URL counts only while a
@@ -89,6 +91,9 @@ impl ChannelForm {
     /// # Errors
     /// The URL is refused ([`parse_repo_url`]).
     pub(super) fn repo_setup(&self) -> Result<ChannelRepoSetup, RepoUrlError> {
+        if self.detected_checkout.is_some() {
+            return Ok(ChannelRepoSetup::Existing { url: None });
+        }
         let url = || parse_repo_url(self.text(ChannelField::RepoUrl));
         Ok(match self.repo {
             RepoPick::None => ChannelRepoSetup::None,
@@ -99,6 +104,11 @@ impl ChannelForm {
 
     /// The Repo chooser's row, with what the choice does under it.
     pub(super) fn repo_field(&self) -> ModalField {
+        if let Some(root) = &self.detected_checkout {
+            return ModalField::choice(ChannelField::Repo.label(), "Detected checkout")
+                .detail(Some(root.display().to_string()))
+                .disabled(true);
+        }
         ModalField::choice(ChannelField::Repo.label(), self.repo.label())
             .detail(Some(self.repo.detail().to_string()))
     }
