@@ -206,10 +206,16 @@ impl BoxdProvider {
     }
 
     fn remember(&self, info: &MachineInfo) {
-        let endpoint = region_endpoint(&self.base_url, Some(info.region.as_str()));
-        let mut map = self.machine_endpoints.lock();
-        map.insert(info.id.clone(), endpoint.clone());
-        map.insert(info.name.clone(), endpoint);
+        self.remember_region(&info.id, &info.region);
+        self.remember_region(&info.name, &info.region);
+    }
+
+    /// Send calls about `machine` (a name or an id) to `region`'s endpoint.
+    fn remember_region(&self, machine: &str, region: &str) {
+        let endpoint = region_endpoint(&self.base_url, Some(region));
+        self.machine_endpoints
+            .lock()
+            .insert(machine.to_string(), endpoint);
     }
 
     fn channel(&self, endpoint: &str) -> CloudResult<Channel> {

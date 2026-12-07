@@ -27,6 +27,7 @@ pub(super) struct Drain {
     /// Until when no step starts, if a drain was asked for
     until: Option<Instant>,
     /// A step runs now
+    releasing: bool,
     stepping: bool,
 }
 
@@ -34,6 +35,9 @@ impl Drain {
     /// The drain's time left at `now`; `None` when none holds (one whose
     /// time ran out is forgotten).
     fn left(&mut self, now: Instant) -> Option<Duration> {
+        if self.releasing {
+            return Some(Duration::from_secs(1));
+        }
         let left = self.until.map(|until| until.saturating_duration_since(now));
         match left {
             Some(left) if !left.is_zero() => Some(left),
@@ -79,6 +83,23 @@ impl MergeQueue {
     pub fn drained(&self) -> bool {
         let mut drain = lock(&self.inner.drain);
         drain.left(Instant::now()).is_some() && !drain.stepping
+    }
+
+    /// Keep a currently idle drain in force across release, even if its
+    /// original deadline passes. Dropping the guard restores that deadline.
+    pub fn reserve_drained(&self) -> Option<impl Drop + '_> {
+        struct Reservation<'a>(&'a Mutex<Drain>);
+        impl Drop for Reservation<'_> {
+            fn drop(&mut self) {
+                lock(self.0).releasing = false;
+            }
+        }
+        let mut drain = lock(&self.inner.drain);
+        if drain.releasing || drain.stepping || drain.left(Instant::now()).is_none() {
+            return None;
+        }
+        drain.releasing = true;
+        Some(Reservation(&self.inner.drain))
     }
 
     /// Mark a step under way, unless a drain holds: then how long it has

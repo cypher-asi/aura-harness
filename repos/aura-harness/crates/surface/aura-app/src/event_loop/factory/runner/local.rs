@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::atomic::Ordering;
 use tokio_util::sync::CancellationToken;
 
-const FILE: &str = "merge-queue.local";
+pub(super) const FILE: &str = "merge-queue.local";
 
 pub(super) fn requested(queue: &Path) -> CancellationToken {
     let token = CancellationToken::new();
@@ -20,7 +20,7 @@ impl RunnerHook {
         let saved =
             std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(FILE), b"local\n"));
         // Cancel even a runner still starting; a late answer cannot close the gate.
-        self.local.cancel();
+        self.local_token().cancel();
         let note = self.stop_because(None).await;
         match saved {
             Ok(()) => note,

@@ -86,6 +86,7 @@ fn hub_placing(member: AgentId, dir: &Path) -> Arc<CloudHub> {
         project: "p1".into(),
         project_dir: dir.join("project"),
         machine: "aura-eng9-1efc".into(),
+        region: None,
         owner: None,
         owner_name: None,
         branch: None,

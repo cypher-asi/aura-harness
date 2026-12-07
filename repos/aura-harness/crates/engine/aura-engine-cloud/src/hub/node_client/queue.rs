@@ -104,6 +104,13 @@ impl RunnerApi for NodeClient {
         }
     }
 
+    async fn release_if_drained(&self) -> Result<RunnerPage, RunnerError> {
+        let url = format!("{}/v1/queue/release-if-drained", self.base);
+        self.read("queue release if drained", self.http.post(url))
+            .await
+            .map_err(|e| runner_error(&e))
+    }
+
     async fn release(&self) -> Result<RunnerPage, RunnerError> {
         let url = format!("{}/v1/queue/release", self.base);
         self.read("queue release", self.http.post(url))

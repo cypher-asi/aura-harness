@@ -129,10 +129,10 @@ async fn user_local_handback_survives_restart_without_opening_a_cloud_link() {
     let dir = tempfile::tempdir().unwrap();
     let (hook, _) = hook_in(dir.path());
     hook.stop().await;
-    assert!(hook.local.is_cancelled());
+    assert!(hook.local_token().is_cancelled());
     let (reopened, _) = hook_in(dir.path());
     assert!(reopened.gate.load(Ordering::SeqCst));
-    assert!(reopened.local.is_cancelled());
+    assert!(reopened.local_token().is_cancelled());
     assert!(lock(&reopened.status).is_stopped());
     assert!(
         !lock(&reopened.status).stopped_by_app(),
@@ -228,4 +228,34 @@ async fn a_recycle_that_never_put_the_machine_to_sleep_keeps_following_the_runne
     hook.stop().await;
     hook.relink_awake(Some(Arc::clone(&old)), true).await;
     assert!(!linked(&hook), "a stop wins");
+}
+
+#[tokio::test]
+async fn an_explicit_choice_is_saved_and_the_local_marker_wins() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_, repo) = hook_in(dir.path());
+    assert_eq!(
+        switch::saved_cloud(&repo).await,
+        None,
+        "the settings decide"
+    );
+    switch::save_preference(&repo, true).await.unwrap();
+    assert_eq!(switch::saved_cloud(&repo).await, Some(true));
+    let (reopened, _) = hook_in(dir.path());
+    assert!(
+        !reopened.local_token().is_cancelled(),
+        "cloud survives restart"
+    );
+    switch::save_preference(&repo, false).await.unwrap();
+    assert_eq!(switch::saved_cloud(&repo).await, Some(false));
+    let (reopened, _) = hook_in(dir.path());
+    assert!(
+        reopened.local_token().is_cancelled(),
+        "local survives restart"
+    );
+    // The HOST tab's Stop writes only the local marker; it wins over a
+    // cloud choice saved earlier.
+    switch::save_preference(&repo, true).await.unwrap();
+    reopened.stop().await;
+    assert_eq!(switch::saved_cloud(&repo).await, Some(false));
 }

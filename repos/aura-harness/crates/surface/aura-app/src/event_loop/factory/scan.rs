@@ -55,12 +55,15 @@ impl ScanJob {
     /// One scan, logging what it did. `refused` keeps a refused sign-in
     /// to one WARN until a scan succeeds again.
     async fn once(&self, refused: &mut bool) {
-        if let Some(runner) = &self.runner {
-            if !runner.may_scan().await {
+        let _admitted = if let Some(runner) = &self.runner {
+            let Some(guard) = runner.scan_guard().await else {
                 debug!("The cloud runner holds the landing lease; it scans GitHub's PRs");
                 return;
-            }
-        }
+            };
+            Some(guard)
+        } else {
+            None
+        };
         let owner = |code: &str| owner_of(&self.hub, code);
         let target = self.target.target();
         match scan(&self.queue, self.forge.as_ref(), &target, &owner).await {

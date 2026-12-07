@@ -414,6 +414,7 @@ fn placement(project_dir: std::path::PathBuf) -> PlacedAgent {
         project: "p1".into(),
         project_dir,
         machine: MACHINE.into(),
+        region: None,
         owner: None,
         owner_name: None,
         branch: None,

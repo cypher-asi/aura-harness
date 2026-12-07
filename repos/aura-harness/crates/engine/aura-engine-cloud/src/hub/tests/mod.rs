@@ -186,6 +186,7 @@ async fn adopt_machine_at(
         project: "p1".into(),
         project_dir: project.to_path_buf(),
         machine: name.into(),
+        region: None,
         owner: None,
         owner_name: None,
         branch: branch.map(str::to_string),

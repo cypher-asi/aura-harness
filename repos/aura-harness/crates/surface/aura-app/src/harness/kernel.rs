@@ -91,6 +91,7 @@ impl KernelParts {
         for kind in event_loop::WorkKind::ALL {
             executor.register(Box::new(event_loop::WorkTool::new(self.hub.clone(), kind)));
         }
+        executor.register(Box::new(event_loop::QueueRunnerTool::new(self.hub.clone())));
         executor.register(Box::new(event_loop::LocalGitTool::new(self.hub.clone())));
         executor.register(Box::new(event_loop::PostToChannelTool::new(
             self.hub.clone(),

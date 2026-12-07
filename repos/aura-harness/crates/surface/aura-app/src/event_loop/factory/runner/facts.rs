@@ -22,7 +22,7 @@ pub(super) struct LeaseRead {
 impl LeaseRead {
     /// The lease, read again when the last read is older than
     /// [`LEASE_EVERY`]; `None` when it couldn't be read (logged).
-    async fn read(&mut self, lease: &RemoteLease) -> Option<LeaseSeen> {
+    pub(super) async fn read(&mut self, lease: &RemoteLease) -> Option<LeaseSeen> {
         if self.at.is_some_and(|at| at.elapsed() < LEASE_EVERY) {
             return self.seen.clone();
         }

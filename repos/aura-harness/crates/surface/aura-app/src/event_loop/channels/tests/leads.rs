@@ -115,6 +115,7 @@ fn a_lead_gets_the_lead_tools_and_is_never_a_subagent() {
     );
     assert!(!names.contains(&"queue_cancel"), "{names:?}");
     assert!(!names.contains(&"run_command"), "{names:?}");
+    assert!(!names.contains(&"queue_runner"), "{names:?}");
     assert!(!names.contains(&"local_git"), "{names:?}");
 
     let definitions = lock(&fixture.hub.definitions);

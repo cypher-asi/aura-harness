@@ -181,6 +181,7 @@ fn placed(agent: AgentId, dir: &std::path::Path) -> Arc<CloudHub> {
         project: "p1".into(),
         project_dir: dir.join("project"),
         machine: "aura-eng7-7e1a".into(),
+        region: None,
         owner: None,
         owner_name: None,
         branch: None,

@@ -53,10 +53,12 @@ mod host;
 mod ladder;
 mod live;
 mod local;
+mod monitor;
 mod preship;
 mod start;
 mod status;
 mod supervisor;
+mod switch;
 mod update;
 
 pub(super) use host::update_of;
@@ -98,8 +100,13 @@ pub(super) struct RunnerHook {
     gate: Arc<AtomicBool>,
     link: RwLock<Option<Arc<RunnerLink>>>,
     wake: Notify,
-    /// Cancels cloud startup and polling when the user chooses local.
-    local: CancellationToken,
+    operation: tokio::sync::Mutex<()>,
+    submissions: RwLock<()>,
+    placement: std::sync::Mutex<Option<switch::Placement>>,
+    /// Cancelled while the user chose local; replaced by an explicit
+    /// request for cloud, which `resume` then wakes the poll for.
+    local: std::sync::Mutex<CancellationToken>,
+    resume: Notify,
     /// What its HOST row shows, and the QUEUE tab says of it
     status: std::sync::Mutex<status::Shown>,
     /// What the QUEUE tab says of it changed
@@ -133,19 +140,24 @@ impl RunnerHook {
         repo: &RepoPaths,
         credentials: Arc<dyn GitCredentials>,
     ) -> Option<Arc<Self>> {
-        let config = match QueueRunnerConfig::from_env() {
-            Ok(config) if config.enabled => config,
-            Ok(_) => return None,
-            Err(error) => {
-                warn!(%error, "The merge queue runner's settings are wrong; the hub runs the queue");
-                return None;
+        let mut config = QueueRunnerConfig::from_env().unwrap_or_else(|error| {
+            warn!(%error, "Bad cloud runner settings; using fenced local placement");
+            QueueRunnerConfig {
+                enabled: false,
+                ..QueueRunnerConfig::default()
             }
-        };
-        if !boxd_key_set().await {
-            info!(repo = %repo.top.display(), "No boxd key for a cloud runner: the merge queue lands on this computer");
-            return None;
-        }
+        });
+        config.enabled &= boxd_key_set().await;
+        let local = !switch::saved_cloud(repo).await.unwrap_or(config.enabled);
+        // `enabled` picks the initial placement, not whether an explicit
+        // start is allowed. All placements still use the same lease.
+        config.enabled = true;
         let hook = Arc::new(Self::new(config, repo, Some(credentials)));
+        if local {
+            hook.local_token().cancel();
+            hook.gate.store(true, Ordering::SeqCst);
+            hook.show(|shown| shown.stopped(None));
+        }
         host::register(&hook);
         Some(hook)
     }
@@ -179,7 +191,11 @@ impl RunnerHook {
             gate,
             link: RwLock::new(None),
             wake: Notify::new(),
-            local,
+            placement: Default::default(),
+            operation: Default::default(),
+            submissions: Default::default(),
+            local: std::sync::Mutex::new(local),
+            resume: Notify::new(),
             status: std::sync::Mutex::new(shown),
             changed: Notify::new(),
             ladder_path: ladder::path_in(&repo.queue_dir()),
@@ -187,6 +203,11 @@ impl RunnerHook {
             linked_build: std::sync::Mutex::default(),
             drain: std::sync::Mutex::default(),
         }
+    }
+
+    /// The current local choice: cancelled while merges land here by request.
+    fn local_token(&self) -> CancellationToken {
+        lock(&self.local).clone()
     }
 
     /// The lease the hub's integrator lands with.
@@ -197,7 +218,9 @@ impl RunnerHook {
     /// What the QUEUE tab says of the runner: where merges land, or why
     /// they wait.
     pub(super) fn line(&self) -> String {
-        lock(&self.status).line()
+        lock(&self.placement)
+            .as_ref()
+            .map_or_else(|| lock(&self.status).line(), switch::Placement::line)
     }
 
     /// When a poll last reached the runner, Unix seconds.
@@ -233,7 +256,9 @@ impl RunnerHook {
         queue: &MergeQueue,
         request: MergeRequest,
     ) -> Result<Enqueued, QueueError> {
-        let link = self.link.read().await.clone();
+        let _admitted = self.submissions.read().await;
+        let slot = self.link.read().await;
+        let link = slot.as_ref();
         let enqueued = match link {
             Some(link) => link.forward(request).await,
             None => queue.enqueue(request).await,
@@ -250,7 +275,9 @@ impl RunnerHook {
         action: aura_exec_merge_queue::QueueAction,
         by: &str,
     ) -> Result<aura_exec_merge_queue::runner::ActAnswer, QueueError> {
-        let link = self.link.read().await.clone();
+        let _admitted = self.submissions.read().await;
+        let slot = self.link.read().await;
+        let link = slot.as_ref();
         let done = match link {
             Some(link) => link.act(action, by).await,
             None => queue.act(action, by).await,
@@ -261,66 +288,9 @@ impl RunnerHook {
 
     /// Whether the hub's scan of GitHub's open PRs may run: only while
     /// the hub holds the landing lease (the runner scans otherwise).
-    pub(super) async fn may_scan(&self) -> bool {
-        self.lease.holds().await
-    }
-
-    /// Start the runner and poll it until `job.quit`, or until the user
-    /// stops it, its [`supervisor`] taking each poll's step. One the app
-    /// handed back, in this run of it or the last, is tried again later.
-    pub(super) async fn run(self: Arc<Self>, job: PollJob) {
-        tokio::select! {
-            biased;
-            () = self.local.cancelled() => {}
-            () = self.run_cloud(job) => {}
-        }
-    }
-
-    async fn run_cloud(&self, job: PollJob) {
-        let mut tried: Option<Instant> = None;
-        let opened = Instant::now();
-        let mut ladder = ladder::load(&self.ladder_path);
-        let mut lease = facts::LeaseRead::default();
-        if ladder.handed_back(chrono::Utc::now()) {
-            let why = ladder.handed_back_why.as_deref().unwrap_or(HANDED_BACK);
-            info!(%why, "The merge queue was handed back to this computer before the app started; it lands here");
-            self.stop_because(Some(why)).await;
-        }
-        loop {
-            if lock(&self.status).is_stopped() {
-                if !lock(&self.status).stopped_by_app() {
-                    return;
-                }
-                if !self.may_return(&mut ladder, &job.queue).await {
-                    tokio::select! {
-                        () = job.quit.cancelled() => return,
-                        () = tokio::time::sleep(BUSY_POLL * 4) => continue,
-                    }
-                }
-                tried = None;
-            }
-            let link = self.link.read().await.clone();
-            let state = match link {
-                Some(link) => Some(self.poll(&link, &job).await),
-                None => {
-                    facts::settle_mirrored(&job.queue).await;
-                    None
-                }
-            };
-            self.note(state, &job.queue).await;
-            let facts = self.facts(state, &job.queue, &mut lease).await;
-            let action = self.climb(&facts, &mut ladder);
-            let healthy = state == Some(LinkState::Runner);
-            if !self.take(action, healthy, &job, (&mut tried, opened)).await {
-                continue;
-            }
-            let pause = self.pause(&job.queue).await;
-            tokio::select! {
-                () = job.quit.cancelled() => return,
-                () = self.wake.notified() => {}
-                () = tokio::time::sleep(pause) => {}
-            }
-        }
+    pub(super) async fn scan_guard(&self) -> Option<tokio::sync::RwLockReadGuard<'_, ()>> {
+        let guard = self.submissions.read().await;
+        self.lease.holds().await.then_some(guard)
     }
 
     /// The step `facts` call for: `ladder` climbed, saved when it moved,
@@ -474,13 +444,15 @@ pub(super) fn repo_name(repo: &RepoPaths) -> String {
     )
 }
 
-/// Who the hub holds the lease as: `hub:` and a tag of the repo's place
-/// here, the same across restarts.
+/// A distinct owner even if two hubs use the same absolute checkout path.
+/// A restarted hub waits for an unclean predecessor's lease to expire.
 fn hub_owner(repo: &RepoPaths) -> String {
     use std::hash::{Hash, Hasher};
+    static SESSION: std::sync::OnceLock<uuid::Uuid> = std::sync::OnceLock::new();
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
     repo.common.hash(&mut hasher);
-    format!("hub:{:08x}", hasher.finish() & 0xffff_ffff)
+    let session = SESSION.get_or_init(uuid::Uuid::new_v4);
+    format!("hub:{session}:{:016x}", hasher.finish())
 }
 
 #[cfg(test)]
