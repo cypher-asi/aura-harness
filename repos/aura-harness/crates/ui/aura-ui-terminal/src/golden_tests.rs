@@ -278,11 +278,6 @@ pub(crate) fn check_in(folder: &str, name: &str, buf: &Buffer) {
     let want = shown(&std::fs::read_to_string(&path).expect("the golden read"));
     let got = shown(&got);
     if want != got {
-        let root = "/workspace/repos/aura-harness/crates/ui/aura-ui-terminal/src/app/tests/golden";
-        let recorded = std::path::Path::new(root)
-            .join(folder)
-            .join(format!("{name}.txt"));
-        std::fs::write(recorded, dump(buf)).expect("record the changed golden");
         let first = want
             .lines()
             .zip(got.lines())
