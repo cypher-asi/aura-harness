@@ -49,6 +49,12 @@ impl VmProvider for FakeProvider {
         let Some(name) = Self::find(&state, machine) else {
             return Ok(None);
         };
+        // boxd's regions keep their own machines: one asked for in
+        // another region is not found there.
+        let lives_in = state.machines.get(&name).map(|info| info.region.clone());
+        if lives_in.as_deref() != Some(state.asked_region(machine)) {
+            return Ok(None);
+        }
         if let Some(left) = state.unseen.get_mut(&name) {
             *left -= 1;
             if *left == 0 {
@@ -66,7 +72,18 @@ impl VmProvider for FakeProvider {
                 }
             }
         }
-        Ok(state.machines.get(&name).cloned())
+        let info = state.machines.get(&name).cloned();
+        if let Some(info) = &info {
+            state.locate_seen(info);
+        }
+        Ok(info)
+    }
+
+    fn locate(&self, machine: &str, region: &str) {
+        self.state
+            .lock()
+            .located
+            .insert(machine.to_string(), region.to_string());
     }
 
     async fn list(&self, label_selector: &[String]) -> CloudResult<Vec<MachineInfo>> {

@@ -65,6 +65,10 @@ impl VmProvider for BoxdProvider {
         }
     }
 
+    fn locate(&self, machine: &str, region: &str) {
+        self.remember_region(machine, region);
+    }
+
     async fn list(&self, label_selector: &[String]) -> CloudResult<Vec<MachineInfo>> {
         let request = proto::ListVmsRequest {
             org: self.org.clone(),

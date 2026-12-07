@@ -184,6 +184,7 @@ async fn an_archived_member_whose_machine_has_a_turn_under_way_is_back_before_th
         project: "p1".into(),
         project_dir: dir.path().join("project"),
         machine: "aura-rus263-efda".into(),
+        region: None,
         owner: None,
         owner_name: None,
         branch: None,

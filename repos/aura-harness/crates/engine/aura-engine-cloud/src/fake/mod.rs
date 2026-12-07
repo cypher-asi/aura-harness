@@ -64,6 +64,26 @@ struct State {
     uploading: usize,
     /// The most uploads that were under way at once.
     most_uploading: usize,
+    /// The region new machines are made in and unlocated machines are
+    /// looked up in ([`FakeProvider::set_region`]); `""`, the home one.
+    region: String,
+    /// Where the client asks for each machine, by name or id: where it
+    /// was made, seen or located.
+    located: HashMap<String, String>,
+}
+
+impl State {
+    /// Ask for `info` where it lives from now on, as boxd's client does
+    /// once it has seen a machine.
+    fn locate_seen(&mut self, info: &MachineInfo) {
+        self.located.insert(info.id.clone(), info.region.clone());
+        self.located.insert(info.name.clone(), info.region.clone());
+    }
+
+    /// The region a lookup of `machine` goes to.
+    fn asked_region(&self, machine: &str) -> &str {
+        self.located.get(machine).unwrap_or(&self.region)
+    }
 }
 
 /// The fake.
@@ -216,6 +236,19 @@ impl FakeProvider {
     /// Whether `op` calls fail.
     fn refuses(&self, op: &str) -> bool {
         self.state.lock().refused.contains(op)
+    }
+
+    /// Make machines in `region` from now on, and look up machines this
+    /// client hasn't seen there, as boxd's client does with the region
+    /// the cloud settings name.
+    pub fn set_region(&self, region: &str) {
+        region.clone_into(&mut self.state.lock().region);
+    }
+
+    /// Forget where each machine was seen, as the client of a restarted
+    /// hub has.
+    pub fn forget_locations(&self) {
+        self.state.lock().located.clear();
     }
 
     /// Add a machine as if made elsewhere (for orphan sweeps).

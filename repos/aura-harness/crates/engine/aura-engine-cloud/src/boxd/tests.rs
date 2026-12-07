@@ -23,6 +23,26 @@ fn region_endpoints() {
 }
 
 #[test]
+fn a_located_machine_is_asked_in_its_own_region() {
+    let config = CloudConfig {
+        credential: Some(aura_config::BoxdCredential::ApiKey(
+            aura_config::BoxdApiKey::new("bxd_test_key_0123456789"),
+        )),
+        region: Some("sin".into()),
+        ..CloudConfig::defaults()
+    };
+    let provider = BoxdProvider::from_config(&config).expect("provider");
+    assert_eq!(provider.endpoint_of("aura-a"), "https://sin.boxd.sh:9443");
+
+    provider.locate("aura-a", "nyc");
+    provider.locate("aura-b", "");
+
+    assert_eq!(provider.endpoint_of("aura-a"), "https://nyc.boxd.sh:9443");
+    assert_eq!(provider.endpoint_of("aura-b"), "https://boxd.sh:9443");
+    assert_eq!(provider.endpoint_of("aura-c"), "https://sin.boxd.sh:9443");
+}
+
+#[test]
 fn an_upload_has_time_for_its_size() {
     assert_eq!(upload_timeout(0), CREATE_TIMEOUT);
     assert_eq!(

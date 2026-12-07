@@ -18,6 +18,7 @@ fn placed() -> PlacedAgent {
         project: "p1".into(),
         project_dir: std::env::temp_dir(),
         machine: MACHINE.into(),
+        region: None,
         owner: None,
         owner_name: None,
         branch: None,
@@ -31,6 +32,11 @@ fn placed() -> PlacedAgent {
 
 /// `agent`'s machine as boxd lists it, labelled as this install's.
 fn insert_machine(hub: &CloudHub, fake: &FakeProvider, agent: AgentId) {
+    insert_machine_in(hub, fake, agent, "");
+}
+
+/// [`insert_machine`], made in boxd's `region`.
+fn insert_machine_in(hub: &CloudHub, fake: &FakeProvider, agent: AgentId, region: &str) {
     let install = hub.placements.lock().install.clone();
     let labels = [
         (names::LABEL_INSTALL, install),
@@ -44,7 +50,7 @@ fn insert_machine(hub: &CloudHub, fake: &FakeProvider, agent: AgentId) {
         id: format!("vm-{MACHINE}"),
         name: MACHINE.into(),
         status: MachineStatus::Running,
-        region: String::new(),
+        region: region.into(),
         vcpu: 4,
         memory_bytes: 0,
         disk_bytes: 0,
@@ -62,10 +68,16 @@ fn insert_machine(hub: &CloudHub, fake: &FakeProvider, agent: AgentId) {
 
 /// A hub restarted with `agent` placed on [`MACHINE`].
 async fn restart_placed(hub: &Arc<CloudHub>, agent: AgentId) {
-    hub.placements
-        .lock()
-        .agents
-        .insert(agent.to_hex(), placed());
+    restart_placed_in(hub, agent, None).await;
+}
+
+/// [`restart_placed`], with the region its placement keeps.
+async fn restart_placed_in(hub: &Arc<CloudHub>, agent: AgentId, region: Option<&str>) {
+    let placed = PlacedAgent {
+        region: region.map(str::to_string),
+        ..placed()
+    };
+    hub.placements.lock().agents.insert(agent.to_hex(), placed);
     let keep = HashSet::from([agent.to_hex()]);
     hub.start(&keep).await;
 }
@@ -146,5 +158,102 @@ async fn a_machine_boxd_reports_gone_at_start_brings_the_agent_back_here() {
         "kept a placement on a missing machine"
     );
     assert_eq!(fake.calls_matching(&format!("Get({MACHINE}")).len(), 1);
+    hub.shutdown();
+}
+
+/// A hub over `fake` keeping its files in `dir`, whose cloud settings
+/// name boxd's `region` for new machines, as `fake`'s client then asks.
+fn hub_in_region(dir: &Path, db: &str, fake: &FakeProvider, region: &str) -> Arc<CloudHub> {
+    let store: Arc<dyn Store> = Arc::new(RocksStore::open(dir.join(db), false).expect("open"));
+    fake.set_region(region);
+    let config = CloudConfig {
+        region: Some(region.into()),
+        ..CloudConfig::defaults()
+    };
+    CloudHub::new(
+        config,
+        store,
+        dir.join("cloud"),
+        Arc::new(fake.clone()),
+        AuraBinary::Installed,
+    )
+    .expect("hub")
+}
+
+#[tokio::test]
+async fn a_machine_in_a_region_the_settings_no_longer_name_is_taken_back() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let fake = FakeProvider::new();
+    let hub = hub_in_region(dir.path(), "db", &fake, "sin");
+    let agent = AgentId::generate();
+    insert_machine_in(&hub, &fake, agent, "nyc");
+
+    restart_placed_in(&hub, agent, Some("nyc")).await;
+
+    assert!(hub.is_placed(agent), "a wrong-region lookup dropped it");
+    let view = hub.fleet.view(&agent.to_hex()).expect("adopted");
+    assert_eq!(view.machine.name, MACHINE);
+    assert!(fake.calls_matching("Create").is_empty());
+    assert!(fake.calls_matching("Destroy").is_empty());
+    hub.shutdown();
+}
+
+#[tokio::test]
+async fn a_placement_from_before_regions_finds_its_machine_in_the_home_region() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let fake = FakeProvider::new();
+    let hub = hub_in_region(dir.path(), "db", &fake, "nyc");
+    let agent = AgentId::generate();
+    insert_machine_in(&hub, &fake, agent, "");
+
+    restart_placed_in(&hub, agent, None).await;
+
+    assert!(
+        hub.is_placed(agent),
+        "a lookup in the new region dropped it"
+    );
+    let placed = hub.placed_agent(agent).expect("placed");
+    assert_eq!(placed.region.as_deref(), Some(""), "region not recorded");
+    hub.shutdown();
+}
+
+#[tokio::test]
+async fn a_hub_restarted_after_the_region_changed_keeps_the_agent_on_its_machine() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let fake = FakeProvider::new();
+    let agent = AgentId::generate();
+    let first = hub_in_region(dir.path(), "db", &fake, "nyc");
+    insert_machine_in(&first, &fake, agent, "nyc");
+    restart_placed_in(&first, agent, None).await;
+    assert!(first.is_placed(agent));
+    first.shutdown();
+
+    // The settings now make machines in another region, and the new
+    // hub's client has seen none.
+    fake.forget_locations();
+    let second = hub_in_region(dir.path(), "db2", &fake, "sin");
+    second.start(&HashSet::from([agent.to_hex()])).await;
+
+    assert!(second.is_placed(agent), "the restart dropped the placement");
+    let view = second.fleet.view(&agent.to_hex()).expect("adopted");
+    assert_eq!(view.machine.name, MACHINE);
+    assert_eq!(view.machine.region, "nyc");
+    assert!(fake.calls_matching("Create").is_empty());
+    second.shutdown();
+}
+
+#[tokio::test]
+async fn a_machine_gone_from_its_region_still_brings_the_agent_back_here() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let fake = FakeProvider::new();
+    let hub = hub_in_region(dir.path(), "db", &fake, "sin");
+    let agent = AgentId::generate();
+
+    restart_placed_in(&hub, agent, Some("nyc")).await;
+
+    assert!(
+        !hub.is_placed(agent),
+        "kept a placement on a missing machine"
+    );
     hub.shutdown();
 }

@@ -261,14 +261,7 @@ impl CloudHub {
                 BootStage::Connect,
                 format!("boxd is looking up {} ({})", agent.machine, agent.name),
                 Some(boxd::CALL_TIMEOUT),
-                self.fleet.adopt_if_present(
-                    hex,
-                    &agent.zns,
-                    &agent.project,
-                    &agent.machine,
-                    templates,
-                    git,
-                ),
+                self.adopt_where_placed(hex, agent, templates, git),
             )
             .await?;
         if let Some(view) = &adopted {
@@ -277,6 +270,7 @@ impl CloudHub {
                 false,
                 format!("{} is {}", agent.machine, view.state.label()),
             );
+            self.record_region(hex, view);
             self.place_in_directory(hex, agent, view);
         }
         Ok(adopted)
