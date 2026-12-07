@@ -54,6 +54,9 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
 /// channel's chat.
 async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
     match event {
+        UiEvent::RefreshProjectRepository { channel_id, candidate } => {
+            channels::handle_repository_refresh(state, &channel_id, &candidate).await;
+        }
         UiEvent::ProbeChannelCheckout { generation, folder } => {
             let commands = state.commands.clone();
             tokio::spawn(async move {

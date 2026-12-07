@@ -25,6 +25,9 @@ pub enum QueueError {
         /// What is wrong with it
         reason: String,
     },
+    /// A runner cannot establish that the intended remote is its pinned repository.
+    #[error("could not verify runner destination against its repository ID")]
+    UnverifiedDestination,
     /// A `git` command failed or isn't allowed.
     #[error("git {command}: {reason}")]
     Git {

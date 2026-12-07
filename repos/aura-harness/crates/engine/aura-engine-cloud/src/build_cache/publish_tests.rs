@@ -29,6 +29,7 @@ fn runner_repo(top: &Path, publishes: bool, script: &str) -> RunnerSpec {
         &["clone", "-q", &origin.display().to_string(), "repo"],
     );
     RunnerSpec {
+        repository_id: None,
         repo,
         work: queue.join("work"),
         remote: "origin".into(),
@@ -116,6 +117,7 @@ async fn a_build_past_its_limit_is_stopped() {
 async fn a_runner_without_its_clone_is_idle() {
     let top = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let spec = RunnerSpec {
+        repository_id: None,
         repo: top.path().join("missing/repo"),
         work: top.path().join("missing/work"),
         remote: "origin".into(),

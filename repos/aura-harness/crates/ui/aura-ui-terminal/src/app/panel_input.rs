@@ -235,6 +235,7 @@ fn hover_pane(hover: HoverTarget) -> Option<Pane> {
         | HoverTarget::ChannelQueueDay(_)
         | HoverTarget::ChannelInfoHeading(_)
         | HoverTarget::ChannelInfoRepoLink
+        | HoverTarget::ChannelInfoRepoEdit
         | HoverTarget::ChannelInfoRepoArrow
         | HoverTarget::CopyButton(CopyKey::ChannelInfo(_))
         | HoverTarget::ChannelQueueTime(_)
@@ -285,7 +286,7 @@ fn kind_of(hover: HoverTarget) -> TargetKind {
         HoverTarget::HostLink(index) | HoverTarget::WorkflowLink(index) => {
             TargetKind::Link { index }
         }
-        HoverTarget::ChannelInfoRepoLink | HoverTarget::ChannelInfoRepoArrow => {
+        HoverTarget::ChannelInfoRepoLink | HoverTarget::ChannelInfoRepoEdit | HoverTarget::ChannelInfoRepoArrow => {
             TargetKind::Link { index: 0 }
         }
         HoverTarget::ChannelQueueLink(link) => TargetKind::Link {

@@ -20,6 +20,7 @@ pub(crate) struct InfoState {
     headings: Vec<(InfoSection, Rect)>,
     /// The project's repo link on screen this frame, if any
     repo: Option<InfoRepoSpot>,
+    edit: Option<Rect>,
 }
 
 /// Where INFO drew the link to the project's repo on GitHub: its
@@ -41,6 +42,7 @@ impl InfoState {
         self.scroll = InfoScroll::default();
         self.headings.clear();
         self.repo = None;
+        self.edit = None;
     }
 }
 
@@ -59,6 +61,11 @@ impl App {
     /// Record where INFO drew each heading this frame.
     pub(crate) fn set_channel_info_headings(&mut self, headings: Vec<(InfoSection, Rect)>) {
         self.channels.info.headings = headings;
+    }
+
+    /// The visible cells of the edit action, independent of the link's scroll position.
+    pub(crate) fn set_channel_info_edit(&mut self, edit: Option<Rect>) {
+        self.channels.info.edit = edit;
     }
 
     /// Record where INFO drew the link to the project's repo this frame;
@@ -114,6 +121,9 @@ impl App {
     /// The part of the repo link drawn at a screen cell: its arrow, then
     /// its text.
     fn channel_info_repo_at(&self, column: u16, row: u16) -> Option<HoverTarget> {
+        if contains(self.channels.info.edit, column, row) {
+            return Some(HoverTarget::ChannelInfoRepoEdit);
+        }
         let spot = self.channels.info.repo.as_ref()?;
         if contains(spot.arrow, column, row) {
             Some(HoverTarget::ChannelInfoRepoArrow)
@@ -127,6 +137,16 @@ impl App {
     /// A click on INFO: on the repo link or its arrow, open the repo's
     /// page in the browser; on a heading, fold or open its section.
     pub(in crate::app) fn click_channel_info(&mut self, column: u16, row: u16) {
+        if self.channel_info_repo_at(column, row) == Some(HoverTarget::ChannelInfoRepoEdit) {
+            use crate::app::form_modal::{FormKind, RepositoryForm};
+            if let Some(channel) = self.open_channel() {
+                if let Some(slug) = channel.project.as_ref().and_then(|p| p.github.as_deref()) {
+                    let form = RepositoryForm::new(&channel.id, slug);
+                    self.open_form_dialog(FormKind::Repository(form));
+                }
+            }
+            return;
+        }
         if self.channel_info_repo_at(column, row).is_some() {
             if let Some(url) = self.channels.info.repo.as_ref().map(|s| s.url.clone()) {
                 self.open_link(&url);

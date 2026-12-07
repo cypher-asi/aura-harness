@@ -48,6 +48,7 @@ struct Installation {
 struct AccessToken {
     token: String,
     expires_at: Option<String>,
+    repositories: [Repository; 1],
 }
 
 #[derive(Deserialize)]
@@ -279,6 +280,22 @@ impl RepoTokens for GithubApp {
     }
 
     async fn mint(&self, repo: &RepoRef) -> Result<RepoToken, GithubError> {
+        self.mint_scoped(repo, None).await
+    }
+
+    async fn mint_id(&self, repo: &RepoRef, id: u64) -> Result<RepoToken, GithubError> {
+        self.mint_scoped(repo, Some(id)).await
+    }
+}
+
+#[derive(Deserialize)]
+struct Repository {
+    id: u64,
+    full_name: String,
+}
+
+impl GithubApp {
+    async fn mint_scoped(&self, repo: &RepoRef, id: Option<u64>) -> Result<RepoToken, GithubError> {
         const OP: &str = "token mint";
         let jwt = self.app_jwt().await?;
         let Some(installation) = self.installation(repo, &jwt).await? else {
@@ -288,14 +305,30 @@ impl RepoTokens for GithubApp {
             "{}/app/installations/{installation}/access_tokens",
             self.api
         );
-        let request = self.http.post(url).bearer_auth(jwt.as_str()).json(&json!({
-            "repositories": [repo.name],
-            "permissions": self.permissions(),
-        }));
+        let mut grant = json!({"permissions": self.permissions()});
+        match id {
+            Some(id) => grant["repository_ids"] = json!([id]),
+            None => grant["repositories"] = json!([repo.name]),
+        }
+        let request = self.http.post(url).bearer_auth(jwt.as_str()).json(&grant);
         let (status, body) = self.call(OP, request).await?;
         match status {
-            200 | 201 => {
-                let AccessToken { token, expires_at } = Self::parse(OP, &body)?;
+            200 | 201 => Self::parse_grant(OP, &body, repo, id),
+            // The installation is gone, or no longer includes the repo.
+            404 | 422 => {
+                self.installations.lock().remove(repo);
+                Err(self.not_installed(repo).await)
+            }
+            _ => Err(Self::api_error(OP, status, &body)),
+        }
+    }
+
+    fn parse_grant(op: &'static str, body: &str, repo: &RepoRef, id: Option<u64>) -> Result<RepoToken, GithubError> {
+                let AccessToken {
+                    token,
+                    expires_at,
+                    repositories: [repository],
+                } = Self::parse(OP, &body)?;
                 let token = Zeroizing::new(token);
                 if token.is_empty() {
                     return Err(GithubError::InvalidResponse {
@@ -308,7 +341,25 @@ impl RepoTokens for GithubApp {
                     .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
                     .and_then(|at| u64::try_from(at.timestamp_millis()).ok())
                     .unwrap_or_else(|| now_ms() + ASSUMED_TOKEN_LIFETIME_MS);
+                if repository.id == 0
+                    || id.is_some_and(|expected| expected != repository.id)
+                    || !repository.full_name.eq_ignore_ascii_case(&repo.full_name())
+                {
+                    return Err(GithubError::InvalidResponse {
+                        op: OP,
+                        message: format!("unexpected repository grant for {repo}"),
+                    });
+                }
+                let canonical =
+                    RepoRef::from_full_name(&repository.full_name).ok_or_else(|| {
+                        GithubError::InvalidResponse {
+                            op: OP,
+                            message: "invalid repository full_name".into(),
+                        }
+                    })?;
                 Ok(RepoToken {
+                    repository_id: repository.id,
+                    canonical,
                     token,
                     expires_at_ms,
                 })

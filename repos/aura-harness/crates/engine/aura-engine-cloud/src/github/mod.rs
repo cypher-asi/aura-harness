@@ -104,7 +104,13 @@ impl RepoRef {
         }
         let path = path.trim_start_matches('/').trim_end_matches('/');
         let path = path.strip_suffix(".git").unwrap_or(path);
-        let (owner, name) = path.split_once('/')?;
+        Self::from_full_name(path)
+    }
+
+    /// Parse a literal `owner/name`, without URL or path normalization.
+    #[must_use]
+    pub fn from_full_name(full_name: &str) -> Option<Self> {
+        let (owner, name) = full_name.split_once('/')?;
         (is_name(owner) && is_name(name)).then(|| Self {
             owner: owner.to_string(),
             name: name.to_string(),
@@ -165,6 +171,10 @@ impl BotIdentity {
 
 /// An installation token for one repository.
 pub struct RepoToken {
+    /// Numeric GitHub repository ID to which this token is restricted.
+    pub repository_id: u64,
+    /// Canonical repository name from the token grant.
+    pub canonical: RepoRef,
     /// The token (`ghs_…`); never logged.
     pub token: Zeroizing<String>,
     /// When GitHub stops accepting it, Unix milliseconds.
@@ -248,6 +258,12 @@ pub trait RepoTokens: Send + Sync {
     /// [`GithubError::NotInstalled`] when the App can't reach `repo`;
     /// otherwise as [`Self::identity`].
     async fn mint(&self, repo: &RepoRef) -> Result<RepoToken, GithubError>;
+
+    /// Use `repo` to find the installation, but restrict the token by immutable ID.
+    ///
+    /// # Errors
+    /// When the installation cannot issue a token for that ID.
+    async fn mint_id(&self, repo: &RepoRef, id: u64) -> Result<RepoToken, GithubError>;
 }
 
 #[cfg(test)]

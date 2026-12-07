@@ -395,6 +395,8 @@ pub enum UiEvent {
     },
     /// `/cloud setup`: put a boxd API key in `AURA_HOME/.env`
     CloudSetup,
+    /// Verify a new GitHub owner/name for the open channel project.
+    RefreshProjectRepository { channel_id: String, candidate: String },
     /// Inspect `folder` without changing it; `generation` identifies the selection.
     ProbeChannelCheckout { generation: u64, folder: PathBuf },
     /// User made a channel

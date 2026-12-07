@@ -187,6 +187,7 @@ pub async fn apply_idle(
 pub fn runner_spec(machine: &str, repo: &str) -> RunnerSpec {
     let folder = format!("{RUNNER_HOME}/{}", repo_tag(repo));
     RunnerSpec {
+        repository_id: None,
         repo: format!("{folder}/repo").into(),
         work: format!("{folder}/work").into(),
         remote: "origin".to_string(),
