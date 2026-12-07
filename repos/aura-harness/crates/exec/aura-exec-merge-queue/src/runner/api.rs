@@ -21,6 +21,20 @@ pub trait RunnerApi: Send + Sync {
     async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError>;
     /// Stop landing and give the lease up; the queue as it ended.
     async fn release(&self) -> Result<RunnerPage, RunnerError>;
+    /// Release only while idle and drained. Network clients must delegate the
+    /// check to the node, never fall back to unconditional release.
+    async fn release_if_drained(&self) -> Result<RunnerPage, RunnerError> {
+        let page = self.page(0).await?;
+        if !page.drained
+            || page
+                .entries
+                .iter()
+                .any(|e| e.status == crate::MergeStatus::Running)
+        {
+            return Err(RunnerError("runner not idle and drained".to_string()));
+        }
+        self.release().await
+    }
     /// Its live feed ([`crate::live`]): what it sent so far, then each
     /// event as it happens, until the receiver is dropped or the runner
     /// goes. A runner that doesn't know the call refuses it.
@@ -148,11 +162,27 @@ impl RunnerApi for QueueRunner {
             .map_err(|e| RunnerError(e.to_string()))
     }
 
+    async fn release_if_drained(&self) -> Result<RunnerPage, RunnerError> {
+        let _reservation = self
+            .queue
+            .reserve_drained()
+            .ok_or_else(|| RunnerError("runner not idle and drained".to_string()))?;
+        if self
+            .page(0)
+            .await
+            .entries
+            .iter()
+            .any(|e| e.status == crate::MergeStatus::Running)
+        {
+            return Err(RunnerError("runner has a running entry".into()));
+        }
+        RunnerApi::release(self).await
+    }
+
     async fn release(&self) -> Result<RunnerPage, RunnerError> {
-        let page = Self::page(self, RELEASE_PAGE).await;
         Self::release(self)
             .await
             .map_err(|e| RunnerError(e.to_string()))?;
-        Ok(page)
+        Ok(Self::page(self, RELEASE_PAGE).await)
     }
 }

@@ -12,6 +12,25 @@ pub(super) fn app_in_channel_with_events(
     (dir, app, rx)
 }
 
+#[test]
+fn runner_command_requests_only_the_open_channels_runner() {
+    let (_dir, mut app, mut rx) = app_in_channel_with_events("co");
+    let id = app.open_channel().unwrap().id.clone();
+    for (command, expected) in [
+        ("/runner", None),
+        ("/runner status", None),
+        ("/runner local", Some(false)),
+        ("/runner cloud", Some(true)),
+    ] {
+        app.handle_command(command);
+        assert!(
+            matches!(rx.try_recv(), Ok(UiEvent::SwitchMergeRunner { channel_id, requested }) if channel_id == id && requested == expected)
+        );
+    }
+    app.handle_command("/runner elsewhere");
+    assert!(rx.try_recv().is_err());
+}
+
 /// The agent the last of the events waiting in `rx` asked to put on
 /// screen (`FocusAgent` or `SelectAgent`), reading them all.
 pub(super) fn switch_request(rx: &mut mpsc::Receiver<UiEvent>) -> Option<String> {

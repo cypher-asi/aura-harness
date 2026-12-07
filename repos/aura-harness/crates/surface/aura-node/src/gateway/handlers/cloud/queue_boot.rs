@@ -74,6 +74,9 @@ async fn resume(slot: Slot, mut held: HeldSlot, path: std::path::PathBuf) {
             drop(held);
             tokio::time::sleep(BOOT_RETRY).await;
             held = Arc::clone(&slot).lock_owned().await;
+            if RunnerSpec::load(&path).await.ok().flatten().as_ref() != Some(&spec) {
+                return;
+            }
         }
     }
     tracing::error!(%repo, "The merge queue runner couldn't start at boot; it waits for its hub");

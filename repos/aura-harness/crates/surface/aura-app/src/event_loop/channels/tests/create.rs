@@ -316,6 +316,7 @@ fn coordinator_turns_only_assign_and_check_in() {
             "queue_prioritize",
             "queue_requeue",
             "queue_resume",
+            "queue_runner",
             "queue_status",
             "queue_unpark",
             "recall",

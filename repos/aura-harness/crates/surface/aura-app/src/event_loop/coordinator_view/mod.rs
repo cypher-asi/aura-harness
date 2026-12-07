@@ -32,6 +32,7 @@ pub(crate) mod members;
 pub(crate) mod notify;
 pub(crate) mod plan_holds;
 pub(crate) mod queue;
+pub(crate) mod runner;
 pub(crate) mod sign_in;
 pub(crate) mod tasks;
 pub(crate) mod troubles;
@@ -84,8 +85,7 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
              last feed lines, when it last said anything, quiet_minutes and stuck (silent 10 minutes or \
              more); whether main is broken; why the queue holds itself (hold: kind runner, \
              forge_unavailable or lease_lost, reason, retry_at, excerpt); recent landings; \
-             and recent_runs, the queue's own \
-             record of each run (single, batch, each bisection round, runs cut off by a restart) \
+             and recent_runs, the queue's own record of each run (single, batch, each bisection round, runs cut off by a restart) \
              with its entries, base/merge/landed commits, seconds per step, outcome (landed, partly, \
              failed, split, requeued, held, interrupted) and cause (clean, flaky, entry, conflict, \
              batch, target_broken, forge, lease, timeout, stall, restart, runner, cancelled, other), \
@@ -120,6 +120,7 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
     .chain([
         member_log::definition(),
         members::definition(),
+        runner::definition(),
         sign_in::definition(),
         super::local_git::tool::definition(),
     ])

@@ -31,6 +31,12 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
             crate::event_loop::workflows::handle(state, request).await;
         }
         UiEvent::ReleaseFeed(request) => crate::event_loop::release_feed::handle(state, request),
+        UiEvent::SwitchMergeRunner {
+            channel_id,
+            requested,
+        } => {
+            request_runner(state, channel_id, requested);
+        }
         UiEvent::WatchMergeRunner {
             channel_id,
             on,
@@ -40,18 +46,52 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
             crate::event_loop::factory::service::watch_runner(state.commands, channel_id, watch);
         }
         UiEvent::Programmed(aura_ui::events::ProgrammedAction::Stop { code }) => {
-            let commands = state.commands.clone();
-            tokio::spawn(async move {
-                let note = crate::event_loop::programmed::stop(&code).await;
-                let message =
-                    aura_ui::events::MessageData::new(aura_ui::events::MessageRole::System, note);
-                let _ = commands
-                    .send(aura_ui::UiCommand::ShowMessage(message))
-                    .await;
-            });
+            stop_programmed(state, code);
         }
         channel_event => channel(state, channel_event).await,
     }
+}
+
+fn request_runner(state: &LoopState<'_>, channel_id: String, requested: Option<bool>) {
+    let commands = state.commands.clone();
+    let hub = std::sync::Arc::clone(&state.hub);
+    tokio::spawn(async move {
+        let result = channel_runner(&hub, &channel_id, requested).await;
+        let reply = match result {
+            Ok(note) => aura_ui::UiCommand::ShowMessage(aura_ui::events::MessageData::new(
+                aura_ui::events::MessageRole::System,
+                format!("Channel {channel_id}: {note}"),
+            )),
+            Err(why) => aura_ui::UiCommand::ShowWarning(format!("Channel {channel_id}: {why}")),
+        };
+        let _ = commands.send(reply).await;
+    });
+}
+
+async fn channel_runner(
+    hub: &crate::event_loop::subagents::AgentHub,
+    channel_id: &str,
+    requested: Option<bool>,
+) -> Result<String, String> {
+    let channel = channels::channel_summaries(hub)
+        .await
+        .map_err(|why| why.to_string())?
+        .into_iter()
+        .find(|channel| channel.id == channel_id)
+        .ok_or_else(|| "Channel is no longer available.".to_string())?;
+    let project = channel
+        .project
+        .filter(|project| !project.folder.is_empty())
+        .ok_or_else(|| "Channel has no project checkout.".to_string())?;
+    let mut folder = std::path::PathBuf::from(project.folder);
+    if let Some(selected) = channel.working_folder {
+        folder.push(selected);
+    }
+    let repo = channels::checkout_top(&folder)
+        .await
+        .map_err(|why| why.to_string())?
+        .ok_or_else(|| format!("{} is not a Git checkout.", folder.display()))?;
+    factory::runner::switch_repo(&repo, requested).await
 }
 
 /// Making, opening, changing and archiving channels, and `/plan` in a
@@ -190,4 +230,15 @@ fn queue_event(state: &LoopState<'_>, event: UiEvent) {
         ),
         _ => {}
     }
+}
+
+fn stop_programmed(state: &LoopState<'_>, code: String) {
+    let commands = state.commands.clone();
+    tokio::spawn(async move {
+        let note = crate::event_loop::programmed::stop(&code).await;
+        let message = aura_ui::events::MessageData::new(aura_ui::events::MessageRole::System, note);
+        let _ = commands
+            .send(aura_ui::UiCommand::ShowMessage(message))
+            .await;
+    });
 }

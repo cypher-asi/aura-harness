@@ -29,11 +29,16 @@ impl QueueState {
     /// changed last, so a finish on either side wins over a wait, and
     /// keeps this queue's id: the runner names entries. The next id moves
     /// past every id taken in, so this queue never gives one of them to
-    /// another push. Entries never change order. A finished entry this
+    /// another push. The sending queue sets the order for entries it knows. A finished entry this
     /// queue lacks that finished before its last clear, or no later than
     /// the newest entry it archived, stays out
     /// ([`QueueState::cleared_away`], [`QueueState::archived_away`]).
     pub fn import(&mut self, entries: Vec<MergeEntry>, now: DateTime<Utc>) -> Imported {
+        let order: std::collections::HashMap<_, _> = entries
+            .iter()
+            .enumerate()
+            .map(|(i, e)| ((e.branch.clone(), e.head.clone()), i))
+            .collect();
         let mut imported = Imported::default();
         for incoming in entries {
             if let Some(seq) = incoming.id.seq() {
@@ -49,6 +54,12 @@ impl QueueState {
                 None => self.add_imported(incoming, now, &mut imported),
             }
         }
+        self.entries.sort_by_cached_key(|e| {
+            order
+                .get(&(e.branch.clone(), e.head.clone()))
+                .copied()
+                .unwrap_or(usize::MAX)
+        });
         imported
     }
 

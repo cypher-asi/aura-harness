@@ -430,10 +430,7 @@ pub enum UiEvent {
 
     /// The QUEUE tab of a channel reached its end with older merges not
     /// shown: send it another page of them
-    LoadOlderMerges {
-        /// Channel id
-        channel_id: String,
-    },
+    LoadOlderMerges { channel_id: String },
 
     /// Channel `channel_id`'s runner panel, or its merge `entry` in full,
     /// opened (`on`) or closed: send the shown runs' output while open
@@ -445,10 +442,16 @@ pub enum UiEvent {
 
     /// Resolve a recorded GitHub object for an explicit external click.
     ResolveQueuePage(String),
+    /// Query or change where this channel's repository lands merges.
+    SwitchMergeRunner {
+        /// Channel whose checkout identifies the repository
+        channel_id: String,
+        /// Cloud (`true`), local (`false`), or status only (`None`)
+        requested: Option<bool>,
+    },
     /// A queue action on an entry (requeue, cancel, prioritize or unpark)
     /// or the queue itself (hold, resume or clear history).
     QueueAction {
-        /// Channel id
         channel_id: String,
         /// The action
         action: String,
@@ -457,7 +460,6 @@ pub enum UiEvent {
     },
     /// User edited a channel: slug, title, description and project
     UpdateChannel {
-        /// Channel id
         channel_id: String,
         /// New slug; the session refuses one another channel has or had
         slug: String,
