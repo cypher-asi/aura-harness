@@ -163,6 +163,38 @@ pub(super) fn failed_edit_guard(call: &ToolCallInfo, count: u32, stop: bool) -> 
     decision
 }
 
+/// Repeated assignment errors warned the coordinator or stopped its turn.
+pub(super) fn failed_assignment_guard(
+    call: &ToolCallInfo,
+    count: u32,
+    stop: bool,
+) -> HarnessDecision {
+    use super::tool_pipeline::failed_assignments::{STOP_AFTER, WARN_AFTER};
+    let action = if stop {
+        HarnessAction::Stop {
+            reason: "tool_no_progress".to_string(),
+        }
+    } else {
+        HarnessAction::Warn {
+            message: "assignment failed repeatedly for the same recipient".to_string(),
+        }
+    };
+    HarnessDecision::new(
+        DecisionSource::ToolPipeline,
+        "failed_assignment_guard",
+        action,
+    )
+    .with_trigger(json!({
+        "same_error_failures": count,
+        "warn_after": WARN_AFTER,
+        "stop_after": STOP_AFTER,
+        "to": call.input.get("to"),
+        "agent": call.input.get("agent"),
+    }))
+    .with_alternatives(if stop { &["warn", "allow"] } else { &["allow"] })
+    .with_tool_use(call.id.clone())
+}
+
 /// Context compaction rewrote message history before a model call.
 pub(super) fn compaction(
     tier: impl Into<String>,
