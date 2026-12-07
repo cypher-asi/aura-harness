@@ -45,6 +45,39 @@ sequenceDiagram
   milliseconds, transaction types and subscription statuses to enums
   (unknown ones kept by name).
 
+## Billing cutover gates
+
+**Release on hold.** Keep production unchanged. All gates below remain open
+until supporting evidence is attached; this checklist does not authorize deployment.
+
+ENG41 reported that billing candidate `aa0a7f6de87d` built but was not
+deployed. Upstream checks returned only unauthenticated responses, and earlier
+gateway reads returned `404`. Neither shows that a signed-in user can read
+billing through the gateway.
+
+- [ ] **Caller inventory:** Gateway-only browser access is a proposal, not
+  an approved policy. The Profile path above describes one client, not all
+  callers. Identify direct browser dependencies in the inventory and flag
+  any that conflict with the proposal for resolution before cutover.
+- [ ] **Browser read checks:** In nonproduction, demonstrate both that a
+  signed-in test user can read their billing through the gateway and that
+  a browser on an unapproved origin cannot read a credentialed billing
+  response directly from z-billing. Attach both results. ENG41 found that
+  leaving `CORS_ORIGINS` unset on the candidate permits credentialed
+  cross-origin reads; a blank setting is not evidence of denial.
+- [ ] **Gateway recovery:** ENG39 identified fallback deployment
+  `dep-datu9mue0cbs73d3avj0` but did not confirm it is retained. Verify
+  the artifact is still available for rollback. Rolling back the artifact
+  does not restore source or build settings: attach a rehearsal record
+  showing those settings were separately restored to their known-good values.
+- [ ] **Billing recovery:** ENG41 reported that point-in-time recovery is
+  available, but no restore and reconciliation has been rehearsed across
+  migrations `0005` and `0006`. Restore in isolation and record the restore
+  point, schema version and compatible billing application version. Attach
+  a reconciliation of restored account balances against ledger records and
+  account for transactions after the restore point. Resolve discrepancies
+  before closing this gate.
+
 ## States
 
 | State | When | What the page says |
