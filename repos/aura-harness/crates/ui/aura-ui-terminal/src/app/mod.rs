@@ -105,6 +105,7 @@ pub mod run_log;
 pub mod tasks;
 pub use aura_ui::sandbox;
 pub(crate) mod agent_links;
+pub(crate) use agent_links::AgentCodes;
 mod chat_hits;
 mod chat_jump;
 pub(crate) mod chat_links;

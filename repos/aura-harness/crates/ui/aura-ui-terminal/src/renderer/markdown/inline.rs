@@ -18,6 +18,9 @@
 //! mention (`aura_ui::channel_mention`) shows its `#slug` label alone,
 //! as a link to its channel.
 
+mod delimiters;
+
+use delimiters::{code_span, emphasis, escaped_char, run_length};
 use super::identifiers::{file_path, identifier_ranges};
 use super::repo_refs::repo_link;
 use super::urls::bare_url;
@@ -30,7 +33,7 @@ use ratatui::{
     style::{Modifier, Style},
     text::Span,
 };
-use std::sync::Arc;
+use std::{ops::Range, sync::Arc};
 
 /// Inline markdown parsed into spans, with the links among them.
 #[derive(Debug, Default)]
@@ -81,13 +84,7 @@ pub(crate) fn parse_cell(text: &str, base: Style, theme: &Theme) -> Vec<Span<'st
 
 /// Parse `text`, with identifiers made terminal text when `identifiers`.
 fn parse_with(text: &str, base: Style, (theme, identifiers): (&Theme, bool)) -> Linked {
-    let mut parser = Inline {
-        pieces: Vec::new(),
-        urls: Vec::new(),
-        link: None,
-        identifiers,
-        theme,
-    };
+    let mut parser = Inline::new(theme, identifiers);
     parser.parse(text, base);
     let (spans, links) = parser
         .pieces
@@ -129,10 +126,70 @@ struct Inline<'t> {
     /// Whether identifiers in literal text are made terminal text
     identifiers: bool,
     theme: &'t Theme,
+    /// In source mode, collect linked slices instead of rendered pieces.
+    source: Option<&'t str>,
+    /// Only match agents in ordinary prose, outside markdown links.
+    codes: Option<&'t crate::app::AgentCodes>,
+    ranges: Vec<Range<usize>>,
 }
 
-impl Inline<'_> {
+/// Byte ranges of clickable source text, including known agents in prose
+/// but excluding markdown delimiters and fenced code.
+pub(crate) fn source_link_ranges(
+    text: &str,
+    theme: &Theme,
+    codes: &crate::app::AgentCodes,
+) -> Vec<Range<usize>> {
+    let mut parser = Inline::new(theme, true);
+    parser.source = Some(text);
+    parser.codes = (!codes.is_empty()).then_some(codes);
+    let mut fenced = false;
+    for line in text.lines() {
+        if super::is_code_fence(line) {
+            fenced = !fenced;
+        } else if !fenced {
+            parser.parse(line, Style::default());
+        }
+    }
+    parser.ranges
+}
+
+/// Only nonempty slices contained in the input have a source range.
+fn source_range(source: &str, text: &str) -> Option<Range<usize>> {
+    if text.is_empty() {
+        return None;
+    }
+    let start = (text.as_ptr() as usize).checked_sub(source.as_ptr() as usize)?;
+    let end = start.checked_add(text.len())?;
+    (end <= source.len()).then_some(start..end)
+}
+
+impl<'t> Inline<'t> {
+    fn new(theme: &'t Theme, identifiers: bool) -> Self {
+        Self {
+            pieces: Vec::new(),
+            urls: Vec::new(),
+            link: None,
+            identifiers,
+            theme,
+            source: None,
+            codes: None,
+            ranges: Vec::new(),
+        }
+    }
+
+    /// `text` is a slice of the input, never a generated display string.
     fn push(&mut self, text: &str, style: Style) {
+        if let Some(source) = self.source {
+            if self.link.is_some() {
+                self.ranges.extend(source_range(source, text));
+            }
+        } else {
+            self.push_display(text, style);
+        }
+    }
+
+    fn push_display(&mut self, text: &str, style: Style) {
         if text.is_empty() {
             return;
         }
@@ -145,11 +202,51 @@ impl Inline<'_> {
         }
     }
 
+    /// Find agents in a literal run, never inside code, URLs or labels. A
+    /// name may contain a styled identifier (`rust-engineer #401`), but
+    /// must not match just part of one or overlap an existing link.
+    fn collect_prose_links(
+        &mut self,
+        text: &str,
+        start: usize,
+        codes: &crate::app::AgentCodes,
+    ) {
+        let identifiers: Vec<_> = identifier_ranges(text)
+            .into_iter()
+            .map(|r| {
+                let linked = self.identifier_link(&text[r.clone()]).is_some();
+                (r, linked)
+            })
+            .collect();
+        let agents = codes.find_in(text).into_iter().filter_map(|(agent, _)| {
+            let first = identifiers.partition_point(|(id, _)| id.end <= agent.start);
+            let blocked = identifiers[first..]
+                .iter()
+                .take_while(|(id, _)| id.start < agent.end)
+                .any(|(id, linked)| *linked || id.start < agent.start || id.end > agent.end);
+            (!blocked).then_some(agent)
+        });
+        let from = self.ranges.len();
+        let links = identifiers
+            .iter()
+            .filter(|(_, linked)| *linked)
+            .map(|(r, _)| r.clone());
+        self.ranges
+            .extend(agents.chain(links).map(|r| start + r.start..start + r.end));
+        self.ranges[from..].sort_unstable_by_key(|r| r.start);
+    }
+
     /// Push literal text: each identifier in it as terminal text, unless
     /// it is part of a link or already terminal text.
     fn push_literal(&mut self, text: &str, style: Style) {
         if !self.identifiers || self.link.is_some() || is_terminal_text(style) {
             self.push(text, style);
+            return;
+        }
+        if let (Some(source), Some(codes)) = (self.source, self.codes) {
+            if let Some(range) = source_range(source, text) {
+                self.collect_prose_links(text, range.start, codes);
+            }
             return;
         }
         let mut at = 0;
@@ -271,21 +368,30 @@ impl Inline<'_> {
     /// parentheses are not.
     fn push_link(&mut self, link: &Link<'_>, style: Style) {
         let label_style = link_style(style, self.theme);
-        if link.is_image {
-            self.push("[image] ", style.fg(self.theme.colors.muted));
+        if link.is_image && self.source.is_none() {
+            self.push_display("[image] ", style.fg(self.theme.colors.muted));
         }
         let target = self.new_link(link.url);
         if link.label.is_empty() {
             self.push_in(target, |parser| parser.push(link.url, label_style));
             return;
         }
+        // Even a label with a rejected destination is not ordinary prose.
+        let codes = self.codes.take();
         self.push_in(target, |parser| parser.parse(link.label, label_style));
+        self.codes = codes;
+        // The destination is present in the source even when the renderer
+        // elides it (channel mentions and URLs used as their own label).
+        if self.source.is_some() {
+            self.push_in(target, |parser| parser.push(link.url, label_style));
+            return;
+        }
         let shown = channel_mention::channel_id(link.url).is_none();
         if shown && !link.url.is_empty() && link.url != link.label {
             let muted = style.fg(self.theme.colors.muted);
-            self.push(" (", muted);
+            self.push_display(" (", muted);
             self.push_in(target, |parser| parser.push(link.url, muted));
-            self.push(")", muted);
+            self.push_display(")", muted);
         }
     }
 }
@@ -299,100 +405,6 @@ enum Element<'a> {
     Link(Link<'a>),
     /// A URL that is its own label
     Url(&'a str),
-}
-
-fn run_length(bytes: &[u8], start: usize) -> usize {
-    bytes[start..]
-        .iter()
-        .take_while(|&&b| b == bytes[start])
-        .count()
-}
-
-fn char_before(text: &str, i: usize) -> Option<char> {
-    text[..i].chars().next_back()
-}
-
-fn char_at(text: &str, i: usize) -> Option<char> {
-    text.get(i..).and_then(|rest| rest.chars().next())
-}
-
-/// `\*` and friends: the escaped ASCII punctuation character.
-fn escaped_char(text: &str, i: usize) -> Option<&str> {
-    let next = *text.as_bytes().get(i + 1)?;
-    next.is_ascii_punctuation().then(|| &text[i + 1..i + 2])
-}
-
-/// A code span opened by the backtick run at `i`: its content and the
-/// index just past the closing run.
-fn code_span(text: &str, i: usize) -> Option<(&str, usize)> {
-    let bytes = text.as_bytes();
-    let ticks = run_length(bytes, i);
-    let content_start = i + ticks;
-    let mut j = content_start;
-    while j < bytes.len() {
-        if bytes[j] == b'`' {
-            let run = run_length(bytes, j);
-            if run == ticks {
-                let code = &text[content_start..j];
-                let code = match code.strip_prefix(' ').and_then(|c| c.strip_suffix(' ')) {
-                    Some(inner) if !inner.trim().is_empty() => inner,
-                    _ => code,
-                };
-                return Some((code, j + run));
-            }
-            j += run;
-        } else {
-            j += 1;
-        }
-    }
-    None
-}
-
-/// Emphasis opened by the delimiter run at `i`: the inner text, the
-/// modifier it applies, and the index just past the closing run.
-fn emphasis(text: &str, i: usize) -> Option<(&str, Modifier, usize)> {
-    let bytes = text.as_bytes();
-    let delimiter = bytes[i];
-    let run = run_length(bytes, i);
-    let modifier = match (delimiter, run) {
-        (b'~', 2) => Modifier::CROSSED_OUT,
-        (b'*' | b'_', 1) => Modifier::ITALIC,
-        (b'*' | b'_', 2) => Modifier::empty(),
-        (b'*' | b'_', 3) => Modifier::ITALIC,
-        _ => return None,
-    };
-    let intraword_ok = delimiter != b'_';
-    if char_at(text, i + run).is_none_or(char::is_whitespace) {
-        return None;
-    }
-    if !intraword_ok && char_before(text, i).is_some_and(char::is_alphanumeric) {
-        return None;
-    }
-
-    let content_start = i + run;
-    let mut j = content_start;
-    while j < bytes.len() {
-        match bytes[j] {
-            b'\\' if escaped_char(text, j).is_some() => j += 2,
-            b'`' => match code_span(text, j) {
-                Some((_, end)) => j = end,
-                None => j += run_length(bytes, j),
-            },
-            b if b == delimiter => {
-                let closing = run_length(bytes, j);
-                let closes = closing == run
-                    && j > content_start
-                    && !char_before(text, j).is_some_and(char::is_whitespace)
-                    && (intraword_ok || !char_at(text, j + run).is_some_and(char::is_alphanumeric));
-                if closes {
-                    return Some((&text[content_start..j], modifier, j + run));
-                }
-                j += closing;
-            }
-            _ => j += 1,
-        }
-    }
-    None
 }
 
 struct Link<'a> {
@@ -416,7 +428,7 @@ fn link(text: &str, i: usize) -> Option<Link<'_>> {
     }
     let url_end = matching(bytes, label_end + 1, b'(', b')')?;
     let target = text[label_end + 2..url_end].trim();
-    let url = target.split_whitespace().next().unwrap_or("");
+    let url = target.split_whitespace().next().unwrap_or(target);
     let url = url
         .strip_prefix('<')
         .and_then(|u| u.strip_suffix('>'))

@@ -26,6 +26,7 @@ mod wrap;
 use super::text::Measure;
 use crate::Theme;
 pub(crate) use doc::{style_of, DocText};
+pub(crate) use inline::source_link_ranges;
 use inline::{parse_linked, Linked};
 pub(crate) use notice::{notice_rows, notice_view};
 use ratatui::{
@@ -429,6 +430,10 @@ pub enum ContentSegment {
     CodeBlock { language: String, code: String },
 }
 
+fn is_code_fence(line: &str) -> bool {
+    line.trim().starts_with("```")
+}
+
 /// Parse message content into segments of text and code blocks. A fence
 /// left open runs to the end, so code still streaming in is drawn as code.
 pub fn parse_content_segments(content: &str) -> Vec<ContentSegment> {
@@ -439,9 +444,7 @@ pub fn parse_content_segments(content: &str) -> Vec<ContentSegment> {
     let mut code_content = String::new();
 
     for line in content.lines() {
-        let trimmed = line.trim();
-
-        if trimmed.starts_with("```") {
+        if is_code_fence(line) {
             if in_code_block {
                 segments.push(ContentSegment::CodeBlock {
                     language: std::mem::take(&mut code_language),
@@ -452,7 +455,7 @@ pub fn parse_content_segments(content: &str) -> Vec<ContentSegment> {
                 if !current_text.is_empty() {
                     segments.push(ContentSegment::Text(std::mem::take(&mut current_text)));
                 }
-                code_language = trimmed.trim_start_matches('`').to_string();
+                code_language = line.trim().trim_start_matches('`').to_string();
                 in_code_block = true;
             }
         } else if in_code_block {

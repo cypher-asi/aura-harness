@@ -206,6 +206,45 @@ impl MentionMenu {
 }
 
 impl App {
+    /// Half-open UTF-8 byte ranges in `text`, including the `@`, in input
+    /// order. Only complete member codes, the coordinator alias, and exact
+    /// paths in the current workspace's picker index resolve. No I/O.
+    #[must_use]
+    pub fn resolved_input_mentions(&self, text: &str) -> Vec<std::ops::Range<usize>> {
+        let root = self.sandbox.root().filter(|_| !self.sandbox.is_remote());
+        let is_path = |path: &str| {
+            root.zip(self.input.mentions.index.as_ref())
+                .is_some_and(|(root, index)| index.contains(root, path))
+        };
+        let channel = self.coordinated_channel();
+        let mut ranges = Vec::new();
+        let mut offset = 0;
+        for part in text.split_inclusive(char::is_whitespace) {
+            let start = offset;
+            offset += part.len();
+            let Some(name) = part.trim_end().strip_prefix('@').filter(|s| !s.is_empty()) else {
+                continue;
+            };
+            // Prefer a literal filename (its punctuation may be significant).
+            let name = if is_path(name) {
+                name
+            } else {
+                let trimmed = name.trim_end_matches(['.', ',', ';', ':', '!', '?', ')', ']', '}', '"', '\'']);
+                let member = channel.is_some_and(|ch| {
+                    trimmed.eq_ignore_ascii_case("coordinator") || ch.members.iter().any(|m| {
+                        m.system.is_none() && m.code.as_deref().is_some_and(|code| code.eq_ignore_ascii_case(trimmed))
+                    })
+                });
+                if trimmed.is_empty() || !(member || (trimmed != name && is_path(trimmed))) {
+                    continue;
+                }
+                trimmed
+            };
+            ranges.push(start..start + 1 + name.len());
+        }
+        ranges
+    }
+
     /// Close the picker, as when another agent's draft comes into the
     /// input; the next key opens it again on a mention word there.
     pub(in crate::app) fn close_mentions(&mut self) {
@@ -243,6 +282,19 @@ impl App {
     #[must_use]
     pub(crate) fn mention_scroll(&self, rows: usize) -> usize {
         (self.mention_cursor() + 1).saturating_sub(rows)
+    }
+
+    /// A paste may contain complete mentions while its last word never
+    /// opens the picker. Refresh its path source at edit time, not draw time.
+    pub(super) fn index_pasted_mentions(&mut self, pasted: &str) {
+        if matches!(self.input.mentions.query, Some((_, MentionKind::Path, _)))
+            || !pasted.split_whitespace().any(|word| word.starts_with('@'))
+        {
+            return;
+        }
+        if let Some(root) = self.sandbox.root().filter(|_| !self.sandbox.is_remote()) {
+            self.input.mentions.index = Some(MentionIndex::build(root));
+        }
     }
 
     /// Bring the picker in line with the input: open it on a mention word

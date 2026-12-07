@@ -296,6 +296,7 @@ impl App {
             self.insert_pasted(&text);
         }
         self.sync_mentions();
+        self.index_pasted_mentions(text);
     }
 
     fn attach_image_file(&mut self, path: &std::path::Path) {

@@ -8,8 +8,44 @@ use ratatui::{
 };
 use std::ops::Range;
 
-/// A chat draft: [`prose_spans`], with every `/plan` word in the theme's
-/// accent (bold) so it reads as "this goes in plan mode", like the badge.
+/// Overlay link ink on the original draft, retaining the chips' and commands'
+/// other attributes. Ranges from independent recognizers may overlap.
+pub(super) fn draft_spans<'a>(text: &'a str, theme: &Theme, app: &crate::App) -> Vec<Span<'a>> {
+    let spans = chat_spans(text, theme, &app.input_chips());
+    let mut links = crate::renderer::markdown::source_link_ranges(text, theme, app.agent_codes());
+    links.extend(app.resolved_input_mentions(text));
+    if links.is_empty() {
+        return spans;
+    }
+    links.sort_unstable_by_key(|r| r.start);
+    let mut links = links.into_iter().peekable();
+    let mut out = Vec::with_capacity(spans.len());
+    let mut at = 0;
+    for span in spans {
+        let end = at + span.content.len();
+        while at < end {
+            let Some(link) = links.peek() else {
+                out.push(Span::styled(&text[at..end], span.style));
+                at = end;
+                break;
+            };
+            if link.end <= at {
+                links.next();
+                continue;
+            }
+            let (next, style) = if at < link.start {
+                (link.start.min(end), span.style)
+            } else {
+                (link.end.min(end), span.style.fg(theme.colors.success))
+            };
+            out.push(Span::styled(&text[at..next], style));
+            at = next;
+        }
+    }
+    out
+}
+
+/// Styled prose with `/plan` words in the mode badge's color.
 pub(in crate::renderer) fn chat_spans<'a>(
     text: &'a str,
     theme: &Theme,
@@ -60,7 +96,7 @@ pub(in crate::renderer) fn prose_spans<'a>(
                 mention,
             )
         } else if at_word_start && rest.starts_with('#') {
-            (picked_channel_len(rest, live), mention)
+            (picked_channel_len(rest, live), mention.fg(theme.colors.success))
         } else {
             (live_chip_len(rest, live), token)
         };
