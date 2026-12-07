@@ -34,6 +34,32 @@ fn api_request_omits_tool_choice_when_tools_are_empty() {
 }
 
 #[test]
+fn assign_wire_keeps_anthropic_input_schema() {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "agent": {"type": "string", "enum": ["researcher"]},
+            "to": {"type": "string"},
+            "subject": {"type": "string"},
+            "prompt": {"type": "string"}
+        },
+        "required": ["subject", "prompt"]
+    });
+    let model = "claude-sonnet-4-6";
+    let request = ModelRequest::builder(model, "system")
+        .tools(vec![crate::ToolDefinition::new(
+            "assign", "Assign work", schema.clone(),
+        )])
+        .try_build()
+        .unwrap();
+    let body = serde_json::to_value(build_api_request(
+        &request, model, None, false, true, (None, None), ReasoningOrigin::Anthropic,
+    ))
+    .unwrap();
+    assert_eq!(body["tools"][0]["input_schema"], schema);
+}
+
+#[test]
 fn a_forced_tool_goes_as_auto_to_a_model_that_takes_none() {
     let tool_choice = |model: &str, choice: crate::ToolChoice| {
         let request = ModelRequest::builder(model, "system")
