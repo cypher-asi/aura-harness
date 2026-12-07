@@ -139,8 +139,9 @@ fn responses_tools(provider: Provider, request: &Value) -> Result<Vec<Value>, St
                     "description": tool.get("description").and_then(Value::as_str).unwrap_or_default(),
                     "parameters": tool.get("input_schema").cloned().unwrap_or_else(|| json!({})),
                 });
-                // Responses otherwise makes unused assignment selectors mandatory.
-                if function["name"] == "assign" {
+                // Anthropic schemas have optional properties. Responses must
+                // not silently normalize those into required arguments.
+                if provider == Provider::OpenAi {
                     function["strict"] = json!(false);
                 }
                 tools.push(function);

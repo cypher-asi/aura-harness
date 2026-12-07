@@ -100,10 +100,10 @@ pub(crate) struct LoopState {
     /// `tool_pipeline::track_tool_effects` (which calls
     /// `observe_tool` on every `(tool, result)` pair).
     pub(crate) steering: SteeringRegistry,
-    /// Failed assign attempts since the last successful assignment.
-    pub(crate) failed_assign_attempts: u32,
     /// Identical failed edit attempts, retained across intervening reads.
     pub(crate) failed_edit_attempts: std::collections::HashMap<String, u32>,
+    /// Repeated argument/assignment refusals by tool scope and error.
+    pub(crate) failed_tool_attempts: std::collections::HashMap<(String, String), u32>,
     /// Todo list as of the last open-todo nudge, and how many nudges in
     /// a row left it unchanged. See `turn::open_todo_nudge`.
     pub(crate) todos_at_last_nudge: Option<Vec<aura_exec_tools::todo::TodoItem>>,
@@ -167,8 +167,8 @@ impl LoopState {
                 config.phase_reset_signal.is_some(),
                 config.early_test_oracle.clone(),
             ),
-            failed_assign_attempts: 0,
             failed_edit_attempts: std::collections::HashMap::new(),
+            failed_tool_attempts: std::collections::HashMap::new(),
             decisions: Vec::new(),
             last_thinking_effort: config
                 .initial_thinking_effort

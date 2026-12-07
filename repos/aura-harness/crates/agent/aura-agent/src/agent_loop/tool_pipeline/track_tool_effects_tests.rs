@@ -64,34 +64,6 @@ fn mk_write_result(tool_use_id: &str, path: &str) -> ToolCallResult {
 }
 
 #[test]
-fn failed_assign_guard_bounds_retries_and_recovers_on_success() {
-    let config = AgentLoopConfig::for_agent("claude-test-model");
-    let mut state = LoopState::new_for_tests(&config, vec![]);
-    let mut warnings = Vec::new();
-    let mut observe = |name: &str, agent: &str, error: bool| {
-        let call = ToolCallInfo {
-            id: "call".into(),
-            name: name.into(),
-            input: json!({"agent": agent}),
-        };
-        let result = if error {
-            ToolCallResult::error(call.id.clone(), "unknown agent")
-        } else {
-            mk_read_result(&call.id)
-        };
-        guard_failed_assigns(&[call], &[result], &mut state, &mut warnings)
-    };
-    assert!(observe("assign", "missing", true).is_none());
-    assert!(observe("assign", "missing", true).is_none());
-    assert!(observe("assign", "member", false).is_none());
-    assert!(observe("assign", "missing", true).is_none());
-    assert!(observe("read_file", "", false).is_none());
-    assert!(observe("assign", "other", true).is_none());
-    assert!(observe("assign", "missing", true).is_some());
-    assert_eq!(warnings.len(), 2);
-}
-
-#[test]
 fn failed_edit_guard_survives_reads_but_resets_after_mutation() {
     let config = AgentLoopConfig::for_agent("claude-test-model");
     let mut state = LoopState::new_for_tests(&config, vec![]);
