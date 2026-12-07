@@ -39,7 +39,7 @@ pub(crate) async fn handle_member_ask(state: &mut LoopState<'_>, ask: MemberAsk)
         MemberAction::Archive
             | MemberAction::Unarchive
             | MemberAction::ArchiveChecked
-            | MemberAction::ArchiveFinished
+            | MemberAction::ArchiveFinished(_)
     );
     if listed && outcomes.iter().any(Result::is_ok) {
         send_agent_list(state).await;
@@ -67,7 +67,9 @@ async fn act(
             crate::event_loop::factory::review::cancel(state, by, member).await
         }
         MemberAction::ArchiveChecked => super::archive_checked(state, member).await,
-        MemberAction::ArchiveFinished => super::finished::archive_verified(state, member).await,
+        MemberAction::ArchiveFinished(ticket) => {
+            super::finished::archive_verified(state, member, ticket).await
+        }
     }
 }
 
@@ -318,7 +320,7 @@ async fn fallback(
 /// `None` for what the app did on its own, which says so itself.
 fn chat_line(action: MemberAction, reason: Option<&str>) -> Option<String> {
     let done = match action {
-        MemberAction::ArchiveChecked | MemberAction::ArchiveFinished => return None,
+        MemberAction::ArchiveChecked | MemberAction::ArchiveFinished(_) => return None,
         MemberAction::Archive => {
             "archived this member; it is under ARCHIVED in the channel's MEMBERS"
         }
