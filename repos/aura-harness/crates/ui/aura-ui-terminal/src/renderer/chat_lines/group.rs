@@ -142,7 +142,10 @@ fn push_steps(
         let step_number = StepNumber::new(number, last);
         toggles.push(ToggleRow {
             line: lines.len(),
-            target: ToggleTarget::Step(member.version().0),
+            target: ToggleTarget::GroupStep {
+                step: member.version().0,
+                column: step_number.lead_width(),
+            },
             open: member.is_expanded(),
         });
         let (step_lines, more) = kept.draw(
