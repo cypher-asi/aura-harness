@@ -46,12 +46,17 @@ impl ScrollbarArea {
     /// `Scrollbar` places it for these positions.
     pub(super) fn thumb(&self) -> (usize, usize) {
         let track = usize::from(self.track.height);
+        if track == 0 {
+            return (0, 0);
+        }
         let total = self.total.max(1);
         let rounded = |rows: usize| (rows.saturating_mul(track) + total / 2) / total;
         let first = self.first.min(self.total.saturating_sub(self.visible));
-        let start = rounded(first).min(track.saturating_sub(1));
-        let end = rounded(first + self.visible).min(track);
-        (start, end.saturating_sub(start).max(1))
+        // Ratatui keeps the thumb's length fixed and clamps its start so
+        // it fits on the track, rather than rounding both ends separately.
+        let length = rounded(self.visible).clamp(1, track);
+        let start = rounded(first).min(track - length);
+        (start, length)
     }
 
     /// The thumb's first row in the track with the end of the list on

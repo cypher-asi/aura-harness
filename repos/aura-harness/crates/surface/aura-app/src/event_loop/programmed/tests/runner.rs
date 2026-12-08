@@ -98,6 +98,7 @@ fn a_silent_merge_is_red_only_when_its_heartbeat_says_its_check_hangs() {
                 idle_secs,
                 ..CheckView::default()
             }),
+            waiting: None,
         });
         queue
     };

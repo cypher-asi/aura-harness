@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 mod state;
 pub use state::{
-    CheckView, Death, PulseView, Quiet, RunState, RunningTestView, IDLE_AFTER, IDLE_STUCK_AFTER,
-    QUIET_AFTER, STUCK_AFTER,
+    CheckView, Death, PulseView, Quiet, RunState, RunningTestView, WaitingView, IDLE_AFTER,
+    IDLE_STUCK_AFTER, QUIET_AFTER, STUCK_AFTER,
 };
 
 /// Most feed lines a merge keeps; older ones drop off the top.

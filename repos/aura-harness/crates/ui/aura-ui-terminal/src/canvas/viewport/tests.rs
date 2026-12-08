@@ -1,4 +1,5 @@
 use super::*;
+use ratatui::buffer::CellDiffOption;
 
 fn drawn(area: Rect, pan: (f32, f32), hosted: bool) -> Viewport {
     let mut viewport = Viewport::at(pan, 1.0);
@@ -106,7 +107,7 @@ fn the_marks_left_uncovered_become_the_clip() {
         ]
     );
     assert!(
-        (0..4).all(|y| (0..6).all(|x| !buffer[(x, y)].skip)),
+        (0..4).all(|y| (0..6).all(|x| buffer[(x, y)].diff_option != CellDiffOption::Skip)),
         "the marks come off"
     );
 

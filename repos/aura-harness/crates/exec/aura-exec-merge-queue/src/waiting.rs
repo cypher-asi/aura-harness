@@ -6,13 +6,20 @@
 //! here), parked behind a broken target, held by hand, held by the
 //! queue, its branch waiting out its failures, or its place in line.
 //!
+//! An entry next in line while nothing runs says why it doesn't start
+//! when the processor's last look for work says ([`not_started`]): the
+//! lease held elsewhere, a refused login, a drain, a failed step, a loop
+//! that stopped looking, or a look that found nothing to start after the
+//! entry was queued. Only a fresh look that is about to start it leaves
+//! `next in line` alone.
+//!
 //! The line is [`run_order`]: the one order the queue runs its waiting
 //! entries in. What each entry waits behind, IN FLIGHT's places and the
 //! estimates of when each starts all read it, so they agree with each
 //! other and with what the queue claims next.
 
 use crate::entry::{EntryId, MergeEntry, MergeStatus};
-use crate::processor::QueuePage;
+use crate::processor::{ClaimNote, ClaimState, QueuePage};
 use crate::report::HoldKind;
 use crate::state::QueueState;
 use chrono::{DateTime, Utc};
@@ -39,7 +46,14 @@ pub fn waits(page: &QueuePage, target: &str, now: DateTime<Utc>) -> HashMap<Entr
             MergeStatus::Running => Some(under_test(entry).to_string()),
             MergeStatus::Queued => held(page, &state, entry, target, now).or_else(|| {
                 let place = line.iter().position(|id| **id == entry.id)?;
-                Some(in_line(&line[..place], &running))
+                let said = in_line(&line[..place], &running);
+                if place > 0 || !running.is_empty() {
+                    return Some(said);
+                }
+                Some(match not_started(page.claims.as_ref(), entry, now) {
+                    Some(why) => format!("{said}, but {why}"),
+                    None => said,
+                })
             }),
             MergeStatus::Merged | MergeStatus::Failed => None,
         };
@@ -125,5 +139,51 @@ fn in_line(ahead: &[&EntryId], running: &[&EntryId]) -> String {
     }
 }
 
+/// How long the processor's loop may go without looking for work before
+/// it reads as stopped: it looks every 15 s while it waits, so this is a
+/// dozen looks missed.
+const STALE_LOOK: chrono::Duration = chrono::Duration::minutes(3);
+/// How long after an entry was queued a look that found nothing to start
+/// should have found it: the hub's mirror and the clocks of two machines
+/// differ by this much at most.
+const FOUND_AFTER: chrono::Duration = chrono::Duration::minutes(1);
+
+/// Why `entry`, next in line with nothing running, doesn't start, as the
+/// processor's last look for work (`note`) says at `now`; `None` when it
+/// doesn't say or is about to start it.
+fn not_started(note: Option<&ClaimNote>, entry: &MergeEntry, now: DateTime<Utc>) -> Option<String> {
+    let note = note?;
+    let minutes = |since: DateTime<Utc>| (now - since).num_minutes().max(0);
+    let hhmm = |at: DateTime<Utc>| at.format("%H:%M UTC").to_string();
+    if now - note.at >= STALE_LOOK {
+        return Some(match (&note.state, note.state.blocks()) {
+            (ClaimState::Stepping, _) => format!(
+                "the queue's processor started a step {} min ago and hasn't started it",
+                minutes(note.at)
+            ),
+            (_, Some(why)) => format!(
+                "the queue's processor last looked for work {} min ago ({why})",
+                minutes(note.at)
+            ),
+            (_, None) => format!(
+                "the queue's processor last looked for work {} min ago",
+                minutes(note.at)
+            ),
+        });
+    }
+    if let Some(why) = note.state.blocks() {
+        return Some(format!("{why} (since {})", hhmm(note.since)));
+    }
+    let looked_after_queued = note.at >= entry.enqueued_at + FOUND_AFTER;
+    (note.state == ClaimState::NothingToStart && looked_after_queued).then(|| {
+        format!(
+            "the queue's processor found nothing to start at {}: it may not have this entry",
+            hhmm(note.at)
+        )
+    })
+}
+
+#[cfg(test)]
+mod claim_tests;
 #[cfg(test)]
 mod tests;

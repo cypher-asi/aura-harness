@@ -106,15 +106,24 @@ impl VmFleet {
     /// When boxd can't run the check, or the node won't start (the error
     /// then holds the end of its log).
     pub async fn start_node_unless_up(&self, machine: &str) -> CloudResult<bool> {
-        let health = self
-            .provider()
-            .exec(machine, LOCAL_HEALTH, None, REVIVE_TIMEOUT)
-            .await?;
-        if health.success() {
+        if self.node_answers(machine).await? {
             return Ok(false);
         }
         self.start_node_on(machine).await?;
         Ok(true)
+    }
+
+    /// Whether the node on `machine` answers its health check there.
+    ///
+    /// # Errors
+    ///
+    /// When boxd can't run the check.
+    pub async fn node_answers(&self, machine: &str) -> CloudResult<bool> {
+        let health = self
+            .provider()
+            .exec(machine, LOCAL_HEALTH, None, REVIVE_TIMEOUT)
+            .await?;
+        Ok(health.success())
     }
 
     /// Stop the node on `machine`, if one runs, and start it again.

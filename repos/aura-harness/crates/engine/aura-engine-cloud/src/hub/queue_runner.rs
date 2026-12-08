@@ -53,6 +53,7 @@ use crate::queue_runner::{choose_size, ensure_runner, runner_spec, Provisioned, 
 
 mod bound;
 mod build;
+mod disk;
 mod target;
 
 use bound::{required_binding, start_bound};
@@ -227,6 +228,15 @@ impl CloudHub {
             Provisioned::Running(machine) => (machine, false),
         };
         await_up(provider.as_ref(), &machine.name, BootStage::Create, boot).await?;
+        if quiet
+            || !self
+                .fleet
+                .node_answers(&machine.name)
+                .await
+                .unwrap_or(false)
+        {
+            self.free_runner_space(&machine.name).await;
+        }
         // Before the resize, whose reboot then starts the node under systemd.
         self.start_node_at_boot(&machine.name).await;
         let machine = self.sized(machine, plan.size, boot).await?;

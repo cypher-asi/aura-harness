@@ -64,7 +64,7 @@ pub(in crate::renderer) fn live_section(
         } else {
             Value::Flag
         };
-        info.text(&sentence(&quiet.label()), kind);
+        info.text(&sentence(&quiet.said(live.pulse.as_ref())), kind);
     }
     if let Some(check) = live.pulse.as_ref().and_then(|pulse| pulse.check.as_ref()) {
         check_rows(info, check);
