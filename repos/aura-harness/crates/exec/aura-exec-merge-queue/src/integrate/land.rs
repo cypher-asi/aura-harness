@@ -105,6 +105,7 @@ impl GitIntegrator {
     pub(super) async fn land_local(&self, branch: &str, landing: &str, target: &str) -> Step<()> {
         let timeout = self.config.git_timeout;
         let top = &self.repo.top;
+        let _checkout = crate::repo::CheckoutLock::acquire(top).await?;
         let listed = git::ok(top, &["worktree", "list", "--porcelain"], timeout).await?;
         let Some(checkout) = checkout_of(&listed, branch) else {
             let swapped = git::run(top, &["update-ref", branch, landing, target], timeout).await?;

@@ -311,6 +311,16 @@ impl GitIntegrator {
             format!("landing the batch on {}", self.config.target),
         );
         if let Some(forge) = forge {
+            let heads = chain.iter().filter_map(|link| {
+                link.pr
+                    .as_ref()
+                    .map(|pr| (pr.pr.number, link.entry.head.as_str()))
+            });
+            match self.wait_for_checks(forge, target, heads).await {
+                // Isolate the failed member and report on its own PR.
+                Err(Stop::Fail(_)) => return Ok(BatchOutcome::Single),
+                result => result?,
+            }
             if !prs_ready(forge, chain).await? {
                 return Ok(BatchOutcome::Single);
             }

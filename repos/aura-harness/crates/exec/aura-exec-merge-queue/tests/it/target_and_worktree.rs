@@ -8,6 +8,28 @@ use crate::support;
 use aura_exec_merge_queue::resolve_target;
 use support::*;
 
+#[tokio::test]
+async fn linked_worktrees_share_the_checkout_lock_but_clones_do_not() {
+    use aura_exec_merge_queue::{repo::CheckoutLock, FileLock};
+
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let linked = world.root.path().join("linked");
+    git(
+        &world.hub,
+        &["worktree", "add", "--detach", linked.to_str().unwrap()],
+    );
+    let path = world.hub.join(".git/aura/checkout.lock");
+    let held = CheckoutLock::acquire(&linked).await.unwrap();
+    assert!(FileLock::try_exclusive(&path).unwrap().is_none());
+    let _independent = CheckoutLock::acquire(&world.agent).await.unwrap();
+    drop(held);
+    let _again = CheckoutLock::acquire(&world.hub).await.unwrap();
+    assert!(FileLock::try_exclusive(&path).unwrap().is_none());
+}
+
 /// `world` with `.aura/merge-queue.toml` naming `trunk` committed on
 /// origin's main, and a `trunk` branch on origin; the hub and the agent
 /// fetched both.

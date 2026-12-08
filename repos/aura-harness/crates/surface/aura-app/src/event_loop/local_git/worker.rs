@@ -7,6 +7,7 @@
 use super::reports::{self, Report};
 use crate::local_git::{self, Repo, Reviewed, SyncKind, SyncState, Synced};
 use aura_core_types::AgentId;
+use aura_exec_merge_queue::repo::CheckoutLock;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -32,6 +33,12 @@ pub(crate) enum Job {
     Sync(oneshot::Sender<Result<SyncState, String>>),
     /// Check this branch out for review; the target goes back to it
     Checkout(String, oneshot::Sender<Result<String, String>>),
+    /// Stash only these explicitly requested tracked files.
+    Stash(
+        std::path::PathBuf,
+        Vec<String>,
+        oneshot::Sender<Result<String, String>>,
+    ),
 }
 
 /// What the desk and the worker share.
@@ -185,6 +192,13 @@ impl Worker {
 
     /// Fetch and sync, and tell the channels what changed.
     async fn cycle(&mut self) -> Result<SyncState, String> {
+        let _checkout = CheckoutLock::acquire(&self.repo.top)
+            .await
+            .map_err(|e| self.failed(e.to_string()))?;
+        self.sync_locked().await
+    }
+
+    async fn sync_locked(&mut self) -> Result<SyncState, String> {
         self.last_fetch = Some(Instant::now());
         match tokio::time::timeout(CYCLE_LIMIT, local_git::sync(&self.repo)).await {
             Ok(Ok(synced)) => Ok(self.settled(synced)),
@@ -257,6 +271,15 @@ impl Worker {
             Job::Sync(reply) => {
                 let _ = reply.send(self.cycle().await);
             }
+            Job::Stash(folder, paths, reply) => {
+                let stash = local_git::stash::channel_stash(&self.repo, &folder, &paths);
+                let result = tokio::time::timeout(CYCLE_LIMIT, stash)
+                    .await
+                    .unwrap_or_else(|_| {
+                        Err("stash timed out; inspect the stash list before retrying".to_string())
+                    });
+                let _ = reply.send(result);
+            }
             Job::Checkout(branch, reply) => {
                 let _ = reply.send(self.checkout(&branch).await);
             }
@@ -265,6 +288,9 @@ impl Worker {
 
     /// Check out `branch` for review, and say what was done.
     async fn checkout(&mut self, branch: &str) -> Result<String, String> {
+        let _checkout = CheckoutLock::acquire(&self.repo.top)
+            .await
+            .map_err(|e| e.to_string())?;
         let checked = tokio::time::timeout(CYCLE_LIMIT, local_git::check_out(&self.repo, branch))
             .await
             .map_err(|_| "the checkout took too long; nothing more was done".to_string())?
@@ -277,7 +303,7 @@ impl Worker {
                 self.repo.target
             ),
             Reviewed::BackOnTarget => {
-                let state = self.cycle().await?;
+                let state = self.sync_locked().await?;
                 format!(
                     "the checkout is back on {}: {}",
                     self.repo.target,

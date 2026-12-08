@@ -11,7 +11,8 @@
 //! 3. It merges the latest target in its own worktree (resolving
 //!    generated files as for a push), the same commit every time
 //!    ([`super::stamp`]), and runs the checks there.
-//! 4. With the target unchanged, it sets the status to success on the
+//! 4. After the external GitHub checks pass (or none register) and
+//!    with the target unchanged, it sets the status to success on the
 //!    PR's head and on the tested merge, reads the PR once (open, at the
 //!    tested head), and moves the target to the tested merge in one
 //!    fenced push. GitHub marks the PR merged, as its head is now on the
@@ -83,6 +84,9 @@ impl GitIntegrator {
             body: &body,
         };
         let pr = forge.open_or_find(&request).await.map_err(forge_stop)?;
+        if pr.head != heads.tip {
+            return Err(Stop::Moved);
+        }
         match self.test_and_merge(forge, entry, &pr, &heads, target).await {
             Err(Stop::Fail(failure)) => {
                 let failure = Box::new(Failure {
@@ -124,6 +128,8 @@ impl GitIntegrator {
         let checked = self.check(target).await?;
         let landing_on = format!("landing on {name} through PR #{}", pr.pr.number);
         self.feed.stage(crate::live::Stage::Land, landing_on);
+        self.wait_for_checks(forge, target, [(pr.pr.number, heads.tip.as_str())])
+            .await?;
         self.target_unchanged(entry, target).await?;
         // The PR shows its own head as passed; the target's commit is the
         // tested merge.
@@ -371,12 +377,9 @@ impl GitIntegrator {
         if let Err(error) = forge.comment(pr.pr.number, &body).await {
             tracing::warn!(%error, pr = pr.pr.number, "Could not comment on the PR");
         }
-        let head = forge
-            .pr(pr.pr.number)
-            .await
-            .map_or_else(|_| pr.head.clone(), |now| now.head);
+        // Never paint a newer push with the previous revision's failure.
         let first = failure.reason.lines().next().unwrap_or("failed");
-        status(forge, &head, CheckState::Failure, first).await;
+        status(forge, &pr.head, CheckState::Failure, first).await;
     }
 }
 

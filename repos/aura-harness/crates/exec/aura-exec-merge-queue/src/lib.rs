@@ -86,7 +86,7 @@ pub mod live;
 mod lock;
 pub mod overlap;
 mod processor;
-mod repo;
+pub mod repo;
 mod report;
 mod resolve;
 pub mod runner;
