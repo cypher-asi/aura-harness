@@ -46,6 +46,41 @@ pub fn cleanup_script(workspace: Option<&str>) -> Option<String> {
     ))
 }
 
+/// The POSIX `sh` script that frees a merge queue runner's disk when it
+/// is at or over [`PRUNE_AT`] full: under `root`
+/// ([`crate::queue_runner::RUNNER_HOME`]), each repo's check caches
+/// (`work/<queue>/cargo-target*`, the queue's work folder being named
+/// after the clone) and its clone's `target/`. It deletes their
+/// `incremental` folders first, then, while the disk stays that full,
+/// the caches whole: the next check builds cold. The worktrees, clones,
+/// queue state and a cache that is a symlink are left alone. It prints
+/// what [`cleanup_script`] prints. `None` for a root it couldn't quote.
+#[must_use]
+pub fn runner_cleanup_script(root: &str) -> Option<String> {
+    runner_cleanup_at(root, percent(PRUNE_AT))
+}
+
+/// [`runner_cleanup_script`], acting at `full` percent.
+fn runner_cleanup_at(root: &str, full: u8) -> Option<String> {
+    if root.contains(['\'', '\n', '\\']) || !root.starts_with('/') {
+        return None;
+    }
+    Some(format!(
+        "r='{root}'; [ -d \"$r\" ] || {{ echo '0 0 0'; exit 0; }}; \
+         kib() {{ df -Pk \"$r\" | awk -v c=\"$1\" 'NR==2 {{print $c}}'; }}; \
+         b=$(kib 4); s=$(kib 2); \
+         full() {{ a=$(kib 4); [ \"${{s:-0}}\" -gt 0 ] && \
+         [ $(( (${{s:-0}} - ${{a:-0}}) * 100 )) -ge $(( ${{s:-0}} * {full} )) ]; }}; \
+         caches() {{ for t in \"$r\"/*/work/*/cargo-target* \"$r\"/*/repo/target; do \
+         [ -d \"$t\" ] && [ ! -L \"$t\" ] && printf '%s\\n' \"$t\"; done; }}; \
+         if full; then \
+         caches | while IFS= read -r t; do \
+         find \"$t\" -mindepth 2 -maxdepth 3 -type d -name incremental -prune -exec rm -rf {{}} +; done; \
+         if full; then caches | while IFS= read -r t; do rm -rf \"$t\"; done; fi; fi; \
+         echo \"${{b:-0}} $(kib 4) ${{s:-0}}\""
+    ))
+}
+
 /// What a cleanup made room for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Freed {

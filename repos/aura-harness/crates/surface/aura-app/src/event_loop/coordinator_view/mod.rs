@@ -249,11 +249,7 @@ impl Tool for QueueStatusTool {
             ));
         };
         let now = chrono::Utc::now();
-        let mut status = queue::queue_status(&read.target, &read.repo, &read.page, &query, now);
-        status["testing"]["live"] =
-            queue::live::testing_live(&read.page, &read.live, read.runner_heard, now).into();
-        status["recent_runs"] = queue::runs::recent_runs(&read.runs, runs).into();
-        status["run_stats"] = queue::runs::run_stats(&read.runs);
+        let status = queue::channel_status(&read, &query, runs, now);
         Ok(ToolResult::success(
             QUEUE_STATUS_TOOL_NAME,
             status.to_string(),

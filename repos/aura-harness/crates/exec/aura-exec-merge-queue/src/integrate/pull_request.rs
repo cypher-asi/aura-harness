@@ -130,6 +130,7 @@ impl GitIntegrator {
         self.feed.stage(crate::live::Stage::Land, landing_on);
         self.wait_for_checks(forge, target, [(pr.pr.number, heads.tip.as_str())])
             .await?;
+        self.feed.wait_on(format!("a read of {name} on the remote"));
         self.target_unchanged(entry, target).await?;
         // The PR shows its own head as passed; the target's commit is the
         // tested merge.
@@ -187,6 +188,8 @@ impl GitIntegrator {
     ) -> Step<RunOutcome> {
         let number = pr.pr.number;
         let tip = &merging.heads.tip;
+        self.feed
+            .wait_on(format!("a read of PR #{number} on GitHub"));
         let now = forge.pr(number).await.map_err(forge_stop)?;
         match now.state {
             PrState::Closed => {
@@ -305,6 +308,8 @@ impl GitIntegrator {
         let Some(remote) = entry.remote.as_deref() else {
             return;
         };
+        self.feed
+            .wait_on(format!("the deletion of branch {}", entry.branch));
         let branch = format!("refs/heads/{}", entry.branch);
         let lease = format!("--force-with-lease={branch}:{expected}");
         let spec = format!(":{branch}");

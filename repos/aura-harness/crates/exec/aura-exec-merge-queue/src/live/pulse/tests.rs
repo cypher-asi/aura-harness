@@ -225,6 +225,7 @@ fn a_pulse_travels_as_its_own_kind() {
             alive: Some(true),
             ..CheckPulse::default()
         }),
+        waiting: None,
     });
     let json = serde_json::to_value(&kind).unwrap();
     assert_eq!(json["kind"], "pulse");
@@ -253,7 +254,8 @@ async fn a_run_beats_with_its_check_until_it_ends() {
         next.kind,
         LiveKind::Pulse(Pulse {
             every_secs: 15,
-            check: None
+            check: None,
+            waiting: None,
         })
     );
     feed.end(true);
@@ -283,4 +285,23 @@ fn a_real_process_group_is_read_from_proc() {
     assert_eq!(sleep.comm, "sleep");
     assert_eq!(sleep.args, ["sleep", "30"]);
     assert!(group.uptime_ticks >= sleep.start_ticks);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quiet_step_beats_with_what_it_waits_on() {
+    let feed = Feed::new();
+    let entry = crate::live::tests::entry("q1", "aura/x");
+    feed.begin(std::slice::from_ref(&entry));
+    let (_, mut heard) = feed.subscribe();
+    feed.wait_on("GitHub check cargo test on PR #889");
+    let status = heard.recv().await.unwrap();
+    assert!(matches!(status.kind, LiveKind::Status { .. }), "{status:?}");
+    let event = heard.recv().await.unwrap();
+    let LiveKind::Pulse(pulse) = event.kind else {
+        panic!("a pulse: {event:?}");
+    };
+    let waiting = pulse.waiting.unwrap();
+    assert_eq!(waiting.what, "GitHub check cargo test on PR #889");
+    assert_eq!(pulse.check, None, "no check runs in the land step");
+    feed.end(true);
 }

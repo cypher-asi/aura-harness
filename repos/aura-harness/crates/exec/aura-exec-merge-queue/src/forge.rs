@@ -14,6 +14,7 @@
 
 use crate::report::PrRef;
 use async_trait::async_trait;
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 pub(crate) mod destination;
@@ -156,6 +157,19 @@ pub enum RevisionChecks {
     HeadMoved,
 }
 
+/// Which external checks a landing waits for
+/// (`docs/merge-queue-runner.md`, "Which GitHub checks gate landing").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckGate {
+    /// Every check suite, check run and commit status GitHub reports:
+    /// the fallback when the target's required checks can't be read
+    All,
+    /// Only these, by check run name or commit status context: the
+    /// checks the target's protection and rulesets require. One that
+    /// neither the head nor the test merge reported is still pending.
+    Required(BTreeSet<String>),
+}
+
 /// A forge the queue lands PRs through.
 #[async_trait]
 pub trait Forge: Send + Sync {
@@ -192,13 +206,21 @@ pub trait Forge: Send + Sync {
     /// PR `number` as it is now.
     async fn pr(&self, number: u64) -> Result<PullRequest, ForgeError>;
 
-    /// Read applicable external checks for the exact tested PR head and target SHA.
+    /// Read the external checks `gate` counts for the exact tested PR
+    /// head and target SHA.
     async fn revision_checks(
         &self,
         number: u64,
         head: &str,
         base: &str,
+        gate: &CheckGate,
     ) -> Result<RevisionChecks, ForgeError>;
+
+    /// The checks branch `target`'s protection and rulesets require, by
+    /// check run name or commit status context; empty when it requires
+    /// none. An error when they can't be read: the caller then waits
+    /// for every check rather than for none.
+    async fn required_checks(&self, target: &str) -> Result<BTreeSet<String>, ForgeError>;
 
     /// Comment `body` on PR `number`.
     async fn comment(&self, number: u64, body: &str) -> Result<(), ForgeError>;

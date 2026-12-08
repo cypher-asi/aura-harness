@@ -7,7 +7,7 @@ use crate::scene::{GlyphKind, Layers};
 use crate::text::{Align, Family, Shaping};
 use crate::zui_paint::cells;
 use aura_ui_terminal::animation::{held_spinner_phase, HELD_AURA};
-use ratatui::buffer::Cell;
+use ratatui::buffer::{Cell, CellDiffOption};
 use unicode_width::UnicodeWidthStr;
 
 impl Brush<'_> {
@@ -30,7 +30,7 @@ impl Brush<'_> {
             strike: false,
             ..look
         };
-        if !under.skip {
+        if under.diff_option != CellDiffOption::Skip {
             self.symbol(out, under.symbol(), x, &cut);
         }
     }

@@ -6,7 +6,7 @@ use crate::geom::Point;
 use crate::scene::Layers;
 use crate::text::{Face, Family, Shaping};
 use crate::theme;
-use ratatui::buffer::Cell;
+use ratatui::buffer::{Cell, CellDiffOption};
 use ratatui::style::Modifier;
 use std::ops::Range;
 
@@ -42,7 +42,7 @@ impl Brush<'_> {
         let mut x = self.x_at(columns.start);
         let mut col = columns.start;
         while col < columns.end {
-            if cells[col].skip {
+            if cells[col].diff_option == CellDiffOption::Skip {
                 col += 1;
                 continue;
             }
@@ -79,7 +79,7 @@ impl Brush<'_> {
         let (cells, looks) = (row.cells, row.looks);
         let look = looks[col];
         let end = (col + 1..limit)
-            .find(|&i| looks[i] != look || cells[i].skip)
+            .find(|&i| looks[i] != look || cells[i].diff_option == CellDiffOption::Skip)
             .unwrap_or(limit);
         let look = look.at_sweep(looks, col);
         let run: String = cells[col..end].iter().map(Cell::symbol).collect();

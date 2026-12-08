@@ -11,7 +11,7 @@
 
 use crate::event_loop::factory::view::tested_on;
 use aura_exec_merge_queue::{MergeEntry, MergeStatus, QueuePage};
-use aura_ui::events::{CheckView, FeedTone, MergeLiveView, RunState, QUIET_AFTER};
+use aura_ui::events::{CheckView, FeedTone, MergeLiveView, RunState, WaitingView, QUIET_AFTER};
 use chrono::{DateTime, TimeZone, Utc};
 use serde_json::{json, Value};
 
@@ -68,7 +68,8 @@ fn run_json(
         "quiet_minutes": quiet.filter(|quiet| quiet.secs >= QUIET_AFTER).map(|quiet| quiet.secs / 60),
         "stuck": quiet.is_some_and(|quiet| quiet.stuck),
         "state": state.map(RunState::name),
-        "state_said": quiet.map(|quiet| quiet.label()).or_else(|| state.map(|s| s.name().to_string())),
+        "state_said": quiet.map(|quiet| quiet.said(pulse)).or_else(|| state.map(|s| s.name().to_string())),
+        "waiting_on": pulse.and_then(|pulse| pulse.waiting.as_ref()).map(|waiting| waiting_json(waiting, secs)),
         "heartbeat_at": pulse.and_then(|pulse| rfc3339(pulse.at)),
         "check": pulse.and_then(|pulse| pulse.check.as_ref()).map(check_json),
         "runner_heard_at": runner_heard.filter(|_| entry.tested_by.is_some()).and_then(rfc3339),
@@ -93,6 +94,17 @@ fn check_json(check: &CheckView) -> Value {
         "crates_compiled": check.compiled,
         "tests_finished": check.tests_finished,
         "tests_running": running,
+    })
+}
+
+/// What a run waits on outside it at `now` (Unix seconds), as its
+/// latest heartbeat said: a GitHub check by name, a read of the remote,
+/// the landing push; since when and for how many minutes.
+fn waiting_json(waiting: &WaitingView, now: i64) -> Value {
+    json!({
+        "what": waiting.what,
+        "since": rfc3339(waiting.since),
+        "minutes": (now - waiting.since).max(0) / 60,
     })
 }
 
