@@ -89,7 +89,12 @@ pub(crate) async fn check_out(repo: &Repo, branch: &str) -> Result<Reviewed, Rev
     }
     check_clean(top).await?;
     if branch == repo.target {
-        switch(top, branch, &["switch", "--quiet", branch]).await?;
+        switch(
+            top,
+            branch,
+            &["switch", "--no-overwrite-ignore", "--quiet", branch],
+        )
+        .await?;
         return Ok(Reviewed::BackOnTarget);
     }
     fetch_review_branch(top, branch).await?;
@@ -97,7 +102,15 @@ pub(crate) async fn check_out(repo: &Repo, branch: &str) -> Result<Reviewed, Rev
         Some(local) => bring_local_up(top, branch, &local).await?,
         None => {
             let start = format!("{REMOTE}/{branch}");
-            let args = ["switch", "--quiet", "-c", branch, "--track", &start];
+            let args = [
+                "switch",
+                "--no-overwrite-ignore",
+                "--quiet",
+                "-c",
+                branch,
+                "--track",
+                &start,
+            ];
             switch(top, branch, &args).await?;
         }
     }
@@ -152,7 +165,12 @@ async fn bring_local_up(top: &Path, branch: &str, local: &str) -> Result<(), Rev
             return Err(refused_by_git("fast-forwarding", branch, &moved.stderr));
         }
     }
-    switch(top, branch, &["switch", "--quiet", branch]).await
+    switch(
+        top,
+        branch,
+        &["switch", "--no-overwrite-ignore", "--quiet", branch],
+    )
+    .await
 }
 
 /// The checkout has `branch` already: fast-forward it to origin's when
@@ -164,7 +182,18 @@ async fn refresh_checked_out(top: &Path, branch: &str) -> Result<Reviewed, Revie
         let (ahead, behind) = observe::counts(top, &local, &remote).await?;
         let clean = observe::dirty_files(top, false).await?.is_empty();
         if ahead == 0 && behind > 0 && clean {
-            let merged = git::run(top, &["merge", "--ff-only", "--quiet", &remote]).await?;
+            let merged = git::run(
+                top,
+                &[
+                    "merge",
+                    "--ff-only",
+                    "--no-autostash",
+                    "--no-overwrite-ignore",
+                    "--quiet",
+                    &remote,
+                ],
+            )
+            .await?;
             if !merged.ok {
                 return Err(refused_by_git("fast-forwarding", branch, &merged.stderr));
             }

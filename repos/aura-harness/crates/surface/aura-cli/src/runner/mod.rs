@@ -4,11 +4,11 @@
 //! entrypoint lives in `aura_node::run_node` and is re-exported from
 //! this crate root.
 
+mod migrate;
+
 use crate::appearance;
 use crate::auth_commands;
-use crate::cli::{
-    Cli, Commands, DesktopArgs, MigrateArgs, PluginsCommand, PluginsSubcommand, RunArgs, UiMode,
-};
+use crate::cli::{Cli, Commands, DesktopArgs, PluginsCommand, PluginsSubcommand, RunArgs, UiMode};
 use crate::last_selection;
 
 use anyhow::Context;
@@ -148,10 +148,7 @@ pub async fn run_cli(cli: Cli) -> anyhow::Result<std::process::ExitCode> {
         Some(Commands::Logout(args)) => auth_commands::cmd_logout(args).await,
         Some(Commands::Whoami) => auth_commands::cmd_whoami().await,
         Some(Commands::Auth(args)) => auth_commands::cmd_auth(&args),
-        Some(Commands::Migrate(args)) => {
-            cmd_migrate(&args);
-            Ok(())
-        }
+        Some(Commands::Migrate(args)) => migrate::cmd_migrate(&args),
         Some(Commands::Plugins(args)) => cmd_plugins(args),
         Some(Commands::Runs(args)) => crate::trace_commands::cmd_runs(args).await,
         Some(Commands::Dataset(args)) => crate::trace_commands::cmd_dataset(args),
@@ -170,20 +167,6 @@ pub async fn run_cli(cli: Cli) -> anyhow::Result<std::process::ExitCode> {
 // ============================================================================
 // Subcommand handlers
 // ============================================================================
-
-/// `aura migrate` (Phase 4a stub).
-///
-/// Intentionally a no-op today. Future phases will populate this
-/// with the Codex → Aura state migration (config, credentials,
-/// session history). Documented in the plan
-/// (`phase-4a-config-aura-home`) so the CLI surface is stable when
-/// later phases land the real migration logic.
-fn cmd_migrate(args: &MigrateArgs) {
-    eprintln!(
-        "aura migrate stub - Phase 4a placeholder; no migration actions performed (dry_run={})",
-        args.dry_run
-    );
-}
 
 /// `aura plugins` (Phase 4b).
 ///

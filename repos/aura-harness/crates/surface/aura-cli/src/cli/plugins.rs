@@ -9,6 +9,22 @@ pub struct MigrateArgs {
     /// Run as a dry preview without making changes.
     #[arg(long)]
     pub dry_run: bool,
+    #[command(subcommand)]
+    pub action: Option<MigrateSubcommand>,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum MigrateSubcommand {
+    /// Archive and recover one legacy task. Stop Aura and other writers first.
+    Task {
+        #[arg(long)]
+        workspace: PathBuf,
+        #[arg(long)]
+        id: String,
+        /// Confirm exclusive offline access and perform the previewed action.
+        #[arg(long)]
+        apply: bool,
+    },
 }
 
 /// `aura plugins` parent command (Phase 4b).
