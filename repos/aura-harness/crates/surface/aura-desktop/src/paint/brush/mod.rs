@@ -16,7 +16,7 @@ pub(super) use crate::zui_paint::solid;
 use crate::zui_paint::{self, cells::Shimmer};
 use aura_ui_terminal::{CellRun, ProseRow, RunKind};
 use glyphs::sweep_span;
-use ratatui::buffer::Cell;
+use ratatui::buffer::{Cell, CellDiffOption};
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
 pub(super) use selected::room_after;
@@ -305,7 +305,10 @@ impl Brush<'_> {
         while col < columns.end {
             let look = looks[col];
             let symbol = cells[col].symbol();
-            if cells[col].skip || look.hidden || is_content(col, content) {
+            if cells[col].diff_option == CellDiffOption::Skip
+                || look.hidden
+                || is_content(col, content)
+            {
                 col += 1;
                 continue;
             }
@@ -321,7 +324,7 @@ impl Brush<'_> {
                 let end = (col..columns.end)
                     .find(|&i| {
                         looks[i] != look
-                            || cells[i].skip
+                            || cells[i].diff_option == CellDiffOption::Skip
                             || is_content(i, content)
                             || !is_plain(cells[i].symbol())
                     })

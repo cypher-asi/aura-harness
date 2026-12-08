@@ -104,8 +104,10 @@ Only specific unmaintained advisories without a compatible upgrade remain
 excepted in deny.toml: bincode through syntect, paste through metal/rav1e,
 ttf-parser through the font stack, and unsafe-libyaml through serde_yaml.
 Each exception is limited to the exact upstream dependents and expires on
-2027-03-01. Ratatui and AWS SDK updates also remove the unsound lru versions. No vulnerability or license exception
-was added. Cargo-audit still reports maintenance notices; notably `croner`
+2027-03-01. Ratatui and AWS SDK updates also remove the unsound lru versions.
+The terminal and desktop use Ratatui 0.30.2's `CellDiffOption` API in place
+of deprecated cell skip fields, preserving their rendering behavior.
+No vulnerability or license exception was added. Cargo-audit still reports maintenance notices; notably `croner`
 locks its optional chrono backend even with only the jiff backend enabled.
 `cargo tree --all-features --target all -i chrono` confirms chrono is absent
 from the active graph. These informational notices do not fail cargo-audit.

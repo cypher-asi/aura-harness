@@ -3,6 +3,7 @@
 mod text_cursor;
 
 use crate::zui_look::cell_lines;
+use ratatui::buffer::CellDiffOption;
 use std::collections::BTreeMap;
 
 use ratatui::{
@@ -172,7 +173,10 @@ impl Selection {
     pub fn highlight(&self, buffer: &mut Buffer, theme: &Theme) {
         let style = selected_cell_style(theme);
         for at in self.cells() {
-            if buffer.cell(at).is_some_and(|cell| !cell.skip) {
+            if buffer
+                .cell(at)
+                .is_some_and(|cell| cell.diff_option != CellDiffOption::Skip)
+            {
                 cell_lines::ground(buffer, Rect::new(at.x, at.y, 1, 1), style);
             }
         }
@@ -322,7 +326,7 @@ mod tests {
     fn highlight_leaves_the_cells_a_front_end_paints() {
         let theme = Theme::cyber();
         let mut buf = buffer(&["abcd"]);
-        buf[(2, 0)].set_skip(true);
+        buf[(2, 0)].set_diff_option(CellDiffOption::Skip);
         let blank = buf[(2, 0)].clone();
         let mut sel = Selection::new(buf.area, 0, Position::new(0, 0));
         sel.extend_to(Position::new(3, 0));
