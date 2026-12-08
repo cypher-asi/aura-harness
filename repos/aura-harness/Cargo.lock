@@ -1075,7 +1075,6 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "tokio-util",
- "tracing",
  "workspace-hack",
 ]
 
@@ -1554,7 +1553,6 @@ dependencies = [
  "aura-core-workflows",
  "aura-ui",
  "aura-ui-widgets",
- "base64",
  "chrono",
  "crossterm",
  "dhat",
