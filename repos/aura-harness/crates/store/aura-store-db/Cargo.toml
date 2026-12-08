@@ -30,7 +30,7 @@ chrono = { workspace = true }
 serde = { workspace = true }
 # Processes / automations (Swarm TEE phase 7): cron-expression
 # validation + next_run_at computation, UUID process/run ids.
-cron = { workspace = true }
+jiff-cron = { workspace = true }
 uuid = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 

@@ -244,7 +244,7 @@ fn ignition_problems(node: &NodeId, ignition: &Ignition, problems: &mut Vec<Grap
 fn is_cron(cron: &str) -> bool {
     use std::str::FromStr;
     cron.split_whitespace().count() == 5
-        && cron::Schedule::from_str(&format!("0 {}", cron.trim())).is_ok()
+        && jiff_cron::Schedule::from_str(&format!("0 {}", cron.trim())).is_ok()
 }
 
 /// Whether `zone` names a time zone a schedule can run in: the system's
@@ -255,7 +255,7 @@ pub fn is_timezone(zone: &str) -> bool {
     zone.is_empty()
         || zone == "local"
         || zone.eq_ignore_ascii_case("utc")
-        || zone.parse::<chrono_tz::Tz>().is_ok()
+        || jiff::tz::TimeZone::get(zone).is_ok()
 }
 
 fn agent_problems(node: &NodeId, agent: &AgentNode, problems: &mut Vec<GraphError>) {

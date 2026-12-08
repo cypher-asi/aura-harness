@@ -257,11 +257,11 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 insta = { version = "1.40", features = ["json", "redactions"] }
 
 # Time
-chrono = { version = "0.4", features = ["serde"] }
-# IANA time zones for workflow schedules (`aura-engine-workflows::Schedule`).
-chrono-tz = "0.10"
-# Cron-expression parsing for process schedules (Swarm TEE phase 7).
-cron = "0.16"
+chrono = { package = "sad-chrono", version = "0.5.2", features = ["serde"] }
+# The cron parser and its time zones share Jiff types; keep named zones
+# available on hosts without a system zoneinfo database.
+jiff = { version = "0.2", features = ["tzdb-bundle-always"] }
+jiff-cron = "0.3"
 
 # UUID
 uuid = { version = "1.7", features = ["v4", "serde"] }

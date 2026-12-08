@@ -11,7 +11,10 @@
 //!   the same moment twice.
 
 use aura_core_workflows::CatchUp;
-use chrono::{DateTime, Local, TimeZone};
+use jiff::{
+    tz::{AmbiguousOffset, TimeZone},
+    Timestamp,
+};
 use std::str::FromStr;
 
 /// How late a fire may be and still count as on time rather than missed:
@@ -39,22 +42,14 @@ pub enum FireKind {
     CatchUp,
 }
 
-/// Where a schedule's times are read.
-#[derive(Debug, Clone, Copy)]
-enum Zone {
-    /// The system's local time
-    Local,
-    /// A named IANA zone, such as `Europe/Paris`
-    Named(chrono_tz::Tz),
-}
-
 /// A five-field cron schedule in a time zone: the system's, or a named
 /// IANA one. Fires follow the zone's wall clock across DST: a time that
 /// doesn't exist on the day the clocks go forward is skipped that day.
 #[derive(Debug, Clone)]
 pub struct Schedule {
-    schedule: cron::Schedule,
-    zone: Zone,
+    schedule: jiff_cron::Schedule,
+    // None follows the current system zone rather than freezing it at parse time.
+    zone: Option<TimeZone>,
 }
 
 impl Schedule {
@@ -65,16 +60,16 @@ impl Schedule {
     /// Why `cron` doesn't parse, or the time zone isn't one of those.
     pub fn new(cron: &str, timezone: Option<&str>) -> Result<Self, String> {
         let zone = match timezone.map(str::trim) {
-            None | Some("" | "local") => Zone::Local,
-            Some(name) if name.eq_ignore_ascii_case("utc") => Zone::Named(chrono_tz::UTC),
-            Some(name) => Zone::Named(name.parse::<chrono_tz::Tz>().map_err(|_| {
+            None | Some("" | "local") => None,
+            Some(name) if name.eq_ignore_ascii_case("utc") => Some(TimeZone::UTC),
+            Some(name) => Some(TimeZone::get(name).map_err(|_| {
                 format!("unknown time zone {name}; use an IANA name such as Europe/Paris")
             })?),
         };
         if cron.split_whitespace().count() != 5 {
             return Err("a schedule is a five-field cron".to_string());
         }
-        let schedule = cron::Schedule::from_str(&format!("0 {}", cron.trim()))
+        let schedule = jiff_cron::Schedule::from_str(&format!("0 {}", cron.trim()))
             .map_err(|error| format!("bad cron {cron:?}: {error}"))?;
         Ok(Self { schedule, zone })
     }
@@ -82,18 +77,38 @@ impl Schedule {
     /// The first fire strictly after `after_ms`.
     #[must_use]
     pub fn next_after(&self, after_ms: u64) -> Option<u64> {
-        let after = i64::try_from(after_ms).ok()?;
-        let next = match self.zone {
-            Zone::Named(zone) => {
-                let at = zone.timestamp_millis_opt(after).single()?;
-                self.schedule.after(&at).next()?.timestamp_millis()
+        let after = Timestamp::from_millisecond(i64::try_from(after_ms).ok()?).ok()?;
+        let zone = self.zone.clone().unwrap_or_else(TimeZone::system);
+        // The persisted schedule enumerates wall-clock fields, not elapsed
+        // hours. Adding hours in the target zone can skip a *valid* fire on
+        // a transition day; filtering the resulting timestamps can't fix it.
+        // Start at the first eligible whole second, then enumerate its civil
+        // calendar in UTC (no gaps/folds) and resolve each match in `zone`.
+        let first = Timestamp::from_second(after.as_second().checked_add(1)?).ok()?;
+        let wall = first
+            .to_zoned(zone.clone())
+            .datetime()
+            .to_zoned(TimeZone::UTC)
+            .ok()?;
+        let before = Timestamp::from_second(wall.timestamp().as_second() - 1).ok()?;
+        for candidate in self.schedule.after(before.to_zoned(TimeZone::UTC)) {
+            let at = zone.to_ambiguous_timestamp(candidate.datetime());
+            if matches!(at.offset(), AmbiguousOffset::Gap { .. }) {
+                continue;
             }
-            Zone::Local => {
-                let at: DateTime<Local> = Local.timestamp_millis_opt(after).single()?;
-                self.schedule.after(&at).next()?.timestamp_millis()
+            // Legacy next-after chooses the early occurrence of an ambiguous
+            // civil match. When already in the late fold, never move backwards.
+            let early = at.earlier().ok()?;
+            let next = if early >= first {
+                early
+            } else {
+                at.later().ok()?
+            };
+            if next >= first {
+                return u64::try_from(next.as_millisecond()).ok();
             }
-        };
-        u64::try_from(next).ok()
+        }
+        None
     }
 
     /// What to do at `now_ms`, the next fire having been due at `due_ms`
@@ -211,6 +226,33 @@ mod tests {
         // In July (UTC+2) it is 07:00 UTC.
         let july = 1_783_987_200_000; // 2026-07-14T00:00:00Z
         assert_eq!(paris.next_after(july), Some(july + 7 * HOUR));
+    }
+
+    #[test]
+    fn spring_forward_skips_a_nonexistent_wall_time() {
+        let paris = Schedule::new("30 2 * * *", Some("Europe/Paris")).unwrap();
+        // After the Mar 28 fire, Mar 29 has no 02:30; Mar 30 uses UTC+2.
+        assert_eq!(paris.next_after(1_774_661_400_000), Some(1_774_830_600_000));
+    }
+
+    #[test]
+    fn transition_day_does_not_skip_valid_wall_times() {
+        // Paris jumps from 01:59 to 03:00. Starting at 01:15 local, a
+        // zoned two-hour addition would overshoot the valid 03:15 fire.
+        let paris = Schedule::new("15 3 * * *", Some("Europe/Paris")).unwrap();
+        assert_eq!(paris.next_after(1_774_743_300_000), Some(1_774_746_900_000));
+    }
+
+    #[test]
+    fn fall_back_selects_the_early_wall_match_and_advances_past_it() {
+        let paris = Schedule::new("30 2 * * *", Some("Europe/Paris")).unwrap();
+        // On Oct 25, 02:30 occurs at 00:30Z and 01:30Z. As with the old
+        // wall-clock query, asking again at the early fire seeks a civil
+        // match after 02:30:00, not another copy of the same civil time.
+        let early = 1_792_888_200_000;
+        assert_eq!(paris.next_after(early - MIN), Some(early));
+        assert_eq!(paris.next_after(early), Some(early + 25 * HOUR));
+        assert_eq!(paris.next_after(early + HOUR - MIN), Some(early + HOUR));
     }
 
     #[test]

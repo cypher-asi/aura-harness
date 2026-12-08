@@ -233,7 +233,7 @@ impl BoxdProvider {
             .keep_alive_while_idle(true);
         if endpoint.starts_with("https://") {
             builder = builder
-                .tls_config(ClientTlsConfig::new().with_webpki_roots())
+                .tls_config(ClientTlsConfig::new().with_native_roots())
                 .map_err(|err| transport(err.to_string()))?;
         }
         let channel = builder.connect_lazy();
