@@ -140,13 +140,14 @@ pub(crate) fn current_chat(hub: &AgentHub, agent_id: AgentId) -> Option<Vec<Mess
 
 /// Confirm the agent on screen to a UI that asked to switch to it, with
 /// its lists.
-async fn confirm_active(state: &LoopState<'_>, agent_id: AgentId) {
+async fn confirm_active(state: &mut LoopState<'_>, agent_id: AgentId) {
     // Confirm it all the same: a UI that switched on screen ahead
     // waits for this answer before taking the session's next one.
     let _ = state
         .commands
         .send(UiCommand::SetActiveAgent(agent_id.to_hex()))
         .await;
+    state.show_focused_choice().await;
     if let Some(lists) = state.hub.lists_for_switch(agent_id).await {
         state.hub.send_switch_lists(lists).await;
     }
@@ -246,9 +247,7 @@ pub(super) async fn show_active_agent(
         .commands
         .send(UiCommand::SetActiveAgent(agent_id.to_hex()))
         .await;
-    let choice = state.model_choice(agent_id);
-    state.models.show_choice(choice);
-    let _ = state.commands.send(state.models.ui_command()).await;
+    state.show_focused_choice().await;
     // The lists go first: a new or restored agent shows up in them, and an
     // archived one leaves them, before its history is sent.
     if let Some(lists) = lists {
