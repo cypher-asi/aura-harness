@@ -139,6 +139,23 @@ pub enum ForgeError {
     Failed(String),
 }
 
+/// External CI observed for one exact PR revision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RevisionChecks {
+    /// GitHub is still preparing the current test merge; CI is not observable yet.
+    Registering,
+    /// Nothing external has registered (yet).
+    Empty,
+    /// At least one check has not finished.
+    Pending(String),
+    /// All observed checks have acceptable conclusions.
+    Passed,
+    /// A named check finished unsuccessfully.
+    Failed(String),
+    /// The PR head or target no longer matches the tested revision.
+    HeadMoved,
+}
+
 /// A forge the queue lands PRs through.
 #[async_trait]
 pub trait Forge: Send + Sync {
@@ -174,6 +191,14 @@ pub trait Forge: Send + Sync {
 
     /// PR `number` as it is now.
     async fn pr(&self, number: u64) -> Result<PullRequest, ForgeError>;
+
+    /// Read applicable external checks for the exact tested PR head and target SHA.
+    async fn revision_checks(
+        &self,
+        number: u64,
+        head: &str,
+        base: &str,
+    ) -> Result<RevisionChecks, ForgeError>;
 
     /// Comment `body` on PR `number`.
     async fn comment(&self, number: u64, body: &str) -> Result<(), ForgeError>;

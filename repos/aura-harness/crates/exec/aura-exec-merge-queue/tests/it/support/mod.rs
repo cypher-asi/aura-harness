@@ -12,6 +12,7 @@ pub use aura_exec_merge_queue::{
 pub use std::path::Path;
 pub use std::process::Command;
 pub use std::sync::Arc;
+use std::time::Duration;
 
 pub fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -135,6 +136,18 @@ pub async fn queue_with_forge(
     config: QueueConfig,
     forge: Arc<forge::FakeForge>,
 ) -> (MergeQueue, Processor) {
+    queue_with_check_grace(world, config, forge, Duration::ZERO).await
+}
+
+/// Use a registration window only for tests that exercise late checks.
+pub async fn queue_with_check_grace(
+    world: &World,
+    mut config: QueueConfig,
+    forge: Arc<forge::FakeForge>,
+    grace: Duration,
+) -> (MergeQueue, Processor) {
+    config.github_check_grace = grace;
+    config.github_check_interval = Duration::from_millis(5);
     let repo = repo(world).await;
     let integrator = GitIntegrator::new(repo.clone(), config).with_forge(forge);
     let queue = MergeQueue::open(repo, Arc::new(integrator), Limits::default())

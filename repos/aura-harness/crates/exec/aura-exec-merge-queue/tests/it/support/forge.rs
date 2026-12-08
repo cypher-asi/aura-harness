@@ -9,8 +9,10 @@ use super::git;
 use async_trait::async_trait;
 use aura_exec_merge_queue::forge::{
     CheckState, Forge, ForgeError, MergeOutcome, OpenPull, PrRequest, PrState, PullRequest,
+    RevisionChecks,
 };
 use aura_exec_merge_queue::PrRef;
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -39,6 +41,9 @@ pub struct FakeForge {
     pub prs: Mutex<Vec<FakePr>>,
     pub comments: Mutex<Vec<(u64, String)>>,
     pub statuses: Mutex<Vec<(String, CheckState, String)>>,
+    /// Successive external CI snapshots, by PR number and exact head.
+    checks: Mutex<HashMap<(u64, String), VecDeque<RevisionChecks>>>,
+    pub check_reads: Mutex<Vec<(u64, String)>>,
     /// Every call fails as GitHub being unreachable while set
     pub unavailable: AtomicBool,
     /// Marks a PR merged once its head is on its base, as GitHub does;
@@ -67,6 +72,8 @@ impl FakeForge {
             prs: Mutex::default(),
             comments: Mutex::default(),
             statuses: Mutex::default(),
+            checks: Mutex::default(),
+            check_reads: Mutex::default(),
             unavailable: AtomicBool::new(false),
             auto_merges: AtomicBool::new(true),
             before_merge: Mutex::default(),
@@ -76,6 +83,19 @@ impl FakeForge {
             default_branches: Mutex::default(),
             merged_asks: AtomicUsize::new(0),
         }
+    }
+
+    /// Advance once per read, then keep returning the last snapshot.
+    pub fn script_checks(
+        &self,
+        number: u64,
+        head: &str,
+        states: impl IntoIterator<Item = RevisionChecks>,
+    ) {
+        self.checks
+            .lock()
+            .unwrap()
+            .insert((number, head.to_string()), states.into_iter().collect());
     }
 
     pub fn before_next_merge(&self, hook: impl FnOnce() + Send + 'static) {
@@ -380,6 +400,33 @@ impl Forge for FakeForge {
             return Ok(Self::shown(pr));
         }
         Ok(self.view(pr))
+    }
+
+    async fn revision_checks(
+        &self,
+        number: u64,
+        head: &str,
+        base: &str,
+    ) -> Result<RevisionChecks, ForgeError> {
+        self.up()?;
+        let key = (number, head.to_string());
+        self.check_reads.lock().unwrap().push(key.clone());
+        let prs = self.prs.lock().unwrap();
+        let pr = prs.iter().find(|pr| pr.number == number).unwrap();
+        if self.tip(&pr.branch).as_deref() != Some(head)
+            || self.tip(&pr.target).as_deref() != Some(base)
+        {
+            return Ok(RevisionChecks::HeadMoved);
+        }
+        let mut scripts = self.checks.lock().unwrap();
+        let state = scripts.get_mut(&key).and_then(|states| {
+            if states.len() > 1 {
+                states.pop_front()
+            } else {
+                states.front().cloned()
+            }
+        });
+        Ok(state.unwrap_or(RevisionChecks::Passed))
     }
 
     async fn comment(&self, number: u64, body: &str) -> Result<(), ForgeError> {
