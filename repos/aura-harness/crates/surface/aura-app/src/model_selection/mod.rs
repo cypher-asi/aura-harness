@@ -45,6 +45,9 @@ use saved::*;
 struct TuiPrefs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model: Option<String>,
+    /// Explicit chat picks, keyed by the full hex AgentId (not a display name).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    picks: std::collections::BTreeMap<String, String>,
     /// Wire name of the pinned [`ThinkingEffort`]; absent for `auto`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     thinking: Option<String>,
@@ -61,7 +64,7 @@ struct RouterLimits {
 #[derive(Clone)]
 pub struct ModelSelection {
     current: String,
-    // Chat picks are session-local; never persist one as the startup default.
+    // Persist explicit chat picks separately from the startup default.
     picks: Arc<std::collections::HashMap<aura_core_types::AgentId, String>>,
     shown: Option<String>,
     default_local: String,
@@ -90,7 +93,18 @@ impl ModelSelection {
     ///
     /// `auth` describes what the active identity can use.
     pub fn init(config: &mut AgentLoopConfig, auth: AuthSummary) -> Self {
-        let prefs_path = prefs_path();
+        let env_model = std::env::var("AURA_DEFAULT_MODEL")
+            .or_else(|_| std::env::var("AURA_ANTHROPIC_MODEL"))
+            .ok();
+        Self::init_with_prefs(config, auth, prefs_path(), env_model.as_deref())
+    }
+
+    fn init_with_prefs(
+        config: &mut AgentLoopConfig,
+        auth: AuthSummary,
+        prefs_path: Option<PathBuf>,
+        env_model: Option<&str>,
+    ) -> Self {
         if let Some(path) = &prefs_path {
             publish_saved_listed_info(path);
         }
@@ -98,21 +112,24 @@ impl ModelSelection {
             .as_deref()
             .and_then(load_prefs)
             .unwrap_or_default();
+        let picks = prefs
+            .picks
+            .into_iter()
+            .filter_map(|(hex, model)| {
+                Some((aura_core_types::AgentId::from_hex(&hex).ok()?, model))
+            })
+            .collect();
         let persisted = prefs.model;
-        let env_model = std::env::var("AURA_DEFAULT_MODEL")
-            .or_else(|_| std::env::var("AURA_ANTHROPIC_MODEL"))
-            .ok();
         let default_local = model_catalog::default_local_model_id();
-        let current = resolve_startup_model(env_model.as_deref(), persisted.as_deref(), |id| {
-            usable(&auth, id)
-        });
+        let current =
+            resolve_startup_model(env_model, persisted.as_deref(), |id| usable(&auth, id));
         let mut selection = Self {
             current: String::new(),
             default_local,
             local_url: model_catalog::local_base_url(),
             local_status: LocalServerStatus::Unreachable,
             auth,
-            picks: Default::default(),
+            picks: Arc::new(picks),
             shown: None,
             plan_models: Vec::new(),
             dropped: BTreeSet::new(),
@@ -211,6 +228,9 @@ impl ModelSelection {
     ) -> Result<(), String> {
         let id = self.validated(typed)?;
         Arc::make_mut(&mut self.picks).insert(agent, id.clone());
+        self.persist(|prefs| {
+            prefs.picks.insert(agent.to_hex(), id.clone());
+        });
         self.shown = Some(id);
         Ok(())
     }
@@ -219,6 +239,9 @@ impl ModelSelection {
     pub(crate) fn clear_for(&mut self, agent: aura_core_types::AgentId) {
         if self.picks.contains_key(&agent) {
             Arc::make_mut(&mut self.picks).remove(&agent);
+            self.persist(|prefs| {
+                prefs.picks.remove(&agent.to_hex());
+            });
         }
     }
 

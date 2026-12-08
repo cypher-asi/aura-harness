@@ -186,7 +186,9 @@ pub(in crate::event_loop) async fn handle_open(state: &mut LoopState<'_>, channe
             return;
         }
     };
-    if state.active != channel.coordinator {
+    if state.active == channel.coordinator {
+        state.show_focused_choice().await;
+    } else {
         crate::event_loop::agents::handle_select_agent(state, &channel.coordinator.to_hex()).await;
     }
     state.open_channel = Some(channel.id);
