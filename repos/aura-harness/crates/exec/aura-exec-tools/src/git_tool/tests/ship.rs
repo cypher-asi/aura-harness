@@ -237,6 +237,10 @@ async fn a_push_result_carries_the_queue_marker() {
         .await
         .unwrap();
     let output = String::from_utf8_lossy(&result.stdout).to_string();
+    let json: serde_json::Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(json["queued"], true);
+    assert_eq!(json["pushed"], true);
+    assert_eq!(json["commits"][0]["message"], "seed");
     let marker = QueuedPush::from_tool_output(&output).unwrap();
     assert_eq!(marker.branch, "work");
     assert_eq!(marker.head, git(&repo, &["rev-parse", "HEAD"]).await);

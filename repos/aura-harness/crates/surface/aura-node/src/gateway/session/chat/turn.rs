@@ -444,7 +444,8 @@ pub(super) fn cloud_git_note(branch: &str) -> String {
          PR and merges it into that branch once the build and tests pass. Start each new task \
          with git_start_task: it makes a fresh branch of yours off the latest target, and you \
          may push any branch of yours (`aura/<task>-<your code>`). git_commit and git_push also \
-         work; every push goes into the merge queue. Never push other agents' branches or the \
+         work. git_push submits to the merge queue by default; for human review, use git_push \
+         with enqueue: false instead of git_ship. Never push other agents' branches or the \
          target, and never merge a PR yourself. If the repo has a \
          `changelog.d/` folder, write your changelog entry as a new file there, named after \
          your branch; never edit CHANGELOG.md. In a repo of projects under `repos/`, a change \
