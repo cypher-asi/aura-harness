@@ -8,13 +8,11 @@ use crate::bench_pack;
 use crate::event_loop::agents::AgentSession;
 use crate::event_loop::handlers::system_message;
 use crate::event_loop::task_check::{self, CheckRun};
-use crate::event_loop::tasks::TASKS_DIR;
 use aura_agent_kernel::Kernel;
 use aura_core_types::time::now_ms;
 use aura_core_types::trace::{Reward, RewardKind, RewardTarget};
-use aura_core_types::{CompareCopy, OutcomePayload};
+use aura_core_types::OutcomePayload;
 use aura_ui::UiCommand;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tracing::warn;
 
@@ -39,7 +37,6 @@ pub(super) struct Checked {
 pub(super) async fn check(
     parts: &RunParts<'_>,
     session: &AgentSession,
-    copy: &CompareCopy,
     last: Option<&OutcomePayload>,
 ) -> Checked {
     let (plan, run) = (&parts.ctx.plan, parts.run);
@@ -64,9 +61,7 @@ pub(super) async fn check(
             return Checked::default();
         }
     };
-    let records = RecordsAside::take(&workdir, &copy.root, &run.name);
     let checked = task_check::run_script(session, check, CHECK_SOURCE).await;
-    records.put_back();
     bench_pack::remove_checks(&hidden);
     parts.ui.send(system_message(checked.describe())).await;
     if let Some(recorder) = &parts.recorder {
@@ -94,41 +89,5 @@ fn check_reward(run: &CheckRun) -> Reward {
             "exit_code": run.exit_code,
             "output_tail": run.tail,
         }),
-    }
-}
-
-/// The task records a run's subtasks left in its copy, moved out of it
-/// while its check runs: they quote the prompts, so a check that greps the
-/// copy would find them.
-pub(super) struct RecordsAside {
-    /// Where they were, and where they are meanwhile
-    moved: Option<(PathBuf, PathBuf)>,
-}
-
-impl RecordsAside {
-    /// Move the records under `workdir` beside the copy at `root`, which
-    /// the run `name` works in.
-    pub(super) fn take(workdir: &Path, root: &Path, name: &str) -> Self {
-        let records = workdir.join(TASKS_DIR);
-        let aside = root.with_file_name(format!("{name}.tasks"));
-        let moved = records.is_dir() && !aside.exists();
-        let moved = match moved.then(|| std::fs::rename(&records, &aside)) {
-            Some(Ok(())) => Some((records, aside)),
-            Some(Err(e)) => {
-                warn!(run = name, error = %e, "Could not move the task records out of the check's way");
-                None
-            }
-            None => None,
-        };
-        Self { moved }
-    }
-
-    /// Put the records back where they were.
-    pub(super) fn put_back(self) {
-        if let Some((records, aside)) = self.moved {
-            if let Err(e) = std::fs::rename(&aside, &records) {
-                warn!(error = %e, from = %aside.display(), "Could not put the task records back");
-            }
-        }
     }
 }

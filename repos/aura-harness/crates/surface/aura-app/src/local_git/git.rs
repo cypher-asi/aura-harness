@@ -203,12 +203,21 @@ pub(crate) async fn run(dir: &Path, args: &[&str]) -> Result<GitOutput, GitError
         command: args.join(" "),
         reason,
     })?;
+    // Let status refresh clean index stat entries. Without that refresh,
+    // reset --keep can refuse a byte-identical file restored by task repair.
     let mut command = Command::new("git");
     command
         .args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env(
+            "GIT_OPTIONAL_LOCKS",
+            if args.first() == Some(&"status") {
+                "1"
+            } else {
+                "0"
+            },
+        )
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .kill_on_drop(true);

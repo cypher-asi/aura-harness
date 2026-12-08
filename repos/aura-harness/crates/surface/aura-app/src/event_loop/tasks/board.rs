@@ -76,9 +76,8 @@ impl TaskBoard {
             if board.current.contains_key(&agent) {
                 return;
             }
-            let dir = tasks_dir(&board.aside, workspace);
             let hex = agent.to_hex();
-            let Some(mut record) = load_from(&dir)
+            let Some(mut record) = load_all(workspace)
                 .into_iter()
                 .find(|record| record.view.agent_id == hex)
             else {
@@ -86,7 +85,7 @@ impl TaskBoard {
             };
             record.view.state = TaskState::Running;
             record.view.updated_ms = now_ms();
-            keep(&dir, &record);
+            keep(workspace, &record);
             let shown = (workspace.to_path_buf(), record.view.clone());
             board.current.insert(
                 agent,
@@ -123,10 +122,7 @@ impl TaskBoard {
             }
             current.record.view.updated_ms = now_ms();
             current.saved = true;
-            keep(
-                &tasks_dir(&board.aside, &current.workspace),
-                &current.record,
-            );
+            keep(&current.workspace, &current.record);
             (current.workspace.clone(), current.record.view.clone())
         };
         self.show(shown).await;
@@ -183,7 +179,7 @@ impl TaskBoard {
                 created_ms: now,
                 tool_use_id: spawned.tool_use_id,
             };
-            keep(&tasks_dir(&board.aside, &workspace), &record);
+            keep(&workspace, &record);
             let parent_shown = spawned
                 .todo_id
                 .as_deref()
@@ -274,10 +270,7 @@ impl TaskBoard {
                 close_open_items(&mut current.record.view.items);
             }
             current.record.view.updated_ms = now_ms();
-            keep(
-                &tasks_dir(&board.aside, &current.workspace),
-                &current.record,
-            );
+            keep(&current.workspace, &current.record);
             (current.workspace, current.record.view)
         };
         self.send_event(crate::event_loop::workflows::AppEvent::task_finished(
@@ -306,15 +299,14 @@ impl TaskBoard {
     ) -> Vec<TaskView> {
         let mut board = lock(&self.board);
         board.workspaces.insert(agent, workspace.to_path_buf());
-        let dir = tasks_dir(&board.aside, workspace);
-        let mut records = load_from(&dir);
+        let mut records = load_all(workspace);
         if board.recovered.insert(workspace.to_path_buf()) {
             let live: HashSet<&str> = board
                 .current
                 .values()
                 .map(|current| current.record.view.id.as_str())
                 .collect();
-            super::stale::clean_up(&dir, &mut records, &live, landed, now_ms());
+            super::stale::clean_up(workspace, &mut records, &live, landed, now_ms());
         }
         records.into_iter().map(|record| record.view).collect()
     }
@@ -334,56 +326,6 @@ impl TaskBoard {
                     command: Box::new(UiCommand::SetTasks(views)),
                 })
                 .await;
-        }
-    }
-
-    /// Move `workspace`'s tasks out of it until the returned guard drops,
-    /// keeping the tasks saved meanwhile with them: they quote the
-    /// prompts, so a check that searches the workspace would find them.
-    pub(crate) fn set_aside(self: &Arc<Self>, workspace: &Path) -> TasksAside {
-        let mut board = lock(&self.board);
-        if let Some(aside) = board.aside.get_mut(workspace) {
-            aside.holds += 1;
-        } else {
-            let records = workspace.join(TASKS_DIR);
-            let dir = aside_dir(workspace)
-                .and_then(|dir| match move_files(&records, &dir) {
-                    Ok(()) => Some(dir),
-                    Err(e) => {
-                        warn!(error = %e, from = %records.display(), "Could not set the tasks aside");
-                        None
-                    }
-                })
-                .unwrap_or(records);
-            board
-                .aside
-                .insert(workspace.to_path_buf(), Aside { dir, holds: 1 });
-        }
-        TasksAside {
-            board: Arc::clone(self),
-            workspace: workspace.to_path_buf(),
-        }
-    }
-
-    /// One [`TasksAside`] of `workspace` is done: the last one puts its
-    /// tasks back.
-    pub(super) fn put_back(&self, workspace: &Path) {
-        let mut board = lock(&self.board);
-        let Some(aside) = board.aside.get_mut(workspace) else {
-            return;
-        };
-        aside.holds -= 1;
-        if aside.holds > 0 {
-            return;
-        }
-        let Some(aside) = board.aside.remove(workspace) else {
-            return;
-        };
-        let records = workspace.join(TASKS_DIR);
-        if aside.dir != records {
-            if let Err(e) = move_files(&aside.dir, &records) {
-                warn!(error = %e, from = %aside.dir.display(), "Could not put the tasks back");
-            }
         }
     }
 
@@ -439,9 +381,9 @@ pub(super) fn close_open_items(items: &mut [TodoView]) {
     }
 }
 
-/// Save `record` into the folder `dir`.
-pub(super) fn keep(dir: &Path, record: &TaskRecord) {
-    if let Err(e) = save_in(dir, record) {
+/// Save `record` in the workspace's local overlay.
+pub(super) fn keep(workspace: &Path, record: &TaskRecord) {
+    if let Err(e) = save(workspace, record) {
         warn!(task = %record.view.id, error = %e, "Could not save the task");
     }
 }

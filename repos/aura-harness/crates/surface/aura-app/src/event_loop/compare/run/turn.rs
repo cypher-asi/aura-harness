@@ -100,7 +100,7 @@ pub(super) async fn run_turns(
     let checked = if prompted.turns.is_empty() {
         Checked::default()
     } else {
-        check(&parts, &session, &copy, prompted.last.as_ref()).await
+        check(&parts, &session, prompted.last.as_ref()).await
     };
     let agent_id = session.agent_id();
     let patch = patch_of(&copy, agent_id).await;

@@ -181,6 +181,8 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #     changelog`: `rev-parse --show-toplevel` and `log` to date the
 #     fragments. Read-only; it writes only `CHANGELOG.md` and the
 #     fragments' deletion, as files, with `--write`.
+#   * `crates/surface/aura-app/src/task_repair.rs` — offline CLI inspection of
+#     literal paths, index entries and exact blob bytes; no git writes.
 #   * `crates/surface/aura-app/src/local_git/git.rs` — the local git agent
 #     keeping the user's checkout in step with origin: `fetch` (into
 #     remote-tracking refs, or a fast-forward of a local branch), reads,
@@ -224,7 +226,7 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #   * Test files.
 run_band "§1" "Command::new(\"git\") outside the GitExecutor / declared exceptions" \
     'Command::new\("git"\)' \
-    '^(crates/exec/aura-exec-tools/src/git_tool/|crates/exec/aura-exec-merge-queue/src/git\.rs|crates/exec/aura-exec-release-feed/src/git\.rs|crates/agent/aura-agent/src/git\.rs|crates/surface/aura-app/src/isolation/mod\.rs|crates/surface/aura-app/src/isolation/member\.rs|crates/surface/aura-app/src/local_git/git\.rs|crates/surface/aura-app/src/event_loop/channels/repo_setup/git\.rs|crates/surface/aura-app/src/isolation/changes/mod\.rs|crates/surface/aura-node/src/gateway/handlers/safe_workspace/git\.rs|crates/engine/aura-engine-cloud/src/delta(\.rs|/)|crates/engine/aura-engine-cloud/src/build_cache/publish\.rs|crates/surface/aura-cli/src/changelog_commands\.rs|crates/engine/aura-engine-cloud/src/hub/pull\.rs|crates/surface/aura-node/src/gateway/handlers/cloud/patch\.rs|crates/surface/aura-app/build\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
+    '^(crates/exec/aura-exec-tools/src/git_tool/|crates/exec/aura-exec-merge-queue/src/git\.rs|crates/exec/aura-exec-release-feed/src/git\.rs|crates/agent/aura-agent/src/git\.rs|crates/surface/aura-app/src/isolation/mod\.rs|crates/surface/aura-app/src/isolation/member\.rs|crates/surface/aura-app/src/local_git/git\.rs|crates/surface/aura-app/src/task_repair\.rs|crates/surface/aura-app/src/event_loop/channels/repo_setup/git\.rs|crates/surface/aura-app/src/isolation/changes/mod\.rs|crates/surface/aura-node/src/gateway/handlers/safe_workspace/git\.rs|crates/engine/aura-engine-cloud/src/delta(\.rs|/)|crates/engine/aura-engine-cloud/src/build_cache/publish\.rs|crates/surface/aura-cli/src/changelog_commands\.rs|crates/engine/aura-engine-cloud/src/hub/pull\.rs|crates/surface/aura-node/src/gateway/handlers/cloud/patch\.rs|crates/surface/aura-app/build\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
 
 # §1 — the build cache publisher (`build_cache/publish.rs`) runs git only
 # through its `git(dir, &[...])` helper, the one `Command::new("git")` in

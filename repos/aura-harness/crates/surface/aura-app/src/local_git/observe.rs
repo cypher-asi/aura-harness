@@ -61,6 +61,8 @@ pub(crate) struct Observation {
     /// Uncommitted paths in that worktree, untracked ones included (a
     /// folder of them ends in `/`)
     pub(crate) dirty: Vec<String>,
+    /// Reset --keep would unstage these, even outside the incoming paths.
+    pub(crate) staged: Vec<String>,
     /// A merge, rebase, cherry-pick, revert or bisect under way there
     pub(crate) in_progress: Option<&'static str>,
     /// Files origin's new commits change
@@ -177,7 +179,7 @@ pub(crate) async fn same_folder(a: &Path, b: &Path) -> bool {
 /// Git failed to read the status.
 pub(crate) async fn dirty_files(dir: &Path, untracked: bool) -> Result<Vec<String>, GitError> {
     let mode = if untracked {
-        "--untracked-files=normal"
+        "--untracked-files=all"
     } else {
         "--untracked-files=no"
     };
@@ -239,7 +241,11 @@ pub(crate) async fn changed_files(
     from: &str,
     to: &str,
 ) -> Result<Vec<String>, GitError> {
-    let out = git::ok(top, &["diff", "--name-only", "-z", from, to]).await?;
+    let out = git::ok(
+        top,
+        &["diff", "--name-only", "--no-renames", "-z", from, to],
+    )
+    .await?;
     Ok(out
         .split('\0')
         .filter(|path| !path.is_empty())
@@ -254,7 +260,9 @@ pub(crate) fn clashes(incoming: &[String], dirty: &[String]) -> Vec<String> {
         .iter()
         .filter(|file| {
             dirty.iter().any(|path| {
-                *file == path || (path.ends_with('/') && file.starts_with(path.as_str()))
+                let dirty = Path::new(path);
+                let incoming = Path::new(file);
+                incoming.starts_with(dirty) || dirty.starts_with(incoming)
             })
         })
         .cloned()
@@ -284,6 +292,9 @@ pub(crate) async fn observe(repo: &Repo) -> Result<Observation, GitError> {
     }
     if let Some(checkout) = seen.checkout.clone() {
         seen.dirty = dirty_files(&checkout, true).await?;
+        if seen.behind > 0 {
+            observe_index_and_tasks(&mut seen, &checkout).await?;
+        }
         seen.in_progress = operation_in_progress(&checkout).await;
     }
     Ok(seen)
@@ -297,4 +308,40 @@ async fn reviewing(top: &Path, trees: &[Worktree], target: &str) -> Option<Strin
         }
     }
     None
+}
+
+/// Include ignored legacy files before testing either checkout move.
+async fn observe_index_and_tasks(seen: &mut Observation, checkout: &Path) -> Result<(), GitError> {
+    // Status omits ignored records. With the default merge settings
+    // Git may otherwise silently overwrite these files.
+    let records = git::ok(
+        checkout,
+        &[
+            "status",
+            "--porcelain",
+            "-z",
+            "--ignored",
+            "--untracked-files=all",
+            "--",
+            ":(glob)**/.aura/tasks/*.json",
+        ],
+    )
+    .await?;
+    seen.dirty.extend(parse_status(&records));
+    if seen.ahead > 0 {
+        let names = git::ok(
+            checkout,
+            &[
+                "diff",
+                "--cached",
+                "--name-only",
+                "--ita-visible-in-index",
+                "--no-renames",
+                "-z",
+            ],
+        )
+        .await?;
+        seen.staged = names.split_terminator('\0').map(str::to_owned).collect();
+    }
+    Ok(())
 }
