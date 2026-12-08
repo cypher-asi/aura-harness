@@ -15,11 +15,12 @@
 //!    queue merges, as the commit it tested. This is a cheap net, not the
 //!    guard: branch protection on the target is. The error points the agent at
 //!    `git_ship`.
-//! 2. [`PUSH_BLOCK_ENV`], set on every command it starts, rewrites each
-//!    network remote's push URL to one git can't push to
-//!    (`url.<blocked>.pushInsteadOf`). So a push that a script or a tool
-//!    makes fails too, while fetches, clones and every other git command
-//!    work as before. The push tools spawn git themselves, without it.
+//! 2. [`PUSH_BLOCK_ENV`] gives Git's built-in push an invalid value for a
+//!    boolean it parses at startup, before choosing a transport. This also
+//!    covers explicit remote push URLs, to which `pushInsteadOf` does not
+//!    apply. Keep the push-only URL rewrites for implicit destinations.
+//!    Neither setting rewrites fetch URLs. The push tools spawn Git without
+//!    this environment.
 //!
 //! Blocking, not detecting and queueing afterwards: a push that already
 //! reached the remote can't be taken back, and one to the target branch
@@ -37,10 +38,9 @@ pub(super) const RAW_PUSH_REFUSED: &str = "pushes don't go through run_command: 
 #[cfg(test)]
 const BLOCKED_PUSH_URL: &str = "aura-blocked-push://use-git_ship/";
 
-/// The environment that makes git push to no network remote: one
-/// `pushInsteadOf` per URL form a remote can take.
-pub(super) const PUSH_BLOCK_ENV: [(&str, &str); 9] = [
-    ("GIT_CONFIG_COUNT", "4"),
+/// Push-specific Git settings for agent commands, not for the shipping tools.
+pub(super) const PUSH_BLOCK_ENV: [(&str, &str); 11] = [
+    ("GIT_CONFIG_COUNT", "5"),
     (
         "GIT_CONFIG_KEY_0",
         "url.aura-blocked-push://use-git_ship/.pushInsteadOf",
@@ -61,6 +61,10 @@ pub(super) const PUSH_BLOCK_ENV: [(&str, &str); 9] = [
         "url.aura-blocked-push://use-git_ship/.pushInsteadOf",
     ),
     ("GIT_CONFIG_VALUE_3", "git@"),
+    // Deliberately not a boolean: builtin/push rejects it while reading its
+    // configuration, independently of the remote name or URL(s).
+    ("GIT_CONFIG_KEY_4", "push.followTags"),
+    ("GIT_CONFIG_VALUE_4", "use-git_ship"),
 ];
 
 /// Refuse a command that pushes: `program` with `args`, or `script` run
@@ -248,102 +252,4 @@ fn shell_words(text: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn script(text: &str) -> Result<(), ToolError> {
-        refuse_raw_push(None, &[], Some(text))
-    }
-
-    fn direct(program: &str, args: &[&str]) -> Result<(), ToolError> {
-        let args: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
-        refuse_raw_push(Some(program), &args, None)
-    }
-
-    #[test]
-    fn every_way_to_type_a_push_is_refused() {
-        for text in [
-            "git push",
-            "git push origin main",
-            "git push origin HEAD:main --force",
-            "cd repo && git push -u origin aura/x",
-            "git -C /work -c user.name=x push",
-            "git --git-dir=.git push",
-            "/usr/bin/git push",
-            "env GIT_TRACE=1 git push",
-            "echo hi; git push",
-            "sh -c 'git push origin main'",
-            "eval \"git push\"",
-            "ls | xargs git push",
-            "$(git push)",
-            "gh pr merge 12 --merge",
-            "gh api -X PUT repos/o/r/pulls/12/merge -f merge_method=merge",
-            "gh api --method PUT /repos/o/r/pulls/7/merge",
-            "gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc",
-            "gh api repos/o/r/git/refs -f ref=refs/heads/main -f sha=abc",
-            "gh api -X POST repos/o/r/merges -f base=main -f head=x",
-            "gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
-            "gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'",
-            "curl -X PUT -H \"Authorization: token $GH_TOKEN\" https://api.github.com/repos/o/r/pulls/3/merge",
-            "curl -X PATCH -H 'Authorization: Bearer t' https://api.github.com/repos/o/r/git/refs/heads/main -d '{}'",
-            "curl -H 'Authorization: Bearer t' https://api.github.com/repos/o/r/merges --data '{}'",
-            "curl https://api.github.com/graphql -d '{\"query\":\"mutation { mergePullRequest(input:{}) { clientMutationId } }\"}'",
-        ] {
-            let refused = script(text).expect_err(text);
-            assert!(
-                refused.to_string().contains("git_ship"),
-                "{text}: {refused}"
-            );
-        }
-        assert!(direct("git", &["push", "origin", "main"]).is_err());
-        assert!(direct("git", &["-C", "/w", "push"]).is_err());
-        assert!(direct("sh", &["-c", "git push origin aura/x"]).is_err());
-        assert!(direct("git.exe", &["push"]).is_err());
-    }
-
-    #[test]
-    fn other_git_and_gh_commands_run() {
-        for text in [
-            "git status",
-            "git fetch origin main",
-            "git log --oneline -5",
-            "git pull --rebase",
-            "git commit -m 'push the button'",
-            "git stash push -m wip",
-            "gh pr view 12",
-            "gh api repos/o/r/pulls/12",
-            "gh api repos/o/r/pulls/12/merge-queue-notes",
-            "gh api repos/o/r/git/refs/heads/main",
-            "gh api repos/o/r/merges",
-            "gh api graphql -f query='query { viewer { login } }'",
-            "curl -s https://api.github.com/repos/o/r/git/refs/heads/main",
-            "curl -X POST https://example.com/git/refs -d x",
-            "cargo test -p push-utils",
-            "echo pushing",
-        ] {
-            assert!(script(text).is_ok(), "{text}");
-        }
-        assert!(
-            direct("git", &["-C", "push", "status"]).is_ok(),
-            "`push` is -C's value"
-        );
-        assert!(
-            direct("git", &["commit", "-m", "git push later"]).is_err(),
-            "text naming a push is refused too"
-        );
-    }
-
-    #[test]
-    fn the_environment_rewrites_every_network_push_url() {
-        let count: usize = PUSH_BLOCK_ENV[0].1.parse().unwrap();
-        assert_eq!(PUSH_BLOCK_ENV.len(), 1 + 2 * count);
-        for pair in PUSH_BLOCK_ENV[1..].chunks(2) {
-            assert_eq!(pair[0].1, format!("url.{BLOCKED_PUSH_URL}.pushInsteadOf"));
-        }
-        let rewritten: Vec<&str> = PUSH_BLOCK_ENV[1..]
-            .chunks(2)
-            .map(|pair| pair[1].1)
-            .collect();
-        assert_eq!(rewritten, ["https://", "http://", "ssh://", "git@"]);
-    }
-}
+mod tests;
