@@ -188,6 +188,9 @@ fn settle_stale(record: &mut TaskRecord, first: bool, newest: Option<&[TodoView]
             let state = settled(&view.items);
             let changed = proved || state != view.state;
             view.state = state;
+            if state != TaskState::Completed {
+                view.completed_ms = None;
+            }
             changed
         }
         _ => false,

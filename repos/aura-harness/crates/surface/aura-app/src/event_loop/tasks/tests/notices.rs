@@ -64,8 +64,10 @@ async fn a_notice_after_a_finished_request_reopens_and_settles_it() {
     // Marked completed in a turn that ended well: done.
     assert_eq!(view.state, TaskState::Completed);
     assert_eq!(view.summary.as_deref(), Some("They pass."));
+    assert_eq!(view.completed_ms, Some(view.updated_ms));
 
     tasks.resume_request(lead, dir.path()).await;
+    assert_eq!(load_all(dir.path())[0].view.completed_ms, None);
     tasks
         .end_request(lead, |items| request_state(false, false, items), None)
         .await;
