@@ -208,11 +208,21 @@ pub(crate) fn project_instructions() -> ProjectInstructions {
 /// the host for background agents, and a kernel factory whose kernels run
 /// the tools in `setup` under its policy, hand background commands to its
 /// process manager, and checkpoint their sessions under `data_dir`.
-pub(crate) fn build_hub(mut setup: HubSetup) -> Harness {
+pub(crate) fn build_hub(setup: HubSetup) -> Harness {
+    build_hub_with_scope(setup, None)
+}
+
+pub(crate) fn build_hub_with_scope(
+    mut setup: HubSetup,
+    scope: Option<crate::headless::ScopedTools>,
+) -> Harness {
+    if scope.is_some() {
+        setup.background_agents = false;
+    }
     let gate = start_gate(&setup);
     let kernel_config = kernel_config(&mut setup, &gate);
     let wiring = wire_agents(&mut setup, gate, kernel_config);
-    assemble_hub(setup, wiring)
+    assemble_hub(setup, wiring, scope)
 }
 
 /// What [`build_hub`] wires before it assembles the hub.
@@ -363,25 +373,48 @@ fn hub_skills(data_dir: &std::path::Path, workspace_root: std::path::PathBuf) ->
     skills
 }
 
+fn kernel_parts(
+    setup: &HubSetup,
+    config: KernelConfig,
+    background: &Arc<dyn BackgroundProcessHook>,
+    agents: Option<event_loop::TerminalAgents>,
+    hub: event_loop::HubLink,
+    scope: Option<crate::headless::ScopedTools>,
+) -> KernelParts {
+    KernelParts {
+        scope,
+        store: setup.store.clone() as Arc<dyn aura_store_db::Store>,
+        provider: Arc::clone(&setup.provider),
+        config,
+        tool_config: setup.tool_config.clone(),
+        background: Arc::clone(background),
+        files: FileCheckpoints::new(&setup.data_dir),
+        commands: setup.commands.clone(),
+        agents,
+        approvals: setup.approvals.clone(),
+        web_tools: setup.web_tools.clone(),
+        hub,
+        previews: crate::previews::AppPreviews::new(),
+    }
+}
+
 /// The hub over `setup` and `wiring`, with its kernel factory.
-fn assemble_hub(setup: HubSetup, wiring: Wiring) -> Harness {
+fn assemble_hub(
+    setup: HubSetup,
+    wiring: Wiring,
+    scope: Option<crate::headless::ScopedTools>,
+) -> Harness {
     let background = wiring.background;
     let hub_link = event_loop::HubLink::default();
     let copied_observer = wiring.kernel_config.record_observer.clone();
-    let kernels = KernelParts {
-        store: setup.store.clone() as Arc<dyn aura_store_db::Store>,
-        provider: setup.provider,
-        config: wiring.kernel_config,
-        tool_config: setup.tool_config,
-        background: Arc::clone(&background),
-        files: FileCheckpoints::new(&setup.data_dir),
-        commands: setup.commands.clone(),
-        agents: wiring.agents.clone(),
-        approvals: setup.approvals.clone(),
-        web_tools: setup.web_tools,
-        hub: hub_link.clone(),
-        previews: crate::previews::AppPreviews::new(),
-    };
+    let kernels = kernel_parts(
+        &setup,
+        wiring.kernel_config,
+        &background,
+        wiring.agents.clone(),
+        hub_link.clone(),
+        scope,
+    );
     let check_commands = setup.commands.clone();
     let skills = hub_skills(&setup.data_dir, setup.workspace_root);
     let hub = event_loop::AgentHub::new(
@@ -459,20 +492,4 @@ fn unrestricted_full_access_from_env() -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn the_hubs_skills_include_the_3d_agents_built_in_ones() {
-        let data = tempfile::tempdir().unwrap();
-        let workspace = tempfile::tempdir().unwrap();
-        let loader = super::hub_skills(data.path(), workspace.path().to_path_buf());
-        let skills = aura_context_skills::SkillManager::new(loader);
-        for name in [
-            "modeling-basics",
-            "rig-export-unreal",
-            "ue-cpp-module",
-            "batch-renders",
-        ] {
-            assert!(skills.get(name).is_ok(), "{name} is installed");
-        }
-    }
-}
+mod tests;

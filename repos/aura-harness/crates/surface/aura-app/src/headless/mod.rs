@@ -14,6 +14,8 @@ mod output;
 mod run;
 mod sink;
 mod tools;
+mod xyolo;
+pub(crate) use xyolo::ScopedTools;
 
 #[cfg(test)]
 mod tests;
@@ -32,7 +34,7 @@ use crate::agent_registry::AgentRegistry;
 use crate::event_loop::Permissions;
 use crate::event_loop::TurnBase;
 use crate::harness::{
-    agent_tools, background_process_manager, build_hub, mode_policy, policy_tool_names,
+    agent_tools, background_process_manager, build_hub_with_scope, mode_policy, policy_tool_names,
     post_edit_check_from_env, project_instructions, Harness, HubSetup,
 };
 use crate::long_run::LongRunSettings;
@@ -56,6 +58,8 @@ const DEFAULT_JOB_WAIT: Duration = Duration::from_secs(10 * 60);
 /// Settings for one `aura -p` run.
 #[derive(Debug, Clone, Default)]
 pub struct HeadlessOptions {
+    /// Owner-selected exchange directory. Selects the isolated single-shot profile.
+    pub xyolo_root: Option<PathBuf>,
     /// What stdout carries
     pub output_format: OutputFormat,
     /// Continue the saved session with this id
@@ -274,19 +278,25 @@ async fn build(
     data_dir: &std::path::Path,
     long_run: LongRunSettings,
 ) -> anyhow::Result<Headless> {
-    let stores = open_stores(data_dir, &workspace_root).await?;
-    let (tool_config, tools, web_tools) = agent_tools(false);
-    let tool_filter = ToolFilter::new(&args.allowed_tools, &args.disallowed_tools);
-    warn_unknown_tools(&tool_filter, &tools);
+    let mode = aura_config::session_mode(requested_mode);
+    let (tool_config, mut tools, web_tools) = agent_tools(false);
+    let authorized = xyolo::authorize(args, mode, &workspace_root, &tool_config).await?;
+    let mut stores = open_stores(data_dir, &workspace_root).await?;
+    let mut tool_filter = ToolFilter::new(&args.allowed_tools, &args.disallowed_tools);
+    let scope = ScopedTools::bind(
+        &mut stores.registry,
+        &workspace_root,
+        authorized,
+        &mut tools,
+        &mut tool_filter,
+    )?;
 
     let choice = choose_model(args).await?;
-    let model = choice.config.model.clone();
 
-    let mode = aura_config::session_mode(requested_mode);
     let permissions = permissions(mode, args.approval);
     let tool_names = policy_tool_names(&tools);
     let (process_manager, completions) = background_process_manager();
-    let Harness { hub, background } = build_hub(hub_setup(HubParts {
+    let setup = hub_setup(HubParts {
         data_dir,
         workspace_root: &workspace_root,
         stores,
@@ -303,12 +313,32 @@ async fn build(
         process_manager,
         permissions,
         web_tools,
-    }));
+    });
+    Ok(finish_build(
+        setup,
+        scope,
+        completions,
+        tool_filter,
+        choice.notes,
+    ))
+}
+
+fn finish_build(
+    setup: HubSetup,
+    scope: Option<ScopedTools>,
+    completions: mpsc::Receiver<aura_core_types::Transaction>,
+    tool_filter: ToolFilter,
+    notes: Vec<String>,
+) -> Headless {
+    let mode = setup.permissions.mode.agent_mode();
+    let model = setup.base.config.model.clone();
+    let workspace_root = setup.workspace_root.clone();
+    let Harness { hub, background } = build_hub_with_scope(setup, scope);
     // See the matching call in session.rs: clean up spawns an earlier,
     // killed run never got to start.
     hub.archive_unstarted_spawns();
     let notices = hub.take_notices();
-    Ok(Headless {
+    Headless {
         hub,
         background,
         completions,
@@ -321,11 +351,11 @@ async fn build(
         tool_filter,
         job_wait: job_wait_from_env(),
         trace: None,
-        notes: choice.notes,
+        notes,
         judged: Vec::new(),
         criteria: None,
         criteria_due: false,
-    })
+    }
 }
 
 /// The database and what `aura -p` loads from it and the data directory.

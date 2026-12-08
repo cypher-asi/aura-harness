@@ -9,6 +9,12 @@ use std::time::Duration;
 #[derive(Args, Debug, Clone, Default)]
 #[command(next_help_heading = "Options for -p")]
 pub struct HeadlessArgs {
+    /// Allow the agent to read and create exchange files in DIR without per-file approval.
+    /// Requires Linux and an enrolled key. DIR must be an absolute private-parent/aura-xyolo
+    /// directory outside the workspace; you must own both directories and set their mode to 0700.
+    #[arg(long, value_name = "DIR", requires = "print", conflicts_with_all = ["resume", "continue_session"])]
+    pub xyolo_root: Option<PathBuf>,
+
     /// What `-p` prints: the final reply (`text`), one result object
     /// (`json`), or one event per line ending with the result
     /// (`stream-json`).
@@ -113,6 +119,7 @@ impl From<OutputFormat> for aura_app::headless::OutputFormat {
 impl From<HeadlessArgs> for HeadlessOptions {
     fn from(args: HeadlessArgs) -> Self {
         Self {
+            xyolo_root: args.xyolo_root,
             output_format: args.output_format.unwrap_or_default().into(),
             resume: args.resume,
             continue_session: args.continue_session,
