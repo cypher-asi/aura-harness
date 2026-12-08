@@ -107,6 +107,23 @@ agent shells inherit it, and the hub does not read the token from it. Cloud
 workers must not mount the secret file or the hub data directory. Use the same
 private store on replacement hubs.
 
+**New and upgraded hubs:** upgrading the binary does not provision this
+credential or migrate it from an agent, vault, or environment variable. On
+Unix, if it is not already mounted, run this once as the hub account. Use
+an existing, protected directory: the session's `--dir`, then `AURA_DATA_DIR`,
+then `./aura_data` relative to the hub launch directory (not the worker's).
+
+```sh
+aura provision-private-blob --data-dir /absolute/hub/data < /run/secrets/private-blob
+```
+
+The input must come from the operator's secret manager or restricted file,
+not a command-line value. The installer validates the token format and
+publishes a restricted regular file without replacing an existing entry.
+On Windows provision the file using a hub-account-only ACL instead. No
+agent or node update is needed. A send that failed before provisioning did
+not enter the queue; retry after fixing the hub credential.
+
 New hub uploads require both a local original and an immutable Blob at
 `uploads/<upload id>/<name>`. Missing credentials or a failed PUT fails
 staging; a local copy alone does not count as success. Existing local
