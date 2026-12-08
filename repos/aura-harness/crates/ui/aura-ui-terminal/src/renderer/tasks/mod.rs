@@ -42,7 +42,7 @@ use super::day_heading::day_heading;
 use super::side_list::{render_empty, render_hidden, Lit};
 use crate::app::tasks::{TaskList, TaskRow};
 use crate::app::{HoverTarget, MenuTarget};
-use crate::components::{fold_chevron, format_ago, CellState, StatusIcon};
+use crate::components::{fold_chevron, CellState, StatusIcon};
 use crate::events::{PlanView, TaskState, TaskView};
 use crate::view::{ListItem, ListRow, ListView, RowEnd, SecondRow};
 use crate::{App, PaneTab, SidePanelTab, Theme};
@@ -243,57 +243,43 @@ fn task_item(
 ) -> ListItem {
     let titles = list.title_rows(row);
     let name = titles.first().cloned().unwrap_or_default();
-    let (icon, end) = item_mark(list, row, app, theme);
+    let icon = item_mark(list, row, app, theme);
     let mut item = ListItem::new(state, icon, name);
     item.depth = depth;
     item.titles = titles;
-    item.end = end.map(RowEnd::Text);
     item.plain_second = true;
-    item.second = detail::detail_text(list, row).map(|text| SecondRow {
+    let detail_row = |text| SecondRow {
         guides: "  ".repeat(depth),
         text,
         color: theme.colors.muted,
-    });
+    };
+    item.second = detail::detail_text(list, row, detail::now_ms()).map(detail_row);
+    if let TaskRow::Task { task, .. } = row {
+        item.plan_row = list
+            .tasks()
+            .get(task)
+            .map(|task| detail_row(detail::plan_text(task, list.plans())));
+    }
     item
 }
 
-/// The icon and the time at the right.
-fn item_mark(
-    list: &TaskList,
-    row: TaskRow,
-    app: &App,
-    theme: &Theme,
-) -> (StatusIcon, Option<String>) {
+/// The row's status icon.
+fn item_mark(list: &TaskList, row: TaskRow, app: &App, theme: &Theme) -> StatusIcon {
+    let blank = || StatusIcon::new("", theme.colors.muted);
     match row {
-        TaskRow::Task { task, stale, .. } => list.tasks().get(task).map_or_else(
-            || (StatusIcon::new("", theme.colors.muted), None),
-            |task| {
-                let ago =
-                    (task.updated_ms > 0).then(|| format_ago(detail::now_ms(), task.updated_ms));
-                (task_icon(task, stale, app, theme), ago)
-            },
-        ),
-        TaskRow::Todo { plan, todo, .. } => {
-            let icon = list
-                .plans()
-                .get(plan)
-                .and_then(|plan| plan.todos.get(todo))
-                .map_or_else(
-                    || StatusIcon::new("", theme.colors.muted),
-                    |todo| TaskMark::of_todo(todo).icon(theme),
-                );
-            (icon, None)
-        }
-        TaskRow::Item { task, item, .. } => {
-            let icon = list.item(task, item).map_or_else(
-                || StatusIcon::new("", theme.colors.muted),
-                |item| TaskMark::of_todo(item).icon(theme),
-            );
-            (icon, None)
-        }
-        TaskRow::Day { .. } | TaskRow::Plan { .. } | TaskRow::Round { .. } => {
-            (StatusIcon::new("", theme.colors.muted), None)
-        }
+        TaskRow::Task { task, stale, .. } => list
+            .tasks()
+            .get(task)
+            .map_or_else(blank, |task| task_icon(task, stale, app, theme)),
+        TaskRow::Todo { plan, todo, .. } => list
+            .plans()
+            .get(plan)
+            .and_then(|plan| plan.todos.get(todo))
+            .map_or_else(blank, |todo| TaskMark::of_todo(todo).icon(theme)),
+        TaskRow::Item { task, item, .. } => list
+            .item(task, item)
+            .map_or_else(blank, |item| TaskMark::of_todo(item).icon(theme)),
+        TaskRow::Day { .. } | TaskRow::Plan { .. } | TaskRow::Round { .. } => blank(),
     }
 }
 

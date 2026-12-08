@@ -190,7 +190,7 @@ fn test_tasks_tab_lists_plans_with_their_todos_above_their_tasks() {
         "{}",
         rows[auth]
     );
-    // Each todo and task takes two rows: its line, then its detail.
+    // Todos have a title and status; tasks also have a plan preview.
     assert_eq!(row_with(&rows, "Add session table"), auth + 1);
     assert!(rows[auth + 1].contains('●'));
     assert!(rows[auth + 2].contains("done"), "{}", rows[auth + 2]);
@@ -205,7 +205,9 @@ fn test_tasks_tab_lists_plans_with_their_todos_above_their_tasks() {
         rows[auth + 5]
     );
     let parser = row_with(&rows, "Parser cleanup");
-    assert_eq!(parser, auth + 7);
+    assert!(rows[auth + 6].contains("coder · done"));
+    assert!(rows[auth + 7].contains("No plan recorded"));
+    assert_eq!(parser, auth + 8);
     assert!(
         rows[parser].contains("✓ 1/1"),
         "a finished plan is marked done: {}",

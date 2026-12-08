@@ -100,6 +100,29 @@ fn summaries_are_the_first_paragraph_on_one_line() {
 }
 
 #[test]
+fn only_an_observed_completed_finish_records_its_time() {
+    for state in [
+        TaskState::Completed,
+        TaskState::Failed,
+        TaskState::Open,
+        TaskState::Closed,
+        TaskState::Cancelled,
+    ] {
+        let mut view = TaskView {
+            state,
+            updated_ms: 10,
+            ..TaskView::default()
+        };
+        record_finish(&mut view, 42);
+        assert_eq!(view.updated_ms, 42);
+        assert_eq!(
+            view.completed_ms,
+            (state == TaskState::Completed).then_some(42)
+        );
+    }
+}
+
+#[test]
 fn a_request_ends_open_while_items_are_left() {
     let left = [
         item("a", TodoState::Completed),
@@ -309,6 +332,13 @@ async fn a_spawn_is_a_task_under_its_parents_on_its_plans_todo() {
     assert_eq!(spawned.view.assignee.as_deref(), Some("coder"));
     assert_eq!(spawned.view.plan_todo.as_deref(), Some("parser"));
     assert_eq!(spawned.view.state, TaskState::Completed);
+    assert_eq!(spawned.view.completed_ms, Some(spawned.view.updated_ms));
+    for (view, goal) in [
+        (&spawned.view, "Write the parser"),
+        (&request.view, "Build it"),
+    ] {
+        assert!(view.initial_plan.as_deref().unwrap().contains(goal));
+    }
     assert_eq!(spawned.view.items.len(), 1);
     assert_eq!(spawned.tool_use_id.as_deref(), Some("call-1"));
     // The lead's turn ending proves nothing of its own.
