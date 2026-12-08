@@ -15,11 +15,12 @@
 //!    queue merges, as the commit it tested. This is a cheap net, not the
 //!    guard: branch protection on the target is. The error points the agent at
 //!    `git_ship`.
-//! 2. [`PUSH_BLOCK_ENV`], set on every command it starts, rewrites each
-//!    network remote's push URL to one git can't push to
-//!    (`url.<blocked>.pushInsteadOf`). So a push that a script or a tool
-//!    makes fails too, while fetches, clones and every other git command
-//!    work as before. The push tools spawn git themselves, without it.
+//! 2. [`PUSH_BLOCK_ENV`] gives Git's built-in push an invalid value for a
+//!    boolean it parses at startup, before choosing a transport. This also
+//!    covers explicit remote push URLs, to which `pushInsteadOf` does not
+//!    apply. Keep the push-only URL rewrites for implicit destinations.
+//!    Neither setting rewrites fetch URLs. The push tools spawn Git without
+//!    this environment.
 //!
 //! Blocking, not detecting and queueing afterwards: a push that already
 //! reached the remote can't be taken back, and one to the target branch
@@ -37,10 +38,9 @@ pub(super) const RAW_PUSH_REFUSED: &str = "pushes don't go through run_command: 
 #[cfg(test)]
 const BLOCKED_PUSH_URL: &str = "aura-blocked-push://use-git_ship/";
 
-/// The environment that makes git push to no network remote: one
-/// `pushInsteadOf` per URL form a remote can take.
-pub(super) const PUSH_BLOCK_ENV: [(&str, &str); 9] = [
-    ("GIT_CONFIG_COUNT", "4"),
+/// Push-specific Git settings for agent commands, not for the shipping tools.
+pub(super) const PUSH_BLOCK_ENV: [(&str, &str); 11] = [
+    ("GIT_CONFIG_COUNT", "5"),
     (
         "GIT_CONFIG_KEY_0",
         "url.aura-blocked-push://use-git_ship/.pushInsteadOf",
@@ -61,6 +61,10 @@ pub(super) const PUSH_BLOCK_ENV: [(&str, &str); 9] = [
         "url.aura-blocked-push://use-git_ship/.pushInsteadOf",
     ),
     ("GIT_CONFIG_VALUE_3", "git@"),
+    // Deliberately not a boolean: builtin/push rejects it while reading its
+    // configuration, independently of the remote name or URL(s).
+    ("GIT_CONFIG_KEY_4", "push.followTags"),
+    ("GIT_CONFIG_VALUE_4", "use-git_ship"),
 ];
 
 /// Refuse a command that pushes: `program` with `args`, or `script` run
@@ -334,16 +338,51 @@ mod tests {
     }
 
     #[test]
-    fn the_environment_rewrites_every_network_push_url() {
-        let count: usize = PUSH_BLOCK_ENV[0].1.parse().unwrap();
-        assert_eq!(PUSH_BLOCK_ENV.len(), 1 + 2 * count);
-        for pair in PUSH_BLOCK_ENV[1..].chunks(2) {
-            assert_eq!(pair[0].1, format!("url.{BLOCKED_PUSH_URL}.pushInsteadOf"));
+    fn inherited_config_guards_implicit_and_explicit_destinations() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .current_dir(dir.path())
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap())
+                .env("HOME", dir.path())
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_ALLOW_PROTOCOL", "")
+                .env("LC_ALL", "C")
+                .envs(PUSH_BLOCK_ENV)
+                .args(args)
+                .output()
+                .unwrap()
+        };
+        let ok = |args: &[&str]| {
+            let out = git(args);
+            assert!(
+                out.status.success(),
+                "{}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8(out.stdout).unwrap().trim().to_owned()
+        };
+        ok(&["init", "-q"]);
+        for prefix in ["https://", "http://", "ssh://", "git@"] {
+            let url = format!("{prefix}fixture.invalid/repo");
+            ok(&["config", "remote.fixture.url", &url]);
+            assert_eq!(ok(&["remote", "get-url", "fixture"]), url);
+            assert_eq!(
+                ok(&["remote", "get-url", "--push", "fixture"]),
+                format!("{BLOCKED_PUSH_URL}fixture.invalid/repo")
+            );
         }
-        let rewritten: Vec<&str> = PUSH_BLOCK_ENV[1..]
-            .chunks(2)
-            .map(|pair| pair[1].1)
-            .collect();
-        assert_eq!(rewritten, ["https://", "http://", "ssh://", "git@"]);
+
+        ok(&[
+            "config",
+            "remote.fixture.pushurl",
+            "https://explicit.invalid/repo",
+        ]);
+        ok(&["config", "--local", "push.followTags", "true"]);
+        // Inspect the effective boolean using Git's parser; never open a transport.
+        let out = git(&["config", "--type=bool", "--get", "push.followTags"]);
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("use-git_ship"));
     }
 }
