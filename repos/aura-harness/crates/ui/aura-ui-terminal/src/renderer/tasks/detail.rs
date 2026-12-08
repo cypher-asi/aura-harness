@@ -10,7 +10,6 @@
 //!    ●  Update the links in the footer and the
 //!       sitemap they point at
 //!       RUS200 · done · 2 minutes ago
-//!       Plan: Verify each link
 //! ```
 
 use crate::app::tasks::{TaskList, TaskRow};

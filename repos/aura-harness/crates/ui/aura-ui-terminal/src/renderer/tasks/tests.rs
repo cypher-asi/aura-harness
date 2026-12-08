@@ -107,7 +107,7 @@ fn row_icons_sit_under_the_headers_arrow_and_tasks_one_level_in() {
         " ▾  EARLIER",
         "{screen}"
     );
-    assert!(lines[1].contains("No Plan"), "{screen}");
+    assert!(lines[1].contains("Request: Build it"), "{screen}");
     assert!(lines[2].contains("Write the parser"), "{screen}");
     assert!(
         lines[3].contains("coder · working"),
@@ -126,14 +126,11 @@ fn row_icons_sit_under_the_headers_arrow_and_tasks_one_level_in() {
     // The task sits one level in, its detail under its name.
     assert!(column(lines[4], '●') > column(lines[2], '◐'), "{screen}");
     assert!(
-        !screen.contains("Build it"),
+        screen.matches("Build it").count() == 1,
         "the request has no row: {screen}"
     );
     assert!(!screen.contains("Lead"), "{screen}");
-    assert!(
-        lines[6].contains("Plan: lex"),
-        "the task previews its own checklist: {screen}"
-    );
+    assert!(!screen.contains("Plan: lex"), "{screen}");
 }
 
 /// The column `needle` starts at on row `y` of `lines`.
@@ -168,30 +165,7 @@ fn wrapped_whole(lines: &[&str], item: usize, title: &str) -> usize {
 }
 
 #[test]
-fn the_plan_preview_prefers_the_link_then_the_checklist_then_the_initial_approach() {
-    let plans = [PlanView {
-        path: "parser.plan.md".into(),
-        name: "Parser".into(),
-        ..PlanView::default()
-    }];
-    let mut task = TaskView {
-        plan: Some("parser.plan.md".into()),
-        items: vec![round_todo("Lex the input", TodoState::Pending, None)],
-        initial_plan: Some("\n  Inspect the grammar\nWrite parser".into()),
-        ..TaskView::default()
-    };
-    assert_eq!(task.plan_text(&plans), "Plan: Parser");
-    assert_eq!(task.plan_text(&[]), "Plan: parser.plan.md");
-    task.plan = None;
-    assert_eq!(task.plan_text(&plans), "Plan: Lex the input");
-    task.items.clear();
-    assert_eq!(task.plan_text(&plans), "Plan: Inspect the grammar");
-    task.initial_plan = Some(" \n".into());
-    assert_eq!(task.plan_text(&plans), "No plan recorded");
-}
-
-#[test]
-fn a_long_title_wraps_in_the_first_tier_then_its_status_and_plan_align_under_it() {
+fn a_long_title_wraps_in_the_first_tier_then_its_status_aligns_under_it() {
     let long = "Write the parser for the escape sequences and the string literals it meets";
     let mut tasks = coder_tasks();
     tasks[1].items[0].content = long.into();
@@ -215,11 +189,6 @@ fn a_long_title_wraps_in_the_first_tier_then_its_status_and_plan_align_under_it(
     );
     let task_title = column_of(&lines, task, "Write");
     assert_eq!(column_of(&lines, status, "coder"), task_title, "{screen}");
-    assert_eq!(
-        column_of(&lines, status + 1, "Plan:"),
-        task_title,
-        "{screen}"
-    );
     let title = column_of(&lines, item, "Write");
     assert_eq!(column_of(&lines, item + 1, "literals"), title, "{screen}");
     assert_eq!(column_of(&lines, detail, "coder"), title, "{screen}");

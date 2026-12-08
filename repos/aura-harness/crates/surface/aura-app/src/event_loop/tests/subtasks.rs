@@ -316,7 +316,14 @@ async fn a_dispatched_task_without_a_checklist_shows_its_assignment_and_completi
         })
         .expect("the parent's task board received the completed child task");
     assert!(shown.plan.is_none() && shown.items.is_empty());
-    assert_eq!(shown.plan_text(&[]), "Plan: Check how it handles comments.");
+    let mut panel = aura_ui_terminal::App::new();
+    panel.process_command(UiCommand::UpsertTask(shown.clone()));
+    let list = panel.task_list();
+    assert!(list
+        .rows()
+        .iter()
+        .any(|&row| list.derived_plan_heading(row).as_deref()
+            == Some("Plan: Check how it handles comments.")));
     helpers::assert_completion_age(shown);
 }
 

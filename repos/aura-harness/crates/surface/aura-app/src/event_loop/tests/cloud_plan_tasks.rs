@@ -204,7 +204,14 @@ fn assert_build_display(shown_build: TaskView) {
         name: "Bench".to_owned(),
         ..Default::default()
     };
-    assert_eq!(shown_build.plan_text(&[bench]), "Plan: Bench");
+    let mut panel = aura_ui_terminal::App::new();
+    panel.process_command(UiCommand::SetPlans(vec![bench]));
+    panel.process_command(UiCommand::UpsertTask(shown_build.clone()));
+    let list = panel.task_list();
+    assert!(list.rows().iter().any(|row| row
+        .plan()
+        .and_then(|i| list.plans().get(i))
+        .is_some_and(|p| Some(&p.path) == shown_build.plan.as_ref() && p.name == "Bench")));
     helpers::assert_completion_age(shown_build);
 }
 

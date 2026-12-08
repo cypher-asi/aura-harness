@@ -88,8 +88,8 @@ fn test_keys_leave_the_channels_tasks_to_the_pointer() {
     let (mut app, _rx) = channel_with_tasks();
     assert_eq!(
         app.task_list().rows().len(),
-        2,
-        "the day and the plan, folded as every plan starts"
+        5,
+        "the day and four folded plan groups"
     );
     assert_eq!(app.task_list().selected(), 1, "the plan, past the day");
 
@@ -102,7 +102,7 @@ fn test_keys_leave_the_channels_tasks_to_the_pointer() {
         app.handle_key(key(code));
     }
     assert_eq!(app.task_list().selected(), 1, "no key moves the highlight");
-    assert_eq!(app.task_list().rows().len(), 2, "nor opens the plan");
+    assert_eq!(app.task_list().rows().len(), 5, "nor opens the plan");
     assert_eq!(app.input(), " ", "the input took them");
     assert_eq!(app.side_tab(), SidePanelTab::Tasks);
 }
@@ -119,8 +119,8 @@ fn test_clicking_and_hovering_a_row_of_the_channels_tasks() {
     click_at(&mut app, (fold, rows.y + 1));
     assert_eq!(
         app.task_list().rows().len(),
-        4,
-        "the day, the plan and its todos"
+        7,
+        "the day, four plan groups and the open plan’s todos"
     );
     drawn_text(&mut app);
 
@@ -136,11 +136,11 @@ fn test_clicking_and_hovering_a_row_of_the_channels_tasks() {
     click_at(&mut app, (todo.0, rows.y));
     assert_eq!(app.task_list().rows().len(), 1, "only the day's header");
     click_at(&mut app, (todo.0, rows.y));
-    assert_eq!(app.task_list().rows().len(), 4);
+    assert_eq!(app.task_list().rows().len(), 7);
 
     // The plan's fold glyph folds it again.
     click_at(&mut app, (fold, rows.y + 1));
-    assert_eq!(app.task_list().rows().len(), 2);
+    assert_eq!(app.task_list().rows().len(), 5);
 }
 
 #[test]
