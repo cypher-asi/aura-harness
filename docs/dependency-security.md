@@ -106,7 +106,9 @@ ttf-parser through the font stack, and unsafe-libyaml through serde_yaml.
 Each exception is limited to the exact upstream dependents and expires on
 2027-03-01. Ratatui and AWS SDK updates also remove the unsound lru versions.
 The terminal and desktop use Ratatui 0.30.2's `CellDiffOption` API in place
-of deprecated cell skip fields, preserving their rendering behavior.
+of deprecated cell skip fields. Scrollbar hit-testing follows Ratatui's
+fixed thumb length and clamped position; the existing exhaustive render/drag
+comparison verifies it.
 No vulnerability or license exception was added. Cargo-audit still reports maintenance notices; notably `croner`
 locks its optional chrono backend even with only the jiff backend enabled.
 `cargo tree --all-features --target all -i chrono` confirms chrono is absent
@@ -135,3 +137,7 @@ then `cargo hakari generate --diff`, `cargo hakari manage-deps --dry-run` and
 `cargo hakari verify`. Both Hakari commands were also attempted in aura-db
 and aura-gateway; neither workspace has a Hakari configuration or generated
 workspace-hack crate.
+
+Local UI golden tests expect UTC and short temporary paths, as on CI.
+Use `TZ=UTC TMPDIR=/var/tmp cargo test --workspace` on hosts with another
+timezone or a long Cargo-configured temporary directory.
