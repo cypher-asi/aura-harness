@@ -6,7 +6,8 @@ use std::collections::HashSet;
 use std::path::Path;
 
 const LABEL: &str = "aura-local-stash-";
-const LIST_FORMAT: &str = "--format=%H%x00%gs";
+mod snapshot;
+pub(super) use snapshot::check_private_command;
 const MAX_PATHS: usize = 64;
 
 /// A conservative literal path on all supported platforms; never a directory
@@ -21,20 +22,31 @@ pub(super) fn valid_path(path: &str) -> bool {
             .all(|c| !c.is_empty() && c != "." && c != ".." && !c.eq_ignore_ascii_case(".git"))
 }
 
-/// The runner never accepts a general stash command, even from internal callers.
-pub(super) fn check_command(rest: &[&str]) -> Result<(), String> {
+fn valid_label(label: &str) -> bool {
+    label
+        .strip_prefix(LABEL)
+        .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
+}
+
+fn valid_paths(paths: &[&str]) -> bool {
+    (1..=MAX_PATHS).contains(&paths.len()) && paths.iter().all(|p| valid_path(p))
+}
+
+pub(super) fn check_cleanup(rest: &[&str]) -> Result<(), String> {
     match rest {
-        ["list", LIST_FORMAT] => Ok(()),
-        ["push", "-m", label, "--", paths @ ..]
-            if label
-                .strip_prefix(LABEL)
-                .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
-                && (1..=MAX_PATHS).contains(&paths.len())
-                && paths.iter().all(|p| valid_path(p)) =>
+        ["--source", head, "--staged", "--worktree", "--", paths @ ..]
+            if git::is_object_id(head) && valid_paths(paths) =>
         {
             Ok(())
         }
-        _ => Err("only an explicitly named, literal file stash runs".into()),
+        _ => Err("expected a saved base and literal paths".into()),
+    }
+}
+
+pub(super) fn check_command(rest: &[&str]) -> Result<(), String> {
+    match rest {
+        ["store", "-m", label, id] if valid_label(label) && git::is_object_id(id) => Ok(()),
+        _ => Err("only storing an identified named-file stash is allowed".into()),
     }
 }
 
@@ -58,23 +70,11 @@ async fn check_checkout(repo: &Repo, paths: &[String]) -> Result<(), String> {
     if let Some(op) = observe::operation_in_progress(&repo.top).await {
         return Err(format!("finish {op} before stashing"));
     }
-    let staged = read(
-        repo,
-        &[
-            "diff",
-            "--cached",
-            "--name-only",
-            "--no-renames",
-            "--ignore-submodules=none",
-            "-z",
-        ],
-    )
-    .await?;
-    if staged
-        .split_terminator('\0')
-        .any(|p| !paths.iter().any(|selected| selected == p))
+    if !read(repo, &["ls-files", "--unmerged", "-z"])
+        .await?
+        .is_empty()
     {
-        return Err("unrelated staged changes would be included; leaving the index alone".into());
+        return Err("resolve unmerged index entries before stashing".into());
     }
     for path in paths {
         check_file(repo, path).await?;
@@ -82,21 +82,25 @@ async fn check_checkout(repo: &Repo, paths: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-async fn check_file(repo: &Repo, path: &str) -> Result<(), String> {
-    let entry = read(repo, &["ls-files", "--stage", "-z", "--", path]).await?;
-    let regular = entry
+async fn index_entry(repo: &Repo, path: &str) -> Result<(String, String), String> {
+    let entry = read(repo, &["ls-files", "-v", "--stage", "-z", "--", path]).await?;
+    let invalid = || format!("{path:?} is not one ordinary tracked file in the index");
+    let (meta, name) = entry
         .strip_suffix('\0')
         .and_then(|e| e.split_once('\t'))
-        .is_some_and(|(meta, name)| {
-            name == path
-                && meta.ends_with(" 0")
-                && (meta.starts_with("100644 ") || meta.starts_with("100755 "))
-        });
-    if !regular {
-        return Err(format!(
-            "{path:?} is not one ordinary tracked file in the index"
-        ));
+        .ok_or_else(invalid)?;
+    // H (not h or S) excludes assume-unchanged and skip-worktree entries.
+    let fields: Vec<_> = meta.split(' ').collect();
+    match fields.as_slice() {
+        ["H", mode @ ("100644" | "100755"), id, "0"] if name == path && git::is_object_id(id) => {
+            Ok(((*mode).into(), (*id).into()))
+        }
+        _ => Err(invalid()),
     }
+}
+
+async fn check_file(repo: &Repo, path: &str) -> Result<(), String> {
+    index_entry(repo, path).await?;
     let status = read(
         repo,
         &[
@@ -113,7 +117,10 @@ async fn check_file(repo: &Repo, path: &str) -> Result<(), String> {
     let ordinary_change = status
         .get(..2)
         .is_some_and(|xy| xy.bytes().all(|b| matches!(b, b' ' | b'A' | b'M' | b'D')));
-    if !ordinary_change || status.get(2..) != Some(&format!(" {path}\0")) {
+    if status.starts_with(" A")
+        || !ordinary_change
+        || status.get(2..) != Some(&format!(" {path}\0"))
+    {
         return Err(format!("{path:?} has no stashable tracked change"));
     }
     // In particular, do not hand stash a tracked file replaced by a directory.
@@ -158,8 +165,7 @@ pub(crate) async fn channel_stash(
     .await
 }
 
-/// Serialize preflight and push; use a unique reflog message instead of
-/// guessing that the newest stash is ours. Never pop or drop on any outcome.
+/// Serialize Aura checkout writers; never pop or drop on any outcome.
 pub(crate) async fn stash(repo: &Repo, paths: &[String]) -> Result<String, String> {
     if !(1..=MAX_PATHS).contains(&paths.len())
         || !paths.iter().all(|p| valid_path(p))
@@ -174,33 +180,5 @@ pub(crate) async fn stash(repo: &Repo, paths: &[String]) -> Result<String, Strin
         .map_err(|e| e.to_string())?;
     check_checkout(repo, paths).await?;
     let label = format!("{LABEL}{}", uuid::Uuid::new_v4());
-    let mut args = vec!["stash", "push", "-m", &label, "--"];
-    args.extend(paths.iter().map(String::as_str));
-    let pushed = read(repo, &args).await;
-    let find = format!("inspect `git stash list` for {label} before retrying");
-    let list = read(repo, &["stash", "list", LIST_FORMAT])
-        .await
-        .map_err(|e| format!("{e}; {find}"))?;
-    let id = list
-        .lines()
-        .filter_map(|line| line.split_once('\0'))
-        .find_map(|(id, msg)| {
-            (git::is_object_id(id) && msg.rsplit_once(": ").is_some_and(|(_, note)| note == label))
-                .then_some(id)
-        });
-    let Some(id) = id else {
-        return Err(format!(
-            "{}; {find}",
-            pushed
-                .err()
-                .unwrap_or_else(|| "no new stash identified".into())
-        ));
-    };
-    let recovery = format!("Stash {id}. To restore the saved files and staging, run `git stash apply --index {id}` in the original checkout. Apply keeps the stash; check git status before and after.");
-    match pushed {
-        Ok(_) => Ok(recovery),
-        Err(why) => Err(format!(
-            "{why}; inspect the checkout before restoring. {recovery}"
-        )),
-    }
+    snapshot::save(repo, paths, &label).await
 }
