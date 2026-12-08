@@ -40,13 +40,15 @@ async fn summaries_list_the_coordinator_first_with_its_agents_beside_it() {
     assert_eq!(summary.title, "Website relaunch");
     assert_eq!(summary.coordinator_id, channel.coordinator.to_hex());
     assert!(!summary.archived);
+    // Programmed instances (`system:...`) follow the agents. A supervisor
+    // row appears when the test process inherits `AURA_SUPERVISED`, as
+    // under a supervised hub's merge queue, so only the agents are compared.
     let members: Vec<(String, usize)> = summary
         .members
         .iter()
+        .filter(|m| !m.id.starts_with("system:"))
         .map(|m| (m.id.clone(), m.depth))
         .collect();
-    // No merge queue is open and no supervisor started the tests: no
-    // programmed agent's instance follows the agents.
     assert_eq!(
         members,
         [(channel.coordinator.to_hex(), 0), (agent.to_hex(), 0)]
