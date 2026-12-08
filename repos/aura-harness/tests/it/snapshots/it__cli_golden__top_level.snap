@@ -56,6 +56,9 @@ Options:
           Print help (see a summary with '-h')
 
 Options for -p:
+      --xyolo-root <DIR>
+          Allow a single agent to read and create exchange files without approval. DIR must be an absolute private-parent/aura-xyolo directory; both directories must already be owned by you and mode 0700. Linux only. This text-only profile can list/read the workspace, but cannot run commands, spawn agents, use integrations or save/resume a session
+
       --output-format <FORMAT>
           What `-p` prints: the final reply (`text`), one result object (`json`), or one event per line ending with the result (`stream-json`)
 

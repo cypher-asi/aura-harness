@@ -14,6 +14,7 @@ mod output;
 mod run;
 mod sink;
 mod tools;
+mod xyolo;
 
 #[cfg(test)]
 mod tests;
@@ -56,6 +57,8 @@ const DEFAULT_JOB_WAIT: Duration = Duration::from_secs(10 * 60);
 /// Settings for one `aura -p` run.
 #[derive(Debug, Clone, Default)]
 pub struct HeadlessOptions {
+    /// Owner-selected exchange directory. Selects the isolated single-shot profile.
+    pub xyolo_root: Option<PathBuf>,
     /// What stdout carries
     pub output_format: OutputFormat,
     /// Continue the saved session with this id
@@ -111,6 +114,9 @@ pub async fn run(
     requested_mode: Option<AgentMode>,
 ) -> anyhow::Result<ExitCode> {
     init_tracing(args.verbose);
+    if let Some(root) = &args.xyolo_root {
+        return xyolo::run(&prompt, &args, requested_mode, root).await;
+    }
     let format = args.output_format;
     let output = Output::new(format, Box::new(std::io::stdout()));
 

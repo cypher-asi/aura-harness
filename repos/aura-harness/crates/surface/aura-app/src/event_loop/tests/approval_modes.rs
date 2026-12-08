@@ -128,6 +128,49 @@ async fn a_mode_switch_is_recorded_before_it_takes_effect() {
     assert_mode_then_approval_shown(&mut commands, first);
 }
 
+#[tokio::test]
+async fn rejected_xyolo_request_preserves_recorded_approval_on_reopen() {
+    use aura_ui::mode_command::{parse_approval_command, ApprovalCommandError};
+
+    let (fixture, _commands) = fixture();
+    let first = fixture.first;
+    {
+        let mut b = borrowed(&fixture);
+        let links = b.links.clone();
+        let mut state = loop_state(&fixture, &mut b);
+        handle_ui_event(
+            &mut state,
+            UiEvent::SetApproval {
+                agent_id: first.to_hex(),
+                level: parse_approval_command("strict").unwrap(),
+            },
+            &links,
+        )
+        .await;
+        for invalid in ["xyolo", "XYOLO"] {
+            assert_eq!(
+                parse_approval_command(invalid),
+                Err(ApprovalCommandError::UnknownLevel(invalid.into()))
+            );
+        }
+        assert_eq!(
+            state.hub.permissions_of(first).approval,
+            ApprovalLevel::Strict
+        );
+    }
+
+    // Reopen the session and inspect its durable history, not the HUD or
+    // the new session's startup default.
+    let reopened = open_again(&fixture, first);
+    let records = reopened.kernel.store().scan_record(first, 0, 100).unwrap();
+    let changes: Vec<_> = records
+        .iter()
+        .filter_map(|entry| entry.tx.mode_change_payload())
+        .map(|change| change.to_permissions)
+        .collect();
+    assert_eq!(changes, [Some("agent/strict".to_string())]);
+}
+
 /// The chat of `agent` was shown the Plan mode, then the Strict approval.
 fn assert_mode_then_approval_shown(commands: &mut mpsc::Receiver<UiCommand>, agent: AgentId) {
     let shown: Vec<UiCommand> = drain(commands)
