@@ -1286,7 +1286,8 @@ unchanged `main`.
 2. **CI runs fmt, clippy and tests in each project's folder**: the
    workflows in `.github/ci-workflows/` (`ci.yml` for the harness,
    `gateway.yml`, `aura-db.yml`, `zui.yml`, `z-billing.yml`), installed
-   by the user with `bash scripts/install-ci-workflows.sh`
+   into `.github/workflows/` by an agent through the queue or by a
+   person with `bash scripts/install-ci-workflows.sh`
    (docs/monorepo.md 10.10). Each installs the pinned toolchain.
 3. **The toolchain is pinned** to a version, `1.100.1` in the top's
    `rust-toolchain.toml`, not `stable`. New lints come only with a
