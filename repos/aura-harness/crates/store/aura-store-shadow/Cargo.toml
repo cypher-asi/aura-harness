@@ -43,7 +43,7 @@ zstd = { workspace = true }
 
 [dev-dependencies]
 chrono = { workspace = true }
-sqlx = { workspace = true }
+sqlx = { package = "aura-db-driver", path = "../../../../aura-db/crates/aura-db-driver" }
 tempfile = { workspace = true }
 uuid = { workspace = true, features = ["v7"] }
 # A store's own test dependencies, one slot per store, sorted by code, as

@@ -28,6 +28,7 @@ jobs:
   rg-bands:
     name: rg-band enforcement
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
 
@@ -47,6 +48,7 @@ jobs:
   file-size:
     name: 500-line file limit
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     # From the repo's top: the limit covers every project under `repos/`.
     defaults:
       run:

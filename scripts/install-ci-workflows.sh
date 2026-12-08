@@ -4,10 +4,10 @@
 # Usage: bash scripts/install-ci-workflows.sh [--yes] [--no-pr]
 #            [--base main] [--branch install-ci-workflows] [--remote origin]
 #
-# Agents can't push `.github/workflows/` (their GitHub App has no
-# workflows permission), so the finished workflow files live in
-# `.github/ci-workflows/` and this script, run by a person, installs them
-# (docs/monorepo.md, section 10.10):
+# The finished workflow files live in `.github/ci-workflows/`. Agents
+# install them through the merge queue now that the hub's GitHub App
+# tokens carry the workflows permission; this script is how a person
+# installs them with their own git (docs/monorepo.md, section 10.10):
 #
 # 1. It fetches the base branch (`main`) and reads the workflow files from
 #    the base's `.github/ci-workflows/`, so the user's checkout, its branch

@@ -242,20 +242,14 @@ fn ignition_problems(node: &NodeId, ignition: &Ignition, problems: &mut Vec<Grap
 
 /// Whether `cron` is a five-field cron the scheduler can read.
 fn is_cron(cron: &str) -> bool {
-    use std::str::FromStr;
-    cron.split_whitespace().count() == 5
-        && cron::Schedule::from_str(&format!("0 {}", cron.trim())).is_ok()
+    crate::CronSchedule::workflow(cron, Some("UTC")).is_ok()
 }
 
 /// Whether `zone` names a time zone a schedule can run in: the system's
 /// (`local`, or blank), `UTC`, or an IANA name.
 #[must_use]
 pub fn is_timezone(zone: &str) -> bool {
-    let zone = zone.trim();
-    zone.is_empty()
-        || zone == "local"
-        || zone.eq_ignore_ascii_case("utc")
-        || zone.parse::<chrono_tz::Tz>().is_ok()
+    crate::schedule::schedule_zone(Some(zone)).is_ok()
 }
 
 fn agent_problems(node: &NodeId, agent: &AgentNode, problems: &mut Vec<GraphError>) {

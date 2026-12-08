@@ -3,6 +3,9 @@
 //! talking, quiet with nothing to say why, working without a word, idle
 //! (its check's processes alive but using no CPU and finishing nothing,
 //! likely hung) or dead (its check's processes gone, or no heartbeat).
+//! A step that runs no check but waits on something outside it (the land
+//! step on a GitHub check, a read of the remote, the landing push) says
+//! what and for how long: waiting, not quiet.
 //!
 //! Without any heartbeat (a runner from before it beat, or a step that
 //! runs no check) a run reads quiet after [`QUIET_AFTER`] and stuck after
@@ -37,6 +40,18 @@ pub struct PulseView {
     /// Its check's processes, while a check runs
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<CheckView>,
+    /// What the run waits on outside it, when it does
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<WaitingView>,
+}
+
+/// What a run waits on outside it, as its heartbeat said.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WaitingView {
+    /// What it waits on (`GitHub check cargo test on PR #889`)
+    pub what: String,
+    /// Since when, Unix seconds
+    pub since: i64,
 }
 
 impl PulseView {
@@ -116,6 +131,12 @@ pub enum RunState {
     },
     /// Its runner or its check's processes are gone
     Dead(Death),
+    /// It went quiet waiting on something outside it, for `secs`: a
+    /// GitHub check, a read of the remote, the landing push
+    Waiting {
+        /// Seconds it has waited on it
+        secs: i64,
+    },
 }
 
 impl RunState {
@@ -128,6 +149,7 @@ impl RunState {
             Self::Working => "working",
             Self::Idle { .. } => "idle",
             Self::Dead(_) => "dead",
+            Self::Waiting { .. } => "waiting",
         }
     }
 
@@ -144,7 +166,13 @@ impl RunState {
             return Self::Dead(Death::NoHeartbeat { secs: since });
         }
         let Some(check) = &pulse.check else {
-            return if is_quiet { Self::Quiet } else { Self::Talking };
+            return match (&pulse.waiting, is_quiet) {
+                (_, false) => Self::Talking,
+                (Some(waiting), true) => Self::Waiting {
+                    secs: (now - waiting.since).max(0),
+                },
+                (None, true) => Self::Quiet,
+            };
         };
         if check.alive == Some(false) {
             return Self::Dead(Death::ProcessesGone);
@@ -175,7 +203,7 @@ impl Quiet {
     #[must_use]
     pub const fn new(secs: i64, state: RunState) -> Self {
         let stuck = match state {
-            RunState::Talking | RunState::Working => false,
+            RunState::Talking | RunState::Working | RunState::Waiting { .. } => false,
             RunState::Quiet => secs >= STUCK_AFTER,
             RunState::Idle { secs: idle } => idle >= IDLE_STUCK_AFTER,
             RunState::Dead(_) => true,
@@ -191,6 +219,7 @@ impl Quiet {
         let minutes = self.secs / 60;
         match self.state {
             RunState::Working => format!("quiet {minutes} min, working"),
+            RunState::Waiting { secs } => format!("quiet {minutes} min, waiting {} min", secs / 60),
             RunState::Idle { secs } if self.stuck => {
                 format!("idle {} min, likely hung", secs / 60)
             }
@@ -203,6 +232,22 @@ impl Quiet {
                 format!("no word for {minutes} min")
             }
             RunState::Talking | RunState::Quiet => format!("quiet {minutes} min"),
+        }
+    }
+}
+
+impl Quiet {
+    /// [`Self::label`], naming what a waiting run waits on as `pulse`
+    /// says: `quiet 12 min, waiting 11 min on GitHub check cargo test on
+    /// PR #889`.
+    #[must_use]
+    pub fn said(self, pulse: Option<&PulseView>) -> String {
+        let waiting = pulse.and_then(|pulse| pulse.waiting.as_ref());
+        match (self.state, waiting) {
+            (RunState::Waiting { .. }, Some(waiting)) => {
+                format!("{} on {}", self.label(), waiting.what)
+            }
+            _ => self.label(),
         }
     }
 }

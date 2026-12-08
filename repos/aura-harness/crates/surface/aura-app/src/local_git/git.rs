@@ -23,6 +23,7 @@ pub(crate) const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 pub(crate) const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "ls-files",
     "stash",
+    "restore",
     "fetch",
     "rev-parse",
     "rev-list",
@@ -109,12 +110,16 @@ pub(crate) fn check_args(args: &[&str]) -> Result<(), String> {
     if !ALLOWED_SUBCOMMANDS.contains(&subcommand) {
         return Err(format!("`{subcommand}` is not a subcommand it runs"));
     }
+    if subcommand == "restore" {
+        return super::stash::check_cleanup(rest);
+    }
     if subcommand == "stash" {
         return super::stash::check_command(rest);
     }
     if subcommand == "ls-files" {
         return match rest {
-            ["--stage", "-z", "--", path] if super::stash::valid_path(path) => Ok(()),
+            ["--unmerged", "-z"] => Ok(()),
+            ["-v", "--stage", "-z", "--", path] if super::stash::valid_path(path) => Ok(()),
             _ => Err("expected one literal index path".into()),
         };
     }
@@ -209,14 +214,35 @@ fn check_refspecs(rest: &[&str]) -> Result<(), String> {
 /// The guard refused it ([`check_args`]), git can't start, or it ran out
 /// of time (it is killed).
 pub(crate) async fn run(dir: &Path, args: &[&str]) -> Result<GitOutput, GitError> {
-    let command_name = args.first().copied().unwrap_or_default().to_string();
     check_args(args).map_err(|reason| GitError::Refused {
         command: args.join(" "),
         reason,
     })?;
+    execute(dir, args, None).await
+}
+
+/// Private-index plumbing cannot run through the general argument guard.
+/// In particular `add`, `read-tree` and `update-index` never see the real index.
+pub(super) async fn snapshot(dir: &Path, index: &Path, args: &[&str]) -> Result<String, String> {
+    super::stash::check_private_command(args)?;
+    let out = execute(dir, args, Some(index))
+        .await
+        .map_err(|e| e.to_string())?;
+    if out.ok {
+        Ok(out.stdout)
+    } else {
+        Err(format!("git {}: {}", args[0], out.stderr))
+    }
+}
+
+async fn execute(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<GitOutput, GitError> {
+    let command_name = args.first().copied().unwrap_or_default().to_string();
     // Let status refresh clean index stat entries. Without that refresh,
     // reset --keep can refuse a byte-identical file restored by task repair.
     let mut command = Command::new("git");
+    if let Some(index) = index {
+        command.env("GIT_INDEX_FILE", index);
+    }
     command
         .args(args)
         .current_dir(dir)
@@ -338,6 +364,28 @@ mod tests {
             &["reset", "--hard", "origin/main"],
             &["clean", "-fdx"],
             &["stash"],
+            &["stash", "store", "-m", "arbitrary", ID],
+            &[
+                "restore",
+                "--source",
+                ID,
+                "--staged",
+                "--worktree",
+                "--",
+                ".",
+            ],
+            &[
+                "restore",
+                "--source",
+                "main",
+                "--staged",
+                "--worktree",
+                "--",
+                "file",
+            ],
+            &["restore", "--worktree", "--", "file"],
+            &["read-tree", ID],
+            &["add", "-u", "--", "file"],
             &["checkout", "main"],
             &["switch", "-f", "main"],
             &["switch", "--force", "main"],

@@ -18,7 +18,7 @@
 //!   the frame that drew the view takes its marks.
 
 use crossterm::event::MouseEventKind;
-use ratatui::buffer::{Buffer, Cell};
+use ratatui::buffer::{Buffer, Cell, CellDiffOption};
 use ratatui::layout::Rect;
 use ratatui::style::Color;
 
@@ -298,12 +298,12 @@ impl Viewport {
 pub(crate) fn take_marks(buffer: &mut Buffer, area: Rect) -> Vec<Rect> {
     // Drawn over without being cleared first, a cell keeps its mark.
     let marked = |cell: &mut Cell| {
-        let blank = cell.skip
+        let blank = cell.diff_option == CellDiffOption::Skip
             && cell.symbol() == " "
             && cell.fg == Color::Reset
             && cell.bg == Color::Reset
             && cell.modifier.is_empty();
-        cell.set_skip(false);
+        cell.set_diff_option(CellDiffOption::None);
         blank
     };
     cell_runs(area, |x, y| marked(&mut buffer[(x, y)]))

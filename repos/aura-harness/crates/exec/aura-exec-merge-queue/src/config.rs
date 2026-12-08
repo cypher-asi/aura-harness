@@ -60,6 +60,11 @@ pub const DEFAULT_TARGET: &str = "main";
 pub const DEFAULT_CHECK_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 const GITHUB_CHECK_GRACE: Duration = Duration::from_secs(30);
 const GITHUB_CHECK_INTERVAL: Duration = Duration::from_secs(15);
+/// How long the land step waits on any one GitHub check before it fails
+/// the entry with the check's name: under the processor's 30-minute cut
+/// off for a step that doesn't move ([`crate::Limits::stall`]), which
+/// would otherwise end it with no word of which check hung (r302).
+pub const GITHUB_CHECK_LIMIT: Duration = Duration::from_secs(20 * 60);
 
 /// How long one git command may run.
 pub const GIT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
@@ -79,6 +84,9 @@ pub struct QueueConfig {
     pub github_check_grace: Duration,
     /// Time between GitHub check snapshots.
     pub github_check_interval: Duration,
+    /// How long one GitHub check may stay pending before the land step
+    /// fails, naming it ([`GITHUB_CHECK_LIMIT`])
+    pub github_check_limit: Duration,
     /// How long each check may print nothing before it is cut off
     pub check_silence: Duration,
     /// How long each git command may run
@@ -122,6 +130,7 @@ impl QueueConfig {
             check_silence: DEFAULT_CHECK_SILENCE,
             github_check_grace: GITHUB_CHECK_GRACE,
             github_check_interval: GITHUB_CHECK_INTERVAL,
+            github_check_limit: GITHUB_CHECK_LIMIT,
             git_timeout: GIT_TIMEOUT,
             land: Landing::Auto,
             batch: DEFAULT_BATCH,
@@ -357,6 +366,7 @@ impl ConfigFile {
                 .map_or(DEFAULT_CHECK_SILENCE, Duration::from_secs),
             github_check_grace: GITHUB_CHECK_GRACE,
             github_check_interval: GITHUB_CHECK_INTERVAL,
+            github_check_limit: GITHUB_CHECK_LIMIT,
             git_timeout: GIT_TIMEOUT,
             land: self.land.unwrap_or_default(),
             batch: batch_size(self.batch),

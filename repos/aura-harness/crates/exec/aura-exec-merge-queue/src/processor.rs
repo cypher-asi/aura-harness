@@ -137,6 +137,8 @@ struct Inner {
     mirrored_run: std::sync::Mutex<Option<runs::RunKey>>,
     /// A run ended and its end isn't saved yet ([`stop::Recording`])
     recording: std::sync::atomic::AtomicBool,
+    /// What its loop found when it last looked for work ([`claims`])
+    claims: claims::Claims,
 }
 
 impl MergeQueue {
@@ -171,6 +173,7 @@ impl MergeQueue {
             charge: std::sync::Mutex::default(),
             mirrored_run: std::sync::Mutex::default(),
             recording: std::sync::atomic::AtomicBool::new(false),
+            claims: claims::Claims::default(),
         };
         Ok(Self {
             inner: Arc::new(inner),
@@ -284,7 +287,7 @@ impl MergeQueue {
             Ok((state, page))
         })
         .await;
-        match read {
+        let mut page = match read {
             Ok((state, page)) => {
                 *self.inner.seen.lock().await = state;
                 self.with_live_stages(page)
@@ -296,7 +299,9 @@ impl MergeQueue {
                 // A hold is no less a hold for the file being unreadable.
                 page::with_holds(page, &seen)
             }
-        }
+        };
+        page.claims = self.claim_note();
+        page
     }
 
     /// Queue `request` and wake the processor.
@@ -458,6 +463,7 @@ async fn blocking<T: Send + 'static>(
 mod access;
 mod actions;
 mod batch;
+mod claims;
 mod drain;
 mod import;
 mod landed;
@@ -476,5 +482,6 @@ mod tests;
 mod tree;
 mod watchdog;
 
+pub use claims::{ClaimNote, ClaimState};
 use page::page_of;
 pub use page::QueuePage;

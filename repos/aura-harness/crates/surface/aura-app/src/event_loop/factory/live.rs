@@ -11,7 +11,7 @@ use aura_exec_merge_queue::{
 };
 use aura_ui::events::{
     CheckView, FeedLineView, FeedTone, LiveUpdate, MergeLiveView, PulseView, RunningTestView,
-    StageView,
+    StageView, WaitingView,
 };
 use chrono::{DateTime, Duration, Utc};
 use std::collections::HashMap;
@@ -194,6 +194,10 @@ fn pulse_view(pulse: &Pulse, at: DateTime<Utc>) -> PulseView {
                     secs: test.secs,
                 })
                 .collect(),
+        }),
+        waiting: pulse.waiting.as_ref().map(|waiting| WaitingView {
+            what: waiting.what.clone(),
+            since: waiting.since.timestamp(),
         }),
     }
 }

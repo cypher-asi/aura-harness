@@ -48,7 +48,7 @@
 //! [`Limits::entry_timeout`]: super::Limits::entry_timeout
 
 use super::watchdog::{Renewing, Watch, RENEWAL_STALL};
-use super::{MergeEntry, Processor, POLL};
+use super::{ClaimState, MergeEntry, Processor, POLL};
 use crate::error::QueueError;
 use crate::lease::Ownership;
 use crate::live::Stage;
@@ -71,6 +71,7 @@ impl Processor {
             let renewing = Renewing::start(&self.queue.inner.renewals);
             let ownership = self.queue.inner.integrator.own_landing().await;
             drop(renewing);
+            self.queue.note_claim(claim_of(&ownership));
             if ownership == Ownership::Owned {
                 if said.is_some() {
                     tracing::info!(%repo, "This merge queue holds the landing lease now");
@@ -192,6 +193,22 @@ impl Processor {
 /// [`Ownership::HeldBy`]'s `until` once a minute, which is not news, so
 /// the waiting line is logged once per holder, not once per renewal (the
 /// "flapping" of 2026-12-05 was two repos' renewals logged unlabelled).
+/// What `ownership` keeps the loop at: a step comes next when it is
+/// owned.
+fn claim_of(ownership: &Ownership) -> ClaimState {
+    match ownership {
+        Ownership::Owned => ClaimState::Stepping,
+        Ownership::HeldBy { owner, until } => ClaimState::LeaseHeld {
+            holder: owner.clone(),
+            until: *until,
+        },
+        Ownership::Unknown(error) => ClaimState::LeaseUnknown {
+            error: error.clone(),
+        },
+        Ownership::Standby => ClaimState::Standby,
+    }
+}
+
 fn same_holder(a: &Ownership, b: &Ownership) -> bool {
     match (a, b) {
         (Ownership::HeldBy { owner: a, .. }, Ownership::HeldBy { owner: b, .. }) => a == b,

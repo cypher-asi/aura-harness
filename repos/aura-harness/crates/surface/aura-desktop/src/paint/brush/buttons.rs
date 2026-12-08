@@ -35,6 +35,7 @@ use aura_ui::design::ICON_BUTTON_RADIUS;
 use aura_ui::zui_look::icon_key;
 use aura_ui_terminal::components::{icon_button_mark, text_button_mark};
 use aura_ui_terminal::Icon;
+use ratatui::buffer::CellDiffOption;
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
 use zui::paint::{DisplayList, Item};
@@ -140,7 +141,7 @@ fn text_button_at(
 ) -> Option<TextButton> {
     let cell = row.cells.get(col)?;
     let mark = text_button_mark(cell)?;
-    if cell.skip || cell.symbol().trim().is_empty() {
+    if cell.diff_option == CellDiffOption::Skip || cell.symbol().trim().is_empty() {
         return None;
     }
     let start = col.checked_sub(usize::from(mark.1))?;
@@ -181,7 +182,7 @@ pub(super) fn find(row: &Row<'_>, columns: &Range<usize>, bg: Color) -> Vec<Icon
 fn button_at(row: &Row<'_>, columns: &Range<usize>, col: usize, bg: Color) -> Option<IconButton> {
     let cell = row.cells.get(col)?;
     let mark = icon_button_mark(cell)?;
-    if cell.skip || cell.symbol().trim().is_empty() {
+    if cell.diff_option == CellDiffOption::Skip || cell.symbol().trim().is_empty() {
         return None;
     }
     let start = col.checked_sub(usize::from(mark.1))?;
