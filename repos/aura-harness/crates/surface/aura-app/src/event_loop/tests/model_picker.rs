@@ -108,7 +108,8 @@ async fn the_kernel_tool_changes_the_callers_chat_not_the_focused_one() {
 async fn navigation_publishes_the_receivers_next_model() {
     let (f, mut commands) = fixture();
     let coordinator = inbox::channel_with_member(&f).await;
-    let channel = f.hub.channels.as_ref().unwrap().channel_of(&f.second).unwrap().unwrap();
+    let channels = f.hub.channels.as_ref().unwrap();
+    let channel = channels.channel_of(&f.second).unwrap().unwrap();
     let mut b = borrowed(&f);
     let links = b.links.clone();
     let mut state = loop_state(&f, &mut b);
@@ -117,12 +118,14 @@ async fn navigation_publishes_the_receivers_next_model() {
     state.model_picker(f.second, &select(CLAUDE)).await.unwrap();
 
     let mut check = |state: &LoopState<'_>, agent, expected: &str| {
-        let current = drain(&mut commands).into_iter().rev().find_map(|(_, command)| {
-            match command {
+        let current = drain(&mut commands)
+            .into_iter()
+            .rev()
+            .find_map(|(_, command)| match command {
                 UiCommand::SetModels { current, .. } => Some(current),
                 _ => None,
-            }
-        }).expect("navigation published the picker");
+            })
+            .expect("navigation published the picker");
         assert_eq!(state.active, agent);
         assert_eq!(current, expected);
         assert_eq!(current, state.dispatch_models(agent).turn_model());
