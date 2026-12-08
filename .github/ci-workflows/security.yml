@@ -54,8 +54,7 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
-          arguments: --all-features
-          command-arguments: --config repos/aura-harness/deny.toml
+          arguments: --all-features --config repos/aura-harness/deny.toml
           manifest-path: repos/aura-harness/Cargo.toml
 
   # ---------------------------------------------------------------------------
