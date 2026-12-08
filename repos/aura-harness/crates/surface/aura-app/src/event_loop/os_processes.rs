@@ -162,6 +162,8 @@ fn parse_cmdline(raw: &[u8]) -> String {
         .join(" ")
 }
 
+pub use aura_exec_tools::owned_processes::stop_owned;
+
 /// Stop `process` and everything in its process group when it leads one.
 ///
 /// # Errors

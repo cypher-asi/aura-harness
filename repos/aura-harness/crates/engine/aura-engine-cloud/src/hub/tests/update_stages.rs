@@ -70,7 +70,7 @@ async fn an_update_held_off_by_a_turn_says_why_on_each_stage_it_skips() {
         .count();
     assert_eq!(skipped, 5, "every stage after the check: {seen:?}");
     assert!(
-        seen.iter().all(|(_, state)| !matches!(state, StageState::Skipped(why) if !why.contains("commit tools stay off"))),
-        "each says what the turn goes without: {seen:?}"
+        seen.iter().all(|(_, state)| !matches!(state, StageState::Skipped(why) if !why.contains("update deferred"))),
+        "each says the running turn defers the update: {seen:?}"
     );
 }

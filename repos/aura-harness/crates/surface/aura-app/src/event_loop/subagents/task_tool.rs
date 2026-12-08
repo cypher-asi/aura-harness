@@ -224,18 +224,16 @@ pub fn assign_tool_definition(definitions: &AgentDefinitions) -> Option<ToolDefi
     Some(ToolDefinition::new(
         ASSIGN_TOOL_NAME,
         format!(
-            "Hand a piece of the channel's work to an agent: each new task to a new \
-             member started from a permanent agent in `agent`, which is archived once \
-             the task is done; a fix or tweak of what a member did on its task to that \
-             member, in `to`, by its code. The call returns at once; the agent \
-             works on its own and its report arrives in your inbox when it finishes. \
-             Brief the goal, the context and what done looks like. How the agent works, \
-             subagents included, is its call. A new member runs where the channel's \
-             setting says (on this computer, or on a cloud machine of its own); set \
-             `placement` to start one elsewhere: `cloud` for heavy or long work that \
-             should have a machine of its own in a local channel, `local` for work that \
-             needs this computer's files, tools or sign-ins in a cloud channel. It keeps \
-             running there for later work. Work for a busy member (`to`) reaches it as \
+            "For a fix or tweak, target the existing member only by `to` (its code); \
+             omit `agent` and `placement` or set them to null. For a new task, target \
+             only `agent` (a permanent agent); omit `to` or set it to null. The new \
+             member is archived when done. The call returns at once; the member's \
+             report arrives in your inbox. Brief the goal, the context and what done \
+             looks like. How the agent works, subagents included, is its call. For a \
+             new member, omit `placement` or set it to null to inherit the channel's \
+             setting, or set `placement` explicitly: `cloud` for heavy or long work, \
+             `local` for work that needs this computer. In a cloud-only channel, never \
+             use `local`. A member keeps its placement. Work for a busy member (`to`) reaches it as \
              `delivery` says: `inject` adds it to its running turn at its next step, \
              for a correction or clarification of the task it is on (the default for \
              a member working on your task); `interrupt` stops that turn and starts \
@@ -250,26 +248,35 @@ pub fn assign_tool_definition(definitions: &AgentDefinitions) -> Option<ToolDefi
 
 fn attachment_paths_schema() -> serde_json::Value {
     serde_json::json!({
-        "type": "array",
+        "type": ["array", "null"],
         "items": { "type": "string" },
         "description": "Exact workspace paths of received attachments to give the member, one .aura/uploads/<id>/<name> string per file."
+    })
+}
+
+fn placement_schema() -> serde_json::Value {
+    serde_json::json!({
+        "type": ["string", "null"],
+        "enum": ["local", "cloud", null],
+        "description": "Where a new member runs: `local` on this computer or `cloud` on its own cloud machine. Omit or set to null to inherit the channel's setting. Never use `local` in a cloud-only channel. With `to`, omit or set to null: an existing member keeps its placement."
     })
 }
 
 /// The `assign` tool's input schema, offering the permanent agents
 /// `names` to start new members from.
 fn assign_tool_schema(names: &[&str]) -> serde_json::Value {
+    let agents: Vec<_> = names.iter().copied().map(Some).chain([None]).collect();
     serde_json::json!({
         "type": "object",
         "properties": {
             "to": {
-                "type": "string",
-                "description": "Code of the member to give the work to, such as `REN4`: only to fix or tweak what it did on its task."
+                "type": ["string", "null"],
+                "description": "Code of the existing member whose work needs a fix or tweak, such as `REN4`. Omit or set to null for a new member."
             },
             "agent": {
-                "type": "string",
-                "enum": names,
-                "description": "Permanent agent to start a new member from, for a new task."
+                "type": ["string", "null"],
+                "enum": agents,
+                "description": "Permanent agent to start a new member from. Omit or set to null for an existing member."
             },
             "subject": {
                 "type": "string",
@@ -280,30 +287,26 @@ fn assign_tool_schema(names: &[&str]) -> serde_json::Value {
                 "description": "The brief: the goal, the context and what done looks like."
             },
             "todo_id": {
-                "type": "string",
+                "type": ["string", "null"],
                 "description": "Id of the todo this work does. The todo shows the agent and goes in progress now; the agent's report marks it done, or pending again when the work failed. Giving a todo to another member takes it back from the one that had it, if it hadn't started."
             },
             "fresh": {
-                "type": "boolean",
+                "type": ["boolean", "null"],
                 "description": "Start the member on a fresh conversation (true) or carry its conversation on (false, the default): a fix or tweak builds on what it did. Its memories, plans and workspace stay either way."
             },
             "attachments": attachment_paths_schema(),
             "withdraw": {
-                "type": "boolean",
+                "type": ["boolean", "null"],
                 "description": "Take back the work given to the member in `to` that it hasn't started, instead of assigning more: it won't start. Work already under way is not stopped. A member still starting whose only work this was stops starting. `subject` and `prompt` may then say why."
             },
             "delivery": {
-                "type": "string",
-                "enum": ["inject", "interrupt", "queue"],
+                "type": ["string", "null"],
+                "enum": ["inject", "interrupt", "queue", null],
                 "description": "How the work reaches a member in `to` that is busy: `inject` into its running turn at its next step (corrections and clarifications of the task it is on), `interrupt` its turn and restart on this (its direction is wrong), or `queue` until its turn ends. Default: `inject` while it works on a task of yours, `queue` otherwise. A member that isn't working starts at once. `fresh` work is always queued."
             },
-            "placement": {
-                "type": "string",
-                "enum": ["local", "cloud"],
-                "description": "Where a new member started from `agent` runs: `local` on this computer, `cloud` on a cloud machine of its own. Leave it out to follow the channel's setting. Only for a new member, never with `to`: a member keeps running where it was started. Refused, with the reason, when that kind can't be used, such as `cloud` with no cloud set up or in a channel without a project."
-            },
+            "placement": placement_schema(),
             "plan_only": {
-                "type": "boolean",
+                "type": ["boolean", "null"],
                 "description": "Plan only, for the user's `/plan` request: the member writes its plan and stops, and the plan waits in your chat for the user's review. Only the user starts its build. Work you assign in a turn that started from `/plan` is plan only anyway."
             }
         },

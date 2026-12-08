@@ -52,6 +52,9 @@ fn function_tools(request: &ModelRequest, salt: Option<&str>) -> Vec<Value> {
                 "name": tool.name,
                 "description": tool.description,
                 "parameters": tool.input_schema,
+                // Keep Aura's optional fields optional. Responses otherwise
+                // tries strict normalization, making every property required.
+                "strict": false,
             })
         })
         .collect();

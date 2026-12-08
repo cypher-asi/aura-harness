@@ -88,7 +88,8 @@ async fn resume_queues(state: &mut LoopState<'_>, mut queued: Vec<AgentId>) {
 /// the hub came up: the caller skips agents that run.
 async fn resume_turn(state: &mut LoopState<'_>, agent: AgentId) {
     // Parked, or its factory work is queued again and starts it.
-    if lock(&state.hub.inbox.state).parked.contains(&agent)
+    if state.hub.inbox.is_stopped(agent)
+        || lock(&state.hub.inbox.state).parked.contains(&agent)
         || state.hub.factory_flows.resumes_after_restart(agent)
     {
         return;
@@ -105,14 +106,14 @@ async fn resume_turn(state: &mut LoopState<'_>, agent: AgentId) {
 async fn carry_on(state: &mut LoopState<'_>, agent: AgentId, cut_short: bool) {
     let prompt = resume_prompt_for(state, agent, cut_short);
     info!(%agent, cut_short, "After the restart: asking it to carry on");
-    crate::event_loop::delivery::deliver(
-        state,
-        agent,
-        crate::event_loop::steering::SteerSource::Harness,
-        prompt,
-        false,
-    )
-    .await;
+    let work = crate::event_loop::turns::Work::Prompt {
+        prompt: crate::event_loop::turns::Prompt::restart_resume(format!(
+            "{}{prompt}",
+            crate::event_loop::steering::SteerSource::Harness.prefix()
+        )),
+        shown: false,
+    };
+    crate::event_loop::delivery::submit(state, agent, work).await;
 }
 
 /// The prompt asking `agent` to carry on after the restart, naming the

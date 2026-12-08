@@ -265,6 +265,7 @@ mod rebuilt_build;
 mod recall_unreachable;
 mod reconnect_stages;
 mod reconnects;
+mod recover_busy;
 mod reopen;
 mod restart_adoption;
 mod seeding;

@@ -131,7 +131,6 @@ pub(crate) use peers::{
     agent_channel, archived_member, channel_member, coordinates, member_channel,
 };
 use peers::{circle, circles_of, Circle, Named, Peer, Relation};
-#[cfg(test)]
 pub(super) use saved::save_now;
 pub(in crate::event_loop) use saved::Resume;
 #[cfg(test)]
@@ -185,6 +184,8 @@ struct State {
     /// Agents the user stopped to carry on, whose reports wait for their
     /// next work ([`Inbox::park`]); the stall sweep leaves them be.
     parked: HashSet<AgentId>,
+    /// Explicit stops block automatic work until a new assignment or user request.
+    stopped: HashSet<AgentId>,
     /// How each message on its way to its agent reaches it when the agent
     /// is busy, by message id, when not by waiting in its queue
     /// ([`follow_up`])
@@ -280,6 +281,19 @@ pub(in crate::event_loop) fn take_up(hub: &AgentHub, agent: AgentId, text: &str)
 }
 
 impl Inbox {
+    pub(crate) fn set_stopped(&self, agent: AgentId, stopped: bool) {
+        let mut state = lock(&self.state);
+        if stopped {
+            state.stopped.insert(agent);
+        } else {
+            state.stopped.remove(&agent);
+        }
+    }
+
+    pub(crate) fn is_stopped(&self, agent: AgentId) -> bool {
+        lock(&self.state).stopped.contains(&agent)
+    }
+
     /// Note that the user stopped `agent`'s running turn to carry on, not
     /// to give up: what the turn owes waits for its next turn that ends
     /// well instead of being given up on.
@@ -313,7 +327,7 @@ impl Inbox {
         state
             .owed
             .iter()
-            .filter(|(agent, _)| !state.parked.contains(agent))
+            .filter(|(agent, _)| !state.parked.contains(agent) && !state.stopped.contains(agent))
             .map(|(agent, owed)| {
                 let asks: Vec<(String, String)> = owed
                     .iter()

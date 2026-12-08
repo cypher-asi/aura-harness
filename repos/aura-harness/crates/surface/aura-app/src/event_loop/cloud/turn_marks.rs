@@ -86,7 +86,7 @@ fn says_reconnecting(event: &RemoteEvent) -> bool {
 /// Whether `event` says its turn waits for the one under way on its
 /// machine.
 fn says_waiting(event: &RemoteEvent) -> bool {
-    matches!(event, RemoteEvent::Status(status) if status == crate::cloud::hub::WAITING)
+    matches!(event, RemoteEvent::Status(status) if status.starts_with(crate::cloud::hub::WAITING))
 }
 
 /// Show the plan-limit fallback `event` tells of, if it is one, in the

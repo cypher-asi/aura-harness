@@ -129,6 +129,9 @@ pub(super) async fn may_start(
     agent: AgentId,
     cause: StartCause,
 ) -> bool {
+    if state.hub.inbox.is_stopped(agent) {
+        return false;
+    }
     if matches!(cause, StartCause::User | StartCause::Retry) {
         state.hub.status.unblock_start(agent);
         return true;

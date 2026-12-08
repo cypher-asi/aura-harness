@@ -101,6 +101,33 @@ fn body_follows_chatgpt_contract() {
 }
 
 #[test]
+fn assign_wire_keeps_optional_selectors_and_enums() {
+    let schema = json!({
+        "type": "object",
+        "properties": {
+            "agent": {"type": "string", "enum": ["researcher"]},
+            "to": {"type": "string"},
+            "subject": {"type": "string"},
+            "prompt": {"type": "string"},
+            "placement": {"type": "string", "enum": ["local", "cloud"]}
+        },
+        "required": ["subject", "prompt"]
+    });
+    let req = ModelRequest::builder("gpt-5.4", "system")
+        .tools(vec![ToolDefinition::new(
+            "assign",
+            "Assign work",
+            schema.clone(),
+        )])
+        .try_build()
+        .unwrap();
+    let body = convert::request_body(&req);
+    let function = &body["tools"][0];
+    assert_eq!(function["strict"], false);
+    assert_eq!(function["parameters"], schema);
+}
+
+#[test]
 fn body_input_maps_history_to_responses_items() {
     let body = convert::request_body(&tool_loop_request());
 

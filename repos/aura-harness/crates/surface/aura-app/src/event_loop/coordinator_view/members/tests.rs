@@ -18,6 +18,23 @@ fn the_two_new_definitions_stay_within_1300_chars_together() {
 }
 
 #[test]
+fn move_actions_have_explicit_destinations() {
+    let schema = definition().input_schema;
+    let choices = schema["properties"]["action"]["enum"].as_array().unwrap();
+    for (name, action) in [
+        ("move_local", MemberAction::MoveLocal),
+        ("move_cloud", MemberAction::MoveCloud),
+    ] {
+        assert!(choices.contains(&json!(name)));
+        let parsed: Args =
+            serde_json::from_value(json!({"action": name, "members": ["A"]})).unwrap();
+        assert_eq!(parsed.action, action);
+        assert_eq!(parsed.action.as_str(), name);
+    }
+    assert!(serde_json::from_value::<MemberAction>(json!("move")).is_err());
+}
+
+#[test]
 fn members_with_one_outcome_share_a_line_and_what_was_done_comes_first() {
     let outcome = |name: &str, outcome: Result<&str, &str>| {
         let outcome = outcome.map(str::to_string).map_err(str::to_string);
@@ -90,6 +107,21 @@ async fn call(tool: &ManageMembersTool, caller: AgentId, args: Value) -> (bool, 
 }
 
 #[tokio::test]
+async fn a_move_rechecks_the_member_if_archived_after_lookup() {
+    let fixture = fixture("unused");
+    let by = create_channel(&fixture.hub, channel("site"))
+        .await
+        .unwrap()
+        .coordinator;
+    let member = add_agent(&fixture.hub, by, "reviewer").unwrap().agent_id();
+    assert!(check_move_member(&fixture.hub, by, member).await.is_ok());
+    crate::event_loop::subagents::lock(&fixture.hub.registry)
+        .archive(member)
+        .unwrap();
+    assert!(check_move_member(&fixture.hub, by, member).await.is_err());
+}
+
+#[tokio::test]
 async fn only_a_coordinator_acts_and_only_on_its_own_members() {
     let fixture = fixture("unused");
     let site = create_channel(&fixture.hub, channel("site")).await.unwrap();
@@ -113,6 +145,14 @@ async fn only_a_coordinator_acts_and_only_on_its_own_members() {
         said.contains("not done, no member of your channel"),
         "{said}"
     );
+    for action in ["move_local", "move_cloud"] {
+        let args = json!({"action": action, "members": [stranger.to_hex()]});
+        let (ok, said) = call(&tool, site.coordinator, args).await;
+        assert!(
+            ok && said.contains("not done, no member of your channel"),
+            "{said}"
+        );
+    }
     let unarchive = json!({"action": "unarchive", "members": [member.to_hex()]});
     let (ok, said) = call(&tool, site.coordinator, unarchive).await;
     assert!(ok && said.contains("isn't archived"), "{said}");

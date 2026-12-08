@@ -3,7 +3,10 @@
 //! again, or a turn followed after Aura restarted) has the chat rebuilt
 //! from the record as the hub copies it.
 
+mod boot;
+
 use super::call_usage::counts_model_call;
+pub(super) use super::chat_reload::{chat_reload, ChatReload};
 use super::tool_view::{failure_hint, show_tool};
 pub(super) use super::turn_marks::WaitingMark;
 use super::turn_marks::{console_kind, follows_todos, shows_plan_fallback, wakes};
@@ -52,31 +55,6 @@ impl Titles {
             (self.sink)(title).await;
         }
     }
-}
-
-/// Shows a cloud chat as its copied record has it now: when the record
-/// grew past the chat last shown, or, forced, whatever was shown since.
-pub(super) type ChatReload = Box<dyn Fn(bool) -> BoxFuture<'static, ()> + Send + Sync>;
-
-/// Shows `agent`'s chat in `ui` as its record has it: when the record
-/// grew past the chat last shown, or always when `force` is passed.
-pub(super) fn chat_reload(agents: Arc<AgentHub>, ui: AgentUi, agent: AgentId) -> ChatReload {
-    Box::new(move |force| {
-        let agents = Arc::clone(&agents);
-        let ui = ui.clone();
-        Box::pin(async move {
-            let read = move || {
-                if force {
-                    crate::event_loop::agents::current_chat(&agents, agent)
-                } else {
-                    crate::event_loop::agents::newer_chat(&agents, agent)
-                }
-            };
-            if let Some(chat) = tokio::task::spawn_blocking(read).await.ok().flatten() {
-                ui.send(UiCommand::LoadConversation(chat)).await;
-            }
-        })
-    })
 }
 
 /// What a cloud turn shows outside its chat's stream.
@@ -205,11 +183,11 @@ pub(super) const CLOSED_EARLY: &str = "its machine stopped answering before the 
 impl TurnEnd {
     /// The PROCESSES status of a turn that ended so, when the user
     /// `stopped` it or not.
-    pub(super) const fn status(&self, stopped: bool) -> ProcessStatus {
-        match (self, stopped) {
-            (_, true) => ProcessStatus::Killed,
-            (Self::Done, false) => ProcessStatus::Exited,
-            (Self::Failed(_), false) => ProcessStatus::Failed,
+    pub(super) const fn status(&self, _requested: bool) -> ProcessStatus {
+        // A cancelled watcher is not an acknowledgement from the node.
+        match self {
+            Self::Done => ProcessStatus::Exited,
+            Self::Failed(_) => ProcessStatus::Failed,
         }
     }
 }
@@ -308,6 +286,7 @@ struct TurnChat<'a> {
     waking: Option<BootConsoleUi>,
     /// Whether that console is a reconnect rather than a wake.
     reconnect: bool,
+    update_deferred: bool,
     /// The agent whose rows follow the console's steps
     rows: Option<(Arc<AgentHub>, AgentId)>,
 }
@@ -327,60 +306,8 @@ impl<'a> TurnChat<'a> {
             thinking: false,
             waking: None,
             reconnect: false,
+            update_deferred: false,
             rows,
-        }
-    }
-
-    /// Show a boot step of the machine in a console, which says
-    /// "Waking cloud machine" when the steps begin with a wake and
-    /// "Reconnecting…" when the machine is already up and only its node
-    /// is claimed again (a turn picked up after a restart).
-    async fn show_boot(&mut self, event: BootEvent) {
-        if self.waking.is_none() {
-            self.reconnect = !wakes(&event);
-            let (kind, row_title) = console_kind(&event);
-            let console = BootConsoleUi::new(self.ui.clone(), kind).cause("turn");
-            self.waking = Some(match &self.rows {
-                Some((hub, agent)) => console.tracking_steps(Arc::clone(hub), *agent, row_title),
-                None => console,
-            });
-        }
-        if let Some(console) = &self.waking {
-            console.show(vec![event]).await;
-        }
-    }
-
-    /// The turn's first event ends the wake's console.
-    async fn end_wake(&mut self, event: &RemoteEvent) {
-        let Some(console) = self.waking.take() else {
-            return;
-        };
-        match event {
-            RemoteEvent::Failed(_) if self.cancel.is_cancelled() => {
-                console
-                    .end(false, "The turn was stopped.".to_string())
-                    .await;
-            }
-            RemoteEvent::Failed(err) if self.reconnect => {
-                console
-                    .end(false, format!("Could not reconnect to the machine: {err}"))
-                    .await;
-            }
-            RemoteEvent::Failed(err) => {
-                console
-                    .end(false, format!("Could not wake the machine: {err}"))
-                    .await;
-            }
-            _ if self.reconnect => {
-                console
-                    .end(true, "Reconnected; its turn runs on.".to_string())
-                    .await;
-            }
-            _ => {
-                console
-                    .end(true, "Awake; the turn runs on it.".to_string())
-                    .await;
-            }
         }
     }
 
@@ -423,20 +350,15 @@ impl<'a> TurnChat<'a> {
                 return Some(TurnEnd::Done);
             }
             RemoteEvent::Done(usage) => {
-                let limit = context_limit.or_else(|| {
-                    (!usage.model.is_empty())
-                        .then(|| aura_engine::context_window_for_model(&usage.model))
-                });
-                ui.send(UiCommand::SetContext(
-                    crate::event_loop::hud::remote_context_view(&usage, limit),
-                ))
-                .await;
+                self.show_usage(&usage, context_limit).await;
                 return Some(TurnEnd::Done);
             }
             RemoteEvent::Failed(err) if self.cancel.is_cancelled() => {
                 info!(error = %err, "Cancelled cloud turn ended with an error");
-                ui.send(UiCommand::ShowWarning("Turn cancelled".to_string()))
-                    .await;
+                ui.send(UiCommand::ShowWarning(
+                    "Stop requested; its machine has not confirmed the stop.".to_string(),
+                ))
+                .await;
                 return Some(TurnEnd::Failed(err));
             }
             RemoteEvent::Failed(err) => {
@@ -449,6 +371,21 @@ impl<'a> TurnChat<'a> {
             }
         }
         None
+    }
+
+    async fn show_usage(
+        &self,
+        usage: &aura_core_protocol::SessionUsage,
+        context_limit: Option<u64>,
+    ) {
+        let limit = context_limit.or_else(|| {
+            (!usage.model.is_empty()).then(|| aura_engine::context_window_for_model(&usage.model))
+        });
+        self.ui
+            .send(UiCommand::SetContext(
+                crate::event_loop::hud::remote_context_view(usage, limit),
+            ))
+            .await;
     }
 
     async fn append_text(&mut self, text: String) {

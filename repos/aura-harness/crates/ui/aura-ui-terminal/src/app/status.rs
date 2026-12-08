@@ -76,6 +76,9 @@ impl App {
         if self.chat_state != AppState::Processing {
             return None;
         }
+        if self.has_wait_status() {
+            return Some(self.status.trim_end_matches(['.', '…']).to_string());
+        }
         let reply_streaming = self
             .messages
             .back()
@@ -94,6 +97,39 @@ impl App {
             return Some("running".to_string());
         }
         Some("thinking".to_string())
+    }
+
+    /// Connection and provider waits take precedence over old activity
+    /// left on screen. Real progress clears them in `process_command`.
+    pub(super) fn has_wait_status(&self) -> bool {
+        [
+            "Waiting",
+            "Reconnecting",
+            "Waking",
+            "Connecting",
+            "Retrying",
+            "Following",
+            "Updating",
+            "Summarizing",
+        ]
+        .iter()
+        .any(|prefix| self.status.starts_with(prefix))
+    }
+
+    pub(super) fn clear_wait_on_progress(&mut self, command: &UiCommand) {
+        if self.has_wait_status()
+            && matches!(
+                command,
+                UiCommand::AppendText(_)
+                    | UiCommand::AppendThinking(_)
+                    | UiCommand::ShowTool(_)
+                    | UiCommand::ToolOutput { .. }
+                    | UiCommand::CompleteTool { .. }
+                    | UiCommand::CommandOutput { .. }
+            )
+        {
+            self.status = "Working".into();
+        }
     }
 
     /// How long the work [`Self::working_label`] names has gone on: the

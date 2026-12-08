@@ -8,6 +8,8 @@ mod convert;
 mod decode;
 mod errors;
 #[cfg(test)]
+mod optional_tools_tests;
+#[cfg(test)]
 mod tests;
 
 use std::collections::VecDeque;

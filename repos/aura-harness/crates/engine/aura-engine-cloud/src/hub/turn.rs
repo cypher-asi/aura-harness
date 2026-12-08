@@ -20,6 +20,8 @@ use super::request::{chat_request, TurnAsk};
 
 use super::{CloudHub, TURN_TIMEOUT};
 
+mod recovery;
+
 /// What a cloud agent's turn shows, as it streams.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RemoteEvent {
@@ -205,16 +207,26 @@ impl CloudHub {
         cancel: &CancellationToken,
     ) -> (Option<String>, StreamEnd) {
         let deadline = tokio::time::Instant::now() + TURN_TIMEOUT;
-        let run_id = match start_run(node, &turn.request, tx, cancel).await {
-            Ok(run_id) => run_id,
+        let (run_id, recovered) = match start_run(node, turn, tx, cancel).await {
+            Ok(started) => started,
             Err(err) => return (None, StreamEnd::Seen(Err(err))),
         };
         let mut streamed = self.streaming_turn(&turn.agent.to_hex(), run_id.clone());
-        let (socket, head) = match self.send_prompt(node, &run_id, turn).await {
-            Ok(sent) => sent,
-            Err(err) => return (Some(run_id), StreamEnd::Seen(Err(err))),
+        let (socket, head, shown) = if recovered {
+            (
+                None,
+                self.recover_turn(&run_id, turn, tx).await,
+                Shown::Quiet,
+            )
+        } else {
+            match self.send_prompt(node, &run_id, turn).await {
+                Ok((socket, head)) => (Some(socket), head, Shown::Live),
+                Err(err) => return (Some(run_id), StreamEnd::Seen(Err(err))),
+            }
         };
-        let _ = tx.send(RemoteEvent::Status(WORKING.into())).await;
+        if !recovered {
+            let _ = tx.send(RemoteEvent::Status(WORKING.into())).await;
+        }
         let watch = RunWatch {
             hub: self,
             node,
@@ -224,7 +236,7 @@ impl CloudHub {
         };
         let input = &mut streamed.input;
         let end = watch
-            .follow(Some(socket), input, Shown::Live, tx, cancel, deadline)
+            .follow(socket, input, shown, tx, cancel, deadline)
             .await;
         (Some(run_id), end)
     }
@@ -390,6 +402,7 @@ pub(super) struct TurnPrompt {
     attachments: Vec<aura_core_protocol::MessageAttachment>,
     /// Who the prompt is from ([`TurnAsk::origin`])
     origin: Option<aura_core_types::PromptOrigin>,
+    resume_existing: bool,
 }
 
 impl TurnPrompt {
@@ -424,6 +437,7 @@ impl TurnPrompt {
             prompt: ask.prompt,
             attachments: ask.attachments,
             origin: ask.origin,
+            resume_existing: ask.resume_existing,
         }
     }
 }
@@ -432,15 +446,22 @@ impl TurnPrompt {
 /// other turn under way there, showing the wait on `tx`. Returns its id.
 async fn start_run(
     node: &NodeClient,
-    request: &RuntimeRequest,
+    turn: &TurnPrompt,
     tx: &mpsc::Sender<RemoteEvent>,
     cancel: &CancellationToken,
-) -> CloudResult<String> {
-    let started = super::busy::start_when_free(node, request, tx, cancel).await?;
+) -> CloudResult<(String, bool)> {
+    let started =
+        super::busy::start_when_free(node, &turn.request, tx, cancel, turn.resume_existing).await?;
+    let started = match started {
+        super::node_client::RunStart::Busy(run) if !run.is_empty() => return Ok((run, true)),
+        super::node_client::RunStart::Busy(_) => serde_json::Value::Null,
+        super::node_client::RunStart::Started(started) => started,
+    };
     started
         .get("run_id")
         .and_then(serde_json::Value::as_str)
-        .map(str::to_string)
+        .filter(|run| !run.is_empty())
+        .map(|run| (run.to_string(), false))
         .ok_or_else(|| CloudError::InvalidResponse {
             op: "run",
             message: "no run id".into(),
