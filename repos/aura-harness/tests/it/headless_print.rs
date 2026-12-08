@@ -53,6 +53,35 @@ fn json(output: &Output) -> Value {
     })
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn xyolo_print_fails_without_an_enrolled_key() {
+    use std::{fs, os::unix::fs::PermissionsExt};
+
+    let project = Project::new();
+    let private = TempDir::new().unwrap();
+    let exchange = private.path().join("aura-xyolo");
+    fs::create_dir(&exchange).unwrap();
+    for path in [private.path(), &exchange] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let output = project.aura(&[
+        "--mode",
+        "agent",
+        "-p",
+        "hello",
+        "--xyolo-root",
+        exchange.to_str().unwrap(),
+    ]);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("authorizing private XYOLO root"),
+        "{output:?}"
+    );
+    assert_eq!(fs::read_dir(&exchange).unwrap().count(), 0);
+}
+
 #[test]
 fn print_text_writes_only_the_reply() {
     let project = Project::new();

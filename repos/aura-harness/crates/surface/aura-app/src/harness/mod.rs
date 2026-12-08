@@ -208,11 +208,16 @@ pub(crate) fn project_instructions() -> ProjectInstructions {
 /// the host for background agents, and a kernel factory whose kernels run
 /// the tools in `setup` under its policy, hand background commands to its
 /// process manager, and checkpoint their sessions under `data_dir`.
-pub(crate) fn build_hub(mut setup: HubSetup) -> Harness {
+pub(crate) fn build_hub(setup: HubSetup) -> Harness {
+    build_hub_with_scope(setup, None)
+}
+
+pub(crate) fn build_hub_with_scope(mut setup: HubSetup, scope: Option<crate::headless::ScopedTools>) -> Harness {
+    if scope.is_some() { setup.background_agents = false; }
     let gate = start_gate(&setup);
     let kernel_config = kernel_config(&mut setup, &gate);
     let wiring = wire_agents(&mut setup, gate, kernel_config);
-    assemble_hub(setup, wiring)
+    assemble_hub(setup, wiring, scope)
 }
 
 /// What [`build_hub`] wires before it assembles the hub.
@@ -364,11 +369,12 @@ fn hub_skills(data_dir: &std::path::Path, workspace_root: std::path::PathBuf) ->
 }
 
 /// The hub over `setup` and `wiring`, with its kernel factory.
-fn assemble_hub(setup: HubSetup, wiring: Wiring) -> Harness {
+fn assemble_hub(setup: HubSetup, wiring: Wiring, scope: Option<crate::headless::ScopedTools>) -> Harness {
     let background = wiring.background;
     let hub_link = event_loop::HubLink::default();
     let copied_observer = wiring.kernel_config.record_observer.clone();
     let kernels = KernelParts {
+        scope,
         store: setup.store.clone() as Arc<dyn aura_store_db::Store>,
         provider: setup.provider,
         config: wiring.kernel_config,
