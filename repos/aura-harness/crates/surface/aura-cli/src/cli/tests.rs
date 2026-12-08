@@ -7,6 +7,23 @@ fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
 }
 
 #[test]
+fn xyolo_requires_explicit_single_shot_opt_in() {
+    assert!(parse(&["--xyolo-root", "/fixture/aura-xyolo"]).is_err());
+    let args = ["-p", "prompt", "--xyolo-root", "/fixture/aura-xyolo"];
+    assert!(parse(&[args.as_slice(), &["--continue"]].concat()).is_err());
+    assert!(parse(&[args.as_slice(), &["--resume", "id"]].concat()).is_err());
+    assert!(parse(&["-p", "prompt"])
+        .unwrap()
+        .headless
+        .xyolo_root
+        .is_none());
+    assert_eq!(
+        parse(&args).unwrap().headless.xyolo_root,
+        Some(PathBuf::from(args[3]))
+    );
+}
+
+#[test]
 fn print_takes_a_prompt_or_reads_stdin() {
     let cli = parse(&["-p", "fix the tests"]).unwrap();
     assert_eq!(cli.print.as_deref(), Some("fix the tests"));

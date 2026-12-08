@@ -147,7 +147,7 @@ fn test_the_approval_button_lights_under_the_pointer_and_opens_its_dropdown() {
     let menu = rows[..usize::from(footer)].join("\n");
     for row in [
         "YOLO",
-        "XYOLO (unavailable: host file and command access)",
+        "XYOLO (headless only: signed extra-root file access)",
         "ASK  current",
         "STRICT",
     ] {

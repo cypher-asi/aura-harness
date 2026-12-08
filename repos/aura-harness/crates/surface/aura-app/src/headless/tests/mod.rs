@@ -8,6 +8,8 @@
 mod eval;
 mod output;
 mod tools;
+#[path = "../xyolo/tests.rs"]
+mod xyolo;
 
 use super::output::{Output, RunReport};
 use super::run::{Headless, Request, RunLimits, SessionChoice};

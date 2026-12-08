@@ -101,6 +101,14 @@ mod tests {
     }
 
     #[test]
+    fn xyolo_is_neither_a_requested_nor_a_serialized_approval_level() {
+        for name in ["XYOLO", "xyolo"] {
+            assert_eq!(ApprovalLevel::parse(name), None);
+            assert!(serde_json::from_value::<ApprovalLevel>(serde_json::json!(name)).is_err());
+        }
+    }
+
+    #[test]
     fn cycles_through_all_three() {
         let mut level = ApprovalLevel::default();
         let mut seen = Vec::new();
