@@ -1,5 +1,6 @@
 //! Server-side Vercel Blob transport. Neither URLs in records nor URLs in
 //! service responses are ever used as credential destinations.
+use super::provision::{read_token, TOKEN_FILE};
 use super::{check_limits, AttachmentRef, AttachmentSize, UploadError, IO_TIMEOUT};
 use reqwest::{header, redirect, Client, StatusCode, Url};
 
@@ -13,10 +14,10 @@ pub(super) struct Blob {
 
 impl Blob {
     pub(super) fn from_root(root: &std::path::Path) -> Result<Self, &'static str> {
-        use std::{fs, io::Read};
+        use std::fs;
 
-        let unreadable = "cannot read <data dir>/private-blob.token";
-        let path = root.parent().ok_or(unreadable)?.join("private-blob.token");
+        let unreadable = "cannot read <data dir>/private-blob.token; ask the hub operator to provision private attachment storage";
+        let path = root.parent().ok_or(unreadable)?.join(TOKEN_FILE);
         let entry = fs::symlink_metadata(&path).map_err(|_| unreadable)?;
         let not_regular = "private-blob.token must be a regular file, not a symlink";
         if !entry.is_file() {
@@ -37,17 +38,11 @@ impl Blob {
                 return Err("private-blob.token must have mode 0400 or 0600");
             }
         }
-        let mut token = String::new();
-        file.take(8193)
-            .read_to_string(&mut token)
-            .map_err(|_| unreadable)?;
-        if token.len() > 8192 {
-            return Err("private-blob.token is too large");
-        }
+        let token = read_token(file)?;
         Self::configure(token.trim_end_matches(['\r', '\n']))
     }
 
-    fn configure(token: &str) -> Result<Self, &'static str> {
+    pub(super) fn store_label(token: &str) -> Result<&str, &'static str> {
         let invalid = "invalid token in private-blob.token";
         let (store, secret) = token
             .strip_prefix("vercel_blob_rw_")
@@ -61,13 +56,18 @@ impl Blob {
         {
             return Err(invalid);
         }
-        let mut auth =
-            header::HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| invalid)?;
+        Ok(store)
+    }
+
+    fn configure(token: &str) -> Result<Self, &'static str> {
+        let store = Self::store_label(token)?;
+        let mut auth = header::HeaderValue::from_str(&format!("Bearer {token}"))
+            .map_err(|_| "invalid token in private-blob.token")?;
         auth.set_sensitive(true);
         Ok(Self {
             auth,
             origin: Url::parse(&format!("https://{store}.private.blob.vercel-storage.com/"))
-                .map_err(|_| invalid)?,
+                .map_err(|_| "invalid token in private-blob.token")?,
             api: Url::parse("https://vercel.com/api/blob/").map_err(|_| "invalid Blob API URL")?,
             client: Client::builder()
                 .redirect(redirect::Policy::none())

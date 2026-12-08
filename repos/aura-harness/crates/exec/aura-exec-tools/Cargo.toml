@@ -17,6 +17,7 @@ aura-exec-merge-queue = { path = "../aura-exec-merge-queue" }
 # `permissions` reads `Identity` records off the per-agent log through
 # the backend-neutral `ReadStore`.
 aura-store-record = { path = "../../store/aura-store-record" }
+tempfile = { workspace = true }
 thiserror = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -46,9 +47,6 @@ workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 [target.'cfg(target_os = "linux")'.dependencies]
 landlock = { workspace = true }
 rustix = { version = "1", features = ["process"] }
-
-[dev-dependencies]
-tempfile = { workspace = true }
 
 [lints]
 workspace = true

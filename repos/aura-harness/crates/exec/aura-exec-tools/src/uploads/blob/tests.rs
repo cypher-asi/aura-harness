@@ -13,7 +13,7 @@ fn private(root: &Path, api: &TestServer, origin: &TestServer) -> UploadStore {
     UploadStore {
         root: root.into(),
         blob: Some(std::sync::Arc::new(tokio::sync::OnceCell::new_with(Some(
-            Ok(blob),
+            blob,
         )))),
     }
 }
@@ -159,4 +159,110 @@ async fn private_store_requires_a_restricted_regular_token_file() {
     fs::rename(&path, &target).unwrap();
     symlink(target, path).unwrap();
     assert!(UploadStore::private(&root).backend().await.is_err());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn private_stage_retries_after_token_is_installed() {
+    use crate::uploads::provision_private_blob;
+
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().join("private-blob.token");
+    let mut store = UploadStore::private(data.path().join("uploads"));
+    let attachments = [
+        original(),
+        NewAttachment {
+            name: "picture.png",
+            media_type: "image/png",
+            kind: AttachmentKind::Image,
+            label: 2,
+            data: b"image bytes",
+        },
+    ];
+    assert!(matches!(
+        store.stage_all(1, &attachments).await,
+        Err(UploadError::Blob(reason))
+            if reason.starts_with("cannot read <data dir>/private-blob.token")
+    ));
+    assert!(!store.root().exists());
+
+    provision_private_blob(data.path(), TOKEN.as_bytes()).unwrap();
+    assert_private_install(data.path(), &path);
+
+    // Initialize from disk on the same store, then redirect only this test's client.
+    store.backend().await.unwrap().unwrap();
+    let origin = TestServer::start(vec![]).await;
+    let api = accepting_puts(&mut store, &origin).await;
+    let refs = store.stage_all(2, &attachments).await.unwrap();
+    let puts = api.requests();
+    assert_eq!(refs.len(), attachments.len());
+    assert_eq!(puts.len(), attachments.len());
+    for ((reference, attachment), put) in refs.iter().zip(attachments).zip(puts) {
+        assert_eq!(reference.kind, attachment.kind);
+        assert_eq!(reference.name, attachment.name);
+        assert_eq!(store.read(reference).await.unwrap(), attachment.data);
+        assert_eq!(put.body.as_bytes(), attachment.data);
+        assert_eq!(
+            put.header("authorization"),
+            Some(format!("Bearer {TOKEN}").as_str())
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn invalid_input_does_not_install_a_token() {
+    use crate::uploads::provision_private_blob;
+    let data = tempfile::tempdir().unwrap();
+    for input in [
+        "".to_owned(),
+        "malformed".to_owned(),
+        format!("{TOKEN}{}", "x".repeat(8192)),
+    ] {
+        assert!(provision_private_blob(data.path(), input.as_bytes()).is_err());
+        assert!(!data.path().join("private-blob.token").exists());
+    }
+}
+
+#[cfg(unix)]
+async fn accepting_puts(store: &mut UploadStore, origin: &TestServer) -> TestServer {
+    use std::sync::Arc;
+
+    let base: Url = origin.url("/").parse().unwrap();
+    let api = TestServer::respond(move |request| {
+        let url = base.join(&request.path_and_query).unwrap();
+        assert_eq!(request.method, "PUT");
+        assert_eq!(url.path(), "/api/blob/");
+        let (_, key) = url.query_pairs().find(|(k, _)| k == "pathname").unwrap();
+        let mut object = base.clone();
+        object
+            .path_segments_mut()
+            .unwrap()
+            .pop_if_empty()
+            .extend(key.split('/'));
+        Reply::ok(
+            "application/json",
+            serde_json::json!({"url": object.as_str(), "pathname": key}).to_string(),
+        )
+    })
+    .await;
+    let blob = Arc::get_mut(store.blob.as_mut().unwrap())
+        .unwrap()
+        .get_mut()
+        .unwrap();
+    blob.api = api.url("/api/blob/").parse().unwrap();
+    blob.origin = origin.url("/").parse().unwrap();
+    api
+}
+
+#[cfg(unix)]
+fn assert_private_install(data: &Path, path: &Path) {
+    use crate::uploads::provision_private_blob;
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let entry = fs::symlink_metadata(path).unwrap();
+    assert!(entry.is_file());
+    assert!(matches!(entry.permissions().mode() & 0o7777, 0o400 | 0o600));
+    let replacement = b"vercel_blob_rw_Other_another-secret";
+    assert!(provision_private_blob(data, replacement.as_slice()).is_err());
+    assert_eq!(fs::read_to_string(path).unwrap().trim_end(), TOKEN);
 }
