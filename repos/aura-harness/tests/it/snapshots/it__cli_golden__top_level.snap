@@ -56,6 +56,9 @@ Options:
           Print help (see a summary with '-h')
 
 Options for -p:
+      --xyolo-root <DIR>
+          Allow the agent to read and create exchange files in DIR without per-file approval. Requires Linux and an enrolled key. DIR must be an absolute private-parent/aura-xyolo directory outside the workspace; you must own both directories and set their mode to 0700
+
       --output-format <FORMAT>
           What `-p` prints: the final reply (`text`), one result object (`json`), or one event per line ending with the result (`stream-json`)
 

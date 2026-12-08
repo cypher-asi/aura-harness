@@ -65,7 +65,7 @@ fn asked(rx: &mut tokio::sync::mpsc::Receiver<UiEvent>) -> Vec<ApprovalLevel> {
 
 #[test]
 fn a_click_lists_every_level_with_the_current_one_marked_and_lit() {
-    let unavailable = "XYOLO (unavailable: host file and command access)";
+    let unavailable = "XYOLO (headless only: signed extra-root file access)";
     let cases = [
         (
             ApprovalLevel::Yolo,

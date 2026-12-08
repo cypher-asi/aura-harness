@@ -97,7 +97,7 @@ impl App {
         let current = self.hud.approval.map(Some);
         Dropdown::of(&APPROVAL_ROWS, current.as_ref(), |row| {
             row.map_or(
-                "XYOLO (unavailable: host file and command access)",
+                "XYOLO (headless only: signed extra-root file access)",
                 approval_label,
             )
             .to_string()

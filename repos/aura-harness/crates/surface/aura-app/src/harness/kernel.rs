@@ -16,6 +16,7 @@ use tokio::sync::mpsc;
 
 /// What the kernel factory builds each agent's kernel from.
 pub(super) struct KernelParts {
+    pub(super) scope: Option<crate::headless::ScopedTools>,
     pub(super) store: Arc<dyn aura_store_db::Store>,
     pub(super) provider: Arc<dyn ModelProvider + Send + Sync>,
     pub(super) config: KernelConfig,
@@ -174,6 +175,48 @@ impl KernelParts {
         parent_chain: Vec<AgentId>,
         folder: Option<PathBuf>,
     ) -> anyhow::Result<Kernel> {
+        let mut config = self.config.clone();
+        let executor = match &self.scope {
+            Some(scope) => {
+                let workspace = folder
+                    .as_deref()
+                    .ok_or_else(|| anyhow::anyhow!("missing scoped session folder"))?;
+                let tools = scope.take(agent_id, &parent_chain, workspace)?;
+                let mut settings = self.tool_config.clone();
+                settings.command = aura_exec_tools::CommandPolicy::restricted();
+                ToolExecutor::new(settings)
+                    .with_only_tools(tools)
+                    .with_caller_permissions(config.policy.agent_permissions.clone())
+                    .with_tool_permission_context(
+                        config.policy.user_default.clone(),
+                        config.policy.agent_override.clone(),
+                    )
+            }
+            None => self.standard_executor(dispatcher, agent_id, parent_chain),
+        };
+        if let Some(folder) = folder {
+            config.workspace_base = folder;
+        }
+        let mut executor_router = ExecutorRouter::new();
+        executor_router.add_executor(Arc::new(executor));
+        if let Some(approvals) = &self.approvals {
+            approvals.set_folder(agent_id, config.workspace_base.clone());
+        }
+        Ok(Kernel::new(
+            Arc::clone(&self.store),
+            Arc::clone(&self.provider),
+            executor_router,
+            config,
+            agent_id,
+        )?)
+    }
+
+    fn standard_executor(
+        &self,
+        dispatcher: &Arc<dyn SubagentDispatchHook>,
+        agent_id: AgentId,
+        parent_chain: Vec<AgentId>,
+    ) -> ToolExecutor {
         let chain = std::iter::once(agent_id)
             .chain(parent_chain.iter().copied())
             .collect();
@@ -208,21 +251,6 @@ impl KernelParts {
         if let Some(integrations) = crate::integrations::get() {
             integrations.register_tools(&mut executor, &agent_id.to_hex(), None);
         }
-        let mut executor_router = ExecutorRouter::new();
-        executor_router.add_executor(Arc::new(executor));
-        let mut config = self.config.clone();
-        if let Some(folder) = folder {
-            config.workspace_base = folder;
-        }
-        if let Some(approvals) = &self.approvals {
-            approvals.set_folder(agent_id, config.workspace_base.clone());
-        }
-        Ok(Kernel::new(
-            Arc::clone(&self.store),
-            Arc::clone(&self.provider),
-            executor_router,
-            config,
-            agent_id,
-        )?)
+        executor
     }
 }
