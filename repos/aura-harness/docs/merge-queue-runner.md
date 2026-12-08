@@ -752,7 +752,11 @@ among them):
   check suite, check run and status GitHub reports (`CheckGate::All`),
   as before, with the 20-minute limit, and its status says so: `waiting
   on GitHub check cargo test on PR #889 (every check: main's required
-  checks could not be read)`.
+  checks could not be read)`. A suite still unfinished with no check
+  run 2 minutes after GitHub opened it is left out: GitHub opens one on
+  every commit for every installed app, and an app that runs no check
+  (render, cursor and vercel on 2026-12-08) leaves it queued forever,
+  which held every landing in three repos until its step was cut off.
 
 To make a check gate landing, mark it required on the target: on GitHub,
 Settings, Branches (branch protection, "Require status checks to pass")

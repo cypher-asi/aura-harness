@@ -292,6 +292,41 @@ async fn jobless_suite_reports_its_outcome_but_a_failed_job_reports_its_name() {
     );
 }
 
+/// An app's suite that stays queued with no check run (render, cursor and
+/// vercel on every commit) holds nothing up once it is past
+/// [`SILENT_SUITE_AFTER`]; a young empty suite, one with runs, or one
+/// missing the fields still counts.
+#[test]
+fn a_suite_with_no_check_run_is_ignored_once_it_is_silent() {
+    let now: DateTime<Utc> = "2026-12-08T20:30:00Z".parse().unwrap();
+    let suite = |id: u64, status: &str, runs: Option<usize>, at: &str| {
+        json!({"id":id,"status":status,"conclusion":null,"pull_requests":[],
+            "app":{"slug":"vercel"},"latest_check_runs_count":runs,"created_at":at})
+    };
+    let read = |suites: Value| {
+        let mut result = RevisionChecks::Empty;
+        let suites = serde_json::from_value(suites).unwrap();
+        collect_suites(7, suites, &Counted::new(&CheckGate::All), now, &mut result).unwrap();
+        result
+    };
+    let old = "2026-12-08T20:17:17Z";
+    let done = json!({"id":1,"status":"completed","conclusion":"success","pull_requests":[]});
+    assert_eq!(
+        read(json!([done, suite(2, "queued", Some(0), old)])),
+        RevisionChecks::Passed
+    );
+    let pending = |id: u64| RevisionChecks::Pending(format!("check suite {id} (vercel)"));
+    assert_eq!(
+        read(json!([suite(3, "queued", Some(0), "2026-12-08T20:29:30Z")])),
+        pending(3)
+    );
+    assert_eq!(
+        read(json!([suite(4, "in_progress", Some(1), old)])),
+        pending(4)
+    );
+    assert_eq!(read(json!([suite(5, "queued", None, old)])), pending(5));
+}
+
 /// A running job is named rather than its running suite: the land step
 /// says which check it waits on.
 #[cfg(unix)]
