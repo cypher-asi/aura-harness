@@ -272,7 +272,17 @@ impl UploadStore {
     async fn read_local(&self, reference: &AttachmentRef) -> Result<Vec<u8>, UploadError> {
         let path = self.path_of(reference)?;
         let read = path.clone();
-        write::blocking(&path, move || write::read_bounded(&read)).await
+        let data = write::blocking(&path, move || write::read_bounded(&read)).await?;
+        if data.len() as u64 != reference.bytes {
+            return Err(UploadError::io(
+                &path,
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "attachment size differs from record",
+                ),
+            ));
+        }
+        Ok(data)
     }
 
     /// Where `reference`'s file is in the store, when it is there.

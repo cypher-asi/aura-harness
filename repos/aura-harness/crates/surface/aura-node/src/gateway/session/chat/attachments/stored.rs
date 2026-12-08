@@ -73,13 +73,28 @@ pub(crate) async fn store_all(
 /// Decode `attachments`, sanitize and dedupe their names and check them
 /// against the limits.
 fn decode_all(attachments: &[&MessageAttachment]) -> Result<Vec<Decoded>, ErrorMsg> {
-    let names: Vec<String> = attachments
-        .iter()
-        .map(|a| sanitize_file_name(a.name.as_deref().unwrap_or_default()))
-        .collect();
     let mut decoded = Vec::with_capacity(attachments.len());
-    for (att, name) in attachments.iter().zip(dedupe_names(&names)) {
-        decoded.push(decode(att, name)?);
+    for att in attachments {
+        decoded.push(decode(
+            att,
+            sanitize_file_name(att.name.as_deref().unwrap_or_default()),
+        )?);
+    }
+    // Forwarded files from different turns already have different directories.
+    // Renaming one would break its granted path in the assignment brief.
+    let mut directories = std::collections::BTreeMap::new();
+    for item in &mut decoded {
+        let r = &mut item.reference;
+        directories
+            .entry(&r.upload_id)
+            .or_insert_with(Vec::new)
+            .push(&mut r.name);
+    }
+    for names in directories.into_values() {
+        let originals: Vec<_> = names.iter().map(|name| name.to_string()).collect();
+        for (name, unique) in names.into_iter().zip(dedupe_names(&originals)) {
+            *name = unique;
+        }
     }
     let sizes: Vec<AttachmentSize<'_>> = decoded
         .iter()

@@ -44,6 +44,21 @@ async fn staging_round_trips_and_sanitizes_names() {
 }
 
 #[tokio::test]
+async fn read_rejects_truncated_local_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = UploadStore::new(dir.path());
+    let reference = store
+        .stage_all(1, &[new("input.bin", AttachmentKind::File, &[0, 0xff])])
+        .await
+        .unwrap()
+        .remove(0);
+    std::fs::write(store.local_path(&reference).unwrap(), [0]).unwrap();
+    assert!(
+        matches!(store.read(&reference).await, Err(UploadError::Io { source, .. }) if source.kind() == io::ErrorKind::InvalidData)
+    );
+}
+
+#[tokio::test]
 async fn staging_refuses_a_message_over_the_limits_and_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let store = UploadStore::new(dir.path().join("uploads"));
@@ -183,9 +198,9 @@ mod symlinks {
         std::fs::create_dir(root.path().join("1-abcdef")).unwrap();
         symlink(&victim, root.path().join("1-abcdef/a.txt")).unwrap();
         let store = UploadStore::new(root.path());
-        store.put(&reference(), b"new").await.unwrap();
+        store.put(&reference(), b"x").await.unwrap();
         assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
-        assert_eq!(store.read(&reference()).await.unwrap(), b"new");
+        assert_eq!(store.read(&reference()).await.unwrap(), b"x");
     }
 }
 
