@@ -12,9 +12,6 @@
 //!   shows at once and goes to the agent as [`UiEvent::EditTodo`]; the
 //!   list the agent sends back settles it.
 //!
-//! Delete asks first, as archiving a channel does: a notice names the
-//! row and `y` deletes it; any other key cancels.
-//!
 //! A merge of the drawer, an item with no id and the drawer's other rows
 //! keep the chat's text menu. The labels end in no "…", and the menu is
 //! sized by the shared menu component, as every right-click menu is.
@@ -27,11 +24,7 @@ use crate::app::todo_drawer::TodoHit;
 use crate::app::App;
 use crate::app::NotificationType;
 use crate::events::{TodoChange, TodoEdit, UiEvent};
-use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Position;
-
-/// Characters of a row's text its confirmation quotes.
-const QUOTED_CHARS: usize = 48;
 
 /// A row docked under the chat that has a menu of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -125,53 +118,11 @@ impl App {
             }
             (MenuItem::Edit, DockRow::Queued(id)) => self.start_queue_edit(id),
             (MenuItem::Edit, DockRow::Todo { id }) => self.ask_todo_edit(id),
-            (MenuItem::Delete, row) => self.request_dock_delete(row),
-            _ => {}
-        }
-    }
-
-    /// Ask whether to delete `row`, naming it.
-    fn request_dock_delete(&mut self, row: DockRow) {
-        let (what, text) = match &row {
-            DockRow::Queued(id) => (
-                "queued message",
-                (self.queue().iter())
-                    .find(|item| item.id == *id)
-                    .map(|item| item.text.as_str()),
-            ),
-            DockRow::Todo { id } => (
-                "to-do",
-                (self.hud.todos.iter())
-                    .find(|todo| todo.id.as_ref() == Some(id))
-                    .map(crate::events::TodoView::own_content),
-            ),
-        };
-        let Some(text) = text else {
-            return;
-        };
-        let quoted = quoted(text);
-        self.notifications.show(Some((
-            format!("Delete {what} \"{quoted}\"? Press y to confirm"),
-            NotificationType::Warning,
-        )));
-        self.pending.delete_dock_row = Some((self.active_agent_id.clone(), row));
-    }
-
-    /// Resolve a pending delete of a docked row with `key`: `y` deletes
-    /// it, any other key cancels. Returns `false` when none was pending.
-    pub(in crate::app) fn handle_pending_dock_delete(&mut self, key: KeyEvent) -> bool {
-        let Some((owner, row)) = self.pending.delete_dock_row.take() else {
-            return false;
-        };
-        if !matches!(key.code, KeyCode::Char('y' | 'Y')) || owner != self.active_agent_id {
-            self.notifications
-                .show(Some(("Cancelled".to_string(), NotificationType::Warning)));
-            return true;
-        }
-        self.notifications.show(None);
-        match row {
-            DockRow::Queued(id) => self.remove_queued(id),
-            DockRow::Todo { id } => {
+            (MenuItem::Delete, DockRow::Queued(id)) => self.remove_queued(id),
+            (MenuItem::Delete, DockRow::Todo { id }) => {
+                if !self.hud.todos.iter().any(|todo| todo.id.as_ref() == Some(&id)) {
+                    return;
+                }
                 let edit = TodoEdit {
                     agent_id: self.active_agent_id.clone(),
                     todo_id: id,
