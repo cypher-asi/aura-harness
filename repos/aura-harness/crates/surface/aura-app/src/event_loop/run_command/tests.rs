@@ -149,14 +149,15 @@ async fn shell_command_runs_through_the_kernel() {
     assert!(output.content.contains("marker.txt"), "{}", output.content);
 }
 
-/// Not with `dhat-heap`: dhat is then the allocator of the whole test
-/// binary and spin-locks every allocation, and the terminal's child
+/// Not with `dhat-heap` alone: dhat is then the allocator of the whole
+/// test binary and spin-locks every allocation, and the terminal's child
 /// allocates between fork and exec, so it spins forever if another test
-/// held the lock as it forked.
+/// held the lock as it forked. Under `--all-features` mimalloc is the
+/// allocator instead (`tests/load/mod.rs`), and this runs.
 #[cfg(unix)]
 #[tokio::test]
 #[cfg_attr(
-    feature = "dhat-heap",
+    all(feature = "dhat-heap", not(feature = "load-mimalloc")),
     ignore = "dhat's allocator lock can hang the terminal's forked child"
 )]
 async fn command_with_width_runs_in_a_terminal() {

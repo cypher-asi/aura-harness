@@ -50,11 +50,21 @@ mod cast;
 mod content;
 mod cpus;
 mod frames;
-#[cfg(feature = "dhat-heap")]
+// dhat profiles with `--features dhat-heap` alone. With both features,
+// as `cargo test --all-features` (CI) turns them on, mimalloc wins and
+// dhat stays off: dhat would be the allocator of the whole test binary,
+// and a pseudo-terminal's child allocates between fork and exec
+// (portable-pty's `close_random_fds`), so it spun forever on dhat's lock
+// whenever another test held it, and the test hung in `spawn` (CI's
+// `cargo test` hung for its whole 6 hours from 2026-12-06 on).
+#[cfg(all(feature = "dhat-heap", not(feature = "load-mimalloc")))]
 mod heap;
+// dhat is built but unused with both features on.
+#[cfg(all(feature = "dhat-heap", feature = "load-mimalloc"))]
+use dhat as _;
 // The `aura` binary's allocator, so resident memory reads as it would
 // there: the system allocator keeps far more after freeing.
-#[cfg(all(feature = "load-mimalloc", not(feature = "dhat-heap")))]
+#[cfg(feature = "load-mimalloc")]
 #[global_allocator]
 static MIMALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod measure;
@@ -124,14 +134,14 @@ async fn clock(
     span: Duration,
 ) -> crate::event_loop::timing::Kept {
     tokio::time::sleep(WARM_UP).await;
-    #[cfg(feature = "dhat-heap")]
+    #[cfg(all(feature = "dhat-heap", not(feature = "load-mimalloc")))]
     heap::snapshot("warm-up");
     hub.loop_work.timings.enable();
     hub.loop_work.timings.take();
     measuring.store(true, Ordering::Relaxed);
     tokio::time::sleep(span).await;
     measuring.store(false, Ordering::Relaxed);
-    #[cfg(feature = "dhat-heap")]
+    #[cfg(all(feature = "dhat-heap", not(feature = "load-mimalloc")))]
     heap::snapshot("the end of the span");
     let kept = hub.loop_work.timings.take();
     stop.store(true, Ordering::Relaxed);
@@ -413,7 +423,7 @@ fn the_app_with_many_agents() {
     );
     let runtime = app_runtime();
     for n in env_list("AURA_LOAD_AGENTS", &[10, 50, 200]) {
-        #[cfg(feature = "dhat-heap")]
+        #[cfg(all(feature = "dhat-heap", not(feature = "load-mimalloc")))]
         let _profiler = heap::profile(n);
         let measured = measure(&runtime, n, span, Content::from_env_or("prose"));
         println!("{}", report(&measured));
