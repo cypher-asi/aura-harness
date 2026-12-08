@@ -61,8 +61,15 @@ pub(crate) enum Liveness {
 }
 
 /// What the environment says of this run's supervisor, read once.
+///
+/// Unit tests never read it: a test run started under a supervised app
+/// (the merge queue's checks, an agent's `cargo test`) inherits its
+/// `AURA_SUPERVISED`, and would show a supervisor row no test set up.
 pub(crate) fn seen() -> &'static Supervisor {
     static SEEN: OnceLock<Supervisor> = OnceLock::new();
+    if cfg!(test) {
+        return SEEN.get_or_init(Supervisor::default);
+    }
     SEEN.get_or_init(|| from_env(|name| std::env::var(name).ok()))
 }
 
