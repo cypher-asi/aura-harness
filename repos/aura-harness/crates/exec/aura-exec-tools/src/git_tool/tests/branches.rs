@@ -258,6 +258,74 @@ async fn a_plan_in_the_worktree_never_blocks_a_new_task() {
     assert!(repo.join(".aura/plans/old.plan.md").exists(), "kept");
 }
 
+fn write_fixture(repo: &Path, path: &str, contents: &str) {
+    let file = repo.join(path);
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(file, contents).unwrap();
+}
+
+#[tokio::test]
+async fn untracked_task_json_at_any_depth_permits_start() {
+    if !git_available() {
+        return;
+    }
+    let (_parent, repo, _origin) = on_main().await;
+    let tasks = [
+        (".aura/tasks/first.json", r#"{"task":1}"#),
+        ("packages/member/.aura/tasks/second.json", r#"{"task":2}"#),
+    ];
+    for (path, contents) in tasks {
+        write_fixture(&repo, path, contents);
+    }
+    start_task_branch(&repo, PIN, "main", Duration::from_secs(20))
+        .await
+        .unwrap();
+    assert_eq!(git(&repo, &["branch", "--show-current"]).await, PIN);
+    for (path, contents) in tasks {
+        assert_eq!(std::fs::read_to_string(repo.join(path)).unwrap(), contents);
+        assert_eq!(
+            git(&repo, &["ls-files", "--others", "--", path]).await,
+            path
+        );
+    }
+}
+
+#[tokio::test]
+async fn untracked_task_json_does_not_hide_user_work() {
+    if !git_available() {
+        return;
+    }
+    let task = ".aura/tasks/current.json";
+    let contents = r#"{"state":"active"}"#;
+    for user_path in [
+        "draft.txt",
+        ".aura/tasks/notes.md",
+        ".aura/settings.json",
+        ".aura/tasks/tracked.json",
+    ] {
+        let (_parent, repo, _origin) = on_main().await;
+        if user_path == ".aura/tasks/tracked.json" {
+            write_fixture(&repo, user_path, "{}");
+            git(&repo, &["add", user_path]).await;
+            git(&repo, &["commit", "-qm", "track task record"]).await;
+            git(&repo, &["push", "-q", "origin", "main"]).await;
+        }
+        write_fixture(&repo, task, contents);
+        write_fixture(&repo, user_path, "user edit");
+        let started = start_task_branch(&repo, PIN, "main", Duration::from_secs(20)).await;
+        assert!(
+            matches!(&started, Err(GitToolError::WorkLeftBehind(_))),
+            "{user_path}: {started:?}"
+        );
+        assert_eq!(git(&repo, &["branch", "--show-current"]).await, "main");
+        assert_eq!(std::fs::read_to_string(repo.join(task)).unwrap(), contents);
+        assert_eq!(
+            std::fs::read_to_string(repo.join(user_path)).unwrap(),
+            "user edit"
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_task_in_a_repo_with_no_commit_starts_at_the_start_commit() {
     if !git_available() {

@@ -25,6 +25,10 @@
 use std::path::Path;
 use std::time::Duration;
 
+mod unsaved;
+
+use unsaved::refuse_unsaved_work;
+
 use super::executor::spawn_git;
 use super::GitToolError;
 
@@ -147,7 +151,7 @@ pub async fn start_task_branch(
         git_ok(
             workspace,
             "checkout",
-            &["-q", "-b", &candidate, &start.rev],
+            &["-q", "--no-overwrite-ignore", "-b", &candidate, &start.rev],
             timeout,
         )
         .await?;
@@ -276,32 +280,6 @@ async fn branch_exists(
     )
     .await?;
     Ok(!listed.is_empty())
-}
-
-async fn refuse_unsaved_work(workspace: &Path, timeout: Duration) -> Result<(), GitToolError> {
-    // Plans are left out of every commit, at any depth
-    // (`super::commit::PLANS_ANYWHERE`), so they stay in the worktree
-    // across tasks and never block one.
-    let exclude_plans = super::commit::EXCLUDE_PLANS_ANYWHERE;
-    let status = git_ok(
-        workspace,
-        "status",
-        &["--porcelain", "--", ".", exclude_plans],
-        timeout,
-    )
-    .await?;
-    if status.is_empty() {
-        return Ok(());
-    }
-    let files: Vec<&str> = status
-        .lines()
-        .take(10)
-        .map(|line| line.get(3..).unwrap_or(line))
-        .collect();
-    Err(GitToolError::WorkLeftBehind(format!(
-        "uncommitted changes in {}; ship them (git_ship) or commit them first",
-        files.join(", ")
-    )))
 }
 
 async fn refuse_unpushed(workspace: &Path, timeout: Duration) -> Result<(), GitToolError> {
