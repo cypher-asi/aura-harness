@@ -130,12 +130,13 @@ impl QueuedPush {
     /// (`{"pushed": true, "branch", "commits": [{"sha"}, ...]}`, newest
     /// commit first), which carries no marker. A cloud machine pushes to
     /// its `origin`, the project's repository, so that is the remote.
-    /// `None` for anything else, a marked result included, and for a push
-    /// that sent no commits.
+    /// A marked result, an explicit queue opt-out (`queued: false`), or a
+    /// push that sent no commits is not a legacy submission.
     #[must_use]
     pub fn from_legacy_output(output: &str) -> Option<Self> {
         let value: serde_json::Value = serde_json::from_str(output.trim()).ok()?;
         if value.get(MERGE_QUEUE_KEY).is_some()
+            || value.get("queued").and_then(serde_json::Value::as_bool) == Some(false)
             || value.get("pushed")? != &serde_json::Value::Bool(true)
         {
             return None;

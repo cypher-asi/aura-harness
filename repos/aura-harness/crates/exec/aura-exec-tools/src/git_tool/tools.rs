@@ -129,16 +129,22 @@ impl Tool for GitPushTool {
     }
 
     fn definition(&self) -> ToolDefinition {
+        let mut properties = push_properties();
+        properties["enqueue"] = serde_json::json!({
+            "type": "boolean",
+            "default": true,
+            "description": "Submit the push to the merge queue. Set false to push for review without submitting."
+        });
         ToolDefinition {
             name: "git_push".into(),
             description: "Push HEAD to a branch of the workspace's `origin` remote, \
                 authenticating with git's configured credentials. Pushing the current branch \
                 also sets it to track origin. Runs inside the kernel's sandboxed workspace root \
-                only."
+                only. Submits the push to the merge queue unless enqueue is false."
                 .into(),
             input_schema: serde_json::json!({
                 "type": "object",
-                "properties": push_properties(),
+                "properties": properties,
             }),
             cache_control: None,
             eager_input_streaming: None,
@@ -150,6 +156,12 @@ impl Tool for GitPushTool {
         ctx: &ToolContext,
         args: serde_json::Value,
     ) -> Result<ToolResult, ToolError> {
+        let enqueue = match args.get("enqueue") {
+            None => true,
+            Some(value) => value
+                .as_bool()
+                .ok_or_else(|| ToolError::InvalidArguments("enqueue must be a boolean".into()))?,
+        };
         check_tool(ctx, Act::Other).await?;
         let target = push_target(&args, ctx);
         let workspace = ctx.sandbox.root().to_path_buf();
@@ -169,16 +181,16 @@ impl Tool for GitPushTool {
         );
 
         match git_push_impl(&workspace, target, policy).await {
-            Ok(pushed) => Ok(ToolResult::success(
-                "git_push",
-                serde_json::to_string(&pushed.to_json()).unwrap_or_else(|_| {
-                    format!(
-                        "pushed {} commits to {}",
-                        pushed.commits.len(),
-                        pushed.branch
-                    )
-                }),
-            )),
+            Ok(pushed) => {
+                let mut output = pushed.to_json();
+                if !enqueue {
+                    // A null marker tells older observers not to recover a legacy queue entry
+                    // from the branch and commit list, while giving them nothing to enqueue.
+                    output[super::MERGE_QUEUE_KEY] = serde_json::Value::Null;
+                    output["queued"] = false.into();
+                }
+                Ok(ToolResult::success("git_push", output.to_string()))
+            }
             Err(e) => {
                 warn!(error = %e, "git_push failed");
                 Err(e.into())

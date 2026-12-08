@@ -75,6 +75,63 @@ async fn git_push_to_a_bare_origin_pushes_the_current_branch_and_tracks_it() {
     );
 }
 
+#[tokio::test]
+async fn review_push_updates_origin_without_submitting_to_any_queue_observer() {
+    if !git_available() {
+        return;
+    }
+    let (_parent, repo, origin) = repo_with_bare_origin().await;
+    let sandbox = crate::sandbox::Sandbox::new(&repo).unwrap();
+    let ctx = ToolContext::new(sandbox, crate::ToolConfig::default());
+    let result = GitPushTool
+        .execute(&ctx, serde_json::json!({"enqueue": false}))
+        .await
+        .unwrap();
+    let output = std::str::from_utf8(&result.stdout).unwrap();
+    let json: serde_json::Value = serde_json::from_str(output).unwrap();
+    let head = git(&repo, &["rev-parse", "HEAD"]).await;
+    assert_eq!(git(&origin, &["rev-parse", "refs/heads/work"]).await, head);
+    assert_eq!(json["branch"], "work");
+    assert_eq!(json["commits"][0]["sha"], head);
+    assert_eq!(json["pushed"], true);
+    assert_eq!(json["queued"], false);
+    assert_eq!(json.get("merge_queue"), Some(&serde_json::Value::Null));
+    // Even a parser that ignores `queued` must not reconstruct a legacy submission.
+    assert!(aura_exec_merge_queue::QueuedPush::from_tool_output(output).is_none());
+    assert!(aura_exec_merge_queue::QueuedPush::from_legacy_output(output).is_none());
+}
+
+#[tokio::test]
+async fn invalid_enqueue_and_review_pushes_to_protected_branches_never_update_origin() {
+    if !git_available() {
+        return;
+    }
+    let (_parent, repo, origin) = repo_with_bare_origin().await;
+    let sandbox = crate::sandbox::Sandbox::new(&repo).unwrap();
+    let ctx = ToolContext::new(sandbox, crate::ToolConfig::default());
+    for value in serde_json::json!([null, "false", 0, [], {}])
+        .as_array()
+        .unwrap()
+    {
+        let err = GitPushTool
+            .execute(&ctx, serde_json::json!({"enqueue": value}))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ToolError::InvalidArguments(msg) if msg.contains("enqueue")));
+    }
+    for branch in ["main", "master"] {
+        let err = GitPushTool
+            .execute(
+                &ctx,
+                serde_json::json!({"branch": branch, "force": true, "enqueue": false}),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(err, ToolError::InvalidArguments(msg) if msg.contains(branch)));
+    }
+    assert!(git(&origin, &["for-each-ref"]).await.is_empty());
+}
+
 /// Pushes `repo` with `work` as the only branch allowed.
 async fn push_pinned_to_work(
     repo: &Path,
@@ -98,7 +155,10 @@ async fn assert_tool_pins_push_branch_from_config(repo: &Path) {
     };
     let ctx = ToolContext::new(Sandbox::new(repo).unwrap(), config);
     let err = GitPushTool
-        .execute(&ctx, serde_json::json!({ "branch": "main" }))
+        .execute(
+            &ctx,
+            serde_json::json!({ "branch": "other", "enqueue": false }),
+        )
         .await
         .expect_err("tool refuses other branches");
     assert!(
