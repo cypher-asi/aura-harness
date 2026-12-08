@@ -18,9 +18,11 @@ use tokio::process::Command;
 pub(crate) const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The subcommands the local git agent runs. There is no `push`,
-/// `clean`, `stash` or `checkout`; `branch`, `reset` and `update-ref`
+/// `clean` or `checkout`; `branch`, `reset` and `update-ref`
 /// run only in the shapes [`check_writes`] lets through.
 pub(crate) const ALLOWED_SUBCOMMANDS: &[&str] = &[
+    "ls-files",
+    "stash",
     "fetch",
     "rev-parse",
     "rev-list",
@@ -107,6 +109,15 @@ pub(crate) fn check_args(args: &[&str]) -> Result<(), String> {
     if !ALLOWED_SUBCOMMANDS.contains(&subcommand) {
         return Err(format!("`{subcommand}` is not a subcommand it runs"));
     }
+    if subcommand == "stash" {
+        return super::stash::check_command(rest);
+    }
+    if subcommand == "ls-files" {
+        return match rest {
+            ["--stage", "-z", "--", path] if super::stash::valid_path(path) => Ok(()),
+            _ => Err("expected one literal index path".into()),
+        };
+    }
     if matches!(subcommand, "branch" | "reset" | "update-ref") {
         return check_writes(subcommand, rest);
     }
@@ -169,7 +180,7 @@ fn check_writes(subcommand: &str, rest: &[&str]) -> Result<(), String> {
 }
 
 /// Whether `id` is a full commit id (40 or 64 lower-case hex digits).
-fn is_object_id(id: &str) -> bool {
+pub(super) fn is_object_id(id: &str) -> bool {
     matches!(id.len(), 40 | 64) && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 

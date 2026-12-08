@@ -32,7 +32,7 @@
 //!   out and origin lacks, and only when another ref holds every commit
 //!   on them ([`sweep`]).
 //! - **Nothing is forced or pushed.** The guard ([`git::check_args`])
-//!   refuses `push`, `clean`, `stash`, forcing and discarding arguments,
+//!   refuses `push`, `clean`, unscoped stashes, forcing and discarding arguments,
 //!   a merge that isn't `--ff-only`, a forced refspec that writes
 //!   anything but a remote-tracking ref, and any `branch`, `reset` or
 //!   `update-ref` but the few shapes above.
@@ -60,6 +60,7 @@
 pub(crate) mod git;
 pub(crate) mod observe;
 pub(crate) mod review;
+pub(crate) mod stash;
 pub(crate) mod state;
 pub(crate) mod sweep;
 pub(crate) mod sync;

@@ -202,6 +202,7 @@ async fn existing(folder: &Path, url: Option<&str>) -> anyhow::Result<RepoOutcom
 /// `url`, give it `url` as its `origin` when it has none, and follow a
 /// rename or switch repos when its `origin` is another URL.
 async fn link(folder: &Path, top: &Path, url: &str) -> anyhow::Result<RepoOutcome> {
+    let _checkout = aura_exec_merge_queue::repo::CheckoutLock::acquire(top).await?;
     let origin = git::run(folder, &["remote", "get-url", "origin"]).await?;
     if origin.ok && !origin.stdout.is_empty() {
         if same_repo(&origin.stdout, url) {

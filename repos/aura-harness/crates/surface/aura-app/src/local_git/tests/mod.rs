@@ -5,6 +5,7 @@
 mod parse;
 mod repair_repos;
 mod review_repos;
+mod stash_repos;
 mod sweep_repos;
 mod sync_repos;
 

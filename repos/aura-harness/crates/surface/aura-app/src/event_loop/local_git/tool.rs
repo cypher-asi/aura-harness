@@ -7,13 +7,14 @@
 
 use super::worker::Job;
 use crate::agent_definitions::LOCAL_GIT_TOOL_NAME;
-use crate::event_loop::coordinator_view::coordinated_channel;
+use crate::event_loop::channels::channel_summaries;
 use crate::event_loop::HubLink;
 use async_trait::async_trait;
 use aura_core_types::{AgentId, ToolDefinition, ToolResult};
 use aura_exec_tools::{Tool, ToolContext, ToolError};
 use serde::Deserialize;
 use serde_json::json;
+use std::path::PathBuf;
 
 /// The tool's definition, which a coordinator's turns offer.
 #[must_use]
@@ -25,11 +26,15 @@ pub(crate) fn definition() -> ToolDefinition {
          behind or blocked, and why. `sync`: fetch and fast-forward local main now. \
          `checkout` with `branch`: check a member's branch out in the user's checkout for \
          review; `checkout` with `main` takes it back. It never discards or overwrites local \
-         work and never pushes: when that would be needed it refuses and says why.",
+         work and never pushes: when that would be needed it refuses and says why. Use `stash` \
+         only when the user explicitly asks to stash the named tracked files. Pass their literal \
+         repo-relative `paths`, not directories or patterns. It returns the stash ID and guidance; \
+         it does not sync. Never stash automatically to unblock a sync.",
         json!({
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["status", "sync", "checkout"]},
+                "action": {"type": "string", "enum": ["status", "sync", "checkout", "stash"]},
+                "paths": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "description": "Literal tracked file paths relative to the repo root, required for stash only."},
                 "branch": {"type": "string", "description": "The branch to check out (checkout only), such as a member's `aura/...` branch, or `main`."}
             },
             "required": ["action"]
@@ -43,6 +48,7 @@ enum Action {
     Status,
     Sync,
     Checkout,
+    Stash,
 }
 
 #[derive(Debug, Deserialize)]
@@ -50,6 +56,8 @@ struct Args {
     action: Action,
     #[serde(default)]
     branch: Option<String>,
+    #[serde(default)]
+    paths: Vec<String>,
 }
 
 /// `local_git`.
@@ -67,7 +75,14 @@ impl LocalGitTool {
     async fn caller(
         &self,
         ctx: &ToolContext,
-    ) -> Result<(AgentId, std::sync::Arc<crate::event_loop::AgentHub>), String> {
+    ) -> Result<
+        (
+            AgentId,
+            std::sync::Arc<crate::event_loop::AgentHub>,
+            Option<PathBuf>,
+        ),
+        String,
+    > {
         let refused = || {
             "local_git: only a channel's coordinator steers its channel's local checkout"
                 .to_string()
@@ -75,10 +90,17 @@ impl LocalGitTool {
         let (Some(caller), Some(hub)) = (ctx.caller_agent_id, self.link.hub()) else {
             return Err(refused());
         };
-        coordinated_channel(&hub, caller)
+        let channel = channel_summaries(&hub)
             .await
+            .map_err(|_| refused())?
+            .into_iter()
+            .find(|c| !c.archived && c.coordinator_id == caller.to_hex())
             .ok_or_else(refused)?;
-        Ok((caller, hub))
+        let folder = channel
+            .project
+            .map(|p| PathBuf::from(p.folder))
+            .filter(|p| !p.as_os_str().is_empty());
+        Ok((caller, hub, folder))
     }
 }
 
@@ -99,7 +121,7 @@ impl Tool for LocalGitTool {
     ) -> Result<ToolResult, ToolError> {
         let args: Args = serde_json::from_value(args)
             .map_err(|e| ToolError::InvalidArguments(format!("local_git: {e}")))?;
-        let (caller, hub) = match self.caller(ctx).await {
+        let (caller, hub, folder) = match self.caller(ctx).await {
             Ok(found) => found,
             Err(why) => return Ok(ToolResult::failure(LOCAL_GIT_TOOL_NAME, why)),
         };
@@ -110,6 +132,22 @@ impl Tool for LocalGitTool {
                 .ask(caller, Job::Sync)
                 .await
                 .map(|state| state.to_json()),
+            Action::Stash => {
+                if args.paths.is_empty() || args.paths.iter().any(String::is_empty) {
+                    return Err(ToolError::InvalidArguments(
+                        "local_git: stash needs `paths` naming specific tracked files".to_string(),
+                    ));
+                }
+                let Some(folder) = folder else {
+                    return Ok(ToolResult::failure(
+                        LOCAL_GIT_TOOL_NAME,
+                        "channel has no local project folder",
+                    ));
+                };
+                desk.ask(caller, |reply| Job::Stash(folder, args.paths, reply))
+                    .await
+                    .map(|said| json!({"done": said}))
+            }
             Action::Checkout => {
                 let Some(branch) = args.branch.filter(|branch| !branch.trim().is_empty()) else {
                     return Err(ToolError::InvalidArguments(

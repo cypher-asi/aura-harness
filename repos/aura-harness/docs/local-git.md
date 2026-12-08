@@ -41,6 +41,23 @@ review what landed, or a member's branch, locally.
 A coordinator on a cloud machine gets no worker: its `local_git` tool says
 so.
 
+## Stash selected files on request
+
+When you explicitly ask to stash particular files, the coordinator can call
+`local_git` with `{"action":"stash","paths":["src/config.rs","notes.txt"]}`.
+Paths are relative to the channel worktree root. Name changed, regular tracked
+files, not directories, globs, or untracked files. If another path is staged,
+the operation refuses: Git would include that change in the saved index. An
+existing `index.lock` is left untouched; wait for its owner to finish.
+
+The reply includes the full stash commit ID. In that checkout, inspect it with
+`git stash show --stat <id>` and restore the files and their staging with
+`git stash apply --index <id>`. Apply does not drop the stash. Check `git status`
+before and after, especially if the checkout has moved or apply reports conflicts.
+The worker orders stash requests with sync and review; stash also shares a
+repository lock with channel relinking and local queue landings. Like Git itself,
+it cannot lock out editors: finish editing the named files before asking.
+
 ## What it never does
 
 - It never discards or overwrites your work. Main moves by fast-forward,
@@ -54,7 +71,8 @@ so.
   tracked file; a local branch with commits origin lacks is never moved; a
   branch a local member has checked out in its own worktree is not taken
   from it (you are told where it is).
-- It never pushes, cleans, stashes or forces anything. Its git runner
+- It never pushes, cleans, automatically stashes or forces anything. Outside the
+  explicitly requested stash above (which also reads index entries), its git runner
   allows only `fetch`, `rev-parse`, `rev-list`, `merge-base`, `status`,
   `diff`, `merge --ff-only`, `switch`, `worktree list` and `prune`,
   `for-each-ref` and `remote get-url`, and refuses forcing and discarding
