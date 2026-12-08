@@ -2,11 +2,13 @@
 source: tests/it/cli_golden.rs
 expression: help
 ---
-Phase 4a stub: migrate aura state (no-op today).
+Preview or apply an explicit state migration
 
-Future phases will populate this with Codex → Aura state migration. The stub exists so the CLI surface is stable when `aura-store-db` and `aura-plugin` (Phase 4b+) start producing migration-aware on-disk layouts.
+Usage: aura migrate [OPTIONS] [COMMAND]
 
-Usage: aura migrate [OPTIONS]
+Commands:
+  task  Archive and recover one legacy task. Stop Aura and other writers first
+  help  Print this message or the help of the given subcommand(s)
 
 Options:
       --dry-run
