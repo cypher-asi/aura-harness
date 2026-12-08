@@ -457,30 +457,4 @@ pub fn migrate_task(workspace: &Path, id: &str, apply: bool) -> io::Result<TaskR
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn staged_parent_file_is_not_an_untracked_directory() {
-        let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
-        git(&root, &["init", "-q"]).unwrap();
-        fs::create_dir(root.join(".aura")).unwrap();
-        let parent = root.join(TASKS_DIR);
-        fs::write(&parent, "staged file").unwrap();
-        git(&root, &["add", "-f", "--", TASKS_DIR]).unwrap();
-        fs::remove_file(&parent).unwrap();
-        fs::create_dir(&parent).unwrap();
-        let reason = check_ancestors(&root).unwrap_err();
-        assert!(reason.to_string().contains("file in the index"), "{reason}");
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn trailing_dot_does_not_hide_directory_symlink() {
-        let tmp = tempfile::tempdir().unwrap();
-        let link = tmp.path().join("alias");
-        std::os::unix::fs::symlink(tmp.path(), &link).unwrap();
-        assert!(no_links(&link.join(".")).is_err());
-    }
-}
+mod tests;
