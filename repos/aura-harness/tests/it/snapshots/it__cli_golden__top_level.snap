@@ -14,7 +14,7 @@ Commands:
   whoami     Show the zOS sign-in and linked plans
   auth       Manage linked plans
   hello      Print "Hello, World!" and exit (Spec 01)
-  migrate    Phase 4a stub: migrate aura state (no-op today)
+  migrate    Preview or apply an explicit state migration
   plugins    Manage declarative plugins (Phase 4b)
   runs       Inspect, compare and label recorded runs (`AURA_HOME/runs/`)
   dataset    Export recorded runs as training data

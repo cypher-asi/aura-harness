@@ -18,7 +18,7 @@ pub use db::{DbCommand, DbSubcommand};
 pub use eval::{DatasetCommand, DatasetSubcommand, EvalCommand, EvalSubcommand};
 pub use gate::{GateCommand, GateSubcommand};
 pub use headless::{HeadlessArgs, OutputFormat};
-pub use plugins::{MigrateArgs, PluginsCommand, PluginsSubcommand};
+pub use plugins::{MigrateArgs, MigrateSubcommand, PluginsCommand, PluginsSubcommand};
 pub use run::{DesktopArgs, RunArgs, UiMode};
 pub use runs::{HarnessArgs, RunsCommand, RunsSubcommand};
 
@@ -85,12 +85,7 @@ pub enum Commands {
     Auth(AuthCommand),
     /// Print "Hello, World!" and exit (Spec 01).
     Hello,
-    /// Phase 4a stub: migrate aura state (no-op today).
-    ///
-    /// Future phases will populate this with Codex → Aura state
-    /// migration. The stub exists so the CLI surface is stable when
-    /// `aura-store-db` and `aura-plugin` (Phase 4b+) start
-    /// producing migration-aware on-disk layouts.
+    /// Preview or apply an explicit state migration.
     Migrate(MigrateArgs),
     /// Manage declarative plugins (Phase 4b).
     ///

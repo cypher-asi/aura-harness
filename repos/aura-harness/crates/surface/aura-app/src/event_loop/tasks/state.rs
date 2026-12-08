@@ -1,4 +1,4 @@
-//! The board's state: each agent's current task, and tasks set aside.
+//! The board's state: each agent's current task and workspace.
 
 use super::*;
 
@@ -85,10 +85,7 @@ pub(super) fn link_parent(
     }
     current.record.view.updated_ms = now;
     current.saved = true;
-    keep(
-        &tasks_dir(&board.aside, &current.workspace),
-        &current.record,
-    );
+    keep(&current.workspace, &current.record);
     Some((current.workspace.clone(), current.record.view.clone()))
 }
 
@@ -100,18 +97,15 @@ pub(super) struct Board {
     /// Workspaces whose tasks left running by an earlier run were marked
     /// open
     pub(super) recovered: HashSet<PathBuf>,
-    /// Workspaces whose tasks are set aside ([`TaskBoard::set_aside`])
-    pub(super) aside: HashMap<PathBuf, Aside>,
 }
 
 /// Every task kept in the folders `dirs` by the agents with the hex ids
 /// `agents`, newest first; tasks of other agents are left out.
-fn channel_tasks(dirs: &[PathBuf], agents: &HashSet<String>) -> Vec<TaskView> {
-    let mut seen: HashSet<(usize, String)> = HashSet::new();
+fn channel_tasks(dirs: &HashSet<PathBuf>, agents: &HashSet<String>) -> Vec<TaskView> {
     let mut records: Vec<TaskRecord> = Vec::new();
-    for (at, dir) in dirs.iter().enumerate() {
-        for record in load_from(dir) {
-            if agents.contains(&record.view.agent_id) && seen.insert((at, record.view.id.clone())) {
+    for dir in dirs {
+        for record in load_all(dir) {
+            if agents.contains(&record.view.agent_id) {
                 records.push(record);
             }
         }
@@ -135,15 +129,8 @@ pub(crate) async fn channel_task_views(
 ) -> anyhow::Result<Vec<TaskView>> {
     let workspaces = member_workspaces(hub, channel_id).await?;
     let agents: HashSet<String> = workspaces.keys().map(AgentId::to_hex).collect();
-    let dirs: Vec<PathBuf> = {
-        let board = lock(&hub.factory.tasks.board);
-        let distinct: HashSet<&PathBuf> = workspaces.values().collect();
-        distinct
-            .into_iter()
-            .map(|workspace| tasks_dir(&board.aside, workspace))
-            .collect()
-    };
-    Ok(tokio::task::spawn_blocking(move || channel_tasks(&dirs, &agents)).await?)
+    let distinct: HashSet<PathBuf> = workspaces.into_values().collect();
+    Ok(tokio::task::spawn_blocking(move || channel_tasks(&distinct, &agents)).await?)
 }
 
 /// Where each member of channel `channel_id` works ([`channel_task_views`]).
@@ -172,61 +159,4 @@ async fn member_workspaces(
         }
     }
     Ok(workspaces)
-}
-
-/// A workspace's tasks while they are set aside.
-pub(super) struct Aside {
-    /// Where they are, and where tasks kept meanwhile go
-    pub(super) dir: PathBuf,
-    /// How many [`TasksAside`] keep them there
-    pub(super) holds: u32,
-}
-
-/// The folder `workspace`'s tasks are in, given the workspaces whose tasks
-/// are `aside`.
-pub(super) fn tasks_dir(aside: &HashMap<PathBuf, Aside>, workspace: &Path) -> PathBuf {
-    aside
-        .get(workspace)
-        .map_or_else(|| workspace.join(TASKS_DIR), |aside| aside.dir.clone())
-}
-
-/// Keeps a workspace's tasks out of it until dropped; see
-/// [`TaskBoard::set_aside`].
-pub(crate) struct TasksAside {
-    pub(super) board: Arc<TaskBoard>,
-    pub(super) workspace: PathBuf,
-}
-
-impl Drop for TasksAside {
-    fn drop(&mut self) {
-        self.board.put_back(&self.workspace);
-    }
-}
-
-/// Where `workspace`'s tasks go while set aside: inside its `.git`, which
-/// searches leave out, or beside it. `None` when it has neither.
-pub(super) fn aside_dir(workspace: &Path) -> Option<PathBuf> {
-    let git = workspace.join(".git");
-    if git.is_dir() {
-        return Some(git.join("aura-tasks-aside"));
-    }
-    let name = workspace.file_name()?.to_string_lossy();
-    Some(workspace.with_file_name(format!(".{name}.aura-tasks")))
-}
-
-/// Move every file of the folder `from` into the folder `to`, replacing
-/// what has the same name, and remove `from`.
-pub(super) fn move_files(from: &Path, to: &Path) -> std::io::Result<()> {
-    if !from.is_dir() {
-        return Ok(());
-    }
-    if !to.exists() && std::fs::rename(from, to).is_ok() {
-        return Ok(());
-    }
-    std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        std::fs::rename(entry.path(), to.join(entry.file_name()))?;
-    }
-    std::fs::remove_dir(from)
 }
