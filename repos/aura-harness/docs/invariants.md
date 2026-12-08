@@ -1164,7 +1164,7 @@ The two-owner tests in `aura-engine-cloud` (`fleet`, `plans`, `mesh`, `hub`), `a
 ### Cloud agents: GitHub
 
 1. **The GitHub App's key, App JWTs and installation tokens never leave the hub process.** A machine's git credential store and `gh` config (mode `600`) hold only the repository secret's `bxds_` placeholder, and `aura node claim` refuses any other value (`cloud_node::fill_placeholders`). The secret is bound to `github.com` and `api.github.com` and replaced in headers only.
-2. **A token reaches one repository.** Each is minted for the project's own repository with only contents and pull-request write (and workflows only with `AURA_GITHUB_APP_WORKFLOWS`), and a machine lists at most one repository secret (`VmFleet::provision`, `names::is_repo_secret`).
+2. **A token reaches one repository.** Each is minted for the project's own repository with only contents, pull-request and workflows write (workflows dropped when the installation doesn't grant it), and a machine lists at most one repository secret (`VmFleet::provision`, `names::is_repo_secret`).
 3. **A cloud agent pushes only its own branch.** The node pins `ToolConfig::push_branch` to the claimed `aura/<name>-<code>` branch, and `git_push` refuses any other before git runs. `main` is guarded by the repository's ruleset, not by trusting the agent.
 4. **The project's `.git` never leaves this machine.** Snapshots and new machines get commits as `git bundle`s, so this repository's config, hooks, credentials and other refs stay here.
 5. **Pulling never rewrites the user's work.** Commits come back only by fast-forward into the project's branch of the same name; the branch checked out here, and one with commits the agent's lacks, are left alone.

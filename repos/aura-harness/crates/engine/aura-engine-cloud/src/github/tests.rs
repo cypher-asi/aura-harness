@@ -91,6 +91,8 @@ struct Mock {
     jwts: Vec<String>,
     token_requests: Vec<Value>,
     token_response: Option<Value>,
+    /// Whether the installation hasn't approved Workflows write.
+    workflows_refused: bool,
 }
 
 type Shared = Arc<parking_lot::Mutex<Mock>>;
@@ -135,6 +137,14 @@ async fn access_token(
             Json(json!({ "message": "Not Found" })),
         );
     }
+    if body_asks_for_workflows(mock.token_requests.last()) && mock.workflows_refused {
+        return (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(json!({
+                "message": "The permissions requested are not granted to this installation."
+            })),
+        );
+    }
     if let Some(response) = &mock.token_response {
         return (StatusCode::CREATED, Json(response.clone()));
     }
@@ -146,6 +156,10 @@ async fn access_token(
             "expires_at": "2030-01-01T00:00:00Z",
         })),
     )
+}
+
+fn body_asks_for_workflows(body: Option<&Value>) -> bool {
+    body.is_some_and(|body| !body["permissions"]["workflows"].is_null())
 }
 
 async fn app(State(mock): State<Shared>, headers: HeaderMap) -> Json<Value> {
@@ -205,13 +219,12 @@ async fn serve(mock: Shared) -> String {
     format!("http://{addr}")
 }
 
-fn app_config(dir: &std::path::Path, workflows: bool) -> GithubAppConfig {
+fn app_config(dir: &std::path::Path) -> GithubAppConfig {
     let key = dir.join("app.pem");
     std::fs::write(&key, PEM).expect("write key");
     GithubAppConfig {
         app_id: "Iv23liTestApp".into(),
         private_key_path: key,
-        workflows,
     }
 }
 
@@ -239,7 +252,7 @@ async fn a_token_is_minted_for_one_repo_with_narrowed_permissions() {
     let mock: Shared = Arc::default();
     mock.lock().installed.insert("acme/app".into(), 99);
     let base = serve(Arc::clone(&mock)).await;
-    let github = GithubApp::with_api(app_config(dir.path(), false), base).expect("app");
+    let github = GithubApp::with_api(app_config(dir.path()), base).expect("app");
     let repo = RepoRef::from_remote("git@github.com:acme/app.git").expect("repo");
 
     let token = github.mint(&repo).await.expect("mint");
@@ -255,13 +268,16 @@ async fn a_token_is_minted_for_one_repo_with_narrowed_permissions() {
     let mock = mock.lock();
     assert_eq!(
         mock.token_requests[1],
-        json!({"repository_ids": [17], "permissions": {"contents":"write", "pull_requests":"write"}})
+        json!({
+            "repository_ids": [17],
+            "permissions": {"contents": "write", "pull_requests": "write", "workflows": "write"},
+        })
     );
     assert_eq!(
         mock.token_requests[0],
         json!({
             "repositories": ["app"],
-            "permissions": {"contents": "write", "pull_requests": "write"},
+            "permissions": {"contents": "write", "pull_requests": "write", "workflows": "write"},
         })
     );
     // The installation was looked up once, then cached: one lookup,
@@ -283,7 +299,7 @@ async fn unverified_token_grants_are_rejected() {
     let mock: Shared = Arc::default();
     mock.lock().installed.insert("acme/app".into(), 99);
     let base = serve(Arc::clone(&mock)).await;
-    let github = GithubApp::with_api(app_config(dir.path(), false), base).expect("app");
+    let github = GithubApp::with_api(app_config(dir.path()), base).expect("app");
     let repo = RepoRef::from_full_name("acme/app").expect("repo");
     let grant = json!({"id": 17, "full_name": "acme/app"});
     for repositories in [
@@ -317,22 +333,53 @@ async fn unverified_token_grants_are_rejected() {
 }
 
 #[tokio::test]
-async fn workflows_are_granted_only_when_configured_and_app_ids_are_numbers() {
+async fn app_ids_may_be_numbers() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mock: Shared = Arc::default();
     mock.lock().installed.insert("acme/app".into(), 5);
     let base = serve(Arc::clone(&mock)).await;
-    let mut config = app_config(dir.path(), true);
+    let mut config = app_config(dir.path());
     config.app_id = "12345".into();
     let github = GithubApp::with_api(config, base).expect("app");
     let repo = RepoRef::from_remote("https://github.com/acme/app").expect("repo");
     github.mint(&repo).await.expect("mint");
+    assert_eq!(verify(&mock.lock().jwts[0])["iss"], json!(12345));
+}
+
+/// An installation that hasn't approved Workflows write still gets a
+/// token for everything else, and the first mint after its approval has
+/// Workflows write, with no setting and no restart.
+#[tokio::test]
+async fn workflows_are_dropped_only_while_the_installation_refuses_them() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mock: Shared = Arc::default();
+    mock.lock().installed.insert("acme/app".into(), 5);
+    mock.lock().workflows_refused = true;
+    let base = serve(Arc::clone(&mock)).await;
+    let github = GithubApp::with_api(app_config(dir.path()), base).expect("app");
+    let repo = RepoRef::from_remote("https://github.com/acme/app").expect("repo");
+    let with = json!({"contents": "write", "pull_requests": "write", "workflows": "write"});
+    let without = json!({"contents": "write", "pull_requests": "write"});
+
+    let token = github.mint(&repo).await.expect("mint without workflows");
+    assert_eq!(token.token.as_str(), "ghs_minted_5");
+    let asked: Vec<Value> = mock
+        .lock()
+        .token_requests
+        .iter()
+        .map(|body| body["permissions"].clone())
+        .collect();
+    assert_eq!(asked, [with.clone(), without]);
+
+    mock.lock().workflows_refused = false;
+    mock.lock().token_requests.clear();
+    github
+        .mint_id(&repo, 17)
+        .await
+        .expect("mint with workflows");
     let mock = mock.lock();
-    assert_eq!(
-        mock.token_requests[0]["permissions"],
-        json!({"contents": "write", "pull_requests": "write", "workflows": "write"})
-    );
-    assert_eq!(verify(&mock.jwts[0])["iss"], json!(12345));
+    assert_eq!(mock.token_requests.len(), 1);
+    assert_eq!(mock.token_requests[0]["permissions"], with);
 }
 
 #[tokio::test]
@@ -340,7 +387,7 @@ async fn a_repo_without_the_app_gets_the_install_link() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mock: Shared = Arc::default();
     let base = serve(Arc::clone(&mock)).await;
-    let github = GithubApp::with_api(app_config(dir.path(), false), base).expect("app");
+    let github = GithubApp::with_api(app_config(dir.path()), base).expect("app");
     let repo = RepoRef::from_remote("https://github.com/acme/private").expect("repo");
     let err = github.mint(&repo).await.expect_err("not installed");
     assert_eq!(
@@ -364,7 +411,7 @@ async fn a_repo_without_the_app_gets_the_install_link() {
 #[tokio::test]
 async fn an_unreadable_key_is_a_key_error_that_never_holds_the_key() {
     let dir = tempfile::tempdir().expect("tempdir");
-    let mut config = app_config(dir.path(), false);
+    let mut config = app_config(dir.path());
     std::fs::write(&config.private_key_path, b"not a pem").expect("write");
     let github = GithubApp::with_api(config.clone(), "http://127.0.0.1:9").expect("app");
     let repo = RepoRef::from_remote("https://github.com/acme/app").expect("repo");
@@ -386,7 +433,7 @@ async fn an_old_name_is_identified_through_githubs_redirect() {
     let mock: Shared = Arc::default();
     mock.lock().installed.insert("acme/app".into(), 99);
     let base = serve(Arc::clone(&mock)).await;
-    let github = GithubApp::with_api(app_config(dir.path(), false), base).expect("app");
+    let github = GithubApp::with_api(app_config(dir.path()), base).expect("app");
     let repo = |name: &str| RepoRef::from_full_name(&format!("acme/{name}")).expect("repo");
     let token = github.mint(&repo("app")).await.expect("mint");
 
