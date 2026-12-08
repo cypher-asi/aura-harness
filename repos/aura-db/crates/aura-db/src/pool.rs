@@ -77,7 +77,13 @@ pub async fn connect(config: &DbConfig) -> Result<PgPool, DbError> {
 /// # Errors
 /// [`DbError::Query`] when a migration fails; the ones before it stay.
 pub async fn migrate(pool: &PgPool) -> Result<i64, DbError> {
-    static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();
+    use sqlx::migrate::{Migration, MigrationType, Migrator};
+    use std::borrow::Cow;
+
+    static MIGRATOR: Migrator = Migrator {
+        migrations: Cow::Borrowed(include!(concat!(env!("OUT_DIR"), "/migrations.rs"))),
+        ..Migrator::DEFAULT
+    };
     MIGRATOR.run(pool).await.map_err(|err| DbError::Query {
         what: "migrate",
         target: "the database".to_string(),
