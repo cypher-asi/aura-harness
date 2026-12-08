@@ -43,7 +43,7 @@ pub(crate) async fn deliver_with_attachments(
                 ui.send(UiCommand::Complete).await;
             }
             ui.send(UiCommand::ShowWarning(format!(
-                "Message not sent: {problem}. Reattach the files and send again."
+                "Message not sent: {problem}"
             )))
             .await;
             return;

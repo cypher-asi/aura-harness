@@ -105,6 +105,12 @@ pub enum Commands {
     Gate(GateCommand),
     /// Run agents on their own boxd cloud machines.
     Cloud(CloudCommand),
+    /// Install the hub's private Blob token from redirected stdin.
+    ProvisionPrivateBlob {
+        /// Absolute path to the existing hub data directory.
+        #[arg(long)]
+        data_dir: std::path::PathBuf,
+    },
     /// Check the Postgres database (`DATABASE_URL`).
     Db(DbCommand),
     /// Show the `changelog.d/` fragments as CHANGELOG.md entries;
