@@ -6,11 +6,23 @@
 //! name branch protection can require). A required check neither commit
 //! reported is pending under its name, so the land step waits for it and
 //! its pending limit applies.
+//!
+//! A [`CheckGate::All`] read counts suites too, but not a silent one
+//! ([`SuiteState::silent`]): GitHub opens a suite on every commit for
+//! every installed app, and an app that runs no check (render, cursor,
+//! vercel on 2026-12-08) leaves its suite queued forever, which held
+//! every landing until its step was cut off.
 
 use super::{ForgeError, GhForge, STATUS_CONTEXT};
 use crate::forge::{CheckGate, RevisionChecks};
+use chrono::{DateTime, Utc};
 use serde::{de::DeserializeOwned, Deserialize};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// How long an unfinished suite may have no check run before it is taken
+/// for an app that never reports. A provider that does report creates
+/// its first run within seconds of the suite.
+const SILENT_SUITE_AFTER: chrono::Duration = chrono::Duration::minutes(2);
 
 #[derive(Deserialize, PartialEq)]
 struct Revision {
@@ -55,6 +67,39 @@ struct SuiteState {
     id: u64,
     status: String,
     pull_requests: Vec<Pull>,
+    #[serde(default)]
+    app: Option<App>,
+    #[serde(default)]
+    latest_check_runs_count: Option<usize>,
+    #[serde(default)]
+    created_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct App {
+    slug: String,
+}
+
+impl SuiteState {
+    /// Unfinished, with no check run [`SILENT_SUITE_AFTER`] after GitHub
+    /// opened it at `now`: an app that never reports. A suite missing
+    /// either field is never silent.
+    fn silent(&self, now: DateTime<Utc>) -> bool {
+        self.status != "completed"
+            && self.latest_check_runs_count == Some(0)
+            && self
+                .created_at
+                .as_deref()
+                .and_then(|at| DateTime::parse_from_rfc3339(at).ok())
+                .is_some_and(|at| now.signed_duration_since(at) >= SILENT_SUITE_AFTER)
+    }
+
+    fn name(&self) -> String {
+        match &self.app {
+            Some(app) => format!("check suite {} ({})", self.id, app.slug),
+            None => format!("check suite {}", self.id),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -296,25 +341,7 @@ impl GhForge {
                 (p.total_count, p.check_suites)
             })
             .await?;
-        let mut ids = BTreeSet::new();
-        for suite in suites {
-            if !ids.insert(suite.id) {
-                return Err(incomplete());
-            }
-            if counted.counts_suites()
-                && (suite.pull_requests.is_empty()
-                    || suite.pull_requests.iter().any(|p| p.number == number))
-            {
-                observe(
-                    result,
-                    check_result(
-                        format!("check suite {}", suite.id),
-                        &suite.status,
-                        suite.conclusion.as_deref(),
-                    ),
-                );
-            }
-        }
+        collect_suites(number, suites, counted, Utc::now(), result)?;
         // `latest` is GitHub's rerun filter. Independent suites can have
         // identically named jobs; a green one cannot cancel another's red.
         let runs = self
@@ -331,6 +358,35 @@ impl GhForge {
         collect_runs(number, runs, counted, run_result)?;
         collect_statuses(statuses, counted, result)
     }
+}
+
+fn collect_suites(
+    number: u64,
+    suites: Vec<SuiteState>,
+    counted: &Counted<'_>,
+    now: DateTime<Utc>,
+    result: &mut RevisionChecks,
+) -> Result<(), ForgeError> {
+    let mut ids = BTreeSet::new();
+    for suite in suites {
+        if !ids.insert(suite.id) {
+            return Err(incomplete());
+        }
+        let applies = suite.pull_requests.is_empty()
+            || suite.pull_requests.iter().any(|p| p.number == number);
+        if !counted.counts_suites() || !applies {
+            continue;
+        }
+        if suite.silent(now) {
+            tracing::debug!(pr = number, suite = %suite.name(), "Ignoring a check suite with no check run");
+            continue;
+        }
+        observe(
+            result,
+            check_result(suite.name(), &suite.status, suite.conclusion.as_deref()),
+        );
+    }
+    Ok(())
 }
 
 fn collect_runs(
