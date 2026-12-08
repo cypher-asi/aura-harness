@@ -1,1 +1,3 @@
-Local coordinators can stash explicitly named tracked files in the channel checkout and return the exact stash commit and restore command. Background sync never stashes.
+### Stash selected files in the channel checkout
+
+Local coordinators can stash explicitly named tracked files and return the full stash commit ID and restore command. Background sync never stashes.
