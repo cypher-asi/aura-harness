@@ -163,7 +163,7 @@ fn when(queue: &MergeQueueView, live: &MergeLiveView, now: i64) -> String {
     if let Some(progress) = live.progress_at(now) {
         let ran = span(progress.elapsed);
         if let Some(quiet) = live.quiet_at(now) {
-            return format!("{ran} · {}", quiet.label());
+            return format!("{ran} · {}", quiet.said(live.pulse.as_ref()));
         }
         return match (progress.left, progress.over) {
             (_, true) => format!("{ran} · longer than usual"),

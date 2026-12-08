@@ -42,6 +42,7 @@ impl RunnerLink {
         self.stop.cancel();
         self.stopped.store(true, Ordering::SeqCst);
         self.gate.store(true, Ordering::SeqCst);
+        self.local.own_claims();
     }
     /// A late poll cannot close a gate that local handback already opened.
     pub(super) fn close_gate(&self) -> bool {

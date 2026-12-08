@@ -198,8 +198,16 @@ impl GhForge {
             self.collect_commit_checks(number, sha, &mut result, &mut run_result)
                 .await?;
         }
-        // A named job failure is more actionable than the suite's conclusion.
-        observe(&mut result, run_result);
+        // A named job is more actionable than its suite, failed or pending:
+        // the land step names the check it waits on.
+        if matches!(
+            (&result, &run_result),
+            (RevisionChecks::Pending(_), RevisionChecks::Pending(_))
+        ) {
+            result = run_result;
+        } else {
+            observe(&mut result, run_result);
+        }
         let after = self.open_revision(number).await?;
         Ok(before.finish(&after, result))
     }

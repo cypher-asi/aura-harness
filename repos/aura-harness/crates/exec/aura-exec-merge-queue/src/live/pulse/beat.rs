@@ -24,7 +24,13 @@ pub(in crate::live) async fn beat(feed: Feed, stop: CancellationToken) {
         };
         // A run that ended while its check was read gets no pulse, nor
         // does the next run, whose own heartbeat follows it.
-        if stop.is_cancelled() || !feed.pulse(&Pulse { every_secs, check }) {
+        let waiting = feed.waiting();
+        let pulse = Pulse {
+            every_secs,
+            check,
+            waiting,
+        };
+        if stop.is_cancelled() || !feed.pulse(&pulse) {
             return;
         }
     }

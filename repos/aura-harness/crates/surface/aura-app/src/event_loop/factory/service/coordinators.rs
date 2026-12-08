@@ -1,10 +1,12 @@
 //! What the merge queue service gives channel coordinators: the queue of
 //! their channel's repo, read-only ([`channel_queue`]), and a notice as
-//! entries land, fail or park ([`QueueService::tell_coordinators`]).
+//! entries land, fail or park ([`QueueService::tell_coordinators`]), or
+//! when nothing starts or a run goes quiet ([`QueueService::tell_stalls`]).
 
 use super::{channel_folders, coordinators_on, queue_repo, QueueService, RepoQueue, SERVICE};
 use crate::event_loop::coordinator_view::notify::{notice_text, GATHER};
 use crate::event_loop::factory::live::live_views;
+use crate::event_loop::factory::stall;
 use crate::event_loop::notices::Notice;
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::runner::ActAnswer;
@@ -27,6 +29,8 @@ pub(crate) struct ChannelQueue {
     pub runner_heard: Option<i64>,
     /// Its newest runs, newest first: its own and its runner's
     pub runs: Vec<RunRecord>,
+    /// Whether its cloud runner is there to start runs, when it has one
+    pub runner: Option<crate::event_loop::factory::stall::RunnerLiveness>,
 }
 
 /// The queue channel `channel_id`'s repo has, with the newest `finished`
@@ -57,6 +61,7 @@ pub(crate) async fn channel_queue(
             .as_ref()
             .and_then(|runner| runner.heard_at()),
         runs: repo_queue.queue.recent_runs(runs).await,
+        runner: repo_queue.runner.as_ref().map(|runner| runner.liveness()),
     })
 }
 
@@ -135,6 +140,30 @@ impl QueueService {
             }
             service.send_notes();
         });
+    }
+
+    /// Tell the coordinators of the channels on `repo_queue`'s repo, in
+    /// their chat and starting no turn, when its entry next in line has
+    /// had no run for a few minutes or a run went quiet, and why
+    /// ([`stall::stalls`]): each once.
+    pub(super) async fn tell_stalls(&self, repo_queue: &RepoQueue) {
+        let now = chrono::Utc::now();
+        let page = repo_queue.queue.page(0).await;
+        let mut waits = aura_exec_merge_queue::waits(&page, &repo_queue.target(), now);
+        let runner = repo_queue.runner.as_ref().map(|runner| runner.liveness());
+        stall::explain_waits(&mut waits, &page, runner.as_ref(), now);
+        let live = live_views(&page, repo_queue.queue.feed(), now);
+        let found = stall::stalls(&page, &waits, &live, now);
+        if found.is_empty() {
+            return;
+        }
+        let coordinators = coordinators_on(&self.hub, repo_queue.key()).await;
+        for (to, line) in self.notes.stalled(&found, &coordinators) {
+            let shown = format!("Merge queue: {line}");
+            if self.hub.notices.send(Notice::line(to, shown)).is_err() {
+                warn!(%to, "The loop is gone; a stalled merge queue went untold");
+            }
+        }
     }
 
     /// Put what `by` did to the entry `acted` changed in its owner's chat,

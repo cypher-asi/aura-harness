@@ -259,6 +259,7 @@ fn a_heartbeat_reaches_the_view_without_counting_as_the_run_speaking() {
             }],
             ..aura_exec_merge_queue::CheckPulse::default()
         }),
+        waiting: None,
     };
     feed.send(event(118, LiveKind::Pulse(pulse)));
 
