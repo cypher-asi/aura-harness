@@ -652,6 +652,70 @@ opening anything; and the run's whole output when that isn't enough.
   longer shows the run), until scrolled. The todo itself is done on the
   push (see [software-factory.md](../../../docs/software-factory.md)).
 
+### Why nothing runs
+
+An entry that says `next in line` for long, with no hold and no broken
+target, used to say nothing more (q1448, 2026-12-10), and a land step
+waiting on GitHub read as silent until the processor cut it off at 30
+minutes (r302). Now the queue says why.
+
+- **The processor's last look for work.** Each turn of the processor's
+  loop notes what it found (`processor/claims.rs`, `ClaimNote`): the
+  queue's lock held by another process or not to be taken, the landing
+  lease held by another owner (until when) or unreadable, the lease free
+  but not this queue's to take (`standby`), the GitHub login refused, a
+  drain, a step under way, nothing to start, or a failed step; with when
+  it looked and since when it finds the same. It is memory only. The
+  runner sends its note on its page (`RunnerPage::claims`); a hub that
+  follows a runner shows the runner's, and its own again once it lands
+  itself (a hand-back, a fallback, a stop).
+- **What the entry next in line says.** While nothing runs, `waits`
+  explains the head of the line from that note: `next in line, but the
+  landing lease is held by hub:… until 10:20 UTC (since 10:02 UTC)`, `…
+  but the queue's GitHub login is refused`, `… but the queue's processor
+  last looked for work 12 min ago` (a loop that stopped turning; it turns
+  every 15 s while it waits), `… but the queue's processor started a step
+  7 min ago and hasn't started it`, or `… but the queue's processor found
+  nothing to start at 10:05 UTC: it may not have this entry` (a look made
+  a minute or more after the entry was queued). A fresh look about to
+  start it leaves `next in line`. Entries behind it say what they wait
+  behind, as before.
+- **Whether a runner is alive.** Only the hub knows whether its runner
+  answers, so the app adds that (`factory/stall.rs`): a runner that is
+  unreachable, can't start or is still starting comes first, since its
+  note is as old as its last answer (`next in line, but no runner is
+  alive: aura-queue-8ca3 is unreachable: merges wait, last answered at
+  10:12 UTC (connection refused)`); a runner that answers but sent no
+  note (a build from before it) and has started nothing for 5 minutes
+  reads `… but aura-queue-8ca3 answers but has started nothing for 6
+  min`. `queue_status` gives `runner` (`machine`, `state`, `alive`,
+  `hub_lands`, `heard_at`, `last_error`, `trouble`) and `processor`
+  (`state`, `blocks`, `looked_at`, `since`).
+- **What the land step waits on.** The integrator names each wait
+  (`Feed::wait_on`): `GitHub check cargo test on PR #889`, GitHub
+  preparing the test merge or checks registering, a read of the target
+  on the remote, a read of the PR, the landing push, the branch's
+  deletion. It becomes the run's status at once and rides on every
+  heartbeat with when it began (`Pulse::waiting`). A quiet step with a
+  wait and no check reads `waiting` (`quiet 12 min, waiting 11 min on
+  GitHub check cargo test on PR #889`), never stuck; `queue_status`
+  gives `waiting_on` (`what`, `since`, `minutes`). GitHub's check runs
+  name the job rather than its suite when both are pending.
+- **A check that never finishes.** The land step waits for every check
+  GitHub reports on the PR's head and test merge, not only the target's
+  required ones. One check pending past
+  `QueueConfig::github_check_limit` (20 minutes, under the 30-minute cut
+  off) fails the entry naming it: `GitHub check cargo test on PR #889 was
+  still pending after 20 min, past the queue's limit; nothing landed`.
+- **A line in the channel.** The service looks again every 30 s while
+  entries wait or run, and the channel's coordinator gets a line in its
+  chat, starting no turn, once per spell: `Merge queue: q1448 has been
+  next in line for 6 min and no run started: <why>` once the line has
+  been idle 5 minutes (the supervisor recycles a runner at the same
+  time), and `Merge queue: q1447's land step went quiet: quiet 5 min,
+  waiting 5 min on GitHub check cargo test on PR #889` once a run's step
+  said nothing for 5 minutes, each per attempt and step.
+
 ## 5. The lease
 
 The lease is a ref on the repo's remote, `refs/aura-queue/lease`, pointing

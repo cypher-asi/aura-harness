@@ -30,6 +30,7 @@ mod reproducible_landing;
 mod retarget;
 mod run_record;
 mod runner;
+mod runner_claims;
 #[cfg(target_os = "linux")]
 mod runner_crash;
 mod runner_handback;

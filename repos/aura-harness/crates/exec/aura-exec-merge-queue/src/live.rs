@@ -41,11 +41,13 @@ mod event;
 mod log_tail;
 mod pulse;
 mod run_log;
+mod waiting;
 pub use event::{apply, LiveEvent, LiveKind, Stage, StageMark, Tone};
 pub(crate) use log_tail::LogTail;
 pub(crate) use pulse::CheckWatch;
 pub use pulse::{CheckPulse, Pulse, RunningTest, PULSE_EVERY};
 pub use run_log::{LogChunk, LogQuery, RunLogs, READ_MAX};
+pub use waiting::WaitingOn;
 
 /// Step and line events a new listener gets first.
 pub const BACKLOG: usize = 300;
@@ -82,6 +84,8 @@ struct FeedState {
     beat: Option<CancellationToken>,
     /// The check the run under way here runs now
     watched: Option<CheckWatch>,
+    /// What the run under way here waits on now ([`waiting`])
+    waiting: Option<WaitingOn>,
 }
 
 impl Default for Feed {
@@ -202,6 +206,7 @@ impl Feed {
             state.logged.clone_from(&logged);
             state.phase = Some((None, tokio::time::Instant::now()));
             state.watched = None;
+            state.waiting = None;
             self.start_beat(&mut state);
         }
         if let Some(logs) = &self.inner.logs {
@@ -220,8 +225,12 @@ impl Feed {
 
     /// The run under way enters `stage`, doing what `said` says.
     pub fn stage(&self, stage: Stage, said: impl Into<String>) {
-        if let Some(phase) = &mut self.state().phase {
-            *phase = (Some(stage), tokio::time::Instant::now());
+        {
+            let mut state = self.state();
+            state.waiting = None;
+            if let Some(phase) = &mut state.phase {
+                *phase = (Some(stage), tokio::time::Instant::now());
+            }
         }
         let said = said.into();
         let at = Utc::now().format("%H:%M:%S");
@@ -271,6 +280,7 @@ impl Feed {
         state.logged.clear();
         state.phase = None;
         state.watched = None;
+        state.waiting = None;
         if let Some(beat) = state.beat.take() {
             beat.cancel();
         }

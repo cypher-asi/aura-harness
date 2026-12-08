@@ -135,6 +135,7 @@ impl QueueRunner {
             recent_runs: self.queue.runs_by(PAGE_RUNS, &owner).await,
             owner,
             repository_id: self.spec.repository_id,
+            claims: page.claims,
         }
     }
 

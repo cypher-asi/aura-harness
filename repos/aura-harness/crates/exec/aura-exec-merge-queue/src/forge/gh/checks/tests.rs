@@ -208,6 +208,31 @@ async fn jobless_suite_reports_its_outcome_but_a_failed_job_reports_its_name() {
     );
 }
 
+/// A running job is named rather than its running suite: the land step
+/// says which check it waits on.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_running_job_is_named_over_its_running_suite() {
+    use crate::forge::{Forge, RepoSlug};
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("gh");
+    let (head, base) = ("1".repeat(40), "2".repeat(40));
+    let script = suite_script(&head, &base);
+    aura_core_types::test_support::write_executable(&program, &script).unwrap();
+    let forge = GhForge::new(RepoSlug::from_remote_url("https://github.com/o/r").unwrap())
+        .with_program(program);
+    let suite = json!({"id":9,"status":"in_progress","conclusion":null,"pull_requests":[]});
+    let page = json!({"total_count":1,"check_suites":[suite]});
+    std::fs::write(dir.path().join("suites"), page.to_string()).unwrap();
+    let job = run(1, 9, "in_progress", None, &[]);
+    let runs = json!({"total_count":1,"check_runs":[job]});
+    std::fs::write(dir.path().join("runs"), runs.to_string()).unwrap();
+    assert_eq!(
+        forge.revision_checks(7, &head, &base).await.unwrap(),
+        RevisionChecks::Pending("test".into())
+    );
+}
+
 #[cfg(unix)]
 fn paginated_ci_script(head: &str, base: &str, merge: &str, last: &std::path::Path) -> String {
     let pr =
