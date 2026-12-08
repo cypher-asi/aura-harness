@@ -79,6 +79,74 @@ async fn an_agent_at_rest_has_its_todo_deleted_and_reworded_and_is_told() {
 }
 
 #[tokio::test]
+async fn deleting_the_last_todo_survives_session_restore() {
+    let (fixture, _commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let first = fixture.first;
+    let mut state = loop_state(&fixture, &mut b);
+    let session = state.idle.get_mut(&first).unwrap();
+    session.todos = vec![item("1", "Parse")];
+    session.try_save_checkpoint().await.unwrap();
+
+    handle_ui_event(&mut state, edit(first, "1", TodoChange::Delete), &links).await;
+
+    let session = state.idle.get_mut(&first).unwrap();
+    let saved = session
+        .checkpoints
+        .as_ref()
+        .unwrap()
+        .load_current(first)
+        .unwrap();
+    session.reset();
+    session.restore(saved);
+    assert!(session.todos.is_empty());
+    assert!(session
+        .messages
+        .last()
+        .unwrap()
+        .text_content()
+        .contains("<todo_deleted"));
+}
+
+#[tokio::test]
+async fn failed_delete_returns_the_original_list_and_warns_the_agent() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let first = fixture.first;
+    let mut state = loop_state(&fixture, &mut b);
+    let session = state.idle.get_mut(&first).unwrap();
+    let mut original = vec![item("1", "Parse"), item("2", "Test")];
+    original[0].needs_user = Some("Choose a format".into());
+    session.todos = original.clone();
+    session.try_save_checkpoint().await.unwrap();
+    let checkpoints = session.checkpoints.clone().unwrap();
+    // A regular file cannot hold a sessions subdirectory, even when run as root.
+    let blocked = fixture.workspace.join("not-a-directory");
+    std::fs::write(&blocked, "fixture").unwrap();
+    session.checkpoints = Some(crate::session_checkpoint::Checkpoints::new(&blocked));
+
+    handle_ui_event(&mut state, edit(first, "1", TodoChange::Delete), &links).await;
+
+    let session = &state.idle[&first];
+    assert_eq!(session.todos, original);
+    assert!(session.messages.is_empty());
+    assert_eq!(checkpoints.load_current(first).unwrap().todos, original);
+    let replies = drain(&mut commands);
+    let target = Some(first.to_hex());
+    assert!(replies.iter().any(|(agent, cmd)| agent == &target
+        && matches!(cmd,
+        UiCommand::SetTodos(list) if list.len() == 2 && list[0].content == "Parse (needs you: Choose a format)")));
+    assert!(replies.iter().any(|(agent, cmd)| agent == &target
+        && matches!(cmd,
+        UiCommand::ShowWarning(text) if text.contains("Could not save"))));
+    assert!(replies.iter().any(|(agent, cmd)| agent == &target
+        && matches!(cmd,
+        UiCommand::TodoDeleteFinished(id) if id == "1")));
+}
+
+#[tokio::test]
 async fn an_edit_that_changes_nothing_sends_the_list_back() {
     let (fixture, mut commands) = fixture();
     let mut b = borrowed(&fixture);

@@ -153,17 +153,25 @@ impl AgentSession {
     /// Checkpoint the session as of the head of its record. A failure is
     /// logged; the record still has the conversation.
     pub async fn save_checkpoint(&self) {
-        let Some(checkpoints) = &self.checkpoints else {
-            return;
-        };
-        let agent_id = self.agent_id();
-        let record_seq = match self.kernel.store().get_head_seq(agent_id) {
-            Ok(seq) => seq,
-            Err(e) => {
-                warn!(%agent_id, error = %e, "Skipping checkpoint: record head unknown");
-                return;
+        if self.checkpoints.is_some() {
+            if let Err(e) = self.try_save_checkpoint().await {
+                warn!(agent_id = %self.agent_id(), error = %e, "Failed to save session checkpoint");
             }
-        };
+        }
+    }
+
+    /// Checkpoint changes that cannot be recovered from the agent's record.
+    pub(super) async fn try_save_checkpoint(&self) -> std::io::Result<()> {
+        let checkpoints = self
+            .checkpoints
+            .as_ref()
+            .ok_or_else(|| std::io::Error::other("session checkpoints are not configured"))?;
+        let agent_id = self.agent_id();
+        let record_seq = self
+            .kernel
+            .store()
+            .get_head_seq(agent_id)
+            .map_err(|e| std::io::Error::other(format!("record head unknown: {e}")))?;
         let checkpoint = SessionCheckpoint::new(
             self.started_ms,
             record_seq,
@@ -171,9 +179,7 @@ impl AgentSession {
             self.todos.clone(),
             self.usage.clone(),
         );
-        if let Err(e) = checkpoints.save(agent_id, &checkpoint).await {
-            warn!(%agent_id, error = %e, "Failed to save session checkpoint");
-        }
+        checkpoints.save(agent_id, &checkpoint).await
     }
 }
 

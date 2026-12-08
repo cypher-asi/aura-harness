@@ -344,6 +344,24 @@ mod tests {
         let ready: Vec<bool> = todo_views(&todos).iter().map(|view| view.ready).collect();
         assert_eq!(ready, [false, true, false, false, false]);
 
+        let mut todos = [
+            item("first", TodoStatus::Pending, &[], None),
+            item("second", TodoStatus::Pending, &[], Some("first")),
+        ];
+        todos[1].needs_user = Some("approve it".into());
+        let waiting = &todo_views(&todos)[1];
+        assert_eq!(waiting.user_wait_label(), Some("Waiting on user"));
+        assert_eq!(waiting.content, "second (needs you: approve it)");
+        assert!(!waiting.ready);
+
+        todos[1].needs_user = None;
+        let blocked = &todo_views(&todos)[1];
+        assert_eq!(blocked.user_wait_label(), None);
+        assert_eq!(blocked.content, "second");
+        assert!(!blocked.ready, "still waiting for first");
+        todos[0].status = TodoStatus::Completed;
+        assert!(todo_views(&todos)[1].ready);
+
         let plain = [
             item("a", TodoStatus::InProgress, &[], None),
             item("b", TodoStatus::Pending, &[], None),
