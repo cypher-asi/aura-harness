@@ -27,8 +27,8 @@ use crate::env::{
     ConfigError, AURA_CLOUD_BINARY, AURA_CLOUD_FORK_ON_SPAWN, AURA_CLOUD_IDLE_HIBERNATE_SECS,
     AURA_CLOUD_IDLE_STANDBY_SECS, AURA_CLOUD_ISOLATED, AURA_CLOUD_PRICE_DISK_GIB_HOUR,
     AURA_CLOUD_PRICE_MEM_GIB_HOUR, AURA_CLOUD_PRICE_VCPU_HOUR, AURA_CLOUD_SIZE, AURA_GITHUB_APP_ID,
-    AURA_GITHUB_APP_PRIVATE_KEY_PATH, AURA_GITHUB_APP_WORKFLOWS, BOXD_API_KEY, BOXD_API_URL,
-    BOXD_BASE_URL, BOXD_ORG, BOXD_REGION, BOXD_TOKEN,
+    AURA_GITHUB_APP_PRIVATE_KEY_PATH, BOXD_API_KEY, BOXD_API_URL, BOXD_BASE_URL, BOXD_ORG,
+    BOXD_REGION, BOXD_TOKEN,
 };
 
 /// Shown when cloud mode is asked for without a credential.
@@ -66,10 +66,6 @@ pub struct GithubAppConfig {
     /// (`AURA_GITHUB_APP_PRIVATE_KEY_PATH`). Read when a token is
     /// minted, so a rotated key needs no restart.
     pub private_key_path: PathBuf,
-    /// Whether repo tokens may also edit workflows
-    /// (`AURA_GITHUB_APP_WORKFLOWS`). Off by default: a workflow edit
-    /// can read the repository's Actions secrets.
-    pub workflows: bool,
 }
 
 /// Settings for running agents on boxd machines.
@@ -248,7 +244,6 @@ fn parse_size(
 fn parse_github_app(
     get: &impl Fn(&str) -> Option<String>,
 ) -> Result<Option<GithubAppConfig>, ConfigError> {
-    let workflows = parse_switch(get, AURA_GITHUB_APP_WORKFLOWS, false)?;
     let github_app = match (
         get(AURA_GITHUB_APP_ID),
         get(AURA_GITHUB_APP_PRIVATE_KEY_PATH),
@@ -256,7 +251,6 @@ fn parse_github_app(
         (Some(app_id), Some(path)) => Some(GithubAppConfig {
             app_id,
             private_key_path: expand_home(&path, dirs::home_dir()),
-            workflows,
         }),
         (None, None) => None,
         (Some(_), None) | (None, Some(_)) => {

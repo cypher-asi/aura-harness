@@ -5,7 +5,7 @@
 //! short-lived App JWT, looks up the App's installation on that
 //! repository and mints an installation token scoped to that one
 //! repository, with `contents` and `pull_requests` write (and
-//! `workflows` write only when configured). [`crate::repos::RepoSync`]
+//! `workflows` write when the installation grants it). [`crate::repos::RepoSync`]
 //! keeps the token in a boxd host-bound secret; machines hold only its
 //! placeholder. Commits, pushes and pull requests are then the App's bot,
 //! `<slug>[bot]` ([`BotIdentity`]).
@@ -21,6 +21,7 @@
 
 mod app;
 mod fake;
+mod workflows;
 
 pub use self::app::GithubApp;
 pub use self::fake::FakeRepoTokens;

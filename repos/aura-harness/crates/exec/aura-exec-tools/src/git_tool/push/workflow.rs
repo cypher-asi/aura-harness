@@ -8,10 +8,12 @@ pub(super) fn workflow_rejection_hint(stderr: &str) -> Option<&'static str> {
         let (_, required) = detail.split_once(" without ")?;
         match (kind, required.trim_end_matches(')')) {
             ("a github app", "`workflows` permission") => Some(
-                "GitHub rejected the workflow update for a GitHub App. Ask the operator to verify \
-                 Workflows write access for this repository's installation. If a hub-issued token \
-                 was expected, check the hub token mint logs and AURA_GITHUB_APP_WORKFLOWS; the \
-                 setting alone does not establish the permissions of the credential used.",
+                "GitHub rejected the workflow update for a GitHub App: the token has no Workflows \
+                 write for this repository. The hub asks for it on every mint, and GitHub grants it \
+                 once the App has Workflows read and write and the installation covering this \
+                 repository has accepted that permission on GitHub. The next token minted after \
+                 that has it: restarting Aura mints one at once, else it comes within 30 minutes. \
+                 The hub token mint logs show workflows_effective for each token.",
             ),
             ("an oauth app", "`workflow` scope") => Some(
                 "GitHub rejected the workflow update for an OAuth App. Ask the operator to verify \

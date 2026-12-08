@@ -103,7 +103,6 @@
 //! | `AURA_CLOUD_BINARY` | path | unset (the hub picks) | [`CloudConfig::binary`] |
 //! | `AURA_GITHUB_APP_ID` | string | unset (no pushes from cloud machines) | [`CloudConfig::github_app`] |
 //! | `AURA_GITHUB_APP_PRIVATE_KEY_PATH` | path | unset | [`CloudConfig::github_app`] |
-//! | `AURA_GITHUB_APP_WORKFLOWS` | bool | `false` | [`GithubAppConfig::workflows`] |
 //!
 //! Tool-sandbox knobs (`file_ops::SKIP_DIRS`, `INCLUDE_EXTENSIONS`),
 //! console formatting constants, transport-layer debug / emergency /
