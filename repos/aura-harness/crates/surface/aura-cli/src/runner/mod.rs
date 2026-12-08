@@ -149,7 +149,13 @@ pub async fn run_cli(cli: Cli) -> anyhow::Result<std::process::ExitCode> {
         Some(Commands::Whoami) => auth_commands::cmd_whoami().await,
         Some(Commands::Auth(args)) => auth_commands::cmd_auth(&args),
         Some(Commands::Migrate(args)) => {
-            cmd_migrate(&args);
+            if let Some(crate::cli::MigrateSubcommand::Task { workspace, id, apply }) = &args.action {
+                anyhow::ensure!(!(args.dry_run && *apply), "--dry-run conflicts with --apply");
+                let report = aura_app::task_repair::migrate_task(workspace, id, *apply)?;
+                println!("{}: {} {}; archive {}; active record {}", if *apply { "applied" } else { "offline preview" }, if report.tracked { "restore tracked" } else { "remove untracked" }, report.legacy.display(), report.archive.display(), report.active.display());
+            } else {
+                cmd_migrate(&args);
+            }
             Ok(())
         }
         Some(Commands::Plugins(args)) => cmd_plugins(args),

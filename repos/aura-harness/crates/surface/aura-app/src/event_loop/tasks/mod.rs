@@ -1,5 +1,5 @@
-//! Tasks: the work agents did or are doing, kept in the workspace under
-//! `.aura/tasks/<id>.json` so the TASKS tab shows them after a restart.
+//! Tasks: the work agents did or are doing, kept outside the workspace.
+//! Local records overlay read-only legacy `.aura/tasks/<id>.json` by id.
 //!
 //! A user's request becomes a task once its turn does something (its
 //! first tool call; a turn that only answers is not one), and each `task`
@@ -31,7 +31,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use tokio::sync::mpsc;
 use tracing::warn;
 
@@ -44,7 +44,7 @@ pub(crate) use board::*;
 pub use events::TaskBoard;
 pub(crate) use stale::Landed;
 use state::*;
-pub(crate) use state::{channel_task_views, TasksAside};
+pub(crate) use state::channel_task_views;
 
 #[cfg(test)]
 mod tests;
@@ -109,36 +109,11 @@ pub(crate) fn summary_of(reply: &str) -> Option<String> {
     (!paragraph.is_empty()).then(|| cut(&paragraph, SUMMARY_CHARS))
 }
 
-/// Write `record` into the folder `dir`, whole or not at all.
-fn save_in(dir: &Path, record: &TaskRecord) -> std::io::Result<()> {
-    std::fs::create_dir_all(dir)?;
-    let path = dir.join(format!("{}.json", record.view.id));
-    let json = serde_json::to_vec_pretty(record).map_err(std::io::Error::other)?;
-    let partial = path.with_extension("json.partial");
-    std::fs::write(&partial, json)?;
-    std::fs::rename(&partial, &path)
-}
-
-/// Every readable task in `workspace`, newest first.
-pub(crate) fn load_all(workspace: &Path) -> Vec<TaskRecord> {
-    load_from(&workspace.join(TASKS_DIR))
-}
-
-/// Every readable task in the folder `dir`, newest first.
-fn load_from(dir: &Path) -> Vec<TaskRecord> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut records: Vec<TaskRecord> = entries
-        .filter_map(Result::ok)
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-        .filter_map(|path| std::fs::read(&path).ok())
-        .filter_map(|bytes| serde_json::from_slice(&bytes).ok())
-        .collect();
-    records.sort_by(|a, b| (b.created_ms, &b.view.id).cmp(&(a.created_ms, &a.view.id)));
-    records
-}
+mod store;
+pub(crate) use store::{load_all, local_dir, safe_id};
+use store::save;
+#[cfg(test)]
+use store::save_in;
 
 /// For each plan, by workspace-relative path, the newest task doing each
 /// of its todos.

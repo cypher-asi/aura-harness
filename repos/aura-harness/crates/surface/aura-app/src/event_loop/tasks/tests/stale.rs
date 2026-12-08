@@ -33,12 +33,12 @@ fn shipped(content: &str, branch: &str) -> TodoView {
 
 fn saved(dir: &Path, records: &[TaskRecord]) {
     for record in records {
-        save_in(dir, record).unwrap();
+        save_in(&dir.join(TASKS_DIR), record).unwrap();
     }
 }
 
 fn kept(dir: &Path, id: &str) -> TaskView {
-    load_from(dir)
+    load_all(dir)
         .into_iter()
         .find(|record| record.view.id == id)
         .unwrap()
@@ -91,10 +91,10 @@ fn save_leftovers(dir: &Path) {
 #[test]
 fn the_startup_cleanup_marks_done_only_what_it_can_verify() {
     let root = tempfile::tempdir().unwrap();
-    let dir = root.path().join(TASKS_DIR);
+    let dir = root.path().to_path_buf();
     save_leftovers(&dir);
     let landed = Landed::of([("aura/fix-rus1".to_string(), "abc123".to_string())]);
-    let mut records = load_from(&dir);
+    let mut records = load_all(&dir);
     let live = HashSet::from(["live"]);
 
     let cleanup = clean_up(&dir, &mut records, &live, &landed, 99);
@@ -164,7 +164,7 @@ fn assert_items(dir: &Path) {
 #[test]
 fn a_stale_item_proved_in_the_newest_list_is_done_but_its_request_closed() {
     let root = tempfile::tempdir().unwrap();
-    let dir = root.path().join(TASKS_DIR);
+    let dir = root.path().to_path_buf();
     saved(
         &dir,
         &[
@@ -177,7 +177,7 @@ fn a_stale_item_proved_in_the_newest_list_is_done_but_its_request_closed() {
             ),
         ],
     );
-    let mut records = load_from(&dir);
+    let mut records = load_all(&dir);
     let cleanup = clean_up(&dir, &mut records, &HashSet::new(), &Landed::default(), 9);
     assert_eq!(cleanup, Cleanup { done: 0, closed: 1 });
     assert_eq!(kept(&dir, "old").state, TaskState::Closed);
@@ -187,7 +187,7 @@ fn a_stale_item_proved_in_the_newest_list_is_done_but_its_request_closed() {
 #[tokio::test]
 async fn the_cleanup_runs_once_per_workspace_and_run() {
     let root = tempfile::tempdir().unwrap();
-    let dir = root.path().join(TASKS_DIR);
+    let dir = root.path().to_path_buf();
     saved(
         &dir,
         &[

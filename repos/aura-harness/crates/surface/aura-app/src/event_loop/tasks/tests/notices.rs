@@ -231,12 +231,11 @@ async fn a_task_left_running_with_its_list_marked_done_is_closed_not_open() {
 }
 
 #[tokio::test]
-async fn tasks_set_aside_leave_the_workspace_and_keep_what_is_saved_meanwhile() {
+async fn runtime_tasks_stay_outside_the_workspace() {
     let root = tempfile::tempdir().unwrap();
     let workspace = root.path().join("copy");
     std::fs::create_dir(&workspace).unwrap();
     let (tasks, _rx, _shown) = board();
-    let tasks = Arc::new(tasks);
     let (lead, child) = (agent(1), agent(2));
     tasks.begin_request(
         lead,
@@ -248,11 +247,8 @@ async fn tasks_set_aside_leave_the_workspace_and_keep_what_is_saved_meanwhile() 
     );
     tasks.touch(lead).await;
 
-    let first = tasks.set_aside(&workspace);
-    let second = tasks.set_aside(&workspace);
     assert!(!workspace.join(TASKS_DIR).exists());
-    let aside = root.path().join(".copy.aura-tasks");
-    assert_eq!(load_from(&aside).len(), 1);
+    assert_eq!(load_all(&workspace).len(), 1);
     tasks
         .begin_spawn(Spawned {
             parent: lead,
@@ -265,31 +261,6 @@ async fn tasks_set_aside_leave_the_workspace_and_keep_what_is_saved_meanwhile() 
             todo_id: None,
         })
         .await;
-    assert!(!workspace.join(TASKS_DIR).exists(), "saved aside meanwhile");
-
-    drop(first);
-    assert!(
-        !workspace.join(TASKS_DIR).exists(),
-        "until the last is done"
-    );
-    drop(second);
+    assert!(!workspace.join(TASKS_DIR).exists());
     assert_eq!(load_all(&workspace).len(), 2);
-    assert!(!aside.exists());
-}
-
-#[test]
-fn tasks_go_aside_inside_git_when_the_workspace_has_it() {
-    let dir = tempfile::tempdir().unwrap();
-    assert_eq!(
-        aside_dir(dir.path()),
-        dir.path().parent().map(|p| p.join(format!(
-            ".{}.aura-tasks",
-            dir.path().file_name().unwrap().to_string_lossy()
-        )))
-    );
-    std::fs::create_dir(dir.path().join(".git")).unwrap();
-    assert_eq!(
-        aside_dir(dir.path()),
-        Some(dir.path().join(".git/aura-tasks-aside"))
-    );
 }

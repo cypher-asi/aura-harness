@@ -73,8 +73,32 @@ pub(super) fn prepare_copy(
         }
     }
     bench_source::restore(&copy.workdir, start)?;
+    // Strip legacy prompts only from the newly provisioned copy, before its
+    // baseline: checks cannot grep them and applying a run won't delete them.
+    exclude_legacy_tasks(&copy.root).map_err(|e| format!("excluding legacy tasks: {e}"))?;
     let baseline = changes::baseline(&copy.root, copy.git_dir.as_deref()).map_err(problem)?;
     Ok((CompareCopy { baseline, ..copy }, note))
+}
+
+/// Never traverse links into the source checkout while cleaning a copy.
+fn exclude_legacy_tasks(root: &Path) -> std::io::Result<()> {
+    let mut entries = walkdir::WalkDir::new(root).into_iter();
+    while let Some(entry) = entries.next() {
+        let entry = entry?;
+        if entry.file_name() == ".git" && entry.file_type().is_dir() {
+            entries.skip_current_dir();
+        } else if entry.file_name() == ".aura" && entry.file_type().is_symlink() {
+            return Err(std::io::Error::other("linked .aura directory in compare copy"));
+        } else if entry.path().ends_with(TASKS_DIR) {
+            if entry.file_type().is_dir() {
+                entries.skip_current_dir();
+                std::fs::remove_dir_all(entry.path())?;
+            } else {
+                std::fs::remove_file(entry.path())?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The scratch folder of run `name`'s commands (see

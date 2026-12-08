@@ -22,7 +22,8 @@ review what landed, or a member's branch, locally.
   lacks and origin has moved on, the commits go onto a new branch,
   `aura/recovered-<target>-<sha8>`, and main is moved to origin's. The
   same checks as a fast-forward apply: no merge or rebase under way, no
-  uncommitted change to a file the move changes. The channel is told the
+  uncommitted change to a file the move changes. Recovery also waits for an
+  empty staging area: `reset --keep` would unstage even unrelated edits. The channel is told the
   branch's name; to land the commits, merge origin's main into it and
   ship it. `AURA_LOCAL_GIT_RECOVER=off` leaves a diverged main alone.
 - **Leftover member branches are swept.** After each check the worker
@@ -61,6 +62,39 @@ so.
   keep a diverged main's commits, `reset --keep` and a compare-and-swap
   `update-ref` to move main after that, and `branch -D` of member
   branches by name (`crates/surface/aura-app/src/local_git/git.rs`).
+
+## When an old task record blocks an update
+
+Older hubs wrote changing task records to `.aura/tasks/<id>.json`. Ignore
+rules do not protect files Git already tracks. The TASKS tab now writes to
+`AURA_HOME/task-history/<workspace-key>/` (keyed by canonical workspace path),
+reads old records without rewriting them, and shows the local record when
+both have the same ID. Back up `task-history` with Aura home, not just Git.
+Use an Aura home outside your checkout. The follower still stops on a real
+collision, including an ignored legacy file that origin is about to add.
+
+To unblock **one** record, use the upgraded CLI on the machine with the
+checkout and the same Aura home as its hub. Stop writers (including the old
+hub and follower), finish any Git operation, and keep exclusive access through
+the repair. Use the directory containing `.aura/tasks`, including for a
+project nested inside a repository. The ID is the filename without `.json`.
+
+```sh
+aura migrate task --workspace /path/to/project --id RECORD_ID
+# Review the paths. Only then repeat with --apply:
+aura migrate task --workspace /path/to/project --id RECORD_ID --apply
+```
+
+Preview changes nothing. Apply archives the exact working bytes in the
+store's `originals/` directory before restoring the tracked working file
+from the unchanged index, or removing the archived untracked file. It
+never stages anything, moves a ref, or runs the follower. Keep the archive;
+it is separate from the active task record, which can change again.
+If the path is staged, unmerged, not an ordinary matching record or otherwise
+ambiguous, leave it in place and resolve it as user work. Inspect both
+`git diff --cached -- <path>` and `git diff -- <path>`; don't reset or clean
+the checkout. When writers resume, the normal follower can fast-forward if
+no other conflict remains.
 
 ## Running it
 
