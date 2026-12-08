@@ -12,7 +12,8 @@ doctest = false
 
 [dependencies]
 chrono-tz = { workspace = true }
-cron = { workspace = true }
+croner = { version = "5.0.1", default-features = false, features = ["std", "jiff"] }
+jiff = "1.0.3"
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
