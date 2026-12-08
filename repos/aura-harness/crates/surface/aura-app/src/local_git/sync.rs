@@ -73,6 +73,8 @@ pub(crate) enum Block {
         files: Vec<String>,
         checkout: PathBuf,
     },
+    /// A reset, even --keep, would replace the index.
+    Staged(PathBuf),
     /// Git refused the fast-forward, and said why
     Refused(String),
 }
@@ -111,8 +113,21 @@ impl fmt::Display for Block {
                      once they are committed or stashed the branch follows",
                     checkout.display(),
                     named.join(", ")
-                )
+                )?;
+                if files.iter().any(|file| {
+                    PathBuf::from(file)
+                        .parent()
+                        .is_some_and(|p| p.ends_with(".aura/tasks"))
+                }) {
+                    write!(f, "; for a legacy task preview `aura migrate task --workspace <task workspace> --id <record id>`")?;
+                }
+                Ok(())
             }
+            Self::Staged(path) => write!(
+                f,
+                "divergence recovery would unstage changes in {}; commit or stash them first",
+                path.display()
+            ),
             Self::Refused(why) => write!(f, "git refused the fast-forward: {why}"),
         }
     }
@@ -167,6 +182,9 @@ fn recover_diverged(seen: &Observation) -> Decision {
     };
     if let Some(block) = checkout_block(seen, &checkout) {
         return Decision::Blocked(block);
+    }
+    if !seen.staged.is_empty() {
+        return Decision::Blocked(Block::Staged(checkout));
     }
     Decision::Recover(Some(checkout))
 }
@@ -246,7 +264,14 @@ pub(crate) async fn settle(repo: &Repo) -> Result<Synced, GitError> {
     }
     let moved = match &decision {
         Decision::FastForwardCheckout(checkout) => {
-            let args = ["merge", "--ff-only", "--quiet", &repo.remote_ref()];
+            let args = [
+                "merge",
+                "--ff-only",
+                "--no-autostash",
+                "--no-overwrite-ignore",
+                "--quiet",
+                &repo.remote_ref(),
+            ];
             git::run(checkout, &args).await?
         }
         Decision::FastForwardRef => {
@@ -272,6 +297,20 @@ pub(crate) async fn settle(repo: &Repo) -> Result<Synced, GitError> {
         moved,
         recovered: None,
     })
+}
+
+/// Check tips, index and checkout again after creating the recovery branch.
+async fn recovery_changed(
+    repo: &Repo,
+    seen: &Observation,
+    checkout: &std::path::Path,
+) -> Result<Option<Synced>, GitError> {
+    let now = observe::observe(repo).await?;
+    let decision = decide(&now);
+    Ok((now.local != seen.local
+        || now.remote != seen.remote
+        || decision != Decision::Recover(Some(checkout.to_owned())))
+    .then(|| unmoved(repo, &now, &decision)))
 }
 
 /// Recover the diverged target `seen` read: keep its local commits on
@@ -302,7 +341,12 @@ async fn recover(
         }
     }
     let moved = match checkout {
-        Some(checkout) => git::run(checkout, &["reset", "--quiet", "--keep", remote]).await?,
+        Some(checkout) => {
+            if let Some(changed) = recovery_changed(repo, seen, checkout).await? {
+                return Ok(changed);
+            }
+            git::run(checkout, &["reset", "--quiet", "--keep", remote]).await?
+        }
         None => {
             let args = ["update-ref", &repo.local_ref(), remote, local];
             git::run(&repo.top, &args).await?

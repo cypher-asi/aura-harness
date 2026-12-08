@@ -16,16 +16,15 @@ impl TaskBoard {
     /// Close the requests `agent` left open in its workspace before `keep`,
     /// the one its turn just ended well. Returns how many it closed.
     pub(crate) async fn close_superseded(&self, agent: AgentId, keep: &str) -> usize {
-        let (workspace, dir, newest) = {
+        let (workspace, newest) = {
             let board = lock(&self.board);
             let Some(current) = board.current.get(&agent) else {
                 return 0;
             };
             let workspace = current.workspace.clone();
-            let dir = tasks_dir(&board.aside, &workspace);
-            (workspace, dir, current.record.view.items.clone())
+            (workspace, current.record.view.items.clone())
         };
-        let closed = close_in(&dir, &agent.to_hex(), (keep, &newest), now_ms());
+        let closed = close_in(&workspace, &agent.to_hex(), (keep, &newest), now_ms());
         let count = closed.len();
         for view in closed {
             self.show((workspace.clone(), view)).await;
@@ -44,7 +43,7 @@ pub(super) fn close_in(
     now: u64,
 ) -> Vec<TaskView> {
     let mut closed = Vec::new();
-    for mut record in load_from(dir) {
+    for mut record in load_all(dir) {
         if !superseded(&record.view, agent, keep) {
             continue;
         }

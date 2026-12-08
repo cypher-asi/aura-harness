@@ -1,29 +1,21 @@
-//! The task records a run's subtasks left, kept out of its check's way.
+//! Compare checks must not grep prompts from legacy task records.
 
-use super::super::check::RecordsAside;
+use super::super::copy::prepare_copy;
 use crate::event_loop::tasks::TASKS_DIR;
 
 #[test]
 fn task_records_are_out_of_the_copy_while_its_check_runs() {
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().join("a-3");
-    let records = root.join(TASKS_DIR);
+    let source = tempfile::tempdir().unwrap();
+    let runs = tempfile::tempdir().unwrap();
+    let records = source.path().join(TASKS_DIR);
     std::fs::create_dir_all(&records).unwrap();
-    std::fs::write(records.join("1.json"), "rename calc_total").unwrap();
+    let prompt = records.join("1.json");
+    std::fs::write(&prompt, "rename calc_total").unwrap();
 
-    let aside = RecordsAside::take(&root, &root, "a-3");
-    assert!(
-        !records.exists(),
-        "a check grepping the copy can't see them"
-    );
-    aside.put_back();
+    let (copy, _) = prepare_copy(runs.path(), source.path(), None, None, &[], "a-3").unwrap();
+    assert!(!copy.workdir.join(TASKS_DIR).exists());
     assert_eq!(
-        std::fs::read_to_string(records.join("1.json")).unwrap(),
+        std::fs::read_to_string(prompt).unwrap(),
         "rename calc_total"
     );
-    assert!(!dir.path().join("a-3.tasks").exists());
-
-    let none = tempfile::tempdir().unwrap();
-    RecordsAside::take(none.path(), none.path(), "b-1").put_back();
-    assert!(!none.path().join(TASKS_DIR).exists());
 }
