@@ -22,6 +22,32 @@ const CHECK_CACHE: &str = "cargo-target";
 /// Folder of the work folders, under the cache folder.
 const WORK_ROOT: &str = "aura/merge-queue";
 
+/// An exclusive guard for cooperating checkout writers across all worktrees.
+/// Keep it from the first checkout-dependent check through the last write.
+/// The OS releases the lock on process exit; the lock file stays in place.
+#[must_use]
+#[derive(Debug)]
+pub struct CheckoutLock {
+    _lock: crate::FileLock,
+}
+
+impl CheckoutLock {
+    /// Acquire `<git-common-dir>/aura/checkout.lock` from a worktree root.
+    ///
+    /// # Errors
+    /// The common dir cannot be resolved, or the lock cannot be taken within
+    /// the git timeout.
+    pub async fn acquire(worktree_root: &Path) -> Result<Self, QueueError> {
+        let timeout = crate::config::GIT_TIMEOUT;
+        let common = git::common_dir(worktree_root, timeout).await?;
+        let path = common.join("aura/checkout.lock");
+        let lock = tokio::task::spawn_blocking(move || crate::FileLock::exclusive(&path, timeout))
+            .await
+            .map_err(|error| QueueError::io(worktree_root, std::io::Error::other(error)))??;
+        Ok(Self { _lock: lock })
+    }
+}
+
 /// The repo a queue lands entries in, and where the queue keeps its
 /// things.
 #[derive(Debug, Clone)]
