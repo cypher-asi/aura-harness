@@ -47,6 +47,15 @@ fn no_links(path: &Path) -> io::Result<()> {
 }
 
 fn git(root: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
+    require(
+        matches!(
+            args,
+            ["rev-parse" | "ls-files" | "ls-tree" | "check-attr", ..]
+                | ["cat-file", "blob", _]
+                | ["config", "--default", "false", "--get", "core.autocrlf"]
+        ),
+        "unsupported recovery inspection",
+    )?;
     let mut cmd = Command::new("git");
     // Never inspect a caller-selected alternate index, worktree or object store.
     for (key, _) in std::env::vars_os() {
