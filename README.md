@@ -35,6 +35,6 @@ and the 500-line Rust file limit
 The CI workflows are kept in `.github/ci-workflows/`. Agents install
 them by copying them into `.github/workflows/` and shipping through the
 merge queue: the hub's GitHub App tokens carry the `workflows`
-permission (`AURA_GITHUB_APP_WORKFLOWS=1` in `~/.aura/.env`). A person
+permission once the App's installation grants it. A person
 can do the same with `bash scripts/install-ci-workflows.sh`, which opens
 a PR ([monorepo.md, 10.10](docs/monorepo.md)).
