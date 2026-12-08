@@ -299,6 +299,7 @@ impl RunnerLink {
         if let Err(error) = self.local.mirror_runs(&page.recent_runs, &page.owner).await {
             tracing::warn!(%error, "Could not mirror the merge queue runner's runs");
         }
+        self.local.mirror_claims(page.claims.clone());
         self.match_pause(&page).await;
         self.resend(&page).await;
         self.settle_landed().await;
@@ -342,6 +343,7 @@ impl RunnerLink {
         if !self.gate.swap(true, Ordering::SeqCst) {
             tracing::warn!("The hub may land the merge queue once the runner's lease expires");
         }
+        self.local.own_claims();
         LinkState::Fallback
     }
 
@@ -412,6 +414,8 @@ impl RunnerLink {
     /// runner whose hold couldn't be made to match doesn't get the lease
     /// yet; the next poll tries again.
     async fn hand_back(&self, page: &RunnerPage) -> LinkState {
+        // The hub lands until the hand-back is done: its loop's note is the one.
+        self.local.own_claims();
         let entries = self.local.entries().await;
         // A run the hub only mirrored is the runner's, not one of its own.
         if entries
@@ -434,6 +438,7 @@ impl RunnerLink {
             tracing::warn!(%error, "Could not release the landing lease");
             return LinkState::Fallback;
         }
+        self.local.mirror_claims(page.claims.clone());
         LinkState::Runner
     }
 }

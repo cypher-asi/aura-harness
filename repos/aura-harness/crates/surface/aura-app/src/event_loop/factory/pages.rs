@@ -5,6 +5,7 @@
 //! window by another page. Windows live as long as the app; they only
 //! ever grow, so a tab never loses what it scrolled to.
 
+use super::stall::RunnerLiveness;
 use super::view::queue_view;
 use aura_exec_merge_queue::{EntryId, MergeQueue, QueuePage};
 use aura_ui::events::{HistoryClearedView, MergeQueueView};
@@ -49,6 +50,7 @@ pub(crate) async fn views(
     target: &str,
     channels: Vec<String>,
     windows: &Windows,
+    runner: Option<&RunnerLiveness>,
 ) -> Vec<(String, MergeQueueView)> {
     let top = &queue.repo().top;
     let repo = top.display().to_string();
@@ -63,7 +65,7 @@ pub(crate) async fn views(
             Entry::Vacant(slot) => {
                 let page = queue.page(window).await;
                 let mut view = queue_view(target, &repo, &page.entries, page.older, web.clone());
-                with_waits(&mut view, &page, target);
+                with_waits(&mut view, &page, target, runner);
                 view.live = super::live::live_views(&page, queue.feed(), chrono::Utc::now());
                 view.broken = page.held;
                 view.paused = page
@@ -81,9 +83,17 @@ pub(crate) async fn views(
 }
 
 /// Say under each open entry of `view` what it waits for, as `page` of
-/// the queue merging into `target` has it now.
-fn with_waits(view: &mut MergeQueueView, page: &QueuePage, target: &str) {
-    let mut waits = aura_exec_merge_queue::waits(page, target, chrono::Utc::now());
+/// the queue merging into `target` has it now, and the entry next in
+/// line why no `runner` starts it when none is alive.
+fn with_waits(
+    view: &mut MergeQueueView,
+    page: &QueuePage,
+    target: &str,
+    runner: Option<&RunnerLiveness>,
+) {
+    let now = chrono::Utc::now();
+    let mut waits = aura_exec_merge_queue::waits(page, target, now);
+    super::stall::explain_waits(&mut waits, page, runner, now);
     for entry in &mut view.entries {
         entry.waiting = waits.remove(&EntryId::new(entry.id.as_str()));
     }
@@ -139,7 +149,7 @@ mod tests {
             ..QueuePage::default()
         };
         let mut view = queue_view("main", "/repo", &page.entries, 0, None);
-        with_waits(&mut view, &page, "main");
+        with_waits(&mut view, &page, "main", None);
         let said: Vec<(&str, Option<&str>)> = view
             .entries
             .iter()

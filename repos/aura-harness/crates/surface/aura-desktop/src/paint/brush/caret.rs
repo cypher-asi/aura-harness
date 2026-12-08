@@ -5,6 +5,7 @@
 use super::selected::run_background;
 use super::{room_after, Brush, Row};
 use crate::text::Family;
+use ratatui::buffer::CellDiffOption;
 use std::ops::Range;
 
 impl Brush<'_> {
@@ -40,14 +41,14 @@ impl Brush<'_> {
         let mut width = 0.0;
         let mut col = columns.start;
         while col < columns.end {
-            if row.cells[col].skip {
+            if row.cells[col].diff_option == CellDiffOption::Skip {
                 col += 1;
                 continue;
             }
             let face = row.looks[col].face(Family::Sans);
             let mut text = String::new();
             while col < columns.end
-                && !row.cells[col].skip
+                && row.cells[col].diff_option != CellDiffOption::Skip
                 && row.looks[col].face(Family::Sans) == face
             {
                 text.push_str(row.cells[col].symbol());

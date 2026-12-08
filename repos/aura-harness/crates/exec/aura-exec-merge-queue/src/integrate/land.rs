@@ -34,6 +34,10 @@ impl GitIntegrator {
         let Some(remote) = entry.remote.as_deref() else {
             return self.land_local(&branch, landing, target).await;
         };
+        let name = &self.config.target;
+        self.feed.wait_on(format!(
+            "the push of the tested merge to {name} on {remote}"
+        ));
         self.land_remote(remote, landing, &branch).await
     }
 

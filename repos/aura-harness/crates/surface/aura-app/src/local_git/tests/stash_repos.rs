@@ -52,13 +52,17 @@ async fn reported_stash_restores_index_and_worktree_without_touching_other_work(
     let old = w.tip("refs/stash");
     let head = w.tip("HEAD");
     edit_selected(&w);
+    write(dir, "other.txt", "unrelated index\n");
+    git(dir, &["add", "--", "other.txt"]);
+    write(dir, "other.txt", "unrelated edit\n");
     let message = stash(&w.repo(), &["a.txt".into()]).await.unwrap();
     let hash = w.tip("refs/stash");
     assert_ne!(hash, old);
-    assert!(
-        message.contains(&format!("git stash apply --index {hash}")),
-        "{message}"
-    );
+    // Neither snapshot may smuggle an unrelated staged or unstaged change.
+    let index = format!("{hash}^2");
+    for tree in [&hash, &index] {
+        assert_eq!(git(dir, &["diff", "--name-only", &head, tree]), "a.txt");
+    }
     assert_eq!(git(dir, &["show", ":a.txt"]), "one");
     assert_eq!(read(dir, "a.txt"), "one\n");
     let preserved = || {
@@ -67,7 +71,7 @@ async fn reported_stash_restores_index_and_worktree_without_touching_other_work(
             git(dir, &["stash", "list", "--format=%H"]),
             format!("{hash}\n{old}")
         );
-        assert_eq!(git(dir, &["show", ":other.txt"]), "base");
+        assert_eq!(git(dir, &["show", ":other.txt"]), "unrelated index");
         assert_eq!(read(dir, "other.txt"), "unrelated edit\n");
         assert_eq!(
             git(dir, &["ls-files", "--others", "--exclude-standard"]),
@@ -76,18 +80,87 @@ async fn reported_stash_restores_index_and_worktree_without_touching_other_work(
         assert_eq!(read(dir, "loose.txt"), "untracked work\n");
     };
     preserved();
-    git(dir, &["stash", "apply", "--index", &hash]);
+    run_recovery(dir, &message, &index, &hash);
     assert_eq!(git(dir, &["show", ":a.txt"]), "indexed");
     assert_eq!(read(dir, "a.txt"), "working copy\n");
     preserved();
 }
 
+fn run_recovery(dir: &std::path::Path, message: &str, index: &str, hash: &str) {
+    // Run the two advertised commands, not a reconstruction that might work
+    // even if the instructions point at the wrong object or omit the path.
+    let commands: Vec<_> = message
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .filter_map(|s| s.strip_prefix("git restore "))
+        .collect();
+    assert_eq!(commands.len(), 2, "{message}");
+    for command in commands {
+        let mut args = vec!["restore"];
+        args.extend(command.split_whitespace().map(|s| s.trim_matches('\'')));
+        assert!(args.ends_with(&["--", "a.txt"]), "{command}");
+        let source = if args.contains(&"--staged") {
+            index
+        } else {
+            hash
+        };
+        assert!(
+            args.contains(&source) || args.contains(&format!("--source={source}").as_str()),
+            "{command}"
+        );
+        git(dir, &args);
+    }
+}
+
 #[tokio::test]
-async fn unrelated_staged_work_blocks_stash() {
+async fn stash_storage_failure_leaves_checkout_and_existing_stash_intact() {
     let w = fixture();
     edit_selected(&w);
-    git(&w.clone, &["add", "--", "other.txt"]);
+    write(&w.clone, ".git/refs/stash.lock", "other writer\n");
     refused(&w, &["a.txt"]).await;
+    assert_eq!(read(&w.clone, ".git/refs/stash.lock"), "other writer\n");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cleanup_refusal_reports_durable_stash_and_keeps_intervening_edit() {
+    use std::os::unix::fs::PermissionsExt;
+    let w = fixture();
+    let dir = &w.clone;
+    edit_selected(&w);
+    // Simulate an editor changing the file immediately after refs/stash moves.
+    let hook = ".git/hooks/reference-transaction";
+    write(
+        dir,
+        hook,
+        "#!/bin/sh\nif test \"$1\" = committed; then echo later >a.txt; fi\n",
+    );
+    std::fs::set_permissions(dir.join(hook), std::fs::Permissions::from_mode(0o755)).unwrap();
+    let error = stash(&w.repo(), &["a.txt".into()]).await.unwrap_err();
+    let hash = w.tip("refs/stash");
+    assert!(error.contains("checkout changed"), "{error}");
+    assert_eq!(read(dir, "a.txt"), "later\n");
+    assert_eq!(git(dir, &["show", ":a.txt"]), "indexed");
+    run_recovery(dir, &error, &format!("{hash}^2"), &hash);
+    assert_eq!(read(dir, "a.txt"), "working copy\n");
+    assert_eq!(w.tip("refs/stash"), hash);
+}
+
+#[tokio::test]
+async fn failed_worktree_conversion_leaves_both_versions_intact() {
+    let w = fixture();
+    edit_selected(&w);
+    let dir = &w.clone;
+    let before = state(&w);
+    // Fail Git's conversion of the working copy into a stash blob.
+    git(dir, &["config", "filter.reject.clean", "exit 1"]);
+    git(dir, &["config", "filter.reject.required", "true"]);
+    write(dir, ".git/info/attributes", "a.txt filter=reject\n");
+    let result = stash(&w.repo(), &["a.txt".into()]).await;
+    std::fs::remove_file(dir.join(".git/info/attributes")).unwrap();
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(state(&w), before);
 }
 
 #[tokio::test]

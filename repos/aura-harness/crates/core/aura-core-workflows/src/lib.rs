@@ -19,6 +19,9 @@
 //!   which replay relies on.
 #![forbid(unsafe_code)]
 
+mod schedule;
+pub use schedule::CronSchedule;
+
 mod events;
 mod graph;
 mod ids;

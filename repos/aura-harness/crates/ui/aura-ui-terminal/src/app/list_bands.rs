@@ -40,7 +40,7 @@
 mod dock;
 
 use super::App;
-use ratatui::buffer::{Buffer, Cell};
+use ratatui::buffer::{Buffer, Cell, CellDiffOption};
 use ratatui::layout::Rect;
 use std::ops::Range;
 
@@ -213,7 +213,7 @@ impl ListBand {
                     continue;
                 };
                 cell.reset();
-                cell.set_skip(true);
+                cell.set_diff_option(CellDiffOption::Skip);
             }
         }
     }

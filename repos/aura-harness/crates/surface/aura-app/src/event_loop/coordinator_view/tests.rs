@@ -4,7 +4,7 @@
 //! coordinator once.
 
 use super::notify::{notice_text, outcome_line, Notes};
-use super::queue::{queue_status, QueueQuery};
+use super::queue::{status_of, QueueQuery};
 use super::tasks::{channel_tasks, MemberStage};
 use crate::event_loop::factory::Stage;
 use aura_core_types::AgentId;
@@ -85,11 +85,7 @@ fn queue() -> QueueState {
 fn page(state: &QueueState) -> QueuePage {
     QueuePage {
         entries: state.entries.clone(),
-        older: 0,
-        held: None,
-        hold: None,
-        paused: None,
-        cleared: None,
+        ..QueuePage::default()
     }
 }
 
@@ -103,7 +99,7 @@ fn query(limit: usize) -> QueueQuery {
 #[test]
 fn queue_status_has_what_the_queue_tab_shows() {
     let state = queue();
-    let status = queue_status("main", "aura-harness", &page(&state), &query(30), at(60));
+    let status = status_of("aura-harness", &page(&state), &query(30), at(60));
     let tab = crate::event_loop::factory::view::queue_view("main", "/r", &state.entries, 0, None);
     let listed = status["entries"].as_array().cloned().unwrap_or_default();
     assert_eq!(listed.len(), tab.entries.len());
@@ -147,7 +143,7 @@ fn queue_status_says_how_long_an_entry_has_been_testing() {
     let state = queue();
     // The entry under test started at `at(50)`.
     let now = at(50 + 400 * 60);
-    let status = queue_status("main", "r", &page(&state), &query(30), now);
+    let status = status_of("r", &page(&state), &query(30), now);
     assert_eq!(status["testing"]["since"], at(50).to_rfc3339());
     assert_eq!(status["testing"]["minutes"], 400);
     let listed = status["entries"].as_array().cloned().unwrap_or_default();
@@ -185,7 +181,7 @@ fn queue_status_says_how_long_an_entry_has_been_testing() {
 fn queue_status_filters_by_state_and_time_and_cuts_to_the_limit() {
     let state = queue();
     let page = page(&state);
-    let only = |q: QueueQuery| queue_status("main", "r", &page, &q, at(60));
+    let only = |q: QueueQuery| status_of("r", &page, &q, at(60));
     let failed = only(QueueQuery {
         state: Some("failed".into()),
         ..query(30)
@@ -221,13 +217,13 @@ fn queue_status_reports_a_hold_made_by_hand() {
     let mut held = page(&state);
     held.paused.clone_from(&state.paused);
 
-    let status = queue_status("main", "r", &held, &query(30), at(80));
+    let status = status_of("r", &held, &query(30), at(80));
 
     assert_eq!(status["held"], "held by COO2: fixing main");
     assert_eq!(status["paused"]["by"], "COO2");
     assert_eq!(status["paused"]["reason"], "fixing main");
     assert_eq!(status["paused"]["since"], at(70).to_rfc3339());
-    let free = queue_status("main", "r", &page(&queue()), &query(30), at(80));
+    let free = status_of("r", &page(&queue()), &query(30), at(80));
     assert!(free["held"].is_null() && free["paused"].is_null());
 }
 

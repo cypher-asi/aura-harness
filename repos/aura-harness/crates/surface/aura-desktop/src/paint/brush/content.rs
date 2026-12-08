@@ -19,6 +19,7 @@ use super::{Brush, Look, Row};
 use crate::geom::{rgba, Point};
 use crate::scene::{Layers, Motion, Quad};
 use crate::text::{Align, Face, Family, Label, Shaping};
+use ratatui::buffer::CellDiffOption;
 use std::ops::Range;
 use unicode_width::UnicodeWidthStr;
 
@@ -87,7 +88,7 @@ impl Segment {
         };
         let mut current = None;
         while segment.end < limit
-            && !cells[segment.end].skip
+            && cells[segment.end].diff_option != CellDiffOption::Skip
             && looks[segment.end].face(Family::Sans) == face
         {
             let at = segment.end;
@@ -169,7 +170,7 @@ impl Brush<'_> {
         let mut x = self.x_at(columns.start);
         let mut col = columns.start;
         while col < columns.end {
-            if row.cells[col].skip {
+            if row.cells[col].diff_option == CellDiffOption::Skip {
                 col += 1;
                 continue;
             }

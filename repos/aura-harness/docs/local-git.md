@@ -46,14 +46,29 @@ so.
 When you explicitly ask to stash particular files, the coordinator can call
 `local_git` with `{"action":"stash","paths":["src/config.rs","notes.txt"]}`.
 Paths are relative to the channel worktree root. Name changed, regular tracked
-files, not directories, globs, or untracked files. If another path is staged,
-the operation refuses: Git would include that change in the saved index. An
-existing `index.lock` is left untouched; wait for its owner to finish.
+files, not directories, globs, or untracked files. An existing `index.lock`
+is left untouched; wait for its owner to finish.
 
-The reply includes the full stash commit ID. In that checkout, inspect it with
-`git stash show --stat <id>` and restore the files and their staging with
-`git stash apply --index <id>`. Apply does not drop the stash. Check `git status`
-before and after, especially if the checkout has moved or apply reports conflicts.
+Aura saves a standard Git stash before cleaning the named files. Both saved
+snapshots differ from the original `HEAD` only at the named paths: the stash
+commit records their working-tree contents, and its second parent records
+what was staged. Other files can stay staged; their changes are neither
+saved in the stash nor removed from the checkout.
+
+To recover the example files, run these commands from the same worktree root.
+Replace `STASH_ID` with the full commit ID from the reply and use exactly the
+paths you requested. Save any newer edits to those paths first: restore
+replaces their contents rather than merging them.
+
+```sh
+git restore --source='STASH_ID^2' --staged -- src/config.rs notes.txt
+git restore --source='STASH_ID' --worktree -- src/config.rs notes.txt
+```
+
+This restores the original staged and unstaged changes separately, leaves
+other paths alone, and keeps the stash. These are manual recovery commands;
+`local_git` accepts named actions, not arbitrary commands.
+
 The worker orders stash requests with sync and review; stash also shares a
 repository lock with channel relinking and local queue landings. Like Git itself,
 it cannot lock out editors: finish editing the named files before asking.

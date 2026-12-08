@@ -26,7 +26,7 @@
 //! - No step starts while the queue is drained ([`MergeQueue::drain_for`]);
 //!   the lease is still taken and renewed every turn.
 
-use super::{MergeEntry, MergeQueue, Processor, POLL, SAVE_RETRY};
+use super::{ClaimState, MergeEntry, MergeQueue, Processor, POLL, SAVE_RETRY};
 use crate::error::QueueError;
 use std::time::Duration;
 use tokio::task::AbortHandle;
@@ -72,6 +72,9 @@ impl MergeQueue {
                 Ok(()) => return,
                 Err(error) if error.is_panic() => {
                     tracing::error!(%error, "The merge queue's processor panicked; starting it again");
+                    self.note_claim(ClaimState::Failed {
+                        error: "the processor panicked; it starts again".to_string(),
+                    });
                 }
                 Err(error) => {
                     tracing::warn!(%error, "The merge queue's processor was stopped");
@@ -128,13 +131,18 @@ impl MergeQueue {
         self.follow_target().await;
         processor.release_hold().await;
         if !processor.access_for_step().await {
+            self.note_claim(ClaimState::LoginRefused);
             return Next::Sleep(POLL);
         }
         let _stepping = match self.begin_step() {
             Ok(stepping) => stepping,
             // Drained: woken when the drain ends, else at its end.
-            Err(left) => return Next::After(left.min(POLL)),
+            Err(left) => {
+                self.note_claim(ClaimState::Drained);
+                return Next::After(left.min(POLL));
+            }
         };
+        self.note_claim(ClaimState::Stepping);
         let mut step = Box::pin(processor.step_renewing());
         tokio::select! {
             () = cancel.cancelled() => {}
@@ -158,8 +166,14 @@ impl MergeQueue {
     ) -> Next {
         match ended {
             Ok(Some(_)) => Next::Now,
-            Ok(None) => Next::After(POLL),
-            Err(QueueError::Stalled(_)) => {
+            Ok(None) => {
+                self.note_claim(ClaimState::NothingToStart);
+                Next::After(POLL)
+            }
+            Err(QueueError::Stalled(why)) => {
+                self.note_claim(ClaimState::Failed {
+                    error: format!("its run was cut off: {why}"),
+                });
                 self.inner.feed.end(false);
                 let stalled =
                     processor.recover_for(crate::runs::RunCause::Stall, super::runs::STALLED);
@@ -170,6 +184,9 @@ impl MergeQueue {
             }
             Err(error) => {
                 tracing::error!(%error, "The merge queue could not save its state");
+                self.note_claim(ClaimState::Failed {
+                    error: error.to_string(),
+                });
                 Next::After(SAVE_RETRY)
             }
         }
@@ -179,8 +196,15 @@ impl MergeQueue {
         loop {
             match self.processor().await {
                 Ok(Some(processor)) => return Some(processor),
-                Ok(None) => tracing::info!("Another processor runs this merge queue; waiting"),
-                Err(error) => tracing::warn!(%error, "Could not take the merge queue lock"),
+                Ok(None) => {
+                    tracing::info!("Another processor runs this merge queue; waiting");
+                    self.note_claim(ClaimState::Locked);
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "Could not take the merge queue lock");
+                    let error = error.to_string();
+                    self.note_claim(ClaimState::LockFailed { error });
+                }
             }
             tokio::select! {
                 () = cancel.cancelled() => return None,

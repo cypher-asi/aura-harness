@@ -2,6 +2,7 @@ use super::*;
 use crate::app::ChatTab;
 use crate::events::{FlowKind, FlowLane, FlowNode, TraceNodeStatus, UiCommand};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use ratatui::buffer::CellDiffOption;
 use ratatui::{backend::TestBackend, Terminal};
 
 const LEAD: &str = "aa";
@@ -317,7 +318,10 @@ fn a_front_end_that_draws_the_canvas_gets_it_blank() {
     for y in canvas.top()..canvas.bottom() {
         for x in canvas.left()..canvas.right() {
             let cell = &buffer[(x, y)];
-            assert!(!cell.skip && cell.symbol() == " ", "({x}, {y})");
+            assert!(
+                cell.diff_option != CellDiffOption::Skip && cell.symbol() == " ",
+                "({x}, {y})"
+            );
         }
     }
     assert_eq!(

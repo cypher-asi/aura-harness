@@ -223,6 +223,25 @@ impl Notes {
         std::mem::take(&mut self.inner().starting)
     }
 
+    /// A line for each of `coordinators` per stall of `found` not told
+    /// yet ([`crate::event_loop::factory::stall::stalls`]), to send at
+    /// once: each `(entry, key)` once, so a line that stays idle, or a
+    /// step that stays quiet, is told once and not on every look.
+    pub(crate) fn stalled(
+        &self,
+        found: &[crate::event_loop::factory::stall::Stall],
+        coordinators: &[AgentId],
+    ) -> Vec<(AgentId, String)> {
+        let mut inner = self.inner();
+        let mut lines = Vec::new();
+        for stall in found {
+            if inner.first_time(stall.id.clone(), stall.key.clone()) {
+                lines.extend(coordinators.iter().map(|to| (*to, stall.line.clone())));
+            }
+        }
+        lines
+    }
+
     /// Every coordinator's waiting lines, taken.
     pub(crate) fn take(&self) -> Vec<(AgentId, Vec<String>)> {
         let mut inner = self.inner();

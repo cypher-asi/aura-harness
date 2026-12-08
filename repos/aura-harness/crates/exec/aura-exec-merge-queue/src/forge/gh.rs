@@ -28,6 +28,7 @@ use super::{
     SCAN_LIMIT, STATUS_CONTEXT,
 };
 use async_trait::async_trait;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
@@ -357,10 +358,13 @@ impl Forge for GhForge {
         number: u64,
         head: &str,
         base: &str,
+        gate: &super::CheckGate,
     ) -> Result<super::RevisionChecks, ForgeError> {
-        tokio::time::timeout(self.timeout, self.read_checks(number, head, base))
-            .await
-            .map_err(|_| ForgeError::Unavailable("reading GitHub checks timed out".into()))?
+        self.read_checks_in_time(number, head, base, gate).await
+    }
+
+    async fn required_checks(&self, target: &str) -> Result<BTreeSet<String>, ForgeError> {
+        self.read_required_checks(target).await
     }
 
     async fn comment(&self, number: u64, body: &str) -> Result<(), ForgeError> {
@@ -485,6 +489,7 @@ mod commit;
 mod default_branch;
 mod list;
 mod read;
+mod required;
 mod token;
 
 pub(crate) use read::{

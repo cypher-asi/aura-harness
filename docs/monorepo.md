@@ -310,10 +310,10 @@ the user.
 
 The workflow edits (`paths-ignore: ['gateway/**']` on the harness's
 `ci.yml`, `invariants.yml`, `security.yml` and `publish-ghcr.yml`, and the
-gateway's own `gateway.yml`) wait for the user too: the agents' GitHub
-App has no `workflows` permission, so GitHub refuses any push that
-changes `.github/workflows/`. CI is billing-locked meanwhile, so nothing
-runs differently until then.
+gateway's own `gateway.yml`) are in `.github/ci-workflows/`, waiting to
+be installed (10.10). Since 2026-12-08 the hub's GitHub App tokens carry
+the `workflows` permission (`AURA_GITHUB_APP_WORKFLOWS=1` in
+`~/.aura/.env`), so agents can install them through the merge queue.
 
 ### Progress
 
@@ -357,8 +357,9 @@ Left, each waiting for the user or for someone with the access:
   `ci.yml`, `invariants.yml`, `security.yml` and `publish-ghcr.yml`, a
   `gateway.yml` of the gateway's own, and `eval-live.yml` passing its
   secret as `AURA_GATEWAY_JWT` (it still works as `AURA_ROUTER_JWT`).
-  The agents' GitHub App can't push workflow changes, so a person with
-  that permission makes them. CI is billing-locked meanwhile.
+  They wait in `.github/ci-workflows/` to be installed (10.10), which
+  agents can do now that the hub's tokens carry the `workflows`
+  permission.
 - **The axum 0.8 move.** The gateway is on axum 0.7 and the harness on
   0.8. Moving the gateway to 0.8 comes first; then joining it to the root
   workspace is optional.
@@ -570,7 +571,7 @@ cargo hakari manage-deps`. Only the docs and `.cursor/rules.md` change.
   points at `repos/aura-gateway` instead of `gateway`, so it is best done
   after the move, once.
 
-**CI workflows** (**user**: agents can't push `.github/workflows/`).
+**CI workflows** (installed from `.github/ci-workflows/`, 10.10).
 
 - `ci.yml`, `invariants.yml`, `security.yml`, `eval-live.yml`:
   `defaults.run.working-directory: repos/aura-harness`, `paths` filters
@@ -888,7 +889,7 @@ The user handed the open decisions to COO2, who settled them:
 | D9 | Each project keeps its own Cargo workspace; no root workspace. `aura-db` is a library the harness depends on by path |
 | D10 | Top-level `docs/` keeps `monorepo.md`, `software-factory.md` and an index; the rest moves with the harness (10.1) |
 | D11 | COO2 holds the queue for the move PR when it is ready (10.6) |
-| D12 | The user installs the CI workflows with `bash scripts/install-ci-workflows.sh` (10.10) and makes the Render switch (10.9) after the move |
+| D12 | The CI workflows are installed from `.github/ci-workflows/` (10.10), by an agent through the queue since the hub's tokens carry `workflows` (2026-12-08), and the user makes the Render switch (10.9) after the move |
 | D13 | BENCH's `aura_data/` moves into `repos/aura-harness/` at the cut-over |
 | D14 | `rust-toolchain.toml` stays at the top; the gateway gets a copy of `clippy.toml` |
 | D15 | `aura-db` is a new project. Until the move it is the harness member `crates/store/aura-db` (#245); the move makes it `repos/aura-db/`, a workspace of its own the harness depends on by path (10.7) |
@@ -941,13 +942,17 @@ The Root Directory is also the working folder, so the default
 4. Once it has served for a day: archive `cypher-asi/aura-router`
    (Settings → Archive) with a README line pointing here.
 
-### 10.10 CI workflows: one command (user, after the move)
+### 10.10 CI workflows: one command
 
-Agents can't push `.github/workflows/` (their GitHub App has no
-workflows permission), so the finished workflows live in
-`.github/ci-workflows/`, which agents can push, and one command, run by
-you with your own git, installs them. From an up-to-date checkout of
-this repo:
+The finished workflows live in `.github/ci-workflows/`. They were kept
+there because agents' GitHub App tokens had no `workflows` permission,
+and GitHub refuses a push that changes `.github/workflows/` without it.
+Since 2026-12-08 the hub asks for it (`AURA_GITHUB_APP_WORKFLOWS=1` in
+`~/.aura/.env`; each token mint logs `workflows_effective="write"`), so
+an agent installs them like any change: copy each
+`.github/ci-workflows/*.yml` to `.github/workflows/` and ship it through
+the merge queue. A person can instead run one command with their own
+git. From an up-to-date checkout of this repo:
 
 ```sh
 bash scripts/install-ci-workflows.sh
@@ -1013,9 +1018,9 @@ Once the workflows are on `main`, the root shims (10.4a) can go: see
    PR, with tests that the config is the same.
 2. **The move** (10.5), with the queue held (10.6). Its three commits:
    the `git mv`s, the fixes, the docs and CODEOWNERS.
-3. **Right after, the user:** the workflows
-   (`bash scripts/install-ci-workflows.sh`, 10.10) and the Render switch
-   (10.9); then aura-router is archived.
+3. **Right after:** the workflows (10.10, an agent through the queue or
+   the user with `bash scripts/install-ci-workflows.sh`), then the user's
+   Render switch (10.9); then aura-router is archived.
 4. **`aura-db` as a project** (10.7), if RUS205's crate was not yet one.
 5. **axum 0.8 in the gateway**, a PR of its own.
 6. **The root shims removed** (10.12), once the workflows are on `main`.

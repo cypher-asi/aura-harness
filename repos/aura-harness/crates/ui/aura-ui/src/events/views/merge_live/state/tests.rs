@@ -25,6 +25,7 @@ fn beat(at: i64, alive: Option<bool>, idle: u64) -> PulseView {
             idle_secs: idle,
             ..CheckView::default()
         }),
+        waiting: None,
     }
 }
 
@@ -93,6 +94,7 @@ fn without_a_heartbeat_silence_alone_decides_as_before() {
             at: NOW - 5,
             every: 15,
             check: None,
+            waiting: None,
         }),
     );
     assert_eq!(
@@ -115,4 +117,30 @@ fn a_run_that_talks_is_talking_and_a_heartbeat_is_no_word() {
     );
     assert_eq!(live.pulse.as_ref().map(|pulse| pulse.at), Some(NOW + 600));
     assert_eq!(live.state_at(NOW + 600), Some(RunState::Working));
+}
+
+#[test]
+fn a_quiet_step_waiting_on_github_says_on_what_and_is_not_stuck() {
+    let pulse = PulseView {
+        at: NOW - 5,
+        every: 15,
+        check: None,
+        waiting: Some(WaitingView {
+            what: "GitHub check cargo test on PR #889".to_string(),
+            since: NOW - 11 * 60,
+        }),
+    };
+    let waiting = run(0, Some(pulse.clone()));
+    assert_eq!(
+        waiting.state_at(NOW),
+        Some(RunState::Waiting { secs: 11 * 60 })
+    );
+    let quiet = waiting.quiet_at(NOW).unwrap();
+    assert!(!quiet.stuck, "waiting on GitHub is not hung");
+    assert_eq!(quiet.label(), "quiet 17 min, waiting 11 min");
+    assert_eq!(
+        quiet.said(Some(&pulse)),
+        "quiet 17 min, waiting 11 min on GitHub check cargo test on PR #889"
+    );
+    assert_eq!(RunState::Waiting { secs: 0 }.name(), "waiting");
 }

@@ -2,8 +2,10 @@
 name = "aura-gateway-server"
 version = "0.1.0"
 edition = "2021"
-# The oldest Rust the merge queue and cloud machines build with.
-rust-version = "1.90"
+# Service-only workspace crates are not published to a registry.
+publish = false
+# Required by the patched AWS SDK; the repo toolchain is newer.
+rust-version = "1.94.1"
 
 [[bin]]
 name = "aura-gateway"
@@ -27,7 +29,6 @@ dotenvy = { workspace = true }
 anyhow = "1"
 reqwest = { workspace = true }
 bytes = { workspace = true }
-futures-util = { workspace = true }
 base64 = { workspace = true }
 async-stream = { workspace = true }
 

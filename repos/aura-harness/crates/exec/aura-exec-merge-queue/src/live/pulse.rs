@@ -43,6 +43,10 @@ pub struct Pulse {
     /// The check running now, when one is
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub check: Option<CheckPulse>,
+    /// What the run waits on outside it, when it does: a GitHub check, a
+    /// read of the remote, the landing push ([`super::WaitingOn`])
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<super::WaitingOn>,
 }
 
 /// How a running check's processes are doing.
