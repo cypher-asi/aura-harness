@@ -65,10 +65,23 @@ fn asked(rx: &mut tokio::sync::mpsc::Receiver<UiEvent>) -> Vec<ApprovalLevel> {
 
 #[test]
 fn a_click_lists_every_level_with_the_current_one_marked_and_lit() {
+    let unavailable = "XYOLO (unavailable: host file and command access)";
     let cases = [
-        (ApprovalLevel::Yolo, 0, ["YOLO  current", "ASK", "STRICT"]),
-        (ApprovalLevel::Ask, 1, ["YOLO", "ASK  current", "STRICT"]),
-        (ApprovalLevel::Strict, 2, ["YOLO", "ASK", "STRICT  current"]),
+        (
+            ApprovalLevel::Yolo,
+            0,
+            ["YOLO  current", unavailable, "ASK", "STRICT"],
+        ),
+        (
+            ApprovalLevel::Ask,
+            2,
+            ["YOLO", unavailable, "ASK  current", "STRICT"],
+        ),
+        (
+            ApprovalLevel::Strict,
+            3,
+            ["YOLO", unavailable, "ASK", "STRICT  current"],
+        ),
     ];
     for (level, selected, rows) in cases {
         let (mut app, mut rx) = app_at(level);
@@ -85,14 +98,24 @@ fn a_click_lists_every_level_with_the_current_one_marked_and_lit() {
 fn picking_another_level_asks_for_it_and_closes_the_menu() {
     let (mut app, mut rx) = app_at(ApprovalLevel::Yolo);
     click_button(&mut app);
-    app.pick_menu_item(MenuItem::Choice(1));
+    app.pick_menu_item(MenuItem::Choice(2));
     assert!(app.context_menu().is_none(), "a pick closes it");
     assert_eq!(asked(&mut rx), [ApprovalLevel::Ask]);
 
     // The label follows once the switch is recorded.
     app.process_command(UiCommand::SetApproval(ApprovalLevel::Ask));
     click_button(&mut app);
-    assert_eq!(open_rows(&app).1, 1, "ASK is current now");
+    assert_eq!(open_rows(&app).1, 2, "ASK is current now");
+}
+
+#[test]
+fn picking_xyolo_keeps_permissions_unchanged() {
+    let (mut app, mut rx) = app_at(ApprovalLevel::Strict);
+    click_button(&mut app);
+    app.pick_menu_item(MenuItem::Choice(1));
+    assert!(app.context_menu().is_none());
+    assert_eq!(app.hud.approval, Some(ApprovalLevel::Strict));
+    assert!(asked(&mut rx).is_empty());
 }
 
 #[test]
