@@ -17,7 +17,7 @@
 use aura_ui_terminal::components::selected_cell_style;
 use aura_ui_terminal::view::PaneView;
 use aura_ui_terminal::{CellRun, ListBand, Selection, Theme};
-use ratatui::buffer::Cell;
+use ratatui::buffer::{Cell, CellDiffOption};
 use std::borrow::Cow;
 use std::ops::Range;
 use std::sync::OnceLock;
@@ -157,7 +157,7 @@ pub fn shown_row<'a>(lists: &[PanelList], y: u16, cells: &'a [Cell]) -> Cow<'a, 
             let (Some(cell), Some(view)) = (cells.get(x), drawn.get(x)) else {
                 continue;
             };
-            if cell.skip {
+            if cell.diff_option == CellDiffOption::Skip {
                 if let Some(slot) = row.to_mut().get_mut(x) {
                     slot.clone_from(view);
                 }

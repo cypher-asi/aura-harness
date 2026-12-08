@@ -26,10 +26,10 @@ pub(super) fn blank_span(cells: &[Cell], slide: &TextSlide) -> Vec<Cell> {
     let end = (start + usize::from(slide.width)).min(blank.len());
     for cell in &mut blank[start..end] {
         // A blank in the cell's own look, as a space set over it is.
-        let (style, skip) = (cell.style(), cell.skip);
+        let (style, diff_option) = (cell.style(), cell.diff_option);
         *cell = Cell::EMPTY;
         cell.set_style(style);
-        cell.skip = skip;
+        cell.diff_option = diff_option;
     }
     blank
 }

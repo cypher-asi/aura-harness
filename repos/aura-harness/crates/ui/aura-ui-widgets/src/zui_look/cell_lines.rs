@@ -9,7 +9,7 @@
 //! always did.
 
 use super::lines;
-use ratatui::buffer::{Buffer, Cell};
+use ratatui::buffer::{Buffer, Cell, CellDiffOption};
 use ratatui::layout::Rect as Area;
 use ratatui::style::{Color as TermColor, Style};
 use ratatui::text::{Line, Span, Text};
@@ -42,7 +42,7 @@ pub fn plot(buf: &mut Buffer, at: (u16, u16), symbol: &str, style: Style) {
 pub fn plot_shown(buf: &mut Buffer, at: (u16, u16), symbol: &str, style: Style) {
     plot(buf, at, symbol, style);
     if let Some(cell) = buf.cell_mut(at) {
-        cell.set_skip(false);
+        cell.set_diff_option(CellDiffOption::None);
     }
 }
 
@@ -55,7 +55,7 @@ pub fn host(buf: &mut Buffer, area: Area) {
         for x in area.left()..area.right() {
             if let Some(cell) = buf.cell_mut((x, y)) {
                 cell.reset();
-                cell.set_skip(true);
+                cell.set_diff_option(CellDiffOption::Skip);
             }
         }
     }
