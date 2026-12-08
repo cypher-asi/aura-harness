@@ -193,6 +193,11 @@ impl TaskList {
                         .get(part)
                         .is_some_and(|task| !todo_links.contains_key(task.id.as_str()))
                 });
+            if view.items.is_empty() && !children.contains_key(view.id.as_str()) {
+                // No checklist or delegated work stands in for this request.
+                parts.push(request);
+                continue;
+            }
             if !self.hides(view, group) {
                 own.push(request);
                 parts.extend(handed);

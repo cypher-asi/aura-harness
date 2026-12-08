@@ -1,3 +1,3 @@
-### Cloud and native task display parity
+### Plan groups in the right-hand Tasks panel
 
-The Tasks tab uses the same plan preview and completion-age formatting for work reported by a cloud VM and work completed by the native agent runner. Cloud fixtures exercise both paths without provisioning a machine.
+VM and native tasks appear under plan headings rather than repeating the plan beneath each task. Completed statuses retain their observed completion age. The task queue and runner scheduling are unchanged.

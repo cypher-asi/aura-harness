@@ -22,6 +22,17 @@ pub(super) struct Section {
     newest: Option<u64>,
 }
 
+impl Section {
+    pub(super) fn header(&self, open: bool) -> super::TaskRow {
+        super::TaskRow::Plan { plan: self.group, root: self.root(), day: self.day, open }
+    }
+
+    /// Use the oldest request so that later continuations keep its identity.
+    pub(super) fn root(&self) -> Option<usize> {
+        self.tops.last().copied().filter(|_| self.group.is_none())
+    }
+}
+
 /// The first of the requests whose lists the list of request `at` is
 /// merged with. Each of `links` names an earlier request merged with
 /// it, or itself when first; the names are shortened on the way.
@@ -96,27 +107,14 @@ impl TaskList {
         children: &HashMap<&str, Vec<usize>>,
     ) -> Vec<Section> {
         let firsts = self.shared_lists(tops);
-        let mut newest: Vec<Option<u64>> = vec![None; tops.len()];
-        for (&top, &first) in tops.iter().zip(&firsts) {
-            newest[first] = newest[first].max(self.newest_of(&[top], children));
+        let mut groups = vec![Vec::new(); tops.len()];
+        for (&top, first) in tops.iter().zip(firsts) {
+            groups[first].push(top);
         }
-        let mut sections: Vec<Section> = Vec::new();
-        for (&top, &first) in tops.iter().zip(&firsts) {
-            let day = day_of(newest[first]);
-            match sections.iter_mut().find(|section| section.day == day) {
-                Some(section) => {
-                    section.tops.push(top);
-                    section.newest = section.newest.max(newest[first]);
-                }
-                None => sections.push(Section {
-                    day,
-                    group: None,
-                    tops: vec![top],
-                    newest: newest[first],
-                }),
-            }
-        }
-        sections
+        groups.into_iter().filter(|group| !group.is_empty()).map(|tops| {
+            let newest = self.newest_of(&tops, children);
+            Section { day: day_of(newest), group: None, tops, newest }
+        }).collect()
     }
 
     /// For each of `tops`, the place among them of the first request its
@@ -126,10 +124,19 @@ impl TaskList {
     fn shared_lists(&self, tops: &[usize]) -> Vec<usize> {
         let mut links: Vec<usize> = (0..tops.len()).collect();
         let mut holders: HashMap<(&str, &str), usize> = HashMap::new();
+        let mut references = HashMap::new();
         for (k, &top) in tops.iter().enumerate() {
-            let Some(view) = self.tasks.get(top).filter(|view| view.parent.is_none()) else {
+            let Some(view) = self.tasks.get(top) else {
                 continue;
             };
+            // An explicit reference takes precedence over list similarity.
+            if let Some(path) = view.plan.as_deref().filter(|path| !path.trim().is_empty()) {
+                links[k] = *references.entry(path).or_insert(k);
+                continue;
+            }
+            if view.parent.is_some() {
+                continue;
+            }
             for item in &view.items {
                 let key = (view.agent_id.as_str(), item.content.as_str());
                 let Some(&holder) = holders.get(&key) else {
