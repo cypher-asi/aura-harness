@@ -10,9 +10,7 @@
 //! * The next fire is always strictly after now, so a tick never fires
 //!   the same moment twice.
 
-use aura_core_workflows::CatchUp;
-use chrono::{DateTime, Local, TimeZone};
-use std::str::FromStr;
+use aura_core_workflows::{CatchUp, CronSchedule};
 
 /// How late a fire may be and still count as on time rather than missed:
 /// a tick or two of the scheduler.
@@ -39,22 +37,12 @@ pub enum FireKind {
     CatchUp,
 }
 
-/// Where a schedule's times are read.
-#[derive(Debug, Clone, Copy)]
-enum Zone {
-    /// The system's local time
-    Local,
-    /// A named IANA zone, such as `Europe/Paris`
-    Named(chrono_tz::Tz),
-}
-
 /// A five-field cron schedule in a time zone: the system's, or a named
 /// IANA one. Fires follow the zone's wall clock across DST: a time that
 /// doesn't exist on the day the clocks go forward is skipped that day.
 #[derive(Debug, Clone)]
 pub struct Schedule {
-    schedule: cron::Schedule,
-    zone: Zone,
+    schedule: CronSchedule,
 }
 
 impl Schedule {
@@ -64,36 +52,18 @@ impl Schedule {
     /// # Errors
     /// Why `cron` doesn't parse, or the time zone isn't one of those.
     pub fn new(cron: &str, timezone: Option<&str>) -> Result<Self, String> {
-        let zone = match timezone.map(str::trim) {
-            None | Some("" | "local") => Zone::Local,
-            Some(name) if name.eq_ignore_ascii_case("utc") => Zone::Named(chrono_tz::UTC),
-            Some(name) => Zone::Named(name.parse::<chrono_tz::Tz>().map_err(|_| {
-                format!("unknown time zone {name}; use an IANA name such as Europe/Paris")
-            })?),
-        };
-        if cron.split_whitespace().count() != 5 {
-            return Err("a schedule is a five-field cron".to_string());
-        }
-        let schedule = cron::Schedule::from_str(&format!("0 {}", cron.trim()))
-            .map_err(|error| format!("bad cron {cron:?}: {error}"))?;
-        Ok(Self { schedule, zone })
+        Ok(Self {
+            schedule: CronSchedule::workflow(cron, timezone)?,
+        })
     }
 
     /// The first fire strictly after `after_ms`.
     #[must_use]
     pub fn next_after(&self, after_ms: u64) -> Option<u64> {
-        let after = i64::try_from(after_ms).ok()?;
-        let next = match self.zone {
-            Zone::Named(zone) => {
-                let at = zone.timestamp_millis_opt(after).single()?;
-                self.schedule.after(&at).next()?.timestamp_millis()
-            }
-            Zone::Local => {
-                let at: DateTime<Local> = Local.timestamp_millis_opt(after).single()?;
-                self.schedule.after(&at).next()?.timestamp_millis()
-            }
-        };
-        u64::try_from(next).ok()
+        let next = self
+            .schedule
+            .next_after_second(i64::try_from(after_ms / 1000).ok()?)?;
+        u64::try_from(next).ok()?.checked_mul(1000)
     }
 
     /// What to do at `now_ms`, the next fire having been due at `due_ms`

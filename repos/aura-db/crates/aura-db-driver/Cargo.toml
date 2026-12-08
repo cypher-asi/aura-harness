@@ -1,0 +1,14 @@
+[package]
+name = "aura-db-driver"
+description = "The Postgres-only SQLx API used by Aura and its integration tests"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+sqlx-core.workspace = true
+sqlx-postgres.workspace = true
+
+[lints]
+workspace = true

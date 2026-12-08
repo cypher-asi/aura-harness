@@ -234,12 +234,6 @@ rayon = "1.10"
 # Logging
 tracing = "0.1"
 
-# Postgres, the canonical database (aura-db, in repos/aura-db;
-# docs/postgres-migration.md).
-# One dependency for the pool, TLS and versioned migrations (`migrate!`
-# embeds them, hence `macros`); rustls on ring with the OS roots, the TLS
-# stack reqwest already uses, so no OpenSSL.
-sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-native-roots", "postgres", "macros", "migrate", "uuid"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 
 # Testing
@@ -257,11 +251,10 @@ hyper-util = { version = "0.1", features = ["tokio"] }
 insta = { version = "1.40", features = ["json", "redactions"] }
 
 # Time
-chrono = { version = "0.4", features = ["serde"] }
+# Maintained, API-compatible pair; preserve the serialized date and zone formats.
+chrono = { package = "sad-chrono", version = "0.5.2", features = ["serde"] }
 # IANA time zones for workflow schedules (`aura-engine-workflows::Schedule`).
-chrono-tz = "0.10"
-# Cron-expression parsing for process schedules (Swarm TEE phase 7).
-cron = "0.16"
+chrono-tz = { package = "sad-chrono-tz", version = "0.11.1" }
 
 # UUID
 uuid = { version = "1.7", features = ["v4", "serde"] }
