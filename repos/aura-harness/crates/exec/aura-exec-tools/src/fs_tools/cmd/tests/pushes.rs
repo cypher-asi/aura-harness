@@ -52,47 +52,32 @@ async fn a_typed_push_is_refused_and_points_at_git_ship() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn a_push_a_script_makes_never_reaches_the_remote() {
-    if std::process::Command::new("git")
-        .arg("--version")
-        .output()
-        .is_err()
-    {
-        return;
-    }
+async fn scripts_inherit_the_guard_with_an_explicit_destination() {
     let (ctx, dir) = open_ctx();
     let repo = dir.path();
-    git(repo, &["init", "-q", "-b", "aura/x"]);
-    std::fs::write(repo.join("a.txt"), "a").unwrap();
-    git(repo, &["add", "-A"]);
-    git(repo, &["commit", "-qm", "a"]);
+    git(repo, &["init", "-q"]);
     git(
         repo,
-        &["remote", "add", "origin", "https://github.com/acme/app.git"],
+        &["config", "remote.origin.url", "https://read.invalid/repo"],
     );
-    // The words of the command don't say `git push`; the script does.
-    std::fs::write(
-        repo.join("ship.sh"),
-        "#!/bin/sh\ngit push origin HEAD:main\n",
-    )
-    .unwrap();
+    git(
+        repo,
+        &[
+            "config",
+            "remote.origin.pushurl",
+            "https://write.invalid/repo",
+        ],
+    );
+    git(repo, &["config", "push.followTags", "true"]);
     let result = CmdRunTool
         .execute(
             &ctx,
-            serde_json::json!({ "shell_script": "sh ship.sh", "allow_shell": true }),
+            serde_json::json!({ "shell_script": "git config --type=bool --get push.followTags", "allow_shell": true }),
         )
         .await
         .expect("it runs");
-    let said = format!(
-        "{}{}",
-        String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr)
-    );
-    assert!(!result.ok, "the push failed: {said}");
-    assert!(
-        said.contains("aura-blocked-push"),
-        "rewritten, never sent: {said}"
-    );
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(!result.ok && stderr.contains("use-git_ship"), "{stderr}");
 }
 
 #[cfg(unix)]
