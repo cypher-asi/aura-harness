@@ -500,14 +500,19 @@ hub without a boxd key.
      merge commit (always one, the target first, even for a branch based
      on the target) and runs the checks on it, generated files resolved
      as above.
-  4. Before landing, the queue polls GitHub for external check runs and commit
-     statuses on the tested PR revision, ignoring its own `aura/merge-queue`
-     status. It allows 30 seconds for registration even if the first read is
-     empty or green. A repo with no observed checks can then proceed. Pending
-     checks wait up to the check timeout; failure, timeout, or unreadable CI
-     never authorizes a push. A batch needs a ready snapshot for every PR.
-     GitHub does not signal that registration is complete: use branch
-     protection with required checks when a context must never be absent.
+  4. Before landing, the queue reads which checks the target's branch
+     protection and rulesets require, and waits only for those (check run
+     names or commit status contexts) on the tested PR revision, never
+     its own `aura/merge-queue` status. None required: it waits for none,
+     since the queue built and tested the merge itself and the commit it
+     pushes never runs GitHub's CI. A required check not reported yet is
+     pending; one pending past 20 minutes fails the entry by name. A
+     failed read of the protection or rulesets waits for every check
+     GitHub reports instead, and the run's status says so. It allows 30
+     seconds for registration even if the first read is green. Failure,
+     timeout, or unreadable CI never authorizes a push. A batch needs a
+     ready snapshot for every PR. To make a check gate landing, mark it
+     required on the target in GitHub's branch protection or a ruleset.
      Nothing is pushed to the PR branch.
   5. With the remote target unchanged (`ls-remote`), it sets the status
      to success, reads the PR again (closed: the entry fails and the

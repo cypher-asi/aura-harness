@@ -8,11 +8,11 @@
 use super::git;
 use async_trait::async_trait;
 use aura_exec_merge_queue::forge::{
-    CheckState, Forge, ForgeError, MergeOutcome, OpenPull, PrRequest, PrState, PullRequest,
-    RevisionChecks,
+    CheckGate, CheckState, Forge, ForgeError, MergeOutcome, OpenPull, PrRequest, PrState,
+    PullRequest, RevisionChecks,
 };
 use aura_exec_merge_queue::PrRef;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -33,6 +33,8 @@ pub struct FakePr {
     pub fork: bool,
 }
 
+mod required;
+
 type Hook = Box<dyn FnOnce() + Send>;
 
 /// GitHub, as far as the queue uses it, over `origin`.
@@ -44,6 +46,7 @@ pub struct FakeForge {
     /// Successive external CI snapshots, by PR number and exact head.
     checks: Mutex<HashMap<(u64, String), VecDeque<RevisionChecks>>>,
     pub check_reads: Mutex<Vec<(u64, String)>>,
+    pub required: required::RequiredChecks,
     /// Every call fails as GitHub being unreachable while set
     pub unavailable: AtomicBool,
     /// Marks a PR merged once its head is on its base, as GitHub does;
@@ -74,6 +77,7 @@ impl FakeForge {
             statuses: Mutex::default(),
             checks: Mutex::default(),
             check_reads: Mutex::default(),
+            required: required::RequiredChecks::default(),
             unavailable: AtomicBool::new(false),
             auto_merges: AtomicBool::new(true),
             before_merge: Mutex::default(),
@@ -407,8 +411,10 @@ impl Forge for FakeForge {
         number: u64,
         head: &str,
         base: &str,
+        gate: &CheckGate,
     ) -> Result<RevisionChecks, ForgeError> {
         self.up()?;
+        self.required.saw(gate);
         let key = (number, head.to_string());
         self.check_reads.lock().unwrap().push(key.clone());
         let prs = self.prs.lock().unwrap();
@@ -427,6 +433,11 @@ impl Forge for FakeForge {
             }
         });
         Ok(state.unwrap_or(RevisionChecks::Passed))
+    }
+
+    async fn required_checks(&self, _target: &str) -> Result<BTreeSet<String>, ForgeError> {
+        self.up()?;
+        self.required.read()
     }
 
     async fn comment(&self, number: u64, body: &str) -> Result<(), ForgeError> {

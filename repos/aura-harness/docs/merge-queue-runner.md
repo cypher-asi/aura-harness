@@ -701,12 +701,14 @@ minutes (r302). Now the queue says why.
   GitHub check cargo test on PR #889`), never stuck; `queue_status`
   gives `waiting_on` (`what`, `since`, `minutes`). GitHub's check runs
   name the job rather than its suite when both are pending.
-- **A check that never finishes.** The land step waits for every check
-  GitHub reports on the PR's head and test merge, not only the target's
-  required ones. One check pending past
+- **A check that never finishes.** The land step waits only for the
+  checks the target requires (see "Which GitHub checks gate landing"
+  below). One of them pending past
   `QueueConfig::github_check_limit` (20 minutes, under the 30-minute cut
   off) fails the entry naming it: `GitHub check cargo test on PR #889 was
   still pending after 20 min, past the queue's limit; nothing landed`.
+  The limit is a backstop for required checks, and for every check when
+  the required ones could not be read.
 - **A line in the channel.** The service looks again every 30 s while
   entries wait or run, and the channel's coordinator gets a line in its
   chat, starting no turn, once per spell: `Merge queue: q1448 has been
@@ -715,6 +717,51 @@ minutes (r302). Now the queue says why.
   time), and `Merge queue: q1447's land step went quiet: quiet 5 min,
   waiting 5 min on GitHub check cargo test on PR #889` once a run's step
   said nothing for 5 minutes, each per attempt and step.
+
+### Which GitHub checks gate landing
+
+The queue builds and tests each merge itself, then pushes exactly that
+tested merge commit to the target. GitHub's CI runs on the PR's head and
+GitHub's own test merge, never on the commit that lands, so waiting for
+it adds no test of what lands: it is a policy choice. The queue takes
+that policy from GitHub (decided 2026-12-08, after GitHub's `cargo test`
+hung on three aura-app terminal tests and held every landing, PR #889
+among them):
+
+- **Required checks only.** Before it reads any check, the land step
+  reads which checks the target requires (`Forge::required_checks`,
+  `forge/gh/required.rs`): the required status checks of its branch
+  protection, from the branch's own record (`branches/<target>`, which
+  plain read access sees; the `protection` endpoint needs admin), and
+  every active `required_status_checks` rule that applies to it
+  (`rules/branches/<target>`, repository and organization rulesets
+  alike). It then counts only the check runs and commit statuses so
+  named, on the PR's head or its test merge, and no check suite
+  (`CheckGate::Required`). The queue's own `aura/merge-queue` status
+  never counts: it sets it itself, after this wait. The run's log says
+  which checks it waits for.
+- **A required check not reported yet** is pending under its name
+  (`lint (required, not reported yet)`), so the land step waits for it
+  and the 20-minute limit above fails it if it never comes, as GitHub
+  would keep a merge button blocked.
+- **None required: no wait.** The land step reads no check and lands
+  the tested merge at once (the run's log says `main requires no GitHub
+  check; landing waits for none`).
+- **A failed read** (no access, GitHub unreachable, an answer it can't
+  parse) never reads as "none required": the land step waits for every
+  check suite, check run and status GitHub reports (`CheckGate::All`),
+  as before, with the 20-minute limit, and its status says so: `waiting
+  on GitHub check cargo test on PR #889 (every check: main's required
+  checks could not be read)`.
+
+To make a check gate landing, mark it required on the target: on GitHub,
+Settings, Branches (branch protection, "Require status checks to pass")
+or Settings, Rules (a ruleset with "Require status checks to pass"), and
+add it by its job name (`cargo test`) or status context. To stop a check
+from gating landing, remove it there. Nothing in the queue's config
+changes either way. On 2026-12-08, `main` of `cypher-asi/aura-harness`
+was unprotected and had no active rule, so no GitHub check gates its
+landings.
 
 ## 5. The lease
 
