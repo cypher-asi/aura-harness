@@ -26,7 +26,7 @@ use crate::components::CODE_COPY;
 use crate::design::COPIED_FLASH;
 use crate::view::chat::RowCopied;
 use crate::Theme;
-use ratatui::buffer::{Buffer, Cell};
+use ratatui::buffer::{Buffer, Cell, CellDiffOption};
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use ratatui::text::Line;
@@ -91,7 +91,7 @@ impl CopySpot {
     /// hosted panel leaves, so nothing was drawn over it.
     fn lies_blank(&self, buffer: &Buffer) -> bool {
         let mut blank = Cell::default();
-        blank.set_skip(true);
+        blank.set_diff_option(CellDiffOption::Skip);
         self.cells(buffer).all(|cell| cell == Some(&blank))
     }
 
@@ -302,7 +302,7 @@ mod tests {
         for x in area.x..area.right() {
             let cell = &mut buffer[(x, 0)];
             cell.reset();
-            cell.set_skip(true);
+            cell.set_diff_option(CellDiffOption::Skip);
         }
         assert!(!spot.is_shown(&buffer), "blank, not released: covered");
         spot.released = true;

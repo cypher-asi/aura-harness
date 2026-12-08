@@ -2,6 +2,7 @@
 //! build and costs) and the QUEUE tab says of it, kept as its polls find
 //! them.
 
+use super::super::stall::RunnerLiveness;
 use crate::event_loop::programmed::{RunnerFacts, RunnerSays};
 use aura_config::MachineSize;
 use aura_core_types::PriceRates;
@@ -202,6 +203,24 @@ impl Shown {
             self.trouble = note;
             let why = self.trouble.as_deref().unwrap_or("landing again");
             self.journal("queue_runner_trouble", Some(why));
+        }
+    }
+
+    /// Whether it is there to start runs, as its polls found it
+    /// ([`super::super::stall`]).
+    pub(super) fn liveness(&self) -> RunnerLiveness {
+        RunnerLiveness {
+            machine: self.machine.clone(),
+            state: self.state.label(),
+            alive: matches!(
+                self.state,
+                RunnerState::Landing | RunnerState::Idle | RunnerState::Hibernated
+            ),
+            hub_lands: matches!(self.state, RunnerState::Fallback | RunnerState::Stopped),
+            starting: self.state == RunnerState::Starting,
+            heard_at: self.heard_at,
+            error: self.error.clone(),
+            trouble: self.trouble.clone(),
         }
     }
 

@@ -40,7 +40,7 @@ cargo test --release -p aura-agent --test many_agents_load -- --ignored --nocapt
 cargo test --release -p aura-ui-terminal --test it ui_load:: -- --ignored --nocapture
 ```
 
-`cargo clippy` runs every check `cargo check` does, so run one, not both. CI also builds with `--all-features`, which adds only the TypeScript bindings export; you need it locally only when you change the wire types (see [Where to change things](#where-to-change-things)).
+`cargo clippy` runs every check `cargo check` does, so run one, not both. CI also builds with `--all-features`, which adds the TypeScript bindings export and runs aura-app's tests on mimalloc (`load-mimalloc` wins over `dhat-heap`, whose allocator lock hangs the terminal tests); you need it locally only when you change the wire types (see [Where to change things](#where-to-change-things)).
 
 ### Keeping builds fast
 

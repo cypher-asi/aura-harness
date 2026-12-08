@@ -27,7 +27,7 @@ mod reports;
 pub(crate) mod retarget;
 mod stop;
 mod watch;
-pub(crate) use coordinators::{channel_act, channel_queue, user_act};
+pub(crate) use coordinators::{channel_act, channel_queue, user_act, ChannelQueue};
 pub(crate) use journal::queues_now;
 pub(crate) use stop::stop_processors;
 pub(crate) use watch::{watch_runner, Watch};
@@ -358,16 +358,17 @@ impl QueueService {
         mut events: broadcast::Receiver<QueueEvent>,
     ) {
         loop {
-            let running = feed::has_running(&repo_queue.queue).await;
+            let open = feed::has_open(&repo_queue.queue).await;
             let event = tokio::select! {
                 () = self.quit.cancelled() => return,
                 () = runner_changed(repo_queue.runner.as_deref()) => {
                     self.publish(&repo_queue).await;
                     continue;
                 }
-                // A run that went silent sends nothing: look again.
-                () = tokio::time::sleep(feed::REFRESH), if running => {
+                // A silent run or an idle line sends nothing: look again.
+                () = tokio::time::sleep(feed::REFRESH), if open => {
                     self.publish(&repo_queue).await;
+                    self.tell_stalls(&repo_queue).await;
                     continue;
                 }
                 event = events.recv() => event,
@@ -398,6 +399,7 @@ impl QueueService {
             }
             self.publish(&repo_queue).await;
             self.tell_coordinators(&repo_queue).await;
+            self.tell_stalls(&repo_queue).await;
         }
     }
 
@@ -407,7 +409,9 @@ impl QueueService {
     async fn publish(&self, repo_queue: &RepoQueue) {
         let queue = &repo_queue.queue;
         let channels = channels_on(&self.hub, repo_queue.key()).await;
-        let mut views = pages::views(queue, &repo_queue.target(), channels, &self.windows).await;
+        let alive = repo_queue.runner.as_ref().map(|runner| runner.liveness());
+        let (target, windows) = (repo_queue.target(), &self.windows);
+        let mut views = pages::views(queue, &target, channels, windows, alive.as_ref()).await;
         let runner = repo_queue.runner.as_ref().map(|runner| runner.line());
         let heard = repo_queue
             .runner

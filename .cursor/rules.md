@@ -116,7 +116,7 @@ Developers should run this before pushing:
 
 If you use a pre-commit hook, it must be fast and deterministic.
 
-Locally, don't add `--all-features`, don't set `RUSTFLAGS` for one command, and don't run `cargo check` next to `cargo clippy`. Each of the first two rebuilds the whole workspace; clippy already runs every check `cargo check` does. CI's `--all-features` adds only the TypeScript bindings export.
+Locally, don't add `--all-features`, don't set `RUSTFLAGS` for one command, and don't run `cargo check` next to `cargo clippy`. Each of the first two rebuilds the whole workspace; clippy already runs every check `cargo check` does. CI's `--all-features` adds the TypeScript bindings export and runs aura-app's tests on mimalloc (`load-mimalloc`; `dhat-heap` is then off).
 
 ### 1.6 Dependencies and features
 
