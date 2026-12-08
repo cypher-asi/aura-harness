@@ -37,7 +37,7 @@ keep the plain text menu.
 | Item | What it does |
 | --- | --- |
 | Edit | Opens EDIT TO-DO on the item's text and saves it with Save. |
-| Delete | Asks `y`, then takes the item off the list. |
+| Delete | Immediately takes the item off the list. |
 
 Either change shows in the drawer at once and goes to the session as
 `UiEvent::EditTodo`. The session turns it into a note for the agent whose
@@ -54,7 +54,8 @@ How the note is delivered depends on the agent's state
 - **At rest here:** the list changes at once and the note joins the
   agent's conversation. The plan file it is building, its task, its path
   claims and its checkpoint are all updated, and the coordinator's and the
-  channel's views get the new list.
+  channel's views get the new list. If the deletion cannot be checkpointed,
+  the session keeps the original list, restores the row, and shows a warning.
 - **Working, here or in the cloud:** the note goes into the running turn,
   and the loop applies it before its next model call.
 - **Anything else** (a cloud agent at rest, or a session not open here):
@@ -122,9 +123,9 @@ warning:
     its own right-click menu (Run next, Cancel, Queue again).
   - A **write subtask that waits** for another agent's paths, shown as
     "Queued: …".
-- **Delete asks for `y` first**, through the same notice that archiving a
-  channel or removing a project uses. Any other key cancels it. The row's
-  own `✕` button still removes a queued message at once, as it did before.
+- **Only to-do menu deletion is immediate.** For a queued message, menu
+  Delete asks for `y`; any other key cancels. Its `✕` button still removes
+  the message immediately.
 - **Send to channel moves, it doesn't copy.** The original row stays in
   the source, greyed and marked "moved to #channel" with a link to it, so
   nothing silently disappears. A moved to-do stays on its list, cancelled

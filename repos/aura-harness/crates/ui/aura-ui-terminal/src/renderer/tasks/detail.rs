@@ -52,7 +52,10 @@ fn task_detail(task: &TaskView, stale: bool) -> String {
 
 /// `FEN6 · working`, `pending`, `done` or `cancelled`.
 fn todo_detail(todo: &TodoView) -> String {
-    with_agent(todo.assignee.as_deref(), TaskMark::of_todo(todo).word())
+    let status = todo
+        .user_wait_label()
+        .unwrap_or_else(|| TaskMark::of_todo(todo).word());
+    with_agent(todo.assignee.as_deref(), status)
 }
 
 fn with_agent(agent: Option<&str>, state: &str) -> String {

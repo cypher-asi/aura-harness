@@ -1,7 +1,7 @@
 //! A right click on a to-do of the drawer or a queued message on the
 //! desktop opens its menu, Edit and Delete, as in the terminal: Delete
-//! asks for `y` first, Edit opens EDIT TO-DO or puts the message back in
-//! the input.
+//! removes a to-do immediately but asks for `y` before removing a queued
+//! message. Edit opens EDIT TO-DO or puts the message back in the input.
 
 use super::queue_menu::click_over_lists;
 use super::support::{cell_of, cell_point};
@@ -59,16 +59,18 @@ fn pick(stage: &mut Stage, needle: &str, item: &str) {
 }
 
 #[test]
-fn delete_asks_for_y_then_takes_off_the_todo_or_the_message() {
-    for (needle, sent) in [
-        ("Review the parser", "EditTodo"),
-        ("Queued words", "RemoveQueued"),
+fn delete_only_asks_for_y_for_the_queued_message() {
+    for (needle, sent, confirm) in [
+        ("Review the parser", "EditTodo", false),
+        ("Queued words", "RemoveQueued", true),
     ] {
         let mut stage = docked();
         stage.asked();
         pick(&mut stage, needle, " Delete ");
-        assert!(stage.asked().is_empty(), "{needle}: nothing before y");
-        stage.type_text("y");
+        if confirm {
+            assert!(stage.asked().is_empty(), "{needle}: nothing before y");
+            stage.type_text("y");
+        }
         stage.draw();
         let asked = stage.asked();
         assert!(asked.iter().any(|event| event.contains(sent)), "{asked:?}");

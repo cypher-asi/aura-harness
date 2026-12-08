@@ -94,6 +94,27 @@ fn an_item_given_to_no_agent_says_its_state() {
 }
 
 #[test]
+fn a_user_wait_keeps_its_reason_and_replaces_open_progress_only() {
+    let theme = Theme::default();
+    let busy = agent(Some(true), Some(250));
+    for (state, expected, assigned) in [
+        (TodoState::Pending, "Waiting on user", "Waiting on user"),
+        (TodoState::InProgress, "Waiting on user", "Waiting on user"),
+        (TodoState::Completed, "Done", "done"),
+        (TodoState::Closed, "Closed", "closed"),
+        (TodoState::Cancelled, "Cancelled", "cancelled"),
+    ] {
+        let mut item = todo(state);
+        item.content = TodoView::needs_you_content(&item.content, "approve it");
+        let alone = texts(&item_lines(&item, None, (64, false), &theme));
+        assert!(alone[0].ends_with("Fix the redirect (needs you: approve it)"));
+        assert_eq!(alone[1].trim(), expected);
+        let rows = texts(&item_lines(&item, Some(&busy), (64, false), &theme));
+        assert_eq!(rows[1].trim(), format!("FEN6 · {assigned}"));
+    }
+}
+
+#[test]
 fn nothing_is_bold_and_only_the_marker_has_the_state_color() {
     let theme = Theme::default();
     let colors = &theme.colors;
