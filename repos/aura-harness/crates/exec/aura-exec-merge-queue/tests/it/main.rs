@@ -13,6 +13,7 @@ mod drain;
 mod empty_remote;
 mod fetch_refs;
 mod git_integration;
+mod github_checks;
 mod github_lag;
 mod landed_entries;
 mod lease;

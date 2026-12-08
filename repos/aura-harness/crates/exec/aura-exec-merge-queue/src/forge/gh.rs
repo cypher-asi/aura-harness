@@ -352,6 +352,17 @@ impl Forge for GhForge {
         parse_pr(&shown)
     }
 
+    async fn revision_checks(
+        &self,
+        number: u64,
+        head: &str,
+        base: &str,
+    ) -> Result<super::RevisionChecks, ForgeError> {
+        tokio::time::timeout(self.timeout, self.read_checks(number, head, base))
+            .await
+            .map_err(|_| ForgeError::Unavailable("reading GitHub checks timed out".into()))?
+    }
+
     async fn comment(&self, number: u64, body: &str) -> Result<(), ForgeError> {
         let repo = self.slug.to_string();
         self.gh(
@@ -469,6 +480,7 @@ impl Forge for GhForge {
     }
 }
 
+mod checks;
 mod commit;
 mod default_branch;
 mod list;
