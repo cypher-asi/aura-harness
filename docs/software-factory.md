@@ -498,9 +498,15 @@ hub without a boxd key.
      merge commit (always one, the target first, even for a branch based
      on the target) and runs the checks on it, generated files resolved
      as above.
-  4. That merge commit is pushed onto the PR's branch as a fast-forward, so the PR's head is exactly the tested commit. A
-     rejected push means the branch moved: the entry is tried again from
-     the fetch.
+  4. Before landing, the queue polls GitHub for external check runs and commit
+     statuses on the tested PR revision, ignoring its own `aura/merge-queue`
+     status. It allows 30 seconds for registration even if the first read is
+     empty or green. A repo with no observed checks can then proceed. Pending
+     checks wait up to the check timeout; failure, timeout, or unreadable CI
+     never authorizes a push. A batch needs a ready snapshot for every PR.
+     GitHub does not signal that registration is complete: use branch
+     protection with required checks when a context must never be absent.
+     Nothing is pushed to the PR branch.
   5. With the remote target unchanged (`ls-remote`), it sets the status
      to success, reads the PR again (closed: the entry fails and the
      branch is kept; a head that moved is tested again, up to 3 times),

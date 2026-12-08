@@ -69,6 +69,7 @@ mod outside;
 mod pipeline;
 mod pull_request;
 mod remote;
+mod revision_checks;
 mod run;
 mod stamp;
 mod tree;

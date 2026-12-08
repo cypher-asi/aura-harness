@@ -58,6 +58,9 @@ pub const CONFIG_PATH: &str = ".aura/merge-queue.toml";
 pub const DEFAULT_TARGET: &str = "main";
 /// How long one check may run by default.
 pub const DEFAULT_CHECK_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+const GITHUB_CHECK_GRACE: Duration = Duration::from_secs(30);
+const GITHUB_CHECK_INTERVAL: Duration = Duration::from_secs(15);
+
 /// How long one git command may run.
 pub const GIT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
@@ -72,6 +75,10 @@ pub struct QueueConfig {
     pub test: Option<String>,
     /// How long each check may run
     pub check_timeout: Duration,
+    /// Minimum observation window for GitHub to register external checks.
+    pub github_check_grace: Duration,
+    /// Time between GitHub check snapshots.
+    pub github_check_interval: Duration,
     /// How long each check may print nothing before it is cut off
     pub check_silence: Duration,
     /// How long each git command may run
@@ -113,6 +120,8 @@ impl QueueConfig {
             test: None,
             check_timeout: DEFAULT_CHECK_TIMEOUT,
             check_silence: DEFAULT_CHECK_SILENCE,
+            github_check_grace: GITHUB_CHECK_GRACE,
+            github_check_interval: GITHUB_CHECK_INTERVAL,
             git_timeout: GIT_TIMEOUT,
             land: Landing::Auto,
             batch: DEFAULT_BATCH,
@@ -346,6 +355,8 @@ impl ConfigFile {
                 .check_silence_secs
                 .filter(|secs| *secs > 0)
                 .map_or(DEFAULT_CHECK_SILENCE, Duration::from_secs),
+            github_check_grace: GITHUB_CHECK_GRACE,
+            github_check_interval: GITHUB_CHECK_INTERVAL,
             git_timeout: GIT_TIMEOUT,
             land: self.land.unwrap_or_default(),
             batch: batch_size(self.batch),
