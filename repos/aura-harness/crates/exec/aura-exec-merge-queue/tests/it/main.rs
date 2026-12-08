@@ -27,6 +27,7 @@ mod pipeline;
 mod pull_requests;
 mod push_auth;
 mod reproducible_landing;
+mod required_checks;
 mod retarget;
 mod run_record;
 mod runner;

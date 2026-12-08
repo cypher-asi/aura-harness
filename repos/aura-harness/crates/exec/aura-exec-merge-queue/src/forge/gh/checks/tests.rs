@@ -9,10 +9,97 @@ fn run(id: u64, suite: u64, status: &str, conclusion: Option<&str>, prs: &[Value
 }
 
 fn summary(runs: Value, statuses: Value) -> Result<RevisionChecks, ForgeError> {
+    gated_summary(&CheckGate::All, runs, statuses)
+}
+
+fn gated_summary(
+    gate: &CheckGate,
+    runs: Value,
+    statuses: Value,
+) -> Result<RevisionChecks, ForgeError> {
     let mut result = RevisionChecks::Empty;
-    collect_statuses(serde_json::from_value(statuses).unwrap(), &mut result)?;
-    collect_runs(7, serde_json::from_value(runs).unwrap(), &mut result)?;
+    let mut counted = Counted::new(gate);
+    let statuses = serde_json::from_value(statuses).unwrap();
+    collect_statuses(statuses, &mut counted, &mut result)?;
+    collect_runs(
+        7,
+        serde_json::from_value(runs).unwrap(),
+        &mut counted,
+        &mut result,
+    )?;
+    if let Some(missing) = counted.missing() {
+        observe(&mut result, missing);
+    }
     Ok(result)
+}
+
+/// PR 7's checks at `head` on `base`, every one counted.
+async fn read_all(forge: &GhForge, head: &str, base: &str) -> Result<RevisionChecks, ForgeError> {
+    use crate::forge::Forge;
+    forge.revision_checks(7, head, base, &CheckGate::All).await
+}
+
+fn required(names: &[&str]) -> CheckGate {
+    CheckGate::Required(names.iter().map(ToString::to_string).collect())
+}
+
+/// Only the required checks count: a hung job or a red status that no
+/// rule requires holds nothing up, and a required one not reported yet
+/// is pending under its name.
+#[test]
+fn a_required_gate_counts_only_the_checks_it_names() {
+    let hung = run(1, 10, "in_progress", None, &[]);
+    let red = json!({"context":"deploy","state":"failure"});
+    let lint = json!({"context":"lint","state":"success"});
+    let gated = |gate: &CheckGate| gated_summary(gate, json!([hung]), json!([red, lint])).unwrap();
+    assert_eq!(gated(&required(&["lint"])), RevisionChecks::Passed);
+    assert_eq!(
+        gated(&required(&["lint", "test"])),
+        RevisionChecks::Pending("test".into())
+    );
+    assert_eq!(
+        gated(&required(&["deploy"])),
+        RevisionChecks::Failed("deploy: failure".into())
+    );
+    assert_eq!(
+        gated(&required(&["lint", "security"])),
+        RevisionChecks::Pending("security (required, not reported yet)".into())
+    );
+    assert_eq!(
+        gated(&CheckGate::All),
+        RevisionChecks::Failed("deploy: failure".into())
+    );
+}
+
+/// A required gate reads no check suite: a running suite whose required
+/// job passed is not waited on.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_required_gate_ignores_check_suites() {
+    use crate::forge::{Forge, RepoSlug};
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("gh");
+    let (head, base) = ("1".repeat(40), "2".repeat(40));
+    let script = suite_script(&head, &base);
+    aura_core_types::test_support::write_executable(&program, &script).unwrap();
+    let forge = GhForge::new(RepoSlug::from_remote_url("https://github.com/o/r").unwrap())
+        .with_program(program);
+    let suite = json!({"id":9,"status":"in_progress","conclusion":null,"pull_requests":[]});
+    let page = json!({"total_count":1,"check_suites":[suite]});
+    std::fs::write(dir.path().join("suites"), page.to_string()).unwrap();
+    let job = run(1, 9, "completed", Some("success"), &[]);
+    let runs = json!({"total_count":1,"check_runs":[job]});
+    std::fs::write(dir.path().join("runs"), runs.to_string()).unwrap();
+    let read = |gate| {
+        let forge = forge.clone();
+        let (head, base) = (head.clone(), base.clone());
+        async move { forge.revision_checks(7, &head, &base, &gate).await.unwrap() }
+    };
+    assert_eq!(read(required(&["test"])).await, RevisionChecks::Passed);
+    assert_eq!(
+        read(CheckGate::All).await,
+        RevisionChecks::Pending("check suite 9".into())
+    );
 }
 
 #[test]
@@ -76,7 +163,7 @@ fn changing_test_merge_discards_ci_read_between_pr_snapshots() {
 #[cfg(unix)]
 #[tokio::test]
 async fn stale_merge_parents_wait_without_reading_ci() {
-    use crate::forge::{Forge, RepoSlug};
+    use crate::forge::RepoSlug;
     let dir = tempfile::tempdir().unwrap();
     let program = dir.path().join("gh");
     let head = "1".repeat(40);
@@ -100,7 +187,7 @@ esac
         );
         aura_core_types::test_support::write_executable(&program, &script).unwrap();
         assert_eq!(
-            forge.revision_checks(7, &head, &base).await.unwrap(),
+            read_all(&forge, &head, &base).await.unwrap(),
             RevisionChecks::Registering
         );
     }
@@ -109,7 +196,7 @@ esac
 #[cfg(unix)]
 #[tokio::test]
 async fn closed_pr_fails_on_either_bookend_even_if_its_head_moved() {
-    use crate::forge::{Forge, RepoSlug};
+    use crate::forge::RepoSlug;
     let dir = tempfile::tempdir().unwrap();
     let program = dir.path().join("gh");
     let head = "1".repeat(40);
@@ -136,7 +223,7 @@ esac
         if initially_open {
             std::fs::write(dir.path().join("gh.open"), "").unwrap();
         }
-        let error = forge.revision_checks(7, &head, &base).await.unwrap_err();
+        let error = read_all(&forge, &head, &base).await.unwrap_err();
         assert!(
             matches!(error, ForgeError::Failed(message) if message == "PR #7 is no longer open")
         );
@@ -164,7 +251,7 @@ esac
 #[cfg(unix)]
 #[tokio::test]
 async fn jobless_suite_reports_its_outcome_but_a_failed_job_reports_its_name() {
-    use crate::forge::{Forge, RepoSlug};
+    use crate::forge::RepoSlug;
     let dir = tempfile::tempdir().unwrap();
     let program = dir.path().join("gh");
     let head = "1".repeat(40);
@@ -191,10 +278,7 @@ async fn jobless_suite_reports_its_outcome_but_a_failed_job_reports_its_name() {
         let suite = json!({"id":9,"status":status,"conclusion":conclusion,"pull_requests":[]});
         let page = json!({"total_count":1,"check_suites":[suite]});
         std::fs::write(dir.path().join("suites"), page.to_string()).unwrap();
-        assert_eq!(
-            forge.revision_checks(7, &head, &base).await.unwrap(),
-            expected
-        );
+        assert_eq!(read_all(&forge, &head, &base).await.unwrap(), expected);
     }
     let job = run(1, 9, "completed", Some("timed_out"), &[]);
     std::fs::write(
@@ -203,7 +287,7 @@ async fn jobless_suite_reports_its_outcome_but_a_failed_job_reports_its_name() {
     )
     .unwrap();
     assert_eq!(
-        forge.revision_checks(7, &head, &base).await.unwrap(),
+        read_all(&forge, &head, &base).await.unwrap(),
         RevisionChecks::Failed("test: timed_out".into())
     );
 }
@@ -213,7 +297,7 @@ async fn jobless_suite_reports_its_outcome_but_a_failed_job_reports_its_name() {
 #[cfg(unix)]
 #[tokio::test]
 async fn a_running_job_is_named_over_its_running_suite() {
-    use crate::forge::{Forge, RepoSlug};
+    use crate::forge::RepoSlug;
     let dir = tempfile::tempdir().unwrap();
     let program = dir.path().join("gh");
     let (head, base) = ("1".repeat(40), "2".repeat(40));
@@ -228,7 +312,7 @@ async fn a_running_job_is_named_over_its_running_suite() {
     let runs = json!({"total_count":1,"check_runs":[job]});
     std::fs::write(dir.path().join("runs"), runs.to_string()).unwrap();
     assert_eq!(
-        forge.revision_checks(7, &head, &base).await.unwrap(),
+        read_all(&forge, &head, &base).await.unwrap(),
         RevisionChecks::Pending("test".into())
     );
 }
@@ -264,7 +348,7 @@ esac
 #[cfg(unix)]
 #[tokio::test]
 async fn exact_pr_merge_ci_and_later_pages_are_required() {
-    use crate::forge::{Forge, RepoSlug};
+    use crate::forge::RepoSlug;
     let dir = tempfile::tempdir().unwrap();
     let program = dir.path().join("gh");
     let head = "1".repeat(40);
@@ -281,18 +365,18 @@ async fn exact_pr_merge_ci_and_later_pages_are_required() {
     let forge = GhForge::new(RepoSlug::from_remote_url("https://github.com/o/r").unwrap())
         .with_program(program);
     assert_eq!(
-        forge.revision_checks(7, &base, &base).await.unwrap(),
+        read_all(&forge, &base, &base).await.unwrap(),
         RevisionChecks::HeadMoved
     );
     // A matching head and internally consistent merge are not enough when
     // GitHub's PR base differs from the target commit tested by the queue.
     let tested_base = "4".repeat(40);
     assert_eq!(
-        forge.revision_checks(7, &head, &tested_base).await.unwrap(),
+        read_all(&forge, &head, &tested_base).await.unwrap(),
         RevisionChecks::HeadMoved
     );
     assert_eq!(
-        forge.revision_checks(7, &head, &base).await.unwrap(),
+        read_all(&forge, &head, &base).await.unwrap(),
         RevisionChecks::Failed("review: failure".into())
     );
     std::fs::write(
@@ -301,9 +385,9 @@ async fn exact_pr_merge_ci_and_later_pages_are_required() {
     )
     .unwrap();
     assert_eq!(
-        forge.revision_checks(7, &head, &base).await.unwrap(),
+        read_all(&forge, &head, &base).await.unwrap(),
         RevisionChecks::Pending("check suite 9".into())
     );
     std::fs::write(last, r#"{"total_count":101,"statuses":[]}"#).unwrap();
-    assert!(forge.revision_checks(7, &head, &base).await.is_err());
+    assert!(read_all(&forge, &head, &base).await.is_err());
 }

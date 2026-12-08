@@ -1,8 +1,14 @@
 //! GitHub reports CI on the PR head and, for a test merge, on a separate
 //! synthetic commit. Never read a moving branch name for either snapshot.
+//!
+//! A [`CheckGate::Required`] read counts only the check runs and commit
+//! statuses named, on either commit, and no check suite (a suite has no
+//! name branch protection can require). A required check neither commit
+//! reported is pending under its name, so the land step waits for it and
+//! its pending limit applies.
 
 use super::{ForgeError, GhForge, STATUS_CONTEXT};
-use crate::forge::RevisionChecks;
+use crate::forge::{CheckGate, RevisionChecks};
 use serde::{de::DeserializeOwned, Deserialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -101,13 +107,59 @@ fn check_result(name: String, status: &str, conclusion: Option<&str>) -> Revisio
     }
 }
 
+/// Which checks a read counts, and which of the required ones it saw.
+struct Counted<'g> {
+    gate: &'g CheckGate,
+    seen: BTreeSet<String>,
+}
+
+impl<'g> Counted<'g> {
+    fn new(gate: &'g CheckGate) -> Self {
+        Self {
+            gate,
+            seen: BTreeSet::new(),
+        }
+    }
+
+    /// Whether the check run or status `name` counts; a required one is
+    /// marked seen.
+    fn counts(&mut self, name: &str) -> bool {
+        match self.gate {
+            CheckGate::All => true,
+            CheckGate::Required(names) => {
+                let required = names.contains(name);
+                if required {
+                    self.seen.insert(name.to_string());
+                }
+                required
+            }
+        }
+    }
+
+    /// Whether check suites count: only when every check does.
+    const fn counts_suites(&self) -> bool {
+        matches!(self.gate, CheckGate::All)
+    }
+
+    /// The first required check neither commit reported, as still pending.
+    fn missing(&self) -> Option<RevisionChecks> {
+        let CheckGate::Required(names) = self.gate else {
+            return None;
+        };
+        let name = names.iter().find(|name| !self.seen.contains(*name))?;
+        Some(RevisionChecks::Pending(format!(
+            "{name} (required, not reported yet)"
+        )))
+    }
+}
+
 fn incomplete() -> ForgeError {
     ForgeError::Unavailable("incomplete or changing GitHub CI snapshot".into())
 }
 
 // A larger or unstable snapshot is an error, never a partial success.
-const PAGE_SIZE: usize = 100;
-const MAX_PAGES: usize = 20;
+pub(super) const PAGE_SIZE: usize = 100;
+pub(super) const MAX_PAGES: usize = 20;
 
 fn observe(result: &mut RevisionChecks, check: RevisionChecks) {
     use RevisionChecks::{Empty, Failed, Passed, Pending};
@@ -145,7 +197,7 @@ impl GhForge {
         Err(incomplete())
     }
 
-    async fn get_ci<T: DeserializeOwned>(&self, suffix: &str) -> Result<T, ForgeError> {
+    pub(super) async fn get_ci<T: DeserializeOwned>(&self, suffix: &str) -> Result<T, ForgeError> {
         let path = format!("repos/{}/{suffix}", self.slug);
         let args = ["api", "--method", "GET", &path, "--hostname", "github.com"];
         let json = self.gh(&args, None).await?;
@@ -164,11 +216,25 @@ impl GhForge {
         Ok(pr)
     }
 
-    pub(super) async fn read_checks(
+    /// [`Self::read_checks`] within the forge's time limit.
+    pub(super) async fn read_checks_in_time(
         &self,
         number: u64,
         head: &str,
         base: &str,
+        gate: &CheckGate,
+    ) -> Result<RevisionChecks, ForgeError> {
+        tokio::time::timeout(self.timeout, self.read_checks(number, head, base, gate))
+            .await
+            .map_err(|_| ForgeError::Unavailable("reading GitHub checks timed out".into()))?
+    }
+
+    async fn read_checks(
+        &self,
+        number: u64,
+        head: &str,
+        base: &str,
+        gate: &CheckGate,
     ) -> Result<RevisionChecks, ForgeError> {
         let before = self.open_revision(number).await?;
         if before.head.sha != head || before.base.sha != base {
@@ -181,6 +247,7 @@ impl GhForge {
         };
         let mut result = RevisionChecks::Empty;
         let mut run_result = RevisionChecks::Empty;
+        let mut counted = Counted::new(gate);
         let merge = (merge != head).then_some(merge);
         for sha in merge.into_iter().chain(std::iter::once(head)) {
             if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
@@ -195,8 +262,12 @@ impl GhForge {
                     return Ok(RevisionChecks::Registering);
                 }
             }
-            self.collect_commit_checks(number, sha, &mut result, &mut run_result)
+            let found = (&mut result, &mut run_result);
+            self.collect_commit_checks(number, sha, &mut counted, found)
                 .await?;
+        }
+        if let Some(missing) = counted.missing() {
+            observe(&mut run_result, missing);
         }
         // A named job is more actionable than its suite, failed or pending:
         // the land step names the check it waits on.
@@ -216,8 +287,8 @@ impl GhForge {
         &self,
         number: u64,
         sha: &str,
-        result: &mut RevisionChecks,
-        run_result: &mut RevisionChecks,
+        counted: &mut Counted<'_>,
+        (result, run_result): (&mut RevisionChecks, &mut RevisionChecks),
     ) -> Result<(), ForgeError> {
         // A suite can be queued before its provider creates the first job.
         let suites = self
@@ -230,8 +301,9 @@ impl GhForge {
             if !ids.insert(suite.id) {
                 return Err(incomplete());
             }
-            if suite.pull_requests.is_empty()
-                || suite.pull_requests.iter().any(|p| p.number == number)
+            if counted.counts_suites()
+                && (suite.pull_requests.is_empty()
+                    || suite.pull_requests.iter().any(|p| p.number == number))
             {
                 observe(
                     result,
@@ -256,14 +328,15 @@ impl GhForge {
                 (p.total_count, p.statuses)
             })
             .await?;
-        collect_runs(number, runs, run_result)?;
-        collect_statuses(statuses, result)
+        collect_runs(number, runs, counted, run_result)?;
+        collect_statuses(statuses, counted, result)
     }
 }
 
 fn collect_runs(
     number: u64,
     runs: Vec<Run>,
+    counted: &mut Counted<'_>,
     result: &mut RevisionChecks,
 ) -> Result<(), ForgeError> {
     let mut ids = BTreeSet::new();
@@ -273,6 +346,9 @@ fn collect_runs(
             return Err(incomplete());
         }
         if !run.pull_requests.is_empty() && !run.pull_requests.iter().any(|p| p.number == number) {
+            continue;
+        }
+        if !counted.counts(&run.name) {
             continue;
         }
         let entry = latest
@@ -291,7 +367,11 @@ fn collect_runs(
     Ok(())
 }
 
-fn collect_statuses(statuses: Vec<Status>, result: &mut RevisionChecks) -> Result<(), ForgeError> {
+fn collect_statuses(
+    statuses: Vec<Status>,
+    counted: &mut Counted<'_>,
+    result: &mut RevisionChecks,
+) -> Result<(), ForgeError> {
     // The combined status endpoint (singular /status) already selects the
     // newest status per case-insensitive context. Its overall state includes
     // the queue itself, so evaluate its individual statuses instead.
@@ -300,7 +380,7 @@ fn collect_statuses(statuses: Vec<Status>, result: &mut RevisionChecks) -> Resul
         if !contexts.insert(status.context.to_ascii_lowercase()) {
             return Err(incomplete());
         }
-        if status.context.eq_ignore_ascii_case(STATUS_CONTEXT) {
+        if status.context.eq_ignore_ascii_case(STATUS_CONTEXT) || !counted.counts(&status.context) {
             continue;
         }
         let check = match status.state.as_str() {
