@@ -3,6 +3,7 @@
 //! ([`START_LIMIT`]).
 
 use super::{QueueRunner, RunnerSpec, START_LIMIT};
+use crate::checks::PassedChecks;
 use crate::config::QueueConfig;
 use crate::error::QueueError;
 use crate::follow::TargetFollower;
@@ -66,20 +67,8 @@ impl QueueRunner {
             RemoteLease::new(repo.top.clone(), &spec.remote, &spec.owner, times)
                 .with_repository_id(spec.repository_id),
         );
-        let cache_env = ("CARGO_TARGET_DIR".to_string(), cache.display().to_string());
-        let build = {
-            let (repo, lease, forge) = (repo.clone(), Arc::clone(&lease), forge.clone());
-            move |target: &str| {
-                let integrator = GitIntegrator::new(repo.clone(), QueueConfig::unchecked(target))
-                    .with_lease(Arc::clone(&lease))
-                    .with_check_env(vec![cache_env.clone()])
-                    .owns_clone();
-                match &forge {
-                    Some(forge) => integrator.with_forge(Arc::clone(forge)),
-                    None => integrator,
-                }
-            }
-        };
+        let passed = Arc::new(PassedChecks::default());
+        let build = integrators(&repo, &lease, forge.clone(), &passed);
         // The runner's clone carries the hub's target in `aura.target`
         // (`aura-engine-cloud`, `clone_script`); the follower picks up a
         // change the hub writes there.
@@ -103,7 +92,33 @@ impl QueueRunner {
             preship: Arc::new(super::preship::PreshipJobs::new(
                 super::PRESHIP_SLOTS,
                 super::PRESHIP_LIMIT,
+                passed,
             )),
         })
+    }
+}
+
+/// How the runner's queue makes its integrator for a target: fenced on
+/// `lease`, checking with the repo's lasting cache and skipping what
+/// `passed` holds, landing through `forge` when there is one.
+fn integrators(
+    repo: &RepoPaths,
+    lease: &Arc<RemoteLease>,
+    forge: Option<Arc<dyn Forge>>,
+    passed: &Arc<PassedChecks>,
+) -> impl Fn(&str) -> GitIntegrator + Send + Sync + 'static {
+    let cache = repo.check_cache().display().to_string();
+    let cache_env = ("CARGO_TARGET_DIR".to_string(), cache);
+    let (repo, lease, passed) = (repo.clone(), Arc::clone(lease), Arc::clone(passed));
+    move |target: &str| {
+        let integrator = GitIntegrator::new(repo.clone(), QueueConfig::unchecked(target))
+            .with_lease(Arc::clone(&lease))
+            .with_check_env(vec![cache_env.clone()])
+            .with_passed_checks(Arc::clone(&passed))
+            .owns_clone();
+        match &forge {
+            Some(forge) => integrator.with_forge(Arc::clone(forge)),
+            None => integrator,
+        }
     }
 }

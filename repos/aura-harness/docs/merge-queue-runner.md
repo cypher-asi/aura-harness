@@ -1184,6 +1184,19 @@ why (`… (checked on this computer: the merge runner is not linked yet)`).
 Scratch refs a ship left behind are deleted by the runner's intake once
 unchanged for 24 hours. Jobs are kept in memory for an hour once done.
 
+**Not checked twice.** A check that passes on the runner is kept
+(`PassedChecks`, in memory, the newest 64) by the tree of `head` and the
+full id of `base`. When the queue then merges the entry onto that same
+target commit and gets that same tree, as it does when the target hasn't
+moved since the ship, it skips each of its checks the pre-ship command
+ran: the same command, or one step of a plain `a && b` chain that passed
+as a whole (one with `||`, `;`, a pipe, a lone `&` or a newline covers
+nothing, since a step of it may fail while it passes). The entry's result
+says `build and test passed on this same code in its pre-ship check, so
+not run again`. Another target commit, another tree (a batch, or main
+moved) or a runner that restarted runs every check as before. This repo's
+`preship` is `build && test`, so it covers both of the queue's checks.
+
 ### Formatting first
 
 `.aura/queue-check.sh` runs `cargo fmt --all -- --check` in

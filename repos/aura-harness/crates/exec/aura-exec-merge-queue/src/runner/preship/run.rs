@@ -3,11 +3,12 @@
 //! worktree and run the command there with the slot's build cache.
 
 use super::{PreshipRequest, PreshipState, PRESHIP_REFS};
-use crate::checks::{run_check_on, BASE_ENV};
+use crate::checks::{run_check_on, PassedChecks, BASE_ENV};
 use crate::config::{preship_in, CONFIG_PATH, GIT_TIMEOUT};
 use crate::git;
 use crate::integrate::RepoPaths;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// The local ref a slot fetches its commit into.
@@ -18,6 +19,7 @@ const SLOT_REFS: &str = "refs/aura-queue/preship";
 pub(super) struct Work {
     pub(super) repo: RepoPaths,
     pub(super) remote: String,
+    pub(super) passed: Arc<PassedChecks>,
 }
 
 impl Work {
@@ -96,10 +98,13 @@ impl Work {
         let ran = run_check_on(&tree, command, left, &log, &env).await;
         let secs = started.elapsed().as_secs();
         match ran {
-            Ok(()) => PreshipState::Passed {
-                command: command.to_string(),
-                secs,
-            },
+            Ok(()) => {
+                self.keep_pass(request, command).await;
+                PreshipState::Passed {
+                    command: command.to_string(),
+                    secs,
+                }
+            }
             Err(failure) if failure.exited => PreshipState::Failed {
                 command: command.to_string(),
                 output: failure.reason,
@@ -108,6 +113,25 @@ impl Work {
             Err(failure) => PreshipState::Unfinished {
                 reason: first_line(&failure.reason).to_string(),
             },
+        }
+    }
+
+    /// Keep that `command` passed on `request`'s commit, by its tree and
+    /// the full id of its base, for the queue's run of the same code. A
+    /// pass whose ids can't be read is only not kept.
+    async fn keep_pass(&self, request: &PreshipRequest, command: &str) {
+        let top = &self.repo.top;
+        let tree = format!("{}^{{tree}}", request.head);
+        let base = format!("{}^{{commit}}", request.base);
+        let read = (
+            git::ok(top, &["rev-parse", "--verify", &tree], GIT_TIMEOUT).await,
+            git::ok(top, &["rev-parse", "--verify", &base], GIT_TIMEOUT).await,
+        );
+        match read {
+            (Ok(tree), Ok(base)) => self.passed.record(tree.trim(), base.trim(), command),
+            (Err(error), _) | (_, Err(error)) => {
+                tracing::debug!(%error, head = %request.head, "A passing pre-ship check isn't kept");
+            }
         }
     }
 }

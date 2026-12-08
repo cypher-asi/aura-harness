@@ -27,7 +27,10 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::process::{Child, Command};
 
+mod passed;
 mod silence;
+
+pub use passed::PassedChecks;
 
 /// How long a check may print nothing by default before it is cut off.
 pub const DEFAULT_CHECK_SILENCE: Duration = Duration::from_secs(10 * 60);
