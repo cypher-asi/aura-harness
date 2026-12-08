@@ -99,6 +99,8 @@ fn summaries_are_the_first_paragraph_on_one_line() {
     assert_eq!(first_line("\n  Do the thing  \nmore", 6), "Do th…");
 }
 
+mod completion;
+
 #[test]
 fn a_request_ends_open_while_items_are_left() {
     let left = [
@@ -309,6 +311,13 @@ async fn a_spawn_is_a_task_under_its_parents_on_its_plans_todo() {
     assert_eq!(spawned.view.assignee.as_deref(), Some("coder"));
     assert_eq!(spawned.view.plan_todo.as_deref(), Some("parser"));
     assert_eq!(spawned.view.state, TaskState::Completed);
+    assert_eq!(spawned.view.completed_ms, Some(spawned.view.updated_ms));
+    for (view, goal) in [
+        (&spawned.view, "Write the parser"),
+        (&request.view, "Build it"),
+    ] {
+        assert!(view.initial_plan.as_deref().unwrap().contains(goal));
+    }
     assert_eq!(spawned.view.items.len(), 1);
     assert_eq!(spawned.tool_use_id.as_deref(), Some("call-1"));
     // The lead's turn ending proves nothing of its own.

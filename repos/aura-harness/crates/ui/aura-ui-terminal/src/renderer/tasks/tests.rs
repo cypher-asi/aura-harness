@@ -131,8 +131,8 @@ fn row_icons_sit_under_the_headers_arrow_and_tasks_one_level_in() {
     );
     assert!(!screen.contains("Lead"), "{screen}");
     assert!(
-        !screen.contains("lex"),
-        "a task's own list is not listed: {screen}"
+        lines[6].contains("Plan: lex"),
+        "the task previews its own checklist: {screen}"
     );
 }
 
@@ -168,11 +168,37 @@ fn wrapped_whole(lines: &[&str], item: usize, title: &str) -> usize {
 }
 
 #[test]
-fn a_long_title_wraps_in_the_first_tier_clear_of_the_time_then_its_detail_in_the_second() {
+fn the_plan_preview_prefers_the_link_then_the_checklist_then_the_initial_approach() {
+    let plans = [PlanView {
+        path: "parser.plan.md".into(),
+        name: "Parser".into(),
+        ..PlanView::default()
+    }];
+    let mut task = TaskView {
+        plan: Some("parser.plan.md".into()),
+        items: vec![round_todo("Lex the input", TodoState::Pending, None)],
+        initial_plan: Some("\n  Inspect the grammar\nWrite parser".into()),
+        ..TaskView::default()
+    };
+    assert_eq!(detail::plan_text(&task, &plans), "Plan: Parser");
+    assert_eq!(detail::plan_text(&task, &[]), "Plan: parser.plan.md");
+    task.plan = None;
+    assert_eq!(detail::plan_text(&task, &plans), "Plan: Lex the input");
+    task.items.clear();
+    assert_eq!(
+        detail::plan_text(&task, &plans),
+        "Plan: Inspect the grammar"
+    );
+    task.initial_plan = Some(" \n".into());
+    assert_eq!(detail::plan_text(&task, &plans), "No plan recorded");
+}
+
+#[test]
+fn a_long_title_wraps_in_the_first_tier_then_its_status_and_plan_align_under_it() {
     let long = "Write the parser for the escape sequences and the string literals it meets";
     let mut tasks = coder_tasks();
     tasks[1].items[0].content = long.into();
-    tasks[0].updated_ms = detail::now_ms();
+    tasks[0].updated_ms = 900_000;
     let mut app = App::new();
     app.process_command(UiCommand::SetTasks(tasks));
     app.task_list.open_every_plan();
@@ -182,14 +208,20 @@ fn a_long_title_wraps_in_the_first_tier_clear_of_the_time_then_its_detail_in_the
     let item = lines.iter().position(|l| l.contains("◐")).expect(&screen);
     let detail = wrapped_whole(&lines, item, long);
 
-    let task = lines.iter().position(|l| l.contains("now")).expect(&screen);
+    let task = lines.iter().position(|l| l.contains('●')).expect(&screen);
+    let status = wrapped_whole(&lines, task, long);
     assert!(
-        lines[task].contains("Write the"),
-        "the time beside the title's first row:\n{screen}"
+        lines[status]
+            .trim_end_matches(['┃', '│', ' '])
+            .ends_with("coder · done"),
+        "unknown completion time: {screen}"
     );
-    assert!(
-        lines[task + 1].contains("literals"),
-        "the rest under it:\n{screen}"
+    let task_title = column_of(&lines, task, "Write");
+    assert_eq!(column_of(&lines, status, "coder"), task_title, "{screen}");
+    assert_eq!(
+        column_of(&lines, status + 1, "Plan:"),
+        task_title,
+        "{screen}"
     );
     let title = column_of(&lines, item, "Write");
     assert_eq!(column_of(&lines, item + 1, "literals"), title, "{screen}");
@@ -276,7 +308,7 @@ fn two_rounds() -> App {
 #[test]
 fn an_earlier_round_lists_its_items_and_a_replaced_failure_is_muted() {
     let mut app = two_rounds();
-    let buffer = buffer_of(&mut app, 12);
+    let buffer = buffer_of(&mut app, 16);
     let screen = text_of(&buffer);
     let lines: Vec<&str> = screen.lines().collect();
     let at = |needle: &str| {

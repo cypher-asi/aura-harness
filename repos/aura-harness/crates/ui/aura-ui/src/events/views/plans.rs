@@ -144,6 +144,12 @@ pub struct TaskView {
     /// plan's header in the TASKS tab stands for it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub builds: bool,
+    /// Initial approach for a new task without a linked plan or recorded checklist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_plan: Option<String>,
+    /// When the current completed run finished, if directly observed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completed_ms: Option<u64>,
     /// What the agent has done and has left to do
     #[serde(default)]
     pub items: Vec<TodoView>,
@@ -182,6 +188,22 @@ mod tests {
         for ((closed, total, step), want) in cases {
             assert_eq!(progress_label(closed, total, step), want);
         }
+    }
+
+    #[test]
+    fn legacy_completion_does_not_invent_a_time_or_plan() {
+        let task: TaskView = serde_json::from_value(serde_json::json!({
+            "id": "legacy", "title": "Review", "state": "completed",
+            "agent_id": "1", "agent_name": "worker", "updated_ms": 9999
+        }))
+        .expect("legacy task parses");
+        assert_eq!(
+            (task.completed_ms, task.initial_plan.as_deref()),
+            (None, None)
+        );
+        let encoded = serde_json::to_value(task).expect("task serializes");
+        assert!(encoded.get("completed_ms").is_none());
+        assert!(encoded.get("initial_plan").is_none());
     }
 
     #[test]

@@ -101,6 +101,8 @@ fn the_startup_cleanup_marks_done_only_what_it_can_verify() {
 
     assert_eq!(cleanup, Cleanup { done: 2, closed: 6 });
     assert_states(&dir);
+    assert_eq!(kept(&dir, "handed").completed_ms, None, "inferred finish");
+    assert_eq!(kept(&dir, "answered").completed_ms, None, "legacy finish");
     assert_items(&dir);
 }
 

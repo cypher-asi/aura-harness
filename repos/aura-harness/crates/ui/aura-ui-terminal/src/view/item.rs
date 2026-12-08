@@ -66,6 +66,8 @@ pub struct ListItem {
     pub cloud: Option<ItemCloud>,
     /// The row under the name, what a two-row item says about itself
     pub second: Option<SecondRow>,
+    /// A task's plan preview, under its status on the same fill.
+    pub plan_row: Option<SecondRow>,
     /// The row under the name is drawn in the color it was given, as
     /// TASKS' detail is, rather than in the list's second tier
     pub plain_second: bool,
@@ -184,6 +186,7 @@ impl ListItem {
             icons: false,
             cloud: None,
             second: None,
+            plan_row: None,
             plain_second: false,
             second_fade: None,
         }
@@ -198,8 +201,8 @@ impl ListItem {
         } else {
             self.wrapped(width, theme)
         };
-        if let Some(second) = &self.second {
-            lines.push(self.second_line(second, width, theme));
+        for detail in self.second.iter().chain(&self.plan_row) {
+            lines.push(self.second_line(detail, width, theme));
         }
         lines
     }
@@ -208,7 +211,9 @@ impl ListItem {
     /// them: its name's, then the row under it when it has one.
     #[must_use]
     pub fn height(&self) -> usize {
-        self.titles.len().max(1) + usize::from(self.second.is_some())
+        self.titles.len().max(1)
+            + usize::from(self.second.is_some())
+            + usize::from(self.plan_row.is_some())
     }
 
     /// The item's name row `width` columns wide.

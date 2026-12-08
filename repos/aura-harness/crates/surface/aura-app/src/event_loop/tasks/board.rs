@@ -15,6 +15,34 @@ pub(crate) struct Spawned<'a> {
     pub todo_id: Option<String>,
 }
 
+/// A short starting approach, grounded in the assignment until a plan or checklist exists.
+fn initial_plan(prompt: &str) -> Option<String> {
+    let goal = first_line(prompt, TITLE_CHARS);
+    let mut brief = prompt
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    brief.next();
+    // Multiline assignments commonly start with a subject, then the actual instructions.
+    if let Some(instruction) = brief.next() {
+        return Some(cut(instruction, TITLE_CHARS));
+    }
+    Some(if goal.is_empty() {
+        "Clarify the requested outcome before starting work.".to_owned()
+    } else {
+        format!("{goal} — check the current state, carry out the request and verify the outcome.")
+    })
+}
+
+/// Only a live turn end or spawn report observes when this run finished.
+pub(super) fn record_finish(view: &mut TaskView, now: u64) {
+    view.completed_ms = (view.state == TaskState::Completed).then_some(now);
+    view.updated_ms = now;
+    if view.state != TaskState::Completed {
+        close_open_items(&mut view.items);
+    }
+}
+
 impl TaskBoard {
     /// A task may still await its tool result after the child's turn ends.
     pub(crate) fn has_current(&self, agent: AgentId) -> bool {
@@ -48,6 +76,7 @@ impl TaskBoard {
             view: TaskView {
                 id: new_id(now),
                 title: first_line(prompt, TITLE_CHARS),
+                initial_plan: initial_plan(prompt),
                 state: TaskState::Running,
                 agent_id: agent.to_hex(),
                 agent_name: name.to_string(),
@@ -84,6 +113,7 @@ impl TaskBoard {
                 return;
             };
             record.view.state = TaskState::Running;
+            record.view.completed_ms = None;
             record.view.updated_ms = now_ms();
             keep(workspace, &record);
             let shown = (workspace.to_path_buf(), record.view.clone());
@@ -166,6 +196,7 @@ impl TaskBoard {
                 view: TaskView {
                     id: new_id(now),
                     title: first_line(spawned.prompt, TITLE_CHARS),
+                    initial_plan: initial_plan(spawned.prompt),
                     state: TaskState::Running,
                     agent_id: spawned.child.to_hex(),
                     agent_name: spawned.name.to_string(),
@@ -266,10 +297,7 @@ impl TaskBoard {
                 return;
             }
             finish(&mut current.record);
-            if current.record.view.state != TaskState::Completed {
-                close_open_items(&mut current.record.view.items);
-            }
-            current.record.view.updated_ms = now_ms();
+            record_finish(&mut current.record.view, now_ms());
             keep(&current.workspace, &current.record);
             (current.workspace, current.record.view)
         };
