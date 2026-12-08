@@ -2,6 +2,7 @@ use super::testing_live;
 use aura_exec_merge_queue::{MergeRequest, Origin, QueuePage, QueueState, QueuedPush};
 use aura_ui::events::{
     CheckView, FeedLineView, FeedTone, MergeLiveView, PulseView, RunningTestView, StageView,
+    WaitingView,
 };
 use chrono::{DateTime, TimeZone, Utc};
 use serde_json::{json, Value};
@@ -38,6 +39,7 @@ fn page(tested_by: Option<&str>) -> QueuePage {
         hold: None,
         paused: None,
         cleared: None,
+        claims: None,
     }
 }
 
@@ -171,6 +173,7 @@ fn beating(beat_ago: i64, alive: Option<bool>, idle: u64) -> (MergeLiveView, Dat
                 secs: 610,
             }],
         }),
+        waiting: None,
     });
     (view, at(now))
 }
@@ -229,4 +232,29 @@ fn a_run_whose_check_or_runner_is_gone_is_dead() {
     assert_eq!(only(&runs)["state"], "dead");
     assert_eq!(only(&runs)["state_said"], "no heartbeat for 5 min");
     assert_eq!(only(&runs)["stuck"], true);
+}
+
+#[test]
+fn a_quiet_land_step_says_which_github_check_it_waits_on() {
+    let (mut view, now) = beating(5, Some(true), 0);
+    if let Some(pulse) = &mut view.pulse {
+        pulse.check = None;
+        pulse.waiting = Some(WaitingView {
+            what: "GitHub check cargo test on PR #889".to_string(),
+            since: T + 600,
+        });
+    }
+    let runs = testing_live(&page(None), &[view], None, now);
+    let run = only(&runs);
+    assert_eq!(run["state"], "waiting");
+    assert_eq!(
+        run["state_said"],
+        "quiet 17 min, waiting 12 min on GitHub check cargo test on PR #889"
+    );
+    assert_eq!(run["stuck"], false);
+    assert_eq!(
+        run["waiting_on"]["what"],
+        "GitHub check cargo test on PR #889"
+    );
+    assert_eq!(run["waiting_on"]["minutes"], 12);
 }

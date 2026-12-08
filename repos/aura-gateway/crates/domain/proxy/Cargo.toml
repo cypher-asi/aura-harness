@@ -2,8 +2,10 @@
 name = "aura-gateway-proxy"
 version = "0.1.0"
 edition = "2021"
-# The oldest Rust the merge queue and cloud machines build with.
-rust-version = "1.90"
+# Service-only workspace crates are not published to a registry.
+publish = false
+# Required by the patched AWS SDK; the repo toolchain is newer.
+rust-version = "1.94.1"
 
 [dependencies]
 aura-gateway-core = { workspace = true }

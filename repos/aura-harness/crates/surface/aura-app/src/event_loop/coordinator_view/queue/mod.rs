@@ -6,6 +6,7 @@
 pub(crate) mod live;
 pub(crate) mod runs;
 
+use crate::event_loop::factory::stall::{explain_waits, processor_json, RunnerLiveness};
 use aura_exec_merge_queue::{HoldKind, MergeEntry, MergeStatus, QueuePage};
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
@@ -94,19 +95,24 @@ pub(crate) fn entry_json(entry: &MergeEntry, now: DateTime<Utc>) -> Value {
     })
 }
 
-/// The queue of `target` in the repo folder `repo` as `page` holds it,
-/// filtered and cut by `query`: newest first, each open entry with what
-/// it waits for (`waiting_for`), with the entries under test and how
-/// long they have been, the broken target and the recent landings, at
-/// `now`.
+/// A queue as `queue_status` reads it: the branch it merges into, the
+/// repo folder's name, its page and its cloud runner, when it has one.
+pub(crate) struct QueueRead<'a> {
+    pub target: &'a str,
+    pub repo: &'a str,
+    pub page: &'a QueuePage,
+    pub runner: Option<&'a RunnerLiveness>,
+}
+
+/// The queue `read` as its page holds it, filtered and cut by `query`:
+/// newest first, each open entry with what it waits for (`waiting_for`),
+/// with the entries under test and how long they have been, the broken
+/// target, the recent landings, whether its runner is alive (`runner`)
+/// and what its processor found when it last looked for work
+/// (`processor`), at `now`.
 #[must_use]
-pub(crate) fn queue_status(
-    target: &str,
-    repo: &str,
-    page: &QueuePage,
-    query: &QueueQuery,
-    now: DateTime<Utc>,
-) -> Value {
+pub(crate) fn queue_status(read: &QueueRead<'_>, query: &QueueQuery, now: DateTime<Utc>) -> Value {
+    let (target, repo, page) = (read.target, read.repo, read.page);
     let mut newest: Vec<&MergeEntry> = page.entries.iter().collect();
     newest.sort_by_key(|entry| std::cmp::Reverse(entry.changed_at()));
     let matching: Vec<&MergeEntry> = newest
@@ -121,21 +127,8 @@ pub(crate) fn queue_status(
         })
         .collect();
     let limit = query.limit.clamp(1, MAX_LIMIT);
-    let waits = aura_exec_merge_queue::waits(page, target, now);
-    let recent: Vec<Value> = newest
-        .iter()
-        .filter(|entry| entry.status == MergeStatus::Merged)
-        .take(RECENT_LANDINGS)
-        .map(|entry| {
-            json!({
-                "id": entry.id.to_string(),
-                "pr": entry.pr.as_ref().map(|pr| pr.number),
-                "owner": entry.origin.agent_name,
-                "merged": entry.merged.as_deref().map(short),
-                "finished_at": entry.finished_at.map(|at| at.to_rfc3339()),
-            })
-        })
-        .collect();
+    let mut waits = aura_exec_merge_queue::waits(page, target, now);
+    explain_waits(&mut waits, page, read.runner, now);
     json!({
         "target": target,
         "repo": repo,
@@ -155,8 +148,69 @@ pub(crate) fn queue_status(
         }).collect::<Vec<_>>(),
         "more": matching.len().saturating_sub(limit),
         "older_archived": page.older,
-        "recent_landings": recent,
+        "recent_landings": recent_landings(&newest),
+        "runner": read.runner.map(RunnerLiveness::json),
+        "processor": processor_json(page.claims.as_ref()),
     })
+}
+
+/// The newest [`RECENT_LANDINGS`] landings of `newest`, newest first.
+fn recent_landings(newest: &[&MergeEntry]) -> Vec<Value> {
+    newest
+        .iter()
+        .filter(|entry| entry.status == MergeStatus::Merged)
+        .take(RECENT_LANDINGS)
+        .map(|entry| {
+            json!({
+                "id": entry.id.to_string(),
+                "pr": entry.pr.as_ref().map(|pr| pr.number),
+                "owner": entry.origin.agent_name,
+                "merged": entry.merged.as_deref().map(short),
+                "finished_at": entry.finished_at.map(|at| at.to_rfc3339()),
+            })
+        })
+        .collect()
+}
+
+/// The whole `queue_status` of the channel's queue `read`: [`queue_status`]
+/// with each run under test live, and the newest `runs` runs with their
+/// stats, at `now`.
+pub(crate) fn channel_status(
+    read: &crate::event_loop::factory::service::ChannelQueue,
+    query: &QueueQuery,
+    runs: usize,
+    now: DateTime<Utc>,
+) -> Value {
+    let queue = QueueRead {
+        target: &read.target,
+        repo: &read.repo,
+        page: &read.page,
+        runner: read.runner.as_ref(),
+    };
+    let mut status = queue_status(&queue, query, now);
+    status["testing"]["live"] =
+        live::testing_live(&read.page, &read.live, read.runner_heard, now).into();
+    status["recent_runs"] = runs::recent_runs(&read.runs, runs).into();
+    status["run_stats"] = runs::run_stats(&read.runs);
+    status
+}
+
+/// [`queue_status`] of `page`, merging into `main` in the repo folder
+/// `repo`, with no cloud runner.
+#[cfg(test)]
+pub(crate) fn status_of(
+    repo: &str,
+    page: &QueuePage,
+    query: &QueueQuery,
+    now: DateTime<Utc>,
+) -> Value {
+    let read = QueueRead {
+        target: "main",
+        repo,
+        page,
+        runner: None,
+    };
+    queue_status(&read, query, now)
 }
 
 /// Why no run starts, broken target aside: the hold made by hand
@@ -257,13 +311,23 @@ mod hold_tests {
             }),
             paused: None,
             cleared: None,
+            claims: None,
+        }
+    }
+
+    fn read(page: &QueuePage) -> QueueRead<'_> {
+        QueueRead {
+            target: "main",
+            repo: "r",
+            page,
+            runner: None,
         }
     }
 
     #[test]
     fn queue_status_shows_a_runner_hold_with_its_kind_and_reason() {
         let page = page_holding(HoldKind::Runner);
-        let status = queue_status("main", "r", &page, &QueueQuery::default(), Utc::now());
+        let status = queue_status(&read(&page), &QueueQuery::default(), Utc::now());
         let hold = &status["hold"];
         assert_eq!(hold["kind"], "runner");
         assert_eq!(hold["reason"], "the runner can't run build `x` (exit 127)");
@@ -277,7 +341,7 @@ mod hold_tests {
     #[test]
     fn a_broken_target_is_not_the_queues_own_hold() {
         let page = page_holding(HoldKind::TargetBroken);
-        let status = queue_status("main", "r", &page, &QueueQuery::default(), Utc::now());
+        let status = queue_status(&read(&page), &QueueQuery::default(), Utc::now());
         assert!(status["hold"].is_null());
         assert!(!status["broken"].is_null());
     }

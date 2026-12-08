@@ -109,7 +109,7 @@ if [ -f /etc/systemd/system/aura-node.service ] && [ -d /run/systemd/system ]; t
 sudo systemctl start aura-node.service; \
 else nohup aura run --ui none > /var/log/aura/node.log 2>&1 < /dev/null & fi; \
 for i in $(seq 1 60); do curl -fsS \"http://127.0.0.1:${AURA_LISTEN_ADDR##*:}/health\" >/dev/null 2>&1 && exit 0; sleep 1; done; \
-echo 'aura node did not come up' >&2; tail -n 40 /var/log/aura/node.log >&2; exit 1";
+echo 'aura node did not come up' >&2; df -Ph / >&2 || true; tail -n 40 /var/log/aura/node.log >&2; exit 1";
 
 /// Setup commands of the base builder, run in order as the machine's
 /// user (with `sudo` where root is needed), so the toolchains land in

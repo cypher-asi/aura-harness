@@ -652,6 +652,121 @@ opening anything; and the run's whole output when that isn't enough.
   longer shows the run), until scrolled. The todo itself is done on the
   push (see [software-factory.md](../../../docs/software-factory.md)).
 
+### Why nothing runs
+
+An entry that says `next in line` for long, with no hold and no broken
+target, used to say nothing more (q1448, 2026-12-10), and a land step
+waiting on GitHub read as silent until the processor cut it off at 30
+minutes (r302). Now the queue says why.
+
+- **The processor's last look for work.** Each turn of the processor's
+  loop notes what it found (`processor/claims.rs`, `ClaimNote`): the
+  queue's lock held by another process or not to be taken, the landing
+  lease held by another owner (until when) or unreadable, the lease free
+  but not this queue's to take (`standby`), the GitHub login refused, a
+  drain, a step under way, nothing to start, or a failed step; with when
+  it looked and since when it finds the same. It is memory only. The
+  runner sends its note on its page (`RunnerPage::claims`); a hub that
+  follows a runner shows the runner's, and its own again once it lands
+  itself (a hand-back, a fallback, a stop).
+- **What the entry next in line says.** While nothing runs, `waits`
+  explains the head of the line from that note: `next in line, but the
+  landing lease is held by hub:… until 10:20 UTC (since 10:02 UTC)`, `…
+  but the queue's GitHub login is refused`, `… but the queue's processor
+  last looked for work 12 min ago` (a loop that stopped turning; it turns
+  every 15 s while it waits), `… but the queue's processor started a step
+  7 min ago and hasn't started it`, or `… but the queue's processor found
+  nothing to start at 10:05 UTC: it may not have this entry` (a look made
+  a minute or more after the entry was queued). A fresh look about to
+  start it leaves `next in line`. Entries behind it say what they wait
+  behind, as before.
+- **Whether a runner is alive.** Only the hub knows whether its runner
+  answers, so the app adds that (`factory/stall.rs`): a runner that is
+  unreachable, can't start or is still starting comes first, since its
+  note is as old as its last answer (`next in line, but no runner is
+  alive: aura-queue-8ca3 is unreachable: merges wait, last answered at
+  10:12 UTC (connection refused)`); a runner that answers but sent no
+  note (a build from before it) and has started nothing for 5 minutes
+  reads `… but aura-queue-8ca3 answers but has started nothing for 6
+  min`. `queue_status` gives `runner` (`machine`, `state`, `alive`,
+  `hub_lands`, `heard_at`, `last_error`, `trouble`) and `processor`
+  (`state`, `blocks`, `looked_at`, `since`).
+- **What the land step waits on.** The integrator names each wait
+  (`Feed::wait_on`): `GitHub check cargo test on PR #889`, GitHub
+  preparing the test merge or checks registering, a read of the target
+  on the remote, a read of the PR, the landing push, the branch's
+  deletion. It becomes the run's status at once and rides on every
+  heartbeat with when it began (`Pulse::waiting`). A quiet step with a
+  wait and no check reads `waiting` (`quiet 12 min, waiting 11 min on
+  GitHub check cargo test on PR #889`), never stuck; `queue_status`
+  gives `waiting_on` (`what`, `since`, `minutes`). GitHub's check runs
+  name the job rather than its suite when both are pending.
+- **A check that never finishes.** The land step waits only for the
+  checks the target requires (see "Which GitHub checks gate landing"
+  below). One of them pending past
+  `QueueConfig::github_check_limit` (20 minutes, under the 30-minute cut
+  off) fails the entry naming it: `GitHub check cargo test on PR #889 was
+  still pending after 20 min, past the queue's limit; nothing landed`.
+  The limit is a backstop for required checks, and for every check when
+  the required ones could not be read.
+- **A line in the channel.** The service looks again every 30 s while
+  entries wait or run, and the channel's coordinator gets a line in its
+  chat, starting no turn, once per spell: `Merge queue: q1448 has been
+  next in line for 6 min and no run started: <why>` once the line has
+  been idle 5 minutes (the supervisor recycles a runner at the same
+  time), and `Merge queue: q1447's land step went quiet: quiet 5 min,
+  waiting 5 min on GitHub check cargo test on PR #889` once a run's step
+  said nothing for 5 minutes, each per attempt and step.
+
+### Which GitHub checks gate landing
+
+The queue builds and tests each merge itself, then pushes exactly that
+tested merge commit to the target. GitHub's CI runs on the PR's head and
+GitHub's own test merge, never on the commit that lands, so waiting for
+it adds no test of what lands: it is a policy choice. The queue takes
+that policy from GitHub (decided 2026-12-08, after GitHub's `cargo test`
+hung on three aura-app terminal tests and held every landing, PR #889
+among them):
+
+- **Required checks only.** Before it reads any check, the land step
+  reads which checks the target requires (`Forge::required_checks`,
+  `forge/gh/required.rs`): the required status checks of its branch
+  protection, from the branch's own record (`branches/<target>`, which
+  plain read access sees; the `protection` endpoint needs admin), and
+  every active `required_status_checks` rule that applies to it
+  (`rules/branches/<target>`, repository and organization rulesets
+  alike). It then counts only the check runs and commit statuses so
+  named, on the PR's head or its test merge, and no check suite
+  (`CheckGate::Required`). The queue's own `aura/merge-queue` status
+  never counts: it sets it itself, after this wait. The run's log says
+  which checks it waits for.
+- **A required check not reported yet** is pending under its name
+  (`lint (required, not reported yet)`), so the land step waits for it
+  and the 20-minute limit above fails it if it never comes, as GitHub
+  would keep a merge button blocked.
+- **None required: no wait.** The land step reads no check and lands
+  the tested merge at once (the run's log says `main requires no GitHub
+  check; landing waits for none`).
+- **A failed read** (no access, GitHub unreachable, an answer it can't
+  parse) never reads as "none required": the land step waits for every
+  check suite, check run and status GitHub reports (`CheckGate::All`),
+  as before, with the 20-minute limit, and its status says so: `waiting
+  on GitHub check cargo test on PR #889 (every check: main's required
+  checks could not be read)`. A suite still unfinished with no check
+  run 2 minutes after GitHub opened it is left out: GitHub opens one on
+  every commit for every installed app, and an app that runs no check
+  (render, cursor and vercel on 2026-12-08) leaves it queued forever,
+  which held every landing in three repos until its step was cut off.
+
+To make a check gate landing, mark it required on the target: on GitHub,
+Settings, Branches (branch protection, "Require status checks to pass")
+or Settings, Rules (a ruleset with "Require status checks to pass"), and
+add it by its job name (`cargo test`) or status context. To stop a check
+from gating landing, remove it there. Nothing in the queue's config
+changes either way. On 2026-12-08, `main` of `cypher-asi/aura-harness`
+was unprotected and had no active rule, so no GitHub check gates its
+landings.
+
 ## 5. The lease
 
 The lease is a ref on the repo's remote, `refs/aura-queue/lease`, pointing
@@ -1171,7 +1286,8 @@ unchanged `main`.
 2. **CI runs fmt, clippy and tests in each project's folder**: the
    workflows in `.github/ci-workflows/` (`ci.yml` for the harness,
    `gateway.yml`, `aura-db.yml`, `zui.yml`, `z-billing.yml`), installed
-   by the user with `bash scripts/install-ci-workflows.sh`
+   into `.github/workflows/` by an agent through the queue or by a
+   person with `bash scripts/install-ci-workflows.sh`
    (docs/monorepo.md 10.10). Each installs the pinned toolchain.
 3. **The toolchain is pinned** to a version, `1.100.1` in the top's
    `rust-toolchain.toml`, not `stable`. New lints come only with a

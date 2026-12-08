@@ -1,4 +1,5 @@
 use super::*;
+use ratatui::buffer::CellDiffOption;
 use ratatui::style::Modifier;
 
 fn theme() -> Theme {
@@ -41,7 +42,7 @@ fn the_backdrop_empties_every_cell_to_the_background() {
     let theme = theme();
     let mut buf = screen(10, 3);
     buf.set_string(0, 1, "underneath", Style::default().fg(Color::Red));
-    buf[(4, 2)].set_skip(true);
+    buf[(4, 2)].set_diff_option(CellDiffOption::Skip);
     let area = buf.area;
     backdrop(&mut buf, area, &theme);
     for cell in &buf.content {
@@ -49,7 +50,10 @@ fn the_backdrop_empties_every_cell_to_the_background() {
         assert_eq!(cell.fg, Color::Reset);
         assert_eq!(cell.bg, theme.colors.background);
         assert!(cell.modifier.is_empty());
-        assert!(!cell.skip, "an image's cells are drawn over too");
+        assert!(
+            cell.diff_option != CellDiffOption::Skip,
+            "an image's cells are drawn over too"
+        );
     }
 }
 

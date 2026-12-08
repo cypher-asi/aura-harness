@@ -15,7 +15,7 @@
 
 use super::{Look, Row};
 use crate::geom::Color;
-use ratatui::buffer::Cell;
+use ratatui::buffer::{Cell, CellDiffOption};
 use ratatui::style::Modifier;
 use std::ops::Range;
 
@@ -75,7 +75,7 @@ pub(in crate::paint) fn room_after(row: &Row<'_>, run: &Range<usize>, limit: usi
     let blanks = (run.end..limit)
         .take_while(|&col| {
             let cell = &row.cells[col];
-            !cell.skip
+            cell.diff_option != CellDiffOption::Skip
                 && cell.symbol().trim().is_empty()
                 && (row.looks[col].bg == bg || is_selected(cell))
         })

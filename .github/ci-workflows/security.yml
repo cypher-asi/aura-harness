@@ -43,6 +43,7 @@ jobs:
   cargo-deny:
     name: cargo-deny
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
 
@@ -63,6 +64,7 @@ jobs:
   cargo-audit:
     name: cargo-audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # rustsec/audit-check creates check runs and opens issues for new
     # advisories, so this job needs more than the read-only default.
     permissions:
