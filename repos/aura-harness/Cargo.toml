@@ -294,7 +294,8 @@ async-trait = "0.1"
 which = "7"
 
 # Embedded PTY (terminal spawning)
-portable-pty = "0.8"
+# 0.9 replaces the unmaintained serial and old nix/pin-utils paths.
+portable-pty = "0.9"
 
 # Linux Landlock LSM (confining command writes to the workspace)
 landlock = "0.4"

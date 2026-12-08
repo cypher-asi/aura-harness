@@ -10,10 +10,9 @@
 #     the workspace's two hottest cross-cutting deps; multiple majors
 #     mean we have a dep that hasn't caught up); deny `openssl-sys` in
 #     favour of `rustls` (no native OpenSSL linkage).
-#   * Advisories: hard-fail on advisories that have been open for >30
-#     days; warn-only on advisories newer than 30 days so a freshly
-#     published advisory doesn't break CI on day 1 — operators have a
-#     month to patch.
+#   * Advisories: fail on vulnerabilities and unmaintained dependencies,
+#     including transitive crates. Exceptions below are advisory-specific
+#     and document the blocking upstream dependency and revisit date.
 #   * Sources: crates.io only. Any other registry or arbitrary git
 #     source is a hard failure.
 
@@ -33,19 +32,30 @@ all-features = true
 feature-depth = 1
 
 # ---------------------------------------------------------------------------
-# Advisories — Phase 9 hardening: hard-fail on > 30-day-old advisories;
-# warn on newer ones so day-one disclosures get a 30-day patch window
-# before CI starts blocking merges.
+# Advisories — there is no implicit grace period for new vulnerabilities.
 # ---------------------------------------------------------------------------
 [advisories]
 version = 2
 yanked = "warn"
-# Each ignored RUSTSEC must reference a tracking issue or explanation.
-# Phase 9 keeps the Phase 4–6 set; new ignores require a phase
-# reference in the comment block and a follow-up issue.
+# Do not inherit cargo-deny's changing default for transitive advisories.
+unmaintained = "all"
+unsound = "all"
+# Only maintenance notices without a compatible replacement are excepted.
+# Vulnerabilities in these packages still fail under their own advisory IDs.
 ignore = [
-  # `serial` (transitive via portable-pty on Windows). No safe upgrade path.
-  "RUSTSEC-2017-0008",
+  # syntect 5.3 uses bincode 1.3 for its embedded syntax/theme assets. No
+  # patched bincode exists. Revisit with the next syntect release or by 2027-03-01.
+  { id = "RUSTSEC-2025-0141", allow = ["syntect@5.3.0"], expiry = "2027-03-01", reason = "syntect's embedded asset format still requires bincode 1.3" },
+  # metal 0.32 (macOS wgpu) and rav1e 0.8 (gateway AVIF) use paste 1.0.
+  # No patched paste exists. Revisit their next releases or by 2027-03-01.
+  { id = "RUSTSEC-2024-0436", allow = ["metal@0.32.0", "rav1e@0.8.1"], expiry = "2027-03-01", reason = "upstream metal/rav1e macros still depend on paste" },
+  # fontdb 0.23 and owned_ttf_parser 0.25 use ttf-parser 0.25. Replacing
+  # the font stack is not a compatible crate update. Revisit by 2027-03-01.
+  { id = "RUSTSEC-2026-0192", allow = ["fontdb@0.23.0", "owned_ttf_parser@0.25.1"], expiry = "2027-03-01", reason = "the desktop font stack has no compatible ttf-parser replacement" },
+  # serde_yaml 0.9 and its compatible forks still use unsafe-libyaml 0.2.
+  # A safe parser migration needs stored-YAML compatibility tests. Revisit by 2027-03-01.
+  { id = "RUSTSEC-2024-0449", allow = ["serde_yaml@0.9.34+deprecated"], expiry = "2027-03-01", reason = "no compatible serde_yaml upgrade removes unsafe-libyaml" },
+
 ]
 
 # ---------------------------------------------------------------------------
