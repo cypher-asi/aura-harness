@@ -16,9 +16,9 @@ struct Revision {
 
 impl Revision {
     fn finish(&self, after: &Self, checks: RevisionChecks) -> RevisionChecks {
-        if after.head != self.head {
+        if after.head != self.head || after.base != self.base {
             RevisionChecks::HeadMoved
-        } else if after.base != self.base || after.merge_commit_sha != self.merge_commit_sha {
+        } else if after.merge_commit_sha != self.merge_commit_sha {
             // The test merge changed while its CI pages were being read.
             RevisionChecks::Registering
         } else {
@@ -157,7 +157,9 @@ impl GhForge {
         let pr: Revision = self.get_ci(&format!("pulls/{number}")).await?;
         if pr.state != "open" {
             // Retrying as HeadMoved could open a replacement PR.
-            return Err(ForgeError::Failed(format!("PR #{number} is no longer open")));
+            return Err(ForgeError::Failed(format!(
+                "PR #{number} is no longer open"
+            )));
         }
         Ok(pr)
     }

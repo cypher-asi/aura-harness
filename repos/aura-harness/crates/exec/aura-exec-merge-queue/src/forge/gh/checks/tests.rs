@@ -57,18 +57,15 @@ fn only_the_queue_status_is_exempt() {
 fn changing_test_merge_discards_ci_read_between_pr_snapshots() {
     let pr = json!({"state":"open","head":{"sha":"head"},"base":{"sha":"base"},"merge_commit_sha":"merge"});
     let before: Revision = serde_json::from_value(pr.clone()).unwrap();
-    for (field, changed) in [
-        ("base", json!({"sha":"new base"})),
-        ("merge_commit_sha", json!("new merge")),
-        ("merge_commit_sha", Value::Null),
+    for (field, changed, expected) in [
+        ("base", json!({"sha":"new base"}), RevisionChecks::HeadMoved),
+        ("merge_commit_sha", json!("new merge"), RevisionChecks::Registering),
+        ("merge_commit_sha", Value::Null, RevisionChecks::Registering),
     ] {
         let mut after = pr.clone();
         after[field] = changed;
         let after = serde_json::from_value(after).unwrap();
-        assert_eq!(
-            before.finish(&after, RevisionChecks::Passed),
-            RevisionChecks::Registering
-        );
+        assert_eq!(before.finish(&after, RevisionChecks::Passed), expected);
     }
 }
 
@@ -101,6 +98,43 @@ esac
         assert_eq!(
             forge.revision_checks(7, &head, &base).await.unwrap(),
             RevisionChecks::Registering
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn closed_pr_fails_on_either_bookend_even_if_its_head_moved() {
+    use crate::forge::{Forge, RepoSlug};
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("gh");
+    let head = "1".repeat(40);
+    let base = "2".repeat(40);
+    let open =
+        json!({"state":"open","head":{"sha":head},"base":{"sha":base},"merge_commit_sha":head});
+    let closed = json!({"state":"closed","head":{"sha":base},"base":{"sha":base}});
+    let script = format!(
+        r#"#!/bin/sh
+case "$4" in
+'repos/o/r/pulls/7')
+    if [ -f "$0.open" ]; then rm "$0.open"; echo '{open}'; else echo '{closed}'; fi ;;
+'repos/o/r/commits/{head}/check-suites?per_page=100&page=1') echo '{{"total_count":0,"check_suites":[]}}' ;;
+'repos/o/r/commits/{head}/check-runs?filter=latest&per_page=100&page=1') echo '{{"total_count":0,"check_runs":[]}}' ;;
+'repos/o/r/commits/{head}/status?per_page=100&page=1') echo '{{"total_count":0,"statuses":[]}}' ;;
+*) exit 1 ;;
+esac
+"#
+    );
+    aura_core_types::test_support::write_executable(&program, &script).unwrap();
+    let forge = GhForge::new(RepoSlug::from_remote_url("https://github.com/o/r").unwrap())
+        .with_program(program);
+    for initially_open in [false, true] {
+        if initially_open {
+            std::fs::write(dir.path().join("gh.open"), "").unwrap();
+        }
+        let error = forge.revision_checks(7, &head, &base).await.unwrap_err();
+        assert!(
+            matches!(error, ForgeError::Failed(message) if message == "PR #7 is no longer open")
         );
     }
 }
