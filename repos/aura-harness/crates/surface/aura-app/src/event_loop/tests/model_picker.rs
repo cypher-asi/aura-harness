@@ -114,7 +114,10 @@ async fn navigation_publishes_the_receivers_next_model() {
     let links = b.links.clone();
     let mut state = loop_state(&f, &mut b);
     sign_in(&mut state);
-    state.model_picker(coordinator, &select(OPUS)).await.unwrap();
+    state
+        .model_picker(coordinator, &select(OPUS))
+        .await
+        .unwrap();
     state.model_picker(f.second, &select(CLAUDE)).await.unwrap();
 
     let mut check = |state: &LoopState<'_>, agent, expected: &str| {
@@ -142,12 +145,18 @@ async fn navigation_publishes_the_receivers_next_model() {
         check(&state, agent, expected);
     }
 
-    state.model_picker(f.second, &PickerAction::FollowDefault).await.unwrap();
+    state
+        .model_picker(f.second, &PickerAction::FollowDefault)
+        .await
+        .unwrap();
     handle_ui_event(&mut state, UiEvent::SelectAgent(f.first.to_hex()), &links).await;
     check(&state, f.first, CLAUDE);
     handle_ui_event(&mut state, UiEvent::FocusAgent(f.second.to_hex()), &links).await;
     check(&state, f.second, OPUS);
-    state.model_picker(coordinator, &PickerAction::FollowDefault).await.unwrap();
+    state
+        .model_picker(coordinator, &PickerAction::FollowDefault)
+        .await
+        .unwrap();
     handle_ui_event(&mut state, UiEvent::OpenChannel(channel), &links).await;
     check(&state, coordinator, CLAUDE);
     handle_ui_event(&mut state, UiEvent::SelectAgent(f.second.to_hex()), &links).await;
