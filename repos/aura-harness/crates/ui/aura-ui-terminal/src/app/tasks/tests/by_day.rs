@@ -51,7 +51,7 @@ fn groups_go_under_the_day_they_last_moved_on_newest_first() {
             "=2026-03-04",
             "+b",
             "=2026-03-03",
-            "+No Plan",
+            "+Request: asked r",
             "=2026-03-02",
             "+a",
             "=Earlier",
@@ -75,7 +75,13 @@ fn within_a_day_the_plan_being_worked_on_comes_first_then_the_last_moved() {
     list.set_current_plan(Some(&changed(on(4) - hour, plan("built", &[Done]))));
     assert_eq!(
         shape(&list),
-        ["=2026-03-04", "+built", "+late", "+early", "+No Plan"]
+        [
+            "=2026-03-04",
+            "+built",
+            "+late",
+            "+early",
+            "+Request: asked r"
+        ]
     );
 }
 
@@ -99,15 +105,15 @@ fn an_agents_list_carried_over_goes_under_its_newest_day_and_folds_by_day() {
         shape(&list),
         [
             "=2026-03-04",
-            "-No Plan",
+            "-Request: asked r1",
             "x",
             "y",
             "z",
             "=2026-03-02",
-            "-No Plan",
+            "-Request: asked o1",
             "x",
             "=2026-03-01",
-            "-No Plan",
+            "-Request: asked r0",
             "w"
         ],
         "r1's list goes on in r2, so both are listed on r2's day; other's x is its own"
@@ -120,14 +126,14 @@ fn an_agents_list_carried_over_goes_under_its_newest_day_and_folds_by_day() {
         shape(&list),
         [
             "=2026-03-04",
-            "-No Plan",
+            "-Request: asked r1",
             "x",
             "y",
             "z",
             "=2026-03-02",
-            "+No Plan",
+            "+Request: asked o1",
             "=2026-03-01",
-            "-No Plan",
+            "-Request: asked r0",
             "w"
         ],
         "each day's No Plan folds on its own, and stays folded"
@@ -154,10 +160,10 @@ fn a_day_picked_lights_the_row_under_it() {
         shape(app.task_list()),
         [
             "=2026-03-04",
-            "-No Plan",
+            "-Request: asked new",
             "n",
             "=2026-03-02",
-            "-No Plan",
+            "-Request: asked old",
             "o"
         ]
     );
@@ -210,7 +216,13 @@ fn selecting_a_task_opens_the_no_plan_group_of_its_day() {
     list.toggle_selected();
     assert_eq!(
         shape(&list),
-        ["=2026-03-04", "-No Plan", "n", "=2026-03-02", "+No Plan"]
+        [
+            "=2026-03-04",
+            "-Request: asked new",
+            "n",
+            "=2026-03-02",
+            "+Request: asked old"
+        ]
     );
 
     assert!(list.select_task("p"));
@@ -218,10 +230,10 @@ fn selecting_a_task_opens_the_no_plan_group_of_its_day() {
         shape(&list),
         [
             "=2026-03-04",
-            "-No Plan",
+            "-Request: asked new",
             "n",
             "=2026-03-02",
-            "-No Plan",
+            "-Request: asked old",
             "-o",
             "  @p"
         ]
@@ -232,7 +244,7 @@ fn selecting_a_task_opens_the_no_plan_group_of_its_day() {
     list.toggle_selected();
     assert!(!list.select_task("old"), "a request has no row");
     assert_eq!(list.selected(), 4, "its day's No Plan header is lit");
-    assert_eq!(shape(&list)[4], "-No Plan", "and opened");
+    assert_eq!(shape(&list)[4], "-Request: asked old", "and opened");
 }
 
 #[test]
@@ -241,7 +253,7 @@ fn a_day_folds_to_its_header_and_selecting_its_work_opens_it() {
     app.task_list.toggle_day(0);
     assert_eq!(
         shape(app.task_list()),
-        ["=2026-03-04", "=2026-03-02", "-No Plan", "o"],
+        ["=2026-03-04", "=2026-03-02", "-Request: asked old", "o"],
         "the newer day folded, the older open"
     );
     assert_eq!(app.task_list().selected(), 2, "never on a header");
@@ -250,12 +262,12 @@ fn a_day_folds_to_its_header_and_selecting_its_work_opens_it() {
     app.task_list.toggle_day(0);
     assert_eq!(
         shape(app.task_list())[..3],
-        ["=2026-03-04", "-No Plan", "n"]
+        ["=2026-03-04", "-Request: asked new", "n"]
     );
     assert!(!app.task_list.select_task("old"), "a request has no row");
     assert_eq!(
         shape(app.task_list())[3..],
-        ["=2026-03-02", "-No Plan", "o"],
+        ["=2026-03-02", "-Request: asked old", "o"],
         "its folded day opens to its group"
     );
 }

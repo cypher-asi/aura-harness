@@ -107,7 +107,7 @@ fn row_icons_sit_under_the_headers_arrow_and_tasks_one_level_in() {
         " ▾  EARLIER",
         "{screen}"
     );
-    assert!(lines[1].contains("No Plan"), "{screen}");
+    assert!(lines[1].contains("Request: Build it"), "{screen}");
     assert!(lines[2].contains("Write the parser"), "{screen}");
     assert!(
         lines[3].contains("coder · working"),
@@ -126,14 +126,11 @@ fn row_icons_sit_under_the_headers_arrow_and_tasks_one_level_in() {
     // The task sits one level in, its detail under its name.
     assert!(column(lines[4], '●') > column(lines[2], '◐'), "{screen}");
     assert!(
-        !screen.contains("Build it"),
+        screen.matches("Build it").count() == 1,
         "the request has no row: {screen}"
     );
     assert!(!screen.contains("Lead"), "{screen}");
-    assert!(
-        !screen.contains("lex"),
-        "a task's own list is not listed: {screen}"
-    );
+    assert!(!screen.contains("Plan: lex"), "{screen}");
 }
 
 /// The column `needle` starts at on row `y` of `lines`.
@@ -168,11 +165,11 @@ fn wrapped_whole(lines: &[&str], item: usize, title: &str) -> usize {
 }
 
 #[test]
-fn a_long_title_wraps_in_the_first_tier_clear_of_the_time_then_its_detail_in_the_second() {
+fn a_long_title_wraps_in_the_first_tier_then_its_status_aligns_under_it() {
     let long = "Write the parser for the escape sequences and the string literals it meets";
     let mut tasks = coder_tasks();
     tasks[1].items[0].content = long.into();
-    tasks[0].updated_ms = detail::now_ms();
+    tasks[0].updated_ms = 900_000;
     let mut app = App::new();
     app.process_command(UiCommand::SetTasks(tasks));
     app.task_list.open_every_plan();
@@ -182,15 +179,16 @@ fn a_long_title_wraps_in_the_first_tier_clear_of_the_time_then_its_detail_in_the
     let item = lines.iter().position(|l| l.contains("◐")).expect(&screen);
     let detail = wrapped_whole(&lines, item, long);
 
-    let task = lines.iter().position(|l| l.contains("now")).expect(&screen);
+    let task = lines.iter().position(|l| l.contains('●')).expect(&screen);
+    let status = wrapped_whole(&lines, task, long);
     assert!(
-        lines[task].contains("Write the"),
-        "the time beside the title's first row:\n{screen}"
+        lines[status]
+            .trim_end_matches(['┃', '│', ' '])
+            .ends_with("coder · done"),
+        "unknown completion time: {screen}"
     );
-    assert!(
-        lines[task + 1].contains("literals"),
-        "the rest under it:\n{screen}"
-    );
+    let task_title = column_of(&lines, task, "Write");
+    assert_eq!(column_of(&lines, status, "coder"), task_title, "{screen}");
     let title = column_of(&lines, item, "Write");
     assert_eq!(column_of(&lines, item + 1, "literals"), title, "{screen}");
     assert_eq!(column_of(&lines, detail, "coder"), title, "{screen}");
@@ -276,7 +274,7 @@ fn two_rounds() -> App {
 #[test]
 fn an_earlier_round_lists_its_items_and_a_replaced_failure_is_muted() {
     let mut app = two_rounds();
-    let buffer = buffer_of(&mut app, 12);
+    let buffer = buffer_of(&mut app, 16);
     let screen = text_of(&buffer);
     let lines: Vec<&str> = screen.lines().collect();
     let at = |needle: &str| {

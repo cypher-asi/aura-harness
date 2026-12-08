@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// A later board update must not make a finished task look more recent.
+pub(super) fn assert_completion_age(mut task: aura_ui::events::TaskView) {
+    let finished = task.completed_ms.expect("the board observed completion");
+    let now = finished + 5 * 60_000;
+    assert_eq!(task.completion_age(now).as_deref(), Some("5 minutes ago"));
+    task.updated_ms = now;
+    assert_eq!(task.completion_age(now).as_deref(), Some("5 minutes ago"));
+}
+
 pub(super) fn open_again(fixture: &Fixture, agent_id: AgentId) -> AgentSession {
     let agent = lock_registry_agent(fixture, agent_id);
     fixture.hub.factory.open(&agent, Vec::new(), None).unwrap()

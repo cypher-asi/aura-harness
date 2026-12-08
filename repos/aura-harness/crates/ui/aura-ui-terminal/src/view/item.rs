@@ -198,8 +198,8 @@ impl ListItem {
         } else {
             self.wrapped(width, theme)
         };
-        if let Some(second) = &self.second {
-            lines.push(self.second_line(second, width, theme));
+        if let Some(detail) = &self.second {
+            lines.push(self.second_line(detail, width, theme));
         }
         lines
     }

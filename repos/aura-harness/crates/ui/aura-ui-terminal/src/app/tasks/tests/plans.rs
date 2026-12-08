@@ -35,7 +35,15 @@ fn a_build_whose_plan_is_not_listed_lists_its_items_under_no_plan() {
     list.open_every_plan();
     assert_eq!(
         shape(&list),
-        ["=Earlier", "-other", "#other 0", "-No Plan", "own 0", "@p1", "@p2"]
+        [
+            "=Earlier",
+            "-other",
+            "#other 0",
+            "-Referenced plan: .aura/plans/auth.plan.md",
+            "own 0",
+            "@p1",
+            "@p2"
+        ]
     );
     assert!(!list.is_hidden_build("build"));
 }
@@ -58,14 +66,27 @@ fn every_plan_starts_folded_new_ones_too() {
     );
     assert_eq!(
         shape(&list),
-        ["=Earlier", "+todos", "+task", "+done", "+No Plan"],
+        [
+            "=Earlier",
+            "+todos",
+            "+task",
+            "+done",
+            "+Request: asked loose"
+        ],
         "todos left, an open task or none, or no plan: each group is a folded header"
     );
 
     list.set_current_plan(Some(&plan("b", &[Todo])));
     assert_eq!(
         shape(&list),
-        ["=Earlier", "+b", "+todos", "+task", "+done", "+No Plan"],
+        [
+            "=Earlier",
+            "+b",
+            "+todos",
+            "+task",
+            "+done",
+            "+Request: asked loose"
+        ],
         "the plan being worked on comes first, folded"
     );
     list.upsert_plan(plan("late", &[Doing]));
@@ -88,7 +109,7 @@ fn a_plan_the_user_opens_or_folds_stays_so_across_updates() {
     list.upsert(request("r", "lead", vec![item("x", Todo, None)]));
     assert_eq!(
         shape(&list),
-        ["=Earlier", "-a", "#a 0", "#a 1", "+b", "+No Plan"],
+        ["=Earlier", "-a", "#a 0", "#a 1", "+b", "+Request: asked r"],
         "the plan the user opened stays open"
     );
 
@@ -97,7 +118,7 @@ fn a_plan_the_user_opens_or_folds_stays_so_across_updates() {
     list.set_plans(vec![plan("a", &[Done, Done]), plan("b", &[Todo])]);
     assert_eq!(
         shape(&list),
-        ["=Earlier", "+a", "+b", "+No Plan"],
+        ["=Earlier", "+a", "+b", "+Request: asked r"],
         "the plan the user folded stays folded"
     );
 }
@@ -110,30 +131,35 @@ fn no_plan_starts_folded_and_keeps_the_users_fold() {
     );
     assert_eq!(
         shape(&list),
-        ["=Earlier", "+No Plan"],
+        ["=Earlier", "+Request: asked r"],
         "folded as it starts"
     );
     list.select(1);
     list.toggle_selected();
     assert_eq!(
         shape(&list),
-        ["=Earlier", "-No Plan", "x"],
+        ["=Earlier", "-Request: asked r", "x"],
         "a click opens it"
     );
 
     list.upsert(request("s", "other", vec![item("y", Todo, None)]));
     assert_eq!(
         shape(&list),
-        ["=Earlier", "-No Plan", "y", "x"],
+        ["=Earlier", "+Request: asked s", "-Request: asked r", "x"],
         "the group the user opened stays open"
     );
 
-    list.select(1);
+    list.select(2);
     list.toggle_selected();
     list.upsert(request("t", "third", vec![item("z", Todo, None)]));
     assert_eq!(
         shape(&list),
-        ["=Earlier", "+No Plan"],
+        [
+            "=Earlier",
+            "+Request: asked t",
+            "+Request: asked s",
+            "+Request: asked r"
+        ],
         "the group the user folded stays folded"
     );
 }
@@ -149,11 +175,14 @@ fn selecting_a_folded_task_opens_its_group_and_item() {
     );
     assert_eq!(
         shape(&list),
-        ["=Earlier", "+No Plan"],
+        ["=Earlier", "+Request: asked r"],
         "folded as it starts"
     );
     assert!(list.select_task("p1"));
-    assert_eq!(shape(&list), ["=Earlier", "-No Plan", "-x", "  @p1"]);
+    assert_eq!(
+        shape(&list),
+        ["=Earlier", "-Request: asked r", "-x", "  @p1"]
+    );
     assert_eq!(list.selected(), 3);
     assert!(!list.select_task("missing"));
     assert!(
@@ -184,7 +213,15 @@ fn go_to_task_selects_the_task_doing_a_todo_or_item_or_says_why_not() {
     assert_eq!(
         shape(app.task_list()),
         [
-            "=Earlier", "-auth", "#-auth 0", "  @p1", "#auth 1", "@p2", "-No Plan", "-x", "  @p3",
+            "=Earlier",
+            "-auth",
+            "#-auth 0",
+            "  @p1",
+            "#auth 1",
+            "@p2",
+            "-Request: asked r",
+            "-x",
+            "  @p3",
             "y"
         ]
     );
@@ -215,17 +252,20 @@ fn clicks_show_the_agent_and_fold_on_the_icon() {
     ]));
     app.show_side_tab(SidePanelTab::Tasks);
     app.set_task_rows_area(Rect::new(10, 5, 30, 8), 0);
-    assert_eq!(shape(app.task_list()), ["=Earlier", "+No Plan"]);
+    assert_eq!(shape(app.task_list()), ["=Earlier", "+Request: asked r"]);
     app.click_task_row(20, 6);
     assert_eq!(
         shape(app.task_list()),
-        ["=Earlier", "-No Plan", "-x", "  @p"],
+        ["=Earlier", "-Request: asked r", "-x", "  @p"],
         "No Plan opens anywhere"
     );
 
     // Column 1 of the rows holds every icon at the left edge.
     app.click_task_row(11, 7);
-    assert_eq!(shape(app.task_list()), ["=Earlier", "-No Plan", "+x"]);
+    assert_eq!(
+        shape(app.task_list()),
+        ["=Earlier", "-Request: asked r", "+x"]
+    );
     app.click_task_row(20, 7);
     assert_eq!(
         switched(&mut rx).as_deref(),
@@ -235,7 +275,7 @@ fn clicks_show_the_agent_and_fold_on_the_icon() {
     app.click_task_row(20, 6);
     assert_eq!(
         shape(app.task_list()),
-        ["=Earlier", "+No Plan"],
+        ["=Earlier", "+Request: asked r"],
         "No Plan folds anywhere"
     );
 }

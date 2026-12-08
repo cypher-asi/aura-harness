@@ -76,21 +76,13 @@ impl TaskList {
                 .get(self.selected)
                 .is_some_and(|&row| self.row_is(row, &key));
         }
-        let Some((group, day)) = self.listed_root(id).and_then(|root| self.section_of(root)) else {
+        let Some(section) = self.listed_root(id).and_then(|root| self.section_of(root)) else {
             self.rebuild(None);
             return false;
         };
-        self.day_folds.remove(&day);
-        let group_key = match group.and_then(|plan| self.plans.get(plan)) {
-            Some(plan) => {
-                let path = plan.path.clone();
-                self.plan_folds.insert(path.clone(), true);
-                RowKey::Plan(path)
-            }
-            None => {
-                self.no_plan_folds.insert(day, true);
-                RowKey::NoPlan(day)
-            }
+        self.day_folds.remove(&section.day);
+        let Some(group_key) = self.set_open(section.header(true), true) else {
+            return false;
         };
         self.rebuild(Some(group_key.clone()));
         if let Some(index) = self
@@ -169,11 +161,8 @@ impl TaskList {
         let all = self.build_rows();
         self.reveal = false;
         for row in all {
-            if let TaskRow::Plan {
-                plan: None, day, ..
-            } = row
-            {
-                self.no_plan_folds.insert(day, true);
+            if matches!(row, TaskRow::Plan { plan: None, .. }) {
+                self.set_open(row, true);
             }
         }
         let keep = self.selected_key();
@@ -200,10 +189,11 @@ impl TaskList {
                 self.selected_key()
             }
             TaskRow::Plan {
-                plan: None, day, ..
+                plan: None, root, ..
             } => {
-                self.no_plan_folds.insert(day, open);
-                Some(RowKey::NoPlan(day))
+                let key = self.derived_key(root?)?;
+                self.derived_folds.insert(key.clone(), open);
+                Some(RowKey::Derived(key))
             }
             TaskRow::Plan {
                 plan: Some(plan), ..
@@ -272,10 +262,44 @@ impl TaskList {
         self.rebuild(keep);
     }
 
-    /// Whether the No Plan group of `day` is open: as the user left it,
-    /// else folded, as plans are.
-    pub(super) fn is_no_plan_open(&self, day: Option<NaiveDate>) -> bool {
-        self.reveal || self.no_plan_folds.get(&day).copied().unwrap_or(false)
+    pub(super) fn derived_key(&self, root: usize) -> Option<super::DerivedKey> {
+        let task = self.tasks.get(root)?;
+        Some(match task.plan.as_ref().filter(|p| !p.trim().is_empty()) {
+            Some(path) => super::DerivedKey::Reference(path.clone()),
+            None => super::DerivedKey::Request(task.id.clone()),
+        })
+    }
+
+    /// Display text for a non-file Plan header. Never use it as a file link.
+    #[must_use]
+    pub fn derived_plan_heading(&self, row: TaskRow) -> Option<String> {
+        let TaskRow::Plan {
+            plan: None, root, ..
+        } = row
+        else {
+            return None;
+        };
+        let task = self.tasks.get(root?)?;
+        fn line(s: &str) -> Option<&str> {
+            s.lines().map(str::trim).find(|s| !s.is_empty())
+        }
+        if let Some(path) = task.plan.as_deref().and_then(line) {
+            return Some(format!("Referenced plan: {path}"));
+        }
+        if let Some(plan) = task.initial_plan.as_deref().and_then(line) {
+            return Some(format!("Plan: {plan}"));
+        }
+        let kind = if task.parent.is_some() {
+            "Task"
+        } else {
+            "Request"
+        };
+        Some(format!(
+            "{kind}: {}",
+            line(&task.title)
+                .or_else(|| line(&task.id))
+                .unwrap_or("Untitled")
+        ))
     }
 
     /// Whether todo `todo` of `plan` shows the tasks nested under it: as
@@ -316,8 +340,8 @@ impl TaskList {
         match row {
             TaskRow::Day { .. } => None,
             TaskRow::Plan {
-                plan: None, day, ..
-            } => Some(RowKey::NoPlan(day)),
+                plan: None, root, ..
+            } => self.derived_key(root?).map(RowKey::Derived),
             TaskRow::Plan {
                 plan: Some(plan), ..
             } => plan_path(plan).map(RowKey::Plan),
@@ -345,10 +369,12 @@ impl TaskList {
         match (row, key) {
             (
                 TaskRow::Plan {
-                    plan: None, day, ..
+                    plan: None,
+                    root: Some(root),
+                    ..
                 },
-                RowKey::NoPlan(wanted),
-            ) => day == *wanted,
+                RowKey::Derived(wanted),
+            ) => self.derived_key(root).as_ref() == Some(wanted),
             (
                 TaskRow::Plan {
                     plan: Some(plan), ..

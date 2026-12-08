@@ -37,7 +37,7 @@ fn tasks_list_newest_first_and_the_highlight_keeps_its_task() {
 }
 
 #[test]
-fn every_short_task_and_todo_takes_two_screen_rows_and_headings_one() {
+fn short_tasks_and_todos_take_two_screen_rows_and_headings_one() {
     let mut list = list_of(
         vec![plan("auth", &[Todo, Done])],
         vec![part("t1", "lead", TaskState::Running)],
@@ -48,6 +48,9 @@ fn every_short_task_and_todo_takes_two_screen_rows_and_headings_one() {
             TaskRow::Day { .. } | TaskRow::Plan { .. } | TaskRow::Round { .. } => 1,
             _ => 2,
         };
+        for line in 0..expected {
+            assert_eq!(list.row_at_line(i, line), Some(i), "{row:?} line {line}");
+        }
         assert_eq!(list.lines_of(*row), expected, "{:?}", shape(&list)[i]);
     }
     let total: usize = list.rows().iter().map(|&row| list.lines_of(row)).sum();

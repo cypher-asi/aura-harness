@@ -4,7 +4,7 @@
 //! Archive heads its days. Each plan is a foldable header with its todos;
 //! within a day the plan being worked on comes first, then the other
 //! plans by when they last moved on. Work on no listed plan goes last in
-//! each day, under a `No Plan` header, shown only when it has rows.
+//! each day, under non-file headings derived from a recorded reference or request.
 //!
 //! A plan's group goes under the day its file or a task in it last
 //! changed, whole, however many days its work took. So do an agent's
@@ -12,8 +12,8 @@
 //! carried over from request to request. Work of no known time goes
 //! last, under `EARLIER`. The highlight passes over the days' headers.
 //!
-//! What the user asked is not listed: a request (a task no other task
-//! handed out) has no row. Its todo list is listed instead, item by item,
+//! A request with neither a checklist nor visible children has a task row.
+//! Otherwise its todo list is listed instead, item by item,
 //! under its group's header. An agent's todo list carries over from one
 //! request to the next, so each agent's items are merged across its
 //! requests in the group: an item keeps the place it first had and shows
@@ -100,10 +100,11 @@ pub enum TaskRow {
     /// The header of the local day the groups under it last moved on;
     /// `None` for work of no known time. `open` while its groups show.
     Day { day: Option<NaiveDate>, open: bool },
-    /// A group's header, under `day`: a plan, or `None` for that day's
-    /// No Plan group
+    /// A group under `day`: exactly one of `plan` (listed file) or
+    /// `root` (representative request for a non-file heading) is set.
     Plan {
         plan: Option<usize>,
+        root: Option<usize>,
         day: Option<NaiveDate>,
         open: bool,
     },
@@ -207,14 +208,19 @@ impl TaskRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum RowKey {
     Plan(String),
-    /// A day's No Plan group
-    NoPlan(Option<NaiveDate>),
+    Derived(DerivedKey),
     Todo(String, usize),
     /// An item, by agent id and content
     Item(String, String),
     /// A round, by its first request's id
     Round(String),
     Task(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) enum DerivedKey {
+    Reference(String),
+    Request(String),
 }
 
 /// The plans and tasks, and how the tab shows them.
@@ -234,9 +240,8 @@ pub struct TaskList {
     current_plan: Option<String>,
     /// Plans the user folded (`false`) or opened (`true`), by path
     plan_folds: HashMap<String, bool>,
-    /// No Plan groups the user folded (`false`) or opened (`true`), by
-    /// day
-    no_plan_folds: HashMap<Option<NaiveDate>, bool>,
+    /// Non-file groups retain their fold across row, title and date changes.
+    derived_folds: HashMap<DerivedKey, bool>,
     /// Days the user folded (`false`) or opened (`true`)
     day_folds: HashMap<Option<NaiveDate>, bool>,
     /// Which of `plans` are listed for the scoped tasks

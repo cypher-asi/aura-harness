@@ -42,7 +42,7 @@ use super::day_heading::day_heading;
 use super::side_list::{render_empty, render_hidden, Lit};
 use crate::app::tasks::{TaskList, TaskRow};
 use crate::app::{HoverTarget, MenuTarget};
-use crate::components::{fold_chevron, format_ago, CellState, StatusIcon};
+use crate::components::{fold_chevron, CellState, StatusIcon};
 use crate::events::{PlanView, TaskState, TaskView};
 use crate::view::{ListItem, ListRow, ListView, RowEnd, SecondRow};
 use crate::{App, PaneTab, SidePanelTab, Theme};
@@ -54,9 +54,6 @@ use ratatui::{layout::Rect, Frame};
 /// every tab's rows are as tall and switching tabs leaves the day
 /// headings and rows where they were.
 const ITEM_ROWS: usize = 2;
-
-/// Label of the header of the tasks that work on no listed plan.
-const NO_PLAN: &str = "No Plan";
 
 /// A task's icon: the aura while an agent works on it, else its mark
 /// ([`TaskMark::of_task`]).
@@ -170,7 +167,13 @@ fn row_item(list: &TaskList, row: TaskRow, state: CellState, app: &App, theme: &
             let fold = fold_icon(open, app, theme);
             ListRow::Item(match plan.and_then(|plan| list.plans().get(plan)) {
                 Some(plan) => plan_item(plan, fold, state, theme),
-                None => ListItem::new(state, fold, NO_PLAN),
+                None => ListItem::new(
+                    state,
+                    fold,
+                    list.derived_plan_heading(row)
+                        .as_deref()
+                        .unwrap_or("Assignment"),
+                ),
             })
         }
         TaskRow::Round {
@@ -243,13 +246,12 @@ fn task_item(
 ) -> ListItem {
     let titles = list.title_rows(row);
     let name = titles.first().cloned().unwrap_or_default();
-    let (icon, end) = item_mark(list, row, app, theme);
+    let icon = item_mark(list, row, app, theme);
     let mut item = ListItem::new(state, icon, name);
     item.depth = depth;
     item.titles = titles;
-    item.end = end.map(RowEnd::Text);
     item.plain_second = true;
-    item.second = detail::detail_text(list, row).map(|text| SecondRow {
+    item.second = detail::detail_text(list, row, detail::now_ms()).map(|text| SecondRow {
         guides: "  ".repeat(depth),
         text,
         color: theme.colors.muted,
@@ -257,43 +259,23 @@ fn task_item(
     item
 }
 
-/// The icon and the time at the right.
-fn item_mark(
-    list: &TaskList,
-    row: TaskRow,
-    app: &App,
-    theme: &Theme,
-) -> (StatusIcon, Option<String>) {
+/// The row's status icon.
+fn item_mark(list: &TaskList, row: TaskRow, app: &App, theme: &Theme) -> StatusIcon {
+    let blank = || StatusIcon::new("", theme.colors.muted);
     match row {
-        TaskRow::Task { task, stale, .. } => list.tasks().get(task).map_or_else(
-            || (StatusIcon::new("", theme.colors.muted), None),
-            |task| {
-                let ago =
-                    (task.updated_ms > 0).then(|| format_ago(detail::now_ms(), task.updated_ms));
-                (task_icon(task, stale, app, theme), ago)
-            },
-        ),
-        TaskRow::Todo { plan, todo, .. } => {
-            let icon = list
-                .plans()
-                .get(plan)
-                .and_then(|plan| plan.todos.get(todo))
-                .map_or_else(
-                    || StatusIcon::new("", theme.colors.muted),
-                    |todo| TaskMark::of_todo(todo).icon(theme),
-                );
-            (icon, None)
-        }
-        TaskRow::Item { task, item, .. } => {
-            let icon = list.item(task, item).map_or_else(
-                || StatusIcon::new("", theme.colors.muted),
-                |item| TaskMark::of_todo(item).icon(theme),
-            );
-            (icon, None)
-        }
-        TaskRow::Day { .. } | TaskRow::Plan { .. } | TaskRow::Round { .. } => {
-            (StatusIcon::new("", theme.colors.muted), None)
-        }
+        TaskRow::Task { task, stale, .. } => list
+            .tasks()
+            .get(task)
+            .map_or_else(blank, |task| task_icon(task, stale, app, theme)),
+        TaskRow::Todo { plan, todo, .. } => list
+            .plans()
+            .get(plan)
+            .and_then(|plan| plan.todos.get(todo))
+            .map_or_else(blank, |todo| TaskMark::of_todo(todo).icon(theme)),
+        TaskRow::Item { task, item, .. } => list
+            .item(task, item)
+            .map_or_else(blank, |item| TaskMark::of_todo(item).icon(theme)),
+        TaskRow::Day { .. } | TaskRow::Plan { .. } | TaskRow::Round { .. } => blank(),
     }
 }
 

@@ -144,6 +144,12 @@ pub struct TaskView {
     /// plan's header in the TASKS tab stands for it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub builds: bool,
+    /// Initial approach for a new task without a linked plan or recorded checklist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub initial_plan: Option<String>,
+    /// When the current completed run finished, if directly observed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completed_ms: Option<u64>,
     /// What the agent has done and has left to do
     #[serde(default)]
     pub items: Vec<TodoView>,
@@ -154,7 +160,27 @@ pub struct TaskView {
     pub updated_ms: u64,
 }
 
+fn completion_age(then: u64, now: u64) -> String {
+    let minutes = now.saturating_sub(then) / 60_000;
+    let (n, unit) = match minutes {
+        0 => return "just now".to_owned(),
+        1..60 => (minutes, "minute"),
+        60..1440 => (minutes / 60, "hour"),
+        _ => (minutes / 1440, "day"),
+    };
+    let plural = if n == 1 { "" } else { "s" };
+    format!("{n} {unit}{plural} ago")
+}
+
 impl TaskView {
+    /// Relative age for a completed run whose finish was observed.
+    #[must_use]
+    pub fn completion_age(&self, now: u64) -> Option<String> {
+        self.completed_ms
+            .filter(|_| self.state == TaskState::Completed)
+            .map(|then| completion_age(then, now))
+    }
+
     /// `(closed, total)` item counts.
     #[must_use]
     pub fn progress(&self) -> (usize, usize) {
@@ -182,6 +208,22 @@ mod tests {
         for ((closed, total, step), want) in cases {
             assert_eq!(progress_label(closed, total, step), want);
         }
+    }
+
+    #[test]
+    fn legacy_completion_does_not_invent_a_time_or_plan() {
+        let task: TaskView = serde_json::from_value(serde_json::json!({
+            "id": "legacy", "title": "Review", "state": "completed",
+            "agent_id": "1", "agent_name": "worker", "updated_ms": 9999
+        }))
+        .expect("legacy task parses");
+        assert_eq!(
+            (task.completed_ms, task.initial_plan.as_deref()),
+            (None, None)
+        );
+        let encoded = serde_json::to_value(task).expect("task serializes");
+        assert!(encoded.get("completed_ms").is_none());
+        assert!(encoded.get("initial_plan").is_none());
     }
 
     #[test]

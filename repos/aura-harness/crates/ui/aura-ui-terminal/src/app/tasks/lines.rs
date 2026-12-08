@@ -4,7 +4,7 @@
 //! drag-scroll.
 
 use super::{TaskList, TaskRow};
-use crate::components::{wrap_name, TIME_COLUMNS};
+use crate::components::wrap_name;
 
 impl TaskRow {
     /// Whether the row is a task, to-do or item, whose title wraps over
@@ -25,35 +25,28 @@ impl TaskList {
         self.width = width;
     }
 
-    /// The title of `row` wrapped to the body: a task's beside its time,
-    /// a to-do's or item's first line; none for a heading.
+    /// The title of `row` wrapped to the body; none for a heading.
     #[must_use]
     pub fn title_rows(&self, row: TaskRow) -> Vec<String> {
-        let (title, end) = match row {
-            TaskRow::Task { task, .. } => {
-                let timed = self.tasks.get(task).is_some_and(|task| task.updated_ms > 0);
-                (self.title_of(row), if timed { TIME_COLUMNS } else { 0 })
-            }
-            TaskRow::Todo { plan, todo, .. } => (
-                self.plans
-                    .get(plan)
-                    .and_then(|plan| plan.todos.get(todo))
-                    .map_or("", |todo| first_line(&todo.content)),
-                0,
-            ),
-            TaskRow::Item { task, item, .. } => (
-                self.item(task, item)
-                    .map_or("", |item| first_line(&item.content)),
-                0,
-            ),
+        let title = match row {
+            TaskRow::Task { .. } => self.title_of(row),
+            TaskRow::Todo { plan, todo, .. } => self
+                .plans
+                .get(plan)
+                .and_then(|plan| plan.todos.get(todo))
+                .map_or("", |todo| first_line(&todo.content)),
+            TaskRow::Item { task, item, .. } => self
+                .item(task, item)
+                .map_or("", |item| first_line(&item.content)),
             TaskRow::Day { .. } | TaskRow::Plan { .. } | TaskRow::Round { .. } => {
                 return Vec::new()
             }
         };
-        wrap_name(self.width, row.depth(), title, end)
+        wrap_name(self.width, row.depth(), title, 0)
     }
 
-    /// Screen rows `row` takes: its title's rows and its detail, or one.
+    /// A heading occupies one line. An item adds its status below its
+    /// wrapped title.
     #[must_use]
     pub fn lines_of(&self, row: TaskRow) -> usize {
         if row.is_item() {

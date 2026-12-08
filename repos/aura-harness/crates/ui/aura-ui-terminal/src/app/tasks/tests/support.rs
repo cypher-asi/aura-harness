@@ -88,9 +88,10 @@ pub(super) fn shape(list: &TaskList) -> Vec<String> {
                 TaskRow::Day { day, .. } => {
                     day.map_or_else(|| "=Earlier".into(), |day| format!("={day}"))
                 }
-                TaskRow::Plan { plan, .. } => plan
-                    .map_or("No Plan", |plan| list.plans()[plan].name.as_str())
-                    .to_string(),
+                TaskRow::Plan {
+                    plan: Some(plan), ..
+                } => list.plans()[plan].name.clone(),
+                TaskRow::Plan { plan: None, .. } => list.derived_plan_heading(row).unwrap(),
                 TaskRow::Todo { plan, todo, .. } => {
                     format!("#{}", list.plans()[plan].todos[todo].content)
                 }
