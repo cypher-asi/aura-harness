@@ -25,10 +25,15 @@
 //!   ([`reopened_there`]).
 //! - A branch has at most one waiting entry: older pushes waiting beside
 //!   it are retired as superseded by the newest.
+//! - Whether the target is broken is the runner's to say: the hub's
+//!   report is the runner's, or none ([`QueueState::mirror_broken`]). The
+//!   hub never tests the target while the runner lands, so a report of
+//!   its own from before would outlive the break. Its hold by hand stays
+//!   its own.
 
 use super::{Imported, Naming, QueueState, RunOutcome};
 use crate::entry::{EntryId, MergeEntry, MergeStatus};
-use crate::report::{Failure, FailureKind};
+use crate::report::{Failure, FailureKind, Hold, HoldKind};
 use chrono::{DateTime, Utc};
 
 /// What a mirrored run the runner no longer reports says.
@@ -60,6 +65,17 @@ impl QueueState {
         self.drop_lost_runs(&running, now, &mut imported);
         self.retire_duplicates(now, &mut imported);
         imported
+    }
+
+    /// Take the broken-target report of the runner that lands: its
+    /// `hold` when that is one, else none. Whether it changed.
+    pub fn mirror_broken(&mut self, hold: Option<&Hold>) -> bool {
+        let theirs = hold
+            .filter(|hold| hold.kind == HoldKind::TargetBroken)
+            .cloned();
+        let changed = self.broken != theirs;
+        self.broken = theirs;
+        changed
     }
 
     /// The entry here `theirs` is: the same id of the same branch, else
