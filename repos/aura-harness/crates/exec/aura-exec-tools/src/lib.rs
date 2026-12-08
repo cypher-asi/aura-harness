@@ -51,6 +51,9 @@ pub mod todo;
 pub(crate) mod tool;
 pub mod uploads;
 pub mod web;
+mod xyolo;
+
+pub use xyolo::XyoloGrant;
 
 pub use aura_exec_traits::{priority, RunScratch};
 pub use catalog::ToolCatalog;

@@ -9,6 +9,11 @@ use std::time::Duration;
 #[derive(Args, Debug, Clone, Default)]
 #[command(next_help_heading = "Options for -p")]
 pub struct HeadlessArgs {
+    /// Run one isolated agent with read/create access to a private exchange directory.
+    /// No commands, peer agents, integrations or saved session.
+    #[arg(long, value_name = "ABSOLUTE_DIR", requires = "print", conflicts_with_all = ["resume", "continue_session", "allowed_tools", "disallowed_tools", "max_cost_usd"])]
+    pub xyolo_root: Option<PathBuf>,
+
     /// What `-p` prints: the final reply (`text`), one result object
     /// (`json`), or one event per line ending with the result
     /// (`stream-json`).
@@ -113,6 +118,7 @@ impl From<OutputFormat> for aura_app::headless::OutputFormat {
 impl From<HeadlessArgs> for HeadlessOptions {
     fn from(args: HeadlessArgs) -> Self {
         Self {
+            xyolo_root: args.xyolo_root,
             output_format: args.output_format.unwrap_or_default().into(),
             resume: args.resume,
             continue_session: args.continue_session,
