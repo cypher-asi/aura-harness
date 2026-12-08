@@ -228,6 +228,11 @@ impl RunnerHook {
         lock(&self.status).heard_at()
     }
 
+    /// Whether the runner is there to start runs ([`super::stall`]).
+    pub(super) fn liveness(&self) -> super::stall::RunnerLiveness {
+        lock(&self.status).liveness()
+    }
+
     /// Wait until what the QUEUE tab or MEMBERS says of the runner
     /// changed.
     pub(super) async fn changed(&self) {

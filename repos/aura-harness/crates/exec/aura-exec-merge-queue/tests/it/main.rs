@@ -27,9 +27,11 @@ mod pipeline;
 mod pull_requests;
 mod push_auth;
 mod reproducible_landing;
+mod required_checks;
 mod retarget;
 mod run_record;
 mod runner;
+mod runner_claims;
 #[cfg(target_os = "linux")]
 mod runner_crash;
 mod runner_handback;

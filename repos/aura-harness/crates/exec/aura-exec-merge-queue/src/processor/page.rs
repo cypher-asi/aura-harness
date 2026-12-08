@@ -19,6 +19,9 @@ pub struct QueuePage {
     pub paused: Option<crate::state::Paused>,
     /// The last clear of the finished history by hand, if one
     pub cleared: Option<crate::state::Cleared>,
+    /// What the processor that lands it found the last time it looked
+    /// for work ([`super::ClaimNote`])
+    pub claims: Option<super::ClaimNote>,
 }
 
 impl super::MergeQueue {
@@ -109,6 +112,7 @@ pub(super) fn page_of(
         hold: None,
         paused: None,
         cleared: None,
+        claims: None,
     })
 }
 

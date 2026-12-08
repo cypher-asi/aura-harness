@@ -194,3 +194,51 @@ async fn an_unfinished_check_times_out_without_moving_main() {
     assert_eq!(origin_main(&world), initial);
     assert_eq!(forge.pr_of(branch).state, PrState::Open);
 }
+
+/// A GitHub check that never finishes (GitHub's `cargo test` hung for
+/// hours) fails the entry with its name once past the limit, and the land
+/// step said what it waited on meanwhile, rather than sitting silent
+/// until the processor cut it off (r302).
+#[tokio::test]
+async fn a_check_pending_past_the_limit_fails_the_entry_naming_it() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let forge = Arc::new(FakeForge::new(world.origin.clone()));
+    let config = QueueConfig {
+        github_check_limit: Duration::from_millis(50),
+        ..QueueConfig::unchecked("main")
+    };
+    let (queue, processor) =
+        queue_with_check_grace(&world, config, Arc::clone(&forge), Duration::ZERO).await;
+    let main_before = origin_main(&world);
+    let branch = "aura/a-rus1";
+    let request = agent_pushes(&world, branch, "a.txt", "a\n");
+    let head = request.push.head.clone();
+    let number = forge.open_by_hand(branch, "main");
+    forge.script_checks(
+        number,
+        &head,
+        [RevisionChecks::Pending("cargo test".into())],
+    );
+    queue.enqueue(request).await.unwrap();
+    let (_, mut events) = queue.feed().subscribe();
+
+    let done = processor.process_next().await.unwrap().unwrap();
+
+    assert_eq!(done.status, MergeStatus::Failed, "{:?}", done.detail);
+    let failure = done.failure.unwrap();
+    assert_eq!(failure.kind, FailureKind::Check);
+    let named = format!("GitHub check cargo test on PR #{number} was still pending after");
+    assert!(failure.reason.starts_with(&named), "{}", failure.reason);
+    assert_eq!(origin_main(&world), main_before, "nothing landed");
+    let mut said = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if let aura_exec_merge_queue::LiveKind::Status { text } = event.kind {
+            said.push(text);
+        }
+    }
+    let waited = format!("waiting on GitHub check cargo test on PR #{number}");
+    assert!(said.contains(&waited), "{said:?}");
+}

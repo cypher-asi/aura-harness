@@ -58,6 +58,11 @@ pub struct RunnerPage {
     /// such a runner as bound to its repository.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repository_id: Option<u64>,
+    /// What its processor found the last time it looked for work, so the
+    /// hub can say why an entry next in line doesn't start; an older
+    /// runner sends none
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claims: Option<crate::processor::ClaimNote>,
 }
 
 /// A drain the hub asks of its runner: `POST /v1/queue/drain`. A zero

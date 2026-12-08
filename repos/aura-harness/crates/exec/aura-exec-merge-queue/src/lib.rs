@@ -123,7 +123,7 @@ pub use live::{
     StageMark, Tone, PULSE_EVERY,
 };
 pub use lock::FileLock;
-pub use processor::{Limits, MergeQueue, Processor, QueueEvent, QueuePage};
+pub use processor::{ClaimNote, ClaimState, Limits, MergeQueue, Processor, QueueEvent, QueuePage};
 pub use report::{Failure, FailureKind, Hold, HoldKind, PrRef, Suspect};
 pub use runs::{RunCause, RunEntry, RunFacts, RunKind, RunRecord, RunResult, RUNS_FILE};
 pub use state::{
