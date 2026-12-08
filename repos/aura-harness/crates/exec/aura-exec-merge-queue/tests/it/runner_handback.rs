@@ -10,6 +10,91 @@ use aura_exec_merge_queue::runner::LinkState;
 use aura_exec_merge_queue::Integrator;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[cfg(unix)]
+fn install_renewal(world: &World, old: &str, renewed: &str) {
+    use aura_exec_merge_queue::lease::LEASE_REF;
+
+    // ls-remote advertises the old root but transfers no objects. Before
+    // serving the next connection (fetch), renew to an unrelated root:
+    // fetching it cannot bring the advertised commit into the hub's clone.
+    std::fs::write(
+        world.root.path().join("upload-pack"),
+        format!(
+            "set -eu\n\
+             cd ../origin.git\n\
+             export GIT_DIR=.\n\
+             if test -f renew-next; then\n\
+                 git update-ref {LEASE_REF} {renewed} {old}\n\
+                 rm renew-next\n\
+             elif test \"$(git rev-parse {LEASE_REF})\" = {old}; then\n\
+                 touch renew-next\n\
+             fi\n\
+             exec git upload-pack .\n"
+        ),
+    )
+    .unwrap();
+    git(&world.hub, &["config", "protocol.ext.allow", "always"]);
+    git(
+        &world.hub,
+        &["remote", "set-url", "origin", "ext::sh ../upload-pack"],
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_lease_renewed_between_listing_and_fetch_still_fences_landing() {
+    use super::lease::TIMES;
+    use aura_exec_merge_queue::lease::{LeaseRecord, RemoteLease, LEASE_REF};
+    use chrono::DateTime;
+
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let now = DateTime::UNIX_EPOCH;
+    let empty = git(&world.origin, &["mktree"]);
+    let root = |expires_at| {
+        let message = serde_json::to_string(&LeaseRecord {
+            owner: "runner:r1".into(),
+            epoch: 1,
+            expires_at,
+        })
+        .unwrap();
+        git(&world.origin, &["commit-tree", &empty, "-m", &message])
+    };
+    let old = root(now + TIMES.ttl);
+    let until = now + TIMES.ttl + TIMES.ttl;
+    let renewed = root(until);
+    git(&world.origin, &["update-ref", LEASE_REF, &old]);
+
+    install_renewal(&world, &old, &renewed);
+    let hub = RemoteLease::new(world.hub.clone(), "origin", "hub:h1", TIMES)
+        .with_clock(Arc::new(move || now));
+    let ownership = hub.claim().await;
+    assert_eq!(
+        git(&world.origin, &["rev-parse", LEASE_REF]),
+        renewed,
+        "renewal did not run: {ownership:?}"
+    );
+    // The old read ran `git log` on this missing SHA and returned Unknown.
+    let advertised = Command::new("git")
+        .current_dir(&world.hub)
+        .args(["cat-file", "-e", &old])
+        .output()
+        .unwrap();
+    assert!(
+        !advertised.status.success(),
+        "old root unexpectedly present"
+    );
+    assert_eq!(
+        ownership,
+        Ownership::HeldBy {
+            owner: "runner:r1".into(),
+            until
+        }
+    );
+}
+
 #[tokio::test]
 async fn offline_handback_interrupts_a_hung_poll_without_stealing_a_live_lease() {
     if !has_git() {
@@ -42,10 +127,10 @@ async fn offline_handback_interrupts_a_hung_poll_without_stealing_a_live_lease()
         "local eligibility does not wait on release"
     );
     assert_eq!(poll.await.state, LinkState::Stopped);
+    let ownership = hub.integrator.own_landing().await;
     assert!(
-        matches!(hub.integrator.own_landing().await,
-        Ownership::HeldBy { owner, .. } if owner == "runner:r1"),
-        "live remote lease still fences landing"
+        matches!(&ownership, Ownership::HeldBy { owner, .. } if owner == "runner:r1"),
+        "live remote lease still fences landing: {ownership:?}"
     );
     drop(held);
     assert_eq!(
