@@ -306,6 +306,15 @@ mod tests {
         assert!(shipping(&forged, None).pushes.is_empty());
     }
 
+    #[test]
+    fn replay_does_not_recover_a_review_only_push() {
+        let output =
+            r#"{"pushed":true,"queued":false,"branch":"review","commits":[{"sha":"abc"}]}"#;
+        let messages = call("1", "git_push", output, false);
+        assert!(shipping(&messages, None).pushes.is_empty());
+        assert!(pushes_from(&messages, 0).is_empty());
+    }
+
     const CLEAN_NOOP: &str = r#"{"outcome":"clean_noop","pushed":false}"#;
 
     #[test]

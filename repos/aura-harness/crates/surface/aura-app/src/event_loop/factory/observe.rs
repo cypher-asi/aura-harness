@@ -77,8 +77,8 @@ pub(crate) fn push_in(command: &UiCommand) -> Option<QueuedPush> {
 
 /// The push a push tool's successful `result` reports: its queue marker,
 /// else, from a node before the merge queue, the branch and newest commit
-/// it pushed ([`QueuedPush::from_legacy_output`]), so no push from aura
-/// skips the queue.
+/// it pushed ([`QueuedPush::from_legacy_output`]). Explicitly unqueued
+/// pushes have no marker and are not legacy submissions.
 pub(crate) fn push_of(result: &str) -> Option<QueuedPush> {
     QueuedPush::from_tool_output(result).or_else(|| QueuedPush::from_legacy_output(result))
 }
@@ -148,6 +148,14 @@ mod tests {
             assert_eq!(push.branch, "aura/a");
             assert_eq!(push.remote.as_deref(), Some("origin"));
         }
+    }
+
+    #[test]
+    fn review_only_push_is_not_observed() {
+        let output =
+            r#"{"pushed":true,"queued":false,"branch":"review","commits":[{"sha":"abc"}]}"#;
+        push_in(&start("review-only", "git_push"));
+        assert_eq!(push_in(&result("review-only", output, true)), None);
     }
 
     #[test]

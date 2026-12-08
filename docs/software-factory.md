@@ -2,7 +2,7 @@
 
 The user gives a channel requirements. The channel's members plan the
 work, build it and ship it, each task on its own branch, and a merge
-queue lands every push on `main` one at a time **through the branch's
+queue lands submitted pushes on `main` one at a time **through the branch's
 GitHub PR**: it opens or updates the PR, tests it merged with the latest
 `main`, and merges it pinned to the tested head. Nobody has to approve a
 plan (unless the user asks to, with `/plan`) or press merge, and nobody merges a PR by hand. Merging straight
@@ -10,6 +10,8 @@ into `main` without a PR is an opt-in (`land = "push"`, below), and is
 how a repo that isn't on GitHub lands. Agents ask a
 question only when a wrong guess could cause harm, lose data or leave
 major inconsistencies.
+
+For human review before queue submission, commit the changes and call `git_push` with `{"enqueue": false}` instead of `git_ship`. This updates the branch on `origin` without submitting it to the queue (`pushed: true`, `queued: false`). It does not withdraw an earlier queue entry. To submit after review, call `git_ship` on the branch.
 
 ```mermaid
 flowchart LR

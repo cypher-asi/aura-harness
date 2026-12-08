@@ -379,23 +379,32 @@ impl RemoteLease {
         let listed = self
             .remote_ok(&["ls-remote", &self.remote, LEASE_REF])
             .await?;
-        let Some(sha) = listed.lines().find_map(|line| {
-            let (sha, name) = line.split_once('\t')?;
-            (name == LEASE_REF).then(|| sha.to_string())
-        }) else {
+        if !listed.lines().any(|line| {
+            line.split_once('\t')
+                .is_some_and(|(_, name)| name == LEASE_REF)
+        }) {
             return Ok(None);
-        };
-        let spec = format!("+{LEASE_REF}:refs/aura-queue/lease-seen");
+        }
+        // Discovery only checks existence. A renewal can replace the advertised
+        // commit before fetch, so read both the CAS token and record from the fetched ref.
+        const SEEN: &str = "refs/aura-queue/lease-seen";
+        let spec = format!("+{LEASE_REF}:{SEEN}");
         let args = [&git::FETCH_ARGS[..], &[&self.remote, &spec]].concat();
         self.remote_ok(&args).await?;
         let said = git::ok(
             &self.top,
-            &["log", "-1", "--format=%ct%n%B", &sha],
+            &["log", "-1", "--format=%H%n%ct%n%B", SEEN],
             self.git_timeout,
         )
         .await?;
-        let record = record_of(&said, &sha, self.times.ttl);
-        Ok(Some(Held { sha, record }))
+        let (sha, contents) = said.split_once('\n').ok_or_else(|| {
+            QueueError::Corrupt(format!("missing commit data for fetched lease {SEEN}"))
+        })?;
+        let record = record_of(contents, sha, self.times.ttl);
+        Ok(Some(Held {
+            sha: sha.to_owned(),
+            record,
+        }))
     }
 
     /// A lease commit saying `record`.
