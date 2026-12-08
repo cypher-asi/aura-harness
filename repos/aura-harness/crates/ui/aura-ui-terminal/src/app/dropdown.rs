@@ -30,11 +30,12 @@ pub(crate) enum DropdownKind {
     FileMatch,
 }
 
-/// Every approval level, in the order the approval dropdown lists them.
-pub(crate) const APPROVAL_LEVELS: [ApprovalLevel; 3] = [
-    ApprovalLevel::Yolo,
-    ApprovalLevel::Ask,
-    ApprovalLevel::Strict,
+/// The approval menu's rows. XYOLO is informational, not an approval level.
+const APPROVAL_ROWS: [Option<ApprovalLevel>; 4] = [
+    Some(ApprovalLevel::Yolo),
+    None,
+    Some(ApprovalLevel::Ask),
+    Some(ApprovalLevel::Strict),
 ];
 
 /// What the approval button, and its dropdown's row, read for `level`.
@@ -83,7 +84,7 @@ impl App {
     fn run_dropdown(&mut self, kind: DropdownKind, index: usize) {
         match kind {
             DropdownKind::Approval => {
-                if let Some(&level) = APPROVAL_LEVELS.get(index) {
+                if let Some(&Some(level)) = APPROVAL_ROWS.get(index) {
                     self.request_approval(level);
                 }
             }
@@ -93,9 +94,13 @@ impl App {
 
     /// The approval levels, the agent's current one marked.
     fn approval_dropdown(&self) -> Dropdown {
-        let current = self.hud.approval;
-        Dropdown::of(&APPROVAL_LEVELS, current.as_ref(), |level| {
-            approval_label(*level).to_string()
+        let current = self.hud.approval.map(Some);
+        Dropdown::of(&APPROVAL_ROWS, current.as_ref(), |row| {
+            row.map_or(
+                "XYOLO (unavailable: host file and command access)",
+                approval_label,
+            )
+            .to_string()
         })
     }
 
