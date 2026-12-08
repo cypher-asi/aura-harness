@@ -1127,6 +1127,7 @@ dependencies = [
  "rayon",
  "regex",
  "reqwest",
+ "ring",
  "rustix 1.1.6",
  "sad-chrono",
  "serde",

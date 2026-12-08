@@ -21,6 +21,8 @@ pub(crate) struct ToolFilter {
     /// `None` allows every tool not disallowed
     allowed: Option<BTreeSet<String>>,
     disallowed: BTreeSet<String>,
+    /// A physical dispatch table: no implicit planning/job tools.
+    exact: bool,
 }
 
 /// Names from comma- or space-separated flag values.
@@ -40,7 +42,19 @@ impl ToolFilter {
         Self {
             allowed: (!allowed.is_empty()).then_some(allowed),
             disallowed: names(disallowed),
+            exact: false,
         }
+    }
+
+    pub(crate) fn restrict_to(&mut self, tools: &[ToolDefinition]) {
+        self.exact = true;
+        self.allowed = Some(
+            tools
+                .iter()
+                .filter(|t| self.permits(&t.name))
+                .map(|t| t.name.clone())
+                .collect(),
+        );
     }
 
     /// Whether `name` may run.
@@ -51,6 +65,9 @@ impl ToolFilter {
         let Some(allowed) = &self.allowed else {
             return true;
         };
+        if self.exact {
+            return allowed.contains(name);
+        }
         // Planning and job tools only touch the agent's own state, so an
         // allow list never needs to name them (as for permanent agents).
         allowed.contains(name)

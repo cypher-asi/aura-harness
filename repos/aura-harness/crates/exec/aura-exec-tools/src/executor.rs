@@ -270,6 +270,17 @@ impl ToolExecutor {
         self.tools.contains_key(name)
     }
 
+    /// Replace the dispatch table rather than extending it. Calls for any
+    /// other name must fail, even if it is normally a built-in tool.
+    #[must_use]
+    pub fn with_only_tools(mut self, tools: Vec<Box<dyn Tool>>) -> Self {
+        self.tools.clear();
+        for tool in tools {
+            self.register(tool);
+        }
+        self
+    }
+
     /// Register an additional tool at runtime.
     pub fn register(&mut self, tool: Box<dyn Tool>) {
         self.tools.insert(tool.name().to_string(), tool);
