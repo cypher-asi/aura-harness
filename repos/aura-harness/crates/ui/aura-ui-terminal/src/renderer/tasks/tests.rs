@@ -180,17 +180,14 @@ fn the_plan_preview_prefers_the_link_then_the_checklist_then_the_initial_approac
         initial_plan: Some("\n  Inspect the grammar\nWrite parser".into()),
         ..TaskView::default()
     };
-    assert_eq!(detail::plan_text(&task, &plans), "Plan: Parser");
-    assert_eq!(detail::plan_text(&task, &[]), "Plan: parser.plan.md");
+    assert_eq!(task.plan_text(&plans), "Plan: Parser");
+    assert_eq!(task.plan_text(&[]), "Plan: parser.plan.md");
     task.plan = None;
-    assert_eq!(detail::plan_text(&task, &plans), "Plan: Lex the input");
+    assert_eq!(task.plan_text(&plans), "Plan: Lex the input");
     task.items.clear();
-    assert_eq!(
-        detail::plan_text(&task, &plans),
-        "Plan: Inspect the grammar"
-    );
+    assert_eq!(task.plan_text(&plans), "Plan: Inspect the grammar");
     task.initial_plan = Some(" \n".into());
-    assert_eq!(detail::plan_text(&task, &plans), "No plan recorded");
+    assert_eq!(task.plan_text(&plans), "No plan recorded");
 }
 
 #[test]

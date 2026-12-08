@@ -290,6 +290,37 @@ async fn pinned_subtasks_keep_their_model_and_gate_records_no_outcome() {
 }
 
 #[tokio::test]
+async fn a_dispatched_task_without_a_checklist_shows_its_assignment_and_completion_age() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    state.sync_turn_base();
+    let parent = fixture.first;
+    let workspace = state.kernel_for(parent).unwrap().agent_workspace();
+    fixture.hub.record_panel.set(parent);
+    fixture.hub.factory.tasks.send_all(parent, &workspace).await;
+
+    let prompt = "Review the parser\nCheck how it handles comments.";
+    let child = spawned(&fixture, task(parent, "reviewer", prompt)).await;
+    let shown = drain(&mut commands)
+        .into_iter()
+        .find_map(|(to, command)| match command {
+            UiCommand::UpsertTask(view)
+                if to == Some(parent.to_hex())
+                    && view.agent_id == child.to_hex()
+                    && view.state == aura_ui::events::TaskState::Completed =>
+            {
+                Some(view)
+            }
+            _ => None,
+        })
+        .expect("the parent's task board received the completed child task");
+    assert!(shown.plan.is_none() && shown.items.is_empty());
+    assert_eq!(shown.plan_text(&[]), "Plan: Check how it handles comments.");
+    helpers::assert_completion_age(shown);
+}
+
+#[tokio::test]
 async fn every_subtask_keeps_the_main_model_the_user_pinned() {
     let (fixture, _commands) = fixture();
     let mut b = borrowed(&fixture);

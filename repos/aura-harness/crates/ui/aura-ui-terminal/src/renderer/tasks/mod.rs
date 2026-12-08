@@ -258,7 +258,7 @@ fn task_item(
         item.plan_row = list
             .tasks()
             .get(task)
-            .map(|task| detail_row(detail::plan_text(task, list.plans())));
+            .map(|task| detail_row(task.plan_text(list.plans())));
     }
     item
 }

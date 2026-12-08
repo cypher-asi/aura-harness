@@ -191,7 +191,21 @@ async fn a_cloud_members_turns_are_tasks_under_the_plan_it_writes_and_builds() {
         "the channel's TASKS tab hears of the planning task under its plan"
     );
     let build_shown = |task: &TaskView| task.id == build.id && task.state == TaskState::Completed;
-    assert!(shown.iter().any(build_shown), "and of the build as it ends");
+    let shown_build = shown
+        .into_iter()
+        .find(build_shown)
+        .expect("completed build upsert");
+    assert_build_display(shown_build);
+}
+
+fn assert_build_display(shown_build: TaskView) {
+    let bench = aura_ui::events::PlanView {
+        path: PLAN.to_owned(),
+        name: "Bench".to_owned(),
+        ..Default::default()
+    };
+    assert_eq!(shown_build.plan_text(&[bench]), "Plan: Bench");
+    helpers::assert_completion_age(shown_build);
 }
 
 /// A turn that only answers is no task; its first tool call makes it one.

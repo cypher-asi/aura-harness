@@ -15,32 +15,7 @@
 
 use crate::app::tasks::{TaskList, TaskRow};
 use crate::components::TaskMark;
-use crate::events::{PlanView, TaskState, TaskView, TodoView};
-
-/// One line of plan context; a recorded link or checklist supersedes the
-/// initial approach. An unresolved link still identifies the plan by path.
-pub(super) fn plan_text(task: &TaskView, plans: &[PlanView]) -> String {
-    fn nonblank(text: &str) -> Option<&str> {
-        text.lines().map(str::trim).find(|line| !line.is_empty())
-    }
-    let context = task
-        .plan
-        .as_deref()
-        .and_then(nonblank)
-        .map(|path| {
-            plans
-                .iter()
-                .find(|plan| plan.path == path)
-                .and_then(|plan| nonblank(&plan.name))
-                .unwrap_or(path)
-        })
-        .or_else(|| task.items.iter().find_map(|item| nonblank(&item.content)))
-        .or_else(|| task.initial_plan.as_deref().and_then(nonblank));
-    context.map_or_else(
-        || "No plan recorded".to_string(),
-        |text| format!("Plan: {text}"),
-    )
-}
+use crate::events::{TaskState, TaskView, TodoView};
 
 /// Now, in Unix milliseconds, for how long ago an item moved on.
 pub(super) fn now_ms() -> u64 {
@@ -66,8 +41,8 @@ pub(super) fn detail_text(list: &TaskList, row: TaskRow, now: u64) -> Option<Str
 
 /// `RUS200 · working`, `failed: why`, or who did it and how it ended.
 fn task_detail(task: &TaskView, stale: bool, now: u64) -> String {
-    let state = match (task.state, task.completed_ms) {
-        (TaskState::Completed, Some(then)) => format!("done · {}", completion_age(then, now)),
+    let state = match (task.state, task.completion_age(now)) {
+        (TaskState::Completed, Some(age)) => format!("done · {age}"),
         (TaskState::Failed, _) if stale => "failed, done by a newer task".to_string(),
         (TaskState::Failed, _) => match task.summary.as_deref().and_then(|s| s.lines().next()) {
             Some(why) => format!("failed: {why}"),
@@ -76,18 +51,6 @@ fn task_detail(task: &TaskView, stale: bool, now: u64) -> String {
         (state, _) => TaskMark::of_task(state, stale).word().to_string(),
     };
     with_agent(task.assignee.as_deref(), &state)
-}
-
-fn completion_age(then: u64, now: u64) -> String {
-    let minutes = now.saturating_sub(then) / 60_000;
-    let (n, unit) = match minutes {
-        0 => return "just now".to_owned(),
-        1..60 => (minutes, "minute"),
-        60..1440 => (minutes / 60, "hour"),
-        _ => (minutes / 1440, "day"),
-    };
-    let plural = if n == 1 { "" } else { "s" };
-    format!("{n} {unit}{plural} ago")
 }
 
 /// `FEN6 · working`, `pending`, `done` or `cancelled`.
