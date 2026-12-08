@@ -172,16 +172,8 @@ fn the_github_app_needs_its_id_and_key() {
         Some(GithubAppConfig {
             app_id: "Iv23liAbc".into(),
             private_key_path: PathBuf::from("/keys/aura.pem"),
-            workflows: false,
         })
     );
-    let cfg = config(&[
-        (AURA_GITHUB_APP_ID, "12345"),
-        (AURA_GITHUB_APP_PRIVATE_KEY_PATH, "/keys/aura.pem"),
-        (AURA_GITHUB_APP_WORKFLOWS, "1"),
-    ])
-    .expect("parse");
-    assert!(cfg.github_app.is_some_and(|app| app.workflows));
     let half = config(&[(AURA_GITHUB_APP_ID, "12345")]).expect("parse");
     assert_eq!(half.github_app, None, "an id without a key is off");
     assert_eq!(
@@ -192,6 +184,4 @@ fn the_github_app_needs_its_id_and_key() {
         expand_home("/keys/app.pem", Some(PathBuf::from("/home/u"))),
         PathBuf::from("/keys/app.pem")
     );
-    let err = config(&[(AURA_GITHUB_APP_WORKFLOWS, "sometimes")]).expect_err("must fail");
-    assert!(err.to_string().contains(AURA_GITHUB_APP_WORKFLOWS), "{err}");
 }

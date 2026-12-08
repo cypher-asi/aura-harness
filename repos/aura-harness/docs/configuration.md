@@ -184,7 +184,7 @@ Pull (the HOST tab's Pull button or `/cloud pull`) and `/local` bring the work b
 
 Pushing needs a GitHub App:
 
-1. Create a GitHub App in the organization (Settings → Developer settings → GitHub Apps → New GitHub App) with no webhook and these repository permissions: **Contents** read and write, **Pull requests** read and write, and **Workflows** read and write only if you set `AURA_GITHUB_APP_WORKFLOWS=1`.
+1. Create a GitHub App in the organization (Settings → Developer settings → GitHub Apps → New GitHub App) with no webhook and these repository permissions: **Contents** read and write, **Pull requests** read and write, and **Workflows** read and write if agents may change `.github/workflows/` (a workflow change can read the repository's Actions secrets, so leave it out to keep them from it).
 2. Generate a private key and save the `.pem` on this machine, for example as `~/.aura/github-app.pem` with mode `600`.
 3. Install the App on the repositories cloud agents may push to.
 4. Set the variables below.
@@ -194,13 +194,22 @@ Pushing needs a GitHub App:
 |---|---|---|
 | `AURA_GITHUB_APP_ID` | unset | The App's client ID (`Iv23li…`) or its numeric App ID. |
 | `AURA_GITHUB_APP_PRIVATE_KEY_PATH` | unset | The App's private key (PEM), read on this machine only; `~` expands. |
-| `AURA_GITHUB_APP_WORKFLOWS` | `0` | Also let agents' tokens change `.github/workflows/`. Off by default, because a workflow change can read the repository's Actions secrets. |
 
 A machine never holds the key or a token. The app signs a short-lived App JWT with the key and mints a one-hour installation token limited to the project's one repository and the permissions above. It stores the token as a boxd secret named `AURA_GH_<install>_<repo>` (`<repo>` is 8 hex characters hashed from `owner/name`), bound to `github.com` and `api.github.com` and replaced in request headers only. The machine's git credential store and `gh` config hold only the secret's `bxds_…` placeholder, and boxd's egress proxy puts the real token into requests to GitHub. Tokens are minted again 30 minutes before they expire and the secret is updated in place, so running machines keep pushing, for at least half an hour after the app closes. Commits, pushes and pull requests are by `<app-slug>[bot]`.
 
 Without the App, or when it isn't installed on the repository, the secret holds `unlinked`. The agent still commits on its branch and pulls still bring the commits back, but a push fails with a message saying the App lacks access, and the boot console shows "GitHub App not installed on owner/repo" with the install link. A project with no `origin`, or one not on GitHub, gets no secret and no remote on the machine. The HOST tab's GIT section shows the agent's branch, the tip last fetched here, the repository and the state of its token.
 
-If GitHub refuses a workflow push, start with the credential **GitHub named**. A PAT or OAuth rejection is not evidence about the hub's App. For a suspected hub-issued GitHub App token, find the successful mint for the repository and time in the hub's INFO logs. Compare `workflows_requested` (host opt-in), `workflows_installation_lookup` (last observed installation permission, possibly cached), and `workflows_effective` (that token's mint response). `unknown` is not a denial. App settings alone prove neither installation approval nor the token used by Git. Check for pending installation approval and a fresh mint before retrying an intended workflow change; don't enable workflow access for ordinary pushes or print credentials to debug them.
+### Where a token's permissions come from
+
+The App's installation decides them, not a user's sign-in or scopes: no one signs in to GitHub for cloud pushes, and the user's own GitHub login (`gh auth login`, the Integrations panel's token) is used only by the merge queue and the REPO tab on this machine. Each mint asks for contents, pull requests and workflows write. When the installation hasn't granted Workflows write, GitHub refuses the request (422, "The permissions requested are not granted to this installation"), and the hub mints again without it, so every other push keeps working and only a change to `.github/workflows/` is refused.
+
+Giving agents a newly approved permission:
+
+1. Add it to the App (Developer settings → GitHub Apps → the App → Permissions & events).
+2. An owner of each account the App is installed on accepts it: GitHub asks by email, and the installation's page (Settings → GitHub Apps → the App → Configure) shows "Review request". Until then, tokens don't have it. Check that the installation covers the repository (all repositories, or this one selected).
+3. Tokens already minted keep the permissions they were minted with. The next mint has the new one: restart Aura to mint at once, or wait for the next renewal, at most 30 minutes.
+
+If GitHub refuses a workflow push, start with the credential **GitHub named**. A PAT or OAuth rejection is not evidence about the hub's App. For a suspected hub-issued GitHub App token, find the successful mint for the repository and time in the hub's INFO logs. Compare `workflows_requested` (`none` when the installation refused it for that mint), `workflows_installation_lookup` (last observed installation permission, possibly cached), and `workflows_effective` (that token's mint response). `unknown` is not a denial. App settings alone prove neither installation approval nor the token used by Git. Check for pending installation approval and a fresh mint before retrying an intended workflow change; don't print credentials to debug them.
 
 ## Database (Postgres)
 

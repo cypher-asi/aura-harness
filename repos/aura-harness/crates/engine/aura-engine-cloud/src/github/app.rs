@@ -14,6 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
+use super::workflows::{is_ungranted_permission, Workflows};
 use super::{
     BotIdentity, GithubError, RepoIdentity, RepoRef, RepoToken, RepoTokens, API_BASE, API_VERSION,
     ASSUMED_TOKEN_LIFETIME_MS, CALL_TIMEOUT, CONNECT_TIMEOUT, JWT_BACKDATE_SECS, JWT_LIFETIME_SECS,
@@ -36,46 +37,6 @@ impl std::fmt::Debug for GithubApp {
             .field("app_id", &self.config.app_id)
             .field("api", &self.api)
             .finish_non_exhaustive()
-    }
-}
-
-// Keep only allowlisted evidence. Unexpected diagnostic fields must neither
-// prevent a mint nor put arbitrary response text in an operator log.
-#[derive(Clone, Copy, Default, Deserialize)]
-#[serde(from = "Value")]
-enum Workflows {
-    #[default]
-    Unknown,
-    None,
-    Read,
-    Write,
-}
-
-impl Workflows {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Unknown => "unknown",
-            Self::None => "none",
-            Self::Read => "read",
-            Self::Write => "write",
-        }
-    }
-}
-
-impl From<Value> for Workflows {
-    fn from(permissions: Value) -> Self {
-        let Some(map) = permissions.as_object() else {
-            return Self::Unknown;
-        };
-        match map.get("workflows") {
-            None => Self::None,
-            Some(value) => match value.as_str() {
-                Some("none") => Self::None,
-                Some("read") => Self::Read,
-                Some("write") => Self::Write,
-                _ => Self::Unknown,
-            },
-        }
     }
 }
 
@@ -140,14 +101,12 @@ impl GithubApp {
         })
     }
 
-    /// The permissions every token is narrowed to.
+    /// The permissions every token asks for. `workflows` is dropped from
+    /// a mint whose installation hasn't granted it,
+    /// and asked for again on the next.
     #[must_use]
     pub fn permissions(&self) -> Value {
-        let mut permissions = json!({"contents": "write", "pull_requests": "write"});
-        if self.config.workflows {
-            permissions["workflows"] = json!("write");
-        }
-        permissions
+        json!({"contents": "write", "pull_requests": "write", "workflows": "write"})
     }
 
     fn key_error(&self, message: impl Into<String>) -> GithubError {
@@ -377,17 +336,25 @@ impl GithubApp {
         let Some(installation) = self.installation(repo, &jwt).await? else {
             return Err(self.not_installed(repo).await);
         };
-        let url = format!(
-            "{}/app/installations/{}/access_tokens",
-            self.api, installation.id
-        );
-        let mut grant = json!({"permissions": self.permissions()});
-        match id {
-            Some(id) => grant["repository_ids"] = json!([id]),
-            None => grant["repositories"] = json!([repo.name]),
+        let mut permissions = self.permissions();
+        let mut answer = self
+            .request_token(&jwt, installation.id, repo, id, &permissions)
+            .await?;
+        if answer.0 == 422 && is_ungranted_permission(&answer.1) && drop_workflows(&mut permissions)
+        {
+            // An installation without Workflows write still gets a token
+            // for everything else.
+            tracing::info!(
+                %repo,
+                installation_id = installation.id,
+                "the App's installation doesn't grant Workflows write, so this token can't \
+                 change .github/workflows; once it is granted on GitHub, the next mint has it"
+            );
+            answer = self
+                .request_token(&jwt, installation.id, repo, id, &permissions)
+                .await?;
         }
-        let request = self.http.post(url).bearer_auth(jwt.as_str()).json(&grant);
-        let (status, body) = self.call(OP, request).await?;
+        let (status, body) = answer;
         match status {
             200 | 201 => {
                 let (token, effective) = Self::parse_grant(OP, &body, repo, id)?;
@@ -395,7 +362,7 @@ impl GithubApp {
                     repo = %token.canonical,
                     repository_id = token.repository_id,
                     installation_id = installation.id,
-                    workflows_requested = if self.config.workflows { "write" } else { "none" },
+                    workflows_requested = permissions.get("workflows").map_or("none", |_| "write"),
                     workflows_effective = effective.as_str(),
                     workflows_installation_lookup = installation.workflows.as_str(),
                     "minted repository-scoped GitHub App token"
@@ -409,6 +376,29 @@ impl GithubApp {
             }
             _ => Err(Self::api_error(OP, status, &body)),
         }
+    }
+
+    /// Ask GitHub for an installation token with `permissions`, for the
+    /// repository `id` when pinned, else by name.
+    async fn request_token(
+        &self,
+        jwt: &str,
+        installation: u64,
+        repo: &RepoRef,
+        id: Option<u64>,
+        permissions: &Value,
+    ) -> Result<(u16, Zeroizing<String>), GithubError> {
+        let url = format!(
+            "{}/app/installations/{installation}/access_tokens",
+            self.api
+        );
+        let mut grant = json!({ "permissions": permissions });
+        match id {
+            Some(id) => grant["repository_ids"] = json!([id]),
+            None => grant["repositories"] = json!([repo.name]),
+        }
+        let request = self.http.post(url).bearer_auth(jwt).json(&grant);
+        self.call("token mint", request).await
     }
 
     fn parse_grant(
@@ -456,38 +446,10 @@ impl GithubApp {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mint_and_installation_report_only_known_workflows_permissions() {
-        let repo = RepoRef::from_full_name("acme/app").expect("repo");
-        for (permissions, expected) in [
-            (None, "unknown"),
-            (Some(Value::Null), "unknown"),
-            (Some(json!("unexpected")), "unknown"),
-            (Some(json!({"contents": "write"})), "none"),
-            (Some(json!({"workflows": "none"})), "none"),
-            (Some(json!({"workflows": "read"})), "read"),
-            (Some(json!({"workflows": "write"})), "write"),
-            (Some(json!({"workflows": "ghs_not_for_logs"})), "unknown"),
-            (Some(json!({"workflows": true})), "unknown"),
-        ] {
-            let mut lookup = json!({"id": 99});
-            let mut grant = json!({
-                "repositories": [{"id": 17, "full_name": "acme/app"}],
-                "token": "ghs_example",
-            });
-            if let Some(value) = permissions {
-                lookup["permissions"] = value.clone();
-                grant["permissions"] = value;
-            }
-            let installation: Installation = serde_json::from_value(lookup).expect("installation");
-            let (_, effective) = GithubApp::parse_grant("test", &grant.to_string(), &repo, None)
-                .expect("valid grant despite optional evidence");
-            assert_eq!(installation.workflows.as_str(), expected);
-            assert_eq!(effective.as_str(), expected);
-        }
-    }
+/// Take `workflows` out of `permissions`; whether it was there.
+fn drop_workflows(permissions: &mut Value) -> bool {
+    permissions
+        .as_object_mut()
+        .and_then(|map| map.remove("workflows"))
+        .is_some()
 }
