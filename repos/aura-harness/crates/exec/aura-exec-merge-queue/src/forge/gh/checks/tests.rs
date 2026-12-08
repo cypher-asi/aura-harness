@@ -59,7 +59,11 @@ fn changing_test_merge_discards_ci_read_between_pr_snapshots() {
     let before: Revision = serde_json::from_value(pr.clone()).unwrap();
     for (field, changed, expected) in [
         ("base", json!({"sha":"new base"}), RevisionChecks::HeadMoved),
-        ("merge_commit_sha", json!("new merge"), RevisionChecks::Registering),
+        (
+            "merge_commit_sha",
+            json!("new merge"),
+            RevisionChecks::Registering,
+        ),
         ("merge_commit_sha", Value::Null, RevisionChecks::Registering),
     ] {
         let mut after = pr.clone();
@@ -253,6 +257,13 @@ async fn exact_pr_merge_ci_and_later_pages_are_required() {
         .with_program(program);
     assert_eq!(
         forge.revision_checks(7, &base, &base).await.unwrap(),
+        RevisionChecks::HeadMoved
+    );
+    // A matching head and internally consistent merge are not enough when
+    // GitHub's PR base differs from the target commit tested by the queue.
+    let tested_base = "4".repeat(40);
+    assert_eq!(
+        forge.revision_checks(7, &head, &tested_base).await.unwrap(),
         RevisionChecks::HeadMoved
     );
     assert_eq!(
