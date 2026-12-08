@@ -1,7 +1,7 @@
 //! Room on a merge queue runner's disk before its node starts.
 //!
 //! The runner's checks build all day in caches nothing else cleans
-//! (`work/cargo-target*`, and its clone's `target/` for the hub's cloud
+//! (`work/<queue>/cargo-target*`, and its clone's `target/` for the hub's cloud
 //! builds). On 2026-12-08 they filled `aura-queue-8ca31cee`'s disk: a
 //! check failed linking, and the hub's build then could not start its
 //! node, leaving its log empty. A turn's disk guard ([`crate::disk`])
@@ -48,6 +48,9 @@ impl CloudHub {
         match parse_cleanup(&out.stdout_text()) {
             Some(freed) if freed.freed > 0 => {
                 tracing::warn!(%machine, freed = freed.freed, free = freed.free, total = freed.total, "The merge queue runner's disk was nearly full; its check caches were deleted");
+            }
+            Some(freed) if freed.free == 0 && freed.total > 0 => {
+                tracing::warn!(%machine, total = freed.total, "The merge queue runner's disk is full and holds no check caches to delete");
             }
             Some(_) => {}
             None => {

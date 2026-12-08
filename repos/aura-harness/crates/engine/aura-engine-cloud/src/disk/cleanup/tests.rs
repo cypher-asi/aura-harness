@@ -85,22 +85,28 @@ fn runner_home() -> Workspace {
     write(&root.join("ab/repo/.git/HEAD"), "ref: refs/heads/main");
     write(&root.join("ab/repo/target/cloud-dev/aura"), "binary");
     write(
-        &root.join("ab/work/cargo-target/debug/incremental/a.o"),
+        &root.join("ab/work/repo-1a2b/cargo-target/debug/incremental/a.o"),
         "obj",
     );
-    write(&root.join("ab/work/cargo-target/debug/deps/x.rlib"), "rlib");
     write(
-        &root.join("ab/work/cargo-target-preship-1/debug/deps/y.rlib"),
+        &root.join("ab/work/repo-1a2b/cargo-target/debug/deps/x.rlib"),
         "rlib",
     );
-    write(&root.join("ab/work/worktree/Cargo.toml"), "[package]");
     write(
-        &root.join("cd/work/cargo-target/release/incremental/b.o"),
+        &root.join("ab/work/repo-1a2b/cargo-target-preship-1/debug/deps/y.rlib"),
+        "rlib",
+    );
+    write(
+        &root.join("ab/work/repo-1a2b/worktree/Cargo.toml"),
+        "[package]",
+    );
+    write(
+        &root.join("cd/work/repo-3c4d/cargo-target/release/incremental/b.o"),
         "obj",
     );
     write(&outside.join("debug/incremental/keep.o"), "not ours");
     #[cfg(unix)]
-    std::os::unix::fs::symlink(&outside, root.join("cd/work/cargo-target-linked"))
+    std::os::unix::fs::symlink(&outside, root.join("cd/work/repo-3c4d/cargo-target-linked"))
         .expect("symlink");
     Workspace {
         _dir: dir,
@@ -132,16 +138,16 @@ fn a_full_runner_disk_loses_its_check_caches_and_nothing_else() {
     assert!(freed.total > 0, "df was read");
     for cache in [
         "ab/repo/target",
-        "ab/work/cargo-target",
-        "ab/work/cargo-target-preship-1",
-        "cd/work/cargo-target",
+        "ab/work/repo-1a2b/cargo-target",
+        "ab/work/repo-1a2b/cargo-target-preship-1",
+        "cd/work/repo-3c4d/cargo-target",
     ] {
         assert!(!home.has(cache), "{cache} is left");
     }
     let read = |path: &str| fs::read_to_string(home.root.join(path)).expect("kept");
     assert_eq!(read("ab/repo/src/main.rs"), "fn main() {}");
     assert_eq!(read("ab/repo/.git/HEAD"), "ref: refs/heads/main");
-    assert_eq!(read("ab/work/worktree/Cargo.toml"), "[package]");
+    assert_eq!(read("ab/work/repo-1a2b/worktree/Cargo.toml"), "[package]");
     assert_eq!(
         fs::read_to_string(home.outside.join("debug/incremental/keep.o")).expect("kept"),
         "not ours"
@@ -153,7 +159,7 @@ fn a_runner_disk_with_room_keeps_its_caches() {
     let home = runner_home();
     let root = home.root.to_str().expect("utf-8");
     run(&runner_cleanup_at(root, 101).expect("script"));
-    assert!(home.has("ab/work/cargo-target/debug/incremental/a.o"));
+    assert!(home.has("ab/work/repo-1a2b/cargo-target/debug/incremental/a.o"));
     assert!(home.has("ab/repo/target/cloud-dev/aura"));
     assert_eq!(runner_cleanup_script("/aura'queue"), None);
     assert_eq!(runner_cleanup_script("aura-queue"), None);

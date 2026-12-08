@@ -49,7 +49,8 @@ pub fn cleanup_script(workspace: Option<&str>) -> Option<String> {
 /// The POSIX `sh` script that frees a merge queue runner's disk when it
 /// is at or over [`PRUNE_AT`] full: under `root`
 /// ([`crate::queue_runner::RUNNER_HOME`]), each repo's check caches
-/// (`work/cargo-target*`) and its clone's `target/`. It deletes their
+/// (`work/<queue>/cargo-target*`, the queue's work folder being named
+/// after the clone) and its clone's `target/`. It deletes their
 /// `incremental` folders first, then, while the disk stays that full,
 /// the caches whole: the next check builds cold. The worktrees, clones,
 /// queue state and a cache that is a symlink are left alone. It prints
@@ -70,7 +71,7 @@ fn runner_cleanup_at(root: &str, full: u8) -> Option<String> {
          b=$(kib 4); s=$(kib 2); \
          full() {{ a=$(kib 4); [ \"${{s:-0}}\" -gt 0 ] && \
          [ $(( (${{s:-0}} - ${{a:-0}}) * 100 )) -ge $(( ${{s:-0}} * {full} )) ]; }}; \
-         caches() {{ for t in \"$r\"/*/work/cargo-target* \"$r\"/*/repo/target; do \
+         caches() {{ for t in \"$r\"/*/work/*/cargo-target* \"$r\"/*/repo/target; do \
          [ -d \"$t\" ] && [ ! -L \"$t\" ] && printf '%s\\n' \"$t\"; done; }}; \
          if full; then \
          caches | while IFS= read -r t; do \
