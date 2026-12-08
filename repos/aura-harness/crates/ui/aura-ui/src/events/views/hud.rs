@@ -104,6 +104,12 @@ impl TodoView {
         !self.state.is_closed() && self.content.contains(NEEDS_YOU)
     }
 
+    /// The status label shown instead of ordinary progress while the user is needed.
+    #[must_use]
+    pub fn user_wait_label(&self) -> Option<&'static str> {
+        self.waits_on_user().then_some("Waiting on user")
+    }
+
     /// The slug of the channel the user moved the item to, when its text
     /// says so ([`crate::events::moved_content`]); such an item is closed
     /// here and done there.

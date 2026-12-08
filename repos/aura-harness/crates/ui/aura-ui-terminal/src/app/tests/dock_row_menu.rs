@@ -120,13 +120,6 @@ fn delete_takes_the_todo_off_and_tells_the_session() {
     let at = cell_of(&mut app, "Review the parser");
     right_click(&mut app, at);
     app.pick_menu_item(MenuItem::Delete);
-    let asked = app.notification().map(|(text, _)| text.clone());
-    assert_eq!(
-        asked.as_deref(),
-        Some("Delete to-do \"Review the parser\"? Press y to confirm")
-    );
-    assert!(events(&mut rx).is_empty(), "nothing before y");
-    app.handle_key(KeyEvent::from(KeyCode::Char('y')));
     let sent = events(&mut rx);
     assert!(
         matches!(
@@ -140,17 +133,16 @@ fn delete_takes_the_todo_off_and_tells_the_session() {
     assert!(drawn_text(&mut app).contains("Tidy the docs"));
 }
 
-fn confirm_delete(app: &mut App, label: &str) {
+fn pick_delete(app: &mut App, label: &str) {
     let at = cell_of(app, label);
     right_click(app, at);
     app.pick_menu_item(MenuItem::Delete);
-    app.handle_key(KeyEvent::from(KeyCode::Char('y')));
 }
 
 #[test]
 fn stale_lists_hide_only_the_deleted_id_until_a_post_steer_list_omits_it() {
     let (mut app, _rx) = docked_app(vec![todo("1", "Parse")], Vec::new());
-    confirm_delete(&mut app, "Parse");
+    pick_delete(&mut app, "Parse");
     let sibling = todo("2", "Updated sibling");
     let stale = vec![todo("1", "Renamed target"), sibling.clone()];
     // Absence before the turn accepted the delete isn't confirmation.
@@ -169,7 +161,7 @@ fn stale_lists_hide_only_the_deleted_id_until_a_post_steer_list_omits_it() {
 #[test]
 fn refused_delete_restores_the_latest_target_and_keeps_sibling_updates() {
     let (mut app, _rx) = docked_app(vec![todo("1", "Parse"), todo("2", "Test")], Vec::new());
-    confirm_delete(&mut app, "Parse");
+    pick_delete(&mut app, "Parse");
     let latest = vec![todo("2", "Retest"), todo("1", "Reparse")];
     app.process_command(UiCommand::SetTodos(latest.clone()));
     assert_eq!(app.hud.todos, latest[..1]);
@@ -181,7 +173,7 @@ fn refused_delete_restores_the_latest_target_and_keeps_sibling_updates() {
 fn failed_dispatch_warns_and_leaves_the_confirmed_row_visible() {
     let (mut app, rx) = docked_app(vec![todo("1", "Parse")], Vec::new());
     drop(rx);
-    confirm_delete(&mut app, "Parse");
+    pick_delete(&mut app, "Parse");
     assert_eq!(app.hud.todos, [todo("1", "Parse")]);
     assert_eq!(
         app.notification().map(|(text, _)| text.as_str()),
@@ -245,6 +237,13 @@ fn a_queued_message_offers_edit_and_delete_and_runs_them() {
         "work that isn't typed"
     );
     app.pick_menu_item(MenuItem::Delete);
+    assert!(!events(&mut rx)
+        .iter()
+        .any(|event| matches!(event, UiEvent::RemoveQueued { .. })));
+    assert_eq!(
+        app.notification().map(|(text, _)| text.as_str()),
+        Some("Delete queued message \"/compact\"? Press y to confirm")
+    );
     app.handle_key(KeyEvent::from(KeyCode::Char('y')));
     let sent = events(&mut rx);
     assert!(
@@ -255,15 +254,19 @@ fn a_queued_message_offers_edit_and_delete_and_runs_them() {
 }
 
 #[test]
-fn any_key_but_y_keeps_what_delete_was_asked_for() {
-    let queue = vec![queued(1, "first", true)];
-    let (mut app, mut rx) = docked_app(vec![todo("1", "Review the parser")], queue);
-    for needle in ["Review the parser", "first"] {
-        let at = cell_of(&mut app, needle);
-        right_click(&mut app, at);
-        app.pick_menu_item(MenuItem::Delete);
-        app.handle_key(KeyEvent::from(KeyCode::Char('n')));
-        assert!(drawn_text(&mut app).contains(needle), "{needle} stays");
-    }
+fn todo_delete_does_not_consume_the_next_input_key() {
+    let (mut app, _rx) = docked_app(vec![todo("1", "Review")], vec![]);
+    pick_delete(&mut app, "Review");
+    app.handle_key(KeyEvent::from(KeyCode::Char('n')));
+    assert_eq!(app.input.text, "n");
+}
+
+#[test]
+fn any_key_but_y_keeps_the_queued_message() {
+    let (mut app, mut rx) = docked_app(vec![], vec![queued(1, "first", true)]);
+    pick_delete(&mut app, "first");
+    app.handle_key(KeyEvent::from(KeyCode::Char('n')));
+    assert!(app.input.text.is_empty());
+    assert!(drawn_text(&mut app).contains("first"));
     assert!(events(&mut rx).is_empty());
 }

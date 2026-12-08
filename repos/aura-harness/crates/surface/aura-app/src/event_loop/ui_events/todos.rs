@@ -47,8 +47,9 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
     };
     let agent_id = state.agent_or_active(&edit.agent_id);
     let note = note_of(&edit);
-    let outcome = apply_note(state, agent_id, &note).await;
-    if matches!(edit.change, TodoChange::Delete) {
+    let deleting = matches!(edit.change, TodoChange::Delete);
+    let outcome = apply_session_note(state, agent_id, &note, deleting).await;
+    if deleting {
         let command = if outcome == NoteOutcome::Steered {
             UiCommand::TodoDeleteSteered(edit.todo_id.clone())
         } else {
@@ -94,9 +95,18 @@ pub(in crate::event_loop) async fn apply_note(
     agent_id: AgentId,
     note: &str,
 ) -> NoteOutcome {
+    apply_session_note(state, agent_id, note, false).await
+}
+
+async fn apply_session_note(
+    state: &mut LoopState<'_>,
+    agent_id: AgentId,
+    note: &str,
+    require_checkpoint: bool,
+) -> NoteOutcome {
     let ui = AgentUi::new(state.commands.clone(), agent_id);
     if let Some(session) = state.idle.get_mut(&agent_id) {
-        return if apply_at_rest(session, &ui, note).await {
+        return if apply_at_rest(session, &ui, note, require_checkpoint).await {
             NoteOutcome::Applied
         } else {
             NoteOutcome::Unchanged
@@ -121,21 +131,41 @@ fn note_of(edit: &TodoEdit) -> String {
 /// note in its conversation. A note that changes nothing (an item gone
 /// already, the same text) only sends the list again, so the UI drops
 /// what it changed ahead of the answer. Returns whether the list changed.
-async fn apply_at_rest(session: &mut AgentSession, ui: &AgentUi, note: &str) -> bool {
+async fn apply_at_rest(
+    session: &mut AgentSession,
+    ui: &AgentUi,
+    note: &str,
+    require_checkpoint: bool,
+) -> bool {
     let Some(next) = apply_reports(&session.todos, note) else {
         ui.send(UiCommand::SetTodos(todo_views(&session.todos)))
             .await;
         return false;
     };
-    session.todos = next;
+    let previous = std::mem::replace(&mut session.todos, next);
     session.messages.push(Message::user(format!(
         "{}{note}",
         aura_ui::inbox::HARNESS_LABEL
     )));
+    if require_checkpoint {
+        if let Err(error) = session.try_save_checkpoint().await {
+            session.todos = previous;
+            session.messages.pop();
+            ui.send(UiCommand::SetTodos(todo_views(&session.todos)))
+                .await;
+            ui.send(UiCommand::ShowWarning(format!(
+                "Could not save the to-do deletion; the item was restored: {error}"
+            )))
+            .await;
+            return false;
+        }
+    }
     mirror_list(session).await;
     ui.send(UiCommand::SetTodos(todo_views(&session.todos)))
         .await;
-    session.save_checkpoint().await;
+    if !require_checkpoint {
+        session.save_checkpoint().await;
+    }
     true
 }
 

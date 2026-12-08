@@ -65,6 +65,12 @@ fn item_dot(todo: &TodoView) -> StatusDot {
 /// `FEN6 · done` or `FEN6 · closed`; for an item given to no agent, its
 /// state alone.
 fn detail(todo: &TodoView, agent: Option<&TodoAgent>) -> String {
+    if let Some(wait) = todo.user_wait_label() {
+        return match agent {
+            Some(agent) => format!("{} · {wait}", agent.label),
+            None => wait.to_string(),
+        };
+    }
     let Some(agent) = agent else {
         return state_name(todo).to_string();
     };
