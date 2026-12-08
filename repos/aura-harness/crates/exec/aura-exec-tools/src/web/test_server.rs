@@ -78,36 +78,36 @@ impl TestServer {
 
     /// Serve `routes` (path without query -> reply); unknown paths get 404.
     pub(crate) async fn start(routes: Vec<(&str, Reply)>) -> Self {
-        let routes: Arc<HashMap<String, Reply>> = Arc::new(
+        let routes: HashMap<String, Reply> = routes
+            .into_iter()
+            .map(|(p, r)| (p.to_string(), r))
+            .collect();
+        Self::respond(move |request| {
+            let path = request.path_and_query.split('?').next().unwrap_or_default();
+            let route = format!("{} {path}", request.method);
             routes
-                .into_iter()
-                .map(|(p, r)| (p.to_string(), r))
-                .collect(),
-        );
+                .get(&route)
+                .or_else(|| routes.get(path))
+                .cloned()
+                .unwrap_or_else(|| Reply::status(404, "not found"))
+        })
+        .await
+    }
+
+    pub(crate) async fn respond(handler: impl Fn(&Seen) -> Reply + Send + Sync + 'static) -> Self {
+        let handler = Arc::new(handler);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let seen_task = Arc::clone(&seen);
         tokio::spawn(async move {
             while let Ok((mut sock, _)) = listener.accept().await {
-                let routes = Arc::clone(&routes);
+                let handler = Arc::clone(&handler);
                 let seen = Arc::clone(&seen_task);
                 tokio::spawn(async move {
                     let request = read_request(&mut sock).await;
-                    let path = request
-                        .path_and_query
-                        .split('?')
-                        .next()
-                        .unwrap_or_default()
-                        .to_string();
-                    let route = format!("{} {path}", request.method);
+                    let reply = handler(&request);
                     seen.lock().unwrap().push(request);
-                    // `"METHOD /path"` routes win over plain `"/path"` ones.
-                    let reply = routes
-                        .get(&route)
-                        .or_else(|| routes.get(&path))
-                        .cloned()
-                        .unwrap_or_else(|| Reply::status(404, "not found"));
                     if let Some(delay) = reply.delay {
                         tokio::time::sleep(delay).await;
                     }

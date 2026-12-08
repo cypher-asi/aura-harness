@@ -99,6 +99,23 @@ async fn remove_queued_drops_the_entry_and_reshows_the_queue() {
     fixture.gate.add_permits(1);
 }
 
+#[tokio::test]
+async fn missing_hub_credential_blocks_image_send_before_submission() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let first = fixture.first;
+    let mut state = loop_state(&fixture, &mut b);
+    let send = message_with_image(first, "[image 1]", true);
+    handle_ui_event(&mut state, send, &links).await;
+    assert!(!state.hub.is_running(first));
+    assert!(state.queued.is_empty());
+    assert!(warnings_for(&mut commands, first).iter().any(|w| w
+        .starts_with("Message not sent: private Blob: cannot read <data dir>/private-blob.token")
+        && w.contains("hub operator")
+        && !w.contains("Reattach")));
+}
+
 /// An attachment too large to stage, without depending on disk permissions.
 fn oversized_file() -> aura_ui::events::Attachment {
     aura_ui::events::Attachment {

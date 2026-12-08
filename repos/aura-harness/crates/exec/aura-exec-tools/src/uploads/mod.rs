@@ -27,6 +27,8 @@
 //! blocking pool under [`IO_TIMEOUT`], so a hung disk can't stall a turn.
 
 mod blob;
+mod provision;
+pub use provision::provision_private_blob;
 #[cfg(test)]
 mod tests;
 mod write;
@@ -124,7 +126,7 @@ pub struct UploadStore {
     blob: Option<std::sync::Arc<BlobCell>>,
 }
 
-type BlobCell = tokio::sync::OnceCell<Result<blob::Blob, &'static str>>;
+type BlobCell = tokio::sync::OnceCell<blob::Blob>;
 
 impl UploadStore {
     /// A store kept in `root` (created on the first write).
@@ -150,22 +152,19 @@ impl UploadStore {
         let Some(cell) = &self.blob else {
             return Ok(None);
         };
-        let backend = cell
-            .get_or_init(|| async {
-                let root = self.root.clone();
-                tokio::time::timeout(
-                    IO_TIMEOUT,
-                    tokio::task::spawn_blocking(move || blob::Blob::from_root(&root)),
-                )
-                .await
-                .map_err(|_| "token read timed out")?
-                .map_err(|_| "token read interrupted")?
-            })
-            .await;
-        backend
-            .as_ref()
-            .map(Some)
-            .map_err(|why| UploadError::Blob(why))
+        cell.get_or_try_init(|| async {
+            let root = self.root.clone();
+            tokio::time::timeout(
+                IO_TIMEOUT,
+                tokio::task::spawn_blocking(move || blob::Blob::from_root(&root)),
+            )
+            .await
+            .map_err(|_| "token read timed out")?
+            .map_err(|_| "token read interrupted")?
+        })
+        .await
+        .map(Some)
+        .map_err(UploadError::Blob)
     }
 
     /// The folder it keeps uploads in.
