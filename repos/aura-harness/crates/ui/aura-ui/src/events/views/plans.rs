@@ -173,32 +173,6 @@ fn completion_age(then: u64, now: u64) -> String {
 }
 
 impl TaskView {
-    /// One line of plan context; a recorded link or checklist supersedes the
-    /// initial approach. An unresolved link still identifies the plan by path.
-    #[must_use]
-    pub fn plan_text(&self, plans: &[PlanView]) -> String {
-        fn nonblank(text: &str) -> Option<&str> {
-            text.lines().map(str::trim).find(|line| !line.is_empty())
-        }
-        let context = self
-            .plan
-            .as_deref()
-            .and_then(nonblank)
-            .map(|path| {
-                plans
-                    .iter()
-                    .find(|plan| plan.path == path)
-                    .and_then(|plan| nonblank(&plan.name))
-                    .unwrap_or(path)
-            })
-            .or_else(|| self.items.iter().find_map(|item| nonblank(&item.content)))
-            .or_else(|| self.initial_plan.as_deref().and_then(nonblank));
-        context.map_or_else(
-            || "No plan recorded".to_string(),
-            |text| format!("Plan: {text}"),
-        )
-    }
-
     /// Relative age for a completed run whose finish was observed.
     #[must_use]
     pub fn completion_age(&self, now: u64) -> Option<String> {

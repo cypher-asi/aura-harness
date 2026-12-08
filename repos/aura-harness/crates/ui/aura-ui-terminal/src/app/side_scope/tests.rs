@@ -376,13 +376,13 @@ fn dropping_the_current_plan_hides_it_and_clamps_the_highlight() {
     current.todos = vec![current.todos[0].clone(); 4];
     app.process_command(UiCommand::SetPlan(Some(current)));
     app.task_list.open_every_plan();
-    assert_eq!(rows(&app).len(), 8, "plan-z and its 4 todos, then plan-a");
+    assert_eq!(rows(&app).len(), 9, "plan-z and its 4 todos, then plan-a");
     app.task_list.select(4);
     assert_eq!(highlighted(&app).as_deref(), Some("#plan-z"));
 
     app.process_command(UiCommand::SetPlan(None));
-    assert_eq!(rows(&app), ["=Earlier", "plan-a", "#plan-a"]);
-    assert_eq!(app.task_list().selected(), 2);
+    assert_eq!(rows(&app), ["=Earlier", "plan-a", "#plan-a", "@ta"]);
+    assert_eq!(app.task_list().selected(), 3);
     assert_eq!(app.task_list().hidden_plans(), 1);
 }
 

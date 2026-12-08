@@ -46,11 +46,11 @@ impl TaskList {
     }
 
     /// A heading occupies one line. An item adds its status below its
-    /// wrapped title, and a task also adds its plan preview.
+    /// wrapped title.
     #[must_use]
     pub fn lines_of(&self, row: TaskRow) -> usize {
         if row.is_item() {
-            self.title_rows(row).len() + 1 + usize::from(matches!(row, TaskRow::Task { .. }))
+            self.title_rows(row).len() + 1
         } else {
             1
         }

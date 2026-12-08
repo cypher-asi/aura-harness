@@ -55,9 +55,6 @@ use ratatui::{layout::Rect, Frame};
 /// headings and rows where they were.
 const ITEM_ROWS: usize = 2;
 
-/// Label of the header of the tasks that work on no listed plan.
-const NO_PLAN: &str = "No Plan";
-
 /// A task's icon: the aura while an agent works on it, else its mark
 /// ([`TaskMark::of_task`]).
 fn task_icon(task: &TaskView, stale: bool, app: &App, theme: &Theme) -> StatusIcon {
@@ -170,7 +167,13 @@ fn row_item(list: &TaskList, row: TaskRow, state: CellState, app: &App, theme: &
             let fold = fold_icon(open, app, theme);
             ListRow::Item(match plan.and_then(|plan| list.plans().get(plan)) {
                 Some(plan) => plan_item(plan, fold, state, theme),
-                None => ListItem::new(state, fold, NO_PLAN),
+                None => ListItem::new(
+                    state,
+                    fold,
+                    list.derived_plan_heading(row)
+                        .as_deref()
+                        .unwrap_or("Assignment"),
+                ),
             })
         }
         TaskRow::Round {
@@ -248,18 +251,11 @@ fn task_item(
     item.depth = depth;
     item.titles = titles;
     item.plain_second = true;
-    let detail_row = |text| SecondRow {
+    item.second = detail::detail_text(list, row, detail::now_ms()).map(|text| SecondRow {
         guides: "  ".repeat(depth),
         text,
         color: theme.colors.muted,
-    };
-    item.second = detail::detail_text(list, row, detail::now_ms()).map(detail_row);
-    if let TaskRow::Task { task, .. } = row {
-        item.plan_row = list
-            .tasks()
-            .get(task)
-            .map(|task| detail_row(task.plan_text(list.plans())));
-    }
+    });
     item
 }
 

@@ -14,7 +14,10 @@ fn requests_have_no_row_their_items_and_parts_do_at_the_left_edge() {
         ],
     );
     list.open_every_plan();
-    assert_eq!(shape(&list), ["=Earlier", "-No Plan", "x", "y", "@p"]);
+    assert_eq!(
+        shape(&list),
+        ["=Earlier", "-Request: asked r", "x", "y", "@p"]
+    );
     assert!(
         list.rows().iter().all(|row| row.depth() == 0),
         "icons sit under the header's arrow"
@@ -22,9 +25,16 @@ fn requests_have_no_row_their_items_and_parts_do_at_the_left_edge() {
 }
 
 #[test]
-fn a_request_with_nothing_to_list_adds_no_rows() {
-    let list = list_of(Vec::new(), vec![request("r", "lead", Vec::new())]);
-    assert!(list.rows().is_empty(), "{:?}", shape(&list));
+fn a_request_with_nothing_else_to_list_has_its_own_row() {
+    let mut list = list_of(
+        Vec::new(),
+        vec![TaskView {
+            initial_plan: Some("\n  Check login\nThen logout".into()),
+            ..request("r", "lead", Vec::new())
+        }],
+    );
+    assert!(list.select_task("r"));
+    assert_eq!(shape(&list), ["=Earlier", "-Plan: Check login", "@r"]);
 }
 
 #[test]
@@ -49,7 +59,10 @@ fn an_agents_list_is_merged_across_its_requests_newest_state_wins() {
         ],
     );
     list.open_every_plan();
-    assert_eq!(shape(&list), ["=Earlier", "-No Plan", "a", "b", "c"]);
+    assert_eq!(
+        shape(&list),
+        ["=Earlier", "-Request: asked impl", "a", "b", "c"]
+    );
     let TaskRow::Item { task, item, .. } = list.rows()[3] else {
         panic!("an item row");
     };
@@ -66,7 +79,16 @@ fn the_agent_last_at_work_comes_first() {
         ],
     );
     list.open_every_plan();
-    assert_eq!(shape(&list), ["=Earlier", "-No Plan", "b's", "a's"]);
+    assert_eq!(
+        shape(&list),
+        [
+            "=Earlier",
+            "-Request: asked new",
+            "b's",
+            "-Request: asked old",
+            "a's"
+        ]
+    );
 }
 
 #[test]
@@ -89,7 +111,14 @@ fn a_task_sits_one_level_under_the_item_it_does_even_after_the_list_moves_on() {
     list.open_every_plan();
     assert_eq!(
         shape(&list),
-        ["=Earlier", "-No Plan", "-x", "  @p1", "y", "@p2"],
+        [
+            "=Earlier",
+            "-Request: asked first",
+            "-x",
+            "  @p1",
+            "y",
+            "@p2"
+        ],
         "p1 does x, which the later list carries without the link"
     );
 }
@@ -105,7 +134,10 @@ fn a_tasks_own_parts_nest_under_it_and_its_items_are_not_listed() {
         ],
     );
     list.open_every_plan();
-    assert_eq!(shape(&list), ["=Earlier", "-No Plan", "-@p", "  @q"]);
+    assert_eq!(
+        shape(&list),
+        ["=Earlier", "-Request: asked r", "-@p", "  @q"]
+    );
 }
 
 #[test]
@@ -118,17 +150,20 @@ fn done_items_fold_their_tasks_and_folds_stick() {
     };
     let mut app = app_on_tasks(Vec::new(), tasks());
     app.task_list.open_every_plan();
-    assert_eq!(shape(app.task_list()), ["=Earlier", "-No Plan", "+x"]);
+    assert_eq!(
+        shape(app.task_list()),
+        ["=Earlier", "-Request: asked r", "+x"]
+    );
 
     toggle_row(&mut app, 2);
     assert_eq!(
         shape(app.task_list()),
-        ["=Earlier", "-No Plan", "-x", "  @p1"]
+        ["=Earlier", "-Request: asked r", "-x", "  @p1"]
     );
     app.process_command(UiCommand::SetTasks(tasks()));
     assert_eq!(
         shape(app.task_list()),
-        ["=Earlier", "-No Plan", "-x", "  @p1"],
+        ["=Earlier", "-Request: asked r", "-x", "  @p1"],
         "the fold survives updates"
     );
     assert_eq!(selected_shape(&app), "-x", "and so does the highlight");
@@ -136,11 +171,14 @@ fn done_items_fold_their_tasks_and_folds_stick() {
     toggle_row(&mut app, 3);
     assert_eq!(
         shape(app.task_list()),
-        ["=Earlier", "-No Plan", "-x", "  @p1"],
+        ["=Earlier", "-Request: asked r", "-x", "  @p1"],
         "a task with nothing under it has nothing to fold"
     );
     toggle_row(&mut app, 2);
-    assert_eq!(shape(app.task_list()), ["=Earlier", "-No Plan", "+x"]);
+    assert_eq!(
+        shape(app.task_list()),
+        ["=Earlier", "-Request: asked r", "+x"]
+    );
     assert_eq!(selected_shape(&app), "+x");
 }
 
@@ -164,7 +202,13 @@ fn a_new_request_keeps_the_highlight_on_its_item() {
     )));
     assert_eq!(
         shape(app.task_list()),
-        ["=Earlier", "-No Plan", "z", "x", "y"]
+        [
+            "=Earlier",
+            "+Request: asked two",
+            "-Request: asked one",
+            "x",
+            "y"
+        ]
     );
     assert_eq!(selected_shape(&app), "y");
 }

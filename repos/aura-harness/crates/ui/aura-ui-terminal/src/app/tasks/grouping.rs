@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use chrono::NaiveDate;
+use super::days::Section;
 
 use super::{RowKey, TaskList, TaskRow};
 use crate::events::{PlanView, TaskView};
@@ -215,7 +215,13 @@ impl TaskList {
             let open = match section.group.and_then(|plan| self.plans.get(plan)) {
                 Some(plan) => self.is_plan_open(plan),
                 None if rows_under.is_empty() => continue,
-                None => self.is_no_plan_open(section.day),
+                None => {
+                    self.reveal
+                        || section
+                            .root()
+                            .and_then(|root| self.derived_key(root))
+                            .is_some_and(|key| self.derived_folds.get(&key) == Some(&true))
+                }
             };
             let day_open = self.is_day_open(section.day);
             if day != Some(section.day) {
@@ -228,11 +234,7 @@ impl TaskList {
             if !day_open {
                 continue;
             }
-            rows.push(TaskRow::Plan {
-                plan: section.group,
-                day: section.day,
-                open,
-            });
+            rows.push(section.header(open));
             if open {
                 rows.extend(rows_under);
             }
@@ -242,13 +244,12 @@ impl TaskList {
 
     /// The plan whose group the tree rooted at `root` is listed in
     /// (`None` for No Plan), and the day it is listed under.
-    pub(super) fn section_of(&self, root: usize) -> Option<(Option<usize>, Option<NaiveDate>)> {
+    pub(super) fn section_of(&self, root: usize) -> Option<Section> {
         let placed = self.place_tasks();
         let tops = (placed.groups.as_slice(), placed.no_plan.as_slice());
         self.sections(&self.plan_order(), tops, &placed.children)
             .into_iter()
             .find(|section| section.tops.contains(&root))
-            .map(|section| (section.group, section.day))
     }
 
     /// The listed tasks by where their rows go.

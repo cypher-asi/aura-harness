@@ -373,10 +373,10 @@ fn test_tasks_tab_lists_requests_items_not_what_was_asked() {
     };
     let screen = rows.join("\n");
     assert!(
-        !screen.contains("Build the compiler") && !screen.contains("Lead"),
-        "what the user asked has no row: {screen}"
+        screen.matches("Build the compiler").count() == 1 && !screen.contains("Lead"),
+        "the request appears only as its group heading: {screen}"
     );
-    let no_plan = row_with("No Plan");
+    let no_plan = row_with("Request: Build the compiler");
     assert!(rows[no_plan].contains('▾'), "{}", rows[no_plan]);
     assert!(
         rows[no_plan + 1].contains("●  Write the parser"),
