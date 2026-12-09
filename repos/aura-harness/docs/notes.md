@@ -48,6 +48,21 @@ textcat's roots as they are, so both apps can share the same folders.
   synced, then renamed over the note. The watcher ignores those and
   textcat's `.textcat-*` temp files.
 
+## What Aura keeps beside the files
+
+| What | Where | Keys |
+|---|---|---|
+| Details' fields for a person, topic, agent or file | `aura-store-db`, sealed CF `note_entities` | `e/{kind}/{canonical}` |
+| Chats imported from textcat | `aura-store-db`, sealed CF `note_chat_archive` | `c/{root}:{path}\0{chat_id}`, `i/{chat_id}` |
+| Revisions | `AURA_HOME/notes/revisions`: zstd blobs by hash, a JSON index per note | newest 50 per note |
+| Trash | `AURA_HOME/notes-trash/<id>/`, the item and `entry.json` | purged after 30 days |
+
+Mentions, backlinks and label search are an in-memory index rebuilt from
+the files (`aura-store-notes::index`): a scan when Notes opens, then the
+watcher. A file is read again only when its hash changed. A scan of
+10,000 small notes takes about 0.4 s on a 4-core cloud machine, so no
+disk cache is kept.
+
 ## Tags, mentions, links and directives
 
 | Written | Means |
