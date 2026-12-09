@@ -60,22 +60,27 @@ fn a_note_dragged_onto_a_folder_moves_there() {
             byte_len: 0,
         }
     };
-    stage
-        .shell
-        .commands([UiCommand::Notes(NotesUpdate::Folder {
-            root,
-            folder: None,
-            entries: vec![entry("work", true), entry("Plan.md", false)],
-        })]);
+    stage.shell.commands([UiCommand::Notes(NotesUpdate::Folder {
+        root,
+        folder: None,
+        entries: vec![entry("work", true), entry("Plan.md", false)],
+    })]);
     stage.draw();
     let from = cell_of(&stage, "Plan").expect("the note is listed");
     let to = cell_of(&stage, "work").expect("the folder is listed");
     stage.asked();
-    stage.shell.pointer_moved(cell_point(&stage, from.x + 1, from.y));
+    stage
+        .shell
+        .pointer_moved(cell_point(&stage, from.x + 1, from.y));
     stage.shell.button(MouseButton::Left, true, stage.now);
-    stage.shell.pointer_moved(cell_point(&stage, to.x + 1, to.y));
+    stage
+        .shell
+        .pointer_moved(cell_point(&stage, to.x + 1, to.y));
     stage.draw();
-    assert!(stage.shell.text().contains("move here"), "the folder is lit");
+    assert!(
+        stage.shell.text().contains("move here"),
+        "the folder is lit"
+    );
     stage.shell.button(MouseButton::Left, false, stage.now);
     stage.draw();
     let asked = stage.asked();
@@ -83,5 +88,8 @@ fn a_note_dragged_onto_a_folder_moves_there() {
         .iter()
         .find(|e| e.starts_with("Notes(Move"))
         .unwrap_or_else(|| panic!("a move was asked: {asked:?}"));
-    assert!(moved.contains("Plan.md") && moved.contains("work"), "{moved}");
+    assert!(
+        moved.contains("Plan.md") && moved.contains("work"),
+        "{moved}"
+    );
 }
