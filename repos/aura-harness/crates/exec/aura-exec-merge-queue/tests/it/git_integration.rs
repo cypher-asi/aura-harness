@@ -184,12 +184,15 @@ async fn a_conflict_the_agent_resolved_by_merging_main_does_not_come_back() {
     // The agent merges main and resolves, as git_ship has it do.
     git(&world.agent, &["checkout", "-q", "aura/a"]);
     git(&world.agent, &["fetch", "-q", "origin", "main"]);
-    let merge = Command::new("git")
-        .args(["merge", "-q", "FETCH_HEAD"])
-        .current_dir(&world.agent)
+    let merge = git_command(&world.agent, &["merge", "-q", "FETCH_HEAD"])
         .output()
         .unwrap();
-    assert!(!merge.status.success(), "the README conflicts");
+    // A merge git refused outright (no identity) fails too, but leaves no
+    // merge in progress: the commit below would then not hold main.
+    assert!(
+        String::from_utf8_lossy(&merge.stdout).contains("CONFLICT (content)"),
+        "the README conflicts: {merge:?}"
+    );
     std::fs::write(world.agent.join("README"), "both\n").unwrap();
     let resolved = agent_commits_and_pushes(&world, "aura/a", "merge main");
     // main moves on once more, elsewhere, before the queue gets to it.
