@@ -883,8 +883,10 @@ here.
 `aura-api` is the backend Aura API, a hosted service (binary
 `aura-api`): it holds the server-side env and config (database, Resend,
 Blob, gateway, auth), checks the caller's zOS sign-in through
-aura-gateway's `GET /v1/auth/me`, and serves database requests through
-aura-db. Devices hold no database credential. It replaces the backend
+aura-gateway's `GET /v1/auth/me`, serves database requests through
+aura-db, and keeps the desktop app's chat uploads in the private Blob
+store (`PUT`/`GET /v1/uploads/{upload_id}/{name}`). Devices hold no
+database or Blob credential. It replaces the backend
 part of PR #791 (the `aura-account` "directory"), and is named aura-api
 so it is never confused with the desktop app's "hub". It is not
 deployed yet.
