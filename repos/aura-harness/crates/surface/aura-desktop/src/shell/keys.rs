@@ -148,7 +148,7 @@ impl Shell {
         let started = Instant::now();
         // The cursor shows while typing.
         self.blink_from = now;
-        if !self.overview_key(press, now) && !self.shortcut(press) {
+        if !self.overview_key(press, now) && !self.phone_key(press) && !self.shortcut(press) {
             let text = typed(press.text.as_deref());
             for event in key_events(&press.plain, text, self.modifiers) {
                 if self.key_press(event) {

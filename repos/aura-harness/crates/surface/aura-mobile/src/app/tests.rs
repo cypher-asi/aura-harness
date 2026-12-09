@@ -220,3 +220,69 @@ fn a_build_without_aura_api_says_it_cannot_sign_in() {
     assert!(!app.signing_in);
     assert_eq!(app.notice.as_deref(), Some(NO_API));
 }
+
+/// The app drawn in its desktop, fed the demo desktop's state.
+fn local() -> App {
+    let mut app = App::local();
+    let state = crate::demo::desktops().remove(0).state;
+    app.set_local_state(state);
+    app
+}
+
+#[test]
+fn drawn_in_its_desktop_the_app_lists_that_desktops_channels_with_no_back() {
+    let fonts = Fonts::new();
+    let mut app = App::local();
+    assert!(app.is_local());
+    let shown = texts(&mut app, &fonts);
+    assert!(
+        shown.iter().any(|t| t == "This desktop has no channels."),
+        "{shown:?}"
+    );
+    let mut app = local();
+    texts(&mut app, &fonts);
+    assert_eq!(labels(&app), vec!["Engineering", "Design"]);
+    assert!(app.poll());
+}
+
+#[test]
+fn drawn_in_its_desktop_the_app_leaves_its_commands_for_the_desktop() {
+    let fonts = Fonts::new();
+    let mut app = local();
+    texts(&mut app, &fonts);
+    tap(&mut app, "Engineering");
+    assert_eq!(app.shown_channel(), Some("engineering"));
+    texts(&mut app, &fonts);
+    tap(&mut app, "Allow");
+    tap(&mut app, "Message");
+    app.type_text("ship it");
+    app.press(KeyCode::Enter);
+    texts(&mut app, &fonts);
+    tap(&mut app, "Stop");
+    let taken = app.take_commands();
+    assert_eq!(taken.len(), 3, "{taken:?}");
+    assert!(matches!(&taken[0], aura_ui_relay::Command::Approve { .. }));
+    assert!(
+        matches!(&taken[1], aura_ui_relay::Command::Send { channel, text }
+        if channel == "engineering" && text == "ship it")
+    );
+    assert!(
+        matches!(&taken[2], aura_ui_relay::Command::Stop { channel } if channel == "engineering")
+    );
+    assert!(app.take_commands().is_empty());
+    tap(&mut app, "Back");
+    texts(&mut app, &fonts);
+    tap(&mut app, "Engineering");
+    app.activate(crate::keys::BACK);
+    app.activate(crate::keys::BACK);
+    assert_eq!(app.screen(), &Screen::Channels(LOCAL_DESKTOP));
+}
+
+#[test]
+fn the_desktop_can_show_a_channel_or_the_list() {
+    let mut app = local();
+    app.show_channel(Some("design"));
+    assert_eq!(app.shown_channel(), Some("design"));
+    app.show_channel(None);
+    assert_eq!(app.screen(), &Screen::Channels(LOCAL_DESKTOP));
+}

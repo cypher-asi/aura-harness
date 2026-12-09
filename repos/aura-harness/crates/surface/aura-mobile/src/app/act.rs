@@ -112,6 +112,8 @@ impl App {
     fn back(&mut self) {
         self.screen = match &self.screen {
             Screen::Channel(desktop, _) => Screen::Channels(*desktop),
+            // Drawn in its desktop, the app has only this one.
+            Screen::Channels(desktop) if self.is_local() => Screen::Channels(*desktop),
             Screen::Channels(_) | Screen::Desktops => Screen::Desktops,
             Screen::SignIn => Screen::SignIn,
         };
@@ -203,12 +205,13 @@ impl App {
     }
 
     fn command(&mut self, desktop: Uuid, command: Command) {
-        match &self.backend {
+        match &mut self.backend {
             Backend::Network(worker) => worker.send(Work::Send {
                 device: desktop,
                 command,
             }),
             Backend::Demo => crate::demo::apply(&mut self.desktops, &command),
+            Backend::Local(waiting) => waiting.push(command),
             Backend::Offline => {}
         }
     }

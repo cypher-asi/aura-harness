@@ -3,8 +3,10 @@
 //! window) feeds it input and draws [`App::render`]'s frame.
 
 mod act;
+mod local;
 mod render;
 
+pub use local::LOCAL_DESKTOP;
 pub use render::{Control, ControlKind};
 
 use crate::keys::Field;
@@ -41,11 +43,14 @@ pub struct Options {
     pub native_fields: bool,
 }
 
-/// Where commands go: aura-api, the demo's fixture, or nowhere when the
-/// host named no aura-api.
+/// Where commands go: aura-api, the demo's fixture, the desktop the app
+/// is drawn in ([`App::local`]), or nowhere when the host named no
+/// aura-api.
 enum Backend {
     Network(Worker),
     Demo,
+    /// The commands the desktop is yet to take ([`App::take_commands`])
+    Local(Vec<aura_ui_relay::Command>),
     Offline,
 }
 
@@ -123,6 +128,7 @@ impl App {
                 self.screen = Screen::Channels(crate::demo::DESKTOP);
             }
             Backend::Offline => self.notice = Some(NO_API.to_string()),
+            Backend::Local(_) => {}
             Backend::Network(worker) => {
                 if let Some(session) = self.store.load() {
                     self.signing_in = true;
@@ -136,7 +142,7 @@ impl App {
     pub fn poll(&mut self) -> bool {
         let updates = match &self.backend {
             Backend::Network(worker) => worker.updates(),
-            Backend::Demo | Backend::Offline => Vec::new(),
+            Backend::Demo | Backend::Local(_) | Backend::Offline => Vec::new(),
         };
         for update in updates {
             self.update(update);

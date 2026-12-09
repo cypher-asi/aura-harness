@@ -132,7 +132,7 @@ impl Shell {
         let in_grid = Point::new(at.x, at.y - bar);
         pointer.on_grid = Some(in_grid);
         self.bar.point(None);
-        if self.overview_pointer(at) {
+        if self.overview_pointer(at) || self.phone_pointer(at) {
             self.dirty |= hovers.0.is_some();
             return;
         }
@@ -280,7 +280,10 @@ impl Shell {
     /// A mouse button went down (`pressed`) or came up.
     pub fn button(&mut self, button: MouseButton, pressed: bool, now: Instant) {
         let started = Instant::now();
-        if self.button_lightbox(button, pressed) || self.overview_button(button, pressed, now) {
+        if self.button_lightbox(button, pressed)
+            || self.overview_button(button, pressed, now)
+            || self.phone_button(button, pressed)
+        {
             return;
         }
         let kind = if pressed {
@@ -397,7 +400,8 @@ impl Shell {
 
     /// The wheel turned, or two fingers moved on a touchpad.
     pub fn wheel(&mut self, delta: MouseScrollDelta, now: Instant) {
-        let overview = self.lightbox_up() || self.overview_wheel(delta, now);
+        let overview =
+            self.lightbox_up() || self.overview_wheel(delta, now) || self.phone_wheel(delta);
         if overview || self.pointer.on_bar.is_some() || self.wheel_code(delta) {
             return;
         }
