@@ -3,7 +3,9 @@
 
 mod client;
 mod conflicts;
+mod live;
 mod pass;
+mod skipped;
 
 use aura_core_notes::RootId;
 use aura_store_notes::sync::http::{HttpCloud, HttpConfig};

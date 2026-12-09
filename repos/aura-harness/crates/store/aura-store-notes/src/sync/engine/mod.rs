@@ -6,6 +6,7 @@ mod receive;
 mod scan;
 mod send;
 
+use super::api::MAX_OBJECT_BYTES;
 use super::decide::{decide, Action};
 use super::{Base, CloudError, Stamp, SyncCloud, SyncState};
 use crate::roots::{Root, Roots};
@@ -114,7 +115,7 @@ pub fn sync_root(pass: &Pass<'_>, state: &mut SyncState) -> Result<PassReport, C
     };
     let remote = pull::pull(pass.cloud, state, pass.now_ms)?;
     report.full_read = remote.full;
-    let mut items = plan(&remote, &scan, state, &mut report);
+    let mut items = plan(pass.root, &remote, &scan, state, &mut report);
     let received = receive::receive(pass, &mut items, state, &mut report)?;
     send::send(pass, &items, state, &mut report)?;
     // A download left behind holds the cursor, so the rerun's feed still
@@ -130,18 +131,24 @@ pub fn sync_root(pass: &Pass<'_>, state: &mut SyncState) -> Result<PassReport, C
 
 /// Decide every path; settle those that need no transfer, and return
 /// the rest.
-fn plan(remote: &Remote, scan: &Scan, state: &mut SyncState, report: &mut PassReport) -> Vec<Item> {
+fn plan(
+    root: &Root,
+    remote: &Remote,
+    scan: &Scan,
+    state: &mut SyncState,
+    report: &mut PassReport,
+) -> Vec<Item> {
     let paths: BTreeSet<NotePath> = remote
         .entries
         .keys()
         .chain(scan.files.keys())
+        .chain(&scan.too_large)
         .chain(state.base.keys())
         .cloned()
         .collect();
     let mut items = Vec::new();
     for path in paths {
-        if scan.skips(&path) {
-            report.fail(&path, Failure::Local(format!("{path} couldn't be read")));
+        if passed_over(root, scan, &path, report) {
             continue;
         }
         let base = state.base.get(&path);
@@ -168,6 +175,26 @@ fn plan(remote: &Remote, scan: &Scan, state: &mut SyncState, report: &mut PassRe
         }
     }
     items
+}
+
+/// Whether the pass leaves `path` alone, as textcat does: it couldn't be
+/// read, it is too large for the cloud, or it is on disk but the scan
+/// doesn't walk it (a dot-file, a skipped folder). None of those is a
+/// deletion.
+fn passed_over(root: &Root, scan: &Scan, path: &NotePath, report: &mut PassReport) -> bool {
+    if scan.skips(path) {
+        report.fail(path, Failure::Local(format!("{path} couldn't be read")));
+        return true;
+    }
+    if scan.is_too_large(path) {
+        let why = format!("{path} is over the cloud's limit of {MAX_OBJECT_BYTES} bytes");
+        report.fail(path, Failure::Local(why));
+        return true;
+    }
+    !scan.files.contains_key(path)
+        && root
+            .resolve(path)
+            .map_or(true, |file| file.symlink_metadata().is_ok())
 }
 
 /// Record a path both sides already agree on.

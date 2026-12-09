@@ -318,10 +318,16 @@ root until it is switched on.
    or the last full read is over 10 minutes old, else from the cursor,
    keeping the newest entry per path. In a full read a path not listed
    has no row; in an incremental read it is still at its base.
-2. **Scan.** Walk the folder and hash (SHA-256) only files whose size or
-   mtime differs from their base. A missing root folder skips the
+2. **Scan.** Walk the folder as textcat walks it: dot-files, temp files
+   and folders named `node_modules`, `target` or `.git` are never walked,
+   and a file over 25 MiB is never read. Hash (SHA-256) only files whose
+   size or mtime differs from their base. A missing root folder skips the
    library, and an unreadable file or folder is left alone, so neither
-   ever reads as deleted.
+   ever reads as deleted. So is a path that is on disk but not walked: a
+   dot-file the cloud sent is written once and then left alone, never
+   deleted from the cloud. A file over the limit is failed on this device
+   ("over the cloud's limit"), without a rerun, and never gets a
+   conflict copy.
 3. **Decide** (`decide::decide`). This device changed a path when its
    hash differs from the base's; the cloud did when its version differs.
    One side's change goes to the other, a tombstone moves the file to
@@ -334,7 +340,9 @@ root until it is switched on.
    to the Notes trash and never deletes it. On a conflict, this device's
    file keeps its path and the cloud's is written beside it as `<stem>
    (conflict <device> <YYYY-MM-DD HHMM>)<.ext>` (UTC), with `<device>
-   2`, `3`... when that name is taken.
+   2`, `3`... when that name is taken. The device name (the hostname) is
+   cleaned as textcat cleans it: control characters and `/ \ : ( )`
+   dropped, at most 40 characters, trimmed, `device` when empty.
 5. **Send.** Announce objects through upload-urls in batches of 200, and
    PUT the ones the cloud lacks, 6 at once, re-hashing each file first.
    Then commit every upload and delete in batches of 200, each naming
@@ -357,7 +365,18 @@ error texts drop URLs, since Blob URLs carry signatures. The base URL is
 `sync::stub::StubCloud` keeps the same contract in memory for tests, on
 localhost. It checks the bearer, paths, hashes and names, versions and
 tombstones, the global seq and paging, upload announcements and sizes,
-the 25 MiB limit and the quota. No test calls the live service.
+the 25 MiB limit and the quota. No test in CI calls the live service.
+
+The live tests in `tests/it/cloud/live/` run the same passes against
+the real cloud, in a library made for the run (`aura-sync-test-<16
+hex>`) and deleted after it, with folders in temp directories. They are
+ignored, and pass at once without a token:
+
+```sh
+AURA_NOTES_LIVE_TOKEN=$(secret-tool lookup service aura username credentials \
+  | python3 -c 'import sys,json; print(json.load(sys.stdin)["access_token"])') \
+cargo test -p aura-store-notes --test it cloud::live:: -- --ignored --test-threads=1
+```
 
 ### textcat's cloud contract
 

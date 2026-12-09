@@ -27,7 +27,10 @@
 //! * `baseVersion` always comes from a [`Base`], and a [`Base`] moves only
 //!   for a path a pass settled; anything left behind reruns the pass.
 //! * A missing root folder is skipped, never read as everything deleted;
-//!   an unreadable file or folder is left alone the same way.
+//!   an unreadable file or folder is left alone the same way, and so is
+//!   a path on disk that the scan doesn't walk (dot-files, the folders in
+//!   [`api::SKIPPED_FOLDERS`]) or doesn't read (over
+//!   [`api::MAX_OBJECT_BYTES`]).
 
 pub mod api;
 pub mod decide;

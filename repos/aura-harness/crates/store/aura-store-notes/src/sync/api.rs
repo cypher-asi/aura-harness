@@ -17,8 +17,12 @@ use std::time::Duration;
 pub const MAX_ITEMS_PER_REQUEST: usize = 200;
 /// The most entries one changes page holds.
 pub const CHANGES_PAGE_LIMIT: usize = 1000;
-/// The largest object the cloud stores (25 MiB).
+/// The largest object the cloud stores (25 MiB). Sync never reads a
+/// larger file: it is left alone, as textcat leaves it.
 pub const MAX_OBJECT_BYTES: u64 = 26_214_400;
+/// Folders sync never walks, at any depth: textcat-workspace's
+/// `SKIPPED_DIRECTORIES`. Dot-folders are skipped anyway.
+pub const SKIPPED_FOLDERS: &[&str] = &["node_modules", "target", ".git"];
 /// How long to wait for a connection.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long one request may take.

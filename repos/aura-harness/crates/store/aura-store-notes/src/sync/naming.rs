@@ -41,18 +41,14 @@ fn civil_from_days(days: u64) -> (u64, u64, u64) {
 /// device called `device` at `minute` (see [`utc_minute`]): `plan
 /// (conflict laptop 2026-10-11 1842).md`. `n` above 1 numbers the device
 /// part (`laptop 2`) when the first name is taken.
+///
+/// The device name is cleaned as textcat's `conflict_path` cleans it
+/// ([`conflict_device`]). textcat cleans the numbered `laptop 2` as a
+/// whole, so a device name of 40 characters loses its number there; here
+/// the number is added after, so every `n` names a different file.
 #[must_use]
 pub fn conflict_name(name: &str, device: &str, minute: &str, n: u32) -> String {
-    let device: String = device
-        .chars()
-        .map(|c| {
-            if c == '/' || c == '\\' || c.is_control() {
-                '-'
-            } else {
-                c
-            }
-        })
-        .collect();
+    let device = conflict_device(device);
     let device = if n > 1 {
         format!("{device} {n}")
     } else {
@@ -65,6 +61,22 @@ pub fn conflict_name(name: &str, device: &str, minute: &str, n: u32) -> String {
             &name[dot..]
         ),
         _ => format!("{name} (conflict {device} {minute})"),
+    }
+}
+
+/// `device` as conflict copies carry it, as in textcat: control
+/// characters and `/ \ : ( )` dropped, at most 40 characters, trimmed,
+/// and `device` when nothing is left.
+#[must_use]
+pub fn conflict_device(device: &str) -> String {
+    let kept: String = device
+        .chars()
+        .filter(|c| !c.is_control() && !matches!(c, '/' | '\\' | ':' | '(' | ')'))
+        .take(40)
+        .collect();
+    match kept.trim() {
+        "" => "device".to_owned(),
+        trimmed => trimmed.to_owned(),
     }
 }
 
@@ -106,14 +118,43 @@ mod tests {
         );
         assert_eq!(
             conflict_name("plan.md", "my/pc", &minute, 3),
-            "plan (conflict my-pc 3 2026-10-11 1842).md"
+            "plan (conflict mypc 3 2026-10-11 1842).md"
         );
         assert_eq!(
             conflict_name(".env", "a", &minute, 1),
             ".env (conflict a 2026-10-11 1842)"
         );
+        assert_eq!(
+            conflict_name("README", "", &minute, 1),
+            "README (conflict device 2026-10-11 1842)"
+        );
         assert_eq!(utc_minute(0), "1970-01-01 0000");
         assert_eq!(utc_minute(951_782_400_000), "2000-02-29 0000");
+    }
+
+    #[test]
+    fn device_names_are_cleaned_as_textcat_cleans_them() {
+        let long = "x".repeat(50);
+        for (device, cleaned) in [
+            ("laptop", "laptop"),
+            ("my/pc", "mypc"),
+            (r"C:\box", "Cbox"),
+            ("mac (work)", "mac work"),
+            ("  spaced  ", "spaced"),
+            ("tab\there", "tabhere"),
+            ("()/:", "device"),
+            ("", "device"),
+            (long.as_str(), &long[..40]),
+            ("日本語の端末", "日本語の端末"),
+        ] {
+            assert_eq!(conflict_device(device), cleaned, "{device:?}");
+        }
+        let minute = "2026-10-11 1842";
+        let numbered = conflict_name("a.md", &long, minute, 2);
+        assert!(
+            numbered.contains(&format!("{} 2 ", &long[..40])),
+            "{numbered}"
+        );
     }
 
     #[test]
