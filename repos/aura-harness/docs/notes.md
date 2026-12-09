@@ -165,6 +165,24 @@ instance of the built-in `sidekick` agent (`aura-engine-registry`'s
   textcat's `max_tokens` cap is kept in the Notes settings; the reply
   length follows Aura's model limits.
 
+## Sync
+
+`aura-store-notes::sync` is `textcat-sync` rebuilt: each root that opts
+in is a library of textcat's cloud. A pass lists both sides and settles
+each path three ways against the last sync (`reconcile::decide`): one
+side's change goes to the other, a deletion loses to a change, a
+conflict keeps this device's file and saves the cloud's beside it as
+`name (conflict <device> <date>).ext`, and a file the cloud deleted goes
+to the trash. Uploads and deletes name the hash they expect, so a change
+landing mid-pass fails that path for the next pass instead of
+overwriting. Passes run every 5 s while Notes is in front and every 60 s
+otherwise.
+
+The engine talks to a `SyncCloud`. Its HTTP client for textcat's cloud
+service (`cloud/`, `api/v1/{libraries,objects,me,web-session}`, signed in
+through zOS with `aura-auth-zos`) waits for that service's API contract:
+until then no root syncs, and the engine is tested against a fake cloud.
+
 ## Limits
 
 | Limit | Value |

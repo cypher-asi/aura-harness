@@ -17,3 +17,9 @@
   large notes, takes a revision first and reaches the editor as one
   change; a chat's turn makes at most 8 tool rounds. `task` and `assign`
   never hand the sidekick work.
+- `aura-store-notes::sync`: `textcat-sync` rebuilt over a `SyncCloud`
+  trait: the three-way `reconcile::decide`, conflict copies named
+  `name (conflict <device> <date>).ext`, cloud deletions to the trash,
+  hash-checked uploads and deletes, and textcat's 5 s / 60 s polling;
+  tested against a fake cloud. The client for textcat's cloud service
+  waits for its API contract.
