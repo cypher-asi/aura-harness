@@ -49,6 +49,8 @@ pub const ASSIGNED: &[(i16, &str)] = &[
     (110, "trace_runs"),
     (111, "trace_steps"),
     (112, "trace_index"),
+    (50, "device_states"),
+    (51, "device_commands"),
 ];
 
 #[cfg(test)]
