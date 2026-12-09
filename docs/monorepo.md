@@ -1046,7 +1046,7 @@ as a whole can't be ignored):
 
 | Workflow | Runs from | Runs when these change |
 |---|---|---|
-| `ci.yml` | `repos/aura-harness`; its MSRV job runs `cargo +1.88.0` | the harness, `repos/aura-db` and `repos/zui` (used by path), `rust-toolchain.toml` |
+| `ci.yml` | `repos/aura-harness`; its MSRV job runs `cargo +1.91.0` | the harness, `repos/aura-db` and `repos/zui` (used by path), `rust-toolchain.toml` |
 | `invariants.yml` | the harness; the file-size job from the top, as it covers every project | `repos/**` |
 | `security.yml` | the harness's manifest, lockfile and `deny.toml` | those files and aura-db's manifests; plus weekly |
 | `publish-ghcr.yml` | context the repo's top, `repos/aura-harness/Dockerfile.render` | the harness, aura-db, the toolchain on `main`; every `v*` tag |

@@ -1440,8 +1440,8 @@ unchanged `main`.
 3. **The toolchain is pinned** to a version, `1.100.1` in the top's
    `rust-toolchain.toml`, not `stable`. New lints come only with a
    deliberate bump of that file, which runs every project's full check
-   in the queue, lints included. The MSRV (1.88.0) stays CI's
-   `cargo +1.88.0 check`.
+   in the queue, lints included. The MSRV (1.91.0) stays CI's
+   `cargo +1.91.0 check`.
 
 ### New config keys and older builds
 
