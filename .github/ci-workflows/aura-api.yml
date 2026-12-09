@@ -1,0 +1,67 @@
+# Kept in `.github/ci-workflows/` and installed into `.github/workflows/`
+# by `scripts/install-ci-workflows.sh` (docs/monorepo.md, section 10.10):
+# edit it there and run the script again.
+name: aura-api
+
+# aura-api, the backend Aura API, a Cargo workspace of its own in
+# `repos/aura-api` (docs/monorepo.md, section 10.7c). Runs when it or
+# aura-db changes, as it uses aura-db by path. It builds with no database
+# (`SQLX_OFFLINE`; aura-db uses no `query!` macros).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'repos/aura-api/**'
+      - 'repos/aura-db/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/aura-api.yml'
+      - '!repos/*/changelog.d/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'repos/aura-api/**'
+      - 'repos/aura-db/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/aura-api.yml'
+      - '!repos/*/changelog.d/**'
+
+env:
+  CARGO_TERM_COLOR: always
+  SQLX_OFFLINE: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: repos/aura-api
+
+jobs:
+  check:
+    name: fmt, clippy and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+
+      # The toolchain the top's rust-toolchain.toml pins, with its
+      # components: the queue lints with the same one.
+      - name: Install the pinned toolchain
+        working-directory: .
+        run: rustup toolchain install
+
+      # Only main saves the cache, which PRs restore: PR caches would
+      # evict main's from the repo's 10 GB of Actions cache.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/aura-api
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: cargo fmt --check
+        run: cargo fmt --all -- --check
+
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: cargo test
+        run: cargo test --workspace --locked
