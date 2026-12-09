@@ -395,6 +395,7 @@ async fn launch(
 ) -> anyhow::Result<Running> {
     let hub = harness.hub;
     hub.processes.keep_history(process_history);
+    crate::event_loop::uploads::connect_api(&hub, Arc::clone(&run.auth));
     flow_inbox.serve(&hub, commands.clone());
     let Opening {
         agent: active_agent,
