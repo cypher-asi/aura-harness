@@ -266,6 +266,8 @@ impl Repo {
             // Never a full disk, whatever this machine's is: a case that
             // wants one says so.
             .env("AURA_QUEUE_CACHE_FULL", "101")
+            // Never a real tool install: a case that wants one stubs it.
+            .env("AURA_QUEUE_INSTALL", "0")
             .envs(env.iter().copied())
             .output()
             .unwrap();

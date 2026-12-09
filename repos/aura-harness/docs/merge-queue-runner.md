@@ -170,10 +170,13 @@ cargo-deny and cargo-hakari's prebuilt releases through cargo-binstall.
 `.aura/queue-check.sh` runs the tests with nextest when `cargo nextest`
 answers, in parallel across test binaries, else with `cargo test`, one
 test binary at a time; on a manifest change its dependency policy runs
-the other three, and exits 127 without one. The base snapshot has none,
-and a runner's machine outlives snapshots. A failed install is logged:
-the tests then run with `cargo test`, and a manifest change holds the
-queue on the runner's trouble.
+the other three. The base snapshot has none, and a runner's machine
+outlives snapshots, and the hub only installs when it makes or wakes the
+machine, so the policy installs any it lacks itself, the same prebuilt
+way, in seconds. A failed install is logged: the tests then run with
+`cargo test`, and a policy tool the script can't install either skips
+the policy with a warning (GitHub CI's jobs still check it) rather than
+holding the queue.
 
 **GitHub access.** The runner uses the repo's existing GitHub App
 installation token, kept as a boxd host-bound secret

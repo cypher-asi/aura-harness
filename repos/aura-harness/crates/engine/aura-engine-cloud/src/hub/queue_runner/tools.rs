@@ -3,11 +3,11 @@
 //! when `cargo nextest` answers (in parallel across test binaries, each
 //! test with `.config/nextest.toml`'s time limit), else with `cargo test`,
 //! one test binary at a time. Its dependency policy, on a manifest change,
-//! needs cargo-machete, cargo-deny and cargo-hakari, and exits 127 (the
-//! runner's trouble, which holds the queue) without them. The base
-//! snapshot has none of these, and a runner's machine outlives snapshots,
-//! so the hub installs them each time it makes or wakes the runner's
-//! machine: once, then a quick no-op.
+//! needs cargo-machete, cargo-deny and cargo-hakari; it installs one it
+//! lacks itself the same way, and skips the policy with a warning when it
+//! can't. The base snapshot has none of these, and a runner's machine
+//! outlives snapshots, so the hub installs them each time it makes or
+//! wakes the runner's machine: once, then a quick no-op.
 
 use std::time::Duration;
 
@@ -42,8 +42,8 @@ for t in nextest machete deny hakari; do sudo ln -sf \"$bin/cargo-$t\" \"/usr/lo
 impl CloudHub {
     /// Install the tools the runner `machine`'s checks look for
     /// ([`TOOLS_SCRIPT`]). Best effort: without nextest the tests run
-    /// with `cargo test`, and without a policy tool a manifest change
-    /// holds the queue on the runner's trouble, so a failure is logged
+    /// with `cargo test`, and a missing policy tool is installed by
+    /// `.aura/queue-check.sh` itself, so a failure is logged
     /// and the start goes on.
     pub(super) async fn ensure_runner_tools(&self, machine: &str) {
         let out = self
@@ -60,10 +60,10 @@ impl CloudHub {
                 }
             }
             Ok(out) => {
-                tracing::warn!(%machine, stderr = %out.stderr_summary(300), "Could not install the merge queue runner's check tools; without nextest its tests run with cargo test, and without cargo-machete, cargo-deny or cargo-hakari a manifest change holds the queue");
+                tracing::warn!(%machine, stderr = %out.stderr_summary(300), "Could not install the merge queue runner's check tools; without nextest its tests run with cargo test, and queue-check.sh installs cargo-machete, cargo-deny and cargo-hakari itself when a manifest changes");
             }
             Err(error) => {
-                tracing::warn!(%machine, %error, "Could not install the merge queue runner's check tools; without nextest its tests run with cargo test, and without cargo-machete, cargo-deny or cargo-hakari a manifest change holds the queue");
+                tracing::warn!(%machine, %error, "Could not install the merge queue runner's check tools; without nextest its tests run with cargo test, and queue-check.sh installs cargo-machete, cargo-deny and cargo-hakari itself when a manifest changes");
             }
         }
     }

@@ -117,14 +117,17 @@
 # the same names do. They take seconds. Before, only those GitHub jobs
 # ran them, which the queue doesn't wait for, so main went red. The
 # advisories stay out: a new RustSec entry is no change's fault
-# (security.yml checks them). The output ends with the fix. Without one
-# of the three tools the step exits 127, the runner's trouble.
+# (security.yml checks them). The output ends with the fix. A tool the
+# runner lacks is installed first, prebuilt through cargo-binstall, in
+# seconds; one that can't be installed skips the policy with a warning
+# instead of holding the queue (CI's jobs still check it).
 #
 # Switches: `AURA_QUEUE_SELECT=0` checks the whole harness workspace;
 # `AURA_QUEUE_NEXTEST=0` tests with `cargo test`; `AURA_QUEUE_FMT=0` skips
 # the format check; `AURA_QUEUE_SIZE=0` skips the file-size check;
 # `AURA_QUEUE_INVARIANTS=0` skips the invariant check;
 # `AURA_QUEUE_POLICY=0` skips the dependency policy;
+# `AURA_QUEUE_INSTALL=0` installs none of its missing tools;
 # `AURA_QUEUE_CLIPPY=0` skips the lints.
 #
 # The queue's diagnosis of a failing test (integrate/diagnose.rs) runs the
@@ -816,18 +819,52 @@ policy_step() {
     return "$status"
 }
 
-# The dependency policy, in the harness: unused dependencies, deny.toml's
-# bans, licenses and sources, and `workspace-hack` up to date. Without
-# one of the tools: exit 127, the runner's trouble.
-check_policy() {
-    local tool missing=()
+# The policy tools `cargo` doesn't answer for, one `cargo-<tool>` a line.
+missing_policy_tools() {
+    local tool
     for tool in machete deny hakari; do
-        cargo "$tool" --version >/dev/null 2>&1 || missing+=("cargo-$tool")
+        cargo "$tool" --version >/dev/null 2>&1 || echo "cargo-$tool"
     done
+}
+
+# Install the tools `$@` (`cargo-<tool>`) into cargo's own `bin`, where
+# `cargo <tool>` finds them, as the hub does when it makes or wakes the
+# runner (queue_runner/tools.rs): their prebuilt releases through
+# cargo-binstall, fetched first when cargo doesn't have it. Prebuilt
+# only, never a compile, within `AURA_QUEUE_INSTALL_TIMEOUT` seconds
+# (default 300); it takes seconds. `AURA_QUEUE_INSTALL=0` installs
+# nothing.
+install_policy_tools() {
+    [[ "${AURA_QUEUE_INSTALL:-1}" != 0 ]] || return 1
+    local bin="${CARGO_HOME:-$HOME/.cargo}/bin" limit="${AURA_QUEUE_INSTALL_TIMEOUT:-300}"
+    local binstall=(cargo binstall)
+    echo "queue-check: policy: installing $* (prebuilt, through cargo-binstall)"
+    mkdir -p "$bin" || return 1
+    if ! cargo binstall -V >/dev/null 2>&1; then
+        local url="https://github.com/cargo-bins/cargo-binstall/releases/latest/download/cargo-binstall-$(uname -m)-unknown-linux-musl.tgz"
+        timeout "$limit" curl -fsSL "$url" | tar zxf - -C "$bin" || return 1
+        binstall=("$bin/cargo-binstall")
+    fi
+    timeout "$limit" "${binstall[@]}" --no-confirm --locked --disable-telemetry \
+        --disable-strategies compile --install-path "$bin" "$@"
+}
+
+# The dependency policy, in the harness: unused dependencies, deny.toml's
+# bans, licenses and sources, and `workspace-hack` up to date. A tool the
+# runner lacks is installed first; one that can't be is a warning and the
+# policy is skipped, so a runner without the tools never holds the queue
+# (GitHub CI's deny, machete and hakari jobs still check every PR).
+check_policy() {
+    local missing=()
+    mapfile -t missing < <(missing_policy_tools)
     if ((${#missing[@]} > 0)); then
-        echo "queue-check: policy: ${missing[*]} not installed, so the dependency policy can't be checked"
-        echo "queue-check: policy: install with \`cargo install --locked ${missing[*]}\` on the queue's machine"
-        return 127
+        install_policy_tools "${missing[@]}" || true
+        mapfile -t missing < <(missing_policy_tools)
+    fi
+    if ((${#missing[@]} > 0)); then
+        echo "queue-check: policy: warning: ${missing[*]} not installed and couldn't be installed, so the dependency policy is skipped; GitHub CI's jobs still check it"
+        echo "queue-check: policy: install with \`cargo binstall --locked ${missing[*]}\` (or \`cargo install --locked ${missing[*]}\`) on the queue's machine"
+        return 0
     fi
     local hakari="run \`cargo hakari generate && cargo hakari manage-deps\` in ${HARNESS_DIR}"
     policy_step "remove the dependencies it names from their Cargo.toml" \
