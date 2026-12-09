@@ -1,5 +1,5 @@
 //! Whole screens of the GRAPH and TIME tabs, recorded before batch 6 of
-//! the zui migration (`repos/zui/docs/design.md`) moved their drawing.
+//! the zui migration (`repos/zui/docs/migration.md`) moved their drawing.
 
 use super::*;
 use crate::Theme;

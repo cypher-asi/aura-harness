@@ -29,7 +29,7 @@ fn app_with_channel_form_and_projects() -> (App, mpsc::Receiver<UiEvent>) {
 
 pub(super) fn form_focus(app: &App) -> Option<super::super::channel_form::ChannelField> {
     match app.form_focus()? {
-        zui_kit::ModalFocus::Field(index) => app.channel_form()?.field_at(index),
+        zui::kit::ModalFocus::Field(index) => app.channel_form()?.field_at(index),
         _ => None,
     }
 }
@@ -273,7 +273,7 @@ fn test_a_new_channel_needs_a_folder_and_says_so_once_refused() {
 #[test]
 fn test_tab_in_the_form_walks_every_field_and_the_buttons_and_wraps() {
     use super::super::channel_form::ChannelField;
-    use zui_kit::ModalFocus;
+    use zui::kit::ModalFocus;
     let (mut app, _rx) = app_with_channel_form();
     let mut forward = Vec::new();
     // The repo URL is skipped while no repo is chosen.

@@ -1,6 +1,6 @@
 //! The plan's actions' node tree: an offer row per paid plan, then the
 //! question, the row of buttons and the status line, under one column
-//! keyed [`actions_key`]. Every button is a zui-kit [`Button`] keyed
+//! keyed [`actions_key`]. Every button is a zui kit [`Button`] keyed
 //! [`action_key`], offers first.
 
 use super::view::{cell, fit, lines};
@@ -9,8 +9,8 @@ use super::{
 };
 use unicode_width::UnicodeWidthStr;
 use zui::behavior::Interaction;
+use zui::kit::{Button, ButtonProps};
 use zui::{Component, Node, State, ViewCx};
-use zui_kit::{Button, ButtonProps};
 
 /// The actions in `room` columns.
 pub(super) fn view(actions: &PlanActions, room: usize, cx: &ViewCx<'_>) -> Node {

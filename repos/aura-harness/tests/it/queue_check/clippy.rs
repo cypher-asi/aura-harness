@@ -55,7 +55,7 @@ fn each_project_lints_its_own_workspace_with_its_build_flags() {
     let cases = [
         ("gateway/src/main.rs", project_lint("aura-gateway")),
         ("aura-db/src/lib.rs", project_lint("aura-db")),
-        ("zui/crates/zui/src/lib.rs", project_lint("zui")),
+        ("zui/src/lib.rs", project_lint("zui")),
         (
             "z-billing/crates/z-billing-core/src/lib.rs",
             project_lint("z-billing"),

@@ -16,7 +16,7 @@ use crate::events::{
     IntegrationAction, IntegrationChanges, IntegrationCredentials, IntegrationFieldValue,
     IntegrationFieldView, IntegrationState, IntegrationView, UiEvent,
 };
-use zui_kit::{Fact, FactTone, ModalField};
+use zui::kit::{Fact, FactTone, ModalField};
 
 /// What the key row says while empty, with a key stored.
 pub(crate) const KEY_STORED: &str = "stored · type a new one to replace it";

@@ -3,7 +3,7 @@
 # edit it there and run the script again.
 name: zui
 
-# zui, the UI component framework, a Cargo workspace of its own in
+# zui, the UI component framework, one crate and its own workspace in
 # `repos/zui` (docs/monorepo.md, section 10.7a). Runs only when it
 # changes; the harness's own CI (ci.yml) runs too, as it uses zui by path.
 on:

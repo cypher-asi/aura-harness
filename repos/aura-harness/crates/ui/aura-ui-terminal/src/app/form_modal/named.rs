@@ -9,7 +9,7 @@
 
 use super::{CreateForm, FieldText};
 use crate::events::{UiEvent, WorkflowRequest};
-use zui_kit::ModalField;
+use zui::kit::ModalField;
 
 /// Longest permanent agent name, in bytes.
 const MAX_AGENT_NAME: usize = 40;

@@ -738,18 +738,17 @@ snapshots.
 
 ### 10.7a `zui`
 
-`zui` is the UI component framework the desktop app's UI moves onto
-(`repos/zui/docs/design.md`): components, a style system with tokens
-and themes, one motion model, shared behaviors, layout and a display
-list.
+`zui` is the UI component framework the desktop app and the terminal UI
+draw through (`repos/zui/docs/design.md`): components, a style system
+with tokens and themes, one motion model, shared behaviors, layout, a
+display list and the standard components (`zui::kit`).
 
-- It is `repos/zui/`, a Cargo workspace of its own (crates `zui` and
-  `zui-kit`) with its own `Cargo.lock`, `clippy.toml` and changelog, as
-  aura-db is.
+- It is `repos/zui/`, one crate (`zui`) that is its own workspace root,
+  with its own `Cargo.lock`, `clippy.toml` and changelog, as aura-db is.
 - It uses only the standard library and no harness crate or
   `workspace-hack`, so another project can use it alone; a test in it
-  checks its manifests. The harness depends on it by path
-  (`../../../../zui/crates/zui`), never the other way.
+  checks its manifest. The harness depends on it by path
+  (`../../../../zui`), never the other way.
 - **The queue** checks a change there with `cargo fmt --check` and zui's
   own build or test, and, once the harness's `Cargo.lock` lists `zui`,
   the harness crates that depend on it (`.aura/queue-check.sh`). Its

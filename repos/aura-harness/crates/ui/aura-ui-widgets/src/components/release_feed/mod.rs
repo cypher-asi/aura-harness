@@ -1,6 +1,6 @@
 //! The release feed: the Dev app's Features page, every change that
 //! landed, newest first (`docs/release-feed.md`). A zui component laid
-//! out like a zui-kit folder: its props and logic here, its node tree in
+//! out like a zui kit folder: its props and logic here, its node tree in
 //! `view.rs`, its rules in `style.rs`.
 //!
 //! ```text

@@ -1,6 +1,6 @@
 //! Profile › Billing: the signed-in user's credits, plan and billing
 //! period, credit history and payments (`docs/billing.md`). A zui
-//! component laid out like a zui-kit folder: its props here, its node
+//! component laid out like a zui kit folder: its props here, its node
 //! tree in `view.rs`, its `billing-*` rules in `style.rs`.
 //!
 //! ```text
@@ -18,7 +18,7 @@
 //!
 //! The host hands every text ready to show ([`BillingSummary`]); the view
 //! lays the columns out and cuts what does not fit [`BillingProps::width`].
-//! Section headings are zui-kit's [`ListHeading`](zui_kit::ListHeading).
+//! Section headings are zui's kit [`ListHeading`](zui::kit::ListHeading).
 //! The page has three other bodies: loading, signed out and failed. It
 //! holds no state; the host scrolls it by rows.
 //!
@@ -26,7 +26,7 @@
 //! [`actions_key`]): a row per paid plan offered to a free account, each
 //! with a Subscribe button, then a question, a row of buttons and a toned
 //! status line, each there only when the host gives it. Buttons are
-//! zui-kit [`Button`](zui_kit::Button)s numbered offers first, keyed
+//! zui kit [`Button`](zui::kit::Button)s numbered offers first, keyed
 //! [`action_key`]; a press on an enabled one is
 //! [`BillingMessage::Pressed`].
 //!

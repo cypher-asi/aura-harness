@@ -8,9 +8,9 @@ use crate::scene::{fill_round, Fill};
 use aura_ui::design::ICON_BUTTON_RADIUS;
 use std::time::Instant;
 use zui::component::{Cursor, Sizing};
+use zui::kit::{Button, ButtonProps, IconButton, IconButtonProps};
 use zui::layout::TextMeasure;
 use zui::{render, Component, Cx, Event, Node, ViewCx};
-use zui_kit::{Button, ButtonProps, IconButton, IconButtonProps};
 
 fn palette() -> Palette {
     Palette::from_theme(&aura_ui_terminal::Theme::default())

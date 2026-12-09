@@ -13,8 +13,7 @@ aura-ui = { path = "../aura-ui" }
 aura-ui-widgets = { path = "../aura-ui-widgets" }
 # The UI component framework (repos/zui): the standard modal of every
 # create and edit dialog.
-zui = { path = "../../../../zui/crates/zui" }
-zui-kit = { path = "../../../../zui/crates/zui-kit" }
+zui = { path = "../../../../zui" }
 
 # TUI Framework
 ratatui = { workspace = true }

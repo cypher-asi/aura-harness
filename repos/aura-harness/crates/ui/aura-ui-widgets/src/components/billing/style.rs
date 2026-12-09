@@ -1,7 +1,7 @@
 //! The billing page's rules: a blank row between sections, every row
 //! inset like a list row with one column between its cells, labels,
 //! dates and details muted, and each value in its tone's colour. A row
-//! of the plan's buttons has no inset of its own: each zui-kit button's
+//! of the plan's buttons has no inset of its own: each zui kit button's
 //! padding puts its words where a row's text starts.
 
 use zui::style::token::*;

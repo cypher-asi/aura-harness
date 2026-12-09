@@ -4,9 +4,9 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::Rect as Area;
 use std::time::Instant;
 use zui::geom::{Point, Rect};
+use zui::kit::{Button, ButtonProps};
 use zui::layout::MonoMeasure;
 use zui::{render, Component, Cx, Event, ViewCx};
-use zui_kit::{Button, ButtonProps};
 
 #[test]
 fn the_zui_theme_takes_the_aura_themes_colours_and_the_fold() {

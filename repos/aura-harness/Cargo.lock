@@ -890,7 +890,6 @@ dependencies = [
  "winit",
  "workspace-hack",
  "zui",
- "zui-kit",
 ]
 
 [[package]]
@@ -1547,7 +1546,6 @@ dependencies = [
  "unicode-width 0.2.0",
  "workspace-hack",
  "zui",
- "zui-kit",
 ]
 
 [[package]]
@@ -1568,7 +1566,6 @@ dependencies = [
  "unicode-width 0.2.0",
  "workspace-hack",
  "zui",
- "zui-kit",
 ]
 
 [[package]]
@@ -9279,13 +9276,6 @@ dependencies = [
 [[package]]
 name = "zui"
 version = "0.1.0"
-
-[[package]]
-name = "zui-kit"
-version = "0.1.0"
-dependencies = [
- "zui",
-]
 
 [[package]]
 name = "zune-core"
