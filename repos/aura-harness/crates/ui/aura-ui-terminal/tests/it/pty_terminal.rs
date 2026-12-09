@@ -230,6 +230,13 @@ fn less_pages_a_file_and_q_gives_the_prompt_back() {
     tab.key(KeyCode::Char(' '), KeyModifiers::NONE);
     tab.wait_for(|screen| !row_shows(screen, "1000"));
     tab.key(KeyCode::Char('q'), KeyModifiers::NONE);
+    // Wait for the prompt before typing, as a person would. Keys that
+    // reach the terminal before less has given its modes back are typed
+    // ahead: those read while less still has echo and the Enter-to-newline
+    // mapping off leave the shell waiting for a line's end, and those
+    // echoed before the shell prints its prompt put the command's output
+    // on the prompt's row.
+    tab.wait_for(|screen| screen.contains("$ seq 1000 1999") && row_shows(screen, "$"));
     tab.type_line("echo after-less");
     tab.wait_for(|screen| row_shows(screen, "after-less"));
 }
