@@ -17,17 +17,20 @@
 //! into the body's cells, as Dev's Features page is.
 
 use super::super::panel_themes::PanelThemes;
-use super::super::zui_form::{lay_out, paint_body};
+use super::super::zui_form::{lay_out, lay_out_wide, paint_body};
 use super::{draw_list, titled_panel};
+use crate::app::notes::ime::{with_composing, NotesTyping};
 use crate::app::notes::{NotesFocus, NotesRow, NotesState};
 use crate::components::ListHeading;
 use crate::components::{CellState, StatusIcon};
 use crate::view::{ListItem, ListRow};
 use crate::{App, Pane, Theme};
 use aura_ui_widgets::zui_look;
+use ratatui::buffer::Buffer;
+use ratatui::style::Modifier;
 use ratatui::{layout::Rect, Frame};
 use std::time::Instant;
-use zui::kit::TextArea;
+use zui::kit::{TextArea, TextAreaProps, TextAreaState};
 use zui::style::Tokens;
 use zui::{Component, Node, ViewCx};
 
@@ -44,6 +47,7 @@ pub(in crate::renderer) fn render(
         chat: Some(main),
         ..crate::app::PanelAreas::default()
     });
+    app.shell.notes.caret = None;
     let list = swarm.map_or_else(Vec::new, |swarm| {
         render_list(frame, swarm, app, &themes.left)
     });
@@ -68,16 +72,41 @@ fn render_list(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> V
     let notes = &app.shell.notes;
     let rows = notes.rows();
     let picked = notes.row.min(rows.len().saturating_sub(1));
+    let composing = app.notes_composing().map(|composing| composing.text.as_str());
     let list: Vec<ListRow> = rows
         .iter()
         .enumerate()
-        .map(|(index, row)| list_row(notes, row, index == picked, theme))
+        .map(|(index, row)| list_row((notes, composing), row, index == picked, theme))
         .collect();
-    draw_list(frame, panel, (list, picked), app, theme)
+    let search = rows.iter().position(|row| *row == NotesRow::Search);
+    let drawn = draw_list(frame, panel, (list, picked), app, theme);
+    if app.notes_typing() == Some(NotesTyping::Search) {
+        let row = drawn.iter().find(|(_, index)| Some(*index) == search);
+        app.shell.notes.caret = row.and_then(|(rect, _)| bar_cell(frame.buffer_mut(), *rect));
+    }
+    drawn
+}
+
+/// The cell of the `▏` a typed field ends with in `row`.
+fn bar_cell(buffer: &Buffer, row: Rect) -> Option<Rect> {
+    (row.x..row.right())
+        .find(|&x| buffer.cell((x, row.y)).is_some_and(|cell| cell.symbol() == "▏"))
+        .map(|x| Rect {
+            x,
+            y: row.y,
+            width: 1,
+            height: 1,
+        })
 }
 
 /// `row` as a list row; `picked` lights it.
-pub(crate) fn list_row(notes: &NotesState, row: &NotesRow, picked: bool, theme: &Theme) -> ListRow {
+/// The search row shows `composing`, what an input method composes.
+pub(crate) fn list_row(
+    (notes, composing): (&NotesState, Option<&str>),
+    row: &NotesRow,
+    picked: bool,
+    theme: &Theme,
+) -> ListRow {
     let in_list = notes.focus == NotesFocus::List;
     let state = CellState::of(
         picked && (in_list || matches!(row, NotesRow::Search)),
@@ -88,7 +117,7 @@ pub(crate) fn list_row(notes: &NotesState, row: &NotesRow, picked: bool, theme: 
         NotesRow::Heading(label) => {
             return ListRow::Heading(ListHeading::plain(label.to_uppercase()))
         }
-        NotesRow::Search => search_item(notes, state, theme),
+        NotesRow::Search => search_item((notes, composing), state, theme),
         NotesRow::Offer => ListItem::new(
             state,
             icon("?"),
@@ -132,12 +161,18 @@ fn deep(mut item: ListItem, depth: usize) -> ListItem {
     item
 }
 
-fn search_item(notes: &NotesState, state: CellState, theme: &Theme) -> ListItem {
+fn search_item(
+    (notes, composing): (&NotesState, Option<&str>),
+    state: CellState,
+    theme: &Theme,
+) -> ListItem {
     let typing = notes.focus == NotesFocus::Search;
+    let typed = |text: &str| with_composing(text, composing);
     let name = match (&notes.focus, notes.query.is_empty()) {
-        (NotesFocus::Field(field), _) => format!("{}▏", field.text),
+        (NotesFocus::Field(field), _) => format!("{}▏", typed(&field.text)),
         (_, true) if !typing => "Search notes  /".to_owned(),
-        _ => format!("{}{}", notes.query, if typing { "▏" } else { "" }),
+        _ if typing => format!("{}▏", typed(&notes.query)),
+        _ => notes.query.clone(),
     };
     let state = if typing || matches!(notes.focus, NotesFocus::Field(_)) {
         CellState::Selected
@@ -188,14 +223,68 @@ fn render_note(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> R
         return inner;
     };
     let props = open.props(editor);
-    let node = TextArea::view(&props, &open.editor, &ViewCx::new(Instant::now(), &look));
+    let mode = app.shell.notes.settings.editor.markdown_mode;
+    let composing = (app.notes_typing() == Some(NotesTyping::Editor))
+        .then(|| app.notes_composing())
+        .flatten();
+    let mut composed = composing.map(|composing| open.composed(composing, mode, &props));
+    let (state, props) = match &composed {
+        Some(composed) => (&composed.editor, &composed.props),
+        None => (&open.editor, &props),
+    };
+    let node = TextArea::view(props, state, &ViewCx::new(Instant::now(), &look));
+    let caret = caret_cell(state, props, editor);
     paint_body(
         frame.buffer_mut(),
         editor,
-        &lay_out(&node, &look, usize::from(editor.width), 0),
+        &lay_out_wide(&node, &look, usize::from(editor.width)),
         theme,
     );
+    if let Some(composed) = composed.as_mut() {
+        underline(frame.buffer_mut(), editor, &composed.cells());
+    }
+    if app.notes_typing() == Some(NotesTyping::Editor) {
+        app.shell.notes.caret = caret;
+    }
     inner
+}
+
+/// The screen cell of `state`'s caret in the editor drawn at `editor`,
+/// when it shows.
+fn caret_cell(state: &TextAreaState, props: &TextAreaProps, editor: Rect) -> Option<Rect> {
+    let (row, column) = state.caret_cell(props)?;
+    let row = u16::try_from(row.checked_sub(state.scroll)?).ok()?;
+    let column = u16::try_from(column).ok()?.min(editor.width.saturating_sub(1));
+    (row < editor.height).then_some(Rect {
+        x: editor.x + column,
+        y: editor.y + row,
+        width: 1,
+        height: 1,
+    })
+}
+
+/// Underline `cells` (rows and columns from `area`'s top-left) of
+/// `buffer`: text an input method composes.
+fn underline(buffer: &mut Buffer, area: Rect, cells: &[(usize, std::ops::Range<usize>)]) {
+    for (row, columns) in cells {
+        let Ok(row) = u16::try_from(*row) else {
+            continue;
+        };
+        if row >= area.height {
+            continue;
+        }
+        for column in columns.clone() {
+            let Ok(column) = u16::try_from(column) else {
+                break;
+            };
+            if column >= area.width {
+                break;
+            }
+            if let Some(cell) = buffer.cell_mut((area.x + column, area.y + row)) {
+                cell.modifier.insert(Modifier::UNDERLINED);
+            }
+        }
+    }
 }
 
 fn editor_rules() -> zui::style::StyleSheet {

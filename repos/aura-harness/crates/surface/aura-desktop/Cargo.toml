@@ -63,6 +63,8 @@ rustix = { version = "1", features = ["process"] }
 [dev-dependencies]
 # Homes of their own for the supervisor's process tests.
 tempfile = { workspace = true }
+# Notes in the window's tests: the notes the session would send.
+aura-core-notes = { path = "../../core/aura-core-notes" }
 
 [lints]
 workspace = true
