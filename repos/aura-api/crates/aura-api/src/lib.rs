@@ -8,9 +8,13 @@
 //! Devices hold no database or Blob credential: this service does
 //! (repos/aura-harness/docs/postgres-migration.md, section 2.5, D12).
 //!
+//! [`app::build`] wires it all, for a server of its own or a Vercel
+//! Function.
+//!
 //! Not to be confused with the desktop app's hub, which is the harness's.
 
 pub mod accounts;
+pub mod app;
 pub mod auth;
 pub mod blob;
 pub mod config;

@@ -128,11 +128,21 @@ pub fn app(identity: GatewayIdentity, accounts: Arc<FakeAccounts>) -> Router {
     app_with_uploads(identity, accounts, None)
 }
 
-/// [`app`], keeping uploads in `uploads`.
+/// [`app`], keeping uploads in `uploads`, as the server does.
 pub fn app_with_uploads(
     identity: GatewayIdentity,
     accounts: Arc<FakeAccounts>,
     uploads: Option<Arc<BlobStore>>,
+) -> Router {
+    app_on(identity, accounts, uploads, aura_api::uploads::FILE_LIMIT)
+}
+
+/// [`app_with_uploads`], taking files up to `file_limit`.
+pub fn app_on(
+    identity: GatewayIdentity,
+    accounts: Arc<FakeAccounts>,
+    uploads: Option<Arc<BlobStore>>,
+    file_limit: usize,
 ) -> Router {
     let state = AppState {
         authenticator: Arc::new(Authenticator::new(
@@ -141,6 +151,7 @@ pub fn app_with_uploads(
         )),
         accounts,
         uploads,
+        file_limit,
     };
     let options = RouterOptions {
         request_timeout: Duration::from_secs(10),

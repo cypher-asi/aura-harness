@@ -1,0 +1,148 @@
+//! [`build`]: the whole service wired from its [`Config`], for the host it
+//! runs on. Both binaries start here: `aura-api`, a server of its own, and
+//! `aura-api-vercel`, the Vercel Function (`api/aura-api-vercel.rs`).
+//!
+//! # What differs by host
+//!
+//! - **Database.** The server opens one connection before it serves, so a
+//!   wrong `DATABASE_URL` stops it at once. A Vercel Function opens none
+//!   until a route needs it ([`aura_db::connect_lazy`]): its cold start
+//!   costs no database round trip, and `/health` and the uploads routes
+//!   still answer while the database is down.
+//! - **File uploads.** At most [`FILE_LIMIT`] on the server and
+//!   [`VERCEL_FILE_LIMIT`] as a Vercel Function, whose request bodies stop
+//!   at 4.5 MB. Images are [`crate::uploads::IMAGE_LIMIT`] on both.
+
+use crate::accounts::PgAccounts;
+use crate::auth::{Authenticator, GatewayIdentity};
+use crate::blob::{BlobError, BlobStore};
+use crate::config::Config;
+use crate::routes::{router, RouterOptions};
+use crate::state::AppState;
+use crate::uploads::{FILE_LIMIT, VERCEL_FILE_LIMIT};
+use axum::Router;
+use std::sync::Arc;
+
+/// Where aura-api runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Host {
+    /// A long-running server of its own (`src/main.rs`).
+    Server,
+    /// A Vercel Function on Vercel's Rust runtime.
+    Vercel,
+}
+
+impl Host {
+    /// The largest file upload taken on this host.
+    #[must_use]
+    pub const fn file_limit(self) -> usize {
+        match self {
+            Self::Server => FILE_LIMIT,
+            Self::Vercel => VERCEL_FILE_LIMIT,
+        }
+    }
+}
+
+/// Why the service could not be built.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    /// The database didn't answer the server's first connection.
+    #[error("connecting to the database: {0}")]
+    Database(#[from] aura_db::DbError),
+    /// The HTTP client for aura-gateway couldn't be built.
+    #[error("building the gateway client: {0}")]
+    Gateway(#[source] reqwest::Error),
+    /// The Blob client couldn't be built.
+    #[error("building the Blob client: {0}")]
+    Blob(#[from] BlobError),
+}
+
+/// Every route over `config`'s database, gateway and Blob store, set up
+/// for `host`.
+///
+/// # Errors
+/// [`StartError`]: on [`Host::Server`], a database that doesn't answer;
+/// on either, an HTTP client that can't be built.
+pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
+    let pool = match host {
+        Host::Server => aura_db::connect(&config.database).await?,
+        Host::Vercel => aura_db::connect_lazy(&config.database),
+    };
+    let identity = GatewayIdentity::new(&config.gateway).map_err(StartError::Gateway)?;
+    let uploads = config
+        .blob
+        .as_ref()
+        .map(BlobStore::new)
+        .transpose()?
+        .map(Arc::new);
+    let state = AppState {
+        authenticator: Arc::new(Authenticator::new(
+            Box::new(identity),
+            config.auth.cache_ttl,
+        )),
+        accounts: Arc::new(PgAccounts::new(pool, config.database.clone())),
+        uploads,
+        file_limit: host.file_limit(),
+    };
+    let options = RouterOptions {
+        request_timeout: config.request_timeout,
+        cors_origins: config.auth.cors_origins.clone(),
+    };
+    tracing::info!(
+        ?host,
+        gateway = %config.gateway.url,
+        resend = config.resend.is_some(),
+        blob = config.blob.is_some(),
+        file_limit = host.file_limit(),
+        "aura-api ready"
+    );
+    Ok(router(state, &options))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use axum::body::Body;
+    use axum::http::{Request, StatusCode};
+    use tower::ServiceExt;
+
+    /// A database nobody listens on: port 1 refuses at once.
+    fn config_with_no_database() -> Config {
+        Config::from_lookup(|name| match name {
+            "DATABASE_URL" => Some("postgres://u:p@127.0.0.1:1/aura".to_string()),
+            "AURA_DB_ACQUIRE_TIMEOUT_SECS" | "AURA_DB_CONNECT_TIMEOUT_SECS" => {
+                Some("1".to_string())
+            }
+            _ => None,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn a_vercel_function_takes_smaller_files_than_the_server() {
+        assert_eq!(Host::Server.file_limit(), FILE_LIMIT);
+        assert_eq!(Host::Vercel.file_limit(), VERCEL_FILE_LIMIT);
+    }
+
+    #[tokio::test]
+    async fn the_server_will_not_start_without_its_database() {
+        let err = build(&config_with_no_database(), Host::Server)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, StartError::Database(_)), "{err}");
+        assert!(!err.to_string().contains("u:p"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_vercel_function_starts_and_serves_health_without_its_database() {
+        let app = build(&config_with_no_database(), Host::Vercel)
+            .await
+            .unwrap();
+        let response = app
+            .oneshot(Request::get("/health").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+    }
+}

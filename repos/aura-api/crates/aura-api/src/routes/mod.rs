@@ -9,8 +9,8 @@
 //! | `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep an upload in the private Blob store. |
 //! | `GET /v1/uploads/{upload_id}/{name}` | bearer | One of the caller's uploads. |
 //!
-//! The uploads routes take bodies up to 10 MiB and check them themselves
-//! ([`crate::uploads`]); every other route takes at most [`BODY_LIMIT`].
+//! The uploads routes take bodies up to the host's file limit and check
+//! them themselves ([`crate::uploads`], [`crate::app::Host`]); every other route takes at most [`BODY_LIMIT`].
 
 mod account;
 mod health;
