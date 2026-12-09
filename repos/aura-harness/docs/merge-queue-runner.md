@@ -372,6 +372,13 @@ With the runner on, the hub:
    entry behind it waiting (q824 on 2026-12-03). The check costs one
    `ls-remote` per poll while a run is under test, and a fetch only when
    the target moved.
+   A finish on the hub otherwise stays, but for the runner's word on two
+   things: a failed run of its own that it queued again, and a landing.
+   A push the runner reports merged shows merged on the hub, and is
+   announced as merged, whatever failure or cancel the hub's copy holds
+   for that head (`landed_there` in `state/mirror.rs`): it is on the
+   target. On 2026-12-08 q1444 landed on main while the hub still showed
+   it `failed, cancelled by coordinator`.
    A branch left waiting twice keeps its newest push; the older entry
    fails as superseded by it. The Queue tab, the agent notices and the
    overlap warnings read that copy, so they behave the same whether the
@@ -389,7 +396,16 @@ With the runner on, the hub:
    and every mirror gives each entry the runner's (`QueueState::take_name`;
    a waiting hub entry holding that id moves to a new one). So `q808` is
    `q808` in the tab, in `queue_status`, in the runner's answers and on
-   main.
+   main. Two exceptions remain, and in both the entry keeps the hub's
+   own number for good, so the two queues can number it one apart (the
+   runner's q1456 was the hub's q1457 on 2026-12-08). A hub entry that
+   finished under its provisional id before a mirror named it (cancelled
+   while the runner was away, say) is history and is never renamed
+   (`Naming::Fixed`); and a runner id that a running or finished hub
+   entry already holds isn't taken (`Naming::Clash`, logged as `A
+   mirrored entry keeps the hub's id`). The mirror and the hub's changes
+   by hand then find the entry by its branch and head, not its id.
+   Nothing is renumbered after the fact.
 4. **Doesn't land.** Its local processor's lease is gated
    (`RemoteLease::with_takeover_gate`), and the gate is shut from the
    moment the queue opens, before the runner is up. The hub's link has no
@@ -441,6 +457,27 @@ With the runner on, the hub:
    that build didn't take. While the app recycles, the QUEUE line and the
    runner's member row say what it found and what it does, and the IN
    FLIGHT rows say what each waiting merge waits for.
+6. **Keeps changes by hand for a runner it can't reach.** A change to an
+   entry (cancel, requeue, prioritize, unpark) goes to the runner
+   first, found by its branch and head, and then to the hub's copy. A
+   runner that can't be reached (its machine asleep, or no runner linked
+   while it is recycled or the app starts) used to refuse the change, or,
+   with no link, see it made on the hub's copy alone. A hub-only cancel
+   was then never undone by the mirror, and the runner, waking with the
+   entry still queued, ran it (q1444 and q1448 on 2026-12-08). Now the
+   change is made on the hub's copy and kept in its queue file
+   (`unsent` in `merge-queue.json`, `state/unsent.rs`), so a restart of
+   the app keeps it too. The next poll the runner answers sends each
+   kept change, oldest first, before that poll's mirror
+   (`runner/link/unsent.rs`), and reads the runner's page again so the
+   mirror sees what it made of them. A cancel the runner refuses because
+   it already ran the entry, or started it, is undone on the hub, so the
+   hub shows what the runner did; a landing shows as merged. A hand-back
+   of the hub's whole queue carries every kept change, so the kept ones
+   are dropped then. While the hub holds the lease, a change is the hub's
+   alone, as before. A runner that wakes and starts an entry in the
+   moment before the hub's first poll still runs it: the hub then shows
+   that run, not the cancel.
 
 ### Live feed and progress
 

@@ -34,12 +34,17 @@
 //!   resume is made there first, and every poll and every hand-back
 //!   makes the runner's match it ([`pause`]), so neither a lease swap nor
 //!   a runner on a new machine loses it, and only a resume ends it.
+//! - No change by hand to an entry is lost to a runner that can't be
+//!   reached: it is made on the hub's queue and kept in its file, and
+//!   sent to the runner on the next poll it answers, before that poll's
+//!   mirror ([`unsent`]).
 
 mod drain;
 mod live;
 mod pause;
 mod preship;
 mod stop;
+mod unsent;
 
 pub use drain::LastMirror;
 pub use preship::{PreshipAsk, PRESHIP_POLL};
@@ -192,8 +197,9 @@ impl RunnerLink {
     /// first, finding the entry by its branch and head (ids differ
     /// between the two queues); only then on the hub's queue, so the tab
     /// shows it before the next mirror. The runner's refusal is the
-    /// answer, and a runner that can't be reached refuses it too: made on
-    /// the hub alone it would be undone by the next mirror or hand-back.
+    /// answer. A runner that can't be reached gets it later: it is made
+    /// on the hub's queue and kept there, and the next poll the runner
+    /// answers sends it before it mirrors ([`Self::act_unreached`]).
     /// While the hub lands (the link stopped, or the hub holding the
     /// lease) it is made on the hub's queue alone. A clear of the history
     /// is always the hub's alone: the QUEUE tab shows the hub's history,
@@ -236,16 +242,14 @@ impl RunnerLink {
                 Ok(Ok(acted))
             }
             Ok(Err(refused)) => Ok(Err(refused)),
-            Err(error) => Ok(Err(crate::Refused(format!(
-                "the merge queue runner, which lands now, can't be reached ({error}); try again"
-            )))),
+            Err(error) => self.act_unreached(action, by, &error).await,
         }
     }
 
     /// One poll: read the runner's queue with its newest `finished`
-    /// finished entries, mirror it into the hub's, send what it lacks, and
-    /// say who lands. Hands the lease back when the hub holds it and the
-    /// runner answers again.
+    /// finished entries, send it the changes by hand kept for it, mirror
+    /// it into the hub's, send what it lacks, and say who lands. Hands
+    /// the lease back when the hub holds it and the runner answers again.
     pub async fn sync(&self, finished: usize) -> LinkState {
         self.poll(finished).await.state
     }
@@ -288,6 +292,20 @@ impl RunnerLink {
                 added: Vec::new(),
             };
         }
+        let page = self.after_unsent(page, finished).await;
+        let added = self.mirror_page(&page).await;
+        self.match_pause(&page).await;
+        self.resend(&page).await;
+        self.settle_landed().await;
+        Poll {
+            state: LinkState::Runner,
+            added,
+        }
+    }
+
+    /// Mirror `page`, the runner's queue, with its runs and its claims,
+    /// into the hub's; returns the entries the hub lacked.
+    async fn mirror_page(&self, page: &RunnerPage) -> Vec<crate::entry::EntryId> {
         let entries = self.filled(page.entries.clone());
         let added = match self
             .local
@@ -304,13 +322,7 @@ impl RunnerLink {
             tracing::warn!(%error, "Could not mirror the merge queue runner's runs");
         }
         self.local.mirror_claims(page.claims.clone());
-        self.match_pause(&page).await;
-        self.resend(&page).await;
-        self.settle_landed().await;
-        Poll {
-            state: LinkState::Runner,
-            added,
-        }
+        added
     }
 
     /// Finish each run the hub only mirrors that landed without the
@@ -434,6 +446,9 @@ impl RunnerLink {
         if let Err(error) = self.api.handoff(entries).await {
             tracing::warn!(%error, "The runner didn't take the hub's queue; retaining the lease");
             return LinkState::Fallback;
+        }
+        if let Err(error) = self.local.forget_unsent().await {
+            tracing::warn!(%error, "Could not forget the changes the hub's queue carried to the runner");
         }
         if !self.close_gate() {
             return LinkState::Stopped;

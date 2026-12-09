@@ -277,7 +277,11 @@ impl RunnerHook {
     }
 
     /// A change by hand: through the runner when it is up (the hub's
-    /// queue too, so the tab shows it), else in the hub's queue alone.
+    /// queue too, so the tab shows it), else in the hub's queue. While no
+    /// runner is linked (asleep, recycled, not started yet) and the hub
+    /// doesn't hold the lease, a change to an entry is kept there to send
+    /// the runner once linked: it may wake with the entry still waiting
+    /// ([`MergeQueue::act_unsent`]).
     pub(super) async fn act(
         &self,
         queue: &MergeQueue,
@@ -289,7 +293,8 @@ impl RunnerHook {
         let link = slot.as_ref();
         let done = match link {
             Some(link) => link.act(action, by).await,
-            None => queue.act(action, by).await,
+            None if self.lease.holds().await => queue.act(action, by).await,
+            None => queue.act_unsent(action, by).await,
         };
         self.wake.notify_one();
         done

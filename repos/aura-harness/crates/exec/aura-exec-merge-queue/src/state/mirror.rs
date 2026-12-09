@@ -18,11 +18,16 @@
 //!   once the target holds its head and the runner still reports it
 //!   running ([`QueueState::finish_landed_mirror`]).
 //! - A finish on the hub is never undone, and a mirror with no news
-//!   changes nothing. The one exception is the runner's own: a failure
-//!   of a run on the runner that the runner queued again since (a
-//!   requeue keeps the id) follows the runner, so the hub doesn't show
-//!   it failed while it runs or after it landed
-//!   ([`reopened_there`]).
+//!   changes nothing. There are two exceptions, both the runner's word.
+//!   A failure of a run on the runner that the runner queued again since
+//!   (a requeue keeps the id) follows the runner, so the hub doesn't
+//!   show it failed while it runs or after it landed
+//!   ([`reopened_there`]). And a push the runner reports merged shows
+//!   merged, and is announced as merged, whatever failure or cancel the
+//!   hub's copy holds for it ([`landed_there`]): it is on the target.
+//!   A cancel the hub made while the runner couldn't be told is sent to
+//!   it before the mirror ([`QueueState::act_unsent`]), so this is only
+//!   for one that came too late.
 //! - A branch has at most one waiting entry: older pushes waiting beside
 //!   it are retired as superseded by the newest.
 //! - Whether the target is broken is the runner's to say: the hub's
@@ -102,9 +107,10 @@ impl QueueState {
     }
 
     /// Make the entry at `at` the runner's record `theirs`,
-    /// unless it finished here or is a newer push the runner is yet to
-    /// get. One the runner queued again goes to the end, as it does
-    /// there. Returns its id.
+    /// unless it finished here (and the runner neither queued it again
+    /// nor landed it) or is a newer push the runner is yet to get. One
+    /// the runner queued again goes to the end, as it does there.
+    /// Returns its id.
     fn follow(
         &mut self,
         at: usize,
@@ -114,8 +120,11 @@ impl QueueState {
     ) -> Option<EntryId> {
         let ours = self.entries.get(at)?;
         let reopened = reopened_there(ours, &theirs);
+        let finish_stays = !reopened && !landed_there(ours, &theirs);
         let landing_here = ours.status == MergeStatus::Running && ours.tested_by.is_none();
-        if landing_here || (ours.status.is_finished() && !reopened) || is_newer_push(ours, &theirs)
+        if landing_here
+            || (ours.status.is_finished() && finish_stays)
+            || is_newer_push(ours, &theirs)
         {
             return Some(ours.id.clone());
         }
@@ -309,6 +318,15 @@ fn reopened_there(ours: &MergeEntry, theirs: &MergeEntry) -> bool {
         && ours.head == theirs.head
         && theirs.status != MergeStatus::Failed
         && theirs.changed_at() > ours.changed_at()
+}
+
+/// Whether the runner landed the push `ours` failed as here (cancelled,
+/// superseded, or a failed run of either queue): its record `theirs` of
+/// the same head is merged, so the push is on the target.
+fn landed_there(ours: &MergeEntry, theirs: &MergeEntry) -> bool {
+    ours.status == MergeStatus::Failed
+        && theirs.status == MergeStatus::Merged
+        && ours.head == theirs.head
 }
 
 /// `theirs` as this queue keeps it in place of `ours`: under our id, with
