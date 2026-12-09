@@ -1,6 +1,8 @@
 //! The TERMINAL tab's shell: the user's own shell on a pseudo-terminal,
 //! its output emulated as xterm does, for the UI to draw.
 //!
+//! Layer: exec
+//!
 //! - [`Emulator`] is the screen: alacritty_terminal's grid and parser
 //!   (the main and alternate screens, scroll regions, cursor addressing,
 //!   erase, SGR colors in 16, 256 and 24 bits, the DEC modes programs
