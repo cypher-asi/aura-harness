@@ -130,8 +130,13 @@ fn ctrl_c_interrupts_the_running_program() {
     let dir = tempfile::tempdir().expect("dir");
     let (session, notes) = start("/bin/sh", dir.path(), Size::new(40, 10));
     wait_for(&session, &notes, prompt_shown);
-    // Ctrl-C drops a line the shell hasn't read yet: wait until it ran.
-    session.write(b"echo started; sleep 30\r").expect("typed");
+    // Ctrl-C drops a line the shell hasn't read yet, and goes to the
+    // shell itself until the job is in the foreground: wait until the
+    // job says it started. Its child process prints that once the shell
+    // made its group the terminal's foreground one.
+    session
+        .write(b"sh -c 'echo started; exec sleep 30'\r")
+        .expect("typed");
     wait_for(&session, &notes, |shot| shot.text().contains("\nstarted"));
     session.write(b"\x03").expect("typed");
     session.write(b"echo after\r").expect("typed");
