@@ -51,6 +51,9 @@ pub const COORDINATOR_DEFINITION: &str = "coordinator";
 /// Never offered to `task`: a lead runs members, not subagents.
 pub const LEAD_DEFINITION: &str = "lead";
 
+/// The Notes app's sidekick: only Notes starts it; `task` and `assign` never hand it work.
+pub const SIDEKICK_DEFINITION: &str = "sidekick";
+
 /// Names of the seeded definitions already added once, one per line.
 const SEEDED_FILE: &str = ".seeded";
 
@@ -81,6 +84,7 @@ const SEED_DEFINITIONS: &[(&str, &str)] = &[
     ("rigger", include_str!("definitions/rigger.md")),
     ("unreal-dev", include_str!("definitions/unreal-dev.md")),
     ("render", include_str!("definitions/render.md")),
+    (SIDEKICK_DEFINITION, include_str!("definitions/sidekick.md")),
     (
         COORDINATOR_DEFINITION,
         include_str!("definitions/coordinator.md"),
@@ -159,6 +163,13 @@ impl AgentDefinition {
     #[must_use]
     pub fn runs_members(&self) -> bool {
         self.is_coordinator() || self.name == LEAD_DEFINITION
+    }
+
+    /// Whether `task` and `assign` may hand it work: not one that runs
+    /// members, nor the Notes sidekick.
+    #[must_use]
+    pub fn takes_work(&self) -> bool {
+        !self.runs_members() && self.name != SIDEKICK_DEFINITION
     }
 
     /// Parse a definition file's contents.

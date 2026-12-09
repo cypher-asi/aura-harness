@@ -290,7 +290,7 @@ pub(crate) async fn handle_instantiate_definition(state: &mut LoopState<'_>, nam
 }
 
 /// Where a new permanent-agent instance goes in the agents list.
-pub(super) enum Placement {
+pub(crate) enum Placement {
     /// The launch directory's project.
     Alone,
     /// At the top of the project with this id.
@@ -318,7 +318,7 @@ pub(super) const COORDINATOR_START_HINT: &str =
 
 /// Register an instance of the permanent agent `name` at `placement` and
 /// switch to it. Reports failures itself and returns `None`.
-pub(super) async fn start_instance(
+pub(crate) async fn start_instance(
     state: &mut LoopState<'_>,
     name: &str,
     placement: Placement,

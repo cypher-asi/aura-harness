@@ -5,6 +5,7 @@
 
 mod editing;
 mod managing;
+mod sidekick;
 
 use super::service::Service;
 use super::{Input, NotesDb, NotesHandle, NotesPaths, TextcatSource};
@@ -55,7 +56,13 @@ impl Fixture {
         let (tx, rx) = mpsc::channel(10_000);
         let (inbox, inbox_rx) = std::sync::mpsc::channel();
         let db = Some(NotesDb::for_store(&store));
-        let service = Service::new(paths(dir.path(), textcat), db, tx, inbox);
+        let service = Service::new(super::service::Parts {
+            paths: paths(dir.path(), textcat),
+            db,
+            commands: tx,
+            inbox,
+            ties: super::NoteTies::default(),
+        });
         Self {
             dir,
             service,

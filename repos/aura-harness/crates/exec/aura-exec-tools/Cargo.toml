@@ -11,6 +11,7 @@ doctest = false
 
 [dependencies]
 aura-core-types = { path = "../../core/aura-core-types" }
+aura-core-notes = { path = "../../core/aura-core-notes" }
 aura-exec-traits = { path = "../aura-exec-traits" }
 # Push results carry the merge queue's `QueuedPush` marker.
 aura-exec-merge-queue = { path = "../aura-exec-merge-queue" }

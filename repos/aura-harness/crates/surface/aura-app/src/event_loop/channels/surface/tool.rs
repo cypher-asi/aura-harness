@@ -147,6 +147,47 @@ pub(crate) struct ChannelHubTools {
     cloud: Weak<CloudHub>,
 }
 
+/// A cloud sidekick's note tools: its chat's, as a local one gets them.
+fn note_hub_tools(hub: &AgentHub, agent: AgentId) -> Vec<HubTool> {
+    let Some(ties) = hub.notes.as_ref().map(crate::notes::NotesHandle::ties) else {
+        return Vec::new();
+    };
+    if ties.note_of(agent).is_none() {
+        return Vec::new();
+    }
+    aura_exec_tools::notes::note_tool_definitions(ties.may_edit(agent))
+        .into_iter()
+        .map(|definition| HubTool {
+            read_only: definition.name != aura_exec_tools::notes::EDIT_NOTE_TOOL_NAME,
+            name: definition.name,
+            description: definition.description,
+            input_schema: definition.input_schema,
+            timeout_ms: CLOUD_TIMEOUT_MS * 4,
+            node_transfer: None,
+        })
+        .collect()
+}
+
+/// A cloud sidekick's note tool call, run here against the user's notes.
+async fn note_call(
+    hub: &AgentHub,
+    agent: AgentId,
+    tool: &str,
+    args: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let notes = hub
+        .notes
+        .clone()
+        .ok_or("Notes isn't running in this session")?;
+    let tool = tool.to_owned();
+    let text = tokio::task::spawn_blocking(move || {
+        aura_exec_tools::notes::call(&notes, agent, &tool, &args)
+    })
+    .await
+    .map_err(|e| format!("the note tool stopped: {e}"))??;
+    Ok(serde_json::json!({ "text": text }))
+}
+
 impl ChannelHubTools {
     pub(crate) fn new(hub: &Arc<AgentHub>, cloud: Weak<CloudHub>) -> Self {
         Self {
@@ -252,6 +293,7 @@ impl HubIntegrations for ChannelHubTools {
         if placed.is_some() {
             tools.extend(model_tools::hub_tools());
         }
+        tools.extend(note_hub_tools(&hub, agent));
         if may_post(&hub, agent) {
             tools.push(hub_tool());
             if placed.and_then(|p| p.repo).is_some() {
@@ -271,6 +313,9 @@ impl HubIntegrations for ChannelHubTools {
         let member = AgentId::from_hex(agent).map_err(|e| format!("agent {agent}: {e}"))?;
         if model_tools::is_model_tool(tool) {
             return model_tools::call_for_hub(&hub, member, tool, &args).await;
+        }
+        if aura_exec_tools::notes::is_note_tool(tool) {
+            return note_call(&hub, member, tool, args).await;
         }
         if tool == REFRESH {
             return self.refresh(&hub, member, args).await;

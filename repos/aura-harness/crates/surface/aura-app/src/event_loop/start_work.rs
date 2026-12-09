@@ -249,6 +249,7 @@ async fn turn_preamble(
         })
         .flatten();
     let preamble = channels::join_preamble([status, todos, digest]);
+    let preamble = crate::notes::with_chat_note(state.hub.notes.as_ref(), agent_id, preamble);
     // Its work was restored on a new machine or worktree: it hears so first.
     match (super::checkpoints::restore::take_note(agent_id), preamble) {
         (Some(note), Some(rest)) => Some(format!("{note}\n{rest}")),
@@ -398,7 +399,10 @@ async fn prepare_turn(
     if let Some(rec) = &recorder {
         config.trace_blobs = rec.blob_store();
     }
-    (AgentLoop::new(config), tools, recorder, lead)
+    let notes = state.hub.notes.as_ref();
+    let (agent_loop, tools) =
+        crate::notes::fit_turn(notes, agent_id, AgentLoop::new(config), tools);
+    (agent_loop, tools, recorder, lead)
 }
 
 /// When Gate routes the turn `agent_loop` is set up for (Gate is selected
