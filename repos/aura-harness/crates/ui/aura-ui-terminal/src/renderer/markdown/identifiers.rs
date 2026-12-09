@@ -61,6 +61,7 @@ fn is_identifier(token: &str) -> bool {
             || is_pr_number(token)
             || is_commit_hash(token)
             || is_path(token)
+            || owned_file_path(token).is_some()
             || super::repo_refs::is_github_ref(token))
 }
 
@@ -122,6 +123,18 @@ pub(crate) fn file_path(token: &str) -> Option<(&str, Option<usize>)> {
         .next()
         .and_then(|line| line.parse().ok());
     Some((path, line))
+}
+
+/// A file in a named agent's checkout, `RUS765:src/lib.rs:42`: an agent
+/// code, a colon, then a path [`file_path`] reads. Returns the code, the
+/// path and its line. The code is a link's owner (`app::file_links`).
+pub(crate) fn owned_file_path(token: &str) -> Option<(&str, &str, Option<usize>)> {
+    let (code, rest) = token.split_once(':')?;
+    if !crate::app::agent_links::is_code(code) {
+        return None;
+    }
+    let (path, line) = file_path(rest)?;
+    Some((code, path, line))
 }
 
 /// A file path or branch name, with an optional `:line[:col]` after it.

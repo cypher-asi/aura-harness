@@ -66,16 +66,34 @@ pub(crate) fn file_link_url(path: &str, line: Option<usize>) -> Arc<str> {
     }
 }
 
-/// A file a link opens, and the 1-based line it opens at.
+/// A file a link opens, the 1-based line it opens at, and whose checkouts
+/// it is looked for in first (see `owners`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FileTarget {
     pub(crate) path: String,
     pub(crate) line: Option<usize>,
+    /// Agents' ids or codes, best first
+    pub(crate) owners: Vec<String>,
+}
+
+/// The link that opens `path` in the checkout of the agents `owners`
+/// names first (ids or codes), at 1-based `line` when given.
+pub(crate) fn owned_file_link_url(path: &str, line: Option<usize>, owners: &[String]) -> Arc<str> {
+    FileTarget {
+        path: path.to_string(),
+        line,
+        owners: owners.to_vec(),
+    }
+    .url()
 }
 
 /// The file an `aura-file:` link opens, if `url` is one.
 pub(crate) fn file_link_target(url: &str) -> Option<FileTarget> {
     let rest = url.strip_prefix(FILE_LINK_SCHEME)?;
+    let (rest, owners) = match rest.split_once(owners::OWNERS_MARK) {
+        Some((rest, owners)) => (rest, owners::parse_owners(owners)),
+        None => (rest, Vec::new()),
+    };
     let numbered = rest
         .rsplit_once(':')
         .and_then(|(path, line)| Some((path, line.parse::<usize>().ok()?)));
@@ -86,6 +104,7 @@ pub(crate) fn file_link_target(url: &str) -> Option<FileTarget> {
     (!path.is_empty()).then(|| FileTarget {
         path: path.to_string(),
         line,
+        owners,
     })
 }
 
