@@ -112,6 +112,7 @@ impl AgentHub {
             recovery: crate::event_loop::recover::Recovery::paced(),
             coordinated: crate::event_loop::coordinator_view::Coordinated::default(),
             shown: Shown::default(),
+            uploads_api: std::sync::OnceLock::new(),
         }
     }
 

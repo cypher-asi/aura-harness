@@ -446,10 +446,11 @@ pub struct AgentHub {
     pub(crate) post_summaries: Arc<super::channels::summaries::PostSummaries>,
     /// The chats and Record panel rows of the agents shown last
     pub(super) shown: Shown,
+    /// aura-api, where uploads' durable copies go, once the app set it
+    pub(crate) uploads_api: std::sync::OnceLock<aura_exec_tools::uploads::UploadApi>,
 }
 
-/// The chats and Record panel rows of the agents shown last, as read from
-/// their records.
+/// The chats and Record panel rows of the agents shown last, as read from their records.
 #[derive(Default)]
 pub(super) struct Shown {
     pub(super) chats: Mutex<crate::record_loader::ByHead<Vec<MessageData>>>,

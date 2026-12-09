@@ -1,5 +1,5 @@
 use super::*;
-use aura_core_types::attachments::{MAX_ATTACHMENTS, MAX_FILE_BYTES};
+use aura_core_types::attachments::{AttachmentLimitError, MAX_ATTACHMENTS, MAX_FILE_BYTES};
 
 fn new<'a>(name: &'a str, kind: AttachmentKind, data: &'a [u8]) -> NewAttachment<'a> {
     NewAttachment {

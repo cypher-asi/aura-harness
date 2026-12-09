@@ -21,21 +21,32 @@
 //!   `.<name>.thumb.png` ([`UploadStore::put_thumbnail`]), written with
 //!   the same checks. The original is never replaced by it.
 //!
+//! - The local copy is the one delivered. aura-api's copy ([`UploadApi`],
+//!   `durable`) is the durable one: read when the local copy is gone, and
+//!   compared with it before an upload is forwarded, so a local copy that
+//!   was changed afterwards is never passed on.
+//!
 //! ## Failure modes
 //!
 //! Every error names the path or file it is about. File work runs on the
 //! blocking pool under [`IO_TIMEOUT`], so a hung disk can't stall a turn.
+//! Without a zOS sign-in nothing is copied to aura-api; a failed copy is
+//! returned for the caller to show, and the local copy still serves.
 
-mod blob;
-mod provision;
-pub use provision::provision_private_blob;
+mod api;
+mod durable;
+mod error;
 #[cfg(test)]
 mod tests;
 mod write;
 
+pub use api::{SignIn, UploadApi, API_TIMEOUT, CONNECT_TIMEOUT};
+pub use durable::ApiCopy;
+pub use error::UploadError;
+
 use aura_core_types::attachments::{
     check_limits, dedupe_names, is_sanitized, sanitize_file_name, AttachmentKind,
-    AttachmentLimitError, AttachmentRef, AttachmentSize, UploadId, MAX_FILE_BYTES, UPLOADS_DIR,
+    AttachmentRef, AttachmentSize, UploadId, MAX_FILE_BYTES, UPLOADS_DIR,
 };
 use std::io;
 use std::path::{Path, PathBuf};
@@ -46,75 +57,6 @@ pub const IO_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Largest file [`UploadStore::read`] reads.
 const MAX_READ_BYTES: u64 = MAX_FILE_BYTES;
-
-/// Why an attachment could not be stored or read.
-#[derive(Debug, thiserror::Error)]
-pub enum UploadError {
-    /// A private Blob operation failed (never includes credentials or response bodies).
-    #[error("private Blob: {0}")]
-    Blob(&'static str),
-    /// Vercel Blob turned a request away
-    #[error(
-        "private Blob: {request} rejected (HTTP {status}{})",
-        code.as_deref().map(|code| format!(", {code}")).unwrap_or_default()
-    )]
-    BlobRejected {
-        /// `PUT` or `GET`
-        request: &'static str,
-        /// The HTTP status
-        status: u16,
-        /// Vercel's error code, when it gave one
-        code: Option<String>,
-    },
-    /// The message's attachments break a limit
-    #[error(transparent)]
-    Limit(#[from] AttachmentLimitError),
-    /// Reading or writing a file failed
-    #[error("{}: {source}", path.display())]
-    Io {
-        /// The file or folder
-        path: PathBuf,
-        /// What failed
-        source: io::Error,
-    },
-    /// The target folder resolves outside where uploads go
-    #[error("{} leads outside the uploads folder", path.display())]
-    Escape {
-        /// The folder that leads out
-        path: PathBuf,
-    },
-    /// A name that is not one plain file name
-    #[error("{name:?} is not a plain file name")]
-    BadName {
-        /// The name as received
-        name: String,
-    },
-    /// A stored file is bigger than any attachment may be
-    #[error("{} is larger than an attachment may be", path.display())]
-    TooLarge {
-        /// The file
-        path: PathBuf,
-    },
-    /// The file work took longer than [`IO_TIMEOUT`]
-    #[error("{} took too long to write or read", path.display())]
-    TimedOut {
-        /// The file or folder
-        path: PathBuf,
-    },
-}
-
-impl UploadError {
-    pub(crate) fn io(path: &Path, source: io::Error) -> Self {
-        Self::Io {
-            path: path.to_path_buf(),
-            source,
-        }
-    }
-}
-
-fn missing(error: &UploadError) -> bool {
-    matches!(error, UploadError::Io { source, .. } if source.kind() == io::ErrorKind::NotFound)
-}
 
 /// One attachment to stage: what the user picked, with its bytes.
 #[derive(Debug, Clone, Copy)]
@@ -132,108 +74,38 @@ pub struct NewAttachment<'a> {
 }
 
 /// The app's copy of every upload: `<root>/<upload id>/<name>`. Prompts
-/// and the record keep [`AttachmentRef`]s into it. A hub store
-/// ([`UploadStore::private`]) also puts each upload in the Vercel Blob
-/// store its token names, and reads from there what isn't here.
+/// and the record keep [`AttachmentRef`]s into it. With an [`UploadApi`]
+/// ([`UploadStore::with_api`]) each upload is also copied to aura-api
+/// ([`UploadStore::copy_to_api`]), which keeps the durable copy, and
+/// what isn't here is read from there.
 #[derive(Debug, Clone)]
 pub struct UploadStore {
     root: PathBuf,
-    blob: Option<std::sync::Arc<BlobCell>>,
-    env_token: Option<BlobToken>,
+    api: Option<UploadApi>,
 }
-
-type BlobCell = tokio::sync::OnceCell<blob::Blob>;
-
-/// A Vercel Blob read-write token (`BLOB_READ_WRITE_TOKEN`), held in
-/// memory only. Its `Debug` never shows it.
-#[derive(Clone)]
-pub struct BlobToken(std::sync::Arc<zeroize::Zeroizing<String>>);
-
-impl BlobToken {
-    /// Hold `token`.
-    #[must_use]
-    pub fn new(token: zeroize::Zeroizing<String>) -> Self {
-        Self(std::sync::Arc::new(token))
-    }
-}
-
-impl std::fmt::Debug for BlobToken {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("BlobToken(..)")
-    }
-}
-
-/// Whether the store said once that it keeps uploads locally only.
-static SAID_LOCAL_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 impl UploadStore {
-    /// A store kept in `root` (created on the first write).
+    /// A store kept in `root` (created on the first write), on this
+    /// computer only.
     #[must_use]
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self {
             root: root.into(),
-            blob: None,
-            env_token: None,
+            api: None,
         }
     }
 
-    /// Hub store: each upload also goes to Vercel Blob, with the token in
-    /// `private-blob.token` beside the uploads directory or, without that
-    /// file, the one [`Self::with_token`] gives. With neither, uploads are
-    /// kept here only.
+    /// This store, with its durable copies kept by `api`.
     #[must_use]
-    pub fn private(root: impl Into<PathBuf>) -> Self {
-        let root = root.into();
-        Self {
-            root,
-            blob: Some(Default::default()),
-            env_token: None,
-        }
-    }
-
-    /// This store, using `token` (`BLOB_READ_WRITE_TOKEN`) when the hub
-    /// has no `private-blob.token` file.
-    #[must_use]
-    pub fn with_token(mut self, token: Option<BlobToken>) -> Self {
-        self.env_token = token;
+    pub fn with_api(mut self, api: Option<UploadApi>) -> Self {
+        self.api = api;
         self
     }
 
-    /// The Blob store, once a token for it is found. Without one, uploads
-    /// stay local; the next call looks again, so a token provisioned
-    /// later is used without a restart.
-    async fn backend(&self) -> Result<Option<&blob::Blob>, UploadError> {
-        let Some(cell) = &self.blob else {
-            return Ok(None);
-        };
-        if let Some(blob) = cell.get() {
-            return Ok(Some(blob));
-        }
-        let root = self.root.clone();
-        let env_token = self.env_token.clone();
-        let resolved = tokio::time::timeout(
-            IO_TIMEOUT,
-            tokio::task::spawn_blocking(move || {
-                let token = env_token.as_ref().map(|token| token.0.as_str());
-                blob::Blob::resolve(&root, token)
-            }),
-        )
-        .await
-        .map_err(|_| UploadError::Blob("token read timed out"))?
-        .map_err(|_| UploadError::Blob("token read interrupted"))?
-        .map_err(UploadError::Blob)?;
-        let Some(blob) = resolved else {
-            if !SAID_LOCAL_ONLY.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                tracing::warn!(
-                    root = %self.root.display(),
-                    "No Vercel Blob token (BLOB_READ_WRITE_TOKEN or <data dir>/private-blob.token); attachments are kept on this computer only"
-                );
-            }
-            return Ok(None);
-        };
-        // Another call may have set it first; both read the same token.
-        let _ = cell.set(blob);
-        Ok(cell.get())
+    /// The aura-api it copies uploads to, if any.
+    #[must_use]
+    pub fn api(&self) -> Option<&UploadApi> {
+        self.api.as_ref()
     }
 
     /// The folder it keeps uploads in.
@@ -244,7 +116,8 @@ impl UploadStore {
 
     /// Stage one message's `attachments` under a new upload made at
     /// `now_ms`, after checking them against the limits as a whole.
-    /// Names are sanitized and repeats numbered.
+    /// Names are sanitized and repeats numbered. They are written here
+    /// only; [`Self::copy_to_api`] makes the durable copies.
     ///
     /// # Errors
     /// [`UploadError::Limit`] when the message breaks a limit (nothing is
@@ -258,7 +131,6 @@ impl UploadStore {
         if names.is_empty() {
             return Ok(Vec::new());
         }
-        let blob = self.backend().await?;
         let upload_id = UploadId::generate(now_ms);
         let mut refs = Vec::with_capacity(attachments.len());
         for (attachment, name) in attachments.iter().zip(names) {
@@ -271,9 +143,6 @@ impl UploadStore {
                 label: attachment.label,
             };
             self.put(&reference, attachment.data).await?;
-            if let Some(blob) = blob {
-                blob.put(&reference, attachment.data).await?;
-            }
             refs.push(reference);
         }
         Ok(refs)
@@ -297,48 +166,7 @@ impl UploadStore {
         .await
     }
 
-    /// The bytes of `reference`'s file.
-    ///
-    /// # Errors
-    /// [`UploadError::BadName`] for a name that isn't plain,
-    /// [`UploadError::TooLarge`] for a file over any limit, or the read's
-    /// error.
-    pub async fn read(&self, reference: &AttachmentRef) -> Result<Vec<u8>, UploadError> {
-        match self.read_local(reference).await {
-            Err(err @ UploadError::Io { .. }) if missing(&err) => match self.backend().await? {
-                Some(blob) => blob.get(reference).await?.ok_or(err),
-                None => Err(err),
-            },
-            other => other,
-        }
-    }
-
-    /// Confirm the immutable copy, or backfill it from a legacy local original.
-    /// A local-only store just verifies the original is readable.
-    ///
-    /// # Errors
-    /// Returns an error for missing, conflicting or unreadable originals or a Blob failure.
-    pub async fn ensure_durable(&self, reference: &AttachmentRef) -> Result<(), UploadError> {
-        let local = self.read_local(reference).await;
-        let Some(blob) = self.backend().await? else {
-            return local.map(drop);
-        };
-        let local = match local {
-            Ok(bytes) => Some(bytes),
-            Err(err) if missing(&err) => None,
-            Err(err) => return Err(err),
-        };
-        match (local, blob.get(reference).await?) {
-            (Some(local), Some(remote)) if local != remote => {
-                Err(UploadError::Blob("immutable original differs"))
-            }
-            (_, Some(_)) => Ok(()),
-            (Some(local), None) => blob.put(reference, &local).await,
-            (None, None) => Err(UploadError::Blob("original not found")),
-        }
-    }
-
-    async fn read_local(&self, reference: &AttachmentRef) -> Result<Vec<u8>, UploadError> {
+    pub(super) async fn read_local(&self, reference: &AttachmentRef) -> Result<Vec<u8>, UploadError> {
         let path = self.path_of(reference)?;
         let read = path.clone();
         let data = write::blocking(&path, move || write::read_bounded(&read)).await?;
@@ -391,7 +219,7 @@ impl UploadStore {
         path.is_file().then_some(path)
     }
 
-    fn path_of(&self, reference: &AttachmentRef) -> Result<PathBuf, UploadError> {
+    pub(super) fn path_of(&self, reference: &AttachmentRef) -> Result<PathBuf, UploadError> {
         if !is_sanitized(&reference.name) {
             return Err(UploadError::BadName {
                 name: reference.name.clone(),

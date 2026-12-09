@@ -38,8 +38,8 @@
 //! ## Held secrets
 //!
 //! [`BLOB_READ_WRITE_TOKEN`] is never set in the process environment,
-//! which agent shells inherit: [`held`] keeps it in memory for
-//! [`blob_token`], and reads it from `.env.local` as well as `.env`.
+//! which agent shells inherit, and is taken out of it at start ([`held`]):
+//! the app doesn't use it (aura-api holds it), and nothing it starts may.
 //! Database connection strings ([`is_database_secret`]: `DATABASE_URL`
 //! and the like) are never set there either: [`database`] keeps them in
 //! memory, read with [`var`], and takes those the app started with out of
@@ -48,7 +48,7 @@
 mod database;
 mod held;
 pub use database::{is_database_secret, restart_env, var};
-pub use held::{blob_token, BLOB_READ_WRITE_TOKEN};
+pub use held::BLOB_READ_WRITE_TOKEN;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -76,8 +76,6 @@ pub struct EnvFileReport {
     /// Problems worth showing the user (unreadable files, files holding
     /// the API key that other users can read).
     pub warnings: Vec<String>,
-    /// The file [`blob_token`] was read from, when it came from a file.
-    pub blob_token_file: Option<PathBuf>,
 }
 
 impl EnvFileReport {
@@ -121,9 +119,9 @@ pub fn reload() -> EnvFileReport {
 
 fn load_process_env() -> EnvFileReport {
     let cwd = std::env::current_dir().ok();
-    let from_process = held::take_from_process();
+    held::take_from_process();
     database::take_from_process();
-    let mut report = load_from(
+    let report = load_from(
         cwd.as_deref(),
         resolve_aura_home,
         // Never overrides: `load_from` only calls `set` for unset names.
@@ -143,8 +141,6 @@ fn load_process_env() -> EnvFileReport {
             }
         },
     );
-    let home = resolve_aura_home().ok().flatten();
-    held::keep_blob_token(from_process, cwd.as_deref(), home.as_deref(), &mut report);
     log_new_warnings(&report);
     report
 }
@@ -256,7 +252,7 @@ fn load_file(
         if name == BOXD_API_KEY && !value.trim().is_empty() {
             holds_api_key = true;
         }
-        if !held::is_held(&name) && !is_set(&name) {
+        if !held::is_withheld(&name) && !is_set(&name) {
             set(&name, &value);
         }
     }
