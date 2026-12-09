@@ -287,8 +287,13 @@ pub(super) fn display_env(builder: &mut CommandBuilder, cols: u16) {
 
 /// What an agent's command runs with besides: no push to a remote (they
 /// go through the merge queue), the build-job limit, and the cloud build
-/// and vault settings.
+/// and vault settings. It runs without the desktop supervisor's
+/// variables ([`aura_exec_traits::supervisor_env`]), so a test it runs
+/// doesn't take itself for the supervised app.
 fn agent_env(builder: &mut CommandBuilder) {
+    for name in aura_exec_traits::supervisor_env::supervisor_vars() {
+        builder.env_remove(name);
+    }
     for (key, value) in super::push_guard::PUSH_BLOCK_ENV {
         builder.env(key, value);
     }

@@ -151,6 +151,53 @@ fn the_queues_variables_come_only_from_the_queue() {
     assert_eq!(set_to(&set, BASE_ENV), Some(Some("abc".to_string())));
 }
 
+/// The desktop supervisor's variables, as it starts the app with them.
+const SUPERVISOR_ENV: [(&str, &str); 3] = [
+    ("AURA_SUPERVISED", "1"),
+    ("AURA_SUPERVISOR_PID", "4242"),
+    ("AURA_SUPERVISOR_RUN_DIR", "/tmp/aura-supervisor"),
+];
+
+#[test]
+fn a_check_started_by_a_supervised_app_does_not_see_the_supervisor() {
+    // This test binary again, as the supervised app that runs the check.
+    let inner = format!(
+        "{}::under_a_supervisor_a_check_sees_none_of_its_variables",
+        module_path!().split_once("::").unwrap().1
+    );
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &inner, "--ignored", "--nocapture"])
+        .envs(SUPERVISOR_ENV)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stdout}\n{stderr}");
+    assert!(stdout.contains("1 passed"), "the inner test ran: {stdout}");
+}
+
+#[tokio::test]
+#[ignore = "run by a_check_started_by_a_supervised_app_does_not_see_the_supervisor"]
+async fn under_a_supervisor_a_check_sees_none_of_its_variables() {
+    if SUPERVISOR_ENV
+        .iter()
+        .any(|(name, _)| std::env::var_os(name).is_none())
+    {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("check.log");
+    let seen = dir.path().join("env.txt");
+    let command = format!("env > '{}'", seen.display());
+    let ran = run_check_on(dir.path(), &command, Duration::from_secs(10), &log, &[]).await;
+    assert_eq!(ran, Ok(()));
+    let seen = std::fs::read_to_string(seen).unwrap();
+    assert!(seen.contains("CI=true"), "the check's environment: {seen}");
+    for (name, _) in SUPERVISOR_ENV {
+        assert!(!seen.contains(name), "{name} reached the check: {seen}");
+    }
+}
+
 #[test]
 fn tail_keeps_the_last_lines() {
     let text: String = (0..100).map(|n| format!("line {n}\n")).collect();
