@@ -127,9 +127,9 @@ pub use processor::{ClaimNote, ClaimState, Limits, MergeQueue, Processor, QueueE
 pub use report::{Failure, FailureKind, Hold, HoldKind, PrRef, Suspect};
 pub use runs::{RunCause, RunEntry, RunFacts, RunKind, RunRecord, RunResult, RUNS_FILE};
 pub use state::{
-    highest_landed_id, waiting_detail, waits_on, Acted, Cause, Cleared, Delivery, Enqueued,
-    HistoryMark, Naming, Paused, QueueAction, QueueState, Refused, RunOutcome, Streak, Unsent,
-    RETRY_BASE, RETRY_CAP, SYSTEMIC_BRANCHES, SYSTEMIC_RETRY,
+    highest_landed_id, normalise_cause, waiting_detail, waits_on, Acted, Cause, Cleared, Delivery,
+    Enqueued, HistoryMark, Naming, Paused, QueueAction, QueueState, Refused, RunOutcome, Streak,
+    Unsent, RETRY_BASE, RETRY_CAP, SYSTEMIC_BRANCHES, SYSTEMIC_RETRY,
 };
 pub use store::{QueueStore, QUEUE_FILE};
 pub use target::{

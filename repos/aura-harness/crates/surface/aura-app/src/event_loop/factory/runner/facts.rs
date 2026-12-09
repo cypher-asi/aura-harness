@@ -2,6 +2,7 @@
 //! the hub's own queue, the lease read from GitHub, and whether the
 //! runner's node answered.
 
+use super::probation;
 use super::supervisor::{self, Facts, Ladder, Reach};
 use super::RunnerHook;
 use aura_exec_merge_queue::lease::{LeaseSeen, LeaseTimes, RemoteLease};
@@ -40,12 +41,14 @@ impl LeaseRead {
 
 impl RunnerHook {
     /// What the poll that found `state` and `queue` as they are says;
-    /// the lease is read only while work waits.
+    /// the lease is read only while work waits, and the runs only while
+    /// the runner is `on_probation`.
     pub(super) async fn facts(
         &self,
         state: Option<LinkState>,
         queue: &MergeQueue,
         lease: &mut LeaseRead,
+        on_probation: bool,
     ) -> Facts {
         let page = queue.page(0).await;
         let entries = queue.entries().await;
@@ -61,6 +64,12 @@ impl RunnerHook {
         let drain = *super::lock(&self.drain);
         facts.drained = drain.drained;
         facts.drain_refused = drain.refused;
+        facts.node = super::lock(&self.linked_build)
+            .as_ref()
+            .and_then(|linked| linked.node.clone());
+        if on_probation {
+            facts.runs = queue.recent_runs(probation::PROBATION_RUNS).await;
+        }
         if facts.queued || facts.running {
             facts.lease = lease.read(&self.lease).await;
         }

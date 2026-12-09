@@ -54,7 +54,10 @@ impl RunnerHook {
                 }
             };
             self.note(state, &job.queue).await;
-            let facts = self.facts(state, &job.queue, &mut lease).await;
+            let on_probation = ladder.probation.is_some();
+            let facts = self
+                .facts(state, &job.queue, &mut lease, on_probation)
+                .await;
             let (action, added) = self
                 .climb_mirrored(&facts, &mut ladder, link.as_deref())
                 .await;

@@ -43,7 +43,7 @@ pub struct Cause {
     /// The failure's kind
     pub kind: FailureKind,
     /// The failure's first line, then its failing tests or else its
-    /// output, each without numbers and commits ([`normalise`])
+    /// output, each without numbers and commits ([`normalise_cause`])
     pub key: String,
 }
 
@@ -69,11 +69,11 @@ impl Cause {
         if matches!(failure.kind, FailureKind::Conflict | FailureKind::Cancelled) {
             return None;
         }
-        let mut key = normalise(first_line(&failure.reason));
+        let mut key = normalise_cause(first_line(&failure.reason));
         if failure.tests.is_empty() {
             if let Some(excerpt) = &failure.excerpt {
                 key.push('\n');
-                key.push_str(&normalise(excerpt));
+                key.push_str(&normalise_cause(excerpt));
             }
         } else {
             let mut tests = failure.tests.clone();
@@ -144,7 +144,7 @@ impl QueueState {
         let cause = stage.map(|stage| Cause {
             stage,
             kind: FailureKind::Other,
-            key: normalise(why),
+            key: normalise_cause(why),
         });
         let said = Failure::new(FailureKind::Other, why);
         let hold = self.extend(cause, &entry.branch, &entry.id, &said, now)?;
@@ -285,7 +285,7 @@ fn first_line(text: &str) -> &str {
 /// `text` as causes compare it: lower case, each line's words single
 /// spaced, blank lines dropped, commits as `<sha>` and numbers as `N`
 /// but for an exit code.
-fn normalise(text: &str) -> String {
+pub fn normalise_cause(text: &str) -> String {
     let mut lines = Vec::new();
     for line in text.lines() {
         let mut words = Vec::new();

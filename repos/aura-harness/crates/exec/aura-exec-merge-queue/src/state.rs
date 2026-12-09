@@ -470,7 +470,7 @@ pub use import::Imported;
 pub use naming::Naming;
 pub use seed::highest_landed_id;
 pub(crate) use seed::ENTRY_TRAILER;
-pub use systemic::{Cause, Streak, SYSTEMIC_BRANCHES, SYSTEMIC_RETRY};
+pub use systemic::{normalise_cause, Cause, Streak, SYSTEMIC_BRANCHES, SYSTEMIC_RETRY};
 pub use throttle::{RETRY_BASE, RETRY_CAP};
 pub use unsent::{Delivery, Unsent};
 #[cfg(test)]

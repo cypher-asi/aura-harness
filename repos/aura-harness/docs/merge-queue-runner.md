@@ -286,6 +286,47 @@ RUNNER row shows the build: `build 0cc721d3a1e4`, or `build
 another build than the hub's (the supervisor upgrades it, as Status at
 the top says); `build unknown` from a node that doesn't say.
 
+### Upgrade probation
+
+An upgrade has no way back of its own: on 2026-12-08 zpay's runner took
+a build whose land step waited on GitHub suites that never report, and
+stalled 30 minutes on every entry, where the build before had landed
+q42 in 10 seconds. The app's supervisor now holds a new build to
+account (`runner/probation.rs`).
+
+- A runner is on probation from the poll that first finds its node on a
+  new build that is the hub's (an upgrade between entries, or a wake
+  that installed it), remembering the build it ran before, until a run
+  that started since lands. Probation and the build before are saved
+  with the supervisor's ladder.
+- Only the runner's runs that started on probation count (the hub's
+  record, with the runner's mirrored in), oldest first. A run in
+  trouble counts one: held because the runner can't run the checks, cut
+  off for stalling, at its time limit or for trouble on its machine, or
+  failed the same way (its reason with numbers and commits left out) as
+  a run of another branch. Trouble the runner's runs before probation
+  had too, back to their last landing, is the build before's as well and
+  starts the count again, as an entry's own failure does. Runs put back,
+  held for another reason or cut off by a restart don't count.
+- Three runs in a row in trouble, landing nothing, reject the build: the
+  supervisor logs a warning naming the rejected build and the build
+  before, writes `queue_runner_build_rejected` to the swarm journal, and
+  the runner's QUEUE tab line and MEMBERS row say so until the hub's
+  build changes. It asks the rollback (`runner/rollback.rs`,
+  `BuildRollback::roll_back`) to put the build before back on the
+  machine, and once that is done links the runner again. It doesn't
+  offer the rejected build to that runner again (no upgrade between
+  entries, not even after 6 hours) until the hub's cloud build is
+  another.
+- The cloud hub can't put a build back yet (`NoRollback`): it installs
+  the hub's build over `/usr/local/bin/aura` and keeps no copy of the
+  one before, and a recycle for trouble installs the hub's build again.
+  So today a rejected build is reported and not offered again, but the
+  runner keeps it. Putting it back needs the install to keep the build
+  before on the machine (`aura.previous`), a restore that installs it
+  and restarts the node, and the hub to leave a rejected build off that
+  machine at its later recycles.
+
 ### Cloud build cache
 
 A new cloud machine whose snapshot has an older aura than the hub's

@@ -382,7 +382,7 @@ fn causes_leave_out_numbers_and_commits_but_keep_exit_codes() {
     );
     assert_eq!(Cause::of(&one, &[]), None, "no step known");
     assert_eq!(
-        normalise("Exit 1 after 31 min\n\n  at  #12 "),
+        normalise_cause("Exit 1 after 31 min\n\n  at  #12 "),
         "exit 1 after N min\nat #N"
     );
 }

@@ -39,9 +39,14 @@
 //!   keeps landing on its own build. Its queue is mirrored once more
 //!   before it is recycled (`update.rs`); an upgrade that mirror puts off
 //!   isn't counted as tried.
+//! - A runner on a new build is on probation until it lands
+//!   ([`probation`]); a build that fails it is rolled back
+//!   ([`Action::RollBack`]) before anything else the ladder would do,
+//!   and isn't offered to the runner again until the hub's build changes.
 
+use super::probation::{self, Probation, Rejected};
 use aura_exec_merge_queue::lease::LeaseSeen;
-use aura_exec_merge_queue::{MergeEntry, MergeStatus};
+use aura_exec_merge_queue::{MergeEntry, MergeStatus, RunRecord};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -93,6 +98,11 @@ pub(super) struct Facts {
     pub(super) drained: bool,
     /// The runner refused a drain: a build from before the call
     pub(super) drain_refused: bool,
+    /// The build the runner's node runs, as its link found it
+    pub(super) node: Option<String>,
+    /// The newest runs, the runner's mirrored in, while it is on
+    /// probation
+    pub(super) runs: Vec<RunRecord>,
 }
 
 impl Facts {
@@ -118,6 +128,8 @@ impl Facts {
             outdated: None,
             drained: false,
             drain_refused: false,
+            node: None,
+            runs: Vec::new(),
         }
     }
 }
@@ -153,6 +165,15 @@ pub(super) struct Ladder {
     /// The hub build it was recycled onto then
     #[serde(default)]
     pub(super) upgraded_to: Option<String>,
+    /// The build its node was last found on
+    #[serde(default)]
+    pub(super) node: Option<String>,
+    /// Its new build's probation, while it is on one
+    #[serde(default)]
+    pub(super) probation: Option<Probation>,
+    /// The build it rejected, until the hub's build is another
+    #[serde(default)]
+    pub(super) rejected: Option<Rejected>,
 }
 
 impl Ladder {
@@ -183,6 +204,13 @@ pub(super) enum Action {
     /// Ask a busy runner on another build to drain, so it can be
     /// upgraded between entries
     Drain,
+    /// Put the runner's `previous` build back in place of `build`, which
+    /// failed its probation because of `why`
+    RollBack {
+        build: String,
+        previous: Option<String>,
+        why: String,
+    },
 }
 
 /// The step `facts` call for, `ladder` climbed by it.
@@ -198,6 +226,9 @@ pub(super) fn decide(facts: &Facts, ladder: &mut Ladder) -> Action {
         ladder.moved = facts.moved;
         ladder.recycles = 0;
         ladder.recycled_at = None;
+    }
+    if let Some(roll_back) = probation::review(facts, ladder) {
+        return roll_back;
     }
     let Some(why) = trouble(facts, ladder) else {
         return upgrade(facts, ladder);
@@ -219,6 +250,9 @@ pub(super) fn decide(facts: &Facts, ladder: &mut Ladder) -> Action {
         handed_back_why: Some(why.clone()),
         upgraded_at: ladder.upgraded_at,
         upgraded_to: ladder.upgraded_to.take(),
+        node: ladder.node.take(),
+        probation: ladder.probation.take(),
+        rejected: ladder.rejected.take(),
         ..Ladder::default()
     };
     Action::HandBack { why }
@@ -293,7 +327,7 @@ pub(super) fn runner_kept_lease(
 const RUNNER_OWNER: &str = "runner:";
 
 /// For a runner that answers on another build than the hub's, unless it
-/// was upgraded to that build within [`UPGRADE_EVERY`]:
+/// was upgraded to that build within [`UPGRADE_EVERY`] or rejected it:
 /// [`Action::Upgrade`] when it is idle or drained, [`Action::Drain`]
 /// while it is busy and may be drained; else [`Action::Wait`].
 fn upgrade(facts: &Facts, ladder: &mut Ladder) -> Action {
@@ -305,7 +339,11 @@ fn upgrade(facts: &Facts, ladder: &mut Ladder) -> Action {
         && ladder
             .upgraded_at
             .is_some_and(|at| facts.now - at < UPGRADE_EVERY);
-    if facts.reach != Reach::Answers || tried {
+    let rejected = ladder
+        .rejected
+        .as_ref()
+        .is_some_and(|rejected| rejected.build == build);
+    if facts.reach != Reach::Answers || tried || rejected {
         return Action::Wait;
     }
     if idle || facts.drained {

@@ -124,6 +124,102 @@ fn a_runner_the_hub_rebuilt_past_after_its_link_is_upgraded_between_entries() {
     assert_eq!(busy, Action::Drain);
 }
 
+/// Puts every build back, noting what it was asked.
+#[derive(Default)]
+struct PutsBack(std::sync::Mutex<Vec<(String, String, Option<String>)>>);
+
+#[async_trait::async_trait]
+impl rollback::BuildRollback for PutsBack {
+    async fn roll_back(
+        &self,
+        machine: &str,
+        rejected: &str,
+        previous: Option<&str>,
+    ) -> Result<(), String> {
+        let asked = (
+            machine.into(),
+            rejected.into(),
+            previous.map(str::to_string),
+        );
+        lock(&self.0).push(asked);
+        Ok(())
+    }
+}
+
+/// A hook in `dir` whose runner came up on `aura-queue-zpay`.
+fn started_hook(dir: &std::path::Path) -> RunnerHook {
+    let (hook, _) = hook_in(dir);
+    let rates = aura_core_types::PriceRates::default();
+    hook.show(|shown| {
+        shown.started(
+            "aura-queue-zpay".to_string(),
+            aura_config::MachineSize::default(),
+            &rates,
+        );
+    });
+    hook
+}
+
+#[tokio::test]
+async fn a_build_that_failed_probation_is_put_back_and_said_until_the_hubs_build_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut hook = started_hook(dir.path());
+    let fake = Arc::new(PutsBack::default());
+    hook.rollback = Arc::clone(&fake) as Arc<dyn rollback::BuildRollback>;
+    let why = "it landed nothing while 3 runs in a row stalled";
+    assert!(
+        hook.reject_build("b545e3d310b7", Some("37271e947176"), why)
+            .await
+    );
+    let asked = lock(&fake.0).clone();
+    let expected = ("aura-queue-zpay", "b545e3d310b7", Some("37271e947176"));
+    assert_eq!(asked.len(), 1);
+    let (machine, rejected, previous) = &asked[0];
+    assert_eq!(
+        (machine.as_str(), rejected.as_str(), previous.as_deref()),
+        expected
+    );
+    let line = hook.line();
+    assert!(line.contains("b545e3d310b7 was rejected"), "{line}");
+    assert!(line.contains("back on 37271e947176"), "{line}");
+
+    let rejected = probation::Rejected {
+        build: "b545e3d310b7".to_string(),
+        previous: Some("37271e947176".to_string()),
+        why: why.to_string(),
+    };
+    let facts = supervisor::Facts::of(&[], chrono::Utc::now());
+    let mut ladder = Ladder {
+        rejected: Some(rejected),
+        ..Ladder::default()
+    };
+    hook.climb(&facts, &mut ladder);
+    assert!(hook.line().contains("was rejected"), "said while it lasts");
+    ladder.rejected = None;
+    hook.climb(&facts, &mut ladder);
+    assert!(!hook.line().contains("rejected"), "{}", hook.line());
+}
+
+#[tokio::test]
+async fn a_rejected_build_the_hub_cant_put_back_is_still_reported_and_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let hook = started_hook(dir.path());
+    assert!(
+        !hook
+            .reject_build("b545e3d310b7", Some("37271e947176"), "stalls")
+            .await,
+        "the cloud hub has no way back yet"
+    );
+    let line = hook.line();
+    assert!(line.contains("can't be put back"), "{line}");
+    assert!(line.contains("it keeps b545e3d310b7"), "{line}");
+    let says = lock(&hook.status).says();
+    assert!(
+        says.error.is_some_and(|error| error.contains("rejected")),
+        "MEMBERS says so in red"
+    );
+}
+
 #[tokio::test]
 async fn user_local_handback_survives_restart_without_opening_a_cloud_link() {
     let dir = tempfile::tempdir().unwrap();

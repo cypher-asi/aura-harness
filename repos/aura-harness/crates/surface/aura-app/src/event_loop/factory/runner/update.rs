@@ -156,6 +156,11 @@ impl RunnerHook {
                 *tried = Some(Instant::now());
             }
             Action::Drain => self.ask_drain().await,
+            Action::RollBack {
+                build,
+                previous,
+                why,
+            } => self.roll_back(job, &build, previous.as_deref(), &why).await,
             Action::Wait if !healthy && tried.is_none_or(|at| at.elapsed() >= RESTART_AFTER) => {
                 self.try_start(job, tried, opened).await;
             }

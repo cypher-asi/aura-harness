@@ -23,7 +23,9 @@
 //!   runner tried again an hour later. Its ladder is saved with the
 //!   queue ([`ladder`]), so a restart of the app goes on up it. A busy
 //!   runner on an older build is drained and upgraded between entries
-//!   ([`update`]).
+//!   ([`update`]), and a new build is on probation until it lands
+//!   ([`probation`]); one that fails it is reported and rolled back
+//!   ([`rollback`]).
 //!
 //! The poll runs every [`BUSY_POLL`] while entries wait or run, and
 //! rarely when none does, so an idle runner can hibernate.
@@ -55,6 +57,8 @@ mod live;
 mod local;
 mod monitor;
 mod preship;
+mod probation;
+mod rollback;
 mod start;
 mod status;
 mod supervisor;
@@ -122,6 +126,8 @@ pub(super) struct RunnerHook {
     hub_build_unknown: AtomicBool,
     /// What its drain for an upgrade between entries says ([`update`])
     drain: std::sync::Mutex<update::Drain>,
+    /// What puts its build before back when a new one fails probation
+    rollback: Arc<dyn rollback::BuildRollback>,
 }
 
 /// What the poll needs from the service.
@@ -206,6 +212,7 @@ impl RunnerHook {
             linked_build: std::sync::Mutex::default(),
             hub_build_unknown: AtomicBool::new(false),
             drain: std::sync::Mutex::default(),
+            rollback: Arc::new(rollback::NoRollback),
         }
     }
 
@@ -315,6 +322,9 @@ impl RunnerHook {
         if *ladder != before {
             ladder::save(&self.ladder_path, ladder);
         }
+        if ladder.rejected.is_none() {
+            self.show(|shown| shown.rejected(None));
+        }
         let machine = lock(&self.status).machine();
         let runner = machine.map_or_else(
             || "The cloud runner".to_string(),
@@ -339,7 +349,7 @@ impl RunnerHook {
             Action::Wait | Action::Drain if supervisor::trouble(facts, ladder).is_none() => {
                 self.show(|shown| shown.troubled(None));
             }
-            Action::Wait | Action::Drain => {}
+            Action::Wait | Action::Drain | Action::RollBack { .. } => {}
         }
         action
     }
