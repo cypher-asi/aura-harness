@@ -753,6 +753,16 @@ workspace, temp folders and package caches. Confinement fails closed: where
 Landlock is unavailable the call errors, so the terminal keeps commands on
 `Ask` there. Calls the user typed or approved at a prompt run unconfined.
 
+The one exception is a kernel built with `KernelConfig::host_access_at_yolo`,
+which the terminal sets for every local channel agent (a member, a
+coordinator, or an agent spawned below one) and for no other: at `yolo` or
+`xyolo` its calls carry `ExecuteContext::host_access` and no
+`confine_writes`, so commands run unconfined and skip the command
+allowlists, and `ToolExecutor` gives file tools an OS-wide sandbox root
+(relative paths still resolve in the agent's worktree). The level is read
+at every call, so at `ask` or `strict` the workspace sandbox is back. Git
+tools' `CheckoutGuard` and the raw-push guard still apply.
+
 `create_plan` and `todo_write` map to `WriteMarkdown`: they only write
 `.aura/plans/*.plan.md` files in the agent's workspace, so `Plan` mode can
 save its plan.

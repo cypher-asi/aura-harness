@@ -248,8 +248,10 @@ pub(super) fn enforce_command_policy(args: &RunArgs, ctx: &ToolContext) -> Resul
 
     // A command confined to writing in the workspace (the `yolo` approval
     // level) is already bounded by the confinement, not by which binary
-    // it starts with.
-    let bypass_allowlists = ctx.config.command.bypass_allowlists || ctx.confine_writes;
+    // it starts with. One with host access acts as the user would, whose
+    // own commands no allowlist bounds either.
+    let bypass_allowlists =
+        ctx.config.command.bypass_allowlists || ctx.confine_writes || ctx.host_access;
 
     match &args.shell_script {
         Some(script) => enforce_shell_script_policy(script, args, ctx, bypass_allowlists),

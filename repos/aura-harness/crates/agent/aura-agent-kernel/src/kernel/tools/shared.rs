@@ -8,6 +8,7 @@
 use super::steps::Authorized;
 use crate::kernel::{Kernel, PendingToolPrompt, ToolApprovalRemember, ToolApprovalResponse};
 use crate::policy::{PolicyEvaluation, PolicyVerdict};
+use aura_core_modes::ApprovalLevel;
 use aura_core_types::{
     Action, ActionKind, Effect, EffectKind, PolicyApproval, PolicyApprover, PolicyRule,
     PolicySource, Proposal, ToolCall, ToolProposal, ToolState, UserDefaultMode, UserToolDefaults,
@@ -49,7 +50,8 @@ const USER_PROPOSAL_SOURCE: &str = "user";
 impl Kernel {
     /// Whether the commands an authorized call spawns may only write
     /// inside the workspace: under the `yolo` approval level, for calls
-    /// the user neither made nor answered a prompt for.
+    /// the user neither made nor answered a prompt for, unless this kernel
+    /// has host access ([`Self::has_host_access`]).
     pub(super) fn confines_writes(&self, authorized: &Authorized) -> bool {
         let user_decided = authorized.proposal.source.as_deref() == Some(USER_PROPOSAL_SOURCE)
             || matches!(
@@ -59,7 +61,22 @@ impl Kernel {
                     ..
                 })
             );
-        self.policy.approval().confines_writes() && !user_decided
+        self.policy.approval().confines_writes() && !user_decided && !self.has_host_access()
+    }
+
+    /// Whether this kernel's tool calls reach the whole host filesystem:
+    /// it was built with [`KernelConfig::host_access_at_yolo`] and its
+    /// approval level, read at each call, is `yolo` or `xyolo`. At `ask`
+    /// or `strict` its tools stay in the workspace.
+    ///
+    /// [`KernelConfig::host_access_at_yolo`]: crate::KernelConfig::host_access_at_yolo
+    #[must_use]
+    pub fn has_host_access(&self) -> bool {
+        self.config.host_access_at_yolo
+            && matches!(
+                self.policy.approval(),
+                ApprovalLevel::Yolo | ApprovalLevel::Xyolo
+            )
     }
 
     /// Build the kernel-internal [`Proposal`] (a `Delegate` proposal whose

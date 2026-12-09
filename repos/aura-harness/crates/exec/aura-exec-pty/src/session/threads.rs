@@ -3,7 +3,9 @@
 //! it, which closes the PTY and so ends them.
 
 use super::{Inner, SessionEvents, MAX_BATCH};
+use crate::emulator::Emulator;
 use crate::error::PtyError;
+use parking_lot::MutexGuard;
 use portable_pty::Child;
 use std::io::{Read, Write};
 use std::path::Path;
@@ -15,6 +17,10 @@ use std::time::{Duration, Instant};
 const READ_SIZE: usize = 64 * 1024;
 /// Reads held between the reader and the parser before the reader waits.
 const READS_QUEUED: usize = 64;
+/// Most bytes parsed before the screen is offered to a frame waiting for
+/// it: well under a millisecond of the slowest output (short lines,
+/// each scrolling the screen).
+const SLICE: usize = 4 * 1024;
 
 /// The ends of the PTY and the shell, for the threads to own.
 pub(super) struct Ends {
@@ -86,6 +92,20 @@ fn read_loop(mut reader: Box<dyn Read + Send>, output: &mpsc::SyncSender<Vec<u8>
     }
 }
 
+/// [`Emulator::feed`] `bytes` a [`SLICE`] at a time, letting a thread
+/// waiting for the screen have it between slices. Whether the shell
+/// moved to another folder.
+fn feed_sliced(emulator: &mut MutexGuard<'_, Emulator>, bytes: &[u8]) -> bool {
+    let mut moved = false;
+    for (index, slice) in bytes.chunks(SLICE).enumerate() {
+        if index > 0 {
+            MutexGuard::bump(emulator);
+        }
+        moved |= emulator.feed(slice);
+    }
+    moved
+}
+
 struct Parser {
     inner: Weak<Inner>,
     output: mpsc::Receiver<Vec<u8>>,
@@ -135,20 +155,23 @@ impl Parser {
     }
 
     /// Parse `first` and every read already waiting, up to [`MAX_BATCH`]
-    /// bytes, under one lock; then write the answers the program asked
-    /// for and report a new folder.
+    /// bytes, as one change; then write the answers the program asked
+    /// for and report a new folder. The screen is handed to a frame
+    /// waiting to draw it after every [`SLICE`] bytes, so a flood of
+    /// output never holds a frame up for more than a slice's parsing.
     fn parse_batch(&self, inner: &Inner, first: &[u8]) {
         let mut moved = false;
         let (replies, cwd) = {
             let mut emulator = inner.emulator.lock();
             let mut parsed = first.len();
-            moved |= emulator.feed(first);
+            moved |= feed_sliced(&mut emulator, first);
             while parsed < MAX_BATCH {
                 let Ok(more) = self.output.try_recv() else {
                     break;
                 };
                 parsed += more.len();
-                moved |= emulator.feed(&more);
+                MutexGuard::bump(&mut emulator);
+                moved |= feed_sliced(&mut emulator, &more);
             }
             let cwd = moved
                 .then(|| emulator.cwd().map(Path::to_path_buf))
@@ -171,7 +194,12 @@ impl Parser {
         *inner.parsed.lock() += 1;
         inner.parsed_signal.notify_all();
         if !inner.dirty.swap(true, Ordering::AcqRel) {
-            self.events.changed();
+            // Cloned out first: the waker may lock the session itself.
+            let waker = inner.waker.lock().clone();
+            match waker {
+                Some(wake) => wake(),
+                None => self.events.changed(),
+            }
         }
     }
 }

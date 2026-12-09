@@ -23,7 +23,7 @@ pub use mouse::{encode_mouse, MouseReport, MouseReportKind};
 
 use super::App;
 use crate::events::{TerminalRequest, TerminalUpdate, UiEvent};
-use aura_exec_pty::{Palette, Session, Size, Snapshot};
+use aura_exec_pty::{Palette, Session, Size, Snapshot, Waker};
 use ratatui::layout::Rect;
 use std::collections::{HashMap, HashSet};
 
@@ -42,6 +42,18 @@ pub(crate) struct PtyTabs {
     area: Option<Rect>,
     /// The colors last told to the shell on screen
     palette: Option<(String, Palette)>,
+    /// What wakes the host when a shell's screen changes, when it gave one
+    waker: Option<HostWaker>,
+}
+
+/// The host's [`Waker`], which says nothing of itself.
+#[derive(Clone)]
+struct HostWaker(Waker);
+
+impl std::fmt::Debug for HostWaker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("HostWaker")
+    }
 }
 
 impl App {
@@ -49,6 +61,9 @@ impl App {
     pub(super) fn terminal_update(&mut self, update: TerminalUpdate) {
         match update {
             TerminalUpdate::Attach { agent_id, session } => {
+                if let Some(HostWaker(waker)) = &self.pty.waker {
+                    session.set_waker(waker.clone());
+                }
                 self.pty.asked.remove(&agent_id);
                 self.pty.unavailable.remove(&agent_id);
                 self.pty.sessions.insert(agent_id, session);
@@ -59,13 +74,33 @@ impl App {
                 self.pty.unavailable.insert(agent_id);
                 self.ticks.redraw = true;
             }
+            // A shell off screen is drawn when it comes back.
             TerminalUpdate::Changed => {
-                // A shell off screen is drawn when it comes back.
-                if self.live_terminal().is_some_and(Session::is_dirty) {
-                    self.ticks.redraw = true;
-                }
+                self.terminal_changed();
             }
         }
+    }
+
+    /// Wake the host with `waker` when a shell's screen changes, in place
+    /// of the event loop's [`TerminalUpdate::Changed`]: a window passes it
+    /// straight to its loop, so a shell's output reaches the next frame
+    /// without queueing behind the agents' commands. The host then calls
+    /// [`Self::terminal_changed`] on its own thread.
+    pub fn set_terminal_waker(&mut self, waker: Waker) {
+        for session in self.pty.sessions.values() {
+            session.set_waker(waker.clone());
+        }
+        self.pty.waker = Some(HostWaker(waker));
+    }
+
+    /// A shell's screen changed, as the host's waker said. Returns whether
+    /// the frame shows it: the shell on screen has a change to draw.
+    pub fn terminal_changed(&mut self) -> bool {
+        let shows = self.live_terminal().is_some_and(Session::is_dirty);
+        if shows {
+            self.ticks.redraw = true;
+        }
+        shows
     }
 
     /// Whether the chat panel shows its shell: TERMINAL is in front with
