@@ -113,7 +113,7 @@ bottom.
   one cent, so `12,345 credits` is `$123.45`.
 - **A zui component, as Dev's Features page is.** The widgets' `Billing`
   (`docs/design-system.md`) takes display-ready texts from the host
-  (`app/profile/billing/summary.rs`) and uses zui-kit's `ListHeading`
+  (`app/profile/billing/summary.rs`) and uses zui's kit `ListHeading`
   for its section headings.
 
 ## Subscribing and cancelling

@@ -1,6 +1,6 @@
 //! A zui form's body in the terminal's cells, for the dialog that makes
-//! or changes something (`modals::form`, zui-kit's `Modal`) and for an
-//! integration's page (`integration_page`, zui-kit's `FormPanel`).
+//! or changes something (`modals::form`, zui's kit `Modal`) and for an
+//! integration's page (`integration_page`, zui's kit `FormPanel`).
 //!
 //! The body is laid out a cell a unit at its width, then painted into its
 //! cells by the cell painter (`aura_ui_widgets::zui_look::cells`). Where
@@ -13,9 +13,9 @@ use crate::Theme;
 use aura_ui_widgets::zui_look::{cells, TermColors};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect as Area;
+use zui::kit::ModalProps;
 use zui::layout::MonoMeasure;
 use zui::{Node, Rect};
-use zui_kit::ModalProps;
 
 /// Rows a body is laid out in: more than any screen shows.
 const LAYOUT_ROWS: f32 = 1000.0;

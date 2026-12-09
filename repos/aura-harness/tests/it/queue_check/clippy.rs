@@ -59,7 +59,7 @@ fn each_project_lints_its_own_workspace_with_its_build_flags() {
             "aura-db/src/lib.rs",
             vec![project_lint("aura-db"), project_lint("aura-api")],
         ),
-        ("zui/crates/zui/src/lib.rs", vec![project_lint("zui")]),
+        ("zui/src/lib.rs", vec![project_lint("zui")]),
         (
             "z-billing/crates/z-billing-core/src/lib.rs",
             vec![project_lint("z-billing")],

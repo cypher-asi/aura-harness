@@ -1,6 +1,6 @@
 //! Cell goldens: a screen's cells as text, compared with the golden
 //! recorded before a batch of the zui migration moved what drew them
-//! (`repos/zui/docs/design.md`). A blank cell's foreground colour shows
+//! (`repos/zui/docs/migration.md`). A blank cell's foreground colour shows
 //! nowhere, so it is left out of the comparison.
 //!
 //! Besides the goldens a test checks by name ([`check_in`]), screens

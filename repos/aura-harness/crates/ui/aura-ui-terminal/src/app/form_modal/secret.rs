@@ -5,7 +5,7 @@
 
 use super::{CreateForm, FieldText};
 use crate::events::{UiEvent, VaultAction, VaultKind};
-use zui_kit::ModalField;
+use zui::kit::ModalField;
 
 /// Longest entry name, in bytes (the vault's `EntryName::MAX_LEN`).
 const MAX_NAME: usize = 128;

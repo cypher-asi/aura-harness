@@ -4,7 +4,7 @@
 
 use super::{ChannelField, ChannelForm};
 use crate::events::{parse_repo_url, ChannelRepoSetup, RepoUrlError};
-use zui_kit::ModalField;
+use zui::kit::ModalField;
 
 /// What the Repo chooser is on.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

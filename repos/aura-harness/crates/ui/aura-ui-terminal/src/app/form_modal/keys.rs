@@ -1,5 +1,5 @@
 //! Keys and pastes while a dialog is open. A key goes to the modal first
-//! (`zui_kit::modal`): it moves the focus, cycles a choice, runs an
+//! (`zui::kit::modal`): it moves the focus, cycles a choice, runs an
 //! action, confirms or cancels. What it leaves edits the focused text
 //! field as every line of the app is edited (`line_edit`).
 
@@ -11,8 +11,8 @@ use crate::events::UiEvent;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::time::Instant;
 use zui::event::{Key, KeyCode as ZuiKey, Modifiers};
+use zui::kit::{FormPanel, FormPanelProps, Modal, ModalMessage};
 use zui::{Component, Cx, Event};
-use zui_kit::{FormPanel, FormPanelProps, Modal, ModalMessage};
 
 /// What the app does after a key, a paste or a press on a dialog.
 #[derive(Debug, Clone)]
@@ -85,7 +85,7 @@ impl OpenForm {
     /// last frame's layout.
     pub(crate) fn feed(&mut self, event: Option<Event>) -> Option<ModalMessage> {
         let event = event?;
-        let theme = zui_kit::theme::theme();
+        let theme = zui::kit::theme();
         let props = super::props::bare_props(&self.kind);
         let cx = Cx::new(Instant::now(), zui::Rect::default(), &theme);
         let cx = match &self.drawn {
@@ -175,7 +175,7 @@ impl OpenForm {
 }
 
 impl App {
-    /// A key while a dialog is open, as `zui_kit::modal` lists them.
+    /// A key while a dialog is open, as `zui::kit::modal` lists them.
     pub(in crate::app) fn handle_form_key(&mut self, key: KeyEvent) {
         self.end_field_drag();
         if let Some(outcome) = self.form.as_mut().map(|open| open.key(key)) {
