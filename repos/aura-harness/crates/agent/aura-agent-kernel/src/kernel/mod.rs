@@ -46,6 +46,8 @@ mod approval;
 #[cfg(test)]
 mod cache_salt_tests;
 mod config;
+#[cfg(test)]
+mod host_access_tests;
 pub mod memory;
 #[cfg(test)]
 mod mode_switch_tests;

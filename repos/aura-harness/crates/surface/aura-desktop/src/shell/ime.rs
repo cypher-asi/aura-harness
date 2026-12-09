@@ -77,6 +77,9 @@ impl Shell {
     /// natively, or a field drawn in cells takes typed text (the Notes
     /// editor, its search row or a name field).
     pub fn wants_ime(&self) -> bool {
+        if self.phone.shown {
+            return self.phone_wants_ime();
+        }
         let tui = &self.tabs.front().tui;
         tui.text_caret().is_some() || tui.hosted_input().is_some()
     }
@@ -85,6 +88,9 @@ impl Shell {
     /// method's candidate window: the cell-drawn field's caret when one
     /// has the keys, else the native input's.
     pub fn ime_area(&self) -> Option<(Point, Size)> {
+        if self.phone.shown {
+            return self.phone_ime_area();
+        }
         match self.tabs.front().tui.text_caret() {
             Some(cell) => Some(self.cell_area(cell)),
             None => self.painter.chat().input().caret_area(),
@@ -133,7 +139,7 @@ impl Shell {
         self.ime.committed = true;
         let already = std::mem::take(&mut self.ime.typed);
         self.dirty = true;
-        if text.is_empty() || already.ends_with(text) {
+        if text.is_empty() || already.ends_with(text) || self.phone_commit(text) {
             return;
         }
         // The cursor shows while typing.

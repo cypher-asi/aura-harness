@@ -14,7 +14,8 @@
 //!
 //! A cloud agent is shown the policy its node enforces, built the way the
 //! node builds it. An agent with no open kernel here and no machine has no
-//! policy to show and gets nothing.
+//! policy to show and gets nothing. A local channel agent at `yolo` or
+//! `xyolo` is shown its host access (`Kernel::has_host_access`).
 
 use super::agent_events::AgentUi;
 use super::modes::{self, Permissions};
@@ -80,6 +81,7 @@ pub(crate) fn policy_view(
             .map(integration_label)
             .collect(),
         commands_confined: modes::commands_confinable(),
+        host_access: false,
         live_prompts: live.live_prompts,
         prompt_timeout_secs: live.prompt_timeout_secs,
         permission_hooks: live.permission_hooks,
@@ -108,12 +110,16 @@ pub(super) async fn send_policies_of(state: &LoopState<'_>, agent_id: AgentId) {
         prompt_timeout_secs: state.approvals.timeout().as_secs(),
         permission_hooks: kernel.permission_hook_count(),
     };
-    let view = policy_view(
-        kernel.policy(),
-        state.hub.permissions_of(agent_id),
-        &state.hub.tool_names(),
-        live,
-    );
+    let view = PolicyView {
+        // What the kernel's tool calls get now, read the way they read it.
+        host_access: kernel.has_host_access(),
+        ..policy_view(
+            kernel.policy(),
+            state.hub.permissions_of(agent_id),
+            &state.hub.tool_names(),
+            live,
+        )
+    };
     AgentUi::new(state.commands.clone(), agent_id)
         .send(UiCommand::SetPolicies(view))
         .await;

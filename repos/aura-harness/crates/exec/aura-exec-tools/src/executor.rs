@@ -329,7 +329,8 @@ impl ToolExecutor {
     }
 
     /// The sandbox a call runs in: the workspace root plus the
-    /// configured extra paths, or OS-wide for a privileged session.
+    /// configured extra paths, or OS-wide for a privileged session or a
+    /// call with host access.
     async fn build_sandbox(&self, ctx: &ExecuteContext) -> Result<Sandbox, ToolError> {
         let workspace_root = ctx.workspace_root.clone();
         let extra_paths = self.config.extra_allowed_paths.clone();
@@ -342,8 +343,10 @@ impl ToolExecutor {
         // to the workspace root. It is gated to the existing full-access
         // opt-in and is only safe behind microVM isolation (the K8s
         // securityContext decides whether this process is root); ordinary
-        // agents keep strict per-tenant workspace containment.
-        let os_wide = self.config.command.bypass_allowlists;
+        // agents keep strict per-tenant workspace containment. A local
+        // channel agent at `yolo`/`xyolo` (`host_access`) gets the same
+        // root: it acts for the user on the user's own machine.
+        let os_wide = self.config.command.bypass_allowlists || ctx.host_access;
         let sandbox = tokio::task::spawn_blocking(move || {
             if os_wide {
                 // `/` targets the Linux microVM guest rootfs. Extra
@@ -385,6 +388,7 @@ impl ToolExecutor {
         tool_ctx.background_processes = self.background_processes.clone();
         tool_ctx.command_output = self.command_output.clone();
         tool_ctx.confine_writes = ctx.confine_writes;
+        tool_ctx.host_access = ctx.host_access;
         tool_ctx.run_scratch = ctx.run_scratch.clone();
         tool_ctx.preship_hook = self.preship_hook.clone();
         tool_ctx

@@ -83,11 +83,14 @@ fn a_stuck_keyring_fails_fast_and_a_save_given_up_on_never_lands() {
     busy.save("for c").unwrap();
     assert_eq!(busy.read(), Read::Found("for c".into()));
 
-    fake.release();
+    // The stuck read gives up at its own deadline, release or not. Joined
+    // before the release: a reader thread slow to wake would otherwise
+    // find the late answer already there and return it.
     assert!(matches!(
         stuck.join().unwrap(),
         Err(KeyringError::TimedOut { .. })
     ));
+    fake.release();
     // Once the stuck read is done, the keyring answers again, and every
     // job queued before has been dealt with.
     until("the keyring to answer again", || keyring.read("z").is_ok());

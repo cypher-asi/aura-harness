@@ -78,6 +78,9 @@ pub struct Tabs {
     /// An agent the session switched to before listing it, and what it
     /// sent since: where that goes depends on the tab the agent joins.
     unlisted: Option<(String, Vec<UiCommand>)>,
+    /// Approvals the tabs answered since last taken, for the phone view
+    /// to close too ([`Tabs::take_answers`]).
+    answers: Vec<UiEvent>,
     /// The tabs of the last run, until the first list brings them back.
     restore: Option<Arrangement>,
     /// The last run's selection, for the tabs to come back on.
@@ -106,6 +109,7 @@ impl Tabs {
             picking: None,
             asker: None,
             unlisted: None,
+            answers: Vec::new(),
             restore: Some(restore),
             remembered: selection::Remembered::default(),
             waker: None,

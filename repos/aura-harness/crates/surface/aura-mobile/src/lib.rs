@@ -10,7 +10,8 @@
 //! taps, text and scrolls, and lays its zui views out
 //! ([`App::render`]) into a frame any zui renderer draws; the phone's is
 //! `aura-ui-wgpu`. The iPhone's UIKit host (`platforms/ios`) and the
-//! preview window (`aura-mobile-preview`) drive it. The network runs on
+//! preview window (`aura-mobile-preview`) drive it, and the desktop
+//! window draws it while narrow ([`App::local`]). The network runs on
 //! a thread of its own (`worker`), so a frame never waits for it.
 
 mod app;
@@ -24,7 +25,7 @@ mod zos;
 #[cfg(test)]
 mod tests;
 
-pub use app::{App, Control, ControlKind, Options, Screen};
+pub use app::{App, Control, ControlKind, Options, Screen, LOCAL_DESKTOP};
 pub use keys::Field;
 pub use store::{decode, encode, MemoryStore, SessionStore};
 pub use view::{theme, BACKGROUND};

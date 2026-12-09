@@ -22,6 +22,10 @@
 //! - `yolo`: nothing asks, and the agent's commands may only write inside
 //!   its folder (see [`aura_exec_tools::confine`]). Where commands can't
 //!   be confined they still ask, unless they plainly stay in the folder.
+//!   A channel agent on this machine (member, coordinator or one of their
+//!   subagents) is the exception: it acts for the user, so at `yolo` its
+//!   commands are unconfined and its file tools reach any path the user
+//!   can, the user's own checkout included (`harness::kernel`).
 //! - `xyolo`: nothing asks and commands are not confined: they may change
 //!   anything the user running the agent can. Only ever picked on
 //!   purpose (the dropdown, `/approval xyolo`), never by Shift+Tab.

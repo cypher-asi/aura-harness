@@ -58,6 +58,7 @@ The app no longer reads `BLOB_READ_WRITE_TOKEN`: set it on aura-api instead. One
 | `AURA_SUBAGENT_MAX_RUNNING` | `32` | Most spawned agents (from `task` or `spawn_agent`) that may run at once across the node. A spawn beyond the limit fails with an error the parent agent sees. |
 | `AURA_LOCAL_GIT` | on | Set to `off`, `0`, `false` or `no` to stop the local git agent, which keeps your own checkout's main in step with what lands for channels whose coordinator runs on this computer. See [local-git.md](local-git.md). |
 | `AURA_LOCAL_GIT_RECOVER` | on | Set to `off`, `0`, `false` or `no` to keep the local git agent from recovering a diverged main: by default, when your main has commits origin lacks and origin moved on, it keeps those commits on an `aura/recovered-<target>-<sha8>` branch and moves main to origin's. See [local-git.md](local-git.md). |
+| `AURA_COORDINATOR_ALWAYS_ON` | on | Set to `off`, `0`, `false` or `no` to make the user's Stop on a channel's coordinator last until the user writes to it, as it does for members: mail for it is dropped meanwhile. On, a Stop ends only the coordinator's current work and it keeps taking its members' reports. Read when the app starts. See [agents.md](agents.md#coordinators-stay-on). |
 
 ## Terminal long runs
 
