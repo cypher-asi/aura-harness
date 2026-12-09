@@ -65,9 +65,12 @@ jobs:
         working-directory: .
         run: rustup toolchain install
 
+      # Only main saves the cache, which PRs restore: PR caches would
+      # evict main's from the repo's 10 GB of Actions cache.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: repos/z-billing
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: cargo fmt --check
         run: cargo fmt --all -- --check
