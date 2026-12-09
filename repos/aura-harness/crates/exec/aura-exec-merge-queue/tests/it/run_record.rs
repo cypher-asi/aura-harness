@@ -101,6 +101,41 @@ async fn a_failed_batch_its_rounds_and_the_run_after_are_each_recorded() {
     assert_eq!(reopened.recent_runs(10).await, runs, "the record survives");
 }
 
+#[tokio::test]
+async fn a_failed_builds_record_keeps_the_end_of_its_output() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let build = "if [ -f bad.txt ]; then seq 1 100; echo 'error: linking with `cc` failed'; \
+                 echo 'note: final link failed'; exit 1; fi";
+    let config = QueueConfig {
+        build: Some(build.to_string()),
+        ..QueueConfig::unchecked("main")
+    };
+    let (queue, processor) = queue(&world, config).await;
+    let push = agent_pushes(&world, "aura/bad", "bad.txt", "x\n");
+    queue.enqueue(push).await.unwrap();
+
+    run_all(&processor).await;
+
+    let runs = queue.recent_runs(10).await;
+    let run = &runs[0];
+    assert_eq!(
+        (run.outcome, run.cause),
+        (RunResult::Failed, RunCause::Entry)
+    );
+    assert!(run.reason.starts_with("build `"), "{}", run.reason);
+    let output = run.output.as_deref().unwrap_or_default();
+    assert!(
+        output.contains("error: linking with `cc` failed"),
+        "{output}"
+    );
+    assert!(output.ends_with("note: final link failed"), "{output}");
+    assert!(!output.contains("\n50\n"), "only the end is kept: {output}");
+    assert!(output.lines().count() <= 30, "{output}");
+}
+
 /// Lands whatever it is given.
 struct Lands;
 

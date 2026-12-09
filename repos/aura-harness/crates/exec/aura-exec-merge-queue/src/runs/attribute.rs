@@ -13,6 +13,9 @@
 //!   `held` with cause [`RunCause::Runner`] or [`RunCause::Forge`]. A
 //!   [`FailureKind::Other`] left is an error the queue doesn't recognize,
 //!   and stays [`RunCause::Other`].
+//! - A failure's verdict carries what its step printed (its excerpt, else
+//!   its reason past the first line), and a hold's what held the queue,
+//!   so the record keeps the error and not only its first line.
 
 use super::{RunCause, RunFacts, RunResult};
 use crate::batch::BatchOutcome;
@@ -30,6 +33,9 @@ pub(crate) struct Verdict {
     /// Files that conflicted
     pub(crate) files: Vec<String>,
     pub(crate) reason: String,
+    /// What the failed step printed (a check's output, or what held the
+    /// queue); the record keeps its end
+    pub(crate) output: Option<String>,
     /// The target's commit after the run, when it landed
     pub(crate) landed: Option<String>,
     pub(crate) landed_entries: u32,
@@ -51,6 +57,7 @@ impl Verdict {
         Self {
             tests: failure.tests.clone(),
             files: failure.files.clone(),
+            output: output_of(failure),
             ..Self::new(outcome, RunCause::Batch, failure.reason.clone())
         }
     }
@@ -88,10 +95,24 @@ const fn hold_cause(kind: HoldKind) -> RunCause {
     }
 }
 
+/// What `failure` printed: its excerpt, else what its reason says after
+/// its first line; `None` when that is empty.
+fn output_of(failure: &Failure) -> Option<String> {
+    failure
+        .excerpt
+        .clone()
+        .or_else(|| {
+            let (_, rest) = failure.reason.split_once('\n')?;
+            Some(rest.to_string())
+        })
+        .filter(|output| !output.trim().is_empty())
+}
+
 /// A run that ran into `hold`.
 fn held(hold: &Hold) -> Verdict {
     Verdict {
         tests: hold.tests.clone(),
+        output: hold.excerpt.clone(),
         ..Verdict::new(RunResult::Held, hold_cause(hold.kind), hold.reason.clone())
     }
 }
@@ -121,6 +142,7 @@ pub(crate) fn single(outcome: &RunOutcome, facts: &RunFacts, timed_out: bool) ->
             Verdict {
                 tests: failure.tests.clone(),
                 files: failure.files.clone(),
+                output: output_of(failure),
                 ..Verdict::new(RunResult::Failed, cause, failure.reason.clone())
             }
         }

@@ -112,6 +112,44 @@ fn a_landing_names_its_commit_and_a_flaky_one_its_tests() {
     assert_eq!(failed.landed, None);
 }
 
+#[test]
+fn a_failure_or_hold_carries_what_its_step_printed() {
+    let none = RunFacts::default();
+    let excerpt = Failure {
+        excerpt: Some("error: linking with `cc` failed".to_string()),
+        ..failure(FailureKind::Check)
+    };
+    let verdict = single(&RunOutcome::Failed(excerpt.clone()), &none, false);
+    assert_eq!(
+        verdict.output.as_deref(),
+        Some("error: linking with `cc` failed")
+    );
+    let unquoted = single(&failed(FailureKind::Other), &none, false);
+    assert_eq!(
+        unquoted.output.as_deref(),
+        Some("with more"),
+        "the reason past its first line"
+    );
+    let one_line = Failure::new(FailureKind::Check, "build `b` ended with exit 1:");
+    let silent = single(&RunOutcome::Failed(one_line), &none, false);
+    assert_eq!(silent.output, None);
+    let batch_failed = BatchOutcome::Failed {
+        tried: 2,
+        failure: excerpt,
+    };
+    let batch = batch(&batch_failed, false);
+    assert!(batch
+        .output
+        .is_some_and(|output| output.contains("linking")));
+    let full_disk = Hold {
+        excerpt: Some("No space left on device".to_string()),
+        ..hold(HoldKind::Runner)
+    };
+    let held = single(&RunOutcome::Held(full_disk), &none, false);
+    assert_eq!(held.output.as_deref(), Some("No space left on device"));
+    assert_eq!(single(&merged("m1"), &none, false).output, None);
+}
+
 /// A batch one of whose entries landed outside the queue.
 fn settled_outside() -> BatchOutcome {
     let id = crate::entry::EntryId::from_seq(2);

@@ -15,6 +15,10 @@
 //! ## Invariants
 //!
 //! - Recording never fails a run: a write that fails is logged.
+//! - A record stays small: it names at most `MOST_NAMED` tests and files,
+//!   its reason is one line of at most `REASON_CHARS`, and its `output`
+//!   is the end of what its failed step printed, cut as a failed check's
+//!   reason is (`checks::tail`: 30 lines, 4,000 characters).
 //! - A reader never fails on a record it doesn't know: every enum has an
 //!   `unknown` variant, and a page's records decode one by one
 //!   ([`lenient`]), so a newer runner never breaks an older hub.
@@ -267,6 +271,12 @@ pub struct RunRecord {
     /// Why, in a line
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub reason: String,
+    /// The end of what its failed step printed (a check's output, or what
+    /// held the queue): its last lines, bounded as a failed check's reason
+    /// quotes them; `None` when it printed nothing, or for a record from
+    /// before it was kept
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
 }
 
 /// What the integrator saw during a run that the processor can't: the
@@ -312,6 +322,7 @@ impl RunRecord {
             tests: Vec::new(),
             files: Vec::new(),
             reason: String::new(),
+            output: None,
         }
     }
 
@@ -339,6 +350,10 @@ impl RunRecord {
         self.tests = verdict.tests.into_iter().take(MOST_NAMED).collect();
         self.files = verdict.files.into_iter().take(MOST_NAMED).collect();
         self.reason = first_line(&verdict.reason);
+        self.output = verdict
+            .output
+            .map(|output| crate::checks::tail(&output))
+            .filter(|output| !output.trim().is_empty());
         self
     }
 

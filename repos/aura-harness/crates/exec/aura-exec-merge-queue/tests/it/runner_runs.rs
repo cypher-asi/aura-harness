@@ -81,6 +81,7 @@ fn run(seq: u64, outcome: RunResult, cause: RunCause) -> RunRecord {
         tests: Vec::new(),
         files: Vec::new(),
         reason: String::new(),
+        output: None,
     }
 }
 
@@ -148,6 +149,33 @@ async fn the_hub_mirrors_its_runners_runs_once_each() {
 
     let reopened = self::hub(dir.path()).await;
     assert_eq!(reopened.recent_runs(10).await, runs, "the copy is on disk");
+}
+
+#[tokio::test]
+async fn a_failed_run_on_the_runner_keeps_its_output_on_the_hub() {
+    let dir = tempfile::tempdir().unwrap();
+    let hub = hub(dir.path()).await;
+    let runner = Arc::new(Recorded::default());
+    let output = "error: linking with `cc` failed: exit status: 1\nnote: final link failed";
+    let failed = RunRecord {
+        reason: "build `bash .aura/queue-check.sh build` ended with exit 1:".to_string(),
+        output: Some(output.to_string()),
+        ..run(1, RunResult::Failed, RunCause::Entry)
+    };
+    // The page crosses the wire as JSON, as the node serves it.
+    let page = RunnerPage {
+        owner: OWNER.to_string(),
+        recent_runs: vec![failed],
+        ..RunnerPage::default()
+    };
+    let sent: RunnerPage = serde_json::from_str(&serde_json::to_string(&page).unwrap()).unwrap();
+    *runner.runs.lock().unwrap() = sent.recent_runs;
+
+    link(dir.path(), &hub, &runner).poll(10).await;
+
+    let reopened = self::hub(dir.path()).await;
+    let runs = reopened.recent_runs(10).await;
+    assert_eq!(runs[0].output.as_deref(), Some(output), "{runs:?}");
 }
 
 #[tokio::test]

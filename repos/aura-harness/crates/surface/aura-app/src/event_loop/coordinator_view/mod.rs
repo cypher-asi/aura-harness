@@ -88,7 +88,7 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
              and recent_runs, the queue's own record of each run (single, batch, each bisection round, runs cut off by a restart) \
              with its entries, base/merge/landed commits, seconds per step, outcome (landed, partly, \
              failed, split, requeued, held, interrupted) and cause (clean, flaky, entry, conflict, \
-             batch, target_broken, forge, lease, timeout, stall, restart, runner, cancelled, other), \
+             batch, target_broken, forge, lease, timeout, stall, restart, runner, cancelled, other) and output (what its failed step printed last), \
              with run_stats counting outcomes and causes and summing minutes per cause over the \
              last 50 runs. Read-only.",
             serde_json::json!({

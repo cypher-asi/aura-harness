@@ -316,7 +316,7 @@ fn span(limit: Duration) -> String {
 
 /// The last [`TAIL_LINES`] lines of `text`, at most [`TAIL_CHARS`]
 /// characters of them.
-fn tail(text: &str) -> String {
+pub(crate) fn tail(text: &str) -> String {
     let lines: Vec<&str> = text.trim_end().lines().collect();
     let start = lines.len().saturating_sub(TAIL_LINES);
     let kept = lines.get(start..).unwrap_or_default().join("\n");

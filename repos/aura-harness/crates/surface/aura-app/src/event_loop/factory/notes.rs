@@ -36,19 +36,33 @@ pub(super) fn outcome_line(entry: &MergeEntry) -> String {
     }
 }
 
+/// Add the last [`PROMPT_EXCERPT_CHARS`] of `output` to `prompt`, fenced;
+/// nothing when it is blank.
+fn push_output(prompt: &mut String, output: &str) {
+    if output.trim().is_empty() {
+        return;
+    }
+    let start = output.chars().count().saturating_sub(PROMPT_EXCERPT_CHARS);
+    let output: String = output.chars().skip(start).collect();
+    prompt.push_str(&format!("\nOutput:\n```text\n{output}\n```\n"));
+}
+
 /// What the agent whose merge into `target` failed is told to do: why,
-/// with the PR, the files or tests and their output, and to fix it on
-/// the same branch.
+/// in the first line of its detail, with the PR, the files or tests and
+/// the output of the step that failed (the failure's excerpt, else the
+/// rest of its detail: the end of a check's log), and to fix it on the
+/// same branch.
 pub(super) fn failure_prompt(entry: &MergeEntry, target: &str) -> String {
     let branch = &entry.branch;
     let pr = entry
         .pr
         .as_ref()
         .map_or(String::new(), |pr| format!(" through PR {}", pr.url));
+    let detail = entry.detail.as_deref().unwrap_or("no reason given");
+    let (why, rest) = detail.split_once('\n').unwrap_or((detail, ""));
     let mut prompt = format!(
-        "The merge queue could not merge your push of `{branch}` ({}) into {target}{pr}: {}\n",
+        "The merge queue could not merge your push of `{branch}` ({}) into {target}{pr}: {why}\n",
         entry.short_head(),
-        entry.detail.as_deref().unwrap_or("no reason given")
     );
     let failure = entry.failure.as_ref();
     let kind = failure.map_or(FailureKind::Other, |failure| failure.kind);
@@ -62,12 +76,11 @@ pub(super) fn failure_prompt(entry: &MergeEntry, target: &str) -> String {
         if !failure.tests.is_empty() {
             prompt.push_str(&format!("\nFailing tests: {}\n", failure.tests.join(", ")));
         }
-        if let Some(excerpt) = &failure.excerpt {
-            let start = excerpt.chars().count().saturating_sub(PROMPT_EXCERPT_CHARS);
-            let excerpt: String = excerpt.chars().skip(start).collect();
-            prompt.push_str(&format!("\nOutput:\n```text\n{excerpt}\n```\n"));
-        }
     }
+    push_output(
+        &mut prompt,
+        failure.and_then(|f| f.excerpt.as_deref()).unwrap_or(rest),
+    );
     let fix = match kind {
         FailureKind::Conflict => "resolve the conflicts in those files and build it",
         FailureKind::Check => "make the build and the failing tests pass",
@@ -133,11 +146,7 @@ pub(super) fn broken_target_prompt(
             hold.tests.join(", ")
         ));
     }
-    if let Some(excerpt) = &hold.excerpt {
-        let start = excerpt.chars().count().saturating_sub(PROMPT_EXCERPT_CHARS);
-        let excerpt: String = excerpt.chars().skip(start).collect();
-        prompt.push_str(&format!("\nOutput:\n```text\n{excerpt}\n```\n"));
-    }
+    push_output(&mut prompt, hold.excerpt.as_deref().unwrap_or_default());
     if !named.is_empty() {
         prompt.push_str(&format!(
             "\nCommits on {target} since it last passed, newest first:\n"
@@ -247,6 +256,30 @@ mod tests {
         );
         assert!(prompt.contains("-  changelog"), "{prompt}");
         assert!(prompt.contains("failing tests pass"), "{prompt}");
+    }
+
+    #[test]
+    fn a_failed_builds_output_is_quoted_once_in_a_fence() {
+        let tail = "error: linking with `cc` failed: exit status: 1\nnote: final link failed";
+        let reason = format!("build `bash .aura/queue-check.sh build` ended with exit 1:\n{tail}");
+        let quoted = failed_entry(Failure {
+            excerpt: Some(tail.to_string()),
+            ..Failure::new(FailureKind::Check, reason.clone())
+        });
+        let unquoted = failed_entry(Failure::new(FailureKind::Check, reason));
+        for entry in [quoted, unquoted] {
+            let prompt = failure_prompt(&entry, "main");
+            assert!(
+                prompt.contains(&format!("Output:\n```text\n{tail}\n```")),
+                "{prompt}"
+            );
+            assert_eq!(
+                prompt.matches("linking with `cc` failed").count(),
+                1,
+                "{prompt}"
+            );
+            assert!(prompt.contains("into main: build `bash"), "{prompt}");
+        }
     }
 
     #[test]
