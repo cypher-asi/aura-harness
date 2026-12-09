@@ -1,7 +1,8 @@
 use super::*;
 use crate::component::Content;
 use crate::geom::{Point, Rect};
-use crate::{Component, Event};
+use crate::kit::button;
+use crate::{Component, Event, State};
 
 fn props() -> CopyButtonProps {
     CopyButtonProps {
@@ -27,7 +28,7 @@ fn pressing_copies_and_shows_done_for_the_themes_time() {
     );
     let view = CopyButton::view(&props(), &state, &ViewCx::new(now, &theme));
     assert!(view.is(State::Done));
-    assert_eq!(view.classes, ["button", "copy-button"]);
+    assert_eq!(view.classes, [button::CLASS, CLASS]);
     let label = &view.children[1].content;
     assert_eq!(label, &Content::Text("Copied".into()));
     let later = CopyButton::view(&props(), &state, &ViewCx::new(now + COPIED, &theme));

@@ -1,7 +1,9 @@
 //! A panel: a header (a title and optional action icon buttons) over a
-//! body its owner gives. The actions are [`IconButton`]s keyed under the
-//! panel's key, fed pointer events at their own bounds; focus and keys
-//! are the owner's to route. Its look comes from the `panel` rules.
+//! body box its owner fills, a slot:
+//! `Panel::view(&props, &state, cx).fill_slot([body])`. The actions are
+//! [`IconButton`]s keyed under the panel's key, forwarded pointer events
+//! at their own bounds; focus and keys are the owner's to route. Its
+//! look comes from the `panel` rules.
 
 mod style;
 mod view;
@@ -9,10 +11,10 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use style::rules;
+pub use style::{rules, BODY, CLASS, HEADER, TITLE};
 
 use crate::kit::icon_button::{IconButton, IconButtonProps};
-use crate::{Component, Cx, Event, Key, Node, ViewCx};
+use crate::{Component, Cx, Event, Key, Keyed, Node, ViewCx};
 
 /// An action icon button's state.
 pub type ActionState = <IconButton as Component>::State;
@@ -26,20 +28,16 @@ pub struct PanelProps {
     pub title: String,
     /// The icons of the header's action buttons, in order
     pub actions: Vec<&'static str>,
-    /// What it shows under the header
-    pub body: Node,
 }
 
 impl PanelProps {
-    /// A panel keyed `key`, titled `title`, showing `body`, with no
-    /// actions.
+    /// A panel keyed `key`, titled `title`, with no actions.
     #[must_use]
-    pub fn new(key: impl Into<Key>, title: impl Into<String>, body: Node) -> Self {
+    pub fn new(key: impl Into<Key>, title: impl Into<String>) -> Self {
         Self {
             key: key.into(),
             title: title.into(),
             actions: Vec::new(),
-            body,
         }
     }
 
@@ -77,6 +75,12 @@ impl PanelProps {
     }
 }
 
+impl Keyed for PanelProps {
+    fn key(&self) -> &Key {
+        &self.key
+    }
+}
+
 /// What a panel remembers.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PanelState {
@@ -100,7 +104,7 @@ impl Component for Panel {
     type Message = PanelMessage;
 
     /// A pointer event is forwarded to each action at its bounds in
-    /// `cx`'s frame ([`Cx::child`]); other events do nothing.
+    /// `cx`'s frame ([`Cx::forward`]); other events do nothing.
     fn update(
         props: &PanelProps,
         state: &mut PanelState,
@@ -117,8 +121,7 @@ impl Component for Panel {
         let actions = props.actions.iter().zip(state.actions.iter_mut());
         for (index, (icon, action)) in actions.enumerate() {
             let button = props.action_props(index, icon);
-            let at = cx.child(&button.key);
-            if IconButton::update(&button, action, event, &at).is_some() {
+            if cx.forward::<IconButton>(&button, action, event).is_some() {
                 pressed = Some(index);
             }
         }

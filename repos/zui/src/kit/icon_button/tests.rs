@@ -1,5 +1,6 @@
 use super::*;
 use crate::geom::{Point, Rect};
+use crate::kit::button;
 use crate::{Component, Event, State, Theme};
 
 #[test]
@@ -14,7 +15,7 @@ fn it_is_a_button_with_the_icon_button_class() {
     let pressed = IconButton::update(&props, &mut state, &Event::release(at), &cx);
     assert_eq!(pressed, Some(ButtonMessage::Pressed));
     let view = IconButton::view(&props, &state, &ViewCx::new(now, &theme));
-    assert_eq!(view.classes, ["button", "icon-button"]);
-    assert!(view.variants.contains(&"icon"));
+    assert_eq!(view.classes, [button::CLASS, CLASS]);
+    assert!(view.variants.contains(&button::ICON_ONLY));
     assert!(view.is(State::Hover));
 }
