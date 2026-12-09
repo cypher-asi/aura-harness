@@ -244,8 +244,8 @@ fn only_an_https_origin_or_a_local_one_is_taken() {
     let origin =
         |raw: &str| UploadApi::new(raw, Arc::clone(&sign_in)).map(|api| api.origin().to_string());
     assert_eq!(
-        origin("https://aura-api.onrender.com/").unwrap(),
-        "https://aura-api.onrender.com"
+        origin("https://aura-api.example.com/").unwrap(),
+        "https://aura-api.example.com"
     );
     assert_eq!(
         origin("https://api.example/some/path").unwrap(),
@@ -255,7 +255,7 @@ fn only_an_https_origin_or_a_local_one_is_taken() {
         origin("http://127.0.0.1:8080").unwrap(),
         "http://127.0.0.1:8080"
     );
-    assert!(origin("http://aura-api.onrender.com").is_err());
+    assert!(origin("http://aura-api.example.com").is_err());
     assert!(origin("https://user:pw@api.example").is_err());
     assert!(origin("not a url").is_err());
 }

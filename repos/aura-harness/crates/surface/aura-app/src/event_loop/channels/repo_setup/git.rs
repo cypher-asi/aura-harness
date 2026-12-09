@@ -133,6 +133,8 @@ pub(super) async fn run_with(
         });
     }
     let mut command = Command::new("git");
+    #[cfg(test)]
+    crate::test_git::isolate_async(&mut command);
     command
         .args(args)
         .current_dir(dir)

@@ -60,7 +60,7 @@
 14 0..18 Reset Rgb(25, 25, 25) NONE Reset
 14 18..19 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
 14 19..25 Reset Rgb(25, 25, 25) NONE Reset
-14 25..32 Rgb(179, 179, 179) Rgb(25, 25, 25) NONE Reset
+14 25..32 Rgb(242, 242, 242) Rgb(25, 25, 25) NONE Reset
 14 32..33 Rgb(25, 25, 25) Rgb(1, 244, 203) NONE Reset
 14 33..81 Reset Rgb(25, 25, 25) NONE Reset
 14 81..82 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset

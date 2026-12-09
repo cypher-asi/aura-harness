@@ -25,9 +25,19 @@ use aura_engine_cloud::snapshots::AuraBinary;
 use aura_engine_cloud::BootReporter;
 use aura_store_db::{RocksStore, Store};
 
+/// `git -C dir args`, cut off from the machine's git config (as the
+/// crate's `test_git` does for its unit tests).
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
         .current_dir(dir)
+        .env_remove("GIT_CONFIG_PARAMETERS")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_COUNT", "2")
+        .env("GIT_CONFIG_KEY_0", "user.name")
+        .env("GIT_CONFIG_VALUE_0", "t")
+        .env("GIT_CONFIG_KEY_1", "user.email")
+        .env("GIT_CONFIG_VALUE_1", "t@t")
         .args(args)
         .status()
         .expect("git");

@@ -331,12 +331,17 @@ never land at all. There are two layers (`fs_tools/cmd/push_guard.rs`):
   `url.aura-blocked-push://….pushInsteadOf` for `https://`, `http://`,
   `ssh://` and `git@` through `GIT_CONFIG_COUNT`. So a push that a
   script or a build makes goes to a URL no git transport serves, and
-  never reaches the remote. Fetch, clone and every other git command
-  are unaffected. The push tools run git themselves, without it.
+  never reaches the remote. Fetch, clone, pushes to a repository on
+  disk (a test's bare fixture) and every other git command are
+  unaffected. The push tools run git themselves, without it.
 
 A deliberate evasion is still possible: a script file that clears
-`GIT_CONFIG_COUNT` and then pushes. That needs an agent working against
-its own instructions, so the guard isn't built for it.
+`GIT_CONFIG_COUNT`, or pushes to a remote with an explicit `pushurl`
+(which `pushInsteadOf` doesn't rewrite), and then pushes. That needs an
+agent working against its own instructions, so the guard isn't built
+for it; branch protection on the target is the guard. Every value it
+sets must stay valid git config: an invalid one fails every git run
+that reads it, the tests an agent runs included.
 
 - Every successful push carries the marker. That includes `git_push`,
   `git_commit_push` and `git_ship`. Implemented in `Pushed::to_json` and

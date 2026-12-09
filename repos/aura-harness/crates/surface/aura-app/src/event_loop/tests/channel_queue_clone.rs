@@ -26,7 +26,7 @@ impl Integrator for Unused {
 }
 
 fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
+    let out = crate::test_git::command()
         .args(args)
         .current_dir(dir)
         .env("GIT_AUTHOR_NAME", "t")

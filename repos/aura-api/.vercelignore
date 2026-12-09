@@ -1,0 +1,5 @@
+# Vercel builds from source: no local build output, and no local secrets.
+target/**
+.env
+.env.*
+!.env.example

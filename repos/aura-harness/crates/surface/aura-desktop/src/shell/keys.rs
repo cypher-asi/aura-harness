@@ -234,12 +234,14 @@ impl Shell {
 
     /// One key, with the terminal's Ctrl+C and Ctrl+D rules. `true` quits.
     pub(super) fn key_press(&mut self, key: KeyEvent) -> bool {
+        // The TERMINAL tab's shell takes Ctrl+C and Ctrl+D as its own.
+        let shell = self.tabs.front().tui.terminal_takes_keys();
         let copy = key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c');
-        if copy && self.copy_selection() {
+        if copy && !shell && self.copy_selection() {
             return false;
         }
         let tui = &mut self.tabs.front_mut().tui;
-        if key.modifiers.contains(KeyModifiers::CONTROL) {
+        if key.modifiers.contains(KeyModifiers::CONTROL) && !shell {
             match key.code {
                 KeyCode::Char('c') => {
                     if tui.request_copy() {

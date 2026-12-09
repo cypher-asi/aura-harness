@@ -2,6 +2,7 @@
 //! where the layout put it, in the window, the grid `pen.top` down.
 
 use super::quads::Pen;
+use super::style;
 use super::tabs::{Labelled, TabStrip};
 use super::{BarLayout, Boxed, Hit, Info, PLAN};
 use crate::geom::Rectangle;
@@ -220,14 +221,11 @@ pub fn icon_box(
 fn title_nodes(title: &Boxed, pen: &Pen) -> Vec<Node> {
     let at = rect(lowered(title.rect, pen));
     let text = Node::text(title.text.clone())
-        .class("panel-title-text")
+        .class(style::TITLE_TEXT)
         .place(at);
     match title.style {
         TitleStyle::Boxed => vec![
-            Node::stack()
-                .class("panel-title")
-                .variant("boxed")
-                .place(at),
+            Node::stack().class(style::TITLE).variant("boxed").place(at),
             text,
         ],
         TitleStyle::AgentHeader => vec![text.variant("header")],

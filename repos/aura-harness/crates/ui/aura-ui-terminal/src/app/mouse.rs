@@ -74,7 +74,7 @@ impl App {
     }
 
     pub(super) fn mouse(&mut self, mouse: MouseEvent) {
-        if self.mouse_taken_first(mouse) || self.input_drag_mouse(mouse) {
+        if self.mouse_taken_first(mouse) || self.input_drag_mouse(mouse) || self.pty_mouse(mouse) {
             return;
         }
         let Some(mouse) = self.route_wheel(mouse) else {
