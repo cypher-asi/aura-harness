@@ -52,6 +52,17 @@ describe('App', () => {
     expect(links).not.toContain('Discord')
   })
 
+  it('credits A CYPHER COMPANY at the foot of the links panel, opening cypher.net in a new tab', () => {
+    const foot = query('[aria-label="Links"] > .panel__foot')
+    expect(foot.previousElementSibling?.className).toBe('panel__body')
+    expect(foot.nextElementSibling).toBeNull()
+    const credit = query<HTMLAnchorElement>('[aria-label="Links"] .panel__foot a')
+    expect(credit.textContent).toBe('A CYPHER COMPANY')
+    expect(credit.getAttribute('href')).toBe('https://cypher.net')
+    expect(credit.getAttribute('target')).toBe('_blank')
+    expect(credit.getAttribute('rel')).toBe('noopener noreferrer')
+  })
+
   it('has one GitHub call to action in the banner', () => {
     const cta = query<HTMLAnchorElement>('.banner .button')
     expect(cta.href).toBe('https://github.com/cypher-asi/aura-harness')

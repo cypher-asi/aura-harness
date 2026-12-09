@@ -4,7 +4,8 @@ The aura.ai website, in the Aura app's look: one framed page that never
 scrolls. A banner with "AURA" in block letters and a GitHub button on
 top; under it, flush, three panels: the menu (MENU and DOCS tabs), the
 section chosen in the menu (HOME, FAQ, FEATURES, PRICING, PHILOSOPHY) and
-the links. A panel whose content is longer scrolls inside itself. Each
+the links, whose foot credits A CYPHER COMPANY (cypher.net). A panel whose
+content is longer scrolls inside itself. Each
 section is its own page (`/`, `/faq`, ...), prerendered to static HTML.
 
 It is a project of this repo like the others (`docs/monorepo.md`, 10.7d),
