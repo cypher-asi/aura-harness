@@ -1,9 +1,13 @@
 //! The note's editor in the main panel: the kit's `TextArea` painted
 //! into cells, with what an input method composes set in at the caret
-//! (`app/notes/ime.rs`).
+//! (`app/notes/ime.rs`), the sidekick's streaming edit ghosted over the
+//! text (`app/notes/ghost.rs`) and the selection toolbar over the
+//! selection (`app/notes/toolbar.rs`).
 
 use super::super::zui_form::{lay_out_wide, paint_body};
 use crate::app::notes::ime::NotesTyping;
+use crate::app::notes::shown::Marking;
+use crate::app::notes::toolbar::{self, button_spans, button_text, toolbar_place, ToolbarAction, BUTTONS};
 use crate::{App, Theme};
 use ratatui::buffer::Buffer;
 use ratatui::{layout::Rect, Frame};
@@ -12,40 +16,101 @@ use zui::component::{Marks, Run};
 use zui::kit::{TextArea, TextAreaProps, TextAreaState};
 use zui::{Component, Node, ViewCx};
 
-/// Draw the note open in `editor`, with `look`, and note its caret.
+/// Draw the note open in `editor`, with `look`: the text, what is shown
+/// over it (a composition, the sidekick's streaming edit) and the
+/// selection toolbar; note its caret and the toolbar's buttons.
 pub(super) fn render(
     frame: &mut Frame,
     editor: Rect,
     app: &mut App,
     (look, theme): (&zui::Theme, &Theme),
 ) {
+    app.shell.notes.toolbar.clear();
     let Some(open) = app.shell.notes.note.as_ref() else {
         return;
     };
     let props = open.props(editor);
     let mode = app.shell.notes.settings.editor.markdown_mode;
-    let composing = (app.notes_typing() == Some(NotesTyping::Editor))
-        .then(|| app.notes_composing())
-        .flatten();
-    let mut composed = composing.map(|composing| open.composed(composing, mode, &props));
-    let (state, props) = match &composed {
-        Some(composed) => (&composed.editor, &composed.props),
+    let typing = app.notes_typing() == Some(NotesTyping::Editor);
+    let composing = typing.then(|| app.notes_composing()).flatten();
+    let mut shown = match composing {
+        Some(composing) => Some(open.composed(composing, mode, &props)),
+        None => (app.sidekick_ghost()).map(|edits| open.ghosted(&edits, mode, &props)),
+    };
+    let (state, props) = match &shown {
+        Some(shown) => (&shown.editor, &shown.props),
         None => (&open.editor, &props),
     };
     let node = TextArea::view(props, state, &ViewCx::new(Instant::now(), look));
     let caret = caret_cell(state, props, editor);
+    let toolbar = (app.toolbar_shown())
+        .then(|| toolbar_place(state, props, editor))
+        .flatten();
+    let buffer = frame.buffer_mut();
     paint_body(
-        frame.buffer_mut(),
+        buffer,
         editor,
         &lay_out_wide(&node, look, usize::from(editor.width)),
         theme,
     );
-    if let Some(composed) = composed.as_mut() {
-        underline(frame.buffer_mut(), editor, &composed.cells(), (look, theme));
+    if let Some(shown) = shown.as_mut() {
+        for (range, marking) in shown.marked.clone() {
+            let cells = shown.cells(&range);
+            mark_cells(buffer, editor, (&cells, marks(marking)), (look, theme));
+        }
     }
-    if app.notes_typing() == Some(NotesTyping::Editor) {
+    if let Some(place) = toolbar {
+        app.shell.notes.toolbar = draw_toolbar(buffer, place, (look, theme));
+    }
+    if typing {
         app.shell.notes.caret = caret;
     }
+}
+
+/// The marks a [`Marking`] draws.
+fn marks(marking: Marking) -> Marks {
+    match marking {
+        Marking::Underline => Marks {
+            underline: true,
+            ..Marks::NONE
+        },
+        Marking::Strike => Marks {
+            crossed_out: true,
+            ..Marks::NONE
+        },
+    }
+}
+
+/// The toolbar's buttons drawn in `place`; where each went.
+fn draw_toolbar(
+    buffer: &mut Buffer,
+    place: Rect,
+    (look, theme): (&zui::Theme, &Theme),
+) -> Vec<(Rect, ToolbarAction)> {
+    let buttons = BUTTONS.iter().map(|(label, _)| {
+        Node::text(button_text(label)).class(toolbar::BUTTON)
+    });
+    // In a column, so the bar takes one row, not the whole area.
+    let node = Node::column().child(Node::row().class(toolbar::BAR).children(buttons));
+    paint_body(
+        buffer,
+        place,
+        &lay_out_wide(&node, look, usize::from(place.width)),
+        theme,
+    );
+    let (spans, _) = button_spans();
+    spans
+        .into_iter()
+        .filter(|(x, _, _)| *x < place.width)
+        .map(|(x, width, action)| {
+            let cells = Rect {
+                x: place.x + x,
+                width: width.min(place.width - x),
+                ..place
+            };
+            (cells, action)
+        })
+        .collect()
 }
 
 /// The screen cell of `state`'s caret in the editor drawn at `editor`,
@@ -64,26 +129,22 @@ fn caret_cell(state: &TextAreaState, props: &TextAreaProps, editor: Rect) -> Opt
     })
 }
 
-/// Underline `cells` (rows and columns from `area`'s top-left) of
-/// `buffer`, text an input method composes: each row's stretch drawn
-/// again as a zui run marked underlined, its colours left as painted.
-fn underline(
+/// Mark `cells` (rows and columns from `area`'s top-left) of `buffer`
+/// with `marks`, which the kit's styles can't set: each row's stretch
+/// drawn again as a zui run with them, its colours left as painted.
+fn mark_cells(
     buffer: &mut Buffer,
     area: Rect,
-    cells: &[(usize, std::ops::Range<usize>)],
+    (cells, marks): (&[(usize, std::ops::Range<usize>)], Marks),
     (look, theme): (&zui::Theme, &Theme),
 ) {
     for (row, columns) in cells {
         let Some(stretch) = stretch(area, *row, columns) else {
             continue;
         };
-        let text = shown_text(buffer, stretch);
         let run = Run {
-            text,
-            marks: Marks {
-                underline: true,
-                ..Marks::NONE
-            },
+            text: shown_text(buffer, stretch),
+            marks,
             ..Run::default()
         };
         // In a column, so the line takes one row, not the whole area.

@@ -1,0 +1,163 @@
+//! The sidekick's edit ghosted over the note while its `edit_note` call
+//! streams, and the selection toolbar.
+
+use super::ime::{drawn, row_text};
+use super::sidekick::chatting;
+use super::*;
+use aura_ui::events::ToolData;
+use ratatui::buffer::Buffer;
+use ratatui::style::Modifier;
+
+fn switch_on(app: &mut App) {
+    app.process_command(UiCommand::Notes(NotesUpdate::EditSwitch {
+        note: note("Plan.md"),
+        on: true,
+    }));
+}
+
+fn stream(app: &mut App, args: &str) {
+    app.process_command(UiCommand::ShowTool(ToolData {
+        id: "t1".into(),
+        name: "edit_note".into(),
+        args: "{".into(),
+    }));
+    app.process_command(UiCommand::UpdateToolArgs {
+        id: "t1".into(),
+        args: args.into(),
+    });
+}
+
+/// The cell showing `text` first, on the screen of `buffer`.
+fn cell_of(buffer: &Buffer, text: &str) -> Option<(u16, u16)> {
+    (0..buffer.area.height).find_map(|y| {
+        let row = row_text(buffer, y);
+        let at = row.find(text)?;
+        let x = unicode_width::UnicodeWidthStr::width(&row[..at]);
+        Some((u16::try_from(x).ok()?, y))
+    })
+}
+
+#[test]
+fn a_streaming_edit_shows_struck_and_new_text_and_changes_nothing() {
+    let (mut app, mut rx, _) = chatting();
+    switch_on(&mut app);
+    edits(&mut rx);
+    stream(
+        &mut app,
+        r#"{"command":"str_replace","old_str":"- a","new_str":"- A, then"#,
+    );
+    let buffer = drawn(&mut app);
+    let (old_x, old_y) = cell_of(&buffer, "- a- A, then").expect("both shown");
+    for x in old_x..old_x + 3 {
+        assert!(
+            buffer[(x, old_y)].modifier.contains(Modifier::CROSSED_OUT),
+            "the old text is struck at {x}"
+        );
+    }
+    assert!(!buffer[(old_x + 3, old_y)]
+        .modifier
+        .contains(Modifier::CROSSED_OUT));
+    assert_eq!(note_text(&app), "# Plan\n- a\n", "the note holds no ghost");
+    assert!(edits(&mut rx).is_empty(), "the session hears nothing");
+    // Done: the ghost goes; the edit itself comes from the session.
+    app.process_command(UiCommand::CompleteTool {
+        id: "t1".into(),
+        result: "edited".into(),
+        success: true,
+    });
+    assert!(!screen(&mut app).contains("- A, then"));
+}
+
+#[test]
+fn no_ghost_while_the_switch_is_off() {
+    let (mut app, _rx, _) = chatting();
+    stream(
+        &mut app,
+        r#"{"command":"append","text":"- c"#,
+    );
+    assert!(!screen(&mut app).contains("- c"));
+    switch_on(&mut app);
+    assert!(screen(&mut app).contains("- c"));
+}
+
+/// `Plan.md` holding `text` open with its first `chars` chars selected.
+fn selecting(text: &str, chars: usize) -> (App, Receiver<UiEvent>) {
+    let (mut app, rx) = editing(text);
+    for _ in 0..chars {
+        app.notes_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    }
+    screen(&mut app);
+    (app, rx)
+}
+
+fn press(app: &mut App, action: toolbar::ToolbarAction) {
+    let (rect, _) = *app
+        .shell
+        .notes
+        .toolbar
+        .iter()
+        .find(|(_, a)| *a == action)
+        .expect("the button is drawn");
+    crate::app::tests_support::click(app, rect.x, rect.y);
+}
+
+#[test]
+fn a_selection_shows_the_toolbar_and_b_bolds_it() {
+    let (mut app, mut rx) = selecting("call ana about it", 4);
+    let shown = screen(&mut app);
+    assert!(shown.contains(" B  I  U  </>  Copy  Ask "), "{shown}");
+    press(
+        &mut app,
+        toolbar::ToolbarAction::Wrap(aura_core_notes::commands::Wrap::Bold),
+    );
+    assert_eq!(note_text(&app), "**call** ana about it");
+    assert_eq!(edits(&mut rx).len(), 1, "one edit, as Ctrl+B makes");
+}
+
+#[test]
+fn the_toolbar_sits_over_the_selection_or_under_it_at_the_top() {
+    let (app, _rx) = selecting("top line", 3);
+    let editor = app.shell.notes.editor_area.unwrap();
+    let (bar, _) = app.shell.notes.toolbar[0];
+    assert_eq!(bar.y, editor.y + 1, "under the first row");
+    let (mut app, _rx) = selecting("first\nsecond line", 0);
+    app.notes_key(key(KeyCode::Down));
+    app.notes_key(key(KeyCode::Home));
+    for _ in 0..6 {
+        app.notes_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    }
+    screen(&mut app);
+    let editor = app.shell.notes.editor_area.unwrap();
+    let (bar, _) = app.shell.notes.toolbar[0];
+    assert_eq!(bar.y, editor.y, "over the second row");
+}
+
+#[test]
+fn no_toolbar_without_a_selection_or_the_keys() {
+    let (app, _rx) = selecting("text", 0);
+    assert!(app.shell.notes.toolbar.is_empty());
+    let (mut app, _rx) = selecting("text", 2);
+    assert!(!app.shell.notes.toolbar.is_empty());
+    app.shell.notes.focus = NotesFocus::List;
+    screen(&mut app);
+    assert!(app.shell.notes.toolbar.is_empty());
+}
+
+#[test]
+fn copy_copies_the_selection_and_ask_quotes_it_to_the_sidekick() {
+    let (mut app, mut rx) = selecting("call ana\nabout it", 8);
+    press(&mut app, toolbar::ToolbarAction::Copy);
+    assert_eq!(app.select.copy_pending_text.as_deref(), Some("call ana"));
+    screen(&mut app);
+    press(&mut app, toolbar::ToolbarAction::Ask);
+    assert!(requests(&mut rx).contains(&NotesRequest::NewChat(note("Plan.md"))));
+    let agent = "cd".repeat(32);
+    app.process_command(UiCommand::Notes(NotesUpdate::ChatStarted {
+        note: note("Plan.md"),
+        agent: agent.clone(),
+    }));
+    app.cmd_set_active_agent(&agent);
+    screen(&mut app);
+    assert_eq!(app.input(), "> call ana\n\n");
+    assert_eq!(app.shell.notes.focus, NotesFocus::Sidekick);
+}

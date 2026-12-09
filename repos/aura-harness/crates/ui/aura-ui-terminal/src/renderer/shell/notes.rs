@@ -72,10 +72,18 @@ fn render_list(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> V
     let composing = app
         .notes_composing()
         .map(|composing| composing.text.as_str());
+    let drop = app.notes_drop_row();
     let list: Vec<ListRow> = rows
         .iter()
         .enumerate()
-        .map(|(index, row)| list_row((notes, composing), row, index == picked, theme))
+        .map(|(index, row)| {
+            let row = list_row((notes, composing), row, index == picked, theme);
+            if Some(index) == drop {
+                drop_target(row)
+            } else {
+                row
+            }
+        })
         .collect();
     let search = rows.iter().position(|row| *row == NotesRow::Search);
     let drawn = draw_list(frame, panel, (list, picked), app, theme);
@@ -84,6 +92,18 @@ fn render_list(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> V
         app.shell.notes.caret = row.and_then(|(rect, _)| bar_cell(frame.buffer_mut(), *rect));
     }
     drawn
+}
+
+/// `row` lit as where a dragged note or folder drops.
+fn drop_target(row: ListRow) -> ListRow {
+    match row {
+        ListRow::Item(mut item) => {
+            item.state = CellState::Hovered;
+            item.detail = Some("move here".to_owned());
+            ListRow::Item(item)
+        }
+        other => other,
+    }
 }
 
 /// The cell of the `▏` a typed field ends with in `row`.

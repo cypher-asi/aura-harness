@@ -11,12 +11,16 @@
 //! - [`keys`]: the keyboard in the list, the search field and the
 //!   editor.
 
+pub(crate) mod drag;
 mod editor;
+mod ghost;
 pub(crate) mod ime;
 mod keys;
 pub(crate) mod preview;
 pub(crate) mod rows;
+pub(crate) mod shown;
 pub(crate) mod sidekick;
+pub(crate) mod toolbar;
 mod sync;
 
 #[cfg(test)]
@@ -119,6 +123,10 @@ pub(crate) struct NotesState {
     /// The cell of the caret of the field with the keys, as last drawn
     /// (`ime`)
     pub(crate) caret: Option<ratatui::layout::Rect>,
+    /// A note or folder being dragged in the list
+    pub(crate) drag: Option<drag::ListDrag>,
+    /// The selection toolbar's buttons, as last drawn
+    pub(crate) toolbar: Vec<(ratatui::layout::Rect, toolbar::ToolbarAction)>,
     pub(crate) note: Option<OpenNote>,
     pub(crate) entity: Option<EntityDetail>,
     /// textcat's roots, while the first run's offer waits

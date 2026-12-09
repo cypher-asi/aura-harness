@@ -22,6 +22,11 @@ impl App {
     /// Handle `key` while Notes is in front.
     pub(crate) fn notes_key(&mut self, key: KeyEvent) {
         self.shell.notes.failure = None;
+        // Esc drops a drag in the list, and only that.
+        if key.code == KeyCode::Esc && self.shell.notes.drag.take().is_some() {
+            self.request_redraw();
+            return;
+        }
         let typing_a_name = matches!(
             self.shell.notes.focus,
             NotesFocus::Search | NotesFocus::Field(_)

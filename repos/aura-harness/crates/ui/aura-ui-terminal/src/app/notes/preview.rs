@@ -44,6 +44,11 @@ pub(crate) fn rules() -> StyleSheet {
         .rule(S::class(MARK), D::new().text(COLOR_TEXT_MUTED))
         // Underlined too, by the renderer: the kit's styles set no marks.
         .rule(S::class(super::ime::COMPOSING), D::new().text(COLOR_ACCENT))
+        // Struck through too, by the renderer.
+        .rule(S::class(super::ghost::GHOST_OLD), D::new().text(COLOR_TEXT_FAINT))
+        .rule(S::class(super::ghost::GHOST_NEW), D::new().text(COLOR_SUCCESS))
+        .rule(S::class(super::toolbar::BAR), D::new().fill(COLOR_SURFACE_HOVER))
+        .rule(S::class(super::toolbar::BUTTON), D::new().text(COLOR_TEXT))
 }
 
 /// The decorations of `text`; markers hidden when `live`.
