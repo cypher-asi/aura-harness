@@ -12,12 +12,12 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use style::rules;
+pub use style::{rules, CLASS, ROWS};
 
 use crate::behavior::{Interaction, Scroll};
 use crate::event::KeyCode;
 use crate::kit::list_row::{ListRow, ListRowProps};
-use crate::{Component, Cx, Event, Key, Node, ViewCx};
+use crate::{Component, Cx, Event, Key, Keyed, Node, ViewCx};
 use std::time::Instant;
 
 /// What a list shows.
@@ -61,6 +61,12 @@ impl ListProps {
     }
 }
 
+impl Keyed for ListProps {
+    fn key(&self) -> &Key {
+        &self.key
+    }
+}
+
 /// What a list remembers.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ListState {
@@ -99,7 +105,7 @@ impl Component for List {
     type Message = ListMessage;
 
     /// Pointer events are forwarded to the rows at their bounds in `cx`'s
-    /// frame ([`Cx::child`]), only while the pointer is over the list.
+    /// frame ([`Cx::forward`]), only while the pointer is over the list.
     fn update(
         props: &ListProps,
         state: &mut ListState,
@@ -204,7 +210,7 @@ fn on_pointer(
         let Some(row) = props.row(index) else {
             continue;
         };
-        if ListRow::update(&row, interaction, &seen, &cx.child(&row.key)).is_some() {
+        if cx.forward::<ListRow>(&row, interaction, &seen).is_some() {
             activated = Some(index);
         }
     }

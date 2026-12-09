@@ -1,8 +1,10 @@
 //! The form panel's node tree.
 
+use super::style::{CLASS, FACT, FACT_LABEL, FACT_VALUE};
 use super::{Fact, FormPanelProps};
 use crate::component::Justify;
-use crate::kit::modal::field_row;
+use crate::kit::button::{DIALOG, PRIMARY};
+use crate::kit::modal::{field_row, BUTTONS, GAP, STATUS};
 use crate::kit::{Button, ButtonProps, ButtonSize, ModalState};
 use crate::{Component, Node, ViewCx};
 
@@ -30,15 +32,15 @@ pub(super) fn view(props: &FormPanelProps, state: &ModalState, cx: &ViewCx<'_>) 
     let status = form.status.as_ref().map(|status| {
         Node::text(status.clone())
             .key(form.key.child("status"))
-            .class("modal-status")
+            .class(STATUS)
     });
     Node::column()
         .key(form.body_key())
-        .class("form-panel")
+        .class(CLASS)
         .children(facts)
         .children(fields)
         .children(status)
-        .child(Node::column().class("modal-gap"))
+        .child(Node::column().class(GAP))
         .child(buttons(props, state, cx))
 }
 
@@ -48,11 +50,11 @@ fn fact_row(props: &FormPanelProps, (index, column): (usize, usize), fact: &Fact
     let label = format!("{:<column$}", fact.label);
     Node::row()
         .key(props.fact_key(index))
-        .class("form-panel-fact")
-        .child(Node::text(label).class("form-panel-fact-label"))
+        .class(FACT)
+        .child(Node::text(label).class(FACT_LABEL))
         .child(
             Node::text(fact.value.clone())
-                .class("form-panel-fact-value")
+                .class(FACT_VALUE)
                 .variant(fact.tone.variant()),
         )
 }
@@ -68,11 +70,11 @@ fn buttons(props: &FormPanelProps, state: &ModalState, cx: &ViewCx<'_>) -> Node 
         disabled,
         ..ButtonProps::label(key, label)
     };
-    let cancel = button(form.cancel_key(), &form.cancel, vec!["dialog"]);
-    let confirm = button(form.confirm_key(), &form.confirm, vec!["dialog", "primary"]);
+    let cancel = button(form.cancel_key(), &form.cancel, vec![DIALOG]);
+    let confirm = button(form.confirm_key(), &form.confirm, vec![DIALOG, PRIMARY]);
     Node::row()
         .key(form.buttons_key())
-        .class("modal-buttons")
+        .class(BUTTONS)
         .justify(Justify::End)
         .child(Button::view(&cancel, &state.cancel, cx))
         .child(Button::view(&confirm, &state.confirm, cx))

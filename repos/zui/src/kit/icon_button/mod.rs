@@ -3,15 +3,16 @@
 //! and view, with the `icon-button` class added.
 
 mod style;
+mod view;
 
 #[cfg(test)]
 mod tests;
 
-pub use style::rules;
+pub use style::{rules, CLASS};
 
-use crate::component::{Justify, Specialize, Specialized};
+use crate::component::{Specialize, Specialized};
 use crate::kit::button::{Button, ButtonMessage, ButtonProps, ButtonSize};
-use crate::{Cx, Key, Node, ViewCx};
+use crate::{Cx, Key, Keyed, Node, ViewCx};
 use std::time::Instant;
 
 /// What an icon button shows.
@@ -32,6 +33,12 @@ impl IconButtonProps {
             icon,
             ..Self::default()
         }
+    }
+}
+
+impl Keyed for IconButtonProps {
+    fn key(&self) -> &Key {
+        &self.key
     }
 }
 
@@ -66,7 +73,7 @@ impl Specialize for IconButtonSpec {
     }
 
     fn decorate(_: &IconButtonProps, _: &(), node: Node, _: &ViewCx<'_>) -> Node {
-        node.class("icon-button").justify(Justify::Center)
+        view::decorate(node)
     }
 }
 

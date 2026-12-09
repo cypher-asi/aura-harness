@@ -14,17 +14,18 @@ fn theme() -> Theme {
 }
 
 fn props() -> CollapsibleProps {
-    CollapsibleProps::new("fold", "Details", Node::text("inside"))
+    CollapsibleProps::new("fold", "Details")
+}
+
+/// The view at `now` with "inside" moved into its body, as an owner
+/// fills it.
+fn filled(props: &CollapsibleProps, state: &CollapsibleState, now: Instant, theme: &Theme) -> Node {
+    Collapsible::view(props, state, &ViewCx::new(now, theme)).fill_slot([Node::text("inside")])
 }
 
 fn frame(props: &CollapsibleProps, state: &CollapsibleState, now: Instant, theme: &Theme) -> Frame {
-    crate::render_component::<Collapsible>(
-        props,
-        state,
-        &ViewCx::new(now, theme),
-        AREA,
-        &MonoMeasure::CELLS,
-    )
+    let root = filled(props, state, now, theme);
+    crate::render(&root, theme, AREA, &MonoMeasure::CELLS)
 }
 
 fn click_at(
@@ -53,8 +54,7 @@ fn click_header(
 }
 
 fn view(props: &CollapsibleProps, state: &CollapsibleState, now: Instant) -> Node {
-    let theme = theme();
-    Collapsible::view(props, state, &ViewCx::new(now, &theme))
+    filled(props, state, now, &theme())
 }
 
 #[test]
@@ -114,11 +114,13 @@ fn its_view_names_classes_and_states_only() {
     };
     let state = CollapsibleState::default();
     let open = view(&props, &state, Instant::now());
-    assert_eq!(open.classes, ["collapsible"]);
+    assert_eq!(open.classes, [CLASS]);
     let header = &open.children[0];
-    assert_eq!(header.classes, ["collapsible-header"]);
+    assert_eq!(header.classes, [HEADER]);
     assert_eq!(header.children[0].content, Content::Icon("fold-open"));
-    assert_eq!(open.children[1].classes, ["collapsible-body"]);
+    assert_eq!(open.children[1].classes, [BODY]);
+    let inside = &open.children[1].children[0].content;
+    assert_eq!(inside, &Content::Text("inside".into()));
     let closed = view(&CollapsibleProps::default(), &state, Instant::now());
     let icon = &closed.children[0].children[0].content;
     assert_eq!(icon, &Content::Icon("fold-closed"));

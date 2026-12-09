@@ -14,11 +14,11 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use style::rules;
+pub use style::{rules, CARET, CLASS, PLACEHOLDER, SELECTION};
 
 use crate::behavior::Interaction;
 use crate::event::{Key as KeyPress, KeyCode};
-use crate::{Component, Cx, Event, Key, Node, ViewCx};
+use crate::{Component, Cx, Event, Key, Keyed, Node, ViewCx};
 
 /// What a text input shows.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -40,6 +40,12 @@ impl TextInputProps {
             placeholder: placeholder.into(),
             disabled: false,
         }
+    }
+}
+
+impl Keyed for TextInputProps {
+    fn key(&self) -> &Key {
+        &self.key
     }
 }
 

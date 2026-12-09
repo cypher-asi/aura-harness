@@ -88,21 +88,13 @@ fn hover_and_selection_show_as_states() {
 #[test]
 fn its_view_names_classes_and_states_only() {
     let node = view(&props(), &Interaction::default());
-    assert_eq!(node.classes, ["list-row"]);
+    assert_eq!(node.classes, [CLASS]);
     let parts: Vec<_> = node.children.iter().map(|c| c.classes.clone()).collect();
-    assert_eq!(
-        parts,
-        [
-            ["list-row-icon"],
-            ["list-row-name"],
-            ["list-row-detail"],
-            ["list-row-meta"]
-        ]
-    );
+    assert_eq!(parts, [[ICON], [NAME], [DETAIL], [META]]);
     assert_eq!(node.children[0].content, Content::Icon("file"));
     let bare = view(&ListRowProps::new("row", "x"), &Interaction::default());
     assert_eq!(bare.children.len(), 1);
-    assert_eq!(bare.children[0].classes, ["list-row-name"]);
+    assert_eq!(bare.children[0].classes, [NAME]);
 }
 
 #[test]

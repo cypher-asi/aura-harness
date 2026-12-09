@@ -354,10 +354,8 @@ before the next started. Each phase kept the app's behaviour and look
 unchanged: the harness's pixel and cell goldens pass untouched, and so
 do zui's and the dependent crates' fmt, clippy and tests.
 
-Status: phases 1 (q1480) and 2 have landed: the core has `Keyed`,
-`Cx::forward`, slots and the indexed cascade. Until phase 3 lands, the
-kit's components still hold their children in props and name their
-classes as literals.
+Status: all three phases have landed (phase 1 as q1480, phase 2 as
+q1484, phase 3 after them).
 
 1. **One crate.** `repos/zui` became one package (`src/`, `tests/it/`).
    zui-kit's components moved to `src/kit/<name>/` and its theme to

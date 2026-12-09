@@ -153,7 +153,7 @@ fn its_view_names_classes_and_states_only() {
     let mut state = TabsState::default();
     let now = Instant::now();
     let before = view(&props, &state, now);
-    assert_eq!(before.classes, ["tabs"]);
+    assert_eq!(before.classes, [CLASS]);
     assert_eq!(before.children.len(), 1);
     let over = frame(&props, &state, now)
         .bounds(&props.tab_key(2))
@@ -161,9 +161,9 @@ fn its_view_names_classes_and_states_only() {
     send(&props, &mut state, &Event::PointerMove(over), now);
     let shown = view(&props, &state, now);
     let indicator = &shown.children[0];
-    assert_eq!(indicator.classes, ["tab-indicator"]);
+    assert_eq!(indicator.classes, [INDICATOR]);
     let tabs = &shown.children[1].children;
-    assert!(tabs.iter().all(|tab| tab.classes == ["tab"]));
+    assert!(tabs.iter().all(|tab| tab.classes == [TAB]));
     assert!(tabs[0].is(State::Selected) && !tabs[0].is(State::Hover));
     assert!(tabs[2].is(State::Hover) && !tabs[2].is(State::Selected));
 }

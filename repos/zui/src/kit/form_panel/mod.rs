@@ -24,7 +24,7 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use style::rules;
+pub use style::{rules, CLASS, ERROR, FACT, FACT_LABEL, FACT_VALUE, MUTED, PLAIN, SUCCESS};
 
 use crate::event::KeyCode;
 use crate::kit::{Modal, ModalMessage, ModalProps, ModalState};
@@ -49,10 +49,10 @@ impl FactTone {
     #[must_use]
     pub const fn variant(self) -> &'static str {
         match self {
-            Self::Plain => "plain",
-            Self::Muted => "muted",
-            Self::Success => "success",
-            Self::Error => "error",
+            Self::Plain => PLAIN,
+            Self::Muted => MUTED,
+            Self::Success => SUCCESS,
+            Self::Error => ERROR,
         }
     }
 }

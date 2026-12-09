@@ -4,17 +4,18 @@
 //! of its own and the `done` state while it shows.
 
 mod style;
+mod view;
 
 #[cfg(test)]
 mod tests;
 
-pub use style::rules;
+pub use style::{rules, CLASS};
 
 use crate::component::{Specialize, Specialized};
 use crate::kit::button::{Button, ButtonMessage, ButtonProps};
 use crate::motion::{Flash, MotionSpec};
 use crate::style::token::DURATION_COPIED;
-use crate::{Cx, Key, Node, State, ViewCx};
+use crate::{Cx, Key, Keyed, Node, ViewCx};
 use std::time::{Duration, Instant};
 
 /// The default time a copy shows, when the theme has no
@@ -31,6 +32,12 @@ pub struct CopyButtonProps {
     pub done_label: Option<String>,
     pub icon: &'static str,
     pub done_icon: &'static str,
+}
+
+impl Keyed for CopyButtonProps {
+    fn key(&self) -> &Key {
+        &self.key
+    }
 }
 
 /// What a copy button tells its owner: copy now.
@@ -75,8 +82,7 @@ impl Specialize for CopyButtonSpec {
     }
 
     fn decorate(_: &CopyButtonProps, flash: &Option<Flash>, node: Node, cx: &ViewCx<'_>) -> Node {
-        let done = flash.is_some_and(|f| f.is_on(cx.now));
-        node.class("copy-button").state(State::Done, done)
+        view::decorate(flash.as_ref(), node, cx)
     }
 }
 
