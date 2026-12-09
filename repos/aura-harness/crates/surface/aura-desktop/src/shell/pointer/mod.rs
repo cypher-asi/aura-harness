@@ -10,6 +10,7 @@
 mod canvas;
 mod chat;
 mod chat_select;
+mod code_scroll;
 mod cursor;
 mod divider;
 mod edge;
@@ -96,6 +97,8 @@ pub struct Pointer {
     chat_press: bool,
     /// The chat's text selected
     chat_select: chat_select::ChatSelect,
+    /// A code block's thumb being dragged
+    code_drag: Option<code_scroll::CodeDrag>,
     /// The input's text being selected
     input_select: input_select::InputSelect,
     /// Where it is in the window while the image viewer's lightbox is up
@@ -395,7 +398,10 @@ impl Shell {
     /// The wheel turned, or two fingers moved on a touchpad.
     pub fn wheel(&mut self, delta: MouseScrollDelta, now: Instant) {
         let overview = self.lightbox_up() || self.overview_wheel(delta, now);
-        if overview || self.pointer.on_bar.is_some() || self.glide_wheel(delta, now) {
+        if overview || self.pointer.on_bar.is_some() || self.wheel_code(delta) {
+            return;
+        }
+        if self.glide_wheel(delta, now) {
             return;
         }
         let started = Instant::now();
