@@ -1477,7 +1477,6 @@ dependencies = [
  "aura-store-notes",
  "dirs",
  "rusqlite",
- "serde",
  "serde_json",
  "tempfile",
  "thiserror 1.0.69",
