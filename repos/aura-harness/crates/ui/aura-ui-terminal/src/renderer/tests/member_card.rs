@@ -153,7 +153,7 @@ fn the_code_under_the_pointer_is_underlined_and_its_name_is_not() {
     };
     let mut app = app();
     let code = cell_of(&mut app, "RUS433");
-    let name = cell_of(&mut app, "rust-engineer");
+    let name = cell_of(&mut app, "Member hover card");
     let rest = render_buffer(&mut app, WIDTH);
     assert!(!underlined(&rest, code), "plain at rest");
 
@@ -197,7 +197,7 @@ fn the_card_closes_off_the_code_out_of_the_window_and_under_a_modal() {
     };
     on_code(&mut app);
     // On its name, at the row's other end: the row is lit, the card shut.
-    let name = cell_of(&mut app, "rust-engineer");
+    let name = cell_of(&mut app, "Member hover card");
     mouse_at(&mut app, MouseEventKind::Moved, name);
     assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberName(1)));
     assert!(!open(&mut app));
@@ -308,7 +308,10 @@ pub(super) fn hovering(app: &mut crate::App, code: &str) -> (String, String) {
 #[test]
 fn a_member_that_reported_keeps_its_task_marked_done_on_its_row_and_card() {
     let mut app = finished_and_titled();
-    cell_of(&mut app, "✓ Footer links");
+    let title = cell_of(&mut app, "Footer links");
+    let done = cell_of(&mut app, "✓ Done");
+    assert_eq!(done.1, title.1 + 1, "marked done under its title");
+    assert_eq!(done.0, title.0, "lined up under its title");
     let (screen, card) = hovering(&mut app, "FIN1");
     assert!(card.contains("✓ Footer links"), "on the card:\n{screen}");
     assert!(card.contains("Fix the footer's links."), "{screen}");

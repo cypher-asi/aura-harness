@@ -6,8 +6,8 @@
  │ ⌕  Search channels              + │ │          ______     ______     _____     ______                                │ │ ▾  ACTIVE                       3 │ 
  │ #  zode                           │ │         /\___  \   /\  __ \   /\  __-.  /\  ___\                               │ │ ●  coordinator               COO2 │ 
  │                                   │ │         \/_/  /__  \ \ \/\ \  \ \ \/\ \ \ \  __\                               │ │    Idle                           │ 
- │                                   │ │           /\_____\  \ \_____\  \ ╭──────────────────────────────────────────────╮│ ●  rust-engineer           RUS433 │ 
- │                                   │ │           \/_____/   \/_____/   \│ RUS433 rust-engineer                         ││    Release feed: classify landin… │ 
+ │                                   │ │           /\_____\  \ \_____\  \ ╭──────────────────────────────────────────────╮│ ●  Release feed: classify… RUS433 │ 
+ │                                   │ │           \/_____/   \/_____/   \│ RUS433 rust-engineer                         ││    Idle                           │ 
  │                                   │ │                                  │                                              ││ ●  reviewer                  REV1 │ 
  │                                   │ │         Welcome to #zode.        │ Release feed: classify landings with an LLM, ││    Idle                           │ 
  │                                   │ │                                  │ group them by project and post one digest to ││                                   │ 
@@ -136,8 +136,7 @@
 8 123..124 Rgb(90, 90, 90) Rgb(46, 46, 46) NONE Reset
 8 124..125 Rgb(128, 128, 128) Rgb(46, 46, 46) NONE Reset
 8 125..127 Reset Rgb(46, 46, 46) NONE Reset
-8 127..140 Rgb(179, 179, 179) Rgb(46, 46, 46) NONE Reset
-8 140..150 Reset Rgb(46, 46, 46) NONE Reset
+8 127..150 Rgb(179, 179, 179) Rgb(46, 46, 46) NONE Reset
 8 150..151 Rgb(128, 128, 128) Rgb(46, 46, 46) NONE Reset
 8 151..157 Rgb(128, 128, 128) Rgb(46, 46, 46) UNDERLINED Reset
 8 157..158 Rgb(128, 128, 128) Rgb(46, 46, 46) NONE Reset
@@ -155,8 +154,8 @@
 9 121..122 Rgb(90, 90, 90) Rgb(36, 36, 36) NONE Reset
 9 122..123 Rgb(90, 90, 90) Reset NONE Reset
 9 123..127 Rgb(90, 90, 90) Rgb(46, 46, 46) NONE Reset
-9 127..157 Rgb(128, 128, 128) Rgb(46, 46, 46) NONE Reset
-9 157..158 Reset Rgb(46, 46, 46) NONE Reset
+9 127..131 Rgb(128, 128, 128) Rgb(46, 46, 46) NONE Reset
+9 131..158 Reset Rgb(46, 46, 46) NONE Reset
 9 158..159 Rgb(90, 90, 90) Reset NONE Reset
 10 1..2 Rgb(90, 90, 90) Reset NONE Reset
 10 37..38 Rgb(90, 90, 90) Reset NONE Reset

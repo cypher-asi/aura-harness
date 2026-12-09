@@ -69,10 +69,6 @@ pub struct ListItem {
     /// The row under the name is drawn in the color it was given, as
     /// TASKS' detail is, rather than in the list's second tier
     pub plain_second: bool,
-    /// How far the row under the name has faded in from the background,
-    /// as `(part, whole)`, while a channel member's turns from its step
-    /// to its task; `None` for its own color. A lit row doesn't fade.
-    pub second_fade: Option<(usize, usize)>,
 }
 
 /// A marker drawn right after an item's name, in its own color.
@@ -185,7 +181,6 @@ impl ListItem {
             cloud: None,
             second: None,
             plain_second: false,
-            second_fade: None,
         }
     }
 
@@ -271,17 +266,7 @@ impl ListItem {
             let status = cell_style(theme, self.state, Style::default().fg(second.color));
             (status.bg, status.text)
         };
-        let mut line = detail_row(width, &second.guides, &second.text, (bg, text), theme);
-        let fade = self
-            .second_fade
-            .filter(|_| self.state != CellState::Selected);
-        // `detail_row` lays the row out as its guides, its text, then
-        // the padding: only the text fades.
-        if let (Some(progress), Some(text)) = (fade, line.spans.get_mut(1)) {
-            let faded = |fg| crate::animation::fade_color(fg, progress, theme);
-            text.style.fg = text.style.fg.map(faded);
-        }
-        line
+        detail_row(width, &second.guides, &second.text, (bg, text), theme)
     }
 
     /// The name row. A row ending in a button is laid out as wide as

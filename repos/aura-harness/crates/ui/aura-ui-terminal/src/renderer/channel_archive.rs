@@ -5,20 +5,20 @@
 //! archived members under a one-row heading for each day they were
 //! archived on, the newest first (see `day_heading`), each archived
 //! member two rows as a member does, in gray: the gray dot of an agent
-//! row, the cloud when it had a cloud machine, the permanent agent it was
-//! an instance of, with its code at the right in the members' code
-//! column, then the task it did. A click on a header folds or opens its
+//! row, the cloud when it had a cloud machine, the title of the task it
+//! did, else the permanent agent it was an instance of, with its code at
+//! the right in the members' code column, then `Done`. A click on a header folds or opens its
 //! section or day. A click on an archived member shows its chat, and it
 //! stays archived.
 //!
 //! ```text
 //!  ▾  ACTIVE                     1
-//!  ●  rust-engineer             REN4
+//!  ●  Fix parser escapes        REN4
 //!     Working…
 //!  ▾  ARCHIVED                   1
 //!  ▾  YESTERDAY
-//!  ●  reviewer                  REV2
-//!     Review the parser
+//!  ●  Review the parser         REV2
+//!     Done
 //! ```
 
 use super::channel_side::{member_code, member_name};
@@ -30,7 +30,7 @@ use crate::host::PlacementView;
 use crate::view::{ItemCloud, ListItem, ListRow, RowEnd, SecondRow};
 use crate::{App, Theme};
 
-/// What an archived member's second row says when it has no title.
+/// What an archived member's second row says, under the task it did.
 const DONE: &str = "Done";
 
 /// How wide the code column at the right of MEMBERS is: the widest code
@@ -110,7 +110,7 @@ fn archived_item(
         }),
         second: Some(SecondRow {
             guides: String::new(),
-            text: task_of(member).to_owned(),
+            text: DONE.to_owned(),
             color: muted,
         }),
         ..ListItem::new(
@@ -119,14 +119,4 @@ fn archived_item(
             member_name(member),
         )
     }
-}
-
-/// What an archived member did: its title, else [`DONE`].
-fn task_of(member: &AgentSummary) -> &str {
-    member
-        .title
-        .as_deref()
-        .map(str::trim)
-        .filter(|title| !title.is_empty())
-        .unwrap_or(DONE)
 }

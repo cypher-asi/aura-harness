@@ -33,7 +33,7 @@ fn with_session() -> (crate::App, Receiver<UiEvent>) {
 /// The app with `RUS433`'s card open from a click on its name, drawn once.
 fn opened() -> (crate::App, Receiver<UiEvent>) {
     let (mut app, rx) = with_session();
-    let name = cell_of(&mut app, "rust-engineer");
+    let name = cell_of(&mut app, "Member hover card");
     click(&mut app, name);
     render_rows(&mut app, WIDTH);
     (app, rx)
@@ -48,7 +48,7 @@ fn asked_to_switch(rx: &mut Receiver<UiEvent>) -> bool {
 #[test]
 fn the_pointer_on_a_members_name_underlines_it_as_a_link() {
     let mut app = app();
-    let name = cell_of(&mut app, "rust-engineer");
+    let name = cell_of(&mut app, "Member hover card");
     let code = cell_of(&mut app, "RUS433");
     let rest = render_buffer(&mut app, WIDTH);
     assert!(!underlined(&rest, name), "plain at rest");
@@ -58,7 +58,7 @@ fn the_pointer_on_a_members_name_underlines_it_as_a_link() {
     assert!(app.hovers_link(), "a front end shows the hand");
     let lit = render_buffer(&mut app, WIDTH);
     for x in name.0..name.0 + 13 {
-        assert!(underlined(&lit, (x, name.1)), "rust-engineer at column {x}");
+        assert!(underlined(&lit, (x, name.1)), "the name at column {x}");
     }
     assert!(!underlined(&lit, code), "not the code");
     assert!(
@@ -148,12 +148,12 @@ fn the_card_says_so_once_its_member_left_the_channel() {
 #[test]
 fn a_click_anywhere_else_on_the_row_opens_the_member() {
     let mut first = app();
-    let name = cell_of(&mut first, "rust-engineer");
+    let name = cell_of(&mut first, "Member hover card");
     let code = cell_of(&mut first, "RUS433");
     for (what, at) in [
         ("its second row", (name.0, name.1 + 1)),
         ("its code", code),
-        ("past its name", (name.0 + 15, name.1)),
+        ("past its name", (name.0 + 19, name.1)),
         ("its icon", (name.0 - 2, name.1)),
     ] {
         let (mut app, mut rx) = with_session();

@@ -197,10 +197,10 @@ pub(crate) use apps::HistoryKind;
 #[cfg(test)]
 pub(crate) use apps::LandedMerge;
 pub(crate) use apps::{
-    channel_member_label, entry_actions, queue_line_of, queue_row_lines, ChannelRow,
-    ChannelWelcome, DayList, DeliveredTodo, EntryAction, HistoryItem, InfoRepoSpot, InfoSection,
-    MemberCardSpot, QueueLink, BENCH_ROWS, CHANNEL_MEMBER_ROWS, CLEAR_HISTORY, ENTRY_TITLE,
-    HISTORY_ROWS, LIVE_RUN_SCHEME, QUEUE_ROWS,
+    channel_member_label, channel_member_row_name, entry_actions, queue_line_of, queue_row_lines,
+    ChannelRow, ChannelWelcome, DayList, DeliveredTodo, EntryAction, HistoryItem, InfoRepoSpot,
+    InfoSection, MemberCardSpot, QueueLink, BENCH_ROWS, CHANNEL_MEMBER_ROWS, CLEAR_HISTORY,
+    ENTRY_TITLE, HISTORY_ROWS, LIVE_RUN_SCHEME, QUEUE_ROWS,
 };
 pub use apps::{
     AgentsTab, ArchiveRow, BenchAgent, BenchMode, BenchRow, BenchState, FormField, WorkChoice,
@@ -237,8 +237,8 @@ pub use modal::{Dialog, ModalKind};
 pub use model_picker::{ModelPicker, ModelTab, PickerLayout, PickerTarget};
 pub use notifications::NoticeLift;
 use notifications::Notifications;
+pub(crate) use now_line::MemberLine;
 pub use now_line::TextSlide;
-pub(crate) use now_line::{offset_of, phase, MemberLine, Phase, Shows, FADE_STEPS};
 pub use overlay::Overlay;
 pub use panel_areas::PanelAreas;
 use panel_areas::{contains, tab_at};

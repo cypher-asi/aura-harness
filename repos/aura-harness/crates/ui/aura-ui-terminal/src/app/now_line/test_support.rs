@@ -1,6 +1,5 @@
-//! What tests of the status rows set up: swipes over, members that have
-//! worked a while, tools that have run a while, and how often a line was
-//! read from a chat.
+//! What tests of the status rows set up: swipes over, tools that have run
+//! a while, and how often a line was read from a chat.
 
 use super::SLIDE;
 use crate::app::App;
@@ -27,18 +26,6 @@ impl App {
     /// lines were kept, when `off`.
     pub(crate) fn set_now_memo_off(&mut self, off: bool) {
         self.now.memo_off = off;
-    }
-
-    /// Have `agent`'s row shown it at work for `by` longer.
-    pub(crate) fn age_member_work(&mut self, agent: &str, by: Duration) {
-        if let Some(since) = self
-            .now
-            .motion
-            .get_mut(agent)
-            .and_then(|m| m.live_since.as_mut())
-        {
-            *since = since.checked_sub(by).unwrap_or(*since);
-        }
     }
 
     /// Start `agent`'s tools `by` earlier, as if they had run that long.
