@@ -105,9 +105,10 @@ pub(crate) fn list_row(notes: &NotesState, row: &NotesRow, picked: bool, theme: 
             item.detail = Some(line.clone());
             item
         }
-        NotesRow::Root { name, open, .. } => {
+        NotesRow::Root { id, name, open } => {
             let mut item = ListItem::new(state, icon(if *open { "▾" } else { "▸" }), name.clone());
             item.heading = true;
+            item.detail = notes.sync_label(id);
             item
         }
         NotesRow::Folder { note, depth, open } => {

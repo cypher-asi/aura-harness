@@ -52,7 +52,6 @@ pub fn next_pass(result: &Result<PassReport, CloudError>, focused: bool) -> Next
 mod tests {
     use super::*;
     use crate::sync::api::ErrorCode;
-    use crate::sync::Failure;
     use aura_core_notes::NotePath;
 
     fn after(error: CloudError, focused: bool) -> Next {
@@ -92,26 +91,16 @@ mod tests {
     }
 
     #[test]
-    fn a_pass_reruns_soon_only_when_the_cloud_moved_under_it() {
-        let path = NotePath::new("a.md").unwrap();
+    fn a_pass_reruns_soon_only_when_something_was_left_behind() {
         let clean = PassReport::default();
         assert_eq!(
             next_pass(&Ok(clean.clone()), true),
             Next::In(Duration::from_secs(5))
         );
-        let mut moved = clean.clone();
-        moved.failed.push((
-            path.clone(),
-            Failure::Cloud(CloudError::Changed(path.clone())),
-        ));
-        assert_eq!(next_pass(&Ok(moved), false), Next::In(RERUN_SOON));
-        let mut local = clean;
-        local
-            .failed
-            .push((path, Failure::Local("unreadable".into())));
-        assert_eq!(
-            next_pass(&Ok(local), false),
-            Next::In(Duration::from_secs(60))
-        );
+        let left = PassReport {
+            rerun: true,
+            ..clean
+        };
+        assert_eq!(next_pass(&Ok(left), false), Next::In(RERUN_SOON));
     }
 }

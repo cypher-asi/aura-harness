@@ -6,6 +6,7 @@
 mod editing;
 mod managing;
 mod sidekick;
+mod sync;
 
 use super::service::Service;
 use super::{Input, NotesDb, NotesHandle, NotesPaths, TextcatSource};
@@ -34,6 +35,7 @@ pub(super) fn paths(dir: &Path, textcat: TextcatSource) -> NotesPaths {
         trash: dir.join("data").join("notes-trash"),
         default_root: Some(dir.join("Notes")),
         textcat,
+        cloud_url: "http://127.0.0.1:9".to_owned(),
     }
 }
 
