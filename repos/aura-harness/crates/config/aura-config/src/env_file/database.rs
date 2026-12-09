@@ -57,14 +57,10 @@ pub fn var(name: &str) -> Option<String> {
 /// Never give them to any other command.
 #[must_use]
 pub fn restart_env() -> Vec<(String, Zeroizing<String>)> {
-    let mut env: Vec<_> = held()
+    held()
         .iter()
         .map(|(name, value)| (name.clone(), value.clone()))
-        .collect();
-    if let Some(token) = super::blob_token() {
-        env.push((super::BLOB_READ_WRITE_TOKEN.to_owned(), token));
-    }
-    env
+        .collect()
 }
 
 /// Move every connection string out of the process environment into the
