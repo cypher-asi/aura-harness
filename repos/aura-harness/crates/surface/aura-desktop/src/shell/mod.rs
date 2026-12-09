@@ -24,6 +24,7 @@
 //! the tab in front or the tab bar's marks: thirty agents streaming
 //! behind the chat on screen cost no frames.
 
+mod alerts;
 mod appearance;
 #[cfg(test)]
 mod bench;
@@ -36,6 +37,7 @@ mod overview;
 pub(crate) use overview::style as overview_style;
 mod pacing;
 mod paste;
+mod phone;
 mod pointer;
 mod power;
 mod present;
@@ -199,6 +201,8 @@ pub struct Shell {
     strip_slides: strip_slide::StripSlides,
     /// The row of every desktop, zoomed out, while it is open
     overview: overview::Overview,
+    /// The phone app in place of the desktop, while the window is narrow
+    phone: phone::Phone,
     focused: bool,
     blink_from: Instant,
     /// Whether the last frame painted showed the cursor
@@ -267,6 +271,7 @@ impl Shell {
             input_slides: input_slide::InputSlides::default(),
             strip_slides: strip_slide::StripSlides::default(),
             overview: overview::Overview::default(),
+            phone: phone::Phone::default(),
             focused: true,
             blink_from: now,
             cursor_shown: true,
@@ -285,7 +290,9 @@ impl Shell {
     /// Whether the window looks different from the last frame drawn, the
     /// loading animation in front stepped, or the chat is sliding.
     pub const fn dirty(&self) -> bool {
-        self.dirty || self.motion || self.glide.moved || self.overview.moving
+        // The phone view has no animation of its own to step.
+        self.dirty
+            || (!self.phone.shown && (self.motion || self.glide.moved || self.overview.moving))
     }
 
     /// What the window is asked to do since this was last called.
@@ -306,6 +313,7 @@ impl Shell {
         let started = Instant::now();
         let marks = self.bar_marks();
         for command in batch {
+            self.phone_command(&command);
             self.tabs.apply(command);
         }
         self.raise_alerts();
@@ -331,6 +339,7 @@ impl Shell {
             self.clear_selections();
             self.glide.stop();
         }
+        self.fit_phone();
         self.dirty = true;
     }
 
@@ -351,8 +360,12 @@ impl Shell {
     /// rendered into the grid, and the grid, the tab bar and the panels'
     /// title bars painted as quads. A frame that only slides the chat is
     /// painted from the grid as it was, and one that only steps the
-    /// loading animation retouches the quads already painted.
+    /// loading animation retouches the quads already painted. A narrow
+    /// window shows the phone view instead ([`phone`]).
     pub fn frame(&mut self, now: Instant) -> &Scene {
+        if self.phone.shown {
+            return self.phone_frame(now);
+        }
         if self.overview.shown() {
             return self.overview_frame(now);
         }
@@ -451,29 +464,6 @@ impl Shell {
     fn grid_area(&self) -> Size {
         let bar = tab_bar::height(&self.metrics);
         Size::new(self.window.width, (self.window.height - bar).max(0.0))
-    }
-
-    /// Ring for what the UIs want noticed: a desktop notification when
-    /// those are on, and the window asks for attention in place of the
-    /// terminal bell.
-    fn raise_alerts(&mut self) {
-        // An agent is in one tab, so each tab rings for its own.
-        let mut alerts = Vec::new();
-        for tab in self.tabs.iter_mut() {
-            alerts.extend(tab.tui.take_alerts());
-        }
-        if alerts.is_empty() {
-            return;
-        }
-        let settings = self.tabs.settings().alerts;
-        if settings.desktop {
-            for alert in &alerts {
-                aura_ui_terminal::alerts::desktop_notify(alert);
-            }
-        }
-        if settings.bell {
-            self.effects.push(Effect::Attention);
-        }
     }
 
     /// Grid row `y` as the window shows it: a hosted panel's rows, which
