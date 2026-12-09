@@ -39,6 +39,7 @@ impl Service {
             meta: opened.0,
             body: opened.1,
             edit_switch: self.may_edit(note),
+            chats: self.ties.chats_of(note),
             archived_chats,
         };
         self.send(NotesUpdate::Opened(Box::new(view)));

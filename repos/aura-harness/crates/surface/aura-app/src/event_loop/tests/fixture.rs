@@ -105,6 +105,8 @@ struct Env {
     workspace: TempDir,
     store: Arc<RocksStore>,
     config: AgentLoopConfig,
+    /// The Notes service the hub and the kernels' note tools share
+    notes: std::sync::OnceLock<Option<crate::notes::NotesHandle>>,
 }
 
 impl Env {
@@ -117,15 +119,19 @@ impl Env {
             db,
             workspace: TempDir::new().unwrap(),
             config: default_agent_config_with_auth("mock-model", None),
+            notes: std::sync::OnceLock::new(),
         }
     }
 
     /// The Notes service, over the fixture's data folder.
     fn notes(&self, commands_tx: &mpsc::Sender<UiCommand>) -> Option<crate::notes::NotesHandle> {
-        let mut paths = crate::notes::NotesPaths::under(self.data.path());
-        paths.default_root = Some(self.data.path().join("Notes"));
-        paths.textcat = crate::notes::TextcatSource::None;
-        crate::notes::NotesHandle::start(paths, None, commands_tx.clone()).ok()
+        let started = self.notes.get_or_init(|| {
+            let mut paths = crate::notes::NotesPaths::under(self.data.path());
+            paths.default_root = Some(self.data.path().join("Notes"));
+            paths.textcat = crate::notes::TextcatSource::None;
+            crate::notes::NotesHandle::start(paths, None, commands_tx.clone()).ok()
+        });
+        started.clone()
     }
 
     /// The parts of the fixture's hub.
@@ -189,6 +195,7 @@ struct KernelParts {
     workspace_root: std::path::PathBuf,
     prompter: Arc<TerminalApprovals>,
     record_observer: Arc<dyn aura_agent_kernel::RecordObserver>,
+    notes: Option<crate::notes::NotesHandle>,
 }
 
 impl KernelParts {
@@ -212,6 +219,7 @@ impl KernelParts {
             workspace_root: env.workspace.path().to_path_buf(),
             prompter: Arc::clone(approvals),
             record_observer,
+            notes: env.notes(commands_tx),
         }
     }
 
@@ -242,6 +250,16 @@ impl KernelParts {
             }),
             check_commands,
         )
+    }
+
+    /// The note tools, served by the fixture's Notes service.
+    fn register_notes(&self, executor: &mut aura_exec_tools::ToolExecutor) {
+        if let Some(notes) = &self.notes {
+            let keeper: Arc<dyn aura_exec_tools::notes::NoteKeeper> = Arc::new(notes.clone());
+            for tool in aura_exec_tools::notes::note_tools(&keeper) {
+                executor.register(tool);
+            }
+        }
     }
 
     /// The kernel of `agent_id`, spawned by `parent_chain`, in `folder`.
@@ -275,6 +293,7 @@ impl KernelParts {
         for tool in aura_exec_tools::memory::memory_tools(&keeper) {
             executor.register(tool);
         }
+        self.register_notes(&mut executor);
         let mut executors = aura_agent_kernel::ExecutorRouter::new();
         executors.add_executor(Arc::new(executor));
         Ok(Kernel::new(

@@ -7,7 +7,7 @@ use aura_core_notes::NoteRef;
 use aura_store_notes::atomic::write_atomic;
 use aura_store_notes::{Root, Roots};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// The file's name in the notes folder.
@@ -23,6 +23,8 @@ pub(crate) struct NotesConfig {
     pub(crate) settings: NotesSettings,
     /// Notes whose "Let the sidekick edit this note" is on
     pub(crate) edit_on: BTreeSet<NoteRef>,
+    /// Each sidekick chat (agent id in hex) and the note it is about
+    pub(crate) chats: BTreeMap<String, NoteRef>,
 }
 
 impl NotesConfig {
@@ -66,23 +68,40 @@ impl NotesConfig {
         added
     }
 
-    /// `from` moved to `to`: its edit switch (and those of the notes in
-    /// it, for a folder) follow.
+    /// `from` moved to `to`: its edit switch and chats (and those of the
+    /// notes in it, for a folder) follow.
     pub(crate) fn moved(&mut self, from: &NoteRef, to: &NoteRef) {
         let moved: Vec<NoteRef> = self
             .edit_on
             .iter()
-            .filter(|note| note.root == from.root && note.path.starts_with(&from.path))
+            .filter(|note| under(note, from))
             .cloned()
             .collect();
         for old in moved {
             self.edit_on.remove(&old);
-            let rest = &old.path.as_str()[from.path.as_str().len()..];
-            if let Ok(path) = aura_core_notes::NotePath::new(&format!("{}{rest}", to.path)) {
-                self.edit_on.insert(NoteRef::new(to.root.clone(), path));
+            if let Some(new) = relocated(&old, from, to) {
+                self.edit_on.insert(new);
+            }
+        }
+        for note in self.chats.values_mut() {
+            if under(note, from) {
+                if let Some(new) = relocated(note, from, to) {
+                    *note = new;
+                }
             }
         }
     }
+}
+
+fn under(note: &NoteRef, folder: &NoteRef) -> bool {
+    note.root == folder.root && note.path.starts_with(&folder.path)
+}
+
+/// Where `note`, under `from`, is once `from` is `to`.
+pub(crate) fn relocated(note: &NoteRef, from: &NoteRef, to: &NoteRef) -> Option<NoteRef> {
+    let rest = note.path.as_str().get(from.path.as_str().len()..)?;
+    let path = aura_core_notes::NotePath::new(&format!("{}{rest}", to.path)).ok()?;
+    Some(NoteRef::new(to.root.clone(), path))
 }
 
 #[cfg(test)]
@@ -109,11 +128,15 @@ mod tests {
         let mut config = NotesConfig::default();
         config.edit_on.insert(NoteRef::parse("r:f/a.md").unwrap());
         config.edit_on.insert(NoteRef::parse("r:fa.md").unwrap());
+        config
+            .chats
+            .insert("ab".into(), NoteRef::parse("r:f/a.md").unwrap());
         config.moved(
             &NoteRef::parse("r:f").unwrap(),
             &NoteRef::parse("r:g").unwrap(),
         );
         let on: Vec<String> = config.edit_on.iter().map(ToString::to_string).collect();
         assert_eq!(on, ["r:fa.md", "r:g/a.md"]);
+        assert_eq!(config.chats["ab"].to_string(), "r:g/a.md");
     }
 }

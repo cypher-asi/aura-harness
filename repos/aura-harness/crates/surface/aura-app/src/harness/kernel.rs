@@ -74,6 +74,12 @@ impl KernelParts {
         }
         executor.register(Box::new(TodoWriteTool));
         self.register_hub_tools(executor);
+        // The Notes sidekick's tools, served by the hub's Notes service.
+        let notes: Arc<dyn aura_exec_tools::notes::NoteKeeper> =
+            Arc::new(crate::notes::HubNotes::new(self.hub.clone()));
+        for tool in aura_exec_tools::notes::note_tools(&notes) {
+            executor.register(tool);
+        }
     }
 
     /// Register the tools that act through the hub: channel work, the

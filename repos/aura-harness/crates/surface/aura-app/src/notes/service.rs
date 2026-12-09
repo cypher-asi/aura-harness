@@ -4,6 +4,7 @@
 use super::config::NotesConfig;
 use super::live::LiveNote;
 use super::{Input, NotesDb, NotesPaths};
+
 use aura_core_notes::NoteRef;
 use aura_store_notes::files::{digest, save};
 use aura_store_notes::index::NoteIndex;
@@ -33,20 +34,25 @@ pub(crate) struct Service {
     pub(super) own: OwnWrites,
     pub(super) open: HashMap<NoteRef, LiveNote>,
     pub(super) db: Option<NotesDb>,
+    pub(super) ties: super::NoteTies,
     commands: tokio_mpsc::Sender<UiCommand>,
     inbox: mpsc::Sender<Input>,
     watcher: Option<NoteWatcher>,
 }
 
+/// What the service starts from.
+pub(crate) struct Parts {
+    pub(crate) paths: NotesPaths,
+    pub(crate) db: Option<NotesDb>,
+    pub(crate) commands: tokio_mpsc::Sender<UiCommand>,
+    /// For the watcher: its changes come in on the service's channel
+    pub(crate) inbox: mpsc::Sender<Input>,
+    pub(crate) ties: super::NoteTies,
+}
+
 /// Run the service until it is stopped.
-pub(super) fn run(
-    paths: NotesPaths,
-    db: Option<NotesDb>,
-    commands: tokio_mpsc::Sender<UiCommand>,
-    inbox: &mpsc::Sender<Input>,
-    rx: &mpsc::Receiver<Input>,
-) {
-    let mut service = Service::new(paths, db, commands, inbox.clone());
+pub(super) fn run(parts: Parts, rx: &mpsc::Receiver<Input>) {
+    let mut service = Service::new(parts);
     loop {
         let input = match service.next_due() {
             Some(due) => rx.recv_timeout(due.saturating_duration_since(Instant::now())),
@@ -56,6 +62,8 @@ pub(super) fn run(
             Ok(Input::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Ok(Input::Request(request)) => service.request(request),
             Ok(Input::Disk(change)) => service.disk(&change),
+            Ok(Input::Keeper(call)) => service.keeper(call),
+            Ok(Input::Tie { agent, note }) => service.tie(agent, note),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
         service.save_due(false);
@@ -64,13 +72,16 @@ pub(super) fn run(
 }
 
 impl Service {
-    pub(super) fn new(
-        paths: NotesPaths,
-        db: Option<NotesDb>,
-        commands: tokio_mpsc::Sender<UiCommand>,
-        inbox: mpsc::Sender<Input>,
-    ) -> Self {
+    pub(super) fn new(parts: Parts) -> Self {
+        let Parts {
+            paths,
+            db,
+            commands,
+            inbox,
+            ties,
+        } = parts;
         let config = NotesConfig::load(&paths.dir);
+        ties.set(&config.chats, &config.edit_on);
         let trash = Trash::open(&paths.trash).map_err(log("notes trash")).ok();
         let revisions = Revisions::open(paths.dir.join("revisions"))
             .map_err(log("notes revisions"))
@@ -93,6 +104,7 @@ impl Service {
             own: OwnWrites::default(),
             open: HashMap::new(),
             db,
+            ties,
             commands,
             inbox,
             watcher: None,
@@ -139,6 +151,21 @@ impl Service {
             NotesRequest::RemoveRoot(id) => self.remove_root(&id),
             other => self.manage(other),
         }
+    }
+
+    /// Keep the config and share its ties.
+    pub(super) fn config_changed(&self) -> Result<(), String> {
+        self.ties.set(&self.config.chats, &self.config.edit_on);
+        self.config.save(&self.paths.dir)
+    }
+
+    fn tie(&mut self, agent: aura_core_types::AgentId, note: NoteRef) {
+        self.config.chats.insert(agent.to_hex(), note.clone());
+        if let Err(message) = self.config_changed() {
+            self.send(NotesUpdate::Failed { message });
+        }
+        let agent = agent.to_hex();
+        self.send(NotesUpdate::ChatStarted { note, agent });
     }
 
     /// Tell the UI `update`.

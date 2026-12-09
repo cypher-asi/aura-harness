@@ -81,6 +81,7 @@ const SEED_DEFINITIONS: &[(&str, &str)] = &[
     ("rigger", include_str!("definitions/rigger.md")),
     ("unreal-dev", include_str!("definitions/unreal-dev.md")),
     ("render", include_str!("definitions/render.md")),
+    ("sidekick", include_str!("definitions/sidekick.md")),
     (
         COORDINATOR_DEFINITION,
         include_str!("definitions/coordinator.md"),
