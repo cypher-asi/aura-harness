@@ -33,16 +33,12 @@ pub enum UiCommand {
 
     /// Append text to the current thinking block (extended thinking, live).
     AppendThinking(String),
-
     /// Start a new thinking block.
     StartThinking,
-
     /// Finalize the thinking block.
     FinishThinking,
-
     /// Show a new message
     ShowMessage(MessageData),
-
     /// Show a tool execution card
     ShowTool(ToolData),
 
@@ -193,6 +189,10 @@ pub enum UiCommand {
     Compacted(String),
     /// The agent's todo list
     SetTodos(Vec<TodoView>),
+    /// Delete of this stable id was sent into a running turn; await its list.
+    TodoDeleteSteered(String),
+    /// Delete of this stable id was handled at rest or refused; use the latest list.
+    TodoDeleteFinished(String),
     /// The agent's background jobs
     SetJobs(Vec<JobView>),
     /// The messages and commands waiting for the agent's current work,
