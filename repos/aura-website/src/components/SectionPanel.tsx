@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { sectionLabel, type SectionId } from '../sections'
-import { useSiteStore } from '../store'
+import { useSite } from '../store'
 import { Faq } from '../content/Faq'
 import { Features } from '../content/Features'
 import { Home } from '../content/Home'
@@ -18,7 +18,7 @@ const CONTENT: Record<SectionId, () => ReactNode> = {
 
 /** The middle panel: the section chosen in the menu. */
 export function SectionPanel() {
-  const section = useSiteStore((state) => state.section)
+  const section = useSite((state) => state.section)
   const Content = CONTENT[section]
 
   return (

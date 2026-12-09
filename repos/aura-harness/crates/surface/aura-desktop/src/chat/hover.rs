@@ -22,7 +22,7 @@ pub fn underline_link(
         let SpotKind::Text { layout, .. } = &spot.kind else {
             continue;
         };
-        let (x, y) = (spot.rect[0], top + spot.rect[1]);
+        let (x, y) = (spot.text_left(), top + spot.rect[1]);
         for run in layout.link_runs(link) {
             let Some(line) = layout.lines.get(run.line) else {
                 continue;

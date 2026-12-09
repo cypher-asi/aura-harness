@@ -18,6 +18,7 @@ mod measure;
 use crate::component::{Content, Node, Run};
 use crate::geom::{Rect, Size};
 use crate::style::{ComputedStyle, TextStyle, Theme};
+use std::borrow::Cow;
 
 /// How big text and icons are: the backend's fonts, or a grid.
 pub trait TextMeasure {
@@ -119,13 +120,14 @@ pub fn layout<'a>(mut styled: Styled<'a>, area: Rect, measure: &dyn TextMeasure)
     arrange::arrange(styled, area)
 }
 
-/// The text a text node shows: in capitals when its style says so.
+/// The text a text node shows: in capitals when its style says so,
+/// borrowed as it is otherwise.
 #[must_use]
-pub fn shown_text(text: &str, style: &TextStyle) -> String {
+pub fn shown_text<'a>(text: &'a str, style: &TextStyle) -> Cow<'a, str> {
     if style.caps {
-        text.to_uppercase()
+        Cow::Owned(text.to_uppercase())
     } else {
-        text.to_string()
+        Cow::Borrowed(text)
     }
 }
 

@@ -36,7 +36,7 @@ any dependency.
 | `behavior` | `Interaction`, `Drag`, `Scroll`, `anchor::place`, `Focus` |
 | `component` | `Component`, `Keyed`, `Cx`, `ViewCx`, `Node`, `Run`, `Specialize` |
 | `layout`, `paint` | The flex layout and the `DisplayList` |
-| `frame` | `render`, which turns a node tree into a `Frame`, and `Frame` itself |
+| `frame.rs` | `render`, which turns a node tree into a `Frame`, and `Frame` itself (both at the root: `zui::render`) |
 | `kit` | The standard components, one folder each, and the default theme (`kit::theme()`) |
 
 Everything a component needs is in the same crate, so an app takes one
@@ -354,9 +354,10 @@ before the next started. Each phase kept the app's behaviour and look
 unchanged: the harness's pixel and cell goldens pass untouched, and so
 do zui's and the dependent crates' fmt, clippy and tests.
 
-Status: phase 1 is in the merge queue. §2 to §5 describe zui as it will
-be once phase 3 lands; until then `Keyed`, `Cx::forward`, slots and the
-class constants are the plan.
+Status: phases 1 (q1480) and 2 have landed: the core has `Keyed`,
+`Cx::forward`, slots and the indexed cascade. Until phase 3 lands, the
+kit's components still hold their children in props and name their
+classes as literals.
 
 1. **One crate.** `repos/zui` became one package (`src/`, `tests/it/`).
    zui-kit's components moved to `src/kit/<name>/` and its theme to

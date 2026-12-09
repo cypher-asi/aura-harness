@@ -58,7 +58,7 @@ impl ChatPainter {
         let kept = self.blocks.get(&mark.block)?;
         let spot = (kept.painted.spots.iter())
             .find(|spot| spot.kind.text_part() == Some((mark.element, mark.part)))?;
-        let [x0, y0, _, _] = spot.rect;
+        let (x0, y0) = (spot.text_left(), spot.rect[1]);
         let (x, y) = match &spot.kind {
             SpotKind::Text { layout, .. } => {
                 let (line, x) = layout.caret(mark.byte);

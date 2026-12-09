@@ -64,7 +64,7 @@ impl Shell {
 
     /// The pointer dragged to `in_grid` with the button down on the chat.
     pub(super) fn drag_chat_selection(&mut self, in_grid: Point) {
-        if !self.pointer.chat_select.dragging {
+        if self.drag_code_thumb(in_grid) || !self.pointer.chat_select.dragging {
             return;
         }
         let at = self.chat_point(in_grid);
