@@ -79,7 +79,7 @@ fn a_members_plan_badge_follows_its_name() {
     };
     let members = vec![
         coordinator.clone(),
-        member("r1", "RUS200", "Plan row whenever a plan exists"),
+        member("r1", "RUS200", "Plan row"),
         member("r2", "RUS201", "Postgres Phase 5: workflows"),
     ];
     h.apply([
@@ -96,7 +96,8 @@ fn a_members_plan_badge_follows_its_name() {
         UiCommand::SetActiveAgent("kk".into()),
     ]);
     planning(&mut h, "r1");
-    assert!(badge_in_names_run(&h, "rust-engineer"), "{}", h.screen());
+    // A member's row is named by its task.
+    assert!(badge_in_names_run(&h, "Plan row"), "{}", h.screen());
     snapshot("members-plan", &mut h);
 }
 
