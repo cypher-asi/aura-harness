@@ -15,11 +15,22 @@ A project of its own in the mono-repo (`docs/monorepo.md`, section
 10.7c): its own Cargo workspace, `Cargo.lock`, `clippy.toml` and
 changelog. Run `cargo` here (`cd repos/aura-api`).
 
+It is deployed as a **Vercel Function** (Deploying on Vercel, below).
+The same router also runs as a server of its own, for local work:
+
 ```sh
 cp .env.example .env        # then fill in DATABASE_URL at least
-cargo run                   # serves on :8080
+cargo run --bin aura-api    # serves on :8080
 cargo test                  # needs no Postgres and no gateway
 ```
+
+| Part | What |
+|---|---|
+| `crates/aura-api` | The service: config, auth, database, Blob, routes, and `app::build`, which wires them for a host. |
+| `crates/aura-api-vercel` | The bridge to Vercel's Rust runtime (`vercel_runtime`). |
+| `api/aura-api-vercel.rs` | The Vercel Function itself: where Vercel looks for it. |
+| `vercel.json` | Every path rewritten to that function; at most 60 s per request. |
+| `public/` | The only static files Vercel serves (a `robots.txt`), so the sources are never published. |
 
 ## Routes
 
@@ -45,7 +56,9 @@ check the token), `NOT_FOUND` (404), `DATABASE_UNAVAILABLE` (503),
 relay's `INVALID_REQUEST` (400), `TOO_LARGE` (413) and
 `TOO_MANY_COMMANDS` (429). Every request is bounded by
 `AURA_API_REQUEST_TIMEOUT_SECS` (408 past it), and every body but an
-upload's by 1 MiB.
+upload's by 1 MiB. On Vercel, a request body over 4.5 MB is refused by
+Vercel itself before aura-api runs: 413 with Vercel's
+`FUNCTION_PAYLOAD_TOO_LARGE`, not aura-api's error shape.
 
 ## Uploads
 
@@ -65,7 +78,8 @@ token>`, the raw bytes as the body:
 - `Content-Type` (parameters and case ignored): `image/png`,
   `image/jpeg`, `image/gif` or `image/webp` for an image, at most 3.75 MiB
   (3,932,160 bytes), whose bytes must start with that format's signature;
-  `application/octet-stream` for any other file, at most 10 MiB. Any other
+  `application/octet-stream` for any other file, at most 4 MiB
+  (4,194,304 bytes) on Vercel and 10 MiB as a server of its own. Any other
   type, or an image that isn't one, is 415 `UNSUPPORTED_MEDIA_TYPE`; over
   the limit is 413 `TOO_LARGE` (a `Content-Length` over it is refused
   before the body is read).
@@ -151,14 +165,14 @@ password.
 
 | Variable | Required | Default | What |
 |---|---|---|---|
-| `PORT` | no | `8080` | Port to listen on, on all interfaces (Render sets it). |
-| `AURA_API_LISTEN` | no | | A full `address:port` instead of `PORT`. |
+| `PORT` | no | `8080` | Port to listen on, on all interfaces. The server only; Vercel ignores it. |
+| `AURA_API_LISTEN` | no | | A full `address:port` instead of `PORT`. The server only. |
 | `AURA_API_REQUEST_TIMEOUT_SECS` | no | `30` | Longest one request may take (1 to 600). |
-| `DATABASE_URL` | **yes** | | The Postgres connection string, read by aura-db. Use the app role, not a superuser or `BYPASSRLS` role. |
-| `AURA_DB_MAX_CONNECTIONS`, `AURA_DB_MIN_CONNECTIONS` | no | `10`, `0` | Pool size. |
+| `DATABASE_URL` | **yes** | | The Postgres connection string, read by aura-db. Neon's, as its Vercel integration sets it, works as given (Deploying on Vercel). Use the app role, not a superuser or `BYPASSRLS` role. |
+| `AURA_DB_MAX_CONNECTIONS`, `AURA_DB_MIN_CONNECTIONS` | no | `10`, `0` | Pool size, per running instance. |
 | `AURA_DB_CONNECT_TIMEOUT_SECS`, `AURA_DB_ACQUIRE_TIMEOUT_SECS`, `AURA_DB_IDLE_TIMEOUT_SECS` | no | `10`, `10`, `600` | Pool timeouts. |
 | `AURA_DB_STATEMENT_TIMEOUT_MS` | no | `30000` | Longest one statement runs. |
-| `AURA_GATEWAY_URL` | no | `https://router.aura.ai` | aura-gateway's origin. HTTPS, or `http` for localhost only. |
+| `AURA_GATEWAY_URL` | no | `https://aura-router.onrender.com` | aura-gateway's origin, the desktop app's default gateway. HTTPS, or `http` for localhost only. |
 | `AURA_GATEWAY_TIMEOUT_SECS` | no | `10` | Longest a call to the gateway takes (1 to 120). |
 | `AURA_API_AUTH_CACHE_SECS` | no | `60` | How long an accepted sign-in is trusted without asking the gateway again (0 to 300). |
 | `CORS_ORIGINS` | no | none | Comma-separated browser origins allowed to call. Unset sends no CORS headers. |
@@ -167,37 +181,110 @@ password.
 | `AURA_API_BLOB_TIMEOUT_SECS` | no | `30` | Longest one call to Blob takes (1 to 300); 504 `BLOB_TIMEOUT` past it. |
 | `RUST_LOG` | no | `info` | Log filter. |
 
-## Deploying
+## Deploying on Vercel
 
-It is not deployed yet. To deploy it (Render, like the gateway, is the
-conventional choice):
+aura-api runs as one Vercel Function on Vercel's Rust runtime (beta, on
+Fluid compute). `vercel.json` rewrites every path to
+`api/aura-api-vercel.rs`, which serves every route in Routes (`/health`,
+`/health/ready`, `/v1/sign-in`, `/v1/me`, the device relay's
+`/v1/devices...` and the uploads routes) with the same router as the
+server. Vercel builds it
+from source with `cargo build --release --bin aura-api-vercel`, using
+the toolchain the repo's `rust-toolchain.toml` pins.
 
-- **Service:** a Render web service on this repo, root directory
-  `repos/aura-api`, build `cargo build --release --locked`, start
-  `./target/release/aura-api`, health check path `/health`. Its build
-  also needs `repos/aura-db` (a path dependency), so the root directory
-  must be set inside a checkout of the whole repo, as Render does.
-- **Env vars to set:** `DATABASE_URL` (the PlanetScale app role's
-  connection string with `sslmode=verify-full`, which only the user has,
-  in `~/.aura/.env` today), `BLOB_READ_WRITE_TOKEN` (the **private**
-  Blob store's read-write token, from the Vercel project's Storage tab;
-  without it uploads answer 503), and optionally `AURA_GATEWAY_URL`,
-  `CORS_ORIGINS`, `AURA_API_BLOB_TIMEOUT_SECS`, and `RESEND_API_KEY` with
-  `RESEND_FROM`.
-- **Before it:** aura-gateway must be deployed with its `GET
-  /v1/auth/me` route, or every signed-in request gets
-  `AUTH_UNAVAILABLE`. The schema must already be applied
-  (`aura db migrate`); aura-api never migrates.
-- **The app:** it calls `https://aura-api.onrender.com` (Render's address
-  for a service named `aura-api`) unless `AURA_API_URL` says otherwise;
-  name the service so, or set `AURA_API_URL` on the desktop.
+### Set up the 'aura prod' project
+
+1. **Settings, Build and Deployment:**
+   - Root Directory: `repos/aura-api`.
+   - "Include files outside the root directory in the Build Step": on.
+     The build needs `repos/aura-db`, a path dependency, and the top's
+     `rust-toolchain.toml`.
+   - Framework Preset: Other. Leave the Build, Output and Install
+     commands at their defaults (off). `public/` is the output folder,
+     so Vercel publishes only its `robots.txt`, never the sources.
+2. **Settings, Functions:** keep Fluid compute on (the default; the Rust
+   runtime needs it). `vercel.json` sets 60 s per request.
+3. **Environment variables**, for Production and Preview:
+
+   | Variable | Where it comes from | What |
+   |---|---|---|
+   | `DATABASE_URL` | Neon's integration, already set | Used as given. |
+   | `BLOB_READ_WRITE_TOKEN` | **Missing.** Storage, Create, Blob, with **private** access, connected to 'aura prod' for Production and Preview, sets it. | Without it the uploads routes answer 503 `UPLOADS_UNAVAILABLE`. |
+   | `AURA_GATEWAY_URL` | Optional | Only when the gateway isn't at `https://aura-router.onrender.com`. |
+   | `CORS_ORIGINS` | Optional | Only for a browser client. |
+   | `AURA_API_REQUEST_TIMEOUT_SECS`, `AURA_API_BLOB_TIMEOUT_SECS`, `AURA_API_AUTH_CACHE_SECS`, `AURA_DB_*`, `RUST_LOG`, `RESEND_API_KEY` with `RESEND_FROM` | Optional | As in Configuration. Keep the request timeout under the function's 60 s. |
+
+4. **Deploy:** push to the production branch of the connected repo, or
+   run `vercel deploy --prod` from the repo's top folder.
+5. **Check:** `GET https://<domain>/health` answers 200 and
+   `GET https://<domain>/health/ready` answers 200 once the database and
+   the gateway both answer. Then check uploads (below).
+6. **The address:** Settings, Domains shows the production domain.
+   `aura-prod.vercel.app` and `aura-api.vercel.app` belong to other
+   accounts, so it is another `*.vercel.app` or a custom domain. The
+   desktop app has no default for it: set `AURA_API_URL` to it
+   (`https://<domain>`, no path) in each desktop's `~/.aura/.env`. Until
+   then, attachments stay on that computer.
+
+### Neon's variables
+
+| Variable | Used |
+|---|---|
+| `DATABASE_URL` | **Yes**, exactly as Neon sets it. |
+| `PGUSER`, `PGPASSWORD`, `POSTGRES_HOST`, `POSTGRES_USER` | No: they repeat parts of `DATABASE_URL`. |
+| `NEON_AI_GATEWAY_*`, `AWS_ENDPOINT_URL_S3` | No. |
+
+Neon's `DATABASE_URL` is its pooled connection (a `-pooler` host,
+PgBouncer in transaction mode) with `sslmode=require`, which suits a
+function: many short-lived instances share Neon's pool. aura-api
+connects over TLS and signs in with SCRAM. sqlx ignores
+`channel_binding=require` and says so once per cold start
+(`ignoring unrecognized connect parameter`). aura-db sets each request's
+tenant inside its transaction, which is safe behind a transaction-mode
+pooler. Each instance keeps at most `AURA_DB_MAX_CONNECTIONS` (10) and
+opens none until a route needs one.
+
+### What must be in place
+
+- **The gateway:** aura-gateway with its `GET /v1/auth/me` route at
+  `AURA_GATEWAY_URL`. Without it every signed-in request answers 503
+  `AUTH_UNAVAILABLE`. Today `https://aura-router.onrender.com/v1/auth/me`
+  answers 404: that gateway must be redeployed first.
+- **The schema:** `/v1/sign-in` and `/v1/me` read and write aura-db's
+  tables in that database. aura-api never creates them.
+
+### Limits on Vercel
+
+- **Files:** at most 4 MiB, against the app's 10 MiB. Vercel refuses
+  request bodies over 4.5 MB before the function runs, and its 20 MiB
+  beta is for Node.js, Python and Bun only. A bigger file stays on the
+  user's computer, and the message still goes (Decisions).
+- **Images:** 3.75 MiB, as everywhere.
+- **Time:** 60 s per request (`vercel.json`), within
+  `AURA_API_REQUEST_TIMEOUT_SECS` (30 s).
+
+### Running it as Vercel does, locally
+
+`vercel dev` from the repo's top folder, once it is linked to the
+project (`vercel link`, then `vercel env pull`), builds and runs the
+function. Without a Vercel login, run the binary the way `vercel dev`
+starts it:
+
+```sh
+cargo build --bin aura-api-vercel
+VERCEL_DEV=1 VERCEL_DEV_PORT=3000 DATABASE_URL=... ./target/debug/aura-api-vercel
+curl http://127.0.0.1:3000/health
+```
+
+`vercel build` (with the project settings above) shows what Vercel will
+deploy: one function, `api/aura-api-vercel`, and `robots.txt`.
 
 ### Checking uploads live
 
 With a zOS access token in `$TOKEN` (the desktop app's, or `aura login`):
 
 ```sh
-API=https://aura-api.onrender.com
+API=https://<your deployment's domain>
 ID=1764590000000-abc123
 printf '\x89PNG\r\n\x1a\nlive-check' > /tmp/check.png
 curl -sS -X PUT "$API/v1/uploads/$ID/check.png" -H "Authorization: Bearer $TOKEN" \
@@ -206,7 +293,7 @@ curl -sS "$API/v1/uploads/$ID/check.png" -H "Authorization: Bearer $TOKEN" | cmp
 curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/uploads/$ID/check.png"   # 401
 ```
 
-Then in the Vercel dashboard the object is under
+Then in the Vercel dashboard (Storage, the Blob store) the object is under
 `uploads/<owner>/1764590000000-abc123/check.png`; delete it there. A 503
 `UPLOADS_UNAVAILABLE` means the token isn't set, 502 `BLOB_ERROR` that
 Blob refused it (the log names Vercel's status and code), 503
@@ -226,8 +313,32 @@ Choices made when this was built; each can be changed.
   `https://zid.zero.tech`'s JWKS. aura-api can switch to that (an
   `Identity` that validates locally) if the extra hop matters; the routes
   don't change.
-- **No migrations at start.** The schema is applied with `aura db
-  migrate`, so two instances never race to migrate.
+- **No migrations.** aura-api never changes the schema, so two
+  instances never race to; the database it is given already holds
+  aura-db's.
+- **Vercel, on its Rust runtime.** One function serves every route
+  through the same axum router the server uses, so nothing is ported to
+  another language. The runtime is in beta on Vercel; the server binary
+  stays, so leaving Vercel is a build command, not a rewrite.
+- **4 MiB files on Vercel.** Vercel Functions take request bodies of at
+  most 4.5 MB (its 20 MiB beta is for Node.js, Python and Bun only), so
+  the app's 10 MiB per file can't reach aura-api there. Files are capped
+  at 4 MiB, under that and under the 4.5 MB cap on a response, with
+  aura-api's own `TOO_LARGE`; images (3.75 MiB) are unchanged. A bigger
+  file stays on the user's computer, and the chat message still goes,
+  from the local copy. If 10 MiB matters, the next step is uploads
+  straight from the app to Blob with a short-lived client token that
+  aura-api issues.
+- **A lazy pool on Vercel.** A cold start opens no database connection;
+  the first query that needs one does. `/health` and the uploads routes
+  answer while the database is down, and a database that can't be
+  reached is 503 `DATABASE_UNAVAILABLE` within
+  `AURA_DB_ACQUIRE_TIMEOUT_SECS`. Each connection is checked before use,
+  so one left idle while the instance was frozen is replaced.
+- **No default address on the desktop.** The deployment's domain can't
+  be known before it exists, and a guessed `*.vercel.app` may be someone
+  else's, which would be sent the user's zOS token. So the app calls
+  aura-api only when `AURA_API_URL` is set.
 - **Liveness vs readiness.** `/health` checks nothing else, so a database
   outage doesn't make the host restart the service in a loop;
   `/health/ready` is for monitors.

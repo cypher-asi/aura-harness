@@ -198,7 +198,7 @@ impl UploadApi {
 /// user, password, query or fragment. A path is dropped.
 fn parse_origin(raw: &str) -> Result<Url, UploadError> {
     let invalid = UploadError::Api(
-        "AURA_API_URL must be an https origin (http only for localhost), like https://aura-api.onrender.com",
+        "AURA_API_URL must be an https origin (http only for localhost), like https://aura-api.example.com",
     );
     let url = Url::parse(raw.trim()).map_err(|_| UploadError::Api("AURA_API_URL is not a URL"))?;
     let loopback = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));

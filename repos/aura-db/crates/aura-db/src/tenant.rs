@@ -119,10 +119,42 @@ pub async fn members(tx: &mut TenantTx) -> Result<Vec<Member>, DbError> {
         .collect())
 }
 
+/// The error for `what` failing with `err`. A failure to reach the
+/// database at all (no connection opened in time, the network, TLS) is
+/// [`DbError::Connect`], not a failed statement: with a lazy pool it is
+/// the first query that finds the database down.
 pub(crate) fn failed(what: &'static str, err: &sqlx::Error) -> DbError {
-    DbError::Query {
-        what,
-        target: "the database".to_string(),
-        why: describe(err),
+    let target = "the database".to_string();
+    let why = describe(err);
+    match err {
+        sqlx::Error::PoolTimedOut | sqlx::Error::Io(_) | sqlx::Error::Tls(_) => {
+            DbError::Connect { target, why }
+        }
+        _ => DbError::Query { what, target, why },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_database_out_of_reach_is_a_connect_error_not_a_failed_query() {
+        for err in [
+            sqlx::Error::PoolTimedOut,
+            sqlx::Error::Io(std::io::Error::from(std::io::ErrorKind::ConnectionRefused)),
+        ] {
+            assert!(
+                matches!(failed("sign in", &err), DbError::Connect { .. }),
+                "{err}"
+            );
+        }
+        assert!(matches!(
+            failed("sign in", &sqlx::Error::RowNotFound),
+            DbError::Query {
+                what: "sign in",
+                ..
+            }
+        ));
     }
 }
