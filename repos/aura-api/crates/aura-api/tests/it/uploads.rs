@@ -2,7 +2,7 @@
 //! gateway and a fake private Blob store.
 
 use crate::fake_blob::{FakeBlob, Mode, TOKEN};
-use crate::support::{app_with_uploads, StubGateway, GOOD_TOKEN, OTHER_TOKEN, USER};
+use crate::support::{app_on, app_with_uploads, StubGateway, GOOD_TOKEN, OTHER_TOKEN, USER};
 use aura_api::blob::BlobStore;
 use axum::body::Body;
 use axum::http::{header, HeaderMap, Request, StatusCode};
@@ -245,6 +245,60 @@ async fn sizes_over_the_limits_are_too_large() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(blob.kept.lock().unwrap().pathnames.len(), 1);
+}
+
+/// As a Vercel Function, files stop at 4 MiB, under Vercel's 4.5 MB
+/// request cap, and the largest image still fits.
+#[tokio::test]
+async fn a_vercel_function_takes_files_up_to_4_mib() {
+    let blob = FakeBlob::start(Mode::Works).await;
+    let gateway = StubGateway::start().await;
+    let app = app_on(
+        gateway.identity(),
+        Arc::default(),
+        Some(blob.store(Duration::from_secs(5))),
+        aura_api::uploads::VERCEL_FILE_LIMIT,
+    );
+    let put = |name: &'static str, content_type: &'static str, bytes: Vec<u8>| {
+        let app = app.clone();
+        async move {
+            let (status, _, body) = send(
+                &app,
+                "PUT",
+                &path(name),
+                Some(GOOD_TOKEN),
+                Some((content_type, bytes)),
+            )
+            .await;
+            (status, code(&body))
+        }
+    };
+    let (status, code) = put(
+        "big.bin",
+        "application/octet-stream",
+        vec![0; 4 * 1024 * 1024 + 1],
+    )
+    .await;
+    assert_eq!(
+        (status, code.as_str()),
+        (StatusCode::PAYLOAD_TOO_LARGE, "TOO_LARGE")
+    );
+
+    let (status, _) = put(
+        "max.bin",
+        "application/octet-stream",
+        vec![0; 4 * 1024 * 1024],
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let mut image = PNG.to_vec();
+    image.resize(3_932_160, 0);
+    let (status, _) = put("max.png", "image/png", image).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(blob.kept.lock().unwrap().pathnames.len(), 2);
+
+    let (status, _, bytes) = send(&app, "GET", &path("max.bin"), Some(GOOD_TOKEN), None).await;
+    assert_eq!((status, bytes.len()), (StatusCode::OK, 4 * 1024 * 1024));
 }
 
 #[tokio::test]

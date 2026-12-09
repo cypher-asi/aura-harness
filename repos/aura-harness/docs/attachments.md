@@ -111,11 +111,11 @@ aura-gateway's `GET /v1/auth/me`.
 
 | What | How |
 |---|---|
-| Where | `AURA_API_URL`, `https://aura-api.onrender.com` by default (`docs/configuration.md`) |
+| Where | `AURA_API_URL`, aura-api's Vercel deployment; no default, and unset keeps uploads on this computer (`docs/configuration.md`) |
 | Upload | `PUT /v1/uploads/<upload id>/<name>`, `Authorization: Bearer <zOS token>`, the raw bytes. An image goes as its type (`image/png`, `image/jpeg`, `image/gif` or `image/webp`), any other file as `application/octet-stream` |
 | Read back | `GET /v1/uploads/<upload id>/<name>`, same header |
 | Whose | aura-api keeps each user's uploads apart: one user can't read another's |
-| Limits | aura-api's: an image at most 3.75 MiB, a file at most 10 MiB, as the app's own |
+| Limits | aura-api's: an image at most 3.75 MiB, as the app's own; a file at most 4 MiB on Vercel, whose functions take no bigger body (the app's own is 10 MiB: a bigger file stays on this computer, and the message still goes) |
 | Timeouts | 60 s a call, 10 s to connect, on the app; aura-api's own on its Blob call |
 
 `aura-exec-tools::uploads` does it: `UploadApi` (the origin and a
@@ -215,8 +215,7 @@ use isolated nodes or OS-enforced sandboxing when agents are not trusted.
 ### Live check, once aura-api is deployed
 
 `repos/aura-api/README.md` (Uploads) has the route-level check with
-`curl`. For the app: set `AURA_API_URL` to the deployment (unless it is
-the default), sign in to zOS, attach an image and send it. No warning
+`curl`. For the app: set `AURA_API_URL` to the deployment, sign in to zOS, attach an image and send it. No warning
 means aura-api stored it; then remove that upload's folder from
 `<data dir>/uploads/` and reload the chat or forward the file: it is read
 back from aura-api.
