@@ -46,6 +46,7 @@ const KNOWN_CRATES: &[(&str, &str)] = &[
     ("aura-cli", "surface"),
     ("aura-node", "surface"),
     ("aura-desktop", "surface"),
+    ("aura-mobile", "surface"),
     // The canonical Postgres database, named as the mono-repo layout
     // names it (`repos/aura-db`, docs/monorepo.md); a store crate.
     ("aura-db", "store"),
