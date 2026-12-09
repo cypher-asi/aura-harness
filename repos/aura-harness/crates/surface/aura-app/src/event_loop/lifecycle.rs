@@ -159,6 +159,7 @@ pub(super) async fn handle_work_done(state: &mut LoopState<'_>, done: WorkDone) 
         health,
     } = done;
     inbox::turn_ended(&state.hub, agent_id);
+    inbox::always_on::release_after_turn(&state.hub, agent_id);
     super::checkpoints::trigger(&state.hub, agent_id, super::checkpoints::Why::TurnEnd);
     if !refused_models.is_empty() {
         for model in &refused_models {

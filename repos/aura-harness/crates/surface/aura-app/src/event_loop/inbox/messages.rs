@@ -345,8 +345,7 @@ pub(in crate::event_loop) async fn deliver(
         ..
     } = notice;
     if state.hub.inbox.is_stopped(to) {
-        super::saved::delivered(&state.hub, to, &prompt);
-        super::take_withdrawn(&state.hub, to, &prompt);
+        stopped_mail(state, to, prompt, urgent, kind).await;
         return;
     }
     info!(agent = %to, %shown, "Delivering an inbox message");
@@ -372,18 +371,48 @@ pub(in crate::event_loop) async fn deliver(
     {
         return;
     }
+    super::submit(state, to, inbox_work(prompt, attachments, urgent, kind)).await;
+}
+
+/// Mail `prompt` of `kind` came for `to`, which the user stopped: a
+/// coordinator that stays on keeps it ([`super::always_on::hold`]); any
+/// other agent's stop lasts, and the mail is dropped.
+async fn stopped_mail(
+    state: &mut LoopState<'_>,
+    to: AgentId,
+    prompt: String,
+    urgent: bool,
+    kind: InboxKind,
+) {
+    if super::always_on::stays_on(&state.hub, to) {
+        let attachments = super::saved::delivered(&state.hub, to, &prompt);
+        let work = inbox_work(prompt, attachments, urgent, kind);
+        super::always_on::hold(state, to, work).await;
+        return;
+    }
+    super::saved::delivered(&state.hub, to, &prompt);
+    super::take_withdrawn(&state.hub, to, &prompt);
+}
+
+/// The work of the inbox message `prompt` of `kind`: an assignment is a
+/// new task, any other message carries on with the agent's latest one.
+fn inbox_work(
+    prompt: String,
+    attachments: Vec<AttachmentRef>,
+    urgent: bool,
+    kind: InboxKind,
+) -> Work {
     let request = if kind == InboxKind::Assignment {
         Request::New
     } else {
         Request::Resume
     };
-    let work = Work::Prompt {
+    Work::Prompt {
         prompt: Prompt {
             attachments,
             urgent,
             ..Prompt::inbox(prompt, request)
         },
         shown: false,
-    };
-    super::submit(state, to, work).await;
+    }
 }

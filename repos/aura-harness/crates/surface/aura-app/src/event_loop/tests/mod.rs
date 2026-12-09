@@ -25,6 +25,7 @@ use tokio::sync::{Barrier, Semaphore};
 
 mod agent_lists;
 mod agent_selection;
+mod always_on_coordinators;
 mod approval_modes;
 mod blocked_starts;
 mod boot_records;
