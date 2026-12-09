@@ -25,6 +25,7 @@ const COMPONENT_CLASSES: &[&str] = &[
     kit::popup::CLASS,
     kit::tooltip::CLASS,
     kit::text_input::CLASS,
+    kit::text_area::CLASS,
     kit::modal::CLASS,
     kit::form_panel::CLASS,
     kit::text_input::SELECTION,
