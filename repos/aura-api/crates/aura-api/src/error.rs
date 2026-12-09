@@ -1,11 +1,14 @@
 //! [`ApiError`]: every way a request fails, and the JSON it answers with.
 //!
 //! The body has aura-gateway's shape, `{"error":{"code","message"}}`, so
-//! clients read both the same way. A database or gateway failure answers
-//! with a generic message; the cause is logged here, once, with no secret
-//! in it (aura-db's errors never carry the URL's user or password).
+//! clients read both the same way. A database, gateway or Blob failure
+//! answers with a generic message; the cause is logged here, once, with no
+//! secret in it (aura-db's errors never carry the URL's user or password;
+//! a [`BlobError`] carries only the status and Vercel's error code).
 
 use crate::auth::AuthError;
+use crate::blob::BlobError;
+use crate::uploads::UploadError;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -23,11 +26,22 @@ pub enum ApiError {
     /// The database failed or didn't answer.
     #[error(transparent)]
     Database(#[from] aura_db::DbError),
+    /// An upload that isn't accepted: its id, name, type, size or bytes.
+    #[error(transparent)]
+    Upload(#[from] UploadError),
+    /// No Blob store is configured (`BLOB_READ_WRITE_TOKEN`).
+    #[error("uploads are not configured")]
+    UploadsUnavailable,
+    /// Blob failed, refused, answered wrongly or didn't answer in time.
+    #[error(transparent)]
+    Blob(#[from] BlobError),
 }
 
+/// A status, the stable code clients match on, and the message.
+type Parts = (StatusCode, &'static str, String);
+
 impl ApiError {
-    /// The status, the stable code clients match on, and the message.
-    fn parts(&self) -> (StatusCode, &'static str, String) {
+    fn parts(&self) -> Parts {
         match self {
             Self::Auth(AuthError::Missing | AuthError::Refused) => (
                 StatusCode::UNAUTHORIZED,
@@ -40,19 +54,62 @@ impl ApiError {
                 "the sign-in could not be checked; try again".to_string(),
             ),
             Self::NotFound(what) => (StatusCode::NOT_FOUND, "NOT_FOUND", (*what).to_string()),
-            Self::Database(aura_db::DbError::Timeout { .. } | aura_db::DbError::Connect { .. }) => {
-                (
-                    StatusCode::SERVICE_UNAVAILABLE,
-                    "DATABASE_UNAVAILABLE",
-                    "the database is not answering; try again".to_string(),
-                )
-            }
-            Self::Database(_) => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "DATABASE_ERROR",
-                "the database request failed".to_string(),
+            Self::Database(error) => database_parts(error),
+            Self::Upload(error) => upload_parts(error),
+            Self::UploadsUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                "UPLOADS_UNAVAILABLE",
+                "uploads are not configured on this server".to_string(),
             ),
+            Self::Blob(error) => blob_parts(error),
         }
+    }
+}
+
+fn database_parts(error: &aura_db::DbError) -> Parts {
+    match error {
+        aura_db::DbError::Timeout { .. } | aura_db::DbError::Connect { .. } => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "DATABASE_UNAVAILABLE",
+            "the database is not answering; try again".to_string(),
+        ),
+        _ => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "DATABASE_ERROR",
+            "the database request failed".to_string(),
+        ),
+    }
+}
+
+/// The message says what is wrong with the upload: it holds nothing
+/// secret, only the rule broken.
+fn upload_parts(error: &UploadError) -> Parts {
+    let (status, code) = match error {
+        UploadError::BadId
+        | UploadError::BadName(_)
+        | UploadError::BadPath
+        | UploadError::Empty
+        | UploadError::Unreadable => (StatusCode::BAD_REQUEST, "INVALID_UPLOAD"),
+        UploadError::UnsupportedType | UploadError::NotThatImage(_) => {
+            (StatusCode::UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE")
+        }
+        UploadError::TooLarge { .. } => (StatusCode::PAYLOAD_TOO_LARGE, "TOO_LARGE"),
+    };
+    (status, code, error.to_string())
+}
+
+fn blob_parts(error: &BlobError) -> Parts {
+    match error {
+        BlobError::Timeout { .. } => (
+            StatusCode::GATEWAY_TIMEOUT,
+            "BLOB_TIMEOUT",
+            "the upload store did not answer in time; try again".to_string(),
+        ),
+        _ => (
+            StatusCode::BAD_GATEWAY,
+            "BLOB_ERROR",
+            "the upload store failed; try again".to_string(),
+        ),
     }
 }
 
@@ -64,7 +121,15 @@ impl IntoResponse for ApiError {
                 tracing::warn!(error = %self, "sign-in check failed");
             }
             Self::Database(_) => tracing::error!(error = %self, "database request failed"),
-            Self::Auth(_) | Self::NotFound(_) => {}
+            Self::Blob(BlobError::Rejected {
+                request,
+                status,
+                code,
+            }) => {
+                tracing::warn!(request, status, code = code.as_deref(), "Blob refused");
+            }
+            Self::Blob(_) => tracing::warn!(error = %self, "Blob request failed"),
+            Self::Auth(_) | Self::NotFound(_) | Self::Upload(_) | Self::UploadsUnavailable => {}
         }
         let body = json!({ "error": { "code": code, "message": message } });
         (status, Json(body)).into_response()

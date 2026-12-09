@@ -1,7 +1,7 @@
 use super::*;
 use crate::component::{Content, Extended};
 use crate::geom::Point;
-use crate::kit::popup::PopupState;
+use crate::kit::popup::{self, PopupState};
 use crate::style::{StyleSheet, TokenValue, Tokens};
 use crate::{Component, State, Theme};
 
@@ -13,7 +13,7 @@ const ON: Point = Point::new(11.0, 5.5);
 const OFF: Point = Point::new(30.0, 15.0);
 
 fn theme() -> Theme {
-    let mut sheet = crate::kit::popup::rules();
+    let mut sheet = popup::rules();
     sheet.extend(&rules());
     Theme::new("test", crate::kit::theme::tokens(), sheet)
 }
@@ -94,11 +94,11 @@ fn it_is_a_popup_with_the_tooltip_class() {
     feed(&mut state, &Event::Tick, now + DELAY, &theme);
     let later = now + DELAY + Duration::from_secs(1);
     let view = Tooltip::view(&props(), &state, &ViewCx::new(later, &theme));
-    assert_eq!(view.classes, ["popup", "tooltip"]);
+    assert_eq!(view.classes, [popup::CLASS, CLASS]);
     assert!(view.is(State::Open));
     let card = &view.children[0];
-    assert_eq!(card.classes, ["popup-card"]);
-    assert_eq!(card.variants, ["tooltip"]);
+    assert_eq!(card.classes, [popup::CARD]);
+    assert_eq!(card.variants, [CARD_VARIANT]);
     assert_eq!(
         card.children[0].content,
         Content::Text("Copy the path".into())

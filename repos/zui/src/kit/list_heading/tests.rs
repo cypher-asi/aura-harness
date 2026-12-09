@@ -122,7 +122,7 @@ fn the_label_is_shown_in_capitals_by_its_style() {
     assert!(texts.contains(&"3"));
     let label = view(&props, &state)
         .walk()
-        .find(|n| n.has_class("list-heading-label"))
+        .find(|n| n.has_class(LABEL))
         .map(|n| n.content.clone());
     assert_eq!(label, Some(Content::Text("Sessions".to_string())));
 }
@@ -131,14 +131,14 @@ fn the_label_is_shown_in_capitals_by_its_style() {
 fn its_view_names_classes_and_states_only() {
     let props = props();
     let node = view(&props, &ListHeadingState::default());
-    assert_eq!(node.classes, ["list-heading"]);
+    assert_eq!(node.classes, [CLASS]);
     assert!(node.is(State::Open));
-    assert_eq!(node.children[0].classes, ["list-heading-chevron"]);
+    assert_eq!(node.children[0].classes, [CHEVRON]);
     assert_eq!(node.children[0].content, Content::Icon("fold-open"));
-    assert_eq!(node.children[1].classes, ["list-heading-label"]);
-    assert_eq!(node.children[2].classes, ["list-heading-count"]);
+    assert_eq!(node.children[1].classes, [LABEL]);
+    assert_eq!(node.children[2].classes, [COUNT]);
     let action = node.find(&props.action_key());
-    assert!(action.is_some_and(|a| a.has_class("icon-button")));
+    assert!(action.is_some_and(|a| a.has_class(crate::kit::icon_button::CLASS)));
     let closed = view(
         &ListHeadingProps {
             open: false,
@@ -165,7 +165,7 @@ fn the_count_is_secondary_terminal_text() {
     use crate::style::{ComputedStyle, TextStyle};
     let theme = theme();
     let count = theme.resolve(
-        &["list-heading-count"],
+        &[COUNT],
         &[],
         crate::StateSet::EMPTY,
         &ComputedStyle::default(),

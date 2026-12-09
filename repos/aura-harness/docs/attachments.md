@@ -100,74 +100,62 @@ Writes go through `aura_exec_tools::uploads`:
 - File work runs on the blocking pool under a 30 second timeout, and every
   error names its path.
 
-## Vercel Blob storage
+## Durable copies: aura-api
 
-The app keeps every upload in the project's **private** Vercel Blob store
-as well as in its data dir, at `uploads/<upload id>/<name>`; that key is
-the attachment's Blob reference, derived from the `AttachmentRef` the
-message carries. The token is the store's read-write token,
-`BLOB_READ_WRITE_TOKEN`, as Vercel shows it under the project's
-**Storage** tab (the Blob store) and as `vercel env pull` writes it into
-`.env.local`. It looks like `vercel_blob_rw_<store id>_<secret>`.
+The app keeps every upload in its data dir, and a durable copy at
+**aura-api** (`repos/aura-api`, the backend Aura API), which keeps it in
+the private Vercel Blob store. The Blob token (`BLOB_READ_WRITE_TOKEN`)
+lives only on aura-api: the app holds no Blob token and calls aura-api
+with the signed-in user's zOS access token, which aura-api checks through
+aura-gateway's `GET /v1/auth/me`.
 
-Where the app looks for it, first found wins:
+| What | How |
+|---|---|
+| Where | `AURA_API_URL`, `https://aura-api.onrender.com` by default (`docs/configuration.md`) |
+| Upload | `PUT /v1/uploads/<upload id>/<name>`, `Authorization: Bearer <zOS token>`, the raw bytes. An image goes as its type (`image/png`, `image/jpeg`, `image/gif` or `image/webp`), any other file as `application/octet-stream` |
+| Read back | `GET /v1/uploads/<upload id>/<name>`, same header |
+| Whose | aura-api keeps each user's uploads apart: one user can't read another's |
+| Limits | aura-api's: an image at most 3.75 MiB, a file at most 10 MiB, as the app's own |
+| Timeouts | 60 s a call, 10 s to connect, on the app; aura-api's own on its Blob call |
 
-1. `<data dir>/private-blob.token`, a hub operator's provisioned file
-   (below).
-2. `BLOB_READ_WRITE_TOKEN` in the environment the app was started with.
-3. `BLOB_READ_WRITE_TOKEN` in `.env.local`, then `.env`, in the folder
-   the app is started from and each folder above it, nearest first.
-4. `BLOB_READ_WRITE_TOKEN` in `AURA_HOME/.env.local`, then
-   `AURA_HOME/.env` (`~/.aura/` by default), for an app started from a
-   dock with no project folder.
+`aura-exec-tools::uploads` does it: `UploadApi` (the origin and a
+`SignIn` that gives the bearer token at each call) on an `UploadStore`.
+`stage_all` writes the local copy; `copy_to_api` sends each file;
+`read` reads the local copy, else aura-api's; `ensure_durable` checks
+the two match before an upload is forwarded, and gives aura-api its copy
+when it has none.
 
-The token is never put in the process environment, so agent shells,
-tools and anything else the app starts never see it; one found in the
-starting environment is taken out of it. It is never logged. `.env`,
-`.env.local` and `.env.*` are ignored by git. Keep the file readable by
-you only (`chmod 600`); the app warns otherwise.
+What happens:
 
-Without a token the app keeps uploads in its data dir only and says so
-once in its log: attaching and sending still work, for local and cloud
-agents alike. With a token, an upload whose Blob PUT fails is not sent,
-and the message names Vercel's HTTP status and error code. The store must
-be a private one.
+- **Not signed in to zOS:** uploads stay on this computer, said once in
+  the log. Attaching and sending work as before, for local and cloud
+  agents.
+- **Signed in:** each staged upload is sent to aura-api before the
+  message goes. If that fails, the message still goes, from the local
+  copy, and the chat warns `Attachments kept on this computer only: ...`
+  with why: aura-api refused the sign-in (HTTP 401: sign out and in
+  again), could not be reached at its URL, didn't answer in time, or
+  refused the file (its status, code and message).
+- **Forwarding:** a local copy that differs from aura-api's is never
+  passed on. aura-api unreachable or no sign-in doesn't stop a forward
+  whose local copy is there; it is logged.
+- **The local copy is gone:** it is read from aura-api, signed in as the
+  user who uploaded it.
 
-The hub reads an upload from its data dir, else from Blob, and hands
-the bytes to the model, local or cloud. Cloud agents' machines get them
-from the hub over their link and never hold the token.
+The token is never logged or put in an error, nor are the bytes or a
+response body: errors carry aura-api's status, code and message only.
+Redirects are never followed. Cloud agents' machines get the bytes from
+the hub over their link and never call aura-api for them. Thumbnails
+stay local.
 
-### A hub's provisioned token file
-
-On a hub whose operator prefers a file to an env file, mount the store's
-read-write credential as a secret file at `<data dir>/private-blob.token`,
-or provision a restricted local file there. It must be a regular file,
-not a symlink, containing only `vercel_blob_rw_<store-id>_<secret>` (a
-trailing newline is fine). Use mode `0400` or `0600` on Unix, or restrict
-access to the hub account with ACLs. Keep the data directory outside all
-agent workspaces and inaccessible to agent shells. Cloud workers must not
-mount the secret file or the hub data directory. Use the same private
-store on replacement hubs.
-
-On Unix, run this once as the hub account. Use an existing, protected
-directory: the session's `--dir`, then `AURA_DATA_DIR`, then
-`./aura_data` relative to the hub launch directory (not the worker's).
-
-```sh
-aura provision-private-blob --data-dir /absolute/hub/data < /run/secrets/private-blob
-```
-
-The input must come from the operator's secret manager or restricted file,
-not a command-line value. The installer validates the token format and
-publishes a restricted regular file without replacing an existing entry.
-On Windows provision the file using a hub-account-only ACL instead.
-
-With a token, new uploads require both a local original and an
-immutable Blob at `uploads/<upload id>/<name>`; a failed PUT fails
-staging. Local originals remain readable without credentials. On a local miss the hub
-reads from the token's private store, never from a URL supplied by a
-message. `ensure_durable` can copy a legacy local original into that
-store without replacing an existing object. Thumbnails stay local.
+Earlier builds put uploads straight into Blob at `uploads/<upload
+id>/<name>` with a token the app held; aura-api keeps them per user
+instead, so it doesn't read those. Their local copies are sent to aura-api
+when forwarded. The app no longer reads `BLOB_READ_WRITE_TOKEN` or
+`<data dir>/private-blob.token`, and `aura provision-private-blob` is
+gone. A `BLOB_READ_WRITE_TOKEN` left in a `.env` is still never put in
+the environment agent shells inherit, and one the app is started with is
+taken out of it.
 
 ## What is saved
 
@@ -211,11 +199,11 @@ turn. Only a sender that received the file can select it. Attachment mail
 waits for a full turn rather than injecting a path into a running turn.
 
 Back up the hub data directory, including `uploads/.grants`, alongside its
-inbox and queues. Do not mount that directory in agent sandboxes. A private
-Blob store holds bytes, not a backup of recipient permissions. If an old
+inbox and queues. Do not mount that directory in agent sandboxes. aura-api
+holds bytes, not a backup of recipient permissions. If an old
 local upload has no recipient grant, reattach the original in the intended
 chat. A trusted queued prompt carrying a legacy ref can still be delivered;
-a later forward promotes its original without overwriting an existing Blob.
+a later forward sends its original to aura-api when aura-api has none.
 Do not infer ownership by scanning another checkout or reconstruct grants
 from filenames. If both copies are gone, request a resend from the owner.
 
@@ -224,36 +212,25 @@ The default relative `./aura_data` is not suitable in a shared checkout.
 An unrestricted command running as the hub OS user can read hub files;
 use isolated nodes or OS-enforced sandboxing when agents are not trusted.
 
-### Operator check: live private Blob round trip
+### Live check, once aura-api is deployed
 
-The smoke test reads only the provisioned secret file described above,
-not `BLOB_READ_WRITE_TOKEN`. No token belongs in the command.
-
-From `repos/aura-harness` at the deployed revision, as the hub account with
-access to the approved private store, run:
-
-```sh
-AURA_BLOB_SMOKE_DATA_DIR=/absolute/hub/data cargo test --locked -p aura-exec-tools --lib uploads::blob::live::private_round_trip -- --ignored --exact --nocapture
-```
-
-Expect **one passed test**, not zero. It stages a new uniquely named binary
-fixture through the private upload store with a temporary local cache. It
-requires an anonymous GET to be denied, removes its local copy, and compares
-an authenticated download byte for byte. It then deletes only the object for
-which the immutable PUT returned a valid receipt and checks authenticated
-GET returns not found. It never uses a channel, grant, or existing upload.
-If interrupted or if a PUT or deletion result is ambiguous, inspect only
-the printed unique fixture name in the operator console; do not bulk-delete
-or retry cleanup against another key.
+`repos/aura-api/README.md` (Uploads) has the route-level check with
+`curl`. For the app: set `AURA_API_URL` to the deployment (unless it is
+the default), sign in to zOS, attach an image and send it. No warning
+means aura-api stored it; then remove that upload's folder from
+`<data dir>/uploads/` and reload the chat or forward the file: it is read
+back from aura-api.
 
 ### Offline regression checks
 
 The checkout test exercises recipient authorization and delivery of a ZIP
-without changing channels or contacting Blob:
+without changing channels or contacting aura-api; the others run the
+upload store against a fake aura-api:
 
 ```sh
 cargo test -p aura-app --lib synthetic_zip_opens_in_fresh_checkout -- --ignored
-cargo test -p aura-exec-tools --lib uploads::blob::tests
+cargo test -p aura-exec-tools --lib uploads::api::tests
+cargo test -p aura-app --test it uploads_api::
 ```
 
-These tests do not verify deployed credentials or private-store access.
+These tests do not verify a deployed aura-api.

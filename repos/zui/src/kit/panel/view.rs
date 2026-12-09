@@ -1,22 +1,24 @@
 //! The panel's node tree.
 
+use super::style::{BODY, CLASS, HEADER, TITLE};
 use super::{ActionState, PanelProps, PanelState};
 use crate::component::CrossAlign;
 use crate::kit::icon_button::IconButton;
 use crate::{Component, Node, ViewCx};
 
-/// A column of the header, then the body, under the `panel` class.
+/// A column of the header, then the body box, under the `panel` class.
+/// The body box is the slot its owner fills.
 pub(super) fn view(props: &PanelProps, state: &PanelState, cx: &ViewCx<'_>) -> Node {
     Node::column()
-        .key(props.key.clone())
-        .class("panel")
+        .key(&props.key)
+        .class(CLASS)
         .child(header(props, state, cx))
         .child(
             Node::column()
                 .key(props.body_key())
-                .class("panel-body")
+                .class(BODY)
                 .fill_height()
-                .child(props.body.clone()),
+                .slot(),
         )
 }
 
@@ -29,12 +31,8 @@ fn header(props: &PanelProps, state: &PanelState, cx: &ViewCx<'_>) -> Node {
     });
     Node::row()
         .key(props.header_key())
-        .class("panel-header")
+        .class(HEADER)
         .align(CrossAlign::Center)
-        .child(
-            Node::text(props.title.clone())
-                .class("panel-title")
-                .fill_width(),
-        )
+        .child(Node::text(props.title.clone()).class(TITLE).fill_width())
         .children(actions)
 }

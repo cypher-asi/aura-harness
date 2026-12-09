@@ -3,32 +3,32 @@
 
 use std::time::Instant;
 use zui::geom::{Point, Rect};
-use zui::kit::theme;
+use zui::kit::{self, theme};
 use zui::kit::{Button, ButtonProps, ListRow, ListRowProps, Menu, MenuItem, MenuProps};
 use zui::layout::MonoMeasure;
 use zui::{render, Component, Key, ViewCx};
 
 /// The class every component's rules start with.
 const COMPONENT_CLASSES: &[&str] = &[
-    "button",
-    "icon-button",
-    "copy-button",
-    "collapsible",
-    "divider",
-    "list-row",
-    "list-heading",
-    "list",
-    "menu",
-    "panel",
-    "tabs",
-    "tab",
-    "popup",
-    "tooltip",
-    "text-input",
-    "modal",
-    "form-panel",
-    "text-selection",
-    "caret",
+    kit::button::CLASS,
+    kit::icon_button::CLASS,
+    kit::copy_button::CLASS,
+    kit::collapsible::CLASS,
+    kit::divider::CLASS,
+    kit::list_row::CLASS,
+    kit::list_heading::CLASS,
+    kit::list::CLASS,
+    kit::menu::CLASS,
+    kit::panel::CLASS,
+    kit::tabs::CLASS,
+    kit::tabs::TAB,
+    kit::popup::CLASS,
+    kit::tooltip::CLASS,
+    kit::text_input::CLASS,
+    kit::modal::CLASS,
+    kit::form_panel::CLASS,
+    kit::text_input::SELECTION,
+    kit::text_input::CARET,
 ];
 
 const AREA: Rect = Rect::new(0.0, 0.0, 40.0, 10.0);

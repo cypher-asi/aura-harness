@@ -3,6 +3,7 @@
 use async_trait::async_trait;
 use aura_api::accounts::Accounts;
 use aura_api::auth::{Authenticator, GatewayIdentity, ZosUserId};
+use aura_api::blob::BlobStore;
 use aura_api::config::GatewayConfig;
 use aura_api::routes::{router, RouterOptions};
 use aura_api::state::AppState;
@@ -21,6 +22,9 @@ use tower::ServiceExt;
 /// The token the stub gateway accepts, and the user it names.
 pub const GOOD_TOKEN: &str = "good-token";
 pub const USER: &str = "zos-user-1";
+/// A second accepted token, and its user.
+pub const OTHER_TOKEN: &str = "other-token";
+pub const OTHER_USER: &str = "zos-user-2";
 
 /// A stub of aura-gateway's `GET /v1/auth/me` and `GET /health`, counting
 /// sign-in checks.
@@ -42,6 +46,9 @@ impl StubGateway {
                 match auth {
                     Some(value) if value == format!("Bearer {GOOD_TOKEN}") => {
                         (StatusCode::OK, Json(json!({ "user_id": USER })))
+                    }
+                    Some(value) if value == format!("Bearer {OTHER_TOKEN}") => {
+                        (StatusCode::OK, Json(json!({ "user_id": OTHER_USER })))
                     }
                     Some("Bearer broken") => (StatusCode::BAD_GATEWAY, Json(json!({}))),
                     Some("Bearer blank") => (StatusCode::OK, Json(json!({ "user_id": "" }))),
@@ -118,12 +125,22 @@ impl Accounts for FakeAccounts {
 
 /// The app over `identity` and `accounts`, trusting a sign-in for a minute.
 pub fn app(identity: GatewayIdentity, accounts: Arc<FakeAccounts>) -> Router {
+    app_with_uploads(identity, accounts, None)
+}
+
+/// [`app`], keeping uploads in `uploads`.
+pub fn app_with_uploads(
+    identity: GatewayIdentity,
+    accounts: Arc<FakeAccounts>,
+    uploads: Option<Arc<BlobStore>>,
+) -> Router {
     let state = AppState {
         authenticator: Arc::new(Authenticator::new(
             Box::new(identity),
             Duration::from_secs(60),
         )),
         accounts,
+        uploads,
     };
     let options = RouterOptions {
         request_timeout: Duration::from_secs(10),

@@ -6,12 +6,22 @@
 use crate::style::token::*;
 use crate::style::{Declarations as D, Selector as S, State, StyleSheet};
 
+/// The text input's root class.
+pub const CLASS: &str = "text-input";
+/// The class of the selected text.
+pub const SELECTION: &str = "text-selection";
+/// The caret's class, a bar a border wide.
+pub const CARET: &str = "caret";
+
+/// The variant of an empty input, showing its placeholder's words.
+pub const PLACEHOLDER: &str = "placeholder";
+
 /// The `text-input` rules.
 #[must_use]
 pub fn rules() -> StyleSheet {
     StyleSheet::new()
         .rule(
-            S::class("text-input"),
+            S::class(CLASS),
             D::new()
                 .fill(COLOR_SURFACE)
                 .text(COLOR_TEXT)
@@ -22,23 +32,23 @@ pub fn rules() -> StyleSheet {
                 .transition(DURATION_FOLD, EASING_STANDARD),
         )
         .rule(
-            S::class("text-input").variant("placeholder"),
+            S::class(CLASS).variant(PLACEHOLDER),
             D::new().text(COLOR_TEXT_FAINT),
         )
         .rule(
-            S::class("text-input").on(State::Hover),
+            S::class(CLASS).on(State::Hover),
             D::new().fill(COLOR_SURFACE_HOVER),
         )
         .rule(
-            S::class("text-input").on(State::Disabled),
+            S::class(CLASS).on(State::Disabled),
             D::new().text(COLOR_TEXT_FAINT),
         )
         .rule(
-            S::class("text-selection"),
+            S::class(SELECTION),
             D::new().fill(COLOR_SELECTION).text(COLOR_ON_SELECTION),
         )
         .rule(
-            S::class("caret"),
+            S::class(CARET),
             D::new().fill(COLOR_ACCENT).width(BORDER_WIDTH),
         )
 }

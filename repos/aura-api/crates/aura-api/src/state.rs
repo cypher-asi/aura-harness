@@ -2,6 +2,7 @@
 
 use crate::accounts::Accounts;
 use crate::auth::Authenticator;
+use crate::blob::BlobStore;
 use axum::extract::FromRef;
 use std::sync::Arc;
 
@@ -12,6 +13,9 @@ pub struct AppState {
     pub authenticator: Arc<Authenticator>,
     /// The database requests.
     pub accounts: Arc<dyn Accounts>,
+    /// The private Blob store uploads go to; `None` without
+    /// `BLOB_READ_WRITE_TOKEN`, and the uploads routes answer 503.
+    pub uploads: Option<Arc<BlobStore>>,
 }
 
 impl FromRef<AppState> for Arc<Authenticator> {
