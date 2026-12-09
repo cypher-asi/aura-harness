@@ -7,5 +7,7 @@
 mod canvas_pick;
 mod chat_load_perf;
 mod integration_page;
+mod pty_keys;
+mod pty_terminal;
 mod ui_load;
 mod workflow_drag;

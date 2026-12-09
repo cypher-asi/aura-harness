@@ -13,6 +13,8 @@ doctest = false
 aura-core-modes = { path = "../../core/aura-core-modes" }
 aura-core-types = { path = "../../core/aura-core-types" }
 aura-core-workflows = { path = "../../core/aura-core-workflows" }
+# The TERMINAL tab's shell session, handed to the UI (events::terminal).
+aura-exec-pty = { path = "../../exec/aura-exec-pty" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

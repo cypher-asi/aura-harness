@@ -58,6 +58,7 @@ members = [
     "crates/exec/aura-exec-traits",
     "crates/exec/aura-exec-domain-http",
     "crates/exec/aura-exec-tools",
+    "crates/exec/aura-exec-pty",
     "crates/exec/aura-exec-merge-queue",
     "crates/exec/aura-exec-release-feed",
     "crates/agent/aura-agent-subagent",
@@ -299,6 +300,9 @@ which = "7"
 # Embedded PTY (terminal spawning)
 # 0.9 replaces the unmaintained serial and old nix/pin-utils paths.
 portable-pty = "0.9"
+# The TERMINAL tab's xterm emulator (aura-exec-pty): the grid, modes,
+# scroll regions and damage of a real terminal, as Zed and Alacritty use.
+alacritty_terminal = { version = "0.26", default-features = false }
 
 # Linux Landlock LSM (confining command writes to the workspace)
 landlock = "0.4"
