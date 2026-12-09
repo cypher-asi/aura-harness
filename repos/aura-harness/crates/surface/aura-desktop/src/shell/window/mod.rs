@@ -60,6 +60,8 @@ pub enum Wake {
     Presented(anyhow::Result<Showing>),
     /// Commands are waiting in the inbox.
     Commands,
+    /// A TERMINAL tab's shell drew something new on its screen.
+    Terminal,
     /// The session closed its end of the command channel.
     SessionEnded,
     /// Ctrl+C reached the process, or the system asked it to stop.
@@ -128,8 +130,11 @@ pub fn run(
     aura_ui_terminal::components::syntax::on_thread_start(below);
     aura_ui_terminal::components::syntax::highlight_later(true);
     let closing = Arc::clone(&inbox);
+    let mut shell = Shell::new(handles.events, options, launched);
+    let waker = proxy.clone();
+    shell.set_terminal_waker(&terminal_waker(move |wake| waker.send_event(wake).is_ok()));
     let mut handler = Handler {
-        shell: Shell::new(handles.events, options, launched),
+        shell,
         pacer: Pacer::new(Intake::new(inbox), pace(REFRESH)),
         proxy,
         window: None,
@@ -144,6 +149,14 @@ pub fn run(
     ran.context("running the event loop")?;
     let exit = handler.shell.power_exit();
     handler.failure.map_or(Ok(exit), Err)
+}
+
+/// What a shell calls on its own thread when its screen changed: it wakes
+/// the loop with `wake` straight away, past the session's commands.
+fn terminal_waker(wake: impl Fn(Wake) -> bool + Send + Sync + 'static) -> aura_exec_pty::Waker {
+    Arc::new(move || {
+        wake(Wake::Terminal);
+    })
 }
 
 /// The least time between two frames on a display that refreshes
@@ -339,6 +352,7 @@ impl ApplicationHandler<Wake> for Handler {
             }
             // Applied once the loop has handled whatever else came.
             Wake::Commands => {}
+            Wake::Terminal => self.shell.terminal_changed(),
             Wake::SessionEnded => self.shell.session_ended(),
             Wake::Quit => event_loop.exit(),
             Wake::FilesPicked { tab, picked } => match picked {
@@ -449,3 +463,6 @@ impl ApplicationHandler<Wake> for Handler {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod terminal_tests;

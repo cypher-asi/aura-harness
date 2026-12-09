@@ -223,6 +223,9 @@ impl Tabs {
         self.give_remembered(index);
         let tab = &mut self.tabs[index];
         tab.tui.set_side_column_open(side_open);
+        if let Some(waker) = &self.waker {
+            tab.tui.set_terminal_waker(waker.clone());
+        }
         for command in self.lists.iter().flatten() {
             tab.tui.process_command(command.clone());
         }

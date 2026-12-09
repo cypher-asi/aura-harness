@@ -9,10 +9,11 @@
 //! - the **reader** blocks on the PTY and passes each read on, bounded,
 //!   so a program printing faster than it is parsed waits for it;
 //! - the **parser** feeds what was read to the emulator, every chunk
-//!   already waiting at once under one lock (at most [`MAX_BATCH`] bytes,
-//!   so a frame never waits long for it), writes the program's answers
-//!   back, and tells [`SessionEvents::changed`] once until the screen is
-//!   drawn again ([`Session::render`]);
+//!   already waiting at once as one change (at most [`MAX_BATCH`] bytes),
+//!   handing the screen to a frame waiting for it every few KiB so a
+//!   flood never holds a frame up, writes the program's answers
+//!   back, and tells [`SessionEvents::changed`] (or the host's
+//!   [`Waker`]) once until the screen is drawn again ([`Session::render`]);
 //! - the **writer** writes keys, pastes and answers to the PTY in order,
 //!   so a program that doesn't read its input never blocks the UI.
 //!
@@ -38,13 +39,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
-/// Most bytes parsed under one lock of the emulator.
+/// Most bytes parsed as one change of the screen.
 pub const MAX_BATCH: usize = 256 * 1024;
+
+/// What wakes the host the moment the screen changes after it was drawn,
+/// called on the session's parser thread: a window's own wake-up, so a
+/// change reaches the next frame without passing through anything else
+/// ([`Session::set_waker`]). It must return at once.
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
 /// What the session tells its owner. Called on the session's threads.
 pub trait SessionEvents: Send + Sync + 'static {
     /// The screen changed since it was last drawn. Called once until
-    /// [`Session::render`] draws it again.
+    /// [`Session::render`] draws it again, unless the host that draws it
+    /// set a [`Waker`], which is called instead.
     fn changed(&self);
 
     /// The shell reported it is in `dir` now (OSC 7).
@@ -103,6 +111,8 @@ pub(crate) struct Inner {
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
     /// Whether the screen changed since it was last drawn
     pub(crate) dirty: AtomicBool,
+    /// The host's own wake-up, called in place of [`SessionEvents::changed`]
+    pub(crate) waker: Mutex<Option<Waker>>,
     /// Batches of output parsed so far, and the signal of a new one
     pub(crate) parsed: Mutex<u64>,
     pub(crate) parsed_signal: Condvar,
@@ -156,15 +166,14 @@ impl Session {
             .try_clone_reader()
             .map_err(|e| spawn_error(&e))?;
         let writer = pair.master.take_writer().map_err(|e| spawn_error(&e))?;
-        let mut emulator = Emulator::new(size, config.scrollback);
-        emulator.set_palette(config.palette);
         let (input, input_rx) = mpsc::channel();
         let inner = Arc::new(Inner {
-            emulator: Mutex::new(emulator),
+            emulator: Mutex::new(new_emulator(config)),
             input: Mutex::new(Some(input)),
             killer: Mutex::new(child.clone_killer()),
             master: Mutex::new(Some(pair.master)),
             dirty: AtomicBool::new(false),
+            waker: Mutex::new(None),
             parsed: Mutex::new(0),
             parsed_signal: Condvar::new(),
             exit: Mutex::new(None),
@@ -236,6 +245,19 @@ impl Session {
             }
         }
         self.inner.dirty.store(true, Ordering::Release);
+    }
+
+    /// Wake the host that draws the screen with `waker` from now on, in
+    /// place of [`SessionEvents::changed`]: a change after a frame drew
+    /// the screen calls it at once on the parser thread, so it reaches
+    /// the next frame without waiting behind whatever else the owner's
+    /// events pass through, and the parser never waits on them. Called
+    /// once now when a change is waiting to be drawn.
+    pub fn set_waker(&self, waker: Waker) {
+        if self.is_dirty() {
+            waker();
+        }
+        *self.inner.waker.lock() = Some(waker);
     }
 
     /// Scroll the view `lines` up into the history (negative: down).
@@ -367,6 +389,13 @@ impl Drop for Inner {
     fn drop(&mut self) {
         self.kill();
     }
+}
+
+/// The screen of a session started with `config`.
+fn new_emulator(config: &SessionConfig) -> Emulator {
+    let mut emulator = Emulator::new(config.size, config.scrollback);
+    emulator.set_palette(config.palette);
+    emulator
 }
 
 fn pty_size(size: Size) -> PtySize {

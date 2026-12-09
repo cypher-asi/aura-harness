@@ -127,6 +127,18 @@ opt-level = 1
 [profile.dev.package.aura-ui-widgets]
 opt-level = 1
 
+# The desktop window paints every frame into quads, and rasterizes it
+# where there is no GPU; the TERMINAL tab's emulator parses every byte a
+# shell prints. Unoptimized, a terminal frame of a 2560x1440 window takes
+# ~18 ms and one drawn on the CPU at 3840x2160 over 120 ms; at opt-level
+# 2, ~7 ms and 14-34 ms (opt-level 1 barely helps the rasterizer). See
+# docs/terminal-performance.md.
+[profile.dev.package.aura-desktop]
+opt-level = 2
+
+[profile.dev.package.aura-exec-pty]
+opt-level = 2
+
 # Opening an agent decodes up to a thousand of its newest record entries
 # in code compiled into these two crates: the store's reads are generic,
 # so they are built in aura-store-db. Unoptimized, reading a thousand

@@ -68,6 +68,8 @@ pub struct Stats {
     away: Duration,
     /// How busy the window's thread keeps
     pub(super) load: Load,
+    /// What the last frame took to render and to paint
+    pub(super) last: (Duration, Duration),
 }
 
 impl Stats {
@@ -88,6 +90,7 @@ impl Stats {
             rows: 0,
             away: Duration::ZERO,
             load: Load::new(now),
+            last: (Duration::ZERO, Duration::ZERO),
         }
     }
 
@@ -109,6 +112,7 @@ impl Stats {
     /// turn into quads, `rows` grid rows of them anew.
     pub fn frame(&mut self, render: Duration, paint: Duration, rows: usize) {
         self.load.add(render + paint);
+        self.last = (render, paint);
         if self.enabled {
             self.renders.add(render);
             self.paints.add(paint);

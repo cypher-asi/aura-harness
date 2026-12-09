@@ -41,6 +41,7 @@ mod phone;
 mod pointer;
 mod power;
 mod present;
+mod pty;
 mod refresh;
 mod replies;
 mod screen;
