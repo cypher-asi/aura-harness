@@ -1,6 +1,7 @@
 //! What the merge queue tells the agents: the chat line for a queued
 //! push and for an entry that ended, the prompt a failed entry's agent
-//! acts on, and the line for a queue that holds.
+//! acts on, the line for a queue that holds, and what a coordinator is
+//! told of a broken target or a cause several branches share.
 
 use aura_exec_merge_queue::{
     short_sha, Enqueued, FailureKind, Hold, HoldKind, MergeEntry, MergeStatus, Suspect,
@@ -109,6 +110,10 @@ pub(super) fn held_line(entry: &MergeEntry, hold: &Hold) -> String {
         HoldKind::Runner => {
             "the queue's runner can't run the checks: its machine or tools are in trouble"
         }
+        HoldKind::Systemic => {
+            "entries of several branches failed the same way in a row, so the cause is shared \
+             and one owner fixes it. Don't change your branch for it"
+        }
         HoldKind::Unknown => "the queue is held for a reason this build doesn't know",
     };
     format!(
@@ -169,6 +174,40 @@ pub(super) fn broken_target_prompt(
     } else {
         "\nMake sure one member fixes it on a fresh branch and ships it; tell the others to wait."
     });
+    prompt
+}
+
+/// What the channel's coordinator is told when the queue holds on a cause
+/// entries of several branches share: the cause, who waits on it, and to
+/// give it one owner.
+pub(super) fn systemic_prompt(target: &str, hold: &Hold, waiting: &[MergeEntry]) -> String {
+    let mut prompt = format!(
+        "The merge queue into {target} holds on one shared cause: {}\n\nIt is no one branch's \
+         fault. The entries that hit it wait in their places, uncharged, and the queue tries \
+         again once {target} moves or at {} UTC.\n",
+        hold.reason,
+        hold.retry_at.format("%H:%M")
+    );
+    if !hold.tests.is_empty() {
+        prompt.push_str(&format!("\nFailing tests: {}\n", hold.tests.join(", ")));
+    }
+    if let Some(excerpt) = &hold.excerpt {
+        let start = excerpt.chars().count().saturating_sub(PROMPT_EXCERPT_CHARS);
+        let excerpt: String = excerpt.chars().skip(start).collect();
+        prompt.push_str(&format!("\nOutput:\n```text\n{excerpt}\n```\n"));
+    }
+    if !waiting.is_empty() {
+        prompt.push_str("\nWaiting on it:\n");
+        for entry in waiting {
+            let who = entry.origin.agent_name.as_deref().unwrap_or("no agent");
+            prompt.push_str(&format!("- {} {} ({who})\n", entry.id, entry.branch));
+        }
+    }
+    prompt.push_str(
+        "\nAssign one owner to the cause and have them fix it on a fresh branch (or outside the \
+         repo, when it is GitHub's or the runner's); stop requeueing these entries, and don't ask \
+         their members to fix their own branches or PRs.",
+    );
     prompt
 }
 
@@ -348,6 +387,34 @@ mod tests {
         assert!(line.contains("runner can't run the checks"), "{line}");
         assert!(line.contains("Nothing is wrong with it"), "{line}");
         assert!(line.contains("exit 127"), "{line}");
+    }
+
+    #[test]
+    fn a_systemic_hold_tells_members_to_leave_their_branch_and_the_coordinator_to_name_one_owner() {
+        let entry = failed_entry("x".into());
+        let hold = Hold {
+            reason: "entries of 3 branches in a row (a, b, c) ended the same way in the land \
+                     step, nothing landing between them: GitHub check cargo machete failed"
+                .to_string(),
+            kind: HoldKind::Systemic,
+            since: chrono::Utc::now(),
+            retry_at: chrono::Utc::now(),
+            target_tip: None,
+            tests: Vec::new(),
+            excerpt: None,
+            suspects: Vec::new(),
+        };
+        let line = held_line(&entry, &hold);
+        assert!(line.contains("Don't change your branch"), "{line}");
+        assert!(line.contains("cargo machete"), "{line}");
+        let prompt = systemic_prompt("main", &hold, std::slice::from_ref(&entry));
+        assert!(prompt.contains("cargo machete"), "{prompt}");
+        assert!(prompt.contains("Assign one owner"), "{prompt}");
+        assert!(prompt.contains("stop requeueing"), "{prompt}");
+        assert!(
+            prompt.contains(&format!("- {} aura/x-rus1", entry.id)),
+            "{prompt}"
+        );
     }
 
     #[test]

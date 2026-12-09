@@ -9,7 +9,8 @@
 //! - At most one run is in flight: one entry, or one batch of entries
 //!   claimed together ([`QueueState::claim_batch`]). Neither claim starts
 //!   anything while an entry is [`MergeStatus::Running`].
-//! - A finished entry never changes again.
+//! - A finished entry never changes again, but for a failure a systemic
+//!   hold takes back to wait ([`QueueState::streak`]).
 //! - A branch has at most one queued entry: a new push of a queued branch
 //!   updates its head and keeps its place.
 //! - A branch and head the queue has seen, in any state (queued,
@@ -23,6 +24,9 @@
 //! - While the queue is held ([`QueueState::hold`]) no entry starts
 //!   before the hold's retry time; the entry that ran into it went back
 //!   to its place without being charged an attempt.
+//! - Entries of three branches ending the same way in a row, nothing
+//!   landing between them, hold the queue as one shared cause
+//!   (`systemic`), which no entry is charged for.
 //! - Finished entries past the newest few leave the state for the
 //!   history file ([`QueueState::take_archivable`]); [`QueueState::history`]
 //!   says how much of that file is committed.
@@ -73,6 +77,9 @@ pub struct QueueState {
     /// couldn't be told, oldest first ([`Unsent`]): sent when it answers
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unsent: Vec<Unsent>,
+    /// The entries that ended the same way since the last landing
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub streak: Option<Streak>,
 }
 
 /// How far the history file is committed: entries and bytes.
@@ -97,6 +104,7 @@ impl Default for QueueState {
             cleared: None,
             archived_through: None,
             unsent: Vec::new(),
+            streak: None,
         }
     }
 }
@@ -249,13 +257,15 @@ impl QueueState {
     }
 
     /// End the running entry `id` as `outcome` says, at `now`. Returns the
-    /// finished entry; `None` when `id` is not running.
+    /// finished entry; `None` when `id` is not running. A failure that
+    /// makes a systemic streak ends as held ([`Self::streak`]).
     pub fn finish(
         &mut self,
         id: &EntryId,
         outcome: RunOutcome,
         now: DateTime<Utc>,
     ) -> Option<MergeEntry> {
+        let outcome = self.judge(id, outcome, now);
         let entry = self
             .entries
             .iter_mut()
@@ -283,7 +293,7 @@ impl QueueState {
                 entry.status = MergeStatus::Queued;
                 entry.finished_at = None;
                 entry.attempts = entry.attempts.saturating_sub(1);
-                entry.detail = Some(format!("waiting: {}", hold.reason));
+                entry.detail = Some(hold::waiting_detail(&hold));
                 let parked = hold.kind == HoldKind::TargetBroken;
                 if parked {
                     entry.parked_at.clone_from(&hold.target_tip);
@@ -450,14 +460,17 @@ mod naming;
 mod retarget;
 mod seed;
 mod stop;
+mod systemic;
 mod throttle;
 mod unsent;
 pub use actions::{Acted, Paused, QueueAction, Refused};
 pub use clear::Cleared;
+pub use hold::{waiting_detail, waits_on};
 pub use import::Imported;
 pub use naming::Naming;
 pub use seed::highest_landed_id;
 pub(crate) use seed::ENTRY_TRAILER;
+pub use systemic::{Cause, Streak, SYSTEMIC_BRANCHES, SYSTEMIC_RETRY};
 pub use throttle::{RETRY_BASE, RETRY_CAP};
 pub use unsent::{Delivery, Unsent};
 #[cfg(test)]

@@ -1510,6 +1510,7 @@ batch = 4                # this repo's; the default 1 is one at a time; up to 8 
 | Someone pushes to the target while a run is checked | The landing push is never forced, so it is rejected (with the lease: the whole atomic push, read as "moved", not as a lost lease). The run starts again from the fetch on the new target, up to 3 times, then its entries go back uncharged and run again at once, as a batch of the same size (`BatchOutcome::Moved`, `RunOutcome::Requeued`; run cause `outside`). Only after 3 such runs in a row does a batch fall back to one entry and an entry alone fail, saying so. |
 | Batch tip passes, a PR closed before landing | The batch is cut before that entry, and the prefix is tested before it lands (§7). |
 | Broken target | Detected before bisection; the queue parks as today until the target moves. |
+| Entries of three branches in a row end the same way (a red GitHub check on the target, a land step that always stalls) | The queue holds on the shared cause (`HoldKind::Systemic`) instead of failing each entry: they wait uncharged until the target moves or 30 minutes pass, and the coordinator is asked to give the cause one owner. See "A cause several branches share" below. |
 
 ### Pushes from outside the queue
 
@@ -1531,6 +1532,45 @@ Before this (2026-12-06, 03:34Z to 04:13Z) a hand push that held two
 waiting entries left them in line as ghosts: every batch with one failed
 its fetch in under a second, the queue fell back to one entry per run,
 and each ghost cleared only when it reached the front alone.
+
+### A cause several branches share
+
+The throttle (`state/throttle.rs`) counts failures per branch, so a
+cause every entry runs into gets blamed on each entry in turn. On
+2026-12-08 entries of many branches failed the land step on the same
+red GitHub check (`cargo machete`, red on main), and zpay's land step
+stalled 30 minutes on suites that never report; each entry's agent was
+told to fix it on its own branch.
+
+The queue now keeps a streak (`state/systemic.rs`): the entries that
+ended the same way since the last landing. Two endings are the same
+only when their step, their failure's kind and their key are equal. The
+key is the reason's first line, then the failing tests (sorted) or, when
+none are named, the output, each in lower case with PR numbers,
+durations and commits left out but exit codes kept. So "GitHub check
+cargo machete failed on PR #883 at 1111aaaa" and the same for #889 at
+3333cccc are one cause, and two build failures with different compiler
+errors are two. A conflict, a cancel, a failure in no known step and a
+batch's stall are no streak's: each ends the streak, and so does a
+landing. A run cut off for stalling (`QueueError::Stalled`) counts as an
+ending in the step it was cut off in.
+
+Once entries of three branches (`SYSTEMIC_BRANCHES`) are in a streak,
+the entry that ended so goes back to its place uncharged, and the
+queue holds as `HoldKind::Systemic`, naming the branches, the step and
+the cause. The streak's earlier failures go back to wait with it,
+uncharged, unless their branch merged since or has another entry waiting
+or running. The hold learns the target's tip at the processor's next
+look and ends when the target moves, or after 30 minutes
+(`SYSTEMIC_RETRY`). The streak outlives its hold: the next entry that
+ends the same way holds again at once, with the same reason, so no
+entry is charged for the cause until something lands.
+
+The app tells each waiting entry's agent that its entry waits and not
+to change its branch for it, and tells each coordinator on the repo
+once per hold, urgently, to give the cause one owner and stop
+requeueing rather than ask each member to fix its own PR.
+`queue_status` shows it as `hold.kind = "systemic"`.
 
 ## 11. Work plan
 

@@ -140,7 +140,8 @@ impl MergeQueue {
     }
 
     /// `hold` when it is not the one mirrored last (by kind, reason and
-    /// tip); remembers it either way.
+    /// tip, a hold that has just learned its tip being the same);
+    /// remembers it either way.
     fn new_hold(&self, hold: Option<Hold>) -> Option<Hold> {
         let mut last = self
             .inner
@@ -148,7 +149,9 @@ impl MergeQueue {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let same = |a: &Hold, b: &Hold| {
-            a.kind == b.kind && a.reason == b.reason && a.target_tip == b.target_tip
+            a.kind == b.kind
+                && a.reason == b.reason
+                && (a.target_tip == b.target_tip || b.target_tip.is_none())
         };
         let fresh = match (&hold, last.as_ref()) {
             (Some(new), Some(old)) => !same(new, old),
@@ -160,19 +163,24 @@ impl MergeQueue {
     }
 }
 
-/// The entries `hold` holds: those parked on a broken target's tip, or
-/// the first waiting entry for any other hold.
+/// The entries `hold` holds: those parked on a broken target's tip, those
+/// a systemic hold took back, or the first waiting entry for any other
+/// hold.
 fn held_by(entries: &[MergeEntry], hold: &Hold) -> Vec<MergeEntry> {
     let waiting = entries
         .iter()
         .filter(|entry| entry.status == MergeStatus::Queued);
-    if hold.kind == HoldKind::TargetBroken {
-        return waiting
+    match hold.kind {
+        HoldKind::TargetBroken => waiting
             .filter(|entry| entry.parked_at.is_some() && entry.parked_at == hold.target_tip)
             .cloned()
-            .collect();
+            .collect(),
+        HoldKind::Systemic => waiting
+            .filter(|entry| crate::state::waits_on(entry, hold))
+            .cloned()
+            .collect(),
+        _ => waiting.take(1).cloned().collect(),
     }
-    waiting.take(1).cloned().collect()
 }
 
 #[cfg(test)]

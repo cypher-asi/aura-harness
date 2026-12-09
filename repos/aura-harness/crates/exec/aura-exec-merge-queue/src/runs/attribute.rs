@@ -91,6 +91,7 @@ const fn hold_cause(kind: HoldKind) -> RunCause {
         HoldKind::ForgeUnavailable => RunCause::Forge,
         HoldKind::LeaseLost => RunCause::Lease,
         HoldKind::Runner => RunCause::Runner,
+        HoldKind::Systemic => RunCause::Other,
         HoldKind::Unknown => RunCause::Unknown,
     }
 }

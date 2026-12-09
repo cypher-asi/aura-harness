@@ -140,8 +140,10 @@ impl Processor {
 
     /// Put back what an earlier step or processor left running, or fail
     /// it once it was interrupted too often, after clearing the git locks
-    /// it left; record it as cut off for `cause`, saying `why`. Returns
-    /// the entries that failed.
+    /// it left; record it as cut off for `cause`, saying `why`. A stall
+    /// counts toward a systemic streak ([`QueueState::note_stall`]), and
+    /// when it makes one the entries waiting on it hear so. Returns the
+    /// entries that failed.
     ///
     /// # Errors
     /// The queue can't be saved.
@@ -152,14 +154,29 @@ impl Processor {
     ) -> Result<Vec<MergeEntry>, QueueError> {
         self.queue.inner.integrator.clear_stale_locks().await;
         let max = self.queue.inner.limits.max_attempts;
-        let (failed, cut) = self
+        let feed = self.queue.feed().clone();
+        let (mut failed, cut, systemic) = self
             .queue
             .change(move |state| {
+                let now = Utc::now();
                 let cut = cut_off(state);
-                (state.recover(Utc::now(), max), cut)
+                let failed = state.recover(now, max);
+                let stalled = (cause == RunCause::Stall).then(|| {
+                    let marks = cut.first().map(|entry| feed.marks(&entry.id));
+                    let stage = marks.as_deref().and_then(stage_cut_in);
+                    state.note_stall(&cut, stage, why, now)
+                });
+                let systemic = stalled.flatten().and_then(|_| state.systemic_hold());
+                (failed, cut, systemic)
             })
             .await?;
         self.record_cut_off(&cut, cause, why).await;
+        if let Some((hold, waiting)) = systemic {
+            failed.retain(|entry| !waiting.iter().any(|w| w.id == entry.id));
+            for entry in &waiting {
+                self.announce_held(entry, hold.clone());
+            }
+        }
         self.queue.announce_finished(failed.clone());
         Ok(failed)
     }
@@ -186,6 +203,13 @@ impl Processor {
         let verdict = attribute::interrupted(cause, why);
         self.end_run(run, verdict, self.facts(), steps).await;
     }
+}
+
+/// The step a run whose steps so far were `marks` was cut off in: the
+/// one still open, else its last.
+fn stage_cut_in(marks: &[StageMark]) -> Option<crate::live::Stage> {
+    let open = marks.iter().rev().find(|mark| mark.ended_at.is_none());
+    open.or(marks.last()).map(|mark| mark.stage)
 }
 
 /// The entries `state` has running that are this queue's own: what a run

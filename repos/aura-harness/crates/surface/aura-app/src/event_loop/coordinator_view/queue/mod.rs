@@ -226,7 +226,8 @@ fn held_line(page: &QueuePage) -> Option<String> {
 }
 
 /// The queue's own hold in `page` (not a broken target, which is
-/// `broken`): its kind (`runner`, `forge_unavailable`, `lease_lost`), why,
+/// `broken`): its kind (`runner`, `forge_unavailable`, `lease_lost`,
+/// `systemic`), why,
 /// since when, when it tries again, and what the runner printed.
 fn hold_json(page: &QueuePage) -> Option<Value> {
     let hold = page

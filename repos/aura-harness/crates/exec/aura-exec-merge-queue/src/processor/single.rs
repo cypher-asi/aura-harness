@@ -2,7 +2,7 @@
 //! ([`crate::runs`]).
 
 use super::{Processor, QueueEvent, LANDED_CHECK};
-use crate::entry::MergeEntry;
+use crate::entry::{MergeEntry, MergeStatus};
 use crate::error::QueueError;
 use crate::report::Hold;
 use crate::runs::{attribute, RunKind};
@@ -44,29 +44,52 @@ impl Processor {
         let stages = queue.inner.feed.take_marks(&id);
         self.end_run(run, verdict, facts, stages.clone()).await;
         let ended = held.is_none() && !requeued;
-        let finished = queue
+        let (finished, systemic) = queue
             .change(move |state| {
                 if ended {
                     state.set_stages(&id, stages);
                 }
-                state.finish(&id, outcome, Utc::now())
+                let finished = state.finish(&id, outcome, Utc::now());
+                (finished, state.systemic_hold())
             })
             .await?;
         let Some(finished) = finished else {
             return Ok(None);
         };
+        self.announce_ended(&finished, held, requeued, systemic);
+        Ok(Some(finished))
+    }
+
+    /// Announce how the entry run on its own ended as `finished`: held
+    /// when it ran into `held`, queued again when `requeued`, else
+    /// finished, unless its failure made the queue's `systemic` hold,
+    /// which every entry waiting on it hears.
+    fn announce_ended(
+        &self,
+        finished: &MergeEntry,
+        held: Option<Hold>,
+        requeued: bool,
+        systemic: Option<(Hold, Vec<MergeEntry>)>,
+    ) {
         if let Some(hold) = held {
-            self.announce_held(&finished, hold);
-            return Ok(Some(finished));
+            self.announce_held(finished, hold);
+            return;
         }
         if requeued {
             tracing::info!(entry = %finished.id, "The target kept moving under the run; its entry is queued again");
-            queue.announce(QueueEvent::Changed);
-            return Ok(Some(finished));
+            self.queue.announce(QueueEvent::Changed);
+            return;
+        }
+        if finished.status == MergeStatus::Queued {
+            if let Some((hold, waiting)) = systemic {
+                for entry in &waiting {
+                    self.announce_held(entry, hold.clone());
+                }
+                return;
+            }
         }
         tracing::info!(entry = %finished.id, status = finished.status.label(), "Merge ended");
-        queue.announce_finished(vec![finished.clone()]);
-        Ok(Some(finished))
+        self.queue.announce_finished(vec![finished.clone()]);
     }
 
     pub(super) fn announce_held(&self, entry: &MergeEntry, hold: Hold) {
