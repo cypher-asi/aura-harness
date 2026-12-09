@@ -46,6 +46,15 @@ impl ModelSelection {
             .collect()
     }
 
+    /// Agent-facing options expose a single availability flag for whether selection succeeds.
+    pub(crate) fn picker_options(&self) -> Vec<ModelOptionView> {
+        let mut options = self.options();
+        for option in &mut options {
+            option.available &= option.installed;
+        }
+        options
+    }
+
     /// `UiCommand::SetModels` payload for the current state.
     pub fn ui_command(&self) -> aura_ui::UiCommand {
         if self.shown.is_some() {

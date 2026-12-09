@@ -287,7 +287,11 @@ impl ToolCatalog {
     pub fn visible_tools_multi_project(&self, config: &ToolConfig) -> Vec<ToolDefinition> {
         self.visible_tools(ToolProfile::Agent, config)
             .into_iter()
-            .map(add_project_id_param)
+            .map(|def| match def.name.as_str() {
+                // The model picker belongs to the caller, not a project.
+                "list_models" | "select_model" => def,
+                _ => add_project_id_param(def),
+            })
             .collect()
     }
 

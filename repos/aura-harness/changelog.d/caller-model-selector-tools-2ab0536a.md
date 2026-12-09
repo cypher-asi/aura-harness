@@ -1,0 +1,1 @@
+Local agents can use `list_models` to see their chat’s current choice and available models, then `select_model` to choose a model for future turns. The choice follows the same scope and inheritance rules as the interactive picker.
