@@ -57,7 +57,8 @@ pub struct PolicyConfig {
     /// Which allowed calls ask the user first. The per-tool states in
     /// [`Self::user_default`] carry the asking; this level adds what they
     /// cannot: under [`ApprovalLevel::Yolo`] commands run confined to
-    /// writes inside the workspace.
+    /// writes inside the workspace, unless the kernel was built with
+    /// `KernelConfig::host_access_at_yolo`.
     pub approval: ApprovalLevel,
     /// Mode classes of tools the built-in table
     /// ([`super::tool_mode_class`]) doesn't know, such as integration

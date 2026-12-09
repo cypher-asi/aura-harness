@@ -82,6 +82,12 @@ pub struct ExecuteContext {
     /// (plus temp and cache folders). Set under the `yolo` approval level,
     /// where nothing asks before a command runs.
     pub confine_writes: bool,
+    /// The action may reach the whole host filesystem, as the user running
+    /// the agent can: file tools accept paths outside the workspace and
+    /// commands skip the command allowlists. Set for a local channel agent
+    /// at the `yolo` or `xyolo` approval level; never with
+    /// [`Self::confine_writes`].
+    pub host_access: bool,
     /// The run's private folder for command temp files, caches and builds
     /// (see [`RunScratch`]); `None` outside runs that need one.
     pub run_scratch: Option<RunScratch>,
@@ -125,8 +131,17 @@ impl ExecuteContext {
             limits: ExecuteLimits::default(),
             tool_use_id: None,
             confine_writes: false,
+            host_access: false,
             run_scratch: None,
         }
+    }
+
+    /// Let this action reach the whole host filesystem (see
+    /// [`Self::host_access`]).
+    #[must_use]
+    pub const fn with_host_access(mut self, host_access: bool) -> Self {
+        self.host_access = host_access;
+        self
     }
 
     /// Give the commands this action spawns the run's scratch folder.
