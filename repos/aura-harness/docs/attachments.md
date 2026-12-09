@@ -21,10 +21,16 @@ highest one waiting. The input has no undo.
   type `/attach`: the input asks `Attach file:` for a path (quoted,
   `~/`, `file://` and `\ ` escapes work). Enter attaches it, Esc gives
   back what was typed. `/attach <path>` attaches at once.
-- Paste an image (Ctrl+V), or paste the path of an image file.
+  In the desktop app the `+`, Alt+A and a bare `/attach` open the
+  system's file picker instead (the desktop portal on Linux); if it
+  can't open, the input asks for a path.
+- Paste an image (Ctrl+V), or paste the path of an image file. On Linux
+  the image is read with `wl-paste` (Wayland) or `xclip` (X11); without
+  either, the desktop app reads it itself.
 - In the desktop app, drop a file on the window. A dropped folder still
-  starts a project. The desktop asks for a path like the terminal does;
-  a native file picker is not wired in yet.
+  starts a project. winit, the window library, has no drag and drop on
+  Wayland: there, use the `+` or paste, or start the app under XWayland
+  (`env -u WAYLAND_DISPLAY aura-desktop`).
 
 ## What the agent gets
 
@@ -94,24 +100,58 @@ Writes go through `aura_exec_tools::uploads`:
 - File work runs on the blocking pool under a 30 second timeout, and every
   error names its path.
 
-## Private storage on the hub
+## Vercel Blob storage
 
-Provision a **private** Vercel Blob store. On the hub, mount its read-write
-credential as a secret file at `<data dir>/private-blob.token`, or provision a
-restricted local file there. It must be a regular file, not a symlink, containing
-only `vercel_blob_rw_<store-id>_<secret>` (a trailing newline is fine). Use
-mode `0400` or `0600` on Unix, or restrict access to the hub account with ACLs.
-Keep the data directory outside all agent workspaces and inaccessible to agent
-shells. Do not put `BLOB_READ_WRITE_TOKEN` in the `aura-app` environment:
-agent shells inherit it, and the hub does not read the token from it. Cloud
-workers must not mount the secret file or the hub data directory. Use the same
-private store on replacement hubs.
+The app keeps every upload in the project's **private** Vercel Blob store
+as well as in its data dir, at `uploads/<upload id>/<name>`; that key is
+the attachment's Blob reference, derived from the `AttachmentRef` the
+message carries. The token is the store's read-write token,
+`BLOB_READ_WRITE_TOKEN`, as Vercel shows it under the project's
+**Storage** tab (the Blob store) and as `vercel env pull` writes it into
+`.env.local`. It looks like `vercel_blob_rw_<store id>_<secret>`.
 
-**New and upgraded hubs:** upgrading the binary does not provision this
-credential or migrate it from an agent, vault, or environment variable. On
-Unix, if it is not already mounted, run this once as the hub account. Use
-an existing, protected directory: the session's `--dir`, then `AURA_DATA_DIR`,
-then `./aura_data` relative to the hub launch directory (not the worker's).
+Where the app looks for it, first found wins:
+
+1. `<data dir>/private-blob.token`, a hub operator's provisioned file
+   (below).
+2. `BLOB_READ_WRITE_TOKEN` in the environment the app was started with.
+3. `BLOB_READ_WRITE_TOKEN` in `.env.local`, then `.env`, in the folder
+   the app is started from and each folder above it, nearest first.
+4. `BLOB_READ_WRITE_TOKEN` in `AURA_HOME/.env.local`, then
+   `AURA_HOME/.env` (`~/.aura/` by default), for an app started from a
+   dock with no project folder.
+
+The token is never put in the process environment, so agent shells,
+tools and anything else the app starts never see it; one found in the
+starting environment is taken out of it. It is never logged. `.env`,
+`.env.local` and `.env.*` are ignored by git. Keep the file readable by
+you only (`chmod 600`); the app warns otherwise.
+
+Without a token the app keeps uploads in its data dir only and says so
+once in its log: attaching and sending still work, for local and cloud
+agents alike. With a token, an upload whose Blob PUT fails is not sent,
+and the message names Vercel's HTTP status and error code. The store must
+be a private one.
+
+The hub reads an upload from its data dir, else from Blob, and hands
+the bytes to the model, local or cloud. Cloud agents' machines get them
+from the hub over their link and never hold the token.
+
+### A hub's provisioned token file
+
+On a hub whose operator prefers a file to an env file, mount the store's
+read-write credential as a secret file at `<data dir>/private-blob.token`,
+or provision a restricted local file there. It must be a regular file,
+not a symlink, containing only `vercel_blob_rw_<store-id>_<secret>` (a
+trailing newline is fine). Use mode `0400` or `0600` on Unix, or restrict
+access to the hub account with ACLs. Keep the data directory outside all
+agent workspaces and inaccessible to agent shells. Cloud workers must not
+mount the secret file or the hub data directory. Use the same private
+store on replacement hubs.
+
+On Unix, run this once as the hub account. Use an existing, protected
+directory: the session's `--dir`, then `AURA_DATA_DIR`, then
+`./aura_data` relative to the hub launch directory (not the worker's).
 
 ```sh
 aura provision-private-blob --data-dir /absolute/hub/data < /run/secrets/private-blob
@@ -120,14 +160,11 @@ aura provision-private-blob --data-dir /absolute/hub/data < /run/secrets/private
 The input must come from the operator's secret manager or restricted file,
 not a command-line value. The installer validates the token format and
 publishes a restricted regular file without replacing an existing entry.
-On Windows provision the file using a hub-account-only ACL instead. No
-agent or node update is needed. A send that failed before provisioning did
-not enter the queue; retry after fixing the hub credential.
+On Windows provision the file using a hub-account-only ACL instead.
 
-New hub uploads require both a local original and an immutable Blob at
-`uploads/<upload id>/<name>`. Missing credentials or a failed PUT fails
-staging; a local copy alone does not count as success. Existing local
-originals remain readable without credentials. On a local miss the hub
+With a token, new uploads require both a local original and an
+immutable Blob at `uploads/<upload id>/<name>`; a failed PUT fails
+staging. Local originals remain readable without credentials. On a local miss the hub
 reads from the token's private store, never from a URL supplied by a
 message. `ensure_durable` can copy a legacy local original into that
 store without replacing an existing object. Thumbnails stay local.
@@ -189,10 +226,8 @@ use isolated nodes or OS-enforced sandboxing when agents are not trusted.
 
 ### Operator check: live private Blob round trip
 
-A token in `.env.local` is not a deployed hub credential. The Rust process
-loader looks for `.env` (not `.env.local`); the attachment backend reads
-neither dotenv nor process environment values for its token. Use the already
-provisioned secret file described above. No token belongs in the command.
+The smoke test reads only the provisioned secret file described above,
+not `BLOB_READ_WRITE_TOKEN`. No token belongs in the command.
 
 From `repos/aura-harness` at the deployed revision, as the hub account with
 access to the approved private store, run:

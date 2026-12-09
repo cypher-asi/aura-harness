@@ -11,7 +11,7 @@ use aura_core_protocol::MessageAttachment;
 use aura_core_types::attachments::{with_attachments_note, AttachmentKind, AttachmentRef};
 use aura_core_types::time::now_ms;
 use aura_core_types::AgentId;
-use aura_exec_tools::uploads::{place_in_workspace, NewAttachment, UploadStore};
+use aura_exec_tools::uploads::{place_in_workspace, BlobToken, NewAttachment, UploadStore};
 use aura_model::{ContentBlock, ImageSource};
 use aura_ui::events::{Attachment, AttachmentView, UploadOutcome};
 use aura_ui::UiCommand;
@@ -32,9 +32,13 @@ pub(crate) fn store(hub: &AgentHub) -> UploadStore {
     store_in(lock(&hub.registry).data_dir())
 }
 
-/// The upload store of the app whose data dir is `data_dir`.
+/// The upload store of the app whose data dir is `data_dir`: each upload
+/// is kept there and put in Vercel Blob, with the hub's
+/// `private-blob.token` or else `BLOB_READ_WRITE_TOKEN` from the env
+/// files. With neither, uploads are kept in the data dir only.
 pub(crate) fn store_in(data_dir: &Path) -> UploadStore {
-    UploadStore::private(data_dir.join(UPLOADS_FOLDER))
+    let token = aura_config::env_file::blob_token().map(BlobToken::new);
+    UploadStore::private(data_dir.join(UPLOADS_FOLDER)).with_token(token)
 }
 
 /// Stage `attachments` of a message to `agent` in the upload store.

@@ -216,3 +216,77 @@ mod permissions {
         assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     }
 }
+
+const BLOB_SECRET: &str = "vercel_blob_rw_Store01_not-a-real-secret";
+
+#[test]
+fn the_blob_token_is_never_exported() {
+    let project = tempfile::tempdir().expect("tempdir");
+    write(
+        &project.path().join(".env"),
+        &format!("{BLOB_READ_WRITE_TOKEN}={BLOB_SECRET}\nAURA_ENVFILE_T9=kept\n"),
+    );
+    let env = FakeEnv::default();
+
+    let report = env.load(project.path(), None);
+
+    assert_eq!(
+        env.get(BLOB_READ_WRITE_TOKEN),
+        None,
+        "agent shells inherit the env"
+    );
+    assert_eq!(env.get("AURA_ENVFILE_T9").as_deref(), Some("kept"));
+    assert!(!format!("{report:?}").contains(BLOB_SECRET));
+}
+
+#[test]
+fn the_blob_token_is_read_from_env_local_before_env() {
+    let project = tempfile::tempdir().expect("tempdir");
+    let nested = project.path().join("repos/app");
+    std::fs::create_dir_all(&nested).expect("mkdir");
+    write(
+        &project.path().join(".env"),
+        &format!("{BLOB_READ_WRITE_TOKEN}=vercel_blob_rw_Other_x\n"),
+    );
+    write(
+        &project.path().join(".env.local"),
+        &format!("# pulled\n{BLOB_READ_WRITE_TOKEN}=\"{BLOB_SECRET}\"\n"),
+    );
+    let mut report = EnvFileReport::default();
+
+    let (token, file) = held::find_blob_token(Some(&nested), None, &mut report).expect("found");
+
+    assert_eq!(token.as_str(), BLOB_SECRET);
+    assert_eq!(file, project.path().join(".env.local"));
+}
+
+#[test]
+fn the_blob_token_falls_back_to_aura_home() {
+    let project = tempfile::tempdir().expect("tempdir");
+    let home = tempfile::tempdir().expect("tempdir");
+    write(&project.path().join(".env"), "AURA_ENVFILE_T10=x\n");
+    write(
+        &project.path().join(".env.local"),
+        &format!("{BLOB_READ_WRITE_TOKEN}=\n"),
+    );
+    write(
+        &home.path().join(".env"),
+        &format!("{BLOB_READ_WRITE_TOKEN}={BLOB_SECRET}\n"),
+    );
+    let mut report = EnvFileReport::default();
+
+    let found = held::find_blob_token(Some(project.path()), Some(home.path()), &mut report);
+
+    let (token, file) = found.expect("found in AURA_HOME");
+    assert_eq!(token.as_str(), BLOB_SECRET);
+    assert_eq!(file, home.path().join(".env"));
+}
+
+#[test]
+fn no_blob_token_anywhere_is_none() {
+    let project = tempfile::tempdir().expect("tempdir");
+    write(&project.path().join(".env"), "AURA_ENVFILE_T11=x\n");
+    let mut report = EnvFileReport::default();
+
+    assert!(held::find_blob_token(Some(project.path()), None, &mut report).is_none());
+}
