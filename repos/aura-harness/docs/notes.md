@@ -108,6 +108,29 @@ started from. A clean merge applies by itself. A conflict (both sides
 changed the same lines differently) stops writes and asks: keep yours, or
 take the file's.
 
+## The session's Notes service
+
+`aura-app/src/notes/` runs Notes on a thread of its own, started with the
+session's hub (`NotesHandle`). It owns the roots, each open note's live
+text and save schedule, the watcher, the index, trash and revisions, and
+the two Notes stores. UI requests (`UiEvent::Notes(NotesRequest)`),
+watcher changes and the sidekick's tool calls arrive on one channel, so
+they are handled in order; answers go back as `UiCommand::Notes(NotesUpdate)`
+(`aura-ui/src/events/views/notes.rs`).
+
+- **Live text.** The editor sends each change as edits; the service keeps
+  its own copy and saves it on the autosave schedule, and on `Close`,
+  `Flush`, a move or a trash. What the service changes in the text (a
+  merged outside change, a sidekick edit, a restored revision, a settled
+  conflict) goes back to the editor as edits with who made them.
+- **Config.** `<data dir>/notes/config.json` holds the roots, the Notes
+  area of Settings and the notes the sidekick may edit.
+- **First run.** If textcat is on the computer, its roots are offered
+  once; accepting opens them and imports Details' fields and past chats.
+  Otherwise, and when declined, `~/Notes` is made the first root.
+- **Startup.** Trash older than 30 days is purged. The watcher and the
+  index scan start when Notes first comes to the front.
+
 ## The sidekick
 
 The sidekick is a chat with an Aura agent about the note, on Aura's

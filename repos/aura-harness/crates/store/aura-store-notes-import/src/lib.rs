@@ -32,7 +32,7 @@ mod settings;
 mod sqlite;
 
 pub use error::ImportError;
-pub use settings::TextcatSettings;
+pub use settings::{read as read_settings, TextcatSettings};
 
 use aura_core_notes::chats::ArchivedChat;
 use aura_core_notes::EntityRecord;

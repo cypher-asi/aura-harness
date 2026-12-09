@@ -120,6 +120,14 @@ impl Env {
         }
     }
 
+    /// The Notes service, over the fixture's data folder.
+    fn notes(&self, commands_tx: &mpsc::Sender<UiCommand>) -> Option<crate::notes::NotesHandle> {
+        let mut paths = crate::notes::NotesPaths::under(self.data.path());
+        paths.default_root = Some(self.data.path().join("Notes"));
+        paths.textcat = crate::notes::TextcatSource::None;
+        crate::notes::NotesHandle::start(paths, None, commands_tx.clone()).ok()
+    }
+
     /// The parts of the fixture's hub.
     fn hub_parts(
         &self,
@@ -167,6 +175,7 @@ impl Env {
             release_feed: Some(aura_store_db::release_feed::ReleaseFeedStore::for_store(
                 &self.store,
             )),
+            notes: self.notes(commands_tx),
         }
     }
 }

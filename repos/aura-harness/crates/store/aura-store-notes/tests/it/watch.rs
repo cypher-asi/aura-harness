@@ -41,7 +41,10 @@ fn the_apps_own_write_is_recognised_by_hash() {
 async fn the_watcher_reports_an_outside_write() {
     let fx = Fixture::new();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-    let _watcher = NoteWatcher::start(&fx.roots, tx).unwrap();
+    let _watcher = NoteWatcher::start(&fx.roots, move |change| {
+        let _ = tx.send(change);
+    })
+    .unwrap();
     std::fs::write(fx.root_dir().join("new.md"), "hi").unwrap();
     let seen = tokio::time::timeout(Duration::from_secs(10), async {
         while let Some(change) = rx.recv().await {

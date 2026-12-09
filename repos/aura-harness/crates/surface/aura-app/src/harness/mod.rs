@@ -416,6 +416,7 @@ fn assemble_hub(
         scope,
     );
     let check_commands = setup.commands.clone();
+    let notes = crate::notes::NotesHandle::for_hub(&setup.data_dir, &setup.store, &setup.commands);
     let skills = hub_skills(&setup.data_dir, setup.workspace_root);
     let hub = event_loop::AgentHub::new(
         event_loop::AgentHubParts {
@@ -437,6 +438,7 @@ fn assemble_hub(
             channels: Some(aura_store_db::ChannelStore::for_store(&setup.store)),
             workflows: Some(WorkflowStore::for_store(&setup.store)),
             release_feed: Some(ReleaseFeedStore::for_store(&setup.store)),
+            notes,
         },
         move |dispatcher| {
             kernels

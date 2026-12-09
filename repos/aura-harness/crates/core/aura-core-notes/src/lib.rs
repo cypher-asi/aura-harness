@@ -35,6 +35,7 @@
 //! - [`search`]: ranking names and labels, and finding text in a note.
 //! - [`attach`]: a note put into a sidekick's prompt, capped.
 //! - [`chats`]: textcat chats imported as read-only transcripts.
+//! - [`listing`]: what the list, Details and Recently deleted show.
 //! - [`settings`]: the Notes area of Settings.
 //!
 //! # Invariants
@@ -56,6 +57,7 @@ pub mod edit_ops;
 pub mod entities;
 pub mod file;
 pub mod limits;
+pub mod listing;
 pub mod markdown;
 pub mod mentions;
 pub mod merge;

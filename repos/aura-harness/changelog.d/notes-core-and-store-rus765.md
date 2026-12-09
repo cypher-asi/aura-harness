@@ -30,3 +30,9 @@
   transcripts. Each database is copied with its WAL and the copy is read,
   so textcat's files are never written. The only crate with SQLite
   (`rusqlite`, bundled).
+- The session's Notes service (`aura-app/src/notes/`) and its UI API
+  (`UiEvent::Notes`, `UiCommand::Notes`): roots, folders, Recent, search,
+  Details, open notes' live text saved on textcat's schedule, outside
+  changes merged or held as a conflict, rename from the first line,
+  trash and the 30-day purge, revisions, and the first run's offer to
+  open textcat's roots and import.
