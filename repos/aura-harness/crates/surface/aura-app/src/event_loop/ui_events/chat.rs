@@ -4,7 +4,7 @@ use crate::event_loop::agent_events::AgentUi;
 use crate::event_loop::delivery::{deliver_with_attachments, submit};
 use crate::event_loop::steering::SteerSource;
 use crate::event_loop::turns::Work;
-use crate::event_loop::{channels, LoopState};
+use crate::event_loop::{channels, inbox, LoopState};
 use aura_core_types::AgentId;
 use aura_ui::events::Attachment;
 use aura_ui::{UiCommand, UiEvent};
@@ -72,8 +72,16 @@ fn condense_now(state: &LoopState<'_>, agent_id: String, step: String, text: Str
 }
 
 /// Cancel the work of `agent_id`. The user stopping a turn isn't giving
-/// up on what it was asked: its inbox answers wait for the next turn.
+/// up on what it was asked: its inbox answers wait for the next turn. A
+/// coordinator that stays on takes mail again once nothing of it runs
+/// ([`inbox::always_on`]).
 async fn cancel(state: &mut LoopState<'_>, agent_id: AgentId) {
+    cancel_work(state, agent_id).await;
+    inbox::always_on::release_if_idle(state, agent_id).await;
+}
+
+/// [`cancel`]'s stop: everything `agent_id` runs, starts or has queued.
+async fn cancel_work(state: &mut LoopState<'_>, agent_id: AgentId) {
     debug!(%agent_id, "Cancel received");
     // A call waiting for an answer holds the turn; deny it so the
     // turn sees the cancellation.

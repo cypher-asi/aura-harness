@@ -93,6 +93,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use tracing::{info, warn};
 
+pub(in crate::event_loop) mod always_on;
 mod answers;
 mod assignments;
 mod cancelled;
@@ -167,6 +168,9 @@ pub(crate) struct Inbox {
     /// Whether a new member may be started on a cloud machine
     /// ([`placement`])
     pub(crate) cloud_check: placement::CloudCheck,
+    /// Whether coordinators stay on through the user's Stop
+    /// ([`always_on`])
+    pub(crate) always_on: always_on::AlwaysOn,
 }
 
 #[derive(Default)]
@@ -188,7 +192,9 @@ struct State {
     /// Agents the user stopped to carry on, whose reports wait for their
     /// next work ([`Inbox::park`]); the stall sweep leaves them be.
     parked: HashSet<AgentId>,
-    /// Explicit stops block automatic work until a new assignment or user request.
+    /// Explicit stops block automatic work until a new assignment or user
+    /// request; a coordinator's lasts only while its stopped turn winds
+    /// down ([`always_on`]).
     stopped: HashSet<AgentId>,
     /// How each message on its way to its agent reaches it when the agent
     /// is busy, by message id, when not by waiting in its queue
