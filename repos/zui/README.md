@@ -13,6 +13,8 @@ crate; the AURA app depends on it by path.
 - `crates/zui/`: the core.
 - `crates/zui-kit/`: the standard components, one folder each.
 - `docs/design.md`: the design, its decisions and the app's migration.
+- `docs/styleguide.md`: Aura's look as tokens (colours, lines, spacing,
+  type, layout) with CSS custom properties, taken from what the app draws.
 
 Run `cargo` here (`cd repos/zui`). The merge queue runs its checks
 (`.aura/queue-check.sh`), and the harness's for the crates that use it.
