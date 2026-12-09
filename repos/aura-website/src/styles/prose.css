@@ -2,6 +2,7 @@
 
 .prose {
   max-width: 72ch;
+  font-family: var(--aura-font-sans);
   font-size: var(--aura-text-prose);
   line-height: var(--aura-leading-prose);
 }
@@ -69,30 +70,6 @@
   padding: 0;
   font-size: inherit;
   background: none;
-}
-
-/* Draft: content still waiting for a real answer. */
-
-.draft {
-  display: flex;
-  align-items: baseline;
-  gap: var(--aura-space-3);
-  padding: var(--aura-space-2) var(--aura-space-3);
-  font-size: var(--aura-text-ui);
-  line-height: var(--aura-leading-ui);
-  color: var(--aura-text-muted);
-  border: var(--aura-border-width) dashed var(--aura-line);
-  border-radius: var(--aura-radius);
-}
-
-.draft__tag {
-  flex: none;
-  padding: 0 var(--aura-space-1);
-  font-family: var(--aura-font-mono);
-  font-size: var(--aura-text-label);
-  color: var(--aura-on-accent);
-  background: var(--aura-accent);
-  border-radius: var(--aura-radius);
 }
 
 /* FAQ */

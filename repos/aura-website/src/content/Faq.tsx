@@ -1,5 +1,3 @@
-import { Draft } from '../components/Draft'
-
 interface Question {
   q: string
   a: string
@@ -24,7 +22,7 @@ const QUESTIONS: readonly Question[] = [
   },
   {
     q: 'Which platforms does it run on?',
-    a: 'Linux, macOS and Windows: it builds from source with Rust and LLVM/Clang (Linux also needs a couple of system packages). The headless server also ships as a container image.',
+    a: 'Linux, macOS and Windows: it builds from source with Rust and LLVM/Clang (Linux also needs a couple of system packages). A container image of the headless server is coming soon.',
   },
   {
     q: 'Is it open source?',
@@ -36,7 +34,6 @@ const QUESTIONS: readonly Question[] = [
 export function Faq() {
   return (
     <>
-      <Draft>Answers are drawn from the repo&apos;s docs and not yet reviewed for the site.</Draft>
       <dl className="faq">
         {QUESTIONS.map((item) => (
           <div className="faq__item" key={item.q}>
