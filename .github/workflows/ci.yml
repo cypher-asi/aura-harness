@@ -31,10 +31,13 @@ permissions:
   contents: read
 
 # A new push to a PR cancels that PR's run still going on the old commit:
-# only the newest commit's checks count. Main's runs are never cancelled,
-# as each one saves the caches PRs restore.
+# only the newest commit's checks count. Each push to main is a group of
+# its own (its run id): one group for main would hold every landing's
+# run until the one before finished, and GitHub cancels a group's
+# waiting run when a newer one comes, so main's commits would lose their
+# checks.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The harness is a Cargo workspace of its own (docs/monorepo.md, section
