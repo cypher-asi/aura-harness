@@ -22,6 +22,7 @@ pub mod channels;
 mod error;
 mod keys;
 pub mod migrate;
+pub mod notes;
 pub mod processes;
 mod record_log_bridge;
 pub mod release_feed;
@@ -176,4 +177,13 @@ pub mod cf {
     /// `p/{due_ms:020}/{sha}` (indexes, empty values); values sealed at
     /// rest in sealed mode. See [`crate::release_feed`].
     pub const RELEASE_FEED: &str = "release_feed";
+    /// What the user wrote about a person, topic, agent or file in the
+    /// Notes app's Details. Keyed `e/{kind}/{canonical}`; value is a JSON
+    /// `aura_core_notes::EntityRecord`, sealed at rest in sealed mode.
+    /// See [`crate::notes`].
+    pub const NOTE_ENTITIES: &str = "note_entities";
+    /// Chats imported from textcat. Keys `c/{root}:{path}\0{chat_id}` (a
+    /// JSON `aura_core_notes::chats::ArchivedChat`) and `i/{chat_id}`
+    /// (that key); values sealed at rest in sealed mode.
+    pub const NOTE_CHAT_ARCHIVE: &str = "note_chat_archive";
 }
