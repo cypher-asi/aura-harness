@@ -167,14 +167,15 @@ fn live_round_trip() {
 #[ignore = "talks to textcat's live cloud; set AURA_NOTES_LIVE_TOKEN"]
 fn live_bad_token_signs_out() {
     let Some(token) = live_token() else { return };
+    match live_cloud(&token).libraries() {
+        Ok(_) => {}
+        Err(CloudError::Offline(why)) => panic!("the cloud or zOS is down: {why}"),
+        Err(other) => panic!("the real token doesn't work: {other}"),
+    }
     let mut forged = token.clone();
     let last = forged.pop().unwrap();
     forged.push(if last == 'A' { 'B' } else { 'A' });
     for bad in ["garbage", forged.as_str()] {
         assert_eq!(live_cloud(bad).libraries(), Err(CloudError::SignedOut));
     }
-    assert!(
-        live_cloud(&token).libraries().is_ok(),
-        "the real token works"
-    );
 }

@@ -12,7 +12,9 @@ textcat is a Tauri 2 app (16 Rust crates, a React and CodeMirror 6
 frontend, and a Next.js sync service). Notes keeps its behavior and its
 limits and rebuilds them to this repo's rules. textcat's Rust was not
 readable from where Notes was built, so its crates were rebuilt from a
-survey of them (textcat HEAD `a1ca4a1`, read by EXP192), not copied:
+survey of them (textcat HEAD `a1ca4a1`, read by EXP192), not copied.
+Sync has since been checked against `textcat-sync`'s source (see
+"Checked against textcat and its live cloud"):
 
 | textcat | Notes |
 |---|---|
@@ -410,8 +412,27 @@ every further call would fail the same way; the paths settled before it
 keep their synced state. Any other failure fails only its path, and the
 pass goes on.
 
-Unknowns: nobody has confirmed the live deployment runs the version the
-contract was read from, and the zOS token's lifetime is unknown.
+### Checked against textcat and its live cloud
+
+Sync was compared with `textcat-sync`'s own source (textcat `a1ca4a1`)
+and the cloud's route handlers on 2026-12-09:
+
+- The wire bodies, error codes, limits and status classes match, and
+  `decide::decide` answers as textcat's `reconcile::decide` in every
+  case. Three differences were fixed: the folders the scan skips, files
+  over 25 MiB (never read, left alone), and the cleaning of the device
+  name in conflict copies.
+- **The zOS token lasts about a year** (366 days, from its JWT's `iat`
+  and `exp`) and nothing refreshes it. The cloud checks it against zOS
+  (`/api/users/current`), caching each answer for 5 minutes. When zOS
+  refuses it (expired or revoked), every call answers 401
+  `unauthorized`: sync shows "sign in to sync" and waits for a new
+  sign-in, as textcat does.
+- **A zOS outage is not a sign-out.** Seen live on 2026-12-09, while
+  zOS was in maintenance: every `/api/v1` call, with a real token or a
+  garbage one, answered 503 `upstream` "ZOS could not check your
+  sign-in (503)". Sync reads that as offline and tries again after
+  max(30 s, the poll interval).
 
 ## Limits
 
