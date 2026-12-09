@@ -22,18 +22,19 @@ fn theme() -> Theme {
 fn props(open: bool) -> PopupProps {
     PopupProps {
         open,
-        ..PopupProps::new("menu", ANCHOR, BELOW, VIEWPORT, Node::text("Rename"))
+        ..PopupProps::new("menu", ANCHOR, BELOW, VIEWPORT)
     }
 }
 
+/// The popup's view at `now` with "Rename" moved into its card, as an
+/// owner fills it.
+fn filled(props: &PopupProps, state: &PopupState, now: Instant, theme: &Theme) -> Node {
+    Popup::view(props, state, &ViewCx::new(now, theme)).fill_slot([Node::text("Rename")])
+}
+
 fn frame(props: &PopupProps, state: &PopupState, now: Instant, theme: &Theme) -> Frame {
-    crate::render_component::<Popup>(
-        props,
-        state,
-        &ViewCx::new(now, theme),
-        VIEWPORT,
-        &MonoMeasure::CELLS,
-    )
+    let root = filled(props, state, now, theme);
+    crate::render(&root, theme, VIEWPORT, &MonoMeasure::CELLS)
 }
 
 /// Feed `event` at `now` with the frame the state shows at `now`.
@@ -58,8 +59,7 @@ fn shown(now: Instant) -> PopupState {
 }
 
 fn view(props: &PopupProps, state: &PopupState, now: Instant) -> Node {
-    let theme = theme();
-    Popup::view(props, state, &ViewCx::new(now, &theme))
+    filled(props, state, now, &theme())
 }
 
 #[test]
@@ -163,10 +163,10 @@ fn its_view_names_classes_and_layout_intent_only() {
     let now = Instant::now();
     let state = shown(now);
     let node = view(&props(true), &state, now + SETTLED);
-    assert_eq!(node.classes, ["popup"]);
+    assert_eq!(node.classes, [CLASS]);
     assert_eq!(node.justify, crate::component::Justify::Start);
     assert_eq!(node.align, crate::component::CrossAlign::Start);
-    assert_eq!(node.children[0].classes, ["popup-card"]);
+    assert_eq!(node.children[0].classes, [CARD]);
     assert_eq!(
         node.children[0].children[0].content,
         crate::component::Content::Text("Rename".into())

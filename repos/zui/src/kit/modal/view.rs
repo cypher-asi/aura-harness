@@ -1,19 +1,24 @@
 //! The modal's node tree.
 
+use super::style::{
+    BODY, BUTTONS, CARET, CLASS, DETAIL, ERROR, FIELD, GAP, LABEL, MARKER, PLACEHOLDER, SELECTION,
+    STATUS, TITLE, VALUE,
+};
 use super::{FieldKind, ModalField, ModalFocus, ModalProps, ModalState};
 use crate::component::{CrossAlign, Cursor, Justify};
+use crate::kit::button::{DIALOG, PRIMARY};
 use crate::kit::{Button, ButtonProps, ButtonSize};
 use crate::{Component, Node, State, StateSet, ViewCx};
 
 /// The `modal` card: its title, then its [`body`].
 pub(super) fn view(props: &ModalProps, state: &ModalState, cx: &ViewCx<'_>) -> Node {
     Node::column()
-        .key(props.key.clone())
-        .class("modal")
+        .key(&props.key)
+        .class(CLASS)
         .child(
             Node::text(props.title.clone())
                 .key(props.key.child("title"))
-                .class("modal-title"),
+                .class(TITLE),
         )
         .child(body(props, state, cx))
 }
@@ -28,14 +33,14 @@ pub(super) fn body(props: &ModalProps, state: &ModalState, cx: &ViewCx<'_>) -> N
     let status = props.status.as_ref().map(|status| {
         Node::text(status.clone())
             .key(props.key.child("status"))
-            .class("modal-status")
+            .class(STATUS)
     });
     Node::column()
         .key(props.body_key())
-        .class("modal-body")
+        .class(BODY)
         .children(fields)
         .children(status)
-        .child(Node::column().class("modal-gap"))
+        .child(Node::column().class(GAP))
         .child(buttons(props, state, cx))
 }
 
@@ -55,9 +60,9 @@ pub(crate) fn field_row(
     let marker = if focused { "› " } else { "  " };
     let label = Node::row()
         .key(props.field_key(index).child("label"))
-        .class("modal-label")
+        .class(LABEL)
         .states(states)
-        .child(Node::text(marker).class("modal-marker"))
+        .child(Node::text(marker).class(MARKER))
         .child(Node::text(field.label.clone()));
     let cursor = if field.kind.is_text() {
         Cursor::Text
@@ -67,7 +72,7 @@ pub(crate) fn field_row(
     let value = (field.kind != FieldKind::Action).then(|| {
         Node::row()
             .key(props.value_key(index))
-            .class("modal-value")
+            .class(VALUE)
             .variant(field.kind.variant())
             .states(states)
             .align(CrossAlign::Center)
@@ -77,13 +82,13 @@ pub(crate) fn field_row(
     let detail = field
         .detail
         .as_ref()
-        .map(|detail| Node::text(detail.clone()).class("modal-detail"));
+        .map(|detail| Node::text(detail.clone()).class(DETAIL));
     let problem = field
         .problem(state.attempted)
-        .map(|problem| Node::text(problem).class("modal-error"));
+        .map(|problem| Node::text(problem).class(ERROR));
     Node::column()
         .key(props.field_key(index))
-        .class("modal-field")
+        .class(FIELD)
         .variant(field.kind.variant())
         .states(states)
         .hit(cursor)
@@ -120,8 +125,8 @@ fn value_parts(field: &ModalField, focused: bool) -> Vec<Node> {
     };
     let value = &field.value;
     if value.is_empty() {
-        let caret = focused.then(|| Node::text(" ").class("modal-caret"));
-        let placeholder = Node::text(field.placeholder.clone()).class("modal-placeholder");
+        let caret = focused.then(|| Node::text(" ").class(CARET));
+        let placeholder = Node::text(field.placeholder.clone()).class(PLACEHOLDER);
         return caret.into_iter().chain([placeholder]).collect();
     }
     if !focused {
@@ -131,7 +136,7 @@ fn value_parts(field: &ModalField, focused: bool) -> Vec<Node> {
     if !selected.is_empty() {
         return vec![
             Node::text(shown(before)),
-            Node::text(shown(selected)).class("modal-selection"),
+            Node::text(shown(selected)).class(SELECTION),
             Node::text(shown(after)),
         ];
     }
@@ -141,7 +146,7 @@ fn value_parts(field: &ModalField, focused: bool) -> Vec<Node> {
         .map_or_else(|| " ".to_string(), |c| shown(&c.to_string()));
     vec![
         Node::text(shown(before)),
-        Node::text(under).class("modal-caret"),
+        Node::text(under).class(CARET),
         Node::text(shown(rest.as_str())),
     ]
 }
@@ -153,15 +158,11 @@ fn buttons(props: &ModalProps, state: &ModalState, cx: &ViewCx<'_>) -> Node {
         variants,
         ..ButtonProps::label(key, label)
     };
-    let cancel = button(props.cancel_key(), &props.cancel, vec!["dialog"]);
-    let confirm = button(
-        props.confirm_key(),
-        &props.confirm,
-        vec!["dialog", "primary"],
-    );
+    let cancel = button(props.cancel_key(), &props.cancel, vec![DIALOG]);
+    let confirm = button(props.confirm_key(), &props.confirm, vec![DIALOG, PRIMARY]);
     Node::row()
         .key(props.buttons_key())
-        .class("modal-buttons")
+        .class(BUTTONS)
         .justify(Justify::End)
         .child(Button::view(&cancel, &state.cancel, cx))
         .child(Button::view(&confirm, &state.confirm, cx))

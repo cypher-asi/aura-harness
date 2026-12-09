@@ -172,15 +172,15 @@ fn its_view_shows_the_placeholder_while_empty() {
     let theme = Theme::default();
     let cx = ViewCx::new(Instant::now(), &theme);
     let idle = TextInput::view(&props(), &TextInputState::default(), &cx);
-    assert_eq!(idle.classes, ["text-input"]);
-    assert_eq!(idle.variants, ["placeholder"]);
+    assert_eq!(idle.classes, [CLASS]);
+    assert_eq!(idle.variants, [PLACEHOLDER]);
     assert_eq!(
         texts(&idle),
         [("name/placeholder".into(), Content::Text("Name".into()))]
     );
     let view = TextInput::view(&props(), &focused(""), &cx);
     assert!(view.is(State::Focused));
-    assert_eq!(view.children[0].classes, ["caret"]);
+    assert_eq!(view.children[0].classes, [CARET]);
 }
 
 #[test]
@@ -201,7 +201,7 @@ fn its_view_splits_the_text_at_the_selection_and_the_caret() {
             ("name/after".into(), text("")),
         ]
     );
-    assert_eq!(view.children[2].classes, ["text-selection"]);
+    assert_eq!(view.children[2].classes, [SELECTION]);
     key(&mut state, KeyCode::Home);
     with(&mut state, KeyCode::Right, SHIFT);
     with(&mut state, KeyCode::Right, SHIFT);
@@ -218,7 +218,7 @@ fn its_view_splits_the_text_at_the_selection_and_the_caret() {
     feed(&props(), &mut state, &Event::Focus(false));
     let blurred = TextInput::view(&props(), &state, &cx);
     assert!(blurred.find(&props().key.child("caret")).is_none());
-    assert!(!blurred.variants.contains(&"placeholder"));
+    assert!(!blurred.variants.contains(&PLACEHOLDER));
 }
 
 #[test]

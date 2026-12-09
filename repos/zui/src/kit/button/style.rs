@@ -5,6 +5,24 @@
 use crate::style::token::*;
 use crate::style::{Declarations as D, Selector as S, State, StyleSheet};
 
+/// The button's root class.
+pub const CLASS: &str = "button";
+/// Its icon's class.
+pub const ICON: &str = "button-icon";
+/// Its label's class.
+pub const LABEL: &str = "button-label";
+
+/// The variant of a button in a row or heading ([`super::ButtonSize::Small`]).
+pub const SMALL: &str = "small";
+/// The variant of a button in a bar, dialog or page header.
+pub const LARGE: &str = "large";
+/// The variant of a button showing an icon alone.
+pub const ICON_ONLY: &str = "icon";
+/// The variant of a dialog's buttons ([`crate::kit::Modal`]).
+pub const DIALOG: &str = "dialog";
+/// The variant of a dialog's primary button, its confirm.
+pub const PRIMARY: &str = "primary";
+
 /// The `button` rules.
 #[must_use]
 pub fn rules() -> StyleSheet {
@@ -17,7 +35,7 @@ pub fn rules() -> StyleSheet {
 fn state_rules() -> StyleSheet {
     StyleSheet::new()
         .rule(
-            S::class("button"),
+            S::class(CLASS),
             D::new()
                 .text(COLOR_TEXT_MUTED)
                 .radius(RADIUS_BUTTON)
@@ -27,32 +45,29 @@ fn state_rules() -> StyleSheet {
                 .type_style(TYPE_LABEL)
                 .transition(DURATION_FOLD, EASING_STANDARD),
         )
+        .rule(S::class(CLASS).variant(LARGE), D::new().padding_x(SPACE_M))
         .rule(
-            S::class("button").variant("large"),
-            D::new().padding_x(SPACE_M),
-        )
-        .rule(
-            S::class("button").variant("icon"),
+            S::class(CLASS).variant(ICON_ONLY),
             D::new().padding_x(SPACE_XS).width(SIZE_ICON_BUTTON),
         )
         .rule(
-            S::class("button").on(State::Hover),
+            S::class(CLASS).on(State::Hover),
             D::new().fill(COLOR_SURFACE_HOVER).text(COLOR_TEXT),
         )
         .rule(
-            S::class("button").on(State::Focused),
+            S::class(CLASS).on(State::Focused),
             D::new().text(COLOR_TEXT),
         )
         .rule(
-            S::class("button").on(State::Selected),
+            S::class(CLASS).on(State::Selected),
             D::new().text(COLOR_ACCENT),
         )
         .rule(
-            S::class("button").on(State::Done),
+            S::class(CLASS).on(State::Done),
             D::new().text(COLOR_SUCCESS),
         )
         .rule(
-            S::class("button").on(State::Disabled),
+            S::class(CLASS).on(State::Disabled),
             D::new().text(COLOR_TEXT_FAINT),
         )
 }
@@ -62,15 +77,15 @@ fn state_rules() -> StyleSheet {
 fn dialog_rules() -> StyleSheet {
     StyleSheet::new()
         .rule(
-            S::class("button").variant("primary"),
+            S::class(CLASS).variant(PRIMARY),
             D::new().text(COLOR_ACCENT),
         )
         .rule(
-            S::class("button").variant("dialog").on(State::Focused),
+            S::class(CLASS).variant(DIALOG).on(State::Focused),
             D::new().fill(COLOR_SELECTION).text(COLOR_ON_SELECTION),
         )
         .rule(
-            S::class("button").variant("primary").on(State::Focused),
+            S::class(CLASS).variant(PRIMARY).on(State::Focused),
             D::new().fill(COLOR_ACCENT).text(COLOR_ON_ACCENT),
         )
 }

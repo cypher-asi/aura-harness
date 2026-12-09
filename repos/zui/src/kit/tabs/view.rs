@@ -1,5 +1,6 @@
 //! The tab strip's node tree.
 
+use super::style::{CLASS, INDICATOR, TAB};
 use super::{TabsProps, TabsState};
 use crate::component::{CrossAlign, Cursor, Sizing};
 use crate::{Node, State, ViewCx};
@@ -16,8 +17,8 @@ pub(super) fn view(props: &TabsProps, state: &TabsState, cx: &ViewCx<'_>) -> Nod
             .map(|(index, label)| tab(props, state, index, label, shown)),
     );
     let node = Node::stack()
-        .key(props.key.clone())
-        .class("tabs")
+        .key(&props.key)
+        .class(CLASS)
         .state(State::Focused, state.focused);
     match indicator(props, state, cx) {
         Some(indicator) => node.child(indicator).child(row),
@@ -35,7 +36,7 @@ fn tab(props: &TabsProps, state: &TabsState, index: usize, label: &str, shown: u
         .unwrap_or_default();
     Node::row()
         .key(props.tab_key(index))
-        .class("tab")
+        .class(TAB)
         .states(states)
         .state(State::Selected, index == shown)
         .align(CrossAlign::Center)
@@ -53,7 +54,7 @@ fn indicator(props: &TabsProps, state: &TabsState, cx: &ViewCx<'_>) -> Option<No
     Some(
         Node::column()
             .key(props.indicator_key())
-            .class("tab-indicator")
+            .class(INDICATOR)
             .offset(at.origin().minus(strip.origin()))
             .width(Sizing::Share(share(at.w, strip.w)))
             .height(Sizing::Share(share(at.h, strip.h))),
