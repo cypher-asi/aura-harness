@@ -56,7 +56,9 @@ mod wake;
 pub use self::build_fetch::BUILD_SOURCE_FACT;
 pub use self::keep::{Ended, KeptMachine, MachineEnd};
 pub use self::revive::Revival;
-pub use self::update::{build_digest, NodeUpdate, INSTALL_BINARY};
+pub use self::update::{
+    build_digest, NodeUpdate, INSTALL_BINARY, PREVIOUS_BINARY, RESTORE_PREVIOUS, ROLL_BACK_BINARY,
+};
 pub use self::wake::{IdleMachine, WorkGuard};
 
 use std::collections::HashMap;

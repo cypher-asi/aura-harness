@@ -212,7 +212,7 @@ impl RunnerHook {
             linked_build: std::sync::Mutex::default(),
             hub_build_unknown: AtomicBool::new(false),
             drain: std::sync::Mutex::default(),
-            rollback: Arc::new(rollback::NoRollback),
+            rollback: Arc::new(rollback::HubRollback),
         }
     }
 

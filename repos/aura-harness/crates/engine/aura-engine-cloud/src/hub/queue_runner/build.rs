@@ -14,11 +14,27 @@
 //! ([`HubBuild::Unknown`]). After an app restart at 17:16 on 2026-12-08,
 //! runners checked before the adoption ended were called up to date on
 //! the old build, and an idle one kept it until its next poll.
+//!
+//! A runner whose new build failed its probation in the app is put back
+//! on the build its machine had before ([`CloudHub::roll_back_queue_runner`]),
+//! which every install keeps there ([`crate::fleet::PREVIOUS_BINARY`]).
+//! The hub then never gives a runner that build again, also when it
+//! recycles or wakes one ([`CloudHub::reject_runner_build`]); only a
+//! rebuilt hub build is installed on it.
+
+use std::time::Duration;
 
 use aura_config::BoxdToken;
 
 use super::super::CloudHub;
 use super::StartedRunner;
+use crate::fleet::{RESTORE_PREVIOUS, ROLL_BACK_BINARY};
+use crate::snapshots::{START_NODE, STOP_NODE};
+use crate::{CloudError, CloudResult};
+
+/// How long putting a runner's build before back and restarting its node
+/// may take.
+const ROLL_BACK_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The hub's cloud build, as a runner's is checked against it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -139,6 +155,56 @@ impl CloudHub {
             }
             _ => HubBuild::Unknown,
         }
+    }
+
+    /// Put the build its machine had before back on the merge queue
+    /// runner's `machine`, whose build `rejected` failed its probation,
+    /// and restart its node on it. `rejected` is never given to a runner
+    /// again, put back or not ([`Self::reject_runner_build`]).
+    ///
+    /// # Errors
+    ///
+    /// The machine keeps no build before, or it is the one installed, or
+    /// it doesn't start there, or the node didn't restart on it.
+    pub async fn roll_back_queue_runner(&self, machine: &str, rejected: &str) -> CloudResult<()> {
+        self.reject_runner_build(rejected);
+        let script = format!("{ROLL_BACK_BINARY}; {STOP_NODE}; {RESTORE_PREVIOUS}; {START_NODE}");
+        let out = self
+            .fleet
+            .provider()
+            .exec(machine, &script, None, ROLL_BACK_TIMEOUT)
+            .await?;
+        if out.success() {
+            tracing::info!(%machine, %rejected, "Put the merge queue runner's aura build before back and restarted its node");
+            return Ok(());
+        }
+        Err(CloudError::ExecFailed {
+            machine: machine.to_string(),
+            command: "put the runner's aura build before back".into(),
+            exit_code: out.exit_code,
+            stderr: out.stderr_summary(400),
+        })
+    }
+
+    /// Never give a merge queue runner the build `build` again: a runner
+    /// rejected it.
+    pub fn reject_runner_build(&self, build: &str) {
+        self.rejected_runner_builds.lock().insert(build.to_string());
+    }
+
+    /// The hub's build to install on a runner whose node runs `node`
+    /// ([`Self::build_to_install`]); none while it is one a runner
+    /// rejected.
+    pub(in crate::hub) async fn runner_build_to_install(
+        &self,
+        node: Option<&str>,
+    ) -> Option<Vec<u8>> {
+        let hub = self.hub_build().await?;
+        if self.rejected_runner_builds.lock().contains(&hub) {
+            tracing::info!(%hub, "Not giving the merge queue runner the hub's aura build: a runner rejected it");
+            return None;
+        }
+        self.build_to_install(node).await
     }
 }
 

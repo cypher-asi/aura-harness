@@ -18,7 +18,9 @@
 //!   for an idle agent) is the caller's to rule out first, by asking the
 //!   node (`CloudHub::current_node`): the fleet can't see it.
 //! - The new binary is installed only once it starts on the machine
-//!   (`--help`); the old one stays in place otherwise.
+//!   (`--help`); the old one stays in place otherwise. The build it
+//!   replaces is kept beside it ([`PREVIOUS_BINARY`]), so a merge queue
+//!   runner whose new build fails its probation can go back to it.
 //! - A failed update leaves the old node running. Its agents get the
 //!   fallback ship prompt, and the hub queues their pushes itself.
 
@@ -37,10 +39,26 @@ pub(super) const STAGED_BINARY: &str = "/tmp/aura.update";
 /// Checks the staged binary starts on the machine, before it's installed.
 pub const CHECK_STAGED: &str =
     "set -e; chmod 0755 /tmp/aura.update; /tmp/aura.update --help >/dev/null";
-/// Installs the staged binary once it starts on the machine.
+/// Installs the staged binary once it starts on the machine, keeping the
+/// build it replaces as [`PREVIOUS_BINARY`] for [`ROLL_BACK_BINARY`].
 pub const INSTALL_BINARY: &str = "set -e; chmod 0755 /tmp/aura.update; \
 /tmp/aura.update --help >/dev/null; \
+if [ -x /usr/local/bin/aura ] && ! cmp -s /tmp/aura.update /usr/local/bin/aura; then \
+sudo cp -p /usr/local/bin/aura /usr/local/bin/aura.previous; fi; \
 sudo install -m 0755 /tmp/aura.update /usr/local/bin/aura; rm -f /tmp/aura.update";
+/// The build an install replaced, kept on the machine.
+pub const PREVIOUS_BINARY: &str = "/usr/local/bin/aura.previous";
+/// Puts [`PREVIOUS_BINARY`] back in place of the node's build, once it
+/// starts on the machine; fails, changing nothing, when there is none or
+/// it is the build installed. The node is stopped and started around it
+/// by the caller.
+pub const ROLL_BACK_BINARY: &str = "set -e; p=/usr/local/bin/aura.previous; \
+if [ ! -x \"$p\" ]; then echo 'no build before is kept on this machine' >&2; exit 3; fi; \
+if cmp -s \"$p\" /usr/local/bin/aura; then echo 'the build before is the one installed' >&2; exit 3; fi; \
+\"$p\" --help >/dev/null";
+/// Installs [`PREVIOUS_BINARY`] as the node's build, after [`ROLL_BACK_BINARY`].
+pub const RESTORE_PREVIOUS: &str =
+    "sudo install -m 0755 /usr/local/bin/aura.previous /usr/local/bin/aura";
 /// Limit on installing and restarting the node.
 pub(super) const UPDATE_STEP_TIMEOUT: Duration = Duration::from_secs(180);
 

@@ -28,6 +28,7 @@ impl RunnerHook {
         let mut tried: Option<Instant> = None;
         let opened = Instant::now();
         let mut ladder = ladder::load(&self.ladder_path);
+        rollback::remember_rejected(&ladder);
         let mut lease = facts::LeaseRead::default();
         self.keep_hand_back(&ladder).await;
         loop {

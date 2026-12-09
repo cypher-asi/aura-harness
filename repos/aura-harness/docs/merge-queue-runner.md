@@ -321,14 +321,19 @@ account (`runner/probation.rs`).
   offer the rejected build to that runner again (no upgrade between
   entries, not even after 6 hours) until the hub's cloud build is
   another.
-- The cloud hub can't put a build back yet (`NoRollback`): it installs
-  the hub's build over `/usr/local/bin/aura` and keeps no copy of the
-  one before, and a recycle for trouble installs the hub's build again.
-  So today a rejected build is reported and not offered again, but the
-  runner keeps it. Putting it back needs the install to keep the build
-  before on the machine (`aura.previous`), a restore that installs it
-  and restarts the node, and the hub to leave a rejected build off that
-  machine at its later recycles.
+- Every install of a build on a machine (an upgrade, or the hub's build
+  before a claim) keeps the one it replaces as
+  `/usr/local/bin/aura.previous`, unless the two are the same bytes. The
+  cloud hub's rollback (`HubRollback`, `CloudHub::roll_back_queue_runner`)
+  checks that `aura.previous` is there, isn't the build installed and
+  starts (`--help`), then stops the node, installs it over
+  `/usr/local/bin/aura` and starts the node again. Without one, the
+  runner keeps the rejected build, and the QUEUE tab line says why.
+- The hub never installs a rejected build on a runner again, put back
+  or not: a recycle or wake whose node runs another build keeps its own
+  until the hub's build is rebuilt. The hub forgets rejections when the
+  app restarts; the app tells it the one saved with the ladder again
+  when it starts polling the runner.
 
 ### Cloud build cache
 

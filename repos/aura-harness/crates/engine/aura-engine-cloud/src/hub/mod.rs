@@ -371,6 +371,9 @@ pub struct CloudHub {
     /// Agents with a background copy running, and whether another hint
     /// came in while it ran ([`Self::copy_soon`]).
     copies: Mutex<HashMap<AgentId, bool>>,
+    /// The hub's cloud builds a merge queue runner rejected: never
+    /// installed on a runner again ([`queue_runner`]'s rollback)
+    rejected_runner_builds: Mutex<HashSet<String>>,
     /// Sees every entry copied here, as it sees what local kernels write.
     observer: Mutex<Option<Arc<dyn RecordObserver>>>,
     /// Set when a copy brought entries, until the app looks

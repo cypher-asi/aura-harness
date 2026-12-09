@@ -250,9 +250,9 @@ impl CloudHub {
 
     /// Claim the runner's `machine` with `git`: the token the hub calls
     /// it with, the build its node runs, and the hub's cloud build when
-    /// its node runs another ([`other_build`]). A `quiet` machine (nothing runs on it yet) whose node
-    /// runs another aura than the hub's cloud build is given the hub's
-    /// first and claimed again. When that install fails, it keeps its own.
+    /// its node runs another ([`other_build`]). A `quiet` machine (nothing
+    /// runs on it yet) on another aura gets the hub's build first, unless a
+    /// runner rejected it, and is claimed again; it keeps its own if that fails.
     async fn claim_runner(
         &self,
         machine: &MachineInfo,
@@ -264,7 +264,7 @@ impl CloudHub {
         if !quiet {
             return Ok(self.claimed(token, claimed.build).await);
         }
-        let Some(binary) = self.build_to_install(claimed.build.as_deref()).await else {
+        let Some(binary) = self.runner_build_to_install(claimed.build.as_deref()).await else {
             let mut claim = self.claimed(token, claimed.build).await;
             claim.outdated = None;
             return Ok(claim);

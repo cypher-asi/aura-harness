@@ -77,6 +77,7 @@ impl CloudHub {
             tracks: Mutex::new(HashMap::new()),
             replicas: super::local_fallback::Replicas::default(),
             copies: Mutex::new(HashMap::new()),
+            rejected_runner_builds: Mutex::new(HashSet::new()),
             observer: Mutex::new(None),
             copied: AtomicBool::new(false),
             trace_store: Mutex::new(None),

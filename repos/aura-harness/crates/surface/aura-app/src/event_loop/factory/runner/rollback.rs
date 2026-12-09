@@ -9,15 +9,18 @@
 //! - Only a runner whose build before was put back is linked again, to
 //!   read the build it runs now; one that couldn't be keeps its link and
 //!   lands on with the rejected build.
-//! - The cloud hub can't put a build back yet ([`NoRollback`]): it keeps
-//!   no build before on a runner's machine, and a recycle installs the
-//!   hub's build again.
+//! - The cloud hub puts back the build the runner's machine kept from
+//!   before its last install ([`HubRollback`]), and never installs the
+//!   rejected build on a runner again, also when it recycles one. A
+//!   rejection saved with the ladder is told to the hub again when the
+//!   app starts polling the runner ([`remember_rejected`]).
 
+use super::supervisor::Ladder;
 use super::{cloud, lock, PollJob, RunnerHook};
 use tracing::{info, warn};
 
-/// Why the cloud hub can't put a runner's build before back.
-const NO_WAY_BACK: &str = "the cloud hub keeps no build before on the runner's machine to put back";
+/// Why a runner's build before can't be put back without the cloud hub.
+const NO_HUB: &str = "the cloud hub isn't running";
 
 /// What puts a runner's build before back on its machine.
 #[async_trait::async_trait]
@@ -32,18 +35,30 @@ pub(super) trait BuildRollback: Send + Sync {
     ) -> Result<(), String>;
 }
 
-/// The cloud hub's way back, while there is none.
-pub(super) struct NoRollback;
+/// The cloud hub's way back: the build the machine kept from before.
+pub(super) struct HubRollback;
 
 #[async_trait::async_trait]
-impl BuildRollback for NoRollback {
+impl BuildRollback for HubRollback {
     async fn roll_back(
         &self,
-        _machine: &str,
-        _rejected: &str,
+        machine: &str,
+        rejected: &str,
         _previous: Option<&str>,
     ) -> Result<(), String> {
-        Err(NO_WAY_BACK.to_string())
+        let cloud = cloud().ok_or_else(|| NO_HUB.to_string())?;
+        cloud
+            .roll_back_queue_runner(machine, rejected)
+            .await
+            .map_err(|error| error.to_string())
+    }
+}
+
+/// Tell the cloud hub the build `ladder` says a runner rejected, which it
+/// forgets when the app restarts, so it doesn't install it again.
+pub(super) fn remember_rejected(ladder: &Ladder) {
+    if let (Some(rejected), Some(cloud)) = (&ladder.rejected, cloud()) {
+        cloud.reject_runner_build(&rejected.build);
     }
 }
 

@@ -268,6 +268,7 @@ mod reconnects;
 mod recover_busy;
 mod reopen;
 mod restart_adoption;
+mod runner_rollback;
 mod seeding;
 mod spawns;
 mod spawns_done;
