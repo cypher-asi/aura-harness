@@ -8,7 +8,7 @@
 //! its cells and its dropdown; a new kind adds its arm to
 //! [`App::run_dropdown`].
 //!
-//! The footer's approval level is the first: `YOLO`, `XYOLO`, `ASK` or
+//! The footer's approval level is the first: `YOLO`, `xYOLO`, `ASK` or
 //! `STRICT` as a text button, lit as the placement switch beside the
 //! status is, that opens the four levels, the current one marked. Picking another
 //! asks for it as `/approval` does; the label follows once the switch is
@@ -30,7 +30,7 @@ pub(crate) enum DropdownKind {
     FileMatch,
 }
 
-/// The approval menu's rows, XYOLO (YOLO without the folder's write
+/// The approval menu's rows, xYOLO (YOLO without the folder's write
 /// confinement) right below YOLO.
 const APPROVAL_ROWS: [ApprovalLevel; 4] = [
     ApprovalLevel::Yolo,
@@ -43,7 +43,9 @@ const APPROVAL_ROWS: [ApprovalLevel; 4] = [
 pub(crate) const fn approval_label(level: ApprovalLevel) -> &'static str {
     match level {
         ApprovalLevel::Yolo => "YOLO",
-        ApprovalLevel::Xyolo => "XYOLO",
+        // Lowercase x: the product's spelling of the name. Only the
+        // label; `ApprovalLevel::name` (`xyolo`) is what gets typed and saved.
+        ApprovalLevel::Xyolo => "xYOLO",
         ApprovalLevel::Ask => "ASK",
         ApprovalLevel::Strict => "STRICT",
     }
