@@ -13,15 +13,18 @@
 //! as inline code is, outside links and table cells. They are styled
 //! here, before the text wraps, as their face changes their width. One
 //! that names a file, or inline code that is all a file's path, is a
-//! link to it (`aura-file:`; see `app::file_links`), in prose only; one
+//! link to it (`aura-file:`; see `app::file_links`), in prose only, as
+//! is `RUS765:path`, a file of that agent's checkout; one
 //! that names a GitHub repo links to it (see `repo_refs`). A `#` channel
 //! mention (`aura_ui::channel_mention`) shows its `#slug` label alone,
 //! as a link to its channel.
 
-use super::identifiers::{file_path, identifier_ranges};
+use super::identifiers::{file_path, identifier_ranges, owned_file_path};
 use super::repo_refs::repo_link;
 use super::urls::bare_url;
-use crate::app::file_links::{file_link_target, file_link_url, repo_link_target};
+use crate::app::file_links::{
+    file_link_target, file_link_url, owned_file_link_url, repo_link_target,
+};
 use crate::app::is_openable_url;
 use crate::design::{is_terminal_text, terminal_text};
 use crate::Theme;
@@ -181,16 +184,22 @@ impl Inline<'_> {
     }
 
     /// A new link to the GitHub repo or page `token` names ([`repo_link`]),
-    /// else to the file it names ([`file_path`]), when identifiers are
-    /// found here: in prose, not in a table cell.
+    /// else to the file it names ([`file_path`]), or to a file of a named
+    /// agent's checkout ([`owned_file_path`]), when identifiers are found
+    /// here: in prose, not in a table cell.
     fn identifier_link(&mut self, token: &str) -> Option<usize> {
         if !self.identifiers {
             return None;
         }
-        let url = repo_link(token).or_else(|| {
-            let (path, line) = file_path(token)?;
-            Some(file_link_url(path, line))
-        })?;
+        let url = repo_link(token)
+            .or_else(|| {
+                let (path, line) = file_path(token)?;
+                Some(file_link_url(path, line))
+            })
+            .or_else(|| {
+                let (code, path, line) = owned_file_path(token)?;
+                Some(owned_file_link_url(path, line, &[code.to_string()]))
+            })?;
         self.new_link(&url)
     }
 

@@ -146,6 +146,7 @@ pub(super) fn render_lead(
     );
     out.push_str(LEAD_RULES);
     out.push_str(super::prompt::COORDINATOR_RULES);
+    out.push_str(super::prompt::FILE_LINKS_RULE);
     out.push_str("</channel>");
     out
 }
