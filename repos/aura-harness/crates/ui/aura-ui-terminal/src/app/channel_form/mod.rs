@@ -18,7 +18,7 @@
 //! [`ChannelForm::rows`].
 //!
 //! It opens through the dialog host (`form_modal`), so its keys, focus
-//! order, buttons and checks are those of every dialog (`zui_kit::modal`):
+//! order, buttons and checks are those of every dialog (`zui::kit::modal`):
 //! Tab, Down or Enter go on through the fields, Cancel and Confirm, and
 //! Left, Right or Space cycle the folder, the repo and where agents run.
 //! Enter on "New project" opens the folder browser the projects list

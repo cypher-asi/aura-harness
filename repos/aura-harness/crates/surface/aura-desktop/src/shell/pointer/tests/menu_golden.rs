@@ -3,7 +3,7 @@
 //! its "Move to group" row with the submenu open beside it, and the
 //! chat's text menu on a message, Reply over a Copy that does nothing
 //! with nothing selected (re-recorded when Reply joined it). Recorded before
-//! batch 8 of the zui migration (`repos/zui/docs/design.md` §7) moved
+//! batch 8 of the zui migration (`repos/zui/docs/migration.md`) moved
 //! `paint/menu_card.rs` onto zui; each golden holds only the cards'
 //! own pixels, so nothing under them or elsewhere in the window is part
 //! of it.

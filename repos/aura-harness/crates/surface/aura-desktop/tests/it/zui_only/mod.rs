@@ -1,6 +1,6 @@
 //! Nothing draws outside zui: no file of the app's UI paints the
 //! window's quads or the terminal's cells itself, but through a zui
-//! display list (`repos/zui/docs/design.md` §7).
+//! display list (`repos/zui/docs/migration.md`).
 //!
 //! The test reads the source of the desktop app and the UI crates,
 //! leaving out tests, and finds every file that calls a painting

@@ -52,10 +52,8 @@ struct Pointing {
 /// `view`, of `app`, painted on a fixed clock as `pointing` says,
 /// against golden `name`.
 fn golden(name: &str, app: &App, view: &HostedChat, pointing: &Pointing) {
-    let theme = Theme::by_name("cyber");
+    let (theme, metrics, now) = (Theme::by_name("cyber"), Metrics::new(14.0), Instant::now());
     let palette = Palette::from_theme(&theme);
-    let metrics = Metrics::new(14.0);
-    let now = Instant::now();
     let mut view = view.clone();
     view.flash = (pointing.flash).map(|block| ChatFlash {
         block,
@@ -81,6 +79,7 @@ fn golden(name: &str, app: &App, view: &HostedChat, pointing: &Pointing) {
         hovered_link: pointing.hovered_link,
         hovered_plan: None,
         hovered_image: pointing.hovered_image,
+        hovered_code: None,
         input,
         now,
         edge: None,

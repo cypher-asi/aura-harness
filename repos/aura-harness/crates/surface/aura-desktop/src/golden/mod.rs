@@ -1,7 +1,7 @@
 //! Pixel goldens: a piece of the window drawn from fixed models, metrics
 //! and clocks by the CPU rasterizer, checked against a PNG kept beside
 //! this file. They pin how a piece looks while the code drawing it
-//! changes (the zui migration, `repos/zui/docs/design.md` §7): recorded
+//! changes (the zui migration, `repos/zui/docs/migration.md`): recorded
 //! on the code before, they must still pass on the code after.
 //!
 //! A channel may be off by [`CLOSE`] levels, for blend rounding, and no

@@ -1,0 +1,99 @@
+<!doctype html>
+<!--
+  The link preview image, public/og.png (1200x630): the banner of the site
+  in the site's look. Not part of the build; after changing it, render it
+  again from repos/aura-website with
+    npx playwright screenshot --viewport-size=1200,630 scripts/og.html public/og.png
+  (the file:// form of the path where your shell needs it).
+-->
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <style>
+      @font-face {
+        font-family: 'Geist Mono';
+        src: url('../src/fonts/GeistMono-Regular.woff2') format('woff2');
+      }
+
+      html,
+      body {
+        margin: 0;
+        width: 1200px;
+        height: 630px;
+        background: #191919;
+        color: #f2f2f2;
+        font-family: 'Geist Mono', monospace;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .frame {
+        position: absolute;
+        inset: 32px;
+        border: 2px solid #5a5a5a;
+        display: grid;
+        grid-template-rows: 1fr auto 1fr;
+        justify-items: center;
+      }
+
+      .corner {
+        position: absolute;
+        top: 24px;
+        font-size: 20px;
+        color: #858585;
+        text-transform: uppercase;
+      }
+
+      .corner--left {
+        left: 28px;
+      }
+
+      .corner--right {
+        right: 28px;
+      }
+
+      pre {
+        grid-row: 2;
+        margin: 0;
+        font: inherit;
+        font-size: 34px;
+        line-height: 1.1;
+        color: #ffffff;
+      }
+
+      p {
+        grid-row: 3;
+        align-self: center;
+        margin: 0;
+        font-size: 28px;
+        color: #b3b3b3;
+      }
+
+      .prompt {
+        color: #01f4cb;
+      }
+
+      .cursor {
+        display: inline-block;
+        width: 0.6em;
+        height: 1.1em;
+        margin-left: 0.3em;
+        vertical-align: text-bottom;
+        background: #01f4cb;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="frame">
+      <span class="corner corner--left">aura.ai</span>
+      <span class="corner corner--right">MIT · open source</span>
+      <pre>
+ █████╗ ██╗   ██╗██████╗  █████╗ 
+██╔══██╗██║   ██║██╔══██╗██╔══██╗
+███████║██║   ██║██████╔╝███████║
+██╔══██║██║   ██║██╔══██╗██╔══██║
+██║  ██║╚██████╔╝██║  ██║██║  ██║
+╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═╝╚═╝  ╚═╝</pre>
+      <p><span class="prompt">&gt;</span> agentic harness for swarm super intelligence<span class="cursor"></span></p>
+    </div>
+  </body>
+</html>

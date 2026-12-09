@@ -1,5 +1,5 @@
 //! An integration's page: a left click on its row in INTEGRATIONS shows
-//! its details in the main panel, edited in place through zui-kit's
+//! its details in the main panel, edited in place through the zui kit's
 //! `FormPanel` ([`form::IntegrationForm`] hosted as an
 //! [`OpenForm`] in [`FormPlace::Page`]), as a Settings area's page shows
 //! beside its list.
@@ -42,7 +42,7 @@ pub(crate) struct IntegrationPage {
     pub(crate) scroll: u16,
     /// What had the keys when it was drawn last: a focus moved since is
     /// scrolled into view
-    pub(crate) shown_focus: Option<zui_kit::ModalFocus>,
+    pub(crate) shown_focus: Option<zui::kit::ModalFocus>,
     /// The panel's body as drawn last frame, for the pointer
     pub(crate) area: Option<Rect>,
 }

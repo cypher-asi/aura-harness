@@ -23,8 +23,7 @@ aura-core-types = { path = "../../core/aura-core-types" }
 aura-ui-terminal = { path = "../../ui/aura-ui-terminal" }
 # The UI component framework (repos/zui) and its standard components,
 # drawn as the window's quads (`zui_paint`).
-zui = { path = "../../../../zui/crates/zui" }
-zui-kit = { path = "../../../../zui/crates/zui-kit" }
+zui = { path = "../../../../zui" }
 
 ratatui = { workspace = true }
 crossterm = { workspace = true }

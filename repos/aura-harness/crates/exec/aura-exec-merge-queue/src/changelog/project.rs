@@ -146,7 +146,7 @@ mod tests {
             ("repos/aura-gatewayx/y.rs", Project::HARNESS),
             ("repos/aura-db/crates/aura-db/src/lib.rs", Project::DB),
             ("aura-db/x.rs", Project::HARNESS),
-            ("repos/zui/crates/zui/src/lib.rs", Project::ZUI),
+            ("repos/zui/src/lib.rs", Project::ZUI),
             ("repos/zuix/a.rs", Project::HARNESS),
             (
                 "repos/z-billing/crates/z-billing-core/src/lib.rs",

@@ -64,6 +64,7 @@ fn paint_at(
         hovered_link: None,
         hovered_plan: None,
         hovered_image: None,
+        hovered_code: None,
         input: None,
         now,
         edge: None,

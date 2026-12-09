@@ -7,7 +7,7 @@
 //! they scroll, select and take the pointer alike.
 //!
 //! The scrolling and the pointer are zui's text input's
-//! (`zui_kit::text_input::line`), measured here with the terminal's
+//! (`zui::kit::text_input::line`), measured here with the terminal's
 //! character widths; the spans are this crate's, in the aura theme.
 
 use super::text_selection::selected_spans;
@@ -16,7 +16,7 @@ use ratatui::style::Style;
 use ratatui::text::Span;
 use std::ops::Range;
 use unicode_width::UnicodeWidthChar;
-use zui_kit::text_input::line;
+use zui::kit::text_input::line;
 
 pub use line::{floor_boundary, LinePoint};
 

@@ -1,6 +1,6 @@
 //! INTEGRATIONS with an integration picked: its list in the left panel,
 //! and in the main panel, from the top of the chat column down to the
-//! footer, its page: the integration's name over zui-kit's `FormPanel` of
+//! footer, its page: the integration's name over zui's kit `FormPanel` of
 //! its facts, settings, key, actions and Save and Cancel
 //! (`app::apps::integrations::page`). No input, plan bar, queue or right
 //! column, as a Settings page.
@@ -30,8 +30,8 @@ use crate::{App, Pane, Theme};
 use aura_ui_widgets::zui_look;
 use ratatui::{layout::Rect, Frame};
 use std::time::Instant;
+use zui::kit::{FormPanel, FormPanelProps, ModalFocus, ModalState};
 use zui::{Component, ViewCx};
-use zui_kit::{FormPanel, FormPanelProps, ModalFocus, ModalState};
 
 /// Draw the agents panel in `swarm` and the page in the chat column
 /// `main`, returning the page panel's body.

@@ -123,6 +123,11 @@ fn test_the_approval_level_is_a_text_button_a_column_either_side() {
     let button = app.areas.approval_button.expect("the approval button");
     let label = text_of(&buffer, footer, button.x..button.right());
     assert_eq!(label, " STRICT ", "the label follows the level");
+
+    let (buffer, footer) = at_level(&mut app, crate::ApprovalLevel::Xyolo);
+    let button = app.areas.approval_button.expect("the approval button");
+    let label = text_of(&buffer, footer, button.x..button.right());
+    assert_eq!(label, " xYOLO ", "lowercase x, only on screen");
 }
 
 #[test]
@@ -145,7 +150,7 @@ fn test_the_approval_button_lights_under_the_pointer_and_opens_its_dropdown() {
     mouse_at(&mut app, press, (button.x + 1, footer));
     let rows = render_rows(&mut app, 170);
     let menu = rows[..usize::from(footer)].join("\n");
-    for row in ["YOLO", "XYOLO", "ASK  current", "STRICT"] {
+    for row in ["YOLO", "xYOLO", "ASK  current", "STRICT"] {
         assert!(menu.contains(&format!("│  {row}")), "{row}:\n{menu}");
     }
     let ask = rows

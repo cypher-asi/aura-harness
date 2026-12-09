@@ -2,7 +2,7 @@
 //! tabs and accent (at rest and mid-swipe, in each tab style), the body
 //! frames with borders on and off, hosted bodies, a scrollbar, the plan
 //! bar and the review bar. Recorded on the chrome drawn cell by cell,
-//! before batch 4b of the zui migration (`repos/zui/docs/design.md`),
+//! before batch 4b of the zui migration (`repos/zui/docs/migration.md`),
 //! so the chrome drawn through zui must give the same cells.
 //!
 //! A blank cell's foreground colour shows nowhere, so it is left out of

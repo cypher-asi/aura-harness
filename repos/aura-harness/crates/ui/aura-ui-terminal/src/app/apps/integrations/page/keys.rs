@@ -1,4 +1,4 @@
-//! Keys on an integration's page, as zui-kit's `FormPanel` takes them:
+//! Keys on an integration's page, as zui's kit `FormPanel` takes them:
 //! Tab, Up and Down move, Left and Right cycle a choice, Enter goes on or
 //! saves, Ctrl+Enter saves, Esc cancels the edits or, with none, closes
 //! the page. What they leave edits the focused text field. Pastes go

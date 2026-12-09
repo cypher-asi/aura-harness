@@ -765,6 +765,48 @@ the reason is given.
     `desktop/shell/window/ime/tests/states.rs` (typed text at the
     terminal's prompt is as wide as its cells, the box's is not).
 
+29. **Code blocks scroll sideways, never overflow.** A fenced code
+    block's lines were laid out at no width and never cut, so a long
+    command, wide table-like output or a long web address drew past the
+    box and over the panels beside the chat. Now (`desktop/chat/code/`):
+    - Long lines **scroll horizontally inside the block** and keep their
+      formatting; nothing wraps by default. Each line's glyphs are cut
+      to the box's text window (its two-column inset, half a column of
+      bleed each side), so nothing is drawn outside the block and the
+      block never widens the chat. How far each block is scrolled is
+      kept per block and element (`CodeScrolls`), so a reply still
+      streaming or a scroll of the chat leaves it where the user put it.
+    - A sideways wheel or touchpad swipe over the block, or the wheel
+      with Shift held, scrolls it; a mostly upright swipe scrolls the
+      chat, and a block that fits takes no wheel. A block that scrolls
+      shows a thumb in the row under its code: a 6 px pill with 3 px
+      corners in `color.line`, in `color.accent` under the pointer or
+      while dragged; dragging it scrolls the lines.
+    - The **copy button** copies the block's exact code
+      (`CodeView::copy`: no language label, no line numbers, its own
+      whitespace and tabs). Under the pointer it takes the hover fill
+      (`color.hover`, 3 px corners) and its icon `text-strong`; copied,
+      it shows the accent check for `duration.copied`. Hover changes are
+      instant, as every hover in the chat is; the style guide's 150 ms
+      is for folds, slides and fades.
+    - Selecting text in a block and copying works as anywhere in the
+      chat: a code line's spot is the box's text window and its layout
+      starts left of it by the scroll (`SpotKind::Text::scroll`), so
+      hits and the selection's shade land on the glyphs drawn.
+    - The terminal UI keeps **wrapping** long code lines inside its
+      frame (`aura-ui-widgets` `CodeBlock`), marking wrapped rows so a
+      copy joins them back: a grid of cells has no sideways scroll
+      inside a panel. Tool output in the native chat is drawn from those
+      rows (`Element::Mono`), so it is wrapped and contained too.
+    To wrap code in the native chat instead, lay the lines out at the
+    text window's width in `chat/code/mod.rs::code_lines` and drop the
+    window's cut. Tests: `desktop/chat/code/tests.rs` (a long command,
+    wide output and a long URL stay inside the box, scrolled or not;
+    hits land on what is drawn), `desktop/chat/code/scroll/tests.rs`
+    (window, thumb and drag math) and
+    `desktop/shell/pointer/tests/native_code.rs` (copy is exact; wheel,
+    Shift+wheel and thumb drag; selection in a scrolled block).
+
 ## 7. Progress
 
 | Phase | State |

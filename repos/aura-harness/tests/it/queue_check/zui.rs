@@ -48,7 +48,7 @@ fn a_zui_change_runs_its_own_check_and_waits_for_it() {
     assert!(out.contains("zui: no repos/zui/Cargo.toml yet"), "{out}");
 
     let repo = harness_beside_zui();
-    repo.merge_entry_changing(&["zui/crates/zui/src/lib.rs"]);
+    repo.merge_entry_changing(&["zui/src/lib.rs"]);
     let (ok, calls) = repo.check("test");
     assert!(ok);
     assert_eq!(calls, [ZUI_TEST], "the harness doesn't use it yet");
@@ -61,7 +61,7 @@ fn a_zui_change_runs_its_own_check_and_waits_for_it() {
 #[test]
 fn a_zui_change_checks_its_formatting_first() {
     let repo = harness_beside_zui();
-    repo.merge_entry_changing(&["zui/crates/zui/src/lib.rs"]);
+    repo.merge_entry_changing(&["zui/src/lib.rs"]);
     let (_, _, out) = repo.check_output("test", &[]);
     assert!(
         out.contains("zui: cargo fmt --all --manifest-path repos/zui/Cargo.toml -- --check"),
@@ -77,7 +77,7 @@ fn a_zui_change_checks_its_formatting_first() {
 #[test]
 fn a_zui_change_checks_only_the_harness_crates_that_use_it() {
     let repo = harness_using_zui();
-    repo.merge_entry_changing(&["zui/crates/zui/src/lib.rs"]);
+    repo.merge_entry_changing(&["zui/src/lib.rs"]);
     let (ok, calls) = repo.check("test");
     assert!(ok);
     assert_eq!(

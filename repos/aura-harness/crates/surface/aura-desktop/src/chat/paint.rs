@@ -37,6 +37,7 @@ use rustc_hash::FxHashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
+mod code_scroll;
 mod marks;
 #[cfg(test)]
 mod probe;
@@ -72,6 +73,9 @@ pub struct ChatCanvas<'a> {
     pub hovered_image: Option<(u64, usize)>,
     /// The input box's text and the strip's thumbnails, when handed over
     pub input: Option<InputCanvas<'a>>,
+    /// The code block's copy button or scroll bar thumb under the
+    /// pointer, or the thumb being dragged: lit
+    pub hovered_code: Option<super::code::CodeHover>,
     /// When the frame is drawn, for a group of steps opening or closing
     pub now: Instant,
     /// The row under the body, a drawer's top border, as a fold moves
@@ -110,6 +114,8 @@ pub struct ChatPainter {
     /// The live tail as last painted, with its row that opens or folds
     /// the running thought
     tail: tail::TailPainted,
+    /// How far each code block is scrolled sideways
+    scrolls: super::code::CodeScrolls,
 }
 
 impl ChatPainter {
@@ -230,10 +236,10 @@ impl ChatPainter {
             gutter: f32::from(view.gutter) * space.cell_w,
             width: (right - left).max(space.cell_w * 8.0),
             thumbs: &mut self.thumbs,
+            scrolls: &self.scrolls,
         };
         let mut drawn = Layers::default();
-        let tail = tail::height(view, space);
-        let runway = runway_of((top, bottom), tail, space.gap);
+        let runway = runway_of((top, bottom), tail::height(view, space), space.gap);
         let (scroll, edge) = ride::window((top, bottom, runway), canvas);
         let (blocks, laid, folds, now) =
             (&mut self.blocks, &mut self.laid, &self.folds, canvas.now);
@@ -245,7 +251,7 @@ impl ChatPainter {
         );
         #[allow(clippy::cast_precision_loss)]
         let bottom = bottom + by as f32;
-        let copied = (view.copied, view.copied_row.as_ref());
+        let copied = (view.copied, view.copied_row.as_ref(), canvas.hovered_code);
         let end = draw_placed(
             (&self.blocks, &self.folds, copied),
             (&placed, (top, bottom)),

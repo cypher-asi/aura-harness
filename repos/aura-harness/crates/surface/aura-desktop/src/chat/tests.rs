@@ -92,6 +92,7 @@ fn paint_frame(
         hovered_link: hovered,
         hovered_plan: None,
         hovered_image: None,
+        hovered_code: None,
         input: None,
         now,
         edge: None,
@@ -264,6 +265,7 @@ fn a_theme_switched_while_running_repaints_the_text_in_its_colors() {
         hovered_link: None,
         hovered_plan: None,
         hovered_image: None,
+        hovered_code: None,
         input: None,
         now: std::time::Instant::now(),
         edge: None,
@@ -472,11 +474,8 @@ fn the_text_and_its_content_sit_where_the_grid_put_them() {
     let spots = painter.painted_spots();
     let left_of = |block: usize, want: &dyn Fn(&SpotKind) -> bool| {
         let (_, spots) = spots[block];
-        spots
-            .iter()
-            .find(|spot| want(&spot.kind))
-            .expect("painted")
-            .rect[0]
+        let spot = (spots.iter()).find(|spot| want(&spot.kind));
+        spot.expect("painted").text_left()
     };
     let text = |element| move |kind: &SpotKind| matches!(kind, SpotKind::Text { element: e, .. } if *e == element);
     // The user's text under its header (no prompt), the step's name

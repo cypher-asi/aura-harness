@@ -1,7 +1,7 @@
 use super::*;
 use crate::app::form_modal::{CreateForm, FormKind, FormOutcome, OpenForm};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use zui_kit::ModalFocus;
+use zui::kit::ModalFocus;
 
 pub(super) fn project(id: &str, name: &str) -> ProjectSummary {
     ProjectSummary {

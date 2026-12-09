@@ -7,7 +7,7 @@ use super::{FormKind, OpenForm, FORM_KEY};
 use crate::app::line_select::{selected, LineSelection};
 use crate::app::{App, FieldId};
 use std::ops::Range;
-use zui_kit::{ModalProps, TextInputState};
+use zui::kit::{ModalProps, TextInputState};
 
 /// The open dialog as the renderer draws it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,7 +100,7 @@ impl App {
     }
 
     /// The modal's state, for the view.
-    pub(crate) fn form_modal_state(&self) -> Option<&zui_kit::ModalState> {
+    pub(crate) fn form_modal_state(&self) -> Option<&zui::kit::ModalState> {
         self.form.as_ref().map(|open| &open.modal)
     }
 

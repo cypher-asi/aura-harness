@@ -6,7 +6,7 @@ use crate::app::form_modal::{CreateForm, FieldText, FormAction};
 use crate::events::{TargetBranchSource, UiEvent};
 use crate::host::PlacementView;
 use std::path::PathBuf;
-use zui_kit::ModalField;
+use zui::kit::ModalField;
 
 /// What the edit form says under the project while agents are to run in
 /// the cloud without one.

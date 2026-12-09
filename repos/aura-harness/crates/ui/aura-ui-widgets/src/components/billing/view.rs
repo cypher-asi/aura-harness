@@ -1,4 +1,4 @@
-//! The billing page's node tree: a column of sections, each a zui-kit
+//! The billing page's node tree: a column of sections, each a zui kit
 //! [`ListHeading`] over rows of fixed-width columns, the columns padded
 //! and cut to the page's width so nothing runs past its edge.
 
@@ -11,8 +11,8 @@ use crate::components::info::wrap;
 use crate::components::truncate_line;
 use unicode_width::UnicodeWidthStr;
 use zui::component::{Marks, Run};
+use zui::kit::{ListHeading, ListHeadingProps, ListHeadingState};
 use zui::{Component, Node, ViewCx};
-use zui_kit::{ListHeading, ListHeadingProps, ListHeadingState};
 
 /// Columns a row's inset takes, one each side.
 const INSET: usize = 2;

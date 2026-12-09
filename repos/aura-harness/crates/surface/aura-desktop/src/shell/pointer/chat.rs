@@ -74,7 +74,9 @@ impl Shell {
             }
             _ => return false,
         }
-        if let Some(action) = self.chat_hit(in_grid).and_then(ChatHit::action) {
+        if self.press_code_thumb(in_grid) {
+            self.clear_chat_selection();
+        } else if let Some(action) = self.chat_hit(in_grid).and_then(ChatHit::action) {
             self.clear_chat_selection();
             let done = self.tabs.front_mut().tui.chat_action(action);
             // A block that opened or closed folds with the motion: a group
@@ -212,6 +214,7 @@ impl Shell {
         if !std::mem::take(&mut self.pointer.chat_press) {
             return false;
         }
+        self.dirty |= self.pointer.code_drag.take().is_some();
         self.end_chat_drag();
         self.copy_chat_selection();
         self.pointer.left_down = false;
