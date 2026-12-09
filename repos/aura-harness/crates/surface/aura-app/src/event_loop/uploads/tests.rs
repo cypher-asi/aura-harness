@@ -27,7 +27,8 @@ async fn a_local_turn_gets_image_blocks_the_note_and_the_files_in_its_workspace(
         ],
     )
     .await
-    .unwrap();
+    .unwrap()
+    .refs;
 
     let delivered = deliver_local(&store, workspace.path(), &refs).await;
 
@@ -61,7 +62,8 @@ async fn a_missing_upload_is_said_not_dropped_silently() {
         &[attachment(AttachmentKind::File, "gone.txt", b"x", 1)],
     )
     .await
-    .unwrap();
+    .unwrap()
+    .refs;
     std::fs::remove_dir_all(store.root()).unwrap();
 
     let delivered = deliver_local(&store, workspace.path(), &refs).await;
@@ -101,7 +103,8 @@ async fn a_reloaded_chat_finds_its_copies_and_reads_image_thumbnails() {
         ],
     )
     .await
-    .unwrap();
+    .unwrap()
+    .refs;
     let mut message = MessageData::new(MessageRole::User, "see");
     message.attachments = refs.iter().map(AttachmentView::from).collect();
     let mut gone = message.attachments[1].clone();
@@ -133,7 +136,8 @@ async fn a_cloud_turn_gets_its_attachments_read_from_the_store() {
         ],
     )
     .await
-    .unwrap();
+    .unwrap()
+    .refs;
     let mut gone = refs[1].clone();
     gone.name = "gone.md".to_string();
     refs.push(gone);
@@ -217,7 +221,8 @@ async fn staging_an_image_keeps_the_original_and_adds_a_small_thumbnail() {
         ],
     )
     .await
-    .unwrap();
+    .unwrap()
+    .refs;
 
     assert_eq!(store.read(&refs[0]).await.unwrap(), big, "byte for byte");
     let thumb = std::fs::read(store.local_thumbnail(&refs[0]).unwrap()).unwrap();
@@ -237,7 +242,8 @@ async fn bytes_that_are_no_image_get_no_thumbnail_and_still_stage() {
         &[attachment(AttachmentKind::Image, "x.png", b"\x89PNG", 1)],
     )
     .await
-    .unwrap();
+    .unwrap()
+    .refs;
     assert_eq!(store.read(&refs[0]).await.unwrap(), b"\x89PNG");
     assert_eq!(store.local_thumbnail(&refs[0]), None);
 }
@@ -256,7 +262,8 @@ async fn a_reloaded_chat_shows_the_thumbnail_and_keeps_the_original_for_the_view
         ],
     )
     .await
-    .unwrap();
+    .unwrap()
+    .refs;
     // An image stored before thumbnails were has none.
     std::fs::remove_file(store.local_thumbnail(&refs[1]).unwrap()).unwrap();
     let mut message = MessageData::new(MessageRole::User, "see");
@@ -289,7 +296,8 @@ async fn the_hub_store_without_a_token_stages_delivers_and_sends_to_a_node() {
         &[attachment(AttachmentKind::Image, "shot.png", b"\x89PNG", 1)],
     )
     .await
-    .unwrap();
+    .unwrap()
+    .refs;
 
     let delivered = deliver_local(&store, workspace.path(), &refs).await;
     assert!(delivered.failed.is_empty(), "{:?}", delivered.failed);

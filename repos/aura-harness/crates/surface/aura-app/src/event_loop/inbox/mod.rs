@@ -155,6 +155,10 @@ pub(crate) const THREAD_REQUESTS: u32 = 8;
 pub(crate) struct Inbox {
     #[cfg(test)]
     pub(crate) test_uploads: std::sync::OnceLock<aura_exec_tools::uploads::UploadStore>,
+    /// Where uploads are kept besides this computer, once the event loop
+    /// connected it ([`crate::event_loop::uploads::connect_hub`]); forwarded
+    /// attachments go through the inboxes too
+    pub(crate) upload_hub: std::sync::OnceLock<aura_exec_tools::uploads::HubUploads>,
     state: Mutex<State>,
     /// The "not delivered" notices told lately ([`refusals`])
     refusals: refusals::Refusals,

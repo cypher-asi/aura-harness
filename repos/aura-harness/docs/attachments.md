@@ -100,74 +100,48 @@ Writes go through `aura_exec_tools::uploads`:
 - File work runs on the blocking pool under a 30 second timeout, and every
   error names its path.
 
-## Vercel Blob storage
+## Vercel Blob storage, through the hub
 
-The app keeps every upload in the project's **private** Vercel Blob store
-as well as in its data dir, at `uploads/<upload id>/<name>`; that key is
-the attachment's Blob reference, derived from the `AttachmentRef` the
-message carries. The token is the store's read-write token,
-`BLOB_READ_WRITE_TOKEN`, as Vercel shows it under the project's
-**Storage** tab (the Blob store) and as `vercel env pull` writes it into
-`.env.local`. It looks like `vercel_blob_rw_<store id>_<secret>`.
+Every upload is kept in the app's data dir and, through the hub, in the
+project's **private** Vercel Blob store. The hub is the Aura gateway
+(`repos/aura-gateway`, `AURA_GATEWAY_URL`, by default
+`https://aura-router.onrender.com`). It holds the store's read-write token,
+`BLOB_READ_WRITE_TOKEN`, in its own environment; the app, agents and cloud
+machines never have it.
 
-Where the app looks for it, first found wins:
+The app sends each attachment to the hub with the user's zOS sign-in
+(else `AURA_GATEWAY_JWT`):
 
-1. `<data dir>/private-blob.token`, a hub operator's provisioned file
-   (below).
-2. `BLOB_READ_WRITE_TOKEN` in the environment the app was started with.
-3. `BLOB_READ_WRITE_TOKEN` in `.env.local`, then `.env`, in the folder
-   the app is started from and each folder above it, nearest first.
-4. `BLOB_READ_WRITE_TOKEN` in `AURA_HOME/.env.local`, then
-   `AURA_HOME/.env` (`~/.aura/` by default), for an app started from a
-   dock with no project folder.
+- `PUT /v1/attachments/<upload id>/<name>?kind=image|file`, the bytes as
+  the body and the media type as `Content-Type`;
+- `GET /v1/attachments/<upload id>/<name>` reads one back when the app
+  has no copy of its own.
 
-The token is never put in the process environment, so agent shells,
-tools and anything else the app starts never see it; one found in the
-starting environment is taken out of it. It is never logged. `.env`,
-`.env.local` and `.env.*` are ignored by git. Keep the file readable by
-you only (`chmod 600`); the app warns otherwise.
+The hub checks the sign-in, the limits above, an image's type and its
+bytes (PNG, JPEG, GIF or WebP), and stores it at
+`attachments/<hash of the user>/<upload id>/<name>`, so each user reads
+only their own uploads. It never replaces an object. See the gateway's
+`docs/api.md` for its answers.
 
-Without a token the app keeps uploads in its data dir only and says so
-once in its log: attaching and sending still work, for local and cloud
-agents alike. With a token, an upload whose Blob PUT fails is not sent,
-and the message names Vercel's HTTP status and error code. The store must
-be a private one.
+What the chat shows:
 
-The hub reads an upload from its data dir, else from Blob, and hands
+| The hub | The message | The chat |
+|---|---|---|
+| Stores it | Sent | Nothing more |
+| Has no `BLOB_READ_WRITE_TOKEN`, refuses the sign-in, isn't signed in to, is older than the endpoints, or can't be reached | Sent, with the app's copy | An error naming why, and that the attachment is kept on this computer only |
+| Refuses it (too large, wrong type, Blob failed) | Not sent | The refusal, with the hub's HTTP status and error code |
+
+`BLOB_READ_WRITE_TOKEN` belongs in the gateway's environment (Render), not
+in a local `.env`. One left in a `.env` file or in the app's environment
+is never read and never exported to agent shells.
+
+The app reads an upload from its data dir, else from the hub, and hands
 the bytes to the model, local or cloud. Cloud agents' machines get them
-from the hub over their link and never hold the token.
+from the app over their link.
 
-### A hub's provisioned token file
-
-On a hub whose operator prefers a file to an env file, mount the store's
-read-write credential as a secret file at `<data dir>/private-blob.token`,
-or provision a restricted local file there. It must be a regular file,
-not a symlink, containing only `vercel_blob_rw_<store-id>_<secret>` (a
-trailing newline is fine). Use mode `0400` or `0600` on Unix, or restrict
-access to the hub account with ACLs. Keep the data directory outside all
-agent workspaces and inaccessible to agent shells. Cloud workers must not
-mount the secret file or the hub data directory. Use the same private
-store on replacement hubs.
-
-On Unix, run this once as the hub account. Use an existing, protected
-directory: the session's `--dir`, then `AURA_DATA_DIR`, then
-`./aura_data` relative to the hub launch directory (not the worker's).
-
-```sh
-aura provision-private-blob --data-dir /absolute/hub/data < /run/secrets/private-blob
-```
-
-The input must come from the operator's secret manager or restricted file,
-not a command-line value. The installer validates the token format and
-publishes a restricted regular file without replacing an existing entry.
-On Windows provision the file using a hub-account-only ACL instead.
-
-With a token, new uploads require both a local original and an
-immutable Blob at `uploads/<upload id>/<name>`; a failed PUT fails
-staging. Local originals remain readable without credentials. On a local miss the hub
-reads from the token's private store, never from a URL supplied by a
-message. `ensure_durable` can copy a legacy local original into that
-store without replacing an existing object. Thumbnails stay local.
+Objects stored before this, under `uploads/<upload id>/<name>`, are not
+moved; the app's own copies still serve them, and a forward stores a copy
+on the hub. Thumbnails stay local.
 
 ## What is saved
 
@@ -224,36 +198,25 @@ The default relative `./aura_data` is not suitable in a shared checkout.
 An unrestricted command running as the hub OS user can read hub files;
 use isolated nodes or OS-enforced sandboxing when agents are not trusted.
 
-### Operator check: live private Blob round trip
+### Operator check: the hub's Blob storage
 
-The smoke test reads only the provisioned secret file described above,
-not `BLOB_READ_WRITE_TOKEN`. No token belongs in the command.
-
-From `repos/aura-harness` at the deployed revision, as the hub account with
-access to the approved private store, run:
-
-```sh
-AURA_BLOB_SMOKE_DATA_DIR=/absolute/hub/data cargo test --locked -p aura-exec-tools --lib uploads::blob::live::private_round_trip -- --ignored --exact --nocapture
-```
-
-Expect **one passed test**, not zero. It stages a new uniquely named binary
-fixture through the private upload store with a temporary local cache. It
-requires an anonymous GET to be denied, removes its local copy, and compares
-an authenticated download byte for byte. It then deletes only the object for
-which the immutable PUT returned a valid receipt and checks authenticated
-GET returns not found. It never uses a channel, grant, or existing upload.
-If interrupted or if a PUT or deletion result is ambiguous, inspect only
-the printed unique fixture name in the operator console; do not bulk-delete
-or retry cleanup against another key.
+With `BLOB_READ_WRITE_TOKEN` set on the gateway, send a message with an
+image in the desktop app while signed in to zOS. No error should follow
+the message, and the gateway's log shows `Stored attachment` with the
+upload id. Without the token, the chat says the hub has no Vercel Blob
+token.
 
 ### Offline regression checks
 
 The checkout test exercises recipient authorization and delivery of a ZIP
-without changing channels or contacting Blob:
+without changing channels or contacting Blob; the others run the store and
+the hub's endpoints against mocks:
 
 ```sh
 cargo test -p aura-app --lib synthetic_zip_opens_in_fresh_checkout -- --ignored
-cargo test -p aura-exec-tools --lib uploads::blob::tests
+cargo test -p aura-exec-tools --lib uploads::hub::tests
+cargo test -p aura-app --lib uploads::hub_tests
+(cd ../aura-gateway && cargo test -p aura-gateway-server attachments)
 ```
 
 These tests do not verify deployed credentials or private-store access.

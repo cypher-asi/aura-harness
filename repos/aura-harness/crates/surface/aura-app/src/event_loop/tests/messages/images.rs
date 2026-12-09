@@ -69,10 +69,10 @@ async fn an_image_for_a_busy_agent_waits_for_the_next_turn() {
     );
 }
 
-/// The app's own upload store, as a desktop with no Vercel Blob token
-/// has it: no store injected, no `private-blob.token`, no
-/// `BLOB_READ_WRITE_TOKEN`. Before, every message with an image failed
-/// here with "Message not sent: private Blob: cannot read ...".
+/// The app's own upload store, as a desktop not connected to a hub has
+/// it: no store injected and no Blob token anywhere. Before, every
+/// message with an image failed here with "Message not sent: private
+/// Blob: cannot read ...".
 #[tokio::test]
 async fn an_image_reaches_the_model_through_the_hub_store_without_a_blob_token() {
     let (fixture, mut commands) = fixture();

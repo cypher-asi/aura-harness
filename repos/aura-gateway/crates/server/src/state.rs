@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use aura_gateway_auth::{InternalToken, PublicRateLimiter, TokenValidator};
+use aura_gateway_proxy::blob::BlobStore;
 use aura_gateway_proxy::rate_limit::RateLimiter;
 
 /// Shared application state.
@@ -34,6 +35,33 @@ pub struct AppState {
     // Image generation
     pub s3_config: Option<aura_gateway_proxy::s3::S3Config>,
     pub watermark_bytes: Option<Vec<u8>>,
+
+    // Attachments on the private Vercel Blob store
+    pub attachments: AttachmentsConfig,
+}
+
+/// Attachment storage: the gateway's private Vercel Blob store (`None`
+/// without `BLOB_READ_WRITE_TOKEN`, and the attachment endpoints answer
+/// 503) and a per-user limiter of its own, so attachments don't use up
+/// the model-call quota.
+#[derive(Clone)]
+pub struct AttachmentsConfig {
+    pub blob: Option<Arc<BlobStore>>,
+    pub limiter: Arc<RateLimiter>,
+}
+
+impl AttachmentsConfig {
+    /// Requests per user per window on the attachment endpoints.
+    pub const RATE_LIMIT: u32 = 120;
+    /// The limiter's window, in seconds.
+    pub const RATE_WINDOW_SECS: u64 = 60;
+
+    pub fn new(blob: Option<BlobStore>) -> Self {
+        Self {
+            blob: blob.map(Arc::new),
+            limiter: Arc::new(RateLimiter::new(Self::RATE_LIMIT, Self::RATE_WINDOW_SECS)),
+        }
+    }
 }
 
 impl AsRef<TokenValidator> for AppState {
