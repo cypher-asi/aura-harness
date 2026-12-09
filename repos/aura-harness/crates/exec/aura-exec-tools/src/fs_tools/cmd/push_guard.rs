@@ -15,12 +15,15 @@
 //!    queue merges, as the commit it tested. This is a cheap net, not the
 //!    guard: branch protection on the target is. The error points the agent at
 //!    `git_ship`.
-//! 2. [`PUSH_BLOCK_ENV`] gives Git's built-in push an invalid value for a
-//!    boolean it parses at startup, before choosing a transport. This also
-//!    covers explicit remote push URLs, to which `pushInsteadOf` does not
-//!    apply. Keep the push-only URL rewrites for implicit destinations.
-//!    Neither setting rewrites fetch URLs. The push tools spawn Git without
-//!    this environment.
+//! 2. [`PUSH_BLOCK_ENV`] rewrites the push URL of every network remote
+//!    (`pushInsteadOf`) to one no git transport serves. Fetch URLs, local
+//!    paths and every other setting are left alone, so a test that pushes
+//!    to a bare repository in a temp folder still works. It stays valid
+//!    configuration: an invalid value (an earlier `push.followTags` guard)
+//!    made every push, local ones included, and any git run that reads
+//!    that key fail. A remote with an explicit `pushurl` is not rewritten;
+//!    layer 1 and the target's branch protection cover it. The push tools
+//!    spawn Git without this environment.
 //!
 //! Blocking, not detecting and queueing afterwards: a push that already
 //! reached the remote can't be taken back, and one to the target branch
@@ -39,8 +42,8 @@ pub(super) const RAW_PUSH_REFUSED: &str = "pushes don't go through run_command: 
 const BLOCKED_PUSH_URL: &str = "aura-blocked-push://use-git_ship/";
 
 /// Push-specific Git settings for agent commands, not for the shipping tools.
-pub(super) const PUSH_BLOCK_ENV: [(&str, &str); 11] = [
-    ("GIT_CONFIG_COUNT", "5"),
+pub(super) const PUSH_BLOCK_ENV: [(&str, &str); 9] = [
+    ("GIT_CONFIG_COUNT", "4"),
     (
         "GIT_CONFIG_KEY_0",
         "url.aura-blocked-push://use-git_ship/.pushInsteadOf",
@@ -61,10 +64,6 @@ pub(super) const PUSH_BLOCK_ENV: [(&str, &str); 11] = [
         "url.aura-blocked-push://use-git_ship/.pushInsteadOf",
     ),
     ("GIT_CONFIG_VALUE_3", "git@"),
-    // Deliberately not a boolean: builtin/push rejects it while reading its
-    // configuration, independently of the remote name or URL(s).
-    ("GIT_CONFIG_KEY_4", "push.followTags"),
-    ("GIT_CONFIG_VALUE_4", "use-git_ship"),
 ];
 
 /// Refuse a command that pushes: `program` with `args`, or `script` run

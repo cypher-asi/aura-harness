@@ -158,7 +158,7 @@ impl Isolation for WorktreeIsolation {
         // non-Windows this is a no-op.
         let cwd = strip_unc_prefix(source);
         let target_arg = strip_unc_prefix(&target);
-        let output = Command::new("git")
+        let output = git_command()
             .current_dir(&cwd)
             .args([
                 "worktree",
@@ -194,7 +194,7 @@ impl Isolation for WorktreeIsolation {
         } else {
             std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
         };
-        let git_result = Command::new("git")
+        let git_result = git_command()
             .current_dir(strip_unc_prefix(&cwd_for_git))
             .args([
                 "worktree",
@@ -319,6 +319,15 @@ fn strip_unc_prefix(path: &Path) -> PathBuf {
     let s = path.to_string_lossy();
     s.strip_prefix(r"\\?\")
         .map_or_else(|| path.to_path_buf(), PathBuf::from)
+}
+
+/// A `git` command; a test's is cut off from the machine's git config.
+fn git_command() -> Command {
+    #[cfg_attr(not(test), allow(unused_mut))]
+    let mut command = Command::new("git");
+    #[cfg(test)]
+    crate::test_git::isolate(&mut command);
+    command
 }
 
 /// Recursive `cp -r` style copy. Symlinks are followed and their

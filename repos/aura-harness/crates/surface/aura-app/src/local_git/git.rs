@@ -240,6 +240,8 @@ async fn execute(dir: &Path, args: &[&str], index: Option<&Path>) -> Result<GitO
     // Let status refresh clean index stat entries. Without that refresh,
     // reset --keep can refuse a byte-identical file restored by task repair.
     let mut command = Command::new("git");
+    #[cfg(test)]
+    crate::test_git::isolate_async(&mut command);
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index);
     }

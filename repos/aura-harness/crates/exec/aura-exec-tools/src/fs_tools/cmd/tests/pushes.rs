@@ -52,32 +52,35 @@ async fn a_typed_push_is_refused_and_points_at_git_ship() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn scripts_inherit_the_guard_with_an_explicit_destination() {
+async fn a_script_still_pushes_to_a_local_repository() {
     let (ctx, dir) = open_ctx();
-    let repo = dir.path();
-    git(repo, &["init", "-q"]);
-    git(
-        repo,
-        &["config", "remote.origin.url", "https://read.invalid/repo"],
-    );
-    git(
-        repo,
-        &[
-            "config",
-            "remote.origin.pushurl",
-            "https://write.invalid/repo",
-        ],
-    );
-    git(repo, &["config", "push.followTags", "true"]);
+    let root = dir.path();
+    git(root, &["init", "-q", "--bare", "origin.git"]);
+    git(root, &["init", "-q", "-b", "main", "work"]);
+    let work = root.join("work");
+    git(&work, &["commit", "-q", "--allow-empty", "-m", "one"]);
+    git(&work, &["remote", "add", "origin", "../origin.git"]);
+    // What a test run through run_command does with its fixtures: the
+    // guard must leave pushes to a repository on disk alone.
+    let script = root.join("fixture.sh");
+    std::fs::write(
+        &script,
+        format!("cd '{}' && git push -q origin main\n", work.display()),
+    )
+    .unwrap();
     let result = CmdRunTool
         .execute(
             &ctx,
-            serde_json::json!({ "shell_script": "git config --type=bool --get push.followTags", "allow_shell": true }),
+            serde_json::json!({ "program": "sh", "args": [script.to_string_lossy()] }),
         )
         .await
         .expect("it runs");
     let stderr = String::from_utf8_lossy(&result.stderr);
-    assert!(!result.ok && stderr.contains("use-git_ship"), "{stderr}");
+    assert!(result.ok, "{stderr}");
+    git(
+        &root.join("origin.git"),
+        &["rev-parse", "--verify", "refs/heads/main"],
+    );
 }
 
 #[cfg(unix)]

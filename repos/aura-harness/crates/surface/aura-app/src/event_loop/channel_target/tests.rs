@@ -124,7 +124,7 @@ fn repo_with_branches() -> (crate::local_git::tests::World, Fixture, String) {
 
 /// The repo's `aura.target`, if set.
 fn setting(top: &Path) -> Option<String> {
-    let out = std::process::Command::new("git")
+    let out = crate::test_git::command()
         .args(["config", "--get", "aura.target"])
         .current_dir(top)
         .output()
