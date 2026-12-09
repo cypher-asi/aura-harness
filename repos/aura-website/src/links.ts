@@ -9,6 +9,9 @@ export const HARNESS_BLOB_URL = `${REPO_URL}/blob/main/repos/aura-harness`
 export const X_HANDLE = '@aura_asi'
 export const X_URL = 'https://x.com/aura_asi'
 
+/** The company behind Aura, credited at the foot of the links panel. */
+export const CYPHER_URL = 'https://cypher.net'
+
 export interface SiteLink {
   /** Stable key and the row's name. */
   label: string
