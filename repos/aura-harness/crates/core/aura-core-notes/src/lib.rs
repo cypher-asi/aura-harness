@@ -35,6 +35,7 @@
 //! - [`search`]: ranking names and labels, and finding text in a note.
 //! - [`attach`]: a note put into a sidekick's prompt, capped.
 //! - [`chats`]: textcat chats imported as read-only transcripts.
+//! - [`settings`]: the Notes area of Settings.
 //!
 //! # Invariants
 //!
@@ -61,6 +62,7 @@ pub mod merge;
 pub mod naming;
 pub mod path;
 pub mod search;
+pub mod settings;
 
 pub use edit::{apply_edits, EditRangeError, Selection, TextChange, TextEdit};
 pub use entities::{canonical_label, EntityKey, EntityKind, EntityRecord};

@@ -24,3 +24,9 @@
 - `aura-store-shadow`: the Notes store copies `note_entities` (43) and
   `note_chat_archive` (44) to Postgres and verifies them; the archive's
   id rows aren't copied, and a moved note's chats replace their rows.
+- `aura-store-notes-import`: reads textcat's `settings.json` (roots,
+  editor and assistant settings), the inspector's fields and aliases in
+  `entities.sqlite3`, and past chats in `chats.sqlite3` as read-only
+  transcripts. Each database is copied with its WAL and the copy is read,
+  so textcat's files are never written. The only crate with SQLite
+  (`rusqlite`, bundled).

@@ -1,0 +1,31 @@
+[package]
+name = "aura-store-notes-import"
+description = "Reads textcat's settings, entity fields and chats once, for the Notes app; never writes textcat's files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+aura-core-notes = { path = "../../core/aura-core-notes" }
+aura-store-notes = { path = "../aura-store-notes" }
+dirs = { workspace = true }
+# textcat's entities.sqlite3 and chats.sqlite3. This is the only crate
+# with SQLite, so its C build stays out of every other crate.
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[dev-dependencies]
+aura-store-db = { path = "../aura-store-db" }
+
+[lints]
+workspace = true
