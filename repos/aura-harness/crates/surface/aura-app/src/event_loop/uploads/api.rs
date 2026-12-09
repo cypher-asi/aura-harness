@@ -24,11 +24,14 @@ impl SignIn for ZosSignIn {
     }
 }
 
-/// Point `hub`'s uploads at aura-api (`AURA_API_URL`, else its default),
-/// signed in as `auth`'s zOS session. An `AURA_API_URL` that isn't an
-/// origin is logged, and uploads stay on this computer.
+/// Point `hub`'s uploads at aura-api (`AURA_API_URL`), signed in as
+/// `auth`'s zOS session. Without `AURA_API_URL`, or with one that isn't
+/// an origin, that is logged and uploads stay on this computer.
 pub(crate) fn connect(hub: &AgentHub, auth: Arc<AuthManager>) {
-    let origin = aura_config::aura_api_env::aura_api_url();
+    let Some(origin) = aura_config::aura_api_env::aura_api_url() else {
+        info!("AURA_API_URL is not set: attachments are kept on this computer only");
+        return;
+    };
     match UploadApi::new(&origin, Arc::new(ZosSignIn(auth))) {
         Ok(api) => {
             info!(

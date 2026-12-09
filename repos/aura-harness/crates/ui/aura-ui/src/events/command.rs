@@ -30,7 +30,6 @@ pub enum UiCommand {
         /// order each was first used
         sources: Vec<SourceUsage>,
     },
-
     /// Append text to the current thinking block (extended thinking, live).
     AppendThinking(String),
     /// Start a new thinking block.
@@ -41,7 +40,6 @@ pub enum UiCommand {
     ShowMessage(MessageData),
     /// Show a tool execution card
     ShowTool(ToolData),
-
     /// Replace a running tool's arguments (they stream in as partial JSON)
     UpdateToolArgs {
         /// Tool use ID
@@ -497,4 +495,6 @@ pub enum UiCommand {
     ReleaseFeed(crate::events::ReleaseFeedUpdate),
     /// Profile's Billing; see [`crate::events::BillingUpdate`]
     Billing(crate::events::BillingUpdate),
+    /// A TERMINAL tab's shell; see [`crate::events::TerminalUpdate`]
+    Terminal(crate::events::TerminalUpdate),
 }

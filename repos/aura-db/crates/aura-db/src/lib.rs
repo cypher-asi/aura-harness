@@ -5,7 +5,8 @@
 //! - [`DbConfig`]: the URL and the pool's limits, read from the env.
 //! - [`DatabaseUrl`]: the connection string, which never prints its user
 //!   or password.
-//! - [`connect`] and [`check`]: a pool, and the server's version.
+//! - [`connect`] and [`check`]: a pool, and the server's version;
+//!   [`connect_lazy`]: a pool that opens nothing until used.
 //! - [`migrate`]: the schema, from the versioned files in `migrations/`.
 //! - [`Tenant`], [`TenantTx`] and [`ensure_personal_org`]: who each query
 //!   runs for (`docs/postgres-migration.md`, section 2.5).
@@ -49,7 +50,7 @@ pub use codes::ASSIGNED;
 pub use config::{DbConfig, DATABASE_URL_ENV};
 pub use error::DbError;
 pub use mode::{DbMode, DB_MODE_ENV};
-pub use pool::{check, connect, migrate, ServerInfo};
+pub use pool::{check, connect, connect_lazy, migrate, ServerInfo};
 pub use record::{
     acquire_writer, append, head, heads, release_writer, scan, AgentKey, Head, Lease, RecordRow,
 };

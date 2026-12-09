@@ -16,7 +16,7 @@ fn unborn() -> (tempfile::TempDir, PathBuf, PathBuf) {
 
 /// Whether HEAD in `repo` names a commit.
 fn head_is_born(repo: &Path) -> bool {
-    Command::new("git")
+    crate::test_git::command()
         .args(["rev-parse", "-q", "--verify", "HEAD"])
         .current_dir(repo)
         .output()

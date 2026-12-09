@@ -19,10 +19,11 @@ owner hub is gone, and aura-api took its place.
 
 `aura_app::phone_link` sits between a session and its UI. It is the same
 for the desktop window and the terminal, and it runs only when
-`AURA_PHONE_LINK` is on and the app is signed in with zOS:
+`AURA_PHONE_LINK` is on, `AURA_API_URL` names aura-api, and the app is
+signed in with zOS:
 
 ```sh
-AURA_PHONE_LINK=1 aura            # AURA_API_URL picks the aura-api origin
+AURA_API_URL=https://<aura-api deployment> AURA_PHONE_LINK=1 aura
 ```
 
 - **What it shares.** Every command the session sends its UI passes

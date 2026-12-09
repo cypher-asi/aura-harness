@@ -19,6 +19,10 @@ pub struct AppState {
     /// The private Blob store uploads go to; `None` without
     /// `BLOB_READ_WRITE_TOKEN`, and the uploads routes answer 503.
     pub uploads: Option<Arc<BlobStore>>,
+    /// The largest file upload taken, and the most read back:
+    /// [`crate::uploads::FILE_LIMIT`] for the server,
+    /// [`crate::uploads::VERCEL_FILE_LIMIT`] as a Vercel Function.
+    pub file_limit: usize,
 }
 
 impl FromRef<AppState> for Arc<Authenticator> {

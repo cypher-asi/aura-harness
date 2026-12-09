@@ -11,7 +11,6 @@ mod sync_repos;
 
 use super::observe::Repo;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use tempfile::TempDir;
 
 /// An origin, the user's clone and the clone that lands work.
@@ -119,7 +118,7 @@ pub(crate) fn read(dir: &Path, file: &str) -> String {
 
 /// Run `git <args>` in `dir` as a test's own setup; panics on failure.
 pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
-    let output = Command::new("git")
+    let output = crate::test_git::command()
         .args([
             "-c",
             "commit.gpgsign=false",

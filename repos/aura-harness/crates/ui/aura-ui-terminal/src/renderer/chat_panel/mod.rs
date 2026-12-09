@@ -9,6 +9,7 @@ mod jump_light;
 mod links;
 mod live_tail;
 mod prose;
+mod pty;
 mod rows;
 mod terminal;
 mod text_area;

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 /// Run git with `args` in `dir` and return its output.
 fn git(dir: &Path, args: &[&str]) -> String {
-    let out = std::process::Command::new("git")
+    let out = crate::test_git::command()
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0")
         .args(args)

@@ -52,12 +52,29 @@ pub async fn connect(config: &DbConfig) -> Result<PgPool, DbError> {
             })
         }
     }
+    let pool = connect_lazy(config);
+    tracing::info!(database = %target, "connected to the database");
+    Ok(pool)
+}
+
+/// A pool for `config`'s database, with its limits, that opens no
+/// connection until the first query: for a serverless function, whose
+/// cold start then costs no database round trip and which still serves
+/// what needs no database while it is down. Every connection gets the
+/// statement timeout, and is checked before each use, so one left idle
+/// while the function was frozen is replaced, not handed out broken.
+///
+/// A connection that can't be opened shows up as the first query's
+/// error, within [`DbConfig::acquire_timeout`].
+#[must_use]
+pub fn connect_lazy(config: &DbConfig) -> PgPool {
     let statement_ms = config.statement_timeout.as_millis();
-    let pool = PgPoolOptions::new()
+    PgPoolOptions::new()
         .max_connections(config.max_connections)
         .min_connections(config.min_connections)
         .acquire_timeout(config.acquire_timeout)
         .idle_timeout(Some(config.idle_timeout))
+        .test_before_acquire(true)
         .after_connect(move |conn, _meta| {
             Box::pin(async move {
                 conn.execute(format!("{}{statement_ms}", queries::STATEMENT_TIMEOUT).as_str())
@@ -65,9 +82,7 @@ pub async fn connect(config: &DbConfig) -> Result<PgPool, DbError> {
                 Ok(())
             })
         })
-        .connect_lazy_with(options);
-    tracing::info!(database = %target, "connected to the database");
-    Ok(pool)
+        .connect_lazy_with(config.url.options())
 }
 
 /// The applied schema: run every migration in `migrations/` that `pool`'s

@@ -53,6 +53,8 @@ impl App {
         let plain = self.detail.view.is_none()
             && !self.flow.is_open()
             && !self.swarm.is_open()
+            // The shell scrolls its own history.
+            && !self.shows_pty()
             && matches!(self.state(), AppState::Idle | AppState::Processing);
         self.chat.smooth.view.filter(|_| plain)
     }

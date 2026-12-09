@@ -11,7 +11,7 @@ use crate::auth::Caller;
 use crate::blob::BlobStore;
 use crate::error::ApiError;
 use crate::state::AppState;
-use crate::uploads::{key, FileName, UploadError, UploadId, UploadType, FILE_LIMIT};
+use crate::uploads::{key, FileName, UploadError, UploadId, UploadType};
 use axum::body::Body;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
@@ -45,7 +45,7 @@ pub(super) async fn put(
             .get(header::CONTENT_TYPE)
             .and_then(|v| v.to_str().ok()),
     )?;
-    let bytes = read_body(&headers, body, kind).await?;
+    let bytes = read_body(&headers, body, kind, state.file_limit).await?;
     kind.check(&bytes)?;
     let size = bytes.len();
     store.put(&key(&caller.user, &id, &name), bytes).await?;
@@ -72,7 +72,7 @@ pub(super) async fn get(
     let (id, name) = parse_path(path)?;
     let store = store(&state)?;
     let bytes = store
-        .get(&key(&caller.user, &id, &name), FILE_LIMIT)
+        .get(&key(&caller.user, &id, &name), state.file_limit)
         .await?
         .ok_or(ApiError::NotFound("no such upload"))?;
     Ok((
@@ -103,19 +103,21 @@ fn store(state: &AppState) -> Result<Arc<BlobStore>, ApiError> {
         .ok_or(ApiError::UploadsUnavailable)
 }
 
-/// The body, at most `kind`'s limit and not empty.
+/// The body, at most `kind`'s limit (a file's being `file_limit`) and
+/// not empty.
 async fn read_body(
     headers: &HeaderMap,
     body: Body,
     kind: UploadType,
+    file_limit: usize,
 ) -> Result<Vec<u8>, UploadError> {
     let declared = headers
         .get(header::CONTENT_LENGTH)
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.parse::<u64>().ok());
-    let limit = kind.limit();
+    let limit = kind.limit(file_limit);
     if declared.is_some_and(|len| usize::try_from(len).map_or(true, |len| len > limit)) {
-        return Err(kind.too_large());
+        return Err(kind.too_large(file_limit));
     }
     // Past a `Content-Length` within the limit, a failed read is a broken
     // body; without one, it is the limit reached.
@@ -123,7 +125,7 @@ async fn read_body(
         if declared.is_some() {
             UploadError::Unreadable
         } else {
-            kind.too_large()
+            kind.too_large(file_limit)
         }
     })?;
     if bytes.is_empty() {

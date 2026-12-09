@@ -49,11 +49,11 @@ async fn only_a_recipient_can_resolve_a_granted_path() {
 }
 
 fn command(dir: &Path, program: &str, args: &[&str]) {
-    let out = Command::new(program)
-        .args(args)
-        .current_dir(dir)
-        .output()
-        .unwrap();
+    let mut command = Command::new(program);
+    if program == "git" {
+        crate::test_git::isolate(&mut command);
+    }
+    let out = command.args(args).current_dir(dir).output().unwrap();
     assert!(
         out.status.success(),
         "{program}: {}",
