@@ -86,7 +86,7 @@ pub struct UiSession {
 /// agent's turn sends through the one channel, a command per 33 ms of
 /// streaming, so a slow frame (a long chat laid out the first time) must
 /// not hold them all up.
-const UI_COMMANDS: usize = 4096;
+pub(crate) const UI_COMMANDS: usize = 4096;
 
 /// Start an agent session in the current working directory.
 ///
@@ -125,12 +125,13 @@ pub async fn start(
             keyring_gate::spawn(locked, session)
         }
     };
-    Ok(UiSession {
+    let session = UiSession {
         events: ui_tx,
         commands: cmd_rx,
         task,
         data_dir,
-    })
+    };
+    Ok(crate::phone_link::attach(session))
 }
 
 /// Open the session over the open `store`: the workspace, the agents'
