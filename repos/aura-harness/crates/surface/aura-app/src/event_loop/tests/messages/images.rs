@@ -68,3 +68,36 @@ async fn an_image_for_a_busy_agent_waits_for_the_next_turn() {
         "the chat shows the queued message when its turn starts"
     );
 }
+
+/// The app's own upload store, as a desktop with no Vercel Blob token
+/// has it: no store injected, no `private-blob.token`, no
+/// `BLOB_READ_WRITE_TOKEN`. Before, every message with an image failed
+/// here with "Message not sent: private Blob: cannot read ...".
+#[tokio::test]
+async fn an_image_reaches_the_model_through_the_hub_store_without_a_blob_token() {
+    let (fixture, mut commands) = fixture();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let first = fixture.first;
+    let mut done = std::mem::replace(&mut b.done, mpsc::channel(1).1);
+    let mut state = loop_state(&fixture, &mut b);
+
+    let event = message_with_image(first, "[image 1] what is this?", true);
+    handle_ui_event(&mut state, event, &links).await;
+    let finished = next_done(&mut done).await;
+    handle_work_done(&mut state, finished).await;
+
+    assert_eq!(
+        user_images(&state, first),
+        [("image/png".to_string(), "aGk=".to_string())]
+    );
+    let commands = drain(&mut commands);
+    let refused = commands
+        .iter()
+        .any(|(_, c)| matches!(c, UiCommand::ShowWarning(w) if w.starts_with("Message not sent")));
+    assert!(!refused, "the message was sent");
+    let stored = commands.iter().any(|(_, c)| {
+        matches!(c, UiCommand::Uploads(aura_ui::events::UploadOutcome::Stored(views)) if views.len() == 1)
+    });
+    assert!(stored, "the chat is told the image is stored");
+}

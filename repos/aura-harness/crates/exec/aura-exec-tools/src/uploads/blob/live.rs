@@ -43,6 +43,7 @@ async fn private_round_trip() -> Result<(), Box<dyn std::error::Error>> {
     let store = UploadStore {
         root: cache.path().join("uploads"),
         blob: hub_store.blob.clone(),
+        env_token: None,
     };
     let name = format!("aura-smoke-{}.bin", uuid::Uuid::new_v4());
     eprintln!("Smoke object filename: {name}");

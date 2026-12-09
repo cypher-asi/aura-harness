@@ -34,6 +34,15 @@
 //! parsed, or that is larger than [`MAX_ENV_FILE_BYTES`], is skipped
 //! with a warning in [`EnvFileReport::warnings`]. On Unix, a file holding
 //! `BOXD_API_KEY` that other users can read produces a warning too.
+//!
+//! ## Held secrets
+//!
+//! [`BLOB_READ_WRITE_TOKEN`] is never set in the process environment,
+//! which agent shells inherit: [`held`] keeps it in memory for
+//! [`blob_token`], and reads it from `.env.local` as well as `.env`.
+
+mod held;
+pub use held::{blob_token, BLOB_READ_WRITE_TOKEN};
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -61,6 +70,8 @@ pub struct EnvFileReport {
     /// Problems worth showing the user (unreadable files, files holding
     /// the API key that other users can read).
     pub warnings: Vec<String>,
+    /// The file [`blob_token`] was read from, when it came from a file.
+    pub blob_token_file: Option<PathBuf>,
 }
 
 impl EnvFileReport {
@@ -104,13 +115,16 @@ pub fn reload() -> EnvFileReport {
 
 fn load_process_env() -> EnvFileReport {
     let cwd = std::env::current_dir().ok();
-    let report = load_from(
+    let from_process = held::take_from_process();
+    let mut report = load_from(
         cwd.as_deref(),
         resolve_aura_home,
         // Never overrides: `load_from` only calls `set` for unset names.
         |name, value| std::env::set_var(name, value),
         |name| std::env::var_os(name).is_some(),
     );
+    let home = resolve_aura_home().ok().flatten();
+    held::keep_blob_token(from_process, cwd.as_deref(), home.as_deref(), &mut report);
     log_new_warnings(&report);
     report
 }
@@ -222,14 +236,14 @@ fn load_file(
         if name == BOXD_API_KEY && !value.trim().is_empty() {
             holds_api_key = true;
         }
-        if !is_set(&name) {
+        if !held::is_held(&name) && !is_set(&name) {
             set(&name, &value);
         }
     }
 
     report.loaded.push(path.to_path_buf());
     if holds_api_key {
-        if let Some(warning) = permission_warning(path) {
+        if let Some(warning) = permission_warning(path, BOXD_API_KEY) {
             report.warnings.push(warning);
         }
     }
@@ -262,21 +276,21 @@ fn parse_warning(path: &Path, err: &dotenvy::Error) -> String {
     }
 }
 
+/// A warning when `path`, which holds the secret `name`, is readable by
+/// other users.
 #[cfg(unix)]
-fn permission_warning(path: &Path) -> Option<String> {
+fn permission_warning(path: &Path, name: &str) -> Option<String> {
     use std::os::unix::fs::PermissionsExt;
 
     let mode = std::fs::metadata(path).ok()?.permissions().mode();
     (mode & 0o044 != 0).then(|| {
         let display = path.display();
-        format!(
-            "{display} holds {BOXD_API_KEY} and other users can read it; run `chmod 600 {display}`"
-        )
+        format!("{display} holds {name} and other users can read it; run `chmod 600 {display}`")
     })
 }
 
 #[cfg(not(unix))]
-fn permission_warning(_path: &Path) -> Option<String> {
+fn permission_warning(_path: &Path, _name: &str) -> Option<String> {
     None
 }
 

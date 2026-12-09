@@ -99,21 +99,33 @@ async fn remove_queued_drops_the_entry_and_reshows_the_queue() {
     fixture.gate.add_permits(1);
 }
 
+#[cfg(unix)]
 #[tokio::test]
-async fn missing_hub_credential_blocks_image_send_before_submission() {
+async fn an_unsafe_hub_credential_blocks_image_send_before_submission() {
+    use std::os::unix::fs::PermissionsExt;
     let (fixture, mut commands) = fixture();
     let mut b = borrowed(&fixture);
     let links = b.links.clone();
     let first = fixture.first;
     let mut state = loop_state(&fixture, &mut b);
+    // A token file other users can read is refused, not used.
+    let uploads = crate::event_loop::uploads::store(&state.hub)
+        .root()
+        .to_owned();
+    let data_dir = uploads.parent().unwrap();
+    std::fs::create_dir_all(data_dir).unwrap();
+    let token = data_dir.join("private-blob.token");
+    std::fs::write(&token, "vercel_blob_rw_Store01_secret\n").unwrap();
+    std::fs::set_permissions(&token, std::fs::Permissions::from_mode(0o644)).unwrap();
     let send = message_with_image(first, "[image 1]", true);
     handle_ui_event(&mut state, send, &links).await;
     assert!(!state.hub.is_running(first));
     assert!(state.queued.is_empty());
-    assert!(warnings_for(&mut commands, first).iter().any(|w| w
-        .starts_with("Message not sent: private Blob: cannot read <data dir>/private-blob.token")
-        && w.contains("hub operator")
-        && !w.contains("Reattach")));
+    assert!(warnings_for(&mut commands, first)
+        .iter()
+        .any(|w| w.starts_with(
+            "Message not sent: private Blob: private-blob.token must have mode 0400 or 0600"
+        ) && !w.contains("secret")));
 }
 
 /// An attachment too large to stage, without depending on disk permissions.

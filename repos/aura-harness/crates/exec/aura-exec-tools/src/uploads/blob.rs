@@ -14,12 +14,37 @@ pub(super) struct Blob {
 }
 
 impl Blob {
-    pub(super) fn from_root(root: &std::path::Path) -> Result<Self, &'static str> {
+    /// The Blob store uploads under `root` go to: the hub's provisioned
+    /// `<data dir>/private-blob.token` when there is one, else
+    /// `env_token` (`BLOB_READ_WRITE_TOKEN` from the app's env files),
+    /// else none, and uploads stay on this computer.
+    ///
+    /// # Errors
+    /// A token file that is there but unsafe or unreadable, or a token
+    /// that is not a Vercel Blob read-write token. Never the token.
+    pub(super) fn resolve(
+        root: &std::path::Path,
+        env_token: Option<&str>,
+    ) -> Result<Option<Self>, &'static str> {
+        let from_env = || {
+            env_token
+                .map(|token| Self::configure(token.trim()))
+                .transpose()
+        };
+        let Some(path) = root.parent().map(|data| data.join(TOKEN_FILE)) else {
+            return from_env();
+        };
+        match std::fs::symlink_metadata(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => from_env(),
+            _ => Self::from_file(&path).map(Some),
+        }
+    }
+
+    fn from_file(path: &std::path::Path) -> Result<Self, &'static str> {
         use std::fs;
 
         let unreadable = "cannot read <data dir>/private-blob.token; ask the hub operator to provision private attachment storage";
-        let path = root.parent().ok_or(unreadable)?.join(TOKEN_FILE);
-        let entry = fs::symlink_metadata(&path).map_err(|_| unreadable)?;
+        let entry = fs::symlink_metadata(path).map_err(|_| unreadable)?;
         let not_regular = "private-blob.token must be a regular file, not a symlink";
         if !entry.is_file() {
             return Err(not_regular);
@@ -114,7 +139,7 @@ impl Blob {
             .await
             .map_err(|_| UploadError::Blob("PUT request failed"))?;
         if !response.status().is_success() {
-            return Err(UploadError::Blob("PUT rejected"));
+            return Err(rejected("PUT", response).await);
         }
         // A 2xx alone does not confirm that the service stored the requested object.
         #[derive(serde::Deserialize)]
@@ -158,7 +183,7 @@ impl Blob {
         match response.status() {
             StatusCode::NOT_FOUND => return Ok(None),
             StatusCode::OK => (),
-            _ => return Err(UploadError::Blob("GET rejected")),
+            _ => return Err(rejected("GET", response).await),
         }
         let mismatch = || UploadError::Blob("original size mismatch");
         if response.content_length().is_some_and(|len| len != r.bytes) {
@@ -180,6 +205,47 @@ impl Blob {
         }
         Ok(Some(bytes))
     }
+}
+
+/// Why Vercel turned a request away: its HTTP status and, when the body
+/// is Vercel's error JSON, its error code. Never the body itself.
+async fn rejected(request: &'static str, response: reqwest::Response) -> UploadError {
+    #[derive(serde::Deserialize)]
+    struct Body {
+        error: Detail,
+    }
+    #[derive(serde::Deserialize)]
+    struct Detail {
+        code: String,
+    }
+    let status = response.status().as_u16();
+    let mut response = response;
+    let mut body = Vec::new();
+    while let Ok(Some(chunk)) = response.chunk().await {
+        if body.len() + chunk.len() > 16 * 1024 {
+            break;
+        }
+        body.extend_from_slice(&chunk);
+    }
+    let code = serde_json::from_slice::<Body>(&body)
+        .ok()
+        .map(|body| body.error.code)
+        .filter(|code| is_error_code(code));
+    UploadError::BlobRejected {
+        request,
+        status,
+        code,
+    }
+}
+
+/// Whether `code` reads as one of Vercel's error codes, so it can be
+/// shown: a short word of letters, digits, `_` and `-`.
+fn is_error_code(code: &str) -> bool {
+    !code.is_empty()
+        && code.len() <= 64
+        && code
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
 fn validate(r: &AttachmentRef) -> Result<(), UploadError> {

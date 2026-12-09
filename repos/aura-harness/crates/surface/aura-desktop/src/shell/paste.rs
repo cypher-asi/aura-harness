@@ -6,8 +6,10 @@
 //! asks for the clipboard before its next frame; a middle click asks it
 //! for the primary selection. Each one reads through [`Shell::paste`], so
 //! one reader serves them all: the window's own, in process, with the
-//! clipboard tools as its fallback. Images still come from the tools
-//! first, as `arboard` is built without its image support.
+//! clipboard tools as its fallback. Images come from the tools first,
+//! as the terminal UI reads them; where no tool is installed (no
+//! `wl-clipboard` or `xclip`), `arboard` reads the image and it is
+//! encoded as a PNG ([`png_of`]).
 
 use super::Shell;
 use aura_ui_terminal::clipboard::{self, Clipboard, Selection};
@@ -26,9 +28,16 @@ pub type Reader = fn(Selection) -> io::Result<Clipboard>;
 /// Returns the tools' error when arboard failed and they did too.
 pub fn system_read(selection: Selection) -> io::Result<Clipboard> {
     if selection == Selection::Clipboard {
-        // No tool to ask is no image: arboard still reads the text.
-        if let Ok(Some(image)) = clipboard::read_image() {
-            return Ok(Clipboard::Image(image));
+        match clipboard::read_image() {
+            Ok(Some(image)) => return Ok(Clipboard::Image(image)),
+            // A tool answered: the clipboard holds no image.
+            Ok(None) => {}
+            // No tool to ask: arboard reads the image, or the text.
+            Err(_) => {
+                if let Some(png) = arboard_image() {
+                    return Ok(Clipboard::Image(png));
+                }
+            }
         }
     }
     match arboard_text(selection) {
@@ -39,6 +48,24 @@ pub fn system_read(selection: Selection) -> io::Result<Clipboard> {
             clipboard::read_selection(selection)
         }
     }
+}
+
+/// The clipboard's image as a PNG, read by `arboard`; `None` when it
+/// holds none or can't be read.
+fn arboard_image() -> Option<Vec<u8>> {
+    let image = arboard::Clipboard::new().ok()?.get_image().ok()?;
+    png_of(image.width, image.height, image.bytes.into_owned())
+}
+
+/// `rgba`, `width` by `height` pixels of 8-bit RGBA, encoded as a PNG.
+/// `None` when the sizes don't match the bytes.
+fn png_of(width: usize, height: usize, rgba: Vec<u8>) -> Option<Vec<u8>> {
+    let width = u32::try_from(width).ok()?;
+    let height = u32::try_from(height).ok()?;
+    let image = image::RgbaImage::from_raw(width, height, rgba)?;
+    let mut png = std::io::Cursor::new(Vec::new());
+    image.write_to(&mut png, image::ImageFormat::Png).ok()?;
+    Some(png.into_inner())
 }
 
 /// The text `selection` holds; `None` when it holds no text.
@@ -108,5 +135,24 @@ impl Shell {
         if primary {
             self.paste(Selection::Primary);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::png_of;
+
+    #[test]
+    fn a_clipboard_image_is_encoded_as_a_png_the_input_attaches() {
+        let png = png_of(2, 1, vec![255, 0, 0, 255, 0, 0, 255, 128]).expect("encoded");
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+        let decoded = image::load_from_memory(&png).expect("decodes").to_rgba8();
+        assert_eq!(decoded.dimensions(), (2, 1));
+        assert_eq!(decoded.get_pixel(1, 0).0, [0, 0, 255, 128]);
+    }
+
+    #[test]
+    fn pixels_that_do_not_fill_the_size_are_no_image() {
+        assert_eq!(png_of(2, 2, vec![0; 4]), None);
     }
 }

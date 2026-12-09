@@ -36,7 +36,8 @@ tiny-skia = { version = "0.11", default-features = false, features = ["std", "si
 wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles", "metal", "dx12"] }
 winit = "0.30"
 softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
-arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+# `image-data` reads a pasted image where no clipboard tool is installed
+arboard = { version = "3", default-features = false, features = ["wayland-data-control", "image-data"] }
 # The system's file picker for the input's `+`, through the desktop
 # portal on Linux, opened on a thread of its own.
 rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"] }
