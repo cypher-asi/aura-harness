@@ -10,6 +10,7 @@ mod dock;
 mod effects;
 mod frames;
 mod notes;
+mod notes_sidekick;
 mod pacing;
 mod stream;
 

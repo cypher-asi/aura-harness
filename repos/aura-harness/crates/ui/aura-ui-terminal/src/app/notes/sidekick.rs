@@ -8,9 +8,11 @@
 //!
 //! - Ctrl+K opens the note's last chat, or starts one, and takes the
 //!   keys there; Esc or Tab go back to the note.
-//! - In the chat: typing fills the line at the bottom, Enter sends it,
-//!   Ctrl+T attaches the note to the next message (64 KiB at most), and
-//!   Ctrl+E lets the sidekick edit the note or stops it.
+//! - In the chat: typing goes to the chat's own input box under it (so
+//!   the desktop draws it natively, with its caret, selection, input
+//!   method and attachments), Enter sends it, Ctrl+T attaches the note
+//!   to the next message (64 KiB at most), and Ctrl+E lets the sidekick
+//!   edit the note or stops it. The draft is the chat agent's own.
 //! - Ctrl+D switches SIDEKICK and DETAILS.
 
 use super::{App, NotesFocus};
@@ -38,8 +40,6 @@ pub(crate) struct Sidekick {
     pub(crate) awaiting: bool,
     /// The agent Home showed before a chat took the screen
     pub(crate) home_agent: Option<String>,
-    /// The line being typed
-    pub(crate) line: String,
     /// Whether the next message carries the note
     pub(crate) attach: bool,
     /// Where the column was drawn last
@@ -138,21 +138,51 @@ impl App {
         }
     }
 
-    /// A key while the chat has the keys.
+    /// A key while the chat has the keys: the chat's own input box takes
+    /// it (editing, history, paste), but for Esc and Tab, which go back
+    /// to the note, Ctrl+E, and Enter, which sends.
     pub(crate) fn sidekick_key(&mut self, key: KeyEvent) {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         match key.code {
             KeyCode::Esc | KeyCode::Tab | KeyCode::BackTab => {
                 self.shell.notes.focus = NotesFocus::Editor;
             }
-            KeyCode::Enter => self.send_to_sidekick(),
-            KeyCode::Backspace => {
-                self.shell.notes.side.line.pop();
-            }
+            KeyCode::Enter if key.modifiers.is_empty() => self.send_to_sidekick(),
             KeyCode::Char('e') if ctrl => self.toggle_edit_switch(),
-            KeyCode::Char(c) if !ctrl => self.shell.notes.side.line.push(c),
-            _ => {}
+            _ if crate::app::paste_routes::is_paste_key(key) => self.request_paste(),
+            _ => {
+                let _ = self.handle_chat_key(key);
+            }
         }
+    }
+
+    /// Whether the note's chat is on screen in the sidekick column.
+    pub(crate) fn sidekick_chat_shown(&self) -> bool {
+        let side = &self.shell.notes.side;
+        self.shell_app() == crate::app::shell::ShellApp::Notes
+            && side.tab == SideTab::Sidekick
+            && self.shell.notes.note.is_some()
+            && side.chat.as_deref() == Some(self.active_agent_id.as_str())
+    }
+
+    /// What the chat's input box says under it in the sidekick column:
+    /// whether the note goes with the next message and may be edited.
+    pub(crate) fn sidekick_input_hint(&self) -> Option<String> {
+        if !self.sidekick_chat_shown() {
+            return None;
+        }
+        let open = self.shell.notes.note.as_ref()?;
+        let attach = if self.shell.notes.side.attach {
+            format!("\u{1f4ce} {} attached", open.view.note.path.file_name())
+        } else {
+            "Ctrl+T attach".to_owned()
+        };
+        let edit = if open.view.edit_switch {
+            "may edit"
+        } else {
+            "read only"
+        };
+        Some(format!(" {attach} \u{b7} Ctrl+E {edit} \u{b7} Esc note "))
     }
 
     /// "Let the sidekick edit this note", flipped.
@@ -165,22 +195,24 @@ impl App {
         self.notes_request(NotesRequest::SetEditSwitch { note, on });
     }
 
-    /// Send the line, with the note when attached, to the chat on screen.
+    /// Send what the chat's input holds, with the note when attached, to
+    /// the chat on screen.
     fn send_to_sidekick(&mut self) {
-        let side = &mut self.shell.notes.side;
-        let typed = side.line.trim().to_owned();
-        let on_screen = side.chat.as_deref() == Some(self.active_agent_id.as_str());
-        if typed.is_empty() || !on_screen {
+        let typed = self.input.text.trim().to_owned();
+        if typed.is_empty() || !self.sidekick_chat_shown() {
             return;
         }
+        let draft = std::mem::take(&mut self.input.text);
+        self.input.cursor_pos = 0;
+        self.history().add(&draft);
         let mut text = typed;
-        if std::mem::take(&mut side.attach) {
+        if std::mem::take(&mut self.shell.notes.side.attach) {
             if let Some(open) = &self.shell.notes.note {
                 let block = attach_block(open.view.note.path.file_name(), open.editor.text());
                 text = format!("{block}\n\n{text}");
             }
         }
-        self.shell.notes.side.line.clear();
+        self.scroll_chat_to_bottom();
         self.send_to_agent_on_screen(text);
     }
 }

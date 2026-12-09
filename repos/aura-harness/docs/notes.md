@@ -169,9 +169,16 @@ Right of the note, when the main column is 70 columns or wider, the
 sidekick column shows SIDEKICK or DETAILS (Ctrl+D). Ctrl+K opens the
 note's last chat or starts one (`NotesRequest::NewChat`); the chat's
 agent becomes the agent on screen, its conversation drawn as the Chat
-panel draws it, with a line to type in under it: Enter sends, Ctrl+T
-attaches the note to the next message, Ctrl+E flips "Let the sidekick
-edit this note", Esc goes back to the note. The agent Home showed comes
+panel draws it, with the chat's own input box under it: typing,
+editing, history, paste and attachments work as in Home's chat, Enter
+sends, Ctrl+T attaches the note to the next message, Ctrl+E flips "Let
+the sidekick edit this note", Esc or Tab go back to the note. The box's
+bottom edge says what the next message carries. The draft is the chat
+agent's own, so Home's draft isn't in it. On the desktop, which hosts
+the chat, the window draws the column's conversation and its input box
+natively, as it draws Home's chat: Inter text, the native caret and
+selection, and an input method composing in the box. The wheel, links
+and folds in the column are the chat's. The agent Home showed comes
 back when Notes is left. A sidekick's edit lands in the editor as one
 undo step. DETAILS shows the note's file, the switch, the newest
 revisions (Ctrl+R puts the newest back) and the outline; chats imported
@@ -312,6 +319,11 @@ The plan's decisions D1 to D13 hold. Decided while building:
   the caret behave as for typed text, and the note itself never holds
   it. The underline is a zui run drawn over those cells, since the kit's
   styles set no marks.
+- **The sidekick types in the chat's own input box.** Notes' stand-in
+  line (a string drawn in cells) is gone: the column draws the App's
+  input box under the conversation, so the desktop's native chat view
+  draws both, IME and attachments included, and no second editor of
+  messages is kept. Notes keeps only Esc/Tab, Ctrl+E, Ctrl+T and Enter.
 - **Adjacent edits merge.** Changes to neighbouring lines on the two
   sides both land; only overlapping changes, or two insertions at one
   place, conflict.
