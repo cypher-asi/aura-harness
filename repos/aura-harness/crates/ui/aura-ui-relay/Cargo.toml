@@ -1,0 +1,27 @@
+[package]
+name = "aura-ui-relay"
+description = "What a desktop shares with the phone app through aura-api's device relay: the wire types and the client"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+# No aura crate: the phone app (aura-mobile) builds on this for iOS.
+[dependencies]
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+uuid = { workspace = true, features = ["v7"] }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[dev-dependencies]
+# A stub aura-api on 127.0.0.1:0 for the client's tests.
+axum = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

@@ -15,6 +15,8 @@ aura-config = { path = "../../config/aura-config" }
 regex = { workspace = true }
 aura-core-types = { path = "../../core/aura-core-types" }
 aura-ui = { path = "../../ui/aura-ui" }
+# The phone link's wire and its aura-api client (`phone_link`).
+aura-ui-relay = { path = "../../ui/aura-ui-relay" }
 aura-core-workflows = { path = "../../core/aura-core-workflows" }
 aura-engine-workflows = { path = "../../engine/aura-engine-workflows" }
 aura-agent-kernel = { path = "../../agent/aura-agent-kernel" }
