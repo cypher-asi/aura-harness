@@ -1,0 +1,83 @@
+/*
+ * Design tokens: the `:root` block of the Aura style guide,
+ * repos/zui/docs/styleguide.md section 10, copied as-is. Edit them there
+ * and copy them again; the site reads every color, size and curve from
+ * these. Inter and Geist Mono are loaded in src/main.tsx (@fontsource,
+ * self-hosted).
+ */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --aura-bg: #191919;
+  --aura-surface: #242424;
+  --aura-hover: #2e2e2e;
+  --aura-selected: #383838;
+  --aura-backdrop: #2c2c2c;
+  --aura-scrim: rgba(0, 0, 0, 0.72);
+
+  /* Lines */
+  --aura-line: #5a5a5a;
+  --aura-line-menu: #808080;
+  --aura-line-accent: #01f4cb;
+  --aura-border-width: 1px;
+
+  /* Text, brightest to faintest */
+  --aura-text-strong: #ffffff;
+  --aura-text: #f2f2f2;
+  --aura-text-secondary: #b3b3b3;
+  --aura-text-muted: #808080;
+  --aura-text-faint: #5a5a5a;
+  --aura-text-title: #cccccc;
+
+  /* Accent and states */
+  --aura-accent: #01f4cb;
+  --aura-on-accent: #191919;
+  --aura-selection-bg: #01f4cb;
+  --aura-selection-fg: #000000;
+  --aura-success: #01f4cb;
+  --aura-warning: #01f4cb;
+  --aura-error: #e06c75;
+  --aura-keyword: #cb01f4;
+
+  /* Type */
+  --aura-font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --aura-font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --aura-weight: 400;
+  --aura-text-label: 12px;
+  --aura-leading-label: 1.2;
+  --aura-text-ui: 14px;
+  --aura-leading-ui: 18px;
+  --aura-text-prose: 15.4px;
+  --aura-leading-prose: 20px;
+
+  /* Spacing */
+  --aura-space-0: 0;
+  --aura-space-1: 4px;
+  --aura-space-2: 8px;
+  --aura-space-3: 12px;
+  --aura-space-4: 16px;
+  --aura-space-5: 20px;
+  --aura-space-6: 32px;
+  --aura-page-pad: 6px;
+  --aura-page-gap: 18px;
+  --aura-panel-gap: 18px;
+  --aura-panel-pad-x: 20px;
+  --aura-list-pad-x: 12px;
+
+  /* Sizes */
+  --aura-row: 18px;
+  --aura-list-row: 27px;
+  --aura-control: 28px;
+  --aura-icon: 16px;
+  --aura-titlebar: 34px;
+
+  /* Corners */
+  --aura-radius: 3px;
+  --aura-radius-panel: 4px;
+
+  /* Motion */
+  --aura-duration: 150ms;
+  --aura-ease: cubic-bezier(0.33, 1, 0.68, 1);
+  --aura-tooltip-delay: 600ms;
+}

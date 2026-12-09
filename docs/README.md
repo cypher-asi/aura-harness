@@ -23,3 +23,5 @@ Each project's docs:
 - [`repos/z-billing/README.md`](../repos/z-billing/README.md) and
   [`repos/z-billing/docs/`](../repos/z-billing/docs/): the billing
   service's.
+- [`repos/aura-website/README.md`](../repos/aura-website/README.md): the
+  aura.ai website's.

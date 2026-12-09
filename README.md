@@ -1,7 +1,7 @@
 # Aura
 
-This repo holds the Aura projects side by side, each a Cargo workspace of
-its own under `repos/`:
+This repo holds the Aura projects side by side under `repos/`, each a
+Cargo workspace of its own but the website, an npm project:
 
 | Project | What it is |
 |---|---|
@@ -9,6 +9,7 @@ its own under `repos/`:
 | [`repos/aura-gateway`](repos/aura-gateway/README.md) | The model proxy and billing service the Aura network calls (formerly aura-router) |
 | [`repos/aura-db`](repos/aura-db/README.md) | The Postgres data layer: its crates, schema, migrations and local dev setup |
 | [`repos/z-billing`](repos/z-billing/README.md) | The billing service: credit accounts, plans and subscriptions through Stripe, usage pricing |
+| [`repos/aura-website`](repos/aura-website/README.md) | The aura.ai website: React, TypeScript and Vite, checked with npm, not cargo |
 
 [`docs/`](docs/README.md) has what is about all of them: how the repo is
 laid out and why ([monorepo.md](docs/monorepo.md)), and how agents plan,
@@ -22,6 +23,7 @@ There is no workspace at the top: run `cargo` in a project's folder.
 cd repos/aura-harness && cargo run        # the harness's desktop window
 cd repos/aura-gateway && cargo run         # the gateway, on :3000
 cd repos/z-billing && cargo test          # the billing service's tests
+cd repos/aura-website && npm ci && npm run dev   # the website, on :5173
 ```
 
 One `rust-toolchain.toml` at the top pins the toolchain for every project

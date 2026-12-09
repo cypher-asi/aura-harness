@@ -7,7 +7,8 @@
 # The repo holds one Cargo workspace per project under `repos/`
 # (docs/monorepo.md): the harness in `repos/aura-harness`, the gateway in
 # `repos/aura-gateway`, aura-db in `repos/aura-db`, zui in `repos/zui`,
-# z-billing in `repos/z-billing`. The queue checks an
+# z-billing in `repos/z-billing`, the website in `repos/aura-website`.
+# The queue checks an
 # entry on its trial merge, made with `--no-ff`, so `HEAD^1` is the target
 # and `HEAD^1..HEAD` is what the entry brings:
 #
@@ -156,6 +157,17 @@
 # throwaway Postgres too, for its store's live tests. Its `changelog.d/`
 # and `CHANGELOG.md` run the fragment check alone.
 #
+# `repos/aura-website/`, the aura.ai website (React and TypeScript,
+# docs/monorepo.md section 10.7c), is a project of its own that no other
+# project builds with, checked with npm, not cargo: a change there runs
+# `npm ci`, then `npm run typecheck`, `npm run lint` and `npm run build`
+# (the build check) or `npm test` (the test check), skipped while
+# `repos/aura-website/package.json` doesn't exist. Without npm on the
+# machine (`AURA_QUEUE_NPM` names another) the check is skipped with a
+# note and left to CI's website.yml, so a runner without Node never
+# holds the queue. The queue's diagnosis reruns of named Rust tests skip
+# it.
+#
 # `aura-db/`, the Postgres data layer, is a project of its own too (its own
 # workspace, docs/monorepo.md section 10.7): a change there runs its own
 # check, skipped while `aura-db/Cargo.toml` doesn't exist, and, once the
@@ -194,6 +206,7 @@ GATEWAY_DIR=repos/aura-gateway
 DB_DIR=repos/aura-db
 ZUI_DIR=repos/zui
 BILLING_DIR=repos/z-billing
+WEBSITE_DIR=repos/aura-website
 # Files at the top every project builds or is checked with.
 TOP_EVERY='^(\.aura/merge-queue\.toml|\.aura/queue-check\.sh|\.aura/queue-postgres\.sh|rust-toolchain(\.toml)?)$'
 # Files at the top no project builds or tests with.
@@ -937,11 +950,39 @@ needs_postgres() {
     $harness && [[ -n "$selection" ]] && (cd "$HARNESS_DIR" && selection_uses_db "$selection")
 }
 
+# The website's check: npm, not cargo. Skipped with a note while the
+# project or npm is missing, and in the queue's diagnosis reruns.
+check_website() {
+    local npm=${AURA_QUEUE_NPM:-npm}
+    if [[ -n "${AURA_QUEUE_TESTS:-}" ]]; then
+        return 0
+    fi
+    if [[ ! -f "$WEBSITE_DIR/package.json" ]]; then
+        echo "queue-check: website: no ${WEBSITE_DIR}/package.json yet; skipped"
+        return 0
+    fi
+    if ! command -v "$npm" >/dev/null 2>&1; then
+        echo "queue-check: note: website: no npm on this machine; skipped, CI's website.yml checks it"
+        return 0
+    fi
+    local steps=(typecheck lint build)
+    [[ "$check" == test ]] && steps=(test)
+    echo "queue-check: website: npm ci, then npm run ${steps[*]} in $WEBSITE_DIR"
+    (
+        cd "$WEBSITE_DIR"
+        "$npm" ci --no-audit --no-fund --loglevel=error
+        for step in "${steps[@]}"; do
+            "$npm" run "$step"
+        done
+    )
+}
+
 harness=false
 gateway=false
 db=false
 zui=false
 billing=false
+website=false
 fragments=false
 # Whether the change brings a file the dependency policy reads.
 policy=true
@@ -970,6 +1011,8 @@ if files=$(changed_files); then
     billing_code=$(grep "^${BILLING_DIR}/" <<<"$files" | grep -vE "$BILLING_FRAGMENT_FILES" || true)
     [[ -n "$billing_code" ]] && billing=true
     grep -qE "$BILLING_FRAGMENT_FILES" <<<"$files" && fragments=true
+    # The website: no changelog of its own, built with npm.
+    grep -q "^${WEBSITE_DIR}/" <<<"$files" && website=true
     # The harness's files relative to its own root, as its checks see them.
     harness_files=$(sed -n "s|^${HARNESS_DIR}/||p" <<<"$files")
     grep -qE "$FMT_CONFIG" <<<"$files" || fmt_files=$harness_files
@@ -986,6 +1029,7 @@ if files=$(changed_files); then
         db=true
         zui=true
         billing=true
+        website=true
         selection=--workspace
     elif [[ -n "$top_code" ]]; then
         harness=true
@@ -1015,6 +1059,7 @@ else
     db=true
     zui=true
     billing=true
+    website=true
     selection=--workspace
 fi
 
@@ -1134,4 +1179,8 @@ if $billing; then
     else
         echo "queue-check: z-billing: no ${BILLING_DIR}/Cargo.toml yet; skipped"
     fi
+fi
+
+if $website; then
+    check_website
 fi
