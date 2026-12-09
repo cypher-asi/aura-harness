@@ -25,3 +25,5 @@ Each project's docs:
   service's.
 - [`repos/aura-api/README.md`](../repos/aura-api/README.md): aura-api's,
   the backend Aura API.
+- [`repos/aura-website/README.md`](../repos/aura-website/README.md): the
+  aura.ai website's.

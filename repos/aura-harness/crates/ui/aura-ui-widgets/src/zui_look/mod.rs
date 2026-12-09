@@ -62,7 +62,7 @@ pub fn theme(theme: &Theme) -> zui::Theme {
             tokens.set(token, TokenValue::Color(rgb));
         }
     }
-    zui_kit::theme::theme().extend(theme.name.clone(), &tokens, &zui::StyleSheet::new())
+    zui::kit::theme().extend(theme.name.clone(), &tokens, &zui::StyleSheet::new())
 }
 
 /// `color` as RGB, as xterm's palette shows it; `None` for `Reset`.

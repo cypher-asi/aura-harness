@@ -155,6 +155,10 @@ pub(crate) const THREAD_REQUESTS: u32 = 8;
 pub(crate) struct Inbox {
     #[cfg(test)]
     pub(crate) test_uploads: std::sync::OnceLock<aura_exec_tools::uploads::UploadStore>,
+    /// aura-api, where the uploads delivered through the inboxes keep
+    /// their durable copy, once the app connected it
+    /// ([`crate::event_loop::uploads::connect_api`])
+    pub(crate) uploads_api: std::sync::OnceLock<aura_exec_tools::uploads::UploadApi>,
     state: Mutex<State>,
     /// The "not delivered" notices told lately ([`refusals`])
     refusals: refusals::Refusals,

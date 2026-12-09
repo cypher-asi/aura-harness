@@ -13,7 +13,7 @@
 mod attach;
 mod block;
 mod chevron;
-mod code;
+pub mod code;
 #[cfg(test)]
 mod code_look_tests;
 #[cfg(test)]

@@ -11,7 +11,7 @@ use aura_core_protocol::MessageAttachment;
 use aura_core_types::attachments::{with_attachments_note, AttachmentKind, AttachmentRef};
 use aura_core_types::time::now_ms;
 use aura_core_types::AgentId;
-use aura_exec_tools::uploads::{place_in_workspace, BlobToken, NewAttachment, UploadStore};
+use aura_exec_tools::uploads::{place_in_workspace, NewAttachment, UploadStore};
 use aura_model::{ContentBlock, ImageSource};
 use aura_ui::events::{Attachment, AttachmentView, UploadOutcome};
 use aura_ui::UiCommand;
@@ -23,22 +23,20 @@ use tracing::{info, warn};
 /// Folder of the data dir that keeps the app's copy of every upload.
 const UPLOADS_FOLDER: &str = "uploads";
 
-/// The app's upload store.
+/// The app's upload store: kept in the data dir, with its durable copies
+/// at aura-api once the app connected it ([`api::connect`]).
 pub(crate) fn store(hub: &AgentHub) -> UploadStore {
     #[cfg(test)]
     if let Some(store) = hub.inbox.test_uploads.get() {
         return store.clone();
     }
-    store_in(lock(&hub.registry).data_dir())
+    store_in(lock(&hub.registry).data_dir()).with_api(hub.inbox.uploads_api.get().cloned())
 }
 
-/// The upload store of the app whose data dir is `data_dir`: each upload
-/// is kept there and put in Vercel Blob, with the hub's
-/// `private-blob.token` or else `BLOB_READ_WRITE_TOKEN` from the env
-/// files. With neither, uploads are kept in the data dir only.
+/// The upload store in `data_dir`, on this computer only: for reading
+/// what is kept here.
 pub(crate) fn store_in(data_dir: &Path) -> UploadStore {
-    let token = aura_config::env_file::blob_token().map(BlobToken::new);
-    UploadStore::private(data_dir.join(UPLOADS_FOLDER)).with_token(token)
+    UploadStore::new(data_dir.join(UPLOADS_FOLDER))
 }
 
 /// Stage `attachments` of a message to `agent` in the upload store.
@@ -59,6 +57,9 @@ pub(super) async fn stage(
     }
     if let Ok(refs) = &staged {
         info!(%agent, count = refs.len(), "Staged attachments");
+        if let Some(warning) = api::copy(&store, refs, attachments).await {
+            ui.send(UiCommand::ShowWarning(warning)).await;
+        }
     }
     staged
 }
@@ -231,6 +232,8 @@ pub(crate) fn image_block(reference: &AttachmentRef, data: &[u8]) -> ContentBloc
     }
 }
 
+mod api;
+pub(crate) use api::connect as connect_api;
 mod grants;
 pub(crate) use grants::{authorize_delivery, forwarded};
 

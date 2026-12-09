@@ -8,9 +8,11 @@
 //! - No secret is ever shown: secrets are [`Secret`]s, the database URL
 //!   is aura-db's `DatabaseUrl`, and a [`ConfigError`] names the variable
 //!   and what is wrong with it, never its value.
-//! - Every outbound call has a bound: the gateway's timeout and the
-//!   database's connect, acquire and statement timeouts all come from here.
+//! - Every outbound call has a bound: the gateway's and Blob's timeouts
+//!   and the database's connect, acquire and statement timeouts all come
+//!   from here.
 
+mod blob;
 mod env;
 mod secret;
 #[cfg(test)]
@@ -44,6 +46,7 @@ pub const ENV_VARS: &[&str] = &[
     "RESEND_API_KEY",
     "RESEND_FROM",
     "BLOB_READ_WRITE_TOKEN",
+    "AURA_API_BLOB_TIMEOUT_SECS",
     "RUST_LOG",
 ];
 
@@ -117,11 +120,17 @@ pub struct ResendConfig {
     pub from: String,
 }
 
-/// Vercel Blob, where uploads go.
+/// Vercel Blob, the private store uploads go to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlobConfig {
-    /// `BLOB_READ_WRITE_TOKEN`.
+    /// `BLOB_READ_WRITE_TOKEN`, of the form
+    /// `vercel_blob_rw_<store id>_<secret>`.
     pub read_write_token: Secret,
+    /// The store id inside the token (not secret: it names the store's
+    /// host).
+    pub store_id: String,
+    /// Longest one call to Blob takes (`AURA_API_BLOB_TIMEOUT_SECS`, 30 s).
+    pub timeout: Duration,
 }
 
 impl Config {
@@ -138,7 +147,9 @@ impl Config {
     /// # Errors
     /// [`ConfigError::Missing`] without `DATABASE_URL`, or with only one of
     /// the two Resend variables; [`ConfigError::Invalid`] for a value that
-    /// can't be used; [`ConfigError::Database`] for a bad database setting.
+    /// can't be used (a `BLOB_READ_WRITE_TOKEN` not of the form
+    /// `vercel_blob_rw_<store id>_<secret>` included);
+    /// [`ConfigError::Database`] for a bad database setting.
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let database = DbConfig::from_lookup(&get)?.ok_or(ConfigError::Missing {
             var: "DATABASE_URL",
@@ -152,9 +163,7 @@ impl Config {
             gateway: gateway(&env)?,
             auth: auth(&env)?,
             resend: resend(&env)?,
-            blob: env.text("BLOB_READ_WRITE_TOKEN").map(|token| BlobConfig {
-                read_write_token: Secret::new(token),
-            }),
+            blob: blob::blob(&env)?,
         })
     }
 }

@@ -1,0 +1,182 @@
+/*
+ * Panels, their tab bars and their rows (styleguide sections 4, 5 and 9).
+ * The frame and the lines between panels are drawn in app.css; a panel's
+ * body scrolls on its own.
+ */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--aura-bg);
+}
+
+.panel__bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--aura-space-2);
+  min-height: calc(var(--aura-control) + 2 * var(--aura-space-2));
+  padding: 0 var(--aura-list-pad-x);
+  border-bottom: var(--aura-border-width) solid var(--aura-line);
+}
+
+.panel__bar-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.panel__title {
+  margin: 0;
+  font-family: var(--aura-font-mono);
+  font-size: var(--aura-text-label);
+  line-height: var(--aura-leading-label);
+  text-transform: uppercase;
+  color: var(--aura-text);
+}
+
+/* A header's far-right fact: type.code in muted. */
+.panel__fact {
+  font-family: var(--aura-font-mono);
+  font-size: var(--aura-text-label);
+  line-height: var(--aura-leading-label);
+  color: var(--aura-text-muted);
+}
+
+.panel__body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--aura-space-2) 0;
+}
+
+.panel--section .panel__body {
+  padding: var(--aura-space-5) var(--aura-panel-pad-x) var(--aura-space-6);
+}
+
+/*
+ * Tabs: the app's "bottom border" tab style. No box, only a line under
+ * each tab; the shown tab's line is the accent.
+ */
+
+.tabs {
+  display: flex;
+  gap: var(--aura-space-3);
+}
+
+.tab {
+  height: var(--aura-control);
+  padding: 0 var(--aura-space-1);
+  font-family: var(--aura-font-mono);
+  font-size: var(--aura-text-label);
+  font-weight: var(--aura-weight);
+  line-height: var(--aura-leading-label);
+  text-transform: uppercase;
+  color: var(--aura-text-muted);
+  background: none;
+  border: none;
+  border-bottom: var(--aura-border-width) solid var(--aura-line);
+  border-radius: 0;
+  cursor: pointer;
+  transition:
+    color var(--aura-duration) var(--aura-ease),
+    border-color var(--aura-duration) var(--aura-ease);
+}
+
+.tab:hover {
+  color: var(--aura-text);
+}
+
+.tab[aria-selected='true'] {
+  color: var(--aura-text);
+  border-bottom-color: var(--aura-line-accent);
+}
+
+/* Rows: 27 px, 12 px in, their fills running line to line. */
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--aura-space-2);
+  min-height: var(--aura-list-row);
+  padding: 0 var(--aura-list-pad-x);
+  color: var(--aura-text-secondary);
+  text-decoration: none;
+  transition:
+    color var(--aura-duration) var(--aura-ease),
+    background-color var(--aura-duration) var(--aura-ease);
+}
+
+a.row:hover {
+  background: var(--aura-hover);
+  color: var(--aura-text);
+}
+
+.row--selected,
+a.row--selected:hover {
+  background: var(--aura-selected);
+  color: var(--aura-text-strong);
+}
+
+.row__icon {
+  width: var(--aura-icon);
+  flex: none;
+  text-align: center;
+  font-family: var(--aura-font-mono);
+  color: var(--aura-text-muted);
+}
+
+.row--selected .row__icon {
+  color: var(--aura-accent);
+}
+
+.row__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.row__meta {
+  font-family: var(--aura-font-mono);
+  font-size: var(--aura-text-label);
+  line-height: var(--aura-leading-label);
+  color: var(--aura-text-muted);
+}
+
+/* Narrow: the menu and the links turn into wrapping rows of chips. */
+@media (max-width: 900px) {
+  .panel--menu .rows,
+  .panel--links .rows {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 0 var(--aura-space-2);
+    gap: var(--aura-space-1);
+  }
+
+  .panel--menu .row,
+  .panel--links .row {
+    padding: 0 var(--aura-space-2);
+  }
+
+  .panel--menu .row__meta,
+  .panel--links .row__meta {
+    display: none;
+  }
+
+  .panel--menu .panel__body,
+  .panel--links .panel__body {
+    max-height: 30vh;
+  }
+}

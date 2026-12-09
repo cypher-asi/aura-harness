@@ -151,6 +151,7 @@
 #![forbid(unsafe_code)]
 
 pub mod agent;
+pub mod aura_api_env;
 pub mod aura_home;
 pub mod automaton;
 pub mod cloud;

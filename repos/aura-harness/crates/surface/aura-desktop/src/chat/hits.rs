@@ -25,11 +25,15 @@ pub struct Spot {
 #[derive(Debug, Clone)]
 pub enum SpotKind {
     /// Text `part` of element `element`, laid out as `layout` from the
-    /// spot's top left
+    /// spot's top left. A line of a code block that scrolls sideways is
+    /// `scroll: Some(px)`: the spot is the box's text window, its layout
+    /// starts `px` left of the spot, and what lies outside the spot is
+    /// hidden ([`Spot::text_left`]).
     Text {
         element: usize,
         part: usize,
         layout: Arc<RichLayout>,
+        scroll: Option<f32>,
     },
     /// Row `part` of element `element`, laid out in cells `cell` pixels
     /// wide from the spot's left: its text, as copying takes it
@@ -41,6 +45,17 @@ pub enum SpotKind {
     },
     /// The copy button of the code block that is element `element`
     Copy { element: usize },
+    /// The box of the code block that is element `element`, which the
+    /// wheel scrolls sideways when its longest line is `overflow` pixels
+    /// wider than its text window; its thumb travels `travel` pixels
+    /// (`chat/code/scroll.rs`)
+    CodeArea {
+        element: usize,
+        overflow: f32,
+        travel: f32,
+    },
+    /// The scroll bar thumb of the code block that is element `element`
+    CodeThumb { element: usize },
     /// Copy button `index` of the block's rows (`ChatBlock::copies`),
     /// such as a boot console's on its header
     RowCopy { index: usize },
@@ -68,6 +83,12 @@ pub enum ChatHit {
         link: usize,
     },
     Copy {
+        block: u64,
+        element: usize,
+    },
+    /// The scroll bar thumb of the code block that is element `element`
+    /// of block `block`, which a drag moves
+    CodeThumb {
         block: u64,
         element: usize,
     },
@@ -131,7 +152,7 @@ impl ChatHit {
             Self::PlanFold { block } => Some(ChatAction::TogglePlan { block }),
             Self::Thought { block } => Some(ChatAction::ToggleThought { block }),
             Self::RunningTool { block } => Some(ChatAction::ToggleRunningTool { block }),
-            Self::Text { .. } => None,
+            Self::Text { .. } | Self::CodeThumb { .. } => None,
         }
     }
 
@@ -154,7 +175,9 @@ pub fn hit_in(block: u64, spots: &[Spot], top: f32, at: Point) -> Option<ChatHit
         let [x0, y0, x1, y1] = spot.rect;
         (x0..x1).contains(&at.x) && (top + y0..top + y1).contains(&at.y)
     };
-    let buttons = spots.iter().filter(|spot| !spot.kind.is_text());
+    // A code block's box only takes the wheel: the text in it is hit.
+    let buttons = (spots.iter())
+        .filter(|spot| !spot.kind.is_text() && !matches!(spot.kind, SpotKind::CodeArea { .. }));
     let toggles = buttons
         .clone()
         .filter(|spot| matches!(spot.kind, SpotKind::Toggle));
@@ -162,6 +185,7 @@ pub fn hit_in(block: u64, spots: &[Spot], top: f32, at: Point) -> Option<ChatHit
     if let Some(spot) = others.chain(toggles).find(inside) {
         return match spot.kind {
             SpotKind::Copy { element } => Some(ChatHit::Copy { block, element }),
+            SpotKind::CodeThumb { element } => Some(ChatHit::CodeThumb { block, element }),
             SpotKind::RowCopy { index } => Some(ChatHit::RowCopy { block, index }),
             SpotKind::Toggle => Some(ChatHit::Toggle { block }),
             SpotKind::Attachment { index } => Some(ChatHit::Attachment { block, index }),
@@ -169,11 +193,11 @@ pub fn hit_in(block: u64, spots: &[Spot], top: f32, at: Point) -> Option<ChatHit
             SpotKind::PlanFold => Some(ChatHit::PlanFold { block }),
             SpotKind::PlanTodo { index } => Some(ChatHit::PlanTodo { block, index }),
             SpotKind::Avatar { link } => Some(ChatHit::Link { block, link }),
-            SpotKind::Text { .. } | SpotKind::Cells { .. } => None,
+            SpotKind::Text { .. } | SpotKind::Cells { .. } | SpotKind::CodeArea { .. } => None,
         };
     }
     let spot = spots.iter().find(inside)?;
-    let (x, y) = (at.x - spot.rect[0], at.y - top - spot.rect[1]);
+    let (x, y) = (at.x - spot.text_left(), at.y - top - spot.rect[1]);
     if let SpotKind::Text { layout, .. } = &spot.kind {
         if let Some(link) = layout.link_at(x, y) {
             return Some(ChatHit::Link { block, link });
@@ -205,13 +229,14 @@ pub fn mark_in(block: u64, spots: &[Spot], top: f32, at: Point) -> Option<Mark> 
             .unwrap_or(std::cmp::Ordering::Equal)
     })?;
     let (element, part) = spot.kind.text_part()?;
-    let [x0, y0, _, y1] = spot.rect;
+    let [_, y0, _, y1] = spot.rect;
     let byte = if at.y < top + y0 {
         0
     } else if at.y >= top + y1 {
         spot.kind.text_len()
     } else {
-        spot.kind.byte_at(at.x - x0, at.y - top - y0)?
+        spot.kind
+            .byte_at(at.x - spot.text_left(), at.y - top - y0)?
     };
     Some(Mark {
         block,
@@ -219,6 +244,30 @@ pub fn mark_in(block: u64, spots: &[Spot], top: f32, at: Point) -> Option<Mark> 
         part,
         byte,
     })
+}
+
+impl Spot {
+    /// Where its text's layout starts across the window: its left edge,
+    /// or left of it by as far as its code block is scrolled.
+    pub fn text_left(&self) -> f32 {
+        match self.kind {
+            SpotKind::Text {
+                scroll: Some(px), ..
+            } => self.rect[0] - px,
+            _ => self.rect[0],
+        }
+    }
+
+    /// The left and right edges its text is cut to, when it is a line of
+    /// a code block that scrolls sideways.
+    pub const fn text_window(&self) -> Option<(f32, f32)> {
+        match self.kind {
+            SpotKind::Text {
+                scroll: Some(_), ..
+            } => Some((self.rect[0], self.rect[2])),
+            _ => None,
+        }
+    }
 }
 
 impl SpotKind {

@@ -53,7 +53,7 @@ impl App {
             // the same picker as Enter, while Left/Right still cycles it.
             if let (
                 MouseEventKind::Down(MouseButton::Left),
-                zui_kit::ModalMessage::Focused(zui_kit::ModalFocus::Field(field)),
+                zui::kit::ModalMessage::Focused(zui::kit::ModalFocus::Field(field)),
             ) = (mouse.kind, &message)
             {
                 if let Some(action) = open.kind.form().action(*field) {

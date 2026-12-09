@@ -1,7 +1,7 @@
 //! Cell goldens of the primitives: every button content in every size
 //! and state, copy buttons, status dots and icon views, written hosted
 //! and not, on a plain row and on a filled one, in each theme. Recorded
-//! before batch 5c of the zui migration (`repos/zui/docs/design.md`), so
+//! before batch 5c of the zui migration (`repos/zui/docs/migration.md`), so
 //! the primitives' looks taken from zui rules must give the same cells,
 //! button marks included.
 

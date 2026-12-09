@@ -126,7 +126,7 @@ pub fn theme(palette: &Palette, metrics: &Metrics) -> zui::Theme {
     tokens.extend(&lengths(metrics));
     let (app_tokens, sheet) = app(palette, metrics);
     tokens.extend(&app_tokens);
-    zui_kit::theme::theme().extend("window", &tokens, &sheet)
+    zui::kit::theme().extend("window", &tokens, &sheet)
 }
 
 /// How many themes are kept: a frame paints with the window's palette

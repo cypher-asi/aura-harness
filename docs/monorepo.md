@@ -5,7 +5,8 @@ in `repos/aura-harness/`, the gateway in `repos/aura-gateway/`, aura-db in
 `repos/aura-db/`, zui (the UI component framework, 10.7a) in `repos/zui/`,
 z-billing (the billing service, imported under its own name, 10.7b) in
 `repos/z-billing/`, aura-api (the backend Aura API, 10.7c) in
-`repos/aura-api/`, and the company docs in `docs/`. Sections 1 to 9 tell
+`repos/aura-api/`, the aura.ai website (10.7d) in `repos/aura-website/`,
+and the company docs in `docs/`. Sections 1 to 9 tell
 how the gateway came in and still name it `gateway/`; read that as
 `repos/aura-gateway/`. What is left waits for the user (Progress, and
 10.9 to 10.11).
@@ -383,7 +384,8 @@ hold, with `gateway/` read as `repos/aura-gateway/`.
 │   ├── aura-db/        new: the Postgres data layer (10.7)
 │   ├── zui/            new: the UI component framework (10.7a)
 │   ├── z-billing/      imported: the billing service (10.7b)
-│   └── aura-api/       new: the backend Aura API (10.7c)
+│   ├── aura-api/       new: the backend Aura API (10.7c)
+│   └── aura-website/   new: the aura.ai website, npm (10.7d)
 ├── docs/               company-wide docs
 ├── .aura/  .github/  .cursor/
 ├── .gitignore  README.md  rust-toolchain.toml
@@ -740,18 +742,17 @@ snapshots.
 
 ### 10.7a `zui`
 
-`zui` is the UI component framework the desktop app's UI moves onto
-(`repos/zui/docs/design.md`): components, a style system with tokens
-and themes, one motion model, shared behaviors, layout and a display
-list.
+`zui` is the UI component framework the desktop app and the terminal UI
+draw through (`repos/zui/docs/design.md`): components, a style system
+with tokens and themes, one motion model, shared behaviors, layout, a
+display list and the standard components (`zui::kit`).
 
-- It is `repos/zui/`, a Cargo workspace of its own (crates `zui` and
-  `zui-kit`) with its own `Cargo.lock`, `clippy.toml` and changelog, as
-  aura-db is.
+- It is `repos/zui/`, one crate (`zui`) that is its own workspace root,
+  with its own `Cargo.lock`, `clippy.toml` and changelog, as aura-db is.
 - It uses only the standard library and no harness crate or
   `workspace-hack`, so another project can use it alone; a test in it
-  checks its manifests. The harness depends on it by path
-  (`../../../../zui/crates/zui`), never the other way.
+  checks its manifest. The harness depends on it by path
+  (`../../../../zui`), never the other way.
 - **The queue** checks a change there with `cargo fmt --check` and zui's
   own build or test, and, once the harness's `Cargo.lock` lists `zui`,
   the harness crates that depend on it (`.aura/queue-check.sh`). Its
@@ -883,8 +884,10 @@ here.
 `aura-api` is the backend Aura API, a hosted service (binary
 `aura-api`): it holds the server-side env and config (database, Resend,
 Blob, gateway, auth), checks the caller's zOS sign-in through
-aura-gateway's `GET /v1/auth/me`, and serves database requests through
-aura-db. Devices hold no database credential. It replaces the backend
+aura-gateway's `GET /v1/auth/me`, serves database requests through
+aura-db, and keeps the desktop app's chat uploads in the private Blob
+store (`PUT`/`GET /v1/uploads/{upload_id}/{name}`). Devices hold no
+database or Blob credential. It replaces the backend
 part of PR #791 (the `aura-account` "directory"), and is named aura-api
 so it is never confused with the desktop app's "hub". It is not
 deployed yet.
@@ -905,6 +908,31 @@ deployed yet.
   (`aura changelog --project aura-api`), CODEOWNERS names
   `/repos/aura-api/`, and `.github/ci-workflows/aura-api.yml` is its CI
   (10.10).
+### 10.7d `aura-website`
+
+`aura-website` is the aura.ai website, a new project (FEN23): a
+React 19 and TypeScript single page built with Vite, its state in a
+zustand store, styled from the Aura style guide
+(`repos/zui/docs/styleguide.md`; `repos/aura-website/README.md`
+has how to run it and the choices made).
+
+- It is `repos/aura-website/`, an npm project with its own
+  `package-lock.json`, not a Cargo workspace. No other project builds
+  with it, and it uses none of theirs.
+- **The queue** checks a change there with npm (`.aura/queue-check.sh`):
+  `npm ci`, then `npm run typecheck`, `npm run lint` and `npm run build`
+  in the build check and `npm test` in the test check. A machine without
+  npm skips it with a note, leaving it to CI, so the queue never holds on
+  a missing Node. CI runs the same steps in
+  `.github/ci-workflows/website.yml`, and CODEOWNERS names
+  `/repos/aura-website/`.
+- **Its changelog**: the changelog tool counts a folder under `repos/`
+  it doesn't know as the harness's, so the website's entries go in
+  `repos/aura-harness/changelog.d/` until it is registered as a project
+  of its own (`aura-exec-merge-queue`'s `changelog/project.rs`).
+- **Hosting** is not set up: `npm run build` writes a static site to
+  `dist/` that any static host serves. Pointing aura.ai at one is the
+  user's call.
 
 ### 10.8 Decided (COO2, for the user)
 
@@ -1028,6 +1056,7 @@ as a whole can't be ignored):
 | `z-billing.yml` (new) | `repos/z-billing`; fmt, clippy with `-D warnings` and tests, with a `postgres:17` service for the store's live tests | z-billing, the toolchain |
 | `zui.yml` (new) | `repos/zui`; fmt, clippy with `-D warnings`, and tests | zui, the toolchain |
 | `aura-api.yml` (new) | `repos/aura-api`, `SQLX_OFFLINE=true`; fmt, clippy with `-D warnings`, and tests | aura-api, aura-db (used by path), the toolchain |
+| `website.yml` (new) | `repos/aura-website`; `npm ci`, typecheck, lint, build and test on Node 24 | the website |
 
 Each workflow also runs when its own file changes, and each installs
 the compiler the top's `rust-toolchain.toml` pins (`rustup toolchain

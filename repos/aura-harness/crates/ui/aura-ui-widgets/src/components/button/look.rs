@@ -9,6 +9,7 @@ use crate::design::ButtonSize;
 use crate::themes::Theme;
 use crate::zui_look::TermColors;
 use ratatui::style::Style;
+use zui::kit::{button as kit_button, icon_button};
 use zui::style::token::{COLOR_SUCCESS, COLOR_SURFACE_HOVER, COLOR_TEXT, COLOR_TEXT_MUTED};
 use zui::style::{ComputedStyle, StyleSheet, TokenValue, Tokens};
 use zui::{Node, State};
@@ -21,23 +22,23 @@ impl Button {
     #[must_use]
     pub fn node(&self, key: &str, hosted: bool) -> Node {
         let size = match self.size {
-            ButtonSize::Square | ButtonSize::Small => "small",
-            ButtonSize::Large => "large",
+            ButtonSize::Square | ButtonSize::Small => kit_button::SMALL,
+            ButtonSize::Large => kit_button::LARGE,
         };
         let content = match &self.content {
-            ButtonContent::Icon(_) | ButtonContent::Mark(_, None) => "button-icon",
-            _ => "button-label",
+            ButtonContent::Icon(_) | ButtonContent::Mark(_, None) => kit_button::ICON,
+            _ => kit_button::LABEL,
         };
         let node = Node::row()
             .key(key)
-            .class("button")
+            .class(kit_button::CLASS)
             .variant(size)
-            .variant_if("icon", self.is_icon_only())
+            .variant_if(kit_button::ICON_ONLY, self.is_icon_only())
             .state(State::Hover, self.hovered)
             .state(State::Done, self.done)
             .child(Node::text(self.text(hosted)).class(content));
         if self.size == ButtonSize::Square {
-            node.class("icon-button")
+            node.class(icon_button::CLASS)
         } else {
             node
         }
@@ -72,8 +73,8 @@ fn tokens(theme: &Theme, colors: &mut TermColors) -> Tokens {
 fn with_rules<T>(f: impl FnOnce(&StyleSheet) -> T) -> T {
     thread_local! {
         static RULES: StyleSheet = {
-            let mut sheet = zui_kit::button::rules();
-            sheet.extend(&zui_kit::icon_button::rules());
+            let mut sheet = zui::kit::button::rules();
+            sheet.extend(&zui::kit::icon_button::rules());
             sheet
         };
     }
