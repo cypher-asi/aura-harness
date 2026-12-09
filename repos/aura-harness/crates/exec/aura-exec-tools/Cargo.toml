@@ -51,5 +51,10 @@ landlock = { workspace = true }
 ring = "0.17"
 rustix = { version = "1", features = ["event", "fs", "process", "termios"] }
 
+[dev-dependencies]
+# The `.env` loader, to show that no command inherits the database
+# connection strings it holds (`fs_tools::cmd::tests::database_url`).
+aura-config = { path = "../../config/aura-config" }
+
 [lints]
 workspace = true

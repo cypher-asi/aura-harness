@@ -223,6 +223,8 @@ DATABASE_URL=postgresql://<user>:<password>@<host>.<region>.psdb.cloud:5432/<dat
 
 For a local Postgres, run `docker compose -f repos/aura-db/dev-postgres/compose.yaml up -d` and use `DATABASE_URL=postgres://aura:aura@127.0.0.1:5432/aura` (`repos/aura-db/dev-postgres/README.md`).
 
+Connection strings never reach the commands aura starts. `DATABASE_URL`, any name ending in `_DATABASE_URL`, and the `AURA_DB_*_URL` variables (`AURA_DB_TEST_URL`, `AURA_DB_TEST_ADMIN_URL`) are read from the environment aura started with and from the `.env` files into aura's memory, then taken out of its environment. So agents' shells, tool runs and your terminal in the app don't inherit them. The other `AURA_DB_*` settings hold no secret and are passed on as before. The live Postgres tests therefore don't find `AURA_DB_TEST_URL` in an agent's shell. Set it on the command when you mean to run them, as the merge queue does.
+
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DATABASE_URL` | unset | The Postgres connection string. Its user and password are never logged or printed: output shows `postgres://***@host:port/database`. |
