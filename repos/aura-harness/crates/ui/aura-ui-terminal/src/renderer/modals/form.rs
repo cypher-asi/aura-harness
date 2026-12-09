@@ -14,8 +14,8 @@
 //! ```
 //!
 //! The ratatui [`Modal`] draws the backdrop, the border, the title and the
-//! status line (a notification on screen). The body is zui-kit's modal
-//! (`zui_kit::Modal::body`), laid out and painted into its cells as
+//! status line (a notification on screen). The body is zui's kit modal
+//! (`zui::kit::Modal::body`), laid out and painted into its cells as
 //! every zui form is (`super::super::zui_form`). Where each text field's
 //! text went is recorded for the pointer, and the laid-out body for the
 //! modal's presses.
@@ -29,8 +29,8 @@ use aura_ui_widgets::zui_look;
 use ratatui::text::Line;
 use ratatui::Frame;
 use std::time::Instant;
+use zui::kit::{ModalProps, ModalState};
 use zui::ViewCx;
-use zui_kit::{ModalProps, ModalState};
 
 /// Draw the dialog, if one is open.
 pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> Option<ModalArea> {
@@ -59,6 +59,6 @@ pub(super) fn render(frame: &mut Frame, app: &mut App, theme: &Theme) -> Option<
 
 /// The modal's body of `props` laid out `width` cells wide, from (0, 0).
 fn body(props: &ModalProps, state: &ModalState, look: &zui::Theme, width: usize) -> zui::Frame {
-    let node = zui_kit::Modal::body(props, state, &ViewCx::new(Instant::now(), look));
+    let node = zui::kit::Modal::body(props, state, &ViewCx::new(Instant::now(), look));
     lay_out(&node, look, width, 0)
 }

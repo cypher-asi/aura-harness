@@ -19,7 +19,7 @@ Paths below are under `repos/aura-harness/crates/`.
   (`aura_ui::zui_look`), and the aura theme's colours are a zui theme
   over `ThemeColors` (`aura_ui_widgets::zui_look::theme`, the desktop's
   `zui_paint::theme` in pixels). A component's look is rules of that
-  theme; the kit's components (`zui-kit`) bring their own rules, which
+  theme; the kit's components (`zui::kit`) bring their own rules, which
   the aura theme lays its tokens over.
 - **Components.** Kit components (`Tabs`, `Menu`, `Modal`, `TextInput`,
   `Divider` on `Drag`, ...) and the app's own, each a module whose root
@@ -667,7 +667,7 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   tab is drawn again every 2 s (`TESTING_REDRAW`) so its percent moves.
 - **`ReleaseFeed`** (`components/release_feed/`): the Dev app's
   Features page, the release feed (`docs/release-feed.md`). A zui
-  component laid out as a zui-kit folder (`mod.rs` props and update,
+  component laid out as a zui kit folder (`mod.rs` props and update,
   `view.rs` its nodes, `style.rs` its `release-*` rules over zui
   tokens only), drawn in the terminal's cells by the cell painter and so
   in the window too (`renderer/shell/features.rs`, as an integration's
@@ -708,7 +708,7 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   again, a click picks an entry and the wheel moves the pick.
 
 - **`Billing`** (`components/billing/`): Profile › Billing
-  (`docs/billing.md`). A zui component laid out as a zui-kit folder
+  (`docs/billing.md`). A zui component laid out as a zui kit folder
   (`mod.rs` props, `view.rs` its nodes, `style.rs` its `billing-*` rules
   over zui tokens only), drawn in the terminal's cells by the cell
   painter and so in the window too (`renderer/shell/billing.rs`).
@@ -729,7 +729,7 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
    Jun 15, 2025     $20.00 paid        Pro plan
   ```
 
-  Four sections, each under zui-kit's `ListHeading` (History with its
+  Four sections, each under zui's kit `ListHeading` (History with its
   count), a blank row (`SIZE_ROW`) between them and every row inset
   `SPACE_S` each side with a column between its cells. A fact is its
   label in `COLOR_TEXT_MUTED`, `LABEL_COLUMNS` (18) wide so the values
@@ -771,7 +771,7 @@ All in `ui/aura-ui-widgets/src/components/` unless noted.
   inset of its own: each button's `SPACE_S` padding puts its words where
   a row's text starts, `SPACE_S` between buttons) and an optional status
   line in its tone: pending muted, an opened Stripe page plain, done
-  `success`, not yet `warning`, failed `error`. Every button is zui-kit's
+  `success`, not yet `warning`, failed `error`. Every button is the zui kit's
   `Button` (`ButtonSize::Small`), keyed `action_key(i)` with offers
   numbered first: the one picked with the keys is `Selected` (the
   accent), the one under the pointer `Hover` (the hover fill), a

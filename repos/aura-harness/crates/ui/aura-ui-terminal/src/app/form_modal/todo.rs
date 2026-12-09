@@ -4,7 +4,7 @@
 
 use super::{CreateForm, FieldText};
 use crate::events::{TodoChange, TodoEdit, UiEvent};
-use zui_kit::ModalField;
+use zui::kit::ModalField;
 
 /// The edit form's state.
 #[derive(Debug, Clone, PartialEq, Eq)]

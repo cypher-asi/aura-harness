@@ -1,9 +1,9 @@
 //! The one host of every dialog that makes or changes something: the
 //! search rows' `+` (a channel, a project, a permanent agent, a workflow,
 //! a vault secret) and the channel menu's "Edit channel". Each is a
-//! [`CreateForm`] shown through zui-kit's [`zui_kit::Modal`], so they all
+//! [`CreateForm`] shown through zui's kit [`zui::kit::Modal`], so they all
 //! look and behave alike: the keys, the focus order, the buttons and the
-//! checks are the modal's (`zui_kit::modal`).
+//! checks are the modal's (`zui::kit::modal`).
 //!
 //! The text of a field is the form's, a [`FieldText`] edited as every
 //! line of the app is (`line_edit`), so the pointer's selection and the
@@ -18,7 +18,7 @@
 //!   shown from where it started last frame.
 //!
 //! The same host runs a form edited in place in a panel ([`FormPlace::Page`],
-//! zui-kit's `FormPanel`): an integration's page
+//! zui's kit `FormPanel`): an integration's page
 //! (`apps::integrations::page`), whose text fields are
 //! [`crate::app::FieldId::Page`].
 
@@ -52,7 +52,7 @@ use super::line_select::LineSelection;
 use super::{App, Dialog};
 use crate::events::UiEvent;
 use std::path::PathBuf;
-use zui_kit::{Fact, FieldKind, ModalField, ModalFocus, ModalState};
+use zui::kit::{Fact, FieldKind, ModalField, ModalFocus, ModalState};
 
 /// The key the modal and its parts are laid out under.
 pub(crate) const FORM_KEY: &str = "form";
@@ -101,10 +101,10 @@ pub(crate) enum FormAction {
 /// Where a form is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum FormPlace {
-    /// In a dialog over the screen (zui-kit's `Modal`)
+    /// In a dialog over the screen (zui's kit `Modal`)
     #[default]
     Dialog,
-    /// In place, in a panel (zui-kit's `FormPanel`): its buttons work
+    /// In place, in a panel (zui's kit `FormPanel`): its buttons work
     /// only once [`CreateForm::changed`]
     Page,
 }
@@ -272,7 +272,7 @@ impl OpenForm {
 
     /// Move a focus on a field that no longer takes it to one that does.
     fn settle(&mut self) {
-        let props = zui_kit::ModalProps::new(FORM_KEY, "", self.kind.form().fields(), "");
+        let props = zui::kit::ModalProps::new(FORM_KEY, "", self.kind.form().fields(), "");
         self.modal.settle(&props);
     }
 

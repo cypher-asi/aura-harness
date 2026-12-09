@@ -76,7 +76,7 @@ Each state is drawn this way:
 
 | State | Look | Source |
 |---|---|---|
-| Rest | Words in `text-muted`, no fill, no border on buttons and icon boxes | `zui/crates/zui-kit/src/components/button/style.rs` |
+| Rest | Words in `text-muted`, no fill, no border on buttons and icon boxes | `zui/src/kit/button/style.rs` |
 | Hover | Fill `hover` `#2e2e2e` with 3 px corners; words brighten to `text` (icons to `text-strong`). Hover changes the fill only, never the size | `button/style.rs`; `surface/aura-desktop/src/chrome/style.rs` |
 | Active tab | A panel tab: its outline in `accent` and its label in `text`, while the others have `line` outlines and `text-muted` labels. A window tab: a `selected` fill with a 1 px `accent` underline | `chrome/style.rs`; `tab_bar/style.rs` |
 | Selected row | Fill `selected` `#383838`, words `text-strong` | `ThemeColors::selection`, `on_selection` |
@@ -350,7 +350,7 @@ Where two places disagree, this guide takes the value the app uses most:
 9. **White.** `cyber.rs` `WHITE` is the terminal's named white
    (`Color::White`). A terminal shows it in its own palette; the desktop
    draws `#ffffff`.
-10. **zui-kit's default palette is not Aura's.** `zui/crates/zui-kit/src/theme.rs`
+10. **The kit's default palette is not Aura's.** `zui/src/kit/theme.rs`
     `colors` (a blue accent `rgb(120, 170, 255)` on a blue-black
     `rgb(16, 16, 20)`) is a neutral fallback that the app overrides in
     both front ends. Don't use it for Aura. The style system's Aura theme

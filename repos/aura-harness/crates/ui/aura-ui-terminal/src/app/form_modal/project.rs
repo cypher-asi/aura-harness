@@ -6,7 +6,7 @@
 use super::{CreateForm, FieldText, FormAction};
 use crate::events::UiEvent;
 use std::path::{Path, PathBuf};
-use zui_kit::ModalField;
+use zui::kit::ModalField;
 
 /// The folder's field.
 const FOLDER: usize = 0;

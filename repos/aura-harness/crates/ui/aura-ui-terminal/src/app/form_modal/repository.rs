@@ -3,7 +3,7 @@
 //! the project or its folder.
 use super::{CreateForm, FieldText};
 use crate::events::{ChannelProjectEvent, ChannelProjectView, UiEvent};
-use zui_kit::ModalField;
+use zui::kit::ModalField;
 
 /// The dialog's fields.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,4 +1,4 @@
-//! Dragging a divider between panels on zui-kit's [`Divider`]: its drag
+//! Dragging a divider between panels on zui's kit [`Divider`]: its drag
 //! is locked across the divider's line, and each move it reports moves
 //! the divider's edge by as much, which the chrome turns into the panes'
 //! splits (`chrome::Chrome::drag`).
@@ -7,8 +7,8 @@ use crate::chrome::Divider as Band;
 use crate::geom::Point;
 use std::time::Instant;
 use zui::event::Button;
+use zui::kit::{Divider, DividerMessage, DividerOrientation, DividerProps, DividerState};
 use zui::{Component, Cx, Event};
-use zui_kit::{Divider, DividerMessage, DividerOrientation, DividerProps, DividerState};
 
 /// A divider being dragged.
 #[derive(Debug, Clone, Copy, PartialEq)]

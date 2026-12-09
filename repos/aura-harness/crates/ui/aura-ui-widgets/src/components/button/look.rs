@@ -72,8 +72,8 @@ fn tokens(theme: &Theme, colors: &mut TermColors) -> Tokens {
 fn with_rules<T>(f: impl FnOnce(&StyleSheet) -> T) -> T {
     thread_local! {
         static RULES: StyleSheet = {
-            let mut sheet = zui_kit::button::rules();
-            sheet.extend(&zui_kit::icon_button::rules());
+            let mut sheet = zui::kit::button::rules();
+            sheet.extend(&zui::kit::icon_button::rules());
             sheet
         };
     }

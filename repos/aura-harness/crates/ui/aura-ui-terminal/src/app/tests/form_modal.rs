@@ -6,7 +6,7 @@ use super::*;
 use crate::app::folder_picker::FolderPicker;
 use crate::app::form_modal::{FormKind, NameForm, NameTarget, SecretForm};
 use crate::events::{VaultAction, VaultKind, WorkflowRequest};
-use zui_kit::ModalFocus;
+use zui::kit::ModalFocus;
 
 fn app() -> (App, mpsc::Receiver<UiEvent>) {
     let (tx, rx) = mpsc::channel(8);
@@ -65,11 +65,11 @@ fn esc_cancels_and_enter_confirms_once_the_required_name_is_typed() {
     let (mut app, mut rx) = new_workflow();
     app.handle_key(key(KeyCode::Enter));
     assert_eq!(app.state(), AppState::Form, "an empty name is refused");
-    assert!(drawn_text(&mut app).contains(zui_kit::modal::REQUIRED));
+    assert!(drawn_text(&mut app).contains(zui::kit::modal::REQUIRED));
     assert_eq!(app.form_focus(), Some(ModalFocus::Field(0)));
     assert!(rx.try_recv().is_err());
     type_keys(&mut app, "lint");
-    assert!(!drawn_text(&mut app).contains(zui_kit::modal::REQUIRED));
+    assert!(!drawn_text(&mut app).contains(zui::kit::modal::REQUIRED));
     app.handle_key(key(KeyCode::Enter));
     assert!(workflow_named(&mut rx, "lint"));
     assert_eq!(app.state(), AppState::Idle);
