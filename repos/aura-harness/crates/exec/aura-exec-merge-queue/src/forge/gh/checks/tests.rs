@@ -22,7 +22,7 @@ fn gated_summary(
     let statuses = serde_json::from_value(statuses).unwrap();
     collect_statuses(statuses, &mut counted, &mut result)?;
     collect_runs(
-        7,
+        Some(7),
         serde_json::from_value(runs).unwrap(),
         &mut counted,
         &mut result,

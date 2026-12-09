@@ -18,12 +18,26 @@
 //! waiting on more is a policy, set on GitHub by marking a check
 //! required. None required: the land step waits for none. A failed read
 //! of them: it waits for every check, and its status says why.
+//!
+//! A required check that fails on an entry is read on the target's tip
+//! too ([`Forge::commit_check`]), as the diagnosis runs a failing test on
+//! the plain target (`integrate/diagnose.rs`): failed there as well, the
+//! target is red on its own, and the entry waits, parked at that tip,
+//! until the target moves ([`HoldKind::TargetBroken`]), rather than being
+//! told to fix what it didn't break. A tip that passed it, hasn't
+//! finished it, has none so named or can't be read fails the entry, as
+//! does any check failing under [`CheckGate::All`].
 
+use super::diagnose::BROKEN_RETRY;
 use super::pull_request::forge_stop;
 use super::{GitIntegrator, Step, Stop};
-use crate::forge::{CheckGate, Forge, ForgeError, RevisionChecks, STATUS_CONTEXT};
+use crate::entry::short_sha;
+use crate::forge::{
+    failed_check_name, CheckGate, Forge, ForgeError, RevisionChecks, STATUS_CONTEXT,
+};
 use crate::live::{Feed, Tone};
-use crate::report::FailureKind;
+use crate::report::{FailureKind, Hold, HoldKind};
+use chrono::Utc;
 use std::collections::{BTreeSet, HashMap};
 use std::time::Duration;
 use tokio::time::{sleep, timeout, Instant};
@@ -46,6 +60,8 @@ enum Read {
     Settling(String),
     /// The check named is still running
     Pending(String),
+    /// A check failed, as the forge names it
+    Failed(String),
 }
 
 impl Revision<'_> {
@@ -70,13 +86,7 @@ impl Revision<'_> {
                 )))
             }
             RevisionChecks::HeadMoved => Err(Stop::Moved),
-            RevisionChecks::Failed(name) => Err(Stop::fail(
-                FailureKind::Check,
-                format!(
-                    "GitHub check {name} failed on PR #{number} at {}",
-                    self.head
-                ),
-            )),
+            RevisionChecks::Failed(failed) => Ok(Read::Failed(failed)),
             RevisionChecks::Empty if settled && !self.seen_checks => Ok(Read::Ready),
             RevisionChecks::Empty => Ok(registering()),
             RevisionChecks::Passed => {
@@ -208,7 +218,7 @@ impl GitIntegrator {
 
     /// One round of reads of every revision: what the land step still
     /// waits on (`None`: nothing). Fails once a check stayed pending past
-    /// the limit.
+    /// the limit, or failed ([`Self::check_failed`]).
     async fn read_round(
         &self,
         forge: &dyn Forge,
@@ -229,10 +239,78 @@ impl GitIntegrator {
                     }
                     check
                 }
+                Read::Failed(failed) => {
+                    return Err(self.check_failed(forge, base, revision, &failed).await)
+                }
             };
             waits_on.get_or_insert(what);
         }
         Ok(waits_on)
+    }
+
+    /// Why the land step stops for the GitHub check `failed` (as the
+    /// forge names it) that failed on `revision`: the entry's failure,
+    /// unless it is a required check that fails on the target's tip
+    /// `base` too, where the target is red on its own and the entry waits
+    /// for it to move.
+    async fn check_failed(
+        &self,
+        forge: &dyn Forge,
+        base: &str,
+        revision: &Revision<'_>,
+        failed: &str,
+    ) -> Stop {
+        let number = revision.number;
+        let failure = Stop::fail(
+            FailureKind::Check,
+            format!(
+                "GitHub check {failed} failed on PR #{number} at {}",
+                revision.head
+            ),
+        );
+        if !matches!(revision.gate, CheckGate::Required(_)) {
+            return failure;
+        }
+        let name = failed_check_name(failed);
+        let target = &self.config.target;
+        self.feed
+            .wait_on(format!("a read of GitHub check {name} on {target}"));
+        match forge.commit_check(base, name).await {
+            Ok(RevisionChecks::Failed(there)) => {
+                tracing::info!(
+                    check = name,
+                    tip = base,
+                    "A required GitHub check fails on the target too; parking"
+                );
+                Stop::Hold(Box::new(self.red_on_target(base, name, &there).await))
+            }
+            Ok(_) => failure,
+            Err(error) => {
+                tracing::warn!(%error, check = name, "Could not read a GitHub check on the target's tip");
+                failure
+            }
+        }
+    }
+
+    /// The hold for a target whose tip `tip` fails the required GitHub
+    /// check `name` on its own (`there`, as the forge names it).
+    async fn red_on_target(&self, tip: &str, name: &str, there: &str) -> Hold {
+        let now = Utc::now();
+        let target = &self.config.target;
+        Hold {
+            reason: format!(
+                "{target} at {} fails the required GitHub check {name} on its own ({there}); \
+                 the entries that hit it wait until {target} moves",
+                short_sha(tip)
+            ),
+            kind: HoldKind::TargetBroken,
+            since: now,
+            retry_at: now + BROKEN_RETRY,
+            target_tip: Some(tip.to_string()),
+            tests: Vec::new(),
+            excerpt: None,
+            suspects: self.suspects(tip).await,
+        }
     }
 }
 
@@ -272,6 +350,16 @@ mod tests {
             "{}",
             failure.reason
         );
+    }
+
+    #[test]
+    fn a_failed_check_is_looked_up_on_the_target_by_its_name_alone() {
+        let failed = RevisionChecks::failed("CI: cargo test", "timed_out");
+        let RevisionChecks::Failed(text) = failed else {
+            panic!("a failed read");
+        };
+        assert_eq!(failed_check_name(&text), "CI: cargo test");
+        assert_eq!(failed_check_name("external-lint"), "external-lint");
     }
 
     fn names(names: &[&str]) -> BTreeSet<String> {

@@ -151,10 +151,28 @@ pub enum RevisionChecks {
     Pending(String),
     /// All observed checks have acceptable conclusions.
     Passed,
-    /// A named check finished unsuccessfully.
+    /// A named check finished unsuccessfully: `<name>: <how>`
+    /// ([`RevisionChecks::failed`]), or the name alone.
     Failed(String),
     /// The PR head or target no longer matches the tested revision.
     HeadMoved,
+}
+
+impl RevisionChecks {
+    /// The read of check `name` that ended `how` (its conclusion, or its
+    /// status's state).
+    #[must_use]
+    pub fn failed(name: &str, how: &str) -> Self {
+        Self::Failed(format!("{name}: {how}"))
+    }
+}
+
+/// The name of the check a [`RevisionChecks::Failed`] read says failed:
+/// its text before the last `": "`, or all of it. GitHub's conclusions
+/// and states never hold one.
+#[must_use]
+pub fn failed_check_name(failed: &str) -> &str {
+    failed.rsplit_once(": ").map_or(failed, |(name, _)| name)
 }
 
 /// Which external checks a landing waits for
@@ -221,6 +239,17 @@ pub trait Forge: Send + Sync {
     /// none. An error when they can't be read: the caller then waits
     /// for every check rather than for none.
     async fn required_checks(&self, target: &str) -> Result<BTreeSet<String>, ForgeError>;
+
+    /// How the check run or commit status `name` ended on commit `sha`,
+    /// counting every run and status of that commit, whatever PR it ran
+    /// for: the land step reads it on the target's tip when a required
+    /// check failed on an entry, to tell a target that fails it already
+    /// from an entry that broke it. `Empty` when the commit has none so
+    /// named. The default reads none, for forges without one.
+    async fn commit_check(&self, sha: &str, name: &str) -> Result<RevisionChecks, ForgeError> {
+        let _ = (sha, name);
+        Ok(RevisionChecks::Empty)
+    }
 
     /// Comment `body` on PR `number`.
     async fn comment(&self, number: u64, body: &str) -> Result<(), ForgeError>;

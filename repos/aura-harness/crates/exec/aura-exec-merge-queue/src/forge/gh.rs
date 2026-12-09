@@ -24,8 +24,8 @@
 //! queue's own git ([`crate::git`]).
 
 use super::{
-    CheckState, Forge, ForgeError, MergeOutcome, OpenPull, PrRequest, PullRequest, FORGE_TIMEOUT,
-    SCAN_LIMIT, STATUS_CONTEXT,
+    CheckState, Forge, ForgeError, MergeOutcome, OpenPull, PrRequest, PullRequest, RevisionChecks,
+    FORGE_TIMEOUT, SCAN_LIMIT, STATUS_CONTEXT,
 };
 use async_trait::async_trait;
 use std::collections::BTreeSet;
@@ -119,24 +119,6 @@ impl GhForge {
     pub fn with_runner_destination(mut self, top: PathBuf, remote: String, id: u64) -> Self {
         self.runner = Some((top, remote, id));
         self
-    }
-
-    /// Resolve this label on github.com, never against the CLI's default host.
-    ///
-    /// # Errors
-    /// The repository metadata could not be read or has no positive numeric ID.
-    pub async fn repository_id(&self) -> Result<u64, ForgeError> {
-        let path = format!("repos/{}", self.slug);
-        let id = self
-            .gh_unchecked(
-                &["api", "--hostname", "github.com", &path, "--jq", ".id"],
-                None,
-            )
-            .await?;
-        id.parse()
-            .ok()
-            .filter(|id| *id > 0)
-            .ok_or_else(|| ForgeError::Failed("missing GitHub repository ID".into()))
     }
 
     /// The repo it works on.
@@ -359,12 +341,16 @@ impl Forge for GhForge {
         head: &str,
         base: &str,
         gate: &super::CheckGate,
-    ) -> Result<super::RevisionChecks, ForgeError> {
+    ) -> Result<RevisionChecks, ForgeError> {
         self.read_checks_in_time(number, head, base, gate).await
     }
 
     async fn required_checks(&self, target: &str) -> Result<BTreeSet<String>, ForgeError> {
         self.read_required_checks(target).await
+    }
+
+    async fn commit_check(&self, sha: &str, name: &str) -> Result<RevisionChecks, ForgeError> {
+        self.read_commit_check(sha, name).await
     }
 
     async fn comment(&self, number: u64, body: &str) -> Result<(), ForgeError> {
@@ -489,6 +475,7 @@ mod commit;
 mod default_branch;
 mod list;
 mod read;
+mod repository;
 mod required;
 mod token;
 

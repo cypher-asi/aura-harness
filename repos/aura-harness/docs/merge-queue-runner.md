@@ -814,6 +814,21 @@ among them):
   (`lint (required, not reported yet)`), so the land step waits for it
   and the 20-minute limit above fails it if it never comes, as GitHub
   would keep a merge button blocked.
+- **A required check that fails on the target too** is not the entry's
+  fault. When one fails on the PR, the land step reads the same check
+  on the target's tip (`Forge::commit_check`, `forge/gh/checks/tip.rs`:
+  the tip's latest check runs and its statuses so named, whatever PR
+  they ran for). Failed there as well, the target is red on its own: the
+  entry is held as a broken target (`HoldKind::TargetBroken`, naming the
+  check, with the target's tip and its commits since the queue last
+  landed as suspects), parked at that tip uncharged, and runs again once
+  the target moves (or after 2 hours), as when the diagnosis finds a
+  test failing on the plain target. Other entries still run, so the fix
+  lands. A tip that passed the check, hasn't finished it, has none so
+  named or can't be read fails the entry as before, as does any check
+  failing under the every-check fallback below. Before, every entry
+  failed on a red `main` and each author was told to fix it on their
+  branch.
 - **None required: no wait.** The land step reads no check and lands
   the tested merge at once (the run's log says `main requires no GitHub
   check; landing waits for none`).
