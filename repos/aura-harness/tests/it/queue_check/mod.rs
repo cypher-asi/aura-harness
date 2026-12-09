@@ -22,7 +22,10 @@
 //! `QUEUE_CHECK_REAL_FMT`. Its `cargo clippy` passes unrecorded too, is
 //! recorded under `QUEUE_CHECK_RECORD_CLIPPY`, is recorded and fails as a
 //! lint does under `QUEUE_CHECK_CLIPPY_WARNS`, and is missing under
-//! `QUEUE_CHECK_NO_CLIPPY`.
+//! `QUEUE_CHECK_NO_CLIPPY`. Its `cargo machete`, `cargo deny` and `cargo
+//! hakari` pass unrecorded, are recorded under
+//! `QUEUE_CHECK_RECORD_POLICY`; the one `QUEUE_CHECK_POLICY_FAILS` names
+//! fails, the one `QUEUE_CHECK_NO_POLICY_TOOL` names is missing.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -58,6 +61,33 @@ fn at(file: &str) -> String {
     }
 }
 const GATEWAY_TEST: &str = "test --manifest-path repos/aura-gateway/Cargo.toml --workspace";
+
+/// Run under the queue, these tests inherit its variables: the case
+/// decides them, so each is cleared first.
+const INHERITED: [&str; 22] = [
+    "AURA_QUEUE_BASE",
+    "AURA_QUEUE_SELECT",
+    "AURA_QUEUE_BATCH",
+    "AURA_QUEUE_NEXTEST",
+    "AURA_QUEUE_FMT",
+    "AURA_QUEUE_TESTS",
+    "AURA_QUEUE_TIP",
+    "QUEUE_CHECK_STUB_NEXTEST",
+    "QUEUE_CHECK_NO_RUSTFMT",
+    "QUEUE_CHECK_REAL_FMT",
+    "AURA_QUEUE_CLIPPY",
+    "QUEUE_CHECK_NO_CLIPPY",
+    "QUEUE_CHECK_CLIPPY_WARNS",
+    "QUEUE_CHECK_RECORD_CLIPPY",
+    "AURA_QUEUE_POLICY",
+    "QUEUE_CHECK_RECORD_POLICY",
+    "QUEUE_CHECK_POLICY_FAILS",
+    "QUEUE_CHECK_NO_POLICY_TOOL",
+    "QUEUE_CHECK_FAIL_ONCE",
+    "CARGO_DB_URLS",
+    "AURA_DB_TEST_URL",
+    "DATABASE_URL",
+];
 
 /// A repo with `scripts/queue-check.sh`, a harness file and a gateway
 /// manifest when `with_gateway`, on `main`.
@@ -221,32 +251,16 @@ impl Repo {
             bin.display(),
             std::env::var("PATH").unwrap_or_default()
         );
-        let out = Command::new("bash")
+        let mut command = Command::new("bash");
+        for var in INHERITED {
+            command.env_remove(var);
+        }
+        let out = command
             .arg(".aura/queue-check.sh")
             .arg(check)
             .current_dir(self.path())
             .env("PATH", path)
             .env("CARGO_CALLS", &calls)
-            // Run under the queue, these tests inherit its variables: the
-            // case decides them.
-            .env_remove("AURA_QUEUE_BASE")
-            .env_remove("AURA_QUEUE_SELECT")
-            .env_remove("AURA_QUEUE_BATCH")
-            .env_remove("AURA_QUEUE_NEXTEST")
-            .env_remove("AURA_QUEUE_FMT")
-            .env_remove("AURA_QUEUE_TESTS")
-            .env_remove("AURA_QUEUE_TIP")
-            .env_remove("QUEUE_CHECK_STUB_NEXTEST")
-            .env_remove("QUEUE_CHECK_NO_RUSTFMT")
-            .env_remove("QUEUE_CHECK_REAL_FMT")
-            .env_remove("AURA_QUEUE_CLIPPY")
-            .env_remove("QUEUE_CHECK_NO_CLIPPY")
-            .env_remove("QUEUE_CHECK_CLIPPY_WARNS")
-            .env_remove("QUEUE_CHECK_RECORD_CLIPPY")
-            .env_remove("QUEUE_CHECK_FAIL_ONCE")
-            .env_remove("CARGO_DB_URLS")
-            .env_remove("AURA_DB_TEST_URL")
-            .env_remove("DATABASE_URL")
             // No real container engine: a case that wants one stubs it.
             .env("AURA_QUEUE_CONTAINER", "none")
             // Never a full disk, whatever this machine's is: a case that
@@ -477,6 +491,7 @@ mod build;
 mod clippy;
 mod format;
 mod fragments;
+mod policy;
 mod projects;
 mod scripts;
 mod zui;

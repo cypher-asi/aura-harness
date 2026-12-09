@@ -5,6 +5,8 @@
 !rust-toolchain.toml
 !repos/aura-db/Cargo.toml
 !repos/aura-db/crates/
+!repos/zui/Cargo.toml
+!repos/zui/crates/
 !repos/aura-harness/Cargo.toml
 !repos/aura-harness/Cargo.lock
 !repos/aura-harness/src/

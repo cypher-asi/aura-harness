@@ -23,11 +23,6 @@ check_timeout_secs = 2400
 # tested commit; a failing batch lands nothing and is halved until its
 # culprit fails alone (repos/aura-harness/docs/merge-queue-runner.md §7).
 batch = 4
-# Land by pushing the tested merge to main, not through its PR: the PR
-# land step waits on every GitHub check suite, and the suites of apps
-# that never report (render, cursor, vercel) stall it until it is cut
-# off. Drop this once the land step waits only on required checks.
-land = "push"
 # After each landing the cloud runner builds aura's cloud binary from
 # this folder and keeps it in its build cache, which the hub adopts and
 # new cloud machines download instead of an upload from the user's

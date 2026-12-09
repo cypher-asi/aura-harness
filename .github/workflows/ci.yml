@@ -238,48 +238,10 @@ jobs:
         with:
           tool: cargo-deny
 
+      # Advisories are left to security.yml (on main and weekly): a new
+      # RustSec entry would otherwise fail every PR, whatever it changes.
       - name: cargo deny check
-        run: cargo deny check
-
-  # ---------------------------------------------------------------------------
-  # Security advisories.
-  #
-  # Phase 9 rationale (see deny.toml [advisories] block): we keep
-  # `continue-on-error: true` so a day-one upstream advisory disclosure
-  # does not break the workspace build; in exchange `cargo deny check`
-  # enforces a 30-day patch window via the [advisories] config block.
-  # Operators must clear new advisories within 30 days or they become a
-  # `cargo deny check` failure (which IS hard-fail in this workflow).
-  # ---------------------------------------------------------------------------
-  audit:
-    name: cargo audit
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    # Phase 9: deliberate soft-fail. The hard-fail gate is `cargo deny
-    # check`, which honours the 30-day advisory window in deny.toml.
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v5
-
-      - name: Install system deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
-
-      # The toolchain the top's rust-toolchain.toml pins, with its
-      # components: the queue lints with the same one.
-      - name: Install the pinned toolchain
-        working-directory: .
-        run: rustup toolchain install
-
-      # A prebuilt binary, in seconds; `cargo install` built it from
-      # source. The job compiles nothing, so it needs no build cache.
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-audit
-
-      - name: cargo audit
-        run: cargo audit
+        run: cargo deny check bans licenses sources
 
   # ---------------------------------------------------------------------------
   # Phase 9: unused-workspace-dependency check (`cargo machete`).
