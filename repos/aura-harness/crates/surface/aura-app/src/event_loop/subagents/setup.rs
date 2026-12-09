@@ -55,6 +55,8 @@ impl AgentHub {
 
     /// The hub `parts` describe, spawning through `factory`, with the
     /// channel members `channel_sets` lists and its notice channel.
+    // One line per field of the hub; split, the literal would only scatter.
+    #[allow(clippy::too_many_lines)]
     fn assemble(
         parts: AgentHubParts,
         factory: KernelFactory,
@@ -103,6 +105,7 @@ impl AgentHub {
             channels: parts.channels,
             workflows: crate::event_loop::workflows::Workflows::new(parts.workflows),
             release_feed: parts.release_feed,
+            notes: parts.notes,
             channel_chat: crate::event_loop::channels::ChannelChat::default(),
             inbox: crate::event_loop::inbox::Inbox::default(),
             loop_work: crate::event_loop::pacing::LoopWork::paced(),

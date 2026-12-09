@@ -2,7 +2,7 @@ use crate::support::{note, path, root_id, Fixture};
 use aura_core_notes::naming::NoteDate;
 use aura_core_notes::{FileBody, LineEnding};
 use aura_store_notes::files::{
-    create_folder, create_note, digest, move_to, open, remove_empty_folder, rename,
+    create_folder, create_named, create_note, digest, move_to, open, remove_empty_folder, rename,
     rename_from_first_line, save,
 };
 use aura_store_notes::NotesStoreError;
@@ -112,4 +112,22 @@ fn only_empty_folders_are_removed() {
     ));
     remove_empty_folder(&fx.roots, &root_id(), &path("empty")).unwrap();
     assert!(!fx.root_dir().join("empty").exists());
+}
+
+#[test]
+fn named_notes_get_md_and_never_clash() {
+    let fx = Fixture::new();
+    assert_eq!(
+        create_named(&fx.roots, &root_id(), None, "Plan").unwrap(),
+        note("Plan.md")
+    );
+    assert_eq!(
+        create_named(&fx.roots, &root_id(), None, "Plan").unwrap(),
+        note("Plan 2.md")
+    );
+    assert_eq!(
+        create_named(&fx.roots, &root_id(), None, "x.txt").unwrap(),
+        note("x.txt")
+    );
+    assert!(create_named(&fx.roots, &root_id(), None, "../out").is_err());
 }

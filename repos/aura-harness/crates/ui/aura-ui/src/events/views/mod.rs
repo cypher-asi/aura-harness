@@ -16,6 +16,7 @@ pub(super) mod merge_live;
 pub(super) mod merge_queue;
 pub(super) mod merge_runner;
 pub(super) mod messages;
+pub(super) mod notes;
 pub(super) mod plan_review;
 pub(super) mod plans;
 pub(super) mod policies;

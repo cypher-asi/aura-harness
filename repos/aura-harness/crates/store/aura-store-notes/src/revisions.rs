@@ -13,37 +13,11 @@
 use crate::atomic::write_atomic;
 use crate::error::{io, NotesStoreError, Result};
 use aura_core_notes::limits::{REVISIONS_KEPT, REVISION_INTERVAL};
+pub use aura_core_notes::listing::{Revision, RevisionReason};
 use aura_core_notes::NoteRef;
 use aura_store_snapshot::{FsSnapshotStore, SnapshotStore};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-
-/// Why a revision was taken.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RevisionReason {
-    /// Every ten minutes or so while typing
-    Typing,
-    /// Before the sidekick edited the note
-    SidekickEdit,
-    /// Before an older revision was put back
-    Restore,
-    /// Before a change from outside replaced the editor's text
-    OutsideChange,
-}
-
-/// One copy of a note.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Revision {
-    /// When it was taken, in ms since the epoch; its id within the note
-    pub at_ms: u64,
-    /// The hash its text is stored under
-    pub hash: String,
-    /// The text's size
-    pub byte_len: u64,
-    /// Why it was taken
-    pub reason: RevisionReason,
-}
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Index {
@@ -148,19 +122,39 @@ impl Revisions {
         String::from_utf8(bytes.to_vec()).map_err(|_| missing())
     }
 
-    /// `from` was renamed or moved to `to`: its revisions follow.
+    /// `from` (a note, or a folder of notes) was renamed or moved to
+    /// `to`: the revisions follow. Returns how many notes' moved.
     ///
     /// # Errors
     /// IO failures.
-    pub fn rename(&self, from: &NoteRef, to: &NoteRef) -> Result<()> {
-        let mut index = self.read(from)?;
-        if index.revisions.is_empty() {
-            return Ok(());
+    pub fn rename(&self, from: &NoteRef, to: &NoteRef) -> Result<usize> {
+        let mut moved = 0;
+        let reader =
+            std::fs::read_dir(&self.index_dir).map_err(io("listing revisions", &self.index_dir))?;
+        for entry in reader.filter_map(std::result::Result::ok) {
+            let Ok(bytes) = std::fs::read(entry.path()) else {
+                continue;
+            };
+            let Ok(mut index) = serde_json::from_slice::<Index>(&bytes) else {
+                continue;
+            };
+            let Some(note) = index.note.clone() else {
+                continue;
+            };
+            if note.root != from.root || !note.path.starts_with(&from.path) {
+                continue;
+            }
+            let rest = &note.path.as_str()[from.path.as_str().len()..];
+            let Ok(path) = aura_core_notes::NotePath::new(&format!("{}{rest}", to.path)) else {
+                continue;
+            };
+            let target = NoteRef::new(to.root.clone(), path);
+            index.note = Some(target.clone());
+            self.write(&target, &index)?;
+            std::fs::remove_file(entry.path()).map_err(io("moving revisions", entry.path()))?;
+            moved += 1;
         }
-        index.note = Some(to.clone());
-        self.write(to, &index)?;
-        let old = self.index_path(from);
-        std::fs::remove_file(&old).map_err(io("moving revisions", &old))
+        Ok(moved)
     }
 
     fn index_path(&self, note: &NoteRef) -> PathBuf {

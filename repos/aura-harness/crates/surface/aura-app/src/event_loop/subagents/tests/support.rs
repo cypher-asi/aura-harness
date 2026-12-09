@@ -115,6 +115,7 @@ fn hub_parts(
         release_feed: Some(aura_store_db::release_feed::ReleaseFeedStore::for_store(
             store,
         )),
+        notes: None,
     }
 }
 

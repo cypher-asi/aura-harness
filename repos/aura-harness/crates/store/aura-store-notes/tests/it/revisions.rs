@@ -60,7 +60,21 @@ fn revisions_follow_a_rename() {
     revisions
         .take(&note("a.md"), "x", RevisionReason::Typing, 1)
         .unwrap();
-    revisions.rename(&note("a.md"), &note("b.md")).unwrap();
+    assert_eq!(revisions.rename(&note("a.md"), &note("b.md")).unwrap(), 1);
     assert!(revisions.list(&note("a.md")).unwrap().is_empty());
     assert_eq!(revisions.text(&note("b.md"), 1).unwrap(), "x");
+}
+
+#[test]
+fn revisions_follow_a_moved_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let revisions = Revisions::open(dir.path()).unwrap();
+    for p in ["f/a.md", "f/g/b.md", "fa.md"] {
+        revisions
+            .take(&note(p), p, RevisionReason::Typing, 1)
+            .unwrap();
+    }
+    assert_eq!(revisions.rename(&note("f"), &note("h")).unwrap(), 2);
+    assert_eq!(revisions.text(&note("h/g/b.md"), 1).unwrap(), "f/g/b.md");
+    assert_eq!(revisions.text(&note("fa.md"), 1).unwrap(), "fa.md");
 }

@@ -91,3 +91,18 @@ fn big_texts_far_apart_merge_quickly() {
     };
     assert!(merged.contains("line ten\n") && merged.contains("line end\n"));
 }
+
+#[test]
+fn text_edits_turn_one_text_into_the_other() {
+    for (old, new) in [
+        ("a\nb\nc\n", "a\nB\nc\nd\n"),
+        ("", "x"),
+        ("x", ""),
+        ("same\n", "same\n"),
+        ("one\ntwo", "zero\none\ntwo!"),
+    ] {
+        let edits = text_edits(old, new);
+        assert_eq!(crate::edit::apply_edits(old, &edits).unwrap(), new, "{old:?}");
+    }
+    assert!(text_edits("same", "same").is_empty());
+}

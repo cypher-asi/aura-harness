@@ -1,0 +1,158 @@
+//! The Notes service: the session's side of the Notes app
+//! (`UiEvent::Notes`, `docs/notes.md`).
+//!
+//! It runs on a thread of its own and owns everything Notes holds: the
+//! roots, each open note's live text and save schedule, the watcher, the
+//! entity index, trash and revisions, and the `note_entities` and
+//! `note_chat_archive` stores. Requests from the UI, changes the watcher
+//! sees and calls from the sidekick's tools arrive on one channel, so
+//! they are handled one at a time, in order, and the live text is never
+//! read half-changed. Answers go to the UI as `UiCommand::Notes`.
+//!
+//! # Invariants
+//!
+//! * Every file operation is blocking and runs on the service's thread,
+//!   never on the event loop's.
+//! * An open note's text on disk only changes through its save schedule,
+//!   and only while no conflict holds it.
+//! * The app's own writes come back from the watcher and are dropped by
+//!   hash, so a save never reloads the note it saved.
+//! * Note text is never logged.
+
+mod browse;
+mod config;
+mod edit;
+mod live;
+mod manage;
+mod service;
+mod textcat;
+
+#[cfg(test)]
+mod tests;
+
+use aura_store_db::notes::{NoteChatArchive, NoteEntityStore};
+use aura_store_notes::watch::FileChange;
+use aura_ui::events::NotesRequest;
+use aura_ui::UiCommand;
+use std::path::PathBuf;
+use std::sync::mpsc;
+use tokio::sync::mpsc as tokio_mpsc;
+
+/// Where Notes keeps what is its own.
+#[derive(Debug, Clone)]
+pub struct NotesPaths {
+    /// `<data dir>/notes`: the config and revisions
+    pub dir: PathBuf,
+    /// `<data dir>/notes-trash`
+    pub trash: PathBuf,
+    /// The root made when there is none and textcat has none to offer
+    /// (`~/Notes`)
+    pub default_root: Option<PathBuf>,
+    /// Where to look for textcat's data
+    pub textcat: TextcatSource,
+}
+
+impl NotesPaths {
+    /// The paths under `data_dir`, with `~/Notes` as the default root
+    /// and textcat looked for where it keeps its data.
+    #[must_use]
+    pub fn under(data_dir: &std::path::Path) -> Self {
+        Self {
+            dir: data_dir.join("notes"),
+            trash: data_dir.join("notes-trash"),
+            default_root: dirs::home_dir().map(|home| home.join("Notes")),
+            textcat: TextcatSource::Discover,
+        }
+    }
+}
+
+/// Where textcat's data is looked for.
+#[derive(Debug, Clone)]
+pub enum TextcatSource {
+    /// Where textcat keeps it on this computer
+    Discover,
+    /// In this folder (tests)
+    At(PathBuf),
+    /// Nowhere
+    None,
+}
+
+/// The stores Notes keeps in the agent database.
+#[derive(Debug, Clone)]
+pub struct NotesDb {
+    /// Details' fields
+    pub entities: NoteEntityStore,
+    /// Chats imported from textcat
+    pub chats: NoteChatArchive,
+}
+
+impl NotesDb {
+    /// The Notes stores of `store`.
+    #[must_use]
+    pub fn for_store(store: &aura_store_db::RocksStore) -> Self {
+        Self {
+            entities: NoteEntityStore::for_store(store),
+            chats: NoteChatArchive::for_store(store),
+        }
+    }
+}
+
+/// What the service is handed.
+pub(crate) enum Input {
+    Request(NotesRequest),
+    Disk(FileChange),
+    Stop,
+}
+
+/// The way to the Notes service. It runs until [`NotesHandle::stop`],
+/// which saves what is unsaved first.
+#[derive(Debug, Clone)]
+pub struct NotesHandle {
+    inbox: mpsc::Sender<Input>,
+}
+
+impl NotesHandle {
+    /// Start the service on a thread of its own, answering over
+    /// `commands`.
+    ///
+    /// # Errors
+    /// When the thread can't start.
+    pub fn start(
+        paths: NotesPaths,
+        db: Option<NotesDb>,
+        commands: tokio_mpsc::Sender<UiCommand>,
+    ) -> std::io::Result<Self> {
+        let (inbox, rx) = mpsc::channel();
+        let watcher_inbox = inbox.clone();
+        std::thread::Builder::new()
+            .name("notes".into())
+            .spawn(move || service::run(paths, db, commands, &watcher_inbox, &rx))?;
+        Ok(Self { inbox })
+    }
+
+    /// The service of a session's hub: its files under `data_dir`, its
+    /// stores in `store`. `None`, logged, when its thread can't start.
+    #[must_use]
+    pub fn for_hub(
+        data_dir: &std::path::Path,
+        store: &aura_store_db::RocksStore,
+        commands: &tokio_mpsc::Sender<UiCommand>,
+    ) -> Option<Self> {
+        let paths = NotesPaths::under(data_dir);
+        let db = Some(NotesDb::for_store(store));
+        Self::start(paths, db, commands.clone())
+            .map_err(|error| tracing::warn!(%error, "the Notes service didn't start"))
+            .ok()
+    }
+
+    /// Hand `request` to the service.
+    pub fn send(&self, request: NotesRequest) {
+        // A closed channel means the service ended with the session.
+        let _ = self.inbox.send(Input::Request(request));
+    }
+
+    /// Save what is unsaved and stop.
+    pub fn stop(&self) {
+        let _ = self.inbox.send(Input::Stop);
+    }
+}

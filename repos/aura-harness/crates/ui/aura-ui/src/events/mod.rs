@@ -96,6 +96,9 @@ pub use views::programmed::{
     InstanceEvent, InstancePlace, InstanceState, ProgrammedAction, ProgrammedAgent,
     ProgrammedInstance, SYSTEM_ID_PREFIX,
 };
+pub use views::notes::{
+    ChangeSource, EntityDetail, NotesRequest, NotesSearch, NotesUpdate, OpenedNoteView, RootView,
+};
 pub use views::records::{MemoryLog, PolicyDetail, RecordStatus, RecordSummary, MAX_RECORDS};
 pub use views::release_feed::{ReleaseFeedRequest, ReleaseFeedUpdate};
 pub use views::target_branch::{TargetBranchSource, TargetBranchView};

@@ -31,6 +31,10 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
             crate::event_loop::workflows::handle(state, request).await;
         }
         UiEvent::ReleaseFeed(request) => crate::event_loop::release_feed::handle(state, request),
+        UiEvent::Notes(request) => match &state.hub.notes {
+            Some(notes) => notes.send(request),
+            None => tracing::debug!("a notes request in a session without Notes"),
+        },
         UiEvent::SwitchMergeRunner {
             channel_id,
             requested,

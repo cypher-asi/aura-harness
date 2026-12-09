@@ -167,6 +167,7 @@ impl Env {
             release_feed: Some(aura_store_db::release_feed::ReleaseFeedStore::for_store(
                 &self.store,
             )),
+            notes: None,
         }
     }
 }
