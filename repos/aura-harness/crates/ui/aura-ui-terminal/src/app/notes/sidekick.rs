@@ -42,6 +42,9 @@ pub(crate) struct Sidekick {
     pub(crate) home_agent: Option<String>,
     /// Whether the next message carries the note
     pub(crate) attach: bool,
+    /// A quote of the note's selection for the chat's input box, waiting
+    /// for the chat to show (the toolbar's Ask)
+    pub(crate) quote: Option<String>,
     /// Where the column was drawn last
     pub(crate) area: Option<ratatui::layout::Rect>,
     /// The open note's revisions, newest first, once asked for
@@ -59,6 +62,9 @@ impl App {
             KeyCode::Char('k') => self.open_sidekick(),
             KeyCode::Char('d') => self.flip_side_tab(),
             KeyCode::Char('r') => self.restore_newest_revision(),
+            KeyCode::Char('s' | 'S') if key.modifiers.contains(KeyModifiers::SHIFT) => {
+                self.ask_send_to_channel();
+            }
             KeyCode::Char('t') if self.shell.notes.note.is_some() => {
                 let side = &mut self.shell.notes.side;
                 side.attach = !side.attach;
@@ -97,7 +103,7 @@ impl App {
     }
 
     /// Show the note's last chat, or start one, and give it the keys.
-    fn open_sidekick(&mut self) {
+    pub(super) fn open_sidekick(&mut self) {
         let Some(open) = self.shell.notes.note.as_ref() else {
             return;
         };
@@ -125,6 +131,7 @@ impl App {
         }
         side.chat = Some(agent.clone());
         self.request_agent_switch(agent);
+        self.take_sidekick_quote();
     }
 
     /// Notes is left: Home gets its agent back.

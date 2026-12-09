@@ -66,6 +66,8 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
 /// the next message carries ([`App::sidekick_input_hint`]). With the
 /// chat hosted, the front end draws both itself.
 fn render_chat(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
+    // A quote the toolbar's Ask left for a chat that wasn't on screen yet.
+    app.take_sidekick_quote();
     let most = area.height / 3;
     let rows = input::input_rows(area, app, most) + input::BOX_ROWS;
     let chat = Rect {

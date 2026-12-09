@@ -6,7 +6,7 @@ use super::*;
 
 /// Notes with `Plan.md` open and its chat with agent `ab…` on screen,
 /// the keys in the chat.
-fn chatting() -> (App, Receiver<UiEvent>, String) {
+pub(super) fn chatting() -> (App, Receiver<UiEvent>, String) {
     let (mut app, mut rx) = editing("# Plan\n- a\n");
     app.notes_key(ctrl('k'));
     let agent = "ab".repeat(32);

@@ -11,13 +11,18 @@
 //! - [`keys`]: the keyboard in the list, the search field and the
 //!   editor.
 
+pub(crate) mod drag;
 mod editor;
+mod ghost;
 pub(crate) mod ime;
 mod keys;
 pub(crate) mod preview;
 pub(crate) mod rows;
+pub(crate) mod send;
+pub(crate) mod shown;
 pub(crate) mod sidekick;
 mod sync;
+pub(crate) mod toolbar;
 
 #[cfg(test)]
 mod tests;
@@ -70,6 +75,11 @@ pub(crate) enum FieldPurpose {
     MoveTo(NoteRef),
     /// The cloud library this root syncs with, by name
     SyncLibrary(RootId),
+    /// The channel this note goes to, of these (`send`)
+    SendTo {
+        note: NoteRef,
+        choices: Vec<send::ChannelChoice>,
+    },
 }
 
 /// The note open in the main panel.
@@ -119,6 +129,10 @@ pub(crate) struct NotesState {
     /// The cell of the caret of the field with the keys, as last drawn
     /// (`ime`)
     pub(crate) caret: Option<ratatui::layout::Rect>,
+    /// A note or folder being dragged in the list
+    pub(crate) drag: Option<drag::ListDrag>,
+    /// The selection toolbar's buttons, as last drawn
+    pub(crate) toolbar: Vec<(ratatui::layout::Rect, toolbar::ToolbarAction)>,
     pub(crate) note: Option<OpenNote>,
     pub(crate) entity: Option<EntityDetail>,
     /// textcat's roots, while the first run's offer waits

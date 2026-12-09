@@ -22,6 +22,11 @@ impl App {
     /// Handle `key` while Notes is in front.
     pub(crate) fn notes_key(&mut self, key: KeyEvent) {
         self.shell.notes.failure = None;
+        // Esc drops a drag in the list, and only that.
+        if key.code == KeyCode::Esc && self.shell.notes.drag.take().is_some() {
+            self.request_redraw();
+            return;
+        }
         let typing_a_name = matches!(
             self.shell.notes.focus,
             NotesFocus::Search | NotesFocus::Field(_)
@@ -96,6 +101,7 @@ impl App {
                 self.answer_offer(false);
             }
             KeyCode::Char('e') => self.toggle_edit_switch(),
+            KeyCode::Char('c') => self.ask_send_to_channel(),
             KeyCode::Char('s') => self.notes_sync_key(picked),
             KeyCode::Char('z') => {
                 if let Some(id) = self.shell.notes.last_trashed.take() {
@@ -268,6 +274,10 @@ impl App {
                 self.finish_field(field);
             }
             KeyCode::Esc => self.shell.notes.focus = NotesFocus::List,
+            KeyCode::Tab => {
+                super::send::next_choice(&mut field);
+                self.shell.notes.focus = NotesFocus::Field(field);
+            }
             KeyCode::Backspace => {
                 field.text.pop();
                 self.shell.notes.focus = NotesFocus::Field(field);
@@ -281,6 +291,10 @@ impl App {
     }
 
     fn finish_field(&mut self, field: Field) {
+        if let FieldPurpose::SendTo { note, choices } = &field.purpose {
+            self.send_note_to_channel(note, choices, &field.text);
+            return;
+        }
         let text = field.text.trim().to_owned();
         if text.is_empty() {
             return;
@@ -296,6 +310,7 @@ impl App {
                 root,
                 library: Some(text),
             },
+            FieldPurpose::SendTo { .. } => return,
             FieldPurpose::MoveTo(note) => match parse_place(&text) {
                 Some((root, folder)) => NotesRequest::Move { note, root, folder },
                 None => {

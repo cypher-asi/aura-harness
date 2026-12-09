@@ -31,7 +31,7 @@ fn opened(text: &str) -> NotesUpdate {
 
 /// Notes in front with `Plan.md` holding `text` open, the keys in the
 /// note at its end.
-pub(super) fn editing(text: &str) -> Stage {
+pub(crate) fn editing(text: &str) -> Stage {
     let mut stage = stage();
     stage.seed(false);
     let tui = &mut stage.shell.tabs.front_mut().tui;

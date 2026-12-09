@@ -140,7 +140,7 @@ impl App {
     }
 
     /// Run a Markdown command on the note's text and selection.
-    fn command(&mut self, run: impl FnOnce(&str, Selection) -> Option<TextChange>) {
+    pub(super) fn command(&mut self, run: impl FnOnce(&str, Selection) -> Option<TextChange>) {
         let Some(open) = self
             .shell
             .notes
@@ -244,6 +244,13 @@ impl App {
 
     /// The pointer over the note: whether it was there.
     pub(crate) fn note_mouse(&mut self, kind: MouseEventKind, column: u16, row: u16) -> bool {
+        // The selection toolbar floats over the note and takes its cells.
+        if let Some(action) = self.shell.notes.toolbar_at(column, row) {
+            if kind == MouseEventKind::Down(MouseButton::Left) {
+                self.run_toolbar(action);
+            }
+            return true;
+        }
         let Some(area) = self.shell.notes.editor_area.filter(|area| {
             self.shell.notes.note.is_some() && crate::app::contains(Some(*area), column, row)
         }) else {
