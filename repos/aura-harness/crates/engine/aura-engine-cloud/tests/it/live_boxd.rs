@@ -1,7 +1,7 @@
 //! Live checks against the real boxd API. Ignored by default; run with
 //!
 //! ```sh
-//! cargo test -p aura-engine-cloud --test it live_boxd:: -- --ignored --nocapture
+//! cargo test -p aura-engine-cloud --test it -- live_boxd::read_only_calls_succeed --exact --ignored --nocapture
 //! ```
 //!
 //! with `BOXD_API_KEY` set (a `.env` works). `read_only_calls_succeed`
@@ -128,6 +128,94 @@ async fn a_machine_runs_commands_and_is_destroyed() {
     let gone = boxd.get(&machine.name).await.expect("get after destroy");
     println!("after destroy: {:?}", gone.map(|m| m.status));
     result.expect("probe commands");
+}
+
+type FixtureResult = Result<(), Box<dyn std::error::Error>>;
+
+async fn run_xyolo_fixture(boxd: &BoxdProvider, id: &str, binary: Vec<u8>) -> FixtureResult {
+    const PATH: &str = "/tmp/aura-xyolo-fixture";
+    boxd.upload(id, PATH, binary).await?;
+    for test in [
+        "xyolo::tests::pinned_after_path_replacement",
+        "xyolo::tests::rejects_links_nonfiles_paths_and_oversize",
+        "xyolo::tests::rejects_unsafe_roots",
+    ] {
+        let cmd =
+            format!("chmod 700 {PATH} && {PATH} --exact {test} --format pretty --color never");
+        let out = boxd.exec(id, &cmd, None, Duration::from_secs(120)).await?;
+        let passed = format!("test {test} ... ok");
+        if out.exit_code != 0 || !out.stdout_text().lines().any(|line| line == passed) {
+            return Err(format!(
+                "missing pass for {test} (exit {}): {}\n{}",
+                out.exit_code,
+                out.stdout_text(),
+                out.stderr_tail(2000)
+            )
+            .into());
+        }
+        println!("{passed}");
+    }
+    Ok(())
+}
+
+/// Only destroy by provider id. If create lost its response, recover the id
+/// by the unique name and verify ownership before attempting deletion.
+async fn cleanup_fixture(boxd: &BoxdProvider, id: &str) -> FixtureResult {
+    for _ in 0..5 {
+        let deletion = boxd.destroy(id).await;
+        match boxd.get(id).await {
+            Ok(None) => return Ok(()),
+            status => eprintln!(
+                "cleanup {id}: destroy={deletion:?}, get={:?}",
+                status.map(|m| m.map(|m| m.status))
+            ),
+        }
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    Err(format!("could not confirm deletion of {id}; check the test org").into())
+}
+
+#[tokio::test]
+#[ignore = "creates a disposable real boxd VM; see docs/xyolo-verification.md"]
+async fn xyolo_guest_fixture() -> FixtureResult {
+    // Do not load .env or fall back to the credential's default org.
+    let org = std::env::var("AURA_XYOLO_TEST_ORG")?;
+    let config = aura_config::CloudConfig::from_env()?;
+    if org.trim().is_empty()
+        || config.org.as_deref() != Some(&org)
+        || std::env::var("AURA_XYOLO_LIVE").as_deref() != Ok("1")
+    {
+        return Err("require AURA_XYOLO_LIVE=1 and BOXD_ORG matching AURA_XYOLO_TEST_ORG".into());
+    }
+    let binary = std::fs::read(
+        std::env::var_os("AURA_XYOLO_FIXTURE_BINARY").ok_or("missing AURA_XYOLO_FIXTURE_BINARY")?,
+    )?;
+    if !binary.starts_with(b"\x7fELF") {
+        return Err("fixture must be a guest Linux ELF test executable".into());
+    }
+    let boxd = BoxdProvider::from_config(&config)?;
+    let nonce = uuid::Uuid::new_v4().simple().to_string();
+    let mut spec = NewMachine::named(format!("xyolo-{}", &nonce[..16]));
+    spec.size = aura_config::MachineSize::S1x4;
+    spec.delete_after_secs = Some(30 * 60);
+    spec.labels.insert("aura.fixture".into(), nonce.clone());
+    println!("creating disposable {} in {org}", spec.name);
+    let machine = match boxd.create(&spec, &MachineOrigin::Fresh).await {
+        Ok(machine) => machine,
+        Err(err) => {
+            eprintln!("create {} failed: {err}", spec.name);
+            if let Some(machine) = boxd.get(&spec.name).await? {
+                if machine.labels.get("aura.fixture") == Some(&nonce) {
+                    cleanup_fixture(&boxd, &machine.id).await?;
+                }
+            }
+            return Err(err.into());
+        }
+    };
+    let result = run_xyolo_fixture(&boxd, &machine.id, binary).await;
+    cleanup_fixture(&boxd, &machine.id).await?;
+    println!("confirmed deletion of {}", spec.name);
+    result
 }
 
 /// Which `org` value boxd's `SetVar` accepts for an unattached secret.

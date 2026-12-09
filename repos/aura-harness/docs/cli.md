@@ -261,7 +261,7 @@ The panels fold open and closed: the run (model, mode, trace level, totals, prob
   - `yolo` (the default) asks nothing. The agent's commands can write only inside the folder the terminal started in, plus temp folders and package caches (`~/.cache`, `~/.cargo`, `~/.npm`, `/tmp`, ...); reading works everywhere. On Linux this is enforced by Landlock (kernel 5.13 or later), and a command that tries to write elsewhere fails with a permission error. Where Landlock is not available, `yolo` still asks before a command unless the command plainly stays in the folder (no shell syntax, no `..`, `~` or outside absolute paths), and the terminal warns when it starts at `yolo` or you pick it. `AURA_YOLO_WRITABLE_PATHS` adds writable folders. Commands you type, and calls you approve at a prompt, are not confined.
 
   The starting level comes from `--approval`, then `AURA_TUI_APPROVAL`, else `yolo`; it is never remembered between sessions.
-- **XYOLO (unavailable).** XYOLO is a host access profile, not an approval level. It would let an agent read or change files outside the workspace and run commands on the host with your account’s permissions. No supported executor implements this profile. Enabling it would require explicit authorization from the machine owner; an agent cannot grant itself that access. Choosing `yolo` does not enable XYOLO.
+- **XYOLO is not an approval level.** Choosing `yolo` does not enable [scoped XYOLO](#scoped-xyolo-on-linux). Only a fresh Linux `aura -p` run can request it; it does not grant blanket host access.
 - **Modes.** `/mode` lists the work modes and `/mode <name>` picks one for the agent on screen: `agent` (the default) can edit files and run commands, `plan` can read, run commands and write Markdown plans (`/plan`), `read-only` only reads, and `debug` reads and runs sandboxed probes. The approval level decides which of the allowed calls ask first; reading files and searching never ask. A badge shows any mode other than `agent`. Each switch of mode or level is written to the agent's record (as `agent/ask` → `agent/yolo`) before the next tool call uses it, and agents it spawns start with the same mode and level. The starting mode comes from `--mode`, then `AURA_TUI_MODE`, then `AURA_DEFAULT_MODE`. The old mode names `default`, `accept-edits` and `unrestricted` are gone: `/mode unrestricted` points you to `/approval yolo`.
 - **Notifications.** The terminal rings the bell when a turn that took at least 10 seconds finishes and when an agent needs approval. Desktop notifications are off unless you set `AURA_TUI_DESKTOP_NOTIFY=1`. See [Terminal long runs](configuration.md#terminal-long-runs) for the settings.
 
@@ -344,6 +344,34 @@ aura -p "now add docs for it" --continue
 - **Output.** stdout carries only the chosen format; logs go to stderr (warnings only by default, `--verbose` or `RUST_LOG` for more).
 - **Store lock.** RocksDB lets one process open a data directory at a time, so `aura -p` cannot share a data directory with a running terminal. Point `AURA_DATA_DIR` elsewhere to run both.
 
+### Scoped XYOLO on Linux
+
+**Never enable XYOLO on live systems.** Use only disposable test fixtures with synthetic data. The owner authorizes a directory, not individual files: the agent can read sensitive files there without another prompt. Contents read from either the exchange or the workspace can be transmitted to the model and retained in normal session records after the grant expires. Keep credentials, private keys and other sensitive files out of both directories.
+
+**Runner prerequisites:** Use a dedicated, non-root Linux account (real and effective UID must match) with a foreground controlling terminal. A trusted administrator enrolls only the owner's **public** key at `/etc/aura/xyolo/<uid>.pub`: one line of standard padded base64 encoding the raw 32-byte Ed25519 public key, not PEM or an SSH public key. Aura checks the opened file and each directory from `/` down: root-owned, no symlinks, no group or other write permission. The key must be a single-link regular file. The same protections apply to `/etc/machine-id`, which must contain 32 lowercase hex digits, not all zero.
+
+Select an existing, canonical workspace other than `/`. The exchange must be an absolute `<private-parent>/aura-xyolo` directory disjoint from the workspace (neither contains the other), outside scratch and command-accessible roots. Both the exchange and its immediate parent must belong to the runner UID and have mode `0700`. Use printable ASCII paths; the exchange path must have no symlinks, empty components, `.` or `..`. The exchange cannot be a mount point. Use a trusted mount namespace without bind-mount aliases and no extra allowed paths or command allowlist bypass.
+
+**Request one run.** In the disposable runner's terminal, use a fresh `agent` session, not `--resume` or `--continue`. For example:
+
+```sh
+aura -p 'Read the synthetic fixture named sample.txt from the exchange.' \
+  --mode agent --cwd /srv/test/workspace --xyolo-root /srv/test/private/aura-xyolo
+```
+
+Aura prints a one-shot JSON challenge on `/dev/tty`. On a **separate trusted signing device**, review the purpose (`aura-xyolo-one-run-v1`), machine ID, UID, canonical workspace, exchange root and fresh nonce. If they match the intended run, save the **exact displayed JSON bytes** to `message`, without the trailing LF. Do not reformat, reserialize or hash the JSON. Sign with pure Ed25519 on that device; the detached private key must never be on the runner or accessible to its agents:
+
+```sh
+openssl pkeyutl -sign -rawin -inkey owner-ed25519.pem -in message -out signature.raw
+openssl base64 -A -in signature.raw
+```
+
+Paste only the standard padded base64 of the raw 64-byte signature into the runner's terminal and press Enter within 120 seconds. Failure aborts the request before a model or tool call; there is no fallback to YOLO.
+
+**What the signature grants:** Only the requesting headless agent gets workspace `list_files` and `read_file` under their ordinary sandbox, plus `xyolo_read_file` and `xyolo_create_file` in the pinned exchange. The exchange tools accept UTF-8 text up to 1 MiB per file/call. Supply one basename (up to 255 ASCII bytes, first character alphanumeric, remaining characters alphanumeric or `._-`). Reads require a single-link regular file; creates publish a new private file without overwriting. No traversal, links, workspace writes, commands or delegation. Normal tool filters, policy denials and run limits still apply. The grant is neither saved nor inherited; another scoped run needs another signature.
+
+**Placement evidence:** Native process tests ran on a cloud development machine, not end to end on an explicitly selected native placement. A live boxd VM remains unverified. A disposable Linux guest can request a grant only through its own CLI, with its own enrolled public key, workspace and exchange inside the guest; node RPC cannot request or forward it. See the [offline verification checklist](xyolo-verification.md) for scope denials, restart and cleanup checks.
+
 ### Flags for `-p`
 
 Each requires `-p`.
@@ -351,6 +379,7 @@ Each requires `-p`.
 | Flag | Default | Description |
 |------|---------|-------------|
 | `--output-format <text\|json\|stream-json>` | `text` | What is printed; see below. |
+| `--xyolo-root <DIR>` | off | Request a [signed exchange directory](#scoped-xyolo-on-linux) for one fresh Linux `agent` run. |
 | `--resume <SESSION_ID>` | — | Continue the saved session with this id. |
 | `-c, --continue` | off | Continue the Headless agent's latest session. |
 | `--allowed-tools <TOOLS>` | all | Only these tools may run (comma- or space-separated, repeatable). |

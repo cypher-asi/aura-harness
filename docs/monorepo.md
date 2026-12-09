@@ -312,8 +312,8 @@ The workflow edits (`paths-ignore: ['gateway/**']` on the harness's
 `ci.yml`, `invariants.yml`, `security.yml` and `publish-ghcr.yml`, and the
 gateway's own `gateway.yml`) are in `.github/ci-workflows/`, waiting to
 be installed (10.10). Since 2026-12-08 the hub's GitHub App tokens carry
-the `workflows` permission (`AURA_GITHUB_APP_WORKFLOWS=1` in
-`~/.aura/.env`), so agents can install them through the merge queue.
+the `workflows` permission (asked for on every mint, granted by the
+App's installation), so agents can install them through the merge queue.
 
 ### Progress
 
@@ -947,8 +947,8 @@ The Root Directory is also the working folder, so the default
 The finished workflows live in `.github/ci-workflows/`. They were kept
 there because agents' GitHub App tokens had no `workflows` permission,
 and GitHub refuses a push that changes `.github/workflows/` without it.
-Since 2026-12-08 the hub asks for it (`AURA_GITHUB_APP_WORKFLOWS=1` in
-`~/.aura/.env`; each token mint logs `workflows_effective="write"`), so
+Since 2026-12-08 the hub asks for it on every mint, with no setting (each
+token mint logs `workflows_effective="write"`), so
 an agent installs them like any change: copy each
 `.github/ci-workflows/*.yml` to `.github/workflows/` and ship it through
 the merge queue. A person can instead run one command with their own
