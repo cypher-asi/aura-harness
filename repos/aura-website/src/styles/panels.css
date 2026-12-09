@@ -1,0 +1,178 @@
+/* Panels, their tab bars and their rows (styleguide sections 4, 5 and 9). */
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--aura-bg);
+  border: var(--aura-border-width) solid var(--aura-line);
+  border-radius: var(--aura-radius-panel);
+}
+
+.panel__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--aura-space-2);
+  min-height: calc(var(--aura-control) + 2 * var(--aura-space-2));
+  padding: 0 var(--aura-list-pad-x);
+  border-bottom: var(--aura-border-width) solid var(--aura-line);
+}
+
+.panel__bar-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.panel__title {
+  margin: 0;
+  font-family: var(--aura-font-mono);
+  font-size: var(--aura-text-label);
+  line-height: var(--aura-leading-label);
+  text-transform: uppercase;
+  color: var(--aura-text);
+}
+
+/* A header's far-right fact: type.code in muted. */
+.panel__fact {
+  font-family: var(--aura-font-mono);
+  font-size: var(--aura-text-label);
+  line-height: var(--aura-leading-label);
+  color: var(--aura-text-muted);
+}
+
+.panel__body {
+  flex: 1;
+  padding: var(--aura-space-2) 0;
+}
+
+.panel--section .panel__body {
+  padding: var(--aura-space-5) var(--aura-panel-pad-x) var(--aura-space-6);
+}
+
+/* Tabs: 28 px boxes, 12 px capitals, outlined in line; the shown one in the accent. */
+
+.tabs {
+  display: flex;
+  gap: var(--aura-space-2);
+}
+
+.tab {
+  height: var(--aura-control);
+  padding: 0 var(--aura-space-2);
+  font-family: var(--aura-font-mono);
+  font-size: var(--aura-text-label);
+  font-weight: var(--aura-weight);
+  line-height: var(--aura-leading-label);
+  text-transform: uppercase;
+  color: var(--aura-text-muted);
+  background: var(--aura-hover);
+  border: var(--aura-border-width) solid var(--aura-line);
+  border-radius: var(--aura-radius);
+  cursor: pointer;
+  transition:
+    color var(--aura-duration) var(--aura-ease),
+    background-color var(--aura-duration) var(--aura-ease),
+    border-color var(--aura-duration) var(--aura-ease);
+}
+
+.tab:hover {
+  color: var(--aura-text);
+}
+
+.tab[aria-selected='true'] {
+  color: var(--aura-text);
+  background: var(--aura-bg);
+  border-color: var(--aura-line-accent);
+}
+
+/* Rows: 27 px, 12 px in, their fills running line to line. */
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--aura-space-2);
+  min-height: var(--aura-list-row);
+  padding: 0 var(--aura-list-pad-x);
+  color: var(--aura-text-secondary);
+  text-decoration: none;
+  transition:
+    color var(--aura-duration) var(--aura-ease),
+    background-color var(--aura-duration) var(--aura-ease);
+}
+
+a.row:hover {
+  background: var(--aura-hover);
+  color: var(--aura-text);
+}
+
+.row--selected,
+a.row--selected:hover {
+  background: var(--aura-selected);
+  color: var(--aura-text-strong);
+}
+
+.row--placeholder {
+  color: var(--aura-text-faint);
+  cursor: default;
+}
+
+.row__icon {
+  width: var(--aura-icon);
+  flex: none;
+  text-align: center;
+  font-family: var(--aura-font-mono);
+  color: var(--aura-text-muted);
+}
+
+.row--selected .row__icon {
+  color: var(--aura-accent);
+}
+
+.row--placeholder .row__icon {
+  color: var(--aura-text-faint);
+}
+
+.row__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The sections' names are labels, set as the app sets them: mono capitals. */
+nav .row__name {
+  font-family: var(--aura-font-mono);
+}
+
+.row__meta {
+  font-family: var(--aura-font-mono);
+  font-size: var(--aura-text-label);
+  line-height: var(--aura-leading-label);
+  color: var(--aura-text-muted);
+}
+
+.row--placeholder .row__meta {
+  color: var(--aura-text-faint);
+}
+
+@media (max-width: 900px) {
+  .panel--menu nav .rows {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 0 var(--aura-space-1);
+    gap: var(--aura-space-1);
+  }
+
+  .panel--menu nav .row {
+    border-radius: var(--aura-radius);
+  }
+}

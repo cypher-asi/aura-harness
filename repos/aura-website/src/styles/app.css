@@ -1,0 +1,178 @@
+/*
+ * The page, after the Aura style guide (repos/zui/docs/styleguide.md):
+ * outlined panels on the page's gray, 18 px from the screen's edges and
+ * between panels, regular weight everywhere, the accent kept for the
+ * shown tab, status and focus.
+ */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--aura-bg);
+  color: var(--aura-text);
+  font: var(--aura-weight) var(--aura-text-ui) / var(--aura-leading-ui) var(--aura-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+dt,
+strong {
+  font-weight: var(--aura-weight);
+}
+
+a {
+  color: inherit;
+}
+
+::selection {
+  background: var(--aura-selection-bg);
+  color: var(--aura-selection-fg);
+}
+
+/* The app has no focus ring; the web needs one: the shown tab's stroke. */
+:focus-visible {
+  outline: var(--aura-border-width) solid var(--aura-accent);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.page {
+  min-height: 100vh;
+  padding: var(--aura-page-gap);
+  display: flex;
+  flex-direction: column;
+  gap: var(--aura-panel-gap);
+}
+
+/* Banner: a widescreen panel, the name in block letters in the middle. */
+
+.banner {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  max-height: calc(50vh - var(--aura-page-gap));
+  min-height: 180px;
+  width: 100%;
+  border: var(--aura-border-width) solid var(--aura-line);
+  border-radius: var(--aura-radius-panel);
+  background: var(--aura-bg);
+  container-type: size;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+
+.banner__center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: min(3cqh, 24px);
+}
+
+.banner__title {
+  margin: 0;
+}
+
+.banner__art {
+  margin: 0;
+  /* 33 columns by 6 rows: about half the box's width, at most 60% of its height. */
+  font-family: var(--aura-font-mono);
+  font-size: min(3cqw, 8.5cqh);
+  line-height: 1.1;
+  color: var(--aura-text-strong);
+}
+
+.banner__tagline {
+  margin: 0;
+  padding: 0 var(--aura-space-4);
+  font-family: var(--aura-font-mono);
+  font-size: clamp(var(--aura-text-label), min(1.4cqw, 5cqh), 16px);
+  line-height: var(--aura-leading-label);
+  color: var(--aura-text-muted);
+  text-align: center;
+}
+
+.banner__prompt {
+  color: var(--aura-accent);
+}
+
+.banner__cursor {
+  display: inline-block;
+  width: 0.6em;
+  height: 1.1em;
+  margin-left: 0.3em;
+  vertical-align: text-bottom;
+  background: var(--aura-accent);
+  animation: blink 1.1s steps(1) infinite;
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .banner__cursor {
+    animation: none;
+  }
+}
+
+.banner__corner {
+  position: absolute;
+  top: var(--aura-space-3);
+  font-family: var(--aura-font-mono);
+  font-size: var(--aura-text-label);
+  line-height: var(--aura-leading-label);
+  color: var(--aura-text-muted);
+  text-transform: uppercase;
+}
+
+.banner__corner--left {
+  left: var(--aura-panel-pad-x);
+}
+
+.banner__corner--right {
+  right: var(--aura-panel-pad-x);
+}
+
+/* Columns: menu, section, links; the side ones 24% as in the app. */
+
+.columns {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(200px, 24%) minmax(0, 1fr) minmax(200px, 24%);
+  gap: var(--aura-panel-gap);
+  min-height: calc(50vh - 2 * var(--aura-page-gap));
+}
+
+@media (max-width: 900px) {
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .banner {
+    aspect-ratio: 2 / 1;
+    max-height: none;
+    min-height: 140px;
+  }
+
+  .banner__corner--right {
+    display: none;
+  }
+}
