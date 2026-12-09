@@ -228,12 +228,48 @@ conflict keeps this device's file and saves the cloud's beside it as
 to the trash. Uploads and deletes name the hash they expect, so a change
 landing mid-pass fails that path for the next pass instead of
 overwriting. Passes run every 5 s while Notes is in front and every 60 s
-otherwise.
+otherwise, and 2 s after a save.
 
 The engine talks to a `SyncCloud`. Its HTTP client for textcat's cloud
 service (`cloud/`, `api/v1/{libraries,objects,me,web-session}`, signed in
-through zOS with `aura-auth-zos`) waits for that service's API contract:
-until then no root syncs, and the engine is tested against a fake cloud.
+through zOS with `aura-auth-zos`) is not built yet: it waits for the
+route and body shapes of that service's contract. Until then no root
+syncs, and the engine is tested against a fake cloud.
+
+### textcat's cloud contract
+
+There is no written spec: the service's route handlers are the contract,
+as EXP194 read them. `sync::api` holds what is known.
+
+- Every `/api/v1` response, errors included, is `application/json` with
+  `cache-control: private, no-store`. There are no ETag, Last-Modified,
+  Retry-After, rate-limit or CORS headers, and no 429: the server has no
+  rate limits.
+- An error body is `{code, message}`. The client matches on the status
+  and the code; the message is only shown.
+- Limits: 200 items per request, 1000 entries per changes page,
+  26214400 bytes per object (a larger file fails on this device without
+  a request), and a quota of 512 MiB by default.
+- `conflict` and `missing_object` are per-entry results inside a 200,
+  not errors. Blob PUT/GET failures are not in the error format.
+- Timeouts are 10 s to connect and 300 s per request, with 6 transfers
+  at once.
+
+| Response | `CloudError` | Next pass |
+|---|---|---|
+| 401 `unauthorized` | `SignedOut` | none until the user signs in again |
+| 404 on a library route | `LibraryGone` | none for that root |
+| 502, 503 `upstream`, 504, no connection, a timeout | `Offline` | max(30 s, the poll interval) |
+| 400, 409, 413, 500, any other status | `Refused` | the poll interval, the error shown |
+| `conflict`, `missing_object`, 404 from download-urls, a failed or mismatched Blob transfer | `Changed`, `MissingObject`, `Transfer` | 250 ms |
+
+`SignedOut`, `LibraryGone` and `Offline` end the pass at once, since
+every further call would fail the same way; the paths settled before it
+keep their synced state. Any other failure fails only its path, and the
+pass goes on.
+
+Unknowns: nobody has confirmed the live deployment runs the version the
+contract was read from, and the zOS token's lifetime is unknown.
 
 ## Limits
 
@@ -256,3 +292,14 @@ The plan's decisions D1 to D13 hold. Decided while building:
 - **Adjacent edits merge.** Changes to neighbouring lines on the two
   sides both land; only overlapping changes, or two insertions at one
   place, conflict.
+- **Sync retries like textcat.** No request is retried on its own, and
+  there is no per-request exponential backoff (the interim rule this
+  replaces). A failure reruns the whole pass, which is idempotent, after
+  the delay its class picks in the table under Sync, so Aura and textcat
+  load the shared cloud the same way.
+- **A refused path doesn't stop the pass.** textcat's handlers don't say
+  whether a 400, 409, 413 or 500 on one file should end a pass; Notes
+  fails only that path, so one bad file can't hold up the rest.
+- **One conflict copy per conflict.** A pass that ends after saving the
+  cloud's copy reuses that copy next time rather than adding a numbered
+  second one with the same bytes.
