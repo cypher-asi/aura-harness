@@ -44,6 +44,7 @@ jobs:
   fmt:
     name: cargo fmt
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
 
@@ -67,6 +68,7 @@ jobs:
   clippy:
     name: cargo clippy
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 
@@ -94,6 +96,7 @@ jobs:
   test:
     name: cargo test
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v5
 
@@ -112,8 +115,19 @@ jobs:
         with:
           workspaces: repos/aura-harness
 
+      # nextest, as the merge queue's checks run them: each test in its
+      # own process, killed after 10 minutes (.config/nextest.toml), so
+      # a hung test fails the job in minutes and names itself. Doctests
+      # after, which nextest doesn't run.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
       - name: cargo test
-        run: cargo test --workspace --all-features
+        run: cargo nextest run --workspace --all-features --no-tests=pass
+
+      - name: doctests
+        run: cargo test --workspace --all-features --doc
 
   # ---------------------------------------------------------------------------
   # MSRV (Minimum Supported Rust Version) check — must match
@@ -126,6 +140,7 @@ jobs:
   msrv:
     name: cargo check (MSRV 1.88.0)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
 
@@ -152,6 +167,7 @@ jobs:
   deny:
     name: cargo deny
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
 
@@ -189,6 +205,7 @@ jobs:
   audit:
     name: cargo audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     # Phase 9: deliberate soft-fail. The hard-fail gate is `cargo deny
     # check`, which honours the 30-day advisory window in deny.toml.
     continue-on-error: true
@@ -226,6 +243,7 @@ jobs:
   machete:
     name: cargo machete
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
 
@@ -263,6 +281,7 @@ jobs:
   hakari:
     name: cargo hakari
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
 
