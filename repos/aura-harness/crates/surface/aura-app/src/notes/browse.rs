@@ -170,7 +170,7 @@ impl Service {
         } else {
             self.config.edit_on.remove(&note);
         }
-        self.config.save(&self.paths.dir)?;
+        self.config_changed()?;
         self.send(NotesUpdate::EditSwitch { note, on });
         Ok(())
     }

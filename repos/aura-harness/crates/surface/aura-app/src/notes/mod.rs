@@ -22,10 +22,18 @@
 mod browse;
 mod config;
 mod edit;
+mod keeper;
 mod live;
 mod manage;
 mod service;
 mod textcat;
+mod ties;
+mod turn;
+
+pub(crate) use keeper::HubNotes;
+pub(crate) use turn::{fit_turn, with_chat_note};
+
+pub use ties::NoteTies;
 
 #[cfg(test)]
 mod tests;
@@ -101,6 +109,11 @@ impl NotesDb {
 pub(crate) enum Input {
     Request(NotesRequest),
     Disk(FileChange),
+    Keeper(keeper::Call),
+    Tie {
+        agent: aura_core_types::AgentId,
+        note: aura_core_notes::NoteRef,
+    },
     Stop,
 }
 
@@ -110,6 +123,7 @@ pub(crate) enum Input {
 #[derive(Debug, Clone)]
 pub struct NotesHandle {
     inner: std::sync::Arc<Inner>,
+    ties: NoteTies,
 }
 
 #[derive(Debug)]
@@ -137,12 +151,20 @@ impl NotesHandle {
         commands: tokio_mpsc::Sender<UiCommand>,
     ) -> std::io::Result<Self> {
         let (inbox, rx) = mpsc::channel();
-        let watcher_inbox = inbox.clone();
+        let ties = NoteTies::default();
+        let parts = service::Parts {
+            paths,
+            db,
+            commands,
+            inbox: inbox.clone(),
+            ties: ties.clone(),
+        };
         std::thread::Builder::new()
             .name("notes".into())
-            .spawn(move || service::run(paths, db, commands, &watcher_inbox, &rx))?;
+            .spawn(move || service::run(parts, &rx))?;
         Ok(Self {
             inner: std::sync::Arc::new(Inner { inbox }),
+            ties,
         })
     }
 
@@ -165,6 +187,17 @@ impl NotesHandle {
     pub fn send(&self, request: NotesRequest) {
         // A closed channel means the service ended with the session.
         let _ = self.inner.inbox.send(Input::Request(request));
+    }
+
+    /// Tie the sidekick chat `agent` to `note`.
+    pub fn tie(&self, agent: aura_core_types::AgentId, note: aura_core_notes::NoteRef) {
+        let _ = self.inner.inbox.send(Input::Tie { agent, note });
+    }
+
+    /// Which chats belong to which notes.
+    #[must_use]
+    pub const fn ties(&self) -> &NoteTies {
+        &self.ties
     }
 
     /// Save what is unsaved and stop.

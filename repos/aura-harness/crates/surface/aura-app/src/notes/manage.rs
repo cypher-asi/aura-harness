@@ -124,8 +124,7 @@ impl Service {
         }
         self.config.moved(from, to);
         let _ = self
-            .config
-            .save(&self.paths.dir)
+            .config_changed()
             .map_err(super::service::log("saving notes config"));
         self.send(NotesUpdate::Moved {
             from: from.clone(),

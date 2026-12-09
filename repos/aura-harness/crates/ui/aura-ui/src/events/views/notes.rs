@@ -126,6 +126,9 @@ pub enum NotesRequest {
     },
     /// Change the Notes area of Settings
     SetSettings(NotesSettings),
+    /// A new sidekick chat about `note`: an instance of the `sidekick`
+    /// agent tied to it, put on screen
+    NewChat(NoteRef),
     /// "Let the sidekick edit this note"
     SetEditSwitch {
         /// The note
@@ -157,6 +160,8 @@ pub struct OpenedNoteView {
     pub body: FileBody,
     /// Whether the sidekick may edit it
     pub edit_switch: bool,
+    /// Its sidekick chats, as agent ids in hex
+    pub chats: Vec<String>,
     /// Its chats imported from textcat
     pub archived_chats: Vec<ArchivedChat>,
 }
@@ -269,6 +274,13 @@ pub enum NotesUpdate {
     TextcatOffer {
         /// textcat's roots
         roots: Vec<PathBuf>,
+    },
+    /// A sidekick chat about `note` started, as agent `agent` (hex)
+    ChatStarted {
+        /// The note
+        note: NoteRef,
+        /// The chat's agent
+        agent: String,
     },
     /// `note`'s edit switch
     EditSwitch {
