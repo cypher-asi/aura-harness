@@ -216,3 +216,32 @@ async fn test_confined_run_command_cannot_write_above_the_workspace() {
     let outside = serde_json::json!({ "program": "touch", "args": ["../outside"] });
     assert_run_command_succeeds(&ctx, outside).await;
 }
+
+/// A command with host access runs unconfined and, like the user's own,
+/// is bounded by no command allowlist; without it the allowlist holds.
+#[cfg(unix)]
+#[tokio::test]
+async fn test_host_access_run_command_skips_the_allowlists() {
+    let parent = tempfile::tempdir().unwrap();
+    let workspace = parent.path().join("ws");
+    std::fs::create_dir(&workspace).unwrap();
+    let config = command_config(crate::CommandPolicy {
+        enabled: true,
+        allow_shell: true,
+        binary_allowlist: vec!["touch".to_string()],
+        ..Default::default()
+    });
+    let mut ctx = ToolContext::new(Sandbox::new(&workspace).unwrap(), config);
+    let unlisted = serde_json::json!({ "program": "mkdir", "args": ["../beside"] });
+
+    let err = CmdRunTool
+        .execute(&ctx, unlisted.clone())
+        .await
+        .expect_err("without host access the allowlist holds");
+    assert!(matches!(err, ToolError::Forbidden(_)), "{err:?}");
+
+    ctx.host_access = true;
+    let result = CmdRunTool.execute(&ctx, unlisted).await.unwrap();
+    assert!(result.ok, "{result:?}");
+    assert!(parent.path().join("beside").is_dir());
+}

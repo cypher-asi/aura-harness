@@ -17,7 +17,9 @@ pub const APPROVAL_LEVEL_NAMES: &str = "yolo|xyolo|ask|strict";
 #[serde(rename_all = "snake_case")]
 pub enum ApprovalLevel {
     /// Nothing asks. Commands may only write inside the working
-    /// directory (and temp and cache folders).
+    /// directory (and temp and cache folders), except for a local channel
+    /// agent, which acts for the user with the user's full filesystem
+    /// access (`KernelConfig::host_access_at_yolo` in `aura-agent-kernel`).
     Yolo,
     /// Nothing asks, and commands are not confined: they may change
     /// anything the user running the agent can. Never part of the

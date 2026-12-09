@@ -159,6 +159,7 @@ fn slot_future<'a>(
             let ctx = ExecuteContext::new(kernel.agent_id, action_id, workspace.to_path_buf())
                 .with_tool_use_id(proposal.tool_use_id.clone())
                 .with_confined_writes(kernel.confines_writes(slot))
+                .with_host_access(kernel.has_host_access())
                 .with_run_scratch(kernel.config.run_scratch.clone());
             Box::pin(async move {
                 let started = Instant::now();

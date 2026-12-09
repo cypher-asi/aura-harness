@@ -77,15 +77,11 @@ fn push_status(info: &mut Info<'_>, view: &PolicyView) {
             ApprovalLevel::Yolo | ApprovalLevel::Xyolo
         )),
     );
-    let commands = if view.commands_confined {
-        "confined to the folder"
-    } else {
-        "can't be confined here"
-    };
+    let commands = commands_text(view);
     info.fact(
         "Commands",
         commands,
-        Value::flag_if(!view.commands_confined),
+        Value::flag_if(view.host_access || !view.commands_confined),
     );
     let prompts = if view.live_prompts {
         format!(
@@ -97,6 +93,20 @@ fn push_status(info: &mut Info<'_>, view: &PolicyView) {
     };
     info.fact("Prompts", &prompts, Value::flag_if(!view.live_prompts));
 }
+
+/// What the Commands fact says the agent's commands can reach.
+const fn commands_text(view: &PolicyView) -> &'static str {
+    if view.host_access {
+        HOST_ACCESS_TEXT
+    } else if view.commands_confined {
+        "confined to the folder"
+    } else {
+        "can't be confined here"
+    }
+}
+
+/// The Commands fact of an agent with host access.
+const HOST_ACCESS_TEXT: &str = "unconfined · commands and files reach anything you can";
 
 /// STATUS, second half: hooks, actions and the policy hash.
 fn push_status_rules(info: &mut Info<'_>, view: &PolicyView) {
@@ -339,6 +349,51 @@ mod tests {
             Some(theme.colors.muted),
             "a tool's state is not colored, only its glyph"
         );
+    }
+
+    #[test]
+    fn host_access_reads_unconfined_and_is_flagged() {
+        let theme = Theme::cyber();
+        let mut app = app_on_policies();
+        app.process_command(UiCommand::SetPolicies(PolicyView {
+            host_access: true,
+            ..view(ApprovalLevel::Yolo)
+        }));
+        let buffer = render(&mut app, 240, 50);
+        let screen = rows_of(&buffer).join("\n");
+        // The panel is narrow: a long fact is cut with an ellipsis.
+        assert!(
+            screen.contains("Commands  unconfined · commands"),
+            "{screen}"
+        );
+        assert!(!screen.contains("confined to the folder"), "{screen}");
+        assert_eq!(
+            style_of(&buffer, "unconfined · ").fg,
+            Some(theme.colors.success),
+            "host access takes the flag's accent"
+        );
+    }
+
+    #[test]
+    fn the_host_access_text_names_what_it_reaches() {
+        assert_eq!(
+            commands_text(&PolicyView {
+                host_access: true,
+                commands_confined: true,
+                ..PolicyView::default()
+            }),
+            HOST_ACCESS_TEXT
+        );
+        assert!(HOST_ACCESS_TEXT.contains("anything you can"));
+    }
+
+    #[test]
+    fn without_host_access_yolo_still_reads_confined() {
+        let mut app = app_on_policies();
+        app.process_command(UiCommand::SetPolicies(view(ApprovalLevel::Yolo)));
+        let screen = render_rows(&mut app, 240, 50).join("\n");
+        assert!(screen.contains("confined to the folder"), "{screen}");
+        assert!(!screen.contains("unconfined"), "{screen}");
     }
 
     #[test]
