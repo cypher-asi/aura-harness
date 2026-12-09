@@ -4,10 +4,11 @@
 //! the note's DETAILS.
 
 use super::super::chat_panel::render_chat_panel;
+use super::super::input;
 use super::super::zui_form::{lay_out, paint_body};
 use super::titled_panel;
 use crate::app::notes::sidekick::SideTab;
-use crate::app::notes::{NotesFocus, NotesState};
+use crate::app::notes::NotesState;
 use crate::{App, Pane, Theme};
 use aura_core_notes::limits::ATTACH_LIMIT_BYTES;
 use aura_core_notes::markdown::outline;
@@ -17,8 +18,9 @@ use zui::Node;
 
 /// Narrowest main column that gets a sidekick column beside the note.
 pub(super) const MIN_WIDTH: u16 = 70;
-/// Rows of the line typed to the sidekick, and its hint.
-const LINE_ROWS: u16 = 3;
+/// Fewest rows the column draws the chat in: its bar, a few rows of
+/// conversation and the input box.
+const MIN_CHAT_ROWS: u16 = 7;
 
 /// Split `main` into the note's part and the sidekick column's, when it
 /// is wide enough.
@@ -41,24 +43,11 @@ pub(super) fn split(main: Rect) -> (Rect, Option<Rect>) {
 
 /// Draw the column in `area`.
 pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
-    let notes = &app.shell.notes;
-    let chat_shown = notes.side.tab == SideTab::Sidekick
-        && notes.side.chat.is_some()
-        && notes.side.chat.as_deref() == Some(app.active_agent_id.as_str());
-    if chat_shown && area.height > LINE_ROWS + 4 {
-        let chat = Rect {
-            height: area.height - LINE_ROWS,
-            ..area
-        };
-        render_chat_panel(frame, chat, app, theme);
-        let line = Rect {
-            y: chat.bottom(),
-            height: LINE_ROWS,
-            ..area
-        };
-        paint_lines(frame, line, &line_rows(&app.shell.notes), theme);
+    if app.sidekick_chat_shown() && area.height > MIN_CHAT_ROWS {
+        render_chat(frame, area, app, theme);
         return;
     }
+    let notes = &app.shell.notes;
     let title = match notes.side.tab {
         SideTab::Sidekick => "SIDEKICK",
         SideTab::Details => "DETAILS",
@@ -70,6 +59,26 @@ pub(super) fn render(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme
     if let Some((_, inner)) = titled_panel(frame, (Pane::Chat, area), title, app, theme) {
         paint_lines(frame, inner, &lines, theme);
     }
+}
+
+/// The note's chat in `area`: its conversation drawn as the Chat panel
+/// draws it, over the chat's own input box, which says under it what
+/// the next message carries ([`App::sidekick_input_hint`]). With the
+/// chat hosted, the front end draws both itself.
+fn render_chat(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
+    let most = area.height / 3;
+    let rows = input::input_rows(area, app, most) + input::BOX_ROWS;
+    let chat = Rect {
+        height: area.height - rows,
+        ..area
+    };
+    render_chat_panel(frame, chat, app, theme);
+    let input = Rect {
+        y: chat.bottom(),
+        height: rows,
+        ..area
+    };
+    input::show_input(frame, input, app, theme, false);
 }
 
 fn paint_lines(frame: &mut Frame, area: Rect, lines: &[String], theme: &Theme) {
@@ -86,30 +95,6 @@ fn paint_lines(frame: &mut Frame, area: Rect, lines: &[String], theme: &Theme) {
         &lay_out(&node, &look, usize::from(area.width), 0),
         theme,
     );
-}
-
-/// The line typed to the sidekick and what it carries.
-#[must_use]
-pub(crate) fn line_rows(notes: &NotesState) -> Vec<String> {
-    let typing = notes.focus == NotesFocus::Sidekick;
-    let caret = if typing { "▏" } else { "" };
-    let attached = notes
-        .note
-        .as_ref()
-        .filter(|_| notes.side.attach)
-        .map(|open| format!("📎 {}  ", open.view.note.path.file_name()))
-        .unwrap_or_default();
-    let edit = notes.note.as_ref().map_or("", |open| {
-        if open.view.edit_switch {
-            "may edit"
-        } else {
-            "read only"
-        }
-    });
-    vec![
-        format!("› {attached}{}{caret}", notes.side.line),
-        format!("Enter sends · Ctrl+T attach · Ctrl+E {edit} · Esc note"),
-    ]
 }
 
 /// The column with no chat on screen.

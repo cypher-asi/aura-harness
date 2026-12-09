@@ -65,7 +65,9 @@ impl App {
                 self.shell.notes.focus = crate::app::notes::NotesFocus::Sidekick;
                 self.request_redraw();
             }
-            return true;
+            // The note's chat there takes the rest as the Chat panel does:
+            // the wheel, links, folds and its input box.
+            return !self.sidekick_chat_shown();
         }
         self.shell.hover = self.shell_target(column, row);
         match mouse.kind {
