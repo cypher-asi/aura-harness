@@ -6,18 +6,19 @@
 !repos/aura-db/Cargo.toml
 !repos/aura-db/crates/
 !repos/zui/Cargo.toml
-!repos/zui/crates/
+!repos/zui/src/
 !repos/aura-harness/Cargo.toml
 !repos/aura-harness/Cargo.lock
 !repos/aura-harness/src/
 !repos/aura-harness/crates/
 !repos/aura-harness/workspace-hack/
+# The iPhone bridge is a member of the workspace: only its crate.
+!repos/aura-harness/platforms/ios/bridge/
 # Cargo's build folders; not `**/target/`, which would drop source
 # modules named `target` too.
 repos/*/target*/
 repos/aura-harness/crates/*/*/target/
 repos/aura-db/crates/*/target/
-repos/zui/crates/*/target/
 **/.data/
 **/.env
 **/*.log

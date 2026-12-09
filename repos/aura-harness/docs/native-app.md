@@ -49,6 +49,90 @@ AURA_API_URL=https://<aura-api deployment> AURA_PHONE_LINK=1 aura
 The wire types and the aura-api client are `aura-ui-relay`, which
 depends on no aura crate so the phone app can build on it for iOS.
 
+## The phone app
+
+![The demo's channels](native-app/channels.png) ![A channel](native-app/channel.png)
+
+- **Sign in** with a zOS email and password (the same two zOS calls the
+  desktop's `aura-auth-zos` makes). The iPhone keeps the sign-in in the
+  Keychain; the preview only in memory. aura-api must be set at build
+  time (`AURA_API_URL` in `platforms/ios/Aura.xcconfig`, or
+  `xcodebuild AURA_API_URL=...`); without it the app says so and only
+  `--demo` works.
+- **Desktops**: every desktop sharing with the account, with how many
+  channels it has and whether it published in the last three minutes.
+  With one desktop the app goes straight to its channels.
+- **Channels**: each channel with its newest entry, and `working` or
+  `N waiting` when its coordinator is in a turn or waits for approvals.
+- **A channel**: its timeline (the coordinator's chat and the channel's
+  posts, newest at the bottom, scrolled by dragging), the reply being
+  written, each approval with Allow and Deny, Stop while the
+  coordinator works, and the composer. A sent message shows at once and
+  is replaced by the desktop's own copy on its next publish (2 s).
+- It reads the relay every 2 s while in front, and stops in the back.
+
+### How it is built
+
+| Piece | What it is |
+|---|---|
+| `crates/surface/aura-mobile` | The app: state, input, the network thread, the zui views (`zui::kit` buttons, list rows and text inputs over Aura's palette from `repos/zui/docs/styleguide.md`, in points for touch) and the demo fixture. It depends on no harness crate. |
+| `crates/ui/aura-ui-wgpu` | A small renderer of zui display lists with wgpu: rounded boxes and borders in one shader, text shaped with cosmic-text in the bundled Inter and Geist Mono and drawn from a glyph atlas, clips as scissor rectangles. Metal on the iPhone. It is not the desktop's renderer, which is built around its terminal cell grid. |
+| `crates/ui/aura-ui-relay` | The relay's wire types and its aura-api client, shared with the desktop's link. |
+| `platforms/ios/bridge` (`aura-ios`) | The C ABI Swift calls (`Aura/Bridge.h`): create, attach the Metal layer, frame, controls, tap, activate, set a field, focus, scroll, foreground. Unsafe code is allowed only on those functions and the Metal surface, each with its invariant; the rest is the safe `Host`. |
+| `platforms/ios/Aura` | The UIKit host: a `CAMetalLayer` view the app draws into each display-link tick when a frame is due, the safe area and keyboard as insets, and real controls over the drawn ones (clear buttons, and text fields with the native keyboard), so VoiceOver, typing and UI tests work as in any app. |
+| `platforms/ios/AuraUITests` | The UI tests: the sign-in screen, and the demo's channel flow (open, Allow, send, Stop, Back). |
+
+### Running it
+
+On a computer, the same app in a phone-sized window:
+
+```sh
+cargo run -p aura-mobile --bin aura-mobile-preview -- --demo
+cargo run -p aura-mobile --bin aura-mobile-preview -- --api http://127.0.0.1:8080
+cargo run -p aura-mobile --bin aura-mobile-preview -- --demo --screenshot phone.png
+```
+
+`--screenshot` draws the demo offscreen at an iPhone's size into PNGs, so
+it runs without a display (the pictures above came from it).
+
+On a Mac with Xcode and an iOS simulator runtime, from `repos/aura-harness`:
+
+```sh
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+xcodebuild -project platforms/ios/Aura.xcodeproj -scheme Aura \
+  -configuration Debug -destination 'generic/platform=iOS Simulator' \
+  CODE_SIGNING_ALLOWED=NO AURA_API_URL=https://<aura-api> build
+```
+
+The Xcode project's "Build Rust" phase (`platforms/ios/build-rust.sh`)
+builds `aura-ios` for the platform and links it. A real iPhone needs your
+team and bundle id under Signing & Capabilities. Launching with `--demo`
+shows the fixture with no network. `.github/workflows/native-ios.yml`
+builds the unsigned device app and runs the UI tests on macOS.
+
+### What only a Mac checks
+
+Linux builds and tests everything but the iPhone itself: the renderer
+runs its tests on Mesa's software Vulkan, the app's tests drive it
+through taps and keys and a stub aura-api, and the bridge's tests call
+the C ABI as Swift does. The Swift host, the Xcode project, the Metal
+surface, the Keychain and the UI tests are checked only by the macOS
+workflow.
+
+## What #791 had that this leaves out
+
+- **The owner hub** (`aura-account`): replaced by aura-api's relay; the
+  desktop stays the coordinator's host.
+- **The "Phone view" inside the desktop window**: the desktop's renderer
+  is tied to its cell grid, so the preview is a window of its own
+  (`aura-mobile-preview`).
+- **Drafts shared between devices** with conflict resolution, **uploads
+  from the phone**, **plan review**, **queue edits**, the **model picker**,
+  **making channels**, **cloud placement** and **account switching**:
+  each can come later as a relay command.
+- **Link previews** and **rich text** in the timeline: entries are plain
+  wrapped text.
+
 ## Privacy
 
 Until the per-org data key exists (postgres-migration.md, section 6),

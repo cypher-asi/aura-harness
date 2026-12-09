@@ -1350,6 +1350,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "aura-ios"
+version = "0.1.0"
+dependencies = [
+ "aura-mobile",
+ "aura-ui-wgpu",
+ "keyring",
+ "serde_json",
+ "wgpu",
+ "workspace-hack",
+ "zui",
+]
+
+[[package]]
+name = "aura-mobile"
+version = "0.1.0"
+dependencies = [
+ "aura-ui-relay",
+ "aura-ui-wgpu",
+ "axum",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+ "uuid",
+ "wgpu",
+ "winit",
+ "workspace-hack",
+ "zeroize",
+ "zui",
+]
+
+[[package]]
 name = "aura-model"
 version = "0.1.0"
 dependencies = [
@@ -1651,6 +1684,18 @@ dependencies = [
  "tokio",
  "tracing",
  "unicode-width 0.2.0",
+ "workspace-hack",
+ "zui",
+]
+
+[[package]]
+name = "aura-ui-wgpu"
+version = "0.1.0"
+dependencies = [
+ "cosmic-text",
+ "futures",
+ "thiserror 1.0.69",
+ "wgpu",
  "workspace-hack",
  "zui",
 ]
@@ -9251,6 +9296,8 @@ dependencies = [
  "byteorder",
  "cc",
  "cipher",
+ "core-foundation 0.10.1",
+ "core-foundation-sys",
  "crc32fast",
  "crossbeam-utils",
  "crypto-common",
@@ -9261,18 +9308,21 @@ dependencies = [
  "form_urlencoded",
  "futures-channel",
  "futures-core",
+ "futures-io",
  "futures-sink",
  "futures-task",
  "futures-util",
  "getrandom 0.2.16",
  "getrandom 0.3.4",
  "half",
+ "hashbrown 0.15.5",
  "hashbrown 0.16.1",
  "hashbrown 0.17.2",
  "hmac",
  "hyper",
  "hyper-util",
  "image",
+ "indexmap",
  "inout",
  "itertools 0.14.0",
  "libc",
@@ -9308,9 +9358,11 @@ dependencies = [
  "similar",
  "slab",
  "smallvec",
+ "smol_str",
  "sqlx-core",
  "syn 2.0.114",
  "syn 3.0.10",
+ "thiserror 2.0.21",
  "time",
  "tokio",
  "tokio-rustls",
@@ -9321,12 +9373,16 @@ dependencies = [
  "tower-http",
  "tracing",
  "tracing-core",
+ "ttf-parser",
  "tungstenite",
+ "unicode-bidi",
  "uuid",
  "winapi",
  "windows-sys 0.48.0",
  "windows-sys 0.59.0",
  "windows-sys 0.61.2",
+ "x11rb",
+ "x11rb-protocol",
  "zerocopy",
  "zeroize",
  "zstd-sys",

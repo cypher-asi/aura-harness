@@ -21,11 +21,12 @@ COPY rust-toolchain.toml ./
 COPY repos/aura-db/Cargo.toml       repos/aura-db/
 COPY repos/aura-db/crates/          repos/aura-db/crates/
 COPY repos/zui/Cargo.toml           repos/zui/
-COPY repos/zui/crates/              repos/zui/crates/
+COPY repos/zui/src/                 repos/zui/src/
 COPY repos/aura-harness/Cargo.toml repos/aura-harness/Cargo.lock repos/aura-harness/
 COPY repos/aura-harness/src/        repos/aura-harness/src/
 COPY repos/aura-harness/crates/     repos/aura-harness/crates/
 COPY repos/aura-harness/workspace-hack/ repos/aura-harness/workspace-hack/
+COPY repos/aura-harness/platforms/ios/bridge/ repos/aura-harness/platforms/ios/bridge/
 
 WORKDIR /build/repos/aura-harness
 
