@@ -4,7 +4,9 @@
 //!
 //! MEMBERS is the coordinator, then the agents it started, each with the
 //! subagents it spawned in a tree below it, drawn as nested agents are
-//! under PROJECTS. Each takes two rows: the title of the task it works on
+//! under PROJECTS: shown under the member's open chevron while they
+//! work, gone once they finished and the hub archived them, and folded
+//! away by a click on the chevron. Each takes two rows: the title of the task it works on
 //! (a subagent's subtask), cut with `…` when it is too long, else, as for
 //! a member still starting, the permanent agent it is an instance of
 //! (`subagent` for a subagent of none), with its code at the right,
