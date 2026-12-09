@@ -1,9 +1,11 @@
 //! Folding a channel's subagents on the MEMBERS side tab.
 //!
 //! The members come depth-first: each member, then the subagents it
-//! spawned, deeper. A member with subagents under it starts folded over
-//! them, and its id joins [`super::ChannelState`]'s unfolded set once it
-//! is opened, by Space or Right on its row or a click on its `▸`.
+//! spawned, deeper. As PROJECTS shows an agent's spawns, a member with
+//! subagents under it starts open over them, so they show nested under
+//! it while they work (the hub drops a subagent from the list once it
+//! finished). Its id joins [`super::ChannelState`]'s folded set once it
+//! is folded by a click on its `▾`, and leaves it once opened again.
 //!
 //! `member_selected` stays an index into the members; the rows on screen
 //! are the members shown ([`shown_members`]). The highlight is always on
@@ -33,25 +35,21 @@ pub(crate) fn subtree_end(members: &[AgentSummary], index: usize) -> usize {
 }
 
 /// Whether member `index` is folded over its subagents.
-pub(crate) fn is_folded(
-    members: &[AgentSummary],
-    unfolded: &HashSet<String>,
-    index: usize,
-) -> bool {
+pub(crate) fn is_folded(members: &[AgentSummary], folded: &HashSet<String>, index: usize) -> bool {
     has_subagents(members, index)
         && members
             .get(index)
-            .is_some_and(|member| !unfolded.contains(&member.id))
+            .is_some_and(|member| folded.contains(&member.id))
 }
 
 /// The members shown, in order: every member but those under a folded
 /// one.
-pub(crate) fn shown_members(members: &[AgentSummary], unfolded: &HashSet<String>) -> Vec<usize> {
+pub(crate) fn shown_members(members: &[AgentSummary], folded: &HashSet<String>) -> Vec<usize> {
     let mut shown = Vec::with_capacity(members.len());
     let mut index = 0;
     while index < members.len() {
         shown.push(index);
-        index = if is_folded(members, unfolded, index) {
+        index = if is_folded(members, folded, index) {
             subtree_end(members, index)
         } else {
             index + 1
@@ -82,16 +80,17 @@ fn ancestors(members: &[AgentSummary], index: usize) -> Vec<usize> {
 /// under: the top one of the folded members above it.
 pub(crate) fn shown_member_of(
     members: &[AgentSummary],
-    unfolded: &HashSet<String>,
+    folded: &HashSet<String>,
     index: usize,
 ) -> usize {
     ancestors(members, index)
         .into_iter()
-        .find(|&above| is_folded(members, unfolded, above))
+        .find(|&above| is_folded(members, folded, above))
         .unwrap_or(index)
 }
 
-/// Ids of the members above member `index`: unfolded, it shows.
+/// Ids of the members above member `index`: none of them folded, it
+/// shows.
 pub(crate) fn ids_above(members: &[AgentSummary], index: usize) -> Vec<String> {
     ancestors(members, index)
         .into_iter()
@@ -102,11 +101,11 @@ pub(crate) fn ids_above(members: &[AgentSummary], index: usize) -> Vec<String> {
 /// Whether a subagent folded under member `index` matches `is_working`.
 pub(crate) fn hides_working(
     members: &[AgentSummary],
-    unfolded: &HashSet<String>,
+    folded: &HashSet<String>,
     index: usize,
     is_working: impl Fn(&AgentSummary) -> bool,
 ) -> bool {
-    is_folded(members, unfolded, index)
+    is_folded(members, folded, index)
         && members
             .get(index + 1..subtree_end(members, index))
             .is_some_and(|hidden| hidden.iter().any(is_working))
@@ -136,51 +135,55 @@ mod tests {
         .collect()
     }
 
-    fn open(ids: &[&str]) -> HashSet<String> {
+    fn folded(ids: &[&str]) -> HashSet<String> {
         ids.iter().map(|id| (*id).to_string()).collect()
     }
 
     #[test]
-    fn every_member_with_subagents_starts_folded() {
+    fn every_member_starts_open_over_its_subagents() {
         let members = members();
-        assert_eq!(shown_members(&members, &HashSet::new()), [0, 1, 5]);
-        assert!(is_folded(&members, &HashSet::new(), 1));
-        assert!(!is_folded(&members, &HashSet::new(), 0), "no subagents");
+        assert_eq!(shown_members(&members, &HashSet::new()), [0, 1, 2, 3, 4, 5]);
+        assert!(!is_folded(&members, &HashSet::new(), 1));
+        assert!(has_subagents(&members, 1));
+        assert!(!has_subagents(&members, 0), "no subagents");
+        assert!(!is_folded(&members, &folded(&["co"]), 0), "nothing to fold");
     }
 
     #[test]
-    fn unfolding_shows_one_level_at_a_time() {
+    fn folding_hides_every_level_under_the_member() {
         let members = members();
-        assert_eq!(shown_members(&members, &open(&["re"])), [0, 1, 2, 4, 5]);
-        let all = open(&["re", "s1"]);
-        assert_eq!(shown_members(&members, &all), [0, 1, 2, 3, 4, 5]);
-        // A subagent unfolded under a folded member stays hidden.
-        assert_eq!(shown_members(&members, &open(&["s1"])), [0, 1, 5]);
+        assert_eq!(shown_members(&members, &folded(&["re"])), [0, 1, 5]);
+        assert_eq!(shown_members(&members, &folded(&["s1"])), [0, 1, 2, 4, 5]);
+        // A subagent folded under a folded member stays hidden either way.
+        assert_eq!(shown_members(&members, &folded(&["re", "s1"])), [0, 1, 5]);
     }
 
     #[test]
     fn a_hidden_member_shows_as_the_top_folded_member_over_it() {
         let members = members();
-        assert_eq!(shown_member_of(&members, &HashSet::new(), 3), 1);
-        assert_eq!(shown_member_of(&members, &open(&["re"]), 3), 2);
-        assert_eq!(shown_member_of(&members, &open(&["re", "s1"]), 3), 3);
-        assert_eq!(shown_member_of(&members, &HashSet::new(), 5), 5);
+        assert_eq!(shown_member_of(&members, &folded(&["re", "s1"]), 3), 1);
+        assert_eq!(shown_member_of(&members, &folded(&["s1"]), 3), 2);
+        assert_eq!(shown_member_of(&members, &HashSet::new(), 3), 3);
+        assert_eq!(shown_member_of(&members, &folded(&["re"]), 5), 5);
     }
 
     #[test]
-    fn revealing_a_member_unfolds_those_above_it() {
+    fn revealing_a_member_opens_those_above_it() {
         let members = members();
-        let unfolded: HashSet<String> = ids_above(&members, 3).into_iter().collect();
-        assert_eq!(unfolded, open(&["re", "s1"]));
-        assert!(shown_members(&members, &unfolded).contains(&3));
+        let mut shut = folded(&["re", "s1", "ux"]);
+        for id in ids_above(&members, 3) {
+            shut.remove(&id);
+        }
+        assert_eq!(shut, folded(&["ux"]));
+        assert!(shown_members(&members, &shut).contains(&3));
     }
 
     #[test]
     fn a_folded_member_knows_a_subagent_under_it_works() {
         let members = members();
         let working = |member: &AgentSummary| member.id == "s2";
-        assert!(hides_working(&members, &HashSet::new(), 1, working));
-        assert!(!hides_working(&members, &open(&["re", "s1"]), 1, working));
-        assert!(!hides_working(&members, &HashSet::new(), 5, working));
+        assert!(hides_working(&members, &folded(&["re"]), 1, working));
+        assert!(!hides_working(&members, &HashSet::new(), 1, working));
+        assert!(!hides_working(&members, &folded(&["ux"]), 5, working));
     }
 }

@@ -86,6 +86,9 @@ impl App {
 
     pub(in crate::app) fn set_channels(&mut self, list: Vec<ChannelSummary>) {
         let member_chat_was_open = self.member_chat().is_some();
+        // Subagents come and go above the highlight: it stays on its
+        // member, not on the place it was at.
+        let highlighted = self.channels.highlight_keys();
         self.channels.list = list;
         let order = &self.channels.saved_order;
         crate::app::reorder::order_by(&mut self.channels.list, order, |channel| &channel.id);
@@ -107,7 +110,8 @@ impl App {
             self.channels.selected = row;
         }
         self.channels.selected = self.channels.selected.min(self.channels.rows.len());
-        let selected = self.channels.member_selected;
+        let selected = (self.channels.first_member_of(&highlighted))
+            .unwrap_or(self.channels.member_selected);
         self.channels.set_member_selected(selected);
         self.leave_dropped_member_chat(member_chat_was_open);
         if self.channel_app() && !self.channel_open() {

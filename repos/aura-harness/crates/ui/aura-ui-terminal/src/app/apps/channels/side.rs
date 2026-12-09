@@ -1,7 +1,8 @@
 //! The open channel's side panel: the MEMBERS tab, and which tab a
 //! channel opens on. QUEUE is `queue`'s, INFO `info`'s, HISTORY
 //! `history`'s.
-//! MEMBERS folds each member over its subagents (see `fold`), and lists
+//! MEMBERS shows each member's subagents under it, and folds it over
+//! them on a click on its chevron (see `fold`), and lists
 //! the members archived once their task was done below them (see
 //! `archive`).
 
@@ -29,6 +30,28 @@ impl ChannelState {
     pub(in crate::app) fn side_tab_to_open(&self) -> SidePanelTab {
         self.side_tab_picked.unwrap_or(SidePanelTab::ChannelMembers)
     }
+
+    /// Who the MEMBERS highlight is on, for keeping it there while
+    /// subagents come and go above it: the highlighted member's id, then
+    /// the ids of the members it is under, the nearest first, so the
+    /// highlight on a subagent that finished goes to its member.
+    pub(super) fn highlight_keys(&self) -> Vec<String> {
+        let at = self.member_selected;
+        let Some(member) = self.member_at(at) else {
+            return Vec::new();
+        };
+        let mut keys = vec![member.id.clone()];
+        if at < self.members().len() {
+            keys.extend(fold::ids_above(self.members(), at).into_iter().rev());
+        }
+        keys
+    }
+
+    /// Index of the first of `keys` ([`Self::highlight_keys`]) still a
+    /// member of the open channel.
+    pub(super) fn first_member_of(&self, keys: &[String]) -> Option<usize> {
+        keys.iter().find_map(|id| self.member_index(id))
+    }
 }
 
 impl App {
@@ -55,7 +78,7 @@ impl App {
     pub(crate) fn channel_member_fold(&self, index: usize) -> Option<bool> {
         let members = self.channels.members();
         fold::has_subagents(members, index)
-            .then(|| fold::is_folded(members, &self.channels.unfolded_members, index))
+            .then(|| fold::is_folded(members, &self.channels.folded_members, index))
     }
 
     /// Whether a subagent folded under member `index` is working.
@@ -63,7 +86,7 @@ impl App {
     pub(crate) fn channel_member_hides_working(&self, index: usize) -> bool {
         fold::hides_working(
             self.channels.members(),
-            &self.channels.unfolded_members,
+            &self.channels.folded_members,
             index,
             |member| self.agent_thinking(member),
         )
@@ -75,28 +98,9 @@ impl App {
     pub(crate) fn shown_channel_member_of(&self, index: usize) -> usize {
         fold::shown_member_of(
             self.channels.members(),
-            &self.channels.unfolded_members,
+            &self.channels.folded_members,
             index,
         )
-    }
-
-    /// Unfold every member of every listed channel over its subagents, for
-    /// tests about subagent rows.
-    #[cfg(test)]
-    pub(crate) fn unfold_channel_members(&mut self) {
-        let ids: Vec<String> = self
-            .channels
-            .list
-            .iter()
-            .flat_map(|channel| {
-                let members = &channel.members;
-                (0..members.len())
-                    .filter(|&i| fold::has_subagents(members, i))
-                    .map(|i| members[i].id.clone())
-                    .collect::<Vec<_>>()
-            })
-            .collect();
-        self.channels.unfolded_members.extend(ids);
     }
 
     /// Grid rows MEMBERS index `index` takes: a group heading is one, a
@@ -210,8 +214,9 @@ impl App {
             self.channels.set_member_selected(index);
             return;
         }
-        let above = fold::ids_above(self.channels.members(), index);
-        self.channels.unfolded_members.extend(above);
+        for id in fold::ids_above(self.channels.members(), index) {
+            self.channels.folded_members.remove(&id);
+        }
         self.channels.set_member_selected(index);
     }
 
@@ -233,9 +238,9 @@ impl App {
             return;
         }
         if folded {
-            self.channels.unfolded_members.remove(&id);
+            self.channels.folded_members.insert(id);
         } else {
-            self.channels.unfolded_members.insert(id);
+            self.channels.folded_members.remove(&id);
         }
         let selected = self.channels.member_selected;
         self.channels.set_member_selected(selected);
