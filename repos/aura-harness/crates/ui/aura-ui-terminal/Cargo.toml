@@ -10,6 +10,7 @@ license.workspace = true
 aura-core-types = { path = "../../core/aura-core-types" }
 aura-core-workflows = { path = "../../core/aura-core-workflows" }
 aura-ui = { path = "../aura-ui" }
+aura-core-notes = { path = "../../core/aura-core-notes" }
 aura-ui-widgets = { path = "../aura-ui-widgets" }
 # The TERMINAL tab's shell: its screen, modes and input (app/pty).
 aura-exec-pty = { path = "../../exec/aura-exec-pty" }

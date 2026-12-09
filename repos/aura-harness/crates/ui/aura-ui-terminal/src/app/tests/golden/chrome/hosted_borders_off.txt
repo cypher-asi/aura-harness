@@ -41,7 +41,7 @@
    🗁  AGENT 18                 +    ───────────────────────────────────────────────────────────                                             
       Agent 18                       +  Ask anything                                                                                        
                                     ───────────────────────────────────────────────────────────                                             
-   ⌂    ☺    λ    ⚙                 2 queued                                  ● Ready  💻  local                                             
+   ⌂    🗎    ☺    λ    ⚙            2 queued                                  ● Ready  💻  local                                             
 --
 3 3..5 Rgb(128, 128, 128) Reset NONE Reset
 3 6..21 Rgb(128, 128, 128) Reset NONE Reset
@@ -194,6 +194,7 @@
 43 8..10 Rgb(128, 128, 128) Reset NONE Reset
 43 13..15 Rgb(128, 128, 128) Reset NONE Reset
 43 18..20 Rgb(128, 128, 128) Reset NONE Reset
+43 23..25 Rgb(128, 128, 128) Reset NONE Reset
 43 36..44 White Reset NONE Reset
 43 78..80 Rgb(1, 244, 203) Reset NONE Reset
 43 80..85 Rgb(128, 128, 128) Reset NONE Reset

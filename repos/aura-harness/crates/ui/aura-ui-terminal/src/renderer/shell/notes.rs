@@ -1,0 +1,221 @@
+//! Notes on screen: the list of notes in the left panel, the note open
+//! in the main panel.
+//!
+//! ```text
+//! ┌──────────────┐ ┌──────────────────────────────────────┐
+//! │ NOTES        │ │ Weekly plan · saved                  │
+//! ├──────────────┤ ├──────────────────────────────────────┤
+//! │ ⌕ Search     │ │ # Weekly plan                        │
+//! │ RECENT       │ │ - [ ] call @ana about #budget        │
+//! │ · Weekly plan│ │                                      │
+//! │ ▾ notes      │ │                                      │
+//! └──────────────┘ └──────────────────────────────────────┘
+//! ```
+//!
+//! The list is the design system's shared rows, drawn as every panel
+//! list is ([`super::draw_list`]); the note is a zui node tree painted
+//! into the body's cells, as Dev's Features page is.
+
+use super::super::panel_themes::PanelThemes;
+use super::super::zui_form::{lay_out, paint_body};
+use super::{draw_list, titled_panel};
+use crate::app::notes::{NotesFocus, NotesRow, NotesState};
+use crate::components::ListHeading;
+use crate::components::{CellState, StatusIcon};
+use crate::view::{ListItem, ListRow};
+use crate::{App, Pane, Theme};
+use aura_ui_widgets::zui_look;
+use ratatui::{layout::Rect, Frame};
+use zui::Node;
+
+/// Draw Notes in the left column `swarm` and the main column `main`;
+/// returns the main panel's body.
+pub(in crate::renderer) fn render(
+    frame: &mut Frame,
+    (swarm, main): (Option<Rect>, Rect),
+    app: &mut App,
+    themes: &PanelThemes,
+) -> Rect {
+    app.set_panel_areas(crate::app::PanelAreas {
+        swarm,
+        chat: Some(main),
+        ..crate::app::PanelAreas::default()
+    });
+    let list = swarm.map_or_else(Vec::new, |swarm| {
+        render_list(frame, swarm, app, &themes.left)
+    });
+    let body = render_note(frame, main, app, &themes.main);
+    app.set_shell_rows(list, Vec::new());
+    body
+}
+
+fn render_list(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> Vec<(Rect, usize)> {
+    let Some(panel) = titled_panel(frame, (Pane::Agents, area), "NOTES", app, theme) else {
+        return Vec::new();
+    };
+    let notes = &app.shell.notes;
+    let rows = notes.rows();
+    let picked = notes.row.min(rows.len().saturating_sub(1));
+    let list: Vec<ListRow> = rows
+        .iter()
+        .enumerate()
+        .map(|(index, row)| list_row(notes, row, index == picked, theme))
+        .collect();
+    draw_list(frame, panel, (list, picked), app, theme)
+}
+
+/// `row` as a list row; `picked` lights it.
+pub(crate) fn list_row(notes: &NotesState, row: &NotesRow, picked: bool, theme: &Theme) -> ListRow {
+    let in_list = notes.focus == NotesFocus::List;
+    let state = CellState::of(
+        picked && (in_list || matches!(row, NotesRow::Search)),
+        false,
+    );
+    let icon = |glyph: &str| StatusIcon::new(glyph, theme.colors.muted);
+    let item = match row {
+        NotesRow::Heading(label) => {
+            return ListRow::Heading(ListHeading::plain(label.to_uppercase()))
+        }
+        NotesRow::Search => search_item(notes, state, theme),
+        NotesRow::Offer => ListItem::new(
+            state,
+            icon("?"),
+            "Open textcat's notes here? Enter: yes · x: no",
+        ),
+        NotesRow::CreateNamed(name) => {
+            ListItem::new(state, icon("+"), format!("New note “{name}”"))
+        }
+        NotesRow::Note { note, depth } => {
+            deep(ListItem::new(state, icon("·"), note.path.stem()), *depth)
+        }
+        NotesRow::Hit { note, line } => {
+            let mut item = ListItem::new(state, icon("·"), note.path.stem());
+            item.detail = Some(line.clone());
+            item
+        }
+        NotesRow::Root { name, open, .. } => {
+            let mut item = ListItem::new(state, icon(if *open { "▾" } else { "▸" }), name.clone());
+            item.heading = true;
+            item
+        }
+        NotesRow::Folder { note, depth, open } => {
+            let glyph = if *open { "▾" } else { "▸" };
+            deep(
+                ListItem::new(state, icon(glyph), note.path.file_name()),
+                *depth,
+            )
+        }
+        NotesRow::Entity(entity) => {
+            let mut item = ListItem::new(state, icon(sigil(entity.key.kind)), entity.label.clone());
+            item.detail = Some(format!("{} notes", entity.notes));
+            item
+        }
+        NotesRow::Info(text) => ListItem::new(CellState::Normal, icon(""), text.clone()),
+    };
+    ListRow::Item(item)
+}
+
+fn deep(mut item: ListItem, depth: usize) -> ListItem {
+    item.depth = depth;
+    item
+}
+
+fn search_item(notes: &NotesState, state: CellState, theme: &Theme) -> ListItem {
+    let typing = notes.focus == NotesFocus::Search;
+    let name = match (&notes.focus, notes.query.is_empty()) {
+        (NotesFocus::Field(field), _) => format!("{}▏", field.text),
+        (_, true) if !typing => "Search notes  /".to_owned(),
+        _ => format!("{}{}", notes.query, if typing { "▏" } else { "" }),
+    };
+    let state = if typing || matches!(notes.focus, NotesFocus::Field(_)) {
+        CellState::Selected
+    } else {
+        state
+    };
+    ListItem::new(state, StatusIcon::new("⌕", theme.colors.muted), name)
+}
+
+const fn sigil(kind: aura_core_notes::EntityKind) -> &'static str {
+    match kind {
+        aura_core_notes::EntityKind::Person | aura_core_notes::EntityKind::Agent => "@",
+        aura_core_notes::EntityKind::Topic => "#",
+        aura_core_notes::EntityKind::File => "[",
+    }
+}
+
+/// The main panel: the note's name and state over its text.
+fn render_note(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> Rect {
+    let title = note_title(&app.shell.notes);
+    let Some((_, inner)) = titled_panel(frame, (Pane::Chat, area), &title, app, theme) else {
+        return area;
+    };
+    if inner.width == 0 || inner.height == 0 {
+        return inner;
+    }
+    let lines = note_lines(&app.shell.notes, usize::from(inner.height));
+    let look = zui_look::theme(theme);
+    let node = Node::column()
+        .fill_width()
+        .children(lines.into_iter().map(Node::text));
+    let laid = lay_out(&node, &look, usize::from(inner.width), 0);
+    paint_body(frame.buffer_mut(), inner, &laid, theme);
+    inner
+}
+
+/// The title bar: the note's name and whether it is saved.
+#[must_use]
+pub(crate) fn note_title(notes: &NotesState) -> String {
+    let Some(open) = &notes.note else {
+        return "NOTES".to_owned();
+    };
+    let state = if open.removed {
+        "deleted on disk"
+    } else if open.conflict.is_some() {
+        "changed on disk"
+    } else if open.view.meta.read_only {
+        "read-only"
+    } else if open.saved {
+        "saved"
+    } else {
+        "editing"
+    };
+    format!("{} · {state}", open.view.note.path.stem())
+}
+
+/// The rows the main panel shows, `rows` of them from the scroll.
+#[must_use]
+pub(crate) fn note_lines(notes: &NotesState, rows: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    if let Some(failure) = &notes.failure {
+        lines.push(format!("! {failure}"));
+    }
+    if let Some(detail) = &notes.entity {
+        lines.push(format!(
+            "{} {}",
+            detail.key.kind.as_str(),
+            detail.key.canonical
+        ));
+        lines.extend(
+            detail
+                .backlinks
+                .iter()
+                .map(|link| format!("  {}:{}", link.note, link.line + 1)),
+        );
+        return lines;
+    }
+    let Some(open) = &notes.note else {
+        lines.push("Pick a note on the left, or press n for a new one.".to_owned());
+        return lines;
+    };
+    if open.conflict.is_some() {
+        lines.push("Changed on disk too: K keeps yours, T takes the file's.".to_owned());
+    }
+    lines.extend(
+        open.text
+            .lines()
+            .skip(notes.scroll)
+            .take(rows)
+            .map(str::to_owned),
+    );
+    lines
+}

@@ -11,7 +11,6 @@ use aura_core_notes::NoteRef;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::collections::HashMap;
 use std::path::Path;
-use tokio::sync::mpsc::UnboundedSender;
 
 /// What happened to a file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,22 +42,22 @@ impl std::fmt::Debug for NoteWatcher {
 }
 
 impl NoteWatcher {
-    /// Watch every root in `roots`, sending each change to `changes`.
+    /// Watch every root in `roots`, handing each change to `on_change`
+    /// on the watcher's thread.
     /// Hidden files and temp files are left out. A root that can't be
     /// watched is skipped with a warning, so one missing folder doesn't
     /// stop the others.
     ///
     /// # Errors
     /// When the platform's watcher can't start.
-    pub fn start(roots: &Roots, changes: UnboundedSender<FileChange>) -> Result<Self> {
+    pub fn start(roots: &Roots, on_change: impl Fn(FileChange) + Send + 'static) -> Result<Self> {
         let located = roots.clone();
         let handler = move |event: notify::Result<Event>| {
             let Ok(event) = event else {
                 return;
             };
             for change in changes_of(&located, &event) {
-                // A closed channel means the session is gone; nothing waits.
-                let _ = changes.send(change);
+                on_change(change);
             }
         };
         let mut watcher =

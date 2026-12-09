@@ -43,6 +43,10 @@ impl App {
             self.switch_shell_app(app);
             return true;
         }
+        if self.shell.app == ShellApp::Notes {
+            self.notes_key(key);
+            return true;
+        }
         let Some(focus) = self.shell_screen().map(|screen| screen.focus) else {
             return false;
         };

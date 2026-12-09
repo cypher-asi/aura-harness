@@ -32,6 +32,7 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
             crate::event_loop::workflows::handle(state, request).await;
         }
         UiEvent::ReleaseFeed(request) => crate::event_loop::release_feed::handle(state, request),
+        UiEvent::Notes(request) => notes_request(state, request).await,
         UiEvent::SwitchMergeRunner {
             channel_id,
             requested,
@@ -70,6 +71,26 @@ fn request_runner(state: &LoopState<'_>, channel_id: String, requested: Option<b
 
 /// Making, opening, changing and archiving channels, and `/plan` in a
 /// channel's chat.
+/// A Notes request: the service's, but for a new sidekick chat, which
+/// the hub starts (an instance of `sidekick`) and the service ties to
+/// its note.
+async fn notes_request(state: &mut LoopState<'_>, request: aura_ui::events::NotesRequest) {
+    let Some(notes) = state.hub.notes.clone() else {
+        tracing::debug!("a notes request in a session without Notes");
+        return;
+    };
+    let aura_ui::events::NotesRequest::NewChat(note) = request else {
+        notes.send(request);
+        return;
+    };
+    let placement = crate::event_loop::agents::Placement::Alone;
+    if let Some(agent) =
+        crate::event_loop::agents::start_instance(state, "sidekick", placement).await
+    {
+        notes.tie(agent.agent_id(), note);
+    }
+}
+
 async fn channel(state: &mut LoopState<'_>, event: UiEvent) {
     match event {
         UiEvent::ChannelProject(event) => project_event(state, event).await,

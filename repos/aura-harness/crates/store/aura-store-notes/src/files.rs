@@ -99,6 +99,30 @@ pub fn create_note(
     Ok(NoteRef::new(root.id.clone(), path))
 }
 
+/// A new, empty note named `name` in `folder` of `root`; `.md` is added
+/// to a name with no extension, and a taken name gets a number.
+///
+/// # Errors
+/// A bad name, an unknown root or folder, IO failures.
+pub fn create_named(
+    roots: &Roots,
+    root: &RootId,
+    folder: Option<&NotePath>,
+    name: &str,
+) -> Result<NoteRef> {
+    let root = roots.get(root)?;
+    let dir = folder_dir(root, folder)?;
+    let wanted = child(folder, name.trim())?;
+    let (stem, ext) = match wanted.extension() {
+        Some(ext) => (wanted.stem().to_owned(), ext),
+        None => (wanted.file_name().to_owned(), "md".to_owned()),
+    };
+    let name = free_name(&stem, &ext, |name| dir.join(name).exists());
+    let path = child(folder, &name)?;
+    create_empty(&root.resolve(&path)?, &path)?;
+    Ok(NoteRef::new(root.id.clone(), path))
+}
+
 /// A new folder `name` in `parent` of `root`.
 ///
 /// # Errors

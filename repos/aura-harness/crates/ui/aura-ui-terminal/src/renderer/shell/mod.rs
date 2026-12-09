@@ -29,6 +29,7 @@
 mod billing;
 pub(super) mod dock;
 mod features;
+mod notes;
 mod page;
 
 use super::chrome::{render_body_block, Body, ScrollView};
@@ -51,6 +52,9 @@ pub(super) fn render_shell_screen(
     app: &mut App,
     themes: &PanelThemes,
 ) -> Rect {
+    if app.shell_app() == ShellApp::Notes {
+        return notes::render(frame, (swarm, main), app, themes);
+    }
     app.set_panel_areas(crate::app::PanelAreas {
         swarm,
         chat: Some(main),
@@ -97,7 +101,7 @@ pub(super) fn titled_panel(
 ///
 /// Every row here is one line (no item has a row under its name, no
 /// heading a blank row), so row `first + k` is drawn on line `k`.
-fn draw_list(
+pub(super) fn draw_list(
     frame: &mut Frame,
     (panel, inner): (Rect, Rect),
     (rows, keep): (Vec<ListRow>, usize),

@@ -41,6 +41,8 @@ pub enum ShellApp {
     /// Channels, projects, agents and the chat: the main experience.
     #[default]
     Home,
+    /// The notes: their folders, the note open, its sidekick.
+    Notes,
     /// Who is signed in, their plans, model and activity.
     Profile,
     /// What the team ships: the release feed (Features).
@@ -51,11 +53,17 @@ pub enum ShellApp {
 
 impl ShellApp {
     /// How many apps the dock holds.
-    pub const COUNT: usize = 4;
+    pub const COUNT: usize = 5;
 
-    /// Every app, in the dock's order, left to right: Dev sits just left
-    /// of Settings.
-    pub const ALL: [Self; Self::COUNT] = [Self::Home, Self::Profile, Self::Dev, Self::Settings];
+    /// Every app, in the dock's order, left to right: Notes right of
+    /// Home, Dev just left of Settings.
+    pub const ALL: [Self; Self::COUNT] = [
+        Self::Home,
+        Self::Notes,
+        Self::Profile,
+        Self::Dev,
+        Self::Settings,
+    ];
 
     /// The app's name, as the title bars show it. The dock shows the
     /// icon alone and writes no name, not even under the pointer.
@@ -63,6 +71,7 @@ impl ShellApp {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Home => "HOME",
+            Self::Notes => "NOTES",
             Self::Profile => "PROFILE",
             Self::Dev => "DEV",
             Self::Settings => "SETTINGS",
@@ -74,6 +83,7 @@ impl ShellApp {
     pub const fn icon(self) -> Option<Icon> {
         match self {
             Self::Home => Some(Icon::Home),
+            Self::Notes => Some(Icon::File),
             Self::Profile => Some(Icon::User),
             Self::Dev => Some(Icon::Code),
             Self::Settings => Some(Icon::Settings),
@@ -85,6 +95,7 @@ impl ShellApp {
     pub const fn key(self) -> char {
         match self {
             Self::Home => 'h',
+            Self::Notes => 'n',
             Self::Profile => 'p',
             Self::Dev => 'd',
             Self::Settings => 's',
@@ -96,9 +107,10 @@ impl ShellApp {
     pub const fn index(self) -> usize {
         match self {
             Self::Home => 0,
-            Self::Profile => 1,
-            Self::Dev => 2,
-            Self::Settings => 3,
+            Self::Notes => 1,
+            Self::Profile => 2,
+            Self::Dev => 3,
+            Self::Settings => 4,
         }
     }
 
@@ -144,6 +156,8 @@ pub(crate) enum ShellHover {
 pub(crate) struct ShellState {
     pub(crate) app: ShellApp,
     pub(crate) profile: Screen,
+    /// What Notes shows
+    pub(crate) notes: crate::app::notes::NotesState,
     pub(crate) dev: Screen,
     pub(crate) settings: Screen,
     /// Profile › Billing's read and scroll
@@ -173,12 +187,18 @@ impl App {
             self.clear_pending_confirmations();
             self.clear_selection();
         }
+        if self.shell.app == ShellApp::Notes {
+            self.leave_notes();
+        }
         self.shell.app = app;
         self.shell.hover = None;
         self.shell.areas.list.clear();
         self.shell.areas.page.clear();
         if app == ShellApp::Dev {
             self.open_release_feed();
+        }
+        if app == ShellApp::Notes {
+            self.open_notes();
         }
         self.show_billing();
         self.request_redraw();
@@ -201,7 +221,7 @@ impl App {
     /// Home.
     pub(crate) const fn shell_screen(&self) -> Option<&Screen> {
         match self.shell.app {
-            ShellApp::Home => None,
+            ShellApp::Home | ShellApp::Notes => None,
             ShellApp::Profile => Some(&self.shell.profile),
             ShellApp::Dev => Some(&self.shell.dev),
             ShellApp::Settings => Some(&self.shell.settings),
@@ -210,7 +230,7 @@ impl App {
 
     pub(crate) fn shell_screen_mut(&mut self) -> Option<&mut Screen> {
         match self.shell.app {
-            ShellApp::Home => None,
+            ShellApp::Home | ShellApp::Notes => None,
             ShellApp::Profile => Some(&mut self.shell.profile),
             ShellApp::Dev => Some(&mut self.shell.dev),
             ShellApp::Settings => Some(&mut self.shell.settings),
