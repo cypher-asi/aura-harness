@@ -58,20 +58,10 @@ async fn record_auth_change(state: &LoopState<'_>, payload: serde_json::Value) {
 /// Re-gate models after a sign-in change, switching to Gate when the
 /// current model lost its sign-in. Gate's candidates follow the new
 /// sign-ins.
-/// The zOS session's token Aura holds in its vault, which Notes' sync
-/// signs in with.
-pub(super) fn zos_token(state: &LoopState<'_>) -> Option<String> {
-    state
-        .auth
-        .vault()
-        .zos_session()
-        .map(|session| session.access_token)
-}
-
 pub(super) async fn publish_auth(state: &mut LoopState<'_>) {
     super::cloud::on_auth_change(state);
     if let Some(notes) = &state.hub.notes {
-        notes.set_sign_in(zos_token(state));
+        notes.set_sign_in(crate::notes::zos_token(&state.auth));
     }
     let summary = auth_summary(
         &state.auth,

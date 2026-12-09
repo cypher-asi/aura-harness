@@ -14,6 +14,7 @@
 mod editor;
 mod keys;
 pub(crate) mod rows;
+mod sync;
 
 #[cfg(test)]
 mod tests;
@@ -25,7 +26,8 @@ use aura_core_notes::listing::{EntitySummary, TrashEntry, TreeEntry};
 use aura_core_notes::settings::NotesSettings;
 use aura_core_notes::{FileBody, NotePath, NoteRef, RootId};
 use aura_ui::events::{
-    EntityDetail, NotesRequest, NotesSearch, NotesUpdate, OpenedNoteView, RootView, UiEvent,
+    EntityDetail, NotesRequest, NotesSearch, NotesUpdate, OpenedNoteView, RootSync, RootView,
+    UiEvent,
 };
 use std::collections::{HashMap, HashSet};
 
@@ -61,6 +63,8 @@ pub(crate) enum FieldPurpose {
     NewFolder(RootId, Option<NotePath>),
     /// Where to move this note: `root:folder`, or `root:` for its top
     MoveTo(NoteRef),
+    /// The cloud library this root syncs with, by name
+    SyncLibrary(RootId),
 }
 
 /// The note open in the main panel.
@@ -114,6 +118,8 @@ pub(crate) struct NotesState {
     pub(crate) row: usize,
     /// The last thing that went wrong, until the next action
     pub(crate) failure: Option<String>,
+    /// Each root's sync, as the service last said
+    pub(crate) sync: HashMap<RootId, RootSync>,
 }
 
 impl App {
@@ -168,6 +174,9 @@ impl App {
             }
             NotesUpdate::TextcatOffer { roots } => notes.offer = Some(roots),
             NotesUpdate::Failed { message } => notes.failure = Some(message),
+            NotesUpdate::Sync(sync) => {
+                notes.sync.insert(sync.root.clone(), sync);
+            }
             other => self.note_update(other),
         }
         self.ask_missing_folders();

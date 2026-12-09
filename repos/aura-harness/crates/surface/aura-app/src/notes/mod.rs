@@ -48,6 +48,14 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use tokio::sync::mpsc as tokio_mpsc;
 
+/// The zOS session's token Aura holds in its vault, which Notes' sync
+/// signs in with.
+pub(crate) fn zos_token(auth: &aura_auth::AuthManager) -> Option<String> {
+    auth.vault()
+        .zos_session()
+        .map(|session| session.access_token)
+}
+
 /// Where Notes keeps what is its own.
 #[derive(Debug, Clone)]
 pub struct NotesPaths {

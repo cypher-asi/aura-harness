@@ -4,7 +4,8 @@
 //!   note, opens or folds a root or folder, shows a person, topic or
 //!   agent; Left folds; `/` searches; `n` makes a note where the pick
 //!   is, `N` a folder; `r` renames, `m` moves, Delete trashes and `z`
-//!   brings the last trashed back; Tab goes to the note; Esc goes Home.
+//!   brings the last trashed back; `s` on a root turns its sync with
+//!   textcat's cloud on or off; Tab goes to the note; Esc goes Home.
 //! - **Search:** typing searches as Enter is pressed; Esc clears it.
 //! - **A field** (rename, new folder, move): Enter does it, Esc drops it.
 //! - **The note:** Esc or Tab go back to the list.
@@ -85,6 +86,7 @@ impl App {
             KeyCode::Char('x') if matches!(picked, Some(NotesRow::Offer)) => {
                 self.answer_offer(false);
             }
+            KeyCode::Char('s') => self.notes_sync_key(picked),
             KeyCode::Char('z') => {
                 if let Some(id) = self.shell.notes.last_trashed.take() {
                     self.notes_request(NotesRequest::Restore(id));
@@ -279,6 +281,10 @@ impl App {
                 root,
                 parent,
                 name: text,
+            },
+            FieldPurpose::SyncLibrary(root) => NotesRequest::SetSync {
+                root,
+                library: Some(text),
             },
             FieldPurpose::MoveTo(note) => match parse_place(&text) {
                 Some((root, folder)) => NotesRequest::Move { note, root, folder },
