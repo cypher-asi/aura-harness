@@ -30,6 +30,13 @@ env:
 permissions:
   contents: read
 
+# A new push to a PR cancels that PR's run still going on the old commit:
+# only the newest commit's checks count. Main's runs are never cancelled,
+# as each one saves the caches PRs restore.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # The harness is a Cargo workspace of its own (docs/monorepo.md, section
 # 10.2); it uses `repos/aura-db` and `repos/zui` by path, so a change
 # there runs it too.
@@ -83,20 +90,31 @@ jobs:
         working-directory: .
         run: rustup toolchain install
 
+      # Only main saves the cache; a PR restores main's (see the test job).
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: repos/aura-harness
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: cargo clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
 
   # ---------------------------------------------------------------------------
-  # Tests
+  # Tests, in three shards that run side by side. Each builds the whole
+  # workspace (its dependencies come from the cache) and runs a third of
+  # the tests: nextest's `count` partition deals every binary's tests out
+  # in turn, so the three together run every test exactly once. One shard
+  # took 26 minutes, 22 of them building; the shards cost runner minutes
+  # (free on this public repo) for wall-clock time.
   # ---------------------------------------------------------------------------
   test:
-    name: cargo test
+    name: cargo test (${{ matrix.partition }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1, 2, 3]
     steps:
       - uses: actions/checkout@v5
 
@@ -111,23 +129,54 @@ jobs:
         working-directory: .
         run: rustup toolchain install
 
+      # The dependencies' build, restored from main's last run: cold it
+      # takes ~18 of this job's minutes. Only main saves it, so PRs don't
+      # evict it from the repo's 10 GB of Actions cache, and only one
+      # shard, as all three build the same. It saves even when a test
+      # fails, as rust-cache otherwise skips the save then and a red main
+      # would leave every PR cold.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: repos/aura-harness
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.partition == 1 }}
+          cache-on-failure: true
 
       # nextest, as the merge queue's checks run them: each test in its
       # own process, killed after 10 minutes (.config/nextest.toml), so
       # a hung test fails the job in minutes and names itself. Doctests
-      # after, which nextest doesn't run.
+      # after, in the first shard, as nextest doesn't run them.
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
 
       - name: cargo test
-        run: cargo nextest run --workspace --all-features --no-tests=pass
+        run: >-
+          cargo nextest run --workspace --all-features --no-tests=pass
+          --partition count:${{ matrix.partition }}/3
 
       - name: doctests
+        if: matrix.partition == 1
         run: cargo test --workspace --all-features --doc
+
+  # One check named `cargo test` for the three shards: green only when
+  # every shard is, so anything that reads that check (branch protection,
+  # the merge queue's required checks) sees all the tests.
+  test-result:
+    name: cargo test
+    needs: test
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: |
+          echo "cargo test shards: $RESULT"
+          test "$RESULT" = success
 
   # ---------------------------------------------------------------------------
   # MSRV (Minimum Supported Rust Version) check — must match
@@ -155,6 +204,7 @@ jobs:
         with:
           workspaces: repos/aura-harness
           key: msrv-1.88.0
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: cargo check --workspace --locked (MSRV)
         run: |
@@ -182,12 +232,11 @@ jobs:
         working-directory: .
         run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@v2
+      # A prebuilt binary, in seconds; `cargo install` built it from
+      # source. The job compiles nothing, so it needs no build cache.
+      - uses: taiki-e/install-action@v2
         with:
-          workspaces: repos/aura-harness
-
-      - name: Install cargo-deny
-        run: cargo install cargo-deny --locked
+          tool: cargo-deny
 
       - name: cargo deny check
         run: cargo deny check
@@ -223,12 +272,11 @@ jobs:
         working-directory: .
         run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@v2
+      # A prebuilt binary, in seconds; `cargo install` built it from
+      # source. The job compiles nothing, so it needs no build cache.
+      - uses: taiki-e/install-action@v2
         with:
-          workspaces: repos/aura-harness
-
-      - name: Install cargo-audit
-        run: cargo install cargo-audit --locked
+          tool: cargo-audit
 
       - name: cargo audit
         run: cargo audit
@@ -258,12 +306,11 @@ jobs:
         working-directory: .
         run: rustup toolchain install
 
-      - uses: Swatinem/rust-cache@v2
+      # A prebuilt binary, in seconds; `cargo install` built it from
+      # source. The job compiles nothing, so it needs no build cache.
+      - uses: taiki-e/install-action@v2
         with:
-          workspaces: repos/aura-harness
-
-      - name: Install cargo-machete
-        run: cargo install cargo-machete --locked
+          tool: cargo-machete
 
       # `workspace-hack` depends on crates only to turn their features on.
       - name: cargo machete
@@ -291,8 +338,11 @@ jobs:
         working-directory: .
         run: rustup toolchain install
 
-      - name: Install cargo-hakari
-        run: cargo install cargo-hakari --locked
+      # A prebuilt binary, in seconds; `cargo install` built it from
+      # source, a minute of this job.
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-hakari
 
       - name: workspace-hack up to date
         run: |
