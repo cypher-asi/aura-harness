@@ -112,6 +112,13 @@ pub struct KernelConfig {
     /// different scratch folders never share those through the command
     /// environment; `None` (default) leaves commands on the shared ones.
     pub run_scratch: Option<RunScratch>,
+    /// At the `yolo` and `xyolo` approval levels, give this kernel's tool
+    /// calls the user's full filesystem access: commands run unconfined
+    /// and file tools accept any path (see
+    /// [`aura_exec_traits::ExecuteContext::host_access`]). For agents
+    /// acting for the user on the user's own machine (local channel
+    /// agents); `false` (default) keeps `yolo` confined to the workspace.
+    pub host_access_at_yolo: bool,
 }
 
 impl Default for KernelConfig {
@@ -133,6 +140,7 @@ impl Default for KernelConfig {
             record_observer: None,
             cache_salt: None,
             run_scratch: None,
+            host_access_at_yolo: false,
         }
     }
 }
