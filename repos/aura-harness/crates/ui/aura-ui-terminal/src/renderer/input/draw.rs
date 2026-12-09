@@ -31,6 +31,12 @@ pub(super) fn render_box(frame: &mut Frame, area: Rect, app: &App, theme: &Theme
             code,
             theme.colors.warning,
         ))
+    } else if let Some(hint) = app.sidekick_input_hint() {
+        // Notes' sidekick: what the next message carries.
+        block.title_bottom(Line::from(Span::styled(
+            hint,
+            Style::default().fg(theme.colors.muted),
+        )))
     } else {
         block
     };

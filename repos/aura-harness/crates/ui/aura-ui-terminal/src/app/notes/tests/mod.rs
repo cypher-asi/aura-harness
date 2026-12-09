@@ -2,6 +2,7 @@
 //! what the service sends, the keys, and the screen.
 
 mod ime;
+mod sidekick;
 
 use super::keys::parse_place;
 use super::*;

@@ -3,6 +3,7 @@
 
 use super::super::keys::Press;
 use super::*;
+use crate::geom::Point;
 use aura_core_notes::{FileBody, FileMeta, NotePath, NoteRef, RootId};
 use aura_ui::events::{NotesUpdate, OpenedNoteView, RootView};
 use aura_ui_terminal::ShellApp;
@@ -102,14 +103,13 @@ fn the_note_takes_an_input_method_with_its_window_under_the_caret() {
     assert!(stage.shell.wants_ime(), "the note takes composed text");
     let (at, size) = stage.shell.ime_area().expect("an area");
     let caret = stage.shell.tabs.front().tui.text_caret().expect("a caret");
-    let cell = stage.shell.metrics.cell;
-    let origin = stage
-        .shell
-        .metrics
-        .origin(stage.shell.window, stage.shell.cols);
-    assert_eq!(at.x, origin.x + f32::from(caret.x) * cell.width);
-    assert_eq!(at.y, origin.y + f32::from(caret.y) * cell.height);
-    assert_eq!(size.height, cell.height);
+    // Its middle is on the caret's cell, the grid being under the bar.
+    let shell = &stage.shell;
+    let bar = crate::tab_bar::height(&shell.metrics);
+    let middle = Point::new(at.x + size.width / 2.0, at.y - bar + size.height / 2.0);
+    let found = (shell.metrics).cell_at(shell.grid_area(), shell.cols, shell.rows, middle);
+    assert_eq!((found.x, found.y), (caret.x, caret.y));
+    assert_eq!(size.height, shell.metrics.cell.height);
     // Back in the list, nothing takes text: no input method.
     stage
         .shell

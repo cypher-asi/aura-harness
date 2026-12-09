@@ -91,13 +91,16 @@ impl Shell {
         }
     }
 
-    /// Grid cell `cell` in the window's pixels.
+    /// Grid cell `cell` in the window's pixels, under the tab bar. Only
+    /// the left column's lists are drawn at a taller pitch, so a cell of
+    /// the main column is where its row says.
     fn cell_area(&self, cell: ratatui::layout::Rect) -> (Point, Size) {
         let size = self.metrics.cell;
-        let origin = self.metrics.origin(self.window, self.cols);
+        let origin = self.metrics.origin(self.grid_area(), self.cols);
+        let bar = crate::tab_bar::height(&self.metrics);
         let at = Point::new(
             origin.x + f32::from(cell.x) * size.width,
-            origin.y + f32::from(cell.y) * size.height,
+            bar + origin.y + f32::from(cell.y) * size.height,
         );
         (at, Size::new(size.width, size.height))
     }
