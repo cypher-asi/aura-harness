@@ -114,13 +114,9 @@ fn a_finished_task_stays_marked_done_on_the_card_and_the_row() {
     assert_eq!(task.description, "Hover a member's name");
     assert_eq!(shown_title(&finished), Some(("Member hover card", true)));
     assert_eq!(
-        shown_label(&finished).as_deref(),
-        Some("✓ Member hover card")
-    );
-    assert_eq!(
-        shown_label(&member()).as_deref(),
-        Some("Member hover card"),
-        "not done: no mark"
+        shown_title(&member()),
+        Some(("Member hover card", false)),
+        "not done"
     );
 }
 

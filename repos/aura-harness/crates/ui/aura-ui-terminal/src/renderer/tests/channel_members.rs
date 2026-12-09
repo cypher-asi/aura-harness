@@ -1,5 +1,5 @@
-//! The MEMBERS rows: each member's permanent agent, with what it works
-//! on in gray below.
+//! The MEMBERS rows: each member's task title beside its code, else its
+//! permanent agent, with what it is doing in gray below.
 
 use super::channels::channels_app;
 use super::*;
@@ -39,13 +39,12 @@ fn members_app() -> crate::App {
         instance("r2", "REN4", None, true),
     ];
     app.process_command(UiCommand::SetChannels(channels));
-    app.unfold_channel_members();
     app.open_channel_by_id("c1");
     app
 }
 
 #[test]
-fn test_members_show_their_agent_and_what_each_instance_works_on_below() {
+fn test_members_show_their_task_else_their_agent_and_what_each_does_below() {
     let mut app = members_app();
     let rows = render_rows(&mut app, 140);
     let at = |needle: &str| {
@@ -64,37 +63,39 @@ fn test_members_show_their_agent_and_what_each_instance_works_on_below() {
         rows[coordinator]
     );
 
-    // Each instance names the agent it is of, and its own work.
-    let first = at("REN3");
-    assert!(rows[first].contains("rust-engineer"));
-    assert!(rows[first + 1].contains("Fix parser escapes"));
-    let second = at("REN4");
-    assert!(rows[second].contains("rust-engineer"));
-    assert!(
-        rows[second + 1].contains("Working…"),
-        "{}",
-        rows[second + 1]
-    );
+    // An instance with a task is named by it, not by the agent it is of,
+    // which its code already says; the row under it doesn't repeat it.
     // One with subagents shows `▾` over them, unfolded, in place of its
     // dot; one at work shows the spinner.
-    assert!(rows[first].contains("▾  rust-engineer"), "{}", rows[first]);
+    let first = at("REN3");
+    let (name, rest) = ("▾  Fix parser escapes", &rows[first]);
+    assert!(
+        rest.contains(name) && !rest.contains("rust-engineer"),
+        "{rest}"
+    );
+    assert!(rows[first + 1].contains("Idle"), "{}", rows[first + 1]);
+    // One with no task yet falls back on its agent.
+    let second = at("REN4");
+    assert!(rows[second].contains("rust-engineer"));
+    let working = &rows[second + 1];
+    assert!(working.contains("Working…"), "{working}");
     assert!(!rows[second].contains('●'), "{}", rows[second]);
 
-    // A subagent nests under its member, its subtask below its row, with
-    // the line from its member where a member has its dot.
+    // A subagent nests under its member, named by its subtask, with the
+    // line from its member where a member has its dot.
     let subagent = at("SB12");
     assert_eq!(subagent, first + 2);
     assert!(
-        rows[subagent].contains("└── subagent"),
+        rows[subagent].contains("└── Write the escape"),
         "{}",
         rows[subagent]
     );
     assert!(!rows[subagent].contains('●'), "{}", rows[subagent]);
     let column = |row: &str, needle: &str| row.find(needle).map(|x| row[..x].chars().count());
     assert_eq!(
-        column(&rows[subagent + 1], "Write the escape"),
-        column(&rows[subagent], "subagent"),
-        "the subtask, cut to fit, lines up under the name"
+        column(&rows[subagent + 1], "Idle"),
+        column(&rows[subagent], "Write the escape"),
+        "what it does lines up under the name"
     );
 }
 
@@ -164,7 +165,8 @@ fn a_working_member_names_the_file_it_is_reading() {
     let status = row_with(&rows, "REN4") + 1;
     assert!(rows[status].contains("Read parser.rs"), "{}", rows[status]);
     // The titled member and the idle coordinator keep their rows.
-    assert!(rows[row_with(&rows, "REN3") + 1].contains("Fix parser escapes"));
+    assert!(rows[row_with(&rows, "REN3")].contains("Fix parser escapes"));
+    assert!(rows[row_with(&rows, "REN3") + 1].contains("Idle"));
     assert!(rows[row_with(&rows, "CO") + 1].contains("Idle"));
 
     let slides = app.text_slides();
@@ -395,10 +397,10 @@ fn test_a_members_status_row_is_drawn_in_gray() {
     let buffer = render_buffer(&mut app, 140);
     let muted = test_theme().colors.muted;
     assert_eq!(
-        cell_at(&buffer, "Fix parser escapes").fg,
+        cell_at(&buffer, "Working…").fg,
         test_theme().colors.list_secondary
     );
-    assert_ne!(cell_at(&buffer, "rust-engineer").fg, muted);
+    assert_ne!(cell_at(&buffer, "Fix parser escapes").fg, muted);
 }
 
 /// Put `agent_id` in the cloud, placed by `owner` when it is another
@@ -427,7 +429,7 @@ fn test_a_cloud_member_shows_its_cloud_in_one_column_before_its_code() {
             .unwrap_or_else(|| panic!("no {needle:?} in:\n{}", rows.join("\n")))
     };
     let own = row("REN3");
-    assert!(own.contains("rust-engineer "), "{own}");
+    assert!(own.contains("Fix parser"), "{own}");
     assert!(own.contains("☁   REN3 │"), "{own}");
     let foreign = row("REN4");
     // The name is cut to keep the owner, who follows it, in a narrow column.
@@ -458,7 +460,10 @@ fn test_a_member_in_plan_mode_shows_the_plan_badge_and_keeps_its_cloud() {
     let rows = render_rows(&mut app, 140);
     let planning = rows.iter().find(|row| row.contains("REN3")).unwrap();
     // A cloud member plans first: its (P) must not hide where it runs.
-    assert!(planning.contains("rust-engineer (P)"), "{planning}");
+    assert!(
+        planning.contains("Fix parser") && planning.contains("… (P)"),
+        "{planning}"
+    );
     assert!(planning.contains("☁   REN3"), "{planning}");
     let buffer = render_buffer(&mut app, 140);
     assert_eq!(cell_at(&buffer, "(P)").fg, test_theme().colors.success);

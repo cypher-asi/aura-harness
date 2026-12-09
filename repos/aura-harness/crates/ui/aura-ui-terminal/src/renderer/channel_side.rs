@@ -4,15 +4,17 @@
 //!
 //! MEMBERS is the coordinator, then the agents it started, each with the
 //! subagents it spawned in a tree below it, drawn as nested agents are
-//! under PROJECTS. Each takes two rows: the permanent agent it is an
-//! instance of (`subagent` for a subagent of none), with its code at the
-//! right, right-aligned so every code ends in one column, then what it is
-//! doing. While it works that line follows the
-//! step (`Read parser.rs`, `Thinking`, `Writing`), and a new step slides
-//! up into the row; a member with a task takes turns between that and
-//! its title, 6 s on the step and 3 s on the title, fading each in (see
-//! `now_line::rotation`). Otherwise it is the title (a subagent's subtask),
-//! else `Working…` or `Idle`. A member has a dot in its icon column, as
+//! under PROJECTS: shown under the member's open chevron while they
+//! work, gone once they finished and the hub archived them, and folded
+//! away by a click on the chevron. Each takes two rows: the title of the task it works on
+//! (a subagent's subtask), cut with `…` when it is too long, else, as for
+//! a member still starting, the permanent agent it is an instance of
+//! (`subagent` for a subagent of none), with its code at the right,
+//! right-aligned so every code ends in one column; then what it is doing.
+//! While it works that line follows the step (`Read parser.rs`,
+//! `Thinking`, `Writing`), and a new step slides up into the row;
+//! otherwise it is `✓ Done` once it reported its task finished, else
+//! `Working…` or `Idle`. A member has a dot in its icon column, as
 //! every agent row of the channel panel does ([`member_dot`]): red once
 //! its work failed, else gray; a subagent has the line from the member
 //! that spawned it. Either shows the spinner there while it works. A member that runs in the cloud has the `☁` PROJECTS shows
@@ -39,12 +41,10 @@ use super::chrome::{Body, ScrollView};
 use super::side_list::render_empty;
 use super::text::display_width;
 use crate::animation::AURA_WIDTH;
-use crate::app::{
-    offset_of, phase, HoverTarget, MemberLine, Phase, Shows, CHANNEL_MEMBER_ROWS, FADE_STEPS,
-};
+use crate::app::{HoverTarget, MemberLine, CHANNEL_MEMBER_ROWS};
 use crate::components::{fold_chevron, CellState, StatusDot, StatusIcon, ROW_INSET};
 use crate::events::AgentSummary;
-use crate::member_card::{shown_label, shown_title};
+use crate::member_card::{shown_title, DONE_MARK};
 use crate::view::{ItemBadge, ItemCloud, ListItem, ListRow, ListView, RowEnd, SecondRow};
 use crate::{App, PaneTab, SidePanelTab, Theme};
 use ratatui::{layout::Rect, style::Color, Frame};
@@ -52,6 +52,9 @@ use ratatui::{layout::Rect, style::Color, Frame};
 const WORKING: &str = "Working…";
 /// What a member's second row says while it waits with no title.
 const IDLE: &str = "Idle";
+/// What a member's second row says, after [`DONE_MARK`], once it reported
+/// its task finished.
+const DONE: &str = "Done";
 
 /// What a member starting on its cloud machine is doing.
 pub(super) const STARTING: &str = "Starting in the cloud…";
@@ -178,11 +181,12 @@ struct MemberNote {
     room: usize,
 }
 
-/// Member `index` of `members`: the permanent agent it is an instance of,
+/// Member `index` of `members`: its task's title, else the permanent
+/// agent it is an instance of ([`member_name`]),
 /// under the guides from the agent that spawned it, after its icon
 /// ([`member_icon`]) and its plan mode ([`agent_badge`]), with its cloud
 /// ([`agent_cloud`]) and its code at the right, the code in a column
-/// `code_width` wide; then, under the name, what it works on. Lit when
+/// `code_width` wide; then, under the name, what it is doing. Lit when
 /// `selected` ([`App::lit_channel_member`]): the programmed row whose
 /// panel is open, or the agent in the chat, or the folded member that
 /// agent is hidden under. `width` places the sliding status line.
@@ -200,7 +204,6 @@ fn member_item(
     let mark = super::agents::cloud_mark(app, member);
     let cloud = agent_cloud(theme, app.cloud_agent_active(member), mark.as_ref());
     let (said, color) = member_status(app, member, theme);
-    let fade = status_fade(app, member, &said, theme);
     let detail = status_guides(&guides);
     let (lead, room) = status_room(&detail, width);
     let item = ListItem {
@@ -221,7 +224,6 @@ fn member_item(
             text: said.text.clone(),
             color,
         }),
-        second_fade: fade,
         ..ListItem::new(
             state,
             member_icon(app, (member, index), theme),
@@ -316,19 +318,20 @@ pub(super) fn work_at_risk_status(line: &str) -> String {
 /// How [`work_at_risk_status`] starts.
 pub(super) const WORK_AT_RISK: &str = "Work at risk";
 
-/// What a member's first row calls it: the permanent agent it is an
-/// instance of, `subagent` for a subagent of none, else its name.
+/// What a member's first row calls it: the title of its task, else the
+/// permanent agent it is an instance of, `subagent` for a subagent of
+/// none, else its name (`channel_member_row_name`).
 pub(super) fn member_name(member: &AgentSummary) -> &str {
-    crate::app::channel_member_label(member)
+    crate::app::channel_member_row_name(member)
 }
 
 /// What a member's second row says, and in which color: why its work
 /// failed, in red; that it is starting on its cloud machine, that its
 /// turn waits for the one already under way there, or that Aura
 /// reconnects to the turn running there; else, while it works, the step
-/// it is on, or in its turn its task ([`rotated`]); else its title, else the subtask it was spawned for, else
-/// whether it is working, in gray. Only the step and the title or idle
-/// line slide when they change.
+/// it is on; else, its first row naming its task, whether it finished it,
+/// works or is idle ([`resting_line`]), in gray. Only the step and the
+/// resting line slide when they change.
 pub(super) fn member_status(
     app: &App,
     member: &AgentSummary,
@@ -369,39 +372,8 @@ pub(super) fn member_status(
     if let Some((said, color)) = update_failed_line(app, member, theme) {
         return fixed(said, color);
     }
-    match live_line(app, member) {
-        Some(info) => (rotated(app, member, info), theme.colors.muted),
-        None => (resting_line(app, member), theme.colors.muted),
-    }
-}
-
-/// A working member's `info`, or in its turn its task title (see
-/// `now_line::rotation`). A member with no task shows its info alone.
-fn rotated(app: &App, member: &AgentSummary, info: MemberLine) -> MemberLine {
-    let phase = shown_label(member).zip(member_phase(app, member));
-    match phase {
-        Some((title, phase)) if phase.shows == Shows::Title => MemberLine::title(title),
-        _ => info,
-    }
-}
-
-/// How far a working member's row has faded in since it turned between
-/// its step and its task, while it fades: `said` is what it says.
-fn status_fade(
-    app: &App,
-    member: &AgentSummary,
-    said: &MemberLine,
-    theme: &Theme,
-) -> Option<(usize, usize)> {
-    let phase = member_phase(app, member).filter(|_| said.is_live())?;
-    let fades = theme.animate_spinners && shown_title(member).is_some() && !phase.still();
-    fades.then_some((phase.faded, FADE_STEPS))
-}
-
-/// Where a member's rotation is, once its row has shown it at work.
-fn member_phase(app: &App, member: &AgentSummary) -> Option<Phase> {
-    let worked = app.member_worked(&member.id)?;
-    Some(phase(worked, offset_of(&member.id)))
+    let line = live_line(app, member).unwrap_or_else(|| resting_line(app, member));
+    (line, theme.colors.muted)
 }
 
 /// What a system member's second row says: in red why it can't do its
@@ -426,18 +398,17 @@ fn live_line(app: &App, member: &AgentSummary) -> Option<MemberLine> {
         .flatten()
 }
 
-/// The task a member works on or last finished, as its card shows it too
-/// (`member_card::shown_label`: `✓ Footer` once done), else `Working…` or
-/// `Idle`.
+/// What a member at rest says under its first row, which names its task
+/// ([`member_name`]): `✓ Done` once it reported that task finished, else
+/// `Working…` or `Idle`.
 fn resting_line(app: &App, member: &AgentSummary) -> MemberLine {
-    let said = shown_label(member).unwrap_or_else(|| {
-        if app.agent_thinking(member) {
-            WORKING
-        } else {
-            IDLE
-        }
-        .to_string()
-    });
+    let said = if shown_title(member).is_some_and(|(_, done)| done) {
+        format!("{DONE_MARK} {DONE}")
+    } else if app.agent_thinking(member) {
+        WORKING.to_string()
+    } else {
+        IDLE.to_string()
+    };
     MemberLine::resting(said)
 }
 

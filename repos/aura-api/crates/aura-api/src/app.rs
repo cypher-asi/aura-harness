@@ -17,6 +17,7 @@ use crate::accounts::PgAccounts;
 use crate::auth::{Authenticator, GatewayIdentity};
 use crate::blob::{BlobError, BlobStore};
 use crate::config::Config;
+use crate::devices::PgDevices;
 use crate::routes::{router, RouterOptions};
 use crate::state::AppState;
 use crate::uploads::{FILE_LIMIT, VERCEL_FILE_LIMIT};
@@ -80,7 +81,8 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
             Box::new(identity),
             config.auth.cache_ttl,
         )),
-        accounts: Arc::new(PgAccounts::new(pool, config.database.clone())),
+        accounts: Arc::new(PgAccounts::new(pool.clone(), config.database.clone())),
+        devices: Arc::new(PgDevices::new(pool)),
         uploads,
         file_limit: host.file_limit(),
     };

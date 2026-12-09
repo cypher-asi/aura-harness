@@ -12,6 +12,7 @@ doctest = false
 [dependencies]
 aura-core-types = { path = "../../core/aura-core-types" }
 aura-core-workflows = { path = "../../core/aura-core-workflows" }
+aura-core-notes = { path = "../../core/aura-core-notes" }
 aura-store-record = { path = "../aura-store-record" }
 rocksdb = { workspace = true }
 serde_json = { workspace = true }

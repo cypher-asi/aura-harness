@@ -44,9 +44,13 @@ pub const ASSIGNED: &[(i16, &str)] = &[
     (40, "merge_queues"),
     (41, "merge_history"),
     (42, "release_feed"),
+    (43, "note_entities"),
+    (44, "note_chat_archive"),
     (110, "trace_runs"),
     (111, "trace_steps"),
     (112, "trace_index"),
+    (50, "device_states"),
+    (51, "device_commands"),
 ];
 
 #[cfg(test)]

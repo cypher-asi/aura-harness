@@ -116,9 +116,15 @@ fn a_failed_member_says_why_in_red_and_a_starting_one_says_it_starts() {
                 .collect()
         })
         .collect();
+    let title = rows
+        .iter()
+        .position(|row| row.contains("Footer links"))
+        .expect("the title names the member's row");
+    assert!(rows[title].contains("REN3"), "{}", rows[title]);
     assert!(
-        !rows.iter().any(|row| row.contains("Footer links")),
-        "the failure shows in place of the title"
+        rows[title + 1].contains("Failed: Could"),
+        "the failure shows under the title: {}",
+        rows[title + 1]
     );
 }
 
@@ -149,9 +155,9 @@ fn a_member_whose_turn_waits_on_its_busy_machine_says_so() {
     let buffer = render_buffer(&mut app, 160);
     let waiting = cell_at(&buffer, "Waiting for its machine…");
     assert_eq!(waiting.fg, test_theme().colors.list_secondary);
-    let screen: String = (0..buffer.area.height)
-        .flat_map(|y| (0..buffer.area.width).map(move |x| (x, y)))
-        .map(|at| buffer[at].symbol().to_string())
-        .collect();
-    assert!(!screen.contains("Footer links"), "in place of its title");
+    assert_eq!(
+        row_of(&buffer, "Waiting for its machine…"),
+        row_of(&buffer, "Footer links") + 1,
+        "under its title"
+    );
 }

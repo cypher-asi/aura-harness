@@ -1,0 +1,22 @@
+[package]
+name = "aura-core-notes"
+description = "Notes as data: note paths, file kinds, mentions, the Markdown scanner, editing commands, sidekick edits, the three-way merge and the autosave schedule"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+serde = { workspace = true }
+thiserror = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+
+[lints]
+workspace = true

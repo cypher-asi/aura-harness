@@ -8,11 +8,13 @@ interface PanelProps {
   /** Names the panel for assistive tech. */
   label: string
   className?: string
+  /** A strip pinned under the body, outside its scroll. */
+  foot?: ReactNode
   children: ReactNode
 }
 
 /** A bordered panel with a bar on top, like the Aura app's panels. */
-export function Panel({ bar, fact, label, className, children }: PanelProps) {
+export function Panel({ bar, fact, label, className, foot, children }: PanelProps) {
   return (
     <section className={className ? `panel ${className}` : 'panel'} aria-label={label}>
       <header className="panel__bar">
@@ -20,6 +22,7 @@ export function Panel({ bar, fact, label, className, children }: PanelProps) {
         {fact ? <span className="panel__fact">{fact}</span> : null}
       </header>
       <div className="panel__body">{children}</div>
+      {foot ? <footer className="panel__foot">{foot}</footer> : null}
     </section>
   )
 }

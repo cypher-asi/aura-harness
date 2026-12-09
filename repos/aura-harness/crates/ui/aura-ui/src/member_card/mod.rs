@@ -62,8 +62,8 @@ pub struct MemberTaskView {
     pub done: bool,
 }
 
-/// What goes before the title of a task its member finished, on its row
-/// and on its card.
+/// What marks a task its member finished: before `Done` under its row's
+/// title, and before the title on its card.
 pub const DONE_MARK: &str = "✓";
 
 /// Most todos a card lists; the rest are counted ([`MemberCard::hidden_todos`]).
@@ -178,7 +178,8 @@ pub fn queued_text(queued: usize) -> String {
 /// The title of the task `member` works on or last finished, and whether
 /// it finished it, as its row and its card both show it: the title of the
 /// task handed to it, else its own title, else the subtask it was spawned
-/// for. `None` when it has none of them.
+/// for. `None` when it has none of them. The row is named by it, and says
+/// [`DONE_MARK`] `Done` under it once finished; the card marks the title.
 #[must_use]
 pub fn shown_title(member: &AgentSummary) -> Option<(&str, bool)> {
     let handed = handed_task(member);
@@ -188,19 +189,6 @@ pub fn shown_title(member: &AgentSummary) -> Option<(&str, bool)> {
         .filter(|title| !title.is_empty())
         .or_else(|| own_title(member))?;
     Some((title, done))
-}
-
-/// [`shown_title`] as the row writes it: `✓ Footer` once done, else
-/// `Footer`.
-#[must_use]
-pub fn shown_label(member: &AgentSummary) -> Option<String> {
-    shown_title(member).map(|(title, done)| {
-        if done {
-            format!("{DONE_MARK} {title}")
-        } else {
-            title.to_owned()
-        }
-    })
 }
 
 /// The task handed to `member`, when it says anything.

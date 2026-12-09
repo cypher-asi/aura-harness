@@ -77,6 +77,7 @@ mod send_to_channel;
 mod sender_links;
 mod side_folds;
 mod side_slide;
+mod side_subagents;
 mod small_window;
 mod status_model;
 mod strip_slide;

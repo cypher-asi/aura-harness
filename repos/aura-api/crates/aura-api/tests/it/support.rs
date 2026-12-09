@@ -5,6 +5,7 @@ use aura_api::accounts::Accounts;
 use aura_api::auth::{Authenticator, GatewayIdentity, ZosUserId};
 use aura_api::blob::BlobStore;
 use aura_api::config::GatewayConfig;
+use aura_api::devices::MemoryDevices;
 use aura_api::routes::{router, RouterOptions};
 use aura_api::state::AppState;
 use aura_db::{DbError, Tenant, Uuid};
@@ -150,6 +151,7 @@ pub fn app_on(
             Duration::from_secs(60),
         )),
         accounts,
+        devices: Arc::new(MemoryDevices::default()),
         uploads,
         file_limit,
     };

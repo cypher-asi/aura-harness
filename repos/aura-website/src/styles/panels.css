@@ -59,6 +59,36 @@
 }
 
 /*
+ * A panel's foot: a strip under the body, as tall as the bar and ruled
+ * off like it, its content at the right. It never scrolls away.
+ */
+.panel__foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: calc(var(--aura-control) + 2 * var(--aura-space-2));
+  padding: 0 var(--aura-list-pad-x);
+  border-top: var(--aura-border-width) solid var(--aura-line);
+}
+
+/* The maker's credit: a label, muted at rest, lit on hover like a row. */
+.credit {
+  font-family: var(--aura-font-mono);
+  font-size: var(--aura-text-label);
+  line-height: var(--aura-leading-label);
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+  color: var(--aura-text-muted);
+  transition: color var(--aura-duration) var(--aura-ease);
+}
+
+.credit:hover {
+  color: var(--aura-text);
+}
+
+/*
  * Tabs: the app's "bottom border" tab style. No box, only a line under
  * each tab; the shown tab's line is the accent.
  */

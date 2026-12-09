@@ -8,7 +8,7 @@
 //! shorter line it writes stands in for that step's line.
 //!
 //! When the row moves from one step to another, or between a step and
-//! the member's title or idle line, the old line leaves upward and the
+//! the member's resting line, the old line leaves upward and the
 //! new one comes in from below for [`SLIDE`]. Text that changes under the
 //! same step (a narrower panel), a row that names no step (a start step
 //! and its clock, an error) and a row seen again after it was off screen
@@ -17,10 +17,8 @@
 //!
 //! A frame reads a member's line from its chat only when a command for
 //! that chat may have changed it (see `memo`), so the text members stream
-//! costs no reads. A working member with a task takes turns between this
-//! line and its task title (see `rotation`); those turns fade rather
-//! than slide, and the row remembers since when, on the frame clock, it
-//! has shown the member at work.
+//! costs no reads. The member's task title is on its first row, so this
+//! line never turns to it.
 
 use super::format::{format_tool_label_of, ToolArgs};
 use super::App;
@@ -31,10 +29,8 @@ use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 mod memo;
-mod rotation;
 pub(crate) use memo::changes_line;
 use memo::{Memo, Stamp};
-pub(crate) use rotation::{offset_of, phase, Phase, Shows, FADE_STEPS};
 
 /// How long the old line takes to leave and the new one to arrive.
 pub(crate) const SLIDE: Duration = Duration::from_millis(180);
@@ -59,11 +55,8 @@ pub(crate) enum Named {
     /// A working member's step, a tool use id or `thinking` or `writing`,
     /// and whether the line is the title model's shorter one
     Step { id: String, shortened: bool },
-    /// The member's title or subtask, or that it works or is idle
+    /// That it finished its task, works or is idle
     Resting,
-    /// A working member's task title, its turn in the rotation (see
-    /// `rotation`): the row turns to it and back without a swipe
-    Title,
 }
 
 /// A member's second row: what it says and what it names.
@@ -88,27 +81,13 @@ impl MemberLine {
         }
     }
 
-    /// The member's title or idle line.
+    /// The member's resting line: done, working or idle.
     pub(crate) fn resting(text: String) -> Self {
         Self {
             text,
             named: Some(Named::Resting),
             can_shorten: false,
         }
-    }
-
-    /// A working member's task title, in its turn.
-    pub(crate) fn title(text: String) -> Self {
-        Self {
-            text,
-            named: Some(Named::Title),
-            can_shorten: false,
-        }
-    }
-
-    /// Whether the line is a working member's: its step or its title.
-    pub(crate) fn is_live(&self) -> bool {
-        matches!(self.named, Some(Named::Step { .. } | Named::Title))
     }
 }
 
@@ -136,9 +115,6 @@ struct Motion {
     shown: String,
     leaving: Option<String>,
     started: Instant,
-    /// Since when, on the frame clock, the row has shown a working
-    /// member's line: what its rotation counts from
-    live_since: Option<Instant>,
     /// Whether the frame being drawn, else the one before, drew the row
     drawn: bool,
 }
@@ -252,7 +228,6 @@ impl NowState {
                     shown,
                     leaving: None,
                     started: now,
-                    live_since: None,
                     drawn: true,
                 },
             );
@@ -260,10 +235,7 @@ impl NowState {
         };
         motion.drawn = true;
         let same = motion.named.as_ref() == named;
-        // A turn to the title or back fades instead (see `rotation`).
-        let swipes = |named: Option<&Named>| named.is_some_and(|named| *named != Named::Title);
-        let moved_on =
-            !same && swipes(named) && swipes(motion.named.as_ref()) && motion.shown != shown;
+        let moved_on = !same && named.is_some() && motion.named.is_some() && motion.shown != shown;
         if moved_on && animate {
             motion.leaving = Some(std::mem::replace(&mut motion.shown, shown));
             motion.started = now;
@@ -306,14 +278,6 @@ impl NowState {
         self.memo
             .get_mut()
             .retain(|agent| motion.contains_key(agent));
-    }
-
-    /// Note whether `agent`'s row, drawn this frame at `now`, shows a
-    /// working member's line, and since when it has.
-    fn note_live(&mut self, agent: &str, live: bool, now: Instant) {
-        if let Some(motion) = self.motion.get_mut(agent) {
-            motion.live_since = live.then(|| motion.live_since.unwrap_or(now));
-        }
     }
 
     /// Forget `agent`'s line when `command` for its chat can change it.
@@ -413,10 +377,9 @@ impl App {
                 self.ask_shorter(agent, id, &line.text);
             }
         }
-        // The swipe runs on the frame's clock, as the rotation does.
+        // The swipe runs on the frame's clock.
         let now = self.frame_now();
         let slide = (self.now).advance(agent, line.named.as_ref(), shown, (animate, now));
-        self.now.note_live(agent, line.is_live(), now);
         let Some((from, to, t)) = slide else {
             return;
         };
@@ -463,13 +426,6 @@ impl App {
             self.now.remember(agent, step, Some(line.to_string()));
             self.now.memo.get_mut().forget(agent);
         }
-    }
-
-    /// How long `agent`'s row has shown it at work, by the frame clock,
-    /// as of the frame before: `None` for a row that didn't.
-    pub(crate) fn member_worked(&self, agent: &str) -> Option<Duration> {
-        let since = self.now.motion.get(agent)?.live_since?;
-        Some(self.frame_now().saturating_duration_since(since))
     }
 
     /// Start drawing a frame: drop the last one's swipes, and forget the

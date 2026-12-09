@@ -57,6 +57,8 @@ pub const ALL_CFS: &[&str] = &[
     cf::VAULT,
     cf::VAULT_AUDIT,
     cf::RELEASE_FEED,
+    cf::NOTE_ENTITIES,
+    cf::NOTE_CHAT_ARCHIVE,
 ];
 
 /// Column families whose **values** are sealed in sealed mode — the
@@ -97,6 +99,8 @@ pub const SEALED_VALUE_CFS: &[&str] = &[
     cf::VAULT,
     cf::VAULT_AUDIT,
     cf::RELEASE_FEED,
+    cf::NOTE_ENTITIES,
+    cf::NOTE_CHAT_ARCHIVE,
 ];
 
 /// Maximum entries staged per `WriteBatch` while copying.
