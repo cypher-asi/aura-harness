@@ -62,12 +62,13 @@ fn hand_pushed(world: &World, forge: &FakeForge, branch: &str, file: &str) -> St
 /// main only left on a branch whose run didn't land. Its sha.
 fn queue_merge_on_branch(world: &World, branch: &str, head: &str) -> String {
     let tree = format!("{head}^{{tree}}");
-    let output = std::process::Command::new("git")
-        .current_dir(&world.hub)
+    let parents = ["-p", "origin/main", "-p", head];
+    let message = format!("Merge {branch} through the merge queue");
+    let output = git_command(&world.hub, &["commit-tree", &tree])
+        .args(parents)
+        .args(["-m", &message])
         .env("GIT_COMMITTER_NAME", "aura merge queue")
         .env("GIT_COMMITTER_EMAIL", "merge-queue@aura.local")
-        .args(["commit-tree", &tree, "-p", "origin/main", "-p", head])
-        .args(["-m", &format!("Merge {branch} through the merge queue")])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");

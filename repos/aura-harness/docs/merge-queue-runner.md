@@ -164,12 +164,16 @@ pre-ship's caches together can't fill the disk between the hub's own
 cleanups.
 
 **Tools.** Each time the hub makes or wakes the runner's machine it
-installs cargo-nextest (0.9, into `~/.cargo/bin`) unless it is there
-(`hub/queue_runner/tools.rs`): `.aura/queue-check.sh` runs the tests with
-it when `cargo nextest` answers, in parallel across test binaries, else
-with `cargo test`, one test binary at a time. The base snapshot has none,
-and a runner's machine outlives snapshots. A failed install is logged and
-the checks run with `cargo test`.
+installs, into `~/.cargo/bin`, the check tools that aren't there
+(`hub/queue_runner/tools.rs`): cargo-nextest (0.9), and cargo-machete,
+cargo-deny and cargo-hakari's prebuilt releases through cargo-binstall.
+`.aura/queue-check.sh` runs the tests with nextest when `cargo nextest`
+answers, in parallel across test binaries, else with `cargo test`, one
+test binary at a time; on a manifest change its dependency policy runs
+the other three, and exits 127 without one. The base snapshot has none,
+and a runner's machine outlives snapshots. A failed install is logged:
+the tests then run with `cargo test`, and a manifest change holds the
+queue on the runner's trouble.
 
 **GitHub access.** The runner uses the repo's existing GitHub App
 installation token, kept as a boxd host-bound secret

@@ -98,7 +98,7 @@ The side-panel screens (`shell/snapshot/panels.rs`: MEMBERS hovered and with a m
 
 - `cargo fmt --check`, `cargo clippy` with warnings denied, and `cargo test --workspace --all-features`.
 - `cargo check` on the MSRV (1.88), the whole workspace, and `aura` again without its `desktop` feature.
-- `cargo deny check` (hard fail) and `cargo audit` (soft fail).
+- `cargo deny check bans licenses sources`. Advisories are checked by `security.yml` instead, on pushes to main and weekly, so a new RustSec entry doesn't fail every PR.
 - `cargo machete --skip workspace-hack` (cargo-machete 0.10 or newer) for unused dependencies.
 - `cargo hakari generate --diff` and `cargo hakari manage-deps --dry-run`, which fail while `workspace-hack` is out of date.
 - [`scripts/check_invariants.sh`](../scripts/check_invariants.sh), the invariant grep gate.

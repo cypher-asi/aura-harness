@@ -8,9 +8,8 @@ name: security
 # dependencies: on pushes to main and PRs that change a manifest, the
 # lockfile or the policy, and on a weekly schedule, whatever changed, so
 # long-lived branches still get scanned as new RustSec advisories land.
-# Overlaps intentionally with the `deny` / `audit` jobs in ci.yml — those gate PRs with the locally
-# pinned cargo-deny version, while this workflow exercises the upstream
-# cargo-deny-action + rustsec/audit-check setup so we notice drift.
+# The only advisory check: ci.yml's `deny` job checks bans, licenses and
+# sources alone, so a new RustSec entry fails this workflow, not every PR.
 
 on:
   push:

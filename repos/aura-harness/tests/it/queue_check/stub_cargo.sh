@@ -27,6 +27,11 @@ case "$1" in
       exit 101
     fi
     [ -n "$QUEUE_CHECK_RECORD_CLIPPY" ] || exit 0 ;;
+  machete|deny|hakari)
+    if [ "$2" = --version ]; then [ "$1" != "$QUEUE_CHECK_NO_POLICY_TOOL" ]; exit $?; fi
+    [ -z "$QUEUE_CHECK_RECORD_POLICY" ] || echo "$@" >> "$CARGO_CALLS"
+    if [ "$1" = "$QUEUE_CHECK_POLICY_FAILS" ]; then echo "error: $1 found a problem"; exit 1; fi
+    exit 0 ;;
   build)
     if [ -n "$QUEUE_CHECK_FAIL_ONCE" ] && [ -f "$QUEUE_CHECK_FAIL_ONCE" ]; then
       echo "$@" >> "$CARGO_CALLS"; cat "$QUEUE_CHECK_FAIL_ONCE"; rm -f "$QUEUE_CHECK_FAIL_ONCE"; exit 101

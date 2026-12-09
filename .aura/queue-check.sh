@@ -107,10 +107,24 @@
 # script broke) fails the entry. Without ripgrep the step exits 127, the
 # runner's trouble. The queue's diagnosis reruns skip it.
 #
+# The dependency policy follows, in the build check, when the change
+# brings a harness `Cargo.toml`, `Cargo.lock`, `deny.toml` or
+# `workspace-hack/` file, changes this script or its config, or the
+# script can't tell what changed: in the harness, `cargo machete --skip
+# workspace-hack` (no unused dependency), `cargo deny check bans licenses
+# sources` (deny.toml), and `cargo hakari generate --diff`, `manage-deps
+# --dry-run` and `verify` (`workspace-hack` up to date), as CI's jobs of
+# the same names do. They take seconds. Before, only those GitHub jobs
+# ran them, which the queue doesn't wait for, so main went red. The
+# advisories stay out: a new RustSec entry is no change's fault
+# (security.yml checks them). The output ends with the fix. Without one
+# of the three tools the step exits 127, the runner's trouble.
+#
 # Switches: `AURA_QUEUE_SELECT=0` checks the whole harness workspace;
 # `AURA_QUEUE_NEXTEST=0` tests with `cargo test`; `AURA_QUEUE_FMT=0` skips
 # the format check; `AURA_QUEUE_SIZE=0` skips the file-size check;
 # `AURA_QUEUE_INVARIANTS=0` skips the invariant check;
+# `AURA_QUEUE_POLICY=0` skips the dependency policy;
 # `AURA_QUEUE_CLIPPY=0` skips the lints.
 #
 # The queue's diagnosis of a failing test (integrate/diagnose.rs) runs the
@@ -209,6 +223,8 @@ FMT_LISTED=20
 SIZE_CHECK=repos/aura-harness/scripts/check_file_size.sh
 # The architectural invariant bands (docs/invariants.md), over the harness.
 INVARIANTS_CHECK=repos/aura-harness/scripts/check_invariants.sh
+# Harness files the dependency policy reads.
+POLICY_FILES='(^|/)Cargo\.toml$|^Cargo\.lock$|^deny\.toml$|^workspace-hack/'
 
 usage() {
     echo "usage: $0 build|test" >&2
@@ -779,6 +795,50 @@ check_invariants() {
     echo "queue-check: note: invariants: the target already has $(wc -l <<<"$errors") invariant violation(s) in files this change doesn't touch: ${theirs}"
 }
 
+# Whether the dependency policy runs: the change brings a file it reads
+# (`$policy`), this is the build check, it isn't switched off, and this
+# isn't the queue's diagnosis rerunning named tests.
+needs_policy_check() {
+    $policy && [[ "$check" == build ]] || return 1
+    [[ "${AURA_QUEUE_POLICY:-1}" != 0 ]] || return 1
+    [[ -z "${AURA_QUEUE_TESTS:-}" ]]
+}
+
+# One step of the dependency policy: the command `$2...`, run in the
+# harness; on a failure the output ends with the fix `$1`.
+policy_step() {
+    local fix=$1 status=0
+    shift
+    echo "queue-check: policy: $*"
+    "$@" || status=$?
+    ((status != 0)) || return 0
+    echo "queue-check: policy: \`$*\` failed: ${fix}, commit and ship again"
+    return "$status"
+}
+
+# The dependency policy, in the harness: unused dependencies, deny.toml's
+# bans, licenses and sources, and `workspace-hack` up to date. Without
+# one of the tools: exit 127, the runner's trouble.
+check_policy() {
+    local tool missing=()
+    for tool in machete deny hakari; do
+        cargo "$tool" --version >/dev/null 2>&1 || missing+=("cargo-$tool")
+    done
+    if ((${#missing[@]} > 0)); then
+        echo "queue-check: policy: ${missing[*]} not installed, so the dependency policy can't be checked"
+        echo "queue-check: policy: install with \`cargo install --locked ${missing[*]}\` on the queue's machine"
+        return 127
+    fi
+    local hakari="run \`cargo hakari generate && cargo hakari manage-deps\` in ${HARNESS_DIR}"
+    policy_step "remove the dependencies it names from their Cargo.toml" \
+        cargo machete --skip workspace-hack || return
+    policy_step "change the dependency it names, or deny.toml if the policy should allow it" \
+        cargo deny check bans licenses sources || return
+    policy_step "$hakari" cargo hakari generate --diff || return
+    policy_step "$hakari" cargo hakari manage-deps --dry-run || return
+    policy_step "$hakari" cargo hakari verify
+}
+
 # Whether the lints run: they aren't switched off, and this isn't the
 # queue's diagnosis rerunning named tests.
 needs_clippy() {
@@ -846,6 +906,8 @@ db=false
 zui=false
 billing=false
 fragments=false
+# Whether the change brings a file the dependency policy reads.
+policy=true
 # The harness files the change brings, for the format check; `all` when
 # it can't tell or changes how rustfmt formats.
 fmt_files=all
@@ -876,11 +938,13 @@ if files=$(changed_files); then
     grep -qE "$FMT_CONFIG" <<<"$files" || fmt_files=$harness_files
     grep -qFx "$INVARIANTS_CHECK" <<<"$files" || invariant_files=$harness_files
     grep -qE "$FRAGMENT_FILES" <<<"$harness_files" && fragments=true
+    grep -qE "$POLICY_FILES" <<<"$harness_files" || policy=false
     top_files=$(grep -v '^repos/' <<<"$files" || true)
     top_code=$(grep -vE "$TOP_NO_CRATE" <<<"$top_files" | grep -v '^$' || true)
     selection=''
     if grep -qE "$TOP_EVERY" <<<"$top_files"; then
         harness=true
+        policy=true
         gateway=true
         db=true
         zui=true
@@ -930,6 +994,11 @@ fi
 # The invariant bands next: a second too, before any compile.
 if needs_invariants_check; then
     check_invariants
+fi
+
+# The dependency policy next: seconds, before any compile.
+if needs_policy_check; then
+    (cd "$HARNESS_DIR" && check_policy)
 fi
 
 # Room on the disk before the first compile.

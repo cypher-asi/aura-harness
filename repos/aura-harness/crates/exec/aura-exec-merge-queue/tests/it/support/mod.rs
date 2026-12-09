@@ -14,16 +14,23 @@ pub use std::process::Command;
 pub use std::sync::Arc;
 use std::time::Duration;
 
-pub fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
+/// `git <args>` in `dir`, as the test's own author and committer: a CI
+/// runner has no `user.name` or `user.email`, and git then refuses any
+/// command that may commit (`merge` and `commit-tree` included).
+pub fn git_command(dir: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new("git");
+    command
         .args(args)
         .current_dir(dir)
         .env("GIT_AUTHOR_NAME", "t")
         .env("GIT_AUTHOR_EMAIL", "t@t")
         .env("GIT_COMMITTER_NAME", "t")
-        .env("GIT_COMMITTER_EMAIL", "t@t")
-        .output()
-        .unwrap();
+        .env("GIT_COMMITTER_EMAIL", "t@t");
+    command
+}
+
+pub fn git(dir: &Path, args: &[&str]) -> String {
+    let out = git_command(dir, args).output().unwrap();
     assert!(
         out.status.success(),
         "git {args:?}: {}",

@@ -13,13 +13,15 @@ WORKDIR /build
 
 # The build context is the repo's top, not this folder (docs/monorepo.md,
 # section 10.10): the toolchain pin sits there, and the harness uses
-# `repos/aura-db` by path. The copies keep the repo's layout, so the
-# path dependency resolves and rustup finds `rust-toolchain.toml` in a
-# parent folder. `Dockerfile.render.dockerignore` keeps the context
-# to these files.
+# `repos/aura-db` and `repos/zui` by path. The copies keep the repo's
+# layout, so the path dependencies resolve and rustup finds
+# `rust-toolchain.toml` in a parent folder. `Dockerfile.render.dockerignore`
+# keeps the context to these files.
 COPY rust-toolchain.toml ./
 COPY repos/aura-db/Cargo.toml       repos/aura-db/
 COPY repos/aura-db/crates/          repos/aura-db/crates/
+COPY repos/zui/Cargo.toml           repos/zui/
+COPY repos/zui/crates/              repos/zui/crates/
 COPY repos/aura-harness/Cargo.toml repos/aura-harness/Cargo.lock repos/aura-harness/
 COPY repos/aura-harness/src/        repos/aura-harness/src/
 COPY repos/aura-harness/crates/     repos/aura-harness/crates/
