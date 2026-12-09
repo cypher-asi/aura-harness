@@ -40,7 +40,7 @@
 
 use super::channel_archive::code_width;
 use super::channel_info_repo::{repo_row, repo_spot, RepoRow};
-use super::channel_side::{member_code, member_dot, member_name};
+use super::channel_side::{member_code, member_dot};
 use super::chrome::Body;
 use super::modals::placement_name;
 use crate::app::{CopyKey, CopySpot, HoverTarget, InfoSection, Pane};
@@ -272,8 +272,9 @@ pub(super) fn detail_line(line: Line<'static>) -> Line<'static> {
     Line::from(spans)
 }
 
-/// `member` as an agent row: its dot, its name and its code at the right
-/// in a column `codes` wide.
+/// `member` as an agent row: its dot, the kind of agent it is (the
+/// section names its role, not a task) and its code at the right in a
+/// column `codes` wide.
 fn agent_item(app: &App, member: &AgentSummary, codes: usize, theme: &Theme) -> ListItem {
     ListItem {
         end: Some(RowEnd::Code {
@@ -283,7 +284,7 @@ fn agent_item(app: &App, member: &AgentSummary, codes: usize, theme: &Theme) -> 
         ..ListItem::new(
             CellState::of(false, false),
             member_dot(app, member, theme),
-            member_name(member),
+            crate::app::channel_member_label(member),
         )
     }
 }

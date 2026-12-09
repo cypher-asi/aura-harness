@@ -59,11 +59,11 @@ fn test_an_unfolded_member_shows_its_subagents_under_an_open_marker() {
     let member = rows.iter().position(|r| r.contains("reviewer")).unwrap();
     assert!(rows[member].contains("▾  reviewer"), "{}", rows[member]);
     assert!(
-        rows[member + 2].contains("└── subagent"),
-        "{}",
+        rows[member + 2].contains("└── Read the parser"),
+        "the subagent is named by its subtask: {}",
         rows[member + 2]
     );
-    assert!(rows[member + 3].contains("Read the parser"));
+    assert!(rows[member + 3].contains("Idle"), "{}", rows[member + 3]);
 }
 
 #[test]

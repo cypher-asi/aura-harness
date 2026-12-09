@@ -192,7 +192,7 @@ fn a_channels_strip_slides_up_and_back_down() {
 #[test]
 fn a_members_strip_slides_up_and_back_down() {
     let mut stage = channel_stage(SidePanelTab::ChannelMembers, channel(0));
-    click_under(&mut stage, "Agent m2");
+    click_under(&mut stage, "Task of m2");
     let tui = &stage.shell.tabs.front().tui;
     assert_eq!(tui.active_agent_id(), "m2", "{}", stage.shell.text());
     opens_and_closes(&mut stage);

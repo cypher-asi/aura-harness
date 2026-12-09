@@ -6,8 +6,8 @@
  │ ⌕  Search channels              + │ │          ______     ______     _____     ______                                │ │ ▾  ACTIVE                       3 │ 
  │ #  zode                           │ │         /\___  \   /\  __ \   /\  __-.  /\  ___\                               │ │ ●  coordinator               COO2 │ 
  │                                   │ │         \/_/  /__  \ \ \/\ \  \ \ \/\ \ \ \  __\                               │ │    Idle                           │ 
- │                                   │ │           /\_____\  \ \_____\  \ \____-  \ \_____\                             │ │ ●  rust-engineer           RUS433 │ 
- │                                   │ │           \/_____/   \/_____/   \/____/   \/_____/                             │ │    Release feed: classify landin… │ 
+ │                                   │ │           /\_____\  \ \_____\  \ \____-  \ \_____\                             │ │ ●  Release feed: classify… RUS433 │ 
+ │                                   │ │           \/_____/   \/_____/   \/____/   \/_____/                             │ │    Idle                           │ 
  │                                   │ │                                                                                │ │ ●  reviewer                  REV1 │ 
  │                                   │ │         Welcome to #zode.                                                      │ │    Idle                           │ 
  │                                   │ │                                                                                │ │                                   │ 
@@ -134,7 +134,7 @@
 8 120..121 Rgb(90, 90, 90) Reset NONE Reset
 8 122..124 Rgb(90, 90, 90) Reset NONE Reset
 8 124..125 Rgb(128, 128, 128) Reset NONE Reset
-8 127..140 Rgb(179, 179, 179) Reset NONE Reset
+8 127..150 Rgb(179, 179, 179) Reset NONE Reset
 8 150..158 Rgb(128, 128, 128) Reset NONE Reset
 8 158..159 Rgb(90, 90, 90) Reset NONE Reset
 9 1..2 Rgb(90, 90, 90) Reset NONE Reset
@@ -143,7 +143,7 @@
 9 49..91 Rgb(242, 242, 242) Reset NONE Reset
 9 120..121 Rgb(90, 90, 90) Reset NONE Reset
 9 122..127 Rgb(90, 90, 90) Reset NONE Reset
-9 127..157 Rgb(128, 128, 128) Reset NONE Reset
+9 127..131 Rgb(128, 128, 128) Reset NONE Reset
 9 158..159 Rgb(90, 90, 90) Reset NONE Reset
 10 1..2 Rgb(90, 90, 90) Reset NONE Reset
 10 37..38 Rgb(90, 90, 90) Reset NONE Reset
