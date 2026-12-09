@@ -15,13 +15,13 @@
 //! [`App::text_caret`] says where that caret was drawn, so the front end
 //! puts the input method's candidate window under it.
 
+use super::shown::{mark, Marking, Shown};
 use super::{App, NotesFocus, OpenNote};
 use crate::app::shell::ShellApp;
 use crate::app::Composing;
 use aura_core_notes::settings::MarkdownMode;
 use ratatui::layout::Rect;
-use std::ops::Range;
-use zui::kit::{Edit, Origin, Span, TextAreaProps, TextAreaState, Transaction};
+use zui::kit::{Edit, Origin, TextAreaProps, Transaction};
 
 /// The class of composed text in the editor: underlined.
 pub(crate) const COMPOSING: &str = "notes-composing";
@@ -86,7 +86,7 @@ impl OpenNote {
         composing: &Composing,
         mode: MarkdownMode,
         props: &TextAreaProps,
-    ) -> Composed {
+    ) -> Shown {
         let mut editor = self.editor.clone();
         let selection = editor.selection();
         let start = selection.start;
@@ -104,59 +104,15 @@ impl OpenNote {
             super::preview::decorations(editor.text(), mode == MarkdownMode::LivePreview);
         // Markers inside the composition stay shown: it isn't text yet.
         let range = start..start + composing.text.len();
-        decorations
-            .hidden
-            .retain(|hidden| hidden.range.end <= range.start || hidden.range.start >= range.end);
-        decorations.spans.push(Span {
-            range: range.clone(),
-            class: COMPOSING,
-        });
+        mark(&mut decorations, &[(range.clone(), COMPOSING)]);
         let mut props = props.clone();
         props.decorations = decorations;
         editor.scroll_to_caret(&props);
-        Composed {
+        Shown {
             editor,
             props,
-            range,
+            marked: vec![(range, Marking::Underline)],
         }
-    }
-}
-
-/// The editor as drawn while text is composed ([`OpenNote::composed`]).
-pub(crate) struct Composed {
-    /// A copy of the editor with the composition in its text
-    pub(crate) editor: TextAreaState,
-    /// Its props: the decorations of the composed text
-    pub(crate) props: TextAreaProps,
-    /// The composition's bytes in the copy's text
-    pub(crate) range: Range<usize>,
-}
-
-impl Composed {
-    /// The cells the composition covers, each row's `(row, columns)`,
-    /// counted from the editor's top-left cell as scrolled.
-    pub(crate) fn cells(&mut self) -> Vec<(usize, Range<usize>)> {
-        let (anchor, head) = (self.range.start, self.editor.caret());
-        let at = |editor: &mut TextAreaState, byte: usize| {
-            editor.set_selection(byte, byte);
-            editor.caret_cell(&self.props)
-        };
-        let start = at(&mut self.editor, self.range.start);
-        let end = at(&mut self.editor, self.range.end);
-        self.editor.set_selection(anchor, head);
-        let (Some((first, from)), Some((last, to))) = (start, end) else {
-            return Vec::new();
-        };
-        let width = self.props.columns.max(1);
-        let scroll = self.editor.scroll;
-        (first..=last)
-            .filter(|row| *row >= scroll)
-            .map(|row| {
-                let left = if row == first { from } else { 0 };
-                let right = if row == last { to } else { width };
-                (row - scroll, left..right)
-            })
-            .collect()
     }
 }
 

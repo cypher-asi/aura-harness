@@ -7,7 +7,7 @@ use ratatui::buffer::Buffer;
 use ratatui::style::Modifier;
 
 /// Draw `app` on a 100 × 30 screen; the buffer.
-fn drawn(app: &mut App) -> Buffer {
+pub(super) fn drawn(app: &mut App) -> Buffer {
     let backend = ratatui::backend::TestBackend::new(100, 30);
     let mut terminal = ratatui::Terminal::new(backend).expect("backend");
     // The frame's own buffer: a backend skips a wide char's second cell.
@@ -17,7 +17,7 @@ fn drawn(app: &mut App) -> Buffer {
     frame.buffer.clone()
 }
 
-fn row_text(buffer: &Buffer, y: u16) -> String {
+pub(super) fn row_text(buffer: &Buffer, y: u16) -> String {
     let mut text = String::new();
     let mut x = 0;
     while x < buffer.area.width {

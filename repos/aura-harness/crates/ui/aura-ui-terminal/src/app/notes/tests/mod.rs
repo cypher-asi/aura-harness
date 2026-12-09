@@ -1,7 +1,9 @@
 //! Notes in the terminal: what is asked and when, the list's rows from
 //! what the service sends, the keys, and the screen.
 
+mod drag;
 mod ime;
+mod polish;
 mod sidekick;
 
 use super::keys::parse_place;
