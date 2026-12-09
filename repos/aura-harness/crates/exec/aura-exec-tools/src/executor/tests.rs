@@ -241,3 +241,38 @@ async fn test_register_custom_tool() {
     executor.register(Box::new(DummyTool));
     assert!(executor.tools.contains_key("custom_tool"));
 }
+
+/// Write `content` to `target` (absolute) through `write_file` with
+/// `host_access` set as given; whether the effect committed.
+async fn write_outside(target: &std::path::Path, host_access: bool) -> EffectStatus {
+    let (ctx, _workspace) = create_test_context();
+    let ctx = ctx.with_host_access(host_access);
+    let write = ToolCall::new(
+        "write_file",
+        serde_json::json!({"path": target.to_string_lossy(), "content": "user's file"}),
+    );
+    let action = Action::delegate_tool(&write).unwrap();
+    ToolExecutor::with_defaults()
+        .execute(&ctx, &action)
+        .await
+        .unwrap()
+        .status
+}
+
+#[tokio::test]
+async fn host_access_lets_file_tools_write_outside_the_workspace() {
+    let elsewhere = TempDir::new().unwrap();
+    let target = elsewhere.path().join("checkout").join("notes.txt");
+
+    assert_eq!(write_outside(&target, true).await, EffectStatus::Committed);
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), "user's file");
+}
+
+#[tokio::test]
+async fn without_host_access_file_tools_stay_in_the_workspace() {
+    let elsewhere = TempDir::new().unwrap();
+    let target = elsewhere.path().join("notes.txt");
+
+    assert_eq!(write_outside(&target, false).await, EffectStatus::Failed);
+    assert!(!target.exists());
+}

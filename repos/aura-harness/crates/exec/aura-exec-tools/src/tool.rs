@@ -109,6 +109,11 @@ pub struct ToolContext {
     /// [`crate::confine`]), and skip the command allowlists since the
     /// confinement bounds them; set under the `yolo` approval level.
     pub confine_writes: bool,
+    /// Tools may reach the whole host filesystem: the sandbox is OS-wide
+    /// and commands skip the command allowlists. Set for a local channel
+    /// agent at the `yolo` or `xyolo` approval level (see
+    /// [`aura_exec_traits::ExecuteContext::host_access`]).
+    pub host_access: bool,
     /// The run's private folder for command temp files, caches and builds;
     /// commands get variables naming it and, when confined, write there
     /// instead of the shared temp and cache folders.
@@ -146,6 +151,7 @@ impl ToolContext {
             background_processes: None,
             command_output: None,
             confine_writes: false,
+            host_access: false,
             run_scratch: None,
             preship_hook: None,
         }

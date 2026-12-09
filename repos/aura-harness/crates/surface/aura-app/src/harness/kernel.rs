@@ -10,6 +10,7 @@ use aura_exec_tools::todo::TodoWriteTool;
 use aura_exec_tools::{BackgroundProcessHook, SubagentDispatchHook, ToolConfig, ToolExecutor};
 use aura_model::ModelProvider;
 use aura_ui::UiCommand;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -172,6 +173,21 @@ impl KernelParts {
         integrations.local_credit(code.as_deref())
     }
 
+    /// Whether `agent_id`, spawned by `parent_chain`, acts in a channel
+    /// on this machine: it or an agent above it is a channel member
+    /// (coordinators and subagents included). Such an agent works for
+    /// the user on the user's own computer, so at `yolo` it gets the
+    /// user's full filesystem access (`KernelConfig::host_access_at_yolo`).
+    fn acts_in_channel(&self, agent_id: AgentId, parent_chain: &[AgentId]) -> bool {
+        let Some(hub) = self.hub.hub() else {
+            return false;
+        };
+        let Ok(members) = hub.channel_members.lock() else {
+            return false;
+        };
+        acts_in_channel(&members, agent_id, parent_chain)
+    }
+
     /// The kernel for `agent_id`, spawned by `parent_chain` (nearest
     /// first), with its tools run in `folder` (`None`: the launch folder).
     fn kernel(
@@ -182,6 +198,9 @@ impl KernelParts {
         folder: Option<PathBuf>,
     ) -> anyhow::Result<Kernel> {
         let mut config = self.config.clone();
+        // A scoped (headless XYOLO) session keeps its narrow sandbox.
+        config.host_access_at_yolo =
+            self.scope.is_none() && self.acts_in_channel(agent_id, &parent_chain);
         let executor = match &self.scope {
             Some(scope) => {
                 let workspace = folder
@@ -259,4 +278,15 @@ impl KernelParts {
         }
         executor
     }
+}
+
+/// Whether `agent_id` or an agent of `parent_chain` is one of `members`.
+pub(super) fn acts_in_channel(
+    members: &HashSet<AgentId>,
+    agent_id: AgentId,
+    parent_chain: &[AgentId],
+) -> bool {
+    std::iter::once(&agent_id)
+        .chain(parent_chain)
+        .any(|agent| members.contains(agent))
 }
