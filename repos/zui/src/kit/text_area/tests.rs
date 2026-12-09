@@ -311,7 +311,7 @@ fn the_view_styles_spans_selection_matches_and_widgets() {
         runs,
         [
             ("H".to_owned(), vec!["heading", SELECTION]),
-            ("i".to_owned(), vec!["heading"]),
+            ("i".to_owned(), vec!["heading", CARET]),
             ("☐ ".to_owned(), vec!["task", WIDGET]),
             ("task".to_owned(), vec![FIND_MATCH]),
         ]

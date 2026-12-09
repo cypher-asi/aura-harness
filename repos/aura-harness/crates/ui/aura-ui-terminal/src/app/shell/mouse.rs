@@ -55,6 +55,9 @@ impl App {
             return true;
         }
         self.hover = None;
+        if self.shell.app == ShellApp::Notes && self.note_mouse(mouse.kind, column, row) {
+            return true;
+        }
         self.shell.hover = self.shell_target(column, row);
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => self.click_shell(column, row),

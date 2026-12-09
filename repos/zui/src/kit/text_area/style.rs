@@ -1,5 +1,5 @@
 //! The text area's default rules: body text, the selection's and a find
-//! match's colours, an accent caret, faint words for the placeholder,
+//! match's colours, an accent block caret, faint words for the placeholder,
 //! and widgets in the accent.
 
 use crate::style::token::*;
@@ -15,7 +15,7 @@ pub const SELECTION: &str = "text-area-selection";
 pub const FIND_MATCH: &str = "text-area-find";
 /// The class every widget has besides its own.
 pub const WIDGET: &str = "text-area-widget";
-/// The caret's class, a bar a border wide.
+/// The caret's class: a block over the char at the caret.
 pub const CARET: &str = "text-area-caret";
 /// The variant of an empty area, showing its placeholder's words.
 pub const PLACEHOLDER: &str = "placeholder";
@@ -44,6 +44,6 @@ pub fn rules() -> StyleSheet {
         .rule(S::class(WIDGET), D::new().text(COLOR_ACCENT))
         .rule(
             S::class(CARET),
-            D::new().fill(COLOR_ACCENT).width(BORDER_WIDTH),
+            D::new().fill(COLOR_ACCENT).text(COLOR_ON_ACCENT),
         )
 }

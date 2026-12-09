@@ -30,3 +30,7 @@
   move, trash and restore notes and folders, answer textcat's offer and
   settle a conflict. The dock packs its icons closer when the left column
   is too narrow for all five.
+- The Notes editor in the terminal: the note open in `zui::kit::TextArea`
+  with live preview (markers hidden, task boxes a click ticks;
+  Ctrl+Shift+M for the source), list continuation, paste renumbering,
+  Ctrl+B/I/U/E, pointer selection, and every edit sent to the session.

@@ -127,8 +127,17 @@ last trashed back, Tab goes to the note, Esc goes Home. In a conflict,
 The dock packs its cells two columns apart when the left column is too
 narrow for all five three apart.
 
-Editing in the terminal and the sidekick column come with the zui
-refactor's editor component (`zui::kit::TextArea`).
+The note is edited in `zui::kit::TextArea` (`repos/zui`), the kit's
+multi-line editor: soft wrap, undo with typing joined into one step,
+find, and decorations its owner lays over the text. Notes lays the note's
+Markdown over it (`app/notes/preview.rs`): spans for headings, emphasis,
+code, links, tags and mentions, and in live preview the markers hidden,
+the caret stepping over each whole, a task's `- [ ] ` shown as a box a
+click ticks. Ctrl+Shift+M shows the source. Enter continues a list, a
+paste into a numbered list follows its numbers, and Ctrl+B, Ctrl+I,
+Ctrl+U and Ctrl+E wrap the selection. Every edit goes to the session as
+`NotesRequest::Edited`; the session's own changes come back as one step.
+The caret is a block over the char under it, so it moves nothing.
 
 ## The session's Notes service
 

@@ -13,6 +13,7 @@
 
 mod editor;
 mod keys;
+pub(crate) mod preview;
 pub(crate) mod rows;
 
 #[cfg(test)]
@@ -68,8 +69,10 @@ pub(crate) enum FieldPurpose {
 pub(crate) struct OpenNote {
     /// What the service sent
     pub(crate) view: OpenedNoteView,
-    /// Its text as the editor holds it
-    pub(crate) text: String,
+    /// The editor holding its text
+    pub(crate) editor: zui::kit::TextAreaState,
+    /// Its Markdown laid over the text
+    pub(crate) decorations: zui::kit::Decorations,
     /// Whether every edit is on disk
     pub(crate) saved: bool,
     /// The file's text while a conflict waits
@@ -101,8 +104,8 @@ pub(crate) struct NotesState {
     pub(crate) last_trashed: Option<String>,
     /// A trash was asked: the next trash list's newest is its entry
     pub(crate) awaiting_trash: bool,
-    /// The note's rows scrolled off the top
-    pub(crate) scroll: usize,
+    /// Where the editor was drawn last
+    pub(crate) editor_area: Option<ratatui::layout::Rect>,
     pub(crate) note: Option<OpenNote>,
     pub(crate) entity: Option<EntityDetail>,
     /// textcat's roots, while the first run's offer waits
@@ -215,9 +218,15 @@ impl NotesState {
             FileBody::Text { text } => text.clone(),
             FileBody::Binary { byte_len } => format!("(a binary file of {byte_len} bytes)"),
         };
+        let mode = self.settings.editor.markdown_mode;
+        let mut editor = zui::kit::TextAreaState::with_text(text.as_str());
+        editor
+            .interaction
+            .handle(&zui::Event::Focus(true), zui::geom::Rect::default());
         self.note = Some(OpenNote {
+            decorations: editor::opened_decorations(&text, mode),
+            editor,
             view,
-            text,
             saved: true,
             conflict: None,
             removed: false,
@@ -255,10 +264,9 @@ impl NotesState {
     }
 
     fn changed(&mut self, note: &NoteRef, edits: &[aura_core_notes::TextEdit]) {
+        let mode = self.settings.editor.markdown_mode;
         self.mark(note, |open| {
-            if let Ok(text) = aura_core_notes::apply_edits(&open.text, edits) {
-                open.text = text;
-            }
+            open.changed(edits, mode);
             open.conflict = None;
         });
     }

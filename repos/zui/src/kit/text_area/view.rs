@@ -1,6 +1,8 @@
 //! The text area's node tree: a column of the rows on screen, each a
 //! row of text runs (a run per change of classes), widgets in place of
-//! their hidden ranges, and the caret while focused.
+//! their hidden ranges, and the caret while focused: a block over the
+//! char at the caret (a blank at a row's end), so it takes no room and
+//! moving it shifts nothing.
 
 use super::layout::{self, Piece, VisualRow};
 use super::style::{CARET, CLASS, FIND_MATCH, LINE, PLACEHOLDER, SELECTION, WIDGET};
@@ -10,7 +12,7 @@ use crate::{Node, State, ViewCx};
 use std::ops::Range;
 
 pub(super) fn view(props: &TextAreaProps, state: &TextAreaState, _cx: &ViewCx<'_>) -> Node {
-    let focused = state.interaction.is_focused();
+    let focused = state.interaction.is_focused() && !props.read_only;
     let root = Node::column()
         .key(&props.key)
         .class(CLASS)
@@ -42,11 +44,9 @@ pub(super) fn view(props: &TextAreaProps, state: &TextAreaState, _cx: &ViewCx<'_
     root.children(lines)
 }
 
+/// A blank block caret, where no char is under it.
 fn caret_node(props: &TextAreaProps) -> Node {
-    Node::column()
-        .key(props.key.child("caret"))
-        .class(CARET)
-        .fill_height()
+    Node::text(" ").key(props.key.child("caret")).class(CARET)
 }
 
 /// Row `index`, `row`, with the caret at `caret` when it is there.
@@ -59,15 +59,24 @@ fn row_node(
 ) -> Node {
     let mut runs = Runs::new(props, index);
     let decor = Decor::for_row(props, state, &row.range);
+    let mut caret_drawn = false;
     for piece in layout::pieces(&state.buffer, props, row.range.clone()) {
-        if caret == Some(piece.start()) {
-            runs.flush();
-            runs.nodes.push(caret_node(props));
-        }
+        let here = caret == Some(piece.start());
         match piece {
-            Piece::Char { at, c, .. } => runs.push(c, decor.classes(at)),
+            Piece::Char { at, c, .. } => {
+                let mut classes = decor.classes(at);
+                if here {
+                    classes.push(CARET);
+                    caret_drawn = true;
+                }
+                runs.push(c, classes);
+            }
             Piece::Hidden { hidden, .. } => {
                 runs.flush();
+                if here {
+                    runs.nodes.push(caret_node(props));
+                    caret_drawn = true;
+                }
                 if let Some(widget) = &hidden.widget {
                     let key = props.key.child(format!("widget-{}", widget.id));
                     runs.nodes.push(
@@ -81,7 +90,7 @@ fn row_node(
         }
     }
     runs.flush();
-    if caret == Some(row.range.end) {
+    if caret == Some(row.range.end) && !caret_drawn {
         runs.nodes.push(caret_node(props));
     }
     Node::row()
