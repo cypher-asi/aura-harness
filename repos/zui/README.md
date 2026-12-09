@@ -18,6 +18,8 @@ app depends on it by path.
 - `docs/design.md`: the design: the component model, the style flow,
   the component folder, performance and the decisions.
 - `docs/migration.md`: the record of the app's move onto zui.
+- `docs/styleguide.md`: Aura's look as tokens (colours, lines, spacing,
+  type, layout) with CSS custom properties, taken from what the app draws.
 
 Run `cargo` here (`cd repos/zui`). The merge queue runs its checks
 (`.aura/queue-check.sh`), and the harness's for the crates that use it.
