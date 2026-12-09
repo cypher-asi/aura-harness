@@ -11,6 +11,9 @@ mod inline;
 mod tests;
 
 pub use conceal::{concealed, Concealed, Widget};
+
+/// What a hidden range shows, by the name the UI calls it.
+pub type Shown = Widget;
 pub use inline::{inline_spans, InlineSpan, InlineStyle};
 
 use serde::{Deserialize, Serialize};

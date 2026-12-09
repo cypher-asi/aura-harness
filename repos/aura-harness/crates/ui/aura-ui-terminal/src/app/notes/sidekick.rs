@@ -1,0 +1,186 @@
+//! The sidekick column right of the note: a chat with an Aura agent
+//! about the note (SIDEKICK), or what is known of the note (DETAILS).
+//!
+//! A chat is an instance of the built-in `sidekick` agent tied to the
+//! note (`NotesRequest::NewChat`). While Notes shows one, that agent is
+//! the agent on screen, its conversation drawn in the column; the agent
+//! Home showed comes back when Notes is left.
+//!
+//! - Ctrl+K opens the note's last chat, or starts one, and takes the
+//!   keys there; Esc or Tab go back to the note.
+//! - In the chat: typing fills the line at the bottom, Enter sends it,
+//!   Ctrl+T attaches the note to the next message (64 KiB at most), and
+//!   Ctrl+E lets the sidekick edit the note or stops it.
+//! - Ctrl+D switches SIDEKICK and DETAILS.
+
+use super::{App, NotesFocus};
+use aura_core_notes::attach::attach_block;
+use aura_ui::events::NotesRequest;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+/// What the column shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum SideTab {
+    /// The chat with the sidekick
+    #[default]
+    Sidekick,
+    /// The note's details
+    Details,
+}
+
+/// The column's own state.
+#[derive(Debug, Default)]
+pub(crate) struct Sidekick {
+    pub(crate) tab: SideTab,
+    /// The chat on screen (agent id, hex)
+    pub(crate) chat: Option<String>,
+    /// A chat was asked for and isn't there yet
+    pub(crate) awaiting: bool,
+    /// The agent Home showed before a chat took the screen
+    pub(crate) home_agent: Option<String>,
+    /// The line being typed
+    pub(crate) line: String,
+    /// Whether the next message carries the note
+    pub(crate) attach: bool,
+    /// Where the column was drawn last
+    pub(crate) area: Option<ratatui::layout::Rect>,
+    /// The open note's revisions, newest first, once asked for
+    pub(crate) revisions: Vec<aura_core_notes::listing::Revision>,
+}
+
+impl App {
+    /// Ctrl+K, Ctrl+D and Ctrl+T, wherever Notes has the keys; whether
+    /// `key` was one.
+    pub(crate) fn sidekick_shortcut(&mut self, key: KeyEvent) -> bool {
+        if !key.modifiers.contains(KeyModifiers::CONTROL) {
+            return false;
+        }
+        match key.code {
+            KeyCode::Char('k') => self.open_sidekick(),
+            KeyCode::Char('d') => self.flip_side_tab(),
+            KeyCode::Char('r') => self.restore_newest_revision(),
+            KeyCode::Char('t') if self.shell.notes.note.is_some() => {
+                let side = &mut self.shell.notes.side;
+                side.attach = !side.attach;
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// SIDEKICK to DETAILS and back; DETAILS asks for the revisions.
+    fn flip_side_tab(&mut self) {
+        let side = &mut self.shell.notes.side;
+        side.tab = match side.tab {
+            SideTab::Sidekick => SideTab::Details,
+            SideTab::Details => SideTab::Sidekick,
+        };
+        let details = side.tab == SideTab::Details;
+        if let Some(note) = self.shell.notes.note.as_ref().filter(|_| details) {
+            let note = note.view.note.clone();
+            self.notes_request(NotesRequest::Revisions(note));
+        }
+    }
+
+    /// Ctrl+R in DETAILS: put the newest revision back (the text it
+    /// replaces is kept as a revision first).
+    fn restore_newest_revision(&mut self) {
+        let notes = &self.shell.notes;
+        if notes.side.tab != SideTab::Details {
+            return;
+        }
+        let newest = notes.side.revisions.first().map(|r| r.at_ms);
+        if let (Some(open), Some(at_ms)) = (&notes.note, newest) {
+            let note = open.view.note.clone();
+            self.notes_request(NotesRequest::RestoreRevision { note, at_ms });
+        }
+    }
+
+    /// Show the note's last chat, or start one, and give it the keys.
+    fn open_sidekick(&mut self) {
+        let Some(open) = self.shell.notes.note.as_ref() else {
+            return;
+        };
+        let note = open.view.note.clone();
+        let last = open.view.chats.last().cloned();
+        let notes = &mut self.shell.notes;
+        notes.side.tab = SideTab::Sidekick;
+        notes.focus = NotesFocus::Sidekick;
+        match last {
+            Some(agent) => self.show_chat(agent),
+            None => {
+                self.shell.notes.side.awaiting = true;
+                self.notes_request(NotesRequest::NewChat(note));
+            }
+        }
+    }
+
+    /// Put chat `agent` on screen, keeping the agent Home showed.
+    pub(crate) fn show_chat(&mut self, agent: String) {
+        let home = self.active_agent_id.clone();
+        let side = &mut self.shell.notes.side;
+        side.awaiting = false;
+        if side.home_agent.is_none() && side.chat.as_deref() != Some(home.as_str()) {
+            side.home_agent = Some(home);
+        }
+        side.chat = Some(agent.clone());
+        self.request_agent_switch(agent);
+    }
+
+    /// Notes is left: Home gets its agent back.
+    pub(crate) fn restore_home_agent(&mut self) {
+        let side = &mut self.shell.notes.side;
+        side.chat = None;
+        if let Some(home) = side.home_agent.take() {
+            if !home.is_empty() {
+                self.request_agent_switch(home);
+            }
+        }
+    }
+
+    /// A key while the chat has the keys.
+    pub(crate) fn sidekick_key(&mut self, key: KeyEvent) {
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        match key.code {
+            KeyCode::Esc | KeyCode::Tab | KeyCode::BackTab => {
+                self.shell.notes.focus = NotesFocus::Editor;
+            }
+            KeyCode::Enter => self.send_to_sidekick(),
+            KeyCode::Backspace => {
+                self.shell.notes.side.line.pop();
+            }
+            KeyCode::Char('e') if ctrl => self.toggle_edit_switch(),
+            KeyCode::Char(c) if !ctrl => self.shell.notes.side.line.push(c),
+            _ => {}
+        }
+    }
+
+    /// "Let the sidekick edit this note", flipped.
+    pub(crate) fn toggle_edit_switch(&mut self) {
+        let Some(open) = self.shell.notes.note.as_ref() else {
+            return;
+        };
+        let note = open.view.note.clone();
+        let on = !open.view.edit_switch;
+        self.notes_request(NotesRequest::SetEditSwitch { note, on });
+    }
+
+    /// Send the line, with the note when attached, to the chat on screen.
+    fn send_to_sidekick(&mut self) {
+        let side = &mut self.shell.notes.side;
+        let typed = side.line.trim().to_owned();
+        let on_screen = side.chat.as_deref() == Some(self.active_agent_id.as_str());
+        if typed.is_empty() || !on_screen {
+            return;
+        }
+        let mut text = typed;
+        if std::mem::take(&mut side.attach) {
+            if let Some(open) = &self.shell.notes.note {
+                let block = attach_block(open.view.note.path.file_name(), open.editor.text());
+                text = format!("{block}\n\n{text}");
+            }
+        }
+        self.shell.notes.side.line.clear();
+        self.send_to_agent_on_screen(text);
+    }
+}

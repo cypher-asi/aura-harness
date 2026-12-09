@@ -31,6 +31,7 @@ pub(super) mod dock;
 mod features;
 mod notes;
 mod page;
+mod sidekick;
 
 use super::chrome::{render_body_block, Body, ScrollView};
 use super::header::{self, PanelHeader, Title};
