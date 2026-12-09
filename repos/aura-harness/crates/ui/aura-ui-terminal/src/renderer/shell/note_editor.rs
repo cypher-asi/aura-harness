@@ -129,4 +129,3 @@ pub(super) fn rules() -> zui::style::StyleSheet {
     sheet.extend(&crate::app::notes::preview::rules());
     sheet
 }
-
