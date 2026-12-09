@@ -26,6 +26,8 @@ mod keeper;
 mod live;
 mod manage;
 mod service;
+mod sync;
+mod sync_requests;
 mod textcat;
 mod ties;
 mod turn;
@@ -58,6 +60,8 @@ pub struct NotesPaths {
     pub default_root: Option<PathBuf>,
     /// Where to look for textcat's data
     pub textcat: TextcatSource,
+    /// textcat's cloud (`TEXTCAT_CLOUD_API_URL`, else its default)
+    pub cloud_url: String,
 }
 
 impl NotesPaths {
@@ -70,6 +74,7 @@ impl NotesPaths {
             trash: data_dir.join("notes-trash"),
             default_root: dirs::home_dir().map(|home| home.join("Notes")),
             textcat: TextcatSource::Discover,
+            cloud_url: aura_store_notes::sync::http::base_url_from(|name| std::env::var(name).ok()),
         }
     }
 }
@@ -114,6 +119,9 @@ pub(crate) enum Input {
         agent: aura_core_types::AgentId,
         note: aura_core_notes::NoteRef,
     },
+    /// The session's zOS token, or that there is none
+    SignIn(Option<String>),
+    Synced(sync::SyncEvent),
     Stop,
 }
 
@@ -192,6 +200,12 @@ impl NotesHandle {
         Self::start(paths, db, commands.clone())
             .map_err(|error| tracing::warn!(%error, "the Notes service didn't start"))
             .ok()
+    }
+
+    /// The session's zOS token (`None`: signed out), for sync. Never
+    /// logged.
+    pub fn set_sign_in(&self, token: Option<String>) {
+        let _ = self.inner.inbox.send(Input::SignIn(token));
     }
 
     /// Hand `request` to the service.

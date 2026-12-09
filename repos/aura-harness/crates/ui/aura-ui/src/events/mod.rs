@@ -90,7 +90,8 @@ pub use views::messages::{
     ActivityData, FileDiffData, MessageData, MessageRole, ModelOptionView, ShownPrompt, ToolData,
 };
 pub use views::notes::{
-    ChangeSource, EntityDetail, NotesRequest, NotesSearch, NotesUpdate, OpenedNoteView, RootView,
+    ChangeSource, EntityDetail, NotesRequest, NotesSearch, NotesUpdate, OpenedNoteView, RootSync,
+    RootView, SyncStatus,
 };
 pub use views::plan_review::{
     is_plan_request, plan_request, plan_request_body, PlanDecision, PlanReviewAnswer,
