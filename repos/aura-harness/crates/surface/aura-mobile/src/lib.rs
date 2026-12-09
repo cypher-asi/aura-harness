@@ -24,7 +24,7 @@ mod zos;
 #[cfg(test)]
 mod tests;
 
-pub use app::{App, Control, ControlKind, Options, Screen};
+pub use app::{App, Control, ControlKind, Options, Screen, LOCAL_DESKTOP};
 pub use keys::Field;
 pub use store::{decode, encode, MemoryStore, SessionStore};
 pub use view::{theme, BACKGROUND};

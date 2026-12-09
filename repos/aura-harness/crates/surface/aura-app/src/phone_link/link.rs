@@ -202,53 +202,16 @@ impl Relay {
 
 /// Do what a phone asked, as the UI would have.
 pub(super) async fn apply(link: &Link, command: Command) {
-    let event = match command {
-        Command::Send { channel, text } => {
-            let Some(agent_id) = coordinator(link, &channel) else {
-                return;
-            };
-            UiEvent::UserMessage {
-                agent_id,
-                text,
-                shown: false,
-                attachments: Vec::new(),
-            }
-        }
-        Command::Approve { request } => answered(link, request, UiEvent::Approve).await,
-        Command::Deny { request } => answered(link, request, UiEvent::Deny).await,
-        Command::Stop { channel } => match coordinator(link, &channel) {
-            Some(agent_id) => UiEvent::Cancel(agent_id),
-            None => return,
-        },
+    let applied = lock(&link.projection).command(command);
+    let Some(applied) = applied else {
+        return;
     };
-    if let Some(events) = link.events.upgrade() {
-        let _ = events.send(event).await;
-    }
-}
-
-/// The coordinator of `channel`, or `None` (logged) when it isn't listed.
-fn coordinator(link: &Link, channel: &str) -> Option<String> {
-    let agent = lock(&link.projection)
-        .coordinator_of(channel)
-        .map(str::to_string);
-    if agent.is_none() {
-        warn!(%channel, "A phone named a channel this app doesn't list");
-    }
-    agent
-}
-
-/// The answer `answer` to approval `request`, after closing its card in
-/// this app's UI, which only closes the cards it answered itself.
-async fn answered(link: &Link, request: String, answer: fn(String) -> UiEvent) -> UiEvent {
-    let owner = lock(&link.projection).close_approval(&request);
-    if let (Some(agent_id), Some(to_ui)) = (owner, link.to_ui.upgrade()) {
-        let close = UiCommand::ForAgent {
-            agent_id,
-            command: Box::new(UiCommand::CloseApproval(request.clone())),
-        };
+    if let (Some(close), Some(to_ui)) = (applied.close, link.to_ui.upgrade()) {
         let _ = to_ui.send(close).await;
     }
-    answer(request)
+    if let Some(events) = link.events.upgrade() {
+        let _ = events.send(applied.event).await;
+    }
 }
 
 /// This device's id in `data_dir`, made on first use.

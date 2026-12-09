@@ -158,6 +158,42 @@ fn approvals_wait_until_answered_anywhere_or_the_turn_ends() {
 }
 
 #[test]
+fn a_phone_command_comes_to_the_event_the_ui_would_send() {
+    let ask = for_coordinator(UiCommand::RequestApproval {
+        id: "r1".to_string(),
+        tool: "t".to_string(),
+        description: "d".to_string(),
+        always: String::new(),
+    });
+    let mut projection = projection(&[listed(), ask]);
+    let send = Command::Send {
+        channel: "ch1".to_string(),
+        text: "hi".to_string(),
+    };
+    let applied = projection.command(send).unwrap();
+    assert!(matches!(
+        applied.event,
+        UiEvent::UserMessage { ref agent_id, ref text, shown: false, .. }
+            if agent_id == COORDINATOR && text == "hi"
+    ));
+    assert!(applied.close.is_none());
+    let deny = Command::Deny {
+        request: "r1".to_string(),
+    };
+    let applied = projection.command(deny).unwrap();
+    assert!(matches!(applied.event, UiEvent::Deny(ref id) if id == "r1"));
+    assert!(matches!(
+        applied.close,
+        Some(UiCommand::ForAgent { ref agent_id, .. }) if agent_id == COORDINATOR
+    ));
+    assert!(projection.state("desk", 0).channels[0].approvals.is_empty());
+    let unknown = Command::Stop {
+        channel: "nope".to_string(),
+    };
+    assert!(projection.command(unknown).is_none());
+}
+
+#[test]
 fn unaddressed_chat_commands_are_the_active_agents_and_others_are_dropped() {
     let mut projection = projection(&[
         listed(),

@@ -28,7 +28,7 @@ mod projection;
 
 use crate::session::UiSession;
 use aura_ui::{UiCommand, UiEvent};
-use projection::Projection;
+pub use projection::{Applied, Projection};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tokio::sync::mpsc;
 

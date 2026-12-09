@@ -18,6 +18,9 @@ test = false
 [dependencies]
 aura-ui = { path = "../../ui/aura-ui" }
 aura-app = { path = "../aura-app" }
+# The phone app, which the window shows in place of the desktop while it
+# is narrow (`shell::phone`).
+aura-mobile = { path = "../aura-mobile" }
 aura-core-modes = { path = "../../core/aura-core-modes" }
 aura-core-types = { path = "../../core/aura-core-types" }
 aura-ui-terminal = { path = "../../ui/aura-ui-terminal" }

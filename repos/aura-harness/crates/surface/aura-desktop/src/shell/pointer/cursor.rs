@@ -28,6 +28,7 @@ impl Shell {
     pub fn cursor_icon(&self) -> CursorIcon {
         self.lightbox_cursor()
             .or_else(|| self.overview_cursor())
+            .or_else(|| self.phone_cursor())
             .or_else(|| self.drag_cursor())
             .or_else(|| self.resize_cursor())
             .or_else(|| self.chat_cursor())
