@@ -42,9 +42,14 @@ pub(crate) fn now_ms() -> u64 {
 /// The command that starts `spec` with what it is `told`: in a process
 /// group of its own (the terminal's SIGHUP and Ctrl+C reach only the
 /// supervisor, which decides), reading nothing, its output piped to the
-/// supervisor to relay.
+/// supervisor to relay. It gets the secrets the supervisor holds out of
+/// its environment (`aura_config::env_file::restart_env`): the child is
+/// the app, and takes them back out of its own at start.
 fn command(spec: &ChildSpec, told: &Told<'_>) -> Command {
     let mut command = Command::new(&spec.program);
+    for (name, value) in aura_config::env_file::restart_env() {
+        command.env(name, value.as_str());
+    }
     command
         .args(&spec.args)
         .envs(spec.env.iter().map(|(key, value)| (key, value)))

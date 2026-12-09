@@ -34,11 +34,15 @@ impl Relaunch {
         })
     }
 
-    /// The command that starts the app again.
+    /// The command that starts the app again, with the secrets this app
+    /// holds out of its environment (`aura_config::env_file::restart_env`).
     #[must_use]
     pub fn command(&self) -> std::process::Command {
         let mut command = std::process::Command::new(&self.exe);
         command.args(&self.args).current_dir(&self.cwd);
+        for (name, value) in aura_config::env_file::restart_env() {
+            command.env(name, value.as_str());
+        }
         command
     }
 
