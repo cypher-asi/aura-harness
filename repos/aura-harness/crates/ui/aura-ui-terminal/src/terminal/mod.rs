@@ -212,36 +212,7 @@ impl Terminal {
     /// Apply one terminal event to `app`. Returns `true` to quit.
     fn handle_event(&mut self, app: &mut App, event: &Event) -> bool {
         match *event {
-            Event::Key(key) => {
-                // Re-enable mouse capture if it was disabled for text selection
-                self.enable_mouse_capture();
-
-                // Only process key press events (not release or repeat)
-                // This fixes double-character input on Windows
-                if key.kind != KeyEventKind::Press {
-                    return false;
-                }
-                let key = legacy_control_key(key);
-
-                if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
-                    // Ctrl+C: copy the mouse selection, else cancel or quit
-                    if app.request_copy() {
-                        return false;
-                    }
-                    if !app.is_busy() {
-                        return true;
-                    }
-                    app.cancel();
-                    false
-                } else if key.code == KeyCode::Char('d')
-                    && key.modifiers.contains(KeyModifiers::CONTROL)
-                {
-                    // Ctrl+D: quit
-                    true
-                } else {
-                    app.handle_key(key).should_quit()
-                }
-            }
+            Event::Key(key) => self.handle_key_event(app, key),
             Event::Resize(width, height) => {
                 self.width = width;
                 self.height = height;
@@ -270,6 +241,40 @@ impl Terminal {
                 false
             }
             _ => false,
+        }
+    }
+
+    /// Apply one key to `app`. Returns `true` to quit.
+    fn handle_key_event(&mut self, app: &mut App, key: crossterm::event::KeyEvent) -> bool {
+        // Re-enable mouse capture if it was disabled for text selection
+        self.enable_mouse_capture();
+
+        // Only process key press events (not release or repeat)
+        // This fixes double-character input on Windows
+        if key.kind != KeyEventKind::Press {
+            return false;
+        }
+        let key = legacy_control_key(key);
+        // The TERMINAL tab's shell takes Ctrl+C and Ctrl+D too.
+        if app.terminal_takes_keys() {
+            return app.handle_key(key).should_quit();
+        }
+
+        if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            // Ctrl+C: copy the mouse selection, else cancel or quit
+            if app.request_copy() {
+                return false;
+            }
+            if !app.is_busy() {
+                return true;
+            }
+            app.cancel();
+            false
+        } else if key.code == KeyCode::Char('d') && key.modifiers.contains(KeyModifiers::CONTROL) {
+            // Ctrl+D: quit
+            true
+        } else {
+            app.handle_key(key).should_quit()
         }
     }
 

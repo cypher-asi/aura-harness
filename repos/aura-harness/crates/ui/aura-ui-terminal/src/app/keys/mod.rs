@@ -95,7 +95,7 @@ impl App {
         if self.group_rename_key(key) || self.list_search_key(key) {
             return KeyResult::continue_running();
         }
-        if self.shell_key(key) || self.workflow_key(key) || self.integration_page_key(key) {
+        if self.screen_key(key) {
             return KeyResult::continue_running();
         }
         if is_cut_key(key) && self.input_selection().is_some() {
@@ -117,6 +117,16 @@ impl App {
         let result = self.dispatch_key(key);
         self.sync_mentions();
         result
+    }
+
+    /// A key for what fills the screen: the shell's dock shortcuts first,
+    /// then the TERMINAL tab's shell while it shows, a workflow's or the
+    /// Integrations page's. Returns whether one took it.
+    fn screen_key(&mut self, key: KeyEvent) -> bool {
+        self.shell_key(key)
+            || self.pty_key(key)
+            || self.workflow_key(key)
+            || self.integration_page_key(key)
     }
 
     /// A key for the modal on top, which takes every key while it is open.

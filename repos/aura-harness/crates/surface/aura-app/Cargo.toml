@@ -26,6 +26,8 @@ aura-store-record = { path = "../../store/aura-store-record" }
 aura-store-snapshot = { path = "../../store/aura-store-snapshot" }
 aura-model = { path = "../../model/aura-model" }
 aura-exec-tools = { path = "../../exec/aura-exec-tools" }
+# The TERMINAL tab's live shells (event_loop/user_terminal/live.rs).
+aura-exec-pty = { path = "../../exec/aura-exec-pty" }
 aura-exec-merge-queue = { path = "../../exec/aura-exec-merge-queue" }
 # The release feed each repo queue's landings are classified into.
 aura-exec-release-feed = { path = "../../exec/aura-exec-release-feed" }

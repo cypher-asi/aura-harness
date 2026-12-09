@@ -233,7 +233,12 @@ impl Shell {
     }
 
     /// One key, with the terminal's Ctrl+C and Ctrl+D rules. `true` quits.
+    /// While the TERMINAL tab's shell takes the keys they are its own:
+    /// Ctrl+C interrupts and Ctrl+D ends input there.
     pub(super) fn key_press(&mut self, key: KeyEvent) -> bool {
+        if self.tabs.front().tui.terminal_takes_keys() {
+            return self.tabs.front_mut().tui.handle_key(key).should_quit();
+        }
         let copy = key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c');
         if copy && self.copy_selection() {
             return false;

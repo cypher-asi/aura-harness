@@ -95,6 +95,7 @@ pub(crate) mod profile;
 mod project_drag;
 mod project_list;
 mod prose;
+mod pty;
 pub(crate) mod queue_panel;
 mod record_list;
 mod remote_files;
@@ -252,6 +253,8 @@ pub(crate) use power::{PowerItem, PowerStage};
 pub use processes::SidePanelTab;
 use project_list::ProjectList;
 pub use prose::{ProseMeasure, ProseRow};
+#[doc(hidden)]
+pub use pty::{encode_key, encode_mouse, MouseReport, MouseReportKind};
 use ratatui::{buffer::Buffer, layout::Rect};
 use record_list::RecordList;
 use sandbox::{SandboxEntryKind, SandboxTree};
@@ -358,6 +361,8 @@ pub struct App {
     /// panel shows the session's shell commands, and Enter runs the line
     /// as one
     pub(super) terminal_mode: bool,
+    /// The chats' shells, when TERMINAL is a real terminal (`pty`)
+    pty: pty::PtyTabs,
     /// Text selected with the mouse, the chat scrollbar's grab and what
     /// waits to be copied
     pub(super) select: SelectionState,
