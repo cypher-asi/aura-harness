@@ -484,6 +484,7 @@ dependencies = [
  "aura-context-skills",
  "aura-core-auth",
  "aura-core-modes",
+ "aura-core-notes",
  "aura-core-protocol",
  "aura-core-types",
  "aura-core-workflows",
@@ -501,6 +502,8 @@ dependencies = [
  "aura-model",
  "aura-node",
  "aura-store-db",
+ "aura-store-notes",
+ "aura-store-notes-import",
  "aura-store-record",
  "aura-store-shadow",
  "aura-store-snapshot",
@@ -1165,6 +1168,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "aura-config",
+ "aura-core-notes",
  "aura-core-types",
  "aura-exec-merge-queue",
  "aura-exec-traits",
@@ -1595,6 +1599,7 @@ name = "aura-ui"
 version = "0.1.0"
 dependencies = [
  "aura-core-modes",
+ "aura-core-notes",
  "aura-core-types",
  "aura-core-workflows",
  "aura-exec-pty",
@@ -1625,6 +1630,7 @@ dependencies = [
 name = "aura-ui-terminal"
 version = "0.1.0"
 dependencies = [
+ "aura-core-notes",
  "aura-core-types",
  "aura-core-workflows",
  "aura-exec-pty",

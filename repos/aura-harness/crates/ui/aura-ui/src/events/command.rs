@@ -130,8 +130,7 @@ pub enum UiCommand {
         exit_code: Option<i32>,
     },
 
-    /// Request user approval for a tool. The agent's turn waits for the
-    /// answer.
+    /// Request user approval for a tool. The agent's turn waits for the answer.
     RequestApproval {
         /// Approval request ID, sent back with the answer
         id: String,
@@ -144,8 +143,7 @@ pub enum UiCommand {
         always: String,
     },
 
-    /// The approval with this ID stopped waiting (it timed out or the turn
-    /// was cancelled)
+    /// The approval with this ID stopped waiting (it timed out or the turn was cancelled)
     CloseApproval(String),
 
     /// The agent's work mode
@@ -493,6 +491,8 @@ pub enum UiCommand {
     WorkflowUpdate(crate::events::WorkflowUpdate),
     /// The release feed; see [`crate::events::ReleaseFeedUpdate`]
     ReleaseFeed(crate::events::ReleaseFeedUpdate),
+    /// The Notes app; see [`crate::events::NotesUpdate`]
+    Notes(crate::events::NotesUpdate),
     /// Profile's Billing; see [`crate::events::BillingUpdate`]
     Billing(crate::events::BillingUpdate),
     /// A TERMINAL tab's shell; see [`crate::events::TerminalUpdate`]

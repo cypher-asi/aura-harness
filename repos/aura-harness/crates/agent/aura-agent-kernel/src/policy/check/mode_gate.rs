@@ -49,6 +49,9 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
         | "queue_status" | "channel_tasks" | "cloud_status" | "member_log" | "unsaved_work"
         | "published_ports" | "list_models" => C::Read,
 
+        // The Notes sidekick reading the user's notes.
+        "read_note" | "search_notes" => C::Read,
+
         "write_file" | "edit_file" | "delete_file" => C::FileWrite,
 
         "create_spec"
@@ -56,7 +59,9 @@ pub fn tool_mode_class(tool: &str) -> Option<ToolModeClass> {
         | "update_spec_section"
         | "append_to_spec"
         | "delete_spec"
-        | "create_plan" => C::MarkdownDocument,
+        | "create_plan"
+        // The Notes sidekick's edit of its own note, a Markdown file.
+        | "edit_note" => C::MarkdownDocument,
 
         "git_commit" | "git_start_task" | "local_git" => C::WorkspaceMutation,
 

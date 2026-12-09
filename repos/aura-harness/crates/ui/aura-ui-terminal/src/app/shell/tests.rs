@@ -40,6 +40,7 @@ fn dev_sits_in_the_dock_just_left_of_settings() {
         ShellApp::ALL,
         [
             ShellApp::Home,
+            ShellApp::Notes,
             ShellApp::Profile,
             ShellApp::Dev,
             ShellApp::Settings

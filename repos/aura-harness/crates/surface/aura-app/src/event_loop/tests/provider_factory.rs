@@ -28,6 +28,12 @@ pub(super) fn factory_call(last: &str) -> Option<MockResponse> {
             }),
         );
     }
+    if last.contains("notes: tidy the list") {
+        return call(
+            "edit_note",
+            serde_json::json!({ "command": "str_replace", "old_str": "- b", "new_str": "- B" }),
+        );
+    }
     if last.contains("Ship it now: call git_ship") {
         return call(
             "git_ship",

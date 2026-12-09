@@ -5,28 +5,13 @@ use crate::atomic::is_temp_name;
 use crate::error::{io, Result};
 use crate::files::modified_ms;
 use crate::roots::{Root, Roots};
-use aura_core_notes::search::{find_lines, LineHit};
+pub use aura_core_notes::listing::{ContentHit, TreeEntry};
+use aura_core_notes::search::find_lines;
 use aura_core_notes::{FileKind, NotePath, NoteRef};
-use serde::{Deserialize, Serialize};
 
 /// Most files a walk of one root reads; a bigger root is cut there and
 /// says so in the log.
 pub const WALK_LIMIT: usize = 50_000;
-
-/// A file or folder in a folder.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TreeEntry {
-    /// Where it is in its root
-    pub path: NotePath,
-    /// Whether it is a folder
-    pub folder: bool,
-    /// For a file, its kind by name (binary is only known once opened)
-    pub kind: Option<FileKind>,
-    /// When it last changed, in ms since the epoch
-    pub modified_ms: u64,
-    /// Its size, for a file
-    pub byte_len: u64,
-}
 
 /// What is in `folder` of `root` (its top when `None`): folders first,
 /// then files, each by name ignoring case. Hidden entries (a leading `.`)
@@ -123,15 +108,6 @@ pub fn recent(roots: &Roots, n: usize) -> Vec<(NoteRef, TreeEntry)> {
     all.sort_by_key(|(_, entry)| std::cmp::Reverse(entry.modified_ms));
     all.truncate(n);
     all
-}
-
-/// A note holding a searched text, and where.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ContentHit {
-    /// The note
-    pub note: NoteRef,
-    /// Its lines holding the text
-    pub lines: Vec<LineHit>,
 }
 
 /// Lines per note a content search returns.

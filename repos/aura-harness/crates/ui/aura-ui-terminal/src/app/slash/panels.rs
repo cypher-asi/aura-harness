@@ -32,6 +32,7 @@ impl App {
             "home" => self.switch_shell_app(ShellApp::Home),
             "profile" | "account" => self.switch_shell_app(ShellApp::Profile),
             "dev" | "features" => self.switch_shell_app(ShellApp::Dev),
+            "notes" => self.switch_shell_app(ShellApp::Notes),
             "settings" | "prefs" | "preferences" => self.open_settings(arg),
             _ => return false,
         }

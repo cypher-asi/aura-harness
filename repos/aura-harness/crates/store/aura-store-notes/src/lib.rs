@@ -18,6 +18,7 @@
 //! - [`watch`]: outside changes, and the own-write filter.
 //! - [`index`]: the in-memory entity index and backlinks.
 //! - [`revisions`]: copies of a note, kept in the snapshot store.
+//! - [`sync`]: sync with textcat's cloud, opt-in per root.
 //!
 //! # Invariants
 //!
@@ -40,6 +41,7 @@ pub mod files;
 pub mod index;
 pub mod revisions;
 pub mod roots;
+pub mod sync;
 pub mod trash;
 pub mod tree;
 pub mod watch;

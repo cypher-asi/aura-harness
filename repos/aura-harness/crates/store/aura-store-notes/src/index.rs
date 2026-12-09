@@ -9,12 +9,11 @@ use crate::files::digest;
 use crate::roots::Root;
 use crate::tree::walk;
 use aura_core_notes::entities::canonical_link;
+pub use aura_core_notes::listing::{Backlink, EntitySummary};
 use aura_core_notes::mentions::{directives, mentions};
 use aura_core_notes::search::score;
 use aura_core_notes::{Directive, EntityKey, EntityKind, FileKind, Mention, NoteRef};
-use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::ops::Range;
 
 /// Largest file the index reads.
 pub const INDEX_LIMIT_BYTES: u64 = 1024 * 1024;
@@ -24,30 +23,6 @@ struct Indexed {
     digest: String,
     mentions: Vec<Mention>,
     directives: Vec<Directive>,
-}
-
-/// An entity and how much it is mentioned.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct EntitySummary {
-    /// Its key
-    pub key: EntityKey,
-    /// Its label as first written
-    pub label: String,
-    /// Notes mentioning it
-    pub notes: usize,
-    /// Mentions of it
-    pub mentions: usize,
-}
-
-/// A mention of an entity: Details' backlinks.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Backlink {
-    /// The note holding it
-    pub note: NoteRef,
-    /// Its 0-based line
-    pub line: u32,
-    /// Its bytes in the note
-    pub range: Range<usize>,
 }
 
 /// Mentions, directives and files of every indexed note.
@@ -109,6 +84,11 @@ impl NoteIndex {
     pub fn remove(&mut self, note: &NoteRef) {
         self.files
             .retain(|have, _| have.root != note.root || !have.path.starts_with(&note.path));
+    }
+
+    /// Forget every note of `root` (taken out of Notes).
+    pub fn remove_root(&mut self, root: &aura_core_notes::RootId) {
+        self.files.retain(|note, _| &note.root != root);
     }
 
     /// `from` (a file or folder) is now `to`.

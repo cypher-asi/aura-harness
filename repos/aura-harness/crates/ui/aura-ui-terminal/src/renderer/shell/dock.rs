@@ -33,6 +33,9 @@ const CELL_WIDTH: u16 = ICON_COLUMNS as u16;
 /// Blank columns between two cells.
 const CELL_GAP: u16 = 3;
 
+/// Blank columns between two cells when every cell fits only that close.
+const TIGHT_GAP: u16 = 2;
+
 /// Columns from each edge of the lane to the cells: the footer's inset
 /// and a blank column, so the first icon lines up with a list row's text.
 const LEAD: u16 = EDGE_INSET + 1;
@@ -58,8 +61,9 @@ pub(in crate::renderer) fn split(column: Rect, lane_rows: u16) -> (Rect, Option<
 }
 
 /// The cells on the lane's first row, one per app, left-aligned
-/// [`LEAD`] columns in from each edge; a cell that doesn't fit is left
-/// out.
+/// [`LEAD`] columns in from each edge, [`CELL_GAP`] apart, or
+/// [`TIGHT_GAP`] when that fits them all and the wider gap doesn't; a
+/// cell that doesn't fit is left out.
 fn cells(lane: Rect) -> [Option<Rect>; ShellApp::COUNT] {
     let mut out = [None; ShellApp::COUNT];
     if lane.height == 0 {
@@ -67,13 +71,22 @@ fn cells(lane: Rect) -> [Option<Rect>; ShellApp::COUNT] {
     }
     let end = lane.right().saturating_sub(LEAD);
     let mut x = lane.x.saturating_add(LEAD);
+    let room = end.saturating_sub(x);
+    #[allow(clippy::cast_possible_truncation)] // a handful of apps
+    let count = ShellApp::COUNT as u16;
+    let span = |gap: u16| count * CELL_WIDTH + (count - 1) * gap;
+    let gap = if span(CELL_GAP) > room && span(TIGHT_GAP) <= room {
+        TIGHT_GAP
+    } else {
+        CELL_GAP
+    };
     for cell in &mut out {
         let right = x.saturating_add(CELL_WIDTH);
         if right > end {
             break;
         }
         *cell = Some(Rect::new(x, lane.y, CELL_WIDTH, 1));
-        x = right.saturating_add(CELL_GAP);
+        x = right.saturating_add(gap);
     }
     out
 }
@@ -167,6 +180,13 @@ mod tests {
                 assert_eq!((cell.width, cell.height), (2, 1), "{cell:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_lane_too_narrow_for_the_wide_gap_packs_every_cell_closer() {
+        let got = cells(Rect::new(0, 0, 23, 1));
+        assert!(got.iter().all(Option::is_some), "{got:?}");
+        assert_eq!(got[1].map(|cell| cell.x), Some(2 + CELL_WIDTH + TIGHT_GAP));
     }
 
     #[test]
