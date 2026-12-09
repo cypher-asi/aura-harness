@@ -9,7 +9,7 @@
 
 pub mod host;
 #[cfg(target_os = "ios")]
-mod keychain;
+mod ios;
 
 pub use host::Host;
 
@@ -37,11 +37,12 @@ unsafe fn string(text: *const c_char) -> String {
         return String::new();
     }
     // SAFETY: the caller's contract above.
-    unsafe { CStr::from_ptr(text) }.to_string_lossy().into_owned()
+    unsafe { CStr::from_ptr(text) }
+        .to_string_lossy()
+        .into_owned()
 }
 
-/// Start the app against the aura-api at `api` (the default for empty),
-/// or the demo. Free it with [`aura_destroy`].
+/// Start the app against the aura-api at `api`, or the demo. Free it with [`aura_destroy`].
 ///
 /// # Safety
 /// `api` is null or a NUL-terminated string.
@@ -51,7 +52,7 @@ pub unsafe extern "C" fn aura_create(api: *const c_char, demo: bool) -> *mut c_v
     // SAFETY: the caller's contract.
     let api = unsafe { string(api) };
     #[cfg(target_os = "ios")]
-    let store: Box<dyn aura_mobile::SessionStore> = Box::new(keychain::Keychain);
+    let store: Box<dyn aura_mobile::SessionStore> = Box::new(ios::Keychain);
     #[cfg(not(target_os = "ios"))]
     let store: Box<dyn aura_mobile::SessionStore> = Box::new(aura_mobile::MemoryStore::default());
     Box::into_raw(Box::new(Host::new(&api, demo, store))).cast()
@@ -78,7 +79,7 @@ pub unsafe extern "C" fn aura_attach_layer(
     #[cfg(target_os = "ios")]
     {
         // SAFETY: the caller's contract on `layer`.
-        match unsafe { keychain::display(layer, (width, height)) } {
+        match unsafe { ios::display(layer, (width, height)) } {
             Some(display) => {
                 host.attach(display);
                 true

@@ -41,10 +41,12 @@ pub struct Options {
     pub native_fields: bool,
 }
 
-/// Where commands go: aura-api, or the demo's fixture.
+/// Where commands go: aura-api, the demo's fixture, or nowhere when the
+/// host named no aura-api.
 enum Backend {
     Network(Worker),
     Demo,
+    Offline,
 }
 
 /// The phone app.
@@ -73,14 +75,20 @@ pub struct App {
     changed: bool,
 }
 
+/// What the sign-in screen says when the host names no aura-api.
+pub(crate) const NO_API: &str =
+    "This build names no aura-api address (AURA_API_URL), so it can't sign in.";
+
 impl App {
     /// Start, signed in with the session `store` kept, if any.
     #[must_use]
     pub fn new(options: &Options, store: Box<dyn SessionStore>) -> Self {
         let backend = if options.demo {
             Backend::Demo
+        } else if options.api.trim().is_empty() {
+            Backend::Offline
         } else {
-            Backend::Network(Worker::start(&options.api))
+            Backend::Network(Worker::start(options.api.trim()))
         };
         let mut app = Self {
             backend,
@@ -114,6 +122,7 @@ impl App {
                 self.loaded = true;
                 self.screen = Screen::Channels(crate::demo::DESKTOP);
             }
+            Backend::Offline => self.notice = Some(NO_API.to_string()),
             Backend::Network(worker) => {
                 if let Some(session) = self.store.load() {
                     self.signing_in = true;
@@ -127,7 +136,7 @@ impl App {
     pub fn poll(&mut self) -> bool {
         let updates = match &self.backend {
             Backend::Network(worker) => worker.updates(),
-            Backend::Demo => Vec::new(),
+            Backend::Demo | Backend::Offline => Vec::new(),
         };
         for update in updates {
             self.update(update);

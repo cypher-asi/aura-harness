@@ -132,6 +132,9 @@ impl App {
             self.notice = Some("Enter your email and password.".to_string());
             return;
         }
+        if matches!(self.backend, Backend::Offline) {
+            self.notice = Some(super::NO_API.to_string());
+        }
         if let Backend::Network(worker) = &self.backend {
             self.signing_in = true;
             self.notice = None;
@@ -206,6 +209,7 @@ impl App {
                 command,
             }),
             Backend::Demo => crate::demo::apply(&mut self.desktops, &command),
+            Backend::Offline => {}
         }
     }
 }

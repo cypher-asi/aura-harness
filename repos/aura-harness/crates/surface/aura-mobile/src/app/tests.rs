@@ -202,3 +202,21 @@ fn native_fields_draw_their_box_but_not_their_words() {
         "{shown:?}"
     );
 }
+
+#[test]
+fn a_build_without_aura_api_says_it_cannot_sign_in() {
+    let fonts = Fonts::new();
+    let options = Options {
+        api: "  ".to_string(),
+        demo: false,
+        native_fields: false,
+    };
+    let mut app = App::new(&options, Box::new(MemoryStore::default()));
+    let shown = texts(&mut app, &fonts).join(" ");
+    assert!(shown.contains("names no aura-api"), "{shown}");
+    app.set_field(Field::Email, "ada@example.com");
+    app.set_field(Field::Password, "secret");
+    tap(&mut app, "Sign in");
+    assert!(!app.signing_in);
+    assert_eq!(app.notice.as_deref(), Some(NO_API));
+}

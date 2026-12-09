@@ -30,11 +30,6 @@ pub use store::{decode, encode, MemoryStore, SessionStore};
 pub use view::{theme, BACKGROUND};
 pub use zos::Session;
 
-/// aura-api's origin when the host names none: where
-/// `repos/aura-api/README.md` deploys it, as the desktop defaults to
-/// (`aura_config::aura_api_env`).
-pub const DEFAULT_API: &str = "https://aura-api.onrender.com";
-
 // `workspace-hack` is here only to unify dependency features
 // (cargo-hakari); no code names it.
 use workspace_hack as _;

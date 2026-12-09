@@ -1,0 +1,18 @@
+// Build settings of the Aura app target (platforms/ios).
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+IPHONEOS_DEPLOYMENT_TARGET = 16.0
+TARGETED_DEVICE_FAMILY = 1
+SWIFT_VERSION = 5.0
+SWIFT_OBJC_BRIDGING_HEADER = Aura/Bridge.h
+INFOPLIST_FILE = Aura/Info.plist
+PRODUCT_BUNDLE_IDENTIFIER = ai.aura.mobile
+PRODUCT_NAME = Aura
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+CODE_SIGN_STYLE = Automatic
+ENABLE_USER_SCRIPT_SANDBOXING = NO
+// aura-api's origin (https://host). Empty builds an app that can only
+// show --demo; set it here or with `xcodebuild AURA_API_URL=...`.
+AURA_API_URL =
+OTHER_LDFLAGS = $(inherited) -L"$(BUILT_PRODUCTS_DIR)" -laura_ios -lc++ -lz -liconv -framework Metal -framework QuartzCore -framework Security -framework SystemConfiguration -framework CoreFoundation -framework Foundation -framework CoreGraphics -framework CoreText

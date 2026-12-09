@@ -1346,6 +1346,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "aura-ios"
+version = "0.1.0"
+dependencies = [
+ "aura-mobile",
+ "aura-ui-wgpu",
+ "keyring",
+ "serde_json",
+ "wgpu",
+ "workspace-hack",
+ "zui",
+]
+
+[[package]]
 name = "aura-mobile"
 version = "0.1.0"
 dependencies = [

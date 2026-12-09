@@ -97,6 +97,7 @@ members = [
     "crates/surface/aura-cli",
     "crates/surface/aura-desktop",
     "crates/surface/aura-mobile",
+    "platforms/ios/bridge",
     "workspace-hack",
 ]
 

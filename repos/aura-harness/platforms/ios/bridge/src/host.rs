@@ -20,17 +20,12 @@ pub struct Host {
 }
 
 impl Host {
-    /// The app against the aura-api at `api` (the default one when
-    /// empty), or the demo, keeping its sign-in in `store`.
+    /// The app against the aura-api at `api`, or the demo, keeping its
+    /// sign-in in `store`.
     #[must_use]
     pub fn new(api: &str, demo: bool, store: Box<dyn SessionStore>) -> Self {
-        let api = if api.trim().is_empty() {
-            aura_mobile::DEFAULT_API.to_string()
-        } else {
-            api.trim().to_string()
-        };
         let options = Options {
-            api,
+            api: api.trim().to_string(),
             demo,
             native_fields: true,
         };
@@ -63,7 +58,10 @@ impl Host {
         let frame = self.app.render(size, insets, &self.fonts);
         if let Some(display) = &mut self.display {
             display.resize(pixels(size, scale));
-            if !matches!(display.draw(&self.fonts, &frame.list, scale, background), Ok(true)) {
+            if !matches!(
+                display.draw(&self.fonts, &frame.list, scale, background),
+                Ok(true)
+            ) {
                 // The surface gave no frame; try again on the next tick.
                 self.dirty = true;
             }
@@ -170,8 +168,14 @@ mod tests {
         assert!(host.frame(size, 3.0, Edges::default()));
         assert!(!host.frame(size, 3.0, Edges::default()), "nothing changed");
         host.scroll(10.0);
-        assert!(host.frame(size, 3.0, Edges::default()), "input makes one due");
-        assert!(host.frame(Size::new(852.0, 393.0), 3.0, Edges::default()), "rotated");
+        assert!(
+            host.frame(size, 3.0, Edges::default()),
+            "input makes one due"
+        );
+        assert!(
+            host.frame(Size::new(852.0, 393.0), 3.0, Edges::default()),
+            "rotated"
+        );
     }
 
     #[test]
@@ -195,7 +199,10 @@ mod tests {
             .iter()
             .find(|c| c["label"] == "Message")
             .unwrap();
-        assert_eq!((composer["kind"].as_str(), composer["field"].as_i64()), (Some("field"), Some(2)));
+        assert_eq!(
+            (composer["kind"].as_str(), composer["field"].as_i64()),
+            (Some("field"), Some(2))
+        );
     }
 
     #[test]

@@ -7,8 +7,7 @@
 //! cargo run -p aura-mobile --bin aura-mobile-preview -- --demo --screenshot phone.png
 //! ```
 //!
-//! `--api` (else `AURA_API_URL`, else the deployed aura-api) is where
-//! it signs in; `--demo` shows a fixture with no network;
+//! `--api` (else `AURA_API_URL`) is the aura-api it signs in to; `--demo` shows a fixture with no network;
 //! `--screenshot` draws the demo's screens offscreen into PNG files and
 //! exits, with no window.
 
@@ -48,8 +47,7 @@ fn options(args: &Args) -> aura_mobile::Options {
         .api
         .clone()
         .or_else(|| std::env::var("AURA_API_URL").ok())
-        .filter(|api| !api.trim().is_empty())
-        .unwrap_or_else(|| aura_mobile::DEFAULT_API.to_string());
+        .unwrap_or_default();
     aura_mobile::Options {
         api,
         demo: args.demo,

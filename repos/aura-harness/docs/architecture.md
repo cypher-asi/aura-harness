@@ -19,7 +19,7 @@ agent  <  gate  <  auth  <  engine  <  ui  <  surface
 
 ### Naming
 
-Every crate below `surface` is named `aura-<layer>` or `aura-<layer>-<part>`. A plain `aura-<layer>` is the layer's main crate (`aura-config`, `aura-model`, `aura-plugin`, `aura-agent`, `aura-gate`, `aura-auth`, `aura-engine`, `aura-ui`); `aura-<layer>-<part>` crates are its parts. Surface crates are named after what you run: `aura-app`, `aura-cli`, `aura-node`, `aura-desktop`.
+Every crate below `surface` is named `aura-<layer>` or `aura-<layer>-<part>`. A plain `aura-<layer>` is the layer's main crate (`aura-config`, `aura-model`, `aura-plugin`, `aura-agent`, `aura-gate`, `aura-auth`, `aura-engine`, `aura-ui`); `aura-<layer>-<part>` crates are its parts. Surface crates are named after what you run: `aura-app`, `aura-cli`, `aura-node`, `aura-desktop`, `aura-mobile`.
 
 ### Layers, in dependency order
 
@@ -38,8 +38,8 @@ Within a layer, crates are listed leaves first.
 | gate     | Gate, the router behind the `gate` model id: routing, evidence, follow-ups, judges, the attempt log, `/compare` arithmetic, the lead's limits, and Gate while the app runs. | `aura-gate-evidence`, `aura-gate-route`, `aura-gate-followup`, `aura-gate-judge`, `aura-gate-attempts`, `aura-gate-compare`, `aura-gate-lead`, `aura-gate-live`, `aura-gate` |
 | auth     | Sign-in: zOS identity, linked ChatGPT and Claude plans, linked OpenRouter account, credential storage. | `aura-auth-kit`, `aura-auth-zos`, `aura-auth-chatgpt`, `aura-auth-claude`, `aura-auth-openrouter`, `aura-auth` |
 | engine   | Many agents: scheduler, workers, agent host, automatons, cloud machines, the agent registry. | `aura-engine-automaton`, `aura-engine-cloud`, `aura-engine-registry`, `aura-engine` |
-| ui       | Renderer-agnostic UI protocol, terminal widgets, and the ratatui terminal UI. | `aura-ui`, `aura-ui-widgets`, `aura-ui-terminal`, `aura-ui-relay` |
-| surface  | What you run: the session host, the HTTP/WS node, the CLI, the desktop app. | `aura-app`, `aura-node`, `aura-cli`, `aura-desktop` |
+| ui       | Renderer-agnostic UI protocol, terminal widgets, and the ratatui terminal UI. | `aura-ui`, `aura-ui-widgets`, `aura-ui-terminal`, `aura-ui-relay`, `aura-ui-wgpu` |
+| surface  | What you run: the session host, the HTTP/WS node, the CLI, the desktop app. | `aura-app`, `aura-node`, `aura-cli`, `aura-desktop`, `aura-mobile` |
 
 ### Dependency rules
 
@@ -601,6 +601,10 @@ Ratatui-based terminal UI library: rendering with the widgets above, input handl
 
 What a desktop shares with the phone app through aura-api's device relay: the wire types (`DeviceState`, `Channel`, `Message`, `Approval`, `Command`) and the HTTPS client of `/v1/devices`. It depends on no aura crate, so the phone app builds on it for iOS. `aura-app`'s `phone_link` fills it from the session's `UiCommand`s and turns phone commands into `UiEvent`s (`docs/native-app.md`).
 
+#### [`aura-ui-wgpu`](../crates/ui/aura-ui-wgpu)
+
+Draws a zui display list with wgpu, for the phone app: rounded boxes and borders in one shader, text shaped with cosmic-text and drawn from a glyph atlas, clips as scissor rectangles, layers applied on the CPU. `Display` draws into a window's surface, `Offscreen` reads frames back for tests and screenshots. It depends on no aura crate; the desktop keeps its own renderer, built around its cell grid.
+
 ---
 
 ### Surface layer
@@ -642,6 +646,10 @@ HTTP routes are listed in [api.md](api.md).
 #### [`aura-cli`](../crates/surface/aura-cli)
 
 The `aura` command line. Owns the clap `Cli` / `Commands` / `RunArgs` / `HeadlessArgs` / `DesktopArgs` definitions, the `ModeFlag` global flag (the request rung of the `AgentMode` resolution chain for the interactive terminal), the subcommands (`login`, `plugins`, `runs`, `dataset`, `eval`, …) and the ratatui terminal launcher. It converts its flags into `aura-app` options. The workspace root `src/main.rs` parses `aura_cli::cli::Cli`, opens the desktop window on the main thread when asked, and otherwise runs `aura_cli::run_cli`. `aura_cli::run_node` re-exports `aura_node::run_node`.
+
+#### [`aura-mobile`](../crates/surface/aura-mobile)
+
+The AURA phone app: the channels a desktop shares through aura-api's device relay (`aura-ui-relay`), their timelines and approvals, and a composer, laid out with `zui::kit` and drawn by `aura-ui-wgpu`. It depends on no harness crate. The iPhone host is `platforms/ios` (Swift, with the `aura-ios` C ABI crate in `platforms/ios/bridge`); `aura-mobile-preview` runs it in a window on a computer (`docs/native-app.md`).
 
 #### [`aura-desktop`](../crates/surface/aura-desktop)
 
