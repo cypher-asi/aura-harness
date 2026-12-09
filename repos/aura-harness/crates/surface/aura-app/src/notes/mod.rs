@@ -129,6 +129,7 @@ pub struct NotesHandle {
 #[derive(Debug)]
 struct Inner {
     inbox: mpsc::Sender<Input>,
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Drop for Inner {
@@ -136,6 +137,13 @@ impl Drop for Inner {
         // The service holds a sender of its own for the watcher, so the
         // channel never closes by itself: the last handle says stop.
         let _ = self.inbox.send(Input::Stop);
+        // Wait for it to save and let the agent database go, so a session
+        // reopening the database finds it unlocked.
+        if let Some(thread) = self.thread.take() {
+            if thread.thread().id() != std::thread::current().id() {
+                let _ = thread.join();
+            }
+        }
     }
 }
 
@@ -159,11 +167,14 @@ impl NotesHandle {
             inbox: inbox.clone(),
             ties: ties.clone(),
         };
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("notes".into())
             .spawn(move || service::run(parts, &rx))?;
         Ok(Self {
-            inner: std::sync::Arc::new(Inner { inbox }),
+            inner: std::sync::Arc::new(Inner {
+                inbox,
+                thread: Some(thread),
+            }),
             ties,
         })
     }

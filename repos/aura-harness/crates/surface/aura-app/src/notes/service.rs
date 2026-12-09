@@ -38,6 +38,8 @@ pub(crate) struct Service {
     commands: tokio_mpsc::Sender<UiCommand>,
     inbox: mpsc::Sender<Input>,
     watcher: Option<NoteWatcher>,
+    /// Stopping: updates no longer wait for room in the UI's channel
+    stopping: bool,
 }
 
 /// What the service starts from.
@@ -68,6 +70,8 @@ pub(super) fn run(parts: Parts, rx: &mpsc::Receiver<Input>) {
         }
         service.save_due(false);
     }
+    service.stopping = true;
+    service.watcher = None;
     service.save_due(true);
 }
 
@@ -108,6 +112,7 @@ impl Service {
             commands,
             inbox,
             watcher: None,
+            stopping: false,
         }
     }
 
@@ -171,7 +176,14 @@ impl Service {
     /// Tell the UI `update`.
     pub(super) fn send(&self, update: NotesUpdate) {
         // A closed channel means the UI is gone; nobody is left to tell.
-        let _ = self.commands.blocking_send(UiCommand::Notes(update));
+        // While stopping, an update that finds no room is dropped rather
+        // than holding up the stop.
+        let command = UiCommand::Notes(update);
+        let _ = if self.stopping {
+            self.commands.try_send(command).map_err(|_| ())
+        } else {
+            self.commands.blocking_send(command).map_err(|_| ())
+        };
     }
 
     /// The roots changed: keep them, watch them, tell the UI.
