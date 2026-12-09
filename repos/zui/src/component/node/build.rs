@@ -168,4 +168,12 @@ impl Node {
         self.hit = Some(cursor);
         self
     }
+
+    /// `self` the slot its component's owner fills with children
+    /// ([`Node::fill_slot`]).
+    #[must_use]
+    pub const fn slot(mut self) -> Self {
+        self.slot = true;
+        self
+    }
 }
