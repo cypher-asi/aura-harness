@@ -20,6 +20,7 @@
 mod codes;
 mod content;
 mod inbox;
+mod owners;
 #[cfg(test)]
 mod meta_tests;
 #[cfg(test)]
@@ -67,6 +68,8 @@ pub(crate) struct BlockSource<'a> {
     pub(crate) copies: &'a [CodeCopyHit],
     /// Whether it is open, when it is a plan card
     pub(crate) plan_open: bool,
+    /// Who wrote it, by agent id, when one agent did
+    pub(crate) author: Option<&'a str>,
 }
 
 impl BlockSource<'_> {
@@ -231,6 +234,7 @@ fn build_block(
             let mut text = body(source.members, role, settled, theme);
             if matches!(role, BlockRole::User | BlockRole::Agent) {
                 codes::link_codes(&mut text, codes, theme);
+                owners::own_links(&mut text, source.author);
             }
             elements.reserve(text.elements.len() + 2);
             elements.append(&mut text.elements);
@@ -273,7 +277,9 @@ fn lone_text(source: &BlockSource<'_>, theme: &Theme, codes: &AgentCodes) -> Opt
         });
     }
     let parts = inbox_parts(message)?;
-    Some(inbox::inbox_text(message, &parts, theme, codes))
+    let mut text = inbox::inbox_text(message, &parts, theme, codes);
+    owners::own_links(&mut text, source.author);
+    Some(text)
 }
 
 /// Put the turn's `meta` after `elements`, one blank line under them, as

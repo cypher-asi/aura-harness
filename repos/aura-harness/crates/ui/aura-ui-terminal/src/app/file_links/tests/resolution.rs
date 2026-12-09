@@ -176,9 +176,18 @@ fn a_cloud_agent_s_path_is_found_in_its_project_here_and_asked_of_the_machine() 
     let dir = folder(&[LIB]);
     let (mut app, mut rx) = cloud(Some(dir.path()));
     reads(&mut rx);
+    app.open_file_link(&target("crates/ui/aura-ui-terminal/src/lib.rs", None));
+    assert_eq!(read_paths(&mut rx), [LIB], "found under a project here");
+
+    // A short path is asked as written; when the machine has no such
+    // file, the end of a path is matched against the files here.
     app.open_file_link(&target("aura-ui-terminal/src/lib.rs", None));
+    assert_eq!(read_paths(&mut rx), ["aura-ui-terminal/src/lib.rs"]);
+    answer(&mut app, "aa", "aura-ui-terminal/src/lib.rs", Err("not found"));
     app.settle_file_lookup();
-    assert_eq!(reads(&mut rx), [Path::new("/workspace").join(LIB)]);
+    assert_eq!(read_paths(&mut rx), [LIB]);
+    answer(&mut app, "aa", LIB, Ok("pub mod app;"));
+    assert_eq!(file_shown(&app), Some((LIB.into(), 0)));
 }
 
 #[test]
@@ -187,8 +196,11 @@ fn a_cloud_agent_with_no_folder_here_asks_for_the_path_as_written() {
     reads(&mut rx);
     app.open_file_link(&target("aura-ui-terminal/src/lib.rs", None));
     assert!(!app.finding_file());
+    assert_eq!(read_paths(&mut rx), ["aura-ui-terminal/src/lib.rs"]);
+    answer(&mut app, "aa", "aura-ui-terminal/src/lib.rs", Err("no such file\nat /workspace"));
+    assert!(app.detail_view().is_none(), "the reading view closes");
     assert_eq!(
-        reads(&mut rx),
-        [PathBuf::from("/workspace/aura-ui-terminal/src/lib.rs")]
+        notice(&app).as_deref(),
+        Some("No file aura-ui-terminal/src/lib.rs in this agent's cloud machine (no such file)")
     );
 }

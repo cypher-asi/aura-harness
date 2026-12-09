@@ -2,11 +2,13 @@
 //! waiting on the list of files ([`FileIndex`]), and the menu of the
 //! files it may mean, from which the user picks one.
 //!
-//! Both remember the folder they looked in. One that is no longer the
-//! folder a link of the agent on screen is looked up in (another agent
-//! came on screen) opens nothing, so a late answer never opens a file of
-//! another agent's workspace.
+//! Both remember who was on screen when the link was clicked ([`Screen`]):
+//! the agent and the folder here its links are looked up in. Once that
+//! changed (another agent came on screen) they open nothing, so a late
+//! answer never opens a file over another agent's chat.
 
+use super::checkouts::{Checkout, Place};
+use super::hunt::Reading;
 use super::index::{FileIndex, Lookup};
 use super::resolve::Found;
 use super::FileTarget;
@@ -28,19 +30,35 @@ pub(crate) struct FileLinkState {
     waiting: Option<Wait>,
     /// The files the menu on screen offers
     choices: Option<Choices>,
+    /// A file a link asked a machine for
+    pub(super) reading: Option<Reading>,
     /// The cell of the link just clicked, where its menu opens
     pub(in crate::app) anchor: Option<Position>,
 }
 
-/// A link looked up in a folder: where, what, and where its menu opens.
+/// Who was on screen when a link was clicked: the agent, and the folder
+/// here its links are looked up in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Screen {
+    agent: String,
+    root: Option<PathBuf>,
+}
+
+/// A link looked up in one checkout's folder: where, what, where its menu
+/// opens, and where it was looked for before.
 #[derive(Debug, Clone)]
 pub(super) struct Ask {
     /// The folder here it is looked up in
     pub(super) root: PathBuf,
+    /// The checkout that folder is of, where what is found opens
+    pub(super) checkout: Checkout,
     /// The link's path and line
     pub(super) target: FileTarget,
     /// The cell clicked, when the click had one
     pub(super) anchor: Option<Position>,
+    /// Where it was looked for and not found, for the notice saying so
+    pub(super) looked: Vec<String>,
+    pub(super) screen: Screen,
 }
 
 /// A link waiting for the list of its folder's files.
@@ -60,12 +78,13 @@ pub(super) enum Seek {
     Repo,
 }
 
-/// The files a menu offers for a link, relative to the folder.
+/// The files a menu offers for a link, relative to its checkout.
 #[derive(Debug)]
 struct Choices {
-    root: PathBuf,
+    checkout: Checkout,
     paths: Vec<String>,
     line: Option<usize>,
+    screen: Screen,
 }
 
 impl App {
@@ -80,6 +99,14 @@ impl App {
         let project = self.project_of_agent(&self.active_agent_id)?;
         let summary = (self.project_list.every().iter()).find(|summary| summary.id == project)?;
         Some(PathBuf::from(&summary.folder)).filter(|folder| folder.is_dir())
+    }
+
+    /// Who is on screen now, for a late answer to check against.
+    pub(super) fn screen(&self) -> Screen {
+        Screen {
+            agent: self.active_agent_id.clone(),
+            root: self.link_search_root(),
+        }
     }
 
     /// The last tier: the files whose paths end with `segments`, from the
@@ -97,15 +124,31 @@ impl App {
     }
 
     /// Do what `found` says of the link `ask` looked up: open the one
-    /// file, offer the several, or open the path as written, which says
-    /// there is no such file (or asks a machine for it).
+    /// file, offer the several, or say there is none where it looked.
     pub(super) fn settle_file_link(&mut self, ask: Ask, found: Found) {
         let line = ask.target.line;
         match found {
-            Found::One(path) => self.open_resolved(&path, line),
+            Found::One(path) => {
+                if !self.open_found(&ask.checkout, &path, line) {
+                    self.say_no_file(&ask.target.path, &ask.looked);
+                }
+            }
             Found::Several(paths) => self.offer_file_choices(ask, paths),
-            Found::Nothing => self.open_resolved(&ask.target.path, line),
+            Found::Nothing => self.say_no_file(&ask.target.path, &ask.looked),
         }
+    }
+
+    /// The path of `ask` as written, which the folder here holds nothing
+    /// of: asked of its checkout's machine, or said to be no file.
+    pub(super) fn open_as_written(&mut self, ask: Ask) {
+        if let Place::Machine { agent_id, .. } = &ask.checkout.place {
+            let (agent_id, path) = (agent_id.clone(), ask.target.path.clone());
+            let at = (agent_id.as_str(), path.as_str(), ask.target.line);
+            if self.read_on_machine(&ask.checkout, at, None).is_ok() {
+                return;
+            }
+        }
+        self.say_no_file(&ask.target.path, &ask.looked);
     }
 
     /// Take the list of files once it is made, and finish the link
@@ -120,7 +163,7 @@ impl App {
             return;
         };
         self.ticks.redraw = true;
-        if self.link_search_root().as_ref() != Some(&wait.ask.root) {
+        if self.screen() != wait.ask.screen {
             return;
         }
         match wait.seek {
@@ -135,16 +178,18 @@ impl App {
         self.pending.file_link.waiting.is_some()
     }
 
-    /// Forget a link waiting for the list of files, as another is clicked.
+    /// Forget a link waiting for the list of files or a machine, as
+    /// another is clicked.
     pub(super) fn forget_file_wait(&mut self) {
         self.pending.file_link.waiting = None;
+        self.pending.file_link.reading = None;
     }
 
     /// Offer `paths`, the files the link `ask` may mean, in a menu at the
     /// cell clicked, or the chat's first cell; the first
     /// [`MAX_CHOICES`], with a notice saying how many matched when more
     /// did.
-    fn offer_file_choices(&mut self, ask: Ask, mut paths: Vec<String>) {
+    pub(super) fn offer_file_choices(&mut self, ask: Ask, mut paths: Vec<String>) {
         let total = paths.len();
         if total > MAX_CHOICES {
             paths.truncate(MAX_CHOICES);
@@ -161,9 +206,10 @@ impl App {
             .unwrap_or_default();
         let dropdown = Dropdown::new(paths.clone(), None);
         self.pending.file_link.choices = Some(Choices {
-            root: ask.root,
+            checkout: ask.checkout,
             paths,
             line: ask.target.line,
+            screen: ask.screen,
         });
         self.open_dropdown(
             DropdownKind::FileMatch,
@@ -178,11 +224,13 @@ impl App {
         let Some(choices) = self.pending.file_link.choices.take() else {
             return;
         };
-        if self.link_search_root().as_ref() != Some(&choices.root) {
+        if self.screen() != choices.screen {
             return;
         }
         if let Some(path) = choices.paths.get(index) {
-            self.open_resolved(path, choices.line);
+            if !self.open_found(&choices.checkout, path, choices.line) {
+                self.say_no_file(path, std::slice::from_ref(&choices.checkout.label));
+            }
         }
     }
 

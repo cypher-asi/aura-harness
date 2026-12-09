@@ -122,7 +122,9 @@ pub(super) use host_action::handle_host_action;
 pub(in crate::event_loop) use machine::machine_views;
 pub(in crate::event_loop) use machine::node_offers_ship;
 use machine::MachineRows;
-pub(super) use machine::{list_sandbox, read_sandbox_file, refresh_machine_plans, MachinePlans};
+pub(super) use machine::{
+    list_sandbox, read_agent_file, read_sandbox_file, refresh_machine_plans, MachinePlans,
+};
 pub(super) use member_start::{retry_start, start_in_cloud};
 use member_start::{Start, START_TIMEOUT};
 use moving::MoveMark;

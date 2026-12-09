@@ -46,6 +46,7 @@ impl ChatLineCache {
                 rows: &laid.lines,
                 copies: &laid.codes,
                 plan_open: laid.plan_open.unwrap_or(false),
+                author: laid.author.as_deref(),
             })
         });
         builder.build(sources, theme, &self.codes)

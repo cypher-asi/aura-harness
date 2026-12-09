@@ -1,7 +1,7 @@
 //! A file path's link: what it goes to, and what a click on it opens.
 
 use super::*;
-use crate::app::NotificationType;
+use crate::app::{DetailView, NotificationType};
 use crate::components::{Message, MessageRole};
 use crate::events::{UiCommand, UiEvent};
 use crate::view::chat::ChatAction;
@@ -10,6 +10,7 @@ use ratatui::buffer::Buffer;
 use ratatui::Terminal;
 use tokio::sync::mpsc;
 
+mod members;
 mod repos;
 mod resolution;
 
@@ -20,20 +21,23 @@ fn a_file_link_round_trips_its_path_and_line() {
         target(&file_link_url("src/a.rs", Some(42))),
         Some(FileTarget {
             path: "src/a.rs".into(),
-            line: Some(42)
+            line: Some(42),
+            owners: Vec::new(),
         })
     );
     assert_eq!(
         target(&file_link_url(".aura/plans/x.plan.md", None)),
         Some(FileTarget {
             path: ".aura/plans/x.plan.md".into(),
-            line: None
+            line: None,
+            owners: Vec::new(),
         })
     );
     assert_eq!(target("aura-file:"), None);
     assert_eq!(target("https://x.dev/a.rs"), None);
     assert_eq!(target("aura-agent:a1"), None);
     assert_eq!(link_copy_text("aura-file:src/a.rs:4"), "src/a.rs");
+    assert_eq!(link_copy_text("aura-file:src/a.rs:4?in=RUS765"), "src/a.rs");
     assert_eq!(link_copy_text("https://x.dev"), "https://x.dev");
 }
 
@@ -68,6 +72,7 @@ fn target(path: &str, line: Option<usize>) -> FileTarget {
     FileTarget {
         path: path.into(),
         line,
+        owners: Vec::new(),
     }
 }
 
@@ -122,15 +127,30 @@ fn a_path_out_of_the_workspace_or_to_no_file_opens_nothing_and_says_so() {
     }
 }
 
-/// What the app asked the machine to read, in order.
-fn reads(rx: &mut mpsc::Receiver<UiEvent>) -> Vec<PathBuf> {
+/// What the app asked machines to read for links, in order: each
+/// machine's agent and the path.
+fn reads(rx: &mut mpsc::Receiver<UiEvent>) -> Vec<(String, String)> {
     let mut asked = Vec::new();
     while let Ok(event) = rx.try_recv() {
-        if let UiEvent::ReadSandboxFile(file) = event {
-            asked.push(file);
+        if let UiEvent::ReadAgentFile(request) = event {
+            asked.push((request.agent_id, request.path));
         }
     }
     asked
+}
+
+/// [`reads`], the paths only.
+fn read_paths(rx: &mut mpsc::Receiver<UiEvent>) -> Vec<String> {
+    reads(rx).into_iter().map(|(_, path)| path).collect()
+}
+
+/// The machine of `agent` answers for `path` with `text`.
+fn answer(app: &mut App, agent: &str, path: &str, text: Result<&str, &str>) {
+    app.process_command(UiCommand::AgentFile(crate::events::AgentFileText {
+        agent_id: agent.into(),
+        path: path.into(),
+        text: text.map(str::to_string).map_err(str::to_string),
+    }));
 }
 
 #[test]
@@ -138,18 +158,18 @@ fn on_a_machine_the_file_is_asked_for_and_opens_at_its_line_once_read() {
     let (tx, mut rx) = mpsc::channel(16);
     let mut app = App::new();
     app.link.event_tx = Some(tx);
+    app.active_agent_id = "aa".into();
     app.process_command(UiCommand::SetSandboxRemote("/workspace".into()));
     reads(&mut rx);
 
     app.open_file_link(&target("../../etc/passwd", None));
     assert!(reads(&mut rx).is_empty(), "nothing out of the workspace");
-    app.open_file_link(&target("src/a.rs", Some(3)));
-    assert_eq!(reads(&mut rx), [PathBuf::from("/workspace/src/a.rs")]);
+    app.open_file_link(&target("./src/../src/a.rs", Some(3)));
+    assert_eq!(reads(&mut rx), [("aa".into(), "src/a.rs".into())]);
     let body: String = (1..=10).map(|n| format!("line {n}\n")).collect();
-    app.process_command(UiCommand::SandboxFile {
-        path: "/workspace/src/a.rs".into(),
-        text: Ok(body),
-    });
+    answer(&mut app, "bb", "src/a.rs", Ok("another machine's"));
+    assert!(matches!(app.detail_view(), Some(DetailView::File(view)) if view.is_reading()));
+    answer(&mut app, "aa", "src/a.rs", Ok(&body));
     assert_eq!(file_shown(&app), Some(("src/a.rs".into(), 2)));
 }
 

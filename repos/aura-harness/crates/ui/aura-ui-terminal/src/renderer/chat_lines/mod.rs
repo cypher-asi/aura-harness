@@ -2,6 +2,7 @@
 
 mod codes;
 pub(crate) mod doc;
+mod file_owners;
 mod group;
 mod header;
 mod inbox;
@@ -157,6 +158,8 @@ pub(crate) struct BlockLines {
     steps: HashMap<u64, StepLines>,
     /// Whether the block, when it is a plan card, was laid out open
     plan_open: Option<bool>,
+    /// Who wrote it, by agent id, when one agent did
+    author: Option<String>,
 }
 
 impl BlockLines {
@@ -325,7 +328,8 @@ impl ChatLineCache {
             let members = &shown[run.clone()];
             let heading = senders.next(members).filter(|_| !self.terminal);
             let groups = (groups, newest_plan);
-            let block = Stale::of((members, heading), *place, groups, i + 1 == runs.len());
+            let block = Stale::of((members, heading), *place, groups, i + 1 == runs.len())
+                .by(self.author_of(members));
             self.order.push(block.key);
             if !block.live && self.is_current(&block) {
                 continue;
@@ -362,6 +366,13 @@ impl ChatLineCache {
             self.order.len(),
             started.elapsed(),
         );
+    }
+
+    /// The id of the one agent who wrote `members`, when the codes name
+    /// it: a file link of theirs looks in its checkout first.
+    fn author_of(&self, members: &[&Message]) -> Option<String> {
+        let (sender, user) = senders::sender_of(members, &self.names)?;
+        (!user).then(|| self.codes.sender_id(&sender).map(str::to_string))?
     }
 
     /// Make links of `codes` from the next [`Self::update`] on. Blocks

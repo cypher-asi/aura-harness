@@ -17,6 +17,7 @@ impl App {
             UiCommand::SetSandboxRemote(root) => self.set_sandbox_remote(root),
             UiCommand::SandboxListing { dir, entries } => self.set_sandbox_listing(dir, entries),
             UiCommand::SandboxFile { path, text } => self.show_sandbox_file(&path, text),
+            UiCommand::AgentFile(answer) => self.show_agent_file(answer),
             UiCommand::OpenEditor(path) => self.pending.editor_request = Some(path),
             UiCommand::SetPlan(plan) => self.cmd_set_plan(plan),
             UiCommand::SetPlans(plans) => {

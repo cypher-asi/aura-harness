@@ -101,17 +101,22 @@ impl App {
     /// workspace holds it as a path (see the module's docs).
     pub(in crate::app) fn open_repo_link(&mut self, slug: &str) {
         self.forget_file_wait();
-        let Some(root) = self.link_search_root() else {
+        let (Some(root), Some(checkout)) = (self.link_search_root(), self.on_screen_checkout())
+        else {
             self.open_link(&github_url(slug));
             return;
         };
         let ask = Ask {
             root,
+            looked: vec![checkout.label.clone()],
+            checkout,
             target: FileTarget {
                 path: slug.to_string(),
                 line: None,
+                owners: Vec::new(),
             },
             anchor: self.pending.file_link.anchor,
+            screen: self.screen(),
         };
         match quick(&ask.root, slug) {
             Found::Nothing => self.find_repo(ask),
@@ -155,7 +160,7 @@ impl App {
                 NotificationType::Warning,
             )));
         } else if !folders.is_empty() {
-            self.settle_file_link(ask, Found::Nothing);
+            self.open_as_written(ask);
         } else {
             self.open_link(&github_url(&slug));
         }
