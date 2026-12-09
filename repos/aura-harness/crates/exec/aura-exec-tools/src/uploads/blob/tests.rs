@@ -15,6 +15,7 @@ fn private(root: &Path, api: &TestServer, origin: &TestServer) -> UploadStore {
         blob: Some(std::sync::Arc::new(tokio::sync::OnceCell::new_with(Some(
             blob,
         )))),
+        env_token: None,
     }
 }
 
@@ -109,16 +110,16 @@ async fn puts_private_immutable_original_and_reads_from_another_root() {
 async fn failures_do_not_publish_refs_and_legacy_original_can_be_retried() {
     let root = tempfile::tempdir().unwrap();
     let uploads = root.path().join("uploads");
-    let unavailable = UploadStore::private(&uploads);
-    assert!(unavailable.stage_all(1, &[original()]).await.is_err());
+    let local_only = UploadStore::private(&uploads);
     let denied = TestServer::start(vec![("PUT /api/blob/", Reply::status(403, TOKEN))]).await;
     let store = private(&uploads, &denied, &denied);
     let err = store.stage_all(1, &[original()]).await.unwrap_err();
     assert!(!format!("{store:?} {err:?} {err}").contains(TOKEN));
+    assert_eq!(err.to_string(), "private Blob: PUT rejected (HTTP 403)");
     let local = UploadStore::new(&uploads);
     let reference = local.stage_all(2, &[original()]).await.unwrap().remove(0);
-    assert_eq!(unavailable.read(&reference).await.unwrap(), b"one");
-    assert!(unavailable.ensure_durable(&reference).await.is_err());
+    assert_eq!(local_only.read(&reference).await.unwrap(), b"one");
+    local_only.ensure_durable(&reference).await.unwrap();
     assert!(store.ensure_durable(&reference).await.is_err());
     let api = put_server(&denied, &reference).await;
     private(&uploads, &api, &denied)
@@ -200,6 +201,57 @@ async fn binary_original_survives_private_transport_on_cache_miss() {
     assert_eq!(store.read(&reference).await.unwrap(), bytes);
 }
 
+fn env_token(token: &str) -> Option<crate::uploads::BlobToken> {
+    Some(crate::uploads::BlobToken::new(zeroize::Zeroizing::new(
+        token.to_owned(),
+    )))
+}
+
+#[tokio::test]
+async fn the_env_token_is_used_without_a_token_file() {
+    let data = tempfile::tempdir().unwrap();
+    let store = UploadStore::private(data.path().join("uploads")).with_token(env_token(TOKEN));
+    assert!(!format!("{store:?}").contains(TOKEN));
+    let blob = store.backend().await.unwrap().unwrap();
+    assert_eq!(blob.store_id, "Test01");
+
+    let bad = UploadStore::private(data.path().join("uploads")).with_token(env_token("nope"));
+    let err = bad.backend().await.unwrap_err();
+    assert!(matches!(
+        err,
+        UploadError::Blob("invalid token in private-blob.token")
+    ));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_token_file_wins_over_the_env_token() {
+    use std::os::unix::fs::PermissionsExt;
+    let data = tempfile::tempdir().unwrap();
+    let path = data.path().join("private-blob.token");
+    std::fs::write(&path, "vercel_blob_rw_FromFile_secret\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let store = UploadStore::private(data.path().join("uploads")).with_token(env_token(TOKEN));
+    assert_eq!(store.backend().await.unwrap().unwrap().store_id, "FromFile");
+}
+
+#[tokio::test]
+async fn a_rejection_names_vercels_error_code_but_not_the_body() {
+    let root = tempfile::tempdir().unwrap();
+    let body = serde_json::json!({"error": {"code": "store_not_found", "message": TOKEN}});
+    let denied = TestServer::start(vec![(
+        "PUT /api/blob/",
+        Reply::status(400, &body.to_string()),
+    )])
+    .await;
+    let store = private(root.path(), &denied, &denied);
+    let err = store.stage_all(1, &[original()]).await.unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "private Blob: PUT rejected (HTTP 400, store_not_found)"
+    );
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn private_store_requires_a_restricted_regular_token_file() {
@@ -242,12 +294,10 @@ async fn private_stage_retries_after_token_is_installed() {
             data: b"image bytes",
         },
     ];
-    assert!(matches!(
-        store.stage_all(1, &attachments).await,
-        Err(UploadError::Blob(reason))
-            if reason.starts_with("cannot read <data dir>/private-blob.token")
-    ));
-    assert!(!store.root().exists());
+    // No token yet: the uploads are kept on this computer only.
+    let kept = store.stage_all(1, &attachments).await.unwrap();
+    assert_eq!(store.read(&kept[1]).await.unwrap(), b"image bytes");
+    assert!(store.backend().await.unwrap().is_none());
 
     provision_private_blob(data.path(), TOKEN.as_bytes()).unwrap();
     assert_private_install(data.path(), &path);
