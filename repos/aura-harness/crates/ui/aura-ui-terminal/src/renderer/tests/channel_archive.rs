@@ -65,13 +65,18 @@ fn test_archived_members_show_under_their_header_below_the_members() {
         rows[archived]
     );
     assert!(
-        rows[archived].contains("rust-engineer"),
+        rows[archived].contains("Fix parser"),
+        "named by what it did: {}",
+        rows[archived]
+    );
+    assert!(
+        !rows[archived].contains("rust-engineer"),
         "{}",
         rows[archived]
     );
     assert!(
-        rows[archived + 1].contains("Fix parser escapes"),
-        "what it did, below: {}",
+        rows[archived + 1].contains("Done"),
+        "done, below: {}",
         rows[archived + 1]
     );
 }
@@ -84,7 +89,7 @@ fn test_an_archived_members_row_is_lit_while_its_chat_is_on_screen() {
     // it is shown.
     let name_bg = |buffer: &ratatui::buffer::Buffer| {
         let row = row_of(buffer, "ARCHIVED") + 2;
-        let (x, _) = find_cell(buffer, row, "rust-engineer").unwrap();
+        let (x, _) = find_cell(buffer, row, "Fix parser").unwrap();
         buffer[(x, row)].bg
     };
     app.toggle_members_section(true);
