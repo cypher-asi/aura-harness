@@ -24,13 +24,16 @@ const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 fn patterns() -> &'static [Regex] {
     static PATTERNS: OnceLock<Vec<Regex>> = OnceLock::new();
     PATTERNS.get_or_init(|| {
+        // Each prefix starts at a word boundary, as GitHub's scan does:
+        // without it, a branch name such as `task-` followed by 32 more
+        // characters reads as an `sk-` key.
         [
-            r"sk-(?:ant-|proj-)?[A-Za-z0-9_\-]{32,}",
-            r"gh[pousr]_[A-Za-z0-9]{36,}",
-            r"github_pat_[A-Za-z0-9_]{50,}",
-            r"AKIA[0-9A-Z]{16}",
-            r"xox[abprs]-[0-9]{6,}-[A-Za-z0-9\-]{10,}",
-            r"AIza[0-9A-Za-z_\-]{35}",
+            r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_\-]{32,}",
+            r"\bgh[pousr]_[A-Za-z0-9]{36,}",
+            r"\bgithub_pat_[A-Za-z0-9_]{50,}",
+            r"\bAKIA[0-9A-Z]{16}",
+            r"\bxox[abprs]-[0-9]{6,}-[A-Za-z0-9\-]{10,}",
+            r"\bAIza[0-9A-Za-z_\-]{35}",
             r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----",
         ]
         .iter()
