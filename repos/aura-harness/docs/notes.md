@@ -147,6 +147,23 @@ ignored, in `app/notes/tests.rs`). Notes of usual size cost well under a
 millisecond. Laying Markdown over the rows on screen only is the next
 step if large notes matter.
 
+### Typing through an input method
+
+On the desktop the note's editor, the search row and a name field take
+an input method (IME), as the chat's input does
+(`docs/desktop-native-chat-ime.md`). While one of them has the keys the
+window allows the input method and puts its candidate window under the
+caret's cell (`App::text_caret`). What is being composed is drawn at the
+caret, inside the text and wrapping with it, underlined in the accent,
+with the caret at the composition's own caret; it replaces a selection
+only on screen. It is in no undo step, no autosave and nothing the
+session hears until the input method commits it, which types it as keys
+(`app/notes/ime.rs`, `renderer/shell/note_editor.rs`). Markers typed
+inside a composition stay shown. A dead key is a one-character
+composition, so `´` shows until `e` makes it `é`. The editor measures
+chars by the cells a terminal gives them, so CJK text takes two cells a
+char, as it shows.
+
 ### The sidekick column
 
 Right of the note, when the main column is 70 columns or wider, the
@@ -347,6 +364,12 @@ The plan's decisions D1 to D13 hold. Decided while building:
 - **Rebuilt, not copied.** textcat's source wasn't readable from where
   the core was built; the crates are written from the survey with the
   same behavior, and its fixtures can be added later.
+- **The composition is drawn by Notes, not the kit.** zui's `TextArea`
+  has no preedit of its own; the renderer draws a copy of the editor
+  with the composition put in at the caret, so wrapping, concealment and
+  the caret behave as for typed text, and the note itself never holds
+  it. The underline is a zui run drawn over those cells, since the kit's
+  styles set no marks.
 - **Adjacent edits merge.** Changes to neighbouring lines on the two
   sides both land; only overlapping changes, or two insertions at one
   place, conflict.

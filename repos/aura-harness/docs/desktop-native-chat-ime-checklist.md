@@ -71,6 +71,15 @@ to it.
     candidate window opens next to it. Press Enter: `日本` is sent (on
     TERMINAL it runs as a command). Do it once while a chat you just
     switched to is still loading, too.
+11. **Notes.** Open Notes (Alt+Shift+N), open a note and click in its
+    text. Compose and confirm `nihon` in the middle of a line: the
+    composition shows inside the line, underlined, the rest of the line
+    moving right and wrapping with it, and the candidate window opens
+    under the caret. `日本` is typed once and the title says `editing`.
+    Esc cancels a composition without leaving the note. With a German
+    or US-International layout, press `´` then `e`: `´` shows composed,
+    then `é` is typed. Do the same in the search row (`/`) and in a
+    rename (`r`): the composition shows before the bar.
 
 ## Windows
 

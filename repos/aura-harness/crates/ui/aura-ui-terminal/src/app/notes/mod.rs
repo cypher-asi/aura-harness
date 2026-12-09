@@ -12,6 +12,7 @@
 //!   editor.
 
 mod editor;
+pub(crate) mod ime;
 mod keys;
 pub(crate) mod preview;
 pub(crate) mod rows;
@@ -115,6 +116,9 @@ pub(crate) struct NotesState {
     pub(crate) side: sidekick::Sidekick,
     /// Where the editor was drawn last
     pub(crate) editor_area: Option<ratatui::layout::Rect>,
+    /// The cell of the caret of the field with the keys, as last drawn
+    /// (`ime`)
+    pub(crate) caret: Option<ratatui::layout::Rect>,
     pub(crate) note: Option<OpenNote>,
     pub(crate) entity: Option<EntityDetail>,
     /// textcat's roots, while the first run's offer waits
