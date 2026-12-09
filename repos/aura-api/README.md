@@ -1,0 +1,147 @@
+# aura-api
+
+The backend Aura API: one hosted service that holds Aura's server-side
+settings (the database, Resend, Blob, the gateway), checks a caller's
+zOS sign-in through aura-gateway, and serves their database requests
+through aura-db. Devices hold no database credential; this service does.
+It is the hosted data service of decision D12 in
+[`repos/aura-harness/docs/postgres-migration.md`](../aura-harness/docs/postgres-migration.md).
+
+It is **not** the desktop app's hub (the harness's local coordinator), and
+it shares no code with it. It is called aura-api so the two can't be
+confused.
+
+A project of its own in the mono-repo (`docs/monorepo.md`, section
+10.7c): its own Cargo workspace, `Cargo.lock`, `clippy.toml` and
+changelog. Run `cargo` here (`cd repos/aura-api`).
+
+```sh
+cp .env.example .env        # then fill in DATABASE_URL at least
+cargo run                   # serves on :8080
+cargo test                  # needs no Postgres and no gateway
+```
+
+## Routes
+
+| Route | Auth | What |
+|---|---|---|
+| `GET /health` | none | Liveness: the process answers. Use it as the host's health check. |
+| `GET /health/ready` | none | Readiness: 200 when the database and the gateway both answer (5 s each), else 503 with which one is down. |
+| `POST /v1/sign-in` | bearer | The caller's account: `{zos_user_id, user_id, org_id}`. Makes the user and their personal org on first sign-in (D5); safe to repeat. |
+| `GET /v1/me` | bearer | The same, read-only; 404 `NOT_FOUND` before the first sign-in. |
+
+Errors have aura-gateway's shape, `{"error":{"code","message"}}`:
+`UNAUTHORIZED` (401), `AUTH_UNAVAILABLE` (503, the gateway couldn't
+check the token), `NOT_FOUND` (404), `DATABASE_UNAVAILABLE` (503) and
+`DATABASE_ERROR` (500). Every request is bounded by
+`AURA_API_REQUEST_TIMEOUT_SECS` (408 past it) and a 1 MiB body.
+
+## How a request is let in
+
+1. The client sends the zOS access token the desktop app already holds,
+   as `Authorization: Bearer <token>`.
+2. aura-api asks aura-gateway `GET /v1/auth/me` with the same header. The
+   gateway validates the token exactly as it does for model calls (Auth0
+   RS256 or the zOS HS256 secret) and answers `{"user_id": "<zOS id>"}`.
+3. aura-api remembers the answer for `AURA_API_AUTH_CACHE_SECS` (60 s by
+   default, 300 s at most), keyed by the token's SHA-256, never the token.
+   Refusals and gateway failures are not remembered.
+4. The route runs as that zOS user. Database calls go through aura-db,
+   whose tenant scoping and row-level security apply (section 2.5 of the
+   migration doc).
+
+## Configuration
+
+`src/config/` reads every variable once at start; `.env.example` lists
+them all by name (a test keeps it complete). Nothing secret is ever
+logged or put in an error: secrets are a `Secret` type whose `Debug` is
+redacted, and aura-db shows the database URL without its user and
+password.
+
+| Variable | Required | Default | What |
+|---|---|---|---|
+| `PORT` | no | `8080` | Port to listen on, on all interfaces (Render sets it). |
+| `AURA_API_LISTEN` | no | | A full `address:port` instead of `PORT`. |
+| `AURA_API_REQUEST_TIMEOUT_SECS` | no | `30` | Longest one request may take (1 to 600). |
+| `DATABASE_URL` | **yes** | | The Postgres connection string, read by aura-db. Use the app role, not a superuser or `BYPASSRLS` role. |
+| `AURA_DB_MAX_CONNECTIONS`, `AURA_DB_MIN_CONNECTIONS` | no | `10`, `0` | Pool size. |
+| `AURA_DB_CONNECT_TIMEOUT_SECS`, `AURA_DB_ACQUIRE_TIMEOUT_SECS`, `AURA_DB_IDLE_TIMEOUT_SECS` | no | `10`, `10`, `600` | Pool timeouts. |
+| `AURA_DB_STATEMENT_TIMEOUT_MS` | no | `30000` | Longest one statement runs. |
+| `AURA_GATEWAY_URL` | no | `https://router.aura.ai` | aura-gateway's origin. HTTPS, or `http` for localhost only. |
+| `AURA_GATEWAY_TIMEOUT_SECS` | no | `10` | Longest a call to the gateway takes (1 to 120). |
+| `AURA_API_AUTH_CACHE_SECS` | no | `60` | How long an accepted sign-in is trusted without asking the gateway again (0 to 300). |
+| `CORS_ORIGINS` | no | none | Comma-separated browser origins allowed to call. Unset sends no CORS headers. |
+| `RESEND_API_KEY`, `RESEND_FROM` | no | | Resend, for email. Both or neither. No route sends email yet. |
+| `BLOB_READ_WRITE_TOKEN` | no | | Vercel Blob, for uploads. Read now; the uploads route is the next task. |
+| `RUST_LOG` | no | `info` | Log filter. |
+
+## Deploying
+
+It is not deployed yet. To deploy it (Render, like the gateway, is the
+conventional choice):
+
+- **Service:** a Render web service on this repo, root directory
+  `repos/aura-api`, build `cargo build --release --locked`, start
+  `../../target/release/aura-api` (the repo's top-level `target/` is
+  used when building from a checkout of the whole repo; adjust to where
+  the build puts it), health check path `/health`.
+- **Env vars to set:** `DATABASE_URL` (the PlanetScale app role's
+  connection string with `sslmode=verify-full`, which only the user has,
+  in `~/.aura/.env` today), and optionally `AURA_GATEWAY_URL`,
+  `CORS_ORIGINS`, `RESEND_API_KEY` with `RESEND_FROM`, and
+  `BLOB_READ_WRITE_TOKEN`.
+- **Before it:** aura-gateway must be deployed with its `GET
+  /v1/auth/me` route, or every signed-in request gets
+  `AUTH_UNAVAILABLE`. The schema must already be applied
+  (`aura db migrate`); aura-api never migrates.
+
+## Decisions
+
+Choices made when this was built; each can be changed.
+
+- **Name.** aura-api, not aura-hub, so it is never confused with the
+  desktop app's hub.
+- **Auth through the gateway.** aura-api holds no Auth0 or zOS secret; it
+  asks aura-gateway's `GET /v1/auth/me`, which validates the token the
+  same way it does for model calls. The cost is one gateway call per new
+  token per cache period.
+- **No migrations at start.** The schema is applied with `aura db
+  migrate`, so two instances never race to migrate.
+- **Liveness vs readiness.** `/health` checks nothing else, so a database
+  outage doesn't make the host restart the service in a loop;
+  `/health/ready` is for monitors.
+- **CORS closed by default.** The desktop app isn't a browser; a web
+  client's origin is added to `CORS_ORIGINS` when there is one.
+- **No `cargo hakari`.** Like aura-db and zui, it has no `workspace-hack`;
+  its versions follow the harness's lockfile.
+- **One crate.** Config, auth, database and routes are modules of
+  `crates/aura-api`; it splits into crates when a second binary needs a
+  part.
+
+## Where it came from
+
+PR #791 ("Share coordinator state across desktop and the native
+Rust/wgpu iOS app") had a backend part, the `aura-account` crate's
+directory mode: one HTTPS origin that checks a zOS token, finds the
+user's personal org in Postgres with aura-db, and routes their requests.
+
+- **Kept:** that flow (verify the bearer, resolve the tenant in Postgres
+  through aura-db); the `Identity` trait, so tests stub the identity
+  service; the short cache of fingerprints of accepted tokens; mapping
+  identity failures to 401 and upstream failures to 5xx.
+- **Changed:** the token is checked by aura-gateway instead of zOS
+  `/api/users/current` directly; it is a standalone project rather than a
+  harness crate on `aura-app`; config is one typed module; the personal
+  org is made on first sign-in (`POST /v1/sign-in`) as well as found.
+- **Dropped:** the per-account owner hub (a harness session served over
+  HTTP, its command journal, projection and placement), the static
+  org-to-hub routing file, and the iOS app, `aura-client`, wgpu and
+  desktop changes. Those are client and harness work.
+
+## Next
+
+- **Uploads:** `POST /v1/uploads` behind `Caller`, signing with
+  `BLOB_READ_WRITE_TOKEN` (`config::BlobConfig`); the upload proxy
+  RUS757 built for aura-gateway can move here.
+- **Email:** a Resend client on `config::ResendConfig` when a route needs
+  to send mail.

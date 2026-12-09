@@ -1,0 +1,17 @@
+//! aura-api: the backend Aura API.
+//!
+//! One hosted service that holds Aura's server-side settings (the
+//! database, Resend, Blob, the gateway; [`config`]), checks a caller's
+//! zOS sign-in through aura-gateway ([`auth`]) and serves their database
+//! requests through aura-db ([`accounts`], [`routes`]). Devices hold no
+//! database credential: this service does
+//! (repos/aura-harness/docs/postgres-migration.md, section 2.5, D12).
+//!
+//! Not to be confused with the desktop app's hub, which is the harness's.
+
+pub mod accounts;
+pub mod auth;
+pub mod config;
+pub mod error;
+pub mod routes;
+pub mod state;

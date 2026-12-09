@@ -18,10 +18,10 @@ fn project_lint(dir: &str) -> String {
     )
 }
 
-/// The harness beside the gateway, aura-db, zui and z-billing.
+/// The harness beside the gateway, aura-db, zui, z-billing and aura-api.
 fn every_project() -> Repo {
     let repo = harness();
-    for project in ["aura-db", "zui", "z-billing"] {
+    for project in ["aura-db", "zui", "z-billing", "aura-api"] {
         repo.write(&format!("{project}/Cargo.toml"), "[workspace]\n");
     }
     repo.commit("projects");
@@ -52,23 +52,35 @@ fn a_harness_change_lints_the_picked_crates_before_building_them() {
 
 #[test]
 fn each_project_lints_its_own_workspace_with_its_build_flags() {
+    // aura-api builds with aura-db by path: aura-db's code lints both.
     let cases = [
-        ("gateway/src/main.rs", project_lint("aura-gateway")),
-        ("aura-db/src/lib.rs", project_lint("aura-db")),
-        ("zui/crates/zui/src/lib.rs", project_lint("zui")),
+        ("gateway/src/main.rs", vec![project_lint("aura-gateway")]),
+        (
+            "aura-db/src/lib.rs",
+            vec![project_lint("aura-db"), project_lint("aura-api")],
+        ),
+        ("zui/crates/zui/src/lib.rs", vec![project_lint("zui")]),
         (
             "z-billing/crates/z-billing-core/src/lib.rs",
-            project_lint("z-billing"),
+            vec![project_lint("z-billing")],
+        ),
+        (
+            "aura-api/crates/aura-api/src/main.rs",
+            vec![project_lint("aura-api")],
         ),
     ];
-    for (file, lint) in cases {
+    for (file, lints) in cases {
         let repo = every_project();
         repo.merge_entry_changing(&[file]);
         let (ok, calls) = repo.check_with("build", &[RECORD]);
         assert!(ok, "{file}");
-        assert_eq!(calls.len(), 2, "{file}: {calls:?}");
-        assert_eq!(calls[0], lint, "{file}");
-        assert!(calls[1].starts_with("build "), "{file}: {calls:?}");
+        let n = lints.len();
+        assert_eq!(calls.len(), 2 * n, "{file}: {calls:?}");
+        assert_eq!(calls[..n], lints, "{file}");
+        assert!(
+            calls[n..].iter().all(|call| call.starts_with("build ")),
+            "{file}: {calls:?}"
+        );
     }
 }
 
@@ -84,9 +96,10 @@ fn the_toolchain_pin_lints_every_project_first() {
         project_lint("aura-db"),
         project_lint("zui"),
         project_lint("z-billing"),
+        project_lint("aura-api"),
     ];
-    assert_eq!(calls[..5], lints, "{calls:?}");
-    assert!(calls[5..].iter().all(|call| call.starts_with("build ")));
+    assert_eq!(calls[..6], lints, "{calls:?}");
+    assert!(calls[6..].iter().all(|call| call.starts_with("build ")));
 }
 
 #[test]
