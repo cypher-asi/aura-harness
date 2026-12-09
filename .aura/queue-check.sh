@@ -61,9 +61,9 @@
 #
 # Formatting comes first. Whenever the harness is checked (crates picked),
 # both the build and the test check run `cargo fmt --all -- --check` in
-# the harness before anything is built. That takes seconds, and the
-# pre-ship check runs only `test`. The check fails on misformatted files
-# the change brings: the harness `.rs` files it changes, or every file
+# the harness before anything is built. That takes seconds. The check
+# fails on misformatted files the change brings: the harness `.rs` files
+# it changes, or every file
 # when it changes the formatter's config or toolchain or the script can't
 # tell. The output ends with those files and the fix. Files the target
 # already has misformatted are a `queue-check: note:`, not a failure: one
@@ -155,6 +155,15 @@
 # (queue-postgres.sh, next to this script): `AURA_DB_TEST_URL` names it. Without Docker
 # or podman they skip, with a note in the queue's result; a build needs
 # no database.
+#
+# Before anything compiles, a build cache the queue names in
+# `CARGO_TARGET_DIR` gets room: on a disk at least `CACHE_FULL`% full
+# (85 unless `AURA_QUEUE_CACHE_FULL` says otherwise), it loses its
+# incremental state, then, if the disk is still that full, everything.
+# A runner's checks build all day in caches nothing else cleans, and a
+# full disk fails a check linking. Without `CARGO_TARGET_DIR` (a check
+# run by hand, or the pre-ship check on the agent's computer) nothing is
+# deleted.
 #
 # Run from anywhere; exits with the first failing check's status.
 
@@ -420,6 +429,27 @@ cargo_build() {
     fi
     rm -f "$log"
     return "$status"
+}
+
+# How full the disk holding `$1` is, in percent.
+disk_used() {
+    df -P "$1" | awk 'NR == 2 { sub("%", "", $5); print $5 }'
+}
+
+# Room for the build in the cache `CARGO_TARGET_DIR` names: its
+# incremental state, then all of it, while its disk is `CACHE_FULL`% full.
+CACHE_FULL=${AURA_QUEUE_CACHE_FULL:-85}
+make_room() {
+    local cache=${CARGO_TARGET_DIR:-} used
+    [[ -n "$cache" && -d "$cache" && ! -L "$cache" ]] || return 0
+    used=$(disk_used "$cache") || return 0
+    [[ "$used" =~ ^[0-9]+$ ]] && ((used >= CACHE_FULL)) || return 0
+    echo "queue-check: note: the disk was ${used}% full; the build cache's incremental state was deleted"
+    find "$cache" -mindepth 2 -maxdepth 3 -type d -name incremental -prune -exec rm -rf {} +
+    used=$(disk_used "$cache") || return 0
+    [[ "$used" =~ ^[0-9]+$ ]] && ((used >= CACHE_FULL)) || return 0
+    echo "queue-check: note: the disk was still ${used}% full; the build cache was deleted, so this build starts cold"
+    find "$cache" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
 }
 
 # The nextest filter for exactly the tests `AURA_QUEUE_TESTS` names, as
@@ -901,6 +931,9 @@ fi
 if needs_invariants_check; then
     check_invariants
 fi
+
+# Room on the disk before the first compile.
+make_room
 
 # Lints next: a check-mode compile, before Postgres or any build.
 if needs_clippy; then

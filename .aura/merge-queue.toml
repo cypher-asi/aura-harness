@@ -5,11 +5,13 @@
 target = "main"
 build = "bash .aura/queue-check.sh build"
 test = "bash .aura/queue-check.sh test"
-# git_ship runs the queue's test on the branch merged with main before it
-# pushes, so an entry that would fail here fails on the agent's machine
-# instead (repos/aura-harness/docs/merge-queue-runner.md §7, "Pre-ship
-# check"). Read from main, never from the branch.
-preship = "bash .aura/queue-check.sh test"
+# git_ship runs the queue's build and test on the branch merged with main
+# before it pushes, so an entry that would fail here fails before it is
+# queued. On the runner, a pass covers the queue's own build and test of
+# that same merge, which then lands without running them again
+# (repos/aura-harness/docs/merge-queue-runner.md §7, "Pre-ship check").
+# Read from main, never from the branch.
+preship = "bash .aura/queue-check.sh build && bash .aura/queue-check.sh test"
 # A check that prints nothing for 10 minutes (a test waiting forever, a
 # deadlock) is cut off and handled as a timeout: a batch is halved and
 # its entries retried, an entry alone fails once. A whole check may run

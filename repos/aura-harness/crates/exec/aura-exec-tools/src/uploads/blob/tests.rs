@@ -37,6 +37,34 @@ async fn put_server(origin: &TestServer, reference: &AttachmentRef) -> TestServe
     TestServer::start(vec![("PUT /api/blob/", reply)]).await
 }
 
+fn check_put(api: &TestServer, put: &crate::web::test_server::Seen, key: &str) {
+    assert_eq!(put.body, "one");
+    let url = Url::parse(&api.url(&put.path_and_query)).unwrap();
+    let mut query = url.query_pairs();
+    let (param, pathname) = query.next().unwrap();
+    assert_eq!(param, "pathname");
+    assert_eq!(pathname, key);
+    assert!(query.next().is_none());
+    assert_eq!(put.header("x-vercel-blob-store-id"), Some("Test01"));
+    assert_eq!(put.header("x-api-blob-request-attempt"), Some("0"));
+    let id = put.header("x-api-blob-request-id").unwrap();
+    let (millis, nonce) = id.strip_prefix("Test01:").unwrap().split_once(':').unwrap();
+    assert!(millis.parse::<u64>().is_ok());
+    assert!(!nonce.is_empty() && nonce.bytes().all(|c| c.is_ascii_hexdigit()));
+    assert_eq!(put.header("x-api-version"), Some("13"));
+    assert_eq!(
+        put.header("x-content-type"),
+        Some("application/octet-stream")
+    );
+    assert_eq!(put.header("x-allow-overwrite"), Some("0"));
+    assert_eq!(put.header("x-add-random-suffix"), Some("0"));
+    assert_eq!(put.header("x-vercel-blob-access"), Some("private"));
+    assert_eq!(
+        put.header("authorization"),
+        Some(format!("Bearer {TOKEN}").as_str())
+    );
+}
+
 #[tokio::test]
 async fn puts_private_immutable_original_and_reads_from_another_root() {
     let root = tempfile::tempdir().unwrap();
@@ -53,16 +81,7 @@ async fn puts_private_immutable_original_and_reads_from_another_root() {
     blob.put(&reference, b"one").await.unwrap();
     let key = format!("uploads/{}/{}", reference.upload_id, reference.name);
     let put = &api.requests()[0];
-    assert_eq!(put.body, "one");
-    let url = Url::parse(&api.url(&put.path_and_query)).unwrap();
-    assert_eq!(url.query_pairs().next().unwrap().1, key);
-    assert_eq!(put.header("x-allow-overwrite"), Some("0"));
-    assert_eq!(put.header("x-add-random-suffix"), Some("0"));
-    assert_eq!(put.header("x-vercel-blob-access"), Some("private"));
-    assert_eq!(
-        put.header("authorization"),
-        Some(format!("Bearer {TOKEN}").as_str())
-    );
+    check_put(&api, put, &key);
     assert_eq!(store.read(&reference).await.unwrap(), b"one");
     assert_eq!(api.requests().len(), 1);
 
@@ -113,7 +132,17 @@ async fn failures_do_not_publish_refs_and_legacy_original_can_be_retried() {
 async fn invalid_put_receipts_fail_without_disclosing_the_body() {
     let root = tempfile::tempdir().unwrap();
     let origin = TestServer::start(vec![]).await;
+    let reference = UploadStore::new(root.path())
+        .stage_all(7, &[original()])
+        .await
+        .unwrap()
+        .remove(0);
+    let url = origin.url(&format!("/uploads/{}/a%20%23%25.txt", reference.upload_id));
+    let pathname = format!("uploads/{}/{}", reference.upload_id, reference.name);
     for body in [
+        serde_json::json!({"url": url}).to_string(),
+        serde_json::json!({"url": url, "pathname": "wrong"}).to_string(),
+        serde_json::json!({"url": origin.url("/wrong"), "pathname": pathname}).to_string(),
         TOKEN.to_owned(),
         "{}".to_owned(),
         serde_json::json!({"url": "not a URL"}).to_string(),
@@ -121,7 +150,8 @@ async fn invalid_put_receipts_fail_without_disclosing_the_body() {
         serde_json::json!({"url": origin.url("/uploads/wrong")}).to_string(),
     ] {
         let api = TestServer::start(vec![("PUT /api/blob/", Reply::ok("application/json", body))]).await;
-        let err = private(root.path(), &api, &origin).stage_all(1, &[original()]).await.unwrap_err();
+        let store = private(root.path(), &api, &origin);
+        let err = store.backend().await.unwrap().unwrap().put(&reference, b"one").await.unwrap_err();
         assert!(matches!(err, UploadError::Blob("invalid PUT response")));
     }
     assert!(origin.requests().is_empty());
@@ -135,6 +165,39 @@ fn private_origin_requires_a_single_store_label() {
         "https://test01.private.blob.vercel-storage.com/"
     );
     assert!(Blob::configure("vercel_blob_rw_attacker.invalid/#_secret").is_err());
+}
+
+#[tokio::test]
+async fn binary_original_survives_private_transport_on_cache_miss() {
+    let root = tempfile::tempdir().unwrap();
+    let bytes = b"\x00\xff\x80\r\n";
+    let reference = UploadStore::new(root.path())
+        .stage_all(
+            7,
+            &[NewAttachment {
+                data: bytes,
+                ..original()
+            }],
+        )
+        .await
+        .unwrap()
+        .remove(0);
+    let path = format!("/uploads/{}/a%20%23%25.txt", reference.upload_id);
+    let origin =
+        TestServer::start(vec![(&path, Reply::ok("application/octet-stream", bytes))]).await;
+    let api = put_server(&origin, &reference).await;
+    let other = tempfile::tempdir().unwrap();
+    let store = private(other.path(), &api, &origin);
+    store
+        .backend()
+        .await
+        .unwrap()
+        .unwrap()
+        .put(&reference, bytes)
+        .await
+        .unwrap();
+    assert_eq!(api.requests()[0].raw_body, bytes);
+    assert_eq!(store.read(&reference).await.unwrap(), bytes);
 }
 
 #[cfg(unix)]
