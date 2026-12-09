@@ -2,6 +2,7 @@
 
 use crate::accounts::Accounts;
 use crate::auth::Authenticator;
+use crate::devices::Devices;
 use axum::extract::FromRef;
 use std::sync::Arc;
 
@@ -12,6 +13,8 @@ pub struct AppState {
     pub authenticator: Arc<Authenticator>,
     /// The database requests.
     pub accounts: Arc<dyn Accounts>,
+    /// The device relay (`crate::devices`).
+    pub devices: Arc<dyn Devices>,
 }
 
 impl FromRef<AppState> for Arc<Authenticator> {

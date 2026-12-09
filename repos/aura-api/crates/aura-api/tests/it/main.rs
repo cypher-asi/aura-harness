@@ -6,5 +6,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 mod account;
+mod devices;
 mod health;
 mod support;

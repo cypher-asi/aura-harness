@@ -4,6 +4,7 @@ use async_trait::async_trait;
 use aura_api::accounts::Accounts;
 use aura_api::auth::{Authenticator, GatewayIdentity, ZosUserId};
 use aura_api::config::GatewayConfig;
+use aura_api::devices::MemoryDevices;
 use aura_api::routes::{router, RouterOptions};
 use aura_api::state::AppState;
 use aura_db::{DbError, Tenant, Uuid};
@@ -124,6 +125,7 @@ pub fn app(identity: GatewayIdentity, accounts: Arc<FakeAccounts>) -> Router {
             Duration::from_secs(60),
         )),
         accounts,
+        devices: Arc::new(MemoryDevices::default()),
     };
     let options = RouterOptions {
         request_timeout: Duration::from_secs(10),

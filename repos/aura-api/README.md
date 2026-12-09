@@ -29,12 +29,39 @@ cargo test                  # needs no Postgres and no gateway
 | `GET /health/ready` | none | Readiness: 200 when the database and the gateway both answer (5 s each), else 503 with which one is down. |
 | `POST /v1/sign-in` | bearer | The caller's account: `{zos_user_id, user_id, org_id}`. Makes the user and their personal org on first sign-in (D5); safe to repeat. |
 | `GET /v1/me` | bearer | The same, read-only; 404 `NOT_FOUND` before the first sign-in. |
+| `GET /v1/devices` | bearer | Every published device state: `{"devices":[{"device_id","state"}]}`. |
+| `PUT /v1/devices/{device_id}` | bearer | Publish this device's state (a JSON object, at most 512 KiB). |
+| `DELETE /v1/devices/{device_id}` | bearer | Forget the device and the commands waiting for it. |
+| `GET /v1/devices/{device_id}/commands` | bearer | The commands waiting for it, by id: `{"commands":[{"command_id","command"}]}`. |
+| `PUT /v1/devices/{device_id}/commands/{command_id}` | bearer | Leave a command (a JSON object, at most 16 KiB) for a device that has published; the same id again replaces it. At most 64 wait per device. |
+| `DELETE /v1/devices/{device_id}/commands/{command_id}` | bearer | Take a command once applied. |
 
 Errors have aura-gateway's shape, `{"error":{"code","message"}}`:
 `UNAUTHORIZED` (401), `AUTH_UNAVAILABLE` (503, the gateway couldn't
 check the token), `NOT_FOUND` (404), `DATABASE_UNAVAILABLE` (503) and
-`DATABASE_ERROR` (500). Every request is bounded by
+`DATABASE_ERROR` (500); the device relay adds `INVALID_REQUEST` (400),
+`TOO_LARGE` (413) and `TOO_MANY_COMMANDS` (429). Every request is bounded by
 `AURA_API_REQUEST_TIMEOUT_SECS` (408 past it) and a 1 MiB body.
+
+## The device relay
+
+How the phone app sees and drives the coordinator a desktop runs
+(`repos/aura-harness/docs/native-app.md`). A desktop publishes its state
+(its channels and their recent chat) under its device id every few
+seconds while it changes; a phone lists every published state, and
+leaves commands (send a message, answer an approval) under a desktop's
+id; the desktop takes each one, applies it and deletes it. Ids are UUIDs;
+clients use UUIDv7 for commands so they wait oldest first. aura-api checks
+only a body's size and that it is a JSON object: the wire types are the
+harness's `aura-relay` crate.
+
+The rows are aura-db's `keyed_rows`, so there is no migration: table 50
+(`device_states`, keyed by the device id) and 51 (`device_commands`, keyed
+by the device id, then the command id), all written by aura-api as one
+writer (`devices::RELAY_WRITER`). Bodies are stored as sent, under TLS,
+row-level security and the database's encryption at rest; once the
+per-org data key exists (postgres-migration.md, section 6), devices seal
+them and aura-api stays as it is.
 
 ## How a request is let in
 
