@@ -21,7 +21,6 @@ pub enum UiEvent {
         /// `[image N]` or `[file N]` chip for each
         attachments: Vec<Attachment>,
     },
-
     /// User typed a shell command to run in the agent's workspace
     RunCommand {
         /// Agent the chat showed (hex id)
@@ -30,7 +29,6 @@ pub enum UiEvent {
         /// Width of the terminal the command's output is shown in
         cols: u16,
     },
-
     /// User approved a pending tool request
     Approve(String),
     /// User approved a pending tool request and wants calls like it to run
@@ -497,4 +495,6 @@ pub enum UiEvent {
     /// A working agent's status line is longer than its row. Ask the title
     /// model for a shorter one for this step.
     CondenseNow(crate::events::CondenseRequest),
+    /// A TERMINAL tab's shell; see [`crate::events::TerminalRequest`]
+    Terminal(crate::events::TerminalRequest),
 }

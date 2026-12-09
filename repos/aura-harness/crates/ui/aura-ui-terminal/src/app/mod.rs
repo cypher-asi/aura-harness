@@ -91,6 +91,7 @@ mod pointer_look;
 mod policies;
 mod power;
 mod processes;
+mod pty;
 pub(crate) mod profile;
 mod project_drag;
 mod project_list;
@@ -209,6 +210,8 @@ pub use apps::{
 pub(crate) use apps::{EntryPanel, OutputRows, RosterRow, RowsKey, RunnerPanel};
 pub(crate) use chat_links::is_openable_url;
 pub use chat_tabs::ChatTab;
+#[doc(hidden)]
+pub use pty::{encode_key, encode_mouse, MouseReport, MouseReportKind};
 use chat_view::ChatView;
 pub(crate) use context_menu::{ContextMenu, MenuTarget, SubmenuEntry};
 pub use context_menu::{WorkspaceMove, WorkspaceTarget};
@@ -358,6 +361,8 @@ pub struct App {
     /// panel shows the session's shell commands, and Enter runs the line
     /// as one
     pub(super) terminal_mode: bool,
+    /// The chats' shells, when TERMINAL is a real terminal (`pty`)
+    pty: pty::PtyTabs,
     /// Text selected with the mouse, the chat scrollbar's grab and what
     /// waits to be copied
     pub(super) select: SelectionState,

@@ -55,7 +55,7 @@ mod xyolo;
 
 pub use xyolo::{xyolo_authorize, XyoloGrant};
 
-pub use aura_exec_traits::{priority, RunScratch};
+pub use aura_exec_traits::{priority, supervisor_env, RunScratch};
 pub use catalog::ToolCatalog;
 pub use computer_tool::{computer_tool_definition, ComputerTool, COMPUTER_TOOL_NAME};
 pub use error::ToolError;

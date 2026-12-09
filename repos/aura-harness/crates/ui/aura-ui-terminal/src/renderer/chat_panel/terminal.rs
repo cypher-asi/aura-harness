@@ -26,6 +26,11 @@ pub(super) fn render_terminal(
     app: &mut App,
     theme: &Theme,
 ) {
+    if app.shows_pty() {
+        clear_chat_rows(app, padded);
+        super::pty::render_pty(frame, padded, app, theme);
+        return;
+    }
     // The output keeps at least a row, the prompt the rest it wants.
     let most = padded.height.saturating_sub(1).max(1);
     let prompt_rows = input::input_rows(area, app, most).min(padded.height);

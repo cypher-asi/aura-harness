@@ -98,6 +98,9 @@ impl App {
         if self.shell_key(key) || self.workflow_key(key) || self.integration_page_key(key) {
             return KeyResult::continue_running();
         }
+        if self.pty_key(key) {
+            return KeyResult::continue_running();
+        }
         if is_cut_key(key) && self.input_selection().is_some() {
             self.cut_input_selection();
             return KeyResult::continue_running();
