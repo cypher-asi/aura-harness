@@ -33,6 +33,9 @@ pub struct PolicyView {
     pub integrations: Vec<String>,
     /// Whether commands can be confined to the agent's folder here
     pub commands_confined: bool,
+    /// Whether the agent's commands and file tools reach anything the
+    /// user can: a local channel agent at `yolo` or `xyolo`
+    pub host_access: bool,
     /// Whether `ask` calls can prompt the user; without it they are denied
     pub live_prompts: bool,
     /// How long a prompt waits before its call is denied, in seconds

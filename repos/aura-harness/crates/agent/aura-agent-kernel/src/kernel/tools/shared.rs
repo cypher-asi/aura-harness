@@ -70,7 +70,8 @@ impl Kernel {
     /// or `strict` its tools stay in the workspace.
     ///
     /// [`KernelConfig::host_access_at_yolo`]: crate::KernelConfig::host_access_at_yolo
-    pub(super) fn has_host_access(&self) -> bool {
+    #[must_use]
+    pub fn has_host_access(&self) -> bool {
         self.config.host_access_at_yolo
             && matches!(
                 self.policy.approval(),

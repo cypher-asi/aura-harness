@@ -110,6 +110,11 @@ async fn host_access_follows_the_flag_and_the_approval_level() {
     for (level, flag, expected) in cases {
         let h = harness(level, flag);
         assert_eq!(
+            h.kernel.has_host_access(),
+            expected.1,
+            "{level} with host_access_at_yolo={flag}"
+        );
+        assert_eq!(
             seen_by_both_paths(&h).await,
             vec![expected, expected],
             "{level} with host_access_at_yolo={flag}"
