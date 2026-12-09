@@ -136,6 +136,16 @@ pub enum NotesRequest {
         /// On or off
         on: bool,
     },
+    /// Sync `root` with textcat's cloud, in the library called `library`
+    /// (the folder's name when `None`): the one of that name, or a new one
+    SetSync {
+        /// The root
+        root: RootId,
+        /// The library's name
+        library: Option<String>,
+    },
+    /// Stop syncing `root`; its files and its cloud library stay
+    StopSync(RootId),
 }
 
 /// A root as the list shows it.
@@ -289,7 +299,50 @@ pub enum NotesUpdate {
         /// On or off
         on: bool,
     },
+    /// A root's sync
+    Sync(RootSync),
     /// A request was refused
+    Failed {
+        /// Why, for the user
+        message: String,
+    },
+}
+
+/// A root's sync with textcat's cloud.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RootSync {
+    /// The root
+    pub root: RootId,
+    /// Its library's name, while it syncs
+    pub library: Option<String>,
+    /// How it goes
+    pub state: SyncStatus,
+}
+
+/// How a root's sync goes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SyncStatus {
+    /// Not synced (the default)
+    Off,
+    /// Finding or making its library
+    Linking,
+    /// A pass is running
+    Syncing,
+    /// The last pass finished, at this time (ms since the epoch)
+    Synced {
+        /// When
+        at_ms: u64,
+    },
+    /// The cloud can't be reached; it tries again
+    Offline,
+    /// Not signed in to zOS, or the sign-in lapsed: sync waits for one
+    SignedOut,
+    /// Its library was deleted in the cloud; it stopped
+    LibraryGone,
+    /// Its folder is missing; it waits for it
+    MissingFolder,
+    /// The last pass failed, for this reason; it tries again
     Failed {
         /// Why, for the user
         message: String,

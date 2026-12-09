@@ -107,6 +107,14 @@ impl StubCloud {
         state.blobs.get(row.sha256.as_ref()?).cloned()
     }
 
+    /// The id of the library called `name`.
+    #[must_use]
+    pub fn library_named(&self, name: &str) -> Option<String> {
+        let state = self.state();
+        let found = state.libraries.values().find(|l| l.library.name == name)?;
+        Some(found.library.id.clone())
+    }
+
     /// The row of `path` in `library`.
     #[must_use]
     pub fn row(&self, library: &str, path: &str) -> Option<crate::sync::wire::FileEntry> {
