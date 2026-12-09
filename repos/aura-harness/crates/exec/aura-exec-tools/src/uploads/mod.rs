@@ -26,9 +26,8 @@
 //! Every error names the path or file it is about. File work runs on the
 //! blocking pool under [`IO_TIMEOUT`], so a hung disk can't stall a turn.
 
-mod blob;
-mod provision;
-pub use provision::provision_private_blob;
+mod hub;
+pub use hub::{HubUnavailable, HubUploads, TokenSource};
 #[cfg(test)]
 mod tests;
 mod write;
@@ -50,20 +49,24 @@ const MAX_READ_BYTES: u64 = MAX_FILE_BYTES;
 /// Why an attachment could not be stored or read.
 #[derive(Debug, thiserror::Error)]
 pub enum UploadError {
-    /// A private Blob operation failed (never includes credentials or response bodies).
-    #[error("private Blob: {0}")]
-    Blob(&'static str),
-    /// Vercel Blob turned a request away
+    /// The hub's attachment storage failed (never includes the sign-in
+    /// or a response body)
+    #[error("hub attachment storage: {0}")]
+    Hub(&'static str),
+    /// The hub can't keep attachments now; the local copy is all there is
+    #[error(transparent)]
+    HubUnavailable(#[from] HubUnavailable),
+    /// The hub answered and refused
     #[error(
-        "private Blob: {request} rejected (HTTP {status}{})",
+        "the hub refused the {request} (HTTP {status}{})",
         code.as_deref().map(|code| format!(", {code}")).unwrap_or_default()
     )]
-    BlobRejected {
-        /// `PUT` or `GET`
+    HubRejected {
+        /// `upload` or `download`
         request: &'static str,
         /// The HTTP status
         status: u16,
-        /// Vercel's error code, when it gave one
+        /// The hub's error code, when it gave one
         code: Option<String>,
     },
     /// The message's attachments break a limit
@@ -132,108 +135,47 @@ pub struct NewAttachment<'a> {
 }
 
 /// The app's copy of every upload: `<root>/<upload id>/<name>`. Prompts
-/// and the record keep [`AttachmentRef`]s into it. A hub store
-/// ([`UploadStore::private`]) also puts each upload in the Vercel Blob
-/// store its token names, and reads from there what isn't here.
+/// and the record keep [`AttachmentRef`]s into it. A store with the hub
+/// ([`UploadStore::with_hub`]) also puts each upload in the hub's private
+/// Blob store, through the hub, and reads from there what isn't here.
 #[derive(Debug, Clone)]
 pub struct UploadStore {
     root: PathBuf,
-    blob: Option<std::sync::Arc<BlobCell>>,
-    env_token: Option<BlobToken>,
+    hub: Option<HubUploads>,
 }
 
-type BlobCell = tokio::sync::OnceCell<blob::Blob>;
-
-/// A Vercel Blob read-write token (`BLOB_READ_WRITE_TOKEN`), held in
-/// memory only. Its `Debug` never shows it.
-#[derive(Clone)]
-pub struct BlobToken(std::sync::Arc<zeroize::Zeroizing<String>>);
-
-impl BlobToken {
-    /// Hold `token`.
-    #[must_use]
-    pub fn new(token: zeroize::Zeroizing<String>) -> Self {
-        Self(std::sync::Arc::new(token))
-    }
+/// One message's attachments, staged.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Staged {
+    /// What the message carries, in order
+    pub refs: Vec<AttachmentRef>,
+    /// Why the hub could not keep them, when it couldn't: they are on
+    /// this computer only
+    pub kept_local: Option<HubUnavailable>,
 }
-
-impl std::fmt::Debug for BlobToken {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("BlobToken(..)")
-    }
-}
-
-/// Whether the store said once that it keeps uploads locally only.
-static SAID_LOCAL_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 impl UploadStore {
-    /// A store kept in `root` (created on the first write).
+    /// A store kept in `root` (created on the first write), on this
+    /// computer only.
     #[must_use]
     pub fn new(root: impl Into<PathBuf>) -> Self {
         Self {
             root: root.into(),
-            blob: None,
-            env_token: None,
+            hub: None,
         }
     }
 
-    /// Hub store: each upload also goes to Vercel Blob, with the token in
-    /// `private-blob.token` beside the uploads directory or, without that
-    /// file, the one [`Self::with_token`] gives. With neither, uploads are
-    /// kept here only.
+    /// This store, also keeping each upload on `hub`.
     #[must_use]
-    pub fn private(root: impl Into<PathBuf>) -> Self {
-        let root = root.into();
-        Self {
-            root,
-            blob: Some(Default::default()),
-            env_token: None,
-        }
-    }
-
-    /// This store, using `token` (`BLOB_READ_WRITE_TOKEN`) when the hub
-    /// has no `private-blob.token` file.
-    #[must_use]
-    pub fn with_token(mut self, token: Option<BlobToken>) -> Self {
-        self.env_token = token;
+    pub fn with_hub(mut self, hub: HubUploads) -> Self {
+        self.hub = Some(hub);
         self
     }
 
-    /// The Blob store, once a token for it is found. Without one, uploads
-    /// stay local; the next call looks again, so a token provisioned
-    /// later is used without a restart.
-    async fn backend(&self) -> Result<Option<&blob::Blob>, UploadError> {
-        let Some(cell) = &self.blob else {
-            return Ok(None);
-        };
-        if let Some(blob) = cell.get() {
-            return Ok(Some(blob));
-        }
-        let root = self.root.clone();
-        let env_token = self.env_token.clone();
-        let resolved = tokio::time::timeout(
-            IO_TIMEOUT,
-            tokio::task::spawn_blocking(move || {
-                let token = env_token.as_ref().map(|token| token.0.as_str());
-                blob::Blob::resolve(&root, token)
-            }),
-        )
-        .await
-        .map_err(|_| UploadError::Blob("token read timed out"))?
-        .map_err(|_| UploadError::Blob("token read interrupted"))?
-        .map_err(UploadError::Blob)?;
-        let Some(blob) = resolved else {
-            if !SAID_LOCAL_ONLY.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                tracing::warn!(
-                    root = %self.root.display(),
-                    "No Vercel Blob token (BLOB_READ_WRITE_TOKEN or <data dir>/private-blob.token); attachments are kept on this computer only"
-                );
-            }
-            return Ok(None);
-        };
-        // Another call may have set it first; both read the same token.
-        let _ = cell.set(blob);
-        Ok(cell.get())
+    /// The hub it keeps uploads on, if any.
+    #[must_use]
+    pub fn hub(&self) -> Option<&HubUploads> {
+        self.hub.as_ref()
     }
 
     /// The folder it keeps uploads in.
@@ -244,21 +186,35 @@ impl UploadStore {
 
     /// Stage one message's `attachments` under a new upload made at
     /// `now_ms`, after checking them against the limits as a whole.
-    /// Names are sanitized and repeats numbered.
+    /// Names are sanitized and repeats numbered. See [`Self::stage`].
     ///
     /// # Errors
-    /// [`UploadError::Limit`] when the message breaks a limit (nothing is
-    /// written then), or the first write that failed.
+    /// As [`Self::stage`].
     pub async fn stage_all(
         &self,
         now_ms: u64,
         attachments: &[NewAttachment<'_>],
     ) -> Result<Vec<AttachmentRef>, UploadError> {
+        self.stage(now_ms, attachments)
+            .await
+            .map(|staged| staged.refs)
+    }
+
+    /// Stage one message's `attachments`: each is written here, then
+    /// stored on the hub. When the hub can't keep them
+    /// ([`HubUnavailable`]), they stay here and [`Staged::kept_local`]
+    /// says why.
+    ///
+    /// # Errors
+    /// [`UploadError::Limit`] when the message breaks a limit (nothing is
+    /// written then), [`UploadError::HubRejected`] when the hub refused
+    /// one, or the first write that failed.
+    pub async fn stage(
+        &self,
+        now_ms: u64,
+        attachments: &[NewAttachment<'_>],
+    ) -> Result<Staged, UploadError> {
         let names = message_names(attachments)?;
-        if names.is_empty() {
-            return Ok(Vec::new());
-        }
-        let blob = self.backend().await?;
         let upload_id = UploadId::generate(now_ms);
         let mut refs = Vec::with_capacity(attachments.len());
         for (attachment, name) in attachments.iter().zip(names) {
@@ -271,12 +227,32 @@ impl UploadStore {
                 label: attachment.label,
             };
             self.put(&reference, attachment.data).await?;
-            if let Some(blob) = blob {
-                blob.put(&reference, attachment.data).await?;
-            }
             refs.push(reference);
         }
-        Ok(refs)
+        let kept_local = self.store_on_hub(&refs, attachments).await?;
+        Ok(Staged { refs, kept_local })
+    }
+
+    /// Put each of `refs`, with its bytes from `attachments`, on the hub.
+    async fn store_on_hub(
+        &self,
+        refs: &[AttachmentRef],
+        attachments: &[NewAttachment<'_>],
+    ) -> Result<Option<HubUnavailable>, UploadError> {
+        let Some(hub) = &self.hub else {
+            return Ok(None);
+        };
+        for (reference, attachment) in refs.iter().zip(attachments) {
+            match hub.put(reference, attachment.data).await {
+                Ok(()) => (),
+                Err(UploadError::HubUnavailable(why)) => {
+                    tracing::warn!(hub = hub.base(), reason = %why, "Attachments kept on this computer only");
+                    return Ok(Some(why));
+                }
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(None)
     }
 
     /// Write `data` as `reference`'s file in the store.
@@ -297,44 +273,56 @@ impl UploadStore {
         .await
     }
 
-    /// The bytes of `reference`'s file.
+    /// The bytes of `reference`'s file: the copy here, else the hub's.
     ///
     /// # Errors
     /// [`UploadError::BadName`] for a name that isn't plain,
-    /// [`UploadError::TooLarge`] for a file over any limit, or the read's
-    /// error.
+    /// [`UploadError::TooLarge`] for a file over any limit, the hub's
+    /// refusal, or the read's error.
     pub async fn read(&self, reference: &AttachmentRef) -> Result<Vec<u8>, UploadError> {
         match self.read_local(reference).await {
-            Err(err @ UploadError::Io { .. }) if missing(&err) => match self.backend().await? {
-                Some(blob) => blob.get(reference).await?.ok_or(err),
+            Err(err @ UploadError::Io { .. }) if missing(&err) => match &self.hub {
+                Some(hub) => match hub.get(reference).await {
+                    Ok(Some(data)) => Ok(data),
+                    Ok(None) | Err(UploadError::HubUnavailable(_)) => Err(err),
+                    Err(other) => Err(other),
+                },
                 None => Err(err),
             },
             other => other,
         }
     }
 
-    /// Confirm the immutable copy, or backfill it from a legacy local original.
-    /// A local-only store just verifies the original is readable.
+    /// Confirm the hub's immutable copy, or backfill it from a legacy
+    /// local original. Without the hub, or while it can't keep
+    /// attachments, this just verifies the local original is readable.
     ///
     /// # Errors
-    /// Returns an error for missing, conflicting or unreadable originals or a Blob failure.
+    /// Returns an error for missing, conflicting or unreadable originals or a hub failure.
     pub async fn ensure_durable(&self, reference: &AttachmentRef) -> Result<(), UploadError> {
         let local = self.read_local(reference).await;
-        let Some(blob) = self.backend().await? else {
+        let Some(hub) = &self.hub else {
             return local.map(drop);
+        };
+        let remote = match hub.get(reference).await {
+            Err(UploadError::HubUnavailable(_)) => return local.map(drop),
+            other => other?,
         };
         let local = match local {
             Ok(bytes) => Some(bytes),
             Err(err) if missing(&err) => None,
             Err(err) => return Err(err),
         };
-        match (local, blob.get(reference).await?) {
+        match (local, remote) {
             (Some(local), Some(remote)) if local != remote => {
-                Err(UploadError::Blob("immutable original differs"))
+                Err(UploadError::Hub("immutable original differs"))
             }
             (_, Some(_)) => Ok(()),
-            (Some(local), None) => blob.put(reference, &local).await,
-            (None, None) => Err(UploadError::Blob("original not found")),
+            (Some(local), None) => match hub.put(reference, &local).await {
+                Err(UploadError::HubUnavailable(_)) => Ok(()),
+                other => other,
+            },
+            (None, None) => Err(UploadError::Hub("original not found")),
         }
     }
 

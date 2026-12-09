@@ -8,7 +8,7 @@ use tower_http::trace::TraceLayer;
 
 use aura_gateway_auth::{InternalToken, PublicRateLimiter, TokenValidator};
 
-use crate::state::AppState;
+use crate::state::{AppState, AttachmentsConfig};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -80,6 +80,14 @@ async fn main() -> anyhow::Result<()> {
         tracing::info!("Watermark image loaded");
     }
 
+    // Private Vercel Blob store for attachments (optional). Only whether it
+    // is configured is logged, never the token.
+    let blob_store = aura_gateway_proxy::blob::BlobStore::from_env();
+    tracing::info!(
+        configured = blob_store.is_some(),
+        "Attachment storage (Vercel Blob)"
+    );
+
     let public_rate_limiter = std::sync::Arc::new(PublicRateLimiter::new());
     tracing::info!("Public-guest IP rate limiter ready");
 
@@ -129,6 +137,7 @@ async fn main() -> anyhow::Result<()> {
             .filter(|s| !s.is_empty()),
         s3_config,
         watermark_bytes,
+        attachments: AttachmentsConfig::new(blob_store),
     };
 
     let app = router::create_router()

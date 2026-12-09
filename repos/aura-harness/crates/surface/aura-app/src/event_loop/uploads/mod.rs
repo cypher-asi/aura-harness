@@ -7,38 +7,71 @@
 use super::agent_events::AgentUi;
 use super::subagents::lock;
 use super::{AgentHub, LoopState};
+use aura_auth::AuthManager;
 use aura_core_protocol::MessageAttachment;
 use aura_core_types::attachments::{with_attachments_note, AttachmentKind, AttachmentRef};
 use aura_core_types::time::now_ms;
 use aura_core_types::AgentId;
-use aura_exec_tools::uploads::{place_in_workspace, BlobToken, NewAttachment, UploadStore};
+use aura_exec_tools::uploads::{
+    place_in_workspace, HubUnavailable, HubUploads, NewAttachment, Staged, TokenSource, UploadStore,
+};
 use aura_model::{ContentBlock, ImageSource};
 use aura_ui::events::{Attachment, AttachmentView, UploadOutcome};
 use aura_ui::UiCommand;
 use base64::Engine as _;
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::Arc;
 use tracing::{info, warn};
 
 /// Folder of the data dir that keeps the app's copy of every upload.
 const UPLOADS_FOLDER: &str = "uploads";
 
-/// The app's upload store.
+/// The app's upload store: its own copy of every upload, also kept on
+/// the hub once the event loop has connected it ([`connect_hub`]).
 pub(crate) fn store(hub: &AgentHub) -> UploadStore {
     #[cfg(test)]
     if let Some(store) = hub.inbox.test_uploads.get() {
         return store.clone();
     }
-    store_in(lock(&hub.registry).data_dir())
+    let store = store_in(lock(&hub.registry).data_dir());
+    match hub.inbox.upload_hub.get() {
+        Some(uploads) => store.with_hub(uploads.clone()),
+        None => store,
+    }
 }
 
-/// The upload store of the app whose data dir is `data_dir`: each upload
-/// is kept there and put in Vercel Blob, with the hub's
-/// `private-blob.token` or else `BLOB_READ_WRITE_TOKEN` from the env
-/// files. With neither, uploads are kept in the data dir only.
+/// The app's own copies of uploads, in `data_dir`, without the hub: what
+/// a chat rebuilt from the record reads its thumbnails from.
 pub(crate) fn store_in(data_dir: &Path) -> UploadStore {
-    let token = aura_config::env_file::blob_token().map(BlobToken::new);
-    UploadStore::private(data_dir.join(UPLOADS_FOLDER)).with_token(token)
+    UploadStore::new(data_dir.join(UPLOADS_FOLDER))
+}
+
+/// Keep uploads on the hub from now on: the gateway at
+/// `AURA_GATEWAY_URL`, which stores them in its private Vercel Blob store
+/// with the token only it holds. Requests sign in with the zOS session,
+/// else `AURA_GATEWAY_JWT`, as each is made.
+pub(crate) fn connect_hub(hub: &AgentHub, auth: &Arc<AuthManager>) {
+    let auth = Arc::clone(auth);
+    let token: TokenSource = Arc::new(move || sign_in(&auth));
+    match HubUploads::new(&aura_config::gateway_env::gateway_url(), token) {
+        Ok(uploads) => {
+            // Already set when the loop opens again in this process: same hub.
+            let _ = hub.inbox.upload_hub.set(uploads);
+        }
+        Err(e) => warn!(error = %e, "Attachments are kept on this computer only"),
+    }
+}
+
+/// The sign-in the hub takes: the zOS session's token, else
+/// `AURA_GATEWAY_JWT`.
+fn sign_in(auth: &AuthManager) -> Option<String> {
+    match auth.identity() {
+        aura_auth::Identity::Zos(session) => Some(session.access_token),
+        aura_auth::Identity::Local => {
+            aura_config::gateway_env::gateway_var(&aura_config::gateway_env::GATEWAY_JWT)
+        }
+    }
 }
 
 /// Stage `attachments` of a message to `agent` in the upload store.
@@ -57,24 +90,26 @@ pub(super) async fn stage(
     for command in staged_commands(&store, attachments, &staged) {
         ui.send(command).await;
     }
-    if let Ok(refs) = &staged {
-        info!(%agent, count = refs.len(), "Staged attachments");
-    }
-    staged
+    let staged = staged?;
+    info!(%agent, count = staged.refs.len(), on_hub = staged.kept_local.is_none(), "Staged attachments");
+    Ok(staged.refs)
 }
 
 /// What the chat is told of `attachments` once staging them in `store`
 /// came to `staged`: their chips stop showing them as sending, the
-/// stored ones know where the app's copy is, and a failure is also said
-/// as a warning.
+/// stored ones know where the app's copy is, a failure is said with
+/// them, and why the hub couldn't keep them, when it couldn't, is shown
+/// as an error.
 pub(crate) fn staged_commands(
     store: &UploadStore,
     attachments: &[Attachment],
-    staged: &Result<Vec<AttachmentRef>, String>,
+    staged: &Result<Staged, String>,
 ) -> Vec<UiCommand> {
     match staged {
-        Ok(refs) => vec![UiCommand::Uploads(UploadOutcome::Stored(
-            refs.iter()
+        Ok(staged) => {
+            let views = staged
+                .refs
+                .iter()
                 .map(|reference| AttachmentView {
                     // Staged names are sanitized, so this stays in the
                     // store; no need to look on disk.
@@ -86,13 +121,26 @@ pub(crate) fn staged_commands(
                     ),
                     ..AttachmentView::from(reference)
                 })
-                .collect(),
-        ))],
+                .collect();
+            let mut commands = vec![UiCommand::Uploads(UploadOutcome::Stored(views))];
+            if let Some(why) = staged.kept_local {
+                commands.push(UiCommand::ShowError(kept_local_error(why)));
+            }
+            commands
+        }
         Err(problem) => vec![UiCommand::Uploads(UploadOutcome::Failed {
             attachments: attachments.iter().map(unsent_without_bytes).collect(),
             reason: problem.clone(),
         })],
     }
+}
+
+/// What the user is told when the hub couldn't keep a message's
+/// attachments.
+pub(crate) fn kept_local_error(why: HubUnavailable) -> String {
+    format!(
+        "Attachments not stored on the hub: {why}. The message went with them, kept on this computer only."
+    )
 }
 
 /// `attachment` as the chat names it, without its bytes, which the chat
@@ -112,7 +160,7 @@ fn unsent_without_bytes(attachment: &Attachment) -> AttachmentView {
 pub(crate) async fn stage_in(
     store: &UploadStore,
     attachments: &[Attachment],
-) -> Result<Vec<AttachmentRef>, String> {
+) -> Result<Staged, String> {
     let new: Vec<NewAttachment<'_>> = attachments
         .iter()
         .map(|a| NewAttachment {
@@ -123,13 +171,13 @@ pub(crate) async fn stage_in(
             data: &a.data,
         })
         .collect();
-    let refs = store
-        .stage_all(now_ms(), &new)
+    let staged = store
+        .stage(now_ms(), &new)
         .await
         .map_err(|e| e.to_string())?;
     let data: Vec<&[u8]> = attachments.iter().map(|a| &*a.data).collect();
-    thumbnail::store_thumbnails(store, &refs, &data).await;
-    Ok(refs)
+    thumbnail::store_thumbnails(store, &staged.refs, &data).await;
+    Ok(staged)
 }
 
 /// What a local turn's model gets for its attachments.
@@ -234,6 +282,8 @@ pub(crate) fn image_block(reference: &AttachmentRef, data: &[u8]) -> ContentBloc
 mod grants;
 pub(crate) use grants::{authorize_delivery, forwarded};
 
+#[cfg(test)]
+mod hub_tests;
 mod reload;
 #[cfg(test)]
 mod tests;
