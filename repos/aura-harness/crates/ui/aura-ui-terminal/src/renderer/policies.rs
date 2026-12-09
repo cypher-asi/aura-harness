@@ -72,7 +72,10 @@ fn push_status(info: &mut Info<'_>, view: &PolicyView) {
     info.fact(
         "Approval",
         &format!("{} · {}", view.approval.name(), view.approval.description()),
-        Value::flag_if(view.approval == ApprovalLevel::Yolo),
+        Value::flag_if(matches!(
+            view.approval,
+            ApprovalLevel::Yolo | ApprovalLevel::Xyolo
+        )),
     );
     let commands = if view.commands_confined {
         "confined to the folder"

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 /// Names accepted for an [`ApprovalLevel`], in the order help text lists
 /// them.
-pub const APPROVAL_LEVEL_NAMES: &str = "yolo|ask|strict";
+pub const APPROVAL_LEVEL_NAMES: &str = "yolo|xyolo|ask|strict";
 
 /// Which tool calls ask the user before they run.
 #[derive(
@@ -19,6 +19,10 @@ pub enum ApprovalLevel {
     /// Nothing asks. Commands may only write inside the working
     /// directory (and temp and cache folders).
     Yolo,
+    /// Nothing asks, and commands are not confined: they may change
+    /// anything the user running the agent can. Never part of the
+    /// Shift+Tab cycle, so it is only ever picked on purpose.
+    Xyolo,
     /// Calls that are not reads and not on the project's allow list ask.
     #[default]
     Ask,
@@ -33,7 +37,7 @@ impl ApprovalLevel {
         match self {
             Self::Ask => Self::Strict,
             Self::Strict => Self::Yolo,
-            Self::Yolo => Self::Ask,
+            Self::Yolo | Self::Xyolo => Self::Ask,
         }
     }
 
@@ -42,6 +46,7 @@ impl ApprovalLevel {
     pub const fn name(self) -> &'static str {
         match self {
             Self::Yolo => "yolo",
+            Self::Xyolo => "xyolo",
             Self::Ask => "ask",
             Self::Strict => "strict",
         }
@@ -52,6 +57,9 @@ impl ApprovalLevel {
     pub const fn description(self) -> &'static str {
         match self {
             Self::Yolo => "runs every tool without asking; commands may only write in this folder",
+            Self::Xyolo => {
+                "runs every tool without asking; commands may change anything on the machine"
+            }
             Self::Ask => "asks before edits, commands and other risky tools not on the allow list",
             Self::Strict => {
                 "asks before every edit, command and other risky tool, even allowed ones"
@@ -64,7 +72,7 @@ impl ApprovalLevel {
     pub const fn confines_writes(self) -> bool {
         match self {
             Self::Yolo => true,
-            Self::Ask | Self::Strict => false,
+            Self::Xyolo | Self::Ask | Self::Strict => false,
         }
     }
 
@@ -74,6 +82,7 @@ impl ApprovalLevel {
     pub fn parse(name: &str) -> Option<Self> {
         let level = match name.trim().to_ascii_lowercase().as_str() {
             "yolo" | "auto" | "full" | "full-access" => Self::Yolo,
+            "xyolo" | "host" | "unconfined" => Self::Xyolo,
             "ask" | "default" | "normal" => Self::Ask,
             "strict" | "always-ask" | "paranoid" => Self::Strict,
             _ => return None,
@@ -101,10 +110,21 @@ mod tests {
     }
 
     #[test]
-    fn xyolo_is_neither_a_requested_nor_a_serialized_approval_level() {
-        for name in ["XYOLO", "xyolo"] {
-            assert_eq!(ApprovalLevel::parse(name), None);
-            assert!(serde_json::from_value::<ApprovalLevel>(serde_json::json!(name)).is_err());
+    fn xyolo_is_requested_by_name_and_never_confines() {
+        for name in ["XYOLO", "xyolo", " unconfined "] {
+            assert_eq!(ApprovalLevel::parse(name), Some(ApprovalLevel::Xyolo));
+        }
+        assert!(!ApprovalLevel::Xyolo.confines_writes());
+        assert!(ApprovalLevel::Yolo.confines_writes());
+    }
+
+    #[test]
+    fn the_cycle_leaves_xyolo_out() {
+        assert_eq!(ApprovalLevel::Xyolo.next(), ApprovalLevel::Ask);
+        let mut level = ApprovalLevel::default();
+        for _ in 0..6 {
+            level = level.next();
+            assert_ne!(level, ApprovalLevel::Xyolo);
         }
     }
 
@@ -130,6 +150,7 @@ mod tests {
     fn name_round_trips_through_serde() {
         for level in [
             ApprovalLevel::Yolo,
+            ApprovalLevel::Xyolo,
             ApprovalLevel::Ask,
             ApprovalLevel::Strict,
         ] {

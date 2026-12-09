@@ -65,22 +65,26 @@ fn asked(rx: &mut tokio::sync::mpsc::Receiver<UiEvent>) -> Vec<ApprovalLevel> {
 
 #[test]
 fn a_click_lists_every_level_with_the_current_one_marked_and_lit() {
-    let unavailable = "XYOLO (headless only: signed extra-root file access)";
     let cases = [
         (
             ApprovalLevel::Yolo,
             0,
-            ["YOLO  current", unavailable, "ASK", "STRICT"],
+            ["YOLO  current", "XYOLO", "ASK", "STRICT"],
+        ),
+        (
+            ApprovalLevel::Xyolo,
+            1,
+            ["YOLO", "XYOLO  current", "ASK", "STRICT"],
         ),
         (
             ApprovalLevel::Ask,
             2,
-            ["YOLO", unavailable, "ASK  current", "STRICT"],
+            ["YOLO", "XYOLO", "ASK  current", "STRICT"],
         ),
         (
             ApprovalLevel::Strict,
             3,
-            ["YOLO", unavailable, "ASK", "STRICT  current"],
+            ["YOLO", "XYOLO", "ASK", "STRICT  current"],
         ),
     ];
     for (level, selected, rows) in cases {
@@ -109,13 +113,16 @@ fn picking_another_level_asks_for_it_and_closes_the_menu() {
 }
 
 #[test]
-fn picking_xyolo_keeps_permissions_unchanged() {
+fn picking_xyolo_asks_for_it_and_its_label_follows() {
     let (mut app, mut rx) = app_at(ApprovalLevel::Strict);
     click_button(&mut app);
     app.pick_menu_item(MenuItem::Choice(1));
     assert!(app.context_menu().is_none());
-    assert_eq!(app.hud.approval, Some(ApprovalLevel::Strict));
-    assert!(asked(&mut rx).is_empty());
+    assert_eq!(asked(&mut rx), [ApprovalLevel::Xyolo]);
+
+    app.process_command(UiCommand::SetApproval(ApprovalLevel::Xyolo));
+    assert_eq!(app.hud.approval, Some(ApprovalLevel::Xyolo));
+    assert_eq!(approval_label(ApprovalLevel::Xyolo), "XYOLO");
 }
 
 #[test]

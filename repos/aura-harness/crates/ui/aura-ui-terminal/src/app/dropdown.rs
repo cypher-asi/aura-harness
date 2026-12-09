@@ -8,9 +8,9 @@
 //! its cells and its dropdown; a new kind adds its arm to
 //! [`App::run_dropdown`].
 //!
-//! The footer's approval level is the first: `YOLO`, `ASK` or `STRICT`
-//! as a text button, lit as the placement switch beside the status is,
-//! that opens the three levels, the current one marked. Picking another
+//! The footer's approval level is the first: `YOLO`, `XYOLO`, `ASK` or
+//! `STRICT` as a text button, lit as the placement switch beside the
+//! status is, that opens the four levels, the current one marked. Picking another
 //! asks for it as `/approval` does; the label follows once the switch is
 //! recorded.
 
@@ -30,18 +30,20 @@ pub(crate) enum DropdownKind {
     FileMatch,
 }
 
-/// The approval menu's rows. XYOLO is informational, not an approval level.
-const APPROVAL_ROWS: [Option<ApprovalLevel>; 4] = [
-    Some(ApprovalLevel::Yolo),
-    None,
-    Some(ApprovalLevel::Ask),
-    Some(ApprovalLevel::Strict),
+/// The approval menu's rows, XYOLO (YOLO without the folder's write
+/// confinement) right below YOLO.
+const APPROVAL_ROWS: [ApprovalLevel; 4] = [
+    ApprovalLevel::Yolo,
+    ApprovalLevel::Xyolo,
+    ApprovalLevel::Ask,
+    ApprovalLevel::Strict,
 ];
 
 /// What the approval button, and its dropdown's row, read for `level`.
 pub(crate) const fn approval_label(level: ApprovalLevel) -> &'static str {
     match level {
         ApprovalLevel::Yolo => "YOLO",
+        ApprovalLevel::Xyolo => "XYOLO",
         ApprovalLevel::Ask => "ASK",
         ApprovalLevel::Strict => "STRICT",
     }
@@ -84,7 +86,7 @@ impl App {
     fn run_dropdown(&mut self, kind: DropdownKind, index: usize) {
         match kind {
             DropdownKind::Approval => {
-                if let Some(&Some(level)) = APPROVAL_ROWS.get(index) {
+                if let Some(&level) = APPROVAL_ROWS.get(index) {
                     self.request_approval(level);
                 }
             }
@@ -94,13 +96,8 @@ impl App {
 
     /// The approval levels, the agent's current one marked.
     fn approval_dropdown(&self) -> Dropdown {
-        let current = self.hud.approval.map(Some);
-        Dropdown::of(&APPROVAL_ROWS, current.as_ref(), |row| {
-            row.map_or(
-                "XYOLO (headless only: signed extra-root file access)",
-                approval_label,
-            )
-            .to_string()
+        Dropdown::of(&APPROVAL_ROWS, self.hud.approval.as_ref(), |level| {
+            approval_label(*level).to_string()
         })
     }
 

@@ -162,7 +162,7 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
     },
     SlashCommand {
         name: "approval",
-        args: "[yolo|ask|strict]",
+        args: "[yolo|xyolo|ask|strict]",
         description: "Show or set which tool calls ask first",
         needs_args: false,
     },
