@@ -187,5 +187,6 @@ pub(crate) fn test_state(
         aura_storage_token: None,
         s3_config: None,
         watermark_bytes: None,
+        attachments: crate::state::AttachmentsConfig::new(None),
     }
 }

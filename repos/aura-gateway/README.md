@@ -58,6 +58,7 @@ curl http://localhost:3000/health
 | `AURA_STORAGE_TOKEN` | No | aura-storage internal service token |
 | `CORS_ORIGINS` | No | Comma-separated allowed origins. Omit for permissive (dev mode) |
 | `RATE_LIMIT_RPM` | No | Max requests per minute per user (default: 60) |
+| `BLOB_READ_WRITE_TOKEN` | No | Private Vercel Blob store token for chat attachments (`/v1/attachments`); never sent to clients |
 
 ---
 

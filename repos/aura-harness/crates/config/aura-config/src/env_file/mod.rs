@@ -38,11 +38,11 @@
 //! ## Held secrets
 //!
 //! [`BLOB_READ_WRITE_TOKEN`] is never set in the process environment,
-//! which agent shells inherit: [`held`] keeps it in memory for
-//! [`blob_token`], and reads it from `.env.local` as well as `.env`.
+//! which agent shells inherit, and the app never reads it: attachments
+//! are stored through the hub, which holds that token ([`held`]).
 
 mod held;
-pub use held::{blob_token, BLOB_READ_WRITE_TOKEN};
+pub use held::BLOB_READ_WRITE_TOKEN;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -70,8 +70,6 @@ pub struct EnvFileReport {
     /// Problems worth showing the user (unreadable files, files holding
     /// the API key that other users can read).
     pub warnings: Vec<String>,
-    /// The file [`blob_token`] was read from, when it came from a file.
-    pub blob_token_file: Option<PathBuf>,
 }
 
 impl EnvFileReport {
@@ -115,16 +113,14 @@ pub fn reload() -> EnvFileReport {
 
 fn load_process_env() -> EnvFileReport {
     let cwd = std::env::current_dir().ok();
-    let from_process = held::take_from_process();
-    let mut report = load_from(
+    held::drop_from_process();
+    let report = load_from(
         cwd.as_deref(),
         resolve_aura_home,
         // Never overrides: `load_from` only calls `set` for unset names.
         |name, value| std::env::set_var(name, value),
         |name| std::env::var_os(name).is_some(),
     );
-    let home = resolve_aura_home().ok().flatten();
-    held::keep_blob_token(from_process, cwd.as_deref(), home.as_deref(), &mut report);
     log_new_warnings(&report);
     report
 }

@@ -1,4 +1,5 @@
-use axum::routing::{get, post};
+use axum::extract::DefaultBodyLimit;
+use axum::routing::{get, post, put};
 use axum::Router;
 
 use crate::handlers;
@@ -59,5 +60,11 @@ pub fn create_router() -> Router<AppState> {
         .route(
             "/v1/billing/subscription/cancel",
             post(handlers::billing::actions::cancel),
+        )
+        .route(
+            "/v1/attachments/:upload_id/:name",
+            put(handlers::attachments::put_attachment)
+                .get(handlers::attachments::get_attachment)
+                .layer(DefaultBodyLimit::max(handlers::attachments::BODY_LIMIT)),
         )
 }

@@ -565,6 +565,49 @@ No additional charge on status check.
 
 ---
 
+## Attachments (private Vercel Blob)
+
+Chat attachments from the desktop app, kept in the platform's private
+Vercel Blob store. The store's read-write token, `BLOB_READ_WRITE_TOKEN`,
+is read from this server's environment only; clients never see it, and it
+is never logged. Both endpoints need a user JWT and share a limit of 120
+requests a minute per user.
+
+Objects are kept at `attachments/<user>/<upload_id>/<name>`, where
+`<user>` is the first 32 hex digits of SHA-256 of the JWT's user id, so a
+user only reads what they stored. A PUT never replaces an object.
+
+### PUT /v1/attachments/:upload_id/:name?kind=image|file
+
+The body is the attachment's bytes and `Content-Type` its media type.
+
+- `upload_id`: 1 to 40 of `0-9`, `a-f` and `-`.
+- `name`: one file name, 1 to 100 bytes, no control characters or
+  `<>:"/\|?*`, not starting or ending with a dot or blank.
+- `kind=image`: at most 3.75 MiB; `image/png`, `image/jpeg`, `image/gif`
+  or `image/webp`, and the bytes must start like one of those.
+- `kind=file`: at most 10 MiB, any media type.
+
+`201 Created`: `{"pathname": "<upload_id>/<name>", "bytes": 1234}`.
+
+### GET /v1/attachments/:upload_id/:name
+
+`200 OK` with the bytes as `application/octet-stream`, or `404 NOT_FOUND`.
+
+### Errors
+
+| Status | `error.code` | When |
+|---|---|---|
+| 400 | `BAD_REQUEST` | Bad upload id, name or `kind`, or an empty body |
+| 401 | `UNAUTHORIZED` | No or invalid JWT |
+| 404 | `NOT_FOUND` | No such attachment for this user |
+| 409 | `ALREADY_EXISTS` | An object is already stored under this upload id and name |
+| 413 | `PAYLOAD_TOO_LARGE` | Over the kind's limit |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | Missing or malformed `Content-Type`, or an image that isn't PNG, JPEG, GIF or WebP |
+| 429 | `RATE_LIMITED` | Over 120 requests a minute |
+| 502 | `STORAGE_ERROR` | Vercel Blob refused or failed (its HTTP status and error code, never its body) |
+| 503 | `BLOB_NOT_CONFIGURED` | `BLOB_READ_WRITE_TOKEN` is not set on this server |
+
 ## Environment Variables
 
 | Variable | Required | Default | Description |
@@ -593,3 +636,4 @@ No additional charge on status check.
 | `WATERMARK_PATH` | No | `assets/watermark.png` | Path to watermark image file |
 | `CORS_ORIGINS` | No | — | Comma-separated list of allowed CORS origins |
 | `RATE_LIMIT_RPM` | No | `60` | Maximum requests per minute per user |
+| `BLOB_READ_WRITE_TOKEN` | No | — | Read-write token of the private Vercel Blob store for chat attachments (`vercel_blob_rw_<store>_<secret>`); without it the attachment endpoints answer 503 |
