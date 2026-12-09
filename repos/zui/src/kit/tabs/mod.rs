@@ -17,12 +17,12 @@ mod view;
 mod tests;
 
 pub use accent::{AccentSpan, TabsAccent, ACCENT_MOTION, ACCENT_SWIPE};
-pub use style::rules;
+pub use style::{rules, CLASS, INDICATOR, TAB};
 
 use crate::behavior::Interaction;
 use crate::event::{Key as KeyPress, KeyCode};
 use crate::geom::Rect;
-use crate::{Component, Cx, Event, Key, Node, Transition, ViewCx};
+use crate::{Component, Cx, Event, Key, Keyed, Node, Transition, ViewCx};
 
 /// What a tab strip shows.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -61,6 +61,12 @@ impl TabsProps {
     /// The last tab's index; 0 for a strip of none.
     fn last(&self) -> usize {
         self.labels.len().saturating_sub(1)
+    }
+}
+
+impl Keyed for TabsProps {
+    fn key(&self) -> &Key {
+        &self.key
     }
 }
 

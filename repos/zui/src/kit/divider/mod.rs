@@ -8,11 +8,11 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use style::rules;
+pub use style::{rules, CLASS, HORIZONTAL, VERTICAL};
 
 use crate::behavior::{Axis, Drag, DragEvent};
 use crate::component::Cursor;
-use crate::{Component, Cx, Event, Key, Node, ViewCx};
+use crate::{Component, Cx, Event, Key, Keyed, Node, ViewCx};
 
 /// How far the pointer goes from the press before a divider moves: any
 /// way at all.
@@ -33,8 +33,8 @@ impl DividerOrientation {
     #[must_use]
     pub const fn variant(self) -> &'static str {
         match self {
-            Self::Vertical => "vertical",
-            Self::Horizontal => "horizontal",
+            Self::Vertical => VERTICAL,
+            Self::Horizontal => HORIZONTAL,
         }
     }
 
@@ -72,6 +72,12 @@ impl DividerProps {
             key: key.into(),
             orientation,
         }
+    }
+}
+
+impl Keyed for DividerProps {
+    fn key(&self) -> &Key {
+        &self.key
     }
 }
 

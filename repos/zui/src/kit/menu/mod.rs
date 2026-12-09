@@ -11,11 +11,11 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use style::rules;
+pub use style::{rules, CLASS, ITEM, SHORTCUT};
 
 use crate::behavior::Interaction;
 use crate::event::KeyCode;
-use crate::{Component, Cx, Event, Key, Node, ViewCx};
+use crate::{Component, Cx, Event, Key, Keyed, Node, ViewCx};
 
 /// One item of a menu.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -82,6 +82,12 @@ impl MenuProps {
     /// Whether item `index` exists and can be chosen.
     fn enabled(&self, index: usize) -> bool {
         self.items.get(index).is_some_and(|item| !item.disabled)
+    }
+}
+
+impl Keyed for MenuProps {
+    fn key(&self) -> &Key {
+        &self.key
     }
 }
 

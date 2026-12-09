@@ -2,8 +2,10 @@
 //! screen, entering and leaving on a [`Presence`] on the theme's
 //! standard motion. It shows while its owner says it is open; Escape,
 //! or a press outside the card while it shows, asks the owner to close
-//! it. Its look comes from the `popup` rules; [`crate::kit::Tooltip`]
-//! specialises it.
+//! it. The card is a slot: its owner moves the content in,
+//! `Popup::view(&props, &state, cx).fill_slot([content])`, and a hidden
+//! popup, which has no card, drops it. Its look comes from the `popup`
+//! rules; [`crate::kit::Tooltip`] specialises it.
 
 mod style;
 mod view;
@@ -11,15 +13,15 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use style::rules;
+pub use style::{rules, CARD, CLASS};
 
 use crate::behavior::{place, Placed, Placement};
 use crate::event::KeyCode;
 use crate::geom::{Rect, Size};
 use crate::motion::Presence;
-use crate::{Component, Cx, Event, Key, Node, ViewCx};
+use crate::{Component, Cx, Event, Key, Keyed, Node, ViewCx};
 
-/// What a popup shows and where.
+/// Where a popup shows and whether.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PopupProps {
     /// The key of the layer it is laid out in
@@ -31,29 +33,20 @@ pub struct PopupProps {
     pub placement: Placement,
     /// What it stays inside
     pub viewport: Rect,
-    /// What the card holds
-    pub content: Node,
     /// Whether it shows; its update enters or exits to follow
     pub open: bool,
 }
 
 impl PopupProps {
-    /// A closed popup keyed `key` holding `content`, wanting `placement`
-    /// beside `anchor` inside `viewport`.
+    /// A closed popup keyed `key`, wanting `placement` beside `anchor`
+    /// inside `viewport`.
     #[must_use]
-    pub fn new(
-        key: impl Into<Key>,
-        anchor: Rect,
-        placement: Placement,
-        viewport: Rect,
-        content: Node,
-    ) -> Self {
+    pub fn new(key: impl Into<Key>, anchor: Rect, placement: Placement, viewport: Rect) -> Self {
         Self {
             key: key.into(),
             anchor,
             placement,
             viewport,
-            content,
             open: false,
         }
     }
@@ -62,6 +55,12 @@ impl PopupProps {
     #[must_use]
     pub fn card_key(&self) -> Key {
         self.key.child("card")
+    }
+}
+
+impl Keyed for PopupProps {
+    fn key(&self) -> &Key {
+        &self.key
     }
 }
 
