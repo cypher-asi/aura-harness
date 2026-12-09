@@ -50,7 +50,7 @@ fn laid_width(room: u16, natural: usize) -> u16 {
     }
     let card = Node::column()
         .key("menu")
-        .class("menu")
+        .class(zui::kit::menu::CLASS)
         .child(Node::text(" ".repeat(natural)));
     let root = Node::stack().child(card);
     let area = zui::Rect::new(0.0, 0.0, f32::from(room), 1.0);

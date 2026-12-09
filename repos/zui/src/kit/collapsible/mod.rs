@@ -1,8 +1,10 @@
 //! A collapsible: a header (a fold icon and a title) that opens and
 //! closes a body, clicked with the pointer or activated with Enter or
-//! Space while focused. The body folds on an [`Expand`] on the theme's
-//! standard motion, shown in part while it folds and left out once
-//! closed. Its look comes from the `collapsible` rules.
+//! Space while focused. The body box is a slot its owner fills:
+//! `Collapsible::view(&props, &state, cx).fill_slot([body])`. It folds on
+//! an [`Expand`] on the theme's standard motion, shown in part while it
+//! folds and left out once closed, when a fill drops the body. Its look
+//! comes from the `collapsible` rules.
 
 mod style;
 mod view;
@@ -10,11 +12,11 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use style::rules;
+pub use style::{rules, BODY, CLASS, HEADER};
 
 use crate::behavior::Interaction;
 use crate::motion::Expand;
-use crate::{Component, Cx, Event, Key, Node, ViewCx};
+use crate::{Component, Cx, Event, Key, Keyed, Node, ViewCx};
 
 /// What a collapsible shows.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -22,20 +24,17 @@ pub struct CollapsibleProps {
     pub key: Key,
     /// The header's words
     pub title: String,
-    /// What it shows while open
-    pub body: Node,
     /// Whether it starts open, until its first update makes its fold
     pub open: bool,
 }
 
 impl CollapsibleProps {
-    /// A closed collapsible keyed `key`, titled `title`, folding `body`.
+    /// A closed collapsible keyed `key`, titled `title`.
     #[must_use]
-    pub fn new(key: impl Into<Key>, title: impl Into<String>, body: Node) -> Self {
+    pub fn new(key: impl Into<Key>, title: impl Into<String>) -> Self {
         Self {
             key: key.into(),
             title: title.into(),
-            body,
             open: false,
         }
     }
@@ -50,6 +49,12 @@ impl CollapsibleProps {
     #[must_use]
     pub fn body_key(&self) -> Key {
         self.key.child("body")
+    }
+}
+
+impl Keyed for CollapsibleProps {
+    fn key(&self) -> &Key {
+        &self.key
     }
 }
 

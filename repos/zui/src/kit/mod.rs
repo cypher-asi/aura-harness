@@ -1,10 +1,12 @@
-//! The kit: the standard components, each in a folder of its own
-//! (`repos/zui/docs/design.md`), and the default [`theme`]: the kit's
-//! tokens and every component's rules.
+//! The kit: the standard components, each in a folder of its own, and the
+//! default [`theme`]: the kit's tokens and every component's rules.
 //!
-//! A component's folder holds `mod.rs` (its props, state, messages and
-//! update), `view.rs` (its node tree), `style.rs` (its default rules) and
-//! `tests.rs` (its logic, tested with no renderer).
+//! Every folder has the same files (`repos/zui/docs/design.md`, section
+//! 4): `mod.rs` (props, state, messages and the `impl Component`),
+//! `view.rs` (the pure view, or a specialisation's `decorate`), `style.rs`
+//! (the class constants and `rules()`) and `tests.rs`; a helper named for
+//! its concern may sit beside them (modal's `field.rs` and `update.rs`,
+//! tabs' `accent.rs`, text_input's `line.rs`).
 
 pub mod button;
 pub mod collapsible;

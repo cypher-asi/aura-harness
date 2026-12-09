@@ -9,10 +9,10 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use style::rules;
+pub use style::{rules, CLASS, DIALOG, ICON, ICON_ONLY, LABEL, LARGE, PRIMARY, SMALL};
 
 use crate::behavior::Interaction;
-use crate::{Component, Cx, Event, Key, Node, ViewCx};
+use crate::{Component, Cx, Event, Key, Keyed, Node, ViewCx};
 
 /// A button's size, as a variant of its class.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -29,8 +29,8 @@ impl ButtonSize {
     #[must_use]
     pub const fn variant(self) -> &'static str {
         match self {
-            Self::Small => "small",
-            Self::Large => "large",
+            Self::Small => SMALL,
+            Self::Large => LARGE,
         }
     }
 }
@@ -67,6 +67,12 @@ impl ButtonProps {
             icon: Some(icon),
             ..Self::default()
         }
+    }
+}
+
+impl Keyed for ButtonProps {
+    fn key(&self) -> &Key {
+        &self.key
     }
 }
 

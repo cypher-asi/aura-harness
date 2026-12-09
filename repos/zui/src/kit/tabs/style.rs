@@ -6,29 +6,36 @@
 use crate::style::token::*;
 use crate::style::{Declarations as D, Selector as S, State, StyleSheet};
 
+/// The tab strip's root class.
+pub const CLASS: &str = "tabs";
+/// Each tab's class.
+pub const TAB: &str = "tab";
+/// The indicator's class.
+pub const INDICATOR: &str = "tab-indicator";
+
 /// The `tabs`, `tab` and `tab-indicator` rules.
 #[must_use]
 pub fn rules() -> StyleSheet {
     StyleSheet::new()
         .rule(
-            S::class("tabs"),
+            S::class(CLASS),
             D::new().text(COLOR_TEXT_MUTED).type_style(TYPE_LABEL),
         )
         .rule(
-            S::class("tab"),
+            S::class(TAB),
             D::new()
                 .radius(RADIUS_BUTTON)
                 .padding_x(SPACE_S)
                 .height(SIZE_ROW)
                 .transition(DURATION_FOLD, EASING_STANDARD),
         )
-        .rule(S::class("tab").on(State::Hover), D::new().text(COLOR_TEXT))
+        .rule(S::class(TAB).on(State::Hover), D::new().text(COLOR_TEXT))
         .rule(
-            S::class("tab").on(State::Selected),
+            S::class(TAB).on(State::Selected),
             D::new().text(COLOR_ON_SELECTION),
         )
         .rule(
-            S::class("tab-indicator"),
+            S::class(INDICATOR),
             D::new().fill(COLOR_SELECTION).radius(RADIUS_BUTTON),
         )
 }

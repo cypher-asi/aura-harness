@@ -11,11 +11,11 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use style::rules;
+pub use style::{rules, CHEVRON, CLASS, COUNT, LABEL};
 
 use crate::behavior::Interaction;
 use crate::kit::icon_button::{IconButton, IconButtonProps};
-use crate::{Component, Cx, Event, Key, Node, ViewCx};
+use crate::{Component, Cx, Event, Key, Keyed, Node, ViewCx};
 
 /// What a list heading shows.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -59,6 +59,12 @@ impl ListHeadingProps {
     }
 }
 
+impl Keyed for ListHeadingProps {
+    fn key(&self) -> &Key {
+        &self.key
+    }
+}
+
 /// What a list heading remembers.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ListHeadingState {
@@ -87,7 +93,7 @@ impl Component for ListHeading {
     type Message = ListHeadingMessage;
 
     /// Pointer events are forwarded to the action at its bounds in `cx`'s
-    /// frame ([`Cx::child`]); over the action, the heading sees the
+    /// frame ([`Cx::forward`]); over the action, the heading sees the
     /// pointer leave, so a click there never toggles it.
     fn update(
         props: &ListHeadingProps,
@@ -95,11 +101,11 @@ impl Component for ListHeading {
         event: &Event,
         cx: &Cx<'_>,
     ) -> Option<ListHeadingMessage> {
-        let action_cx = cx.child(&props.action_key());
+        let action_bounds = cx.child(&props.action_key()).bounds;
         let over_action = props.action.is_some()
             && event
                 .position()
-                .is_some_and(|at| action_cx.bounds.contains(at));
+                .is_some_and(|at| action_bounds.contains(at));
         if props.foldable {
             let seen = if over_action {
                 Event::PointerLeave
@@ -111,7 +117,7 @@ impl Component for ListHeading {
             }
         }
         let action = props.action_props().filter(|_| is_pointer(event))?;
-        IconButton::update(&action, &mut state.action, event, &action_cx)
+        cx.forward::<IconButton>(&action, &mut state.action, event)
             .map(|_| ListHeadingMessage::Action)
     }
 

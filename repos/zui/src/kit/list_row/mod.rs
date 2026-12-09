@@ -10,10 +10,10 @@ mod view;
 #[cfg(test)]
 mod tests;
 
-pub use style::rules;
+pub use style::{rules, CLASS, DETAIL, ICON, META, NAME};
 
 use crate::behavior::Interaction;
-use crate::{Component, Cx, Event, Key, Node, ViewCx};
+use crate::{Component, Cx, Event, Key, Keyed, Node, ViewCx};
 
 /// What a list row shows.
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -39,6 +39,12 @@ impl ListRowProps {
             name: name.into(),
             ..Self::default()
         }
+    }
+}
+
+impl Keyed for ListRowProps {
+    fn key(&self) -> &Key {
+        &self.key
     }
 }
 
