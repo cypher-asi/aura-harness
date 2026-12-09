@@ -49,7 +49,9 @@ use crate::github::RepoRef;
 use crate::machine_up::await_up;
 use crate::provider::{MachineInfo, MachineOrigin};
 use crate::queue_runner::boot::{install_unit_script, NODE_UNIT, NO_SYSTEMD};
-use crate::queue_runner::{choose_size, ensure_runner, runner_spec, Provisioned, RunnerPlan};
+use crate::queue_runner::{
+    choose_size, ensure_runner, runner_spec, size_offer, Provisioned, RunnerPlan,
+};
 
 mod bound;
 mod build;
@@ -289,12 +291,7 @@ impl CloudHub {
         base: &str,
         secret: &str,
     ) -> RunnerPlan {
-        let offer = self
-            .fleet
-            .provider()
-            .machine_sizes()
-            .await
-            .unwrap_or_default();
+        let offer = size_offer(self.fleet.provider().as_ref()).await;
         RunnerPlan {
             config: *config,
             size: choose_size(&offer, config),

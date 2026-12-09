@@ -76,17 +76,38 @@ pub enum Provisioned {
 
 /// The runner's size: the one the config names, else the largest `offer`
 /// (the org's boxd quota) allows. A named size the quota doesn't allow is
-/// kept, and logged: boxd refuses or shrinks it, and says so.
+/// kept, and logged: boxd refuses or shrinks it, and says so. Either is
+/// logged with the org's ceiling, so a runner smaller than the quota
+/// allows shows why.
 #[must_use]
 pub fn choose_size(offer: &crate::sizes::SizeOffer, config: &QueueRunnerConfig) -> MachineSize {
     match config.size {
         Some(size) => {
-            if !offer.allows(size) {
+            if offer.allows(size) {
+                tracing::info!(%size, ceiling = %offer.ceiling, "The merge queue runner takes the size AURA_QUEUE_RUNNER_SIZE names");
+            } else {
                 tracing::warn!(%size, ceiling = %offer.ceiling, "The merge queue runner's size is above the org's quota");
             }
             size
         }
-        None => offer.largest(),
+        None => {
+            let size = offer.largest();
+            tracing::info!(%size, ceiling = %offer.ceiling, "The merge queue runner takes the largest size the org's quota allows");
+            size
+        }
+    }
+}
+
+/// The sizes the org may ask boxd for; the platform's when boxd can't
+/// say, logged, as a runner is then smaller than the org's quota may allow.
+pub async fn size_offer(provider: &dyn VmProvider) -> crate::sizes::SizeOffer {
+    match provider.machine_sizes().await {
+        Ok(offer) => offer,
+        Err(error) => {
+            let ceiling = crate::sizes::PLATFORM_CEILING;
+            tracing::warn!(%error, %ceiling, "Could not read the org's machine size ceiling from boxd; the merge queue runner is sized under the platform's");
+            crate::sizes::SizeOffer::default()
+        }
     }
 }
 

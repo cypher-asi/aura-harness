@@ -126,3 +126,17 @@ fn the_runner_takes_the_largest_size_the_quota_allows_unless_named() {
     config.size = Some(MachineSize::S16x64);
     assert_eq!(choose_size(&offer, &config), MachineSize::S16x64);
 }
+
+#[tokio::test]
+async fn the_runner_is_sized_under_the_ceiling_boxd_gives_the_org() {
+    let fake = FakeProvider::new();
+    assert_eq!(size_offer(&fake).await.largest(), MachineSize::S8x32);
+
+    fake.set_offer(crate::sizes::SizeOffer::up_to(MachineSize::S32x128, &[]));
+    let offer = size_offer(&fake).await;
+
+    assert_eq!(
+        choose_size(&offer, &QueueRunnerConfig::default()),
+        MachineSize::S32x128
+    );
+}
