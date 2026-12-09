@@ -53,6 +53,19 @@ pub enum UploadError {
     /// A private Blob operation failed (never includes credentials or response bodies).
     #[error("private Blob: {0}")]
     Blob(&'static str),
+    /// Vercel Blob turned a request away
+    #[error(
+        "private Blob: {request} rejected (HTTP {status}{})",
+        code.as_deref().map(|code| format!(", {code}")).unwrap_or_default()
+    )]
+    BlobRejected {
+        /// `PUT` or `GET`
+        request: &'static str,
+        /// The HTTP status
+        status: u16,
+        /// Vercel's error code, when it gave one
+        code: Option<String>,
+    },
     /// The message's attachments break a limit
     #[error(transparent)]
     Limit(#[from] AttachmentLimitError),
@@ -119,14 +132,39 @@ pub struct NewAttachment<'a> {
 }
 
 /// The app's copy of every upload: `<root>/<upload id>/<name>`. Prompts
-/// and the record keep [`AttachmentRef`]s into it.
+/// and the record keep [`AttachmentRef`]s into it. A hub store
+/// ([`UploadStore::private`]) also puts each upload in the Vercel Blob
+/// store its token names, and reads from there what isn't here.
 #[derive(Debug, Clone)]
 pub struct UploadStore {
     root: PathBuf,
     blob: Option<std::sync::Arc<BlobCell>>,
+    env_token: Option<BlobToken>,
 }
 
 type BlobCell = tokio::sync::OnceCell<blob::Blob>;
+
+/// A Vercel Blob read-write token (`BLOB_READ_WRITE_TOKEN`), held in
+/// memory only. Its `Debug` never shows it.
+#[derive(Clone)]
+pub struct BlobToken(std::sync::Arc<zeroize::Zeroizing<String>>);
+
+impl BlobToken {
+    /// Hold `token`.
+    #[must_use]
+    pub fn new(token: zeroize::Zeroizing<String>) -> Self {
+        Self(std::sync::Arc::new(token))
+    }
+}
+
+impl std::fmt::Debug for BlobToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("BlobToken(..)")
+    }
+}
+
+/// Whether the store said once that it keeps uploads locally only.
+static SAID_LOCAL_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 impl UploadStore {
     /// A store kept in `root` (created on the first write).
@@ -135,36 +173,67 @@ impl UploadStore {
         Self {
             root: root.into(),
             blob: None,
+            env_token: None,
         }
     }
 
-    /// Hub store: `private-blob.token` lives beside the uploads directory.
+    /// Hub store: each upload also goes to Vercel Blob, with the token in
+    /// `private-blob.token` beside the uploads directory or, without that
+    /// file, the one [`Self::with_token`] gives. With neither, uploads are
+    /// kept here only.
     #[must_use]
     pub fn private(root: impl Into<PathBuf>) -> Self {
         let root = root.into();
         Self {
             root,
             blob: Some(Default::default()),
+            env_token: None,
         }
     }
 
+    /// This store, using `token` (`BLOB_READ_WRITE_TOKEN`) when the hub
+    /// has no `private-blob.token` file.
+    #[must_use]
+    pub fn with_token(mut self, token: Option<BlobToken>) -> Self {
+        self.env_token = token;
+        self
+    }
+
+    /// The Blob store, once a token for it is found. Without one, uploads
+    /// stay local; the next call looks again, so a token provisioned
+    /// later is used without a restart.
     async fn backend(&self) -> Result<Option<&blob::Blob>, UploadError> {
         let Some(cell) = &self.blob else {
             return Ok(None);
         };
-        cell.get_or_try_init(|| async {
-            let root = self.root.clone();
-            tokio::time::timeout(
-                IO_TIMEOUT,
-                tokio::task::spawn_blocking(move || blob::Blob::from_root(&root)),
-            )
-            .await
-            .map_err(|_| "token read timed out")?
-            .map_err(|_| "token read interrupted")?
-        })
+        if let Some(blob) = cell.get() {
+            return Ok(Some(blob));
+        }
+        let root = self.root.clone();
+        let env_token = self.env_token.clone();
+        let resolved = tokio::time::timeout(
+            IO_TIMEOUT,
+            tokio::task::spawn_blocking(move || {
+                let token = env_token.as_ref().map(|token| token.0.as_str());
+                blob::Blob::resolve(&root, token)
+            }),
+        )
         .await
-        .map(Some)
-        .map_err(UploadError::Blob)
+        .map_err(|_| UploadError::Blob("token read timed out"))?
+        .map_err(|_| UploadError::Blob("token read interrupted"))?
+        .map_err(UploadError::Blob)?;
+        let Some(blob) = resolved else {
+            if !SAID_LOCAL_ONLY.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                tracing::warn!(
+                    root = %self.root.display(),
+                    "No Vercel Blob token (BLOB_READ_WRITE_TOKEN or <data dir>/private-blob.token); attachments are kept on this computer only"
+                );
+            }
+            return Ok(None);
+        };
+        // Another call may have set it first; both read the same token.
+        let _ = cell.set(blob);
+        Ok(cell.get())
     }
 
     /// The folder it keeps uploads in.

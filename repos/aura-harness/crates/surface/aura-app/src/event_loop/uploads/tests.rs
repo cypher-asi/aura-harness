@@ -278,3 +278,32 @@ async fn a_reloaded_chat_shows_the_thumbnail_and_keeps_the_original_for_the_view
         "an old upload falls back to its original"
     );
 }
+
+#[tokio::test]
+async fn the_hub_store_without_a_token_stages_delivers_and_sends_to_a_node() {
+    let data = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let store = store_in(data.path());
+    let refs = stage_in(
+        &store,
+        &[attachment(AttachmentKind::Image, "shot.png", b"\x89PNG", 1)],
+    )
+    .await
+    .unwrap();
+
+    let delivered = deliver_local(&store, workspace.path(), &refs).await;
+    assert!(delivered.failed.is_empty(), "{:?}", delivered.failed);
+    assert_eq!(delivered.images.len(), 1);
+    let placed = workspace.path().join(refs[0].workspace_path());
+    assert_eq!(std::fs::read(placed).unwrap(), b"\x89PNG");
+
+    let (wire, failed) = for_node(&store, &refs).await;
+    assert!(failed.is_empty(), "{failed:?}");
+    let [sent] = wire.as_slice() else {
+        panic!("one attachment for the node: {wire:?}");
+    };
+    assert_eq!(sent.type_, "image");
+    assert_eq!(sent.data, "iVBORw==");
+    assert_eq!(sent.upload_id.as_deref(), Some(refs[0].upload_id.as_str()));
+    assert_eq!(sent.label, Some(1));
+}
