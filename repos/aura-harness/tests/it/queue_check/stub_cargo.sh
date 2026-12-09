@@ -27,8 +27,16 @@ case "$1" in
       exit 101
     fi
     [ -n "$QUEUE_CHECK_RECORD_CLIPPY" ] || exit 0 ;;
+  binstall)
+    if [ "$2" = -V ]; then [ -n "$QUEUE_CHECK_STUB_BINSTALL" ]; exit $?; fi
+    echo "$@" >> "$CARGO_CALLS"
+    [ -z "$QUEUE_CHECK_BINSTALL_WORKS" ] || touch "$QUEUE_CHECK_BINSTALL_WORKS"
+    exit 0 ;;
   machete|deny|hakari)
-    if [ "$2" = --version ]; then [ "$1" != "$QUEUE_CHECK_NO_POLICY_TOOL" ]; exit $?; fi
+    if [ "$2" = --version ]; then
+      [ "$1" != "$QUEUE_CHECK_NO_POLICY_TOOL" ] || [ -f "${QUEUE_CHECK_BINSTALL_WORKS:-/nonexistent}" ]
+      exit $?
+    fi
     [ -z "$QUEUE_CHECK_RECORD_POLICY" ] || echo "$@" >> "$CARGO_CALLS"
     if [ "$1" = "$QUEUE_CHECK_POLICY_FAILS" ]; then echo "error: $1 found a problem"; exit 1; fi
     exit 0 ;;
