@@ -74,7 +74,7 @@ pub(super) fn channels(app: &App, desktop: Uuid, cx: &ViewCx<'_>, room: &Room<'_
             paragraph("This desktop stopped sharing.", EMPTY, &BODY, room),
         ];
     };
-    let mut nodes = vec![header(cx, true, &device.state.name, None)];
+    let mut nodes = vec![header(cx, !app.is_local(), &device.state.name, None)];
     if device.state.channels.is_empty() {
         nodes.push(paragraph(
             "This desktop has no channels.",
