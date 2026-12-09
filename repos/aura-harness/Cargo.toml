@@ -39,6 +39,7 @@ members = [
     "crates/core/aura-core-auth",
     "crates/core/aura-core-protocol",
     "crates/core/aura-core-workflows",
+    "crates/core/aura-core-notes",
     "crates/config/aura-config",
     "crates/store/aura-store-snapshot",
     "crates/store/aura-store-record",
