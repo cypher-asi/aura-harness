@@ -77,7 +77,7 @@ pub(crate) use history::{HistoryItem, HistoryKind, HISTORY_ROWS};
 #[cfg(test)]
 pub(crate) use history::{LandedMerge, PLANNER_GONE};
 pub(crate) use info::InfoRepoSpot;
-pub(crate) use member_card::{channel_member_label, MemberCardSpot};
+pub(crate) use member_card::{channel_member_label, channel_member_row_name, MemberCardSpot};
 pub(crate) use merge_card::DeliveredTodo;
 pub(crate) use output_rows::{OutputRows, RowsKey};
 pub(crate) use queue::{

@@ -32,6 +32,7 @@ fn built(message: &Message) -> Arc<ChatBlock> {
         rows: &[],
         copies: &[],
         plan_open: false,
+        author: None,
     };
     let mut builder = DocBuilder::default();
     let doc = builder.build([source], &Theme::default(), &AgentCodes::default());

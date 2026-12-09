@@ -98,7 +98,7 @@ mod member_card_modal;
 mod member_card_title;
 mod member_code_column;
 mod member_live_state;
-mod member_rotation;
+mod member_row_names;
 mod merge_card;
 mod merge_entry_live;
 mod merge_entry_panel;

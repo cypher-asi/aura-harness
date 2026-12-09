@@ -44,6 +44,8 @@ pub mod spend;
 pub mod merge_queue;
 // 42: release feed
 pub mod release_feed;
+// 43-44: notes
+pub mod notes;
 // 110-112: traces
 pub mod traces;
 
@@ -65,6 +67,7 @@ pub const ALL: &[&Store] = &[
     &spend::STORE,
     &merge_queue::STORE,
     &release_feed::STORE,
+    &notes::STORE,
     &traces::STORE,
 ];
 

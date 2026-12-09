@@ -786,6 +786,16 @@ size, scaled with the panel lines) on the card's outside, its corners
 rounded to a 3 px radius, the fill running up to it and following the
 curve, with no line inside.
 
+A member's row in a channel's MEMBERS is named by the title of its task
+(`channel_member_row_name`: the task handed to it, else its own title,
+else a subagent's subtask), cut with `…` before its code, which already
+says what kind of agent it is; a member with none yet, as one still
+starting, is named by its permanent agent (`subagent`, else its name).
+The programmed rows keep their names, and INFO's coordinator its
+permanent agent. Its second row says what it does: its step while it
+works, else `✓ Done`, `Working…` or `Idle`; it never repeats the
+title. ARCHIVED names its members the same way, with `Done` under them.
+
 The pointer on a member's code in a channel's MEMBERS lights its row,
 underlines the code (in its own gray, as an agent code in the chat
 underlines) and opens the member's card left of the panel, its top on
@@ -795,12 +805,12 @@ whole title in bold, wrapped onto as many rows as it takes and never
 cut, with what was asked in `muted` under it (4 rows at most),
 its todos under `Todos · 1 of 3 done`, each with its marker, and how
 many messages wait for it. A member with none says `No task`, `No
-todos` and `Nothing queued`. The card's task title is the one the row's
-second line shows, by one rule (`aura_ui::member_card::shown_title`):
-once the member reported it finished, both keep it after a `✓`
-(`✓ Footer` on the row, a green `✓` before the bold title on the card,
-its later rows hanging under the title's first word)
-until new work comes. The title, the description and the todos' text
+todos` and `Nothing queued`. The card's task title is the one that
+names the member's row, by one rule (`aura_ui::member_card::shown_title`):
+once the member reported it finished, the card keeps it after a green
+`✓` before the bold title, its later rows hanging under the title's
+first word, and the row's second line says `✓ Done`, until new work
+comes. The title, the description and the todos' text
 are prose, on the content face, which the desktop sets in its
 proportional face; the rest of the card stays monospace. Its todos show from startup on, sent for every
 member at rest. Leaving the code or the window closes it,
@@ -833,8 +843,8 @@ closes as the pointer leaves the code, so nothing on it can be clicked.
 
 ```text
 ╭──────────────────────────────────────────────╮
-│ RUS433 rust-engineer                         │ ●  rust-engineer  RUS433
-│                                              │    Member hover card
+│ RUS433 rust-engineer                         │ ●  Member hover card  RUS433
+│                                              │    Idle
 │ Member hover card                            │
 │ Hovering a member's name in the Members      │
 │ panel shows a card…                          │

@@ -36,6 +36,7 @@ use crate::components::{truncate_line, workspace_block_lines, WORKSPACE_TEXT_COL
 use crate::design::icon_color;
 use crate::events::AgentSummary;
 use crate::icon::Icon;
+use crate::member_card::shown_title;
 use crate::workspace::WorkspaceView;
 use crate::workspace_group::{agents_label, branch_of, group_by_place, WorkspacePlace};
 use crate::{App, Theme};
@@ -181,14 +182,11 @@ fn branch_line(branch: &str, look: CardLook<'_>, theme: &Theme) -> Line<'static>
 }
 
 /// `RUS431 VM login token issue`: the code, or the name without one, in
-/// `muted`, then the task's title. With no title the code or name alone,
+/// `muted`, then the task's title as the member's row shows it
+/// (`member_card::shown_title`). With no title the code or name alone,
 /// in `text`.
 fn heading(member: &AgentSummary, width: usize, theme: &Theme) -> Line<'static> {
-    let title = member
-        .title
-        .as_deref()
-        .or(member.subtitle.as_deref())
-        .filter(|title| !title.trim().is_empty());
+    let title = shown_title(member).map(|(title, _)| title);
     let who = member.code.as_deref().unwrap_or(&member.name);
     let text = Style::default().fg(theme.colors.text);
     let Some(title) = title else {

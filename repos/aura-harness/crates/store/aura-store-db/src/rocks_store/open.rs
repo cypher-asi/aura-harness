@@ -14,7 +14,7 @@ use tracing::{debug, warn};
 
 /// The column families this version of the store knows about, in the
 /// order they are opened.
-pub(super) const EXPECTED_COLUMN_FAMILIES: [&str; 30] = [
+pub(super) const EXPECTED_COLUMN_FAMILIES: [&str; 32] = [
     cf::RECORD,
     cf::AGENT_META,
     cf::INBOX,
@@ -45,6 +45,8 @@ pub(super) const EXPECTED_COLUMN_FAMILIES: [&str; 30] = [
     cf::VAULT,
     cf::VAULT_AUDIT,
     cf::RELEASE_FEED,
+    cf::NOTE_ENTITIES,
+    cf::NOTE_CHAT_ARCHIVE,
 ];
 
 impl RocksStore {

@@ -152,7 +152,7 @@ fn underlines(h: &Stage) -> (Vec<bool>, Vec<bool>) {
             .map(|x| row[x].modifier.contains(Modifier::UNDERLINED))
             .collect()
     };
-    (find("REN3"), find("rust-engineer"))
+    (find("REN3"), find("Member hover"))
 }
 
 #[test]
