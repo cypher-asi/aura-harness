@@ -12,7 +12,12 @@
 !repos/aura-harness/src/
 !repos/aura-harness/crates/
 !repos/aura-harness/workspace-hack/
-**/target/
+# Cargo's build folders; not `**/target/`, which would drop source
+# modules named `target` too.
+repos/*/target*/
+repos/aura-harness/crates/*/*/target/
+repos/aura-db/crates/*/target/
+repos/zui/crates/*/target/
 **/.data/
 **/.env
 **/*.log
