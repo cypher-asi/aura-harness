@@ -115,6 +115,7 @@ mod user_interrupts;
 mod wind_down;
 mod withdrawn_work;
 mod workflows;
+mod xyolo_levels;
 
 use fixture::{
     borrowed, completed, drain, fixture, fixture_with_gate, lock_registry_agent, loop_state,

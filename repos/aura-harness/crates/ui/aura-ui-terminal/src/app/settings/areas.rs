@@ -74,8 +74,12 @@ impl App {
         vec![
             PageRow::heading("The agent on screen"),
             PageRow::control("Work mode", mode.name(), RowAction::Mode),
-            PageRow::control("Approval level", approval.name(), RowAction::Approval)
-                .tone(Value::flag_if(approval == ApprovalLevel::Yolo)),
+            PageRow::control("Approval level", approval.name(), RowAction::Approval).tone(
+                Value::flag_if(matches!(
+                    approval,
+                    ApprovalLevel::Yolo | ApprovalLevel::Xyolo
+                )),
+            ),
             PageRow::info("", approval.description()).tone(Value::Quiet),
             PageRow::heading("Rules"),
             PageRow::control("Policies", "show on Home", RowAction::Policies),

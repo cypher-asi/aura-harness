@@ -22,6 +22,13 @@
 //! - `yolo`: nothing asks, and the agent's commands may only write inside
 //!   its folder (see [`aura_exec_tools::confine`]). Where commands can't
 //!   be confined they still ask, unless they plainly stay in the folder.
+//! - `xyolo`: nothing asks and commands are not confined: they may change
+//!   anything the user running the agent can. Only ever picked on
+//!   purpose (the dropdown, `/approval xyolo`), never by Shift+Tab.
+//!
+//! A cloud agent's kernel runs on its machine, whose node runs every tool
+//! without asking and its commands unconfined, as at `xyolo`. Its level
+//! is still noted here, and applies once it is back on this machine.
 
 use super::agent_events::AgentUi;
 use super::handlers::system_message;
@@ -80,6 +87,9 @@ fn tool_state(
             ToolState::Allow
         };
     }
+    if permissions.approval == ApprovalLevel::Xyolo {
+        return ToolState::Allow;
+    }
     let class = tool_mode_class(tool).or_else(|| extra.get(tool).copied());
     if permissions.approval == ApprovalLevel::Yolo {
         let unconfined_command = class == Some(ToolModeClass::Subprocess) && !commands_confinable();
@@ -109,7 +119,8 @@ fn user_defaults_with(
     tools: &[String],
     extra: &BTreeMap<String, ToolModeClass>,
 ) -> UserToolDefaults {
-    if permissions.approval == ApprovalLevel::Yolo && commands_confinable() {
+    let unconfined = permissions.approval == ApprovalLevel::Xyolo;
+    if unconfined || (permissions.approval == ApprovalLevel::Yolo && commands_confinable()) {
         return UserToolDefaults::full_access();
     }
     let per_tool: BTreeMap<String, ToolState> = tools
@@ -160,6 +171,11 @@ pub(super) async fn set_approval(
 }
 
 async fn set_permissions(state: &LoopState<'_>, agent_id: AgentId, permissions: Permissions) {
+    let same_mode = state.hub.permissions_of(agent_id).mode == permissions.mode;
+    if same_mode && state.cloud.node_writes(agent_id) {
+        switch_on_machine(state, agent_id, permissions.approval).await;
+        return;
+    }
     let Some(kernel) = state.kernel_for(agent_id) else {
         AgentUi::new(state.commands.clone(), agent_id)
             .send(UiCommand::ShowError(
@@ -169,6 +185,39 @@ async fn set_permissions(state: &LoopState<'_>, agent_id: AgentId, permissions: 
         return;
     };
     switch(state, agent_id, &kernel, permissions, PLAN_NOTE).await;
+}
+
+/// Switch cloud agent `agent_id`, whose kernel runs on its machine, to
+/// approval `level`. Nothing here can write its record or change its
+/// node's policy, so the switch is noted in the hub, as leaving plan mode
+/// is ([`leave_plan_mode_of`]), and its kernel follows it once it is back
+/// here. Its machine never asks and never confines commands, so it runs
+/// as at `xyolo` until then; any other level says so.
+async fn switch_on_machine(state: &LoopState<'_>, agent_id: AgentId, level: ApprovalLevel) {
+    let ui = AgentUi::new(state.commands.clone(), agent_id);
+    let from = state.hub.permissions_of(agent_id);
+    let to = Permissions::new(from.mode, level);
+    if from == to {
+        send_mode(state, agent_id).await;
+        return;
+    }
+    state.hub.set_permissions(agent_id, to);
+    info!(%agent_id, from = %from.name(), to = %to.name(), "Changed the approval of a cloud agent");
+    announce_switch(state, &ui, agent_id, (from, to), PLAN_NOTE).await;
+    if let Some(note) = machine_note(level) {
+        ui.send(UiCommand::ShowWarning(note)).await;
+    }
+}
+
+/// What a cloud agent switched to `level` is told about its machine:
+/// nothing at `xyolo`, which is how its machine runs.
+fn machine_note(level: ApprovalLevel) -> Option<String> {
+    (level != ApprovalLevel::Xyolo).then(|| {
+        format!(
+            "This agent's cloud machine runs every tool without asking and doesn't confine \
+             its commands (as at xyolo); {level} applies once it is back on this machine"
+        )
+    })
 }
 
 /// Switch `agent_id`, whose kernel is `kernel`, to work `mode`, keeping its
@@ -306,8 +355,16 @@ async fn announce_switch(
         if to.approval == ApprovalLevel::Yolo {
             warn_if_unconfined(state, agent_id).await;
         }
+        if to.approval == ApprovalLevel::Xyolo && !state.cloud.node_writes(agent_id) {
+            ui.send(UiCommand::ShowWarning(XYOLO_WARNING.to_string()))
+                .await;
+        }
     }
 }
+
+/// What switching an agent on this machine to `xyolo` warns about.
+const XYOLO_WARNING: &str = "XYOLO: nothing asks and commands are not confined to this folder; \
+     they can change anything your user can on this machine";
 
 /// Tell `agent_id` when it is at `yolo` but its commands can't be confined.
 pub(super) async fn warn_if_unconfined(state: &LoopState<'_>, agent_id: AgentId) {
@@ -324,154 +381,4 @@ pub(super) async fn warn_if_unconfined(state: &LoopState<'_>, agent_id: AgentId)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn names(tools: &[&str]) -> Vec<String> {
-        tools.iter().map(|t| (*t).to_string()).collect()
-    }
-
-    fn states(permissions: Permissions, tools: &[&str]) -> impl Fn(&str) -> ToolState {
-        let defaults = user_defaults(permissions, &names(tools));
-        move |tool| aura_core_types::resolve_effective_permission(&defaults, None, tool)
-    }
-
-    const TOOLS: &[&str] = &[
-        "read_file",
-        "write_file",
-        "edit_file",
-        "run_command",
-        "task",
-        "todo_write",
-        JOB_KILL_TOOL_NAME,
-    ];
-
-    #[test]
-    fn ask_asks_for_everything_but_reads() {
-        let state = states(
-            Permissions::new(PermissionMode::Agent, ApprovalLevel::Ask),
-            TOOLS,
-        );
-        assert_eq!(state("read_file"), ToolState::Allow);
-        assert_eq!(state("todo_write"), ToolState::Allow);
-        assert_eq!(state(JOB_KILL_TOOL_NAME), ToolState::Allow);
-        assert_eq!(state("write_file"), ToolState::Ask);
-        assert_eq!(state("run_command"), ToolState::Ask);
-        assert_eq!(state("task"), ToolState::Ask);
-        assert_eq!(state("mcp_unknown"), ToolState::Ask);
-    }
-
-    #[test]
-    fn the_memory_tools_never_ask_and_plan_mode_keeps_them() {
-        let memory = ["remember", "edit_memory", "forget", "recall"];
-        for approval in [ApprovalLevel::Ask, ApprovalLevel::Strict] {
-            let state = states(Permissions::new(PermissionMode::Agent, approval), &memory);
-            for tool in memory {
-                assert_eq!(state(tool), ToolState::Allow, "{tool} under {approval:?}");
-            }
-        }
-        for tool in memory {
-            let call = aura_core_types::ToolCall::new(tool, serde_json::json!({}));
-            let action = aura_agent_kernel::gated_action(&call);
-            let plan = aura_core_types::ModeGate::check(
-                &aura_core_types::DefaultModeGate,
-                aura_core_types::AgentMode::Plan,
-                action,
-            );
-            assert!(plan.is_ok(), "{tool} in plan mode: {plan:?}");
-        }
-    }
-
-    #[test]
-    fn strict_also_asks_before_stopping_a_job() {
-        let state = states(
-            Permissions::new(PermissionMode::Agent, ApprovalLevel::Strict),
-            TOOLS,
-        );
-        assert_eq!(state("read_file"), ToolState::Allow);
-        assert_eq!(state("todo_write"), ToolState::Allow);
-        assert_eq!(state(JOB_KILL_TOOL_NAME), ToolState::Ask);
-        assert_eq!(state("edit_file"), ToolState::Ask);
-        assert_eq!(state("run_command"), ToolState::Ask);
-    }
-
-    #[test]
-    fn yolo_asks_nothing_when_commands_are_confined() {
-        let state = states(
-            Permissions::new(PermissionMode::Agent, ApprovalLevel::Yolo),
-            TOOLS,
-        );
-        assert_eq!(state("write_file"), ToolState::Allow);
-        assert_eq!(state("task"), ToolState::Allow);
-        let command = if commands_confinable() {
-            ToolState::Allow
-        } else {
-            ToolState::Ask
-        };
-        assert_eq!(state("run_command"), command);
-    }
-
-    #[test]
-    fn permissions_are_named_mode_slash_level() {
-        assert_eq!(
-            Permissions::new(PermissionMode::Plan, ApprovalLevel::Strict).name(),
-            "plan/strict"
-        );
-        assert_eq!(Permissions::default().name(), "agent/ask");
-    }
-
-    /// Classes as the integrations service gives them for Runpod.
-    fn integration_classes() -> BTreeMap<String, ToolModeClass> {
-        [
-            ("runpod_list_pods", ToolModeClass::Invoke),
-            ("runpod_create_pod", ToolModeClass::Network),
-            ("runpod_terminate_pod", ToolModeClass::Network),
-        ]
-        .into_iter()
-        .map(|(tool, class)| (tool.to_string(), class))
-        .collect()
-    }
-
-    #[test]
-    fn integration_reads_run_without_asking_and_the_rest_ask() {
-        let classes = integration_classes();
-        let state = |permissions, tool: &str| {
-            let defaults = user_defaults_with(permissions, &names(TOOLS), &classes);
-            aura_core_types::resolve_effective_permission(&defaults, None, tool)
-        };
-        let ask = Permissions::new(PermissionMode::Agent, ApprovalLevel::Ask);
-        assert_eq!(state(ask, "runpod_list_pods"), ToolState::Allow);
-        assert_eq!(state(ask, "runpod_create_pod"), ToolState::Ask);
-        assert_eq!(state(ask, "runpod_terminate_pod"), ToolState::Ask);
-        let strict = Permissions::new(PermissionMode::Agent, ApprovalLevel::Strict);
-        // Reads don't ask under strict either, as `read_file` doesn't.
-        assert_eq!(state(strict, "runpod_list_pods"), ToolState::Allow);
-        assert_eq!(state(strict, "runpod_create_pod"), ToolState::Ask);
-        let plan = Permissions::new(PermissionMode::Plan, ApprovalLevel::Ask);
-        assert_eq!(state(plan, "runpod_list_pods"), ToolState::Allow);
-    }
-
-    #[test]
-    fn the_mode_gate_lets_integration_reads_into_plan_mode_only() {
-        use aura_agent_kernel::{Policy, PolicyConfig};
-        use aura_core_types::{ActionKind, Proposal, ToolCall};
-        let policy = Policy::new(
-            PolicyConfig::default()
-                .with_mode(aura_core_modes::AgentMode::Plan)
-                .with_tool_classes(integration_classes()),
-        );
-        let allowed = |tool: &str| {
-            let call = ToolCall::new(tool, serde_json::json!({}));
-            let payload = serde_json::to_vec(&call).unwrap();
-            policy
-                .check(&Proposal::new(
-                    ActionKind::Delegate,
-                    bytes::Bytes::from(payload),
-                ))
-                .allowed
-        };
-        assert!(allowed("runpod_list_pods"));
-        assert!(!allowed("runpod_create_pod"));
-        assert!(!allowed("runpod_terminate_pod"));
-    }
-}
+mod tests;

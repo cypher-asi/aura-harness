@@ -24,7 +24,9 @@ pub(super) fn approval_indicator_spans<'a>(app: &App, theme: &Theme) -> Vec<Span
     };
     let color = match level {
         ApprovalLevel::Ask => theme.colors.muted,
-        ApprovalLevel::Yolo | ApprovalLevel::Strict => theme.colors.foreground,
+        ApprovalLevel::Yolo | ApprovalLevel::Xyolo | ApprovalLevel::Strict => {
+            theme.colors.foreground
+        }
     };
     vec![Span::styled(
         approval_label(level),

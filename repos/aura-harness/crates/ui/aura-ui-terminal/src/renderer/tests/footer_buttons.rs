@@ -145,12 +145,7 @@ fn test_the_approval_button_lights_under_the_pointer_and_opens_its_dropdown() {
     mouse_at(&mut app, press, (button.x + 1, footer));
     let rows = render_rows(&mut app, 170);
     let menu = rows[..usize::from(footer)].join("\n");
-    for row in [
-        "YOLO",
-        "XYOLO (headless only: signed extra-root file access)",
-        "ASK  current",
-        "STRICT",
-    ] {
+    for row in ["YOLO", "XYOLO", "ASK  current", "STRICT"] {
         assert!(menu.contains(&format!("│  {row}")), "{row}:\n{menu}");
     }
     let ask = rows
