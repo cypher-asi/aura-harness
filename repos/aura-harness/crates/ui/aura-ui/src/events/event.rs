@@ -179,8 +179,7 @@ pub enum UiEvent {
         order: Vec<String>,
     },
 
-    /// User moved the agent with this hex id, and the agents under it, to
-    /// the Archive
+    /// User moved the agent with this hex id, and the agents under it, to the Archive
     ArchiveAgent(String),
 
     /// User brought the agent with this hex id back from the Archive
@@ -282,8 +281,7 @@ pub enum UiEvent {
     /// A chat link names a file of an agent's machine ([`AgentFileRequest`])
     ReadAgentFile(AgentFileRequest),
 
-    /// User labeled a recorded step (`seq`) or the whole run (`None`);
-    /// positive is good
+    /// User labeled a recorded step (`seq`) or the whole run (`None`); positive is good
     LabelStep {
         run_id: String,
         seq: Option<u64>,
@@ -490,6 +488,8 @@ pub enum UiEvent {
     WorkflowRequest(crate::events::WorkflowRequest),
     /// The release feed; see [`crate::events::ReleaseFeedRequest`]
     ReleaseFeed(crate::events::ReleaseFeedRequest),
+    /// The Notes app; see [`crate::events::NotesRequest`]
+    Notes(crate::events::NotesRequest),
     /// Profile's Billing; see [`crate::events::BillingRequest`]
     Billing(crate::events::BillingRequest),
     /// A working agent's status line is longer than its row. Ask the title

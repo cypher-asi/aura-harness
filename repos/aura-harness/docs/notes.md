@@ -108,22 +108,102 @@ started from. A clean merge applies by itself. A conflict (both sides
 changed the same lines differently) stops writes and asks: keep yours, or
 take the file's.
 
+## In the terminal
+
+Notes is the dock's second app, right of Home (`ShellApp::Notes`, the
+file icon, Alt+Shift+N, `/notes`). Its left panel is NOTES: a search
+row, then Recent, each root's folder tree (read a folder at a time as it
+opens) and People, Topics and Agents; a search shows the notes whose name
+or text holds it, the tags and people it names, and a row making a note
+of that name. The main panel shows the note open, titled with its name
+and whether it is saved, changed on disk or deleted.
+
+Keys in the list: Up/Down (`k`/`j`) pick, Enter or Right opens, Left
+folds, `/` searches, `n` makes a note where the pick is, `N` a folder,
+`r` renames, `m` moves (`root:folder`), Delete trashes and `z` brings the
+last trashed back, Tab goes to the note, Esc goes Home. In a conflict,
+`K` keeps yours and `T` takes the file's. Leaving Notes saves every note.
+
+The dock packs its cells two columns apart when the left column is too
+narrow for all five three apart.
+
+Editing in the terminal and the sidekick column come with the zui
+refactor's editor component (`zui::kit::TextArea`).
+
+## The session's Notes service
+
+`aura-app/src/notes/` runs Notes on a thread of its own, started with the
+session's hub (`NotesHandle`). It owns the roots, each open note's live
+text and save schedule, the watcher, the index, trash and revisions, and
+the two Notes stores. UI requests (`UiEvent::Notes(NotesRequest)`),
+watcher changes and the sidekick's tool calls arrive on one channel, so
+they are handled in order; answers go back as `UiCommand::Notes(NotesUpdate)`
+(`aura-ui/src/events/views/notes.rs`).
+
+- **Live text.** The editor sends each change as edits; the service keeps
+  its own copy and saves it on the autosave schedule, and on `Close`,
+  `Flush`, a move or a trash. What the service changes in the text (a
+  merged outside change, a sidekick edit, a restored revision, a settled
+  conflict) goes back to the editor as edits with who made them.
+- **Config.** `<data dir>/notes/config.json` holds the roots, the Notes
+  area of Settings and the notes the sidekick may edit.
+- **First run.** If textcat is on the computer, its roots are offered
+  once; accepting opens them and imports Details' fields and past chats.
+  Otherwise, and when declined, `~/Notes` is made the first root.
+- **Startup.** Trash older than 30 days is purged. The watcher and the
+  index scan start when Notes first comes to the front.
+
 ## The sidekick
 
 The sidekick is a chat with an Aura agent about the note, on Aura's
 models through the gateway, with no API key of its own. Each chat is an
-instance of the built-in `sidekick` agent tied to its note.
+instance of the built-in `sidekick` agent (`aura-engine-registry`'s
+`definitions/sidekick.md`) tied to its note.
 
-- The note reaches the model only when attached (one click), in a
-  `<file>` block cut at 64 KiB with a line saying what was cut, or read
-  with `read_note`.
-- "Let the sidekick edit this note" is off by default and saved per
-  note. While it is off, `edit_note` is not offered at all.
-- `edit_note` takes textcat's three operations, `str_replace` (exactly
-  one match), `replace_all` and `append`, with no path. It refuses
-  read-only and binary notes and notes over 64 KiB, and a turn stops
-  after 8 tool rounds. A revision is taken first, and the edit lands in
-  the editor as one undo step.
+- **Chats.** `NotesRequest::NewChat(note)` starts an instance (the event
+  loop's `start_instance`) and the service ties it to the note
+  (`ChatStarted`). The ties live in `config.json`; they follow a renamed or
+  moved note. `task` and `assign` never hand the sidekick work
+  (`AgentDefinition::takes_work`).
+- **Tools.** `read_note`, `search_notes` and `edit_note`
+  (`aura-exec-tools::notes`) run against a `NoteKeeper`: the session's
+  Notes service, through the hub, for a local kernel (`HubNotes`) and for
+  a cloud one (the hub tools of `channels/surface/tool.rs`). Only a chat
+  tied to a note gets them (`notes::fit_turn`), and `edit_note` only while
+  the note's switch is on.
+- **Context.** Each turn of a chat starts with a line naming its note and
+  whether it may edit it. The note itself reaches the model only when
+  attached (one click: `aura_core_notes::attach`, a `<file>` block cut at
+  64 KiB with a line saying what was cut) or read with `read_note`.
+- **Edits.** `edit_note` takes textcat's three operations,
+  `str_replace` (exactly one match), `replace_all` and `append`, with no
+  path. It refuses read-only and binary notes and notes over 64 KiB. A
+  revision is taken first, and the edit reaches the editor as one
+  `Changed { by: Sidekick }`, one undo step. The switch is the user's
+  consent, so the edit doesn't ask again unless the approval level is
+  Strict.
+- **Limits.** A chat's turn makes at most 8 tool rounds (its agent loop's
+  `max_iterations` is cut to 9: one call per round and one for the reply).
+  textcat's `max_tokens` cap is kept in the Notes settings; the reply
+  length follows Aura's model limits.
+
+## Sync
+
+`aura-store-notes::sync` is `textcat-sync` rebuilt: each root that opts
+in is a library of textcat's cloud. A pass lists both sides and settles
+each path three ways against the last sync (`reconcile::decide`): one
+side's change goes to the other, a deletion loses to a change, a
+conflict keeps this device's file and saves the cloud's beside it as
+`name (conflict <device> <date>).ext`, and a file the cloud deleted goes
+to the trash. Uploads and deletes name the hash they expect, so a change
+landing mid-pass fails that path for the next pass instead of
+overwriting. Passes run every 5 s while Notes is in front and every 60 s
+otherwise.
+
+The engine talks to a `SyncCloud`. Its HTTP client for textcat's cloud
+service (`cloud/`, `api/v1/{libraries,objects,me,web-session}`, signed in
+through zOS with `aura-auth-zos`) waits for that service's API contract:
+until then no root syncs, and the engine is tested against a fake cloud.
 
 ## Limits
 

@@ -83,6 +83,7 @@ mod member_terminal;
 mod memories;
 mod messages;
 mod model_picker;
+mod notes;
 mod notice_lines;
 mod offline_cloud;
 mod open_plan;

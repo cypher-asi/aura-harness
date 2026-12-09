@@ -13,7 +13,35 @@ mod tests;
 
 pub use diff::{diff_lines, Hunk, MAX_EDIT_DISTANCE};
 
+use crate::edit::TextEdit;
 use std::ops::Range;
+
+/// The edits that turn `old` into `new`, whole lines at a time, sorted
+/// and apart: what the editor applies to keep its caret and undo when the
+/// session replaces its text.
+#[must_use]
+pub fn text_edits(old: &str, new: &str) -> Vec<TextEdit> {
+    let a: Vec<&str> = old.split_inclusive('\n').collect();
+    let b: Vec<&str> = new.split_inclusive('\n').collect();
+    let starts = |lines: &[&str]| {
+        let mut at = 0;
+        let mut out = Vec::with_capacity(lines.len() + 1);
+        for line in lines {
+            out.push(at);
+            at += line.len();
+        }
+        out.push(at);
+        out
+    };
+    let (a_at, b_at) = (starts(&a), starts(&b));
+    diff_lines(&a, &b)
+        .into_iter()
+        .map(|hunk| {
+            let range = a_at[hunk.base.start]..a_at[hunk.base.end];
+            TextEdit::replace(range, &new[b_at[hunk.new.start]..b_at[hunk.new.end]])
+        })
+        .collect()
+}
 
 /// What a merge gave.
 #[derive(Debug, Clone, PartialEq, Eq)]

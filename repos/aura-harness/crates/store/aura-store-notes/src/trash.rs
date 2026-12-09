@@ -9,25 +9,12 @@
 use crate::error::{io, NotesStoreError, Result};
 use crate::roots::Roots;
 use aura_core_notes::limits::TRASH_KEEP;
+pub use aura_core_notes::listing::TrashEntry;
 use aura_core_notes::naming::free_name;
 use aura_core_notes::{NotePath, NoteRef};
-use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 const RECORD: &str = "entry.json";
-
-/// A trashed note or folder.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TrashEntry {
-    /// The entry's id: its folder in the trash
-    pub id: String,
-    /// Where it was
-    pub from: NoteRef,
-    /// Whether it is a folder
-    pub folder: bool,
-    /// When it was trashed, in ms since the epoch
-    pub trashed_ms: u64,
-}
 
 /// The trash folder.
 #[derive(Debug, Clone)]

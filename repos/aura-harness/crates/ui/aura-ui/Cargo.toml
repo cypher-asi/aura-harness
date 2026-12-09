@@ -11,6 +11,7 @@ doctest = false
 
 [dependencies]
 aura-core-modes = { path = "../../core/aura-core-modes" }
+aura-core-notes = { path = "../../core/aura-core-notes" }
 aura-core-types = { path = "../../core/aura-core-types" }
 aura-core-workflows = { path = "../../core/aura-core-workflows" }
 # The TERMINAL tab's shell session, handed to the UI (events::terminal).

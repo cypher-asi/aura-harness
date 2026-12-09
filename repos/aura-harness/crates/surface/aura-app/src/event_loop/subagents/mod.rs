@@ -395,11 +395,12 @@ pub struct AgentHub {
     last_active: Mutex<crate::record_loader::LastActive>,
     /// Channels and their members; `None` where there is no database.
     pub(crate) channels: Option<ChannelStore>,
-    /// Workflows: their store (`None` where there is no database) and the
-    /// runs under way
+    /// Workflows: their store (`None` where there is no database) and the runs under way
     pub(crate) workflows: crate::event_loop::workflows::Workflows,
     /// The release feed the Dev app reads; `None` where there is no database
     pub(crate) release_feed: Option<aura_store_db::release_feed::ReleaseFeedStore>,
+    /// The Notes app's service; `None` where Notes isn't served
+    pub(crate) notes: Option<crate::notes::NotesHandle>,
     /// Every agent in a channel, kept beside the channel store so chat
     /// membership and the channels list don't read the store.
     pub(crate) channel_members: Mutex<HashSet<AgentId>>,
@@ -430,8 +431,7 @@ pub struct AgentHub {
     pub(crate) loop_work: super::pacing::LoopWork,
     /// Why each agent that isn't working is idle, for its peers.
     pub(crate) standing: super::standing::Standings,
-    /// Where each channel member is in the software factory's plan, build,
-    /// ship flow.
+    /// Where each channel member is in the software factory's plan, build, ship flow.
     pub(crate) factory_flows: super::factory::Flows,
     /// Which agents failed and why, and which are starting on a cloud
     /// machine, for their rows ([`status::AgentStatus`])
@@ -479,16 +479,16 @@ pub struct AgentHubParts {
     pub record_panel: RecordPanelAgent,
     /// Records each agent's runs.
     pub traces: Arc<Traces>,
-    /// Gate's table; the kernels' record observer must include it so it
-    /// sees every outcome.
+    /// Gate's table; the kernels' record observer must include it so it sees every outcome.
     pub gate: Arc<GateLive>,
-    /// Channels, in the same database as the registry's agent rows;
-    /// `None` leaves channels out.
+    /// Channels, in the same database as the registry's agent rows; `None` leaves channels out.
     pub channels: Option<ChannelStore>,
     /// Workflows, in the same database; `None` leaves them out.
     pub workflows: Option<aura_store_db::workflows::WorkflowStore>,
     /// The release feed, in the same database; `None` leaves it out.
     pub release_feed: Option<aura_store_db::release_feed::ReleaseFeedStore>,
+    /// The Notes app's service; `None` leaves Notes out.
+    pub notes: Option<crate::notes::NotesHandle>,
 }
 
 pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

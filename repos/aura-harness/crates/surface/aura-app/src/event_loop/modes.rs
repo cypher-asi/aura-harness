@@ -90,6 +90,13 @@ fn tool_state(
     if permissions.approval == ApprovalLevel::Xyolo {
         return ToolState::Allow;
     }
+    if tool == aura_exec_tools::notes::EDIT_NOTE_TOOL_NAME
+        && permissions.approval != ApprovalLevel::Strict
+    {
+        // The note's "Let the sidekick edit this note" is the user's
+        // consent, given per note: the tool isn't offered without it.
+        return ToolState::Allow;
+    }
     let class = tool_mode_class(tool).or_else(|| extra.get(tool).copied());
     if permissions.approval == ApprovalLevel::Yolo {
         let unconfined_command = class == Some(ToolModeClass::Subprocess) && !commands_confinable();
@@ -123,9 +130,12 @@ fn user_defaults_with(
     if unconfined || (permissions.approval == ApprovalLevel::Yolo && commands_confinable()) {
         return UserToolDefaults::full_access();
     }
+    // The note tools join a sidekick chat's turn after its tool list.
+    let notes = aura_exec_tools::notes::NOTE_TOOL_NAMES.map(str::to_owned);
     let per_tool: BTreeMap<String, ToolState> = tools
         .iter()
         .chain(extra.keys())
+        .chain(notes.iter())
         .filter_map(|tool| {
             let state = tool_state(permissions, tool, extra);
             (state == ToolState::Allow).then(|| (tool.clone(), state))
