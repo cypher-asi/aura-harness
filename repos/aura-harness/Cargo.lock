@@ -904,6 +904,7 @@ dependencies = [
  "aura-app",
  "aura-config",
  "aura-core-modes",
+ "aura-core-notes",
  "aura-core-types",
  "aura-ui",
  "aura-ui-terminal",
