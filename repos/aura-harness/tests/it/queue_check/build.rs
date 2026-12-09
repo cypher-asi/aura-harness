@@ -78,6 +78,35 @@ fn a_build_failing_on_stale_incremental_state_is_built_again_without_it() {
     assert!(incremental.exists(), "its incremental state is kept");
 }
 
+/// On a disk that full, the build cache loses its incremental state, then
+/// everything, before anything compiles; with room it keeps all of it.
+#[test]
+fn a_full_disk_empties_the_build_cache_before_the_build() {
+    let repo = harness();
+    repo.merge_entry_changing(&["crates/app/src/lib.rs"]);
+    let target = repo.path().join(".target");
+    let deps = target.join("debug/deps/libapp.rlib");
+    let incremental = target.join("debug/incremental/app-1");
+    fs::create_dir_all(&incremental).unwrap();
+    fs::create_dir_all(deps.parent().unwrap()).unwrap();
+    fs::write(&deps, "lib").unwrap();
+    let cache = ("CARGO_TARGET_DIR", target.to_str().unwrap());
+
+    let (ok, calls) = repo.check_with("build", &[cache]);
+    assert!(ok);
+    assert_eq!(calls, [APP_BUILD]);
+    assert!(
+        incremental.exists() && deps.exists(),
+        "room: all of it kept"
+    );
+
+    let (ok, calls, said) = repo.check_output("build", &[cache, ("AURA_QUEUE_CACHE_FULL", "0")]);
+    assert!(ok);
+    assert_eq!(calls, [APP_BUILD]);
+    assert!(target.exists() && !deps.exists(), "full: emptied");
+    assert!(said.contains("the build cache was deleted"), "{said}");
+}
+
 #[test]
 fn nextest_runs_the_tests_then_cargo_test_the_doctests() {
     let repo = harness();

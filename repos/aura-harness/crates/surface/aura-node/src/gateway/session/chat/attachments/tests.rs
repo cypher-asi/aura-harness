@@ -57,6 +57,42 @@ async fn a_file_is_written_to_the_workspace_and_the_text_says_where() {
 }
 
 #[tokio::test]
+async fn forwarded_binary_files_keep_the_granted_path_in_each_upload() {
+    let workspace = tempfile::tempdir().unwrap();
+    let file = |id: &str, data: &[u8]| {
+        let mut att = attachment("file", "data.bin", data);
+        att.upload_id = Some(id.to_owned());
+        att.media_type = "application/octet-stream".into();
+        att
+    };
+    let files = vec![
+        file("a", b"\x00\xff"),
+        file("b", b"\xfe\x00"),
+        file("a", b"\x80"),
+    ];
+    let turn = build_user_message(&message("open these", files), workspace.path())
+        .await
+        .unwrap();
+    assert!(matches!(
+        turn.message.content.as_slice(),
+        [ContentBlock::Text { .. }]
+    ));
+    for (r, (path, expected)) in turn.attachments.iter().zip([
+        (".aura/uploads/a/data.bin", &b"\x00\xff"[..]),
+        (".aura/uploads/b/data.bin", &b"\xfe\x00"[..]),
+        (".aura/uploads/a/data (2).bin", &b"\x80"[..]),
+    ]) {
+        assert_eq!(r.workspace_path(), path);
+        assert_eq!(
+            std::fs::read(workspace.path().join(path)).unwrap(),
+            expected
+        );
+        assert!(turn.message.text_content().contains(path));
+    }
+    assert_eq!(turn.attachments.len(), 3);
+}
+
+#[tokio::test]
 async fn a_hostile_name_stays_inside_the_uploads_folder() {
     let workspace = tempfile::tempdir().unwrap();
     let msg = message("x", vec![attachment("file", "../../../.bashrc", b"evil")]);

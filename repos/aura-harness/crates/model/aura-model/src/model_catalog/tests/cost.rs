@@ -53,7 +53,7 @@ fn local_and_unknown_models_have_no_cost() {
     let usage = usage(1_000, 0, 0, 1_000);
     assert_eq!(estimate_cost_usd("local/qwen3:4b", &usage), None);
     assert_eq!(estimate_cost_usd("qwen3:4b", &usage), None);
-    assert_eq!(estimate_cost_usd("gpt-5-3", &usage), None);
+    assert_eq!(estimate_cost_usd("gpt-7", &usage), None);
     assert_eq!(estimate_cost_usd("claude-opus-9", &usage), None);
     assert_eq!(call_tokens("qwen3:4b", &usage), 2_000);
 }

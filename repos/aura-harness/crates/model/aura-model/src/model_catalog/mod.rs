@@ -62,7 +62,9 @@ pub use local::{
     local_model_name, probe_local_server, LocalServerStatus,
 };
 pub use output_limits::max_output_tokens;
-pub use pricing::{billed_tokens, call_tokens, estimate_cost_usd, supersedes, BilledTokens};
+pub use pricing::{
+    billed_tokens, call_tokens, estimate_cost_usd, note_unpriced_model, supersedes, BilledTokens,
+};
 pub use selector::{catalog, catalog_with_plans};
 
 /// Prefix that marks a model as served by the local endpoint.

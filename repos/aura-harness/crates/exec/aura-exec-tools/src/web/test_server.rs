@@ -51,6 +51,7 @@ pub(crate) struct Seen {
     pub path_and_query: String,
     pub headers: Vec<(String, String)>,
     pub body: String,
+    pub raw_body: Vec<u8>,
 }
 
 impl Seen {
@@ -173,5 +174,6 @@ async fn read_request(sock: &mut tokio::net::TcpStream) -> Seen {
         path_and_query,
         headers,
         body: String::from_utf8_lossy(&body).to_string(),
+        raw_body: body,
     }
 }

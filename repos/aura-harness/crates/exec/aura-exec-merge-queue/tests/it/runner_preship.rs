@@ -5,7 +5,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use crate::runner_link::{hub, start_runner, Remote};
+use crate::runner_link::{hub, runner_merged, start_runner, Remote};
 use crate::support::*;
 use aura_exec_merge_queue::runner::{
     PreshipAsk, PreshipJob, PreshipRequest, PreshipState, QueueRunner,
@@ -85,6 +85,64 @@ async fn a_passing_commit_passes_and_a_failing_one_fails() {
     let bad = ship(&world, "aura/bad", &[("bad.txt", "x")]);
     let state = verdict(&runner, bad).await;
     assert!(matches!(state, PreshipState::Failed { .. }), "{state:?}");
+    runner.stop().await;
+}
+
+/// The queue's run of `request`'s branch, as the ship pushes it.
+fn queued(world: &World, request: &PreshipRequest) -> MergeRequest {
+    git(&world.agent, &["push", "-q", "origin", &request.branch]);
+    MergeRequest {
+        push: QueuedPush {
+            branch: request.branch.clone(),
+            head: request.head.clone(),
+            remote: Some("origin".to_string()),
+        },
+        origin: Origin::default(),
+    }
+}
+
+#[tokio::test]
+async fn the_queue_lands_code_its_pre_ship_check_passed_without_checking_it_again() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let ran = world.root.path().join("ran");
+    let (build, test) = (
+        format!("echo build >> {}", ran.display()),
+        format!("echo test >> {}", ran.display()),
+    );
+    git(&world.agent, &["checkout", "-q", "main"]);
+    std::fs::create_dir_all(world.agent.join(".aura")).unwrap();
+    let config =
+        format!("build = \"{build}\"\ntest = \"{test}\"\npreship = \"{build} && {test}\"\n");
+    commit(&world.agent, ".aura/merge-queue.toml", &config);
+    git(&world.agent, &["push", "-q", "origin", "main"]);
+    let runner = start_runner(&world).await;
+    let checks_run = || std::fs::read_to_string(&ran).unwrap_or_default();
+
+    let same = ship(&world, "aura/same", &[("same.txt", "x")]);
+    let state = verdict(&runner, same.clone()).await;
+    assert!(matches!(state, PreshipState::Passed { .. }), "{state:?}");
+    runner.enqueue(queued(&world, &same)).await.unwrap();
+    runner_merged(&runner, "aura/same").await;
+    assert_eq!(checks_run(), "build\ntest\n", "only the pre-ship check ran");
+
+    // Main moves after the check: the queue's merge is other code.
+    let moved = ship(&world, "aura/moved", &[("moved.txt", "x")]);
+    let state = verdict(&runner, moved.clone()).await;
+    assert!(matches!(state, PreshipState::Passed { .. }), "{state:?}");
+    git(&world.agent, &["checkout", "-q", "main"]);
+    git(&world.agent, &["pull", "-q", "origin", "main"]);
+    commit(&world.agent, "other.txt", "y");
+    git(&world.agent, &["push", "-q", "origin", "main"]);
+    runner.enqueue(queued(&world, &moved)).await.unwrap();
+    runner_merged(&runner, "aura/moved").await;
+    assert_eq!(
+        checks_run(),
+        "build\ntest\nbuild\ntest\nbuild\ntest\n",
+        "the queue checked the new merge"
+    );
     runner.stop().await;
 }
 
