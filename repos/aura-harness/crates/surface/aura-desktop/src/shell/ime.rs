@@ -74,15 +74,32 @@ fn control_key(c: char) -> Option<NamedKey> {
 
 impl Shell {
     /// Whether an input method may be used: the input box is drawn
-    /// natively.
+    /// natively, or a field drawn in cells takes typed text (the Notes
+    /// editor, its search row or a name field).
     pub fn wants_ime(&self) -> bool {
-        self.tabs.front().tui.hosted_input().is_some()
+        let tui = &self.tabs.front().tui;
+        tui.text_caret().is_some() || tui.hosted_input().is_some()
     }
 
     /// Where the caret was painted, in the window, for the input
-    /// method's candidate window.
+    /// method's candidate window: the cell-drawn field's caret when one
+    /// has the keys, else the native input's.
     pub fn ime_area(&self) -> Option<(Point, Size)> {
-        self.painter.chat().input().caret_area()
+        match self.tabs.front().tui.text_caret() {
+            Some(cell) => Some(self.cell_area(cell)),
+            None => self.painter.chat().input().caret_area(),
+        }
+    }
+
+    /// Grid cell `cell` in the window's pixels.
+    fn cell_area(&self, cell: ratatui::layout::Rect) -> (Point, Size) {
+        let size = self.metrics.cell;
+        let origin = self.metrics.origin(self.window, self.cols);
+        let at = Point::new(
+            origin.x + f32::from(cell.x) * size.width,
+            origin.y + f32::from(cell.y) * size.height,
+        );
+        (at, Size::new(size.width, size.height))
     }
 
     /// The input method is composing `text`, its caret `cursor` bytes in;

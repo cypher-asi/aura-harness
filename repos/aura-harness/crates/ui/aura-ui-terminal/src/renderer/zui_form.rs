@@ -27,6 +27,26 @@ pub(super) fn lay_out(body: &Node, look: &zui::Theme, width: usize, top: u16) ->
     zui::render(body, look, area, &MonoMeasure::CELLS)
 }
 
+/// `body` laid out as [`lay_out`] does, each char as wide as the cells
+/// a terminal gives it: two for CJK, none for a combining mark. zui's
+/// own measure counts chars, which cuts a run holding wide chars short.
+pub(super) fn lay_out_wide(body: &Node, look: &zui::Theme, width: usize) -> zui::Frame {
+    let width = f32::from(u16::try_from(width).unwrap_or(u16::MAX));
+    let area = Rect::new(0.0, 0.0, width, LAYOUT_ROWS);
+    zui::render(body, look, area, &CellMeasure)
+}
+
+/// Terminal cells by the chars' display widths.
+struct CellMeasure;
+
+impl zui::layout::TextMeasure for CellMeasure {
+    fn text(&self, text: &str, style: &zui::style::TextStyle) -> zui::Size {
+        let cells = unicode_width::UnicodeWidthStr::width(text);
+        let cells = u16::try_from(cells).unwrap_or(u16::MAX);
+        zui::Size::new(f32::from(cells) * style.size, style.size * style.line)
+    }
+}
+
 /// Rows the body takes: down to the bottom of its buttons.
 pub(super) fn body_rows(props: &ModalProps, laid: &zui::Frame) -> usize {
     usize::from(cells(laid.bounds(&props.buttons_key()).bottom()))
