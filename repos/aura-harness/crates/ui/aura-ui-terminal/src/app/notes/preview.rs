@@ -42,6 +42,8 @@ pub(crate) fn rules() -> StyleSheet {
         .rule(S::class(LINK), D::new().text(COLOR_ACCENT))
         .rule(S::class(QUOTE), D::new().text(COLOR_TEXT_MUTED))
         .rule(S::class(MARK), D::new().text(COLOR_TEXT_MUTED))
+        // Underlined too, by the renderer: the kit's styles set no marks.
+        .rule(S::class(super::ime::COMPOSING), D::new().text(COLOR_ACCENT))
 }
 
 /// The decorations of `text`; markers hidden when `live`.

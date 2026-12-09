@@ -29,6 +29,7 @@
 mod billing;
 pub(super) mod dock;
 mod features;
+mod note_editor;
 mod notes;
 mod page;
 mod sidekick;

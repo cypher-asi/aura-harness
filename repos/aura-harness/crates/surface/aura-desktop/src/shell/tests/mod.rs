@@ -9,6 +9,7 @@ use std::time::Duration;
 mod dock;
 mod effects;
 mod frames;
+mod notes;
 mod pacing;
 mod stream;
 

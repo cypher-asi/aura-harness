@@ -1,6 +1,8 @@
 //! Notes in the terminal: what is asked and when, the list's rows from
 //! what the service sends, the keys, and the screen.
 
+mod ime;
+
 use super::keys::parse_place;
 use super::*;
 use crate::app::shell::ShellApp;
