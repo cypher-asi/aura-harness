@@ -26,6 +26,7 @@ impl Service {
             self.start_watcher();
         }
         self.send_roots();
+        self.to_sync(super::sync::SyncInput::Show);
         self.send(NotesUpdate::SetSettings(self.config.settings.clone()));
         self.ensure_indexed();
         self.send(NotesUpdate::SetRecent(recent(&self.roots, RECENT)));
@@ -194,6 +195,7 @@ impl Service {
         self.save_due(true);
         self.open.retain(|note, _| &note.root != id);
         self.config.roots.retain(|root| &root.id != id);
+        self.config.sync.remove(id.as_str());
         self.index.remove_root(id);
         self.roots_changed()
     }

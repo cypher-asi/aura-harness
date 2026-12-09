@@ -35,9 +35,11 @@ pub(crate) struct Service {
     pub(super) open: HashMap<NoteRef, LiveNote>,
     pub(super) db: Option<NotesDb>,
     pub(super) ties: super::NoteTies,
-    commands: tokio_mpsc::Sender<UiCommand>,
-    inbox: mpsc::Sender<Input>,
+    pub(super) commands: tokio_mpsc::Sender<UiCommand>,
+    pub(super) inbox: mpsc::Sender<Input>,
     watcher: Option<NoteWatcher>,
+    /// The sync worker
+    pub(super) sync: Option<super::sync::SyncHandle>,
     /// Stopping: updates no longer wait for room in the UI's channel
     stopping: bool,
 }
@@ -66,12 +68,15 @@ pub(super) fn run(parts: Parts, rx: &mpsc::Receiver<Input>) {
             Ok(Input::Disk(change)) => service.disk(&change),
             Ok(Input::Keeper(call)) => service.keeper(call),
             Ok(Input::Tie { agent, note }) => service.tie(agent, note),
+            Ok(Input::SignIn(token)) => service.to_sync(super::sync::SyncInput::Token(token)),
+            Ok(Input::Synced(event)) => service.synced(event),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
         service.save_due(false);
     }
     service.stopping = true;
     service.watcher = None;
+    service.sync = None;
     service.save_due(true);
 }
 
@@ -97,7 +102,7 @@ impl Service {
         }
         let roots = config.roots();
         let agents = BUILT_IN_AGENTS.iter().map(|a| (*a).to_owned());
-        Self {
+        let mut service = Self {
             paths,
             roots,
             config,
@@ -112,11 +117,15 @@ impl Service {
             commands,
             inbox,
             watcher: None,
+            sync: None,
             stopping: false,
-        }
+        };
+        service.start_sync();
+        service
     }
 
     pub(super) fn request(&mut self, request: NotesRequest) {
+        self.to_sync(super::sync::SyncInput::Touched);
         let result = match request {
             NotesRequest::Close(note) => {
                 self.close(&note);
@@ -154,6 +163,8 @@ impl Service {
             NotesRequest::SetEditSwitch { note, on } => self.set_edit_switch(note, on),
             NotesRequest::AddRoot(dir) => self.add_root(dir),
             NotesRequest::RemoveRoot(id) => self.remove_root(&id),
+            NotesRequest::SetSync { root, library } => self.set_sync(&root, library.as_deref()),
+            NotesRequest::StopSync(root) => self.stop_sync(&root),
             other => self.manage(other),
         }
     }
@@ -190,6 +201,7 @@ impl Service {
     pub(super) fn roots_changed(&mut self) -> Result<(), String> {
         self.config.save(&self.paths.dir)?;
         self.roots = self.config.roots();
+        self.sync_roots();
         self.start_watcher();
         self.indexed = false;
         self.send_roots();
@@ -245,6 +257,7 @@ impl Service {
                     live.written(true, now);
                 }
                 self.typing_revision(note, text);
+                self.to_sync(super::sync::SyncInput::Saved);
                 self.send(NotesUpdate::Saved(note.clone()));
                 self.rename_from_first_line(note, text);
             }
