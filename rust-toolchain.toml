@@ -9,9 +9,10 @@
 # new lints before it lands (repos/aura-harness/docs/merge-queue-runner.md,
 # "Lints next"). rustup installs the pinned version on first use.
 #
-# The minimum supported version is separate: `rust-version = "1.88.0"` in
-# the harness's Cargo.toml, set by `wgpu 27` (the desktop window), which
-# CI's MSRV job checks with `cargo +1.88.0 check`.
+# The minimum supported version is separate: `rust-version = "1.91.0"` in
+# the harness's Cargo.toml, set by `notify-types` 2.3 (under `notify`, the
+# notes file watcher), which CI's MSRV job checks with
+# `cargo +1.91.0 check`.
 [toolchain]
 channel = "1.100.1"
 components = ["rustfmt", "clippy"]
