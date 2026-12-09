@@ -3,9 +3,15 @@
 
 /// Switching between the dock's apps.
 pub(crate) const APP_KEYS: [(&str, &str); 7] = [
-    ("Alt+Shift+H / N / P / D / S", "Home, Notes, Profile, Dev, Settings"),
+    (
+        "Alt+Shift+H / N / P / D / S",
+        "Home, Notes, Profile, Dev, Settings",
+    ),
     ("/home /notes /profile /dev", "Home, Notes, Profile, Dev"),
-    ("Notes: n N r m e Del z", "New, folder, rename, move, edit, trash, undo"),
+    (
+        "Notes: n N r m e Del z",
+        "New, folder, rename, move, edit, trash, undo",
+    ),
     ("Notes: Ctrl+K Ctrl+D", "Sidekick chat, details"),
     ("/settings [area]", "Settings, on an area"),
     ("Click the dock", "The app, bottom left"),
