@@ -48,8 +48,8 @@ pub use tabs::{
     AccentSpan, Tabs, TabsAccent, TabsMessage, TabsProps, TabsState, ACCENT_MOTION, ACCENT_SWIPE,
 };
 pub use text_area::{
-    Decorations, Edit, Hidden, Origin, Span, TextArea, TextAreaMessage, TextAreaProps,
-    TextAreaState, Transaction, VisualRow, Widget,
+    Decorations, Edit, Hidden, Mark, Origin, Span, TextArea, TextAreaMessage, TextAreaProps,
+    TextAreaState, Transaction, VisualRow,
 };
 pub use text_input::{TextInput, TextInputMessage, TextInputProps, TextInputState};
 pub use tooltip::{Tooltip, TooltipProps};

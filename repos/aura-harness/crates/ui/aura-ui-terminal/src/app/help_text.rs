@@ -2,9 +2,11 @@
 //! app's Keyboard area shows too.
 
 /// Switching between the dock's apps.
-pub(crate) const APP_KEYS: [(&str, &str); 5] = [
-    ("Alt+Shift+H / P / D / S", "Home, Profile, Dev, Settings"),
-    ("/home /profile /dev", "Home, Profile, Dev"),
+pub(crate) const APP_KEYS: [(&str, &str); 7] = [
+    ("Alt+Shift+H / N / P / D / S", "Home, Notes, Profile, Dev, Settings"),
+    ("/home /notes /profile /dev", "Home, Notes, Profile, Dev"),
+    ("Notes: n N r m e Del z", "New note, folder, rename, move, edit switch, trash, undo"),
+    ("Notes: Ctrl+K Ctrl+D", "Sidekick chat, details"),
     ("/settings [area]", "Settings, on an area"),
     ("Click the dock", "The app, bottom left"),
     ("Esc", "Profile, Dev or Settings: back"),

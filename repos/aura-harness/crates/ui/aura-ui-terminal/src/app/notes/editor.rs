@@ -162,6 +162,11 @@ impl App {
         };
         let tx = transaction(&change);
         if open.editor.apply(&tx, Origin::Command) {
+            let area = self.shell.notes.editor_area.unwrap_or_default();
+            if let Some(open) = self.shell.notes.note.as_mut() {
+                // The area scrolls itself for its own keys, not for these.
+                open.editor.scroll_to_caret(&open.props(area));
+            }
             self.note_edited(&tx);
         }
     }
@@ -218,8 +223,6 @@ impl App {
         };
         open.saved = false;
         open.decorate(mode);
-        let area = self.shell.notes.editor_area.unwrap_or_default();
-        open.editor.scroll_to_caret(&open.props(area));
         let note = open.view.note.clone();
         let edits = tx.edits.iter().map(to_text_edit).collect();
         self.notes_request(NotesRequest::Edited { note, edits });

@@ -4,10 +4,8 @@
 //! markdown::concealed`) with a box, a bullet, a bar or a rule shown in
 //! the place of some.
 
-use aura_core_notes::markdown::{
-    concealed, inline_spans, scan, BlockKind, InlineStyle, Widget as Shown,
-};
-use zui::kit::{Decorations, Hidden, Span, Widget};
+use aura_core_notes::markdown::{concealed, inline_spans, scan, BlockKind, InlineStyle, Shown};
+use zui::kit::{Decorations, Hidden, Mark, Span};
 use zui::style::token::*;
 use zui::style::{Declarations as D, Selector as S, StyleSheet};
 
@@ -94,7 +92,7 @@ fn hidden(text: &str) -> Vec<Hidden> {
         .into_iter()
         .enumerate()
         .map(|(index, c)| Hidden {
-            widget: c.widget.map(|shown| Widget {
+            widget: c.widget.map(|shown| Mark {
                 id: u32::try_from(index).unwrap_or(u32::MAX),
                 text: glyph(shown).to_owned(),
                 class: MARK,

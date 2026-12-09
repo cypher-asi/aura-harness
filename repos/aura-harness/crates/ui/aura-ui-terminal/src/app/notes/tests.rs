@@ -449,3 +449,27 @@ fn e_flips_the_edit_switch_from_the_list() {
         on: true
     }));
 }
+
+/// Typing into a 1 MiB note: what a keystroke costs (the edit, the
+/// Markdown laid over the text again, and a frame). Run with
+/// `--ignored --nocapture` to see it.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn typing_in_a_one_mebibyte_note() {
+    let text: String = (0..20_000)
+        .map(|n| format!("- [ ] task {n} for **@ana** #plan\n"))
+        .collect();
+    let (mut app, _rx) = editing(&text);
+    let started = std::time::Instant::now();
+    for c in "typing".chars() {
+        app.notes_key(key(KeyCode::Char(c)));
+    }
+    println!(
+        "{} bytes: {:?} a keystroke",
+        text.len(),
+        started.elapsed() / 6
+    );
+    let started = std::time::Instant::now();
+    screen(&mut app);
+    println!("a frame: {:?}", started.elapsed());
+}

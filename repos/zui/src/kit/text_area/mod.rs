@@ -67,7 +67,7 @@ pub enum Origin {
 
 /// What shows instead of a hidden range.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Widget {
+pub struct Mark {
     /// The owner's id for it, sent back when it is clicked
     pub id: u32,
     pub text: String,
@@ -78,7 +78,7 @@ pub struct Widget {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hidden {
     pub range: Range<usize>,
-    pub widget: Option<Widget>,
+    pub widget: Option<Mark>,
 }
 
 /// A styled range.

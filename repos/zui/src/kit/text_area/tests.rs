@@ -70,7 +70,7 @@ fn hiding(text_props: TextAreaProps) -> TextAreaProps {
                 },
                 Hidden {
                     range: 6..12,
-                    widget: Some(Widget {
+                    widget: Some(Mark {
                         id: 7,
                         text: "☐ ".into(),
                         class: "task",

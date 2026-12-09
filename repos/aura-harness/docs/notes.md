@@ -139,6 +139,13 @@ Ctrl+U and Ctrl+E wrap the selection. Every edit goes to the session as
 `NotesRequest::Edited`; the session's own changes come back as one step.
 The caret is a block over the char under it, so it moves nothing.
 
+Typing into a 700 KB note costs about 31 ms a keystroke in a release
+build (the edit, the Markdown laid over the whole text again, the rows
+wrapped), and a frame about 6 ms (`typing_in_a_one_mebibyte_note`,
+ignored, in `app/notes/tests.rs`). Notes of usual size cost well under a
+millisecond. Laying Markdown over the rows on screen only is the next
+step if large notes matter.
+
 ### The sidekick column
 
 Right of the note, when the main column is 70 columns or wider, the
