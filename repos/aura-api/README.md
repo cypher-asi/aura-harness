@@ -29,12 +29,66 @@ cargo test                  # needs no Postgres and no gateway
 | `GET /health/ready` | none | Readiness: 200 when the database and the gateway both answer (5 s each), else 503 with which one is down. |
 | `POST /v1/sign-in` | bearer | The caller's account: `{zos_user_id, user_id, org_id}`. Makes the user and their personal org on first sign-in (D5); safe to repeat. |
 | `GET /v1/me` | bearer | The same, read-only; 404 `NOT_FOUND` before the first sign-in. |
+| `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep the body as the caller's upload in the private Blob store (Uploads, below). |
+| `GET /v1/uploads/{upload_id}/{name}` | bearer | One of the caller's uploads, as bytes. |
 
 Errors have aura-gateway's shape, `{"error":{"code","message"}}`:
 `UNAUTHORIZED` (401), `AUTH_UNAVAILABLE` (503, the gateway couldn't
-check the token), `NOT_FOUND` (404), `DATABASE_UNAVAILABLE` (503) and
-`DATABASE_ERROR` (500). Every request is bounded by
-`AURA_API_REQUEST_TIMEOUT_SECS` (408 past it) and a 1 MiB body.
+check the token), `NOT_FOUND` (404), `DATABASE_UNAVAILABLE` (503),
+`DATABASE_ERROR` (500), and the uploads codes below. Every request is
+bounded by `AURA_API_REQUEST_TIMEOUT_SECS` (408 past it), and every body
+but an upload's by 1 MiB.
+
+## Uploads
+
+The desktop app keeps the durable copy of each chat attachment here
+(`repos/aura-harness/docs/attachments.md`). It holds no Blob token: it
+calls these routes with the user's zOS access token, and this service
+holds `BLOB_READ_WRITE_TOKEN`.
+
+**`PUT /v1/uploads/{upload_id}/{name}`**, `Authorization: Bearer <zOS
+token>`, the raw bytes as the body:
+
+- `upload_id`: 1 to 40 of `0-9`, `a-f` and `-` (the app's
+  `<unix ms>-<6 hex>`). `name` (percent-encoded in the path): 1 to 100
+  bytes, one plain file name, with none of `/ \ < > : " | ? *`, no control
+  characters, not starting with `.`, not ending with `.` or a space.
+  Otherwise 400 `INVALID_UPLOAD`, as for an empty body.
+- `Content-Type` (parameters and case ignored): `image/png`,
+  `image/jpeg`, `image/gif` or `image/webp` for an image, at most 3.75 MiB
+  (3,932,160 bytes), whose bytes must start with that format's signature;
+  `application/octet-stream` for any other file, at most 10 MiB. Any other
+  type, or an image that isn't one, is 415 `UNSUPPORTED_MEDIA_TYPE`; over
+  the limit is 413 `TOO_LARGE` (a `Content-Length` over it is refused
+  before the body is read).
+- 201 `{"upload_id","name","bytes","content_type"}`. An upload is never
+  overwritten: a second `PUT` of the same id and name is refused by Blob
+  (502 `BLOB_ERROR`).
+
+**`GET /v1/uploads/{upload_id}/{name}`**, same header: 200 with the bytes
+as `application/octet-stream` (`Cache-Control: private, no-store`,
+`X-Content-Type-Options: nosniff`, `Content-Disposition: attachment`), or
+404 `NOT_FOUND`.
+
+**Whose.** Each upload is kept at the Blob pathname
+`uploads/<owner>/<upload_id>/<name>`, the owner being the first 32 hex
+digits of the SHA-256 of the caller's zOS user id. A caller can only
+name their own uploads; another user's are 404.
+
+**Errors of their own:** 503 `UPLOADS_UNAVAILABLE` without
+`BLOB_READ_WRITE_TOKEN` (after the sign-in is checked: a caller without
+one still gets 401), 502 `BLOB_ERROR` when Blob refuses or answers
+wrongly, 504 `BLOB_TIMEOUT` past `AURA_API_BLOB_TIMEOUT_SECS`.
+
+**Blob.** The private protocol of `@vercel/blob` 2.9.0 (API version 13),
+as the app used it before: a `PUT` to `https://vercel.com/api/blob/`
+with the pathname, private access, no overwrite and no random suffix,
+confirmed by its receipt; a `GET` from
+`https://<store id>.private.blob.vercel-storage.com/<pathname>`. Both
+send the token as a bearer header marked sensitive, follow no redirect,
+and read every body with a bound. Logs carry the upload id, the size and,
+for a refusal, Vercel's status and error code: never the token, a body
+or the bytes.
 
 ## How a request is let in
 
@@ -81,7 +135,8 @@ password.
 | `AURA_API_AUTH_CACHE_SECS` | no | `60` | How long an accepted sign-in is trusted without asking the gateway again (0 to 300). |
 | `CORS_ORIGINS` | no | none | Comma-separated browser origins allowed to call. Unset sends no CORS headers. |
 | `RESEND_API_KEY`, `RESEND_FROM` | no | | Resend, for email. Both or neither. No route sends email yet. |
-| `BLOB_READ_WRITE_TOKEN` | no | | Vercel Blob, for uploads. Read now; the uploads route is the next task. |
+| `BLOB_READ_WRITE_TOKEN` | no | | The private Vercel Blob store's read-write token, `vercel_blob_rw_<store id>_<secret>` (any other form is refused at start). Without it the uploads routes answer 503. |
+| `AURA_API_BLOB_TIMEOUT_SECS` | no | `30` | Longest one call to Blob takes (1 to 300); 504 `BLOB_TIMEOUT` past it. |
 | `RUST_LOG` | no | `info` | Log filter. |
 
 ## Deploying
@@ -96,13 +151,38 @@ conventional choice):
   must be set inside a checkout of the whole repo, as Render does.
 - **Env vars to set:** `DATABASE_URL` (the PlanetScale app role's
   connection string with `sslmode=verify-full`, which only the user has,
-  in `~/.aura/.env` today), and optionally `AURA_GATEWAY_URL`,
-  `CORS_ORIGINS`, `RESEND_API_KEY` with `RESEND_FROM`, and
-  `BLOB_READ_WRITE_TOKEN`.
+  in `~/.aura/.env` today), `BLOB_READ_WRITE_TOKEN` (the **private**
+  Blob store's read-write token, from the Vercel project's Storage tab;
+  without it uploads answer 503), and optionally `AURA_GATEWAY_URL`,
+  `CORS_ORIGINS`, `AURA_API_BLOB_TIMEOUT_SECS`, and `RESEND_API_KEY` with
+  `RESEND_FROM`.
 - **Before it:** aura-gateway must be deployed with its `GET
   /v1/auth/me` route, or every signed-in request gets
   `AUTH_UNAVAILABLE`. The schema must already be applied
   (`aura db migrate`); aura-api never migrates.
+- **The app:** it calls `https://aura-api.onrender.com` (Render's address
+  for a service named `aura-api`) unless `AURA_API_URL` says otherwise;
+  name the service so, or set `AURA_API_URL` on the desktop.
+
+### Checking uploads live
+
+With a zOS access token in `$TOKEN` (the desktop app's, or `aura login`):
+
+```sh
+API=https://aura-api.onrender.com
+ID=1764590000000-abc123
+printf '\x89PNG\r\n\x1a\nlive-check' > /tmp/check.png
+curl -sS -X PUT "$API/v1/uploads/$ID/check.png" -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: image/png' --data-binary @/tmp/check.png        # 201
+curl -sS "$API/v1/uploads/$ID/check.png" -H "Authorization: Bearer $TOKEN" | cmp - /tmp/check.png
+curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/uploads/$ID/check.png"   # 401
+```
+
+Then in the Vercel dashboard the object is under
+`uploads/<owner>/1764590000000-abc123/check.png`; delete it there. A 503
+`UPLOADS_UNAVAILABLE` means the token isn't set, 502 `BLOB_ERROR` that
+Blob refused it (the log names Vercel's status and code), 503
+`AUTH_UNAVAILABLE` that the gateway can't check the token.
 
 ## Decisions
 
@@ -127,6 +207,12 @@ Choices made when this was built; each can be changed.
   client's origin is added to `CORS_ORIGINS` when there is one.
 - **No `cargo hakari`.** Like aura-db and zui, it has no `workspace-hack`;
   its versions follow the harness's lockfile.
+- **Uploads per user, by path.** `PUT`/`GET /v1/uploads/{upload_id}/{name}`
+  keeps the app's own ids and names, so its `AttachmentRef`s need no
+  mapping; the owner hash in the Blob key keeps users apart without a
+  database row per upload. Stored objects are always
+  `application/octet-stream` in a private store and served as an
+  attachment, so no upload is ever rendered by a browser.
 - **One crate.** Config, auth, database and routes are modules of
   `crates/aura-api`; it splits into crates when a second binary needs a
   part.
@@ -153,8 +239,5 @@ user's personal org in Postgres with aura-db, and routes their requests.
 
 ## Next
 
-- **Uploads:** `POST /v1/uploads` behind `Caller`, signing with
-  `BLOB_READ_WRITE_TOKEN` (`config::BlobConfig`); the upload proxy
-  RUS757 built for aura-gateway can move here.
 - **Email:** a Resend client on `config::ResendConfig` when a route needs
   to send mail.

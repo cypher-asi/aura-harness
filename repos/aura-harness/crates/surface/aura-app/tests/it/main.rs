@@ -9,3 +9,4 @@ mod cloud_live;
 mod highlight_priority;
 mod shutdown_perf;
 mod startup_perf;
+mod uploads_api;
