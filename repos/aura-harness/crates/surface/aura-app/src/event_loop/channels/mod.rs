@@ -85,6 +85,7 @@ mod open_todos;
 mod plan;
 mod project_repos;
 mod prompt;
+mod prompt_rules;
 mod rename;
 pub(super) use repo_setup::checkout_top;
 mod repo_setup;

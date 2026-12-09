@@ -37,7 +37,7 @@ use std::borrow::Cow;
 pub(crate) use wrap::wrap_spans;
 
 /// Bullet glyphs by nesting depth, cycling for deeper lists.
-const BULLETS: [&str; 3] = ["•", "◦", "▪"];
+pub(crate) const BULLETS: [&str; 3] = ["•", "◦", "▪"];
 
 /// What a line break between two lines of text means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

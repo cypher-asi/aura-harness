@@ -4,6 +4,7 @@
 //! - `UiEvent`: Events from the UI to the kernel (user actions)
 //! - `UiCommand`: Commands from the kernel to the UI (state updates)
 
+mod agent_file;
 mod channel_command;
 mod channel_move;
 mod channel_project;
@@ -30,6 +31,7 @@ pub use crate::flow::{FlowBench, FlowKind, FlowLane, FlowNode, FlowUsage};
 pub use crate::run_log::{
     LogField, LogRequest, LogRunView, LogSection, LogStatus, LogStepView, LogTurnView, LogView,
 };
+pub use agent_file::{AgentFileRequest, AgentFileText};
 pub use channel_command::ChannelCommand;
 pub use channel_move::{moved_content, moved_slug, ChannelMove, MoveItem, MovedTo, MOVED_TO};
 pub use channel_project::ChannelProjectEvent;
