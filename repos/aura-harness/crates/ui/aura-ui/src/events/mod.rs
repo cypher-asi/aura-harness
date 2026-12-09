@@ -14,6 +14,7 @@ mod event;
 mod notice;
 mod power;
 mod rewind;
+mod terminal;
 #[cfg(test)]
 mod tests;
 mod todo_edit;
@@ -40,6 +41,7 @@ pub use event::UiEvent;
 pub use notice::{ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX};
 pub use power::{BuildCheck, PowerProgress, PowerStop, StopStage};
 pub use rewind::RewindScope;
+pub use terminal::{TerminalRequest, TerminalUpdate};
 pub use todo_edit::{TodoChange, TodoEdit};
 pub use views::account::{masked_token, LinkedPlanStatus, LinkedPlanView, ZosAccountView};
 pub use views::agents::{

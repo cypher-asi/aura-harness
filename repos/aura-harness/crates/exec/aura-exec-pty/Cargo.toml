@@ -1,0 +1,22 @@
+[package]
+name = "aura-exec-pty"
+description = "The TERMINAL tab's shell: a pseudo-terminal and the xterm emulator reading it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+alacritty_terminal = { workspace = true }
+parking_lot = { workspace = true }
+portable-pty = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[lints]
+workspace = true
