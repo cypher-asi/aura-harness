@@ -1,0 +1,76 @@
+# Kept in `.github/ci-workflows/` and installed into `.github/workflows/`
+# by `scripts/install-ci-workflows.sh` (docs/monorepo.md, section 10.10):
+# edit it there and run the script again.
+name: Native iOS
+
+# The phone app's iPhone build (repos/aura-harness/platforms/ios,
+# docs/native-app.md): what only a Mac with Xcode can check. It builds
+# the unsigned device app, then runs the UI tests on an iPhone
+# simulator: the sign-in screen, and the demo's channel flow.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'repos/aura-harness/platforms/ios/**'
+      - 'repos/aura-harness/crates/surface/aura-mobile/**'
+      - 'repos/aura-harness/crates/ui/aura-ui-wgpu/**'
+      - 'repos/aura-harness/crates/ui/aura-ui-relay/**'
+      - 'repos/aura-harness/Cargo.lock'
+      - 'repos/zui/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/native-ios.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'repos/aura-harness/platforms/ios/**'
+      - 'repos/aura-harness/crates/surface/aura-mobile/**'
+      - 'repos/aura-harness/crates/ui/aura-ui-wgpu/**'
+      - 'repos/aura-harness/crates/ui/aura-ui-relay/**'
+      - 'repos/aura-harness/Cargo.lock'
+      - 'repos/zui/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/native-ios.yml'
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: repos/aura-harness
+
+jobs:
+  ios:
+    name: device build and simulator UI tests
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install the pinned toolchain and the iOS targets
+        working-directory: .
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/aura-harness
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build for a device
+        run: >
+          xcodebuild -project platforms/ios/Aura.xcodeproj -scheme Aura
+          -configuration Debug -destination 'generic/platform=iOS'
+          CODE_SIGNING_ALLOWED=NO build
+
+      - name: Test on an iPhone simulator
+        run: |
+          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for ds in json.load(sys.stdin)["devices"].values() for d in ds if d["name"].startswith("iPhone")))')
+          xcrun simctl bootstatus "$device" -b
+          xcodebuild -project platforms/ios/Aura.xcodeproj -scheme Aura \
+            -configuration Debug -destination "id=$device" \
+            -derivedDataPath "$RUNNER_TEMP/aura-ios" -parallel-testing-enabled NO test
