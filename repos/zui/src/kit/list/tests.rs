@@ -193,10 +193,10 @@ fn its_view_clips_and_moves_the_rows_by_the_offset() {
     let theme = theme();
     let later = Instant::now() + SETTLED;
     let node = List::view(&props, &state, &ViewCx::new(later, &theme));
-    assert_eq!(node.classes, ["list"]);
+    assert_eq!(node.classes, [CLASS]);
     assert!(node.clip);
     let rows = &node.children[0];
-    assert_eq!(rows.classes, ["list-rows"]);
+    assert_eq!(rows.classes, [ROWS]);
     assert_eq!(rows.animated.offset, Point::new(0.0, -7.0));
     assert_eq!(rows.children.len(), 10);
     assert_eq!(rows.children[3].key, Some(Key::new("files/3")));
@@ -207,7 +207,7 @@ fn its_view_clips_and_moves_the_rows_by_the_offset() {
         .collect();
     assert_eq!(selected.iter().filter(|s| **s).count(), 1);
     assert!(rows.children[9].is(State::Selected));
-    assert!(rows.children[9].has_class("list-row"));
+    assert!(rows.children[9].has_class(crate::kit::list_row::CLASS));
 }
 
 #[test]

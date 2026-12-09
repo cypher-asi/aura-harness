@@ -111,13 +111,13 @@ fn its_view_names_classes_and_states_only() {
     key(&props, &mut state, KeyCode::Down);
     let theme = theme();
     let view = Menu::view(&props, &state, &ViewCx::new(Instant::now(), &theme));
-    assert_eq!(view.classes, ["menu"]);
+    assert_eq!(view.classes, [CLASS]);
     let items = &view.children;
-    assert!(items.iter().all(|item| item.classes == ["menu-item"]));
+    assert!(items.iter().all(|item| item.classes == [ITEM]));
     assert_eq!(items[0].key, Some(Key::from("menu/0")));
     assert!(items[0].is(State::Selected));
     assert!(items[1].is(State::Disabled) && !items[1].is(State::Selected));
-    assert_eq!(items[0].children[1].classes, ["menu-shortcut"]);
+    assert_eq!(items[0].children[1].classes, [SHORTCUT]);
     assert_eq!(items[1].children.len(), 1);
 }
 

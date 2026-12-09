@@ -76,13 +76,13 @@ fn its_view_names_classes_and_states_only() {
     let state = DividerState::default();
     let vertical = DividerProps::new("v", DividerOrientation::Vertical);
     let vertical = view(&vertical, &state);
-    assert_eq!(vertical.classes, ["divider"]);
-    assert_eq!(vertical.variants, ["vertical"]);
+    assert_eq!(vertical.classes, [CLASS]);
+    assert_eq!(vertical.variants, [VERTICAL]);
     assert_eq!(vertical.hit, Some(Cursor::ResizeColumn));
     assert!(!vertical.is(State::Pressed));
     let horizontal = DividerProps::new("h", DividerOrientation::Horizontal);
     let horizontal = view(&horizontal, &state);
-    assert_eq!(horizontal.variants, ["horizontal"]);
+    assert_eq!(horizontal.variants, [HORIZONTAL]);
     assert_eq!(horizontal.hit, Some(Cursor::ResizeRow));
 }
 

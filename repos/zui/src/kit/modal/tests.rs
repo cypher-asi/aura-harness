@@ -1,6 +1,7 @@
 use super::*;
 use crate::event::{Key as KeyPress, KeyCode, Modifiers};
 use crate::geom::{Point, Rect};
+use crate::kit::TextInputState;
 use crate::layout::MonoMeasure;
 use crate::{render, Frame, Theme};
 use std::time::Instant;

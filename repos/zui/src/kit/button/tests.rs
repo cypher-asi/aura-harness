@@ -45,8 +45,8 @@ fn its_view_names_classes_and_states_only() {
     let cx = Cx::new(Instant::now(), BOUNDS, &theme);
     Button::update(&props, &mut state, &Event::PointerMove(IN), &cx);
     let view = Button::view(&props, &state, &ViewCx::new(cx.now, &theme));
-    assert_eq!(view.classes, ["button"]);
-    assert_eq!(view.variants, ["large"]);
+    assert_eq!(view.classes, [CLASS]);
+    assert_eq!(view.variants, [LARGE]);
     assert!(view.is(State::Hover));
     assert_eq!(view.children.len(), 2);
     let icon_only = Button::view(
@@ -54,5 +54,5 @@ fn its_view_names_classes_and_states_only() {
         &state,
         &ViewCx::new(cx.now, &theme),
     );
-    assert!(icon_only.variants.contains(&"icon"));
+    assert!(icon_only.variants.contains(&ICON_ONLY));
 }

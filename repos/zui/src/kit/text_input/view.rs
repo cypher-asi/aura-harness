@@ -1,5 +1,6 @@
 //! The text input's node tree.
 
+use super::style::{CARET, CLASS, PLACEHOLDER, SELECTION};
 use super::{TextInputProps, TextInputState};
 use crate::component::{CrossAlign, Cursor};
 use crate::{Node, State, ViewCx};
@@ -11,9 +12,9 @@ use crate::{Node, State, ViewCx};
 pub(super) fn view(props: &TextInputProps, state: &TextInputState, _cx: &ViewCx<'_>) -> Node {
     let focused = state.interaction.is_focused() && !props.disabled;
     let row = Node::row()
-        .key(props.key.clone())
-        .class("text-input")
-        .variant_if("placeholder", state.is_empty())
+        .key(&props.key)
+        .class(CLASS)
+        .variant_if(PLACEHOLDER, state.is_empty())
         .states(state.interaction.states())
         .state(State::Disabled, props.disabled)
         .align(CrossAlign::Center)
@@ -22,7 +23,7 @@ pub(super) fn view(props: &TextInputProps, state: &TextInputState, _cx: &ViewCx<
     let caret = focused.then(|| {
         Node::column()
             .key(props.key.child("caret"))
-            .class("caret")
+            .class(CARET)
             .fill_height()
     });
     if state.is_empty() {
@@ -44,7 +45,7 @@ pub(super) fn view(props: &TextInputProps, state: &TextInputState, _cx: &ViewCx<
         .child(
             Node::text(selected)
                 .key(props.key.child("selection"))
-                .class("text-selection"),
+                .class(SELECTION),
         )
         .children(caret_after)
         .child(Node::text(after).key(props.key.child("after")))

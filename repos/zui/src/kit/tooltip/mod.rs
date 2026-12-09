@@ -2,14 +2,16 @@
 //! the pointer has rested on the anchor for the theme's
 //! `duration.tooltip-delay` and hidden when it leaves. A specialisation
 //! of [`Popup`]: the base's logic and view, with the hover's start of
-//! its own and the `tooltip` class added.
+//! its own, the `tooltip` class added and its words moved into the
+//! popup's card.
 
 mod style;
+mod view;
 
 #[cfg(test)]
 mod tests;
 
-pub use style::rules;
+pub use style::{rules, CARD_VARIANT, CLASS};
 
 use crate::behavior::{Align, Placement, Side};
 use crate::component::{Specialize, Specialized};
@@ -17,7 +19,7 @@ use crate::event::KeyCode;
 use crate::geom::Rect;
 use crate::kit::popup::{Popup, PopupMessage, PopupProps};
 use crate::style::token::DURATION_TOOLTIP_DELAY;
-use crate::{Cx, Event, Key, Node, ViewCx};
+use crate::{Cx, Event, Key, Keyed, Node, ViewCx};
 use std::time::{Duration, Instant};
 
 /// The default wait before a tooltip shows, when the theme has no
@@ -58,6 +60,12 @@ impl TooltipProps {
     }
 }
 
+impl Keyed for TooltipProps {
+    fn key(&self) -> &Key {
+        &self.key
+    }
+}
+
 /// A tooltip's own state: the pointer's rest on the anchor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Hover {
@@ -90,13 +98,7 @@ impl Specialize for TooltipSpec {
     fn base_props(props: &TooltipProps, hover: &Hover, now: Instant) -> PopupProps {
         PopupProps {
             open: hover.is_due(now),
-            ..PopupProps::new(
-                props.key.clone(),
-                props.anchor,
-                PLACEMENT,
-                props.viewport,
-                Node::text(props.text.clone()),
-            )
+            ..PopupProps::new(&props.key, props.anchor, PLACEMENT, props.viewport)
         }
     }
 
@@ -132,11 +134,8 @@ impl Specialize for TooltipSpec {
         Some(message)
     }
 
-    fn decorate(_: &TooltipProps, _: &Hover, mut node: Node, _: &ViewCx<'_>) -> Node {
-        for card in &mut node.children {
-            card.variants.push("tooltip");
-        }
-        node.class("tooltip")
+    fn decorate(props: &TooltipProps, _: &Hover, node: Node, _: &ViewCx<'_>) -> Node {
+        view::decorate(props, node)
     }
 }
 

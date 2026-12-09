@@ -1,5 +1,6 @@
 //! The divider's node tree.
 
+use super::style::CLASS;
 use super::{DividerProps, DividerState};
 use crate::{Node, State, ViewCx};
 
@@ -8,8 +9,8 @@ use crate::{Node, State, ViewCx};
 /// thickness comes from style; it stretches along its line.
 pub(super) fn view(props: &DividerProps, state: &DividerState, _cx: &ViewCx<'_>) -> Node {
     Node::column()
-        .key(props.key.clone())
-        .class("divider")
+        .key(&props.key)
+        .class(CLASS)
         .variant(props.orientation.variant())
         .state(State::Pressed, state.is_dragging())
         .hit(props.orientation.cursor())
