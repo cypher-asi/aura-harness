@@ -9,6 +9,9 @@ use crate::event_loop::{agents, channels, inbox, swarm_log};
 /// member whose task the turn finished ([`agents::archive_finished`]),
 /// then start what it queued meanwhile where it runs now.
 pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended: Ended) {
+    // Its stopped turn or move is over: a coordinator takes mail again.
+    let (Ended::Turn(agent, _) | Ended::Move(agent) | Ended::Restored(agent)) = &ended;
+    inbox::always_on::release_after_turn(&state.hub, *agent);
     if let Ended::Turn(agent, _) = &ended {
         let agent = *agent;
         if state.cloud.shared.fallback_turns.lock().remove(&agent) {
