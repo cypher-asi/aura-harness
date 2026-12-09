@@ -1,51 +1,62 @@
 //! Sync with textcat's cloud, rebuilt from `textcat-sync`: opt-in per
-//! root, each root a cloud "library". Every pass lists this device's
-//! files and the cloud's, and settles each path three ways
-//! ([`reconcile::decide`]) against what both had at the last sync.
+//! root, each root a cloud library. A pass runs textcat's steps
+//! ([`sync_root`]): pull the library's changes feed, scan the folder,
+//! decide each path against the last state both sides agreed on
+//! ([`decide::decide`] over a [`Base`]), receive what the cloud changed,
+//! send what this device changed, and keep the cursor.
 //!
-//! - A conflict keeps this device's file where it is and saves the
-//!   cloud's beside it as `name (conflict <device> <date>).ext`; the copy
-//!   goes up on the next pass like any new file.
-//! - A deletion in the cloud moves this device's file to the trash.
-//! - A pass polls every [`FOCUSED_POLL`] while Notes is in front and
-//!   every [`BACKGROUND_POLL`] otherwise.
+//! - A conflict keeps this device's file at its path and writes the
+//!   cloud's beside it as `<stem> (conflict <device> <YYYY-MM-DD
+//!   HHMM>)<.ext>` ([`naming::conflict_name`]); the copy goes up on the
+//!   next pass like any new file.
+//! - A tombstone in the cloud moves this device's file to the Notes
+//!   trash; nothing is ever hard-deleted.
 //! - No request is retried on its own. As in textcat, a failure reruns
 //!   the whole pass, which is idempotent, after a delay its class picks
 //!   ([`schedule::next_pass`]).
 //!
-//! The cloud is a [`SyncCloud`]: the HTTP client for textcat's cloud
-//! service implements it, and tests use a fake. [`api`] holds what is
-//! known of that service's contract.
+//! The cloud is a [`SyncCloud`]: [`http::HttpCloud`] talks to textcat's
+//! service, and [`stub`] keeps the same contract in memory for tests.
+//! [`api`] and [`wire`] hold the contract.
 //!
 //! # Invariants
 //!
-//! * Nothing this device changed is lost: a deletion loses to a change,
-//!   and a conflict keeps both.
-//! * The synced state (`base`) moves only for paths a pass settled; a
-//!   failed upload or download leaves it, so the next pass tries again.
-//! * Uploads and downloads name the hash they expect the other side to
-//!   hold, so a change landing mid-pass is a conflict, not an overwrite.
+//! * Nothing this device changed is lost: an edit beats a delete, a
+//!   conflict keeps both, and a file is only written over after its size
+//!   and mtime are checked again against the scan.
+//! * `baseVersion` always comes from a [`Base`], and a [`Base`] moves only
+//!   for a path a pass settled; anything left behind reruns the pass.
+//! * A missing root folder is skipped, never read as everything deleted;
+//!   an unreadable file or folder is left alone the same way.
 
 pub mod api;
+pub mod decide;
 mod engine;
-pub mod reconcile;
+pub mod http;
+pub mod naming;
 pub mod schedule;
+mod state;
+#[doc(hidden)]
+pub mod stub;
+pub mod wire;
 
 #[cfg(test)]
 mod tests;
 
 pub use engine::{sync_root, Failure, Pass, PassReport};
+pub use state::{Base, Stamp, SyncState};
 
 use aura_core_notes::NotePath;
-use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
-use std::path::Path;
 use std::time::Duration;
+use wire::{ChangesPage, CommitEntry, CommitResult, DownloadTarget, Library, ObjectRef, UploadTarget};
 
 /// Time between passes while Notes is in front.
 pub const FOCUSED_POLL: Duration = Duration::from_secs(5);
 /// Time between passes otherwise.
 pub const BACKGROUND_POLL: Duration = Duration::from_secs(60);
+/// How often a pass reads the whole feed again from 0, to catch a slow
+/// commit that landed below a cursor already passed.
+pub const FULL_READ_EVERY: Duration = Duration::from_secs(600);
 
 /// How long to wait before the next pass.
 #[must_use]
@@ -57,21 +68,12 @@ pub const fn poll_interval(focused: bool) -> Duration {
     }
 }
 
-/// A file in a cloud library.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RemoteFile {
-    /// Where it is in the library
-    pub path: NotePath,
-    /// Its content's hash (blake3, hex)
-    pub hash: String,
-}
-
 /// Why a cloud call failed, in the classes textcat's retry policy acts
 /// on ([`schedule::next_pass`]).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CloudError {
-    /// Per entry: the file changed in the cloud since the hash the call
-    /// named (textcat's `conflict`).
+    /// Per entry: the file changed in the cloud since the version the
+    /// call named (textcat's `conflict`).
     #[error("{0} changed in the cloud")]
     Changed(NotePath),
     /// Per entry: an object the call named isn't in the cloud, or isn't
@@ -125,104 +127,63 @@ impl CloudError {
     }
 }
 
-/// A cloud of libraries, as textcat's service keeps them.
+/// textcat's cloud, one method per route. Batches are at most
+/// [`api::MAX_ITEMS_PER_REQUEST`] items; the engine splits them.
 pub trait SyncCloud: Send + Sync {
-    /// Every file of `library`.
+    /// Every library of the account, by name.
     ///
     /// # Errors
     /// [`CloudError`].
-    fn list(&self, library: &str) -> Result<Vec<RemoteFile>, CloudError>;
+    fn libraries(&self) -> Result<Vec<Library>, CloudError>;
 
-    /// The content of `path` in `library`.
+    /// A new library called `name` (suffixed `" (2)"` and so on when
+    /// taken).
+    ///
+    /// # Errors
+    /// [`CloudError`]; 409 `name_taken` after `" (50)"`.
+    fn create_library(&self, name: &str) -> Result<Library, CloudError>;
+
+    /// Delete `library` with all its files and history.
     ///
     /// # Errors
     /// [`CloudError`].
-    fn get(&self, library: &str, path: &NotePath) -> Result<Vec<u8>, CloudError>;
+    fn delete_library(&self, library: &str) -> Result<(), CloudError>;
 
-    /// Store `bytes` at `path`, which holds `expected` now (`None` for a
-    /// new file); returns the stored hash.
+    /// The page of `library`'s changes after `since`.
     ///
     /// # Errors
-    /// [`CloudError::Changed`] when it doesn't hold `expected`.
-    fn put(
+    /// [`CloudError`].
+    fn changes(&self, library: &str, since: u64) -> Result<ChangesPage, CloudError>;
+
+    /// Where to PUT those of `objects` the account doesn't hold yet.
+    ///
+    /// # Errors
+    /// [`CloudError`]; 413 `too_large` or `quota_exceeded`.
+    fn upload_urls(&self, objects: &[ObjectRef]) -> Result<Vec<UploadTarget>, CloudError>;
+
+    /// Where to GET each of `hashes`, in any order.
+    ///
+    /// # Errors
+    /// [`CloudError::MissingObject`] when any hash is unknown.
+    fn download_urls(&self, hashes: &[String]) -> Result<Vec<DownloadTarget>, CloudError>;
+
+    /// PUT each body to its target, a few at once; one result each, in
+    /// order.
+    fn put_blobs(&self, uploads: &[(UploadTarget, Vec<u8>)]) -> Vec<Result<(), CloudError>>;
+
+    /// GET each target, a few at once; one result each, in order. The
+    /// bytes aren't checked here.
+    fn get_blobs(&self, downloads: &[DownloadTarget]) -> Vec<Result<Vec<u8>, CloudError>>;
+
+    /// Commit `entries` to `library` from the device called `device`;
+    /// one result per entry, in order.
+    ///
+    /// # Errors
+    /// [`CloudError`]. A 400 may leave earlier entries committed.
+    fn commit(
         &self,
         library: &str,
-        path: &NotePath,
-        bytes: &[u8],
-        expected: Option<&str>,
-    ) -> Result<String, CloudError>;
-
-    /// Delete `path`, which holds `expected` now.
-    ///
-    /// # Errors
-    /// [`CloudError::Changed`] when it doesn't hold `expected`.
-    fn delete(&self, library: &str, path: &NotePath, expected: &str) -> Result<(), CloudError>;
-}
-
-/// One root's sync: its library and what both sides held at the last
-/// sync, by path.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SyncState {
-    /// The cloud library the root syncs with
-    pub library: String,
-    /// Each path's hash at the last sync
-    pub base: BTreeMap<NotePath, String>,
-}
-
-impl SyncState {
-    /// A root newly linked to `library`, never synced.
-    #[must_use]
-    pub fn linked(library: impl Into<String>) -> Self {
-        Self {
-            library: library.into(),
-            base: BTreeMap::new(),
-        }
-    }
-
-    /// The state kept in `file`; `None` when there is none or it can't
-    /// be read.
-    #[must_use]
-    pub fn load(file: &Path) -> Option<Self> {
-        let bytes = std::fs::read(file).ok()?;
-        serde_json::from_slice(&bytes).ok()
-    }
-
-    /// Keep it in `file`.
-    ///
-    /// # Errors
-    /// Encoding and IO failures.
-    pub fn save(&self, file: &Path) -> crate::Result<()> {
-        let json = serde_json::to_vec(self).map_err(|source| crate::NotesStoreError::Json {
-            context: "writing a sync state",
-            source,
-        })?;
-        if let Some(dir) = file.parent() {
-            std::fs::create_dir_all(dir).map_err(crate::error::io("creating", dir))?;
-        }
-        crate::atomic::write_atomic(file, &json)
-    }
-}
-
-/// The name a conflict copy of `name` gets: `Plan (conflict laptop
-/// 2026-12-09).md`.
-#[must_use]
-pub fn conflict_name(name: &str, device: &str, date: &str) -> String {
-    let device: String = device
-        .chars()
-        .map(|c| {
-            if c == '/' || c == '\\' || c.is_control() {
-                '-'
-            } else {
-                c
-            }
-        })
-        .collect();
-    match name.rfind('.') {
-        Some(dot) if dot > 0 => format!(
-            "{} (conflict {device} {date}){}",
-            &name[..dot],
-            &name[dot..]
-        ),
-        _ => format!("{name} (conflict {device} {date})"),
-    }
+        entries: &[CommitEntry],
+        device: Option<&str>,
+    ) -> Result<Vec<CommitResult>, CloudError>;
 }
