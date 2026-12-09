@@ -26,7 +26,10 @@ use crate::view::{ListItem, ListRow};
 use crate::{App, Pane, Theme};
 use aura_ui_widgets::zui_look;
 use ratatui::{layout::Rect, Frame};
-use zui::Node;
+use std::time::Instant;
+use zui::kit::TextArea;
+use zui::style::Tokens;
+use zui::{Component, Node, ViewCx};
 
 /// Draw Notes in the left column `swarm` and the main column `main`;
 /// returns the main panel's body.
@@ -44,7 +47,16 @@ pub(in crate::renderer) fn render(
     let list = swarm.map_or_else(Vec::new, |swarm| {
         render_list(frame, swarm, app, &themes.left)
     });
-    let body = render_note(frame, main, app, &themes.main);
+    let (note, side) = if app.shell.notes.note.is_some() {
+        super::sidekick::split(main)
+    } else {
+        (main, None)
+    };
+    app.shell.notes.side.area = side;
+    let body = render_note(frame, note, app, &themes.main);
+    if let Some(side) = side {
+        super::sidekick::render(frame, side, app, &themes.main);
+    }
     app.set_shell_rows(list, Vec::new());
     body
 }
@@ -153,14 +165,44 @@ fn render_note(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> R
     if inner.width == 0 || inner.height == 0 {
         return inner;
     }
-    let lines = note_lines(&app.shell.notes, usize::from(inner.height));
-    let look = zui_look::theme(theme);
-    let node = Node::column()
+    let look = zui_look::theme(theme).extend(theme.name.clone(), &Tokens::new(), &editor_rules());
+    let lines = note_lines(&app.shell.notes);
+    let top = u16::try_from(lines.len())
+        .unwrap_or(u16::MAX)
+        .min(inner.height);
+    let notice = Node::column()
         .fill_width()
         .children(lines.into_iter().map(Node::text));
-    let laid = lay_out(&node, &look, usize::from(inner.width), 0);
-    paint_body(frame.buffer_mut(), inner, &laid, theme);
+    paint_body(
+        frame.buffer_mut(),
+        inner,
+        &lay_out(&notice, &look, usize::from(inner.width), 0),
+        theme,
+    );
+    let editor = Rect {
+        y: inner.y + top,
+        height: inner.height - top,
+        ..inner
+    };
+    app.shell.notes.editor_area = (editor.height > 0).then_some(editor);
+    let Some(open) = app.shell.notes.note.as_ref().filter(|_| editor.height > 0) else {
+        return inner;
+    };
+    let props = open.props(editor);
+    let node = TextArea::view(&props, &open.editor, &ViewCx::new(Instant::now(), &look));
+    paint_body(
+        frame.buffer_mut(),
+        editor,
+        &lay_out(&node, &look, usize::from(editor.width), 0),
+        theme,
+    );
     inner
+}
+
+fn editor_rules() -> zui::style::StyleSheet {
+    let mut sheet = zui::kit::text_area::rules();
+    sheet.extend(&crate::app::notes::preview::rules());
+    sheet
 }
 
 /// The title bar: the note's name and whether it is saved.
@@ -183,9 +225,10 @@ pub(crate) fn note_title(notes: &NotesState) -> String {
     format!("{} · {state}", open.view.note.path.stem())
 }
 
-/// The rows the main panel shows, `rows` of them from the scroll.
+/// The lines over the editor: a failure, a conflict's choice, an
+/// entity's backlinks, or what to do with no note open.
 #[must_use]
-pub(crate) fn note_lines(notes: &NotesState, rows: usize) -> Vec<String> {
+pub(crate) fn note_lines(notes: &NotesState) -> Vec<String> {
     let mut lines = Vec::new();
     if let Some(failure) = &notes.failure {
         lines.push(format!("! {failure}"));
@@ -204,19 +247,12 @@ pub(crate) fn note_lines(notes: &NotesState, rows: usize) -> Vec<String> {
         );
         return lines;
     }
-    let Some(open) = &notes.note else {
-        lines.push("Pick a note on the left, or press n for a new one.".to_owned());
-        return lines;
-    };
-    if open.conflict.is_some() {
-        lines.push("Changed on disk too: K keeps yours, T takes the file's.".to_owned());
+    match &notes.note {
+        None => lines.push("Pick a note on the left, or press n for a new one.".to_owned()),
+        Some(open) if open.conflict.is_some() => {
+            lines.push("Changed on disk too: K keeps yours, T takes the file's.".to_owned());
+        }
+        Some(_) => {}
     }
-    lines.extend(
-        open.text
-            .lines()
-            .skip(notes.scroll)
-            .take(rows)
-            .map(str::to_owned),
-    );
     lines
 }

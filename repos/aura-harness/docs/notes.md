@@ -128,8 +128,38 @@ goes to the note, Esc goes Home. In a conflict,
 The dock packs its cells two columns apart when the left column is too
 narrow for all five three apart.
 
-Editing in the terminal and the sidekick column come with the zui
-refactor's editor component (`zui::kit::TextArea`).
+The note is edited in `zui::kit::TextArea` (`repos/zui`), the kit's
+multi-line editor: soft wrap, undo with typing joined into one step,
+find, and decorations its owner lays over the text. Notes lays the note's
+Markdown over it (`app/notes/preview.rs`): spans for headings, emphasis,
+code, links, tags and mentions, and in live preview the markers hidden,
+the caret stepping over each whole, a task's `- [ ] ` shown as a box a
+click ticks. Ctrl+Shift+M shows the source. Enter continues a list, a
+paste into a numbered list follows its numbers, and Ctrl+B, Ctrl+I,
+Ctrl+U and Ctrl+E wrap the selection. Every edit goes to the session as
+`NotesRequest::Edited`; the session's own changes come back as one step.
+The caret is a block over the char under it, so it moves nothing.
+
+Typing into a 700 KB note costs about 31 ms a keystroke in a release
+build (the edit, the Markdown laid over the whole text again, the rows
+wrapped), and a frame about 6 ms (`typing_in_a_one_mebibyte_note`,
+ignored, in `app/notes/tests.rs`). Notes of usual size cost well under a
+millisecond. Laying Markdown over the rows on screen only is the next
+step if large notes matter.
+
+### The sidekick column
+
+Right of the note, when the main column is 70 columns or wider, the
+sidekick column shows SIDEKICK or DETAILS (Ctrl+D). Ctrl+K opens the
+note's last chat or starts one (`NotesRequest::NewChat`); the chat's
+agent becomes the agent on screen, its conversation drawn as the Chat
+panel draws it, with a line to type in under it: Enter sends, Ctrl+T
+attaches the note to the next message, Ctrl+E flips "Let the sidekick
+edit this note", Esc goes back to the note. The agent Home showed comes
+back when Notes is left. A sidekick's edit lands in the editor as one
+undo step. DETAILS shows the note's file, the switch, the newest
+revisions (Ctrl+R puts the newest back) and the outline; chats imported
+from textcat are listed under FROM TEXTCAT.
 
 ## The session's Notes service
 

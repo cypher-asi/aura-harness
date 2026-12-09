@@ -25,6 +25,7 @@ pub mod modal;
 pub mod panel;
 pub mod popup;
 pub mod tabs;
+pub mod text_area;
 pub mod text_input;
 pub mod tooltip;
 
@@ -45,6 +46,10 @@ pub use panel::{Panel, PanelMessage, PanelProps, PanelState};
 pub use popup::{Popup, PopupMessage, PopupProps, PopupState};
 pub use tabs::{
     AccentSpan, Tabs, TabsAccent, TabsMessage, TabsProps, TabsState, ACCENT_MOTION, ACCENT_SWIPE,
+};
+pub use text_area::{
+    Decorations, Edit, Hidden, Mark, Origin, Span, TextArea, TextAreaMessage, TextAreaProps,
+    TextAreaState, Transaction, VisualRow,
 };
 pub use text_input::{TextInput, TextInputMessage, TextInputProps, TextInputState};
 pub use tooltip::{Tooltip, TooltipProps};
@@ -71,6 +76,7 @@ pub const RULES: &[fn() -> StyleSheet] = &[
     popup::rules,
     tooltip::rules,
     text_input::rules,
+    text_area::rules,
     modal::rules,
     form_panel::rules,
 ];

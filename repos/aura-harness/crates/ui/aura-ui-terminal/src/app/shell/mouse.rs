@@ -55,6 +55,18 @@ impl App {
             return true;
         }
         self.hover = None;
+        if self.shell.app == ShellApp::Notes && self.note_mouse(mouse.kind, column, row) {
+            return true;
+        }
+        if self.shell.app == ShellApp::Notes && contains(self.shell.notes.side.area, column, row) {
+            if mouse.kind == MouseEventKind::Down(MouseButton::Left)
+                && self.shell.notes.note.is_some()
+            {
+                self.shell.notes.focus = crate::app::notes::NotesFocus::Sidekick;
+                self.request_redraw();
+            }
+            return true;
+        }
         self.shell.hover = self.shell_target(column, row);
         match mouse.kind {
             MouseEventKind::Down(MouseButton::Left) => self.click_shell(column, row),

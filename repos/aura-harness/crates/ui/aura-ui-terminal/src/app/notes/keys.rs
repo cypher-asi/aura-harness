@@ -22,11 +22,20 @@ impl App {
     /// Handle `key` while Notes is in front.
     pub(crate) fn notes_key(&mut self, key: KeyEvent) {
         self.shell.notes.failure = None;
+        let typing_a_name = matches!(
+            self.shell.notes.focus,
+            NotesFocus::Search | NotesFocus::Field(_)
+        );
+        if !typing_a_name && self.sidekick_shortcut(key) {
+            self.request_redraw();
+            return;
+        }
         match self.shell.notes.focus.clone() {
             NotesFocus::List => self.notes_list_key(key),
             NotesFocus::Search => self.notes_search_key(key),
             NotesFocus::Field(field) => self.notes_field_key(key, field),
             NotesFocus::Editor => self.notes_editor_key(key),
+            NotesFocus::Sidekick => self.sidekick_key(key),
         }
         self.request_redraw();
     }
@@ -86,6 +95,7 @@ impl App {
             KeyCode::Char('x') if matches!(picked, Some(NotesRow::Offer)) => {
                 self.answer_offer(false);
             }
+            KeyCode::Char('e') => self.toggle_edit_switch(),
             KeyCode::Char('s') => self.notes_sync_key(picked),
             KeyCode::Char('z') => {
                 if let Some(id) = self.shell.notes.last_trashed.take() {

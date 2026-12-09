@@ -146,7 +146,8 @@ fn enter_opens_a_note_and_its_text_shows() {
     app.process_command(UiCommand::Notes(opened("# Plan\n- [ ] call @ana\n")));
     let drawn = screen(&mut app);
     assert!(drawn.contains("PLAN · SAVED"), "{drawn}");
-    assert!(drawn.contains("- [ ] call @ana"), "{drawn}");
+    assert!(drawn.contains("☐ call @ana"), "live preview:\n{drawn}");
+    assert!(!drawn.contains("# Plan"), "{drawn}");
     assert!(drawn.contains("My notes"), "{drawn}");
 }
 
@@ -159,7 +160,7 @@ fn a_change_from_the_session_lands_in_the_open_text() {
         edits: vec![TextEdit::replace(4..7, "- B")],
         by: ChangeSource::Sidekick,
     }));
-    assert_eq!(app.shell.notes.note.as_ref().unwrap().text, "- a\n- B\n");
+    assert_eq!(app.shell.notes.note.as_ref().unwrap().text(), "- a\n- B\n");
     let meta = &app.shell.notes.note.as_ref().unwrap().view.meta;
     assert_eq!(meta.line_ending, LineEnding::Lf);
 }
@@ -286,4 +287,189 @@ fn the_offer_and_a_conflict_are_answered_by_key() {
         note: note("Plan.md"),
         keep_mine: false
     }));
+}
+
+/// Notes with `Plan.md` holding `text` open in the editor.
+fn editing(text: &str) -> (App, Receiver<UiEvent>) {
+    let (mut app, mut rx) = with_notes();
+    app.process_command(UiCommand::Notes(opened(text)));
+    app.shell.notes.focus = NotesFocus::Editor;
+    screen(&mut app);
+    requests(&mut rx);
+    (app, rx)
+}
+
+fn edits(rx: &mut Receiver<UiEvent>) -> Vec<Vec<TextEdit>> {
+    requests(rx)
+        .into_iter()
+        .filter_map(|request| match request {
+            NotesRequest::Edited { edits, .. } => Some(edits),
+            _ => None,
+        })
+        .collect()
+}
+
+fn note_text(app: &App) -> &str {
+    app.shell.notes.note.as_ref().unwrap().text()
+}
+
+#[test]
+fn typing_edits_the_note_and_sends_each_edit() {
+    let (mut app, mut rx) = editing("");
+    for c in "hi".chars() {
+        app.notes_key(key(KeyCode::Char(c)));
+    }
+    assert_eq!(note_text(&app), "hi");
+    assert_eq!(edits(&mut rx).len(), 2);
+    assert!(screen(&mut app).contains("PLAN · EDITING"));
+}
+
+#[test]
+fn enter_continues_a_list_and_ctrl_b_bolds() {
+    let (mut app, mut rx) = editing("- a");
+    app.notes_key(KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL));
+    app.notes_key(key(KeyCode::Enter));
+    assert_eq!(note_text(&app), "- a\n- ");
+    app.notes_key(key(KeyCode::Char('b')));
+    app.notes_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
+    app.notes_key(KeyEvent::new(KeyCode::Char('b'), KeyModifiers::CONTROL));
+    assert_eq!(note_text(&app), "- a\n- **b**");
+    assert_eq!(edits(&mut rx).len(), 3);
+}
+
+#[test]
+fn a_click_on_a_tasks_box_ticks_it() {
+    let (mut app, mut rx) = editing("- [ ] call");
+    let area = app.shell.notes.editor_area.unwrap();
+    let down = crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left);
+    assert!(app.note_mouse(down, area.x, area.y));
+    assert_eq!(note_text(&app), "- [x] call");
+    assert_eq!(edits(&mut rx), [vec![TextEdit::replace(3..4, "x")]]);
+}
+
+#[test]
+fn ctrl_shift_m_shows_the_markdown_source() {
+    let (mut app, mut rx) = editing("## Plan");
+    assert!(!screen(&mut app).contains("## Plan"));
+    app.notes_key(KeyEvent::new(
+        KeyCode::Char('M'),
+        KeyModifiers::CONTROL | KeyModifiers::SHIFT,
+    ));
+    let drawn = screen(&mut app);
+    assert!(drawn.contains("## Plan"), "{drawn}");
+    assert!(requests(&mut rx)
+        .iter()
+        .any(|r| matches!(r, NotesRequest::SetSettings(_))));
+}
+
+fn events(rx: &mut Receiver<UiEvent>) -> Vec<UiEvent> {
+    std::iter::from_fn(|| rx.try_recv().ok()).collect()
+}
+
+fn ctrl(c: char) -> KeyEvent {
+    KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+}
+
+#[test]
+fn ctrl_k_starts_a_chat_puts_it_on_screen_and_sends_with_the_note() {
+    let (mut app, mut rx) = editing("# Plan\n- a\n");
+    let home = app.active_agent_id.clone();
+    app.notes_key(ctrl('k'));
+    assert!(requests(&mut rx).contains(&NotesRequest::NewChat(note("Plan.md"))));
+    let agent = "ab".repeat(32);
+    app.process_command(UiCommand::Notes(NotesUpdate::ChatStarted {
+        note: note("Plan.md"),
+        agent: agent.clone(),
+    }));
+    assert!(events(&mut rx)
+        .iter()
+        .any(|e| matches!(e, UiEvent::SelectAgent(id) if *id == agent)));
+    app.cmd_set_active_agent(&agent);
+    assert_eq!(app.active_agent_id, agent);
+    events(&mut rx);
+    app.notes_key(ctrl('t'));
+    for c in "tidy".chars() {
+        app.notes_key(key(KeyCode::Char(c)));
+    }
+    app.notes_key(key(KeyCode::Enter));
+    let sent = events(&mut rx).into_iter().find_map(|event| match event {
+        UiEvent::UserMessage { agent_id, text, .. } => Some((agent_id, text)),
+        _ => None,
+    });
+    let (to, text) = sent.expect("the message went out");
+    assert_eq!(to, agent);
+    assert!(
+        text.starts_with("<file name=\"Plan.md\">\n# Plan\n- a\n</file>"),
+        "{text}"
+    );
+    assert!(text.ends_with("tidy"));
+    app.switch_shell_app(ShellApp::Home);
+    let back = events(&mut rx)
+        .iter()
+        .any(|e| matches!(e, UiEvent::SelectAgent(id) | UiEvent::FocusAgent(id) if *id == home));
+    assert!(
+        back || app.active_agent_id == home,
+        "Home gets its agent back"
+    );
+}
+
+#[test]
+fn ctrl_d_shows_the_notes_details_and_outline() {
+    let (mut app, mut rx) = editing("# Plan\n## Steps\n");
+    app.notes_key(ctrl('d'));
+    assert!(requests(&mut rx).contains(&NotesRequest::Revisions(note("Plan.md"))));
+    app.process_command(UiCommand::Notes(NotesUpdate::SetRevisions {
+        note: note("Plan.md"),
+        revisions: vec![aura_core_notes::listing::Revision {
+            at_ms: 5,
+            hash: "h".into(),
+            byte_len: 3,
+            reason: aura_core_notes::listing::RevisionReason::SidekickEdit,
+        }],
+    }));
+    app.notes_key(ctrl('r'));
+    assert!(requests(&mut rx).contains(&NotesRequest::RestoreRevision {
+        note: note("Plan.md"),
+        at_ms: 5
+    }));
+    let drawn = screen(&mut app);
+    assert!(drawn.contains("DETAILS"), "{drawn}");
+    assert!(drawn.contains("OUTLINE"), "{drawn}");
+    assert!(drawn.contains("  Steps"), "{drawn}");
+}
+
+#[test]
+fn e_flips_the_edit_switch_from_the_list() {
+    let (mut app, mut rx) = with_notes();
+    app.process_command(UiCommand::Notes(opened("x")));
+    app.shell.notes.focus = NotesFocus::List;
+    app.notes_key(key(KeyCode::Char('e')));
+    assert!(requests(&mut rx).contains(&NotesRequest::SetEditSwitch {
+        note: note("Plan.md"),
+        on: true
+    }));
+}
+
+/// Typing into a 1 MiB note: what a keystroke costs (the edit, the
+/// Markdown laid over the text again, and a frame). Run with
+/// `--ignored --nocapture` to see it.
+#[test]
+#[ignore = "a measurement, not a check"]
+fn typing_in_a_one_mebibyte_note() {
+    let text: String = (0..20_000)
+        .map(|n| format!("- [ ] task {n} for **@ana** #plan\n"))
+        .collect();
+    let (mut app, _rx) = editing(&text);
+    let started = std::time::Instant::now();
+    for c in "typing".chars() {
+        app.notes_key(key(KeyCode::Char(c)));
+    }
+    println!(
+        "{} bytes: {:?} a keystroke",
+        text.len(),
+        started.elapsed() / 6
+    );
+    let started = std::time::Instant::now();
+    screen(&mut app);
+    println!("a frame: {:?}", started.elapsed());
 }
