@@ -39,5 +39,7 @@ mod spend;
 mod merge_queue;
 // release feed
 mod release_feed;
+// notes
+mod notes;
 // traces
 mod traces;

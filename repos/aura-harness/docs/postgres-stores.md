@@ -62,6 +62,7 @@ it declares.
 | 30 | Spend ledgers | `integration_spend` |
 | 40-41 | Merge queue | `merge_queues`, `merge_history` |
 | 42 | Release feed | `release_feed` |
+| 43-44 | Notes | `note_entities`, `note_chat_archive` |
 | 110-112 | Traces | `trace_runs`, `trace_steps`, `trace_index` |
 
 ## What each store copies
@@ -97,5 +98,7 @@ it declares.
 - **Merge queue** (40-41: `merge_queues`, `merge_history`). Copied and verified; the queue runs from its files under its file locks as before; in Phase 5 it is only copied and verified: its file locks stay, and a row lock is a separate change, opt-in behind its own setting, once primary has run cleanly for a while.
 
 - **Release feed** (42: `release_feed`). Copied and verified: each record row of the `release_feed` family (`c/{sha}`, `docs/release-feed.md`), keyed as stored, its body the opened record JSON. The time, kind and due index rows are skipped before they are read: the records rebuild them. A record is keyed by its merge commit, so a pass that runs again sends nothing, and a reclassified record replaces its one row. A record that doesn't open fails the pass rather than delete the copy's rows. Reads stay local.
+
+- **Notes** (43-44: `note_entities`, `note_chat_archive`). Copied and verified: each row of `note_entities` (`e/{kind}/{canonical}`, `docs/notes.md`) and each chat row of `note_chat_archive` (`c/{root}:{path}\0{chat_id}`), keyed as stored, their bodies the opened JSON. The archive's `i/` id rows are skipped before they are read: the chat rows rebuild them. A moved note's chats change keys, so the next pass deletes the old rows and sends the new. The notes themselves are files and are not copied; they travel through sync. Reads stay local.
 
 - **Traces** (110-112: `trace_runs`, `trace_steps`, `trace_index`). Copied and verified, each family's rows as stored, with two changes (D6): a run that started more than 90 days ago leaves the copy (the local store keeps it), and a record row that is exactly what its record entry derives to is copied as a reference to that entry.

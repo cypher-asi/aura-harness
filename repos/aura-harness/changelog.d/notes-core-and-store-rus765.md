@@ -21,3 +21,6 @@
 - `aura-store-db`: two sealed column families for Notes, `note_entities`
   (what Details holds about a person, topic, agent or file) and
   `note_chat_archive` (chats imported from textcat).
+- `aura-store-shadow`: the Notes store copies `note_entities` (43) and
+  `note_chat_archive` (44) to Postgres and verifies them; the archive's
+  id rows aren't copied, and a moved note's chats replace their rows.
