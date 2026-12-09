@@ -20,51 +20,58 @@
 
 use super::{BorderStyle, Theme, ThemeColors};
 use ratatui::style::Color;
+use zui::kit::aura;
+
+/// The terminal colour of an Aura colour. The colours are the style
+/// guide's, kept once in the Aura theme (`zui::kit::aura`).
+const fn term(color: zui::Color) -> Color {
+    Color::Rgb(color.r, color.g, color.b)
+}
 
 // ============================================================================
 // APPROVED COLOR CONSTANTS
 // ============================================================================
 
 /// Cyan/Green - Status glyphs, success (#01f4cb)
-pub const CYAN: Color = Color::Rgb(1, 244, 203);
+pub const CYAN: Color = term(aura::ACCENT);
 
 /// Purple - Code block keywords only (#cb01f4)
-pub const PURPLE: Color = Color::Rgb(203, 1, 244);
+pub const PURPLE: Color = term(aura::KEYWORD);
 
 /// Red - Errors, danger (#e06c75)
-pub const RED: Color = Color::Rgb(224, 108, 117);
+pub const RED: Color = term(aura::ERROR);
 
 /// White - Titles and emphasized text (#ffffff)
 pub const WHITE: Color = Color::White;
 
 /// Light gray - The chat's text: replies and the titles over it (#f2f2f2)
-pub const LIGHT_GRAY: Color = Color::Rgb(242, 242, 242);
+pub const LIGHT_GRAY: Color = term(aura::TEXT);
 
 /// Silver - A list item's name or title, and side panels' text (#b3b3b3)
-pub const SILVER: Color = Color::Rgb(179, 179, 179);
+pub const SILVER: Color = term(aura::TEXT_SECONDARY);
 
 /// Gray - What is said about an item, and meta: times, counts, ids
 /// (#808080)
-pub const GRAY: Color = Color::Rgb(128, 128, 128);
+pub const GRAY: Color = term(aura::TEXT_MUTED);
 
 /// Dim gray - Borders, markers and the footer (#5a5a5a)
-pub const DIM_GRAY: Color = Color::Rgb(90, 90, 90);
+pub const DIM_GRAY: Color = term(aura::LINE);
 
 /// Graphite - Background (#191919)
-pub const BLACK: Color = Color::Rgb(25, 25, 25);
+pub const BLACK: Color = term(aura::BACKGROUND);
 
 /// Dark gray - List cell, shaded messages (#242424)
-pub const DARK_GRAY: Color = Color::Rgb(36, 36, 36);
+pub const DARK_GRAY: Color = term(aura::SURFACE);
 
 /// Charcoal - List cell under the pointer (#2e2e2e)
-pub const GRAPHITE: Color = Color::Rgb(46, 46, 46);
+pub const GRAPHITE: Color = term(aura::HOVER);
 
 /// Slate - Selected row and active tab (#383838)
-pub const SLATE: Color = Color::Rgb(56, 56, 56);
+pub const SLATE: Color = term(aura::SELECTED);
 
 /// Jet - Text on selected text, over the accent (#000000). Exact RGB, not
 /// `Color::Black`, which terminals remap.
-pub const JET: Color = Color::Rgb(0, 0, 0);
+pub const JET: Color = term(aura::ON_TEXT_SELECTION);
 
 // ============================================================================
 // THEME

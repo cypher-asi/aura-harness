@@ -9,8 +9,8 @@ use crate::design::ButtonSize;
 use crate::themes::Theme;
 use crate::zui_look::TermColors;
 use ratatui::style::Style;
+use zui::kit::aura::Palette;
 use zui::kit::{button as kit_button, icon_button};
-use zui::style::token::{COLOR_SUCCESS, COLOR_SURFACE_HOVER, COLOR_TEXT, COLOR_TEXT_MUTED};
 use zui::style::{ComputedStyle, StyleSheet, TokenValue, Tokens};
 use zui::{Node, State};
 
@@ -54,19 +54,24 @@ impl Button {
     }
 }
 
-/// The colours the button rules name, from `theme`.
+/// The colours the button rules name: the Aura palette's roles in
+/// `theme`'s colours ([`crate::zui_look::palette`]), but for the words
+/// under the pointer. The kit's hover rule names `color.text`; a button
+/// here lights in the secondary tier instead, as the design system's
+/// hover does (`design::button_hover`, the style guide's "a hovered
+/// button's words").
 fn tokens(theme: &Theme, colors: &mut TermColors) -> Tokens {
-    let c = &theme.colors;
-    [
-        (COLOR_TEXT_MUTED, c.muted),
-        (COLOR_TEXT, c.list_primary),
-        (COLOR_SURFACE_HOVER, c.surface_hover),
-        (COLOR_SUCCESS, c.success),
-    ]
-    .into_iter()
-    .fold(Tokens::new(), |tokens, (token, color)| {
-        tokens.with(token, TokenValue::Color(colors.color(color)))
-    })
+    let palette = crate::zui_look::palette(&theme.colors);
+    let palette = Palette {
+        text: palette.text_secondary,
+        ..palette
+    };
+    palette
+        .roles()
+        .into_iter()
+        .fold(Tokens::new(), |tokens, (token, color)| {
+            tokens.with(token, TokenValue::Color(colors.color(color)))
+        })
 }
 
 /// The kit's button and icon button rules, made once a thread.

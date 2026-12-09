@@ -1,5 +1,7 @@
-//! The kit: the standard components, each in a folder of its own, and the
-//! default [`theme`]: the kit's tokens and every component's rules.
+//! The kit: the standard components, each in a folder of its own, the
+//! default [`theme`] (the kit's tokens and every component's rules, a
+//! neutral fallback) and the Aura theme ([`aura::theme`]), the AURA
+//! app's look from its style guide.
 //!
 //! Every folder has the same files (`repos/zui/docs/design.md`, section
 //! 4): `mod.rs` (props, state, messages and the `impl Component`),
@@ -8,6 +10,7 @@
 //! its concern may sit beside them (modal's `field.rs` and `update.rs`,
 //! tabs' `accent.rs`, text_input's `line.rs`).
 
+pub mod aura;
 pub mod button;
 pub mod collapsible;
 pub mod copy_button;
