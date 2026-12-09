@@ -102,7 +102,11 @@ fn text_edits_turn_one_text_into_the_other() {
         ("one\ntwo", "zero\none\ntwo!"),
     ] {
         let edits = text_edits(old, new);
-        assert_eq!(crate::edit::apply_edits(old, &edits).unwrap(), new, "{old:?}");
+        assert_eq!(
+            crate::edit::apply_edits(old, &edits).unwrap(),
+            new,
+            "{old:?}"
+        );
     }
     assert!(text_edits("same", "same").is_empty());
 }
