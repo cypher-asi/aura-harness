@@ -66,7 +66,7 @@ fn point(stage: &Stage, mark: Mark) -> Point {
 }
 
 /// Drag from `from` to `to`; what letting go copied.
-fn drag_copied(stage: &mut Stage, from: Mark, to: Mark) -> Vec<Effect> {
+pub(super) fn drag_copied(stage: &mut Stage, from: Mark, to: Mark) -> Vec<Effect> {
     let (from, to) = (point(stage, from), point(stage, to));
     stage.shell.pointer_moved(from);
     stage.shell.button(MouseButton::Left, true, stage.now);

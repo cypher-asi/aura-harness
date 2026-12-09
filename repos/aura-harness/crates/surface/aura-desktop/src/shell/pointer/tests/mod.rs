@@ -43,6 +43,7 @@ mod menu_at_pointer;
 mod menu_golden;
 mod menus;
 mod native_chat;
+mod native_code;
 mod native_copy;
 mod native_edges;
 mod native_follow;

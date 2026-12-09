@@ -142,6 +142,7 @@ fn frame(
         hovered_link: None,
         hovered_plan: None,
         hovered_image: hovered,
+        hovered_code: None,
         input: None,
         now: std::time::Instant::now(),
         edge: None,
