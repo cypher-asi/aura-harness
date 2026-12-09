@@ -77,7 +77,7 @@ pub(crate) use history::{HistoryItem, HistoryKind, HISTORY_ROWS};
 #[cfg(test)]
 pub(crate) use history::{LandedMerge, PLANNER_GONE};
 pub(crate) use info::InfoRepoSpot;
-pub(crate) use member_card::{channel_member_label, MemberCardSpot};
+pub(crate) use member_card::{channel_member_label, channel_member_row_name, MemberCardSpot};
 pub(crate) use merge_card::DeliveredTodo;
 pub(crate) use output_rows::{OutputRows, RowsKey};
 pub(crate) use queue::{
@@ -126,9 +126,9 @@ pub(crate) struct ChannelState {
     member_selected: usize,
     /// First visible row of the MEMBERS side tab, among the members shown
     pub(in crate::app) member_scroll: usize,
-    /// Members unfolded over their subagents, by id; every other member
-    /// with subagents is folded (see `fold`)
-    unfolded_members: HashSet<String>,
+    /// Members the user folded over their subagents, by id; every other
+    /// member with subagents shows them under it (see `fold`)
+    folded_members: HashSet<String>,
     /// Channels whose ACTIVE section is folded, by id. It starts open.
     active_folded: HashSet<String>,
     /// Channels whose ARCHIVED section is open, by id. It starts folded.
@@ -236,7 +236,7 @@ impl ChannelState {
     fn shown_members(&self) -> Vec<usize> {
         let mut shown = vec![archive::ACTIVE_HEADER];
         if self.active_open() {
-            shown.extend(fold::shown_members(self.members(), &self.unfolded_members));
+            shown.extend(fold::shown_members(self.members(), &self.folded_members));
         }
         shown.extend(self.archive_rows());
         shown
@@ -268,7 +268,7 @@ impl ChannelState {
             index.clamp(first, first + archived - 1)
         } else {
             let index = index.min(members.len().saturating_sub(1));
-            fold::shown_member_of(members, &self.unfolded_members, index)
+            fold::shown_member_of(members, &self.folded_members, index)
         };
     }
 

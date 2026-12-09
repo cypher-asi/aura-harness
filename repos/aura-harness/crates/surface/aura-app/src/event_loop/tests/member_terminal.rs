@@ -67,7 +67,7 @@ fn assert_no_message(sent: &[UiCommand]) {
 }
 
 fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
+    let out = crate::test_git::command()
         .args(args)
         .current_dir(dir)
         .env("GIT_AUTHOR_NAME", "t")
@@ -101,7 +101,7 @@ fn canonical(path: &Path) -> PathBuf {
 
 #[tokio::test]
 async fn a_local_members_terminal_runs_the_command_in_its_worktree() {
-    if std::process::Command::new("git")
+    if crate::test_git::command()
         .arg("--version")
         .output()
         .is_err()

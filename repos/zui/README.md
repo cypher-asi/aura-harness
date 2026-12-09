@@ -13,7 +13,8 @@ app depends on it by path.
 
 - `src/`: the core (`geom`, `event`, `style`, `motion`, `behavior`,
   `component`, `layout`, `paint`) and `src/kit/`, the standard
-  components, one folder each, with the default theme.
+  components, one folder each, with the default theme and the Aura
+  theme (`zui::kit::aura`, from `docs/styleguide.md`).
 - `tests/it/`: the integration tests.
 - `docs/design.md`: the design: the component model, the style flow,
   the component folder, performance and the decisions.

@@ -16,7 +16,8 @@ This page covers the design: one crate (§1), the component model taken
 from React (§2), the style flow taken from CSS (§3), the folder every
 component follows (§4) and how zui stays fast (§5). It also covers
 behaviors and motion (§6), layout and painting (§7), the refactor that
-brought zui to this shape (§8) and the decisions behind it (§9).
+brought zui to this shape (§8), the decisions behind it (§9) and the
+Aura theme (§10).
 
 ## 1. One crate
 
@@ -37,7 +38,7 @@ any dependency.
 | `component` | `Component`, `Keyed`, `Cx`, `ViewCx`, `Node`, `Run`, `Specialize` |
 | `layout`, `paint` | The flex layout and the `DisplayList` |
 | `frame.rs` | `render`, which turns a node tree into a `Frame`, and `Frame` itself (both at the root: `zui::render`) |
-| `kit` | The standard components, one folder each, and the default theme (`kit::theme()`) |
+| `kit` | The standard components, one folder each, the default theme (`kit::theme()`) and the Aura theme (`kit::aura::theme()`, §10) |
 
 Everything a component needs is in the same crate, so an app takes one
 dependency: `use zui::kit::{Button, ButtonProps}` beside
@@ -417,6 +418,79 @@ option, and any of them can be changed later.
   can be tested and replayed.
 - **Keys are strings, shared.** They are easy to read in tests and logs,
   and an `Arc<str>` makes them cheap to clone.
+- **The Aura theme lives in zui, as `zui::kit::aura`.** It is the
+  style guide (`styleguide.md`) as tokens, so the app, the website and
+  any other front end take Aura's look from one place. `kit::theme()`
+  stays a neutral fallback for apps that are not Aura. The Aura theme
+  is tokens over the kit's rules and adds no rules of its own; the
+  app's own components keep their rules in their `style.rs`.
 - **Text in a node is an owned `String`.** A view allocates the words it
   shows. Using `Cow<'static, str>` for fixed labels is a follow-up, to
   take only if a profile shows it is worth the wider API.
+
+## 10. The Aura theme
+
+`zui::kit::aura` is the AURA app's look, taken from `styleguide.md`:
+
+| File | What it holds |
+|---|---|
+| `kit/aura/palette.rs` | The night palette (`cyber`) as constants named as the guide names them (`BACKGROUND` `#191919`, `ACCENT` `#01f4cb`, ...), and `Palette<C>`, the colour roles a palette fills. `Palette::roles()` is the one table from a role to its token; `Palette::tokens()` builds the colour tokens from it |
+| `kit/aura/sizes.rs` | Spacing, corners, sizes, type and motion: in cells for the theme, `window_lengths(column)` and `type_scale(&TypeScale)` for a window that draws pixels, and the two faces, `FONT_MONO` (Geist Mono) and `FONT_SANS` (Inter) |
+| `kit/aura/mod.rs` | `aura::tokens()` and `aura::theme()`, the kit's sheet over Aura's tokens, named `aura` |
+
+`Palette` is generic over its colour type, so a front end carries its
+own colours through the same roles: the terminal fills a
+`Palette<ratatui::style::Color>` from the aura theme's `ThemeColors`
+and keeps each colour it set (`TermColors`), and the desktop fills a
+`Palette` from its window palette. Neither has a role table of its own,
+and the app's `cyber` palette (`aura-ui-widgets/src/themes/cyber.rs`)
+takes its colours from the constants here, so each of Aura's colours is
+written once.
+
+The theme's type: labels, headings (in capitals) and code are set in
+the interface face (`Family::Mono`, Geist Mono) at `type.label`; body
+text in the body face (`Family::Sans`, Inter) at `type.ui`; prose in
+Inter at `type.prose`. Every step is regular. In a terminal every step
+is one cell and the face is the terminal's.
+
+Spacing counts columns (`space.s` one, `space.m` two, `space.l` four);
+buttons, popups and cards have 3 px corners (`RADIUS`), square in a
+terminal, where a cell cannot be rounded. The motion is the guide's:
+150 ms on cubic ease-out, a tooltip after 600 ms, a copy button's check
+for 2 s.
+
+### Where the terminal and the desktop disagreed
+
+Before this theme each front end mapped the app's colours to zui's
+tokens itself, and the two tables differed. The Aura theme takes the
+style guide's value, or the desktop's where the guide is silent:
+
+- **`color.surface`**: `#242424`, the guide's raised surface. The
+  desktop had `#383838` (its selection fill). The title bar's front tab
+  and the open overview box, which the guide fills with `selected`,
+  now name `color.selection` instead of `color.surface`, so they keep
+  `#383838`.
+- **`color.selection`**: `#383838`, the guide's `selected` fill for a
+  selected row. The desktop had the accent, which is the guide's
+  `text-selection` (highlighted text), a different thing.
+- **`color.on-selection`**: `#ffffff`, the guide's `text-strong` on a
+  selected fill. The desktop had black, the ink of highlighted text on
+  the accent.
+- **`color.text`**: `#f2f2f2`, the guide's primary text. The terminal
+  had silver `#b3b3b3`, which is the guide's secondary tier and is now
+  its own token, `aura.color.text-secondary` (the terminal chrome's
+  item gray uses it). Kit-styled text in the terminal (dialogs, forms,
+  the billing page) reads `#f2f2f2` as a result, as the guide sets
+  dialogs. The terminal's own buttons still light their words in the
+  secondary tier under the pointer: the guide lists "a hovered
+  button's words" as secondary (section 3), as the terminal's design
+  system does (`design::button_hover`), so their look sets
+  `color.text` to `text_secondary` over the same roles.
+- **`color.warning`**: the accent; Aura has no amber. The desktop left
+  the kit's amber.
+- **`color.error`**: `#e06c75`. The desktop left the kit's red.
+- **`type.body`**: Inter at the grid's size (`type.ui`), as the guide
+  sets content. The desktop had Geist Mono at the label's size; no
+  window piece drawn in pixels uses it.
+- **`type.heading`**: Geist Mono at the label's size, in capitals. The
+  desktop left the kit's one-unit size.

@@ -302,7 +302,6 @@ pub enum UiCommand {
     /// workspace there at this path: directories are listed by asking
     /// ([`UiEvent::ListSandbox`]), never read here
     SetSandboxRemote(PathBuf),
-
     /// What a directory of the active agent's machine holds, asked for
     /// with [`UiEvent::ListSandbox`]
     SandboxListing {
@@ -311,7 +310,6 @@ pub enum UiCommand {
         /// Its entries, or why it could not be listed
         entries: Result<Vec<crate::sandbox::RemoteEntry>, String>,
     },
-
     /// A file of the active agent's machine, asked for with
     /// [`UiEvent::ReadSandboxFile`]
     SandboxFile {
@@ -320,6 +318,8 @@ pub enum UiCommand {
         /// Its text, or why it could not be read
         text: Result<String, String>,
     },
+    /// A file of an agent's machine, asked for with [`UiEvent::ReadAgentFile`]
+    AgentFile(AgentFileText),
 
     /// Replace the Processes tab: everything running, plus recently finished work
     SetProcesses(Vec<ProcessSummary>),

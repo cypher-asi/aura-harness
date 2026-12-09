@@ -12,13 +12,12 @@ use aura_exec_tools::git_tool::{
     git_ship_impl, start_task_branch, PushPolicy, PushTarget, ShipRequest,
 };
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
+    let out = crate::test_git::command()
         .args(args)
         .current_dir(dir)
         .env("GIT_AUTHOR_NAME", "t")
@@ -36,7 +35,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 fn has_git() -> bool {
-    Command::new("git").arg("--version").output().is_ok()
+    crate::test_git::command().arg("--version").output().is_ok()
 }
 
 /// A project repo under `root` whose `main` is pushed to a bare origin,

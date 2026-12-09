@@ -1,6 +1,6 @@
 //! Events the UI sends to the application logic.
 
-use super::{Attachment, BenchRequest, LogRequest, PowerStop, RewindScope};
+use super::{AgentFileRequest, Attachment, BenchRequest, LogRequest, PowerStop, RewindScope};
 #[cfg(doc)]
 use super::{ProcessSummary, QueuedItemView, UiCommand};
 use crate::mode_command::{ApprovalLevel, PermissionMode};
@@ -273,15 +273,15 @@ pub enum UiEvent {
     /// User opened the Kernel panel's POLICIES tab for the agent with this
     /// hex id: send the policy its kernel enforces now
     RequestPolicies(String),
-
     /// The Sandbox panel, showing the active agent's machine
     /// ([`UiCommand::SetSandboxRemote`]), needs this directory listed:
     /// answer with [`UiCommand::SandboxListing`]
     ListSandbox(PathBuf),
-
     /// User opened this file of the active agent's machine: answer with
     /// [`UiCommand::SandboxFile`]
     ReadSandboxFile(PathBuf),
+    /// A chat link names a file of an agent's machine ([`AgentFileRequest`])
+    ReadAgentFile(AgentFileRequest),
 
     /// User labeled a recorded step (`seq`) or the whole run (`None`); positive is good
     LabelStep {

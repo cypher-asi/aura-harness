@@ -143,7 +143,7 @@ fn history_heads_each_day_in_one_row_over_its_messages() {
 }
 
 #[test]
-fn members_head_active_and_fold_a_member_with_the_shared_chevron() {
+fn members_head_active_and_open_a_member_with_the_shared_chevron() {
     let theme = test_theme();
     for hosted in [false, true] {
         let mut app = folded_app(false);
@@ -157,7 +157,7 @@ fn members_head_active_and_fold_a_member_with_the_shared_chevron() {
             .find(|item| item.name == "reviewer")
             .expect("the folding member");
         let line = reviewer.line(WIDTH, &theme);
-        assert_eq!(line.spans[1].content, Icon::FoldClosed.glyph(hosted));
+        assert_eq!(line.spans[1].content, Icon::FoldOpen.glyph(hosted));
     }
 }
 

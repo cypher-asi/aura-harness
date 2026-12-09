@@ -59,6 +59,8 @@ pub(super) struct Stale<'a> {
     place: TurnPlace<'a>,
     /// Whether it is open, when it is a plan card
     plan_open: Option<bool>,
+    /// Who wrote it, by agent id, when one agent did
+    author: Option<String>,
 }
 
 impl<'a> Stale<'a> {
@@ -98,7 +100,18 @@ impl<'a> Stale<'a> {
             live,
             place,
             plan_open,
+            author: None,
         }
+    }
+
+    /// The block, written by the agent with id `author`, whose file links
+    /// look in its checkout ([`super::file_owners`]).
+    pub(super) fn by(mut self, author: Option<String>) -> Self {
+        let mut hasher = std::hash::DefaultHasher::new();
+        (self.revision, &author).hash(&mut hasher);
+        self.revision = hasher.finish();
+        self.author = author;
+        self
     }
 }
 
@@ -180,6 +193,7 @@ impl Layout<'_> {
         if !self.terminal {
             let grid = self.measure.is_grid();
             super::codes::link_agent_codes(&mut laid, self.codes, (self.theme, grid));
+            super::file_owners::own_file_links(&mut laid, block.author.as_deref());
         }
         let Laid {
             lines,
@@ -201,6 +215,7 @@ impl Layout<'_> {
             header,
             steps,
             plan_open: block.plan_open,
+            author: block.author.clone(),
         }
     }
 

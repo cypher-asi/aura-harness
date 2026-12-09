@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::event_loop::factory::plan_row;
-use aura_ui::events::PlanView;
+use aura_ui::events::{AgentFileRequest, AgentFileText, PlanView};
 
 /// List `dir` of the on-screen cloud agent's machine for its Sandbox
 /// panel. A sleeping machine is not read, so looking never wakes it.
@@ -45,6 +45,38 @@ pub(in crate::event_loop) fn read_sandbox_file(state: &LoopState<'_>, path: Path
             .await
             .map_err(|err| err.to_string());
         ui.send(UiCommand::SandboxFile { path, text }).await;
+    });
+}
+
+/// Read the file a chat link names on the cloud machine of
+/// `request.agent_id`, which may be any agent's, and answer the UI
+/// unaddressed, as the chat that asked may show another agent. The path
+/// is joined onto the machine's workspace, and the hub refuses one that
+/// leaves it. A sleeping machine is not read; an agent with no machine is
+/// answered with why, so the link goes on to its next checkout.
+pub(in crate::event_loop) fn read_agent_file(state: &LoopState<'_>, request: AgentFileRequest) {
+    let AgentFileRequest { agent_id, path } = request;
+    let machine = AgentId::from_hex(&agent_id)
+        .ok()
+        .and_then(|agent| Some((state.cloud.hub()?, state.cloud.machine_of(agent)?)));
+    let commands = state.commands.clone();
+    tokio::spawn(async move {
+        let text = match machine {
+            Some((hub, placed)) => {
+                let full = Path::new(aura_engine_cloud::machine_env::WORKSPACE_DIR).join(&path);
+                hub.read_file(placed, &full)
+                    .await
+                    .map_err(|err| err.to_string())
+            }
+            None => Err("it has no cloud machine now".to_string()),
+        };
+        let answer = AgentFileText {
+            agent_id,
+            path,
+            text,
+        };
+        // The UI may have gone; nobody is left to tell.
+        let _ = commands.send(UiCommand::AgentFile(answer)).await;
     });
 }
 

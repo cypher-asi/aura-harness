@@ -9,7 +9,7 @@ use tempfile::TempDir;
 /// `git <args>` in `dir` at Unix time `at`, with no config but the repo's.
 fn git_at(dir: &Path, at: i64, args: &[&str]) -> String {
     let date = format!("@{at} +0000");
-    let out = std::process::Command::new("git")
+    let out = crate::test_git::command()
         .args(args)
         .current_dir(dir)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")

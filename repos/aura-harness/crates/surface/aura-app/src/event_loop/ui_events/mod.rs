@@ -105,6 +105,7 @@ fn domain_of(event: &UiEvent) -> Domain {
         E::UpdateChannel { .. } | E::ArchiveChannel(_) | E::PlanInChannel { .. } => Domain::Places,
         E::ReviewPlan(_) | E::SendToChannel(_) => Domain::Places,
         E::ListSandbox(_) | E::ReadSandboxFile(_) | E::WatchMergeRunner { .. } => Domain::Places,
+        E::ReadAgentFile(_) => Domain::Places,
         E::WorkflowRequest(_) | E::Vault(_) | E::Programmed(_) => Domain::Places,
         E::ReleaseFeed(_) | E::Notes(_) => Domain::Places,
         E::LoginCredentials { .. } | E::Logout | E::Whoami | E::ShowLogPath => Domain::Account,
