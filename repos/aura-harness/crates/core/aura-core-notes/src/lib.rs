@@ -34,6 +34,7 @@
 //! - [`autosave`]: when an edited note is written.
 //! - [`search`]: ranking names and labels, and finding text in a note.
 //! - [`attach`]: a note put into a sidekick's prompt, capped.
+//! - [`chats`]: textcat chats imported as read-only transcripts.
 //!
 //! # Invariants
 //!
@@ -47,6 +48,7 @@
 
 pub mod attach;
 pub mod autosave;
+pub mod chats;
 pub mod commands;
 pub mod edit;
 pub mod edit_ops;
@@ -65,3 +67,5 @@ pub use entities::{canonical_label, EntityKey, EntityKind, EntityRecord};
 pub use file::{FileBody, FileKind, FileMeta, LineEnding};
 pub use mentions::{Directive, Mention, Sigil};
 pub use path::{NotePath, NoteRef, PathError, RootId};
+
+use workspace_hack as _;

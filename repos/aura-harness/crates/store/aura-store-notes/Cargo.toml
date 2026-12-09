@@ -1,0 +1,31 @@
+[package]
+name = "aura-store-notes"
+description = "The Notes app's files: roots, the lazy tree, atomic writes, trash, the watcher, the entity index and revisions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+aura-core-notes = { path = "../../core/aura-core-notes" }
+aura-store-snapshot = { path = "../aura-store-snapshot" }
+blake3 = { workspace = true }
+# The watcher (textcat-watch uses it too): the standard library has no
+# file system events.
+notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
