@@ -37,7 +37,6 @@ fn coded_app() -> crate::App {
         system(ProgrammedAgent::Supervisor),
     ];
     app.process_command(UiCommand::SetChannels(channels));
-    app.unfold_channel_members();
     app.open_channel_by_id("c1");
     for id in ["r1", "r2"] {
         app.process_command(UiCommand::SetPlacement {

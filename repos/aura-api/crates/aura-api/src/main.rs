@@ -5,6 +5,7 @@ use aura_api::accounts::PgAccounts;
 use aura_api::auth::{Authenticator, GatewayIdentity};
 use aura_api::blob::BlobStore;
 use aura_api::config::Config;
+use aura_api::devices::PgDevices;
 use aura_api::routes::{router, RouterOptions};
 use aura_api::state::AppState;
 use std::sync::Arc;
@@ -43,7 +44,8 @@ async fn serve(config: Config) -> anyhow::Result<()> {
             Box::new(identity),
             config.auth.cache_ttl,
         )),
-        accounts: Arc::new(PgAccounts::new(pool, config.database.clone())),
+        accounts: Arc::new(PgAccounts::new(pool.clone(), config.database.clone())),
+        devices: Arc::new(PgDevices::new(pool)),
         uploads,
     };
     let options = RouterOptions {

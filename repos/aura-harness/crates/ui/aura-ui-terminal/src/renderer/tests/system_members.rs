@@ -31,7 +31,6 @@ fn system_app() -> crate::App {
         row(ProgrammedAgent::Supervisor, "Watching the app", None),
     ]);
     app.process_command(UiCommand::SetChannels(channels));
-    app.unfold_channel_members();
     app.open_channel_by_id("c1");
     app
 }

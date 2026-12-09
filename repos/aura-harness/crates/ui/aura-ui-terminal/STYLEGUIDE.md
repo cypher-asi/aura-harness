@@ -796,6 +796,16 @@ permanent agent. Its second row says what it does: its step while it
 works, else `✓ Done`, `Working…` or `Idle`; it never repeats the
 title. ARCHIVED names its members the same way, with `Done` under them.
 
+A member's subagents show under it in MEMBERS while they work, as
+PROJECTS shows an agent's spawns: each in the tree lines from the
+member (`├──`, `└──`, the spinner standing in for the line's end while it
+works), named by its subtask with its code at the right, its step on
+the row under it. The member's chevron starts open over them; a click
+folds them away until it is opened again, and the member spins while a
+folded subagent works. Once a subagent finished and its report reached
+its member the hub archives it, and its rows leave; ARCHIVED never
+lists subagents.
+
 The pointer on a member's code in a channel's MEMBERS lights its row,
 underlines the code (in its own gray, as an agent code in the chat
 underlines) and opens the member's card left of the panel, its top on
