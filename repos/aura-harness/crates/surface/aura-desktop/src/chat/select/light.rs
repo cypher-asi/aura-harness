@@ -50,13 +50,12 @@ pub fn light(
             },
             on: !ends,
         };
-        let (x, y) = (spot.rect[0], top + spot.rect[1]);
+        let (x, y) = (spot.text_left(), top + spot.rect[1]);
+        // A code line scrolled sideways is shaded inside its box only.
+        let (left, right) = spot.text_window().unwrap_or((f32::MIN, f32::MAX));
         let mut shade = |x0: f32, y0: f32, x1: f32, y1: f32| {
-            out.extend(zui_paint::rgba_quad(
-                [x + x0, y + y0, x + x1, y + y1],
-                color,
-                0,
-            ));
+            let (x0, x1) = ((x + x0).max(left), (x + x1).min(right));
+            out.extend(zui_paint::rgba_quad([x0, y + y0, x1, y + y1], color, 0));
         };
         match &spot.kind {
             SpotKind::Text { layout, .. } => lines(layout, &stretch, &mut shade),

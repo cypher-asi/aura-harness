@@ -10,23 +10,13 @@ export function LinkList({ links }: LinkListProps) {
     <ul className="rows">
       {links.map((link) => (
         <li key={link.label}>
-          {link.href ? (
-            <a className="row" href={link.href} target="_blank" rel="noreferrer">
-              <span className="row__icon" aria-hidden="true">
-                ↗
-              </span>
-              <span className="row__name">{link.label}</span>
-              <span className="row__meta">{link.meta}</span>
-            </a>
-          ) : (
-            <span className="row row--placeholder" aria-disabled="true">
-              <span className="row__icon" aria-hidden="true">
-                ·
-              </span>
-              <span className="row__name">{link.label}</span>
-              <span className="row__meta">{link.meta}</span>
+          <a className="row" href={link.href} target="_blank" rel="noreferrer">
+            <span className="row__icon" aria-hidden="true">
+              ↗
             </span>
-          )}
+            <span className="row__name">{link.label}</span>
+            <span className="row__meta">{link.meta}</span>
+          </a>
         </li>
       ))}
     </ul>

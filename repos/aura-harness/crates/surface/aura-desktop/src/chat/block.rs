@@ -37,6 +37,8 @@ pub struct Pen<'a> {
     pub width: f32,
     /// Thumbnails of the images sent
     pub thumbs: &'a mut super::thumbs::Thumbs,
+    /// How far each code block is scrolled sideways
+    pub scrolls: &'a super::code::CodeScrolls,
 }
 
 /// A block painted, its top at 0.
@@ -341,6 +343,7 @@ impl Cursor<'_, '_> {
                     element: self.index,
                     part,
                     layout: Arc::clone(layout),
+                    scroll: None,
                 },
             });
         }

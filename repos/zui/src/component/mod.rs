@@ -1,12 +1,21 @@
-//! The component model: [`Component`] (logic and presentation, apart),
-//! [`Node`] (what a view returns) and [`Specialize`] (a component made
-//! from another without copying it).
+//! The component model, after React's (`repos/zui/docs/design.md` §2):
+//!
+//! - [`Component`]: props in, state the app keeps, messages out; a pure
+//!   `update` told the time and a pure `view` returning a [`Node`] tree.
+//! - Composition: a parent's view embeds its children's views and its
+//!   update forwards events to them by key ([`Keyed`], [`Cx::forward`]).
+//! - Children: a component marks its slot ([`Node::slot`]) and its owner
+//!   moves children in ([`Node::fill_slot`]).
+//! - Extension: [`Specialize`] makes a component out of another without
+//!   copying it.
 
 mod node;
 mod run;
 mod specialize;
 
-pub use node::{Animated, Content, CrossAlign, Cursor, Direction, Justify, Key, Node, Sizing};
+pub use node::{
+    Animated, Content, CrossAlign, Cursor, Direction, Justify, Key, Node, Sizing, Walk,
+};
 pub use run::{Marks, Run};
 pub use specialize::{Extended, Specialize, Specialized};
 
@@ -72,6 +81,21 @@ impl<'a> Cx<'a> {
         self.theme.token(token).unwrap_or(fallback)
     }
 
+    /// Forward `event` to the child component `C` of `props`, at the
+    /// bounds its key had in the last frame ([`Self::child`]): how a
+    /// parent's update runs its children's.
+    pub fn forward<C: Component>(
+        &self,
+        props: &C::Props,
+        state: &mut C::State,
+        event: &Event,
+    ) -> Option<C::Message>
+    where
+        C::Props: Keyed,
+    {
+        C::update(props, state, event, &self.child(props.key()))
+    }
+
     /// The same time, for a child laid out at `bounds`.
     #[must_use]
     pub const fn at(self, bounds: Rect) -> Self {
@@ -94,6 +118,14 @@ impl<'a> ViewCx<'a> {
     pub const fn new(now: Instant, theme: &'a Theme) -> Self {
         Self { now, theme }
     }
+}
+
+/// Props that name the node their component's view is keyed by, as
+/// React's `key`: a parent finds the child's bounds by it
+/// ([`Cx::forward`]).
+pub trait Keyed {
+    /// The key of the component's root node
+    fn key(&self) -> &Key;
 }
 
 /// A component: its logic ([`Component::update`]) and its presentation
