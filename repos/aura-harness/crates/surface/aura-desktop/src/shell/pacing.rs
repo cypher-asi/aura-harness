@@ -184,6 +184,6 @@ impl Shell {
 
     /// Whether the cursor is on screen and blinking.
     const fn blinking(&self) -> bool {
-        self.focused && self.cursor.is_some() && !self.overview.shown()
+        self.focused && self.cursor.is_some() && !self.overview.shown() && !self.phone.shown
     }
 }

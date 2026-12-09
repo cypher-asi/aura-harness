@@ -10,9 +10,19 @@ use super::chat::Chat;
 use aura_ui::events::{ChannelCommand, ChannelPostAuthor, ChannelPostView, ChannelSummary};
 use aura_ui::{UiCommand, UiEvent};
 use aura_ui_relay::{
-    clip_end, clip_start, Author, Channel, DeviceState, Message, MAX_MESSAGES, PROTOCOL,
+    clip_end, clip_start, Author, Channel, Command, DeviceState, Message, MAX_MESSAGES, PROTOCOL,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
+
+/// What a phone's command comes to in this app ([`Projection::command`]).
+#[derive(Debug)]
+pub struct Applied {
+    /// The event for the session
+    pub event: UiEvent,
+    /// For an answered approval, the command that closes its card in the
+    /// UI
+    pub close: Option<UiCommand>,
+}
 
 /// A channel as the desktop lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,9 +34,11 @@ struct Listed {
     coordinator: String,
 }
 
-/// What the phone sees, and a version that counts its changes.
+/// What the phone sees, and a version that counts its changes. The
+/// phone link keeps one for the phones on aura-api; the desktop window
+/// keeps one for its own phone view, when it is narrow.
 #[derive(Debug, Default)]
-pub(super) struct Projection {
+pub struct Projection {
     channels: Vec<Listed>,
     /// Whether a channel list has come yet: until then any agent's chat
     /// may turn out to be a coordinator's
@@ -45,12 +57,13 @@ pub(super) struct Projection {
 
 impl Projection {
     /// Counts every change the phone would see.
-    pub(super) const fn version(&self) -> u64 {
+    #[must_use]
+    pub const fn version(&self) -> u64 {
         self.version
     }
 
     /// Take in a command the session sent the UI.
-    pub(super) fn apply(&mut self, command: &UiCommand) {
+    pub fn apply(&mut self, command: &UiCommand) {
         if self.changed_by(command) {
             self.version += 1;
         }
@@ -58,7 +71,7 @@ impl Projection {
 
     /// Take in an event the UI sent the session: an approval answered on
     /// the desktop leaves the phone too.
-    pub(super) fn observe(&mut self, event: &UiEvent) {
+    pub fn observe(&mut self, event: &UiEvent) {
         if let UiEvent::Approve(id) | UiEvent::ApproveAlways(id) | UiEvent::Deny(id) = event {
             self.close_approval(id);
         }
@@ -74,6 +87,51 @@ impl Projection {
             self.version += 1;
         }
         owner
+    }
+
+    /// What a phone's `command` comes to in this app: the event to send
+    /// the session, as the UI would have, and for an answered approval
+    /// the command that closes its card in the UI. `None` (logged) for a
+    /// channel this app doesn't list.
+    pub fn command(&mut self, command: Command) -> Option<Applied> {
+        let event = match command {
+            Command::Send { channel, text } => UiEvent::UserMessage {
+                agent_id: self.listed_coordinator(&channel)?,
+                text,
+                shown: false,
+                attachments: Vec::new(),
+            },
+            Command::Approve { request } => return Some(self.answered(request, UiEvent::Approve)),
+            Command::Deny { request } => return Some(self.answered(request, UiEvent::Deny)),
+            Command::Stop { channel } => UiEvent::Cancel(self.listed_coordinator(&channel)?),
+        };
+        Some(Applied { event, close: None })
+    }
+
+    /// The coordinator of `channel`, or `None` (logged) when it isn't
+    /// listed.
+    fn listed_coordinator(&self, channel: &str) -> Option<String> {
+        let agent = self.coordinator_of(channel).map(str::to_string);
+        if agent.is_none() {
+            tracing::warn!(%channel, "A phone named a channel this app doesn't list");
+        }
+        agent
+    }
+
+    /// The answer `answer` to approval `request`, its card closed here
+    /// and, through [`Applied::close`], in the UI, which only closes the
+    /// cards it answered itself.
+    fn answered(&mut self, request: String, answer: fn(String) -> UiEvent) -> Applied {
+        let close = self
+            .close_approval(&request)
+            .map(|agent_id| UiCommand::ForAgent {
+                agent_id,
+                command: Box::new(UiCommand::CloseApproval(request.clone())),
+            });
+        Applied {
+            event: answer(request),
+            close,
+        }
     }
 
     /// The coordinator (hex id) of channel `channel_id`.
@@ -167,7 +225,8 @@ impl Projection {
     }
 
     /// The state to publish as `name`, at `now_ms`.
-    pub(super) fn state(&self, name: &str, now_ms: u64) -> DeviceState {
+    #[must_use]
+    pub fn state(&self, name: &str, now_ms: u64) -> DeviceState {
         DeviceState {
             protocol: PROTOCOL,
             name: name.to_string(),

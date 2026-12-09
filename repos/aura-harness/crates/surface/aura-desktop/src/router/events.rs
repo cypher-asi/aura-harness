@@ -27,6 +27,23 @@ impl Tabs {
     fn send_from(&mut self, from: usize, event: UiEvent) {
         let agent = self.shown_by(from).to_string();
         self.request(&agent, false);
+        if matches!(
+            event,
+            UiEvent::Approve(_) | UiEvent::ApproveAlways(_) | UiEvent::Deny(_)
+        ) {
+            self.answers.push(event.clone());
+        }
+        self.send(event);
+    }
+
+    /// The approvals the tabs answered since the last call.
+    pub fn take_answers(&mut self) -> Vec<UiEvent> {
+        std::mem::take(&mut self.answers)
+    }
+
+    /// Send `event` to the session as it is, as no tab's: the phone view's
+    /// events name their agent, as the phone link's do.
+    pub fn send_unrouted(&self, event: UiEvent) {
         self.send(event);
     }
 

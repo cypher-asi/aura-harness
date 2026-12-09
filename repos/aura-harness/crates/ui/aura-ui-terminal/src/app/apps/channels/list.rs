@@ -9,6 +9,13 @@ use crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 
 impl App {
+    /// The channel open in the channel app, by id: where the desktop's
+    /// phone view starts when the window turns narrow.
+    #[must_use]
+    pub fn open_channel_id(&self) -> Option<&str> {
+        self.channels.open.as_deref()
+    }
+
     /// The session put the active agent on screen. The coordinator of
     /// another listed channel opens that channel. While a channel is open,
     /// a member coming ends the wait for the coordinator; any other agent,

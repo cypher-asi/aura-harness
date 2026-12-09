@@ -232,6 +232,45 @@ After adding, removing or renaming a file under `skills/`, run
 `python3 scripts/gen_bundled_skills.py`. The registry's tests fail while the table and the
 folder disagree.
 
+## Coordinators stay on
+
+A channel's coordinator stays on until the user puts it away: it takes its members'
+reports, the merge queue's notices and the harness's asks whenever they come, and comes
+back on its own after a restart (`event_loop/inbox/always_on.rs`).
+
+What could stop a coordinator without the user asking, and what each does now:
+
+| Mechanism | Setting and default | Coordinator |
+|---|---|---|
+| The user's Stop (Esc, the Stop button, the phone's stop) marks the agent stopped. For members that stop lasts until the user writes to it or it gets a new assignment: mail for it is dropped and the stop is saved across restarts. | `AURA_COORDINATOR_ALWAYS_ON`, on | Was the cause: a coordinator gets no assignments, so one Stop left it deaf to every report until the user typed to it. Now a Stop ends what it runs (turn, commands, queue) and no more. Mail that comes while the stopped turn winds down waits in its queue and runs after. |
+| A stop saved by an earlier build | same | A coordinator is never restored as stopped. |
+| Archive when done (`agents/finished.rs`) | always | Never: agents that run members are left out. |
+| Idle sessions let go of past `IDLE_SESSIONS_KEPT` (16) | always | Memory only: the session reopens from its checkpoint with the next message. |
+| Keep-going sweep (`AURA_KEEP_GOING`, on; leaves a coordinator idle for 24 hours alone) | on | Only stops nudging it; never stops it. |
+| Stall sweep and recovery holds | always | Hold or fail one turn; the next message starts another. |
+| App quit and restart | always | A coordinator lives in the app. A turn the quit cut short resumes, saved queues start again, and cloud members' mail is sent again. |
+| A coordinator moved to a cloud machine sleeping | `AURA_CLOUD_IDLE_HIBERNATE_SECS` 300, `AURA_CLOUD_IDLE_STANDBY_SECS` 0, boxd's 30-minute backstop | The machine hibernates and wakes for the next message. |
+| The node letting go of a chat run with no client (`CHAT_RUN_IDLE_RETENTION`, 300 s) | always | The next turn opens a new run. |
+
+### Decisions
+
+- **Stop on a coordinator stops its work, not the coordinator.** Archiving it, or archiving
+  its channel, puts it away for good. Members keep the lasting stop, since their mail comes
+  from the coordinator, which can take it back.
+- **A setting, on by default.** `AURA_COORDINATOR_ALWAYS_ON=0` (or `off`, `false`, `no`)
+  gives coordinators the lasting stop again. It is read when the app starts. There is no
+  per-channel setting: no channel needs a coordinator that ignores its members.
+- **Cloud coordinators keep sleeping when idle.** An awake machine bills compute while it
+  waits; a hibernated one bills disk only and wakes in about 100 ms for the next message, so
+  the user sees the same coordinator for less. Always-on adds no cost.
+- **Nothing else changed.** The other mechanisms above already leave a coordinator able to
+  take its next message.
+
+Tests: `event_loop/tests/always_on_coordinators.rs` (a coordinator stopped while idle, mid
+turn here and on its machine still gets its member's report; one saved as stopped comes back
+after a restart; a member's stop lasts; with the setting off the stop lasts and drops mail;
+`/archive` still archives a coordinator).
+
 ## Later
 
 - A Blender MCP server (a live Blender session the agent drives through tool calls) would

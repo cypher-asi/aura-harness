@@ -213,6 +213,7 @@ pub(super) fn put_back(state: &mut LoopState<'_>, restored: Restored) -> Resume 
         stopped,
         flows,
     } = restored;
+    let stopped = super::super::always_on::restorable(&state.hub, stopped);
     lock(&state.hub.inbox.state).stopped.extend(stopped);
     let counts = (owed.len(), queued.len(), outbox.len(), running.len());
     merge_owed(&state.hub.inbox, owed);
