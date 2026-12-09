@@ -12,6 +12,8 @@
 //! every installed app, and an app that runs no check (render, cursor,
 //! vercel on 2026-12-08) leaves its suite queued forever, which held
 //! every landing until its step was cut off.
+//!
+//! One check on the target's tip, by name, is read in [`tip`].
 
 use super::{ForgeError, GhForge, STATUS_CONTEXT};
 use crate::forge::{CheckGate, RevisionChecks};
@@ -146,9 +148,7 @@ fn check_result(name: String, status: &str, conclusion: Option<&str>) -> Revisio
     }
     match conclusion {
         Some("success" | "skipped" | "neutral") => RevisionChecks::Passed,
-        other => {
-            RevisionChecks::Failed(format!("{name}: {}", other.unwrap_or("missing conclusion")))
-        }
+        other => RevisionChecks::failed(&name, other.unwrap_or("missing conclusion")),
     }
 }
 
@@ -355,7 +355,7 @@ impl GhForge {
                 (p.total_count, p.statuses)
             })
             .await?;
-        collect_runs(number, runs, counted, run_result)?;
+        collect_runs(Some(number), runs, counted, run_result)?;
         collect_statuses(statuses, counted, result)
     }
 }
@@ -389,8 +389,10 @@ fn collect_suites(
     Ok(())
 }
 
+/// The latest of each of `runs` that counts into `result`. With `number`,
+/// a run for other PRs only doesn't count.
 fn collect_runs(
-    number: u64,
+    number: Option<u64>,
     runs: Vec<Run>,
     counted: &mut Counted<'_>,
     result: &mut RevisionChecks,
@@ -401,7 +403,10 @@ fn collect_runs(
         if !ids.insert(run.id) {
             return Err(incomplete());
         }
-        if !run.pull_requests.is_empty() && !run.pull_requests.iter().any(|p| p.number == number) {
+        let other_prs = number.is_some_and(|number| {
+            !run.pull_requests.is_empty() && !run.pull_requests.iter().any(|p| p.number == number)
+        });
+        if other_prs {
             continue;
         }
         if !counted.counts(&run.name) {
@@ -442,12 +447,14 @@ fn collect_statuses(
         let check = match status.state.as_str() {
             "success" => RevisionChecks::Passed,
             "pending" => RevisionChecks::Pending(status.context),
-            state => RevisionChecks::Failed(format!("{}: {state}", status.context)),
+            state => RevisionChecks::failed(&status.context, state),
         };
         observe(result, check);
     }
     Ok(())
 }
+
+mod tip;
 
 #[cfg(test)]
 mod tests;

@@ -47,8 +47,7 @@ use crate::event_loop::subagents::{lock, AgentHub};
 use aura_core_types::AgentId;
 use aura_exec_merge_queue::forge::origin_key;
 use aura_exec_merge_queue::{
-    Enqueued, HoldKind, LinkedTodo, MergeQueue, MergeRequest, MergeStatus, Origin, QueueEvent,
-    RepoPaths,
+    Enqueued, LinkedTodo, MergeQueue, MergeRequest, MergeStatus, Origin, QueueEvent, RepoPaths,
 };
 use aura_ui::events::ChannelCommand;
 use aura_ui::UiCommand;
@@ -390,9 +389,7 @@ impl QueueService {
                 Ok(QueueEvent::Held { entry, hold }) => {
                     journal::held(&repo_queue, &entry, &hold);
                     self.tell_held(&entry, &hold).await;
-                    if hold.kind == HoldKind::TargetBroken {
-                        self.report_broken(&repo_queue, &hold).await;
-                    }
+                    self.report_hold(&repo_queue, &hold).await;
                 }
                 Ok(QueueEvent::Changed) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                 Err(broadcast::error::RecvError::Closed) => return,

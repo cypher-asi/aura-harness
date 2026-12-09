@@ -83,12 +83,12 @@ pub fn coordinator_view_tool_definitions() -> Vec<ToolDefinition> {
              merge commit and why it failed; what is under test and for how many minutes, and under \
              testing.live how each such run does: its step, percent done and minutes left, test count, \
              last feed lines, when it last said anything, quiet_minutes and stuck (silent 10 minutes or \
-             more); whether main is broken; why the queue holds itself (hold: kind runner, \
-             forge_unavailable or lease_lost, reason, retry_at, excerpt); recent landings; \
+             more); whether main is broken; why the queue holds itself (hold: kind runner, forge_unavailable, lease_lost or systemic, reason, retry_at, excerpt; \
+             systemic: several branches failed one way, so give the cause one owner, stop requeueing, don't ask members to fix their PRs); recent landings; \
              and recent_runs, the queue's own record of each run (single, batch, each bisection round, runs cut off by a restart) \
              with its entries, base/merge/landed commits, seconds per step, outcome (landed, partly, \
              failed, split, requeued, held, interrupted) and cause (clean, flaky, entry, conflict, \
-             batch, target_broken, forge, lease, timeout, stall, restart, runner, cancelled, other), \
+             batch, target_broken, forge, lease, timeout, stall, restart, runner, cancelled, other) and output (what its failed step printed last), \
              with run_stats counting outcomes and causes and summing minutes per cause over the \
              last 50 runs. Read-only.",
             serde_json::json!({

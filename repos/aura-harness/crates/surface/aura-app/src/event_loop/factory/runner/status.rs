@@ -35,6 +35,9 @@ pub(super) struct Shown {
     build: Option<RunnerBuild>,
     /// When its machine last came up, Unix milliseconds
     started_ms: Option<u64>,
+    /// What became of a build of its that failed probation, until the
+    /// hub's build changes
+    rejected: Option<String>,
 }
 
 /// The build a runner's node runs: the commit its `/health` names, and
@@ -86,6 +89,7 @@ impl Shown {
             trouble: None,
             build: None,
             started_ms: None,
+            rejected: None,
         }
     }
 
@@ -206,6 +210,18 @@ impl Shown {
         }
     }
 
+    /// A build of its failed probation, and `note` says what became of
+    /// it; or (`None`) the hub's build changed since.
+    pub(super) fn rejected(&mut self, note: Option<String>) {
+        if note == self.rejected {
+            return;
+        }
+        if note.is_some() {
+            self.journal("queue_runner_build_rejected", note.as_deref());
+        }
+        self.rejected = note;
+    }
+
     /// Whether it is there to start runs, as its polls found it
     /// ([`super::super::stall`]).
     pub(super) fn liveness(&self) -> RunnerLiveness {
@@ -276,8 +292,18 @@ impl Shown {
     }
 
     /// What the QUEUE tab says of it: where merges are tested and land,
-    /// or why they wait and how to land them here instead.
+    /// or why they wait and how to land them here instead, then what
+    /// became of a build of its that failed probation.
     pub(super) fn line(&self) -> String {
+        let line = self.state_line();
+        match &self.rejected {
+            Some(note) if !self.is_stopped() => format!("{line} {note}"),
+            _ => line,
+        }
+    }
+
+    /// [`Self::line`] but for a rejected build.
+    fn state_line(&self) -> String {
         let machine = self.machine.as_deref().unwrap_or_default();
         let here =
             "Stop its merge-runner in AGENTS (/cloud stop-runner) to land them on this computer.";
@@ -330,8 +356,20 @@ impl Shown {
     }
 
     /// What its member row in MEMBERS says: where merges land, or in red
-    /// why they wait.
+    /// why they wait, else a build of its that failed probation.
     pub(super) fn says(&self) -> RunnerSays {
+        let says = self.state_says();
+        match &self.rejected {
+            Some(note) if says.error.is_none() && !self.is_stopped() => RunnerSays {
+                error: Some(note.clone()),
+                ..says
+            },
+            _ => says,
+        }
+    }
+
+    /// [`Self::says`] but for a rejected build.
+    fn state_says(&self) -> RunnerSays {
         let machine = self.machine.as_deref().unwrap_or("its machine");
         let here = |what: String| RunnerSays {
             title: what,

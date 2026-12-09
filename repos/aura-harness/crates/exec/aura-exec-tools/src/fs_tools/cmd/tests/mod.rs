@@ -100,6 +100,9 @@ mod pushes;
 mod results;
 mod running;
 mod shell_scripts;
+// `env` and the pseudo-terminal's `sh` are POSIX.
+#[cfg(unix)]
+mod supervisor;
 mod tool;
 mod user_terminal;
 mod validation;

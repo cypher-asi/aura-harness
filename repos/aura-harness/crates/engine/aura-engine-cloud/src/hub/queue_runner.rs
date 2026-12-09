@@ -59,8 +59,8 @@ mod tools;
 
 use bound::{required_binding, start_bound};
 
-pub use build::other_build;
 use build::RunnerClaim;
+pub use build::{other_build, BuildNow, HubBuild};
 
 /// Longest the runner's first clone may take.
 const CLONE_TIMEOUT: Duration = Duration::from_secs(20 * 60);
@@ -93,7 +93,7 @@ pub struct StartedRunner {
     /// The hub's cloud build then: one that differs later was rebuilt
     /// since, and the runner is outdated against it
     /// ([`CloudHub::runner_outdated_now`])
-    pub hub_build: Option<String>,
+    pub hub_build: HubBuild,
 }
 
 impl CloudHub {
@@ -150,7 +150,7 @@ impl CloudHub {
         // all the same: it lands either way, and a linked one is upgraded
         // onto the hub's build between entries (`bound.rs`).
         let bound = start_bound(&client, &spec, binding.id).await?;
-        tracing::info!(machine = %machine.name, %size, outdated = claim.outdated.is_some(), bound, "The merge queue runner is up");
+        tracing::info!(machine = %machine.name, %size, outdated = build::outdated_said(claim.outdated.is_some(), &claim.hub), bound, "The merge queue runner is up");
         Ok(StartedRunner {
             machine,
             client,

@@ -1,10 +1,13 @@
 //! What the merge queue tells agents: how an entry ended, that it waits
-//! on a hold, and that the target is broken. A failure and a broken
-//! target are urgent, each on its own topic, so one of each waits in an
+//! on a hold, that the target is broken, and that the queue holds on a
+//! cause several branches share. A failure, a broken target and a shared
+//! cause are urgent, each on its own topic, so one of each waits in an
 //! agent's queue ([`crate::event_loop::notices::Notice::topic`]).
 
 use super::super::conflicts::entry_topic;
-use super::super::notes::{broken_target_prompt, failure_prompt, held_line, outcome_line, Named};
+use super::super::notes::{
+    broken_target_prompt, failure_prompt, held_line, outcome_line, systemic_prompt, Named,
+};
 use super::super::repos::coordinators_on;
 use super::{QueueService, RepoQueue};
 use crate::event_loop::agent_events::AgentUi;
@@ -12,7 +15,9 @@ use crate::event_loop::handlers::system_message;
 use crate::event_loop::notices::Notice;
 use crate::event_loop::subagents::lock;
 use aura_core_types::AgentId;
-use aura_exec_merge_queue::{FailureKind, Hold, MergeEntry, MergeStatus, Origin};
+use aura_exec_merge_queue::{
+    waits_on, FailureKind, Hold, HoldKind, MergeEntry, MergeStatus, Origin,
+};
 use tracing::warn;
 
 impl QueueService {
@@ -66,10 +71,56 @@ impl QueueService {
             .await;
     }
 
+    /// Report `hold` to whoever fixes it: a broken target to the
+    /// coordinators and suspects, a systemic hold to the coordinators.
+    pub(super) async fn report_hold(&self, repo_queue: &RepoQueue, hold: &Hold) {
+        match hold.kind {
+            HoldKind::TargetBroken => self.report_broken(repo_queue, hold).await,
+            HoldKind::Systemic => self.report_systemic(repo_queue, hold).await,
+            _ => {}
+        }
+    }
+
+    /// Report the systemic `hold`, once per hold, to the coordinator of
+    /// each channel on the repo, so one owner takes its cause.
+    async fn report_systemic(&self, repo_queue: &RepoQueue, hold: &Hold) {
+        let common = repo_queue.queue.repo().common.display().to_string();
+        let first = lock(&self.reported).insert(format!("{common}@systemic@{}", hold.since));
+        if !first {
+            return;
+        }
+        let waiting: Vec<MergeEntry> = repo_queue
+            .queue
+            .entries()
+            .await
+            .into_iter()
+            .filter(|entry| waits_on(entry, hold))
+            .collect();
+        let target = &repo_queue.target();
+        warn!(%target, reason = %hold.reason, "The merge queue holds on a shared cause");
+        let shown = format!(
+            "Merge queue: {target} holds on a shared cause; {}",
+            hold.reason
+        );
+        for to in coordinators_on(&self.hub, repo_queue.key()).await {
+            let notice = Notice {
+                to,
+                shown: shown.clone(),
+                prompt: systemic_prompt(target, hold, &waiting),
+                inbox: None,
+                topic: Some(format!("systemic:{common}:{target}")),
+                urgent: true,
+            };
+            if self.hub.notices.send(notice).is_err() {
+                warn!(%to, "The loop is gone; a systemic hold was not reported");
+            }
+        }
+    }
+
     /// Report the broken target `hold` names, once per tip: to the
     /// coordinator of each channel on the repo, and to the agents whose
     /// queue entries merged a suspect commit.
-    pub(super) async fn report_broken(&self, repo_queue: &RepoQueue, hold: &Hold) {
+    async fn report_broken(&self, repo_queue: &RepoQueue, hold: &Hold) {
         let tip = hold.target_tip.clone().unwrap_or_default();
         let common = repo_queue.queue.repo().common.display().to_string();
         let first = lock(&self.reported).insert(format!("{common}@{tip}"));

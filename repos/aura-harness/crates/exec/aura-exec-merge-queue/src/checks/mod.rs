@@ -6,7 +6,9 @@
 //! it off), a [`GroupGuard`] kills that whole group, so nothing it started
 //! (cargo, its rustc and test processes) keeps running in the worktree. Its output
 //! goes to a log file rather than memory; only the end of it is read back
-//! for a failure's reason.
+//! for a failure's reason. It never inherits the queue's own variables
+//! or the desktop supervisor's ([`check_command`]): the tests of a check
+//! run by a supervised app don't take themselves for that app.
 //!
 //! ## Limits
 //!
@@ -225,7 +227,10 @@ async fn spawn(
 /// from `env`, never from the
 /// queue's process: a queue that itself runs as a batch's check would
 /// otherwise tell every check it runs, a lone entry's too, that it tests
-/// a batch, onto that outer batch's base.
+/// a batch, onto that outer batch's base. The desktop supervisor's
+/// variables ([`aura_exec_traits::supervisor_env`]) are removed too: a
+/// test run by a supervised app would otherwise see a supervisor no test
+/// set up, and pass in CI but fail in the queue.
 fn check_command(dir: &Path, command: &str, env: &[(String, String)]) -> Command {
     let mut child = Command::new("sh");
     child
@@ -240,6 +245,9 @@ fn check_command(dir: &Path, command: &str, env: &[(String, String)]) -> Command
         // (`.snap.new`) and passing.
         .env("INSTA_UPDATE", "no")
         .env("CI", "true");
+    for name in aura_exec_traits::supervisor_env::supervisor_vars() {
+        child.env_remove(name);
+    }
     child.envs(env.iter().map(|(key, value)| (key, value)));
     child
 }
@@ -316,7 +324,7 @@ fn span(limit: Duration) -> String {
 
 /// The last [`TAIL_LINES`] lines of `text`, at most [`TAIL_CHARS`]
 /// characters of them.
-fn tail(text: &str) -> String {
+pub(crate) fn tail(text: &str) -> String {
     let lines: Vec<&str> = text.trim_end().lines().collect();
     let start = lines.len().saturating_sub(TAIL_LINES);
     let kept = lines.get(start..).unwrap_or_default().join("\n");

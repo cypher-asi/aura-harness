@@ -561,6 +561,7 @@ in `by`) and any run the hub made itself while it held the lease. Past
 | `outcome` | `landed`, `partly` (a pipeline's front landed, a later batch failed), `failed` (an entry run alone), `split` (a batch failed and is narrowed down), `requeued` (back untested), `held`, `interrupted` (cut off). |
 | `cause` | See below. |
 | `tests`, `files`, `reason` | The failing (or flaky) tests and conflicted files, at most 10 each; the reason's first line. |
+| `output` | The end of what the failed step printed: a check's output (a test's assertion once diagnosed), or what held the queue. At most 30 lines and 4,000 characters; absent when it printed nothing, and on records from before it was kept. `queue_status` lists its last 1,500 characters. |
 
 **Causes**, and what to do about each:
 

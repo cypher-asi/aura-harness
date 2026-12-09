@@ -34,6 +34,7 @@ pub struct FakePr {
 }
 
 mod required;
+mod squash;
 
 type Hook = Box<dyn FnOnce() + Send>;
 
@@ -130,34 +131,6 @@ impl FakeForge {
             fork: false,
         });
         number
-    }
-
-    /// GitHub's "Squash and merge" of PR `number`: one new commit on its
-    /// base with the branch's tree, the branch kept. Returns that commit.
-    pub fn squash_merge(&self, number: u64) -> String {
-        let mut prs = self.prs.lock().unwrap();
-        let pr = prs.iter_mut().find(|pr| pr.number == number).unwrap();
-        let head = self.tip(&pr.branch).unwrap();
-        let tip = self.tip(&pr.target).unwrap();
-        let out = Command::new("git")
-            .args(["merge-tree", "--write-tree", &tip, &head])
-            .current_dir(&self.origin)
-            .output()
-            .unwrap();
-        assert!(out.status.success(), "the squash conflicts");
-        let stdout = String::from_utf8_lossy(&out.stdout);
-        let tree = stdout.lines().next().unwrap().to_string();
-        let message = format!("Squashed #{number}");
-        let commit = git(
-            &self.origin,
-            &["commit-tree", &tree, "-p", &tip, "-m", &message],
-        );
-        let branch = format!("refs/heads/{}", pr.target);
-        git(&self.origin, &["update-ref", &branch, &commit, &tip]);
-        pr.head = head;
-        pr.state = PrState::Merged;
-        pr.merge_commit = Some(commit.clone());
-        commit
     }
 
     pub fn pr_of(&self, branch: &str) -> FakePr {
@@ -438,6 +411,11 @@ impl Forge for FakeForge {
     async fn required_checks(&self, _target: &str) -> Result<BTreeSet<String>, ForgeError> {
         self.up()?;
         self.required.read()
+    }
+
+    async fn commit_check(&self, sha: &str, name: &str) -> Result<RevisionChecks, ForgeError> {
+        self.up()?;
+        self.required.on_commit(sha, name)
     }
 
     async fn comment(&self, number: u64, body: &str) -> Result<(), ForgeError> {

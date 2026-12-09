@@ -58,7 +58,21 @@ Status:
   build is tried once, so a hub restarted on a newer build upgrades the
   runner at once; a build the runner still isn't on after its upgrade is
   tried again every 6 hours. A node from before the drain call keeps its
-  build until it is idle.
+  build until it is idle. Just before its machine goes to sleep, the app
+  reads and mirrors the runner's queue once more
+  (`RunnerLink::mirror_last`), so the end of the run it just finished
+  reaches the hub and the agents rather than going down with the
+  machine. While that read or the hub's save fails, or a run is under
+  way there, the upgrade waits for a later poll (not counted as tried).
+  A drained runner that still shows an entry running couldn't save that
+  run's end (a full disk, 2026-12-08's q1457); no wait brings it, so it
+  is upgraded all the same and recovers the run after its restart.
+- Whether a runner is on the hub's build is unknown until the hub knows
+  its own: while the cloud build is being rebuilt, or the runner's build
+  adopted (§3, "Cloud build cache"), the file there is the one being
+  replaced, so no runner is called up to date against it. The hub logs
+  `outdated=unknown`, and the app asks again within a minute, however
+  idle the runner, until the hub's build is known.
 - The runner is a programmed agent's instance (`docs/programmed-agents.md`):
   `merge-runner` in AGENTS, an instance per repo (`MRU1`) with its state,
   machine, start and log. The HOST tab's MERGE QUEUE RUNNER row, named by
@@ -275,6 +289,47 @@ RUNNER row shows the build: `build 0cc721d3a1e4`, or `build
 another build than the hub's (the supervisor upgrades it, as Status at
 the top says); `build unknown` from a node that doesn't say.
 
+### Upgrade probation
+
+An upgrade has no way back of its own: on 2026-12-08 zpay's runner took
+a build whose land step waited on GitHub suites that never report, and
+stalled 30 minutes on every entry, where the build before had landed
+q42 in 10 seconds. The app's supervisor now holds a new build to
+account (`runner/probation.rs`).
+
+- A runner is on probation from the poll that first finds its node on a
+  new build that is the hub's (an upgrade between entries, or a wake
+  that installed it), remembering the build it ran before, until a run
+  that started since lands. Probation and the build before are saved
+  with the supervisor's ladder.
+- Only the runner's runs that started on probation count (the hub's
+  record, with the runner's mirrored in), oldest first. A run in
+  trouble counts one: held because the runner can't run the checks, cut
+  off for stalling, at its time limit or for trouble on its machine, or
+  failed the same way (its reason with numbers and commits left out) as
+  a run of another branch. Trouble the runner's runs before probation
+  had too, back to their last landing, is the build before's as well and
+  starts the count again, as an entry's own failure does. Runs put back,
+  held for another reason or cut off by a restart don't count.
+- Three runs in a row in trouble, landing nothing, reject the build: the
+  supervisor logs a warning naming the rejected build and the build
+  before, writes `queue_runner_build_rejected` to the swarm journal, and
+  the runner's QUEUE tab line and MEMBERS row say so until the hub's
+  build changes. It asks the rollback (`runner/rollback.rs`,
+  `BuildRollback::roll_back`) to put the build before back on the
+  machine, and once that is done links the runner again. It doesn't
+  offer the rejected build to that runner again (no upgrade between
+  entries, not even after 6 hours) until the hub's cloud build is
+  another.
+- The cloud hub can't put a build back yet (`NoRollback`): it installs
+  the hub's build over `/usr/local/bin/aura` and keeps no copy of the
+  one before, and a recycle for trouble installs the hub's build again.
+  So today a rejected build is reported and not offered again, but the
+  runner keeps it. Putting it back needs the install to keep the build
+  before on the machine (`aura.previous`), a restore that installs it
+  and restarts the node, and the hub to leave a rejected build off that
+  machine at its later recycles.
+
 ### Cloud build cache
 
 A new cloud machine whose snapshot has an older aura than the hub's
@@ -361,6 +416,13 @@ With the runner on, the hub:
    entry behind it waiting (q824 on 2026-12-03). The check costs one
    `ls-remote` per poll while a run is under test, and a fetch only when
    the target moved.
+   A finish on the hub otherwise stays, but for the runner's word on two
+   things: a failed run of its own that it queued again, and a landing.
+   A push the runner reports merged shows merged on the hub, and is
+   announced as merged, whatever failure or cancel the hub's copy holds
+   for that head (`landed_there` in `state/mirror.rs`): it is on the
+   target. On 2026-12-08 q1444 landed on main while the hub still showed
+   it `failed, cancelled by coordinator`.
    A branch left waiting twice keeps its newest push; the older entry
    fails as superseded by it. The Queue tab, the agent notices and the
    overlap warnings read that copy, so they behave the same whether the
@@ -378,7 +440,16 @@ With the runner on, the hub:
    and every mirror gives each entry the runner's (`QueueState::take_name`;
    a waiting hub entry holding that id moves to a new one). So `q808` is
    `q808` in the tab, in `queue_status`, in the runner's answers and on
-   main.
+   main. Two exceptions remain, and in both the entry keeps the hub's
+   own number for good, so the two queues can number it one apart (the
+   runner's q1456 was the hub's q1457 on 2026-12-08). A hub entry that
+   finished under its provisional id before a mirror named it (cancelled
+   while the runner was away, say) is history and is never renamed
+   (`Naming::Fixed`); and a runner id that a running or finished hub
+   entry already holds isn't taken (`Naming::Clash`, logged as `A
+   mirrored entry keeps the hub's id`). The mirror and the hub's changes
+   by hand then find the entry by its branch and head, not its id.
+   Nothing is renumbered after the fact.
 4. **Doesn't land.** Its local processor's lease is gated
    (`RemoteLease::with_takeover_gate`), and the gate is shut from the
    moment the queue opens, before the runner is up. The hub's link has no
@@ -430,6 +501,27 @@ With the runner on, the hub:
    that build didn't take. While the app recycles, the QUEUE line and the
    runner's member row say what it found and what it does, and the IN
    FLIGHT rows say what each waiting merge waits for.
+6. **Keeps changes by hand for a runner it can't reach.** A change to an
+   entry (cancel, requeue, prioritize, unpark) goes to the runner
+   first, found by its branch and head, and then to the hub's copy. A
+   runner that can't be reached (its machine asleep, or no runner linked
+   while it is recycled or the app starts) used to refuse the change, or,
+   with no link, see it made on the hub's copy alone. A hub-only cancel
+   was then never undone by the mirror, and the runner, waking with the
+   entry still queued, ran it (q1444 and q1448 on 2026-12-08). Now the
+   change is made on the hub's copy and kept in its queue file
+   (`unsent` in `merge-queue.json`, `state/unsent.rs`), so a restart of
+   the app keeps it too. The next poll the runner answers sends each
+   kept change, oldest first, before that poll's mirror
+   (`runner/link/unsent.rs`), and reads the runner's page again so the
+   mirror sees what it made of them. A cancel the runner refuses because
+   it already ran the entry, or started it, is undone on the hub, so the
+   hub shows what the runner did; a landing shows as merged. A hand-back
+   of the hub's whole queue carries every kept change, so the kept ones
+   are dropped then. While the hub holds the lease, a change is the hub's
+   alone, as before. A runner that wakes and starts an entry in the
+   moment before the hub's first poll still runs it: the hub then shows
+   that run, not the cancel.
 
 ### Live feed and progress
 
@@ -766,6 +858,21 @@ among them):
   (`lint (required, not reported yet)`), so the land step waits for it
   and the 20-minute limit above fails it if it never comes, as GitHub
   would keep a merge button blocked.
+- **A required check that fails on the target too** is not the entry's
+  fault. When one fails on the PR, the land step reads the same check
+  on the target's tip (`Forge::commit_check`, `forge/gh/checks/tip.rs`:
+  the tip's latest check runs and its statuses so named, whatever PR
+  they ran for). Failed there as well, the target is red on its own: the
+  entry is held as a broken target (`HoldKind::TargetBroken`, naming the
+  check, with the target's tip and its commits since the queue last
+  landed as suspects), parked at that tip uncharged, and runs again once
+  the target moves (or after 2 hours), as when the diagnosis finds a
+  test failing on the plain target. Other entries still run, so the fix
+  lands. A tip that passed the check, hasn't finished it, has none so
+  named or can't be read fails the entry as before, as does any check
+  failing under the every-check fallback below. Before, every entry
+  failed on a red `main` and each author was told to fix it on their
+  branch.
 - **None required: no wait.** The land step reads no check and lands
   the tested merge at once (the run's log says `main requires no GitHub
   check; landing waits for none`).
@@ -1431,6 +1538,8 @@ batch = 4                # this repo's; the default 1 is one at a time; up to 8 
 | boxd's bot check is on for the runner's machine (boxd's default) | boxd's proxy answers every call the hub makes to the node with a challenge page (a 503 with `x-boxd-proxy: challenge`), read as `node not reachable`, so the runner never starts. The hub turns the check off each time it makes, wakes or finds the runner (`queue_runner::ensure_runner`), as it does for agent machines. |
 | Lease renewal due during the landing push | The fenced push holds the lease's lock until git answers, and a renewal takes the same lock. The processor used to await the renewal in place of the run, so a renewal due during the push waited for a lock only the unpolled run could free: main and the lease moved on GitHub, but the runner never saw its push end, never renewed again, never deleted the branch and kept reporting the entry running (q824 on 2026-12-03). The run and the renewals are now polled side by side (`Processor::step_renewing_every`), so the renewal waits until the push lets go. q844 on 2026-12-04 was the same hang: the fix reached main as q854 at 00:10Z, landed by a runner started from a build before it, and the runner landed q56 and q831 to q844 without a break, so it was never idle and never took the hub's build. Since roadmap item 5 (RUS312) the fenced push doesn't hold the lease's lock while git talks to GitHub, and a renewal made during the push answers from the lease the queue holds, so a renewal never waits on a push at all (`lease/fenced.rs`, `tests/it/lease_push.rs`). |
 | A build or test hangs (a test waiting forever, a deadlock, a call that never answers) | The check is cut off once its log stays the same size for `check_silence_secs` (10 minutes; `checks/silence.rs`), well before its whole limit, `check_timeout_secs` (this repo: 40 minutes). Cargo prints a line per crate and libtest one per test, and one for a test past 60 s, so a working check is never that quiet. Its process group is killed and it fails as a timeout: a batch lands nothing and is halved until the silent entry runs alone (the others land), and an entry alone fails once, saying `check printed nothing for 10 min`, without the diagnosis rerun. Before, only the 60 minute check limit ended it, and the queue waited that long. |
+| A build or test fails on the runner (a linker error, a full disk) | The run's record keeps the end of the failed step's output in `output`: its last 30 lines, at most 4,000 characters, as the check's failure quotes them (`checks::tail`). A held run keeps what held the queue the same way. The record rides on the runner's page to the hub's copy of `merge-runs.jsonl`, and `queue_status` lists the last 1,500 characters of it under `recent_runs`. The agent whose entry failed gets the reason's first line, then the output once, fenced: the failure's excerpt, or the rest of its reason when it has none. Before, the record kept only the reason's first line (`build ... ended with exit 1:`), so the error itself stayed on the runner (q1456 on 2026-12-08, a linker failure while the runner's disk was full). |
+| A check run by an app the desktop supervisor started (the queue's checks and the pre-ship check on the hub, an agent's `cargo test`) | The check never sees the supervisor's variables (`AURA_SUPERVISED` and every `AURA_SUPERVISOR_*`; `aura_exec_traits::supervisor_env`): the check's `sh -c` (`checks/mod.rs`) and every command an agent runs, over pipes or in a terminal, start with them removed. Before, a test that reads them (aura-app's channel summaries) saw a supervisor no test set up, so it passed in CI and failed in the queue. |
 | A run hangs outside its checks (a git call, the landing push, a GitHub call that never answers) | The processor's watchdog (`processor/lease.rs`) cuts the run off once one step that isn't a build or a test lasted `Limits::stall` (30 minutes): the run ends as `QueueError::Stalled`, the processor recovers (the entry goes back in its place, charged one attempt) and goes on, so a hung call can't stop the queue. Builds and tests have their own timeouts and are never cut off this way. |
 | A run holds the lease's lock for good | The same watchdog times each lease renewal (`processor/watchdog.rs`): one still waiting after 10 minutes (the lease's ttl; a push is killed by its own 5 minute git timeout before that) means the run will never let go of the lock, in whatever step, so it is cut off as above, 20 minutes before the step limit and without needing the run to report its steps. Its git children are killed, the lock is freed, and its entry runs again; one whose push had landed is found on the target and recorded merged without a second push. A long run between renewals is never flagged, only a renewal that waits. Since roadmap item 5 a renewal no longer waits for the push, so this is a backstop for anything else that could hold the lock. |
 | A runner start hangs | It fails after 60 s (`QueueError::TimedOut`), so the node's queue routes never hang behind it; the hub starts it again 2 minutes later. A whole start or recycle from the hub fails after 60 minutes (`CloudError::Timeout`), so the app's poll and supervisor go on. |
@@ -1445,6 +1554,7 @@ batch = 4                # this repo's; the default 1 is one at a time; up to 8 
 | Someone pushes to the target while a run is checked | The landing push is never forced, so it is rejected (with the lease: the whole atomic push, read as "moved", not as a lost lease). The run starts again from the fetch on the new target, up to 3 times, then its entries go back uncharged and run again at once, as a batch of the same size (`BatchOutcome::Moved`, `RunOutcome::Requeued`; run cause `outside`). Only after 3 such runs in a row does a batch fall back to one entry and an entry alone fail, saying so. |
 | Batch tip passes, a PR closed before landing | The batch is cut before that entry, and the prefix is tested before it lands (§7). |
 | Broken target | Detected before bisection; the queue parks as today until the target moves. |
+| Entries of three branches in a row end the same way (a red GitHub check on the target, a land step that always stalls) | The queue holds on the shared cause (`HoldKind::Systemic`) instead of failing each entry: they wait uncharged until the target moves or 30 minutes pass, and the coordinator is asked to give the cause one owner. See "A cause several branches share" below. |
 
 ### Pushes from outside the queue
 
@@ -1466,6 +1576,45 @@ Before this (2026-12-06, 03:34Z to 04:13Z) a hand push that held two
 waiting entries left them in line as ghosts: every batch with one failed
 its fetch in under a second, the queue fell back to one entry per run,
 and each ghost cleared only when it reached the front alone.
+
+### A cause several branches share
+
+The throttle (`state/throttle.rs`) counts failures per branch, so a
+cause every entry runs into gets blamed on each entry in turn. On
+2026-12-08 entries of many branches failed the land step on the same
+red GitHub check (`cargo machete`, red on main), and zpay's land step
+stalled 30 minutes on suites that never report; each entry's agent was
+told to fix it on its own branch.
+
+The queue now keeps a streak (`state/systemic.rs`): the entries that
+ended the same way since the last landing. Two endings are the same
+only when their step, their failure's kind and their key are equal. The
+key is the reason's first line, then the failing tests (sorted) or, when
+none are named, the output, each in lower case with PR numbers,
+durations and commits left out but exit codes kept. So "GitHub check
+cargo machete failed on PR #883 at 1111aaaa" and the same for #889 at
+3333cccc are one cause, and two build failures with different compiler
+errors are two. A conflict, a cancel, a failure in no known step and a
+batch's stall are no streak's: each ends the streak, and so does a
+landing. A run cut off for stalling (`QueueError::Stalled`) counts as an
+ending in the step it was cut off in.
+
+Once entries of three branches (`SYSTEMIC_BRANCHES`) are in a streak,
+the entry that ended so goes back to its place uncharged, and the
+queue holds as `HoldKind::Systemic`, naming the branches, the step and
+the cause. The streak's earlier failures go back to wait with it,
+uncharged, unless their branch merged since or has another entry waiting
+or running. The hold learns the target's tip at the processor's next
+look and ends when the target moves, or after 30 minutes
+(`SYSTEMIC_RETRY`). The streak outlives its hold: the next entry that
+ends the same way holds again at once, with the same reason, so no
+entry is charged for the cause until something lands.
+
+The app tells each waiting entry's agent that its entry waits and not
+to change its branch for it, and tells each coordinator on the repo
+once per hold, urgently, to give the cause one owner and stop
+requeueing rather than ask each member to fix its own PR.
+`queue_status` shows it as `hold.kind = "systemic"`.
 
 ## 11. Work plan
 

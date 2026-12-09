@@ -152,6 +152,10 @@ pub enum HoldKind {
     /// can't start or link on the plain target too, a full disk, a git
     /// that won't run); nothing is wrong with the entry
     Runner,
+    /// Entries of several branches in a row ended the same way, nothing
+    /// landing between them ([`crate::QueueState::streak`]): the cause is
+    /// shared, not any one branch's, and one owner fixes it
+    Systemic,
     /// Written by a newer queue
     #[serde(other)]
     Unknown,
@@ -166,6 +170,7 @@ impl HoldKind {
             Self::TargetBroken => "target_broken",
             Self::LeaseLost => "lease_lost",
             Self::Runner => "runner",
+            Self::Systemic => "systemic",
             Self::Unknown => "unknown",
         }
     }

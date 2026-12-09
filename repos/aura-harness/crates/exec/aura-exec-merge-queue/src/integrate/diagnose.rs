@@ -44,7 +44,7 @@ use std::path::Path;
 const LOG_BYTES: u64 = 4 * 1024 * 1024;
 /// How long entries parked behind a broken target wait at most before
 /// they are tried again, should the target never move.
-const BROKEN_RETRY: chrono::Duration = chrono::Duration::hours(2);
+pub(super) const BROKEN_RETRY: chrono::Duration = chrono::Duration::hours(2);
 /// Most suspects named when the target's last passing commit is unknown.
 const RECENT_SUSPECTS: &str = "5";
 
@@ -251,7 +251,7 @@ impl GitIntegrator {
 
     /// The target's first-parent commits since it last passed the
     /// checks here, newest first; its last few when that is unknown.
-    async fn suspects(&self, target: &str) -> Vec<Suspect> {
+    pub(super) async fn suspects(&self, target: &str) -> Vec<Suspect> {
         let green = self.last_green();
         let range = match &green {
             Some(green) => format!("{green}..{target}"),

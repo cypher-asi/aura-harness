@@ -16,6 +16,14 @@ pub(crate) const MAX_RUNS: usize = 50;
 const RUN_TESTS: usize = 3;
 /// Conflicted files named per run.
 const RUN_FILES: usize = 5;
+/// Most characters of a run's output listed, its last.
+const RUN_OUTPUT_CHARS: usize = 1_500;
+
+/// The last [`RUN_OUTPUT_CHARS`] of `output`.
+fn output_end(output: &str) -> String {
+    let skip = output.chars().count().saturating_sub(RUN_OUTPUT_CHARS);
+    output.chars().skip(skip).collect()
+}
 
 /// The first 8 characters of `sha`.
 fn short(sha: Option<&str>) -> Option<String> {
@@ -58,6 +66,7 @@ fn run_json(run: &RunRecord) -> Value {
         "tests": run.tests.iter().take(RUN_TESTS).collect::<Vec<_>>(),
         "files": run.files.iter().take(RUN_FILES).collect::<Vec<_>>(),
         "reason": run.reason,
+        "output": run.output.as_deref().map(output_end),
     })
 }
 
@@ -151,7 +160,23 @@ mod tests {
             tests: (0..5).map(|n| format!("t{n}")).collect(),
             files: Vec::new(),
             reason: "it failed".to_string(),
+            output: None,
         }
+    }
+
+    #[test]
+    fn a_failed_run_lists_the_end_of_its_output() {
+        let output = format!("{}error: linking with `cc` failed", "x".repeat(3_000));
+        let failed = RunRecord {
+            output: Some(output),
+            ..run(7, RunResult::Failed, RunCause::Entry, 6)
+        };
+        let landed = run(8, RunResult::Landed, RunCause::Clean, 5);
+        let listed = recent_runs(&[landed, failed], DEFAULT_RUNS);
+        assert_eq!(listed[0]["output"], Value::Null);
+        let output = listed[1]["output"].as_str().unwrap_or_default();
+        assert!(output.ends_with("linking with `cc` failed"), "{output}");
+        assert_eq!(output.chars().count(), RUN_OUTPUT_CHARS);
     }
 
     #[test]

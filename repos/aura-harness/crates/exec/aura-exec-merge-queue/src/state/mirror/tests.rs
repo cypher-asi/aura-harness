@@ -5,6 +5,8 @@ use crate::entry::{MergeRequest, Origin, QueuedPush};
 use crate::state::RunOutcome;
 use chrono::Duration;
 
+mod landed;
+
 const OWNER: &str = "runner:m1";
 
 fn push(branch: &str, head: &str) -> MergeRequest {

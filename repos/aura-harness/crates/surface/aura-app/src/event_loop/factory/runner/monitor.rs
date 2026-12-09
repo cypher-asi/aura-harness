@@ -46,16 +46,15 @@ impl RunnerHook {
                 tried = None;
             }
             let link = self.link.read().await.clone();
-            let state = match link {
-                Some(link) => Some(self.poll(&link, job).await),
-                None => {
-                    facts::settle_mirrored(&job.queue).await;
-                    None
-                }
-            };
-            self.note(state, &job.queue).await;
-            let facts = self.facts(state, &job.queue, &mut lease).await;
-            let action = self.climb(&facts, &mut ladder);
+            let state = self.poll_and_note(link.as_deref(), job).await;
+            let on_probation = ladder.probation.is_some();
+            let facts = self
+                .facts(state, &job.queue, &mut lease, on_probation)
+                .await;
+            let (action, added) = self
+                .climb_mirrored(&facts, &mut ladder, link.as_deref())
+                .await;
+            scan_added(&added, job).await;
             let healthy = state == Some(LinkState::Runner);
             if !self.take(action, healthy, job, (&mut tried, opened)).await {
                 continue;
@@ -68,6 +67,20 @@ impl RunnerHook {
                 () = tokio::time::sleep(pause) => {}
             }
         }
+    }
+
+    /// Poll the runner on `link`, or settle the mirrored queue without
+    /// one, and note what was found; the link's state, `None` without one.
+    async fn poll_and_note(&self, link: Option<&RunnerLink>, job: &PollJob) -> Option<LinkState> {
+        let state = match link {
+            Some(link) => Some(self.poll(link, job).await),
+            None => {
+                facts::settle_mirrored(&job.queue).await;
+                None
+            }
+        };
+        self.note(state, &job.queue).await;
+        state
     }
 
     /// A queue the app handed back, in this run of it or the last, lands

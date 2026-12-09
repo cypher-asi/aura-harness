@@ -23,7 +23,9 @@
 //!   runner tried again an hour later. Its ladder is saved with the
 //!   queue ([`ladder`]), so a restart of the app goes on up it. A busy
 //!   runner on an older build is drained and upgraded between entries
-//!   ([`update`]).
+//!   ([`update`]), and a new build is on probation until it lands
+//!   ([`probation`]); one that fails it is reported and rolled back
+//!   ([`rollback`]).
 //!
 //! The poll runs every [`BUSY_POLL`] while entries wait or run, and
 //! rarely when none does, so an idle runner can hibernate.
@@ -55,6 +57,8 @@ mod live;
 mod local;
 mod monitor;
 mod preship;
+mod probation;
+mod rollback;
 mod start;
 mod status;
 mod supervisor;
@@ -117,8 +121,13 @@ pub(super) struct RunnerHook {
     outdated: std::sync::Mutex<Option<String>>,
     /// The builds it was linked with, once linked ([`update`])
     linked_build: std::sync::Mutex<Option<update::LinkedBuild>>,
+    /// The hub's own cloud build wasn't known at the last check
+    /// ([`update`])
+    hub_build_unknown: AtomicBool,
     /// What its drain for an upgrade between entries says ([`update`])
     drain: std::sync::Mutex<update::Drain>,
+    /// What puts its build before back when a new one fails probation
+    rollback: Arc<dyn rollback::BuildRollback>,
 }
 
 /// What the poll needs from the service.
@@ -201,7 +210,9 @@ impl RunnerHook {
             ladder_path: ladder::path_in(&repo.queue_dir()),
             outdated: std::sync::Mutex::default(),
             linked_build: std::sync::Mutex::default(),
+            hub_build_unknown: AtomicBool::new(false),
             drain: std::sync::Mutex::default(),
+            rollback: Arc::new(rollback::NoRollback),
         }
     }
 
@@ -273,7 +284,11 @@ impl RunnerHook {
     }
 
     /// A change by hand: through the runner when it is up (the hub's
-    /// queue too, so the tab shows it), else in the hub's queue alone.
+    /// queue too, so the tab shows it), else in the hub's queue. While no
+    /// runner is linked (asleep, recycled, not started yet) and the hub
+    /// doesn't hold the lease, a change to an entry is kept there to send
+    /// the runner once linked: it may wake with the entry still waiting
+    /// ([`MergeQueue::act_unsent`]).
     pub(super) async fn act(
         &self,
         queue: &MergeQueue,
@@ -285,7 +300,8 @@ impl RunnerHook {
         let link = slot.as_ref();
         let done = match link {
             Some(link) => link.act(action, by).await,
-            None => queue.act(action, by).await,
+            None if self.lease.holds().await => queue.act(action, by).await,
+            None => queue.act_unsent(action, by).await,
         };
         self.wake.notify_one();
         done
@@ -305,6 +321,9 @@ impl RunnerHook {
         let action = supervisor::decide(facts, ladder);
         if *ladder != before {
             ladder::save(&self.ladder_path, ladder);
+        }
+        if ladder.rejected.is_none() {
+            self.show(|shown| shown.rejected(None));
         }
         let machine = lock(&self.status).machine();
         let runner = machine.map_or_else(
@@ -330,7 +349,7 @@ impl RunnerHook {
             Action::Wait | Action::Drain if supervisor::trouble(facts, ladder).is_none() => {
                 self.show(|shown| shown.troubled(None));
             }
-            Action::Wait | Action::Drain => {}
+            Action::Wait | Action::Drain | Action::RollBack { .. } => {}
         }
         action
     }
@@ -366,9 +385,7 @@ impl RunnerHook {
     async fn poll(&self, link: &RunnerLink, job: &PollJob) -> LinkState {
         let poll = link.poll(POLL_PAGE).await;
         self.show(|shown| shown.heard(link.last_error()));
-        for id in &poll.added {
-            super::overlap::scan(&job.agents, &job.queue, &job.target.target(), id).await;
-        }
+        scan_added(&poll.added, job).await;
         poll.state
     }
 
@@ -388,9 +405,23 @@ impl RunnerHook {
 
     /// How long until the next poll: [`BUSY_POLL`] while the hub's queue
     /// has entries waiting or running, else past the runner's idle time,
-    /// so polls don't keep an idle runner awake.
+    /// so polls don't keep an idle runner awake; at most
+    /// [`update::UNKNOWN_BUILD_POLL`] while the hub's own cloud build
+    /// isn't known, so a runner on another is found soon.
     async fn pause(&self, queue: &MergeQueue) -> Duration {
-        idle_pause(queue_busy(queue).await, &self.config)
+        let pause = idle_pause(queue_busy(queue).await, &self.config);
+        if self.hub_build_unknown.load(Ordering::SeqCst) {
+            return pause.min(update::UNKNOWN_BUILD_POLL);
+        }
+        pause
+    }
+}
+
+/// Tell the agents whose work overlaps an entry the runner had that the
+/// hub's queue lacked, `added` to it.
+async fn scan_added(added: &[aura_exec_merge_queue::EntryId], job: &PollJob) {
+    for id in added {
+        super::overlap::scan(&job.agents, &job.queue, &job.target.target(), id).await;
     }
 }
 

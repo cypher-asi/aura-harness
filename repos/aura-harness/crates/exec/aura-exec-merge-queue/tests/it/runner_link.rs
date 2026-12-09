@@ -387,7 +387,7 @@ async fn a_change_by_hand_reaches_the_runner_and_the_hubs_queue() {
 }
 
 #[tokio::test]
-async fn a_change_by_hand_finds_the_runners_own_entry_and_a_lost_runner_refuses_it() {
+async fn a_change_by_hand_finds_the_runners_own_entry_and_reaches_a_lost_runner_later() {
     if !has_git() {
         return;
     }
@@ -417,12 +417,26 @@ async fn a_change_by_hand_finds_the_runners_own_entry_and_a_lost_runner_refuses_
     remote.down.store(true, Ordering::SeqCst);
     let requeue = aura_exec_merge_queue::QueueAction::Requeue { id: hub_id };
     let lost = hub.link.act(requeue, "user").await.unwrap();
-    assert!(lost.is_err(), "refused, not made on the hub alone");
+    assert!(lost.is_ok(), "made on the hub, kept for the runner");
     let on_hub = hub.queue.entries().await;
     assert_eq!(
         status_in(&on_hub, "aura/b").await,
-        Some(MergeStatus::Failed),
-        "the hub's copy unchanged"
+        Some(MergeStatus::Queued)
+    );
+
+    remote.down.store(false, Ordering::SeqCst);
+    assert_eq!(hub.link.sync(10).await, LinkState::Runner);
+    let on_runner = runner.queue().entries().await;
+    assert_eq!(
+        status_in(&on_runner, "aura/b").await,
+        Some(MergeStatus::Queued),
+        "queued again there once it answered"
+    );
+    let on_hub = hub.queue.entries().await;
+    assert_eq!(
+        status_in(&on_hub, "aura/b").await,
+        Some(MergeStatus::Queued),
+        "the mirror keeps it"
     );
 }
 

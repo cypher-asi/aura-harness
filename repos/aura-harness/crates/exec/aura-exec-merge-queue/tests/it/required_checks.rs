@@ -7,7 +7,7 @@
 
 use crate::support::{forge::FakeForge, *};
 use aura_exec_merge_queue::forge::{CheckGate, ForgeError, PrState, RevisionChecks};
-use aura_exec_merge_queue::{LiveEvent, LiveKind};
+use aura_exec_merge_queue::{FailureKind, HoldKind, LiveEvent, LiveKind, QueueEvent};
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -129,4 +129,95 @@ async fn a_failed_lookup_waits_for_every_check_and_says_so() {
     assert!(said.contains(&format!("waiting on {note}")), "{said:?}");
     let waited = format!("waiting on GitHub check cargo test on PR #{number} ({note})");
     assert!(said.contains(&waited), "{said:?}");
+}
+
+/// A required check red on the entry and on main's tip too: main fails it
+/// on its own, so the entry is neither failed nor charged, but waits,
+/// parked at that tip, until main moves.
+#[tokio::test]
+async fn a_required_check_red_on_main_too_parks_the_entry_until_main_moves() {
+    if !has_git() {
+        return;
+    }
+    let world = world();
+    let forge = Arc::new(FakeForge::new(world.origin.clone()));
+    forge.required.answer(Ok(&["cargo test"]));
+    let red = RevisionChecks::failed("cargo test", "failure");
+    let main = origin_main(&world);
+    forge.required.ended(&main, "cargo test", Ok(red.clone()));
+    let (queue, processor, number) = queued_with_checks(&world, &forge, vec![red]).await;
+    let mut events = queue.subscribe();
+
+    let back = processor.process_next().await.unwrap().unwrap();
+
+    assert_eq!(back.status, MergeStatus::Queued, "{:?}", back.detail);
+    assert_eq!(back.attempts, 0, "not charged");
+    assert!(back.failure.is_none(), "not blamed");
+    assert_eq!(
+        back.parked_at.as_ref(),
+        Some(&main),
+        "waits for main to move"
+    );
+    assert_eq!(origin_main(&world), main, "nothing landed");
+    assert_eq!(forge.pr_of("aura/a-rus1").state, PrState::Open);
+    assert!(
+        forge.comments_on(number).is_empty(),
+        "nothing to fix on the PR"
+    );
+    let asked = forge.required.commit_reads.lock().unwrap().clone();
+    assert_eq!(asked, vec![(main.clone(), "cargo test".to_string())]);
+    let mut held = None;
+    while let Ok(event) = events.try_recv() {
+        if let QueueEvent::Held { hold, .. } = event {
+            held = Some(hold);
+        }
+    }
+    let hold = held.expect("the red main is announced");
+    assert_eq!(hold.kind, HoldKind::TargetBroken);
+    assert_eq!(hold.target_tip.as_ref(), Some(&main));
+    assert!(
+        hold.reason
+            .contains("fails the required GitHub check cargo test on its own"),
+        "{}",
+        hold.reason
+    );
+}
+
+/// A required check red on the entry alone is the entry's to fix, as
+/// before: main's tip passed it, or its result there can't be read.
+#[tokio::test]
+async fn a_required_check_red_only_on_the_entry_fails_it() {
+    if !has_git() {
+        return;
+    }
+    let unreadable = Err(ForgeError::Unavailable("gh api timed out".into()));
+    for on_main in [Ok(RevisionChecks::Passed), unreadable] {
+        let world = world();
+        let forge = Arc::new(FakeForge::new(world.origin.clone()));
+        forge.required.answer(Ok(&["cargo test"]));
+        let main = origin_main(&world);
+        forge.required.ended(&main, "cargo test", on_main.clone());
+        let red = RevisionChecks::failed("cargo test", "failure");
+        let (_queue, processor, number) = queued_with_checks(&world, &forge, vec![red]).await;
+
+        let done = processor.process_next().await.unwrap().unwrap();
+
+        assert_eq!(
+            done.status,
+            MergeStatus::Failed,
+            "{on_main:?}: {:?}",
+            done.detail
+        );
+        let failure = done.failure.unwrap();
+        assert_eq!(failure.kind, FailureKind::Check);
+        let named = format!("GitHub check cargo test: failure failed on PR #{number}");
+        assert!(failure.reason.starts_with(&named), "{}", failure.reason);
+        assert_eq!(done.parked_at, None);
+        assert_eq!(
+            forge.required.commit_reads.lock().unwrap().len(),
+            1,
+            "main was asked"
+        );
+        assert_eq!(origin_main(&world), main, "nothing landed");
+    }
 }

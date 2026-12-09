@@ -41,7 +41,9 @@ mod wire;
 
 pub use api::RunnerApi;
 pub use intake::{BranchIntake, IntakeReport, BRANCH_INTAKE_EVERY};
-pub use link::{LinkState, Poll, PreshipAsk, RunnerLink, StopError, FALLBACK_MISSES, PRESHIP_POLL};
+pub use link::{
+    LastMirror, LinkState, Poll, PreshipAsk, RunnerLink, StopError, FALLBACK_MISSES, PRESHIP_POLL,
+};
 pub use preship::{
     PreshipJob, PreshipRequest, PreshipState, PRESHIP_LIMIT, PRESHIP_REFS, PRESHIP_SLOTS,
     SCRATCH_TTL,

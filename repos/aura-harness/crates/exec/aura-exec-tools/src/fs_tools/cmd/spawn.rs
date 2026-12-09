@@ -137,8 +137,13 @@ pub(super) fn program_command(
 ///
 /// Applied uniformly to every command the harness launches so we never
 /// have to worry about ANSI escape sequences or `\r`-driven progress
-/// bars leaking into captured stdout/stderr.
+/// bars leaking into captured stdout/stderr. The desktop supervisor's
+/// variables ([`aura_exec_traits::supervisor_env`]) are removed, so a
+/// test an agent runs doesn't take itself for the supervised app.
 fn apply_plain_output_env(cmd: &mut std::process::Command) {
+    for name in aura_exec_traits::supervisor_env::supervisor_vars() {
+        cmd.env_remove(name);
+    }
     cmd.env("CARGO_TERM_COLOR", "never");
     cmd.env("CARGO_TERM_PROGRESS_WHEN", "never");
     cmd.env("NO_COLOR", "1");

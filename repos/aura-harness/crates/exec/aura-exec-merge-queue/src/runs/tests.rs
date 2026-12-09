@@ -13,6 +13,7 @@ fn record() -> RunRecord {
         cause: RunCause::Entry,
         tests: (0..15).map(|n| format!("t{n}")).collect(),
         reason: format!("{}\nsecond line", "x".repeat(400)),
+        output: Some(long_output()),
         ..Verdict::default()
     };
     let facts = RunFacts {
@@ -34,6 +35,16 @@ fn record() -> RunRecord {
     .close(verdict, facts, steps, at + chrono::Duration::seconds(90))
 }
 
+/// A failed build's output: many lines, the linker's error last.
+fn long_output() -> String {
+    let mut output: String = (0..200)
+        .map(|n| format!("   Compiling crate{n}\n"))
+        .collect();
+    output.push_str("error: linking with `cc` failed: exit status: 1\n");
+    output.push_str("  = note: /usr/bin/ld: final link failed\n");
+    output
+}
+
 #[test]
 fn closing_a_run_times_it_and_cuts_its_lists_and_reason() {
     let record = record();
@@ -42,6 +53,54 @@ fn closing_a_run_times_it_and_cuts_its_lists_and_reason() {
     assert_eq!(record.reason.chars().count(), REASON_CHARS);
     assert_eq!(record.base.as_deref(), Some("base1"));
     assert_eq!(record.merge.as_deref(), Some("merge1"));
+}
+
+#[test]
+fn a_failed_run_keeps_the_end_of_its_steps_output_and_no_more() {
+    let output = record().output.unwrap_or_default();
+    assert!(
+        output.ends_with("/usr/bin/ld: final link failed"),
+        "{output}"
+    );
+    assert!(
+        output.contains("error: linking with `cc` failed"),
+        "{output}"
+    );
+    assert_eq!(output.lines().count(), 30, "{output}");
+    let huge = Verdict {
+        output: Some("y".repeat(50_000)),
+        ..Verdict::default()
+    };
+    let at = Utc.with_ymd_and_hms(2026, 12, 4, 12, 0, 0).unwrap();
+    let closed = RunRecord::begin(RunKind::Single, None, &[], at).close(
+        huge,
+        RunFacts::default(),
+        Vec::new(),
+        at,
+    );
+    let kept = closed.output.unwrap_or_default().chars().count();
+    assert_eq!(kept, 4_000, "one long line is cut too");
+}
+
+#[test]
+fn a_run_with_no_output_writes_none_and_an_older_record_reads_without_it() {
+    let at = Utc.with_ymd_and_hms(2026, 12, 4, 12, 0, 0).unwrap();
+    let blank = Verdict {
+        output: Some("  \n".to_string()),
+        ..Verdict::default()
+    };
+    let closed = RunRecord::begin(RunKind::Single, None, &[], at).close(
+        blank,
+        RunFacts::default(),
+        Vec::new(),
+        at,
+    );
+    assert_eq!(closed.output, None);
+    let line = serde_json::to_string(&closed).unwrap();
+    assert!(!line.contains("output"), "{line}");
+    let old = r#"{"seq":1,"outcome":"failed","cause":"entry","reason":"build `b` ended with exit 1:",
+        "started_at":"2026-12-04T12:00:00Z","ended_at":"2026-12-04T12:01:00Z"}"#;
+    assert_eq!(serde_json::from_str::<RunRecord>(old).unwrap().output, None);
 }
 
 #[test]
@@ -90,7 +149,10 @@ fn a_page_with_runs_round_trips() {
         ..RunnerPage::default()
     };
     let json = serde_json::to_string(&page).unwrap();
-    assert_eq!(serde_json::from_str::<RunnerPage>(&json).unwrap(), page);
+    let read = serde_json::from_str::<RunnerPage>(&json).unwrap();
+    assert_eq!(read, page);
+    let output = read.recent_runs[0].output.as_deref().unwrap_or_default();
+    assert!(output.contains("linking with `cc` failed"), "{output}");
     let empty = serde_json::to_string(&RunnerPage::default()).unwrap();
     assert!(!empty.contains("recent_runs"), "{empty}");
 }

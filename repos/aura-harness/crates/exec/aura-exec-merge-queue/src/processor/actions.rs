@@ -3,7 +3,7 @@
 
 use super::{MergeQueue, QueueEvent};
 use crate::error::QueueError;
-use crate::state::{Acted, QueueAction, Refused};
+use crate::state::{Acted, Delivery, QueueAction, QueueState, Refused, Unsent};
 use chrono::Utc;
 
 impl MergeQueue {
@@ -27,6 +27,63 @@ impl MergeQueue {
             self.inner.wake.notify_one();
         }
         Ok(done)
+    }
+
+    /// [`Self::act`], for a change the cloud runner that lands can't be
+    /// told of now: one to an entry is kept to send it when it answers
+    /// ([`crate::QueueState::act_unsent`]).
+    ///
+    /// # Errors
+    /// The queue can't be saved.
+    pub async fn act_unsent(
+        &self,
+        action: QueueAction,
+        by: &str,
+    ) -> Result<Result<Acted, Refused>, QueueError> {
+        let by = by.to_string();
+        let done = self
+            .change(move |state| state.act_unsent(&action, &by, Utc::now()))
+            .await?;
+        if done.is_ok() {
+            self.announce(QueueEvent::Changed);
+            self.inner.wake.notify_one();
+        }
+        Ok(done)
+    }
+
+    /// The changes kept for the runner, oldest first, as the queue file
+    /// has them now.
+    ///
+    /// # Errors
+    /// The queue file can't be read.
+    pub async fn unsent(&self) -> Result<Vec<Unsent>, QueueError> {
+        let store = self.inner.store.clone();
+        let (state, _) = super::blocking(move || store.load()).await?;
+        Ok(state.unsent)
+    }
+
+    /// The runner answered `sent` as `delivery` says
+    /// ([`crate::QueueState::delivered`]); whether an entry changed.
+    ///
+    /// # Errors
+    /// The queue can't be saved.
+    pub async fn delivered(&self, sent: Unsent, delivery: Delivery) -> Result<bool, QueueError> {
+        let changed = self
+            .change(move |state| state.delivered(&sent, delivery, Utc::now()))
+            .await?;
+        if changed {
+            self.announce(QueueEvent::Changed);
+        }
+        Ok(changed)
+    }
+
+    /// Forget the changes kept for the runner: it was given this whole
+    /// queue ([`crate::QueueState::forget_unsent`]).
+    ///
+    /// # Errors
+    /// The queue can't be saved.
+    pub async fn forget_unsent(&self) -> Result<bool, QueueError> {
+        self.change(QueueState::forget_unsent).await
     }
 
     /// The hold made by hand, as the queue file has it now. Unlike
