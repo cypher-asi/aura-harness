@@ -149,7 +149,7 @@ impl App {
     /// order; none on Home.
     pub(crate) fn shell_area_names(&self) -> &'static [&'static str] {
         match self.shell.app {
-            ShellApp::Home => &[],
+            ShellApp::Home | ShellApp::Notes => &[],
             ShellApp::Profile => super::super::profile::AREAS,
             ShellApp::Dev => super::super::dev::AREAS,
             ShellApp::Settings => super::super::settings::SettingsArea::NAMES,
@@ -164,7 +164,7 @@ impl App {
         match self.shell.app {
             // Features is the release feed, drawn by its own component,
             // not rows of a page.
-            ShellApp::Home | ShellApp::Dev => Vec::new(),
+            ShellApp::Home | ShellApp::Notes | ShellApp::Dev => Vec::new(),
             ShellApp::Profile => self.profile_rows(screen.area),
             ShellApp::Settings => self.settings_rows(screen.area),
         }

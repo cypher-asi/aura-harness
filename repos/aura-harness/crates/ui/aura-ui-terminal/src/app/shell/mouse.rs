@@ -80,6 +80,9 @@ impl App {
 
     fn click_shell(&mut self, column: u16, row: u16) {
         match self.shell_target(column, row) {
+            Some(ShellHover::Area(index)) if self.shell.app == ShellApp::Notes => {
+                self.click_notes_row(index);
+            }
             Some(ShellHover::Area(area)) => {
                 self.pick_shell_area(area);
                 if let Some(screen) = self.shell_screen_mut() {

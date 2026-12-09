@@ -72,6 +72,7 @@ mod modal;
 mod model_button;
 mod model_picker;
 mod mouse;
+pub(crate) mod notes;
 mod notifications;
 mod now_line;
 mod overlay;

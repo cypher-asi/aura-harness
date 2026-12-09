@@ -1615,6 +1615,7 @@ dependencies = [
 name = "aura-ui-terminal"
 version = "0.1.0"
 dependencies = [
+ "aura-core-notes",
  "aura-core-types",
  "aura-core-workflows",
  "aura-exec-pty",

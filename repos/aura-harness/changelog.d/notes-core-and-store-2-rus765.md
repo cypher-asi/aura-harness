@@ -23,3 +23,10 @@
   hash-checked uploads and deletes, and textcat's 5 s / 60 s polling;
   tested against a fake cloud. The client for textcat's cloud service
   waits for its API contract.
+- Notes in the terminal: a dock app right of Home (Alt+Shift+N,
+  `/notes`) whose left panel lists search, Recent, each root's folder
+  tree and the people, topics and agents the notes mention, and whose
+  main panel shows the note open with its save state. Keys make, rename,
+  move, trash and restore notes and folders, answer textcat's offer and
+  settle a conflict. The dock packs its icons closer when the left column
+  is too narrow for all five.

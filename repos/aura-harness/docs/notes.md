@@ -108,6 +108,28 @@ started from. A clean merge applies by itself. A conflict (both sides
 changed the same lines differently) stops writes and asks: keep yours, or
 take the file's.
 
+## In the terminal
+
+Notes is the dock's second app, right of Home (`ShellApp::Notes`, the
+file icon, Alt+Shift+N, `/notes`). Its left panel is NOTES: a search
+row, then Recent, each root's folder tree (read a folder at a time as it
+opens) and People, Topics and Agents; a search shows the notes whose name
+or text holds it, the tags and people it names, and a row making a note
+of that name. The main panel shows the note open, titled with its name
+and whether it is saved, changed on disk or deleted.
+
+Keys in the list: Up/Down (`k`/`j`) pick, Enter or Right opens, Left
+folds, `/` searches, `n` makes a note where the pick is, `N` a folder,
+`r` renames, `m` moves (`root:folder`), Delete trashes and `z` brings the
+last trashed back, Tab goes to the note, Esc goes Home. In a conflict,
+`K` keeps yours and `T` takes the file's. Leaving Notes saves every note.
+
+The dock packs its cells two columns apart when the left column is too
+narrow for all five three apart.
+
+Editing in the terminal and the sidekick column come with the zui
+refactor's editor component (`zui::kit::TextArea`).
+
 ## The session's Notes service
 
 `aura-app/src/notes/` runs Notes on a thread of its own, started with the
