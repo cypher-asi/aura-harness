@@ -81,3 +81,17 @@
   --aura-ease: cubic-bezier(0.33, 1, 0.68, 1);
   --aura-tooltip-delay: 600ms;
 }
+
+/*
+ * The site's departures from the guide, by the user's call: square
+ * corners everywhere; a muted gray a step lighter, so labels on the page
+ * reach WCAG AA (#808080 on #191919 is 4.45:1, #858585 is 4.77:1); and
+ * labels at 13 px, not 12. The page's #191919 is the app's own background
+ * (the cyber theme, repos/aura-harness/crates/ui/aura-ui-widgets/src/themes/cyber.rs).
+ */
+:root {
+  --aura-radius: 0;
+  --aura-radius-panel: 0;
+  --aura-text-muted: #858585;
+  --aura-text-label: 13px;
+}

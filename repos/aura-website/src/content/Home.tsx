@@ -1,4 +1,4 @@
-import { CONTAINER_IMAGE, HARNESS_BLOB_URL, RELEASES_URL, REPO_URL } from '../links'
+import { HARNESS_BLOB_URL, RELEASES_URL, REPO_URL } from '../links'
 
 /** HOME: what Aura is and how to get it. Facts from the harness's README. */
 export function Home() {
@@ -38,9 +38,8 @@ cargo run                   # the desktop window
 cargo run -- --terminal     # the same UI in this terminal`}</code>
       </pre>
       <p>
-        The headless server is also a container image:{' '}
-        <code>docker pull {CONTAINER_IMAGE}:latest</code>. You need Rust and LLVM/Clang to build;
-        see{' '}
+        You need Rust and LLVM/Clang to build. A container image of the headless server is coming
+        soon. See{' '}
         <a href={`${HARNESS_BLOB_URL}/docs/running.md`} target="_blank" rel="noreferrer">
           running
         </a>{' '}

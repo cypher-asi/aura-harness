@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && vite build --ssr src/entry-server.ts --outDir dist-ssr && node scripts/prerender.mjs",
     "typecheck": "tsc -b",
     "lint": "oxlint --deny-warnings",
     "test": "vitest run",
@@ -17,8 +17,6 @@
     "check": "npm run typecheck && npm run lint && npm run build && npm test"
   },
   "dependencies": {
-    "@fontsource/geist-mono": "^5.3.1",
-    "@fontsource/inter": "^5.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "zustand": "^5.1.0"

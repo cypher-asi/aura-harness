@@ -363,7 +363,7 @@ async fn announce_switch(
 }
 
 /// What switching an agent on this machine to `xyolo` warns about.
-const XYOLO_WARNING: &str = "XYOLO: nothing asks and commands are not confined to this folder; \
+const XYOLO_WARNING: &str = "xYOLO: nothing asks and commands are not confined to this folder; \
      they can change anything your user can on this machine";
 
 /// Tell `agent_id` when it is at `yolo` but its commands can't be confined.

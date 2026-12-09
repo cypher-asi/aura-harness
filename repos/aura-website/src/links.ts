@@ -1,32 +1,31 @@
+/** The site's own address: canonical URLs and the preview image hang off it. */
+export const SITE_URL = 'https://aura.ai'
+
 /** The repo every real link points into. */
 export const REPO_URL = 'https://github.com/cypher-asi/aura-harness'
 export const RELEASES_URL = `${REPO_URL}/releases`
 export const HARNESS_TREE_URL = `${REPO_URL}/tree/main/repos/aura-harness`
 export const HARNESS_BLOB_URL = `${REPO_URL}/blob/main/repos/aura-harness`
-export const CONTAINER_IMAGE = 'ghcr.io/cypher-asi/aura-harness'
+export const X_HANDLE = '@aura_asi'
+export const X_URL = 'https://x.com/aura_asi'
 
 export interface SiteLink {
   /** Stable key and the row's name. */
   label: string
-  /** Where it goes; `null` for a placeholder with no address yet. */
-  href: string | null
+  /** Where it goes. */
+  href: string
   /** The short fact on the right of the row. */
   meta: string
 }
 
-/**
- * The links panel. Rows with `href: null` are placeholders the repo names
- * no address for; the project README lists them.
- */
+/** The links panel: where Aura lives outside this site. */
 export const SITE_LINKS: readonly SiteLink[] = [
   { label: 'GitHub', href: REPO_URL, meta: 'source' },
   { label: 'Releases', href: RELEASES_URL, meta: 'download' },
   { label: 'Docs', href: `${HARNESS_TREE_URL}/docs`, meta: 'repo' },
   { label: 'Changelog', href: `${HARNESS_BLOB_URL}/CHANGELOG.md`, meta: 'repo' },
   { label: 'Issues', href: `${REPO_URL}/issues`, meta: 'github' },
-  { label: 'Container', href: `${REPO_URL}/pkgs/container/aura-harness`, meta: 'ghcr' },
-  { label: 'X', href: null, meta: 'soon' },
-  { label: 'Discord', href: null, meta: 'soon' },
+  { label: 'X', href: X_URL, meta: X_HANDLE },
 ]
 
 /** The docs tab of the left panel: pages of the harness's docs. */
