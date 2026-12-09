@@ -86,7 +86,8 @@ pub(crate) fn start(
         return None;
     }
     let wanted = mode.as_ref().ok().copied();
-    let config = DbConfig::from_env();
+    // Connection strings are held out of the environment agents inherit.
+    let config = DbConfig::from_lookup(aura_config::env_file::var);
     let url_set = matches!(config, Ok(Some(_)));
     if let Some(why) = refusal(mode, url_set, owner) {
         // The default is shadow. With no database or no sign-in it simply

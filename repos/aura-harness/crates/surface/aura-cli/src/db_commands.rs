@@ -150,9 +150,10 @@ fn domain_line(check: &DomainCheck) -> (usize, String) {
     }
 }
 
-/// The database's config, or why there is none.
+/// The database's config, or why there is none. `DATABASE_URL` is held
+/// by aura-config, out of the environment commands inherit.
 fn config() -> anyhow::Result<aura_db::DbConfig> {
-    match aura_db::DbConfig::from_env()? {
+    match aura_db::DbConfig::from_lookup(aura_config::env_file::var)? {
         Some(config) => Ok(config),
         None => anyhow::bail!("{NOT_CONFIGURED}"),
     }
