@@ -177,7 +177,6 @@ fn a_subagents_name_is_a_link_at_its_indented_column() {
     };
     let mut app = app();
     app.process_command(zode(vec![explorer]));
-    app.unfold_channel_members();
     let name = cell_of(&mut app, "explorer");
     mouse_at(&mut app, MouseEventKind::Moved, name);
     assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberName(3)));

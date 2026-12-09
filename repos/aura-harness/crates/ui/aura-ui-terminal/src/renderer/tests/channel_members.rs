@@ -39,7 +39,6 @@ fn members_app() -> crate::App {
         instance("r2", "REN4", None, true),
     ];
     app.process_command(UiCommand::SetChannels(channels));
-    app.unfold_channel_members();
     app.open_channel_by_id("c1");
     app
 }
