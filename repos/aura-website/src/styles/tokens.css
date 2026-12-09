@@ -83,13 +83,15 @@
 }
 
 /*
- * The site's departures from the guide, by the user's call: square
- * corners everywhere; a muted gray a step lighter, so labels on the page
- * reach WCAG AA (#808080 on #191919 is 4.45:1, #858585 is 4.77:1); and
- * labels at 13 px, not 12. The page's #191919 is the app's own background
- * (the cyber theme, repos/aura-harness/crates/ui/aura-ui-widgets/src/themes/cyber.rs).
+ * The site's departures from the guide, by the user's call: a page
+ * background of #181818, a shade darker than the app's own #191919 (the
+ * cyber theme, repos/aura-harness/crates/ui/aura-ui-widgets/src/themes/cyber.rs);
+ * square corners everywhere; a muted gray a step lighter, so labels on the
+ * page clear WCAG AA (#858585 on #181818 is 4.81:1; the guide's #808080 is
+ * 4.496:1, just under 4.5); and labels at 13 px, not 12.
  */
 :root {
+  --aura-bg: #181818;
   --aura-radius: 0;
   --aura-radius-panel: 0;
   --aura-text-muted: #858585;
