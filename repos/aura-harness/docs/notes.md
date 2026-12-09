@@ -185,6 +185,47 @@ undo step. DETAILS shows the note's file, the switch, the newest
 revisions (Ctrl+R puts the newest back) and the outline; chats imported
 from textcat are listed under FROM TEXTCAT.
 
+### The selection toolbar, drag to move and sending to a channel
+
+- **Selection toolbar.** While text is selected in the note (the keys
+  in it, nothing being composed) a row of buttons floats over the
+  selection's first row, or under its last when the first is the
+  editor's top row: `B`, `I`, `U` and `</>` (as Ctrl+B, Ctrl+I, Ctrl+U
+  and Ctrl+E, one undo step each), `Copy`, and `Ask`, which opens the
+  note's sidekick with the selection quoted in its input box (a chat
+  still starting takes the quote once it shows). It is drawn in the
+  editor's cells through zui, so the terminal and the desktop share it
+  (`app/notes/toolbar.rs`).
+- **Drag to move.** Press a note or folder in the list and drag it onto
+  a folder, a root, or a note (for that note's folder); the row it
+  would land in is lit and says "move here", and letting go there sends
+  `NotesRequest::Move`. A note can't go into itself or where it already
+  is. A press that doesn't leave its row works the row on release, as a
+  click did on press before; Esc or letting go elsewhere drops the drag
+  (`app/notes/drag.rs`).
+- **Send to channel.** `c` in the list, or Ctrl+Shift+S anywhere in
+  Notes, asks in the search row which channel the note open goes to:
+  typing narrows the channels by slug or title, Tab steps to the next,
+  Enter sends it as a message to the channel's coordinator, so it shows
+  in the channel's chat ("Shared from Notes: name" and the note as a
+  `<file>` block, cut at 64 KiB as an attachment is); Esc drops it
+  (`app/notes/send.rs`).
+
+### The sidekick's edit, previewed while it streams
+
+While the note's chat is on screen and its sidekick's `edit_note` call
+streams in, the editor shows what the call will do as soon as its
+arguments say enough (`aura_core_notes::edit_preview`, a lenient reader
+of the partial JSON): the text it takes out struck through and faint,
+what it puts in after it in green. A `str_replace` shows once its
+anchor (or what has come of it) occurs exactly once; a `replace_all`
+once its anchor is whole; an `append` at the end at once. The ghost is a
+copy of the editor, as a composition is: no undo step, no autosave,
+nothing the session hears. It goes when the call finishes, and the edit
+itself then lands from the session as one undo step. It shows only
+while the note's switch lets the sidekick edit it and the note may be
+changed (`app/notes/ghost.rs`).
+
 ## The session's Notes service
 
 `aura-app/src/notes/` runs Notes on a thread of its own, started with the
@@ -382,6 +423,23 @@ The plan's decisions D1 to D13 hold. Decided while building:
   input box under the conversation, so the desktop's native chat view
   draws both, IME and attachments included, and no second editor of
   messages is kept. Notes keeps only Esc/Tab, Ctrl+E, Ctrl+T and Enter.
+- **The streaming preview reads partial JSON leniently, in core.**
+  `edit_preview` decodes each string argument as far as it has come and
+  stops at the first broken token; no JSON crate is added to the core.
+  A preview that can't tell yet (no command, an ambiguous anchor) shows
+  nothing rather than guessing.
+- **A press on a list row acts on release.** Drag to move needs the
+  press to wait, so a click on a note or folder works it when the
+  button comes up, not when it goes down; other rows are unchanged.
+- **Send to channel posts to the coordinator's chat.** The channel's
+  chat is its coordinator's, so the note goes as a user message to the
+  coordinator, carrying the note as a `<file>` block, rather than a new
+  kind of channel post. Only the note open can be sent: the list holds
+  no note's text.
+- **Toolbar, ghost and composition draw marks over the kit's cells.**
+  zui's stylesheet has no underline or strike, so the renderer draws
+  those stretches again as zui runs carrying the marks, leaving their
+  colours as painted.
 - **Adjacent edits merge.** Changes to neighbouring lines on the two
   sides both land; only overlapping changes, or two insertions at one
   place, conflict.

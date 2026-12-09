@@ -55,6 +55,9 @@ impl App {
             return true;
         }
         self.hover = None;
+        if self.notes_drag_mouse(mouse.kind, column, row) {
+            return true;
+        }
         if self.shell.app == ShellApp::Notes && self.note_mouse(mouse.kind, column, row) {
             return true;
         }
@@ -77,6 +80,20 @@ impl App {
             _ => {}
         }
         true
+    }
+
+    /// A press on a note or folder in Notes' list, or a drag of one held
+    /// anywhere (`app/notes/drag.rs`): whether it took the pointer.
+    fn notes_drag_mouse(&mut self, kind: MouseEventKind, column: u16, row: u16) -> bool {
+        let index = match self.shell_target(column, row) {
+            Some(ShellHover::Area(index)) => Some(index),
+            _ => None,
+        };
+        let taken = self.notes_list_drag(kind, index);
+        if taken {
+            self.shell.hover = index.map(ShellHover::Area);
+        }
+        taken
     }
 
     /// The area or row at a screen cell.

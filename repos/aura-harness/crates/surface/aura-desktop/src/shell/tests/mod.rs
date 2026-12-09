@@ -9,7 +9,7 @@ use std::time::Duration;
 mod dock;
 mod effects;
 mod frames;
-mod notes;
+pub(super) mod notes;
 mod notes_sidekick;
 mod pacing;
 mod stream;

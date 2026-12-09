@@ -59,6 +59,7 @@ mod native_sent_scroll;
 mod native_tail_scroll;
 mod native_thought;
 mod native_tokens;
+mod notes_polish;
 mod notice_folds;
 mod overflow_folds;
 mod plan_bar_columns;

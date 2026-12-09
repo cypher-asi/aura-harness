@@ -20,7 +20,8 @@ use super::super::panel_themes::PanelThemes;
 use super::super::zui_form::{lay_out, paint_body};
 use super::{draw_list, titled_panel};
 use crate::app::notes::ime::{with_composing, NotesTyping};
-use crate::app::notes::{NotesFocus, NotesRow, NotesState};
+use crate::app::notes::send::send_field_text;
+use crate::app::notes::{FieldPurpose, NotesFocus, NotesRow, NotesState};
 use crate::components::ListHeading;
 use crate::components::{CellState, StatusIcon};
 use crate::view::{ListItem, ListRow};
@@ -72,10 +73,18 @@ fn render_list(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> V
     let composing = app
         .notes_composing()
         .map(|composing| composing.text.as_str());
+    let drop = app.notes_drop_row();
     let list: Vec<ListRow> = rows
         .iter()
         .enumerate()
-        .map(|(index, row)| list_row((notes, composing), row, index == picked, theme))
+        .map(|(index, row)| {
+            let row = list_row((notes, composing), row, index == picked, theme);
+            if Some(index) == drop {
+                drop_target(row)
+            } else {
+                row
+            }
+        })
         .collect();
     let search = rows.iter().position(|row| *row == NotesRow::Search);
     let drawn = draw_list(frame, panel, (list, picked), app, theme);
@@ -84,6 +93,18 @@ fn render_list(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) -> V
         app.shell.notes.caret = row.and_then(|(rect, _)| bar_cell(frame.buffer_mut(), *rect));
     }
     drawn
+}
+
+/// `row` lit as where a dragged note or folder drops.
+fn drop_target(row: ListRow) -> ListRow {
+    match row {
+        ListRow::Item(mut item) => {
+            item.state = CellState::Hovered;
+            item.detail = Some("move here".to_owned());
+            ListRow::Item(item)
+        }
+        other => other,
+    }
 }
 
 /// The cell of the `▏` a typed field ends with in `row`.
@@ -173,7 +194,10 @@ fn search_item(
     let typing = notes.focus == NotesFocus::Search;
     let typed = |text: &str| with_composing(text, composing);
     let name = match (&notes.focus, notes.query.is_empty()) {
-        (NotesFocus::Field(field), _) => format!("{}▏", typed(&field.text)),
+        (NotesFocus::Field(field), _) => match &field.purpose {
+            FieldPurpose::SendTo { choices, .. } => send_field_text(choices, &typed(&field.text)),
+            _ => format!("{}▏", typed(&field.text)),
+        },
         (_, true) if !typing => "Search notes  /".to_owned(),
         _ if typing => format!("{}▏", typed(&notes.query)),
         _ => notes.query.clone(),

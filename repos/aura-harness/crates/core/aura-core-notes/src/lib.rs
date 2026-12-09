@@ -54,6 +54,7 @@ pub mod chats;
 pub mod commands;
 pub mod edit;
 pub mod edit_ops;
+pub mod edit_preview;
 pub mod entities;
 pub mod file;
 pub mod limits;
