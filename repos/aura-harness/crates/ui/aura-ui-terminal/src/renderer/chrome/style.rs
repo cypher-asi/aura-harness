@@ -13,29 +13,26 @@
 
 use crate::Theme;
 use ratatui::style::Color;
+use zui::kit::aura::TEXT_SECONDARY_TOKEN;
 use zui::style::token::{
     COLOR_ACCENT, COLOR_BORDER, COLOR_SURFACE_HOVER, COLOR_TEXT, COLOR_TEXT_MUTED,
 };
 use zui::style::{Declarations, Selector, Sides, StyleSheet, TextAlign, Token};
 use zui::State;
 
-/// The item gray: a button's label under the pointer.
-const COLOR_ITEM: Token = Token::new("aura.color.item");
+/// The item gray, the style guide's secondary text: a button's label
+/// under the pointer.
+const COLOR_ITEM: Token = TEXT_SECONDARY_TOKEN;
 /// The terminal's own ground, under everything: what a cleared cell is.
 const COLOR_GROUND: Token = Token::new("aura.color.ground");
 
-/// The theme's colour of each token the rules name.
-pub(super) fn colors(theme: &Theme) -> [(Token, Color); 7] {
-    let c = &theme.colors;
-    [
-        (COLOR_BORDER, c.faint),
-        (COLOR_TEXT, c.text),
-        (COLOR_TEXT_MUTED, c.muted),
-        (COLOR_SURFACE_HOVER, c.surface_hover),
-        (COLOR_ACCENT, c.success),
-        (COLOR_ITEM, c.list_primary),
-        (COLOR_GROUND, Color::Reset),
-    ]
+/// The theme's colour of each token the rules name: the Aura palette's
+/// roles (`aura_ui_widgets::zui_look::palette`) and the ground.
+pub(super) fn colors(theme: &Theme) -> impl Iterator<Item = (Token, Color)> {
+    aura_ui_widgets::zui_look::palette(&theme.colors)
+        .roles()
+        .into_iter()
+        .chain([(COLOR_GROUND, Color::Reset)])
 }
 
 /// A line of `sides` in `color`, `width` 1 light, 2 heavy.

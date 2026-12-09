@@ -13,6 +13,8 @@ outlined by thin gray lines rather than filled or shadowed, five grays for
 text, and one green accent for what is live, selected or needs the eye.
 Nothing is bold, and nothing has a gradient or a shadow.
 
+The zui theme that carries these values is `zui::kit::aura`
+(`zui/src/kit/aura/`); the app's desktop and terminal both use it.
 Code paths below are under `repos/aura-harness/crates/` unless they start
 with `zui/`. The **Source** column names where each value lives, so the
 style system's refactor can keep its tokens in step with them.
@@ -352,9 +354,14 @@ Where two places disagree, this guide takes the value the app uses most:
    draws `#ffffff`.
 10. **The kit's default palette is not Aura's.** `zui/src/kit/theme.rs`
     `colors` (a blue accent `rgb(120, 170, 255)` on a blue-black
-    `rgb(16, 16, 20)`) is a neutral fallback that the app overrides in
-    both front ends. Don't use it for Aura. The style system's Aura theme
-    should carry the values of this guide.
+    `rgb(16, 16, 20)`) is a neutral fallback. Don't use it for Aura. The
+    Aura theme, `zui::kit::aura` (`zui/src/kit/aura/`), carries the
+    values of this guide, and both front ends now build on it.
+
+Items 1 to 4 and 7 were where the terminal's and the desktop's zui
+themes differed. Both now take their colours through the Aura theme's
+one role table (`zui/src/kit/aura/palette.rs` `Palette::roles`), with
+the values above; `zui/docs/design.md` section 10 records each choice.
 
 The day palette (`themes/day.rs`: paper `#f7f7f7`, accent `#008573`)
 exists for the user's choice. The website and this guide follow the night

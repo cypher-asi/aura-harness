@@ -6,6 +6,7 @@ use std::time::Instant;
 use zui::geom::{Point, Rect};
 use zui::kit::{Button, ButtonProps};
 use zui::layout::MonoMeasure;
+use zui::style::token::*;
 use zui::{render, Component, Cx, Event, ViewCx};
 
 #[test]
@@ -21,6 +22,20 @@ fn the_zui_theme_takes_the_aura_themes_colours_and_the_fold() {
     assert_eq!(
         zui.token::<std::time::Duration>(zui::style::token::DURATION_FOLD),
         Some(aura_ui::design::FOLD)
+    );
+}
+
+#[test]
+fn the_default_theme_is_the_aura_theme_of_the_style_guide() {
+    let zui = theme(&AuraTheme::default());
+    let aura = zui::kit::aura::theme();
+    for (token, color) in zui::kit::aura::Palette::CYBER.roles() {
+        assert_eq!(zui.token::<Color>(token), Some(color), "{}", token.name());
+        assert_eq!(aura.token::<Color>(token), Some(color), "{}", token.name());
+    }
+    assert_eq!(
+        zui.tokens, aura.tokens,
+        "nothing but the colours is the terminal's"
     );
 }
 
@@ -73,7 +88,7 @@ fn a_hovered_zui_button_paints_its_label_on_the_hover_fill() {
     let row: String = (2..12).map(|x| buf[(x, 1)].symbol().to_string()).collect();
     assert_eq!(row.trim_end(), " OK", "padded by one cell");
     assert_eq!(buf[(2, 1)].bg, aura.colors.surface_hover);
-    assert_eq!(buf[(3, 1)].fg, aura.colors.list_primary);
+    assert_eq!(buf[(3, 1)].fg, aura.colors.text, "the kit brightens to the text");
 }
 
 #[test]
