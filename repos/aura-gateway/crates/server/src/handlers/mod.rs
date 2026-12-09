@@ -1,3 +1,4 @@
+pub mod auth;
 pub mod billing;
 pub mod generate_3d;
 pub mod generate_video;

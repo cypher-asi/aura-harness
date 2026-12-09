@@ -5,7 +5,7 @@ banner with "AURA" in block letters on top; under it three panels, the
 menu (MENU and DOCS tabs), the section chosen in the menu (HOME, FAQ,
 FEATURES, PRICING, PHILOSOPHY) and the links.
 
-It is a project of this repo like the others (`docs/monorepo.md`, 10.7c),
+It is a project of this repo like the others (`docs/monorepo.md`, 10.7d),
 but an npm project, not a Cargo workspace.
 
 ## Running
@@ -33,7 +33,7 @@ The merge queue runs them for every change under `repos/aura-website/`
 check, `npm test` in the test check), and so does CI
 (`.github/workflows/website.yml`). The changelog entry of a change here
 goes in `repos/aura-harness/changelog.d/` for now (`docs/monorepo.md`,
-10.7c).
+10.7d).
 
 ## Layout of the code
 

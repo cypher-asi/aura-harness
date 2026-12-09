@@ -4,7 +4,7 @@
 name: website
 
 # The aura.ai website, a React and TypeScript project in
-# `repos/aura-website` (docs/monorepo.md, section 10.7c). Runs only when
+# `repos/aura-website` (docs/monorepo.md, section 10.7d). Runs only when
 # it changes. The merge queue runs the same steps (.aura/queue-check.sh).
 on:
   push:

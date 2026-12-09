@@ -4,7 +4,8 @@ Status: **the `repos/` layout is in place** (section 10): the harness is
 in `repos/aura-harness/`, the gateway in `repos/aura-gateway/`, aura-db in
 `repos/aura-db/`, zui (the UI component framework, 10.7a) in `repos/zui/`,
 z-billing (the billing service, imported under its own name, 10.7b) in
-`repos/z-billing/`, the aura.ai website (10.7c) in `repos/aura-website/`,
+`repos/z-billing/`, aura-api (the backend Aura API, 10.7c) in
+`repos/aura-api/`, the aura.ai website (10.7d) in `repos/aura-website/`,
 and the company docs in `docs/`. Sections 1 to 9 tell
 how the gateway came in and still name it `gateway/`; read that as
 `repos/aura-gateway/`. What is left waits for the user (Progress, and
@@ -382,7 +383,9 @@ hold, with `gateway/` read as `repos/aura-gateway/`.
 │   ├── aura-gateway/   today's gateway/
 │   ├── aura-db/        new: the Postgres data layer (10.7)
 │   ├── zui/            new: the UI component framework (10.7a)
-│   └── z-billing/      imported: the billing service (10.7b)
+│   ├── z-billing/      imported: the billing service (10.7b)
+│   ├── aura-api/       new: the backend Aura API (10.7c)
+│   └── aura-website/   new: the aura.ai website, npm (10.7d)
 ├── docs/               company-wide docs
 ├── .aura/  .github/  .cursor/
 ├── .gitignore  README.md  rust-toolchain.toml
@@ -877,7 +880,34 @@ Still open: Render builds from `cypher-asi/z-billing`; if its build
 passes `--features rocksdb-backend`, that flag has to go when it moves
 here.
 
-### 10.7c `aura-website`
+### 10.7c `aura-api`
+
+`aura-api` is the backend Aura API, a hosted service (binary
+`aura-api`): it holds the server-side env and config (database, Resend,
+Blob, gateway, auth), checks the caller's zOS sign-in through
+aura-gateway's `GET /v1/auth/me`, and serves database requests through
+aura-db. Devices hold no database credential. It replaces the backend
+part of PR #791 (the `aura-account` "directory"), and is named aura-api
+so it is never confused with the desktop app's "hub". It is not
+deployed yet.
+
+- It is `repos/aura-api/`, a Cargo workspace of its own (one crate,
+  `crates/aura-api`) with its own `Cargo.lock`, `clippy.toml`,
+  `changelog.d/` and `CHANGELOG.md`, as aura-db is.
+- It depends on aura-db by path
+  (`aura-db = { path = "../aura-db/crates/aura-db" }` in its workspace
+  `Cargo.toml`) and on no
+  harness crate or `workspace-hack`; no other project builds with it.
+- It builds and tests with no running Postgres (`SQLX_OFFLINE=true` is
+  harmless: aura-db uses no `query!` macros).
+- **The queue** checks a change there, or to aura-db's code, with
+  `cargo fmt --check`, clippy with `-D warnings` and aura-api's own build
+  or test, all under `SQLX_OFFLINE=true` (`.aura/queue-check.sh`); it
+  starts no Postgres for it. Its changelog is `repos/aura-api/changelog.d/`
+  (`aura changelog --project aura-api`), CODEOWNERS names
+  `/repos/aura-api/`, and `.github/ci-workflows/aura-api.yml` is its CI
+  (10.10).
+### 10.7d `aura-website`
 
 `aura-website` is the aura.ai website, a new project (FEN23): a
 React 19 and TypeScript single page built with Vite, its state in a
@@ -1024,6 +1054,7 @@ as a whole can't be ignored):
 | `aura-db.yml` (new) | `repos/aura-db`, `SQLX_OFFLINE=true`; live tests skip without `AURA_DB_TEST_URL` | aura-db, the toolchain |
 | `z-billing.yml` (new) | `repos/z-billing`; fmt, clippy with `-D warnings` and tests, with a `postgres:17` service for the store's live tests | z-billing, the toolchain |
 | `zui.yml` (new) | `repos/zui`; fmt, clippy with `-D warnings`, and tests | zui, the toolchain |
+| `aura-api.yml` (new) | `repos/aura-api`, `SQLX_OFFLINE=true`; fmt, clippy with `-D warnings`, and tests | aura-api, aura-db (used by path), the toolchain |
 | `website.yml` (new) | `repos/aura-website`; `npm ci`, typecheck, lint, build and test on Node 24 | the website |
 
 Each workflow also runs when its own file changes, and each installs

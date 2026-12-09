@@ -1379,6 +1379,7 @@ test check alike:
 | aura-db | the same for `repos/aura-db`, under `SQLX_OFFLINE=true` as its build |
 | zui | the same for `repos/zui` |
 | z-billing | the same for `repos/z-billing` |
+| aura-api | the same for `repos/aura-api`, under `SQLX_OFFLINE=true` as its build; an aura-db change lints it too |
 
 - **The build's cache serves it.** It uses each project's build flags
   and target folder, and `-D warnings` goes to clippy after `--`, not into

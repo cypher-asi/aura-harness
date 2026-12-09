@@ -7,8 +7,8 @@
 # The repo holds one Cargo workspace per project under `repos/`
 # (docs/monorepo.md): the harness in `repos/aura-harness`, the gateway in
 # `repos/aura-gateway`, aura-db in `repos/aura-db`, zui in `repos/zui`,
-# z-billing in `repos/z-billing`, the website in `repos/aura-website`.
-# The queue checks an
+# z-billing in `repos/z-billing`, aura-api in `repos/aura-api`, the
+# website in `repos/aura-website`. The queue checks an
 # entry on its trial merge, made with `--no-ff`, so `HEAD^1` is the target
 # and `HEAD^1..HEAD` is what the entry brings:
 #
@@ -40,8 +40,8 @@
 # docs or plans checks nothing in the harness.
 #
 # An entry that changes a changelog fragment (`changelog.d/`) or
-# `CHANGELOG.md` of the harness, of aura-db, of zui or of z-billing
-# runs the fragment check, the
+# `CHANGELOG.md` of the harness, of aura-db, of zui, of z-billing or of
+# aura-api runs the fragment check, the
 # root package's `changelog_fragments` tests (`aura changelog --check` in
 # a test, which reads every project's changelog), unless the crates
 # picked already include the root package: a fragment without its `### `
@@ -79,8 +79,8 @@
 # the entry gets checked, in both checks (the test check finds it cached
 # from the build check's run, so it costs seconds there). The harness
 # lints the crates it picks (`-p` flags or `--workspace`); the gateway,
-# aura-db, zui and z-billing lint their whole workspace with the flags
-# their build uses (`SQLX_OFFLINE` for aura-db). `-D warnings` goes to
+# aura-db, zui, z-billing and aura-api lint their whole workspace with the
+# flags their build uses (`SQLX_OFFLINE` for aura-db and aura-api). `-D warnings` goes to
 # clippy, not `RUSTFLAGS`, so the build cache is kept. Any warning fails the entry, the target's own included:
 # with the toolchain pinned (rust-toolchain.toml), a new warning comes
 # from code or from a bump of the pin, and a bump runs every check. The
@@ -157,8 +157,15 @@
 # throwaway Postgres too, for its store's live tests. Its `changelog.d/`
 # and `CHANGELOG.md` run the fragment check alone.
 #
+# `repos/aura-api/`, the backend Aura API (docs/monorepo.md section
+# 10.7c), is a project of its own too, which no other project builds
+# with. It depends on aura-db by path, so a change there or to aura-db's
+# code runs `cargo fmt --check` and its own build or test (under
+# `SQLX_OFFLINE=true`, as aura-db's), skipped while
+# `repos/aura-api/Cargo.toml` doesn't exist. It needs no Postgres. Its
+# `changelog.d/` and `CHANGELOG.md` run the fragment check alone.
 # `repos/aura-website/`, the aura.ai website (React and TypeScript,
-# docs/monorepo.md section 10.7c), is a project of its own that no other
+# docs/monorepo.md section 10.7d), is a project of its own that no other
 # project builds with, checked with npm, not cargo: a change there runs
 # `npm ci`, then `npm run typecheck`, `npm run lint` and `npm run build`
 # (the build check) or `npm test` (the test check), skipped while
@@ -206,6 +213,7 @@ GATEWAY_DIR=repos/aura-gateway
 DB_DIR=repos/aura-db
 ZUI_DIR=repos/zui
 BILLING_DIR=repos/z-billing
+API_DIR=repos/aura-api
 WEBSITE_DIR=repos/aura-website
 # Files at the top every project builds or is checked with.
 TOP_EVERY='^(\.aura/merge-queue\.toml|\.aura/queue-check\.sh|\.aura/queue-postgres\.sh|rust-toolchain(\.toml)?)$'
@@ -230,6 +238,8 @@ DB_FRAGMENT_FILES="^${DB_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
 ZUI_FRAGMENT_FILES="^${ZUI_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
 # z-billing's, likewise.
 BILLING_FRAGMENT_FILES="^${BILLING_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
+# aura-api's, likewise.
+API_FRAGMENT_FILES="^${API_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
 # Files that change how rustfmt formats the harness: a change to one makes
 # every misformatted harness file the change's own.
 FMT_CONFIG="(^|/)\\.?rustfmt\\.toml\$|^(${HARNESS_DIR}/)?rust-toolchain(\\.toml)?\$"
@@ -935,6 +945,9 @@ check_lints() {
     if $billing && [[ -f "$BILLING_DIR/Cargo.toml" ]]; then
         clippy_gate z-billing "$BILLING_DIR" cargo clippy --all-targets --manifest-path "$BILLING_DIR/Cargo.toml" --workspace
     fi
+    if $api && [[ -f "$API_DIR/Cargo.toml" ]]; then
+        clippy_gate aura-api "$API_DIR" env SQLX_OFFLINE=true cargo clippy --all-targets --manifest-path "$API_DIR/Cargo.toml" --workspace
+    fi
 }
 
 # Whether this check runs tests that use a live Postgres: aura-db's, its
@@ -982,6 +995,7 @@ gateway=false
 db=false
 zui=false
 billing=false
+api=false
 website=false
 fragments=false
 # Whether the change brings a file the dependency policy reads.
@@ -1002,6 +1016,8 @@ if files=$(changed_files); then
     # any aura-db crate.
     db_code=$(grep "^${DB_DIR}/" <<<"$files" | grep -vE "$DB_FRAGMENT_FILES" || true)
     [[ -n "$db_code" ]] && db=true
+    # aura-api builds with aura-db by path: aura-db's code is its too.
+    [[ -n "$db_code" ]] && api=true
     grep -qE "$DB_FRAGMENT_FILES" <<<"$files" && fragments=true
     # zui's changelog, likewise.
     zui_code=$(grep "^${ZUI_DIR}/" <<<"$files" | grep -vE "$ZUI_FRAGMENT_FILES" || true)
@@ -1011,6 +1027,10 @@ if files=$(changed_files); then
     billing_code=$(grep "^${BILLING_DIR}/" <<<"$files" | grep -vE "$BILLING_FRAGMENT_FILES" || true)
     [[ -n "$billing_code" ]] && billing=true
     grep -qE "$BILLING_FRAGMENT_FILES" <<<"$files" && fragments=true
+    # aura-api's, likewise.
+    api_code=$(grep "^${API_DIR}/" <<<"$files" | grep -vE "$API_FRAGMENT_FILES" || true)
+    [[ -n "$api_code" ]] && api=true
+    grep -qE "$API_FRAGMENT_FILES" <<<"$files" && fragments=true
     # The website: no changelog of its own, built with npm.
     grep -q "^${WEBSITE_DIR}/" <<<"$files" && website=true
     # The harness's files relative to its own root, as its checks see them.
@@ -1029,6 +1049,7 @@ if files=$(changed_files); then
         db=true
         zui=true
         billing=true
+        api=true
         website=true
         selection=--workspace
     elif [[ -n "$top_code" ]]; then
@@ -1059,6 +1080,7 @@ else
     db=true
     zui=true
     billing=true
+    api=true
     website=true
     selection=--workspace
 fi
@@ -1178,6 +1200,26 @@ if $billing; then
         fi
     else
         echo "queue-check: z-billing: no ${BILLING_DIR}/Cargo.toml yet; skipped"
+    fi
+fi
+
+if $api; then
+    if [[ -f "$API_DIR/Cargo.toml" ]]; then
+        if [[ "${AURA_QUEUE_FMT:-1}" != 0 && -z "${AURA_QUEUE_TESTS:-}" ]]; then
+            echo "queue-check: aura-api: cargo fmt --all --manifest-path $API_DIR/Cargo.toml -- --check"
+            cargo fmt --all --manifest-path "$API_DIR/Cargo.toml" -- --check
+        fi
+        all=()
+        [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
+        [[ "$check" == build ]] && all=(--lib --bins --tests --examples)
+        echo "queue-check: aura-api: cargo $check ${all[*]:+${all[*]} }--manifest-path $API_DIR/Cargo.toml --workspace"
+        if [[ "$check" == build ]]; then
+            cargo_build env SQLX_OFFLINE=true cargo build "${all[@]}" --manifest-path "$API_DIR/Cargo.toml" --workspace
+        else
+            SQLX_OFFLINE=true cargo test "${all[@]}" --manifest-path "$API_DIR/Cargo.toml" --workspace
+        fi
+    else
+        echo "queue-check: aura-api: no ${API_DIR}/Cargo.toml yet; skipped"
     fi
 fi
 

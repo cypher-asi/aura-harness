@@ -1,0 +1,147 @@
+use super::*;
+use std::collections::HashMap;
+
+const DB: (&str, &str) = (
+    "DATABASE_URL",
+    "postgres://app:s3cret-pw@db.example:5432/aura",
+);
+
+fn config(vars: &[(&str, &str)]) -> Result<Config, ConfigError> {
+    let vars: HashMap<String, String> = vars
+        .iter()
+        .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+        .collect();
+    Config::from_lookup(move |name| vars.get(name).cloned())
+}
+
+#[test]
+fn defaults_need_only_the_database() {
+    let config = config(&[DB]).unwrap();
+    assert_eq!(config.listen, "0.0.0.0:8080".parse().unwrap());
+    assert_eq!(config.request_timeout, Duration::from_secs(30));
+    assert_eq!(config.gateway.url, DEFAULT_GATEWAY_URL);
+    assert_eq!(config.gateway.timeout, Duration::from_secs(10));
+    assert_eq!(config.auth.cache_ttl, Duration::from_secs(60));
+    assert!(config.auth.cors_origins.is_empty());
+    assert!(config.resend.is_none());
+    assert!(config.blob.is_none());
+}
+
+#[test]
+fn without_a_database_it_names_the_variable() {
+    let err = config(&[]).unwrap_err();
+    assert!(err.to_string().contains("DATABASE_URL"), "{err}");
+}
+
+#[test]
+fn every_setting_is_read() {
+    let config = config(&[
+        DB,
+        ("PORT", "10000"),
+        ("AURA_API_REQUEST_TIMEOUT_SECS", "5"),
+        ("AURA_GATEWAY_URL", "http://127.0.0.1:3000/"),
+        ("AURA_GATEWAY_TIMEOUT_SECS", "3"),
+        ("AURA_API_AUTH_CACHE_SECS", "0"),
+        ("CORS_ORIGINS", "https://app.aura.ai, http://localhost:5173"),
+        ("RESEND_API_KEY", "re_key"),
+        ("RESEND_FROM", "Aura <noreply@aura.ai>"),
+        ("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_x"),
+        ("AURA_DB_MAX_CONNECTIONS", "4"),
+    ])
+    .unwrap();
+    assert_eq!(config.listen, "0.0.0.0:10000".parse().unwrap());
+    assert_eq!(config.request_timeout, Duration::from_secs(5));
+    assert_eq!(config.gateway.url, "http://127.0.0.1:3000");
+    assert_eq!(config.gateway.timeout, Duration::from_secs(3));
+    assert_eq!(config.auth.cache_ttl, Duration::ZERO);
+    assert_eq!(
+        config.auth.cors_origins,
+        ["https://app.aura.ai", "http://localhost:5173"]
+    );
+    let resend = config.resend.unwrap();
+    assert_eq!(resend.api_key.expose(), "re_key");
+    assert_eq!(resend.from, "Aura <noreply@aura.ai>");
+    assert_eq!(
+        config.blob.unwrap().read_write_token.expose(),
+        "vercel_blob_rw_x"
+    );
+    assert_eq!(config.database.max_connections, 4);
+}
+
+#[test]
+fn listen_overrides_port() {
+    let config = config(&[DB, ("PORT", "1"), ("AURA_API_LISTEN", "127.0.0.1:9000")]).unwrap();
+    assert_eq!(config.listen, "127.0.0.1:9000".parse().unwrap());
+}
+
+#[test]
+fn a_bad_value_names_its_variable_not_its_value() {
+    for (var, value) in [
+        ("PORT", "eighty"),
+        ("AURA_API_LISTEN", "nowhere"),
+        ("AURA_API_REQUEST_TIMEOUT_SECS", "9999"),
+        ("AURA_GATEWAY_URL", "http://gateway.example"),
+        ("AURA_GATEWAY_URL", "https://user:pw@gateway.example"),
+        ("AURA_GATEWAY_URL", "https://gateway.example/v1?x=1"),
+        ("AURA_GATEWAY_TIMEOUT_SECS", "-1"),
+        ("AURA_API_AUTH_CACHE_SECS", "86400"),
+        ("CORS_ORIGINS", "not a url"),
+        ("AURA_DB_MAX_CONNECTIONS", "lots"),
+    ] {
+        let err = config(&[DB, (var, value)]).unwrap_err();
+        let text = err.to_string();
+        assert!(text.contains(var), "{var}: {text}");
+        assert!(!text.contains(value), "{var}: {text}");
+        assert!(!text.contains("s3cret-pw"), "{var}: {text}");
+    }
+}
+
+#[test]
+fn resend_needs_both_its_variables() {
+    for (set, missing) in [
+        (("RESEND_API_KEY", "re_key"), "RESEND_FROM"),
+        (("RESEND_FROM", "noreply@aura.ai"), "RESEND_API_KEY"),
+    ] {
+        let err = config(&[DB, set]).unwrap_err();
+        assert!(err.to_string().contains(missing), "{err}");
+        assert!(!err.to_string().contains("re_key"), "{err}");
+    }
+}
+
+#[test]
+fn debug_output_shows_no_secret() {
+    let config = config(&[
+        DB,
+        ("RESEND_API_KEY", "re_live_key"),
+        ("RESEND_FROM", "noreply@aura.ai"),
+        ("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_secret"),
+    ])
+    .unwrap();
+    let shown = format!("{config:?}");
+    for secret in ["s3cret-pw", "re_live_key", "vercel_blob_rw_secret"] {
+        assert!(!shown.contains(secret), "{shown}");
+    }
+}
+
+/// `.env.example` lists every variable aura-api reads, and only names:
+/// no line gives a value.
+#[test]
+fn env_example_lists_every_variable_by_name_only() {
+    let example = include_str!("../../../../.env.example");
+    let lines: Vec<&str> = example
+        .lines()
+        .map(|line| line.trim().trim_start_matches('#').trim())
+        .filter(|line| line.contains('=') && !line.contains(' '))
+        .collect();
+    for var in ENV_VARS {
+        assert!(
+            lines.contains(&format!("{var}=").as_str()),
+            "{var} missing from .env.example"
+        );
+    }
+    for line in example.lines().filter(|l| !l.trim_start().starts_with('#')) {
+        if let Some((_, value)) = line.split_once('=') {
+            assert!(value.trim().is_empty(), "a value in .env.example: {line}");
+        }
+    }
+}

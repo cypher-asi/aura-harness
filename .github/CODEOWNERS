@@ -17,5 +17,7 @@
 /repos/zui/            @real-n3o
 # z-billing, the billing service.
 /repos/z-billing/   @real-n3o
+# aura-api, the backend Aura API.
+/repos/aura-api/   @real-n3o
 # aura-website, the aura.ai website.
 /repos/aura-website/   @real-n3o
