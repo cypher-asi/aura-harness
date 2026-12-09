@@ -1,10 +1,11 @@
 //! Which project of the mono-repo a changelog belongs to.
 //!
-//! The repo holds five projects under `repos/` (`docs/monorepo.md`), each
+//! The repo holds six projects under `repos/` (`docs/monorepo.md`), each
 //! with its own changelog and fragment folder: the harness in
 //! `repos/aura-harness`, the gateway in `repos/aura-gateway`, the
 //! Postgres data layer in `repos/aura-db`, the UI component framework
-//! in `repos/zui` and the billing service in `repos/z-billing`, each with a `changelog.d/` and a `CHANGELOG.md` of its
+//! in `repos/zui`, the billing service in `repos/z-billing` and the
+//! backend Aura API in `repos/aura-api`, each with a `changelog.d/` and a `CHANGELOG.md` of its
 //! own. A file outside `repos/` (the company docs,
 //! `.github/`, `.aura/`) counts as the harness's. A change files its
 //! entry with the project whose files it changes, and a change to both
@@ -70,6 +71,14 @@ impl Project {
         root: "repos/z-billing",
     };
 
+    /// The backend Aura API, in `repos/aura-api`.
+    pub const API: Self = Self {
+        name: "aura-api",
+        fragment_dir: "repos/aura-api/changelog.d",
+        changelog: "repos/aura-api/CHANGELOG.md",
+        root: "repos/aura-api",
+    };
+
     /// The project called `name`, as `aura changelog --project` takes it.
     #[must_use]
     pub fn named(name: &str) -> Option<Self> {
@@ -110,12 +119,13 @@ impl Project {
 }
 
 /// Every project of the repo, the harness first.
-pub const PROJECTS: [Project; 5] = [
+pub const PROJECTS: [Project; 6] = [
     Project::HARNESS,
     Project::GATEWAY,
     Project::DB,
     Project::ZUI,
     Project::BILLING,
+    Project::API,
 ];
 
 #[cfg(test)]
@@ -143,6 +153,8 @@ mod tests {
                 Project::BILLING,
             ),
             ("repos/z-billingx/a.rs", Project::HARNESS),
+            ("repos/aura-api/crates/aura-api/src/main.rs", Project::API),
+            ("repos/aura-apix/a.rs", Project::HARNESS),
         ] {
             assert_eq!(Project::of_path(path), project, "{path}");
         }
@@ -172,5 +184,9 @@ mod tests {
         assert_eq!(Project::named("z-billing"), Some(Project::BILLING));
         assert!(Project::BILLING.is_fragment_path("repos/z-billing/changelog.d/x.md"));
         assert!(!harness.is_fragment_path("repos/z-billing/changelog.d/x.md"));
+        assert_eq!(Project::named("aura-api"), Some(Project::API));
+        assert!(Project::API.is_fragment_path("repos/aura-api/changelog.d/x.md"));
+        assert!(!harness.is_fragment_path("repos/aura-api/changelog.d/x.md"));
+        assert!(!Project::DB.is_fragment_path("repos/aura-api/changelog.d/x.md"));
     }
 }
