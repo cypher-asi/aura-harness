@@ -270,6 +270,9 @@ impl App {
             }
             return;
         }
+        if self.paste_into_pty(text) {
+            return;
+        }
         if self.detail.view.is_some()
             || self.paste_into_group_rename(text)
             || self.paste_into_list_search(text)

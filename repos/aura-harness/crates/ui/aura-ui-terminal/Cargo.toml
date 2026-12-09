@@ -11,6 +11,8 @@ aura-core-types = { path = "../../core/aura-core-types" }
 aura-core-workflows = { path = "../../core/aura-core-workflows" }
 aura-ui = { path = "../aura-ui" }
 aura-ui-widgets = { path = "../aura-ui-widgets" }
+# The TERMINAL tab's shell: its screen, modes and input (app/pty).
+aura-exec-pty = { path = "../../exec/aura-exec-pty" }
 # The UI component framework (repos/zui): the standard modal of every
 # create and edit dialog.
 zui = { path = "../../../../zui/crates/zui" }

@@ -1,5 +1,10 @@
 //! The user's terminal in each chat: the TERMINAL tab.
 //!
+//! On this computer the tab is a real terminal: an interactive shell on a
+//! pseudo-terminal that the UI draws and types into ([`live`]). What
+//! follows describes the line-at-a-time terminal, which a cloud agent's
+//! chat still runs, and the folder both keep.
+//!
 //! A chat's terminal belongs to that chat's agent, and opens in the
 //! folder that agent works in: a channel's terminal is its coordinator's,
 //! in the channel's project folder (or `<data_dir>/channels/<slug>`
@@ -43,6 +48,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+pub(crate) mod live;
 mod machine;
 
 /// Longest a line typed in the terminal may run.
@@ -116,6 +122,8 @@ impl Place {
 #[derive(Debug, Default)]
 pub(crate) struct Terminals {
     places: Mutex<HashMap<AgentId, Place>>,
+    /// The running shell of each chat on this computer ([`live`])
+    live: Mutex<HashMap<AgentId, live::LiveShell>>,
     /// The sessions folder the terminals' folders are kept under; `None`
     /// keeps them in memory only
     kept_under: Option<PathBuf>,
@@ -136,6 +144,7 @@ impl Terminals {
     pub(crate) fn kept_under(data_dir: &Path) -> Self {
         Self {
             places: Mutex::default(),
+            live: Mutex::default(),
             kept_under: Some(data_dir.join("sessions")),
         }
     }

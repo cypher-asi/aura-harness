@@ -49,6 +49,9 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
             state.hub.inbox.set_stopped(agent_id, false);
             submit(state, agent_id, Work::Build { path }).await;
         }
+        UiEvent::Terminal(request) => {
+            crate::event_loop::user_terminal::live::handle(state, request).await;
+        }
         UiEvent::CondenseNow(asked) => condense_now(state, asked.agent_id, asked.step, asked.text),
         // `domain_of` routes no other event here.
         _ => {}
