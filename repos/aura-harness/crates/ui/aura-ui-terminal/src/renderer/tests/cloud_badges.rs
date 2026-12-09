@@ -145,7 +145,7 @@ fn a_cloud_member_shows_its_cloud_whatever_it_does() {
         place(&mut app, "r1", state);
         let rows = render_rows(&mut app, 140);
         let member = row(&rows, "RUS2");
-        assert!(member.contains("rust-engineer"), "{state:?}: {member}");
+        assert!(member.contains("Why members"), "{state:?}: {member}");
         assert!(member.contains('☁'), "{state:?}: {member}");
     }
 }

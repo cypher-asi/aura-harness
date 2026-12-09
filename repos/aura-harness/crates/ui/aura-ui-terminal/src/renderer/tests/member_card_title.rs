@@ -195,7 +195,7 @@ fn the_hovered_card_shows_the_whole_title_set_as_prose() {
 #[test]
 fn the_member_dialog_wraps_the_title_and_sets_it_as_prose_too() {
     let mut app = long_titled();
-    let name = cell_of(&mut app, "rust-engineer");
+    let name = cell_of(&mut app, "Release feed");
     mouse_at(&mut app, MouseEventKind::Down(MouseButton::Left), name);
     mouse_at(&mut app, MouseEventKind::Up(MouseButton::Left), name);
     let buffer = render_buffer(&mut app, 160);
