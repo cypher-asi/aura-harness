@@ -9,9 +9,13 @@
 //! - A deletion in the cloud moves this device's file to the trash.
 //! - A pass polls every [`FOCUSED_POLL`] while Notes is in front and
 //!   every [`BACKGROUND_POLL`] otherwise.
+//! - No request is retried on its own. As in textcat, a failure reruns
+//!   the whole pass, which is idempotent, after a delay its class picks
+//!   ([`schedule::next_pass`]).
 //!
 //! The cloud is a [`SyncCloud`]: the HTTP client for textcat's cloud
-//! service implements it, and tests use a fake.
+//! service implements it, and tests use a fake. [`api`] holds what is
+//! known of that service's contract.
 //!
 //! # Invariants
 //!
@@ -22,13 +26,15 @@
 //! * Uploads and downloads name the hash they expect the other side to
 //!   hold, so a change landing mid-pass is a conflict, not an overwrite.
 
+pub mod api;
 mod engine;
 pub mod reconcile;
+pub mod schedule;
 
 #[cfg(test)]
 mod tests;
 
-pub use engine::{sync_root, Pass, PassReport};
+pub use engine::{sync_root, Failure, Pass, PassReport};
 
 use aura_core_notes::NotePath;
 use serde::{Deserialize, Serialize};
@@ -60,18 +66,63 @@ pub struct RemoteFile {
     pub hash: String,
 }
 
-/// Why a cloud call failed.
+/// Why a cloud call failed, in the classes textcat's retry policy acts
+/// on ([`schedule::next_pass`]).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CloudError {
-    /// The file changed in the cloud since the hash the call named.
+    /// Per entry: the file changed in the cloud since the hash the call
+    /// named (textcat's `conflict`).
     #[error("{0} changed in the cloud")]
     Changed(NotePath),
-    /// Not signed in, or the sign-in lapsed.
+    /// Per entry: an object the call named isn't in the cloud, or isn't
+    /// confirmed yet (`missing_object`, or a 404 from download-urls).
+    #[error("an object is missing in the cloud: {0}")]
+    MissingObject(String),
+    /// A Blob upload or download failed, or its bytes didn't match.
+    #[error("a transfer failed: {0}")]
+    Transfer(String),
+    /// 401: not signed in, or the sign-in lapsed.
     #[error("not signed in to the cloud")]
     SignedOut,
-    /// Anything else (network, server).
-    #[error("{0}")]
-    Other(String),
+    /// 404 on a library route: the library was deleted, or isn't this
+    /// account's.
+    #[error("the cloud library {0} is gone")]
+    LibraryGone(String),
+    /// 502, 503 or 504, no connection, or a timeout.
+    #[error("the cloud is unreachable: {0}")]
+    Offline(String),
+    /// Any other status (400, 409, 413, 500, ...).
+    #[error("the cloud refused it ({status} {code:?}): {message}")]
+    Refused {
+        /// The HTTP status
+        status: u16,
+        /// The body's code
+        code: api::ErrorCode,
+        /// The body's message, for people
+        message: String,
+    },
+}
+
+impl CloudError {
+    /// Whether this failure ends the whole pass rather than one path:
+    /// every further request would fail the same way.
+    #[must_use]
+    pub const fn ends_pass(&self) -> bool {
+        matches!(
+            self,
+            Self::SignedOut | Self::LibraryGone(_) | Self::Offline(_)
+        )
+    }
+
+    /// Whether textcat reruns the pass after [`schedule::RERUN_SOON`]
+    /// for it: the cloud moved under the pass, which the next pass sees.
+    #[must_use]
+    pub const fn reruns_soon(&self) -> bool {
+        matches!(
+            self,
+            Self::Changed(_) | Self::MissingObject(_) | Self::Transfer(_)
+        )
+    }
 }
 
 /// A cloud of libraries, as textcat's service keeps them.

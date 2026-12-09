@@ -9,8 +9,8 @@ use std::sync::Mutex;
 #[derive(Default)]
 struct FakeCloud {
     files: Mutex<HashMap<NotePath, Vec<u8>>>,
-    /// Makes the next put fail as if the file changed in the cloud
-    refuse_next_put: Mutex<bool>,
+    /// Makes the next put fail with this error
+    next_put_error: Mutex<Option<CloudError>>,
 }
 
 fn hash(bytes: &[u8]) -> String {
@@ -37,7 +37,7 @@ impl SyncCloud for FakeCloud {
             .unwrap()
             .get(path)
             .cloned()
-            .ok_or_else(|| CloudError::Other("missing".into()))
+            .ok_or_else(|| CloudError::MissingObject(path.to_string()))
     }
 
     fn put(
@@ -49,8 +49,10 @@ impl SyncCloud for FakeCloud {
     ) -> Result<String, CloudError> {
         let mut files = self.files.lock().unwrap();
         let now = files.get(path).map(|b| hash(b));
-        let refused = std::mem::take(&mut *self.refuse_next_put.lock().unwrap());
-        if refused || now.as_deref() != expected {
+        if let Some(error) = self.next_put_error.lock().unwrap().take() {
+            return Err(error);
+        }
+        if now.as_deref() != expected {
             return Err(CloudError::Changed(path.clone()));
         }
         files.insert(path.clone(), bytes.to_vec());
@@ -64,6 +66,12 @@ impl SyncCloud for FakeCloud {
         }
         files.remove(path);
         Ok(())
+    }
+}
+
+impl FakeCloud {
+    fn fail_next_put(&self, error: CloudError) {
+        *self.next_put_error.lock().unwrap() = Some(error);
     }
 }
 
@@ -89,6 +97,10 @@ impl Device {
     }
 
     fn sync(&mut self, cloud: &FakeCloud) -> PassReport {
+        self.try_sync(cloud).unwrap()
+    }
+
+    fn try_sync(&mut self, cloud: &FakeCloud) -> Result<PassReport, CloudError> {
         let pass = Pass {
             root: &self.roots.all()[0],
             roots: &self.roots,
@@ -98,7 +110,7 @@ impl Device {
             date: "2026-12-09",
             now_ms: 1,
         };
-        sync_root(&pass, &mut self.state).unwrap()
+        sync_root(&pass, &mut self.state)
     }
 
     fn file(&self, path: &str) -> std::path::PathBuf {
@@ -234,9 +246,10 @@ fn a_failed_upload_is_tried_again_next_pass() {
     let cloud = FakeCloud::default();
     let mut device = Device::new();
     device.write("a.md", "x");
-    *cloud.refuse_next_put.lock().unwrap() = true;
+    cloud.fail_next_put(CloudError::Changed(path("a.md")));
     let report = device.sync(&cloud);
     assert_eq!(report.failed.len(), 1);
+    assert!(report.rerun_soon(), "the cloud moved: rerun in 250 ms");
     assert!(device.state.base.is_empty(), "nothing settled");
     assert_eq!(device.sync(&cloud).uploaded, 1);
 }
@@ -255,4 +268,69 @@ fn the_state_round_trips_and_names_and_polls_are_textcats() {
     );
     assert_eq!(poll_interval(true).as_secs(), 5);
     assert_eq!(poll_interval(false).as_secs(), 60);
+}
+
+#[test]
+fn signing_out_ends_the_pass_and_keeps_what_settled_before() {
+    let cloud = cloud_with(&[("0.md", "from the cloud")]);
+    let mut device = Device::new();
+    device.write("a.md", "a");
+    device.write("b.md", "b");
+    cloud.fail_next_put(CloudError::SignedOut);
+    assert_eq!(device.try_sync(&cloud), Err(CloudError::SignedOut));
+    assert_eq!(in_cloud(&cloud, "b.md"), None, "no call after the 401");
+    assert_eq!(device.state.base.len(), 1, "0.md settled before it");
+    assert_eq!(device.sync(&cloud).uploaded, 2);
+}
+
+#[test]
+fn a_refused_path_fails_alone_and_waits_for_the_poll() {
+    let cloud = FakeCloud::default();
+    let mut device = Device::new();
+    device.write("a.md", "a");
+    device.write("b.md", "b");
+    cloud.fail_next_put(CloudError::Refused {
+        status: 500,
+        code: api::ErrorCode::Internal,
+        message: "boom".into(),
+    });
+    let report = device.sync(&cloud);
+    assert_eq!((report.failed.len(), report.uploaded), (1, 1));
+    assert!(!report.rerun_soon());
+}
+
+#[test]
+fn a_file_over_the_object_limit_fails_without_a_request() {
+    let cloud = FakeCloud::default();
+    let mut device = Device::new();
+    let size = usize::try_from(api::MAX_OBJECT_BYTES).unwrap() + 1;
+    std::fs::write(device.file("big.bin"), vec![b'x'; size]).unwrap();
+    cloud.fail_next_put(CloudError::SignedOut);
+    let report = device.sync(&cloud);
+    assert!(matches!(report.failed[..], [(_, Failure::Local(_))]));
+    assert_eq!(in_cloud(&cloud, "big.bin"), None);
+}
+
+#[test]
+fn a_conflict_interrupted_by_going_offline_keeps_one_copy() {
+    let cloud = cloud_with(&[("Plan.md", "v1")]);
+    let mut device = Device::new();
+    device.sync(&cloud);
+    device.write("Plan.md", "mine");
+    cloud
+        .files
+        .lock()
+        .unwrap()
+        .insert(path("Plan.md"), b"theirs".to_vec());
+    cloud.fail_next_put(CloudError::Offline("no route".into()));
+    assert!(device.try_sync(&cloud).is_err());
+    let report = device.sync(&cloud);
+    assert_eq!(
+        report.conflicts,
+        [path("Plan (conflict laptop 2026-12-09).md")]
+    );
+    assert!(!device
+        .file("Plan (conflict laptop 2026-12-09 2).md")
+        .exists());
+    assert_eq!(in_cloud(&cloud, "Plan.md").as_deref(), Some("mine"));
 }
