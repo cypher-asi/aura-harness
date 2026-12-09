@@ -77,15 +77,17 @@ goes in `repos/aura-harness/changelog.d/` for now (`docs/monorepo.md`,
 - **Look**: the Aura style guide, `repos/zui/docs/styleguide.md`. Its
   section 10 `:root` block of `--aura-*` custom properties is copied
   as-is into `src/styles/tokens.css`, and every rule reads from it:
-  `#191919` page and panels (the app's own background, the cyber theme in
+  the guide's `#191919` page and panels (the app's own background, the cyber theme in
   `repos/aura-harness/crates/ui/aura-ui-widgets/src/themes/cyber.rs`),
   `#242424` cards and code, `#2e2e2e` hover, `#383838` the selected row,
   1 px `#5a5a5a` lines, the `#01f4cb` accent (with `#191919` ink on it)
   only for the shown tab, status, focus and the GitHub button, 150 ms
   ease-out on colour and fills. Copy the block again when the guide
-  changes. After it, the site overrides three things: square corners
-  everywhere, a muted gray of `#858585` (4.77:1 on the page; the guide's
-  `#808080` is 4.45:1, under WCAG AA) and 13 px labels.
+  changes. After it, the site overrides four things: a `#181818` page and
+  panel background, a shade darker than the app's; square corners
+  everywhere; a muted gray of `#858585` (4.81:1 on the page; the guide's
+  `#808080` is 4.496:1, under WCAG AA) and 13 px labels. The theme colour
+  in `index.html`, the favicon and `scripts/og.html` use `#181818` too.
 - **Tabs** are drawn as the app's "bottom border" tab style: no box, a
   line under each tab, the shown tab's in the accent.
 - **Type**: the app's own font files, `GeistMono-Regular.ttf` and
