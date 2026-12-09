@@ -8,7 +8,7 @@
 //! of its own ([`TermColors::color`]), unique even where two terminal
 //! colours look alike, and painted back as itself.
 
-use super::{rgb, roles};
+use super::{palette, rgb};
 use crate::themes::Theme;
 use ratatui::style::Color as TermColor;
 use zui::Color;
@@ -27,7 +27,8 @@ impl TermColors {
     /// The roles of `theme`, by the RGB each became.
     #[must_use]
     pub fn of(theme: &Theme) -> Self {
-        let by_rgb = roles(theme)
+        let by_rgb = palette(&theme.colors)
+            .roles()
             .into_iter()
             .filter_map(|(_, color)| Some((rgb(color)?, color)))
             .collect();

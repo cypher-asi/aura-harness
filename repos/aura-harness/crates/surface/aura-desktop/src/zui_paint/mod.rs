@@ -2,13 +2,13 @@
 //! window's fonts, and the painter that turns a zui display list into the
 //! window's quads ([`painter`]).
 //!
-//! The theme is the kit's rules over the design system's tokens
-//! (`aura_ui::zui_look`), with the window's palette and its lengths in
-//! pixels from the font's cell: the icon button's square
-//! (`aura_ui::design::icon_button_side`), its corners
-//! (`ICON_BUTTON_RADIUS`), a cell's width for a cell of room. So a zui
-//! component draws at the sizes and in the colours the window's own
-//! pieces do. Over those come the window's own components' tokens and
+//! The theme is the Aura theme (`zui::kit::aura`), the kit's rules over
+//! the style guide's tokens, in the window's palette (through the Aura
+//! palette's roles) and with its lengths in pixels from the font's cell:
+//! the guide's spacing in columns and 3 px corners, its type at the
+//! font's size, and the icon button's square
+//! (`aura_ui::design::icon_button_side`). So a zui component draws at
+//! the sizes and in the colours the window's own pieces do. Over those come the window's own components' tokens and
 //! rules (the title bar, the lightbox, the overview), each from its
 //! `style` module.
 
@@ -25,12 +25,13 @@ use crate::grid::{Metrics, Palette};
 use crate::scene::Layers;
 use crate::tab_bar::label_size;
 use crate::text::{TextSystem, LABEL_LINE_EM};
-use aura_ui::design::{icon_button_side, IconSize, ICON_BUTTON_RADIUS, MENU_MIN_WIDTH};
+use aura_ui::design::{icon_button_side, IconSize};
 use std::cell::RefCell;
 use std::rc::Rc;
 use zui::layout::TextMeasure;
 use zui::style::token::*;
-use zui::style::{Family, StyleSheet, TextStyle, TokenValue, Tokens};
+use zui::kit::aura;
+use zui::style::{StyleSheet, TextStyle, TokenValue, Tokens};
 use zui::{Color, Frame, Node, Rect, Size};
 
 #[cfg(test)]
@@ -42,67 +43,74 @@ pub fn zui_color(color: WinColor) -> TokenValue {
     TokenValue::Color(Color::rgba(r, g, b, a))
 }
 
-/// The palette's colour roles.
+/// The palette's colours in the Aura palette's roles, which give each
+/// its token (`zui::kit::aura::Palette::roles`).
 fn colors(palette: &Palette) -> Tokens {
-    Tokens::new()
-        .with(COLOR_BACKGROUND, zui_color(palette.bg))
-        .with(COLOR_SURFACE, zui_color(palette.selection))
-        .with(COLOR_SURFACE_HOVER, zui_color(palette.hover))
-        .with(COLOR_TEXT, zui_color(palette.text))
-        .with(COLOR_TEXT_MUTED, zui_color(palette.muted))
-        .with(COLOR_TEXT_FAINT, zui_color(palette.faint))
-        .with(COLOR_ACCENT, zui_color(palette.accent))
-        .with(COLOR_ON_ACCENT, zui_color(palette.on_accent))
-        .with(COLOR_BORDER, zui_color(palette.faint))
-        .with(COLOR_SUCCESS, zui_color(palette.accent))
-        .with(COLOR_SELECTION, zui_color(palette.accent))
-        .with(COLOR_ON_SELECTION, zui_color(palette.on_text_selection))
+    let zui = |color: WinColor| {
+        let [r, g, b, a] = rgba(color);
+        Color::rgba(r, g, b, a)
+    };
+    aura::Palette {
+        background: zui(palette.bg),
+        surface: zui(palette.surface),
+        hover: zui(palette.hover),
+        selected: zui(palette.selection),
+        line: zui(palette.faint),
+        text_strong: zui(palette.fg),
+        text: zui(palette.text),
+        text_secondary: zui(palette.secondary),
+        text_muted: zui(palette.muted),
+        text_faint: zui(palette.faint),
+        accent: zui(palette.accent),
+        on_accent: zui(palette.on_accent),
+        success: zui(palette.accent),
+        warning: zui(palette.warning),
+        error: zui(palette.error),
+    }
+    .tokens()
 }
 
-/// The lengths and type scale in pixels at `metrics`.
+/// The lengths and type scale in pixels at `metrics`: the Aura theme's
+/// spacing, corners and type at the font's cell, and the window's own
+/// icon, button and line sizes.
 fn lengths(metrics: &Metrics) -> Tokens {
     let cell = metrics.cell;
     let side = icon_button_side(cell.height);
     let line = crate::shapes::icon::line_width(metrics);
     let icon = IconSize::Large.pixels((cell.width, cell.height), (side, side, line));
-    let label_style = TextStyle {
-        size: label_size(metrics),
-        line: LABEL_LINE_EM,
-        ..TextStyle::default()
-    };
-    let label = TokenValue::Type(label_style);
-    // Code and a header's far-right count or fact
-    // (`design::header_fact`): the label's size in the terminal face,
-    // named so a change to the label's family leaves them monospace.
-    let code = TokenValue::Type(TextStyle {
-        family: Family::Mono,
-        ..label_style
-    });
-    Tokens::new()
-        .with(SPACE_XS, TokenValue::Length(0.0))
-        .with(SPACE_S, TokenValue::Length(cell.width))
-        .with(SPACE_M, TokenValue::Length(cell.width * 2.0))
-        .with(SPACE_L, TokenValue::Length(cell.width * 4.0))
-        .with(SIZE_ICON, TokenValue::Length(icon))
-        .with(SIZE_ICON_BUTTON, TokenValue::Length(side))
-        .with(SIZE_ROW, TokenValue::Length(side))
-        .with(SIZE_INPUT, TokenValue::Length(side))
-        .with(
-            SIZE_MENU_MIN_WIDTH,
-            TokenValue::Length(menu_min_width(cell.width)),
-        )
-        .with(
-            RADIUS_BUTTON,
-            TokenValue::Length(f32::from(ICON_BUTTON_RADIUS)),
-        )
-        .with(
-            RADIUS_CARD,
-            TokenValue::Length(f32::from(ICON_BUTTON_RADIUS)),
-        )
-        .with(BORDER_WIDTH, TokenValue::Length(line))
-        .with(TYPE_BODY, label)
-        .with(TYPE_LABEL, label)
-        .with(TYPE_CODE, code)
+    let mut tokens = aura::window_lengths(cell.width);
+    tokens.extend(&aura::type_scale(&type_scale(metrics)));
+    tokens.extend(
+        &Tokens::new()
+            .with(SIZE_ICON, TokenValue::Length(icon))
+            .with(SIZE_ICON_BUTTON, TokenValue::Length(side))
+            .with(SIZE_ROW, TokenValue::Length(side))
+            .with(SIZE_INPUT, TokenValue::Length(side))
+            .with(BORDER_WIDTH, TokenValue::Length(line)),
+    );
+    tokens
+}
+
+/// Aura's type scale at `metrics`: labels a step under the grid's font
+/// (`tab_bar::label_size`), the grid's own size and line for body text,
+/// and the chat's prose size and line.
+fn type_scale(metrics: &Metrics) -> aura::TypeScale {
+    let font = metrics.font_size;
+    let prose = crate::theme::prose_size(font);
+    aura::TypeScale {
+        label: aura::TextSize {
+            size: label_size(metrics),
+            line: LABEL_LINE_EM,
+        },
+        ui: aura::TextSize {
+            size: font,
+            line: metrics.cell.height / font,
+        },
+        prose: aura::TextSize {
+            size: prose,
+            line: crate::theme::chat_line(font) / prose,
+        },
+    }
 }
 
 /// The window's own components' tokens and rules.
@@ -121,12 +129,11 @@ fn app(palette: &Palette, metrics: &Metrics) -> (Tokens, StyleSheet) {
 /// The window's zui theme for `palette` at `metrics`.
 #[must_use]
 pub fn theme(palette: &Palette, metrics: &Metrics) -> zui::Theme {
-    let mut tokens = aura_ui::zui_look::tokens();
-    tokens.extend(&colors(palette));
+    let mut tokens = colors(palette);
     tokens.extend(&lengths(metrics));
     let (app_tokens, sheet) = app(palette, metrics);
     tokens.extend(&app_tokens);
-    zui::kit::theme().extend("window", &tokens, &sheet)
+    aura::theme().extend("window", &tokens, &sheet)
 }
 
 /// How many themes are kept: a frame paints with the window's palette
@@ -186,13 +193,6 @@ pub fn draw(
     out: &mut Layers,
 ) -> Frame {
     draw_with(root, area, look, (text, &mut NoImages), out)
-}
-
-/// A menu's least width in pixels at cells `cell_w` wide: the inside's
-/// least columns and the frame's two, as the grid's menu is.
-fn menu_min_width(cell_w: f32) -> f32 {
-    let columns = u16::try_from(MENU_MIN_WIDTH + 2).unwrap_or(u16::MAX);
-    f32::from(columns) * cell_w
 }
 
 /// A box at `x`, `y`, `width` across and `height` down in `color`, its

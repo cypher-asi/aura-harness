@@ -1,53 +1,14 @@
-//! The design system's tokens as zui takes them, and the icons by the
-//! names zui components give them.
+//! The icons by the names zui components give them, and the design
+//! system's sizes checked against the Aura theme's.
 //!
-//! zui (`repos/zui`) styles every component from tokens. The sizes here
-//! are in grid cells, as [`crate::design`]'s are; a front end that draws
-//! pixels sets its own lengths over them, and every front end sets its
-//! colours from its theme. The motion is [`crate::design::FOLD_MOTION`],
-//! so a zui component folds, slides and fades as every fold of the app
-//! does.
+//! zui (`repos/zui`) styles every component from tokens. The app's are
+//! the Aura theme's (`zui::kit::aura`): its sizes are in grid cells, as
+//! [`crate::design`]'s are, and its motion is
+//! [`crate::design::FOLD_MOTION`], so a zui component folds, slides and
+//! fades as every fold of the app does. A front end that draws pixels
+//! sets its own lengths over them.
 
-use crate::design::{
-    COPIED_FLASH, FOLD, FOLD_MOTION, ICON_COLUMNS, ICON_GAP, MENU_MIN_WIDTH, ROW_INSET,
-};
 use crate::icon::Icon;
-use std::time::Duration;
-use zui::style::token::{
-    DURATION_COPIED, DURATION_FOLD, DURATION_TOOLTIP_DELAY, EASING_STANDARD, RADIUS_BUTTON,
-    RADIUS_CARD, SIZE_ICON, SIZE_ICON_BUTTON, SIZE_INPUT, SIZE_MENU_MIN_WIDTH, SIZE_ROW, SPACE_M,
-    SPACE_S, SPACE_XS,
-};
-use zui::style::{TokenValue, Tokens};
-
-/// How long a hover waits before a tooltip shows: four folds.
-pub const TOOLTIP_DELAY: Duration = FOLD.saturating_mul(4);
-
-/// `cells` as a zui length.
-fn cells(cells: usize) -> TokenValue {
-    TokenValue::Length(f32::from(u16::try_from(cells).unwrap_or(u16::MAX)))
-}
-
-/// The design system's sizes, in cells, and its motion.
-#[must_use]
-pub fn tokens() -> Tokens {
-    Tokens::new()
-        .with(SPACE_XS, cells(0))
-        .with(SPACE_S, cells(ROW_INSET))
-        .with(SPACE_M, cells(ROW_INSET + ICON_GAP))
-        .with(SIZE_ICON, cells(ICON_COLUMNS))
-        .with(SIZE_ICON_BUTTON, cells(ICON_COLUMNS))
-        .with(SIZE_ROW, cells(1))
-        .with(SIZE_INPUT, cells(1))
-        // The inside's least columns and the frame's two.
-        .with(SIZE_MENU_MIN_WIDTH, cells(MENU_MIN_WIDTH + 2))
-        .with(RADIUS_BUTTON, cells(0))
-        .with(RADIUS_CARD, cells(0))
-        .with(DURATION_FOLD, TokenValue::Duration(FOLD_MOTION.duration))
-        .with(EASING_STANDARD, TokenValue::Easing(FOLD_MOTION.easing))
-        .with(DURATION_COPIED, TokenValue::Duration(COPIED_FLASH))
-        .with(DURATION_TOOLTIP_DELAY, TokenValue::Duration(TOOLTIP_DELAY))
-}
 
 /// The name a zui node gives `icon`: its variant's name in kebab case,
 /// `fold-open` for [`Icon::FoldOpen`].
@@ -86,6 +47,9 @@ pub fn icon_named(name: &str) -> Option<Icon> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::design::{
+        COPIED_FLASH, FOLD, FOLD_MOTION, ICON_COLUMNS, ICON_GAP, MENU_MIN_WIDTH, ROW_INSET,
+    };
     use zui::style::token;
 
     #[test]
@@ -102,16 +66,13 @@ mod tests {
 
     #[test]
     fn zui_moves_on_the_fold() {
-        let tokens = tokens();
+        let theme = zui::kit::aura::theme();
         assert_eq!(
-            tokens.get(token::DURATION_FOLD),
-            Some(&TokenValue::Duration(FOLD))
+            theme.token::<std::time::Duration>(token::DURATION_FOLD),
+            Some(FOLD)
         );
-        let spec = zui::MotionSpec::from_theme(
-            &zui::Theme::new("t", tokens, zui::StyleSheet::new()),
-            token::DURATION_FOLD,
-            token::EASING_STANDARD,
-        );
+        let spec =
+            zui::MotionSpec::from_theme(&theme, token::DURATION_FOLD, token::EASING_STANDARD);
         assert_eq!(spec, FOLD_MOTION);
         let t0 = std::time::Instant::now();
         let fold = zui::motion::Transition::new(0.0_f32, 1.0, t0, FOLD_MOTION);
@@ -121,5 +82,38 @@ mod tests {
             let zui = spec.easing.apply(fraction);
             assert!((zui - fold.progress(t0 + since)).abs() < 1e-6);
         }
+    }
+
+    /// `cells` as a zui length.
+    fn cells(cells: usize) -> Option<f32> {
+        u16::try_from(cells).ok().map(f32::from)
+    }
+
+    #[test]
+    fn the_aura_themes_cells_are_the_design_systems() {
+        let theme = zui::kit::aura::theme();
+        let length = |token| theme.token::<f32>(token);
+        let sizes = [
+            (token::SPACE_S, ROW_INSET),
+            (token::SPACE_M, ROW_INSET + ICON_GAP),
+            (token::SIZE_ICON, ICON_COLUMNS),
+            (token::SIZE_ICON_BUTTON, ICON_COLUMNS),
+            (token::SIZE_ROW, 1),
+            (token::SIZE_INPUT, 1),
+            // The inside's least columns and the frame's two.
+            (token::SIZE_MENU_MIN_WIDTH, MENU_MIN_WIDTH + 2),
+            (token::RADIUS_BUTTON, 0),
+            (token::RADIUS_CARD, 0),
+        ];
+        for (token, columns) in sizes {
+            assert_eq!(length(token), cells(columns), "{}", token.name());
+        }
+        let duration = |token| theme.token::<std::time::Duration>(token);
+        assert_eq!(duration(token::DURATION_COPIED), Some(COPIED_FLASH));
+        assert_eq!(
+            duration(token::DURATION_TOOLTIP_DELAY),
+            Some(FOLD.saturating_mul(4)),
+            "a tooltip waits four folds"
+        );
     }
 }

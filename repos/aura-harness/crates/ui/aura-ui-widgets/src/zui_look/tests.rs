@@ -6,6 +6,7 @@ use std::time::Instant;
 use zui::geom::{Point, Rect};
 use zui::kit::{Button, ButtonProps};
 use zui::layout::MonoMeasure;
+use zui::style::token::*;
 use zui::{render, Component, Cx, Event, ViewCx};
 
 #[test]
@@ -22,6 +23,17 @@ fn the_zui_theme_takes_the_aura_themes_colours_and_the_fold() {
         zui.token::<std::time::Duration>(zui::style::token::DURATION_FOLD),
         Some(aura_ui::design::FOLD)
     );
+}
+
+#[test]
+fn the_default_theme_is_the_aura_theme_of_the_style_guide() {
+    let zui = theme(&AuraTheme::default());
+    let aura = zui::kit::aura::theme();
+    for (token, color) in zui::kit::aura::Palette::CYBER.roles() {
+        assert_eq!(zui.token::<Color>(token), Some(color), "{}", token.name());
+        assert_eq!(aura.token::<Color>(token), Some(color), "{}", token.name());
+    }
+    assert_eq!(zui.tokens, aura.tokens, "nothing but the colours is the terminal's");
 }
 
 #[test]

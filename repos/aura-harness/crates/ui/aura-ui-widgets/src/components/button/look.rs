@@ -10,7 +10,6 @@ use crate::themes::Theme;
 use crate::zui_look::TermColors;
 use ratatui::style::Style;
 use zui::kit::{button as kit_button, icon_button};
-use zui::style::token::{COLOR_SUCCESS, COLOR_SURFACE_HOVER, COLOR_TEXT, COLOR_TEXT_MUTED};
 use zui::style::{ComputedStyle, StyleSheet, TokenValue, Tokens};
 use zui::{Node, State};
 
@@ -45,8 +44,8 @@ impl Button {
     }
 
     /// Its style: its node's look under the kit's button rules in
-    /// `theme`'s colours (muted at rest; the item gray on the hover fill
-    /// under the pointer; the accent once done), with its
+    /// `theme`'s colours (muted at rest; the text colour on the hover
+    /// fill under the pointer; the accent once done), with its
     /// [`Self::mark`].
     #[must_use]
     pub fn style(&self, theme: &Theme) -> Style {
@@ -54,19 +53,15 @@ impl Button {
     }
 }
 
-/// The colours the button rules name, from `theme`.
+/// The colours the button rules name: the Aura palette's roles in
+/// `theme`'s colours ([`crate::zui_look::palette`]).
 fn tokens(theme: &Theme, colors: &mut TermColors) -> Tokens {
-    let c = &theme.colors;
-    [
-        (COLOR_TEXT_MUTED, c.muted),
-        (COLOR_TEXT, c.list_primary),
-        (COLOR_SURFACE_HOVER, c.surface_hover),
-        (COLOR_SUCCESS, c.success),
-    ]
-    .into_iter()
-    .fold(Tokens::new(), |tokens, (token, color)| {
-        tokens.with(token, TokenValue::Color(colors.color(color)))
-    })
+    crate::zui_look::palette(&theme.colors)
+        .roles()
+        .into_iter()
+        .fold(Tokens::new(), |tokens, (token, color)| {
+            tokens.with(token, TokenValue::Color(colors.color(color)))
+        })
 }
 
 /// The kit's button and icon button rules, made once a thread.

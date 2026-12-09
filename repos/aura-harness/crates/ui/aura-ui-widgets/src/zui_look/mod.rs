@@ -19,50 +19,60 @@ pub use border::Stroke;
 pub use colors::TermColors;
 pub use regions::{CellRun, RunKind};
 
-use crate::themes::Theme;
+use crate::themes::{Theme, ThemeColors};
 use ratatui::style::Color as TermColor;
-use zui::style::token::{
-    COLOR_ACCENT, COLOR_BACKGROUND, COLOR_BORDER, COLOR_ERROR, COLOR_ON_ACCENT, COLOR_ON_SELECTION,
-    COLOR_SELECTION, COLOR_SUCCESS, COLOR_SURFACE, COLOR_SURFACE_HOVER, COLOR_TEXT,
-    COLOR_TEXT_FAINT, COLOR_TEXT_MUTED, COLOR_WARNING,
-};
-use zui::style::{Token, TokenValue, Tokens};
+use zui::kit::aura::Palette;
+use zui::style::{TokenValue, Tokens};
 use zui::Color;
 
-/// The colour roles and the aura theme colour each is set from.
-fn roles(theme: &Theme) -> [(Token, TermColor); 14] {
-    let c = &theme.colors;
-    [
-        (COLOR_BACKGROUND, c.background),
-        (COLOR_SURFACE, c.surface),
-        (COLOR_SURFACE_HOVER, c.surface_hover),
-        (COLOR_TEXT, c.list_primary),
-        (COLOR_TEXT_MUTED, c.muted),
-        (COLOR_TEXT_FAINT, c.faint),
-        (COLOR_ACCENT, c.success),
-        (COLOR_ON_ACCENT, c.background),
-        (COLOR_BORDER, c.faint),
-        (COLOR_SUCCESS, c.success),
-        (COLOR_WARNING, c.warning),
-        (COLOR_ERROR, c.error),
-        (COLOR_SELECTION, c.selection),
-        (COLOR_ON_SELECTION, c.on_selection),
-    ]
+/// The Aura palette's roles in `colors`' terminal colours: the one place
+/// the terminal says which of its colours fills which role. The Aura
+/// theme ([`Palette::roles`]) gives each role its token.
+#[must_use]
+pub const fn palette(colors: &ThemeColors) -> Palette<TermColor> {
+    Palette {
+        background: colors.background,
+        surface: colors.surface,
+        hover: colors.surface_hover,
+        selected: colors.selection,
+        line: colors.faint,
+        text_strong: colors.on_selection,
+        text: colors.text,
+        text_secondary: colors.list_primary,
+        text_muted: colors.muted,
+        text_faint: colors.faint,
+        accent: colors.success,
+        on_accent: colors.background,
+        success: colors.success,
+        warning: colors.warning,
+        error: colors.error,
+    }
 }
 
-/// The zui theme of `theme`: the kit's rules and default tokens, the
-/// design system's sizes and motion ([`aura_ui::zui_look::tokens`]) and
-/// `theme`'s colours. A colour the theme leaves to the terminal
-/// (`Reset`) keeps the kit's.
+/// The colour tokens of `theme`, each a terminal colour stands for. A
+/// colour the theme leaves to the terminal (`Reset`) is left out.
+#[must_use]
+pub fn colors(theme: &Theme) -> Tokens {
+    palette(&theme.colors)
+        .roles()
+        .into_iter()
+        .filter_map(|(token, color)| Some((token, rgb(color)?)))
+        .fold(Tokens::new(), |tokens, (token, color)| {
+            tokens.with(token, TokenValue::Color(color))
+        })
+}
+
+/// The zui theme of `theme`: the Aura theme (`zui::kit::aura`), the
+/// kit's rules over the style guide's sizes and motion, in `theme`'s
+/// colours. A colour the theme leaves to the terminal (`Reset`) keeps
+/// Aura's.
 #[must_use]
 pub fn theme(theme: &Theme) -> zui::Theme {
-    let mut tokens: Tokens = aura_ui::zui_look::tokens();
-    for (token, color) in roles(theme) {
-        if let Some(rgb) = rgb(color) {
-            tokens.set(token, TokenValue::Color(rgb));
-        }
-    }
-    zui::kit::theme().extend(theme.name.clone(), &tokens, &zui::StyleSheet::new())
+    zui::kit::aura::theme().extend(
+        theme.name.clone(),
+        &colors(theme),
+        &zui::StyleSheet::new(),
+    )
 }
 
 /// `color` as RGB, as xterm's palette shows it; `None` for `Reset`.
