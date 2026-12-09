@@ -9,7 +9,7 @@ Cargo workspace of its own but the website, an npm project:
 | [`repos/aura-gateway`](repos/aura-gateway/README.md) | The model proxy and billing service the Aura network calls (formerly aura-router) |
 | [`repos/aura-db`](repos/aura-db/README.md) | The Postgres data layer: its crates, schema, migrations and local dev setup |
 | [`repos/z-billing`](repos/z-billing/README.md) | The billing service: credit accounts, plans and subscriptions through Stripe, usage pricing |
-| [`repos/aura-api`](repos/aura-api/README.md) | The backend Aura API: a hosted service that checks zOS sign-ins through the gateway and serves database requests through aura-db |
+| [`repos/aura-api`](repos/aura-api/README.md) | The backend Aura API: a hosted service that checks zOS sign-ins through the gateway, serves database requests through aura-db, and keeps chat uploads in the private Blob store (the app holds no Blob token) |
 | [`repos/aura-website`](repos/aura-website/README.md) | The aura.ai website: React, TypeScript and Vite, checked with npm, not cargo |
 
 [`docs/`](docs/README.md) has what is about all of them: how the repo is
