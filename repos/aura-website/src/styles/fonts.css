@@ -1,0 +1,22 @@
+/*
+ * The Aura app's own faces: GeistMono-Regular.ttf and Inter-Regular.ttf
+ * from repos/aura-harness/crates/surface/aura-desktop/assets/fonts,
+ * compressed to woff2 as-is (SIL OFL, licences beside them in
+ * src/fonts/). As in the app, Geist Mono sets the UI and Inter the prose.
+ * Copy them again when the app's fonts change.
+ */
+@font-face {
+  font-family: 'Geist Mono';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/GeistMono-Regular.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('../fonts/Inter-Regular.woff2') format('woff2');
+}
