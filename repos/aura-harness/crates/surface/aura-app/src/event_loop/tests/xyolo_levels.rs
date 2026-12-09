@@ -56,7 +56,7 @@ async fn xyolo_on_this_machine_unconfines_the_kernel_and_is_recorded() {
         }
         let warnings = warnings_for(&mut commands, first);
         assert!(
-            warnings.iter().any(|w| w.starts_with("XYOLO")),
+            warnings.iter().any(|w| w.starts_with("xYOLO")),
             "{warnings:?}"
         );
     }

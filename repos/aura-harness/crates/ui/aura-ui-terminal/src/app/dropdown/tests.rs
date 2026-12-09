@@ -69,22 +69,22 @@ fn a_click_lists_every_level_with_the_current_one_marked_and_lit() {
         (
             ApprovalLevel::Yolo,
             0,
-            ["YOLO  current", "XYOLO", "ASK", "STRICT"],
+            ["YOLO  current", "xYOLO", "ASK", "STRICT"],
         ),
         (
             ApprovalLevel::Xyolo,
             1,
-            ["YOLO", "XYOLO  current", "ASK", "STRICT"],
+            ["YOLO", "xYOLO  current", "ASK", "STRICT"],
         ),
         (
             ApprovalLevel::Ask,
             2,
-            ["YOLO", "XYOLO", "ASK  current", "STRICT"],
+            ["YOLO", "xYOLO", "ASK  current", "STRICT"],
         ),
         (
             ApprovalLevel::Strict,
             3,
-            ["YOLO", "XYOLO", "ASK", "STRICT  current"],
+            ["YOLO", "xYOLO", "ASK", "STRICT  current"],
         ),
     ];
     for (level, selected, rows) in cases {
@@ -122,7 +122,8 @@ fn picking_xyolo_asks_for_it_and_its_label_follows() {
 
     app.process_command(UiCommand::SetApproval(ApprovalLevel::Xyolo));
     assert_eq!(app.hud.approval, Some(ApprovalLevel::Xyolo));
-    assert_eq!(approval_label(ApprovalLevel::Xyolo), "XYOLO");
+    assert_eq!(approval_label(ApprovalLevel::Xyolo), "xYOLO");
+    assert_eq!(ApprovalLevel::Xyolo.name(), "xyolo", "the saved name stays");
 }
 
 #[test]
