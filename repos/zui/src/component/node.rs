@@ -5,25 +5,27 @@
 
 use super::run::Run;
 use crate::geom::{Color, Point, Rect};
-use crate::style::{State, StateSet};
+use crate::style::StateSet;
 use std::fmt;
+use std::sync::Arc;
 
 /// A node's name among its siblings and in the frame, to find its bounds
-/// and hits by.
+/// and hits by. Shared text: cloning a key into a node or a frame bumps a
+/// count instead of allocating.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
-pub struct Key(String);
+pub struct Key(Arc<str>);
 
 impl Key {
     /// The key `name`.
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
-        Self(name.into())
+        Self(Arc::from(name.into()))
     }
 
     /// The key of `part` inside the node of this key: `row/3/copy`.
     #[must_use]
     pub fn child(&self, part: impl fmt::Display) -> Self {
-        Self(format!("{}/{part}", self.0))
+        Self::new(format!("{}/{part}", self.0))
     }
 
     /// Its text.
@@ -41,13 +43,19 @@ impl fmt::Display for Key {
 
 impl From<&str> for Key {
     fn from(name: &str) -> Self {
-        Self::new(name)
+        Self(Arc::from(name))
     }
 }
 
 impl From<String> for Key {
     fn from(name: String) -> Self {
-        Self(name)
+        Self::new(name)
+    }
+}
+
+impl From<&Key> for Key {
+    fn from(key: &Key) -> Self {
+        key.clone()
     }
 }
 
@@ -179,6 +187,9 @@ pub struct Node {
     /// The pointer's look when the node is a hit region; `None` is no
     /// region. A region needs a key.
     pub hit: Option<Cursor>,
+    /// Whether it is where its component puts the children its owner
+    /// gives ([`Node::fill_slot`]), as React's `props.children`
+    pub slot: bool,
     pub children: Vec<Node>,
 }
 
@@ -255,28 +266,6 @@ impl Node {
 }
 
 mod build;
+mod tree;
 
-impl Node {
-    /// Every node of the tree, depth first, this one first.
-    pub fn walk(&self) -> Box<dyn Iterator<Item = &Self> + '_> {
-        Box::new(std::iter::once(self).chain(self.children.iter().flat_map(Self::walk)))
-    }
-
-    /// The node keyed `key` in the tree.
-    #[must_use]
-    pub fn find(&self, key: &Key) -> Option<&Self> {
-        self.walk().find(|node| node.key.as_ref() == Some(key))
-    }
-
-    /// Whether it has class `class`.
-    #[must_use]
-    pub fn has_class(&self, class: &str) -> bool {
-        self.classes.contains(&class)
-    }
-
-    /// Whether it is in `state`.
-    #[must_use]
-    pub const fn is(&self, state: State) -> bool {
-        self.states.contains(state)
-    }
-}
+pub use tree::Walk;

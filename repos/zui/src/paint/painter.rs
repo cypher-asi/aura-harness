@@ -90,7 +90,7 @@ fn paint_box(laid: &LaidOut<'_>, list: &mut DisplayList) {
         Content::Box => {}
         Content::Text(text) => list.items.push(Item::Text {
             rect: inner,
-            text: shown_text(text, &style.type_style),
+            text: shown_text(text, &style.type_style).into_owned(),
             style: style.type_style,
             align: style.text_align,
             color: style.text,

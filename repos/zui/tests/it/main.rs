@@ -2,6 +2,7 @@
 
 mod behavior;
 mod component;
+mod compose;
 mod independence;
 mod kit;
 mod layout;
