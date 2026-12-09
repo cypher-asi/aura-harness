@@ -1,0 +1,56 @@
+# aura-api: the backend Aura API, a project of its own (README.md,
+# docs/monorepo.md section 10.7c). Its own workspace and lockfile, like
+# aura-db and zui: it depends on aura-db by path and on no harness crate
+# or `workspace-hack`, so it needs no `cargo hakari`.
+[workspace]
+resolver = "2"
+members = ["crates/aura-api"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88.0"
+license = "MIT"
+
+# Versions as the harness resolves them, so both lockfiles agree.
+[workspace.dependencies]
+aura-db = { path = "../aura-db/crates/aura-db" }
+anyhow = "1.0"
+async-trait = "0.1"
+axum = "0.8"
+dotenvy = "0.15.7"
+hex = "0.4"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots", "charset"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
+thiserror = "1.0"
+tokio = { version = "1.35", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace", "cors", "timeout", "limit"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+# The harness's lint set, so aura-api is held to what the app is held to.
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "allow", priority = -1 }
+nursery = { level = "allow", priority = -1 }
+needless_pass_by_value = "warn"
+ref_option = "warn"
+manual_let_else = "warn"
+semicolon_if_nothing_returned = "warn"
+map_unwrap_or = "warn"
+unnecessary_wraps = "warn"
+if_not_else = "warn"
+cast_lossless = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_precision_loss = "warn"
+cast_sign_loss = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+too_many_lines = "warn"

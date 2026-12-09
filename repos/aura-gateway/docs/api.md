@@ -40,6 +40,28 @@ Health check. No authentication required.
 
 ---
 
+### GET /v1/auth/me
+
+Who the caller's sign-in belongs to. aura-api (`repos/aura-api`) checks
+its callers' zOS sign-ins here, so it holds no JWT secrets of its own.
+The token is checked like every other authenticated route; nothing
+upstream is called and no extra rate limit applies.
+
+**Authentication:** JWT (required)
+
+**Response** `200 OK`, with `Cache-Control: no-store`
+
+```json
+{
+  "user_id": "string"
+}
+```
+
+The body is the user ID alone: no claims, no token. A missing or invalid
+token is `401 UNAUTHORIZED` (see [Error Responses](#error-responses)).
+
+---
+
 ### POST /v1/messages
 
 Anthropic-compatible LLM proxy. Authenticates the caller, verifies credit balance, forwards the request to the resolved LLM provider, returns the response, and records usage in the background.

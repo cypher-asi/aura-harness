@@ -257,8 +257,11 @@ levers are partitioning, indexes and retention:
   PlanetScale makes roles through its dashboard or API, not over a plain
   connection, so issuing one is an admin step.
 - **Opening to outside orgs** means a hosted data service in front of the
-  database, so devices hold no database credential at all. It fits
-  `aura-gateway`, which already does auth. Not built now.
+  database: that service is **aura-api** (`repos/aura-api`). Devices hold
+  no database credential at all; aura-api holds `DATABASE_URL` and checks
+  sign-ins through `aura-gateway`, which already does auth. Its first
+  routes are sign-in and the caller's personal org; more move behind it
+  as needed.
 
 ## 3. The data access layer
 
@@ -527,5 +530,5 @@ Decided by COO2 for the user, except D11.
 | D9 | Sign-in tokens | OS keychain or the sealed vault, not Postgres |
 | D10 | Local data after import | Kept; after 30 days the user is asked; never deleted automatically (7) |
 | D11 | PlanetScale plan, region, staging | **Open, with the user.** Assumed: a `main` production branch and a `dev` branch |
-| D12 | Credentials | One shared credential for one org; per-org Postgres roles before a second; a hosted data service (`aura-gateway`) to open to outside orgs (2.5) |
+| D12 | Credentials | One shared credential for one org; per-org Postgres roles before a second; a hosted data service (aura-api, `repos/aura-api`, holding `DATABASE_URL` and checking sign-ins through `aura-gateway`) to open to outside orgs (2.5) |
 | D13 | Ids | UUIDv7 for new rows; `AgentId` and `(org_id, agent_id, seq)` for the record (2.1) |
