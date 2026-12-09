@@ -27,6 +27,9 @@
 //!   reported running a poll later, the hub finishes as merged
 //!   ([`MergeQueue::settle_landed_runs`]): a runner that landed it and
 //!   stopped never holds the queue up.
+//! - A machine the hub recycles is mirrored once more first
+//!   ([`RunnerLink::mirror_last`]), so the end of a run since the last
+//!   poll reaches the hub before the machine goes down.
 //! - One hold by hand: the hub's queue file is its record. A hold or a
 //!   resume is made there first, and every poll and every hand-back
 //!   makes the runner's match it ([`pause`]), so neither a lease swap nor
@@ -38,6 +41,7 @@ mod pause;
 mod preship;
 mod stop;
 
+pub use drain::LastMirror;
 pub use preship::{PreshipAsk, PRESHIP_POLL};
 
 use super::{RunnerApi, RunnerPage};

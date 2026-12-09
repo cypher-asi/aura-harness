@@ -199,7 +199,7 @@ async fn build_of(started: &StartedRunner) -> status::RunnerBuild {
     info!(
         machine = %started.machine.name,
         size = %started.size,
-        outdated = started.outdated.is_some(),
+        outdated = %started.outdated_said(),
         git_sha = health.git_sha.as_deref().unwrap_or("unknown"),
         started_at = health.started_at.as_deref().unwrap_or("unknown"),
         machine_booted_at = health.machine_booted_at.as_deref().unwrap_or("unknown"),

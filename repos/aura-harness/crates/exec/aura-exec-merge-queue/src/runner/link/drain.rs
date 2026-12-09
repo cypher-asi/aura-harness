@@ -3,10 +3,64 @@
 //! build between entries rather than waiting until it next sleeps.
 
 use super::RunnerLink;
+use crate::entry::{EntryId, MergeStatus};
 use crate::runner::{RunnerApi, RunnerError};
 use std::time::Duration;
 
+/// What the last mirror before the runner's machine is recycled found
+/// ([`RunnerLink::mirror_last`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LastMirror {
+    /// Entries the runner had that the hub's queue lacked, now in it
+    pub added: Vec<EntryId>,
+    /// The entry the runner still has running, if any
+    pub running: Option<EntryId>,
+    /// The runner said it is drained: no step runs there, so an entry
+    /// still running is one whose end it couldn't save
+    pub drained: bool,
+}
+
 impl RunnerLink {
+    /// Read the runner's queue once more and mirror it into the hub's,
+    /// just before its machine is recycled: the end of a run since the
+    /// last poll is only on that machine, and one that goes down first
+    /// loses it for the hub, which shows the run testing for good
+    /// (2026-12-08: q1457 failed its build seconds before an upgrade).
+    ///
+    /// # Errors
+    /// The link was stopped, the runner can't be reached, or the hub's
+    /// queue can't be saved: the machine is not to be recycled yet.
+    pub async fn mirror_last(&self, finished: usize) -> Result<LastMirror, String> {
+        if self.is_stopped() {
+            return Err("the runner link was stopped".to_string());
+        }
+        let page = self
+            .api
+            .page(finished)
+            .await
+            .map_err(|error| format!("the runner can't be reached: {error}"))?;
+        let running = page
+            .entries
+            .iter()
+            .find(|entry| entry.status == MergeStatus::Running)
+            .map(|entry| entry.id.clone());
+        let added = self
+            .local
+            .mirror(self.filled(page.entries), &page.owner, page.hold)
+            .await
+            .map_err(|error| format!("the hub's queue can't be saved: {error}"))?;
+        self.local
+            .mirror_runs(&page.recent_runs, &page.owner)
+            .await
+            .map_err(|error| format!("the hub's runs can't be saved: {error}"))?;
+        self.local.mirror_claims(page.claims);
+        Ok(LastMirror {
+            added,
+            running,
+            drained: page.drained,
+        })
+    }
+
     /// Switch ownership between runs. The caller must serialize this with polls,
     /// queue mutations, drain/restart/stop and other placement changes. Keep the
     /// cloud placement until this returns Ok; never substitute `stop` on error.

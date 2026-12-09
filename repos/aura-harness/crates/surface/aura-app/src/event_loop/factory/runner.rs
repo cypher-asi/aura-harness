@@ -117,6 +117,9 @@ pub(super) struct RunnerHook {
     outdated: std::sync::Mutex<Option<String>>,
     /// The builds it was linked with, once linked ([`update`])
     linked_build: std::sync::Mutex<Option<update::LinkedBuild>>,
+    /// The hub's own cloud build wasn't known at the last check
+    /// ([`update`])
+    hub_build_unknown: AtomicBool,
     /// What its drain for an upgrade between entries says ([`update`])
     drain: std::sync::Mutex<update::Drain>,
 }
@@ -201,6 +204,7 @@ impl RunnerHook {
             ladder_path: ladder::path_in(&repo.queue_dir()),
             outdated: std::sync::Mutex::default(),
             linked_build: std::sync::Mutex::default(),
+            hub_build_unknown: AtomicBool::new(false),
             drain: std::sync::Mutex::default(),
         }
     }
@@ -366,9 +370,7 @@ impl RunnerHook {
     async fn poll(&self, link: &RunnerLink, job: &PollJob) -> LinkState {
         let poll = link.poll(POLL_PAGE).await;
         self.show(|shown| shown.heard(link.last_error()));
-        for id in &poll.added {
-            super::overlap::scan(&job.agents, &job.queue, &job.target.target(), id).await;
-        }
+        scan_added(&poll.added, job).await;
         poll.state
     }
 
@@ -388,9 +390,23 @@ impl RunnerHook {
 
     /// How long until the next poll: [`BUSY_POLL`] while the hub's queue
     /// has entries waiting or running, else past the runner's idle time,
-    /// so polls don't keep an idle runner awake.
+    /// so polls don't keep an idle runner awake; at most
+    /// [`update::UNKNOWN_BUILD_POLL`] while the hub's own cloud build
+    /// isn't known, so a runner on another is found soon.
     async fn pause(&self, queue: &MergeQueue) -> Duration {
-        idle_pause(queue_busy(queue).await, &self.config)
+        let pause = idle_pause(queue_busy(queue).await, &self.config);
+        if self.hub_build_unknown.load(Ordering::SeqCst) {
+            return pause.min(update::UNKNOWN_BUILD_POLL);
+        }
+        pause
+    }
+}
+
+/// Tell the agents whose work overlaps an entry the runner had that the
+/// hub's queue lacked, `added` to it.
+async fn scan_added(added: &[aura_exec_merge_queue::EntryId], job: &PollJob) {
+    for id in added {
+        super::overlap::scan(&job.agents, &job.queue, &job.target.target(), id).await;
     }
 }
 

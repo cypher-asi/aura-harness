@@ -46,8 +46,8 @@ impl RunnerHook {
                 tried = None;
             }
             let link = self.link.read().await.clone();
-            let state = match link {
-                Some(link) => Some(self.poll(&link, job).await),
+            let state = match &link {
+                Some(link) => Some(self.poll(link, job).await),
                 None => {
                     facts::settle_mirrored(&job.queue).await;
                     None
@@ -55,7 +55,10 @@ impl RunnerHook {
             };
             self.note(state, &job.queue).await;
             let facts = self.facts(state, &job.queue, &mut lease).await;
-            let action = self.climb(&facts, &mut ladder);
+            let (action, added) = self
+                .climb_mirrored(&facts, &mut ladder, link.as_deref())
+                .await;
+            scan_added(&added, job).await;
             let healthy = state == Some(LinkState::Runner);
             if !self.take(action, healthy, job, (&mut tried, opened)).await {
                 continue;

@@ -58,7 +58,21 @@ Status:
   build is tried once, so a hub restarted on a newer build upgrades the
   runner at once; a build the runner still isn't on after its upgrade is
   tried again every 6 hours. A node from before the drain call keeps its
-  build until it is idle.
+  build until it is idle. Just before its machine goes to sleep, the app
+  reads and mirrors the runner's queue once more
+  (`RunnerLink::mirror_last`), so the end of the run it just finished
+  reaches the hub and the agents rather than going down with the
+  machine. While that read or the hub's save fails, or a run is under
+  way there, the upgrade waits for a later poll (not counted as tried).
+  A drained runner that still shows an entry running couldn't save that
+  run's end (a full disk, 2026-12-08's q1457); no wait brings it, so it
+  is upgraded all the same and recovers the run after its restart.
+- Whether a runner is on the hub's build is unknown until the hub knows
+  its own: while the cloud build is being rebuilt, or the runner's build
+  adopted (§3, "Cloud build cache"), the file there is the one being
+  replaced, so no runner is called up to date against it. The hub logs
+  `outdated=unknown`, and the app asks again within a minute, however
+  idle the runner, until the hub's build is known.
 - The runner is a programmed agent's instance (`docs/programmed-agents.md`):
   `merge-runner` in AGENTS, an instance per repo (`MRU1`) with its state,
   machine, start and log. The HOST tab's MERGE QUEUE RUNNER row, named by

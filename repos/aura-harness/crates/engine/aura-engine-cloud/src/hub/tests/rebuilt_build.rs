@@ -1,5 +1,6 @@
 //! A new machine that would get the hub's aura build while the cloud
-//! build rebuilds waits for the rebuild, so it gets the build once.
+//! build rebuilds waits for the rebuild, so it gets the build once; a
+//! runner checked meanwhile is never called up to date.
 
 use super::*;
 use crate::boot::{BootEvent, BootStage};
@@ -111,6 +112,48 @@ async fn a_new_machine_waits_only_when_it_would_get_a_build_being_replaced() {
     .expect("its snapshot has the hub's build: nothing to install, so no wait");
     let (waits, _) = snapshot_lines(&mut shown);
     assert!(waits.is_empty(), "{waits:?}");
+}
+
+/// After an app restart at 17:16 on 2026-12-08, runners on the build the
+/// hub was replacing were called up to date before it adopted the new
+/// one, and an idle one kept the old build.
+#[tokio::test]
+async fn a_runner_checked_before_the_hub_knows_its_build_is_not_up_to_date() {
+    use crate::hub::queue_runner::{BuildNow, HubBuild};
+    let (hub, _dir, binary) = hub_giving(b"old build");
+    let old = hub.hub_build().await.expect("the hub's build");
+    hub.snapshots.pretend_rebuilding(true);
+    assert_eq!(hub.hub_build_now().await, HubBuild::Unknown);
+    let linked_old = HubBuild::Known(old.clone());
+    for linked in [&HubBuild::Unknown, &linked_old] {
+        assert_eq!(
+            hub.runner_outdated_now(Some(&old), linked).await,
+            BuildNow::Unknown,
+            "never up to date against the build being replaced"
+        );
+    }
+
+    std::fs::write(&binary, b"the rebuilt build").expect("write");
+    hub.snapshots.pretend_rebuilding(false);
+    let new = hub.hub_build().await.expect("the rebuilt build");
+    assert_eq!(hub.hub_build_now().await, HubBuild::Known(new.clone()));
+    assert_eq!(
+        hub.runner_outdated_now(Some(&old), &HubBuild::Unknown)
+            .await,
+        BuildNow::Changed(Some(new.clone())),
+        "linked while unknown, on the old build: outdated once known"
+    );
+    assert_eq!(
+        hub.runner_outdated_now(Some(&new), &HubBuild::Unknown)
+            .await,
+        BuildNow::Changed(None),
+        "on the new build: up to date"
+    );
+    assert_eq!(
+        hub.runner_outdated_now(Some(&old), &HubBuild::Known(new))
+            .await,
+        BuildNow::AsLinked
+    );
 }
 
 #[tokio::test(start_paused = true)]

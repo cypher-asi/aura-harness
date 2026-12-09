@@ -36,7 +36,9 @@
 //!   ([`Action::Drain`]: it finished its run and starts no other). Each
 //!   hub build is tried once; one the runner still isn't on after that
 //!   is tried again every [`UPGRADE_EVERY`]. One that can't be drained
-//!   keeps landing on its own build.
+//!   keeps landing on its own build. Its queue is mirrored once more
+//!   before it is recycled (`update.rs`); an upgrade that mirror puts off
+//!   isn't counted as tried.
 
 use aura_exec_merge_queue::lease::LeaseSeen;
 use aura_exec_merge_queue::{MergeEntry, MergeStatus};
