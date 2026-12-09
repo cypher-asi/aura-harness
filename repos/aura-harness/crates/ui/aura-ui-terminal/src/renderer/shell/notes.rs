@@ -47,7 +47,16 @@ pub(in crate::renderer) fn render(
     let list = swarm.map_or_else(Vec::new, |swarm| {
         render_list(frame, swarm, app, &themes.left)
     });
-    let body = render_note(frame, main, app, &themes.main);
+    let (note, side) = if app.shell.notes.note.is_some() {
+        super::sidekick::split(main)
+    } else {
+        (main, None)
+    };
+    app.shell.notes.side.area = side;
+    let body = render_note(frame, note, app, &themes.main);
+    if let Some(side) = side {
+        super::sidekick::render(frame, side, app, &themes.main);
+    }
     app.set_shell_rows(list, Vec::new());
     body
 }

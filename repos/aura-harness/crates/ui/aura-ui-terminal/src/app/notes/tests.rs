@@ -361,3 +361,91 @@ fn ctrl_shift_m_shows_the_markdown_source() {
         .iter()
         .any(|r| matches!(r, NotesRequest::SetSettings(_))));
 }
+
+fn events(rx: &mut Receiver<UiEvent>) -> Vec<UiEvent> {
+    std::iter::from_fn(|| rx.try_recv().ok()).collect()
+}
+
+fn ctrl(c: char) -> KeyEvent {
+    KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL)
+}
+
+#[test]
+fn ctrl_k_starts_a_chat_puts_it_on_screen_and_sends_with_the_note() {
+    let (mut app, mut rx) = editing("# Plan\n- a\n");
+    let home = app.active_agent_id.clone();
+    app.notes_key(ctrl('k'));
+    assert!(requests(&mut rx).contains(&NotesRequest::NewChat(note("Plan.md"))));
+    let agent = "ab".repeat(32);
+    app.process_command(UiCommand::Notes(NotesUpdate::ChatStarted {
+        note: note("Plan.md"),
+        agent: agent.clone(),
+    }));
+    assert!(events(&mut rx)
+        .iter()
+        .any(|e| matches!(e, UiEvent::SelectAgent(id) if *id == agent)));
+    app.cmd_set_active_agent(&agent);
+    assert_eq!(app.active_agent_id, agent);
+    events(&mut rx);
+    app.notes_key(ctrl('t'));
+    for c in "tidy".chars() {
+        app.notes_key(key(KeyCode::Char(c)));
+    }
+    app.notes_key(key(KeyCode::Enter));
+    let sent = events(&mut rx).into_iter().find_map(|event| match event {
+        UiEvent::UserMessage { agent_id, text, .. } => Some((agent_id, text)),
+        _ => None,
+    });
+    let (to, text) = sent.expect("the message went out");
+    assert_eq!(to, agent);
+    assert!(
+        text.starts_with("<file name=\"Plan.md\">\n# Plan\n- a\n</file>"),
+        "{text}"
+    );
+    assert!(text.ends_with("tidy"));
+    app.switch_shell_app(ShellApp::Home);
+    let back = events(&mut rx)
+        .iter()
+        .any(|e| matches!(e, UiEvent::SelectAgent(id) | UiEvent::FocusAgent(id) if *id == home));
+    assert!(
+        back || app.active_agent_id == home,
+        "Home gets its agent back"
+    );
+}
+
+#[test]
+fn ctrl_d_shows_the_notes_details_and_outline() {
+    let (mut app, mut rx) = editing("# Plan\n## Steps\n");
+    app.notes_key(ctrl('d'));
+    assert!(requests(&mut rx).contains(&NotesRequest::Revisions(note("Plan.md"))));
+    app.process_command(UiCommand::Notes(NotesUpdate::SetRevisions {
+        note: note("Plan.md"),
+        revisions: vec![aura_core_notes::listing::Revision {
+            at_ms: 5,
+            hash: "h".into(),
+            byte_len: 3,
+            reason: aura_core_notes::listing::RevisionReason::SidekickEdit,
+        }],
+    }));
+    app.notes_key(ctrl('r'));
+    assert!(requests(&mut rx).contains(&NotesRequest::RestoreRevision {
+        note: note("Plan.md"),
+        at_ms: 5
+    }));
+    let drawn = screen(&mut app);
+    assert!(drawn.contains("DETAILS"), "{drawn}");
+    assert!(drawn.contains("OUTLINE"), "{drawn}");
+    assert!(drawn.contains("  Steps"), "{drawn}");
+}
+
+#[test]
+fn e_flips_the_edit_switch_from_the_list() {
+    let (mut app, mut rx) = with_notes();
+    app.process_command(UiCommand::Notes(opened("x")));
+    app.shell.notes.focus = NotesFocus::List;
+    app.notes_key(key(KeyCode::Char('e')));
+    assert!(requests(&mut rx).contains(&NotesRequest::SetEditSwitch {
+        note: note("Plan.md"),
+        on: true
+    }));
+}

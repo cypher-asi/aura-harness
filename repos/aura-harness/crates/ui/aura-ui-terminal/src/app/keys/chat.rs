@@ -228,6 +228,14 @@ impl App {
         KeyResult::continue_running()
     }
 
+    /// Send `text` to the agent on screen as the input's Enter would,
+    /// without its commands: the Notes sidekick's line.
+    pub(crate) fn send_to_agent_on_screen(&mut self, text: String) {
+        let busy = self.chat_state == AppState::Processing;
+        let agent_id = self.active_agent_id.clone();
+        let _ = self.send_user_message(text, busy, agent_id);
+    }
+
     /// Show `text` in the chat (or queue it while `busy`) and send it to
     /// `agent_id`, with any attached images it names, after the quote of
     /// the reply being written in its chat (`app/reply`).

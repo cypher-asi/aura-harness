@@ -34,3 +34,8 @@
   with live preview (markers hidden, task boxes a click ticks;
   Ctrl+Shift+M for the source), list continuation, paste renumbering,
   Ctrl+B/I/U/E, pointer selection, and every edit sent to the session.
+- The sidekick column in the terminal's Notes: Ctrl+K opens or starts
+  the note's chat, drawn beside the note with a line to type in (Ctrl+T
+  attaches the note, Ctrl+E flips the edit switch); Ctrl+D shows DETAILS
+  with the outline and revisions (Ctrl+R restores the newest). Home's
+  agent comes back when Notes is left.
