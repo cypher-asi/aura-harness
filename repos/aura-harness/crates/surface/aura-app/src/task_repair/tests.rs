@@ -1,7 +1,7 @@
 use super::*;
 
 fn fixture_git(root: &Path, args: &[&str]) {
-    assert!(Command::new("git")
+    assert!(crate::test_git::command()
         .current_dir(root)
         .args(args)
         .status()

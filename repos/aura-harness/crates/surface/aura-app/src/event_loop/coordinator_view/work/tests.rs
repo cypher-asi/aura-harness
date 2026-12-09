@@ -8,17 +8,16 @@ use crate::event_loop::tests::support::open_project;
 use aura_exec_tools::{Sandbox, ToolConfig};
 use aura_store_db::NewChannel;
 use std::path::Path;
-use std::process::Command;
 
 fn has_git() -> bool {
-    Command::new("git")
+    crate::test_git::command()
         .arg("--version")
         .output()
         .is_ok_and(|o| o.status.success())
 }
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
+    let out = crate::test_git::command()
         .args(args)
         .current_dir(dir)
         .env("GIT_AUTHOR_NAME", "t")

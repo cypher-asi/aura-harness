@@ -3,7 +3,7 @@ use aura_exec_tools::git_tool::{git_ship_impl, PushPolicy, PushTarget, ShipReque
 use std::time::Duration;
 
 fn git(dir: &Path, args: &[&str]) -> String {
-    let out = Command::new("git")
+    let out = crate::test_git::command()
         .args(args)
         .current_dir(dir)
         .env("GIT_AUTHOR_NAME", "t")
@@ -21,7 +21,7 @@ fn git(dir: &Path, args: &[&str]) -> String {
 }
 
 fn has_git() -> bool {
-    Command::new("git").arg("--version").output().is_ok()
+    crate::test_git::command().arg("--version").output().is_ok()
 }
 
 /// A project repo with one commit on `main`, pushed to a bare origin,
@@ -166,7 +166,7 @@ fn a_new_member_starts_at_origins_target_not_the_shared_checkouts_branch() {
     assert_eq!(git(&folder, &["rev-parse", "HEAD"]), shipped);
     assert!(!folder.join("theirs.txt").exists());
     // It tracks nothing, so a plain push never goes to the target.
-    let upstream = Command::new("git")
+    let upstream = crate::test_git::command()
         .args(["rev-parse", "--abbrev-ref", "@{upstream}"])
         .current_dir(&folder)
         .output()
