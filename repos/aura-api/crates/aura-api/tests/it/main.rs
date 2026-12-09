@@ -7,5 +7,7 @@
 
 mod account;
 mod devices;
+mod fake_blob;
 mod health;
 mod support;
+mod uploads;

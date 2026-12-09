@@ -7,13 +7,16 @@
 //! | `POST /v1/sign-in` | bearer | The caller's tenant, made on first sign-in. |
 //! | `GET /v1/me` | bearer | The caller's tenant, if they have signed in. |
 //! | `/v1/devices...` | bearer | The device relay: desktops' states and commands for them ([`devices`]). |
+//! | `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep an upload in the private Blob store. |
+//! | `GET /v1/uploads/{upload_id}/{name}` | bearer | One of the caller's uploads. |
 //!
-//! The uploads route (`BLOB_READ_WRITE_TOKEN`, `config::BlobConfig`) is
-//! the next to come here, behind the same [`crate::auth::Caller`].
+//! The uploads routes take bodies up to 10 MiB and check them themselves
+//! ([`crate::uploads`]); every other route takes at most [`BODY_LIMIT`].
 
 mod account;
 pub mod devices;
 mod health;
+mod uploads;
 
 use crate::state::AppState;
 use axum::http::{header, HeaderValue, Method, StatusCode};
@@ -25,8 +28,8 @@ use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
-/// The largest request body accepted; the largest a route takes is a
-/// device state (`devices::MAX_STATE_BYTES`).
+/// The largest request body accepted but by the uploads routes; the
+/// largest they take is a device state (`devices::MAX_STATE_BYTES`).
 const BODY_LIMIT: usize = 1024 * 1024;
 
 /// How the router's layers are set.
@@ -40,7 +43,7 @@ pub struct RouterOptions {
 
 /// Every route, with its layers, over `state`.
 pub fn router(state: AppState, options: &RouterOptions) -> Router {
-    let routes = Router::new()
+    let small = Router::new()
         .route("/health", get(health::live))
         .route("/health/ready", get(health::ready))
         .route("/v1/sign-in", post(account::sign_in))
@@ -55,8 +58,14 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
             "/v1/devices/{device_id}/commands/{command_id}",
             put(devices::put_command).delete(devices::take_command),
         )
+        .layer(RequestBodyLimitLayer::new(BODY_LIMIT));
+    let upload_routes = Router::new().route(
+        "/v1/uploads/{upload_id}/{name}",
+        put(uploads::put).get(uploads::get),
+    );
+    let routes = small
+        .merge(upload_routes)
         .with_state(state)
-        .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             options.request_timeout,

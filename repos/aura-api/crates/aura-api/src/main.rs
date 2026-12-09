@@ -3,6 +3,7 @@
 use anyhow::Context;
 use aura_api::accounts::PgAccounts;
 use aura_api::auth::{Authenticator, GatewayIdentity};
+use aura_api::blob::BlobStore;
 use aura_api::config::Config;
 use aura_api::devices::PgDevices;
 use aura_api::routes::{router, RouterOptions};
@@ -31,6 +32,13 @@ async fn serve(config: Config) -> anyhow::Result<()> {
         .await
         .context("connecting to the database")?;
     let identity = GatewayIdentity::new(&config.gateway).context("building the gateway client")?;
+    let uploads = config
+        .blob
+        .as_ref()
+        .map(BlobStore::new)
+        .transpose()
+        .context("building the Blob client")?
+        .map(Arc::new);
     let state = AppState {
         authenticator: Arc::new(Authenticator::new(
             Box::new(identity),
@@ -38,6 +46,7 @@ async fn serve(config: Config) -> anyhow::Result<()> {
         )),
         accounts: Arc::new(PgAccounts::new(pool.clone(), config.database.clone())),
         devices: Arc::new(PgDevices::new(pool)),
+        uploads,
     };
     let options = RouterOptions {
         request_timeout: config.request_timeout,

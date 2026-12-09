@@ -38,6 +38,16 @@ There is no fallback, and the turn fails exactly as before, when it is off, when
 
 Cloud agents behave the same: the hub sends each agent's choice with its turn (`ModelSelection.plan_limit_fallback`), together with the zOS token it already sends for `aura-*` models, so the machine needs no secret of its own. Without a zOS sign-in on the hub there is no token, and no fallback.
 
+## Chat attachments (aura-api)
+
+Uploaded images and files are kept in the data dir, with a durable copy at aura-api, the backend Aura API (`repos/aura-api`), sent with the signed-in user's zOS token. aura-api holds the Vercel Blob token; the app holds none. Without a zOS sign-in uploads stay on this computer. See [attachments.md](attachments.md#durable-copies-aura-api).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `AURA_API_URL` | `https://aura-api.onrender.com` | aura-api's origin: `https://host[:port]`, or `http` for `localhost`, `127.0.0.1` or `[::1]`. Anything else is logged and uploads stay on this computer. |
+
+The app no longer reads `BLOB_READ_WRITE_TOKEN`: set it on aura-api instead. One left in a `.env` is never exported to agent shells, and one in the environment the app starts with is taken out of it.
+
 ## Agent mode
 
 | Variable | Default | Description |
