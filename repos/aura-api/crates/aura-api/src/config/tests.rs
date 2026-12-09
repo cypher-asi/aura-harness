@@ -28,6 +28,17 @@ fn defaults_need_only_the_database() {
 }
 
 #[test]
+fn the_blob_timeout_has_a_default_and_a_range() {
+    let token = ("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_Store01_secret");
+    let blob = config(&[DB, token]).unwrap().blob.unwrap();
+    assert_eq!(blob.timeout, Duration::from_secs(30));
+    for (raw, ok) in [("1", true), ("300", true), ("0", false), ("301", false)] {
+        let result = config(&[DB, token, ("AURA_API_BLOB_TIMEOUT_SECS", raw)]);
+        assert_eq!(result.is_ok(), ok, "{raw}");
+    }
+}
+
+#[test]
 fn without_a_database_it_names_the_variable() {
     let err = config(&[]).unwrap_err();
     assert!(err.to_string().contains("DATABASE_URL"), "{err}");
@@ -45,7 +56,8 @@ fn every_setting_is_read() {
         ("CORS_ORIGINS", "https://app.aura.ai, http://localhost:5173"),
         ("RESEND_API_KEY", "re_key"),
         ("RESEND_FROM", "Aura <noreply@aura.ai>"),
-        ("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_x"),
+        ("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_Store01_secret"),
+        ("AURA_API_BLOB_TIMEOUT_SECS", "7"),
         ("AURA_DB_MAX_CONNECTIONS", "4"),
     ])
     .unwrap();
@@ -61,10 +73,13 @@ fn every_setting_is_read() {
     let resend = config.resend.unwrap();
     assert_eq!(resend.api_key.expose(), "re_key");
     assert_eq!(resend.from, "Aura <noreply@aura.ai>");
+    let blob = config.blob.unwrap();
     assert_eq!(
-        config.blob.unwrap().read_write_token.expose(),
-        "vercel_blob_rw_x"
+        blob.read_write_token.expose(),
+        "vercel_blob_rw_Store01_secret"
     );
+    assert_eq!(blob.store_id, "Store01");
+    assert_eq!(blob.timeout, Duration::from_secs(7));
     assert_eq!(config.database.max_connections, 4);
 }
 
@@ -87,6 +102,9 @@ fn a_bad_value_names_its_variable_not_its_value() {
         ("AURA_API_AUTH_CACHE_SECS", "86400"),
         ("CORS_ORIGINS", "not a url"),
         ("AURA_DB_MAX_CONNECTIONS", "lots"),
+        ("AURA_API_BLOB_TIMEOUT_SECS", "9999"),
+        ("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_x"),
+        ("BLOB_READ_WRITE_TOKEN", "not-a-blob-token"),
     ] {
         let err = config(&[DB, (var, value)]).unwrap_err();
         let text = err.to_string();
@@ -114,11 +132,11 @@ fn debug_output_shows_no_secret() {
         DB,
         ("RESEND_API_KEY", "re_live_key"),
         ("RESEND_FROM", "noreply@aura.ai"),
-        ("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_secret"),
+        ("BLOB_READ_WRITE_TOKEN", "vercel_blob_rw_Store01_hush-hush"),
     ])
     .unwrap();
     let shown = format!("{config:?}");
-    for secret in ["s3cret-pw", "re_live_key", "vercel_blob_rw_secret"] {
+    for secret in ["s3cret-pw", "re_live_key", "hush-hush"] {
         assert!(!shown.contains(secret), "{shown}");
     }
 }
@@ -143,5 +161,31 @@ fn env_example_lists_every_variable_by_name_only() {
         if let Some((_, value)) = line.split_once('=') {
             assert!(value.trim().is_empty(), "a value in .env.example: {line}");
         }
+    }
+}
+
+#[test]
+fn a_blob_token_names_its_store() {
+    assert_eq!(
+        blob::store_id("vercel_blob_rw_Store01_secret"),
+        Some("Store01")
+    );
+    assert_eq!(blob::store_id("vercel_blob_rw_a_b_c"), Some("a"));
+    let long = format!("vercel_blob_rw_{}_s", "a".repeat(63));
+    assert!(blob::store_id(&long).is_some());
+    let too_long = format!("vercel_blob_rw_{}_s", "a".repeat(64));
+    for bad in [
+        "vercel_blob_rw_x",
+        "vercel_blob_rw_secret",
+        "vercel_blob_rw__secret",
+        "vercel_blob_rw_Store01_",
+        "vercel_blob_rw_St-re_secret",
+        "vercel_blob_rw_Store01_sec ret",
+        "vercel_blob_rw_Store01_s\u{e9}cret",
+        "vercel_blob_ro_Store01_secret",
+        "Store01_secret",
+        too_long.as_str(),
+    ] {
+        assert_eq!(blob::store_id(bad), None, "{bad}");
     }
 }
