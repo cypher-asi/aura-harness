@@ -50,8 +50,10 @@ pub const ENV_VARS: &[&str] = &[
     "RUST_LOG",
 ];
 
-/// The gateway aura-api checks sign-ins with when none is set.
-pub const DEFAULT_GATEWAY_URL: &str = "https://router.aura.ai";
+/// The gateway aura-api checks sign-ins with when none is set: the one the
+/// desktop app calls by default (the harness's `DEFAULT_GATEWAY_URL`), so
+/// both trust the same sign-in.
+pub const DEFAULT_GATEWAY_URL: &str = "https://aura-router.onrender.com";
 
 /// A setting that is missing or can't be used.
 #[derive(Debug, thiserror::Error)]

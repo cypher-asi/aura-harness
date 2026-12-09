@@ -139,6 +139,8 @@ pub use app::WorkspaceTarget;
 pub use app::DOUBLE_CLICK;
 pub use app::SELECTION_FILE;
 #[doc(hidden)]
+pub use app::{encode_key, encode_mouse, MouseReport, MouseReportKind};
+#[doc(hidden)]
 pub use app::{FrameNotes, LayoutNotes};
 /// What the user chose about how the app looks, and the file it is kept
 /// in between runs: day or night, and the panels' borders.

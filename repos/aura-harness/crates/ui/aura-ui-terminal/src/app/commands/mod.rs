@@ -82,6 +82,11 @@ impl App {
         if self.lists_nothing_new(&cmd) {
             return;
         }
+        // Before the redraw below: a shell's screen off screen draws nothing.
+        if let UiCommand::Terminal(update) = cmd {
+            self.terminal_update(update);
+            return;
+        }
         self.clear_wait_on_progress(&cmd);
         if !matches!(cmd, UiCommand::ForAgent { .. }) {
             self.ticks.redraw = true;

@@ -33,7 +33,7 @@ Within a layer, crates are listed leaves first.
 | model    | LLM provider trait and streaming completions. | `aura-model` |
 | context  | Read-only context assembly: prompts, compaction, skills, memory. | `aura-context-prompts`, `aura-context-compaction`, `aura-context-skills`, `aura-context-memory` |
 | plugin   | Plugin manifests and install, the in-process API, hooks, MCP, connectors. | `aura-plugin-hooks`, `aura-plugin` |
-| exec     | Tool seam traits, the HTTP `DomainApi`, the tool catalog and executor; the merge queue and the release feed. | `aura-exec-traits`, `aura-exec-domain-http`, `aura-exec-tools`, `aura-exec-merge-queue`, `aura-exec-release-feed` |
+| exec     | Tool seam traits, the HTTP `DomainApi`, the tool catalog and executor; the merge queue and the release feed. | `aura-exec-traits`, `aura-exec-domain-http`, `aura-exec-tools`, `aura-exec-pty`, `aura-exec-merge-queue`, `aura-exec-release-feed` |
 | agent    | One agent: kernel, turn loop, steering, subagent derivation, run traces. | `aura-agent-subagent`, `aura-agent-steering`, `aura-agent-kernel`, `aura-agent`, `aura-agent-trace` |
 | gate     | Gate, the router behind the `gate` model id: routing, evidence, follow-ups, judges, the attempt log, `/compare` arithmetic, the lead's limits, and Gate while the app runs. | `aura-gate-evidence`, `aura-gate-route`, `aura-gate-followup`, `aura-gate-judge`, `aura-gate-attempts`, `aura-gate-compare`, `aura-gate-lead`, `aura-gate-live`, `aura-gate` |
 | auth     | Sign-in: zOS identity, linked ChatGPT and Claude plans, linked OpenRouter account, credential storage. | `aura-auth-kit`, `aura-auth-zos`, `aura-auth-chatgpt`, `aura-auth-claude`, `aura-auth-openrouter`, `aura-auth` |
@@ -411,6 +411,10 @@ Layout:
 - `lib.rs` — re-exports `HttpDomainApi` and `JwtDomainApi`.
 
 The `DomainApi` *trait* lives in `aura-exec-traits::domain`; only the HTTP implementations live here. `aura-node` therefore no longer depends on `reqwest` *for domain calls* — but it still depends on `reqwest` directly for the generation proxy in `gateway/session/generation/` and the cross-agent callback path in `gateway/session/cross_agent_hook/`, which are separate outbound surfaces.
+
+#### [`aura-exec-pty`](../crates/exec/aura-exec-pty)
+
+The TERMINAL tab's shell: the user's own shell on a portable-pty pseudo-terminal (`Session`, its reader, parser and writer threads), emulated as xterm by alacritty_terminal (`Emulator`, with the OSC 7 folder and the answers to the program's queries), and copied out as a render-neutral `Snapshot` for the UI to draw. `aura-app` starts one per chat on this computer and hands it to the UI, which types into it and draws it directly. See [terminal.md](terminal.md).
 
 #### [`aura-exec-tools`](../crates/exec/aura-exec-tools)
 

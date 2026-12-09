@@ -101,11 +101,20 @@ fn content_types_name_an_image_or_a_file() {
 
 #[test]
 fn limits_depend_on_the_type() {
-    assert_eq!(UploadType::Image(ImageFormat::Png).limit(), 3_932_160);
-    assert_eq!(UploadType::File.limit(), 10_485_760);
+    for file_limit in [FILE_LIMIT, VERCEL_FILE_LIMIT] {
+        assert_eq!(
+            UploadType::Image(ImageFormat::Png).limit(file_limit),
+            3_932_160
+        );
+        assert_eq!(UploadType::File.limit(file_limit), file_limit);
+    }
     assert_eq!(
-        UploadType::File.too_large().to_string(),
+        UploadType::File.too_large(FILE_LIMIT).to_string(),
         "a file may be at most 10485760 bytes"
+    );
+    assert_eq!(
+        UploadType::File.too_large(VERCEL_FILE_LIMIT).to_string(),
+        "a file may be at most 4194304 bytes"
     );
 }
 

@@ -117,6 +117,31 @@ mod tests {
         assert_eq!(url.redacted(), "postgres://***@127.0.0.1:5432/aura");
     }
 
+    /// Neon's `DATABASE_URL`, as its Vercel integration sets it: the
+    /// pooled host, TLS required, and `channel_binding`, which sqlx
+    /// ignores (it signs in with SCRAM, inside the TLS).
+    #[test]
+    fn a_neon_pooled_url_parses_with_tls_required() {
+        let url = DatabaseUrl::parse(&format!(
+            "postgresql://neondb_owner:{SECRET}@ep-cool-name-a1b2c3d4-pooler.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
+        ))
+        .expect("a Neon URL parses");
+        let options = url.options();
+        assert_eq!(
+            options.get_host(),
+            "ep-cool-name-a1b2c3d4-pooler.us-east-1.aws.neon.tech"
+        );
+        assert_eq!(options.get_database(), Some("neondb"));
+        assert!(matches!(
+            options.get_ssl_mode(),
+            sqlx::postgres::PgSslMode::Require
+        ));
+        assert_eq!(
+            url.redacted(),
+            "postgresql://***@ep-cool-name-a1b2c3d4-pooler.us-east-1.aws.neon.tech/neondb"
+        );
+    }
+
     #[test]
     fn a_bad_url_is_refused_without_repeating_it() {
         for raw in [
