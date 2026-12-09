@@ -68,7 +68,7 @@ fn told_at_once(
 
 /// A cloud hub that places `member` on a machine of its own, as moving it
 /// to the cloud does, outside any cloud channel.
-fn hub_placing(member: AgentId, dir: &Path) -> Arc<CloudHub> {
+pub(super) fn hub_placing(member: AgentId, dir: &Path) -> Arc<CloudHub> {
     let store: Arc<dyn aura_store_db::Store> =
         Arc::new(RocksStore::open(dir.join("db"), false).unwrap());
     let hub = CloudHub::new(

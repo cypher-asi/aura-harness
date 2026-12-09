@@ -189,6 +189,7 @@ impl App {
             let mut report = format!("Approval: {current} — {}", current.description());
             for level in [
                 ApprovalLevel::Yolo,
+                ApprovalLevel::Xyolo,
                 ApprovalLevel::Ask,
                 ApprovalLevel::Strict,
             ] {

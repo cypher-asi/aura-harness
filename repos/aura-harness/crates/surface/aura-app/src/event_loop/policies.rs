@@ -24,7 +24,7 @@ use aura_core_types::{
     AgentId, AgentPermissions, AgentScope, InstalledIntegrationDefinition, ToolState,
 };
 use aura_ui::events::{PolicyView, ToolPolicyState, ToolPolicyView};
-use aura_ui::{PermissionMode, UiCommand};
+use aura_ui::{ApprovalLevel, PermissionMode, UiCommand};
 use tracing::debug;
 
 /// How the terminal answers an agent's `ask` calls, which the policy
@@ -121,9 +121,11 @@ pub(super) async fn send_policies_of(state: &LoopState<'_>, agent_id: AgentId) {
 
 /// The POLICIES view of what a cloud agent's node enforces, for `tools`.
 /// Nothing here can answer the node's `ask` calls or change its policy.
+/// Its level reads `xyolo`: the node allows every tool and confines no
+/// command, whatever level its config names.
 fn cloud_policy_view(tools: &[String]) -> PolicyView {
     let policy = Policy::new(crate::cloud::hub::cloud_policy());
-    let permissions = Permissions::new(PermissionMode::Agent, policy.config().approval);
+    let permissions = Permissions::new(PermissionMode::Agent, ApprovalLevel::Xyolo);
     policy_view(&policy, permissions, tools, LiveApprovals::default())
 }
 
@@ -212,7 +214,6 @@ fn integration_label(integration: &InstalledIntegrationDefinition) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use aura_ui::ApprovalLevel;
     use std::collections::HashMap;
 
     fn tools() -> Vec<String> {
@@ -351,6 +352,13 @@ mod tests {
         );
         assert!(view.capabilities.len() < view.capability_total);
         assert!(!view.live_prompts, "nothing here answers the node's asks");
+        assert_eq!(view.approval, ApprovalLevel::Xyolo);
+        let node = crate::cloud::hub::cloud_policy();
+        assert!(!node.approval.confines_writes());
+        assert!(view
+            .tools
+            .iter()
+            .all(|tool| tool.state == ToolPolicyState::On));
         assert!(view.always_allow.is_empty());
         assert_eq!(view.tools.len(), 3);
     }
