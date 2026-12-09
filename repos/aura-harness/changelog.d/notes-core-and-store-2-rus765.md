@@ -39,3 +39,5 @@
   attaches the note, Ctrl+E flips the edit switch); Ctrl+D shows DETAILS
   with the outline and revisions (Ctrl+R restores the newest). Home's
   agent comes back when Notes is left.
+- Notes' keys in the help (Alt+Shift+N, `/notes`, the list's letters,
+  Ctrl+K and Ctrl+D), and a measurement of typing into a large note.
