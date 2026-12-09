@@ -50,6 +50,8 @@ pub mod session_checkpoint;
 pub mod session_helpers;
 pub mod shutdown;
 pub mod task_repair;
+#[cfg(test)]
+mod test_git;
 pub mod threads;
 mod turn_calls;
 

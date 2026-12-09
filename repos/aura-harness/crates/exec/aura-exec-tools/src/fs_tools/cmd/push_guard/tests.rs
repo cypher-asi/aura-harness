@@ -83,7 +83,7 @@ fn other_git_and_gh_commands_run() {
 }
 
 #[test]
-fn inherited_config_guards_implicit_and_explicit_destinations() {
+fn inherited_config_rewrites_network_push_urls_and_stays_valid() {
     let dir = tempfile::tempdir().unwrap();
     let git = |args: &[&str]| {
         std::process::Command::new("git")
@@ -119,14 +119,50 @@ fn inherited_config_guards_implicit_and_explicit_destinations() {
         );
     }
 
-    ok(&[
-        "config",
-        "remote.fixture.pushurl",
-        "https://explicit.invalid/repo",
+    // Every key the guard sets is valid configuration: reading it back
+    // through Git's parser succeeds, and push.followTags stays unset.
+    assert!(ok(&["config", "--list"]).contains("pushinsteadof=git@"));
+    let follow_tags = git(&["config", "--type=bool", "--get", "push.followTags"]);
+    assert_eq!(follow_tags.status.code(), Some(1), "unset, not invalid");
+}
+
+#[test]
+fn a_push_to_a_local_repository_works_under_the_guard() {
+    let dir = tempfile::tempdir().unwrap();
+    let git = |args: &[&str]| {
+        let out = std::process::Command::new("git")
+            .current_dir(dir.path())
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", dir.path())
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("LC_ALL", "C")
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .envs(PUSH_BLOCK_ENV)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    git(&["init", "-q", "--bare", "origin.git"]);
+    git(&["init", "-q", "-b", "main", "work"]);
+    git(&["-C", "work", "commit", "-q", "--allow-empty", "-m", "one"]);
+    git(&["-C", "work", "remote", "add", "origin", "../origin.git"]);
+    // A test's fixture pushes to a bare repository on disk; the guard
+    // only rewrites network URLs, so this must keep working.
+    git(&["-C", "work", "push", "-q", "-u", "origin", "main"]);
+    git(&[
+        "-C",
+        "origin.git",
+        "rev-parse",
+        "--verify",
+        "refs/heads/main",
     ]);
-    ok(&["config", "--local", "push.followTags", "true"]);
-    // Inspect the effective boolean using Git's parser; never open a transport.
-    let out = git(&["config", "--type=bool", "--get", "push.followTags"]);
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("use-git_ship"));
 }

@@ -291,7 +291,7 @@ fn repo(dir: &Path, text: &str) {
 }
 
 fn git(dir: &Path, args: &[&str]) {
-    let status = std::process::Command::new("git")
+    let status = crate::test_git::command()
         .arg("-C")
         .arg(dir)
         .args(args)

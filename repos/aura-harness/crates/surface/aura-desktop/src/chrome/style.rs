@@ -26,6 +26,13 @@ use zui::style::token::{
 use zui::style::{Declarations, Selector, StyleSheet, TextAlign, Tokens};
 use zui::State;
 
+/// A panel bar's title box. Named apart from the kit panel's own title
+/// (`zui::kit::panel::TITLE`, `panel-title`), so neither's rules reach
+/// the other's nodes.
+pub const TITLE: &str = "panel-bar-title";
+/// A panel bar's title words.
+pub const TITLE_TEXT: &str = "panel-bar-title-text";
+
 /// The bars' tokens: the window theme's serve them all.
 pub fn tokens(_: &Palette, _: &Metrics) -> Tokens {
     Tokens::new()
@@ -49,12 +56,9 @@ fn text_rules() -> StyleSheet {
     };
     StyleSheet::new()
         .rule(Selector::class("panel-bar"), label())
+        .rule(Selector::class(TITLE_TEXT), label().text(COLOR_TEXT))
         .rule(
-            Selector::class("panel-title-text"),
-            label().text(COLOR_TEXT),
-        )
-        .rule(
-            Selector::class("panel-title-text").variant("header"),
+            Selector::class(TITLE_TEXT).variant("header"),
             Declarations::new().text(COLOR_ON_ACCENT),
         )
         .rule(
@@ -88,7 +92,7 @@ fn tab_rules() -> StyleSheet {
             Selector::class("panel-header-fill"),
             Declarations::new().fill(COLOR_ACCENT),
         )
-        .rule(Selector::class("panel-title").variant("boxed"), faint())
+        .rule(Selector::class(TITLE).variant("boxed"), faint())
         .rule(Selector::class("panel-tab").variant("full"), faint())
         .rule(
             Selector::class("panel-tab").on(State::Hover),

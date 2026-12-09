@@ -5,14 +5,14 @@ use super::*;
 use std::path::Path;
 
 fn git_available() -> bool {
-    std::process::Command::new("git")
+    crate::test_git::command()
         .arg("--version")
         .output()
         .is_ok_and(|out| out.status.success())
 }
 
 fn git(dir: &Path, args: &[&str]) {
-    let status = std::process::Command::new("git")
+    let status = crate::test_git::command()
         .current_dir(dir)
         .args(args)
         .status()

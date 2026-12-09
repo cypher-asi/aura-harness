@@ -17,7 +17,7 @@ use tokio::sync::mpsc::UnboundedReceiver;
 const TASK: &str = "factory: plan the footer fix";
 
 fn git(dir: &Path, args: &[&str]) {
-    let out = std::process::Command::new("git")
+    let out = crate::test_git::command()
         .args(args)
         .current_dir(dir)
         .output()
@@ -125,7 +125,7 @@ pub(super) async fn assigned(
 
 /// The branch `member` shipped, as origin has it.
 pub(super) fn shipped_to_origin(origin: &Path) -> bool {
-    std::process::Command::new("git")
+    crate::test_git::command()
         .args(["rev-parse", "--verify", "-q", "refs/heads/aura/footer"])
         .current_dir(origin)
         .output()

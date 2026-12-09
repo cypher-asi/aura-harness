@@ -67,6 +67,8 @@ fn git(root: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
             cmd.env_remove(key);
         }
     }
+    #[cfg(test)]
+    crate::test_git::isolate(&mut cmd);
     let out = cmd
         .current_dir(root)
         .env("GIT_NO_LAZY_FETCH", "1")

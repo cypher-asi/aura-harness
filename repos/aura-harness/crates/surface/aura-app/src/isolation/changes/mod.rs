@@ -65,6 +65,8 @@ pub const BUILD_OUTPUT: &[&str] = &[
 /// of the one git would find there when given.
 fn git(root: &Path, git_dir: Option<&Path>) -> Command {
     let mut command = Command::new("git");
+    #[cfg(test)]
+    crate::test_git::isolate(&mut command);
     command
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")

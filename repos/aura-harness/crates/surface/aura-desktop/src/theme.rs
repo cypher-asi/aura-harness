@@ -68,14 +68,14 @@ fn named(var: &str, default: &'static str) -> &'static str {
 /// The family of the grid's monospace face.
 pub fn mono_family() -> &'static str {
     static FAMILY: OnceLock<&'static str> = OnceLock::new();
-    FAMILY.get_or_init(|| named("AURA_DESKTOP_MONO_FONT", "Geist Mono"))
+    FAMILY.get_or_init(|| named("AURA_DESKTOP_MONO_FONT", zui::kit::aura::FONT_MONO))
 }
 
 /// The family of the proportional face the chat's prose is set in, at its
 /// Regular weight. Medium read too heavy beside the monospace grid.
 pub fn sans_family() -> &'static str {
     static FAMILY: OnceLock<&'static str> = OnceLock::new();
-    FAMILY.get_or_init(|| named("AURA_DESKTOP_SANS_FONT", "Inter"))
+    FAMILY.get_or_init(|| named("AURA_DESKTOP_SANS_FONT", zui::kit::aura::FONT_SANS))
 }
 
 /// Font files to register at startup: the bundled faces, then any listed

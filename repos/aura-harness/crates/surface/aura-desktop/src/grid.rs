@@ -230,11 +230,16 @@ pub struct Palette {
     pub accent: Color,
     /// Content text: the label of the tab a panel shows, a panel's title.
     pub text: Color,
+    /// The secondary text tier: what is scanned, such as a list item's
+    /// name (`ThemeColors::list_primary`).
+    pub secondary: Color,
     /// Text that stays in the background.
     pub muted: Color,
     /// Outlines and boxes at rest.
     pub faint: Color,
-    /// The fill of the front window tab.
+    /// A raised surface: a card, code, a notice.
+    pub surface: Color,
+    /// The fill of the front window tab and of a selected row.
     pub selection: Color,
     /// The fill of a box under the pointer.
     pub hover: Color,
@@ -245,6 +250,10 @@ pub struct Palette {
     /// Ink on selected text, over the accent fill
     /// (`ThemeColors::text_selection`)
     pub on_text_selection: Color,
+    /// A state that waits: the accent in Aura's palettes.
+    pub warning: Color,
+    /// Failures, as text.
+    pub error: Color,
     /// How the panels' tabs are drawn, as the user chose
     pub tab_style: aura_ui_terminal::TabStyle,
 }
@@ -267,17 +276,22 @@ impl Palette {
         let muted = color(theme.colors.muted, Color::from_rgb8(0x88, 0x88, 0x88));
         let faint = color(theme.colors.faint, muted);
         let bg = color(theme.colors.background, paper);
+        let accent = color(theme.colors.success, fg);
         Self {
             fg,
             bg,
-            accent: color(theme.colors.success, fg),
+            accent,
             text: color(theme.colors.text, fg),
+            secondary: color(theme.colors.list_primary, fg),
             muted,
             faint,
+            surface: color(theme.colors.surface, bg),
             selection: color(theme.colors.selection, muted),
             hover: color(theme.colors.surface_hover, faint),
             on_accent: if theme.fills_background() { fg } else { bg },
             on_text_selection: color(theme.colors.on_text_selection, Color::from_rgb8(0, 0, 0)),
+            warning: color(theme.colors.warning, accent),
+            error: color(theme.colors.error, fg),
             tab_style: theme.tab_style,
         }
     }

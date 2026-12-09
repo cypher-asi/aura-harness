@@ -14,7 +14,7 @@ use crate::grid::{Metrics, Palette};
 use crate::shapes::icon::line_width;
 use crate::zui_paint::zui_color;
 use zui::style::token::{
-    BORDER_WIDTH, COLOR_ACCENT, COLOR_SURFACE, COLOR_SURFACE_HOVER, COLOR_TEXT_MUTED,
+    BORDER_WIDTH, COLOR_ACCENT, COLOR_SELECTION, COLOR_SURFACE_HOVER, COLOR_TEXT_MUTED,
     RADIUS_BUTTON, TYPE_LABEL,
 };
 use zui::style::{Declarations, Selector, StyleSheet, TextAlign, Token, TokenValue, Tokens};
@@ -89,7 +89,7 @@ fn tab_rules() -> StyleSheet {
         )
         .rule(
             Selector::class("title-tab").variant("front"),
-            lit(COLOR_SURFACE),
+            lit(COLOR_SELECTION),
         )
         .rule(
             Selector::class("title-underline"),
@@ -119,6 +119,6 @@ fn box_rules() -> StyleSheet {
         )
         .rule(
             Selector::class("title-box").on(State::Open),
-            lit(COLOR_SURFACE),
+            lit(COLOR_SELECTION),
         )
 }

@@ -452,6 +452,8 @@ fn git_ok(dir: &Path, args: &[&str]) -> Result<String, IsolationError> {
     // repository, git must not find it and branch there.
     #[cfg(test)]
     command.env("GIT_CEILING_DIRECTORIES", std::env::temp_dir());
+    #[cfg(test)]
+    crate::test_git::isolate(&mut command);
     let output = command.output()?;
     if output.status.success() {
         return Ok(String::from_utf8_lossy(&output.stdout).trim().to_string());

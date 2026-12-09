@@ -13,6 +13,8 @@ outlined by thin gray lines rather than filled or shadowed, five grays for
 text, and one green accent for what is live, selected or needs the eye.
 Nothing is bold, and nothing has a gradient or a shadow.
 
+The zui theme that carries these values is `zui::kit::aura`
+(`zui/src/kit/aura/`); the app's desktop and terminal both use it.
 Code paths below are under `repos/aura-harness/crates/` unless they start
 with `zui/`. The **Source** column names where each value lives, so the
 style system's refactor can keep its tokens in step with them.
@@ -148,7 +150,7 @@ not weight.
 |---|---|---|---|
 | `duration.fold` | `150ms` | Every fold, tab swipe, slide and fade | `ui/aura-ui/src/design.rs` `FOLD`, `FOLD_MOTION` |
 | `easing.standard` | cubic ease-out, `cubic-bezier(0.33, 1, 0.68, 1)` | The one curve. It turns back from where it is if reversed mid-way | `design.rs` `FOLD_MOTION` |
-| `duration.tooltip-delay` | `600ms` | Hover before a tooltip (four folds) | `ui/aura-ui/src/zui_look.rs` `TOOLTIP_DELAY` |
+| `duration.tooltip-delay` | `600ms` | Hover before a tooltip (four folds) | `zui/src/kit/aura/sizes.rs` `TOOLTIP_DELAY` |
 | `duration.copied` | `2s` | A copy button shows its check | `design.rs` `COPIED_FLASH` |
 
 Only colour, fills and positions animate. Nothing bounces.
@@ -335,8 +337,9 @@ Where two places disagree, this guide takes the value the app uses most:
 4. **Corner radius.** Buttons, popups and cards use 3 px. Panel outlines
    come out at about 4 px (half of an 8.4 px cell), and numbered window
    tabs are square. The guide takes 3 px, with 4 px for panels. The
-   terminal tokens (`aura_ui::zui_look`) set `radius.button` and
-   `radius.card` to 0 cells, because a cell cannot be rounded.
+   Aura theme's cell tokens (`zui::kit::aura::theme`) set
+   `radius.button` and `radius.card` to 0 cells, because a cell cannot
+   be rounded.
 5. **The gap between panels.** It is 18 px stacked and 16.8 px side by
    side, because a cell is not twice as tall as it is wide. The guide
    takes 18 px for both.
@@ -352,9 +355,14 @@ Where two places disagree, this guide takes the value the app uses most:
    draws `#ffffff`.
 10. **The kit's default palette is not Aura's.** `zui/src/kit/theme.rs`
     `colors` (a blue accent `rgb(120, 170, 255)` on a blue-black
-    `rgb(16, 16, 20)`) is a neutral fallback that the app overrides in
-    both front ends. Don't use it for Aura. The style system's Aura theme
-    should carry the values of this guide.
+    `rgb(16, 16, 20)`) is a neutral fallback. Don't use it for Aura. The
+    Aura theme, `zui::kit::aura` (`zui/src/kit/aura/`), carries the
+    values of this guide, and both front ends now build on it.
+
+Items 1 to 4 and 7 were where the terminal's and the desktop's zui
+themes differed. Both now take their colours through the Aura theme's
+one role table (`zui/src/kit/aura/palette.rs` `Palette::roles`), with
+the values above; `zui/docs/design.md` section 10 records each choice.
 
 The day palette (`themes/day.rs`: paper `#f7f7f7`, accent `#008573`)
 exists for the user's choice. The website and this guide follow the night
