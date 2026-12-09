@@ -85,3 +85,35 @@ fn a_flood_of_output_finishes_and_the_prompt_comes_back() {
     eprintln!("yes | head -n 200000 to the prompt: {took:?}");
     assert!(took < Duration::from_secs(30), "{took:?}");
 }
+
+/// A frame copying the screen out never waits long behind the parser,
+/// however much a program prints: the parser hands the screen over to a
+/// draw waiting for it between small pieces of output.
+#[test]
+fn a_draw_never_waits_long_behind_a_flood() {
+    let dir = tempfile::tempdir().expect("dir");
+    let (session, notes) = start("/bin/sh", dir.path(), Size::new(120, 40));
+    wait_for(&session, &notes, |shot| shot.text().ends_with('$'));
+    session
+        .write(b"yes | head -n 1000000; echo done\r")
+        .expect("typed");
+    let mut shot = aura_exec_pty::Snapshot::default();
+    let mut waits = Vec::new();
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !shot.text().ends_with("done\n$") {
+        assert!(Instant::now() < deadline, "never finished");
+        let started = Instant::now();
+        session.render(&mut shot);
+        waits.push(started.elapsed());
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    waits.sort();
+    let longest = waits[waits.len() - 1];
+    eprintln!(
+        "a draw during 1000000 lines: median {:?}, p99 {:?}, longest {longest:?} over {} draws",
+        waits[waits.len() / 2],
+        waits[waits.len() * 99 / 100],
+        waits.len()
+    );
+    assert!(longest < Duration::from_millis(250), "{longest:?}");
+}

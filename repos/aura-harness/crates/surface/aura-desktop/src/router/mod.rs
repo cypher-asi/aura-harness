@@ -82,6 +82,8 @@ pub struct Tabs {
     restore: Option<Arrangement>,
     /// The last run's selection, for the tabs to come back on.
     remembered: selection::Remembered,
+    /// What the TERMINAL tabs' shells wake the window with
+    waker: Option<aura_exec_pty::Waker>,
 }
 
 impl Tabs {
@@ -106,7 +108,17 @@ impl Tabs {
             unlisted: None,
             restore: Some(restore),
             remembered: selection::Remembered::default(),
+            waker: None,
         }
+    }
+
+    /// Wake the window with `waker` when a shell's screen changes, in
+    /// every tab and the tabs opened from now on.
+    pub fn set_terminal_waker(&mut self, waker: &aura_exec_pty::Waker) {
+        for tab in &mut self.tabs {
+            tab.tui.set_terminal_waker(waker.clone());
+        }
+        self.waker = Some(waker.clone());
     }
 
     pub const fn settings(&self) -> Settings {

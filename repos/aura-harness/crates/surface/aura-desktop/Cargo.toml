@@ -21,6 +21,8 @@ aura-app = { path = "../aura-app" }
 aura-core-modes = { path = "../../core/aura-core-modes" }
 aura-core-types = { path = "../../core/aura-core-types" }
 aura-ui-terminal = { path = "../../ui/aura-ui-terminal" }
+# The TERMINAL tab's shells wake the window themselves (`Waker`).
+aura-exec-pty = { path = "../../exec/aura-exec-pty" }
 # The UI component framework (repos/zui) and its standard components,
 # drawn as the window's quads (`zui_paint`).
 zui = { path = "../../../../zui" }

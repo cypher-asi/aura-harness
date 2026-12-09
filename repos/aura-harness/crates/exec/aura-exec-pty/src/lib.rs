@@ -28,7 +28,7 @@ pub use emulator::{Emulator, DEFAULT_SCROLLBACK};
 pub use error::PtyError;
 pub use osc7::Osc7Scanner;
 pub use palette::{xterm_color, Palette, Rgb};
-pub use session::{paste_bytes, Session, SessionConfig, SessionEvents, MAX_BATCH};
+pub use session::{paste_bytes, Session, SessionConfig, SessionEvents, Waker, MAX_BATCH};
 pub use snapshot::{
     Cell, CellStyle, CellWidth, Color, Cursor, CursorShape, Modes, MouseEncoding, MouseMode, Size,
     Snapshot,

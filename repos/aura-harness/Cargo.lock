@@ -906,6 +906,7 @@ dependencies = [
  "aura-core-modes",
  "aura-core-notes",
  "aura-core-types",
+ "aura-exec-pty",
  "aura-ui",
  "aura-ui-terminal",
  "clap",

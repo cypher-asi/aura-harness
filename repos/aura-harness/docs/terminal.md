@@ -54,8 +54,9 @@ flowchart LR
   colors, size) and synchronized updates (`?2026`). `Session` runs the
   shell on a portable-pty PTY with `TERM=xterm-256color`,
   `COLORTERM=truecolor`, and three threads: the reader blocks on the PTY,
-  the parser feeds every read already waiting to the emulator under one
-  lock (at most 256 KiB at a time), and the writer writes keys and
+  the parser feeds every read already waiting to the emulator as one
+  change (at most 256 KiB at a time, handing the screen to a waiting
+  frame every 4 KiB), and the writer writes keys and
   answers in order, so nothing blocks the UI. `Snapshot` is what the UI
   draws: the visible cells with colors resolved, the cursor and the
   modes, in the crate's own types.
@@ -83,12 +84,21 @@ flowchart LR
   not again until a frame drew it; a shell off screen costs the UI
   nothing. However much a program prints, the UI draws at most once per
   frame of the display.
+- In the desktop window the shell tells the window itself
+  (`aura_exec_pty::Waker`), straight to its event loop, instead of
+  through the session's command channel, where it would wait behind the
+  agents' commands.
+- The parser hands the screen to a frame waiting for it every 4 KiB of
+  output, so a flood never holds a frame up for long.
 - A frame copies only the visible cells out of the emulator. The host
   then sends only what changed: ratatui's diff in a terminal, the row
   cache on the desktop.
 - A key waits up to 4 ms for its echo before the frame that shows it, so
   the key and its echo land in the same frame instead of one frame
   apart.
+
+`docs/terminal-performance.md` has the whole path from a key to the
+window's pixels, timed, and what each change bought.
 
 ### Measured
 

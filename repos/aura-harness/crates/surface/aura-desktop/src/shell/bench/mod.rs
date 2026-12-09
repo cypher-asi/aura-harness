@@ -12,6 +12,7 @@ mod overview;
 mod panels;
 mod scroll;
 mod stream;
+pub(crate) mod terminal;
 
 use super::keys::Press;
 use super::snapshot::{agent, report, seed, steps};
@@ -156,7 +157,7 @@ fn helper_command<'a>(step: usize, chunks: &mut impl Iterator<Item = &'a [char]>
 }
 
 /// A second of the swarm's commands, in the order they arrive.
-fn swarm_second() -> Vec<UiCommand> {
+pub(super) fn swarm_second() -> Vec<UiCommand> {
     const COMMANDS_PER_AGENT: usize = 100;
     let reply: Vec<char> = REPLY.replace("{prompt}", "the crates").chars().collect();
     let mut chunks = reply.chunks(12).cycle();
@@ -176,7 +177,7 @@ fn swarm_second() -> Vec<UiCommand> {
     second
 }
 
-fn swarm_agents() -> Vec<AgentSummary> {
+pub(super) fn swarm_agents() -> Vec<AgentSummary> {
     let mut agents = vec![agent("a1", "Agent01", 0, Some("aura-harness"))];
     agents.extend(
         (1..SWARM_AGENTS).map(|i| agent(&format!("b{i:02}"), &format!("Agent{i:02}"), 0, None)),
