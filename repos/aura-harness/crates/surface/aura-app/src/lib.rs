@@ -39,6 +39,7 @@ pub mod local_store;
 mod long_run;
 pub mod model_selection;
 pub mod notes;
+pub mod phone_link;
 pub mod power;
 pub(crate) mod previews;
 pub mod priority;

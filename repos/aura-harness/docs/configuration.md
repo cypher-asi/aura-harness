@@ -45,6 +45,7 @@ Uploaded images and files are kept in the data dir, with a durable copy at aura-
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AURA_API_URL` | none | aura-api's origin: its Vercel deployment's domain (`repos/aura-api/README.md`, "Deploying on Vercel"), as `https://host[:port]`, or `http` for `localhost`, `127.0.0.1` or `[::1]`. Unset, or anything else, is logged and uploads stay on this computer. |
+| `AURA_PHONE_LINK` | off | `1`, `true`, `on` or `yes` shares this app's channels with the phone app through aura-api's device relay (`AURA_API_URL`), and lets the phone send messages and answer approvals here (`docs/native-app.md`). Needs a zOS sign-in. |
 
 The app no longer reads `BLOB_READ_WRITE_TOKEN`: set it on aura-api instead. One left in a `.env` is never exported to agent shells, and one in the environment the app starts with is taken out of it.
 
