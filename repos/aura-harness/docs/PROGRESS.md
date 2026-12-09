@@ -29,7 +29,7 @@ $env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
 ```
 
 ### All Platforms
-- Rust 1.88+ MSRV (via rustup); the repo's top `rust-toolchain.toml` pins Rust 1.100.1 for builds, lints and tests.
+- Rust 1.91+ MSRV (via rustup); the repo's top `rust-toolchain.toml` pins Rust 1.100.1 for builds, lints and tests.
 - rustfmt: `rustup component add rustfmt`
 - clippy: `rustup component add clippy`
 
