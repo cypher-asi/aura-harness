@@ -187,23 +187,38 @@ The default relative `./aura_data` is not suitable in a shared checkout.
 An unrestricted command running as the hub OS user can read hub files;
 use isolated nodes or OS-enforced sandboxing when agents are not trusted.
 
-### Deployment acceptance check
+### Operator check: live private Blob round trip
 
-With an approved private staging store and matching hub and node builds:
+A token in `.env.local` is not a deployed hub credential. The Rust process
+loader looks for `.env` (not `.env.local`); the attachment backend reads
+neither dotenv nor process environment values for its token. Use the already
+provisioned secret file described above. No token belongs in the command.
 
-1. Attach a synthetic ZIP containing a known manifest. Assign its path to
-   an agent in a fresh checkout. Open the delivered ZIP and read that entry.
-2. Forward it to another clean node. To exercise Blob recovery, temporarily
-   move **only the test object's local cache file** aside on the hub first;
-   leave its grants in place. Check the recipient's manifest again.
-3. Try forwarding the same path from an unrelated agent. The call must fail
-   and must not queue a message. An unauthenticated GET to the private object
-   must not return its contents.
-4. Disable the staging credential, try a new upload and verify the message
-   is not submitted. Restore the credential, reattach and resend. Clean up
-   staging fixtures under the operator's retention policy.
+From `repos/aura-harness` at the deployed revision, as the hub account with
+access to the approved private store, run:
 
-Offline checkout smoke test (uses Git and Python's ZIP reader, no service
-credentials): `cargo test -p aura-app --lib synthetic_zip_opens_in_fresh_checkout -- --ignored`.
-The separate `cargo test -p aura-exec-tools --lib uploads::blob` suite uses a
-loopback service. Neither test provisions storage or verifies deployed IAM.
+```sh
+AURA_BLOB_SMOKE_DATA_DIR=/absolute/hub/data cargo test --locked -p aura-exec-tools --lib uploads::blob::live::private_round_trip -- --ignored --exact --nocapture
+```
+
+Expect **one passed test**, not zero. It stages a new uniquely named binary
+fixture through the private upload store with a temporary local cache. It
+requires an anonymous GET to be denied, removes its local copy, and compares
+an authenticated download byte for byte. It then deletes only the object for
+which the immutable PUT returned a valid receipt and checks authenticated
+GET returns not found. It never uses a channel, grant, or existing upload.
+If interrupted or if a PUT or deletion result is ambiguous, inspect only
+the printed unique fixture name in the operator console; do not bulk-delete
+or retry cleanup against another key.
+
+### Offline regression checks
+
+The checkout test exercises recipient authorization and delivery of a ZIP
+without changing channels or contacting Blob:
+
+```sh
+cargo test -p aura-app --lib synthetic_zip_opens_in_fresh_checkout -- --ignored
+cargo test -p aura-exec-tools --lib uploads::blob::tests
+```
+
+These tests do not verify deployed credentials or private-store access.

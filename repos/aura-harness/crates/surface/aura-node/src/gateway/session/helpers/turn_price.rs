@@ -6,7 +6,9 @@
 //! call. Calls a fallback served are priced at the session's model too.
 
 use aura_agent::AgentLoopResult;
-use aura_model::model_catalog::{backend_for, estimate_cost_usd, ModelBackend};
+use aura_model::model_catalog::{
+    backend_for, estimate_cost_usd, note_unpriced_model, ModelBackend,
+};
 use aura_model::Usage;
 
 /// What a turn of `calls` model calls to `model` cost.
@@ -49,10 +51,13 @@ fn price_of(model: &str, usage: &Usage, calls: u32) -> TurnPrice {
             priced: true,
             ..unpriced
         },
-        None => TurnPrice {
-            unpriced_calls: calls,
-            ..unpriced
-        },
+        None => {
+            note_unpriced_model(model);
+            TurnPrice {
+                unpriced_calls: calls,
+                ..unpriced
+            }
+        }
     }
 }
 

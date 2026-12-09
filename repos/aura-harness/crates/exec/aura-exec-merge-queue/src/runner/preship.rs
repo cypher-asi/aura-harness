@@ -24,6 +24,7 @@ mod prune;
 mod run;
 
 use super::QueueRunner;
+use crate::checks::PassedChecks;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -130,6 +131,8 @@ pub(super) struct PreshipJobs {
     free: Mutex<Vec<usize>>,
     next: AtomicU64,
     limit: Duration,
+    /// Where a passing check is kept for the queue's run of the same code
+    passed: Arc<PassedChecks>,
 }
 
 #[derive(Debug)]
@@ -139,8 +142,9 @@ struct Kept {
 }
 
 impl PreshipJobs {
-    /// `slots` jobs at a time, each given `limit`.
-    pub(super) fn new(slots: usize, limit: Duration) -> Self {
+    /// `slots` jobs at a time, each given `limit`, keeping their passes
+    /// in `passed`.
+    pub(super) fn new(slots: usize, limit: Duration, passed: Arc<PassedChecks>) -> Self {
         let slots = slots.max(1);
         Self {
             jobs: Mutex::new(HashMap::new()),
@@ -148,6 +152,7 @@ impl PreshipJobs {
             free: Mutex::new((1..=slots).rev().collect()),
             next: AtomicU64::new(1),
             limit,
+            passed,
         }
     }
 
@@ -210,7 +215,8 @@ impl QueueRunner {
     /// `limit` (its wait for a slot included).
     #[must_use]
     pub fn with_preship(mut self, slots: usize, limit: Duration) -> Self {
-        self.preship = Arc::new(PreshipJobs::new(slots, limit));
+        let passed = Arc::clone(&self.preship.passed);
+        self.preship = Arc::new(PreshipJobs::new(slots, limit, passed));
         self
     }
 
@@ -222,6 +228,7 @@ impl QueueRunner {
         let work = run::Work {
             repo: self.queue.repo().clone(),
             remote: self.spec.remote.clone(),
+            passed: Arc::clone(&self.preship.passed),
         };
         let cancel = self.cancel.clone();
         let job = id.clone();
@@ -316,7 +323,7 @@ mod tests {
 
     #[test]
     fn slots_are_handed_out_and_back() {
-        let jobs = PreshipJobs::new(2, PRESHIP_LIMIT);
+        let jobs = PreshipJobs::new(2, PRESHIP_LIMIT, Arc::default());
         let (a, b) = (jobs.take_slot(), jobs.take_slot());
         assert_eq!((a, b), (1, 2));
         jobs.give_slot(a);

@@ -243,6 +243,9 @@ pub struct GitIntegrator {
     credentials: Option<Arc<dyn GitCredentials>>,
     /// Variables every check runs with (a runner's `CARGO_TARGET_DIR`)
     check_env: Vec<(String, String)>,
+    /// The checks a runner's pre-ship checks passed: one that passed on
+    /// the merge's very tree and target isn't run again
+    passed: Option<Arc<crate::checks::PassedChecks>>,
     /// Variables every git call to the remote runs with ([`remote`])
     git_env: Vec<(String, String)>,
     /// Whether the checks running now test a batch: they get
@@ -273,6 +276,7 @@ impl GitIntegrator {
             lease: None,
             credentials: None,
             check_env: Vec::new(),
+            passed: None,
             git_env: Vec::new(),
             testing_batch: std::sync::atomic::AtomicBool::new(false),
             feed: crate::live::Feed::recording(repo.run_logs()),
@@ -288,6 +292,15 @@ impl GitIntegrator {
     #[must_use]
     pub fn with_check_env(mut self, env: Vec<(String, String)>) -> Self {
         self.check_env = env;
+        self
+    }
+
+    /// This integrator, skipping a check `passed` says already passed on
+    /// the merge's tree and target: a runner's, sharing its pre-ship
+    /// checks' passes.
+    #[must_use]
+    pub fn with_passed_checks(mut self, passed: Arc<crate::checks::PassedChecks>) -> Self {
+        self.passed = Some(passed);
         self
     }
 

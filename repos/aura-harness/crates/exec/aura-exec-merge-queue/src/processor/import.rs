@@ -58,7 +58,9 @@ impl MergeQueue {
     /// [`QueueEvent::Finished`], and its `hold`, when new, as
     /// [`QueueEvent::Held`] for the entries it holds, so this process's
     /// notices and broken-target reports go on as if it had landed them.
-    /// Returns the entries this queue lacked.
+    /// The runner's broken-target report replaces this queue's, none
+    /// included ([`crate::QueueState::mirror_broken`]). Returns the
+    /// entries this queue lacked.
     ///
     /// # Errors
     /// The queue can't be saved.
@@ -69,8 +71,15 @@ impl MergeQueue {
         hold: Option<Hold>,
     ) -> Result<Vec<EntryId>, QueueError> {
         let owner = owner.to_string();
+        let theirs = hold.clone();
         let imported = self
-            .change(move |state| state.mirror(entries, &owner, Utc::now()))
+            .change(move |state| {
+                let mut imported = state.mirror(entries, &owner, Utc::now());
+                if state.mirror_broken(theirs.as_ref()) {
+                    imported.changed += 1;
+                }
+                imported
+            })
             .await?;
         for (ours, theirs) in &imported.kept_ids {
             tracing::warn!(%ours, %theirs, "A mirrored entry keeps the hub's id: a running or finished entry has the runner's");
@@ -246,6 +255,46 @@ mod tests {
             held,
             [Some("t1".to_string())],
             "once per tip, for the entries it parks"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_runners_word_on_a_broken_target_replaces_the_hubs_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = RepoPaths::new(
+            dir.path().to_path_buf(),
+            dir.path().join(".git"),
+            &dir.path().join("w"),
+        );
+        let queue = MergeQueue::open(repo, Arc::new(Never), Limits::default())
+            .await
+            .unwrap();
+        // The hub found the target broken while it landed itself.
+        queue
+            .change(|state| state.broken = Some(broken("t0")))
+            .await
+            .unwrap();
+        let tip = |page: crate::QueuePage| page.hold.and_then(|hold| hold.target_tip);
+
+        queue.mirror(Vec::new(), "runner:r1", None).await.unwrap();
+        assert_eq!(tip(queue.page(10).await), None, "the runner says none");
+
+        queue
+            .mirror(Vec::new(), "runner:r1", Some(broken("t1")))
+            .await
+            .unwrap();
+        assert_eq!(tip(queue.page(10).await), Some("t1".to_string()));
+
+        let mut trouble = broken("t2");
+        trouble.kind = HoldKind::Runner;
+        queue
+            .mirror(Vec::new(), "runner:r1", Some(trouble))
+            .await
+            .unwrap();
+        assert_eq!(
+            tip(queue.page(10).await),
+            None,
+            "the runner's own trouble isn't the target's"
         );
     }
 }

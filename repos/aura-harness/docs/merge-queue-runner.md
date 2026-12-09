@@ -154,7 +154,22 @@ worktree already keeps `target/` between entries (`git clean -fd` keeps
 ignored files); the runner makes it explicit and keeps it across restarts,
 hibernation and snapshot updates (`runner::CACHE_DIR` under the work
 folder). A cache that fails to build in a confusing way can be deleted
-from the machine; the next run builds cold.
+from the machine; the next run builds cold. Each check makes room in its
+own cache before it compiles (`make_room` in `.aura/queue-check.sh`): on
+a disk at least 85% full (`AURA_QUEUE_CACHE_FULL`) it deletes the cache's
+`incremental` folders, then the whole cache if the disk is still that
+full, and says so in a `queue-check: note:`. The pre-ship slots' caches
+(`<check_cache>-preship-<k>`) get the same, so the queue's and the
+pre-ship's caches together can't fill the disk between the hub's own
+cleanups.
+
+**Tools.** Each time the hub makes or wakes the runner's machine it
+installs cargo-nextest (0.9, into `~/.cargo/bin`) unless it is there
+(`hub/queue_runner/tools.rs`): `.aura/queue-check.sh` runs the tests with
+it when `cargo nextest` answers, in parallel across test binaries, else
+with `cargo test`, one test binary at a time. The base snapshot has none,
+and a runner's machine outlives snapshots. A failed install is logged and
+the checks run with `cargo test`.
 
 **GitHub access.** The runner uses the repo's existing GitHub App
 installation token, kept as a boxd host-bound secret
@@ -1184,11 +1199,24 @@ why (`… (checked on this computer: the merge runner is not linked yet)`).
 Scratch refs a ship left behind are deleted by the runner's intake once
 unchanged for 24 hours. Jobs are kept in memory for an hour once done.
 
+**Not checked twice.** A check that passes on the runner is kept
+(`PassedChecks`, in memory, the newest 64) by the tree of `head` and the
+full id of `base`. When the queue then merges the entry onto that same
+target commit and gets that same tree, as it does when the target hasn't
+moved since the ship, it skips each of its checks the pre-ship command
+ran: the same command, or one step of a plain `a && b` chain that passed
+as a whole (one with `||`, `;`, a pipe, a lone `&` or a newline covers
+nothing, since a step of it may fail while it passes). The entry's result
+says `build and test passed on this same code in its pre-ship check, so
+not run again`. Another target commit, another tree (a batch, or main
+moved) or a runner that restarted runs every check as before. This repo's
+`preship` is `build && test`, so it covers both of the queue's checks.
+
 ### Formatting first
 
 `.aura/queue-check.sh` runs `cargo fmt --all -- --check` in
 `repos/aura-harness` before anything else, in the build and the test
-check alike (the pre-ship check runs only `test`), whenever the entry
+check alike (the pre-ship check runs both), whenever the entry
 gets harness crates checked. It takes seconds, where the build it saves
 takes minutes. Entries that only change docs, plans or changelog
 fragments skip it, as do the diagnosis's reruns of named tests

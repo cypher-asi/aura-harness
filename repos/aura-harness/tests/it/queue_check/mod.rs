@@ -249,6 +249,9 @@ impl Repo {
             .env_remove("DATABASE_URL")
             // No real container engine: a case that wants one stubs it.
             .env("AURA_QUEUE_CONTAINER", "none")
+            // Never a full disk, whatever this machine's is: a case that
+            // wants one says so.
+            .env("AURA_QUEUE_CACHE_FULL", "101")
             .envs(env.iter().copied())
             .output()
             .unwrap();

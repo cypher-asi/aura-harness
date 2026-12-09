@@ -55,6 +55,7 @@ mod bound;
 mod build;
 mod disk;
 mod target;
+mod tools;
 
 use bound::{required_binding, start_bound};
 
@@ -237,6 +238,7 @@ impl CloudHub {
         {
             self.free_runner_space(&machine.name).await;
         }
+        self.ensure_runner_tools(&machine.name).await;
         // Before the resize, whose reboot then starts the node under systemd.
         self.start_node_at_boot(&machine.name).await;
         let machine = self.sized(machine, plan.size, boot).await?;

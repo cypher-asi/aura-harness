@@ -7,8 +7,8 @@ mod tests;
 use crate::estimate::list_price;
 use aura_core_types::ModelTokens;
 use aura_model::model_catalog::{
-    backend_for, billed_tokens, estimate_cost_usd, model_key, BilledTokens, ModelBackend,
-    OPENROUTER_PREFIX,
+    backend_for, billed_tokens, estimate_cost_usd, model_key, note_unpriced_model, BilledTokens,
+    ModelBackend, OPENROUTER_PREFIX,
 };
 use aura_model::{ModelCallPurpose, Usage};
 use std::borrow::Cow;
@@ -47,13 +47,18 @@ pub struct ModelCall {
 impl ModelCall {
     /// The call's [`list_price`], by the model the route says names its
     /// price (see [`ModelCall`]). 0 for local routes and for a call that
-    /// used no tokens (one that failed), `None` when no price is known.
+    /// used no tokens (one that failed), `None` when no price is known;
+    /// such a model is logged once, so it can be added to the table.
     #[must_use]
     pub fn list_price(&self) -> Option<f64> {
         if used_nothing(&self.usage) {
             return Some(0.0);
         }
-        self.priced_by(list_price)
+        let price = self.priced_by(list_price);
+        if price.is_none() {
+            note_unpriced_model(self.endpoint());
+        }
+        price
     }
 
     /// The call's [`estimate_cost_usd`], by the model the route says

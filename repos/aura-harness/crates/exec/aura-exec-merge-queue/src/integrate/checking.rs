@@ -14,6 +14,8 @@ use std::path::Path;
 const NOTE_PREFIX: &str = "queue-check: note:";
 /// Bytes of a passing check's log read for its notes.
 const NOTES_BYTES: u64 = 64 * 1024;
+/// What a check its pre-ship check covered says.
+const SKIPPED: &str = "passed on this same code in its pre-ship check";
 /// The variable a check's build cache is passed in.
 pub(super) const TARGET_DIR_ENV: &str = "CARGO_TARGET_DIR";
 
@@ -59,13 +61,20 @@ impl GitIntegrator {
         self.note_merge(&worktree).await;
         let log = self.repo.check_log();
         let env = self.check_env(target);
+        let tree = self.passed_tree(&worktree).await;
         let mut passed = Vec::new();
+        let mut skipped = Vec::new();
         let mut remarks = Vec::new();
         let mut notes = Vec::new();
         for (name, command) in [("build", &config.build), ("test", &config.test)] {
             let Some(command) = command.as_deref() else {
                 continue;
             };
+            if self.passed_before(name, tree.as_deref(), target, command) {
+                skipped.push(name);
+                passed.push(name);
+                continue;
+            }
             let checked = self
                 .followed_check(name, (&worktree, &log), (command, &config), &env)
                 .await;
@@ -81,15 +90,11 @@ impl GitIntegrator {
             notes.extend(check_notes(&log).await);
             passed.push(name);
         }
-        let mut said = if passed.is_empty() {
-            "no build or test configured".to_string()
-        } else {
-            format!("{} passed", passed.join(" and "))
-        };
-        for note in remarks.into_iter().chain(notes) {
-            said.push_str(&format!("; {note}"));
+        if !skipped.is_empty() {
+            let skipped = skipped.join(" and ");
+            remarks.push(format!("{skipped} {SKIPPED}, so not run again"));
         }
-        Ok(said)
+        Ok(checks_said(&passed, remarks.into_iter().chain(notes)))
     }
 
     /// What follows `failure` of `check`: the runner's trouble settled
@@ -109,6 +114,34 @@ impl GitIntegrator {
         }
         self.diagnose(check.command, check.config, check.target, stop)
             .await
+    }
+
+    /// Whether check `name`, `command`, already passed on `tree` merged
+    /// onto `target`; said on the run's feed when it did.
+    fn passed_before(&self, name: &str, tree: Option<&str>, target: &str, command: &str) -> bool {
+        let (Some(tree), Some(kept)) = (tree, &self.passed) else {
+            return false;
+        };
+        let covered = kept.covers(tree, target, command);
+        if covered {
+            let said = format!("{name}: {SKIPPED}");
+            self.feed.say(said, crate::live::Tone::Plain);
+        }
+        covered
+    }
+
+    /// The tree checked out in `worktree`, when pre-ship passes may cover
+    /// its checks; `None` without passes to look in, or one unread.
+    async fn passed_tree(&self, worktree: &Path) -> Option<String> {
+        self.passed.as_ref()?;
+        let out = git::run(
+            worktree,
+            &["rev-parse", "HEAD^{tree}"],
+            self.config.git_timeout,
+        )
+        .await
+        .ok()?;
+        out.ok.then(|| out.stdout.trim().to_string())
     }
 
     /// Note the commit checked out in `worktree` as the one the run's
@@ -168,6 +201,19 @@ impl GitIntegrator {
             })?
             .map_err(Stop::from)
     }
+}
+
+/// The checks' result: which `passed`, then each of `notes`.
+fn checks_said(passed: &[&str], notes: impl Iterator<Item = String>) -> String {
+    let mut said = if passed.is_empty() {
+        "no build or test configured".to_string()
+    } else {
+        format!("{} passed", passed.join(" and "))
+    };
+    for note in notes {
+        said.push_str(&format!("; {note}"));
+    }
+    said
 }
 
 /// What a check says for the entry's result: its `queue-check: note: `

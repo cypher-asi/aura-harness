@@ -8,6 +8,7 @@ use reqwest::{header, redirect, Client, StatusCode, Url};
 pub(super) struct Blob {
     client: Client,
     auth: header::HeaderValue,
+    store_id: String,
     api: Url,
     origin: Url,
 }
@@ -66,6 +67,7 @@ impl Blob {
         auth.set_sensitive(true);
         Ok(Self {
             auth,
+            store_id: store.to_owned(),
             origin: Url::parse(&format!("https://{store}.private.blob.vercel-storage.com/"))
                 .map_err(|_| "invalid token in private-blob.token")?,
             api: Url::parse("https://vercel.com/api/blob/").map_err(|_| "invalid Blob API URL")?,
@@ -77,6 +79,23 @@ impl Blob {
         })
     }
 
+    fn api_request(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        // @vercel/blob 2.9.0 requestApi: retain the token label's case (unlike
+        // the DNS host), and identify this single PUT as attempt zero.
+        let request_id = format!(
+            "{}:{}:{}",
+            self.store_id,
+            chrono::Utc::now().timestamp_millis(),
+            uuid::Uuid::new_v4().simple()
+        );
+        request
+            .header(header::AUTHORIZATION, self.auth.clone())
+            .header("x-vercel-blob-store-id", self.store_id.as_str())
+            .header("x-api-blob-request-id", request_id)
+            .header("x-api-blob-request-attempt", "0")
+            .header("x-api-version", "13")
+    }
+
     pub(super) async fn put(&self, r: &AttachmentRef, bytes: &[u8]) -> Result<(), UploadError> {
         validate(r)?;
         if bytes.len() as u64 != r.bytes {
@@ -84,11 +103,8 @@ impl Blob {
         }
         let key = format!("uploads/{}/{}", r.upload_id, r.name);
         let mut response = self
-            .client
-            .put(self.api.clone())
+            .api_request(self.client.put(self.api.clone()))
             .query(&[("pathname", &key)])
-            .header(header::AUTHORIZATION, self.auth.clone())
-            .header("x-api-version", "13")
             .header("x-vercel-blob-access", "private")
             .header("x-allow-overwrite", "0")
             .header("x-add-random-suffix", "0")
@@ -104,7 +120,7 @@ impl Blob {
         #[derive(serde::Deserialize)]
         struct Receipt {
             url: String,
-            pathname: Option<String>,
+            pathname: String,
         }
         let invalid = || UploadError::Blob("invalid PUT response");
         let mut body = Vec::new();
@@ -115,9 +131,7 @@ impl Blob {
             body.extend_from_slice(&chunk);
         }
         let receipt: Receipt = serde_json::from_slice(&body).map_err(|_| invalid())?;
-        if receipt.url != self.object_url(r)?.as_str()
-            || receipt.pathname.is_some_and(|pathname| pathname != key)
-        {
+        if receipt.url != self.object_url(r)?.as_str() || receipt.pathname != key {
             return Err(invalid());
         }
         Ok(())
@@ -177,5 +191,7 @@ fn validate(r: &AttachmentRef) -> Result<(), UploadError> {
     Ok(())
 }
 
+#[cfg(test)]
+mod live;
 #[cfg(test)]
 mod tests;
