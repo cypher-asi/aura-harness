@@ -1,6 +1,7 @@
+import type { MouseEvent } from 'react'
 import { DOC_LINKS } from '../links'
-import { SECTIONS } from '../sections'
-import { useSiteStore, type MenuTab } from '../store'
+import { SECTIONS, sectionPath, type SectionId } from '../sections'
+import { useSite, type MenuTab } from '../store'
 import { LinkList } from './LinkList'
 import { Panel } from './Panel'
 import { Tabs, type TabItem } from './Tabs'
@@ -15,8 +16,8 @@ const ID_PREFIX = 'menu'
 
 /** The left panel: the site's sections, and a docs index on its second tab. */
 export function MenuPanel() {
-  const menuTab = useSiteStore((state) => state.menuTab)
-  const selectMenuTab = useSiteStore((state) => state.selectMenuTab)
+  const menuTab = useSite((state) => state.menuTab)
+  const selectMenuTab = useSite((state) => state.selectMenuTab)
 
   return (
     <Panel
@@ -45,8 +46,19 @@ export function MenuPanel() {
 }
 
 function SectionMenu() {
-  const section = useSiteStore((state) => state.section)
-  const selectSection = useSiteStore((state) => state.selectSection)
+  const section = useSite((state) => state.section)
+  const selectSection = useSite((state) => state.selectSection)
+
+  // A plain click stays on the page: push the section's path and show it.
+  // A modified click (new tab, new window) is left to the browser.
+  function open(event: MouseEvent<HTMLAnchorElement>, id: SectionId) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return
+    }
+    event.preventDefault()
+    if (id !== section) window.history.pushState(null, '', sectionPath(id))
+    selectSection(id)
+  }
 
   return (
     <nav aria-label="Sections">
@@ -57,9 +69,9 @@ function SectionMenu() {
             <li key={item.id}>
               <a
                 className={current ? 'row row--selected' : 'row'}
-                href={`#${item.id}`}
+                href={sectionPath(item.id)}
                 aria-current={current ? 'page' : undefined}
-                onClick={() => selectSection(item.id)}
+                onClick={(event) => open(event, item.id)}
               >
                 <span className="row__icon" aria-hidden="true">
                   {current ? '›' : ''}

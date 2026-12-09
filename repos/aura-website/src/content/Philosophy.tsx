@@ -1,11 +1,9 @@
-import { Draft } from '../components/Draft'
-
 interface Principle {
   title: string
   text: string
 }
 
-// The four principles are the harness README's; the opening is draft copy.
+// The four principles are the harness README's.
 const PRINCIPLES: readonly Principle[] = [
   {
     title: 'Every agent keeps its own audit log.',
@@ -25,11 +23,10 @@ const PRINCIPLES: readonly Principle[] = [
   },
 ]
 
-/** PHILOSOPHY: the harness's principles, with a draft opening. */
+/** PHILOSOPHY: the harness's principles. */
 export function Philosophy() {
   return (
     <>
-      <Draft>The opening paragraph is placeholder copy; the principles are the README&apos;s.</Draft>
       <p className="lead">
         Intelligence that works in a swarm has to be trusted one step at a time. Aura makes every
         step visible, every action accountable and every agent replaceable, so many of them can

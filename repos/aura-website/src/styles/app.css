@@ -1,8 +1,10 @@
 /*
  * The page, after the Aura style guide (repos/zui/docs/styleguide.md):
- * outlined panels on the page's gray, 18 px from the screen's edges and
- * between panels, regular weight everywhere, the accent kept for the
- * shown tab, status and focus.
+ * one outlined frame on the app's gray, 18 px from every screen edge,
+ * the banner and the panels inside it flush, split by single lines.
+ * The page itself never scrolls; a panel whose content is longer scrolls
+ * inside itself. Regular weight everywhere, the accent kept for the shown
+ * tab, status, focus and the one call to action.
  */
 
 *,
@@ -13,11 +15,17 @@
 
 html,
 body {
+  height: 100%;
   margin: 0;
+  overflow: hidden;
   background: var(--aura-bg);
   color: var(--aura-text);
-  font: var(--aura-weight) var(--aura-text-ui) / var(--aura-leading-ui) var(--aura-font-sans);
+  font: var(--aura-weight) var(--aura-text-ui) / var(--aura-leading-ui) var(--aura-font-mono);
   -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  height: 100%;
 }
 
 h1,
@@ -53,57 +61,85 @@ a {
 }
 
 .page {
-  min-height: 100vh;
+  height: 100vh;
+  height: 100dvh;
   padding: var(--aura-page-gap);
-  display: flex;
-  flex-direction: column;
-  gap: var(--aura-panel-gap);
 }
 
-/* Banner: a widescreen panel, the name in block letters in the middle. */
+.frame {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border: var(--aura-border-width) solid var(--aura-line);
+  border-radius: var(--aura-radius-panel);
+}
+
+/* The one call to action: a filled accent box, ink on it. */
+.button {
+  display: inline-flex;
+  align-items: center;
+  height: var(--aura-control);
+  padding: 0 var(--aura-space-3);
+  font-family: var(--aura-font-mono);
+  font-size: var(--aura-text-label);
+  line-height: var(--aura-leading-label);
+  text-transform: uppercase;
+  text-decoration: none;
+  white-space: nowrap;
+  color: var(--aura-on-accent);
+  background: var(--aura-accent);
+  border: var(--aura-border-width) solid var(--aura-accent);
+  border-radius: var(--aura-radius);
+  transition:
+    color var(--aura-duration) var(--aura-ease),
+    background-color var(--aura-duration) var(--aura-ease);
+}
+
+.button:hover {
+  color: var(--aura-accent);
+  background: var(--aura-bg);
+}
+
+/*
+ * Banner: the name in block letters in the middle of the box, the tagline
+ * centred between the letters' bottom and the box's (rows 1fr auto 1fr).
+ */
 
 .banner {
   position: relative;
-  aspect-ratio: 16 / 9;
-  max-height: calc(50vh - var(--aura-page-gap));
-  min-height: 180px;
-  width: 100%;
-  border: var(--aura-border-width) solid var(--aura-line);
-  border-radius: var(--aura-radius-panel);
-  background: var(--aura-bg);
+  flex: none;
+  height: clamp(200px, 30vh, 300px);
+  border-bottom: var(--aura-border-width) solid var(--aura-line);
   container-type: size;
   display: grid;
-  place-items: center;
+  grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
+  justify-items: center;
   overflow: hidden;
 }
 
-.banner__center {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: min(3cqh, 24px);
-}
-
 .banner__title {
+  grid-row: 2;
   margin: 0;
 }
 
 .banner__art {
   margin: 0;
-  /* 33 columns by 6 rows: about half the box's width, at most 60% of its height. */
+  /* 33 columns by 6 rows: at most 45% of the box's height. */
   font-family: var(--aura-font-mono);
-  font-size: min(3cqw, 8.5cqh);
+  font-size: min(3cqw, 6.8cqh);
   line-height: 1.1;
   color: var(--aura-text-strong);
 }
 
 .banner__tagline {
+  grid-row: 3;
+  align-self: center;
   margin: 0;
   padding: 0 var(--aura-space-4);
   font-family: var(--aura-font-mono);
-  font-size: clamp(var(--aura-text-label), min(1.4cqw, 5cqh), 16px);
-  line-height: var(--aura-leading-label);
-  color: var(--aura-text-muted);
+  font-size: clamp(var(--aura-text-label), min(1.4cqw, 6cqh), 16px);
+  line-height: 1.25;
+  color: var(--aura-text-secondary);
   text-align: center;
 }
 
@@ -136,6 +172,7 @@ a {
 .banner__corner {
   position: absolute;
   top: var(--aura-space-3);
+  left: var(--aura-panel-pad-x);
   font-family: var(--aura-font-mono);
   font-size: var(--aura-text-label);
   line-height: var(--aura-leading-label);
@@ -143,36 +180,89 @@ a {
   text-transform: uppercase;
 }
 
-.banner__corner--left {
-  left: var(--aura-panel-pad-x);
+.banner__cta {
+  position: absolute;
+  top: var(--aura-space-3);
+  right: var(--aura-space-3);
 }
 
-.banner__corner--right {
-  right: var(--aura-panel-pad-x);
-}
-
-/* Columns: menu, section, links; the side ones 24% as in the app. */
+/* Columns: menu, section, links, flush; the side ones 24% as in the app. */
 
 .columns {
   flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: minmax(200px, 24%) minmax(0, 1fr) minmax(200px, 24%);
-  gap: var(--aura-panel-gap);
-  min-height: calc(50vh - 2 * var(--aura-page-gap));
 }
 
+.columns > .panel + .panel {
+  border-left: var(--aura-border-width) solid var(--aura-line);
+}
+
+/*
+ * Phones and narrow windows: the panels stack, menu and links shrink to
+ * rows of chips (panels.css) and the section takes the room left.
+ */
 @media (max-width: 900px) {
-  .columns {
-    grid-template-columns: minmax(0, 1fr);
+  .page {
+    padding: var(--aura-space-3);
   }
 
   .banner {
-    aspect-ratio: 2 / 1;
-    max-height: none;
-    min-height: 140px;
+    height: clamp(150px, 48vw, 220px);
   }
 
-  .banner__corner--right {
+  .banner__art {
+    font-size: min(3.2cqw, 6.8cqh);
+  }
+
+  .banner__corner,
+  .banner__cta {
+    top: var(--aura-space-2);
+  }
+
+  .banner__corner {
+    left: var(--aura-space-3);
+  }
+
+  .banner__cta {
+    right: var(--aura-space-2);
+    height: 24px;
+    padding: 0 var(--aura-space-2);
+  }
+
+  .banner__license,
+  .banner__cta-long {
     display: none;
+  }
+
+  .columns {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .columns > .panel + .panel {
+    border-left: none;
+    border-top: var(--aura-border-width) solid var(--aura-line);
+  }
+}
+
+/*
+ * A window too short for a fixed page (a phone on its side): the page
+ * scrolls as a document instead, so nothing is squeezed out of reach.
+ */
+@media (max-height: 560px) {
+  html,
+  body {
+    overflow: auto;
+  }
+
+  .page,
+  .frame {
+    height: auto;
+  }
+
+  .columns {
+    grid-template-rows: none;
   }
 }
