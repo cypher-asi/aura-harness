@@ -10,6 +10,7 @@ mod dock;
 mod effects;
 mod frames;
 mod pacing;
+mod notes;
 mod stream;
 
 impl Shell {

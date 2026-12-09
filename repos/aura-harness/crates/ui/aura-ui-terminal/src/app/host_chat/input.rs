@@ -42,13 +42,14 @@ impl App {
         }
     }
 
-    /// What an input method is composing, while the chat is hosted.
+    /// What an input method is composing, while the chat is hosted and
+    /// none of Notes' own fields has the keys (`app/notes/ime.rs`).
     pub(crate) fn input_composing(&self) -> Option<&Composing> {
         self.host
             .chat
             .composing
             .as_ref()
-            .filter(|_| self.host_chat())
+            .filter(|_| self.host_chat() && self.notes_typing().is_none())
     }
     /// The input's text as last drawn, while the front end hosts the
     /// chat and the input box showed.
