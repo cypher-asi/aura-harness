@@ -7,6 +7,7 @@ use crate::state::AppState;
 pub fn create_router() -> Router<AppState> {
     Router::new()
         .route("/health", get(handlers::health))
+        .route("/v1/auth/me", get(handlers::auth::me))
         .route("/v1/messages", post(handlers::proxy::messages))
         .route(
             "/v1/generate-image",
