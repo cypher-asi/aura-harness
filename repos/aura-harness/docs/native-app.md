@@ -119,13 +119,51 @@ the C ABI as Swift does. The Swift host, the Xcode project, the Metal
 surface, the Keychain and the UI tests are checked only by the macOS
 workflow.
 
+## The phone view in the desktop window
+
+Make the desktop window narrow and it shows the phone app in place of
+the desktop; make it wide again and the desktop comes back. Nothing is
+turned on for it and it needs no aura-api: it is local to the window.
+
+- **When.** Under 670 logical pixels across (`BREAKPOINT` in
+  `crates/surface/aura-desktop/src/shell/phone/mod.rs`): the window's
+  pixels over the display's scale, so a 1300 px window on a 2x display
+  is narrow and a 1400 px one is not. The desktop's three columns stop
+  fitting about there, and it is the width PR #791 switched at. It is
+  checked on every resize and scale change.
+- **What it is.** The phone app itself (`aura_mobile::App::local`), not
+  a copy: no sign-in and no desktop list, it opens on this desktop's
+  channels. It is fed what the phone link would publish (the same
+  `aura_app::phone_link::Projection`, kept from every command the
+  session sends the window, whether the view shows or not), and what
+  it asks for (a message, Allow or Deny, Stop) reaches the session as
+  the phone link's events do (`Projection::command`). It is laid out in
+  points and painted through the window's own zui painter at the
+  display's scale, so it is as sharp as the rest of the window.
+- **What moves where.** The tab bar stays across the top, so the
+  frameless window can still be dragged, maximized, minimized and
+  resized from its edges; the phone app fills the rest. The bar's
+  overview, `+`, hamburger and power boxes do nothing while narrow,
+  because what they open isn't drawn there: widen the window to use
+  them. Keys, text (and an input method's), the wheel and clicks under
+  the bar go to the phone app; Ctrl+V (Cmd+V) pastes into its message
+  field, and other chords do nothing.
+- **Continuity.** Turning narrow opens the channel open in the tab in
+  front, if one is. A channel opened in the phone view opens in that tab
+  too (which also loads its chat), so widening shows it.
+- **What it shows** is what the phone sees: each channel's newest 40
+  entries of chat and posts, the reply being written and the approvals
+  waiting. Approvals answered in the desktop leave it too.
+- **Not yet.** It is drawn in the phone app's dark palette whatever the
+  desktop's theme, and the desktop's font zoom doesn't size it.
+
 ## What #791 had that this leaves out
 
 - **The owner hub** (`aura-account`): replaced by aura-api's relay; the
   desktop stays the coordinator's host.
-- **The "Phone view" inside the desktop window**: the desktop's renderer
-  is tied to its cell grid, so the preview is a window of its own
-  (`aura-mobile-preview`).
+- **#791's desktop replaced by the phone app's window**: the desktop
+  stays the terminal UI in a window, and shows the phone app only while
+  it is narrow (see "The phone view in the desktop window").
 - **Drafts shared between devices** with conflict resolution, **uploads
   from the phone**, **plan review**, **queue edits**, the **model picker**,
   **making channels**, **cloud placement** and **account switching**:

@@ -225,6 +225,12 @@ impl Shell {
             .max()
             .unwrap_or_else(|| cols.saturating_sub(1))
             .max(left + 1);
+        let x = (origin.x + (f32::from(left) + 0.5) * cell.width).round();
+        self.lay_out_bar(x, f32::from(right - left - 1) * cell.width);
+    }
+
+    /// Lay the tab bar out from `x`, `width` across.
+    pub(super) fn lay_out_bar(&mut self, x: f32, width: f32) {
         let model = tab_bar::Model {
             items: self
                 .tabs
@@ -237,8 +243,8 @@ impl Shell {
                 .collect(),
             front: self.tabs.front_index(),
             title: self.tabs.front().title(),
-            x: (origin.x + (f32::from(left) + 0.5) * cell.width).round(),
-            width: f32::from(right - left - 1) * cell.width,
+            x,
+            width,
             metrics: self.metrics,
             palette: self.palette,
             overview: self.overview.is_open(),

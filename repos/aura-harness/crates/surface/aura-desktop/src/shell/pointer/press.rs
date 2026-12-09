@@ -16,6 +16,14 @@ impl Shell {
     /// middle closes the tab under the pointer, and left on empty space
     /// moves the window, or maximizes it when pressed twice.
     pub(super) fn bar_press(&mut self, button: MouseButton, now: Instant) {
+        // What these open isn't drawn in the phone view.
+        let opens = matches!(
+            self.bar.hover(),
+            Some(Hit::Overview | Hit::New | Hit::SideToggle | Hit::Power)
+        );
+        if self.phone.shown && opens {
+            return;
+        }
         match (self.bar.hover(), button) {
             (Some(Hit::Tab(index)), MouseButton::Left) => {
                 self.tabs.focus(index);
