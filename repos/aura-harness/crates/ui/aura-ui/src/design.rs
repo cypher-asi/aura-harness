@@ -36,8 +36,8 @@ pub const NAME_COLUMN: usize = ROW_INSET + ICON_COLUMNS + ICON_GAP;
 
 /// Least columns inside a menu's frame, padding included, so a menu of
 /// short labels is still a comfortable card rather than a sliver. The
-/// menu's least width with its frame is zui's `size.menu-min-width`
-/// ([`crate::zui_look::tokens`]).
+/// menu's least width with its frame is the Aura theme's
+/// `size.menu-min-width` (`zui::kit::aura::MENU_MIN_COLUMNS`).
 pub const MENU_MIN_WIDTH: usize = 24;
 
 /// The blank between two buttons side by side, past the padding each
@@ -55,16 +55,18 @@ pub const HEADING_ROWS: usize = 1;
 pub const MESSAGE_GAP_ROWS: usize = 1;
 
 /// How long a fold takes: a chevron turning, and the list under it
-/// opening or closing. Every collapsible uses it.
-pub const FOLD: Duration = Duration::from_millis(150);
+/// opening or closing. Every collapsible uses it. It is the Aura
+/// theme's `duration.fold`.
+pub const FOLD: Duration = zui::kit::aura::FOLD;
 
 /// The fold's motion as zui takes it: [`FOLD`] on cubic ease-out. Every
 /// zui component of the app moves on it (`zui::style::token::DURATION_FOLD`
-/// and `EASING_STANDARD`, set from here by [`crate::zui_look::tokens`]).
+/// and `EASING_STANDARD`, which the Aura theme, `zui::kit::aura`, sets).
 pub const FOLD_MOTION: MotionSpec = MotionSpec::new(FOLD, Easing::CubicOut);
 
-/// How long a copy button shows that it copied before it reverts.
-pub const COPIED_FLASH: Duration = Duration::from_secs(2);
+/// How long a copy button shows that it copied before it reverts: the
+/// Aura theme's `duration.copied`.
+pub const COPIED_FLASH: Duration = zui::kit::aura::COPIED;
 
 /// How long the block a jump lands on (a HISTORY click) flashes in the
 /// accent: it holds for one [`FOLD`], then fades back over one more, so
