@@ -10,7 +10,8 @@
 //!   name another's object.
 //! - An image is at most [`IMAGE_LIMIT`] bytes and starts with its
 //!   format's signature; any other file is `application/octet-stream`, at
-//!   most [`FILE_LIMIT`] bytes.
+//!   most the host's file limit: [`FILE_LIMIT`] for the server,
+//!   [`VERCEL_FILE_LIMIT`] as a Vercel Function. An image fits both.
 
 #[cfg(test)]
 mod tests;
@@ -21,8 +22,18 @@ use std::fmt;
 
 /// The largest image accepted: 3.75 MiB.
 pub const IMAGE_LIMIT: usize = 3_932_160;
-/// The largest file accepted, and the most read back from Blob: 10 MiB.
+/// The largest file the server accepts, and the most it reads back from
+/// Blob: 10 MiB.
 pub const FILE_LIMIT: usize = 10 * 1024 * 1024;
+/// The largest file accepted as a Vercel Function: 4 MiB. Vercel turns
+/// away request bodies over 4.5 MB before the function runs, and caps a
+/// response that isn't streamed at the same, so the app's 10 MiB can't
+/// pass; 4 MiB leaves room under both and still takes every image.
+pub const VERCEL_FILE_LIMIT: usize = 4 * 1024 * 1024;
+
+// Vercel's 4.5 MB, read as 4,500,000 bytes (the stricter reading of 4.5
+// MiB), must hold a whole file; every image must fit too.
+const _: () = assert!(VERCEL_FILE_LIMIT < 4_500_000 && IMAGE_LIMIT < VERCEL_FILE_LIMIT);
 
 /// The longest upload id, in characters.
 const ID_MAX: usize = 40;
@@ -185,25 +196,25 @@ impl UploadType {
         }
     }
 
-    /// The most bytes it may have.
+    /// The most bytes it may have, where a file may have `file_limit`.
     #[must_use]
-    pub const fn limit(self) -> usize {
+    pub const fn limit(self, file_limit: usize) -> usize {
         match self {
             Self::Image(_) => IMAGE_LIMIT,
-            Self::File => FILE_LIMIT,
+            Self::File => file_limit,
         }
     }
 
     /// The error for a body over [`Self::limit`].
     #[must_use]
-    pub const fn too_large(self) -> UploadError {
+    pub const fn too_large(self, file_limit: usize) -> UploadError {
         let kind = match self {
             Self::Image(_) => "an image",
             Self::File => "a file",
         };
         UploadError::TooLarge {
             kind,
-            limit: self.limit(),
+            limit: self.limit(file_limit),
         }
     }
 

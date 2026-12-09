@@ -1,0 +1,12 @@
+{
+  "handler": "executable",
+  "runtime": "executable",
+  "runtimeLanguage": "rust",
+  "architecture": "x86_64",
+  "maxDuration": 60,
+  "environment": {},
+  "supportsResponseStreaming": true,
+  "filePathMap": {
+    "executable": "target/release/aura-api-vercel"
+  }
+}
