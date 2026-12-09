@@ -104,13 +104,20 @@ async fn a_planted_key_is_stored_but_flagged() {
 fn strong_token_formats_look_secret_and_prose_does_not() {
     let aws = format!("key = {}{}", "AKIA", "ABCDEFGHIJKLMNOP");
     let github = format!("{}_{}", "ghp", "a".repeat(36));
-    for text in [aws.as_str(), github.as_str(), fake_key().as_str()] {
+    let api_key = format!("API_KEY=\"{}-{}\"", "sk", "b".repeat(40));
+    for text in [
+        aws.as_str(),
+        github.as_str(),
+        api_key.as_str(),
+        fake_key().as_str(),
+    ] {
         assert!(scan::looks_secret(text), "{text}");
     }
     for text in [
         "password = hunter2",
         "sk-short",
         "the token is in the vault",
+        "| #506 | 12-04 16:03 | task-todos-not-updating-when-completed-2 | stale base |",
     ] {
         assert!(!scan::looks_secret(text), "{text}");
     }
