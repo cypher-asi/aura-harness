@@ -95,6 +95,44 @@ impl RunnerHook {
         }
     }
 
+    /// Replace the runner's machine with a fresh one
+    /// ([`CloudHub::replace_queue_runner`]): the supervisor's last step,
+    /// once recycles didn't help and its lease shows it stopped. A runner
+    /// whose machine isn't known yet is just started. A failure is logged
+    /// and shown; the poll starts it again later, and merges wait.
+    pub(super) async fn replace(&self, job: &PollJob) {
+        let Some(cloud) = cloud() else {
+            return;
+        };
+        let Some(machine) = lock(&self.status).machine() else {
+            self.connect(&cloud, job).await;
+            return;
+        };
+        let Some(repo) = repo_of(job).await else {
+            self.show(status::Shown::start_failed);
+            return;
+        };
+        // Its lease ran out, so it lands nothing; the hub's queue keeps
+        // every push, and the new link sends them on.
+        self.link.write().await.take();
+        let target = job.target.target();
+        let replaced = cloud
+            .replace_queue_runner(
+                &machine,
+                (&repo, &target),
+                &self.config,
+                &BootReporter::none(),
+            )
+            .await;
+        match replaced {
+            Ok(started) => self.link_to(&cloud, started, job).await,
+            Err(error) => {
+                warn!(%machine, %error, "Could not replace the merge queue runner; it is started again later");
+                self.show(|shown| shown.failed_start(&error.to_string()));
+            }
+        }
+    }
+
     /// Put back the link `old` a failed recycle took, when the runner's
     /// machine is still `awake` (it never went to sleep): the runner goes
     /// on landing, and the hub must go on reading it. Without this the hub
@@ -154,7 +192,6 @@ impl RunnerHook {
             Arc::clone(&self.lease),
             Arc::clone(&self.gate),
         )
-        .without_fallback()
         .with_origins(fill);
         let link = Arc::new(link);
         let machine = started.machine.name;

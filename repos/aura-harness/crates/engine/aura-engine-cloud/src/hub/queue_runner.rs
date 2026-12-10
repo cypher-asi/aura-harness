@@ -57,6 +57,7 @@ mod bound;
 mod build;
 mod disk;
 mod provider;
+mod replace;
 mod target;
 mod tools;
 

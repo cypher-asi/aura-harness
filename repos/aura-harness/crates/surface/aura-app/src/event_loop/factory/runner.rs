@@ -13,15 +13,17 @@
 //!   broken-target reports read the hub's queue as always.
 //! - A runner that can't be reached or can't start keeps merges waiting,
 //!   as its HOST row and the QUEUE tab say, and is started again every
-//!   [`RESTART_AFTER`]. A stop opens the gate: the hub then lands once
-//!   the runner's lease is gone. One landing owner at a time, always.
+//!   [`RESTART_AFTER`]. Only the user's stop opens the gate: the hub then
+//!   lands once the runner's lease is gone. One landing owner at a time,
+//!   always, and never this computer without the user's choice
+//!   (`docs/aura-in-the-cloud.md` P8).
 //! - The user stops a runner for good (the HOST tab's Stop,
-//!   `/cloud stop-runner`). The app's [`supervisor`] keeps the queue
-//!   landing without the user: a runner in trouble (its lease ran out,
-//!   its node is silent, it starts nothing) has its machine recycled,
-//!   twice, and then the queue is handed back to this computer and the
-//!   runner tried again an hour later. Its ladder is saved with the
-//!   queue ([`ladder`]), so a restart of the app goes on up it. A busy
+//!   `/cloud stop-runner`, `/local`). The app's [`supervisor`] keeps the
+//!   queue landing on the cloud without the user: a runner in trouble
+//!   (its lease ran out, its node is silent, it starts nothing) has its
+//!   machine recycled, twice, and then replaced with a fresh one once its
+//!   lease shows it stopped. Its ladder is saved with the queue
+//!   ([`ladder`]), so a restart of the app goes on up it. A busy
 //!   runner on an older build is drained and upgraded between entries
 //!   ([`update`]), and a new build is on probation until it lands
 //!   ([`probation`]); one that fails it is reported and rolled back
@@ -74,8 +76,6 @@ pub(crate) use preship::RunnerPreship;
 pub(super) const BUSY_POLL: Duration = Duration::from_secs(15);
 /// How long a failed start waits before it is tried again.
 const RESTART_AFTER: Duration = Duration::from_secs(2 * 60);
-/// Why the app stopped a runner, when the ladder doesn't say.
-const HANDED_BACK: &str = "it landed nothing while merges waited";
 /// Finished entries each poll mirrors.
 const POLL_PAGE: usize = 100;
 
@@ -130,6 +130,8 @@ pub(super) struct RunnerHook {
     drain: std::sync::Mutex<update::Drain>,
     /// What puts its build before back when a new one fails probation
     rollback: Arc<dyn rollback::BuildRollback>,
+    /// Starts the hub's processor the first time merges land here
+    processor: local::LocalProcessor,
 }
 
 /// What the poll needs from the service.
@@ -166,8 +168,8 @@ impl RunnerHook {
         let hook = Arc::new(Self::new(config, repo, Some(credentials)));
         if local {
             hook.local_token().cancel();
-            hook.gate.store(true, Ordering::SeqCst);
-            hook.show(|shown| shown.stopped(None));
+            hook.open_gate();
+            hook.show(status::Shown::stopped);
         }
         host::register(&hook);
         Some(hook)
@@ -183,7 +185,7 @@ impl RunnerHook {
         let gate = Arc::new(AtomicBool::new(local.is_cancelled()));
         let mut shown = status::Shown::new(repo_name(repo));
         if local.is_cancelled() {
-            shown.stopped(None);
+            shown.stopped();
         }
         let mut lease = RemoteLease::new(
             repo.top.clone(),
@@ -215,6 +217,7 @@ impl RunnerHook {
             hub_build_unknown: AtomicBool::new(false),
             drain: std::sync::Mutex::default(),
             rollback: Arc::new(rollback::HubRollback),
+            processor: local::LocalProcessor::default(),
         }
     }
 
@@ -337,13 +340,17 @@ impl RunnerHook {
                 warn!(%why, attempt, "The merge queue's runner is in trouble; recycling it");
                 let note = format!(
                     "{runner}: {why}. Starting it afresh (try {attempt} of {}); if it still lands \
-                     nothing, merges land on this computer.",
+                     nothing, its machine is replaced with a fresh one.",
                     supervisor::RECYCLES
                 );
                 self.show(|shown| shown.troubled(Some(note)));
             }
-            Action::HandBack { why } => {
-                warn!(%why, "The merge queue's runner is still in trouble; handing the queue back to this computer");
+            Action::Replace { why } => {
+                warn!(%why, "The merge queue's runner is still in trouble; replacing its machine with a fresh one");
+                let note = format!(
+                    "{runner}: {why}. Replacing its machine with a fresh one; merges wait for it."
+                );
+                self.show(|shown| shown.troubled(Some(note)));
             }
             Action::Upgrade => {
                 info!("The merge queue's runner is idle or drained on another build; recycling it onto the hub's");
@@ -351,36 +358,16 @@ impl RunnerHook {
             Action::Wait | Action::Drain if supervisor::trouble(facts, ladder).is_none() => {
                 self.show(|shown| shown.troubled(None));
             }
+            Action::Wait if supervisor::exhausted(facts, ladder) => {
+                let note = format!(
+                    "{runner} still lands nothing after it was started afresh; merges wait for \
+                     it, and it is started afresh again within the hour."
+                );
+                self.show(|shown| shown.troubled(Some(note)));
+            }
             Action::Wait | Action::Drain | Action::RollBack { .. } => {}
         }
         action
-    }
-
-    /// Whether the runner the app handed back is tried again now:
-    /// [`supervisor::CLOUD_AGAIN_AFTER`] on, with nothing waiting or
-    /// running here and no lease held, so one owner lands at a time; or
-    /// at once when the runner renewed its lease since, as the hand-back
-    /// never reached it ([`supervisor::runner_kept_lease`]). Meanwhile the
-    /// runs the hub mirrored that landed are settled. Shows it starting
-    /// when it is.
-    async fn may_return(&self, ladder: &mut Ladder, queue: &MergeQueue) -> bool {
-        facts::settle_mirrored(queue).await;
-        if self.runner_kept_lease(ladder).await {
-            info!("The cloud runner still lands the merge queue after it was handed back here; following it again");
-        } else if ladder.handed_back(chrono::Utc::now())
-            || queue_busy(queue).await
-            || self.lease.holds().await
-        {
-            return false;
-        } else {
-            info!("Trying the merge queue's cloud runner again after handing the queue back");
-        }
-        ladder.handed_back_at = None;
-        ladder.handed_back_why = None;
-        ladder::save(&self.ladder_path, ladder);
-        self.gate.store(false, Ordering::SeqCst);
-        self.show(status::Shown::resumed);
-        true
     }
 
     /// One poll of `link`; who lands now.

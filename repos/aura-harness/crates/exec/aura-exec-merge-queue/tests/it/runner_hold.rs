@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use crate::runner_link::{fall_back, hub, runner_spec, start_runner, Remote};
+use crate::runner_link::{hub, land_here_by_hand, relink, runner_spec, start_runner, Remote};
 use crate::support::*;
 use aura_exec_merge_queue::lease::LeaseTimes;
 use aura_exec_merge_queue::runner::{LinkState, QueueRunner, RunnerSpec};
@@ -49,7 +49,7 @@ async fn a_hold_made_while_the_hub_lands_reaches_the_runner_at_hand_back() {
         .unwrap();
     crate::runner_link::runner_merged(&runner, "aura/a").await;
     assert_eq!(hub.link.sync(10).await, LinkState::Runner);
-    fall_back(&world, &hub, &remote, &runner).await;
+    land_here_by_hand(&world, &hub, &remote, &runner).await;
 
     // The hub holds the lease: the hold is made on its queue alone.
     hub.link.act(hold(), "COO2").await.unwrap().unwrap();
@@ -59,7 +59,8 @@ async fn a_hold_made_while_the_hub_lands_reaches_the_runner_at_hand_back() {
     assert_eq!(held_by(&back).await, None);
     *remote.runner.write().await = Arc::clone(&back);
     remote.down.store(false, Ordering::SeqCst);
-    assert_eq!(hub.link.sync(10).await, LinkState::Runner);
+    let link = relink(&hub, Arc::clone(&remote));
+    assert_eq!(link.sync(10).await, LinkState::Runner);
     assert!(!hub.lease.holds().await, "the lease went back");
 
     assert_eq!(held_by(&back).await, Some(coo2()), "the runner holds too");

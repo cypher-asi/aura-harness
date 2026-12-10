@@ -135,13 +135,13 @@ fn title_with(view: &MergeQueueView, running: &[&MergeEntryView], place: &str) -
 ///
 /// | | when |
 /// |---|---|
-/// | stopped | the cloud runner was stopped, by the user or a hand-back |
+/// | stopped | the user stopped the cloud runner |
 /// | stuck | it can't be reached or started, it is in trouble, or a run went silent |
 /// | running | merges are under test, or it is starting or landing |
 /// | idle | anything else |
 ///
 /// It runs on its cloud machine while it has one and isn't stopped or
-/// fallen back to this computer.
+/// handing the queue back from this computer.
 pub(crate) fn runner_state(
     facts: Option<&RunnerFacts>,
     view: &MergeQueueView,
@@ -173,7 +173,7 @@ pub(crate) fn runner_state(
             machine: Some(machine),
             state,
             ..
-        }) if !matches!(state, RunnerState::Stopped | RunnerState::Fallback) => {
+        }) if !matches!(state, RunnerState::Stopped | RunnerState::HandingBack) => {
             InstancePlace::Cloud {
                 machine: machine.clone(),
             }

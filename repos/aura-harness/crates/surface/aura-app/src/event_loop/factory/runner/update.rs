@@ -132,19 +132,18 @@ impl RunnerHook {
     }
 
     /// Take `action`, or start a runner that isn't `healthy` again every
-    /// [`RESTART_AFTER`] since it was `tried`; whether the poll waits
-    /// before the next (`false` after a hand-back).
+    /// [`RESTART_AFTER`] since it was `tried`.
     pub(super) async fn take(
         &self,
         action: Action,
         healthy: bool,
         job: &PollJob,
         (tried, opened): (&mut Option<Instant>, Instant),
-    ) -> bool {
+    ) {
         match action {
-            Action::HandBack { why } => {
-                self.stop_because(Some(&why)).await;
-                return false;
+            Action::Replace { .. } => {
+                self.replace(job).await;
+                *tried = Some(Instant::now());
             }
             Action::Recycle { .. } => {
                 self.recycle(job).await;
@@ -166,7 +165,6 @@ impl RunnerHook {
             }
             Action::Wait => {}
         }
-        true
     }
 
     /// Ask the linked runner to finish its run and start no other for

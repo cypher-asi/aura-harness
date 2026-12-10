@@ -48,6 +48,7 @@ mod runner_start;
 mod runner_switch;
 mod runner_trouble;
 mod runner_unsent;
+mod runner_view;
 mod scan;
 mod support;
 mod target_and_worktree;

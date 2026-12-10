@@ -341,14 +341,6 @@ impl QueueService {
         }
     }
 
-    fn spawn_processor(self: &Arc<Self>, repo_queue: &Arc<RepoQueue>) {
-        let queue = repo_queue.queue.clone();
-        let events = queue.subscribe();
-        self.processors.spawn(queue);
-        tokio::spawn(Arc::clone(self).watch(Arc::clone(repo_queue), events));
-        self.spawn_feed(repo_queue);
-    }
-
     /// Follow `repo_queue`'s changes into the QUEUE tabs and back to the
     /// agents whose merges ended.
     async fn watch(

@@ -99,8 +99,8 @@ Every timer, in one place:
 | Node client start / restart | 90 s / 2 min | `hub/node_client/queue.rs` | |
 | Whole start or recycle from the app | 60 min | `hub/queue_runner.rs` `START_TIMEOUT` | Awaited inline in the app's runner loop |
 | `SILENT_AFTER` / `IDLE_AFTER` / `RUN_AFTER` | 3 min / 5 min / 3 h 15 min | `factory/runner/supervisor.rs` | Trouble signals |
-| `RECYCLES`, `RECYCLE_WAIT` | 2, 5 min each | same | Then hand back to the app |
-| `CLOUD_AGAIN_AFTER` | 1 h | same | Runner tried again |
+| `RECYCLES`, `RECYCLE_WAIT` | 2, 5 min each | same | Then the machine is replaced (P8a; was: hand back to the app) |
+| `REPLACE_EVERY` | 1 h | same | Least time between replacements (P8a; replaced `CLOUD_AGAIN_AFTER`) |
 | `UPGRADE_EVERY`, drain hold | 6 h, 2 min | `supervisor.rs`, `update.rs` | Busy runner drained, then recycled; once per hub build, the 6 h only for a build that didn't take |
 | Runner GitHub scan | 5 min | `runner/scan.rs` `RUNNER_SCAN_EVERY` | Open PRs only |
 
@@ -196,13 +196,22 @@ Plus the takeover gate (`RemoteLease::with_takeover_gate`),
 `aura-store-shadow` copy read the runner's page (or, in 4.4, the
 coordinator's store) instead of the app's file.
 
+**Partly done** ([aura-in-the-cloud.md](aura-in-the-cloud.md) P8a):
+`FALLBACK_MISSES`, the supervisor's hand-back and `CLOUD_AGAIN_AFTER` are
+gone, a broken runner is replaced by a fresh machine, and the app runs no
+processor while the runner owns the queue. The gate, `hand_back` and the
+`handoff` and `release` routes stay for the user's explicit local mode
+(2.4, [cloud-outages.md](cloud-outages.md)). Deleting the mirror for a
+page-only view is P8b.
+
 ### 2.4 Local landing is a mode, not a fallback (decision, low cost)
 
 A repo without GitHub or a boxd key keeps the local queue exactly as
 today: same `MergeQueue`, same `Processor`. A repo with a runner never
-switches to landing on the user's computer; the last resort for a broken
-runner is a fresh runner machine (3.1) or a standby taking the lease
-(4.3). See Decisions.
+switches to landing on the user's computer on its own; the last resort
+for a broken runner is a fresh runner machine (3.1) or a standby taking
+the lease (4.3). See Decisions. **Done** (P8a): the user's explicit
+`/local` or Stop is the one way such a repo lands here.
 
 ### 2.5 Smaller simplifications
 

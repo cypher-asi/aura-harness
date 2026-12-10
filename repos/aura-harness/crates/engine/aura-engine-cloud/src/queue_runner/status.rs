@@ -31,8 +31,9 @@ pub enum RunnerState {
     Unreachable,
     /// Its last start failed, and merges wait for the next try
     StartFailed,
-    /// Unreachable: the hub lands until it answers again
-    Fallback,
+    /// The user asked for the cloud again after landing here: the hub
+    /// finishes its run, then hands the lease and its queue back
+    HandingBack,
     /// Stopped by the user: the hub lands
     Stopped,
 }
@@ -48,7 +49,7 @@ impl RunnerState {
             Self::Hibernated => "hibernated",
             Self::Unreachable => "unreachable: merges wait",
             Self::StartFailed => "can't start: merges wait",
-            Self::Fallback => "fallback: the hub lands",
+            Self::HandingBack => "handing back: the hub finishes its run",
             Self::Stopped => "stopped: the hub lands",
         }
     }
@@ -62,7 +63,7 @@ impl RunnerState {
             | Self::Idle
             | Self::Unreachable
             | Self::StartFailed
-            | Self::Fallback => cost.idle_awake,
+            | Self::HandingBack => cost.idle_awake,
             Self::Hibernated | Self::Stopped => cost.asleep,
         }
     }

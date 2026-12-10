@@ -19,10 +19,10 @@ fn a_poll_means_one_of_the_rows_states() {
             RunnerState::Unreachable,
         ),
         (
-            Some(LinkState::Fallback),
+            Some(LinkState::HandingBack),
             false,
             false,
-            RunnerState::Fallback,
+            RunnerState::HandingBack,
         ),
         (Some(LinkState::Stopped), false, false, RunnerState::Stopped),
     ];
@@ -55,7 +55,7 @@ fn the_row_shows_the_machine_its_state_and_its_costs() {
     assert!(landing.per_hour.starts_with('€') && landing.per_hour.ends_with("/h"));
     assert!(landing.today.ends_with(" today"));
 
-    shown.stopped(None);
+    shown.stopped();
     assert!(shown.is_stopped());
     shown.observe(RunnerState::Landing);
     assert_eq!(shown.row().state, "stopped: the hub lands", "a stop sticks");
@@ -105,7 +105,7 @@ fn the_queue_tab_says_why_merges_wait_and_where_they_land() {
     assert!(shown
         .line()
         .starts_with("The cloud runner aura-queue-1a2b3c4d can't be reached; merges wait for it."));
-    shown.stopped(None);
+    shown.stopped();
     assert_eq!(
         shown.line(),
         "The cloud runner is stopped; merges land on this computer."
@@ -113,21 +113,33 @@ fn the_queue_tab_says_why_merges_wait_and_where_they_land() {
 }
 
 #[test]
-fn a_runner_the_app_stopped_says_why_and_starts_again() {
+fn a_runner_the_user_stopped_starts_again_only_when_asked() {
     let mut shown = Shown::new("aura-harness".to_string());
-    shown.stopped(Some("it landed nothing"));
-    assert!(shown.is_stopped() && shown.stopped_by_app());
+    shown.stopped();
+    assert!(shown.is_stopped());
+    assert!(!shown.facts().stoppable, "stopped already");
     assert!(
-        shown.line().contains("(it landed nothing)"),
+        !shown.line().contains("tried again"),
+        "the app never starts it on its own: {}",
+        shown.line()
+    );
+    shown.resumed();
+    assert!(!shown.is_stopped());
+    assert_eq!(shown.row().state, "starting");
+}
+
+#[test]
+fn a_runner_taking_the_queue_back_says_this_computer_finishes_first() {
+    let mut shown = Shown::new("aura-harness".to_string());
+    shown.machine = Some("aura-queue-1".to_string());
+    shown.observe(RunnerState::HandingBack);
+    assert!(
+        shown.line().contains("hands the queue back"),
         "{}",
         shown.line()
     );
-    assert!(shown.line().contains("tried again later"));
-    shown.resumed();
-    assert!(!shown.is_stopped() && !shown.stopped_by_app());
-    assert_eq!(shown.row().state, "starting");
-    shown.stopped(None);
-    assert!(!shown.stopped_by_app(), "the user's stop is for good");
+    assert_eq!(shown.says().title, "Handing the queue back to aura-queue-1");
+    assert!(shown.liveness().hub_lands);
 }
 
 #[test]
@@ -148,8 +160,8 @@ fn its_member_row_says_where_merges_land_or_in_red_why_they_wait() {
         shown.says().error.as_deref(),
         Some("aura-queue-1 can't be reached; merges wait")
     );
-    shown.stopped(Some("it landed nothing"));
-    assert!(shown.says().title.contains("(it landed nothing)"));
+    shown.stopped();
+    assert_eq!(shown.says().title, "On this computer; runner stopped");
     assert_eq!(shown.says().error, None);
 }
 
@@ -168,10 +180,11 @@ fn a_runner_in_trouble_says_what_the_app_does_until_it_lands_again() {
         "Merges are tested and land on the cloud runner aura-queue-1."
     );
     shown.troubled(Some(note));
-    shown.stopped(Some("it landed nothing"));
-    assert!(
-        shown.line().contains("(it landed nothing)"),
-        "a hand-back says why"
+    shown.stopped();
+    assert_eq!(
+        shown.line(),
+        "The cloud runner is stopped; merges land on this computer.",
+        "the user's stop ends the trouble note"
     );
 }
 

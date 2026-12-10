@@ -133,7 +133,7 @@ async fn return_to_cloud(hub: &super::runner_link::Hub, order: &[(&str, MergeSta
         Arc::clone(&hub.gate),
     );
     cloud.refuse_import.store(true, SeqCst);
-    assert_eq!(link.sync(10).await, LinkState::Fallback);
+    assert_eq!(link.sync(10).await, LinkState::HandingBack);
     assert!(hub.lease.holds().await);
     cloud.refuse_import.store(false, SeqCst);
     assert_eq!(link.sync(10).await, LinkState::Runner);

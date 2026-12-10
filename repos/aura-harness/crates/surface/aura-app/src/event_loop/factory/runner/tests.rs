@@ -50,6 +50,49 @@ async fn a_stop_before_the_runner_started_lets_the_hub_land() {
     assert!(hook.line().contains("stopped"));
 }
 
+/// A processor start that counts how often it ran.
+fn counted() -> (
+    Arc<std::sync::atomic::AtomicUsize>,
+    Box<dyn FnOnce() + Send>,
+) {
+    let starts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = Arc::clone(&starts);
+    let start = Box::new(move || {
+        counter.fetch_add(1, Ordering::SeqCst);
+    });
+    (starts, start)
+}
+
+#[tokio::test]
+async fn a_view_only_repo_starts_no_processor_until_the_user_lands_here() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hook, _) = hook_in(dir.path());
+    let (starts, start) = counted();
+    hook.start_processor_when_local(start);
+    assert_eq!(
+        starts.load(Ordering::SeqCst),
+        0,
+        "the runner owns the queue"
+    );
+
+    hook.stop().await;
+    assert_eq!(starts.load(Ordering::SeqCst), 1, "the user lands here");
+    hook.stop().await;
+    hook.open_gate();
+    assert_eq!(starts.load(Ordering::SeqCst), 1, "one processor, once");
+}
+
+#[tokio::test]
+async fn a_repo_saved_local_starts_its_processor_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hook, _) = hook_in(dir.path());
+    hook.stop().await;
+    let (reopened, _) = hook_in(dir.path());
+    let (starts, start) = counted();
+    reopened.start_processor_when_local(start);
+    assert_eq!(starts.load(Ordering::SeqCst), 1);
+}
+
 #[tokio::test]
 async fn the_queue_tab_hears_of_a_change_of_its_line_only() {
     let (hook, _) = hook();
@@ -231,9 +274,8 @@ async fn user_local_handback_survives_restart_without_opening_a_cloud_link() {
     let (reopened, _) = hook_in(dir.path());
     assert!(reopened.gate.load(Ordering::SeqCst));
     assert!(reopened.local_token().is_cancelled());
-    assert!(lock(&reopened.status).is_stopped());
     assert!(
-        !lock(&reopened.status).stopped_by_app(),
+        lock(&reopened.status).is_stopped(),
         "no automatic cloud retry"
     );
 }
