@@ -20,7 +20,18 @@ pub trait Accounts: Send + Sync {
 
     /// Whether the database answers, for the readiness check.
     async fn ping(&self) -> Result<(), DbError>;
+
+    /// Whether a sign-in's queries run (aura-db's schema is there and the
+    /// role may use it), for the readiness check: a read-only look-up of
+    /// a user nobody is, rolled back.
+    async fn check_sign_in(&self) -> Result<(), DbError> {
+        Ok(())
+    }
 }
+
+/// The user id the readiness check looks up: never a ZID identity id
+/// (those are UUIDs), so it finds nobody.
+const PROBE_USER: &str = "aura-api-readiness-probe";
 
 /// [`Accounts`] in Postgres, through aura-db.
 pub struct PgAccounts {
@@ -48,5 +59,11 @@ impl Accounts for PgAccounts {
 
     async fn ping(&self) -> Result<(), DbError> {
         aura_db::check(&self.pool, &self.config).await.map(|_| ())
+    }
+
+    async fn check_sign_in(&self) -> Result<(), DbError> {
+        aura_db::find_personal_org(&self.pool, PROBE_USER)
+            .await
+            .map(|_| ())
     }
 }

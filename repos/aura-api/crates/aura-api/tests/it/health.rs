@@ -26,6 +26,7 @@ async fn ready_is_the_database() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["status"], "ok");
     assert_eq!(body["database"], "ok");
+    assert_eq!(body["accounts"], "ok");
     assert_eq!(body["uploads"], "not configured");
     assert!(body.get("gateway").is_none(), "{body}");
 
@@ -38,6 +39,24 @@ async fn ready_is_the_database() {
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["status"], "unavailable");
     assert_eq!(body["database"], "unavailable");
+    assert_eq!(body["accounts"], "not checked");
+}
+
+/// A database without aura-db's schema answers `SELECT version()` but
+/// fails every sign-in: readiness says which step, not the database's
+/// message.
+#[tokio::test]
+async fn ready_reports_a_database_without_the_schema() {
+    let no_schema = Arc::new(FakeAccounts {
+        no_schema: true,
+        ..FakeAccounts::default()
+    });
+    let app = app(identity_at("http://127.0.0.1:9"), no_schema);
+    let (status, _, body) = call(&app, "GET", "/health/ready", None).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["database"], "ok");
+    assert_eq!(body["accounts"], "find the user");
+    assert!(!body.to_string().contains("users"), "{body}");
 }
 
 #[tokio::test]
