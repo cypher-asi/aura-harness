@@ -28,13 +28,17 @@ use crate::env::{
     ConfigError, AURA_BUILD_SOURCE, AURA_CLOUD_BINARY, AURA_CLOUD_FORK_ON_SPAWN,
     AURA_CLOUD_IDLE_HIBERNATE_SECS, AURA_CLOUD_IDLE_STANDBY_SECS, AURA_CLOUD_ISOLATED,
     AURA_CLOUD_PRICE_DISK_GIB_HOUR, AURA_CLOUD_PRICE_MEM_GIB_HOUR, AURA_CLOUD_PRICE_VCPU_HOUR,
-    AURA_CLOUD_SIZE, AURA_GITHUB_APP_ID, AURA_GITHUB_APP_PRIVATE_KEY_PATH, BOXD_API_KEY,
-    BOXD_API_URL, BOXD_BASE_URL, BOXD_ORG, BOXD_REGION, BOXD_TOKEN,
+    AURA_CLOUD_REQUIRE_ZID, AURA_CLOUD_SIZE, AURA_GITHUB_APP_ID, AURA_GITHUB_APP_PRIVATE_KEY_PATH,
+    BOXD_API_KEY, BOXD_API_URL, BOXD_BASE_URL, BOXD_ORG, BOXD_REGION, BOXD_TOKEN,
 };
 
 /// Shown when cloud mode is asked for without a credential.
 pub const MISSING_CREDENTIAL_NOTICE: &str =
     "Cloud needs BOXD_API_KEY: run aura cloud setup, or add it to .env or ~/.aura/.env";
+
+/// Shown when new cloud work is asked for without a zID sign-in.
+pub const ZID_REQUIRED_NOTICE: &str =
+    "Sign in with zID to use cloud agents: aura login, or /login in the app";
 
 /// boxd's public API endpoint (Frankfurt, the home region).
 pub const DEFAULT_BOXD_BASE_URL: &str = "https://boxd.sh:9443";
@@ -110,6 +114,9 @@ pub struct CloudConfig {
     pub github_app: Option<GithubAppConfig>,
     /// Where machines get the hub's aura build (`AURA_BUILD_SOURCE`).
     pub build_source: BuildSource,
+    /// Whether new cloud work needs a zID sign-in
+    /// (`AURA_CLOUD_REQUIRE_ZID`, default on; `0` only for development)
+    pub require_zid: bool,
 }
 
 impl CloudConfig {
@@ -132,6 +139,7 @@ impl CloudConfig {
             binary: None,
             github_app: None,
             build_source: BuildSource::Cloud,
+            require_zid: true,
         }
     }
 
@@ -143,6 +151,16 @@ impl CloudConfig {
     /// number or switch does not parse.
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|name| std::env::var(name).ok())
+    }
+
+    /// [`Self::from_env`], or the defaults when a variable doesn't parse
+    /// (logged), for callers that need a setting and can't fail.
+    #[must_use]
+    pub fn from_env_or_defaults() -> Self {
+        Self::from_env().unwrap_or_else(|err| {
+            tracing::warn!(error = %err, "the cloud settings don't parse; using the defaults");
+            Self::defaults()
+        })
     }
 
     /// Parse `.env` files again (picking up a key added after start-up)
@@ -189,6 +207,7 @@ impl CloudConfig {
             binary: get(AURA_CLOUD_BINARY).map(PathBuf::from),
             github_app,
             build_source: parse_build_source(&get)?,
+            require_zid: parse_switch(&get, AURA_CLOUD_REQUIRE_ZID, defaults.require_zid)?,
         })
     }
 

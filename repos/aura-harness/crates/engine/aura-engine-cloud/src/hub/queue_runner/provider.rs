@@ -169,6 +169,10 @@ impl CloudHub {
         if self.config().build_source != aura_config::BuildSource::Cloud {
             return Ok(None);
         }
+        if let Some(why) = crate::zid_gate::zid_refusal(self.config(), &self.current_owner()) {
+            tracing::info!(%why, "The build provider isn't started");
+            return Ok(None);
+        }
         let Some(root) = crate::snapshots::source_script()
             .as_deref()
             .and_then(std::path::Path::parent)

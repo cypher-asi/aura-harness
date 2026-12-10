@@ -220,6 +220,9 @@ pub(super) async fn connect(
     state: &mut LoopState<'_>,
     console: Option<&BootConsoleUi>,
 ) -> Result<Arc<CloudHub>, String> {
+    if let Some(why) = zid_refusal(state) {
+        return Err(why.to_string());
+    }
     let Some(console) = console else {
         return ensure_hub(state, &BootReporter::none()).await;
     };
@@ -235,6 +238,23 @@ pub(super) async fn connect(
     drop(boot);
     let _ = shown.await;
     hub
+}
+
+/// Why new cloud work can't start: no zID sign-in while the rule is on
+/// (`aura_engine_cloud::zid_gate`, where it is tested). Taking machines
+/// back and bringing agents home don't come here. Unit tests run signed
+/// out with fake hubs, so the rule is off in them.
+fn zid_refusal(state: &LoopState<'_>) -> Option<&'static str> {
+    let mut config = state
+        .cloud
+        .hub()
+        .map_or_else(aura_config::CloudConfig::from_env_or_defaults, |hub| {
+            hub.config().clone()
+        });
+    if cfg!(test) {
+        config.require_zid = false;
+    }
+    aura_engine_cloud::zid_gate::zid_refusal(&config, &state.auth.owner())
 }
 
 #[cfg(test)]

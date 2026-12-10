@@ -83,12 +83,26 @@ async fn cloud_status() -> anyhow::Result<()> {
     println!("boxd key from: {source}");
     print_env_report();
     print_settings(&config);
+    print_identity(&config);
     let placements = aura_home()?.join("cloud").join("placements.json");
     match std::fs::read_to_string(&placements) {
         Ok(text) => print_owners(&text),
         Err(_) => println!("no agents placed yet"),
     }
     Ok(())
+}
+
+/// Who new cloud work runs as: the zID sign-in it needs, and the hub.
+fn print_identity(config: &aura_config::CloudConfig) {
+    let session = aura_auth::AuthManager::new()
+        .ok()
+        .and_then(|auth| auth.vault().zid_session());
+    match (session, config.require_zid) {
+        (Some(session), _) => println!("zID: {} ({})", session.email, session.identity_id),
+        (None, true) => println!("zID: not signed in ({})", aura_config::ZID_REQUIRED_NOTICE),
+        (None, false) => println!("zID: not signed in (AURA_CLOUD_REQUIRE_ZID=0: not required)"),
+    }
+    println!("hub: this computer (a cloud hub comes with docs/aura-in-the-cloud.md P6a)");
 }
 
 fn print_credential(config: &aura_config::CloudConfig) {
