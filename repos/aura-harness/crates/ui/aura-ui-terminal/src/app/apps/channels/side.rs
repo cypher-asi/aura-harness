@@ -247,13 +247,14 @@ impl App {
     }
 
     /// Clicking a member's fold marker folds or opens it; clicking its
-    /// name opens its card as a modal over the chat; clicking it
-    /// elsewhere highlights it and opens its chat, or the channel's on the
-    /// coordinator's row.
+    /// code opens its card as a modal over the chat; clicking it
+    /// elsewhere, its name (the title of its task) too, highlights it and
+    /// opens its chat, or the channel's on the coordinator's row, as every
+    /// other place that names the member does.
     pub(in crate::app) fn click_channel_member(&mut self, column: u16, row: u16) {
         if let Some(index) = self.channel_fold_marker_at(column, row) {
             self.toggle_channel_member(index);
-        } else if let Some(index) = self.channel_member_name_at(column, row) {
+        } else if let Some(index) = self.channel_member_code_at(column, row) {
             self.open_member_card(index);
         } else if let Some(index) = self.channel_member_row_at(column, row) {
             if self.channels.section_header(index) {
