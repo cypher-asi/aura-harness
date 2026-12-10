@@ -9,6 +9,10 @@
 //!   until a route needs it ([`aura_db::connect_lazy`]): its cold start
 //!   costs no database round trip, and `/health` and the uploads routes
 //!   still answer while the database is down.
+//! - **Schema.** Both apply aura-db's migrations themselves
+//!   ([`crate::schema`]). The server does it before it serves, so a
+//!   schema that can't be applied stops it; a Vercel Function on its
+//!   first database request, so `/health` and uploads never wait on it.
 //! - **File uploads.** At most [`FILE_LIMIT`] on the server and
 //!   [`VERCEL_FILE_LIMIT`] as a Vercel Function, whose request bodies stop
 //!   at 4.5 MB. Images are [`crate::uploads::IMAGE_LIMIT`] on both.
@@ -19,6 +23,7 @@ use crate::blob::{BlobError, BlobStore};
 use crate::config::Config;
 use crate::devices::PgDevices;
 use crate::routes::{router, RouterOptions};
+use crate::schema::Schema;
 use crate::state::AppState;
 use crate::uploads::{FILE_LIMIT, VERCEL_FILE_LIMIT};
 use axum::Router;
@@ -47,8 +52,9 @@ impl Host {
 /// Why the service could not be built.
 #[derive(Debug, thiserror::Error)]
 pub enum StartError {
-    /// The database didn't answer the server's first connection.
-    #[error("connecting to the database: {0}")]
+    /// The database didn't answer the server's first connection, or the
+    /// server couldn't apply aura-db's schema to it.
+    #[error("preparing the database: {0}")]
     Database(#[from] aura_db::DbError),
     /// The HTTP client for zauth couldn't be built.
     #[error("building the zauth client: {0}")]
@@ -62,11 +68,17 @@ pub enum StartError {
 /// for `host`.
 ///
 /// # Errors
-/// [`StartError`]: on [`Host::Server`], a database that doesn't answer;
+/// [`StartError`]: on [`Host::Server`], a database that doesn't answer
+/// or whose schema can't be applied;
 /// on either, an HTTP client that can't be built.
 pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
+    let schema = Arc::new(Schema::new(config.migrations.clone()));
     let pool = match host {
-        Host::Server => aura_db::connect(&config.database).await?,
+        Host::Server => {
+            let pool = aura_db::connect(&config.database).await?;
+            schema.ensure().await?;
+            pool
+        }
         Host::Vercel => aura_db::connect_lazy(&config.database),
     };
     let identity = ZauthIdentity::new(&config.zauth).map_err(StartError::Zauth)?;
@@ -81,7 +93,11 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
             Box::new(identity),
             config.auth.cache_ttl,
         )),
-        accounts: Arc::new(PgAccounts::new(pool.clone(), config.database.clone())),
+        accounts: Arc::new(PgAccounts::new(
+            pool.clone(),
+            config.database.clone(),
+            schema,
+        )),
         devices: Arc::new(PgDevices::new(pool)),
         uploads,
         file_limit: host.file_limit(),
