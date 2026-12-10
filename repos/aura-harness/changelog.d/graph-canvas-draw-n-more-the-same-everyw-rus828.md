@@ -8,3 +8,5 @@
   `⋯`, so it came from whichever system font had it and looked different
   on each machine. The terminal grid in the window now draws `⋯` with the
   same shape.
+- A test draws a card with hidden rows on the GRAPH canvas and checks
+  that its `⋯ N more` line starts with that shape, not with text.

@@ -18,6 +18,7 @@ mod fixtures;
 mod flows;
 mod gaps;
 mod graph;
+mod graph_more;
 mod graph_pinned;
 mod integration_page;
 mod list_rows;
