@@ -403,9 +403,8 @@ pub struct AgentHub {
     /// Every agent in a channel, kept beside the channel store so chat
     /// membership and the channels list don't read the store.
     pub(crate) channel_members: Mutex<HashSet<AgentId>>,
-    /// The members of channels without a project: the Projects tree
-    /// leaves them out. Members of a channel with a project are listed
-    /// under it.
+    /// The members of channels without a project: the Projects tree leaves
+    /// them out. Members of a channel with a project are listed under it.
     pub(crate) hidden_members: Mutex<HashSet<AgentId>>,
     /// New members of channels whose agents run in the cloud, until the
     /// loop moves each to a machine of its own before its first work.
