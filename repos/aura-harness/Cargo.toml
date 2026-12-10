@@ -91,7 +91,7 @@ members = [
     "crates/ui/aura-ui-widgets",
     "crates/ui/aura-ui-terminal",
     "crates/ui/aura-ui-relay",
-    "crates/ui/aura-hub-wire",
+    "crates/ui/aura-ui-wire",
     "crates/ui/aura-ui-wgpu",
     "crates/surface/aura-app",
     "crates/surface/aura-node",

@@ -343,10 +343,10 @@ The handoff:
 
 ## 6. Clients
 
-### The wire: `aura-hub-wire`
+### The wire: `aura-ui-wire`
 
 `UiCommand` (about 106 variants) and `UiEvent` (about 99) can't cross a
-network today: most have no serde. A new crate, `aura-hub-wire`, carries
+network today: most have no serde. A new crate, `aura-ui-wire`, carries
 them over WSS:
 
 - JSON frames, `{"v", "seq", "kind", "body"}`, versioned with
@@ -656,7 +656,7 @@ Decisions, each changeable:
 
 ### P5. The desktop attaches over the network
 
-`aura-hub-wire` (section 6), and the desktop as a client of a hub at a
+`aura-ui-wire` (section 6), and the desktop as a client of a hub at a
 URL, first a local `aura hub serve` over loopback. In two entries:
 
 - **P5a, the protocol is serde (built).** Every `UiCommand` and
@@ -669,7 +669,7 @@ URL, first a local `aura hub serve` over loopback. In two entries:
   `UiEvent::LoginCredentials` (a typed password). The wire drops them
   with a counted warning; the borrowed `TimelineItem` view stays as it is.
 - **P5b, the wire, the door and the client (built).**
-  - `crates/ui/aura-hub-wire`: `ClientFrame` (`hello`, `token`,
+  - `crates/ui/aura-ui-wire`: `ClientFrame` (`hello`, `token`,
     `event`, `ping`) and `HubFrame` (`welcome`, `refused`, `command`,
     `detached`, `pong`) as tagged JSON, `WIRE_VERSION` 1, frames up to
     1 MiB both ways, and `Replay`, the ring of the last 4,096 encoded

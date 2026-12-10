@@ -1,4 +1,6 @@
-//! # aura-hub-wire
+//! # aura-ui-wire
+//!
+//! Layer: ui
 //!
 //! The UI protocol over a network (`docs/aura-in-the-cloud.md` section 6
 //! and P5): what a desktop, phone or web client and a hub say to each

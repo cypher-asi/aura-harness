@@ -1,5 +1,5 @@
 [package]
-name = "aura-hub-wire"
+name = "aura-ui-wire"
 description = "The UI protocol over a network: frames, versions and replay between a hub and its clients"
 version.workspace = true
 edition.workspace = true

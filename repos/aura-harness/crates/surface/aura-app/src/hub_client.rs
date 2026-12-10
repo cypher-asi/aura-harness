@@ -1,6 +1,6 @@
 //! A client of a hub elsewhere (`docs/aura-in-the-cloud.md` P5): the
 //! desktop or terminal UI driving a hub (`aura hub serve --listen`, or the
-//! cloud hub) over `aura-hub-wire`, with the same [`UiSession`] a local
+//! cloud hub) over `aura-ui-wire`, with the same [`UiSession`] a local
 //! session has, so the UI doesn't know the difference.
 //!
 //! ## Invariants
@@ -19,8 +19,8 @@ use std::time::Duration;
 
 use anyhow::{bail, Context as _};
 use async_trait::async_trait;
-use aura_hub_wire::{decode, encode, ClientFrame, HubFrame, WIRE_PATH, WIRE_VERSION};
 use aura_ui::{UiCommand, UiEvent};
+use aura_ui_wire::{decode, encode, ClientFrame, HubFrame, WIRE_PATH, WIRE_VERSION};
 use futures_util::{SinkExt as _, StreamExt as _};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::Message;

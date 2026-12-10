@@ -1,6 +1,6 @@
 //! The hub's door (`docs/aura-in-the-cloud.md` section 4 and P5): the
 //! WebSocket clients attach to, `GET /v1/hub/wire`, speaking
-//! `aura-hub-wire`.
+//! `aura-ui-wire`.
 //!
 //! ## Invariants
 //!
@@ -22,8 +22,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use aura_hub_wire::{decode, encode, refusal, ClientFrame, HubFrame, Missed, Replay, WIRE_VERSION};
 use aura_ui::{UiCommand, UiEvent};
+use aura_ui_wire::{decode, encode, refusal, ClientFrame, HubFrame, Missed, Replay, WIRE_VERSION};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
 use axum::response::Response;
@@ -85,7 +85,7 @@ impl Door {
     /// The router serving the wire.
     pub fn router(self: &Arc<Self>) -> axum::Router {
         axum::Router::new()
-            .route(aura_hub_wire::WIRE_PATH, axum::routing::get(upgrade))
+            .route(aura_ui_wire::WIRE_PATH, axum::routing::get(upgrade))
             .with_state(Arc::clone(self))
     }
 
@@ -99,7 +99,7 @@ impl Door {
 }
 
 async fn upgrade(State(door): State<Arc<Door>>, ws: WebSocketUpgrade) -> Response {
-    ws.max_message_size(aura_hub_wire::MAX_FRAME)
+    ws.max_message_size(aura_ui_wire::MAX_FRAME)
         .on_upgrade(move |socket| serve_client(door, socket))
 }
 

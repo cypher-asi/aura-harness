@@ -511,7 +511,6 @@ dependencies = [
  "aura-exec-release-feed",
  "aura-exec-tools",
  "aura-gate",
- "aura-hub-wire",
  "aura-model",
  "aura-node",
  "aura-store-db",
@@ -524,6 +523,7 @@ dependencies = [
  "aura-ui",
  "aura-ui-relay",
  "aura-ui-terminal",
+ "aura-ui-wire",
  "aura-zauth",
  "axum",
  "base64 0.22.1",
@@ -1374,17 +1374,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aura-hub-wire"
-version = "0.1.0"
-dependencies = [
- "aura-ui",
- "serde",
- "serde_json",
- "thiserror 1.0.69",
- "workspace-hack",
-]
-
-[[package]]
 name = "aura-ios"
 version = "0.1.0"
 dependencies = [
@@ -1761,6 +1750,17 @@ dependencies = [
  "unicode-width 0.2.0",
  "workspace-hack",
  "zui",
+]
+
+[[package]]
+name = "aura-ui-wire"
+version = "0.1.0"
+dependencies = [
+ "aura-ui",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "workspace-hack",
 ]
 
 [[package]]
