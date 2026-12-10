@@ -345,6 +345,7 @@ async fn git_apply(
         tokio::process::Command::new("git")
             .arg("-C")
             .arg(project)
+            .args(crate::delta::NO_REPO_PROGRAMS)
             .args(["apply", "--3way", "--whitespace=nowarn"])
             .arg(path)
             .kill_on_drop(true)

@@ -57,7 +57,11 @@ pub(crate) async fn run(top: &Path, args: &[&str], limit: Duration) -> Result<St
             reason: "not a subcommand the release feed runs".to_string(),
         });
     }
+    // Agents can write the repository's `.git`: a fetch would run its
+    // `reference-transaction` hook here.
     let mut child = Command::new("git")
+        .args(["-c", "core.fsmonitor=false"])
+        .args(["-c", "core.hooksPath=/dev/null"])
         .args(args)
         .current_dir(top)
         .env("GIT_TERMINAL_PROMPT", "0")

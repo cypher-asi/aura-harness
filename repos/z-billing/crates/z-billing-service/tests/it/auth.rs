@@ -2,9 +2,11 @@
 //! test bypass exists.
 
 use serde_json::json;
-use z_billing_core::UserId;
+use z_billing_core::{UsageSource, UserId};
+use z_billing_service::config::ServiceKeys;
+use z_billing_store::Store;
 
-use crate::common::{bearer, sign_token, TestHarness, TEST_COOKIE_SECRET};
+use crate::common::{bearer, sign_token, TestHarness, TEST_COOKIE_SECRET, TEST_SERVICE_KEY};
 
 /// `GET /v1/accounts/me` with `authorization`; returns the status.
 async fn account_status(harness: &TestHarness, authorization: &str) -> u16 {
@@ -117,6 +119,89 @@ async fn without_a_configured_service_key_nobody_gets_in() {
     let harness = TestHarness::with_config(config);
     assert_eq!(quote_status(&harness, Some("")).await, 401);
     assert_eq!(quote_status(&harness, Some("anything")).await, 401);
+}
+
+const ROUTER_KEY: &str = "router-key-0123456789";
+const NETWORK_KEY: &str = "network-key-0123456789";
+
+/// A harness with a usage-only key for aura-router and a grants-only key
+/// for aura-network, beside the shared key.
+fn scoped_harness(shared_key: Option<&str>) -> TestHarness {
+    let setting = format!("aura-router:usage={ROUTER_KEY}, aura-network:grants={NETWORK_KEY}");
+    let config = z_billing_service::ServiceConfig {
+        service_api_key: shared_key.map(str::to_string),
+        service_keys: ServiceKeys::parse(Some(&setting)),
+        ..crate::common::test_config()
+    };
+    TestHarness::with_config(config)
+}
+
+/// `POST /v1/credits/signup-grant` for a new user with `key`; the status.
+async fn signup_status(harness: &TestHarness, key: &str) -> u16 {
+    harness
+        .server
+        .post("/v1/credits/signup-grant")
+        .add_header("x-api-key", key.to_string())
+        .json(&json!({ "user_id": UserId::generate().to_string() }))
+        .await
+        .status_code()
+        .as_u16()
+}
+
+#[tokio::test]
+async fn a_service_key_opens_only_its_scopes() {
+    let harness = scoped_harness(Some(TEST_SERVICE_KEY));
+    assert_eq!(quote_status(&harness, Some(ROUTER_KEY)).await, 200);
+    assert_eq!(quote_status(&harness, Some(NETWORK_KEY)).await, 403);
+    assert_eq!(signup_status(&harness, NETWORK_KEY).await, 200);
+    assert_eq!(signup_status(&harness, ROUTER_KEY).await, 403);
+    // The shared key still opens every service route.
+    assert_eq!(quote_status(&harness, Some(TEST_SERVICE_KEY)).await, 200);
+    assert_eq!(signup_status(&harness, TEST_SERVICE_KEY).await, 200);
+}
+
+#[tokio::test]
+async fn service_keys_work_without_the_shared_key() {
+    let harness = scoped_harness(None);
+    assert_eq!(quote_status(&harness, Some(ROUTER_KEY)).await, 200);
+    assert_eq!(quote_status(&harness, Some(TEST_SERVICE_KEY)).await, 401);
+    assert_eq!(quote_status(&harness, Some("")).await, 401);
+}
+
+#[tokio::test]
+async fn a_service_key_acts_as_its_own_service() {
+    let harness = scoped_harness(None);
+    let user_id = UserId::generate();
+    harness
+        .store
+        .create_account(&z_billing_core::Account::new(user_id))
+        .await
+        .unwrap();
+    let funding = z_billing_core::CreditTransaction::bonus(user_id, 100, 0, "test".into());
+    harness.store.add_credits(&funding).await.unwrap();
+    let usage = |key: &str| {
+        harness
+            .server
+            .post("/v1/usage")
+            .add_header("x-api-key", key.to_string())
+            .add_header("x-service-name", "someone-else")
+            .json(&json!({
+                "event_id": "evt-scoped",
+                "user_id": user_id.to_string(),
+                "cost_cents": 10,
+                "metric": { "type": "api_calls", "endpoint": "/x", "count": 1 },
+            }))
+    };
+    usage(NETWORK_KEY).await.assert_status_forbidden();
+    usage(ROUTER_KEY).await.assert_status_ok();
+    let event = harness
+        .store
+        .get_usage_event("evt-scoped")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(event.source, UsageSource::Custom("aura-router".into()));
+    assert_eq!(harness.balance(&user_id).await, 90);
 }
 
 #[tokio::test]

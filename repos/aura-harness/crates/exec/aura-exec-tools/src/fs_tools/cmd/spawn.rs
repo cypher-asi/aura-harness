@@ -1,6 +1,7 @@
 //! Building and spawning the processes `run_command` runs: the direct
 //! (no shell) path, the opt-in shell-script path, and the environment
-//! every child gets.
+//! every child gets: [`crate::child_env`]'s allowlist, never the whole
+//! of this process's.
 
 use super::policy::validate_program_name;
 use super::ProcessTags;
@@ -107,6 +108,7 @@ pub(super) fn program_command(
     };
 
     let mut cmd = Command::new(&spawn_target);
+    crate::child_env::restrict(&mut cmd);
     cmd.args(args);
     configure_process_group(&mut cmd);
 
@@ -137,13 +139,11 @@ pub(super) fn program_command(
 ///
 /// Applied uniformly to every command the harness launches so we never
 /// have to worry about ANSI escape sequences or `\r`-driven progress
-/// bars leaking into captured stdout/stderr. The desktop supervisor's
-/// variables ([`aura_exec_traits::supervisor_env`]) are removed, so a
-/// test an agent runs doesn't take itself for the supervised app.
+/// bars leaking into captured stdout/stderr. The command already starts
+/// from [`crate::child_env`], so it has none of the desktop supervisor's
+/// variables ([`aura_exec_traits::supervisor_env`]) and a test an agent
+/// runs doesn't take itself for the supervised app.
 fn apply_plain_output_env(cmd: &mut std::process::Command) {
-    for name in aura_exec_traits::supervisor_env::supervisor_vars() {
-        cmd.env_remove(name);
-    }
     cmd.env("CARGO_TERM_COLOR", "never");
     cmd.env("CARGO_TERM_PROGRESS_WHEN", "never");
     cmd.env("NO_COLOR", "1");
@@ -241,6 +241,7 @@ pub(super) fn shell_script_command(
         c.args(["-c", shell_script]);
         c
     };
+    crate::child_env::restrict(&mut cmd);
     configure_process_group(&mut cmd);
 
     #[cfg(windows)]

@@ -24,7 +24,8 @@ pub use payments::{
     ListPaymentsResponse, PurchaseCreditsRequest, PurchaseCreditsResponse,
 };
 pub use referral::{
-    grant_referral, referral_grant, referral_grant_amount, ReferralBalances, ReferralGrantRequest,
+    grant_referral, referral_grant, referral_grant_amount, referral_inviter_cap, ReferralBalances,
+    ReferralGrantRequest,
 };
 
 /// Longest page of transactions a request may ask for.

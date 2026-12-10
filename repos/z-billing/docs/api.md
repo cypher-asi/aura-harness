@@ -11,13 +11,22 @@ Base URL: `Z_BILLING_URL` in the gateway's settings (Render serves it on port
 | Kind | How | Used by |
 |---|---|---|
 | User | `Authorization: Bearer <JWT>`. An RS256 token checked against `AUTH_BASE_URL/.well-known/jwks.json` with audience `AUTH_AUDIENCE`, or a zOS self-signed HS256 token (header `kid` = the zOS self-signed kid, secret `AUTH_COOKIE_SECRET`). The user ID is the `id` claim, else `sub`, and must be a UUID. | the Profile app, zOS |
-| Service | `X-API-Key: <SERVICE_API_KEY>`, plus optional `X-Service-Name` (logged and stored as the usage source). | aura-gateway (`Z_BILLING_API_KEY`) |
+| Service | `X-API-Key: <key>`. A key from `SERVICE_API_KEYS` belongs to one service: the request acts as that service (logged and stored as the usage source) whatever `X-Service-Name` says, and gets 403 on a route outside the key's scopes. The shared `SERVICE_API_KEY` opens every service route and takes its name from the optional `X-Service-Name`. | aura-gateway (`Z_BILLING_API_KEY`) |
 | Admin | `X-Admin-Key: <ADMIN_API_KEY>`, plus optional `X-Admin-Id` for the audit log. | operators |
 | Webhook | A signature header, checked against the raw body (below). | Stripe, Lago |
 
 A missing or wrong credential gives 401. Keys are compared in constant
 time, and a key that isn't configured lets nobody in. No test bypass
 exists: `Bearer test-token:<id>` is just an invalid token.
+
+`SERVICE_API_KEYS` is a comma-separated list of `service:scopes=key`
+entries, such as `aura-router:usage=k1,aura-network:grants=k2`. The scopes
+are `usage` (`/v1/usage`, `/batch`, `/quote`, `/check`), `grants`
+(`/v1/credits/signup-grant`, `/daily-grant`, `/referral-grant`) or both
+joined with `+`. An entry that doesn't parse, or repeats another's key, is
+ignored with a startup warning that names its service but not its key.
+While `SERVICE_API_KEY` is set the service warns at startup: anyone holding
+it can call every service route as any service.
 
 ## Errors
 
@@ -33,6 +42,7 @@ Every error has this body:
 |---|---|---|
 | 400 | `bad_request` | Invalid input: a bad UUID, an amount out of range, an empty `event_id`, a bad webhook signature. |
 | 401 | `unauthorized` | Missing or invalid credentials. |
+| 403 | `forbidden` | A service key used on a route outside its scopes. |
 | 402 | `insufficient_credits` | The balance is below a usage event's cost. Nothing is debited. |
 | 404 | `not_found` | No billing account, or nothing to act on. |
 | 409 | `conflict` | The account already exists, or an account with history can't be deleted. |
@@ -151,8 +161,12 @@ requests can't grant twice.
   amounts are Mortal 2500, Pro 5000, Crusader 12000 and Sage 40000. A paid
   renewal (`invoice.paid`) grants it directly.
 - **Referral**: once per invitee, `REFERRAL_GRANT_CREDITS` (5000) to both
-  sides. It is paid when the referred user first subscribes, or through
-  `/v1/credits/referral-grant`.
+  sides. The record is the invitee's `referred_by`, set once by its signup
+  grant. It is paid when the referred user first subscribes, or through
+  `/v1/credits/referral-grant`. An account receives at most
+  `REFERRAL_INVITER_CAP` (20) referral bonuses, its own invitee bonus
+  included; past that an inviter gets nothing while its invitees still get
+  theirs.
 
 ## Credits (service and admin)
 
@@ -160,7 +174,7 @@ requests can't grant twice.
 |---|---|---|---|
 | `POST /v1/credits/signup-grant` | service | `{"user_id", "is_zero_pro": false, "referred_by": "uuid or null"}` | `{"granted": true, "amount_cents", "balance_cents"}` or `{"granted": false, "reason": "already_granted", "balance_cents"}` |
 | `POST /v1/credits/daily-grant` | service | `{"user_id"}` | `{"granted": true, "amount_cents", "balance_cents"}` or `{"granted": false, "reason": "already_granted_today", "balance_cents"}`. 404 without an account. |
-| `POST /v1/credits/referral-grant` | service | `{"inviter_user_id", "invitee_user_id"}` | `{"granted": true, "invitee_amount_cents", "inviter_amount_cents", "invitee_balance_cents", "inviter_balance_cents"}` or `{"granted": false, "reason": "already_granted"}`. 400 if the two are the same user. |
+| `POST /v1/credits/referral-grant` | service | `{"inviter_user_id", "invitee_user_id"}` | `{"granted": true, "invitee_amount_cents", "inviter_amount_cents", "invitee_balance_cents", "inviter_balance_cents"}`, with `inviter_amount_cents` 0 once the inviter is at its cap; or `{"granted": false, "reason"}`, `reason` being `already_granted`, `invitee_not_signed_up` (no signup grant yet) or `not_referred_by_inviter` (the invitee's `referred_by` isn't the inviter). 404 without an invitee account; 400 if the two are the same user. |
 | `POST /v1/credits/add` | admin | `{"user_id", "amount_cents": 500, "reason": "…"}` | `{"balance_cents", "transaction_id"}`. The amount must be positive. 404 without an account. |
 
 ## Usage (service)
@@ -184,7 +198,10 @@ Usage rules:
 
 - `event_id` is the idempotency key, 1 to 256 bytes. A repeat gives 409
   `duplicate_event`, including one sent concurrently with the first.
-- `cost_cents` must not be negative.
+- The cost, given as `cost_cents` or priced by z-billing, must be 0 to
+  `MAX_USAGE_COST_CENTS` (5000, $50); otherwise 400 and nothing is written.
+  The gateway's dearest single charge today is about $20 (a 1M-token
+  call to the dearest model) and its dearest video about $7.
 - With too few credits the request gets 402, and nothing is written, so the
   same `event_id` can be retried later.
 - `zero_pro_user` is also read from `metadata` (`zero_pro_user`,
@@ -300,3 +317,41 @@ response shapes are unchanged.
   We chose the row lock over a version check: the handlers only set
   fields, so nothing needs a retry loop or a new column. The balance is
   never written by an edit.
+
+## Limits on a stolen service key
+
+The service keys were likely exposed in a breach (December 2026). Until
+then a key holder could mint referral credits without limit and debit any
+amount from any user. What changed, and what callers must know:
+
+- **Referral grants need the invitee's record.** `/v1/credits/referral-grant`
+  pays only when the invitee's account exists, has had its signup grant,
+  and names the inviter in `referred_by` (written once, by that grant).
+  Before, any pair of user IDs was paid, so fresh invitee IDs minted
+  credits for one inviter without end. A caller that sends the grant
+  before the signup grant now gets `granted: false`
+  (`invitee_not_signed_up`): send the signup grant, with `referred_by`,
+  first.
+- **An inviter's referral bonuses are capped** at `REFERRAL_INVITER_CAP`
+  (20), on this route and on the first-subscription path alike. The cap is
+  a store guard (`CreditGuard::ReferralsBelow`) that counts the account's
+  `referral_bonus` ledger rows under its row lock, so parallel grants
+  can't pass it; no migration was needed. Bonuses already paid count, so
+  an account already past the cap earns no more.
+- **A usage cost is bounded** by `MAX_USAGE_COST_CENTS` (5000), whether
+  the caller sent it or z-billing priced it from token counts; a negative
+  cost was already refused.
+- **Per-service keys** (`SERVICE_API_KEYS`, see
+  [Authentication](#authentication)) bind a key to its service and its
+  scopes. The gateway should get a `usage`-only key and the grants caller
+  a `grants`-only key, so a leaked gateway key can't mint grants and a
+  leaked grants key can't debit. The shared `SERVICE_API_KEY` keeps
+  working, and warns at startup, until every caller has moved.
+
+Still open: a service key acts for any user. A usage key can debit any
+user's balance, up to `MAX_USAGE_COST_CENTS` per event, and a grants key
+can still give signup grants to new user IDs, each of which can then
+refer up to the cap. Closing that needs the caller to prove the user,
+for example by forwarding the user's token for z-billing to check against
+`user_id`, which the gateway doesn't send today. Rotating the exposed keys
+is the immediate step.

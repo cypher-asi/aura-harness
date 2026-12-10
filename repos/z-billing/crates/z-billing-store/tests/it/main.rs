@@ -62,6 +62,7 @@ conformance_tests!(
     usage_debits_once_per_event,
     insufficient_credits_write_nothing,
     each_guard_grants_once_under_contention,
+    the_referral_cap_holds_under_contention,
     concurrent_debits_never_overdraw,
     concurrent_duplicate_usage_debits_once,
     ledger_queries_filter_and_page,

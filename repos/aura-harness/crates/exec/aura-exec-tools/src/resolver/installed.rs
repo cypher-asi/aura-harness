@@ -78,7 +78,7 @@ impl ToolResolver {
         let headers = installed_tool_headers(ctx, &tool.auth)?;
 
         let request = self
-            .http_client
+            .client_for(&tool.endpoint)?
             .post(&tool.endpoint)
             .headers(headers)
             .json(args)

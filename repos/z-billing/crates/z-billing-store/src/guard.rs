@@ -32,6 +32,12 @@ pub enum CreditGuard {
     MonthlyRenewal,
     /// Only while the account has no `referral_bonus` transaction.
     ReferralOnce,
+    /// Only while the account has fewer than `max` `referral_bonus`
+    /// transactions, its own invitee bonus included: the inviter's cap.
+    ReferralsBelow {
+        /// The most referral bonuses an account may hold.
+        max: i64,
+    },
 }
 
 /// What a guard reads from the locked account.
@@ -43,8 +49,8 @@ pub struct GrantState {
     pub last_daily_grant_at: Option<DateTime<Utc>>,
     /// When the last monthly grant was issued.
     pub last_monthly_grant_at: Option<DateTime<Utc>>,
-    /// Whether the account already has a referral bonus.
-    pub has_referral_bonus: bool,
+    /// How many `referral_bonus` transactions the account has.
+    pub referral_bonuses: i64,
 }
 
 /// The grant stamps a credit sets; `None` leaves a stamp as it is.
@@ -72,7 +78,8 @@ impl CreditGuard {
             Self::MonthlyAfter { cutoff } => {
                 signed_up && state.last_monthly_grant_at.is_none_or(|t| t <= cutoff)
             }
-            Self::ReferralOnce => !state.has_referral_bonus,
+            Self::ReferralOnce => state.referral_bonuses == 0,
+            Self::ReferralsBelow { max } => state.referral_bonuses < max,
         }
     }
 
@@ -86,7 +93,7 @@ impl CreditGuard {
             Self::MonthlyAfter { .. } | Self::MonthlyRenewal => {
                 stamps.last_monthly_grant_at = Some(now);
             }
-            Self::Always | Self::ReferralOnce => {}
+            Self::Always | Self::ReferralOnce | Self::ReferralsBelow { .. } => {}
         }
         stamps
     }
@@ -94,7 +101,7 @@ impl CreditGuard {
     /// Whether checking the guard needs the referral-bonus lookup.
     #[must_use]
     pub fn needs_referral_lookup(self) -> bool {
-        self == Self::ReferralOnce
+        matches!(self, Self::ReferralOnce | Self::ReferralsBelow { .. })
     }
 }
 
@@ -200,10 +207,25 @@ mod tests {
     fn referral_once_allows_only_without_a_bonus() {
         assert!(CreditGuard::ReferralOnce.allows(&GrantState::default()));
         let granted = GrantState {
-            has_referral_bonus: true,
+            referral_bonuses: 1,
             ..GrantState::default()
         };
         assert!(!CreditGuard::ReferralOnce.allows(&granted));
+    }
+
+    #[test]
+    fn referrals_below_allows_only_under_the_cap() {
+        let guard = CreditGuard::ReferralsBelow { max: 2 };
+        assert!(guard.needs_referral_lookup());
+        let with = |referral_bonuses| GrantState {
+            referral_bonuses,
+            ..GrantState::default()
+        };
+        assert!(guard.allows(&with(0)));
+        assert!(guard.allows(&with(1)));
+        assert!(!guard.allows(&with(2)));
+        assert!(!CreditGuard::ReferralsBelow { max: 0 }.allows(&with(0)));
+        assert_eq!(guard.stamps(at(0)), GrantStamps::default());
     }
 
     #[test]

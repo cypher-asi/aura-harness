@@ -60,9 +60,13 @@ pub(super) fn local_git_command(cwd: &Path, args: &[&str]) -> Result<Command, Sa
         )));
     }
 
+    // The workspace's `.git` is the agent's to write: none of its hooks
+    // or fsmonitor run here.
     let mut command = Command::new("git");
     command
         .current_dir(cwd)
+        .args(["-c", "core.fsmonitor=false"])
+        .args(["-c", "core.hooksPath=/dev/null"])
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0");
     Ok(command)

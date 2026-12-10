@@ -55,7 +55,7 @@ What works with zID now: attachment uploads to aura-api, Notes sync and the phon
 
 | Page | What's in it |
 |------|--------------|
-| [Running and deployment](docs/running.md) | Prerequisites, build commands, Docker, hosted (Render) setup. |
+| [Running and deployment](docs/running.md) | Prerequisites, build commands, Docker. |
 | [API](docs/api.md) | Every HTTP and WebSocket endpoint, starting with `POST /v1/run`. |
 | [CLI](docs/cli.md) | The `aura` and `aura-node` binaries, commands and flags. |
 | [Configuration](docs/configuration.md) | Environment variables and authentication. |

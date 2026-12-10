@@ -131,13 +131,17 @@ impl Node {
         // `crate::config::resolve_auth_token` for the source-order
         // spec. The token is deliberately *not* logged via `tracing`.
         //
-        // Gated on `require_auth` (AURA_NODE_REQUIRE_AUTH env) which
-        // defaults to `false`; when disabled we clear the token rather
+        // Gated on `require_auth` (AURA_NODE_REQUIRE_AUTH env, forced on
+        // off loopback); when disabled we clear the token rather
         // than leaving the `"test"` default in memory, so any code
         // path that accidentally compares against it fails closed.
-        if self.config.require_auth {
-            self.config.auth_token = crate::config::resolve_auth_token(&self.config.data_dir)
-                .context("resolving aura-node auth token")?;
+        // A cloud node never accepts its own token, only its hub's claim.
+        let loopback = self.config.listens_on_loopback();
+        self.config.require_auth |= !loopback;
+        if self.config.require_auth && !self.config.cloud_node {
+            self.config.auth_token =
+                crate::config::resolve_auth_token(&self.config.data_dir, loopback)
+                    .context("resolving aura-node auth token")?;
         } else {
             self.config.auth_token.clear();
         }

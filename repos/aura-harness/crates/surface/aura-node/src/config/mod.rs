@@ -98,9 +98,9 @@ pub struct NodeConfig {
     /// Shared-secret bearer token required by every protected route.
     ///
     /// Only consulted when [`Self::require_auth`] is `true`. Populated
-    /// by [`resolve_auth_token`] during `Node::run` from (in order)
-    /// `AURA_NODE_AUTH_TOKEN`, a persisted `$data_dir/auth_token` file,
-    /// or a freshly-minted 32-byte random hex value. Default is
+    /// by [`resolve_auth_token`] during `Node::run` from
+    /// `AURA_NODE_AUTH_TOKEN`, or on loopback only from a persisted
+    /// `$data_dir/auth_token` file or a freshly-minted value. Default is
     /// `"test"` strictly for test fixtures — production startup
     /// overwrites it before the router is built when auth is enabled,
     /// and clears it to the empty string when auth is disabled. Do
@@ -109,25 +109,22 @@ pub struct NodeConfig {
     /// configured to omit the `Authorization` header.
     pub auth_token: String,
     /// Whether to attach the bearer-token auth middleware to the
-    /// router and mint / require a token at startup.
+    /// router and require a token at startup.
     ///
-    /// Default is `false` — the node accepts unauthenticated requests
-    /// on its loopback-bound listener, which matches how most local
-    /// development workflows run. Set `AURA_NODE_REQUIRE_AUTH=1`
-    /// (or `true`) to re-enable the full shared-secret enforcement
-    /// path: [`resolve_auth_token`] runs on startup, the router layers
-    /// `require_bearer_mw` onto every protected route, and the
-    /// `/stream/:run_id` WebSocket handler keeps its
-    /// belt-and-suspenders check. Leaving this off on a non-loopback
-    /// listener is a deliberate trust decision; pair it with firewall
-    /// or network-level controls.
+    /// Default is `false`, for the loopback listener of local
+    /// development. `AURA_NODE_REQUIRE_AUTH=1` (or `true`) turns it on,
+    /// and [`NodeConfig::from_env`] and `Node::run` force it on whenever
+    /// [`Self::bind_addr`] is not loopback. When on, [`resolve_auth_token`]
+    /// runs on startup, the router layers `require_bearer_mw` onto every
+    /// protected route, and the `/stream/:run_id` WebSocket handler
+    /// keeps its belt-and-suspenders check.
     pub require_auth: bool,
     /// Swarm platform internal token (`AURA_SWARM_INTERNAL_TOKEN`),
     /// injected by the swarm scheduler into confidential pods.
     ///
-    /// When set, the gateway's bearer middleware accepts it as a valid
-    /// bearer **in addition to** [`Self::auth_token`] (constant-time
-    /// compare, same as the node token). This is what lets the swarm
+    /// When set, the gateway's bearer middleware accepts it besides
+    /// [`Self::auth_token`] on the process trigger route **only**
+    /// (constant-time compare, same as the node token). This lets the swarm
     /// control-plane cron service authenticate its
     /// `POST /v1/processes/:id/trigger` calls — it holds the platform
     /// `INTERNAL_TOKEN`, not the per-node auth token. `None` for local
@@ -206,9 +203,9 @@ fn default_data_dir() -> PathBuf {
 
 /// Classify a `host:port` bind string as loopback.
 ///
-/// Used by [`NodeConfig::from_env`] to decide whether the
-/// `aura-os-desktop` loopback default for `aura_os_server_url` should
-/// fire. Conservative on purpose: only the canonical IPv4 / IPv6
+/// Decides the `aura-os-desktop` default for `aura_os_server_url`,
+/// whether auth is forced on and whether the shell routes are mounted.
+/// Conservative on purpose: only the canonical IPv4 / IPv6
 /// loopback literals and the textual `localhost` count. `0.0.0.0` and
 /// `::` (the wildcard binds Docker / swarm pods use) intentionally do
 /// not match — those deployments need an explicit `AURA_OS_SERVER_URL`
@@ -237,6 +234,12 @@ impl NodeConfig {
         apply_auth_env(&mut config);
         apply_access_env(&mut config);
         config
+    }
+
+    /// Whether [`Self::bind_addr`] is a loopback address.
+    #[must_use]
+    pub fn listens_on_loopback(&self) -> bool {
+        bind_addr_is_loopback(&self.bind_addr)
     }
 
     /// Get the `RocksDB` path.
@@ -442,6 +445,9 @@ fn apply_auth_env(config: &mut NodeConfig) {
     if let Ok(val) = std::env::var("AURA_NODE_REQUIRE_AUTH") {
         let v = val.trim();
         config.require_auth = v == "1" || v.eq_ignore_ascii_case("true");
+    }
+    if !config.listens_on_loopback() {
+        config.require_auth = true;
     }
 }
 

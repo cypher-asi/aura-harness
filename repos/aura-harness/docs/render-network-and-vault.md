@@ -62,10 +62,9 @@ This doc covers two linked features:
    integrations such as Render Network sign in with. It is kept in the
    local store and copied to the Postgres shadow copy.
 
-Render Network is not Render, the hosting service: `Dockerfile.render`
-and the "hosted (Render) setup" in `running.md` deploy aura to render.com
-and have nothing to do with this. To keep the two apart, the integration's
-id is `render-network`.
+Render Network is not Render, the hosting service at render.com, and
+has nothing to do with it. To keep the two apart, the integration's id
+is `render-network`.
 
 Render's docs were read on 2 December 2026: the GitBook at
 [know.rendernetwork.com](https://know.rendernetwork.com) (including its

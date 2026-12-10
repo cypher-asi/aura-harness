@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use aura_gateway_auth::{InternalToken, PublicRateLimiter, TokenValidator};
+use aura_gateway_auth::{InternalToken, PublicRateLimiter, TokenValidator, TrustedProxies};
 use aura_gateway_proxy::rate_limit::RateLimiter;
 
 /// Shared application state.
@@ -9,6 +9,7 @@ pub struct AppState {
     pub validator: TokenValidator,
     pub internal_token: InternalToken,
     pub public_rate_limiter: Arc<PublicRateLimiter>,
+    pub trusted_proxies: TrustedProxies,
     pub http_client: reqwest::Client,
     pub rate_limiter: Arc<RateLimiter>,
 
@@ -51,5 +52,11 @@ impl AsRef<InternalToken> for AppState {
 impl AsRef<PublicRateLimiter> for AppState {
     fn as_ref(&self) -> &PublicRateLimiter {
         &self.public_rate_limiter
+    }
+}
+
+impl AsRef<TrustedProxies> for AppState {
+    fn as_ref(&self) -> &TrustedProxies {
+        &self.trusted_proxies
     }
 }

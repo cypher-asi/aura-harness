@@ -114,6 +114,5 @@ goes in `repos/aura-harness/changelog.d/` for now (`docs/monorepo.md`,
   final text. The plan names and prices are z-billing's plan table.
 - **Download**: HOME points to the GitHub releases page
   (`https://github.com/cypher-asi/aura-harness/releases`), which has no
-  release yet, and gives the build-from-source steps meanwhile. The
-  container image (`ghcr.io/cypher-asi/aura-harness`) is private, so the
-  site says it is coming soon; add it back once it is public.
+  release yet, and gives the build-from-source steps meanwhile. No
+  container image is published, so the site says one is coming soon.

@@ -114,10 +114,20 @@ impl Delta {
     }
 }
 
+/// `-c` settings so the project's own `.git`, which local agents can
+/// write, runs no hook or fsmonitor in the hub's git.
+pub(crate) const NO_REPO_PROGRAMS: [&str; 4] = [
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "core.hooksPath=/dev/null",
+];
+
 fn git(project: &Path, args: &[&str]) -> CloudResult<String> {
     let output = Command::new("git")
         .arg("-C")
         .arg(project)
+        .args(NO_REPO_PROGRAMS)
         .args(args)
         .output()
         .map_err(|err| CloudError::io(format!("run git {}", args.join(" ")), err))?;
@@ -437,6 +447,7 @@ pub fn fetch_branch(project: &Path, bundle: &Path, branch: &str) -> CloudResult<
     let output = Command::new("git")
         .arg("-C")
         .arg(project)
+        .args(NO_REPO_PROGRAMS)
         .args(["fetch", "--no-write-fetch-head"])
         .arg(bundle)
         .arg(&refspec)

@@ -60,6 +60,8 @@ RUN groupadd -g 1000 aura \
 
 COPY --from=builder /build/repos/aura-harness/target/release/aura /usr/local/bin/aura
 
+# Listening beyond loopback, the node refuses to start unless
+# AURA_NODE_AUTH_TOKEN is passed at run time (docs/configuration.md).
 ENV AURA_LISTEN_ADDR=0.0.0.0:8080 \
     AURA_DATA_DIR=/data \
     RUST_LOG=info

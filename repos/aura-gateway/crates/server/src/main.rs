@@ -2,11 +2,13 @@ mod handlers;
 mod router;
 mod state;
 
+use std::net::SocketAddr;
+
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::trace::TraceLayer;
 
-use aura_gateway_auth::{InternalToken, PublicRateLimiter, TokenValidator};
+use aura_gateway_auth::{InternalToken, PublicRateLimiter, TokenValidator, TrustedProxies};
 
 use crate::state::AppState;
 
@@ -81,12 +83,17 @@ async fn main() -> anyhow::Result<()> {
     }
 
     let public_rate_limiter = std::sync::Arc::new(PublicRateLimiter::new());
-    tracing::info!("Public-guest IP rate limiter ready");
+    let trusted_proxies = TrustedProxies::from_env().map_err(anyhow::Error::msg)?;
+    tracing::info!(
+        trusted_proxy_hops = trusted_proxies.hops(),
+        "Public-guest IP rate limiter ready"
+    );
 
     let state = AppState {
         validator,
         internal_token: InternalToken(internal_token),
         public_rate_limiter,
+        trusted_proxies,
         http_client: reqwest::Client::new(),
         rate_limiter: std::sync::Arc::new(aura_gateway_proxy::rate_limit::RateLimiter::new(
             rate_limit_rpm,
@@ -144,26 +151,29 @@ async fn main() -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     tracing::info!(address = %bind_addr, "aura-gateway listening");
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(async {
-            let ctrl_c = tokio::signal::ctrl_c();
-            #[cfg(unix)]
-            {
-                let mut sigterm =
-                    tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
-                        .expect("Failed to install SIGTERM handler");
-                tokio::select! {
-                    _ = ctrl_c => {},
-                    _ = sigterm.recv() => {},
-                }
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(async {
+        let ctrl_c = tokio::signal::ctrl_c();
+        #[cfg(unix)]
+        {
+            let mut sigterm =
+                tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                    .expect("Failed to install SIGTERM handler");
+            tokio::select! {
+                _ = ctrl_c => {},
+                _ = sigterm.recv() => {},
             }
-            #[cfg(not(unix))]
-            {
-                ctrl_c.await.ok();
-            }
-            tracing::info!("Shutdown signal received");
-        })
-        .await?;
+        }
+        #[cfg(not(unix))]
+        {
+            ctrl_c.await.ok();
+        }
+        tracing::info!("Shutdown signal received");
+    })
+    .await?;
 
     Ok(())
 }
