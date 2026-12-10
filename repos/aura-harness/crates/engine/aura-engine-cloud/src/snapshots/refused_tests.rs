@@ -146,6 +146,7 @@ async fn a_refused_binary_is_rebuilt_and_the_next_start_takes_the_new_one() {
                 isolated: true,
                 aura_version: "0.1.0".to_string(),
                 binary: AuraBinary::Upload(binary.clone()),
+                build_source: aura_config::BuildSource::Local,
             },
             home.path().join("cloud"),
         )

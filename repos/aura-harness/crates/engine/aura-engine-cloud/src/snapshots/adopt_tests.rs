@@ -8,13 +8,13 @@ use crate::build_cache::CacheStore;
 use crate::fake::FakeProvider;
 use crate::test_git::git;
 
-const REPO: &str = "o/r";
-const INSTALL: &str = "inst01";
+pub(super) const REPO: &str = "o/r";
+pub(super) const INSTALL: &str = "inst01";
 const RUNNER: &str = "aura-queue-test";
 
 /// A clean source tree of `o/r` on GitHub, with the build script in
 /// `proj/scripts`; the tree and the script's path.
-fn source_tree() -> (tempfile::TempDir, PathBuf) {
+pub(super) fn source_tree() -> (tempfile::TempDir, PathBuf) {
     source_tree_building("exit 1\n")
 }
 
@@ -35,7 +35,7 @@ fn source_tree_building(script_text: &str) -> (tempfile::TempDir, PathBuf) {
     (dir, script)
 }
 
-fn head(dir: &Path) -> String {
+pub(super) fn head(dir: &Path) -> String {
     let out = crate::test_git::command()
         .arg("-C")
         .arg(dir)
@@ -46,7 +46,7 @@ fn head(dir: &Path) -> String {
 }
 
 /// This install's runner of `o/r`, in `status`.
-fn runner(fake: &FakeProvider, status: MachineStatus) {
+pub(super) fn runner(fake: &FakeProvider, status: MachineStatus) {
     fake.insert_machine(MachineInfo {
         id: "vm-q".into(),
         name: RUNNER.into(),
@@ -79,7 +79,7 @@ fn cache() -> PathBuf {
 
 /// Publish `binary` as the build of `commit` in `dir` in a local cache,
 /// and copy the cache's files onto the fake runner; the record.
-fn publish(fake: &FakeProvider, commit: &str, dir: &str, binary: &[u8]) -> BuildRecord {
+pub(super) fn publish(fake: &FakeProvider, commit: &str, dir: &str, binary: &[u8]) -> BuildRecord {
     let local = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let file = local.path().join("aura");
     std::fs::write(&file, binary).unwrap_or_else(|e| panic!("{e}"));

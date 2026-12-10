@@ -41,6 +41,7 @@ mod binary;
 mod build;
 mod build_watch;
 mod cloud_build;
+pub(crate) use cloud_build::source_script;
 mod ensure;
 mod feed;
 mod fingerprint;
@@ -168,6 +169,9 @@ pub struct SnapshotSettings {
     pub aura_version: String,
     /// The aura binary the base snapshot gets.
     pub binary: AuraBinary,
+    /// Where machines get the hub's build (`AURA_BUILD_SOURCE`): with
+    /// `cloud`, the build provider is asked first (`adopt_provider.rs`)
+    pub build_source: aura_config::BuildSource,
 }
 
 /// Builds and reuses snapshots.
@@ -222,6 +226,7 @@ impl SnapshotBuilder {
             isolated,
             aura_version,
             binary,
+            build_source,
         } = settings;
         // Tests never run the real script: a stand-in binary older than
         // the test executable would start a cargo build.
@@ -230,7 +235,8 @@ impl SnapshotBuilder {
         } else {
             cloud_build::source_script()
         };
-        let adopter = adopt::Adopter::new(Arc::clone(&provider), install.clone());
+        let adopter = adopt::Adopter::new(Arc::clone(&provider), install.clone())
+            .requesting(build_source == aura_config::BuildSource::Cloud);
         Self {
             provider,
             ledger,

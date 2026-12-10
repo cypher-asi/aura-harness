@@ -279,6 +279,7 @@ impl MachineParts {
                 isolated: config.isolated,
                 aura_version: env!("CARGO_PKG_VERSION").to_string(),
                 binary,
+                build_source: config.build_source,
             },
             home.to_path_buf(),
         ));

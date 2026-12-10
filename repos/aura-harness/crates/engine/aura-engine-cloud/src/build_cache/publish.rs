@@ -133,6 +133,9 @@ impl Publisher {
                 return tick;
             }
         }
+        if !self.mirror && super::provider::provider_up(self.store.dir()) {
+            return Tick::Idle;
+        }
         let target = resolve_target(&self.spec.repo).await;
         let tip_ref = format!("refs/remotes/{}/{target}^{{commit}}", self.spec.remote);
         let Ok(tip) = git(&self.spec.repo, &["rev-parse", "--verify", &tip_ref]).await else {
