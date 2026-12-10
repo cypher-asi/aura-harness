@@ -192,6 +192,8 @@ fn fixed_tokens_are_signed_by_the_stub_key() {
 pub struct FakeAccounts {
     pub tenants: Mutex<HashMap<String, Tenant>>,
     pub down: bool,
+    /// The database answers, but a sign-in's queries fail (no schema).
+    pub no_schema: bool,
 }
 
 impl FakeAccounts {
@@ -224,6 +226,17 @@ impl Accounts for FakeAccounts {
     }
 
     async fn ping(&self) -> Result<(), DbError> {
+        self.fail()
+    }
+
+    async fn check_sign_in(&self) -> Result<(), DbError> {
+        if self.no_schema {
+            return Err(DbError::Query {
+                what: "find the user",
+                target: "the test database".to_string(),
+                why: "relation \"users\" does not exist".to_string(),
+            });
+        }
         self.fail()
     }
 }

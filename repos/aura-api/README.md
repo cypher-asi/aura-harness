@@ -37,7 +37,7 @@ cargo test                  # needs no Postgres and no zauth
 | Route | Auth | What |
 |---|---|---|
 | `GET /health` | none | Liveness: the process answers. Use it as the host's health check. |
-| `GET /health/ready` | none | Readiness: 200 when the database answers within 5 s, else 503: `{"status","database","uploads"}`. `uploads` is `configured` or `not configured` (Blob isn't called) and never changes the status. zauth isn't probed: see How a request is let in. |
+| `GET /health/ready` | none | Readiness: 200 when the database answers and a sign-in's queries run (a read-only look-up of nobody, so aura-db's schema is there and the role may use it), 5 s each; else 503: `{"status","database","accounts","uploads"}`. `accounts` is `ok` or the step that failed (like `find the user`), never the database's message. `uploads` is `configured` or `not configured` (Blob isn't called) and never changes the status. zauth isn't probed: see How a request is let in. |
 | `POST /v1/sign-in` | bearer | The caller's account: `{zos_user_id, user_id, org_id}`. Makes the user and their personal org on first sign-in (D5); safe to repeat. |
 | `GET /v1/me` | bearer | The same, read-only; 404 `NOT_FOUND` before the first sign-in. |
 | `GET /v1/devices` | bearer | Every published device state: `{"devices":[{"device_id","state"}]}`. |
@@ -243,7 +243,10 @@ the toolchain the repo's `rust-toolchain.toml` pins.
    run `vercel deploy --prod` from the repo's top folder.
 5. **Check:** `GET https://<domain>/health` answers 200 and
    `GET https://<domain>/health/ready` answers 200 once the database
-   answers. Then check sign-in and uploads (below).
+   answers and holds aura-db's schema. `"accounts": "find the user"`
+   (or another step) with `"database": "ok"` means the schema is missing
+   or the role can't use it: run `aura db migrate` against it. Then
+   check sign-in and uploads (below).
 6. **The address:** Settings, Domains shows the production domain.
    `aura-prod.vercel.app` and `aura-api.vercel.app` belong to other
    accounts, so it is another `*.vercel.app` or a custom domain. The

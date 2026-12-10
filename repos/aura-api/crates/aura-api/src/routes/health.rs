@@ -1,6 +1,7 @@
 //! `GET /health` and `GET /health/ready`.
 
 use crate::state::AppState;
+use aura_db::DbError;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::Json;
@@ -22,46 +23,65 @@ pub(super) async fn live() -> Json<Value> {
     }))
 }
 
-/// Readiness: the database answers within [`PROBE_TIMEOUT`]; 200 when it
-/// does, 503 otherwise. `uploads` says whether a Blob store is configured,
-/// without calling it, and never changes the status: the other routes
-/// serve without uploads. Sign-in is not probed: aura-api checks tokens
-/// itself, with no service to wait on per request.
+/// Readiness: the database answers and a sign-in's queries run (aura-db's
+/// schema is there and the role may use it), each within
+/// [`PROBE_TIMEOUT`]; 200 when both do, 503 otherwise. `accounts` names
+/// the step that failed (like `find the user`), never the database's
+/// message. `uploads` says whether a Blob store is configured, without
+/// calling it, and never changes the status. zauth is not probed: its
+/// keys are cached, and an outage already answers 503 per request.
 pub(super) async fn ready(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     let database = probe("database", state.accounts.ping()).await;
-    let status = if database {
+    let accounts = if database.is_ok() {
+        probe("accounts", state.accounts.check_sign_in()).await
+    } else {
+        Err("not checked")
+    };
+    let all = database.is_ok() && accounts.is_ok();
+    let status = if all {
         StatusCode::OK
     } else {
         StatusCode::SERVICE_UNAVAILABLE
     };
-    let word = if database { "ok" } else { "unavailable" };
+    let word = |ok: bool| if ok { "ok" } else { "unavailable" };
     let uploads = if state.uploads.is_some() {
         "configured"
     } else {
         "not configured"
     };
     let body = json!({
-        "status": word,
-        "database": word,
+        "status": word(all),
+        "database": word(database.is_ok()),
+        "accounts": accounts.err().unwrap_or("ok"),
         "uploads": uploads,
     });
     (status, Json(body))
 }
 
-/// Whether `check` succeeds in time; a failure is logged with its cause.
-async fn probe<E: std::fmt::Display>(
+/// Whether `check` succeeds in time, else the step that failed; a
+/// failure is logged with its cause.
+async fn probe(
     name: &'static str,
-    check: impl Future<Output = Result<(), E>>,
-) -> bool {
+    check: impl Future<Output = Result<(), DbError>>,
+) -> Result<(), &'static str> {
     match tokio::time::timeout(PROBE_TIMEOUT, check).await {
-        Ok(Ok(())) => true,
+        Ok(Ok(())) => Ok(()),
         Ok(Err(error)) => {
             tracing::warn!(dependency = name, %error, "readiness check failed");
-            false
+            Err(step(&error))
         }
         Err(_) => {
             tracing::warn!(dependency = name, "readiness check timed out");
-            false
+            Err("timed out")
         }
+    }
+}
+
+/// What failed, in words that hold nothing from the database's answer.
+const fn step(error: &DbError) -> &'static str {
+    match error {
+        DbError::Query { what, .. } | DbError::Timeout { what, .. } => what,
+        DbError::Connect { .. } => "connect",
+        _ => "query",
     }
 }
