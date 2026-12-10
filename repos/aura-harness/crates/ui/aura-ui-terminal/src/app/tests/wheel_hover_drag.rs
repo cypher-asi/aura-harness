@@ -62,11 +62,7 @@ fn the_hover_over_members_stays_on_its_member_until_the_pointer_moves() {
     assert!(
         matches!(
             hovered,
-            Some(
-                HoverTarget::ChannelMemberRow(_)
-                    | HoverTarget::ChannelMemberCode(_)
-                    | HoverTarget::ChannelMemberName(_)
-            )
+            Some(HoverTarget::ChannelMemberRow(_) | HoverTarget::ChannelMemberCode(_))
         ),
         "{hovered:?}"
     );
@@ -78,11 +74,7 @@ fn the_hover_over_members_stays_on_its_member_until_the_pointer_moves() {
     assert!(
         matches!(
             app.hover(),
-            Some(
-                HoverTarget::ChannelMemberRow(_)
-                    | HoverTarget::ChannelMemberCode(_)
-                    | HoverTarget::ChannelMemberName(_)
-            )
+            Some(HoverTarget::ChannelMemberRow(_) | HoverTarget::ChannelMemberCode(_))
         ),
         "{:?}",
         app.hover()

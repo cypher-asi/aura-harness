@@ -155,7 +155,7 @@ impl App {
                     | HoverTarget::ChannelInfoRepoLink
                     | HoverTarget::ChannelInfoRepoEdit
                     | HoverTarget::ChannelInfoRepoArrow
-                    | HoverTarget::ChannelMemberName(_)
+                    | HoverTarget::ChannelMemberCode(_)
             )
         )
     }
