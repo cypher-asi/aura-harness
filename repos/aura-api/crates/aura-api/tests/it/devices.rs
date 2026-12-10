@@ -1,7 +1,7 @@
 //! The device relay's routes: a desktop publishes its state and takes
 //! the commands a phone left for it.
 
-use crate::support::{app, call, FakeAccounts, StubGateway, GOOD_TOKEN};
+use crate::support::{app, call, FakeAccounts, StubZauth, GOOD_TOKEN};
 use aura_db::Uuid;
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
@@ -33,8 +33,8 @@ async fn send(app: &Router, method: &str, uri: &str, body: Vec<u8>) -> (StatusCo
 
 /// The app with the caller signed in.
 async fn signed_in() -> Router {
-    let gateway = StubGateway::start().await;
-    let app = app(gateway.identity(), Arc::new(FakeAccounts::default()));
+    let zauth = StubZauth::start().await;
+    let app = app(zauth.identity(), Arc::new(FakeAccounts::default()));
     let (status, _, _) = call(&app, "POST", "/v1/sign-in", Some(GOOD_TOKEN)).await;
     assert_eq!(status, StatusCode::OK);
     app
@@ -189,8 +189,8 @@ async fn a_device_that_takes_no_commands_has_a_bounded_queue() {
 
 #[tokio::test]
 async fn the_relay_needs_a_sign_in_and_an_account() {
-    let gateway = StubGateway::start().await;
-    let app = app(gateway.identity(), Arc::new(FakeAccounts::default()));
+    let zauth = StubZauth::start().await;
+    let app = app(zauth.identity(), Arc::new(FakeAccounts::default()));
     let (status, _, _) = call(&app, "GET", "/v1/devices", None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let (status, _, body) = call(&app, "GET", "/v1/devices", Some(GOOD_TOKEN)).await;

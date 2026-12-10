@@ -12,8 +12,8 @@ use std::time::Duration;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Liveness: the process is up and serving. It checks nothing else, so a
-/// host's health check doesn't restart the service while the database or
-/// the gateway is down.
+/// host's health check doesn't restart the service while the database is
+/// down.
 pub(super) async fn live() -> Json<Value> {
     Json(json!({
         "status": "ok",
@@ -22,25 +22,28 @@ pub(super) async fn live() -> Json<Value> {
     }))
 }
 
-/// Readiness: the database and the gateway both answer, each within
-/// [`PROBE_TIMEOUT`]. 200 when both do, 503 otherwise, with each one's
-/// state.
+/// Readiness: the database answers within [`PROBE_TIMEOUT`]; 200 when it
+/// does, 503 otherwise. `uploads` says whether a Blob store is configured,
+/// without calling it, and never changes the status: the other routes
+/// serve without uploads. Sign-in is not probed: aura-api checks tokens
+/// itself, with no service to wait on per request.
 pub(super) async fn ready(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
-    let (database, gateway) = tokio::join!(
-        probe("database", state.accounts.ping()),
-        probe("gateway", state.authenticator.ping()),
-    );
-    let all = database && gateway;
-    let status = if all {
+    let database = probe("database", state.accounts.ping()).await;
+    let status = if database {
         StatusCode::OK
     } else {
         StatusCode::SERVICE_UNAVAILABLE
     };
-    let word = |ok: bool| if ok { "ok" } else { "unavailable" };
+    let word = if database { "ok" } else { "unavailable" };
+    let uploads = if state.uploads.is_some() {
+        "configured"
+    } else {
+        "not configured"
+    };
     let body = json!({
-        "status": word(all),
-        "database": word(database),
-        "gateway": word(gateway),
+        "status": word,
+        "database": word,
+        "uploads": uploads,
     });
     (status, Json(body))
 }

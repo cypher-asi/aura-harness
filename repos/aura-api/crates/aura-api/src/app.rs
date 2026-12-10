@@ -14,7 +14,7 @@
 //!   at 4.5 MB. Images are [`crate::uploads::IMAGE_LIMIT`] on both.
 
 use crate::accounts::PgAccounts;
-use crate::auth::{Authenticator, GatewayIdentity};
+use crate::auth::{Authenticator, ZauthIdentity};
 use crate::blob::{BlobError, BlobStore};
 use crate::config::Config;
 use crate::devices::PgDevices;
@@ -50,15 +50,15 @@ pub enum StartError {
     /// The database didn't answer the server's first connection.
     #[error("connecting to the database: {0}")]
     Database(#[from] aura_db::DbError),
-    /// The HTTP client for aura-gateway couldn't be built.
-    #[error("building the gateway client: {0}")]
-    Gateway(#[source] reqwest::Error),
+    /// The HTTP client for zauth couldn't be built.
+    #[error("building the zauth client: {0}")]
+    Zauth(#[source] reqwest::Error),
     /// The Blob client couldn't be built.
     #[error("building the Blob client: {0}")]
     Blob(#[from] BlobError),
 }
 
-/// Every route over `config`'s database, gateway and Blob store, set up
+/// Every route over `config`'s database, zauth and Blob store, set up
 /// for `host`.
 ///
 /// # Errors
@@ -69,7 +69,7 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
         Host::Server => aura_db::connect(&config.database).await?,
         Host::Vercel => aura_db::connect_lazy(&config.database),
     };
-    let identity = GatewayIdentity::new(&config.gateway).map_err(StartError::Gateway)?;
+    let identity = ZauthIdentity::new(&config.zauth).map_err(StartError::Zauth)?;
     let uploads = config
         .blob
         .as_ref()
@@ -92,7 +92,7 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
     };
     tracing::info!(
         ?host,
-        gateway = %config.gateway.url,
+        zauth = %config.zauth.url,
         resend = config.resend.is_some(),
         blob = config.blob.is_some(),
         file_limit = host.file_limit(),

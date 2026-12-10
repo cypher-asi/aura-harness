@@ -1,8 +1,8 @@
 //! `PUT` and `GET /v1/uploads/{upload_id}/{name}` against the stub
-//! gateway and a fake private Blob store.
+//! zauth and a fake private Blob store.
 
 use crate::fake_blob::{FakeBlob, Mode, TOKEN};
-use crate::support::{app_on, app_with_uploads, StubGateway, GOOD_TOKEN, OTHER_TOKEN, USER};
+use crate::support::{app_on, app_with_uploads, StubZauth, GOOD_TOKEN, OTHER_TOKEN, USER};
 use aura_api::blob::BlobStore;
 use axum::body::Body;
 use axum::http::{header, HeaderMap, Request, StatusCode};
@@ -17,8 +17,8 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\n-the-rest-of-a-png";
 const ID: &str = "1764590000000-a1b2c3";
 
 async fn app(uploads: Option<Arc<BlobStore>>) -> Router {
-    let gateway = StubGateway::start().await;
-    app_with_uploads(gateway.identity(), Arc::default(), uploads)
+    let zauth = StubZauth::start().await;
+    app_with_uploads(zauth.identity(), Arc::default(), uploads)
 }
 
 async fn working() -> (Router, FakeBlob) {
@@ -252,9 +252,9 @@ async fn sizes_over_the_limits_are_too_large() {
 #[tokio::test]
 async fn a_vercel_function_takes_files_up_to_4_mib() {
     let blob = FakeBlob::start(Mode::Works).await;
-    let gateway = StubGateway::start().await;
+    let zauth = StubZauth::start().await;
     let app = app_on(
-        gateway.identity(),
+        zauth.identity(),
         Arc::default(),
         Some(blob.store(Duration::from_secs(5))),
         aura_api::uploads::VERCEL_FILE_LIMIT,

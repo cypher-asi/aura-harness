@@ -21,6 +21,12 @@ axum = "0.8"
 dotenvy = "0.15.7"
 hex = "0.4"
 http-body-util = "0.1"
+# zauth's EdDSA (Ed25519) access tokens, checked locally: base64url for
+# the JWT's parts, ed25519-dalek for the signature. Not jsonwebtoken: its
+# pure-Rust backend pulls in `rsa` (RUSTSEC-2023-0071) and its other one
+# needs aws-lc's C build on Vercel.
+base64 = "0.22"
+ed25519-dalek = "2.1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots", "charset"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

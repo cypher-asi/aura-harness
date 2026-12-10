@@ -13,7 +13,7 @@ use serde::Serialize;
 /// Who the caller is in Aura's database.
 #[derive(Debug, Serialize)]
 struct Account {
-    /// Their zOS user id, as the gateway reported it.
+    /// Their ZID identity id, the `sub` of their zauth token.
     zos_user_id: String,
     /// Their user row's id.
     user_id: String,

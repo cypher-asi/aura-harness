@@ -1,9 +1,11 @@
 //! `GET /health`, `GET /health/ready`, CORS and unknown routes.
 
-use crate::support::{app, call, identity_at, FakeAccounts, StubGateway};
+use crate::fake_blob::{FakeBlob, Mode};
+use crate::support::{app, app_with_uploads, call, identity_at, FakeAccounts};
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use std::sync::Arc;
+use std::time::Duration;
 use tower::ServiceExt;
 
 #[tokio::test]
@@ -15,56 +17,37 @@ async fn health_answers_without_any_dependency() {
     assert_eq!(body["service"], "aura-api");
 }
 
+/// Readiness is the database: sign-ins are checked without a service to
+/// wait on, so an unreachable sign-in host doesn't make it 503.
 #[tokio::test]
-async fn ready_reports_each_dependency() {
-    let gateway = StubGateway::start().await;
-    let app = app(gateway.identity(), Arc::default());
+async fn ready_is_the_database() {
+    let app = app(identity_at("http://127.0.0.1:9"), Arc::default());
     let (status, _, body) = call(&app, "GET", "/health/ready", None).await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["status"], "ok");
     assert_eq!(body["database"], "ok");
-    assert_eq!(body["gateway"], "ok");
+    assert_eq!(body["uploads"], "not configured");
+    assert!(body.get("gateway").is_none(), "{body}");
 
     let down = Arc::new(FakeAccounts {
         down: true,
         ..FakeAccounts::default()
     });
-    let app = crate::support::app(gateway.identity(), down);
+    let app = crate::support::app(identity_at("http://127.0.0.1:9"), down);
     let (status, _, body) = call(&app, "GET", "/health/ready", None).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["status"], "unavailable");
     assert_eq!(body["database"], "unavailable");
-    assert_eq!(body["gateway"], "ok");
 }
 
 #[tokio::test]
-async fn ready_reports_a_gateway_that_is_down() {
-    let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("http://{}", closed.local_addr().unwrap());
-    drop(closed);
-    let app = app(identity_at(&origin), Arc::default());
+async fn ready_says_whether_uploads_are_configured_without_calling_blob() {
+    let blob = FakeBlob::start(Mode::Hangs).await;
+    let uploads = Some(blob.store(Duration::from_secs(30)));
+    let app = app_with_uploads(identity_at("http://127.0.0.1:9"), Arc::default(), uploads);
     let (status, _, body) = call(&app, "GET", "/health/ready", None).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(body["database"], "ok");
-    assert_eq!(body["gateway"], "unavailable");
-}
-
-/// A gateway built before `/v1/auth/me` answers `/health` but can't check
-/// a sign-in, so it is not ready.
-#[tokio::test]
-async fn ready_reports_a_gateway_without_the_sign_in_route() {
-    let old = axum::Router::new().route(
-        "/health",
-        axum::routing::get(|| async { axum::Json(serde_json::json!({ "status": "ok" })) }),
-    );
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let origin = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, old).await.unwrap() });
-
-    let app = app(identity_at(&origin), Arc::default());
-    let (status, _, body) = call(&app, "GET", "/health/ready", None).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(body["database"], "ok");
-    assert_eq!(body["gateway"], "unavailable");
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["uploads"], "configured");
 }
 
 #[tokio::test]

@@ -1,8 +1,8 @@
 # aura-api
 
 The backend Aura API: one hosted service that holds Aura's server-side
-settings (the database, Resend, Blob, the gateway), checks a caller's
-zOS sign-in through aura-gateway, and serves their database requests
+settings (the database, Resend, Blob, zauth), checks a caller's ZID
+sign-in (a zauth access token) itself, and serves their database requests
 through aura-db. Devices hold no database credential; this service does.
 It is the hosted data service of decision D12 in
 [`repos/aura-harness/docs/postgres-migration.md`](../aura-harness/docs/postgres-migration.md).
@@ -21,7 +21,7 @@ The same router also runs as a server of its own, for local work:
 ```sh
 cp .env.example .env        # then fill in DATABASE_URL at least
 cargo run --bin aura-api    # serves on :8080
-cargo test                  # needs no Postgres and no gateway
+cargo test                  # needs no Postgres and no zauth
 ```
 
 | Part | What |
@@ -37,7 +37,7 @@ cargo test                  # needs no Postgres and no gateway
 | Route | Auth | What |
 |---|---|---|
 | `GET /health` | none | Liveness: the process answers. Use it as the host's health check. |
-| `GET /health/ready` | none | Readiness: 200 when the database answers and the gateway can check sign-ins (its `GET /v1/auth/me` refuses a request without a token with 401), 5 s each; else 503 with which one is down. |
+| `GET /health/ready` | none | Readiness: 200 when the database answers within 5 s, else 503: `{"status","database","uploads"}`. `uploads` is `configured` or `not configured` (Blob isn't called) and never changes the status. zauth isn't probed: see How a request is let in. |
 | `POST /v1/sign-in` | bearer | The caller's account: `{zos_user_id, user_id, org_id}`. Makes the user and their personal org on first sign-in (D5); safe to repeat. |
 | `GET /v1/me` | bearer | The same, read-only; 404 `NOT_FOUND` before the first sign-in. |
 | `GET /v1/devices` | bearer | Every published device state: `{"devices":[{"device_id","state"}]}`. |
@@ -50,8 +50,8 @@ cargo test                  # needs no Postgres and no gateway
 | `GET /v1/uploads/{upload_id}/{name}` | bearer | One of the caller's uploads, as bytes. |
 
 Errors have aura-gateway's shape, `{"error":{"code","message"}}`:
-`UNAUTHORIZED` (401), `AUTH_UNAVAILABLE` (503, the gateway couldn't
-check the token), `NOT_FOUND` (404), `DATABASE_UNAVAILABLE` (503),
+`UNAUTHORIZED` (401), `AUTH_UNAVAILABLE` (503, zauth couldn't be asked
+about the token), `NOT_FOUND` (404), `DATABASE_UNAVAILABLE` (503),
 `DATABASE_ERROR` (500), the uploads codes below, and the device
 relay's `INVALID_REQUEST` (400), `TOO_LARGE` (413) and
 `TOO_MANY_COMMANDS` (429). Every request is bounded by
@@ -64,10 +64,10 @@ Vercel itself before aura-api runs: 413 with Vercel's
 
 The desktop app keeps the durable copy of each chat attachment here
 (`repos/aura-harness/docs/attachments.md`). It holds no Blob token: it
-calls these routes with the user's zOS access token, and this service
+calls these routes with the user's zauth access token, and this service
 holds `BLOB_READ_WRITE_TOKEN`.
 
-**`PUT /v1/uploads/{upload_id}/{name}`**, `Authorization: Bearer <zOS
+**`PUT /v1/uploads/{upload_id}/{name}`**, `Authorization: Bearer <zauth
 token>`, the raw bytes as the body:
 
 - `upload_id`: 1 to 40 of `0-9`, `a-f` and `-` (the app's
@@ -94,7 +94,7 @@ as `application/octet-stream` (`Cache-Control: private, no-store`,
 
 **Whose.** Each upload is kept at the Blob pathname
 `uploads/<owner>/<upload_id>/<name>`, the owner being the first 32 hex
-digits of the SHA-256 of the caller's zOS user id. A caller can only
+digits of the SHA-256 of the caller's user id (`zos_user_id`). A caller can only
 name their own uploads; another user's are 404.
 
 **Errors of their own:** 503 `UPLOADS_UNAVAILABLE` without
@@ -134,26 +134,48 @@ them and aura-api stays as it is.
 
 ## How a request is let in
 
-1. The client sends the zOS access token the desktop app already holds,
-   as `Authorization: Bearer <token>`.
-2. aura-api asks aura-gateway `GET /v1/auth/me` with the same header. The
-   gateway validates the token exactly as it does for model calls (Auth0
-   RS256 or the zOS HS256 secret) and answers `{"user_id": "<zOS id>"}`.
-3. aura-api remembers the answer for `AURA_API_AUTH_CACHE_SECS` (60 s by
-   default, 300 s at most), keyed by the token's SHA-256, never the token.
-   Refusals and gateway failures are not remembered.
-4. The route runs as that zOS user. Database calls go through aura-db,
-   whose tenant scoping and row-level security apply (section 2.5 of the
+Sign-in is ZID's: the caller sends a **zauth** access token
+(`https://zauth.zero.tech`), and aura-api checks it itself. It holds no
+secret for it and calls no gateway.
+
+1. The client sends its zauth access token as
+   `Authorization: Bearer <token>`. zauth issues it at sign-in (email,
+   wallet, OAuth or machine key): an EdDSA (Ed25519) JWT that lives 15
+   minutes, with a `kid` like `key_epoch_1`, `iss`, `aud` (a list), `sub`
+   (the ZID identity id), `exp`, `nbf`, `iat`, `jti` and `session_id`.
+2. **Locally**, aura-api accepts only `alg` `EdDSA` with a `kid`, checks
+   the signature with that key from zauth's
+   `GET /.well-known/jwks.json` (kept `ZAUTH_JWKS_CACHE_SECS`, 600 s; a
+   `kid` not among them fetches the keys again, at most every 5 s, so a
+   rotated key is picked up), and requires `iss` = `ZAUTH_ISSUER`, `aud`
+   to include `ZAUTH_AUDIENCE`, and `exp` and `nbf` current (60 s of
+   clock skew). A forged, foreign or expired token is refused here
+   without a call.
+3. **With zauth**, it then calls `POST /v1/auth/introspect` with the
+   caller's own token as both the bearer and the body (`{"token": ...}`;
+   zauth takes no client secret, and refuses the call without the
+   bearer). Only `"active": true` for the same identity is accepted, so
+   a session that was signed out or a device that was removed is refused
+   within a minute instead of at the token's expiry.
+4. aura-api remembers an accepted token for `AURA_API_AUTH_CACHE_SECS`
+   (60 s by default, 300 s at most), keyed by the token's SHA-256, never
+   the token, so a burst of requests introspects once. Refusals and
+   zauth failures are not remembered.
+5. The route runs as that user. Database calls go through aura-db, whose
+   tenant scoping and row-level security apply (section 2.5 of the
    migration doc).
 
-The id that keys a user's personal org is the zOS **user id**, the
-immutable id the desktop app keys its own sign-in and Postgres sync on
-(`Owner::Zos { user_id }`, from zOS `/api/users/current`), not the zID
-handle (`primary_zid`, like `0://alice`), which is for display. The
-gateway's `user_id` is its token's `id` claim (else `sub`), which zOS
-sets to that same id. Check it on the first live sign-in: `GET /v1/me`
-from a device that already synced to Postgres must return the org the
-device created, not 404.
+A refused token is 401 `UNAUTHORIZED`; zauth not answering (keys or
+introspection, within `ZAUTH_TIMEOUT_SECS`) is 503 `AUTH_UNAVAILABLE`,
+never 401, so a client doesn't sign the user out over an outage. Once
+the keys are fetched, tokens under them are still checked locally while
+zauth's key endpoint is down.
+
+The id that keys a user's personal org is the token's `sub`, the ZID
+**identity id** (a UUID). The API and aura-db still call it
+`zos_user_id`. It is not the zOS user id the desktop app signed in with
+before (`Owner::Zos { user_id }`, from `zosapi.zero.tech`): an org made
+under a zOS id isn't found under a ZID identity id.
 
 ## Configuration
 
@@ -172,9 +194,12 @@ password.
 | `AURA_DB_MAX_CONNECTIONS`, `AURA_DB_MIN_CONNECTIONS` | no | `10`, `0` | Pool size, per running instance. |
 | `AURA_DB_CONNECT_TIMEOUT_SECS`, `AURA_DB_ACQUIRE_TIMEOUT_SECS`, `AURA_DB_IDLE_TIMEOUT_SECS` | no | `10`, `10`, `600` | Pool timeouts. |
 | `AURA_DB_STATEMENT_TIMEOUT_MS` | no | `30000` | Longest one statement runs. |
-| `AURA_GATEWAY_URL` | no | `https://aura-router.onrender.com` | aura-gateway's origin, the desktop app's default gateway. HTTPS, or `http` for localhost only. |
-| `AURA_GATEWAY_TIMEOUT_SECS` | no | `10` | Longest a call to the gateway takes (1 to 120). |
-| `AURA_API_AUTH_CACHE_SECS` | no | `60` | How long an accepted sign-in is trusted without asking the gateway again (0 to 300). |
+| `ZAUTH_URL` | no | `https://zauth.zero.tech` | zauth's origin: its keys and introspection. HTTPS, or `http` for localhost only. |
+| `ZAUTH_ISSUER` | no | `https://zid.zero.tech` | The `iss` a token must carry: zauth's `JWT_ISSUER`, as its live tokens show. |
+| `ZAUTH_AUDIENCE` | no | `zero-vault` | An audience a token must name: zauth's `JWT_AUDIENCE`, as its live tokens show. |
+| `ZAUTH_TIMEOUT_SECS` | no | `10` | Longest a call to zauth takes (1 to 120). |
+| `ZAUTH_JWKS_CACHE_SECS` | no | `600` | How long zauth's keys are kept before they are fetched again (60 to 3600). |
+| `AURA_API_AUTH_CACHE_SECS` | no | `60` | How long an accepted token is trusted without introspecting again (0 to 300). |
 | `CORS_ORIGINS` | no | none | Comma-separated browser origins allowed to call. Unset sends no CORS headers. |
 | `RESEND_API_KEY`, `RESEND_FROM` | no | | Resend, for email. Both or neither. No route sends email yet. |
 | `BLOB_READ_WRITE_TOKEN` | no | | The private Vercel Blob store's read-write token, `vercel_blob_rw_<store id>_<secret>` (any other form is refused at start). Without it the uploads routes answer 503. |
@@ -210,15 +235,15 @@ the toolchain the repo's `rust-toolchain.toml` pins.
    |---|---|---|
    | `DATABASE_URL` | Neon's integration, already set | Used as given. |
    | `BLOB_READ_WRITE_TOKEN` | **Missing.** Storage, Create, Blob, with **private** access, connected to 'aura prod' for Production and Preview, sets it. | Without it the uploads routes answer 503 `UPLOADS_UNAVAILABLE`. |
-   | `AURA_GATEWAY_URL` | Optional | Only when the gateway isn't at `https://aura-router.onrender.com`. |
+   | `ZAUTH_URL`, `ZAUTH_ISSUER`, `ZAUTH_AUDIENCE` | Optional | Only for another zauth than `https://zauth.zero.tech`, or if it changes its issuer or audience. None is secret. |
    | `CORS_ORIGINS` | Optional | Only for a browser client. |
-   | `AURA_API_REQUEST_TIMEOUT_SECS`, `AURA_API_BLOB_TIMEOUT_SECS`, `AURA_API_AUTH_CACHE_SECS`, `AURA_DB_*`, `RUST_LOG`, `RESEND_API_KEY` with `RESEND_FROM` | Optional | As in Configuration. Keep the request timeout under the function's 60 s. |
+   | `AURA_API_REQUEST_TIMEOUT_SECS`, `AURA_API_BLOB_TIMEOUT_SECS`, `AURA_API_AUTH_CACHE_SECS`, `ZAUTH_TIMEOUT_SECS`, `ZAUTH_JWKS_CACHE_SECS`, `AURA_DB_*`, `RUST_LOG`, `RESEND_API_KEY` with `RESEND_FROM` | Optional | As in Configuration. Keep the request timeout under the function's 60 s. |
 
 4. **Deploy:** push to the production branch of the connected repo, or
    run `vercel deploy --prod` from the repo's top folder.
 5. **Check:** `GET https://<domain>/health` answers 200 and
-   `GET https://<domain>/health/ready` answers 200 once the database and
-   the gateway both answer. Then check uploads (below).
+   `GET https://<domain>/health/ready` answers 200 once the database
+   answers. Then check sign-in and uploads (below).
 6. **The address:** Settings, Domains shows the production domain.
    `aura-prod.vercel.app` and `aura-api.vercel.app` belong to other
    accounts, so it is another `*.vercel.app` or a custom domain. The
@@ -246,15 +271,9 @@ opens none until a route needs one.
 
 ### What must be in place
 
-- **The gateway:** aura-gateway with its `GET /v1/auth/me` route at
-  `AURA_GATEWAY_URL`. Without it every signed-in request answers 503
-  `AUTH_UNAVAILABLE`. Today `https://aura-router.onrender.com/v1/auth/me`
-  answers 404: that gateway must be redeployed first, from
-  `repos/aura-gateway` as `docs/monorepo.md` section 10.9 says.
-  `https://router.aura.ai` doesn't resolve, so it is not a default
-  either. `/health/ready` says so: it asks the gateway's `/v1/auth/me`
-  without a token, and reports `"gateway": "unavailable"` unless that
-  answers 401 (or 403).
+- **zauth:** `https://zauth.zero.tech` (or `ZAUTH_URL`) serving
+  `/.well-known/jwks.json` and `POST /v1/auth/introspect`. Without it
+  every signed-in request answers 503 `AUTH_UNAVAILABLE`.
 - **The schema:** `/v1/sign-in` and `/v1/me` read and write aura-db's
   tables in that database. aura-api never creates them.
 
@@ -286,7 +305,8 @@ deploy: one function, `api/aura-api-vercel`, and `robots.txt`.
 
 ### Checking uploads live
 
-With a zOS access token in `$TOKEN` (the desktop app's, or `aura login`):
+With a zauth access token in `$TOKEN` (from signing in to zauth; it
+lasts 15 minutes):
 
 ```sh
 API=https://<your deployment's domain>
@@ -302,7 +322,7 @@ Then in the Vercel dashboard (Storage, the Blob store) the object is under
 `uploads/<owner>/1764590000000-abc123/check.png`; delete it there. A 503
 `UPLOADS_UNAVAILABLE` means the token isn't set, 502 `BLOB_ERROR` that
 Blob refused it (the log names Vercel's status and code), 503
-`AUTH_UNAVAILABLE` that the gateway can't check the token.
+`AUTH_UNAVAILABLE` that zauth couldn't be asked about the token.
 
 ## Decisions
 
@@ -310,14 +330,20 @@ Choices made when this was built; each can be changed.
 
 - **Name.** aura-api, not aura-hub, so it is never confused with the
   desktop app's hub.
-- **Auth through the gateway.** aura-api holds no Auth0 or zOS secret; it
-  asks aura-gateway's `GET /v1/auth/me`, which validates the token the
-  same way it does for model calls. The cost is one gateway call per new
-  token per cache period. The other working check in the repo is
-  z-billing's: it validates ZID JWTs itself against
-  `https://zid.zero.tech`'s JWKS. aura-api can switch to that (an
-  `Identity` that validates locally) if the extra hop matters; the routes
-  don't change.
+- **Sign-in is zauth's, checked here.** aura-api checks zauth access
+  tokens itself, with no gateway in between and no secret: the
+  signature, issuer, audience and expiry locally against zauth's
+  published keys, then zauth's introspection for the session, cached a
+  minute. Local alone would leave a signed-out session working for up to
+  15 minutes; introspection alone would send every forged token to
+  zauth. z-billing's check doesn't fit: it expects RS256 tokens with
+  audience `z-billing` from `zid.zero.tech`, and zauth signs EdDSA for
+  `zero-vault`. aura-gateway's `GET /v1/auth/me` (the previous check)
+  is gone. The JWT is checked with `ed25519-dalek` and `base64`, not
+  `jsonwebtoken`, whose pure-Rust backend pulls in `rsa`
+  (RUSTSEC-2023-0071) and whose other one needs aws-lc's C build.
+- **Readiness is the database.** zauth isn't probed: the keys are
+  cached, and a zauth outage already answers 503 per request.
 - **No migrations.** aura-api never changes the schema, so two
   instances never race to; the database it is given already holds
   aura-db's.
@@ -342,7 +368,7 @@ Choices made when this was built; each can be changed.
   so one left idle while the instance was frozen is replaced.
 - **No default address on the desktop.** The deployment's domain can't
   be known before it exists, and a guessed `*.vercel.app` may be someone
-  else's, which would be sent the user's zOS token. So the app calls
+  else's, which would be sent the user's sign-in token. So the app calls
   aura-api only when `AURA_API_URL` is set.
 - **Liveness vs readiness.** `/health` checks nothing else, so a database
   outage doesn't make the host restart the service in a loop;
@@ -372,8 +398,8 @@ user's personal org in Postgres with aura-db, and routes their requests.
   through aura-db); the `Identity` trait, so tests stub the identity
   service; the short cache of fingerprints of accepted tokens; mapping
   identity failures to 401 and upstream failures to 5xx.
-- **Changed:** the token is checked by aura-gateway instead of zOS
-  `/api/users/current` directly; it is a standalone project rather than a
+- **Changed:** the token is a zauth one, checked locally and by zauth's
+  introspection, instead of zOS `/api/users/current`; it is a standalone project rather than a
   harness crate on `aura-app`; config is one typed module; the personal
   org is made on first sign-in (`POST /v1/sign-in`) as well as found.
 - **Dropped:** the per-account owner hub (a harness session served over

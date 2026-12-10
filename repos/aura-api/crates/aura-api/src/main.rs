@@ -19,7 +19,7 @@ async fn main() -> anyhow::Result<()> {
     serve(config).await
 }
 
-/// Connect to the database and the gateway, then serve until a stop
+/// Connect to the database, then serve until a stop
 /// signal; requests in flight finish first.
 async fn serve(config: Config) -> anyhow::Result<()> {
     let app = build(&config, Host::Server).await?;
