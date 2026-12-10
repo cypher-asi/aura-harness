@@ -11,7 +11,7 @@
 //! after `--` without it doing anything but name a repo.
 
 /// How a new channel's folder gets its repo.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ChannelRepoSetup {
     /// Leave the folder as it is: the channel works in it as it always
     /// did.
@@ -37,7 +37,7 @@ pub enum ChannelRepoSetup {
 /// A new channel whose repo the session is setting up, off its event
 /// loop, before it makes the channel
 /// ([`ChannelCommand::RepoSetups`](super::ChannelCommand::RepoSetups)).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ChannelSetupView {
     /// The slug the channel will have
     pub slug: String,
@@ -46,7 +46,9 @@ pub struct ChannelSetupView {
 }
 
 /// Why the form refuses a repo URL.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, serde::Serialize, serde::Deserialize,
+)]
 pub enum RepoUrlError {
     /// It has a space, tab or line break in it.
     #[error("no spaces in a repo URL")]

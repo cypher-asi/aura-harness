@@ -9,7 +9,7 @@ use super::{fold, kind_named, sender, InboxKind};
 const REPORT_OPEN: &str = "<task_report ";
 
 /// An inbox message as a chat draws it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Parts<'a> {
     pub kind: InboxKind,
     /// The sender's code, as its naming line says (`RE36` for `from

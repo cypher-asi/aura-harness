@@ -20,6 +20,8 @@ mod terminal;
 mod tests;
 mod todo_edit;
 mod views;
+#[cfg(test)]
+mod wire_tests;
 
 pub use crate::benchmarks::{
     arm_letter, cost_per_fix, cost_shares, per_fix_cells, run_order, unpriced_note, BenchArm,

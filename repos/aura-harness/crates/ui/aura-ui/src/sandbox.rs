@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 const MAX_ENTRIES_PER_DIR: usize = 500;
 
 /// What a row in the tree points at.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SandboxEntryKind {
     /// Directory (expandable)
     Dir,
@@ -35,7 +35,7 @@ pub enum SandboxEntryKind {
 }
 
 /// One visible row of the tree.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SandboxRow {
     /// Absolute path of the entry (the parent directory for `More` rows)
     pub path: PathBuf,
@@ -50,7 +50,7 @@ pub struct SandboxRow {
 }
 
 /// One entry of a directory listed on another machine.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RemoteEntry {
     /// File name
     pub name: String,
@@ -59,7 +59,7 @@ pub struct RemoteEntry {
 }
 
 /// What a remote tree knows of the other machine's directories.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 struct Remote {
     /// Each listed directory's entries, by its path there
     listings: HashMap<PathBuf, Vec<RemoteEntry>>,
@@ -72,7 +72,7 @@ struct Remote {
 }
 
 /// Expandable file tree rooted at the agent's sandbox directory.
-#[derive(Debug, Default, Clone)]
+#[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct SandboxTree {
     root: Option<PathBuf>,
     expanded: HashSet<PathBuf>,

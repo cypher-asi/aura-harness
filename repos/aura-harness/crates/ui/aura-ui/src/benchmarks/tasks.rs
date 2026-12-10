@@ -3,7 +3,7 @@
 use super::BenchCost;
 
 /// How an arm's runs did on one example task.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchTaskCell {
     /// Runs that worked on it
     pub runs: usize,
@@ -27,7 +27,7 @@ impl BenchTaskCell {
 }
 
 /// Where an example task's files stand while its benchmark sets up.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum BenchTaskSetup {
     /// Its files are in place, for its runs to copy
     #[default]
@@ -56,7 +56,7 @@ impl BenchTaskSetup {
 }
 
 /// One example task of a benchmark of them.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchTaskRow {
     /// `coding/write-file`, ...
     pub id: String,

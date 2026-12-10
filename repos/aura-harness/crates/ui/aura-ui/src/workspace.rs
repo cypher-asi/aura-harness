@@ -40,7 +40,7 @@ pub struct WorkspaceView {
 
 /// One row of a [`WorkspaceBlock`]: an icon, its text, and a muted note
 /// on the line under it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct WorkspaceRow {
     pub icon: Icon,
     pub text: String,
@@ -48,7 +48,7 @@ pub struct WorkspaceRow {
 }
 
 /// The repo/branch and folder rows of an agent, in the order drawn.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct WorkspaceBlock {
     pub rows: Vec<WorkspaceRow>,
 }

@@ -76,7 +76,7 @@ pub const NO_TASK: &str = "No task";
 pub const NO_TODOS: &str = "No todos";
 
 /// What a card of `member` shows, in the order drawn.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MemberCard {
     /// Its code, drawn muted before `who`
     pub code: Option<String>,

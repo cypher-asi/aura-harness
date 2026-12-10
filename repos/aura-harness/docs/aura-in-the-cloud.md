@@ -656,8 +656,23 @@ Decisions, each changeable:
 
 ### P5. The desktop attaches over the network
 
-`aura-hub-wire` (§6), landed in variant groups, and the desktop as a
-client of a hub at a URL, first a local `aura hub serve` over loopback.
+`aura-hub-wire` (section 6), and the desktop as a client of a hub at a
+URL, first a local `aura hub serve` over loopback. In two entries:
+
+- **P5a, the protocol is serde (built).** Every `UiCommand` and
+  `UiEvent`, and every type they carry (about 130 more derives in
+  `aura-ui`), so the derive covers each variant at compile time rather
+  than group by group. Three variants are local only, `#[serde(skip)]`,
+  and fail to serialize: `UiCommand::Terminal` (a live shell of this
+  process), `UiCommand::CopySecret` (a vault value for the clipboard,
+  whose `RevealedSecret` keeps having no `Serialize`) and
+  `UiEvent::LoginCredentials` (a typed password). The wire drops them
+  with a counted warning; the borrowed `TimelineItem` view stays as it is.
+- **P5b, the wire, the door and the client (next).**
+
+Decision: *all variants at once, not in groups*. Adding the derives was
+mechanical and compiled with three exceptions, so landing it whole costs
+less than tracking which groups are converted.
 
 - **Afterwards the user can** close the desktop window and reopen it
   without stopping any agent: the hub kept running and the window catches

@@ -94,7 +94,7 @@ pub fn icon_button_side(cell_h: f32) -> f32 {
 pub const ICON_BUTTON_RADIUS: u8 = 3;
 
 /// The two sizes of an icon.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum IconSize {
     /// In a row's icon column, a heading or a small button: two cells
     #[default]
@@ -138,7 +138,7 @@ impl IconSize {
 
 /// The sizes of a button. All are one row tall; they differ in the
 /// padding on each side of what they show.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum ButtonSize {
     /// Inside a row or a heading
     #[default]

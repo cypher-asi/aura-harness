@@ -11,7 +11,7 @@ use super::{Avatar, Tier};
 const BORDER_PX: u32 = 1;
 
 /// What a tile of a given side draws.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Kind {
     /// 28 px and up: the 8 by 8 grid in a bordered tile
     Full,
@@ -25,7 +25,7 @@ pub enum Kind {
 
 /// How a tile `side` pixels square is laid out, every length in whole
 /// pixels from the tile's top-left.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Layout {
     pub side: u32,
     pub kind: Kind,
@@ -47,7 +47,7 @@ pub struct Layout {
 
 /// One cell drawn above the ground: its square's top-left and side in
 /// the tile, and its tier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Bit {
     pub x: u32,
     pub y: u32,

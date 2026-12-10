@@ -4,7 +4,7 @@ use super::BenchCost;
 
 /// Tokens and cost one model used across an arm's runs, for the runs'
 /// own work or for one purpose beside it.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchTokens {
     pub model: String,
     /// What the calls were made for beside the runs' own work
@@ -28,7 +28,7 @@ impl BenchTokens {
 }
 
 /// How an arm's runs did on one prompt.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchTurn {
     /// Runs that got to the prompt
     pub runs: usize,
@@ -55,7 +55,7 @@ impl BenchTurn {
 }
 
 /// One arm of a benchmark.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchArm {
     /// What it runs on: `gate`, `gate:nodelegate`, or a model
     pub label: String,
@@ -111,7 +111,7 @@ impl BenchArm {
 }
 
 /// One run of a benchmark.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchRun {
     /// `a-1`, `b-2`, ...
     pub name: String,
@@ -161,7 +161,7 @@ impl BenchRun {
 }
 
 /// A run that has started and not ended.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchLiveRun {
     /// `a-1`, ...
     pub name: String,
@@ -199,7 +199,7 @@ impl BenchLiveRun {
 }
 
 /// What a run under way is doing right now.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchDoing {
     /// `thinking`, `writing`, `waiting for the model`, `running
     /// run_command`, ...

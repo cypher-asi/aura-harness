@@ -168,7 +168,7 @@ pub struct VaultView {
 }
 
 /// What the user asked of the vault.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum VaultAction {
     /// Send the screen again
     Refresh,

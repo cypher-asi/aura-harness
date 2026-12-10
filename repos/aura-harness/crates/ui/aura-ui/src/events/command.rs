@@ -5,7 +5,7 @@ use crate::mode_command::{ApprovalLevel, PermissionMode};
 use std::path::PathBuf;
 
 /// Commands sent from the application logic to the UI.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[allow(clippy::large_enum_variant)]
 pub enum UiCommand {
     /// Set the status message
@@ -480,7 +480,9 @@ pub enum UiCommand {
     SetIntegrations(Vec<crate::events::IntegrationView>),
     /// The VAULT screen: every entry, without values
     SetVault(Box<crate::events::VaultView>),
-    /// The value of entry `name`, for the clipboard only; never drawn
+    /// The value of entry `name`, for the clipboard only; never drawn.
+    /// Local only: a revealed value never crosses the network wire.
+    #[serde(skip)]
     CopySecret {
         /// The entry
         name: String,
@@ -495,6 +497,9 @@ pub enum UiCommand {
     Notes(crate::events::NotesUpdate),
     /// Profile's Billing; see [`crate::events::BillingUpdate`]
     Billing(crate::events::BillingUpdate),
-    /// A TERMINAL tab's shell; see [`crate::events::TerminalUpdate`]
+    /// A TERMINAL tab's shell; see [`crate::events::TerminalUpdate`].
+    /// Local only: it hands over a live shell, so it never crosses the
+    /// network wire (serializing it fails).
+    #[serde(skip)]
     Terminal(crate::events::TerminalUpdate),
 }

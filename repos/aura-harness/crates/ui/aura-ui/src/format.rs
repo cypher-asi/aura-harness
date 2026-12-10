@@ -10,7 +10,7 @@ pub fn format_tool_label(tool_name: &str, args_json: &str) -> String {
 
 /// A tool call's arguments, parsed once for everything drawn from them:
 /// they can run to hundreds of KB while a file's content streams in.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ToolArgs {
     /// The arguments as [`parse_tool_args`] reads them
     pub value: serde_json::Value,

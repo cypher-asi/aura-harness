@@ -5,7 +5,7 @@ use crate::mode_command::{ApprovalLevel, PermissionMode};
 /// The policy an agent's kernel enforces, as the Kernel panel's POLICIES
 /// tab shows it. A read-only snapshot: it changes only when the event loop
 /// sends another.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PolicyView {
     /// Work mode, the session ceiling every tool call is checked against
     pub mode: PermissionMode,
@@ -59,7 +59,7 @@ impl PolicyView {
 }
 
 /// How one tool resolves under an agent's policy.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ToolPolicyView {
     /// Tool name
     pub name: String,
@@ -70,7 +70,7 @@ pub struct ToolPolicyView {
 }
 
 /// What the policy does with a call to a tool, before its arguments.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ToolPolicyState {
     /// Runs without asking
     On,

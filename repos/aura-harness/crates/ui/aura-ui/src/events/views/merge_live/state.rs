@@ -103,7 +103,7 @@ pub struct RunningTestView {
 }
 
 /// Why a run reads as dead.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Death {
     /// The runner's heartbeat stopped this many seconds ago
     NoHeartbeat {
@@ -115,7 +115,7 @@ pub enum Death {
 }
 
 /// What a running merge is doing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum RunState {
     /// It said something lately
     Talking,
@@ -187,7 +187,7 @@ impl RunState {
 }
 
 /// A running merge that went quiet, or whose runner or check is gone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Quiet {
     /// Seconds since it last said something
     pub secs: i64,

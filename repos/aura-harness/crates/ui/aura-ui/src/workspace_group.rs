@@ -20,7 +20,7 @@ use crate::workspace::{WorkspaceBlock, WorkspaceView};
 use std::path::Path;
 
 /// Where an agent works, branch aside: what agents sharing a group share.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct WorkspacePlace {
     /// The repo, trimmed; none when unknown or blank
     pub repo: Option<String>,
