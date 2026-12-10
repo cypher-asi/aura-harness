@@ -48,6 +48,25 @@ async fn ready_reports_a_gateway_that_is_down() {
     assert_eq!(body["gateway"], "unavailable");
 }
 
+/// A gateway built before `/v1/auth/me` answers `/health` but can't check
+/// a sign-in, so it is not ready.
+#[tokio::test]
+async fn ready_reports_a_gateway_without_the_sign_in_route() {
+    let old = axum::Router::new().route(
+        "/health",
+        axum::routing::get(|| async { axum::Json(serde_json::json!({ "status": "ok" })) }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, old).await.unwrap() });
+
+    let app = app(identity_at(&origin), Arc::default());
+    let (status, _, body) = call(&app, "GET", "/health/ready", None).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["database"], "ok");
+    assert_eq!(body["gateway"], "unavailable");
+}
+
 #[tokio::test]
 async fn only_configured_origins_get_cors_headers() {
     let app = app(identity_at("http://127.0.0.1:9"), Arc::default());
