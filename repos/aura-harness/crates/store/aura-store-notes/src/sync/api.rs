@@ -148,57 +148,47 @@ mod tests {
         }
     }
 
+    fn classified(route: Route<'_>, status: u16, code: &str) -> CloudError {
+        CloudError::from_response(route, status, &body(code))
+    }
+
     #[test]
-    fn each_status_lands_in_its_class() {
+    fn sign_out_and_404s_land_in_their_class_by_route() {
         let lib = Route::Library("lib-1");
-        let other = |c: &str| ErrorCode::Other(c.into());
-        for (route, status, code, error) in [
-            (lib, 401, "UNAUTHORIZED", CloudError::SignedOut),
-            (Route::Account, 401, "UNAUTHORIZED", CloudError::SignedOut),
-            (
-                lib,
-                404,
-                "NOT_FOUND",
-                CloudError::LibraryGone("lib-1".into()),
-            ),
-            (
-                Route::Object,
-                404,
-                "NOT_FOUND",
-                CloudError::MissingObject("text for people".into()),
-            ),
-            (
-                Route::Account,
-                404,
-                "NOT_FOUND",
-                refused(404, ErrorCode::NotFound),
-            ),
-            (lib, 400, "INVALID_REQUEST", refused(400, ErrorCode::Invalid)),
-            (
-                Route::Account,
-                400,
-                "HASH_MISMATCH",
-                refused(400, ErrorCode::HashMismatch),
-            ),
-            (lib, 413, "TOO_LARGE", refused(413, ErrorCode::TooLarge)),
-            (
-                lib,
-                413,
-                "QUOTA_EXCEEDED",
-                refused(413, ErrorCode::QuotaExceeded),
-            ),
-            (
-                lib,
-                500,
-                "DATABASE_ERROR",
-                refused(500, ErrorCode::DatabaseError),
-            ),
-            (lib, 418, "TEAPOT", refused(418, other("TEAPOT"))),
+        assert_eq!(classified(lib, 401, "UNAUTHORIZED"), CloudError::SignedOut);
+        assert_eq!(
+            classified(Route::Account, 401, "UNAUTHORIZED"),
+            CloudError::SignedOut
+        );
+        assert_eq!(
+            classified(lib, 404, "NOT_FOUND"),
+            CloudError::LibraryGone("lib-1".into())
+        );
+        assert_eq!(
+            classified(Route::Object, 404, "NOT_FOUND"),
+            CloudError::MissingObject("text for people".into())
+        );
+        assert_eq!(
+            classified(Route::Account, 404, "NOT_FOUND"),
+            refused(404, ErrorCode::NotFound)
+        );
+    }
+
+    #[test]
+    fn other_statuses_are_refusals_with_their_code() {
+        let lib = Route::Library("lib-1");
+        for (status, code, parsed) in [
+            (400, "INVALID_REQUEST", ErrorCode::Invalid),
+            (400, "HASH_MISMATCH", ErrorCode::HashMismatch),
+            (413, "TOO_LARGE", ErrorCode::TooLarge),
+            (413, "QUOTA_EXCEEDED", ErrorCode::QuotaExceeded),
+            (500, "DATABASE_ERROR", ErrorCode::DatabaseError),
+            (418, "TEAPOT", ErrorCode::Other("TEAPOT".into())),
         ] {
             assert_eq!(
-                CloudError::from_response(route, status, &body(code)),
-                error,
-                "{route:?} {status} {code}"
+                classified(lib, status, code),
+                refused(status, parsed),
+                "{status} {code}"
             );
         }
     }

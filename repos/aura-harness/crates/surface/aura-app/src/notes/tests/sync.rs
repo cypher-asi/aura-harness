@@ -102,7 +102,10 @@ async fn a_root_switched_on_links_its_library_by_name_and_syncs() {
     let library = stub.library_named(&root.name).expect("made by name");
     let sent = stub.file(&library, "hello.md").expect("sent");
     assert_eq!(sent, b"hello from aura");
-    assert!(*sign_in.asked.lock().unwrap() >= 2, "asked for the link and the pass");
+    assert!(
+        *sign_in.asked.lock().unwrap() >= 2,
+        "asked for the link and the pass"
+    );
     handle.send(NotesRequest::StopSync(root.id.clone()));
     let off = wait_for(&mut rx, sync_state).await;
     assert_eq!(off.state, SyncStatus::Off);
@@ -149,7 +152,10 @@ async fn signing_in_later_links_and_syncs_with_the_new_token() {
     });
     let waiting = wait_for(&mut rx, sync_state).await;
     assert_eq!(waiting.state, SyncStatus::SignedOut);
-    assert!(stub.state().calls.is_empty(), "nothing sent while signed out");
+    assert!(
+        stub.state().calls.is_empty(),
+        "nothing sent while signed out"
+    );
     *sign_in.token.lock().unwrap() = Some(TOKEN.into());
     handle.set_sign_in(sign_in);
     handle.send(NotesRequest::SetSync {

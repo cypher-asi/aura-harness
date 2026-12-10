@@ -139,7 +139,10 @@ fn unknown_contents_are_missing_and_a_bad_entry_refuses_the_whole_batch() {
     let missing = commit_one(&cloud, &id, put_entry("a.md", 0, b"never sent"));
     assert!(matches!(missing[..], [CommitResult::MissingObject { .. }]));
     store(&cloud, b"x");
-    let batch = [put_entry("good.md", 0, b"x"), put_entry("../bad.md", 0, b"x")];
+    let batch = [
+        put_entry("good.md", 0, b"x"),
+        put_entry("../bad.md", 0, b"x"),
+    ];
     let refused = cloud.commit(&id, &batch).unwrap_err();
     assert_eq!(refused_code(refused), (400, ErrorCode::Invalid));
     assert!(stub.row(&id, "good.md").is_none(), "all or nothing");
