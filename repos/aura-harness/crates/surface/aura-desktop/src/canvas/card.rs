@@ -195,7 +195,7 @@ impl Pen<'_, '_> {
             at += 2.0;
         }
         let (glyph, color) = status_glyph(node.status, colors);
-        self.write(glyph, (at, y), color, Align::Left);
+        self.mark(glyph, (at, y), color);
         at += 2.0;
         let kind = flow.card_kind_label(card);
         self.write(kind, (at, y), kind_color(node.kind, colors), Align::Left);
@@ -246,12 +246,12 @@ impl Pen<'_, '_> {
             }
         };
         let (glyph, glyph_color) = match node.kind {
-            FlowKind::Reply => ("↳", colors.secondary),
+            FlowKind::Reply => ('↳', colors.secondary),
             _ => status_glyph(node.status, colors),
         };
         let glyph_color = if selected { text } else { glyph_color };
         let x = rect.x as f32;
-        self.write(glyph, (x + 2.0, y), glyph_color, Align::Left);
+        self.mark(glyph, (x + 2.0, y), glyph_color);
         let room = rect.width - 4;
         let detail = fit(&node.detail, room / 3);
         let detail_width = detail.width();
@@ -265,12 +265,12 @@ impl Pen<'_, '_> {
     }
 }
 
-const fn status_glyph(status: TraceNodeStatus, colors: Colors) -> (&'static str, Color) {
+const fn status_glyph(status: TraceNodeStatus, colors: Colors) -> (char, Color) {
     match status {
-        TraceNodeStatus::Pending => ("●", colors.pending),
-        TraceNodeStatus::Ok => ("✓", colors.success),
-        TraceNodeStatus::Warn => ("!", colors.warning),
-        TraceNodeStatus::Error => ("✗", colors.error),
+        TraceNodeStatus::Pending => ('●', colors.pending),
+        TraceNodeStatus::Ok => ('✓', colors.success),
+        TraceNodeStatus::Warn => ('!', colors.warning),
+        TraceNodeStatus::Error => ('✗', colors.error),
     }
 }
 

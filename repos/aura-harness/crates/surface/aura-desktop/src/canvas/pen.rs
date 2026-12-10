@@ -148,13 +148,37 @@ impl CanvasPen<'_> {
         if self.zoom < GREEK_BELOW {
             return self.write(&marker.to_string(), (x, y), color, Align::Left);
         }
-        let snap = |size: f32| (size * 2.0).round() / 2.0;
-        let cell = Rectangle::new(
-            Point::new(self.x(x).round(), self.y(y).round()),
-            Size::new(snap(self.size.0), snap(self.size.1)),
-        );
+        let cell = self.cell_at(x, y);
         let pen = (&mut *self.text, &mut self.out.over);
         cells::shape(pen, marker, cell, (rgba(color), None));
+    }
+
+    /// A one-character mark at canvas cell `(x, y)`, such as a row's
+    /// status: the window's own shape for it where there is one (`✓`,
+    /// `✗`, `●`), as the grid draws those, else written in the mono face.
+    /// Geist Mono has no `✓` or `✗`, so written they would come from
+    /// whichever system font has them and look different on each machine.
+    /// Zoomed far out, a bar.
+    pub(crate) fn mark(&mut self, mark: char, (x, y): (f32, f32), color: Color) {
+        if self.zoom >= GREEK_BELOW {
+            let cell = self.cell_at(x, y);
+            let pen = (&mut *self.text, &mut self.out.over);
+            if cells::shape(pen, mark, cell, (rgba(color), None)) {
+                return;
+            }
+        }
+        let mut utf8 = [0; 4];
+        self.write(mark.encode_utf8(&mut utf8), (x, y), color, Align::Left);
+    }
+
+    /// The pixels of canvas cell `(x, y)`, snapped to half a pixel as
+    /// text sizes are.
+    fn cell_at(&self, x: f32, y: f32) -> Rectangle {
+        let snap = |size: f32| (size * 2.0).round() / 2.0;
+        Rectangle::new(
+            Point::new(self.x(x).round(), self.y(y).round()),
+            Size::new(snap(self.size.0), snap(self.size.1)),
+        )
     }
 
     /// A box from pixel column `left` to `right` and row `top` to
