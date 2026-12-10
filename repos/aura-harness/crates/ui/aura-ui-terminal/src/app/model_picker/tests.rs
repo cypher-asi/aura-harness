@@ -216,7 +216,7 @@ fn exact_label_prefers_a_linked_plan_over_other_runnable_routes() {
         ..model(id, "Claude Opus 4.7", true)
     };
     let models = vec![
-        routed("aura-claude-opus-4-7", "zos"),
+        routed("aura-claude-opus-4-7", "zid"),
         routed("openrouter/anthropic/claude-opus-4.7", "openrouter"),
         routed("claude/claude-opus-4-7", "claude"),
     ];

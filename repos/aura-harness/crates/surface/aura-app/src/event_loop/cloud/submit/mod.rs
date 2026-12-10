@@ -450,7 +450,7 @@ async fn turn_titles(
 /// The access token of the zOS session signed in here, if any.
 fn zos_token(state: &LoopState<'_>) -> Option<String> {
     match state.auth.identity() {
-        aura_auth::Identity::Zos(session) => Some(session.access_token),
+        aura_auth::Identity::Zid(session) => Some(session.access_token),
         aura_auth::Identity::Local => None,
     }
 }

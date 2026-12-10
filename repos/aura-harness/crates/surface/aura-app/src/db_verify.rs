@@ -38,7 +38,7 @@ pub const NO_SIGN_IN: &str = "aura db verify needs a zOS sign-in: your personal 
 /// reached.
 pub async fn verify(data_dir: &Path, config: &DbConfig) -> anyhow::Result<VerifyReport> {
     let auth = aura_auth::AuthManager::new().context("loading sign-in state")?;
-    let Owner::Zos { user_id } = auth.owner() else {
+    let Owner::Zid { user_id } = auth.owner() else {
         anyhow::bail!("{NO_SIGN_IN}");
     };
     let scratch = tempfile::Builder::new()
@@ -59,15 +59,15 @@ pub async fn verify(data_dir: &Path, config: &DbConfig) -> anyhow::Result<Verify
 }
 
 /// [`verify`] on an open store (in `data_dir`) and pool, for zOS user
-/// `zos_user`.
+/// `zid_user`.
 async fn verify_with(
     store: Arc<RocksStore>,
     data_dir: &Path,
     pool: &aura_db::PgPool,
-    zos_user: &str,
+    zid_user: &str,
     writer: Option<aura_db::Uuid>,
 ) -> anyhow::Result<VerifyReport> {
-    let tenant: Tenant = aura_db::find_personal_org(pool, zos_user)
+    let tenant: Tenant = aura_db::find_personal_org(pool, zid_user)
         .await?
         .ok_or_else(|| anyhow::anyhow!("{NO_ORG}"))?;
     // A data dir that never synced has no writer id: a fresh one has no

@@ -79,12 +79,6 @@ async fn notes_request(state: &mut LoopState<'_>, request: aura_ui::events::Note
         tracing::debug!("a notes request in a session without Notes");
         return;
     };
-    if matches!(
-        request,
-        aura_ui::events::NotesRequest::Open | aura_ui::events::NotesRequest::SetSync { .. }
-    ) {
-        notes.set_sign_in(crate::notes::zos_token(&state.auth));
-    }
     let aura_ui::events::NotesRequest::NewChat(note) = request else {
         notes.send(request);
         return;

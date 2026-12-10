@@ -1,7 +1,7 @@
 //! The signed-in user, their plans and the models they can pick from.
 
 use super::model_picker::{ModelPicker, PickerLayout};
-use crate::events::{LinkedPlanView, ModelOptionView, PlanView, ZosAccountView};
+use crate::events::{LinkedPlanView, ModelOptionView, PlanView, ZidAccountView};
 
 /// The signed-in user, plans and models.
 #[derive(Debug, Default)]
@@ -23,9 +23,9 @@ pub(crate) struct Account {
     pub(crate) thinking: Option<String>,
     /// Logged-in user's display name (`None` = guest)
     pub(crate) user: Option<String>,
-    /// The zOS account's zID, user id and sign-in time; `None` when signed
-    /// out or when the sign-in has no session behind it
-    pub(crate) zos: Option<ZosAccountView>,
+    /// The zID account's email, identity id and sign-in time; `None` when
+    /// signed out or when the sign-in has no session behind it
+    pub(crate) zid: Option<ZidAccountView>,
     /// Labels of the usable linked plans
     pub(crate) plans: Vec<String>,
     /// Every linked plan with its details, usable or not, in link order

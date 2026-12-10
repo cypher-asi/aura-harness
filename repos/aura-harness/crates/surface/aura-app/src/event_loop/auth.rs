@@ -1,4 +1,4 @@
-//! TUI sign-in: zOS login and logout, linking and unlinking personal
+//! TUI sign-in: zID login and logout, linking and unlinking personal
 //! plans (Claude, ChatGPT), and `/whoami`.
 //!
 //! Browser sign-ins wait for the provider's redirect in a background task
@@ -7,7 +7,7 @@
 
 use aura_auth::{
     sign_in_notice, AuthError, AuthManager, AuthSummary, LinkMode, LinkStatus, LinkedAccount,
-    Owner, PendingLink, ProviderKind,
+    PendingLink, ProviderKind,
 };
 use aura_core_types::{SystemKind, Transaction, TransactionType};
 use aura_ui::notice::line::NoticeKind;
@@ -21,17 +21,21 @@ use super::LoopState;
 /// A background browser sign-in that finished.
 pub(crate) type LinkOutcome = (ProviderKind, Result<LinkedAccount, AuthError>);
 
-/// What the active identity can use. A router JWT supplied through the
-/// environment counts as a zOS sign-in.
+/// What the active identity can use. A token supplied through the
+/// environment counts as a zID sign-in.
 pub fn auth_summary(auth: &AuthManager, router_token: Option<&str>) -> AuthSummary {
     let mut summary = auth.summary();
-    if summary.zos_user.is_none() && router_token.is_some() {
+    if summary.zid_user.is_none() && router_token.is_some() {
         let name =
             aura_config::gateway_env::gateway_var_name(&aura_config::gateway_env::GATEWAY_JWT);
-        summary.zos_user = Some(name.unwrap_or("AURA_GATEWAY_JWT").to_string());
+        summary.zid_user = Some(name.unwrap_or("AURA_GATEWAY_JWT").to_string());
     }
     summary
 }
+
+mod zid;
+
+pub(super) use zid::{handle_login, handle_logout, sync_router_token};
 
 async fn send(state: &LoopState<'_>, command: UiCommand) {
     let _ = state.commands.send(command).await;
@@ -60,9 +64,6 @@ async fn record_auth_change(state: &LoopState<'_>, payload: serde_json::Value) {
 /// sign-ins.
 pub(super) async fn publish_auth(state: &mut LoopState<'_>) {
     super::cloud::on_auth_change(state);
-    if let Some(notes) = &state.hub.notes {
-        notes.set_sign_in(crate::notes::zos_token(&state.auth));
-    }
     let summary = auth_summary(
         &state.auth,
         state.agent_loop.config_mut().auth_token.as_deref(),
@@ -91,92 +92,17 @@ fn parse_plan(provider: &str) -> Option<ProviderKind> {
         .filter(|kind| kind.is_subscription())
 }
 
-pub(super) async fn handle_login(state: &mut LoopState<'_>, email: &str, password: &str) {
-    send(state, UiCommand::SetStatus("Authenticating...".to_string())).await;
-    match state.auth.login_zos(email, password).await {
-        Ok(session) => {
-            state
-                .agent_loop
-                .set_auth_token(Some(session.access_token.clone()));
-            record_auth_change(
-                state,
-                serde_json::json!({
-                    "system_kind": SystemKind::AuthChange,
-                    "action": "login",
-                    "provider": ProviderKind::Zos.id(),
-                    "display_name": session.display_name,
-                    "zid": session.primary_zid,
-                }),
-            )
-            .await;
-            send(
-                state,
-                UiCommand::ShowSuccess(format!(
-                    "Logged in as {} ({})",
-                    session.display_name, session.primary_zid
-                )),
-            )
-            .await;
-            let mut note = "Cloud models unlocked — use /model to switch.".to_string();
-            if !state.auth.vault().links_for(&Owner::Local).is_empty() {
-                note.push_str(
-                    " Plans you linked while signed out stay with this machine's local \
-                     profile; run `aura auth move --to-zos` to attach them to this account.",
-                );
-            }
-            show_system_message(state, note).await;
-            publish_auth(state).await;
-            // Agents the model refused for their sign-in carry on.
-            super::recover::signed_in(state).await;
-        }
-        Err(e) => send(state, UiCommand::ShowError(format!("Login failed: {e}"))).await,
-    }
-    send(state, UiCommand::Complete).await;
-}
-
-pub(super) async fn handle_logout(state: &mut LoopState<'_>) {
-    match state.auth.logout_zos().await {
-        Ok(previous) => {
-            state.agent_loop.set_auth_token(None);
-            if let Some(session) = previous {
-                record_auth_change(
-                    state,
-                    serde_json::json!({
-                        "system_kind": SystemKind::AuthChange,
-                        "action": "logout",
-                        "provider": ProviderKind::Zos.id(),
-                        "display_name": session.display_name,
-                        "zid": session.primary_zid,
-                    }),
-                )
-                .await;
-            }
-            send(state, UiCommand::ShowSuccess("Logged out".to_string())).await;
-            publish_auth(state).await;
-        }
-        Err(e) => {
-            send(
-                state,
-                UiCommand::ShowError(format!("Failed to clear credentials: {e}")),
-            )
-            .await;
-        }
-    }
-}
-
 pub(super) async fn handle_whoami(state: &LoopState<'_>) {
     let mut lines = Vec::new();
-    match state.auth.vault().zos_session() {
+    match state.auth.vault().zid_session() {
         Some(session) => lines.push(format!(
-            "Logged in as {} (zID: {}, User: {}, Since: {})",
-            session.display_name,
-            session.primary_zid,
-            session.user_id,
+            "Signed in with zID as {} (identity {}, since {})",
+            session.email,
+            session.identity_id,
             session.created_at.format("%Y-%m-%d %H:%M UTC"),
         )),
         None => lines.push(
-            "Not logged in to zOS — local models only. Use /login to unlock cloud models."
-                .to_string(),
+            "Not signed in — local models only. Use /login to sign in with zID.".to_string(),
         ),
     }
     let book = crate::harness::plan_book();

@@ -65,7 +65,7 @@ struct Run {
     mode: DbMode,
     store: Arc<RocksStore>,
     config: DbConfig,
-    zos_user: String,
+    zid_user: String,
     data_dir: PathBuf,
     ui: mpsc::Sender<UiCommand>,
     reads: Option<Arc<PgReads>>,
@@ -97,7 +97,7 @@ pub(crate) fn start(
         }
         return None;
     }
-    let (Some(mode), Ok(Some(config)), Owner::Zos { user_id }) = (wanted, config, owner) else {
+    let (Some(mode), Ok(Some(config)), Owner::Zid { user_id }) = (wanted, config, owner) else {
         return None;
     };
     let reads = mode.reads().then(|| reader(store)).flatten();
@@ -109,7 +109,7 @@ pub(crate) fn start(
         mode,
         store: Arc::clone(store),
         config,
-        zos_user: user_id.clone(),
+        zid_user: user_id.clone(),
         data_dir: around.data_dir.to_path_buf(),
         ui: around.ui.clone(),
         reads: reads.clone(),
@@ -168,7 +168,7 @@ impl Run {
         let pool = aura_db::connect(&self.config)
             .await
             .map_err(|e| e.to_string())?;
-        let tenant = aura_db::ensure_personal_org(&pool, &self.zos_user)
+        let tenant = aura_db::ensure_personal_org(&pool, &self.zid_user)
             .await
             .map_err(|e| e.to_string())?;
         let sync = ShadowSync::new(Arc::clone(&self.store), pool, tenant)
@@ -225,7 +225,7 @@ mod tests {
     use super::*;
 
     fn zos() -> Owner {
-        Owner::Zos {
+        Owner::Zid {
             user_id: "u1".to_string(),
         }
     }

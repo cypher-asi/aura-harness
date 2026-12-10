@@ -342,7 +342,7 @@ impl ModelSelection {
 
     /// Whether the user is logged in to zOS (and so aura-router).
     pub const fn logged_in(&self) -> bool {
-        self.auth.zos_user.is_some()
+        self.auth.zid_user.is_some()
     }
 
     /// Update what the active identity can use (after login, logout,
@@ -423,7 +423,7 @@ const fn thinking_name(effort: ThinkingEffort) -> &'static str {
 
 fn unusable_reason(id: &str) -> String {
     match backend_for(id).required_provider() {
-        Some(ProviderKind::Zos) | None => {
+        Some(ProviderKind::Zid) | None => {
             format!("{id} is a cloud model — use /login first, or pick a local model")
         }
         Some(ProviderKind::OpenRouter) => format!(

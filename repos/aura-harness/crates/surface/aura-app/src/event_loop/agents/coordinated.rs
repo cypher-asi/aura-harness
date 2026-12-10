@@ -11,7 +11,7 @@
 
 use super::*;
 use crate::event_loop::coordinator_view::members::{MemberAction, MemberAsk, RETRY_EVERY};
-use crate::event_loop::handlers::{system_message, zos_signed_in};
+use crate::event_loop::handlers::{system_message, zid_signed_in};
 use crate::event_loop::{cloud, inbox, recover};
 use aura_model::PlanLimitFallback;
 use aura_ui::host::PlacementView;
@@ -358,9 +358,9 @@ async fn fallback(
     fallback: PlanLimitFallback,
 ) -> Result<String, String> {
     let zos = fallback == PlanLimitFallback::Zos;
-    if zos && !zos_signed_in(state) {
+    if zos && !zid_signed_in(state) {
         return Err(
-            "zOS isn't signed in here, so a plan limit would still stop it: ask the user to \
+            "zID isn't signed in here, so a plan limit would still stop it: ask the user to \
              sign in with /login"
                 .to_string(),
         );

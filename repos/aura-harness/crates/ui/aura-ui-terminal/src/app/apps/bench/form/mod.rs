@@ -331,7 +331,7 @@ impl App {
                     Some(format!("{} is not pulled yet", m.label))
                 } else if !m.available {
                     let login = match m.provider.as_deref() {
-                        Some(provider) if provider != "zos" => format!("/login {provider}"),
+                        Some(provider) if provider != "zid" => format!("/login {provider}"),
                         _ => "/login".to_string(),
                     };
                     Some(format!("{} needs a sign-in first: {login}", m.label))

@@ -236,9 +236,9 @@ fn a_hosted_chat_is_not_handed_over_under_profile_or_settings() {
     }
 }
 
-/// The session's model list for `user`, with `account` as its zOS
+/// The session's model list for `user`, with `account` as its zID
 /// session.
-fn signed_in(user: &str, account: Option<crate::events::ZosAccountView>) -> UiCommand {
+fn signed_in(user: &str, account: Option<crate::events::ZidAccountView>) -> UiCommand {
     UiCommand::SetModels {
         options: Vec::new(),
         current: String::new(),
@@ -251,10 +251,10 @@ fn signed_in(user: &str, account: Option<crate::events::ZosAccountView>) -> UiCo
     }
 }
 
-fn ada() -> crate::events::ZosAccountView {
-    crate::events::ZosAccountView {
-        zid: "0://ada".to_string(),
-        user_id: "u-1815".to_string(),
+fn ada() -> crate::events::ZidAccountView {
+    crate::events::ZidAccountView {
+        email: "ada@example.com".to_string(),
+        identity_id: "u-1815".to_string(),
         // 2025-06-15 15:06:40 UTC
         signed_in_at_ms: 1_750_000_000_000,
     }

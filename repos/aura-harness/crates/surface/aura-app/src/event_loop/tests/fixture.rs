@@ -332,7 +332,7 @@ pub(super) fn borrowed(fixture: &Fixture) -> Borrowed {
     let auth_dir = TempDir::new().unwrap();
     let auth = Arc::new(AuthManager::with_identity(
         Vault::files_at(auth_dir.path()),
-        Arc::new(ZosIdentity::new().unwrap()),
+        Arc::new(ZidIdentity::new().unwrap()),
     ));
     Borrowed {
         events,

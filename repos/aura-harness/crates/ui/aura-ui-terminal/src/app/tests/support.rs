@@ -182,7 +182,7 @@ pub(super) fn app_with_models(user: Option<&str>) -> (App, mpsc::Receiver<UiEven
                 local: false,
                 installed: true,
                 group: "Cloud (aura-router)".to_string(),
-                provider: Some("zos".to_string()),
+                provider: Some("zid".to_string()),
                 available: user.is_some(),
                 context_window: Some(1_000_000),
             },

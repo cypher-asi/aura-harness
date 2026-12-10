@@ -7,11 +7,12 @@
 //! versions. New helpers should land in
 //! [`aura_agent::session_bootstrap`] directly rather than here.
 //!
-//! Phase 9 surface-layer narrowing: credential storage now lives in
-//! [`aura_auth::CredentialStore`] (surface) only. The agent-layer
+//! Phase 9 surface-layer narrowing: credential storage lives in
+//! [`aura_auth::Vault`] (surface) only. The agent-layer
 //! `load_auth_token` returns the env-var only; surface-layer
-//! composition (here) chains the credential store as a fallback so
-//! existing `aura login` flows continue to feed the agent loop.
+//! composition (here) falls back to the stored zID session's access
+//! token, so `aura login` feeds the agent loop. The event loop keeps it
+//! renewed from then on (`event_loop::auth::sync_router_token`).
 
 pub use aura_agent::session_bootstrap::{
     build_executor_router_with_config, default_agent_config_with_auth, open_store,
@@ -29,6 +30,14 @@ pub use aura_agent::session_bootstrap::{
 #[must_use]
 pub fn default_agent_config(model: impl Into<String>) -> aura_agent::AgentLoopConfig {
     let auth_token = aura_agent::session_bootstrap::load_auth_token()
-        .or_else(aura_auth::CredentialStore::load_token);
+        .or_else(stored_zid_token);
     default_agent_config_with_auth(model, auth_token)
+}
+
+/// The stored zID session's access token, as it was last renewed.
+fn stored_zid_token() -> Option<String> {
+    aura_auth::Vault::default_location()
+        .ok()?
+        .zid_session()
+        .map(|session| session.access_token)
 }

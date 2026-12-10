@@ -221,7 +221,7 @@ impl Demo {
                     "router/sonnet",
                     "Claude Sonnet",
                     "Cloud (aura-router)",
-                    Some("zos"),
+                    Some("zid"),
                     true,
                 ),
             ],

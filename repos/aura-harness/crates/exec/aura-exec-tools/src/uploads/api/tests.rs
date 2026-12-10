@@ -3,12 +3,13 @@ use crate::uploads::{ApiCopy, NewAttachment, UploadStore};
 use crate::web::test_server::{Reply, Seen, TestServer};
 use std::path::Path;
 
-const TOKEN: &str = "zos-access-token";
+const TOKEN: &str = "zid-access-token";
 
 struct Fixed(Option<&'static str>);
 
+#[async_trait::async_trait]
 impl SignIn for Fixed {
-    fn bearer(&self) -> Option<Zeroizing<String>> {
+    async fn bearer(&self) -> Option<Zeroizing<String>> {
         self.0.map(|token| Zeroizing::new(token.to_string()))
     }
 }
@@ -78,7 +79,7 @@ async fn a_copy_goes_to_aura_api_signed_in_and_reads_back_from_another_computer(
     let put = &server.requests()[0];
     assert_eq!(put.method, "PUT");
     assert_eq!(put.path_and_query, path_of(&reference));
-    assert_eq!(put.header("authorization"), Some("Bearer zos-access-token"));
+    assert_eq!(put.header("authorization"), Some("Bearer zid-access-token"));
     assert_eq!(put.header("content-type"), Some("image/png"));
     assert_eq!(put.raw_body, data);
 

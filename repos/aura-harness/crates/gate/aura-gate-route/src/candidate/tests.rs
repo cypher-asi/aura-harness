@@ -23,7 +23,7 @@ fn nothing_signed_in_routes_among_installed_local_models() {
 
 #[test]
 fn zos_sign_in_adds_the_router_aliases() {
-    let zos = candidates(&with_local(), signed_in(&[ProviderKind::Zos]), |_| false);
+    let zos = candidates(&with_local(), signed_in(&[ProviderKind::Zid]), |_| false);
     assert_eq!(
         ids(&zos),
         [
@@ -66,7 +66,7 @@ fn every_sign_in_keeps_one_route_per_model_on_the_plan() {
     let all = candidates(
         &with_local(),
         signed_in(&[
-            ProviderKind::Zos,
+            ProviderKind::Zid,
             ProviderKind::Claude,
             ProviderKind::Chatgpt,
         ]),
@@ -106,7 +106,7 @@ fn plan_models_outside_the_router_list_are_kept_beside_it() {
     let options = catalog_with_plans(LOCAL, &[], &live);
     let both = candidates(
         &options,
-        signed_in(&[ProviderKind::Zos, ProviderKind::Claude]),
+        signed_in(&[ProviderKind::Zid, ProviderKind::Claude]),
         |_| false,
     );
     assert!(both.iter().any(|c| c.id == "aura-claude-sonnet-4-6"));
@@ -245,7 +245,7 @@ fn runnable_keeps_every_route_and_unpriced_openrouter_models() {
 fn the_router_route_is_kept_over_openrouter() {
     let both = candidates(
         &sonnet_on_every_route(),
-        signed_in(&[ProviderKind::Zos, ProviderKind::OpenRouter]),
+        signed_in(&[ProviderKind::Zid, ProviderKind::OpenRouter]),
         |_| false,
     );
     assert_eq!(ids(&both), ["aura-claude-sonnet-4-6"]);
@@ -256,7 +256,7 @@ fn the_plan_route_is_kept_over_router_and_openrouter() {
     let all = candidates(
         &sonnet_on_every_route(),
         signed_in(&[
-            ProviderKind::Zos,
+            ProviderKind::Zid,
             ProviderKind::OpenRouter,
             ProviderKind::Claude,
         ]),

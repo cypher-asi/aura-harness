@@ -28,7 +28,7 @@ pub(super) fn refusal_for(
     }
     let name = owner_name.unwrap_or_else(|| match owner {
         aura_core_auth::Owner::Local => "this machine's local profile".to_string(),
-        aura_core_auth::Owner::Zos { .. } => "another user".to_string(),
+        aura_core_auth::Owner::Zid { .. } => "another user".to_string(),
     });
     Some(format!("Placed by {name}; sign in as {name} to manage it."))
 }

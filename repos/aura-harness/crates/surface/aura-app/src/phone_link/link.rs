@@ -18,9 +18,9 @@ const TICK: Duration = Duration::from_secs(2);
 /// desktop that is on from one that went away.
 const HEARTBEAT: Duration = Duration::from_secs(60);
 
-/// How long a read of the zOS sign-in is used before it is read again
-/// (sooner when aura-api refuses it).
-const SIGN_IN_TTL: Duration = Duration::from_secs(300);
+/// How close to its expiry the zID access token is renewed before it is
+/// sent.
+const TOKEN_MARGIN_SECS: i64 = 120;
 
 /// What phones call a device whose hostname can't be read.
 const UNNAMED: &str = "AURA desktop";
@@ -60,11 +60,18 @@ pub(super) async fn run(link: Link) {
             return;
         }
     };
+    let auth = match aura_auth::AuthManager::new() {
+        Ok(auth) => auth,
+        Err(error) => {
+            warn!(%error, "The phone link is off: no sign-in state");
+            return;
+        }
+    };
     info!(origin = client.origin(), %device, "Phones can see and drive this app through aura-api");
     let name = tokio::task::spawn_blocking(device_name)
         .await
         .unwrap_or_else(|_| UNNAMED.to_string());
-    let mut relay = Relay::new(client, device, name);
+    let mut relay = Relay::new(client, auth, device, name);
     while link.events.strong_count() > 0 && link.to_ui.strong_count() > 0 {
         relay.tick(&link).await;
         tokio::time::sleep(TICK).await;
@@ -75,11 +82,12 @@ pub(super) async fn run(link: Link) {
 /// The relay as this device uses it.
 struct Relay {
     client: Client,
+    /// The zID sign-in, whose token every call carries
+    auth: aura_auth::AuthManager,
     device: Uuid,
     name: String,
-    /// The zOS access token, `None` when signed out, and when it was read
+    /// The last zID access token sent, `None` while signed out
     token: Option<Zeroizing<String>>,
-    token_read: Option<Instant>,
     /// Whether aura-api has this user's account
     signed_in: bool,
     /// The version last published, and when
@@ -89,13 +97,13 @@ struct Relay {
 }
 
 impl Relay {
-    fn new(client: Client, device: Uuid, name: String) -> Self {
+    fn new(client: Client, auth: aura_auth::AuthManager, device: Uuid, name: String) -> Self {
         Self {
             client,
+            auth,
             device,
             name,
             token: None,
-            token_read: None,
             signed_in: false,
             published: None,
             failing: None,
@@ -154,7 +162,6 @@ impl Relay {
 
     fn failed(&mut self, error: &RelayError) {
         match error {
-            RelayError::Unauthorized => self.token_read = None,
             error if error.needs_sign_in() => self.signed_in = false,
             _ => {}
         }
@@ -167,21 +174,16 @@ impl Relay {
         }
     }
 
-    /// The zOS access token, read again every [`SIGN_IN_TTL`] or after a
-    /// refusal; `None` while signed out.
+    /// The zID access token, renewed when it is close to expiry; `None`
+    /// while signed out, or while it can't be renewed.
     async fn token(&mut self) -> Option<Zeroizing<String>> {
-        let stale = self.token_read.is_none_or(|at| at.elapsed() > SIGN_IN_TTL);
-        if stale {
-            // The keyring may block.
-            let read = tokio::task::spawn_blocking(|| {
-                aura_auth::CredentialStore::load().map(|session| session.access_token)
-            })
-            .await
-            .ok()
-            .flatten();
-            self.token = read.map(Zeroizing::new);
-            self.token_read = Some(Instant::now());
-        }
+        self.token = match self.auth.zid_access_token(TOKEN_MARGIN_SECS).await {
+            Ok(token) => token,
+            Err(error) => {
+                debug!(%error, "The phone link has no zID token");
+                None
+            }
+        };
         self.token.clone()
     }
 

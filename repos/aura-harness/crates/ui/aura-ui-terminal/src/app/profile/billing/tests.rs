@@ -12,7 +12,7 @@ use crate::components::billing::{BillingBody, PaymentsBody, Tone};
 use crate::events::{
     BillingRequest, BillingSnapshot, BillingUpdate, CreditKind, CreditTransactionView, CreditsView,
     PaymentView, PaymentsView, SubscriptionState, SubscriptionView, UiCommand, UiEvent, UsageView,
-    UsageWindow, ZosAccountView,
+    UsageWindow, ZidAccountView,
 };
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use std::time::{Duration, Instant};
@@ -208,9 +208,9 @@ fn a_new_sign_in_forgets_the_page_and_loads_it_again() {
         current: String::new(),
         route: None,
         user: Some("Ada".into()),
-        account: Some(ZosAccountView {
-            zid: "0://ada".into(),
-            user_id: "u-1".into(),
+        account: Some(ZidAccountView {
+            email: "ada@example.com".into(),
+            identity_id: "u-1".into(),
             signed_in_at_ms: JUNE_15,
         }),
         linked: Vec::new(),

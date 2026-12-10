@@ -29,7 +29,7 @@ use super::BILLING_AREA;
 use crate::app::shell::{ScreenFocus, ShellApp, ShellHover};
 use crate::app::App;
 use crate::components::billing::BillingBody;
-use crate::events::{BillingRequest, BillingSnapshot, BillingUpdate, UiEvent, ZosAccountView};
+use crate::events::{BillingRequest, BillingSnapshot, BillingUpdate, UiEvent, ZidAccountView};
 use actions::PlanActionsState;
 use std::time::{Duration, Instant};
 
@@ -53,7 +53,7 @@ pub(crate) enum BillingState {
     Loading(Option<Loaded>),
     /// Loaded
     Loaded(Loaded),
-    /// Nobody is signed in to zOS
+    /// Nobody is signed in to zID
     SignedOut,
     /// The read failed: why
     Failed(String),
@@ -132,13 +132,13 @@ impl App {
     }
 
     /// Forget the page when who is signed in changes from what the UI
-    /// holds to `user` and `zos`, loading it again if it is in view.
-    pub(crate) fn note_sign_in(&mut self, user: Option<&str>, zos: Option<&ZosAccountView>) {
+    /// holds to `user` and `zid`, loading it again if it is in view.
+    pub(crate) fn note_sign_in(&mut self, user: Option<&str>, zid: Option<&ZidAccountView>) {
         let was = (
             self.account.user.as_deref(),
-            self.account.zos.as_ref().map(|z| z.user_id.as_str()),
+            self.account.zid.as_ref().map(|z| z.identity_id.as_str()),
         );
-        if was == (user, zos.map(|z| z.user_id.as_str())) {
+        if was == (user, zid.map(|z| z.identity_id.as_str())) {
             return;
         }
         self.shell.billing = BillingPage::default();

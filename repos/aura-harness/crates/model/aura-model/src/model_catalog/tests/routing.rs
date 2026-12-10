@@ -9,7 +9,7 @@ fn backend_follows_prefix() {
     assert_eq!(backend_for("chatgpt/gpt-5.4"), ModelBackend::Chatgpt);
     assert_eq!(
         ModelBackend::Router.required_provider(),
-        Some(ProviderKind::Zos)
+        Some(ProviderKind::Zid)
     );
     assert_eq!(ModelBackend::Local.required_provider(), None);
 }

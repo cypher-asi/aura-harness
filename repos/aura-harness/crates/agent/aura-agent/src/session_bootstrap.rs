@@ -104,13 +104,9 @@ pub fn build_executor_router() -> (ExecutorRouter, Vec<ToolDefinition>) {
 /// environment variable, or the older `AURA_ROUTER_JWT`, or `None` when
 /// neither is set.
 ///
-/// Previously this helper also probed the OS keyring via
-/// `aura_auth::CredentialStore::load_token`. Phase 9 moves the
-/// keyring lookup to the surface layer (`aura-auth` /
-/// `aura-app`) because credential storage is a surface
-/// concern (see plan §5 cross-cutting ownership). The surface
-/// composition root is responsible for composing the env-var
-/// fallback with the credential-store fallback before invoking
+/// The signed-in zID session's token is the surface layer's to add
+/// (`aura-auth` / `aura-app`), because credential storage is a surface
+/// concern: the composition root falls back to it before invoking
 /// [`default_agent_config_with_auth`].
 #[must_use]
 pub fn load_auth_token() -> Option<String> {

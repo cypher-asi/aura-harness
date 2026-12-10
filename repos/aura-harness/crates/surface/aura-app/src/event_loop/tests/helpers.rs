@@ -165,7 +165,7 @@ pub(super) fn gate_on_zos(fixture: &Fixture) -> ModelSelection {
         &fixture.config,
         aura_model::model_catalog::GATE_MODEL_ID,
         aura_auth::AuthSummary {
-            zos_user: Some("alice".to_string()),
+            zid_user: Some("alice".to_string()),
             ..aura_auth::AuthSummary::default()
         },
     )

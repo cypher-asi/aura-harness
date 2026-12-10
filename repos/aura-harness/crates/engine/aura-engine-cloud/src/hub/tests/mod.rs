@@ -204,13 +204,13 @@ async fn adopt_machine_at(
 }
 
 fn alice() -> Owner {
-    Owner::Zos {
+    Owner::Zid {
         user_id: "alice".into(),
     }
 }
 
 fn bob() -> Owner {
-    Owner::Zos {
+    Owner::Zid {
         user_id: "bob".into(),
     }
 }

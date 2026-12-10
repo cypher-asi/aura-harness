@@ -11,7 +11,7 @@ fn the_cheapest_fast_model_classifies() {
     let options = catalog("local/qwen3:4b", &["qwen3:4b".to_string()]);
     let all = candidates(
         &options,
-        |p| matches!(p, ProviderKind::Zos | ProviderKind::Claude),
+        |p| matches!(p, ProviderKind::Zid | ProviderKind::Claude),
         |_| false,
     );
     assert_eq!(

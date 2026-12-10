@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub enum ApiCopy {
     /// aura-api keeps a copy of each.
     Stored,
-    /// Nobody is signed in to zOS, so they stay on this computer only.
+    /// Nobody is signed in to zID, so they stay on this computer only.
     NotSignedIn,
     /// The store has no aura-api, so they stay on this computer only.
     NoApi,
@@ -125,6 +125,6 @@ fn kept_here(reference: &AttachmentRef, error: &UploadError) {
 
 fn say_not_signed_in() {
     if !SAID_NOT_SIGNED_IN.swap(true, Ordering::Relaxed) {
-        tracing::info!("Not signed in to zOS: attachments are kept on this computer only");
+        tracing::info!("Not signed in to zID: attachments are kept on this computer only");
     }
 }

@@ -43,13 +43,13 @@ macro_rules! require_llm {
 }
 
 #[macro_export]
-macro_rules! require_zos {
+macro_rules! require_zid {
     () => {
-        match $crate::common::optional_zos_credentials() {
+        match $crate::common::optional_zid_credentials() {
             Some(credentials) => credentials,
             None => {
                 eprintln!(
-                    "skipping credentialed test: set E2E_ZOS_EMAIL and E2E_ZOS_PASSWORD to run it"
+                    "skipping credentialed test: set E2E_ZID_EMAIL and E2E_ZID_PASSWORD to run it"
                 );
                 return;
             }

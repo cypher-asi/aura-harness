@@ -88,7 +88,7 @@ fn with_the_hub_down_saved_cloud_agents_and_their_spawns_are_marked_cloud() {
         "not saved: local"
     );
 
-    let signed_in = Owner::Zos {
+    let signed_in = Owner::Zid {
         user_id: "me".into(),
     };
     let as_me = |agent| badge(&placement_state(None, &shared, agent, &signed_in));
