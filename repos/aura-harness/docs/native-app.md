@@ -19,12 +19,13 @@ owner hub is gone, and aura-api took its place.
 
 `aura_app::phone_link` sits between a session and its UI. It is the same
 for the desktop window and the terminal, and it runs only when
-`AURA_PHONE_LINK` is on, `AURA_API_URL` names aura-api, and the app is
-signed in with zID (`aura login`; each call carries the zID access token,
-renewed before it expires):
+`AURA_PHONE_LINK` is on and the app is signed in with zID (`aura login`;
+each call carries the zID access token, renewed before it expires). It
+reaches aura-api at `https://api.aura.ai`, or at `AURA_API_URL` for
+another deployment:
 
 ```sh
-AURA_API_URL=https://<aura-api deployment> AURA_PHONE_LINK=1 aura
+AURA_PHONE_LINK=1 aura
 ```
 
 - **What it shares.** Every command the session sends its UI passes

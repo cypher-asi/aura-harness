@@ -50,7 +50,7 @@ The app's only sign-in is **zID**, through zauth (`https://zauth.zero.tech`): `a
 - Billing (Profile › Billing), which goes to z-billing through aura-gateway.
 - The phone app, which still signs in to zOS, so aura-api refuses it and the phone link works end to end only once the phone moves to zID.
 
-What works with zID now: attachment uploads to aura-api and the desktop's side of the phone link.
+What works with zID now: attachment uploads to aura-api and the desktop's side of the phone link. Both reach aura-api at `https://api.aura.ai` unless `AURA_API_URL` names another deployment, so a zID sign-in is all they need.
 
 ## Resources
 

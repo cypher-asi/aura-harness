@@ -42,10 +42,7 @@ pub(super) struct Link {
 /// Publish and take commands every [`TICK`] until the session or the UI
 /// ends, then forget this device.
 pub(super) async fn run(link: Link) {
-    let Some(origin) = aura_config::aura_api_env::aura_api_url() else {
-        warn!("The phone link is off: AURA_API_URL is not set");
-        return;
-    };
+    let origin = aura_config::aura_api_env::aura_api_origin();
     let client = match Client::new(&origin) {
         Ok(client) => client,
         Err(error) => {

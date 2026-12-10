@@ -40,12 +40,12 @@ Cloud agents behave the same: the hub sends each agent's choice with its turn (`
 
 ## Chat attachments (aura-api)
 
-Uploaded images and files are kept in the data dir, with a durable copy at aura-api, the backend Aura API (`repos/aura-api`), sent with the signed-in user's zID token. aura-api holds the Vercel Blob token; the app holds none. Without `AURA_API_URL` or a zID sign-in, uploads stay on this computer. See [attachments.md](attachments.md#durable-copies-aura-api).
+Uploaded images and files are kept in the data dir, with a durable copy at aura-api, the backend Aura API (`repos/aura-api`), sent with the signed-in user's zID token. aura-api holds the Vercel Blob token; the app holds none. Without a zID sign-in, uploads stay on this computer. See [attachments.md](attachments.md#durable-copies-aura-api).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `AURA_API_URL` | none | aura-api's origin: its Vercel deployment's domain (`repos/aura-api/README.md`, "Deploying on Vercel"), as `https://host[:port]`, or `http` for `localhost`, `127.0.0.1` or `[::1]`. Unset, or anything else, is logged and uploads stay on this computer. |
-| `AURA_PHONE_LINK` | off | `1`, `true`, `on` or `yes` shares this app's channels with the phone app through aura-api's device relay (`AURA_API_URL`), and lets the phone send messages and answer approvals here (`docs/native-app.md`). Needs a zID sign-in. |
+| `AURA_API_URL` | `https://api.aura.ai` | aura-api's origin, where chat attachment uploads, the phone link's device relay and Notes sync go: `https://host[:port]`, or `http` for `localhost`, `127.0.0.1` or `[::1]`, to use another deployment. Unset or blank is the hosted aura-api at `https://api.aura.ai`, so attachments and the phone link need only a zID sign-in. A value that isn't an origin is logged and uploads stay on this computer. |
+| `AURA_PHONE_LINK` | off | `1`, `true`, `on` or `yes` shares this app's channels with the phone app through aura-api's device relay (`AURA_API_URL`, else `https://api.aura.ai`), and lets the phone send messages and answer approvals here (`docs/native-app.md`). Needs a zID sign-in. |
 
 The app no longer reads `BLOB_READ_WRITE_TOKEN`: set it on aura-api instead. One left in a `.env` is never exported to agent shells, and one in the environment the app starts with is taken out of it.
 

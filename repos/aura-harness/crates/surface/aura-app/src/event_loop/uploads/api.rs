@@ -32,14 +32,12 @@ impl SignIn for ZidSignIn {
     }
 }
 
-/// Point `hub`'s uploads at aura-api (`AURA_API_URL`), signed in as
-/// `auth`'s zID session. Without `AURA_API_URL`, or with one that isn't
-/// an origin, that is logged and uploads stay on this computer.
+/// Point `hub`'s uploads at aura-api (`AURA_API_URL`, else
+/// `https://api.aura.ai`), signed in as `auth`'s zID session. With an
+/// `AURA_API_URL` that isn't an origin, that is logged and uploads stay
+/// on this computer.
 pub(crate) fn connect(hub: &AgentHub, auth: Arc<AuthManager>) {
-    let Some(origin) = aura_config::aura_api_env::aura_api_url() else {
-        info!("AURA_API_URL is not set: attachments are kept on this computer only");
-        return;
-    };
+    let origin = aura_config::aura_api_env::aura_api_origin();
     match UploadApi::new(&origin, Arc::new(ZidSignIn(auth))) {
         Ok(api) => {
             info!(
