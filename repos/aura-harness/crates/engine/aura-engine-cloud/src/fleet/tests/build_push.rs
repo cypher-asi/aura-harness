@@ -70,10 +70,7 @@ type Fetches = Arc<Mutex<Vec<Vec<u8>>>>;
 
 /// A fleet with `source` whose provider answers as `runner` says; the
 /// fetches' stdin, one per fetch.
-fn fleet_with(
-    source: BuildSource,
-    runner: Runner,
-) -> (Arc<VmFleet>, FakeProvider, Fetches) {
+fn fleet_with(source: BuildSource, runner: Runner) -> (Arc<VmFleet>, FakeProvider, Fetches) {
     let fake = FakeProvider::new();
     let fetches = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&fetches);
