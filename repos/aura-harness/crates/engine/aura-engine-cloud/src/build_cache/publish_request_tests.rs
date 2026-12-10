@@ -194,3 +194,16 @@ async fn a_runners_publisher_ignores_requests() {
     assert_eq!(tip.commit, main);
     assert_eq!(store.pending_requests().len(), 1);
 }
+
+#[tokio::test]
+async fn a_runner_builds_no_tips_while_a_provider_is_up() {
+    let top = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let spec = runner_repo(top.path(), true, BUILDS);
+    let publisher = Publisher::open(spec).unwrap_or_else(|e| panic!("{e}"));
+    let store = publisher.store();
+    let marker = store.dir().join(crate::build_cache::provider::PROVIDER_UP);
+    std::fs::write(&marker, b"").unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(publisher.tick().await, Tick::Idle);
+    std::fs::remove_file(&marker).unwrap_or_else(|e| panic!("{e}"));
+    assert!(matches!(publisher.tick().await, Tick::Published(_)));
+}

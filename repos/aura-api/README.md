@@ -28,6 +28,7 @@ cargo test                  # needs no Postgres and no zauth
 |---|---|
 | `crates/aura-api` | The service: config, auth, database, Blob, routes, and `app::build`, which wires them for a host. |
 | `crates/aura-api-vercel` | The bridge to Vercel's Rust runtime (`vercel_runtime`). |
+| `crates/aura-zauth` | The zauth token check below, as a crate of its own with no Aura dependency, so the harness's cloud hub checks its clients' tokens with the same code (`repos/aura-harness/docs/aura-in-the-cloud.md` section 4). |
 | `api/aura-api-vercel.rs` | The Vercel Function itself: where Vercel looks for it. |
 | `vercel.json` | Every path rewritten to that function; at most 60 s per request. |
 | `public/` | The only static files Vercel serves (a `robots.txt`), so the sources are never published. |
@@ -40,6 +41,10 @@ cargo test                  # needs no Postgres and no zauth
 | `GET /health/ready` | none | Readiness: 200 when the database answers and a sign-in's queries run (a read-only look-up of nobody, so aura-db's schema is there and the role may use it), 5 s each; else 503: `{"status","database","accounts","uploads"}`. `accounts` is `ok` or the step that failed (like `find the user`), never the database's message. `uploads` is `configured` or `not configured` (Blob isn't called) and never changes the status. zauth isn't probed: see How a request is let in. |
 | `POST /v1/sign-in` | bearer | The caller's account: `{zos_user_id, user_id, org_id}`. Makes the user and their personal org on first sign-in (D5); safe to repeat. |
 | `GET /v1/me` | bearer | The same, read-only; 404 `NOT_FOUND` before the first sign-in. |
+| `GET /v1/hub` | bearer | The caller's hub (`{"hub": {...}}`), or 404 (Hubs, below). |
+| `POST /v1/hub` | bearer | Register or replace it; 409 `HUB_TAKEN` while another live hub holds it. |
+| `POST /v1/hub/heartbeat` | bearer | The hub says it is up: `{"hub_id","wire_version"}`. |
+| `DELETE /v1/hub` | bearer | Retire it. |
 | `GET /v1/devices` | bearer | Every published device state: `{"devices":[{"device_id","state"}]}`. |
 | `PUT /v1/devices/{device_id}` | bearer | Publish this device's state (a JSON object, at most 512 KiB). |
 | `DELETE /v1/devices/{device_id}` | bearer | Forget the device and the commands waiting for it. |
@@ -197,6 +202,33 @@ logged, the contents it was removing are marked not kept (so a device
 sends them again rather than naming bytes that may be gone), and the next
 sweep tries again.
 
+## Hubs
+
+Where each user's hub is, so every device signed in with the same zID
+finds the same one (`repos/aura-harness/docs/aura-in-the-cloud.md`
+section 4). A user has at most one per org: a `local` hub (the desktop
+app, named by its `device_id`) or a `cloud` one (a boxd `machine` with
+its node `domain`). aura-api keeps where it is and how to check it (its
+`wire_version` and its X25519 `public_key`, 64 lowercase hex), never its
+keys or tokens.
+
+- **`POST /v1/hub`** takes the registration as JSON: `kind`, `state`
+  (`activating`, `active`, `moving` or `retired`), and the fields above
+  plus `region` and `session_id` (the zID session the hub signs in
+  with). A cloud hub names its machine and domain, a local one its
+  device; names are 1 to 253 of letters, digits and `-._:`.
+- **Replacing.** A hub may replace itself: the same `session_id`, or for
+  a local hub the same `device_id`, keeps its `hub_id`. Any other
+  registration replaces it only when it is `activating` or `retired`, or
+  its last heartbeat is over 10 minutes old; otherwise 409 `HUB_TAKEN`.
+  This keeps a second device from taking over a live hub by accident;
+  the database's row-level security is what keeps other users out.
+- **`POST /v1/hub/heartbeat`** names the `hub_id` it beats for (400 when
+  that hub was replaced) and may update `wire_version`.
+- **Storage.** One row of aura-db's `keyed_rows` per user and org (table
+  code 52, `hubs`, key = the user's id), so one hub per user per org
+  holds by construction.
+
 ## The device relay
 
 How the phone app sees and drives the coordinator a desktop runs
@@ -220,8 +252,8 @@ them and aura-api stays as it is.
 ## How a request is let in
 
 Sign-in is ZID's: the caller sends a **zauth** access token
-(`https://zauth.zero.tech`), and aura-api checks it itself. It holds no
-secret for it and calls no gateway.
+(`https://zauth.zero.tech`), and aura-api checks it itself, with the
+`aura-zauth` crate. It holds no secret for it and calls no gateway.
 
 1. The client sends its zauth access token as
    `Authorization: Bearer <token>`. zauth issues it at sign-in (email,

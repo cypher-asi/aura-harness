@@ -58,6 +58,7 @@ mod local;
 mod monitor;
 mod preship;
 mod probation;
+mod provider;
 mod rollback;
 mod start;
 mod status;
@@ -85,6 +86,7 @@ static CLOUD: std::sync::Mutex<Option<Arc<CloudHub>>> = std::sync::Mutex::new(No
 /// those opened before it at once.
 pub(crate) fn attach_cloud(hub: &Arc<CloudHub>) {
     *lock(&CLOUD) = Some(Arc::clone(hub));
+    provider::start(hub);
     for hook in host::live_hooks() {
         hook.wake.notify_one();
     }

@@ -63,6 +63,7 @@
 pub mod boot;
 pub mod boxd;
 pub mod build_cache;
+pub mod build_provider;
 pub mod cost;
 pub mod delta;
 pub mod disk;

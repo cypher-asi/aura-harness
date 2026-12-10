@@ -51,6 +51,7 @@ pub const ASSIGNED: &[(i16, &str)] = &[
     (112, "trace_index"),
     (50, "device_states"),
     (51, "device_commands"),
+    (52, "hubs"),
 ];
 
 #[cfg(test)]

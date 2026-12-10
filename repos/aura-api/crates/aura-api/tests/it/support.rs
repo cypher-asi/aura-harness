@@ -270,6 +270,7 @@ pub fn app_on(
         )),
         accounts,
         devices: Arc::new(MemoryDevices::default()),
+        hubs: Arc::new(aura_api::hubs::MemoryHubs::default()),
         notes: Arc::new(MemoryNotes::default()),
         uploads,
         file_limit,

@@ -1,0 +1,103 @@
+use super::*;
+
+fn cloud(session: &str) -> Registration {
+    Registration {
+        kind: HubKind::Cloud,
+        state: HubState::Active,
+        device_id: None,
+        machine: Some("aura-hub-1".into()),
+        region: Some("fra".into()),
+        domain: Some("aura-hub-1.boxd.sh".into()),
+        wire_version: 1,
+        public_key: Some("a".repeat(64)),
+        session_id: Some(session.into()),
+    }
+}
+
+fn local(device: &str) -> Registration {
+    Registration {
+        kind: HubKind::Local,
+        state: HubState::Active,
+        device_id: Some(device.into()),
+        machine: None,
+        region: None,
+        domain: None,
+        wire_version: 1,
+        public_key: None,
+        session_id: None,
+    }
+}
+
+#[test]
+fn the_first_registration_makes_a_hub() {
+    let hub = decide(None, cloud("s1"), 1_000).expect("made");
+    assert_eq!(hub.created_at_ms, 1_000);
+    assert_eq!(hub.last_seen_at_ms, 1_000);
+    assert_eq!(hub.registration, cloud("s1"));
+}
+
+#[test]
+fn a_hub_replaces_itself_and_keeps_its_id() {
+    let hub = decide(None, cloud("s1"), 1_000).expect("made");
+    let mut moved = cloud("s1");
+    moved.domain = Some("elsewhere.boxd.sh".into());
+    let again = decide(Some(&hub), moved, 2_000).expect("itself");
+    assert_eq!(again.hub_id, hub.hub_id);
+    assert_eq!(again.created_at_ms, 1_000);
+    assert_eq!(again.last_seen_at_ms, 2_000);
+    assert_eq!(
+        again.registration.domain.as_deref(),
+        Some("elsewhere.boxd.sh")
+    );
+}
+
+#[test]
+fn another_session_cant_take_a_live_hub_but_takes_a_stale_activating_or_retired_one() {
+    let hub = decide(None, cloud("s1"), 1_000).expect("made");
+    assert_eq!(decide(Some(&hub), cloud("s2"), 2_000), Err(Refusal::Taken));
+    assert_eq!(
+        decide(Some(&hub), local("laptop"), 2_000),
+        Err(Refusal::Taken)
+    );
+    let stale = decide(Some(&hub), cloud("s2"), 1_000 + STALE_AFTER_MS + 1).expect("stale");
+    assert_ne!(stale.hub_id, hub.hub_id, "a new hub");
+    for state in [HubState::Activating, HubState::Retired] {
+        let mut held = hub.clone();
+        held.registration.state = state;
+        assert!(decide(Some(&held), cloud("s2"), 2_000).is_ok(), "{state:?}");
+    }
+}
+
+#[test]
+fn a_local_hub_replaces_itself_by_its_device() {
+    let hub = decide(None, local("laptop"), 1_000).expect("made");
+    let again = decide(Some(&hub), local("laptop"), 2_000).expect("itself");
+    assert_eq!(again.hub_id, hub.hub_id);
+    assert_eq!(
+        decide(Some(&hub), local("phone"), 2_000),
+        Err(Refusal::Taken)
+    );
+}
+
+#[test]
+fn malformed_registrations_are_refused() {
+    let mut no_domain = cloud("s");
+    no_domain.domain = None;
+    let mut bad_key = cloud("s");
+    bad_key.public_key = Some("XYZ".into());
+    let mut odd_name = cloud("s");
+    odd_name.machine = Some("a b".into());
+    let mut no_device = local("d");
+    no_device.device_id = None;
+    for bad in [no_domain, bad_key, odd_name, no_device] {
+        assert!(matches!(decide(None, bad, 1), Err(Refusal::Invalid(_))));
+    }
+}
+
+#[test]
+fn a_record_round_trips_and_the_table_code_is_assigned() {
+    let hub = decide(None, cloud("s1"), 1_000).expect("made");
+    let json = serde_json::to_vec(&hub).expect("json");
+    assert_eq!(parsed(&json), Some(hub));
+    assert!(aura_db::ASSIGNED.contains(&(HUBS.code(), HUBS.name())));
+}
