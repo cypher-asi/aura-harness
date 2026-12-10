@@ -10,6 +10,11 @@
 //! checks its sha256 against the one computed here from the hub's own
 //! bytes.
 //!
+//! Without an adopted build, the hub pushes its build once into an awake
+//! runner's cache (`AURA_BUILD_SOURCE=cloud`, `build_push.rs`) and the
+//! machine fetches that, with the same checks; the boot fact then says
+//! `runner cache (pushed)`.
+//!
 //! ## Invariants
 //!
 //! - A fetch never fails a boot: every miss or error (no sidecar, a
@@ -56,8 +61,10 @@ impl VmFleet {
     }
 
     /// Whether `binary`, the hub's build with digest `digest`, is now
-    /// staged on `machine`, fetched from the runner's build cache; why
-    /// not is shown on `boot` under `stage`, and the caller uploads it.
+    /// staged on `machine`, fetched from a runner's build cache: the one
+    /// the hub adopted it from, else one it pushed it to once
+    /// (`build_push.rs`). Why not is shown on `boot` under `stage`, and
+    /// the caller uploads it.
     pub(super) async fn fetch_cached(
         &self,
         machine: &str,
@@ -65,41 +72,87 @@ impl VmFleet {
         stage: BootStage,
         boot: &BootReporter,
     ) -> bool {
-        match self.try_fetch(machine, (binary, digest), stage, boot).await {
+        let sha256 = match self.sha256_of(binary, digest).await {
+            Ok(sha256) => sha256,
+            Err(why) => return Self::uploading(machine, digest, &why, stage, boot),
+        };
+        let adopted = match self.cached_build().await {
+            Some(cached) if cached.build == digest => {
+                self.try_fetch(machine, &cached, &sha256, stage, boot).await
+            }
+            Some(_) => Err(format!("no cached build of {digest}")),
+            None => Err("no cached build".to_string()),
+        };
+        let why = match adopted {
             Ok(runner) => {
-                boot.log(
-                    stage,
-                    false,
-                    format!("fetched aura {digest} from the build cache on {runner}"),
-                );
-                boot.fact(BUILD_SOURCE_FACT, "runner cache");
+                Self::fetched(digest, &runner, "runner cache", stage, boot);
+                return true;
+            }
+            Err(why) => why,
+        };
+        boot.log(stage, false, why);
+        match self.fetch_pushed(machine, (binary, digest, &sha256), stage, boot).await {
+            Ok(runner) => {
+                Self::fetched(digest, &runner, "runner cache (pushed)", stage, boot);
                 true
             }
-            Err(why) => {
-                tracing::info!(%machine, %digest, %why, "no cached build for the machine; uploading it");
-                boot.log(stage, false, format!("{why}; uploading aura {digest}"));
-                boot.fact(BUILD_SOURCE_FACT, "upload");
-                false
-            }
+            Err(why) => Self::uploading(machine, digest, &why, stage, boot),
         }
     }
 
-    /// Fetch build `digest` to `machine`; the runner it came from, or why
-    /// it didn't.
-    async fn try_fetch(
+    /// Fetch the build pushed once to a runner's cache, pushing it first
+    /// when it wasn't; the runner it came from, or why it didn't.
+    async fn fetch_pushed(
         &self,
         machine: &str,
-        (binary, digest): (&[u8], &str),
+        (binary, digest, sha256): (&[u8], &str, &str),
         stage: BootStage,
         boot: &BootReporter,
     ) -> Result<String, String> {
         let cached = self
-            .cached_build()
-            .await
-            .ok_or_else(|| "no cached build".to_string())?;
-        if cached.build != digest {
-            return Err(format!("no cached build of {digest}"));
+            .push_build(machine, (binary, digest, sha256), stage, boot)
+            .await?;
+        let fetched = self.try_fetch(machine, &cached, sha256, stage, boot).await;
+        if fetched.is_err() {
+            self.push_failed(digest);
         }
+        fetched
+    }
+
+    /// Show that `machine` got build `digest` from `source` on `runner`.
+    fn fetched(digest: &str, runner: &str, source: &str, stage: BootStage, boot: &BootReporter) {
+        boot.log(
+            stage,
+            false,
+            format!("fetched aura {digest} from the build cache on {runner}"),
+        );
+        boot.fact(BUILD_SOURCE_FACT, source);
+    }
+
+    /// Show why `machine` gets build `digest` uploaded; always `false`.
+    fn uploading(
+        machine: &str,
+        digest: &str,
+        why: &str,
+        stage: BootStage,
+        boot: &BootReporter,
+    ) -> bool {
+        tracing::info!(%machine, %digest, %why, "no cached build for the machine; uploading it");
+        boot.log(stage, false, format!("{why}; uploading aura {digest}"));
+        boot.fact(BUILD_SOURCE_FACT, "upload");
+        false
+    }
+
+    /// Fetch `cached` to `machine`, checked against `sha256`, the hub's
+    /// own build's; the runner it came from, or why it didn't.
+    async fn try_fetch(
+        &self,
+        machine: &str,
+        cached: &CachedBuild,
+        sha256: &str,
+        stage: BootStage,
+        boot: &BootReporter,
+    ) -> Result<String, String> {
         let runner = self
             .provider
             .get(&cached.runner)
@@ -109,11 +162,11 @@ impl VmFleet {
         if runner.status != MachineStatus::Running {
             return Err(format!("runner {} asleep", runner.name));
         }
-        let sha256 = self.sha256_of(binary, digest).await?;
         if sha256 != cached.sha256 {
             return Err("hash mismatch: the cached build isn't the hub's".into());
         }
-        let script = fetch_script(&runner.url(), digest, &sha256)
+        let digest = &cached.build;
+        let script = fetch_script(&runner.url(), digest, sha256)
             .ok_or_else(|| format!("runner {} has no usable address", runner.name))?;
         let fetch = self.provider.exec(
             machine,

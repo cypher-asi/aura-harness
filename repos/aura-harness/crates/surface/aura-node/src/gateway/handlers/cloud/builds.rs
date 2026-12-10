@@ -85,11 +85,19 @@ pub(in crate::gateway) async fn builds_packed_handler(
     let store = serving(&state).ok_or_else(missing)?;
     let reading = Arc::clone(&store);
     let wanted = build.clone();
-    let record = tokio::task::spawn_blocking(move || reading.get(&wanted))
-        .await
-        .ok()
-        .flatten()
-        .ok_or_else(missing)?;
+    // A build a hub pushed is taken in on its first request
+    // (`build_cache::intake`); the node stays the cache's only writer.
+    let record = tokio::task::spawn_blocking(move || {
+        reading
+            .take_pushed(&wanted, aura_core_types::time::now_ms())
+            .map_err(|err| tracing::warn!(build = %wanted, error = %err, "refused a pushed aura build"))
+            .ok()
+            .flatten()
+    })
+    .await
+    .ok()
+    .flatten()
+    .ok_or_else(missing)?;
     let file = tokio::fs::File::open(store.packed_path(&record.build))
         .await
         .map_err(|_| missing())?;

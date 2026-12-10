@@ -66,17 +66,18 @@ impl VmFleet {
             ),
         );
         let turn = self.upload_turn(stage, boot).await?;
-        self.upload_packed(machine, (&packed, digest), stage, boot)
+        self.upload_packed(machine, STAGED_PACKED, (&packed, digest), stage, boot)
             .await?;
         drop(turn);
         self.unpack_staged(machine, digest, stage, boot).await
     }
 
-    /// Upload `packed`, the build with digest `digest`, to
-    /// [`STAGED_PACKED`] on `machine`, showing the bytes sent under `stage`.
-    async fn upload_packed(
+    /// Upload `packed`, the build with digest `digest`, to `path` on
+    /// `machine`, showing the bytes sent under `stage`.
+    pub(super) async fn upload_packed(
         &self,
         machine: &str,
+        path: &str,
         (packed, digest): (&[u8], &str),
         stage: BootStage,
         boot: &BootReporter,
@@ -93,13 +94,13 @@ impl VmFleet {
             Some(limit),
             self.provider.upload_reported(
                 machine,
-                STAGED_PACKED,
+                path,
                 packed.to_vec(),
                 &mut |sent, total| {
                     boot.progress(stage, sent, total);
                     boot.waiting(
                         stage,
-                        snapshots::uploading(STAGED_PACKED, sent, total, machine),
+                        snapshots::uploading(path, sent, total, machine),
                         Some(limit),
                     );
                 },
@@ -140,7 +141,7 @@ impl VmFleet {
 
     /// `binary` (digest `digest`) packed, packing it unless it was the
     /// last build packed.
-    async fn packed_build(&self, binary: &[u8], digest: &str) -> CloudResult<Arc<Vec<u8>>> {
+    pub(super) async fn packed_build(&self, binary: &[u8], digest: &str) -> CloudResult<Arc<Vec<u8>>> {
         let mut last = self.packed_build.lock().await;
         if let Some((_, packed)) = last.as_ref().filter(|(packed, _)| packed == digest) {
             return Ok(Arc::clone(packed));
@@ -157,7 +158,7 @@ impl VmFleet {
 
     /// One of the [`BUILD_UPLOADS_AT_ONCE`] turns to upload a build,
     /// waited for under `stage` while none is free.
-    async fn upload_turn(
+    pub(super) async fn upload_turn(
         &self,
         stage: BootStage,
         boot: &BootReporter,

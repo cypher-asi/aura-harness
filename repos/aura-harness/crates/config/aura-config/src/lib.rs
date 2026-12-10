@@ -97,6 +97,7 @@
 //! | `AURA_CLOUD_IDLE_STANDBY_SECS` | u64 | `0` | [`CloudConfig::idle_standby_secs`] |
 //! | `AURA_CLOUD_ISOLATED` | bool | `true` | [`CloudConfig::isolated`] |
 //! | `AURA_CLOUD_FORK_ON_SPAWN` | bool | `true` | [`CloudConfig::fork_on_spawn`] |
+//! | `AURA_BUILD_SOURCE` | `cloud` or `local` | `cloud` | [`CloudConfig::build_source`] |
 //! | `AURA_CLOUD_PRICE_VCPU_HOUR` | f64 | boxd's | [`CloudConfig::price_vcpu_hour`] |
 //! | `AURA_CLOUD_PRICE_MEM_GIB_HOUR` | f64 | boxd's | [`CloudConfig::price_mem_gib_hour`] |
 //! | `AURA_CLOUD_PRICE_DISK_GIB_HOUR` | f64 | boxd's | [`CloudConfig::price_disk_gib_hour`] |
@@ -192,7 +193,7 @@ pub fn boot_journal_path(home: &std::path::Path) -> std::path::PathBuf {
 }
 pub use automaton::AutomatonConfig;
 pub use cloud::{
-    BoxdApiKey, BoxdCredential, BoxdToken, CloudConfig, GithubAppConfig, MachineSize,
+    BoxdApiKey, BoxdCredential, BoxdToken, BuildSource, CloudConfig, GithubAppConfig, MachineSize,
     MachineSizeError, QueueRunnerConfig, RunnerIdle, MISSING_CREDENTIAL_NOTICE,
 };
 pub use compaction::{CompactionConfig, COMPACTION_TRIGGER_DEFAULT};

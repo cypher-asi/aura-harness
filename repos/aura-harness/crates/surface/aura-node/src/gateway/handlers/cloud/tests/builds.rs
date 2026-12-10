@@ -102,3 +102,51 @@ async fn a_build_the_cache_lacks_is_a_404_even_for_its_capability() {
         "the hub's token reads it too"
     );
 }
+
+/// Push `binary` into `store` as a hub does, its manifest saying
+/// `sha256`; its build id.
+fn push(store: &CacheStore, binary: &[u8], sha256: &str) -> String {
+    use aura_engine_cloud::build_cache::intake::{
+        incoming_manifest, incoming_packed, PushedManifest,
+    };
+    let build = aura_engine_cloud::fleet::build_digest(binary);
+    let packed = aura_engine_cloud::build_cache::store::pack(binary).expect("pack");
+    std::fs::write(store.dir().join(incoming_packed(&build)), &packed).expect("write");
+    let manifest = PushedManifest {
+        build: build.clone(),
+        sha256: sha256.to_string(),
+        packed_size: packed.len() as u64,
+    };
+    let json = serde_json::to_vec(&manifest).expect("json");
+    std::fs::write(store.dir().join(incoming_manifest(&build)), json).expect("write");
+    build
+}
+
+#[tokio::test]
+async fn a_pushed_build_is_served_from_its_first_fetch() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (state, store, _) = serving(dir.path());
+    let binary = b"an aura a hub pushed";
+    let sha256 = aura_engine_cloud::build_cache::sha256_hex(binary);
+    let build = push(&store, binary, &sha256);
+    let bearer = capability(store.key(), &build);
+    let (status, body) = get(&state, &format!("/v1/builds/{build}/packed"), &bearer).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, std::fs::read(store.packed_path(&build)).expect("kept"));
+    let record = store.get(&build).expect("indexed");
+    assert_eq!(
+        record.origin,
+        aura_engine_cloud::build_cache::BuildOrigin::Pushed
+    );
+}
+
+#[tokio::test]
+async fn a_pushed_build_that_fails_its_checks_is_a_404() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let (state, store, _) = serving(dir.path());
+    let build = push(&store, b"an aura a hub pushed", &"a".repeat(64));
+    let bearer = capability(store.key(), &build);
+    let (status, _) = get(&state, &format!("/v1/builds/{build}/packed"), &bearer).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(store.get(&build).is_none());
+}
