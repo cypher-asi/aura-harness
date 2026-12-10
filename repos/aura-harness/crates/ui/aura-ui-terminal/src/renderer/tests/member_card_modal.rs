@@ -1,8 +1,8 @@
-//! A click on a channel member's name in MEMBERS opens its card as a
-//! dialog over the chat, drawn from the hover card's lines; the name is
-//! underlined as a link under the pointer. A click anywhere else on the
-//! row still opens the member. Esc, a press off the box and its close
-//! button close the dialog.
+//! A click on a channel member's code in MEMBERS opens its card as a
+//! dialog over the chat, drawn from the hover card's lines. Its name, the
+//! title of its task, is no link: a click on it opens the member, as a
+//! click anywhere else on the row does. Esc, a press off the box and its
+//! close button close the dialog.
 
 use super::member_card::{app, cell_of, for_agent, zode};
 use super::*;
@@ -30,45 +30,51 @@ fn with_session() -> (crate::App, Receiver<UiEvent>) {
     (app().with_event_sender(tx), rx)
 }
 
-/// The app with `RUS433`'s card open from a click on its name, drawn once.
+/// The app with `RUS433`'s card open from a click on its code, drawn once.
 fn opened() -> (crate::App, Receiver<UiEvent>) {
     let (mut app, rx) = with_session();
-    let name = cell_of(&mut app, "Member hover card");
-    click(&mut app, name);
+    let code = cell_of(&mut app, "RUS433");
+    click(&mut app, code);
     render_rows(&mut app, WIDTH);
     (app, rx)
 }
 
+/// The agents the app asked the session to put on screen, in order.
+fn switches(rx: &mut Receiver<UiEvent>) -> Vec<String> {
+    std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|event| match event {
+            UiEvent::FocusAgent(id) | UiEvent::SelectAgent(id) => Some(id),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Whether the app asked the session to put an agent on screen.
 fn asked_to_switch(rx: &mut Receiver<UiEvent>) -> bool {
-    std::iter::from_fn(|| rx.try_recv().ok())
-        .any(|event| matches!(event, UiEvent::FocusAgent(_) | UiEvent::SelectAgent(_)))
+    !switches(rx).is_empty()
 }
 
 #[test]
-fn the_pointer_on_a_members_name_underlines_it_as_a_link() {
+fn the_pointer_on_a_members_name_is_no_link_and_on_its_code_is_one() {
     let mut app = app();
     let name = cell_of(&mut app, "Member hover card");
     let code = cell_of(&mut app, "RUS433");
-    let rest = render_buffer(&mut app, WIDTH);
-    assert!(!underlined(&rest, name), "plain at rest");
 
     mouse_at(&mut app, MouseEventKind::Moved, (name.0 + 4, name.1));
-    assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberName(1)));
-    assert!(app.hovers_link(), "a front end shows the hand");
+    assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberRow(1)));
+    assert!(!app.hovers_link(), "the name shows no hand");
     let lit = render_buffer(&mut app, WIDTH);
     for x in name.0..name.0 + 13 {
-        assert!(underlined(&lit, (x, name.1)), "the name at column {x}");
+        assert!(!underlined(&lit, (x, name.1)), "the name at column {x}");
     }
-    assert!(!underlined(&lit, code), "not the code");
-    assert!(
-        !underlined(&lit, (name.0, name.1 + 1)),
-        "nor its second row"
-    );
+
+    mouse_at(&mut app, MouseEventKind::Moved, code);
+    assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberCode(1)));
+    assert!(app.hovers_link(), "the code, which opens the card, does");
 }
 
 #[test]
-fn a_click_on_a_members_name_opens_its_card_over_the_chat() {
+fn a_click_on_a_members_code_opens_its_card_over_the_chat() {
     let (mut app, mut rx) = opened();
     assert_eq!(app.dialog(), Some(Dialog::MemberCard));
     assert_eq!(app.active_agent_id(), "co", "the member is not opened");
@@ -145,14 +151,39 @@ fn the_card_says_so_once_its_member_left_the_channel() {
     assert!(screen.contains(MEMBER_CARD_GONE), "{screen}");
 }
 
+/// The bug this guards: a member's first row is named by its task's
+/// title, and a click on that title opened the card's modal instead of
+/// the agent. It must do what a click on the rest of the row does.
+#[test]
+fn a_click_on_a_members_task_title_opens_it_as_its_row_does() {
+    let mut first = app();
+    let name = cell_of(&mut first, "Member hover card");
+    let opened_by = |at: (u16, u16)| {
+        let (mut app, mut rx) = with_session();
+        render_rows(&mut app, WIDTH);
+        click(&mut app, at);
+        assert_eq!(app.dialog(), None, "no modal");
+        let member = app.member_chat().map(|member| member.id.clone());
+        (switches(&mut rx), member, app.selected_channel_member())
+    };
+    let by_title = opened_by((name.0 + 4, name.1));
+    let by_row = opened_by((name.0, name.1 + 1));
+    assert_eq!(by_title, by_row, "the same action as its row");
+    assert_eq!(
+        by_title.0,
+        vec!["m1".to_string()],
+        "the member is asked for"
+    );
+    assert_eq!(by_title.1.as_deref(), Some("m1"), "its chat shows");
+}
+
 #[test]
 fn a_click_anywhere_else_on_the_row_opens_the_member() {
     let mut first = app();
     let name = cell_of(&mut first, "Member hover card");
-    let code = cell_of(&mut first, "RUS433");
     for (what, at) in [
         ("its second row", (name.0, name.1 + 1)),
-        ("its code", code),
+        ("its name", name),
         ("past its name", (name.0 + 19, name.1)),
         ("its icon", (name.0 - 2, name.1)),
     ] {
@@ -166,7 +197,7 @@ fn a_click_anywhere_else_on_the_row_opens_the_member() {
 }
 
 #[test]
-fn a_subagents_name_is_a_link_at_its_indented_column() {
+fn a_subagents_code_opens_its_card_and_its_name_opens_it() {
     let explorer = AgentSummary {
         id: "s1".into(),
         name: "explorer EXP1".into(),
@@ -178,11 +209,13 @@ fn a_subagents_name_is_a_link_at_its_indented_column() {
     let mut app = app();
     app.process_command(zode(vec![explorer]));
     let name = cell_of(&mut app, "explorer");
+    let code = cell_of(&mut app, "EXP1");
     mouse_at(&mut app, MouseEventKind::Moved, name);
-    assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberName(3)));
-    mouse_at(&mut app, MouseEventKind::Moved, (name.0 - 2, name.1));
     assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberRow(3)));
-    click(&mut app, name);
+    mouse_at(&mut app, MouseEventKind::Moved, code);
+    assert_eq!(app.hover(), Some(HoverTarget::ChannelMemberCode(3)));
+    click(&mut app, code);
+    assert_eq!(app.dialog(), Some(Dialog::MemberCard));
     let screen = render_rows(&mut app, WIDTH).join("\n");
     assert!(screen.contains("EXP1 explorer"), "{screen}");
 }
