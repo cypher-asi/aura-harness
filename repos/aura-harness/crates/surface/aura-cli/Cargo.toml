@@ -23,7 +23,7 @@ aura-agent = { path = "../../agent/aura-agent" }
 aura-gate = { path = "../../gate/aura-gate" }
 aura-agent-trace = { path = "../../agent/aura-agent-trace" }
 aura-auth = { path = "../../auth/aura-auth" }
-aura-node = { path = "../aura-node" }
+aura-node = { path = "../aura-node", default-features = false }
 aura-plugin = { path = "../../plugin/aura-plugin" }
 clap = { version = "4.5", features = ["derive"] }
 thiserror = { workspace = true }
@@ -39,6 +39,10 @@ aura-core-protocol = { path = "../../core/aura-core-protocol" }
 tokio = { workspace = true }
 dirs = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[features]
+default = ["local-shell"]
+local-shell = ["aura-node/local-shell"]
 
 [dev-dependencies]
 tempfile = { workspace = true }

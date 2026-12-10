@@ -17,13 +17,15 @@
 //!   `is_loopback_origin`, `build_global_governor`,
 //!   `build_strict_governor`, `ensure_connect_info`,
 //!   `inbound_failure_observer_mw`.
-//! - The terminal-upgrade handler `terminal_ws_handler` (forwards
-//!   to [`super::terminal_ws::handle_terminal_ws`]) and the `/health`
-//!   handler, in [`handlers`].
+//! - The `/health` handler, in [`handlers`], and the terminal-upgrade
+//!   handler `terminal_ws_handler` (forwards to
+//!   `super::terminal_ws::handle_terminal_ws`), in `terminal`.
 
 mod handlers;
 mod layers;
 mod routes;
+#[cfg(feature = "local-shell")]
+mod terminal;
 
 use std::time::Duration;
 
@@ -57,7 +59,8 @@ use layers::{
 ///   uniformly across both halves. (Security audit — phase 1.)
 ///
 /// The auth layer is only attached when [`crate::config::NodeConfig::require_auth`]
-/// is `true` (driven by `AURA_NODE_REQUIRE_AUTH`). When auth is disabled
+/// is `true` (`AURA_NODE_REQUIRE_AUTH`, and always off loopback) or on a
+/// cloud node. When auth is disabled
 /// the protected sub-router is still structurally separate — matching
 /// the public / protected split for ordering and body-limit purposes —
 /// but every request is allowed through without a token check.
@@ -83,6 +86,12 @@ fn protected_routes(state: &RouterState) -> Router<RouterState> {
         .merge(routes::process_routes())
         .merge(routes::strict_routes())
         .merge(routes::cloud_routes());
+    #[cfg(feature = "local-shell")]
+    let protected = if state.config.listens_on_loopback() && !state.config.cloud_node {
+        protected.merge(routes::local_shell_routes())
+    } else {
+        protected
+    };
 
     // A cloud node always checks tokens: the hub's claim decides them.
     if state.config.require_auth || state.config.cloud_node {

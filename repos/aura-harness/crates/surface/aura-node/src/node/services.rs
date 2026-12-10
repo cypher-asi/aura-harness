@@ -11,6 +11,7 @@ use aura_engine::scheduler::Scheduler;
 use aura_exec_domain_http::HttpDomainApi;
 use aura_exec_tools::catalog::ToolProfile;
 use aura_exec_tools::domain_tools::{DomainApi, DomainToolExecutor};
+use aura_exec_tools::net_guard::PrivateAccess;
 use aura_exec_tools::{ToolCatalog, ToolConfig};
 use aura_model::{ModelProvider, ToolDefinition};
 use aura_store_db::{RocksStore, SealCipher};
@@ -79,6 +80,11 @@ impl Node {
 
     fn tool_config(&self) -> ToolConfig {
         let mut tool_config = ToolConfig::for_autonomous_dev_loop();
+        // The operator's aura-os-server may be on a private address (on
+        // loopback for the desktop); every other installed-tool URL must
+        // be public.
+        tool_config.installed_tool_private_access =
+            PrivateAccess::origins(self.config.aura_os_server_url.as_deref());
         if self.config.allow_unrestricted_full_access {
             tool_config.command.allow_unrestricted_full_access = true;
             warn!("unrestricted full-access command allowlist bypass enabled by operator config");

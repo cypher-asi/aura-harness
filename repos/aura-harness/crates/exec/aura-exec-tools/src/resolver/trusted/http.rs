@@ -83,7 +83,7 @@ impl ToolResolver {
     ) -> Result<Value, ToolError> {
         let final_url = runtime_url_with_auth(url, integration)?;
         let mut request = self
-            .http_client
+            .client_for(&final_url)?
             .request(method, final_url)
             // Per-request ceiling on trusted-provider calls so a slow
             // integration can't stall the whole turn. (Wave 5 / T2.3.)

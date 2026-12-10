@@ -153,6 +153,26 @@ async fn redirect_to_a_private_address_is_refused() {
 }
 
 #[tokio::test]
+async fn strict_client_refuses_a_name_that_resolves_to_a_private_address() {
+    let server = TestServer::start(vec![("/", Reply::ok("text/plain", "secret"))]).await;
+    // `validate_url` refuses `localhost` by name; the client must refuse
+    // any name whose addresses are all private, whatever it is called.
+    let url = format!("http://localhost:{}/", server.addr.port());
+    let err = fetch_client(false)
+        .unwrap()
+        .get(&url)
+        .send()
+        .await
+        .unwrap_err();
+    let err = WebError::from_reqwest(&url, &err);
+    assert!(
+        matches!(&err, WebError::PrivateAddress { host } if host == "localhost"),
+        "{err}"
+    );
+    assert!(server.requests().is_empty());
+}
+
+#[tokio::test]
 async fn invalid_urls_fail_before_any_request() {
     let strict = WebFetchTool::new(WebFetchSettings::default()).unwrap();
     let out = text(&run(&strict, serde_json::json!({"url": "file:///etc/passwd"})).await);

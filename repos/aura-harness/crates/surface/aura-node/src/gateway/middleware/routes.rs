@@ -43,7 +43,7 @@ use super::super::handlers::tx::{
     tx_status_handler,
 };
 use super::super::RouterState;
-use super::handlers::{health_handler, terminal_ws_handler};
+use super::handlers::health_handler;
 use super::layers::build_strict_governor;
 
 fn body_limit_1k() -> DefaultBodyLimit {
@@ -170,14 +170,22 @@ pub(super) fn agent_routes() -> Router<RouterState> {
         .route("/agents/{agent_id}/tools", get(get_agent_tools_handler))
 }
 
-/// WebSocket streams and run read routes.
-pub(super) fn stream_and_run_routes() -> Router<RouterState> {
+/// A shell on this machine and a tunnel to its loopback ports, for the
+/// desktop app on the same machine. [`super::protected_routes`] mounts
+/// them only on a loopback listener.
+#[cfg(feature = "local-shell")]
+pub(super) fn local_shell_routes() -> Router<RouterState> {
     Router::new()
-        .route("/ws/terminal", get(terminal_ws_handler))
+        .route("/ws/terminal", get(super::terminal::terminal_ws_handler))
         .route(
             "/ws/preview/tcp/{port}",
             get(crate::gateway::handlers::preview_tcp::preview_tcp_ws),
         )
+}
+
+/// WebSocket streams and run read routes.
+pub(super) fn stream_and_run_routes() -> Router<RouterState> {
+    Router::new()
         .route("/stream/{run_id}", get(run_ws_handler))
         .route(
             "/v1/run/list",

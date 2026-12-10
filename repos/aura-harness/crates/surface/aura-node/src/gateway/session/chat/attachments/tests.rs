@@ -129,6 +129,21 @@ async fn attachments_over_the_limit_or_with_a_bad_upload_id_are_refused() {
 }
 
 #[tokio::test]
+async fn source_urls_on_local_or_private_addresses_are_not_fetched() {
+    for url in [
+        "https://169.254.169.254/latest/meta-data",
+        "https://localhost:9443/upload.png",
+        "https://[::ffff:10.0.0.1]/upload.png",
+    ] {
+        let err = fetch_attachment_data(url).await.unwrap_err();
+        assert!(
+            err.contains("is a local or private address"),
+            "{url}: {err}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn text_attachments_without_an_upload_id_are_inlined_as_before() {
     let workspace = tempfile::tempdir().unwrap();
     let mut text = attachment("text", "notes.md", b"# hi");

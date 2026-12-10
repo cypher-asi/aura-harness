@@ -443,8 +443,12 @@ fn git_out(dir: &Path, args: &[&str]) -> Option<String> {
 
 /// `git <args>` in `dir`; its standard output, trimmed.
 fn git_ok(dir: &Path, args: &[&str]) -> Result<String, IsolationError> {
+    // Agents can write the repository's `.git`: none of its hooks (a
+    // `worktree add` runs `post-checkout`) or fsmonitor run here.
     let mut command = Command::new("git");
     command
+        .args(["-c", "core.fsmonitor=false"])
+        .args(["-c", "core.hooksPath=/dev/null"])
         .args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0");

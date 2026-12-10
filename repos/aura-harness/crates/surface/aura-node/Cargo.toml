@@ -85,14 +85,21 @@ base64 = { workspace = true }
 uuid = { workspace = true }
 futures-util = { workspace = true }
 # `/ws/terminal` PTY sessions (gateway/terminal_ws.rs).
-portable-pty = { workspace = true }
-which = { workspace = true }
+portable-pty = { workspace = true, optional = true }
+which = { workspace = true, optional = true }
 dirs = { workspace = true }
 colored = { workspace = true }
 # Sealed state-at-rest boot flow (Swarm TEE phase 5): the per-agent DEK
 # fetched from the CoCo CDH/KBS is held in zeroizing buffers only.
 zeroize = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[features]
+default = ["local-shell"]
+# `/ws/terminal` (a PTY shell) and `/ws/preview/tcp/{port}` (a tunnel to
+# loopback ports), mounted only on a loopback listener. Cloud machines
+# build without it (`scripts/build-cloud-binary.sh`).
+local-shell = ["dep:portable-pty", "dep:which"]
 
 [dev-dependencies]
 aura-plugin = { path = "../../plugin/aura-plugin" }

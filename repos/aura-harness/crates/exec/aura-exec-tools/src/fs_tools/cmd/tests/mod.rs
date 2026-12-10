@@ -97,6 +97,9 @@ mod optional_modes;
 // The machine side is a POSIX shell.
 #[cfg(unix)]
 mod machine_terminal;
+// `env` and the pseudo-terminal's `sh` are POSIX.
+#[cfg(unix)]
+mod node_secrets;
 mod pipes;
 mod platform;
 mod pushes;

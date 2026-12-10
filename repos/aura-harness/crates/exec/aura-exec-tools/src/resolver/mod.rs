@@ -28,6 +28,8 @@
 use crate::catalog::ToolCatalog;
 use crate::catalog::ToolProfile;
 use crate::domain_tools::DomainToolExecutor;
+use crate::error::ToolError;
+use crate::net_guard::{self, PrivateAccess};
 use crate::tool::{
     AgentControlHook, AgentReadHook, BackgroundProcessHook, CommandOutputHook,
     SubagentDispatchHook, Tool,
@@ -84,37 +86,53 @@ pub struct ToolResolver {
     pub(super) inner: ToolExecutor,
     pub(super) domain_executor: Option<Arc<DomainToolExecutor>>,
     pub(super) installed_tools: HashMap<String, InstalledToolDefinition>,
-    pub(super) http_client: Client,
+    /// For installed-tool URLs: connects only to public addresses.
+    http_client: Result<Client, String>,
+    /// For the URLs `private_access` allows.
+    private_client: Result<Client, String>,
+    private_access: PrivateAccess,
 }
 
 impl ToolResolver {
     /// Create a resolver pre-loaded with all built-in tool handlers.
     ///
-    /// The shared HTTP client is built with a 30 s request ceiling and a
-    /// 10 s connect timeout (Wave 5 / T2.2). On the extremely rare event
-    /// that the TLS backend fails to initialize we log a warning and fall
-    /// back to a naive client — losing timeouts is preferable to panicking
-    /// or forcing every call site through a `Result`.
+    /// The shared HTTP clients are built with a 30 s request ceiling and a
+    /// 10 s connect timeout (Wave 5 / T2.2). Installed-tool URLs come from
+    /// the run's caller, so they may only reach public addresses unless
+    /// [`ToolConfig::installed_tool_private_access`] allows them.
     #[must_use]
     pub fn new(catalog: Arc<ToolCatalog>, config: ToolConfig) -> Self {
-        let http_client = Client::builder()
-            .timeout(RESOLVER_REQUEST_TIMEOUT)
-            .connect_timeout(RESOLVER_CONNECT_TIMEOUT)
-            .build()
-            .unwrap_or_else(|e| {
-                warn!(
-                    error = %ErrorChain(&e),
-                    "failed to build timed reqwest client for ToolResolver; falling back to default client without timeouts"
-                );
-                Client::new()
-            });
+        let http_client = timed_client(net_guard::public_client_builder());
+        let private_client = timed_client(Client::builder());
+        let private_access = config.installed_tool_private_access.clone();
         Self {
             catalog,
             inner: ToolExecutor::new(config),
             domain_executor: None,
             installed_tools: HashMap::new(),
             http_client,
+            private_client,
+            private_access,
         }
+    }
+
+    /// The client to send an installed-tool request to `url` with.
+    ///
+    /// # Errors
+    /// When `url` doesn't parse, or names a local or private address the
+    /// config doesn't allow.
+    pub(super) fn client_for(&self, url: &str) -> Result<&Client, ToolError> {
+        let parsed = reqwest::Url::parse(url)
+            .map_err(|e| ToolError::ExternalToolError(format!("invalid tool URL: {e}")))?;
+        let client = if self.private_access.allows(&parsed) {
+            &self.private_client
+        } else {
+            net_guard::check_host(&parsed).map_err(|e| ToolError::Forbidden(e.to_string()))?;
+            &self.http_client
+        };
+        client
+            .as_ref()
+            .map_err(|e| ToolError::ExternalToolError(format!("no HTTP client: {e}")))
     }
 
     /// Attach a domain tool executor for specs/tasks/project dispatch.
@@ -260,6 +278,22 @@ impl ToolResolver {
     pub fn register(&mut self, tool: Box<dyn Tool>) {
         self.inner.register(tool);
     }
+}
+
+/// `builder` with the resolver's timeouts. In the extremely rare event
+/// that the TLS backend fails to initialize, installed-tool calls fail
+/// with the reason rather than fall back to a client without the
+/// public-address guard.
+fn timed_client(builder: reqwest::ClientBuilder) -> Result<Client, String> {
+    builder
+        .timeout(RESOLVER_REQUEST_TIMEOUT)
+        .connect_timeout(RESOLVER_CONNECT_TIMEOUT)
+        .build()
+        .map_err(|e| {
+            let reason = ErrorChain(&e).to_string();
+            warn!(error = %reason, "failed to build reqwest client for ToolResolver");
+            reason
+        })
 }
 
 // ---------------------------------------------------------------------------

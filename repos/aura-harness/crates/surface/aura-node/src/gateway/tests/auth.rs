@@ -55,8 +55,6 @@ const PROTECTED_ROUTES: &[(&str, &str)] = &[
     ("GET", "/agents/deadbeef/head"),
     ("GET", "/agents/deadbeef/record"),
     ("GET", "/agents/deadbeef/tool_calls/tu-1/audit"),
-    ("GET", "/ws/terminal"),
-    ("GET", "/ws/preview/tcp/5173"),
     ("GET", "/stream/test-run"),
     ("POST", "/v1/run"),
     ("GET", "/v1/run/list"),
@@ -198,26 +196,85 @@ async fn test_rejects_non_matching_bearer() {
     assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
 }
 
+const SHELL_ROUTES: &[&str] = &["/ws/terminal", "/ws/preview/tcp/5173"];
+
+async fn shell_route_statuses(state: RouterState) -> Vec<StatusCode> {
+    let app = create_router(state);
+    let mut statuses = Vec::new();
+    for (idx, uri) in SHELL_ROUTES.iter().enumerate() {
+        let mut req = Request::builder().uri(*uri).body(Body::empty()).unwrap();
+        inject_fake_peer(&mut req, idx);
+        statuses.push(app.clone().oneshot(req).await.unwrap().status());
+    }
+    statuses
+}
+
+/// On a loopback listener the shell routes exist, behind the bearer.
+#[tokio::test]
+async fn shell_routes_need_a_bearer_on_loopback() {
+    let expected = if cfg!(feature = "local-shell") {
+        StatusCode::UNAUTHORIZED
+    } else {
+        StatusCode::NOT_FOUND
+    };
+    let statuses = shell_route_statuses(test_router_state_with_managers()).await;
+    assert_eq!(statuses, vec![expected; SHELL_ROUTES.len()]);
+}
+
+/// Beyond loopback, or on a cloud node, the shell routes are not mounted.
+#[tokio::test]
+async fn shell_routes_are_absent_beyond_loopback_and_on_cloud_nodes() {
+    let mut wildcard = test_router_state_with_managers();
+    wildcard.config.bind_addr = "0.0.0.0:8080".to_string();
+    let mut cloud = test_router_state_with_managers();
+    cloud.config.cloud_node = true;
+    for state in [wildcard, cloud] {
+        let statuses = shell_route_statuses(state).await;
+        assert_eq!(statuses, vec![StatusCode::NOT_FOUND; SHELL_ROUTES.len()]);
+    }
+}
+
 /// Swarm TEE R2 integration fix: when `AURA_SWARM_INTERNAL_TOKEN` is
 /// configured (the scheduler injects it into confidential pods), the
-/// gateway accepts it as a valid bearer on protected routes — that is
-/// the token the swarm cron service presents on
-/// `POST /v1/processes/:id/trigger`. The per-node token keeps working,
-/// and arbitrary tokens are still rejected.
+/// gateway accepts it on `POST /v1/processes/:id/trigger`, the call the
+/// swarm cron service makes, and on no other route. The per-node token
+/// keeps working, and arbitrary tokens are still rejected.
 #[tokio::test]
-async fn test_accepts_swarm_internal_token_on_protected_routes() {
+async fn test_accepts_swarm_internal_token_on_the_trigger_route_only() {
     let mut state = test_router_state_with_managers();
     state.config.swarm_internal_token = Some("platform-internal-secret".to_string());
     let app = create_router(state);
 
-    // The swarm internal token authenticates.
+    // The swarm internal token reaches the trigger handler (unknown id).
     let req = Request::builder()
-        .uri("/api/skills")
+        .method("POST")
+        .uri("/v1/processes/00000000-0000-0000-0000-000000000000/trigger")
         .header("authorization", "Bearer platform-internal-secret")
         .body(Body::empty())
         .unwrap();
     let resp = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+
+    // Everywhere else it is rejected.
+    for (idx, (method, uri)) in PROTECTED_ROUTES
+        .iter()
+        .chain(&[("GET", "/v1/processes"), ("GET", "/secrets")])
+        .enumerate()
+    {
+        let mut req = Request::builder()
+            .method(*method)
+            .uri(*uri)
+            .header("authorization", "Bearer platform-internal-secret")
+            .body(Body::empty())
+            .unwrap();
+        inject_fake_peer(&mut req, idx);
+        let resp = app.clone().oneshot(req).await.unwrap();
+        assert_eq!(
+            resp.status(),
+            StatusCode::UNAUTHORIZED,
+            "swarm token must not open {method} {uri}"
+        );
+    }
 
     // The per-node token still authenticates alongside it.
     let req = authed_request()
