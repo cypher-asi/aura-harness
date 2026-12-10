@@ -208,3 +208,14 @@ fn an_unknown_build_source_names_the_variable() {
     let err = config(&[(AURA_BUILD_SOURCE, "laptop")]).expect_err("refused");
     assert!(err.to_string().contains(AURA_BUILD_SOURCE), "{err}");
 }
+
+#[test]
+fn new_cloud_work_needs_zid_unless_turned_off() {
+    assert!(config(&[]).expect("parse").require_zid);
+    assert!(
+        !config(&[(AURA_CLOUD_REQUIRE_ZID, "0")])
+            .expect("parse")
+            .require_zid
+    );
+    assert!(config(&[(AURA_CLOUD_REQUIRE_ZID, "maybe")]).is_err());
+}

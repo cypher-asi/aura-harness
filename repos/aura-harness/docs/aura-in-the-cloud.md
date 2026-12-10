@@ -1,6 +1,6 @@
 # Aura in the cloud, activated by zID
 
-Status: **approved design; P1 and P2 built, P3 to P13 to come.** Phases P1 to P13 below land one at
+Status: **approved design; P1 to P3 built, P4 to P13 to come.** Phases P1 to P13 below land one at
 a time through the merge queue, smallest useful step first. Each phase
 leaves main working and says what the user can do afterwards that they
 couldn't before.
@@ -553,18 +553,62 @@ Decisions, each changeable:
 
 ### P3. zID turns cloud on
 
-The zID rule (§4), `aura-zauth` moved out of aura-api, the `hubs` table
-and `/v1/hub` routes, and the local hub registering itself as
-`kind = local`.
+The zID rule (section 4), `aura-zauth` moved out of aura-api, the hubs
+record and its `/v1/hub` routes. Built in three entries:
 
-- **Afterwards the user can** see in the HOST tab and `aura cloud status`
-  which hub their zID points at; signed out, cloud controls say why
-  they're off instead of failing later.
-- **Tests**: `aura-zauth` against a fixed JWKS (good, expired, wrong key,
-  wrong issuer); RLS: a user never reads another's `hubs` row; at most one
-  active hub per user; placements refused without a session.
-- **End to end**: sign out, `/cloud` refuses; sign in, the local hub's row
-  appears in `GET /v1/hub`.
+- **P3a**: `repos/aura-api/crates/aura-zauth`, the token check (EdDSA
+  with a `kid` against the JWKS, `iss`, `aud`, `exp` and `nbf`,
+  introspection, accepted sign-ins cached by fingerprint), with no Aura
+  dependency; aura-api re-exports it.
+- **P3b**: `GET`, `POST` and `DELETE /v1/hub` and `POST
+  /v1/hub/heartbeat` (`repos/aura-api/README.md`, "Hubs"). A live hub is
+  replaced only by itself (its `session_id`, or a local hub's
+  `device_id`); anything else gets 409 `HUB_TAKEN` until it is retired,
+  activating, or 10 minutes past its last heartbeat.
+- **P3c**: `AURA_CLOUD_REQUIRE_ZID` (default on) and
+  `aura_engine_cloud::zid_gate`: placing an agent or a member on a
+  machine, and starting the build provider, need a zID sign-in; signed
+  out, `/cloud` and `assign` say "Sign in with zID to use cloud agents".
+  `aura cloud status` shows the zID identity and the hub.
+
+Decisions, each changeable:
+
+- *Hubs are `keyed_rows` rows, not a table of their own* (table code 52,
+  key = the user's id, body = the record as JSON), as aura-api's device
+  relay keeps its rows. One key per user makes "one hub per user per org"
+  hold by construction, the rows get `keyed_rows`' row-level security,
+  and no migration or offline query data is needed. The record's fields
+  are the planned columns; a table can come when something queries
+  across hubs.
+- *Only new cloud work needs zID.* Machines already placed are taken
+  back at a restart and brought home with `/local` without a sign-in, so
+  signing out never strands work. The merge queue runner keeps starting
+  without zID until P8 makes it the queue's only owner: landing must not
+  stop over a sign-in.
+- *Replacing a live hub is guarded by its session, not by a check of the
+  caller's token's `session_id`*: row-level security already keeps other
+  users out, and the guard is against a second device of the same user
+  taking over by accident. The token's `session_id` check comes with the
+  hub's own session in P6a.
+- *zauth machine keys exist*: aura-api's README lists "machine key" among
+  zauth's sign-in methods. P6a uses one for the hub when a service can
+  register its own; how it registers one is the question left for the zID
+  team.
+- *The local hub doesn't register itself yet*: nothing reads its row until
+  a phone attaches to a hub (P11), and it would be one more call at every
+  start. `aura cloud status` says "this computer" until P6a.
+
+- **Afterwards the user can** see in `aura cloud status` who new cloud
+  work runs as; signed out, cloud controls say why they're off instead of
+  failing later; and any client can find a user's hub through aura-api.
+- **Tests**: `aura-zauth`'s own tests (moved with it); the hubs record
+  (made, replaced by itself, refused to another session, taken when
+  stale, activating or retired, malformed ones refused) and the routes
+  (found, heartbeat, retire, 409, another user's 404, a forged token
+  401); the zID rule with and without a sign-in and with it off.
+- **End to end** (user-run follow-up, once aura-api is deployed): sign
+  out, `/cloud` refuses; sign in, it works; `curl /v1/hub` with the
+  token answers 404 until P6a registers a hub.
 
 ### P4. The hub runs with no UI
 

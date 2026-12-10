@@ -93,6 +93,7 @@ mod test_git;
 pub mod token;
 pub mod vault_sync;
 pub mod workspace;
+pub mod zid_gate;
 
 pub mod proto {
     //! Code generated from boxd's vendored `api.proto` (`boxd.api.v1`).
