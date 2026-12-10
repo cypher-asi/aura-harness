@@ -236,7 +236,10 @@ fn vim_edits_a_file_in_the_tab() {
     let mut tab = Tab::open(100, 30);
     // No vimrc and no viminfo: nothing of the machine's vim settings.
     tab.type_line("vim -u NONE -i NONE -N notes.txt");
-    tab.wait_for(|screen| screen.contains("notes.txt") && vim_tildes(screen));
+    // Vim is up once its `~` rows are drawn. Its message line is no sign:
+    // how it names the file (`"notes.txt" [New]`, or a full path cut to
+    // `"<tes.txt" [New]` beside the ruler) changes from build to build.
+    tab.wait_for(vim_tildes);
     // Each step waits for vim, as a person would: vim reads an Esc
     // followed at once by more keys as one key's code.
     tab.key(KeyCode::Char('i'), KeyModifiers::NONE);
