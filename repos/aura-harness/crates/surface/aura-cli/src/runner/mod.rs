@@ -158,6 +158,7 @@ pub async fn run_cli(cli: Cli) -> anyhow::Result<std::process::ExitCode> {
         Some(Commands::Db(args)) => crate::db_commands::cmd_db(args).await,
         Some(Commands::Changelog(args)) => crate::changelog_commands::cmd_changelog(args).await,
         Some(Commands::Node(args)) => crate::cloud_commands::cmd_node(args).await,
+        Some(Commands::Hub(args)) => cmd_hub(args).await,
         Some(Commands::Run(args)) => run_with_args(args, requested_mode, approval).await,
         None => run_with_args(RunArgs::default(), requested_mode, approval).await,
     }
@@ -454,6 +455,18 @@ async fn run_terminal(
         relaunch.exec().context("starting the app again")?;
     }
     Ok(())
+}
+
+/// `aura hub serve`: the hub with no UI, as a service.
+async fn cmd_hub(args: crate::cli::HubCommand) -> anyhow::Result<()> {
+    let crate::cli::HubSubcommand::Serve { dir, provider } = args.action;
+    aura_app::app_log::start();
+    let options = session::SessionOptions {
+        dir,
+        provider,
+        ..session::SessionOptions::default()
+    };
+    aura_app::hub_serve::serve(&options).await
 }
 
 // ============================================================================

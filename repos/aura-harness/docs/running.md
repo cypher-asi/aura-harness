@@ -29,6 +29,9 @@ cargo run -- --mode plan
 # Headless node, same binary
 cargo run -- run --ui none
 
+# The hub with no UI, as a service (docs/aura-in-the-cloud.md P4)
+cargo run -- hub serve --dir ./aura_data
+
 # Standalone server binary
 cargo run -p aura-node --bin aura-node
 ```
