@@ -5,8 +5,10 @@
 //! timeouts (`AURA_DB_*`), set on the pool.
 
 use crate::auth::ZosUserId;
+use crate::schema::Schema;
 use async_trait::async_trait;
 use aura_db::{DbConfig, DbError, PgPool, Tenant};
+use std::sync::Arc;
 
 /// The account data a signed-in caller reaches.
 #[async_trait]
@@ -33,27 +35,37 @@ pub trait Accounts: Send + Sync {
 /// (those are UUIDs), so it finds nobody.
 const PROBE_USER: &str = "aura-api-readiness-probe";
 
-/// [`Accounts`] in Postgres, through aura-db.
+/// [`Accounts`] in Postgres, through aura-db. Every call but
+/// [`Accounts::ping`] first makes sure aura-db's schema is applied
+/// ([`Schema::ensure`]).
 pub struct PgAccounts {
     pool: PgPool,
     config: DbConfig,
+    schema: Arc<Schema>,
 }
 
 impl PgAccounts {
-    /// Serve from `pool`, which `config` made.
+    /// Serve from `pool`, which `config` made, with `schema` applied to
+    /// its database before the first request.
     #[must_use]
-    pub const fn new(pool: PgPool, config: DbConfig) -> Self {
-        Self { pool, config }
+    pub const fn new(pool: PgPool, config: DbConfig, schema: Arc<Schema>) -> Self {
+        Self {
+            pool,
+            config,
+            schema,
+        }
     }
 }
 
 #[async_trait]
 impl Accounts for PgAccounts {
     async fn sign_in(&self, user: &ZosUserId) -> Result<Tenant, DbError> {
+        self.schema.ensure().await?;
         aura_db::ensure_personal_org(&self.pool, user.as_str()).await
     }
 
     async fn find(&self, user: &ZosUserId) -> Result<Option<Tenant>, DbError> {
+        self.schema.ensure().await?;
         aura_db::find_personal_org(&self.pool, user.as_str()).await
     }
 
@@ -62,6 +74,7 @@ impl Accounts for PgAccounts {
     }
 
     async fn check_sign_in(&self) -> Result<(), DbError> {
+        self.schema.ensure().await?;
         aura_db::find_personal_org(&self.pool, PROBE_USER)
             .await
             .map(|_| ())

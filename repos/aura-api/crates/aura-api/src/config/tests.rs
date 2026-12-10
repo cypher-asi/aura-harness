@@ -199,3 +199,64 @@ fn a_blob_token_names_its_store() {
         assert_eq!(blob::store_id(bad), None, "{bad}");
     }
 }
+
+const NEON_POOLED: &str = "postgresql://neondb_owner:pw@ep-cool-name-a1b2-pooler.us-east-1.aws.neon.tech/neondb?sslmode=require";
+const NEON_DIRECT: &str =
+    "postgresql://neondb_owner:pw@ep-cool-name-a1b2.us-east-1.aws.neon.tech/neondb?sslmode=require";
+
+#[test]
+fn neon_s_pooler_is_taken_out_of_the_host_only() {
+    assert_eq!(
+        migrations::without_pooler(NEON_POOLED).as_deref(),
+        Some(NEON_DIRECT)
+    );
+    assert_eq!(
+        migrations::without_pooler("postgres://ep-x-pooler.eu.aws.neon.tech:5432/db").as_deref(),
+        Some("postgres://ep-x.eu.aws.neon.tech:5432/db")
+    );
+    for kept in [
+        // Not Neon's host, a password or database named like it, no label.
+        "postgres://u:p@db-pooler.example.com/aura",
+        "postgres://u:x-pooler.y@ep-x.eu.aws.neon.tech/db",
+        "postgres://u:p@ep-x.eu.aws.neon.tech/ep-pooler.neon.tech",
+        "postgres://u:p@-pooler.eu.aws.neon.tech/db",
+        "postgres://u:p@localhost/db",
+    ] {
+        assert_eq!(migrations::without_pooler(kept), None, "{kept}");
+    }
+}
+
+#[test]
+fn migrations_run_over_one_direct_connection() {
+    let pooled = config(&[("DATABASE_URL", NEON_POOLED)]).unwrap();
+    assert!(pooled.database.url.redacted().contains("-pooler."));
+    assert_eq!(
+        pooled.migrations.url.redacted(),
+        "postgresql://***@ep-cool-name-a1b2.us-east-1.aws.neon.tech/neondb"
+    );
+    assert_eq!(pooled.migrations.max_connections, 1);
+    assert_eq!(
+        pooled.migrations.statement_timeout,
+        pooled.database.statement_timeout
+    );
+
+    let unpooled = (
+        "DATABASE_URL_UNPOOLED",
+        "postgres://u:p@direct.example/aura",
+    );
+    let chosen = config(&[("DATABASE_URL", NEON_POOLED), unpooled]).unwrap();
+    assert_eq!(
+        chosen.migrations.url.redacted(),
+        "postgres://***@direct.example/aura"
+    );
+
+    let plain = config(&[DB]).unwrap();
+    assert_eq!(
+        plain.migrations.url.redacted(),
+        plain.database.url.redacted()
+    );
+
+    let bad = config(&[DB, ("DATABASE_URL_UNPOOLED", "mysql://u:secret@h/d")]).unwrap_err();
+    assert!(bad.to_string().contains("DATABASE_URL_UNPOOLED"), "{bad}");
+    assert!(!bad.to_string().contains("secret"), "{bad}");
+}
