@@ -214,8 +214,7 @@ pub enum UiEvent {
     /// User asked something of a programmed agent's instance in AGENTS
     Programmed(crate::events::ProgrammedAction),
 
-    /// User submitted login credentials (email, password) from the TUI.
-    /// Local only: a password never crosses the network wire.
+    /// Login credentials typed in the TUI (local only, never on the wire)
     #[serde(skip)]
     LoginCredentials { email: String, password: String },
 
@@ -467,8 +466,7 @@ pub enum UiEvent {
         /// state, so `None` clears the project
         project_id: Option<String>,
         working_folder: Option<PathBuf>,
-        /// Where the members it starts from now on run; members it has
-        /// stay where they are
+        /// Where the members it starts from now on run; members it has stay where they are
         placement: crate::host::PlacementView,
         /// The branch its merge queue lands on; `None` clears it
         target_branch: Option<String>,
