@@ -48,6 +48,7 @@ cargo test                  # needs no Postgres and no zauth
 | `DELETE /v1/devices/{device_id}/commands/{command_id}` | bearer | Take a command once applied. |
 | `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep the body as the caller's upload in the private Blob store (Uploads, below). |
 | `GET /v1/uploads/{upload_id}/{name}` | bearer | One of the caller's uploads, as bytes. |
+| `DELETE /v1/uploads/{upload_id}/{name}` | bearer | Delete one of the caller's uploads. |
 | `GET /v1/notes/libraries` | bearer | The caller's synced Notes folders (Notes, below). |
 | `POST /v1/notes/libraries` | bearer | The library called `name`, made when there is none. |
 | `GET /v1/notes/libraries/{library_id}/changes` | bearer | Files written after a commit number. |
@@ -98,6 +99,11 @@ token>`, the raw bytes as the body:
 as `application/octet-stream` (`Cache-Control: private, no-store`,
 `X-Content-Type-Options: nosniff`, `Content-Disposition: attachment`), or
 404 `NOT_FOUND`.
+
+**`DELETE /v1/uploads/{upload_id}/{name}`**, same header: 204 with no
+body, whether or not the upload was there, so a retry after a lost answer
+is safe. It names only the caller's own key, so another user's upload
+with the same id and name is never touched.
 
 **Whose.** Each upload is kept at the Blob pathname
 `uploads/<owner>/<upload_id>/<name>`, the owner being the first 32 hex
@@ -410,10 +416,14 @@ curl -sS -X PUT "$API/v1/uploads/$ID/check.png" -H "Authorization: Bearer $TOKEN
   -H 'Content-Type: image/png' --data-binary @/tmp/check.png        # 201
 curl -sS "$API/v1/uploads/$ID/check.png" -H "Authorization: Bearer $TOKEN" | cmp - /tmp/check.png
 curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/uploads/$ID/check.png"   # 401
+curl -sS -o /dev/null -w '%{http_code}\n' -X DELETE "$API/v1/uploads/$ID/check.png" \
+  -H "Authorization: Bearer $TOKEN"                                  # 204
+curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/uploads/$ID/check.png" \
+  -H "Authorization: Bearer $TOKEN"                                  # 404
 ```
 
-Then in the Vercel dashboard (Storage, the Blob store) the object is under
-`uploads/<owner>/1764590000000-abc123/check.png`; delete it there. A 503
+The object was at `uploads/<owner>/1764590000000-abc123/check.png` in the
+Blob store (Vercel dashboard, Storage). A 503
 `UPLOADS_UNAVAILABLE` means the token isn't set, 502 `BLOB_ERROR` that
 Blob refused it (the log names Vercel's status and code), 503
 `AUTH_UNAVAILABLE` that zauth couldn't be asked about the token.
@@ -475,7 +485,7 @@ Choices made when this was built; each can be changed.
   client's origin is added to `CORS_ORIGINS` when there is one.
 - **No `cargo hakari`.** Like aura-db and zui, it has no `workspace-hack`;
   its versions follow the harness's lockfile.
-- **Uploads per user, by path.** `PUT`/`GET /v1/uploads/{upload_id}/{name}`
+- **Uploads per user, by path.** `PUT`/`GET`/`DELETE /v1/uploads/{upload_id}/{name}`
   keeps the app's own ids and names, so its `AttachmentRef`s need no
   mapping; the owner hash in the Blob key keeps users apart without a
   database row per upload. Stored objects are always

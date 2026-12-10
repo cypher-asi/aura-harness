@@ -1,5 +1,7 @@
-//! `PUT` and `GET /v1/uploads/{upload_id}/{name}` against the stub
-//! zauth and a fake private Blob store.
+//! `PUT`, `GET` and `DELETE /v1/uploads/{upload_id}/{name}` against the
+//! stub zauth and a fake private Blob store.
+
+mod delete;
 
 use crate::fake_blob::{FakeBlob, Mode, TOKEN};
 use crate::support::{app_on, app_with_uploads, StubZauth, GOOD_TOKEN, OTHER_TOKEN, USER};

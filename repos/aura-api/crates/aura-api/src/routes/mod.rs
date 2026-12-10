@@ -9,6 +9,7 @@
 //! | `/v1/devices...` | bearer | The device relay: desktops' states and commands for them ([`devices`]). |
 //! | `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep an upload in the private Blob store. |
 //! | `GET /v1/uploads/{upload_id}/{name}` | bearer | One of the caller's uploads. |
+//! | `DELETE /v1/uploads/{upload_id}/{name}` | bearer | Delete one of the caller's uploads (204, there or not). |
 //! | `/v1/notes/...` | bearer | The caller's synced Notes ([`notes`]). |
 //!
 //! The uploads routes and `PUT /v1/notes/objects/{sha256}` take bodies up
@@ -78,7 +79,7 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
     let upload_routes = Router::new()
         .route(
             "/v1/uploads/{upload_id}/{name}",
-            put(uploads::put).get(uploads::get),
+            put(uploads::put).get(uploads::get).delete(uploads::delete),
         )
         .route(
             "/v1/notes/objects/{sha256}",
