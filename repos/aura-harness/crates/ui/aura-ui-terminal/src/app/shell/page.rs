@@ -33,9 +33,9 @@ pub(crate) enum Step {
 /// What a control row does when worked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum RowAction {
-    /// Ask for the zOS email and password on the input line, on Home
+    /// Ask for the zID email and password on the input line, on Home
     SignIn,
-    /// Sign out of zOS
+    /// Sign out of zID
     SignOut,
     /// Print what `/whoami` prints in the chat, on Home
     AccountDetails,

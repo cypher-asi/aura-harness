@@ -75,11 +75,11 @@ pub enum Commands {
     Desktop(DesktopArgs),
     /// Run the agent in the terminal, or as a server with `--ui none`.
     Run(RunArgs),
-    /// Sign in to zOS, or link a Claude / ChatGPT plan.
+    /// Sign in with zID, or link a Claude / ChatGPT plan.
     Login(LoginArgs),
-    /// Sign out of zOS, or unlink a plan.
+    /// Sign out of zID, or unlink a plan.
     Logout(LogoutArgs),
-    /// Show the zOS sign-in and linked plans.
+    /// Show the zID sign-in and linked plans.
     Whoami,
     /// Manage linked plans.
     Auth(AuthCommand),

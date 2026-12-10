@@ -9,7 +9,7 @@
 //!
 //! Started once per process, after the store and the sign-in state are
 //! known. It never blocks the app: every failure (no `DATABASE_URL`, no
-//! zOS sign-in, Postgres down) logs once and leaves the app as in `off`.
+//! zID sign-in, Postgres down) logs once and leaves the app as in `off`.
 //! The sync retries setup every [`RETRY`] until it connects; until then
 //! read and primary modes read locally, and primary doesn't gate writes.
 
@@ -49,7 +49,7 @@ fn refusal(mode: Result<DbMode, aura_db::DbError>, url_set: bool, owner: &Owner)
         return Some(format!("AURA_DB_MODE={mode}, but DATABASE_URL is not set"));
     }
     matches!(owner, Owner::Local)
-        .then(|| format!("AURA_DB_MODE={mode} needs a zOS sign-in: its organization is the tenant"))
+        .then(|| format!("AURA_DB_MODE={mode} needs a zID sign-in: its organization is the tenant"))
 }
 
 /// What [`start`] needs besides the store and the sign-in.
@@ -65,7 +65,7 @@ struct Run {
     mode: DbMode,
     store: Arc<RocksStore>,
     config: DbConfig,
-    zos_user: String,
+    zid_user: String,
     data_dir: PathBuf,
     ui: mpsc::Sender<UiCommand>,
     reads: Option<Arc<PgReads>>,
@@ -97,7 +97,7 @@ pub(crate) fn start(
         }
         return None;
     }
-    let (Some(mode), Ok(Some(config)), Owner::Zos { user_id }) = (wanted, config, owner) else {
+    let (Some(mode), Ok(Some(config)), Owner::Zid { user_id }) = (wanted, config, owner) else {
         return None;
     };
     let reads = mode.reads().then(|| reader(store)).flatten();
@@ -109,7 +109,7 @@ pub(crate) fn start(
         mode,
         store: Arc::clone(store),
         config,
-        zos_user: user_id.clone(),
+        zid_user: user_id.clone(),
         data_dir: around.data_dir.to_path_buf(),
         ui: around.ui.clone(),
         reads: reads.clone(),
@@ -168,7 +168,7 @@ impl Run {
         let pool = aura_db::connect(&self.config)
             .await
             .map_err(|e| e.to_string())?;
-        let tenant = aura_db::ensure_personal_org(&pool, &self.zos_user)
+        let tenant = aura_db::ensure_personal_org(&pool, &self.zid_user)
             .await
             .map_err(|e| e.to_string())?;
         let sync = ShadowSync::new(Arc::clone(&self.store), pool, tenant)
@@ -224,8 +224,8 @@ fn connect_reader(reads: &PgReads, tenant: Tenant, config: &DbConfig) {
 mod tests {
     use super::*;
 
-    fn zos() -> Owner {
-        Owner::Zos {
+    fn zid() -> Owner {
+        Owner::Zid {
             user_id: "u1".to_string(),
         }
     }
@@ -245,31 +245,31 @@ mod tests {
     }
 
     #[test]
-    fn shadow_needs_a_url_and_a_zos_sign_in() {
-        let no_url = refusal(Ok(DbMode::Shadow), false, &zos()).unwrap();
+    fn shadow_needs_a_url_and_a_zid_sign_in() {
+        let no_url = refusal(Ok(DbMode::Shadow), false, &zid()).unwrap();
         assert!(no_url.contains("DATABASE_URL"), "{no_url}");
         let local = refusal(Ok(DbMode::Shadow), true, &Owner::Local).unwrap();
-        assert!(local.contains("zOS sign-in"), "{local}");
-        assert_eq!(refusal(Ok(DbMode::Shadow), true, &zos()), None);
+        assert!(local.contains("zID sign-in"), "{local}");
+        assert_eq!(refusal(Ok(DbMode::Shadow), true, &zid()), None);
     }
 
     #[test]
     fn read_and_primary_need_what_shadow_needs_and_say_their_names() {
         for mode in [DbMode::Read, DbMode::Primary] {
-            let no_url = refusal(Ok(mode), false, &zos()).unwrap();
+            let no_url = refusal(Ok(mode), false, &zid()).unwrap();
             assert!(
                 no_url.contains(&format!("AURA_DB_MODE={}", mode.name())),
                 "{no_url}"
             );
             let local = refusal(Ok(mode), true, &Owner::Local).unwrap();
-            assert!(local.contains("zOS sign-in"), "{local}");
-            assert_eq!(refusal(Ok(mode), true, &zos()), None);
+            assert!(local.contains("zID sign-in"), "{local}");
+            assert_eq!(refusal(Ok(mode), true, &zid()), None);
         }
     }
 
     #[test]
     fn a_bad_mode_is_reported() {
-        let bad = refusal(DbMode::parse(Some("primry")), true, &zos()).unwrap();
+        let bad = refusal(DbMode::parse(Some("primry")), true, &zid()).unwrap();
         assert!(bad.contains("AURA_DB_MODE"), "{bad}");
     }
 }

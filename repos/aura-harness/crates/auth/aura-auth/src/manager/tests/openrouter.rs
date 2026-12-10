@@ -55,8 +55,9 @@ async fn openrouter_key_is_used_without_refresh() {
         inner: OpenRouterProvider::fixture(&base).unwrap(),
         refreshes: AtomicUsize::new(0),
     });
-    let manager = AuthManager::with_identity(Vault::files_at(dir.path()), Arc::new(FakeZos))
-        .with_subscription(provider.clone());
+    let manager =
+        AuthManager::with_identity(Vault::files_at(dir.path()), Arc::new(FakeZid::default()))
+            .with_subscription(provider.clone());
     let link = manager
         .link_api_key(ProviderKind::OpenRouter, OPENROUTER_KEY)
         .await

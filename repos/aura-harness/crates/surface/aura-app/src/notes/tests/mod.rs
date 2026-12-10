@@ -6,6 +6,7 @@
 mod editing;
 mod managing;
 mod sidekick;
+mod sign_in;
 mod sync;
 
 use super::service::Service;

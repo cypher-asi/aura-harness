@@ -99,6 +99,7 @@ mod reconnect;
 mod reopen;
 mod repository_refresh;
 mod request;
+mod retired_owner;
 mod revive;
 mod saved;
 mod seed;
@@ -278,7 +279,12 @@ pub struct PlacedAgent {
     pub region: Option<String>,
     /// The user who placed it (kept on this machine only; boxd sees the
     /// owner tag). `None` in files from before owners: the local user.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// A zOS owner from before zID reads as nobody's ([`retired_owner`]).
+    #[serde(
+        default,
+        deserialize_with = "retired_owner::deserialize",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub owner: Option<Owner>,
     /// That user's display name, for notices here.
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -2,10 +2,12 @@
 //!
 //! Layout under the vault root (`~/.aura` by default):
 //!
-//! - zOS session: keyring `aura/credentials`, fallback `credentials.json`
-//!   (unchanged from the single-provider store, so existing logins survive).
+//! - zID session: keyring `aura/zid`, fallback `zid.json`. The zOS
+//!   session that `aura/credentials` and `credentials.json` held before
+//!   is deleted at the next zID sign-in or sign-out, never read.
 //! - `auth/index.json`: non-secret [`LinkedAccount`] metadata and issued
-//!   client ids. Written atomically with mode 0600.
+//!   client ids. Written atomically with mode 0600. A link that no longer
+//!   parses (one owned by a zOS user) is dropped when the index is read.
 //! - Subscription tokens: keyring `aura/<provider>:<link id>`, fallback
 //!   `auth/secrets/<link id>.json`. One entry per link keeps each secret
 //!   well under platform keyring size limits.
@@ -13,22 +15,22 @@
 //! Every operation re-reads the index so a CLI command and a running
 //! TUI observe each other's changes. Secrets are kept once read: a
 //! link's tokens until the index shows another expiry for it (every
-//! refresh or sign-in, by any process, changes it), the zOS session for
-//! [`ZOS_SESSION_TTL`]. Reading the keyring
+//! refresh or sign-in, by any process, changes it), the zID session for
+//! [`ZID_SESSION_TTL`]. Reading the keyring
 //! for every model request opens a Secret Service session each time,
 //! and gnome-keyring-daemon aborts under that churn.
 //!
 //! Keyring calls go through [`os_keyring::Keyring`]: off the caller's
-//! thread and time-limited. A zOS session older than its TTL is still
+//! thread and time-limited. A zID session older than its TTL is still
 //! returned at once while one background read refreshes it, so
-//! [`Vault::zos_session`] (asked on every `owner()`) waits on the
+//! [`Vault::zid_session`] (asked on every `owner()`) waits on the
 //! keyring only for the first read of the process.
 
 mod links;
 pub(crate) mod os_keyring;
 mod sealed;
 mod slot;
-mod zos;
+mod zid;
 
 use crate::error::AuthError;
 use aura_core_auth::{LinkedAccount, OAuthTokens, Owner, ProviderKind};
@@ -48,20 +50,20 @@ pub(crate) use slot::{unlock, SecretSlot};
 /// Version 2 holds several links per provider for Claude and ChatGPT.
 const INDEX_VERSION: u32 = 2;
 
-/// How long a zOS session read is used before it is read again, so a
+/// How long a zID session read is used before it is read again, so a
 /// sign-in or sign-out by another process shows up.
-const ZOS_SESSION_TTL: Duration = Duration::from_secs(30);
+const ZID_SESSION_TTL: Duration = Duration::from_secs(30);
 
 /// Secrets this vault read or wrote.
 #[derive(Default)]
 struct Kept {
-    /// The raw zOS session, `None` when signed out, and when it was read
-    zos: Option<(Instant, Option<String>)>,
-    /// A background read of the zOS session is running
-    zos_refreshing: bool,
+    /// The raw zID session, `None` when signed out, and when it was read
+    zid: Option<(Instant, Option<String>)>,
+    /// A background read of the zID session is running
+    zid_refreshing: bool,
     /// Bumped by every sign-in and sign-out, so a read that began before
     /// one does not put back what it replaced
-    zos_generation: u64,
+    zid_generation: u64,
     /// Tokens by link id, with the link's expiry in the index then
     tokens: HashMap<String, (DateTime<Utc>, OAuthTokens)>,
 }
@@ -75,7 +77,7 @@ impl fmt::Debug for Kept {
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Index {
     version: u32,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "links::readable")]
     links: Vec<LinkedAccount>,
     /// Client ids issued to unfinished sign-ins, keyed `provider|owner`,
     /// so a retry reuses the registration instead of minting another.
@@ -157,6 +159,11 @@ impl Vault {
         ))
     }
 
+    fn zid_slot(&self) -> SecretSlot {
+        self.slot("zid", self.root.join("zid.json"))
+    }
+
+    /// Where the zOS session was kept, before zID: only ever cleared.
     fn zos_slot(&self) -> SecretSlot {
         self.slot("credentials", self.root.join("credentials.json"))
     }
@@ -254,14 +261,14 @@ impl Vault {
         self.kept().tokens.remove(&link.id);
     }
 
-    /// Drop every secret kept (the zOS session and all tokens), so each
+    /// Drop every secret kept (the zID session and all tokens), so each
     /// is read again: after the keyring was unlocked, what read as
     /// signed out may be there now. A read already running when this is
     /// called does not put back what it found.
     pub fn forget_kept(&self) {
         let mut kept = self.kept();
-        kept.zos = None;
-        kept.zos_generation += 1;
+        kept.zid = None;
+        kept.zid_generation += 1;
         kept.tokens.clear();
     }
 

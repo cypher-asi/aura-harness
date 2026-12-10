@@ -3,10 +3,10 @@ use aura_core_auth::{Owner, ProviderKind};
 
 #[test]
 fn only_the_placing_user_manages_a_cloud_agent() {
-    let alice = Owner::Zos {
+    let alice = Owner::Zid {
         user_id: "alice".into(),
     };
-    let bob = Owner::Zos {
+    let bob = Owner::Zid {
         user_id: "bob".into(),
     };
     assert_eq!(refusal_for(&alice, Some("Alice".into()), &alice), None);

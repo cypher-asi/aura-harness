@@ -37,7 +37,7 @@ fn saved() -> Saved {
     let mut placed_row = row("scout", "aura-sc01-0101");
     placed_row["children"] = serde_json::json!([spawn.to_hex()]);
     let mut member_row = row("reviewer", "aura-re02-0202");
-    member_row["owner"] = serde_json::json!({ "kind": "zos", "user_id": "alice" });
+    member_row["owner"] = serde_json::json!({ "kind": "zid", "user_id": "alice" });
     member_row["owner_name"] = serde_json::json!("Alice");
     let file = serde_json::json!({
         "agents": { placed.to_hex(): placed_row, member.to_hex(): member_row },
@@ -88,7 +88,7 @@ fn with_the_hub_down_saved_cloud_agents_and_their_spawns_are_marked_cloud() {
         "not saved: local"
     );
 
-    let signed_in = Owner::Zos {
+    let signed_in = Owner::Zid {
         user_id: "me".into(),
     };
     let as_me = |agent| badge(&placement_state(None, &shared, agent, &signed_in));

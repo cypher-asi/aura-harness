@@ -1,7 +1,7 @@
 //! The durable copy of each upload, kept by aura-api (`repos/aura-api`,
 //! `PUT` and `GET /v1/uploads/{upload id}/{name}`). aura-api holds the
 //! Vercel Blob token and keeps each user's uploads apart; the app holds
-//! no Blob token and signs its calls with the signed-in user's zOS token.
+//! no Blob token and signs its calls with the signed-in user's zID token.
 //!
 //! ## Invariants
 //!
@@ -34,10 +34,11 @@ const MAX_SMALL_BODY: usize = 16 * 1024;
 const IMAGE_TYPES: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 /// Who is signed in: the bearer token aura-api is called with.
+#[async_trait::async_trait]
 pub trait SignIn: Send + Sync + 'static {
-    /// The signed-in user's zOS access token, or `None` when nobody is
-    /// signed in. May read a keyring: it is called on the blocking pool.
-    fn bearer(&self) -> Option<Zeroizing<String>>;
+    /// The signed-in user's zID access token, renewed when it is about to
+    /// expire, or `None` when nobody is signed in.
+    async fn bearer(&self) -> Option<Zeroizing<String>>;
 }
 
 /// aura-api's uploads routes, signed in through a [`SignIn`]. Cheap to
@@ -153,16 +154,13 @@ impl UploadApi {
 
     /// The `Authorization` header for the user signed in now, if anyone is.
     async fn authorization(&self) -> Result<Option<header::HeaderValue>, UploadError> {
-        let sign_in = Arc::clone(&self.0.sign_in);
-        let token = tokio::task::spawn_blocking(move || sign_in.bearer())
-            .await
-            .map_err(|_| UploadError::Api("reading the sign-in was interrupted"))?;
+        let token = self.0.sign_in.bearer().await;
         let Some(token) = token.filter(|token| !token.trim().is_empty()) else {
             return Ok(None);
         };
         let value = Zeroizing::new(format!("Bearer {}", token.trim()));
         let mut header = header::HeaderValue::from_str(&value)
-            .map_err(|_| UploadError::Api("the zOS token can't be sent as a header"))?;
+            .map_err(|_| UploadError::Api("the zID token can't be sent as a header"))?;
         header.set_sensitive(true);
         Ok(Some(header))
     }

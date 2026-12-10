@@ -1,7 +1,7 @@
 //! The session's side of Profile › Billing (`UiEvent::Billing`): the
 //! signed-in user's credits, plan and billing period, credit history and
 //! payments, read from z-billing through the gateway with the session's
-//! zOS token and answered with `UiCommand::Billing` (`docs/billing.md`).
+//! zID token and answered with `UiCommand::Billing` (`docs/billing.md`).
 //!
 //! # Invariants
 //!

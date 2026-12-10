@@ -321,7 +321,7 @@ async fn no_token_fails_without_a_call() {
     let [ActionOutcome::Failed(why)] = outcomes.as_slice() else {
         panic!("failed: {outcomes:?}");
     };
-    assert!(why.contains("Sign in to zOS"), "{why}");
+    assert!(why.contains("Sign in with zID"), "{why}");
     assert!(opened.lock().unwrap().is_empty());
 }
 

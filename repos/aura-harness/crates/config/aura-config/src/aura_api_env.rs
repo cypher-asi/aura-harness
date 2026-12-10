@@ -1,14 +1,14 @@
 //! Where the app reaches aura-api, the backend Aura API
 //! (`repos/aura-api`): the hosted service that holds the server-side
 //! secrets, such as the Vercel Blob token chat attachments and synced
-//! notes are kept with. The app calls it with the signed-in user's token
+//! notes are kept with. The app calls it with the signed-in user's zID token
 //! and holds no secret of its own for it.
 //!
-//! aura-api is deployed at [`DEFAULT_AURA_API_URL`]. Notes sync reaches it
-//! there unless [`AURA_API_URL`] says otherwise ([`aura_api_origin`]).
-//! Attachments and the phone link still read [`aura_api_url`], which has
-//! no default: without [`AURA_API_URL`] the app keeps attachments on this
-//! computer only.
+//! aura-api is deployed at [`DEFAULT_AURA_API_URL`]. Notes sync, chat
+//! attachment uploads and the phone link's device relay reach it there
+//! unless [`AURA_API_URL`] says otherwise ([`aura_api_origin`]). The
+//! default is the hosted service's own domain, so the user's zID token
+//! only ever goes to aura-api.
 //!
 //! Like [`crate::gateway_env`], this stays outside
 //! [`crate::ENV_VAR_NAMES`]: its readers take it here.

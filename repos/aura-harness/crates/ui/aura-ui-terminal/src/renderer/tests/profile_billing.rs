@@ -64,7 +64,7 @@ fn each_state_matches_its_golden() {
     );
 
     answer(&mut app, BillingUpdate::SignedOut);
-    golden(&mut app, "billing.signed_out", &["Sign in to zOS"]);
+    golden(&mut app, "billing.signed_out", &["Sign in to zID"]);
 
     app.load_billing();
     answer(

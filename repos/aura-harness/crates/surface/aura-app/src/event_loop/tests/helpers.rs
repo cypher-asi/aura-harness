@@ -159,13 +159,13 @@ pub(super) async fn unrestricted(
     handle_ui_event(state, event, links).await;
 }
 
-/// Gate selected with a zOS sign-in: the router's models, no local ones.
+/// Gate selected with a zID sign-in: the router's models, no local ones.
 pub(super) fn gate_on_zos(fixture: &Fixture) -> ModelSelection {
     ModelSelection::signed_in(
         &fixture.config,
         aura_model::model_catalog::GATE_MODEL_ID,
         aura_auth::AuthSummary {
-            zos_user: Some("alice".to_string()),
+            zid_user: Some("alice".to_string()),
             ..aura_auth::AuthSummary::default()
         },
     )

@@ -3,7 +3,9 @@
 //! when a frame is due. The C ABI (`lib.rs`) only turns pointers into
 //! calls of this.
 
-use aura_mobile::{App, Control, ControlKind, Field, Options, SessionStore};
+use aura_mobile::{
+    App, Control, ControlKind, Field, Options, SessionStore, DEFAULT_API, ZAUTH_URL,
+};
 use aura_ui_wgpu::{Display, Fonts};
 use serde_json::{json, Value};
 use zui::{Edges, Point, Size};
@@ -20,17 +22,13 @@ pub struct Host {
 }
 
 impl Host {
-    /// The app against the aura-api at `api`, or the demo, keeping its
-    /// sign-in in `store`.
+    /// The app against the aura-api at `api` (empty is
+    /// `https://api.aura.ai`), signed in with zID at zauth, or the demo,
+    /// keeping its sign-in in `store`.
     #[must_use]
     pub fn new(api: &str, demo: bool, store: Box<dyn SessionStore>) -> Self {
-        let options = Options {
-            api: api.trim().to_string(),
-            demo,
-            native_fields: true,
-        };
         Self {
-            app: App::new(&options, store),
+            app: App::new(&options(api, demo), store),
             fonts: Fonts::new(),
             display: None,
             dirty: true,
@@ -152,6 +150,21 @@ fn pixels(size: Size, scale: f32) -> (u32, u32) {
     )
 }
 
+/// How the iPhone starts the app: against `api`, else aura-api's
+/// production origin, and zauth's.
+fn options(api: &str, demo: bool) -> Options {
+    let api = match api.trim() {
+        "" => DEFAULT_API,
+        api => api,
+    };
+    Options {
+        api: api.to_string(),
+        zauth: ZAUTH_URL.to_string(),
+        demo,
+        native_fields: true,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,6 +216,15 @@ mod tests {
             (composer["kind"].as_str(), composer["field"].as_i64()),
             (Some("field"), Some(2))
         );
+    }
+
+    #[test]
+    fn the_iphone_signs_in_with_zid_against_the_named_or_production_aura_api() {
+        let named = options(" https://api.example ", false);
+        assert_eq!(named.api, "https://api.example");
+        assert_eq!(named.zauth, "https://zauth.zero.tech");
+        assert!(named.native_fields);
+        assert_eq!(options("", false).api, "https://api.aura.ai");
     }
 
     #[test]

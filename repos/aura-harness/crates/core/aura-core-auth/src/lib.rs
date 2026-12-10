@@ -4,14 +4,13 @@
 //!
 //! Pure auth primitive types and provider traits only — no network, no
 //! storage, no provider implementations. Each auth method lives in its
-//! own surface-layer crate (`aura-auth-zos`, `aura-auth-chatgpt`,
+//! own surface-layer crate (`aura-auth-zid`, `aura-auth-chatgpt`,
 //! `aura-auth-claude`) implementing the traits below; `aura-auth`
 //! composes them with credential storage.
 //!
 //! ## Invariants
 //!
-//! - [`StoredSession`] serialises exactly the same JSON as the legacy
-//!   `aura_auth::StoredSession` — moving it here is wire-compatible.
+//! - [`ZidSession`] never shows its tokens in `Debug`.
 //! - [`AccessToken`] / [`RefreshToken`] are opaque strings; the crate
 //!   has no opinion on format (JWT vs. opaque) — that lives in the
 //!   provider implementation.
@@ -30,9 +29,9 @@
 mod named;
 mod oauth;
 mod provider;
+mod session;
 mod traits;
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 pub use aura_core_types::UserId;
@@ -45,6 +44,7 @@ pub use oauth::{
 pub use provider::{
     Owner, ProviderKind, UnknownProvider, CHATGPT_ACCOUNT_HEADER, CODEX_CLIENT_VERSION,
 };
+pub use session::ZidSession;
 pub use traits::{CredentialResolver, IdentityProvider, SubscriptionProvider};
 
 /// Errors produced by pure auth primitives.
@@ -131,56 +131,9 @@ pub enum Token {
     },
 }
 
-/// Persisted zOS authentication session.
-///
-/// Wire-compatible with the legacy `aura_auth::StoredSession`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct StoredSession {
-    /// JWT access token for the upstream proxy.
-    pub access_token: String,
-    /// Upstream user id.
-    pub user_id: String,
-    /// Human-readable display name.
-    pub display_name: String,
-    /// Primary zID (e.g. `0://alice`).
-    pub primary_zid: String,
-    /// When the session was created.
-    pub created_at: DateTime<Utc>,
-}
-
-impl StoredSession {
-    /// The identity that owns subscription links created under this session.
-    #[must_use]
-    pub fn owner(&self) -> Owner {
-        Owner::Zos {
-            user_id: self.user_id.clone(),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn stored_session_roundtrips() {
-        let session = StoredSession {
-            access_token: "tok".into(),
-            user_id: "u".into(),
-            display_name: "n".into(),
-            primary_zid: "0://x".into(),
-            created_at: Utc::now(),
-        };
-        let json = serde_json::to_string(&session).unwrap();
-        let back: StoredSession = serde_json::from_str(&json).unwrap();
-        assert_eq!(back.user_id, session.user_id);
-        assert_eq!(
-            back.owner(),
-            Owner::Zos {
-                user_id: "u".into()
-            }
-        );
-    }
 
     #[test]
     fn token_tagged_kind_serialisation() {

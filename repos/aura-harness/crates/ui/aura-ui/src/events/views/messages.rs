@@ -29,7 +29,7 @@ pub struct ModelOptionView {
     pub installed: bool,
     /// Selector group heading (e.g. "Cloud (aura-router)")
     pub group: String,
-    /// Provider that must be signed in (`zos`, `claude`, `chatgpt`), if any
+    /// Provider that must be signed in (`zid`, `claude`, `chatgpt`), if any
     pub provider: Option<String>,
     /// Whether the required sign-in is present
     pub available: bool,

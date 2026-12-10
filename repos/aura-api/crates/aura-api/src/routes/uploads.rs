@@ -1,4 +1,4 @@
-//! `PUT` and `GET /v1/uploads/{upload_id}/{name}`: the signed-in
+//! `PUT`, `GET` and `DELETE /v1/uploads/{upload_id}/{name}`: the signed-in
 //! caller's uploads, kept in the private Blob store under their own owner
 //! key ([`crate::uploads::key`]).
 //!
@@ -85,6 +85,25 @@ pub(super) async fn get(
             (header::CONTENT_DISPOSITION, "attachment"),
         ],
         bytes,
+    ))
+}
+
+/// Delete the caller's upload `upload_id`/`name`: 204 whether or not it
+/// was there, so a retry after a lost answer is safe. Only the caller's
+/// own key is ever named ([`key`]), so another user's upload with the
+/// same id and name is untouched.
+pub(super) async fn delete(
+    State(state): State<AppState>,
+    caller: Caller,
+    path: Result<Path<(String, String)>, PathRejection>,
+) -> Result<impl IntoResponse, ApiError> {
+    let (id, name) = parse_path(path)?;
+    let store = store(&state)?;
+    store.delete(&[key(&caller.user, &id, &name)]).await?;
+    tracing::info!(upload_id = %id, "upload deleted");
+    Ok((
+        StatusCode::NO_CONTENT,
+        [(header::CACHE_CONTROL, "no-store")],
     ))
 }
 

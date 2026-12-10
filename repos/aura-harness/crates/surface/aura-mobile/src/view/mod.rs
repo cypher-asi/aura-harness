@@ -120,7 +120,7 @@ fn sign_in(app: &App, cx: &ViewCx<'_>, room: &Room<'_>) -> Vec<Node> {
         .fill_height()
         .child(Node::text("AURA").class(TITLE))
         .child(paragraph(
-            "Sign in with your zOS account to reach your desktop's channels.",
+            "Sign in with your zID account to reach your desktop's channels.",
             SUBTITLE,
             &style::META,
             room,

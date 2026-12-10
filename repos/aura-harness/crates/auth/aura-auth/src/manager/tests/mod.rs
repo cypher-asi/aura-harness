@@ -6,7 +6,7 @@ use async_trait::async_trait;
 
 use aura_core_auth::{
     AuthError as ProviderError, AuthorizationRequest, CredentialResolver, IdentityProvider,
-    InferenceCredential, LinkGrant, LinkedAccount, OAuthTokens, Owner, ProviderKind, StoredSession,
+    InferenceCredential, LinkGrant, LinkedAccount, OAuthTokens, Owner, ProviderKind,
     SubscriptionProvider,
 };
 
@@ -19,27 +19,6 @@ use chrono::Utc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use std::sync::{Arc, Mutex};
-
-struct FakeZos;
-
-#[async_trait]
-impl IdentityProvider for FakeZos {
-    fn kind(&self) -> ProviderKind {
-        ProviderKind::Zos
-    }
-
-    async fn login(&self, email: &str, _password: &str) -> Result<StoredSession, ProviderError> {
-        Ok(StoredSession {
-            access_token: format!("jwt-{email}"),
-            user_id: format!("user-{email}"),
-            display_name: email.to_string(),
-            primary_zid: format!("0://{email}"),
-            created_at: Utc::now(),
-        })
-    }
-
-    async fn logout(&self, _session: &StoredSession) {}
-}
 
 #[derive(Default)]
 struct FakeSub {
@@ -200,7 +179,7 @@ impl SubscriptionProvider for FakeSub {
 
 fn manager(dir: &std::path::Path, sub: FakeSub) -> (AuthManager, Arc<FakeSub>) {
     let sub = Arc::new(sub);
-    let manager = AuthManager::with_identity(Vault::files_at(dir), Arc::new(FakeZos))
+    let manager = AuthManager::with_identity(Vault::files_at(dir), Arc::new(FakeZid::default()))
         .with_subscription(sub.clone());
     (manager, sub)
 }
@@ -279,7 +258,7 @@ async fn openrouter_fixture() -> (String, Exchanges) {
 }
 
 fn openrouter_manager(dir: &std::path::Path, base: &str) -> AuthManager {
-    AuthManager::with_identity(Vault::files_at(dir), Arc::new(FakeZos))
+    AuthManager::with_identity(Vault::files_at(dir), Arc::new(FakeZid::default()))
         .with_subscription(Arc::new(OpenRouterProvider::fixture(base).unwrap()))
 }
 
@@ -350,3 +329,6 @@ mod openrouter;
 mod refresh;
 mod refresh_across_processes;
 mod refused;
+mod zid;
+
+use zid::FakeZid;

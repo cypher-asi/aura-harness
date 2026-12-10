@@ -3,7 +3,7 @@
  │ PROFILE                  │ │ BILLING                                                                               │ 
  └──────────────────────────┘ └───────────────────────────────────────────────────────────────────────────────────────┘ 
  ┌──────────────────────────┐ ┌───────────────────────────────────────────────────────────────────────────────────────┐ 
- │    Overview              │ │ Sign in to zOS to see your credits and billing (Profile › Overview › Sign in).        │ 
+ │    Overview              │ │ Sign in to zID to see your credits and billing (Profile › Overview › Sign in).        │ 
  │    Plans                 │ │                                                                                       │ 
  │    Billing               │ │                                                                                       │ 
  │    Activity              │ │                                                                                       │ 

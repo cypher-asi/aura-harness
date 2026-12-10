@@ -40,17 +40,20 @@ impl App {
         }
     }
 
-    /// `/logout` (zOS), `/logout zos`, or `/logout <plan> [account]`: the
+    /// `/logout` (zID), `/logout zid`, or `/logout <plan> [account]`: the
     /// account by email or place, when the plan has several.
     fn logout_command(&mut self, arg: &str) {
+        if self.refuse_zos(arg) {
+            return;
+        }
         let (target, account) = arg.split_once(char::is_whitespace).unwrap_or((arg, ""));
         let event = match (plan_provider(target), account.trim()) {
             (Some(provider), "") => UiEvent::Unlink(provider.to_string()),
             (Some(provider), account) => UiEvent::Unlink(format!("{provider} {account}")),
-            (None, _) if arg.is_empty() || arg.eq_ignore_ascii_case("zos") => UiEvent::Logout,
+            (None, _) if arg.is_empty() || arg.eq_ignore_ascii_case("zid") => UiEvent::Logout,
             (None, _) => {
                 self.notifications.show(Some((
-                    format!("Unknown provider: {arg}. Use zos, claude, chatgpt or openrouter."),
+                    format!("Unknown provider: {arg}. Use zid, claude, chatgpt or openrouter."),
                     NotificationType::Warning,
                 )));
                 return;
@@ -59,23 +62,42 @@ impl App {
         self.send_command_event(event);
     }
 
-    /// `/login` (zOS), `/login zos`, or `/login <plan> [paste]`.
+    /// `/login` (zID), `/login zid`, or `/login <plan> [paste]`.
     fn handle_login_command(&mut self, arg: &str) {
         let mut words = arg.split_whitespace();
         let target = words.next().unwrap_or("");
+        if self.refuse_zos(target) {
+            return;
+        }
         let paste = words
             .next()
             .is_some_and(|w| w.eq_ignore_ascii_case("paste"));
-        if target.is_empty() || target.eq_ignore_ascii_case("zos") {
+        if target.is_empty() || target.eq_ignore_ascii_case("zid") {
             self.start_login();
         } else if let Some(provider) = plan_provider(target) {
             self.start_link(provider, paste);
         } else {
             self.notifications.show(Some((
-                format!("Unknown provider: {target}. Use zos, claude, chatgpt or openrouter."),
+                format!("Unknown provider: {target}. Use zid, claude, chatgpt or openrouter."),
                 NotificationType::Warning,
             )));
         }
+    }
+
+    /// Say that zOS sign-in is gone when `target` names it; whether it did.
+    fn refuse_zos(&mut self, target: &str) -> bool {
+        let named = target
+            .split_whitespace()
+            .next()
+            .is_some_and(|word| word.eq_ignore_ascii_case("zos"));
+        if named {
+            self.notifications.show(Some((
+                "zOS sign-in was removed: /login signs in with zID (email and password)."
+                    .to_string(),
+                NotificationType::Warning,
+            )));
+        }
+        named
     }
 
     /// Ask the event loop to link a personal plan.

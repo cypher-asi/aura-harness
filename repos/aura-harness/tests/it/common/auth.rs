@@ -2,7 +2,6 @@
 
 use std::time::Duration;
 
-use aura_auth::CredentialStore;
 use serde_json::{json, Value};
 
 /// Default full-access `agent_permissions` payload for
@@ -42,22 +41,22 @@ pub fn require_llm_token() -> String {
 }
 
 /// Return (email, password) from E2E env vars when configured.
-pub fn optional_zos_credentials() -> Option<(String, String)> {
-    let email = std::env::var("E2E_ZOS_EMAIL").unwrap_or_default();
-    let password = std::env::var("E2E_ZOS_PASSWORD").unwrap_or_default();
+pub fn optional_zid_credentials() -> Option<(String, String)> {
+    let email = std::env::var("E2E_ZID_EMAIL").unwrap_or_default();
+    let password = std::env::var("E2E_ZID_PASSWORD").unwrap_or_default();
     if email.is_empty() || password.is_empty() {
         return None;
     }
     Some((email, password))
 }
 
-/// Perform a real ZOS login and return the JWT access token.
-pub async fn zos_login(email: &str, password: &str) -> Result<String, String> {
-    let client = aura_auth::ZosClient::new().map_err(|e| format!("ZosClient::new failed: {e}"))?;
+/// Perform a real zID login through zauth and return the access token.
+pub async fn zid_login(email: &str, password: &str) -> Result<String, String> {
+    let client = aura_auth::ZidClient::new().map_err(|e| format!("ZidClient::new failed: {e}"))?;
     let session = client
         .login(email, password)
         .await
-        .map_err(|e| format!("ZOS login failed: {e}"))?;
+        .map_err(|e| format!("zID login failed: {e}"))?;
     Ok(session.access_token)
 }
 
@@ -71,7 +70,10 @@ pub fn load_auth_token() -> Option<String> {
     {
         return Some(jwt);
     }
-    CredentialStore::load_token()
+    aura_auth::Vault::default_location()
+        .ok()?
+        .zid_session()
+        .map(|session| session.access_token)
 }
 
 /// Bearer token used by the integration tests.

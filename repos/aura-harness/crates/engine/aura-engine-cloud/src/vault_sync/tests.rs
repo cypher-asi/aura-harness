@@ -44,7 +44,7 @@ impl VaultDeliveries for FakeVault {
 }
 
 fn alice() -> Owner {
-    Owner::Zos {
+    Owner::Zid {
         user_id: "alice".into(),
     }
 }

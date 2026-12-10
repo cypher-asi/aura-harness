@@ -352,16 +352,14 @@ impl AuthManager {
         Ok(Some(link))
     }
 
-    /// Move links made while signed out onto the signed-in zOS user.
+    /// Move links made while signed out onto the signed-in zID user.
     ///
     /// # Errors
     ///
-    /// Fails when not signed in to zOS, or on storage failures.
-    pub fn move_local_links_to_zos(&self) -> Result<usize, AuthError> {
-        let Identity::Zos(session) = self.identity() else {
-            return Err(
-                ProviderError::Invalid("Sign in to zOS first: `aura login zos`".into()).into(),
-            );
+    /// Fails when not signed in to zID, or on storage failures.
+    pub fn move_local_links_to_zid(&self) -> Result<usize, AuthError> {
+        let Identity::Zid(session) = self.identity() else {
+            return Err(ProviderError::Invalid("Sign in to zID first: `aura login`".into()).into());
         };
         self.vault.move_links(&Owner::Local, &session.owner())
     }

@@ -1,5 +1,5 @@
 //! The billing reads over the gateway's `/v1/billing/*` routes, signed in
-//! with the session's zOS token (`repos/aura-gateway/docs/api.md`,
+//! with the session's zID token (`repos/aura-gateway/docs/api.md`,
 //! Billing).
 //!
 //! The account is read first, because z-billing creates the billing
@@ -63,7 +63,7 @@ impl ReadError {
     pub(crate) fn message(&self, base: &str) -> String {
         match self {
             Self::Unauthorized => {
-                "Your zOS sign-in was not accepted. Sign out and in again in Profile › Overview."
+                "Your zID sign-in was not accepted. Sign out and in again in Profile › Overview."
                     .to_string()
             }
             Self::NotServed => format!("The gateway at {base} does not serve billing yet."),

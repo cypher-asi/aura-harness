@@ -349,7 +349,7 @@ impl App {
 impl App {
     /// What the chat's headers call its agent and the user: the
     /// coordinator's label in a channel it coordinates, else the agent's
-    /// code, or its name when it has none; the signed-in zOS user's name,
+    /// code, or its name when it has none; the signed-in zID user's name,
     /// or `You` with nobody signed in.
     fn chat_names(&self) -> Names {
         let agent = match self.channels.coordinated_by(&self.active_agent_id) {

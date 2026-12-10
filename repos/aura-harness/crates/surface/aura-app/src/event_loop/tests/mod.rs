@@ -6,7 +6,7 @@ use crate::session_helpers::{build_executor_router_with_config, default_agent_co
 use async_trait::async_trait;
 use aura_agent::AgentLoopConfig;
 use aura_agent_kernel::KernelConfig;
-use aura_auth::{Vault, ZosIdentity};
+use aura_auth::{Vault, ZidIdentity};
 use aura_context_skills::{SkillLoader, SkillManager};
 use aura_core_types::{
     Assessment, Difficulty, Exploration, Hash, OutcomePayload, OutcomeSignal, PromptCategory,

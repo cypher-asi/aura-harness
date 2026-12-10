@@ -424,8 +424,8 @@ pub enum UiCommand {
         route: Option<String>,
         /// Display name of the logged-in user, `None` when browsing as guest
         user: Option<String>,
-        /// The zOS account's zID, user id and sign-in time; `None` when unknown
-        account: Option<ZosAccountView>,
+        /// The zID account's email, identity id and sign-in time; `None` when unknown
+        account: Option<ZidAccountView>,
         /// Every linked plan of the identity, usable or not, in link order
         linked: Vec<LinkedPlanView>,
         /// Labels of the linked plans that can serve requests (e.g. "Claude")

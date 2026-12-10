@@ -7,7 +7,9 @@
 //! cargo run -p aura-mobile --bin aura-mobile-preview -- --demo --screenshot phone.png
 //! ```
 //!
-//! `--api` (else `AURA_API_URL`) is the aura-api it signs in to; `--demo` shows a fixture with no network;
+//! `--api` (else `AURA_API_URL`, else `https://api.aura.ai`) is the
+//! aura-api it links through, signed in with zID at zauth
+//! (`https://zauth.zero.tech`); `--demo` shows a fixture with no network;
 //! `--screenshot` draws the demo's screens offscreen into PNG files and
 //! exits, with no window.
 
@@ -47,9 +49,10 @@ fn options(args: &Args) -> aura_mobile::Options {
         .api
         .clone()
         .or_else(|| std::env::var("AURA_API_URL").ok())
-        .unwrap_or_default();
+        .unwrap_or_else(|| aura_mobile::DEFAULT_API.to_string());
     aura_mobile::Options {
         api,
+        zauth: aura_mobile::ZAUTH_URL.to_string(),
         demo: args.demo,
         native_fields: false,
     }

@@ -217,7 +217,7 @@ pub enum UiEvent {
     /// User submitted login credentials (email, password) from the TUI
     LoginCredentials { email: String, password: String },
 
-    /// User requested zOS logout
+    /// User requested zID sign-out
     Logout,
 
     /// User asked to link a personal plan (`claude`, `chatgpt`). With `paste`, the provider

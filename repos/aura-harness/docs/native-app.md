@@ -19,11 +19,13 @@ owner hub is gone, and aura-api took its place.
 
 `aura_app::phone_link` sits between a session and its UI. It is the same
 for the desktop window and the terminal, and it runs only when
-`AURA_PHONE_LINK` is on, `AURA_API_URL` names aura-api, and the app is
-signed in with zOS:
+`AURA_PHONE_LINK` is on and the app is signed in with zID (`aura login`;
+each call carries the zID access token, renewed before it expires). It
+reaches aura-api at `https://api.aura.ai`, or at `AURA_API_URL` for
+another deployment:
 
 ```sh
-AURA_API_URL=https://<aura-api deployment> AURA_PHONE_LINK=1 aura
+AURA_PHONE_LINK=1 aura
 ```
 
 - **What it shares.** Every command the session sends its UI passes
@@ -53,12 +55,25 @@ depends on no aura crate so the phone app can build on it for iOS.
 
 ![The demo's channels](native-app/channels.png) ![A channel](native-app/channel.png)
 
-- **Sign in** with a zOS email and password (the same two zOS calls the
-  desktop's `aura-auth-zos` makes). The iPhone keeps the sign-in in the
-  Keychain; the preview only in memory. aura-api must be set at build
-  time (`AURA_API_URL` in `platforms/ios/Aura.xcconfig`, or
-  `xcodebuild AURA_API_URL=...`); without it the app says so and only
-  `--demo` works.
+- **Sign in** with zID: an email and password, through zauth
+  (`https://zauth.zero.tech`) with OPAQUE, so the password never leaves
+  the phone. It is the desktop's own client (`aura-auth-zid`), and the
+  same zID account the desktop signs in with: aura-api checks each
+  zauth token itself and lists a phone only the desktops signed in as
+  the same zID identity. The phone keeps the whole zauth session (the
+  iPhone in the Keychain, item `zid-session`; the preview only in
+  memory), renews its 15-minute access token before each call that
+  finds it under a minute from expiry, and once more when aura-api
+  refuses it, and keeps each renewal, since refresh tokens rotate. A
+  renewal zauth refuses (the session was revoked or ran out) signs out
+  with "Your sign-in ended"; one that can't reach zauth keeps the
+  session while its token lasts. Sign out revokes the session at zauth.
+  There is no zOS sign-in: a zOS token an earlier build kept is deleted,
+  never used.
+- **Where.** aura-api at `https://api.aura.ai`, or another deployment
+  named at build time (`AURA_API_URL` in `platforms/ios/Aura.xcconfig`,
+  or `xcodebuild AURA_API_URL=...`; the preview's `--api` or
+  `AURA_API_URL`).
 - **Desktops**: every desktop sharing with the account, with how many
   channels it has and whether it published in the last three minutes.
   With one desktop the app goes straight to its channels.
@@ -75,7 +90,7 @@ depends on no aura crate so the phone app can build on it for iOS.
 
 | Piece | What it is |
 |---|---|
-| `crates/surface/aura-mobile` | The app: state, input, the network thread, the zui views (`zui::kit` buttons, list rows and text inputs over Aura's palette from `repos/zui/docs/styleguide.md`, in points for touch) and the demo fixture. It depends on no harness crate. |
+| `crates/surface/aura-mobile` | The app: state, input, the network thread, the zui views (`zui::kit` buttons, list rows and text inputs over Aura's palette from `repos/zui/docs/styleguide.md`, in points for touch) and the demo fixture. Of the harness it depends only on the zID sign-in (`aura-auth-zid`, `aura-core-auth`). |
 | `crates/ui/aura-ui-wgpu` | A small renderer of zui display lists with wgpu: rounded boxes and borders in one shader, text shaped with cosmic-text in the bundled Inter and Geist Mono and drawn from a glyph atlas, clips as scissor rectangles. Metal on the iPhone. It is not the desktop's renderer, which is built around its terminal cell grid. |
 | `crates/ui/aura-ui-relay` | The relay's wire types and its aura-api client, shared with the desktop's link. |
 | `platforms/ios/bridge` (`aura-ios`) | The C ABI Swift calls (`Aura/Bridge.h`): create, attach the Metal layer, frame, controls, tap, activate, set a field, focus, scroll, foreground. Unsafe code is allowed only on those functions and the Metal surface, each with its invariant; the rest is the safe `Host`. |
@@ -88,6 +103,7 @@ On a computer, the same app in a phone-sized window:
 
 ```sh
 cargo run -p aura-mobile --bin aura-mobile-preview -- --demo
+cargo run -p aura-mobile --bin aura-mobile-preview
 cargo run -p aura-mobile --bin aura-mobile-preview -- --api http://127.0.0.1:8080
 cargo run -p aura-mobile --bin aura-mobile-preview -- --demo --screenshot phone.png
 ```
@@ -101,7 +117,7 @@ On a Mac with Xcode and an iOS simulator runtime, from `repos/aura-harness`:
 rustup target add aarch64-apple-ios aarch64-apple-ios-sim
 xcodebuild -project platforms/ios/Aura.xcodeproj -scheme Aura \
   -configuration Debug -destination 'generic/platform=iOS Simulator' \
-  CODE_SIGNING_ALLOWED=NO AURA_API_URL=https://<aura-api> build
+  CODE_SIGNING_ALLOWED=NO build
 ```
 
 The Xcode project's "Build Rust" phase (`platforms/ios/build-rust.sh`)
@@ -114,8 +130,9 @@ builds the unsigned device app and runs the UI tests on macOS.
 
 Linux builds and tests everything but the iPhone itself: the renderer
 runs its tests on Mesa's software Vulkan, the app's tests drive it
-through taps and keys and a stub aura-api, and the bridge's tests call
-the C ABI as Swift does. The Swift host, the Xcode project, the Metal
+through taps and keys against a stub zauth (real OPAQUE, rotating
+refresh tokens, revocation) and a stub aura-api keyed by zID identity,
+and the bridge's tests call the C ABI as Swift does. The Swift host, the Xcode project, the Metal
 surface, the Keychain and the UI tests are checked only by the macOS
 workflow.
 

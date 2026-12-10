@@ -1,5 +1,5 @@
 //! The upload store against a fake aura-api: the durable copy of each
-//! upload goes to aura-api signed in with the user's zOS token, comes
+//! upload goes to aura-api signed in with the user's zID token, comes
 //! back on another computer, and stays the user's own. The fake keeps
 //! aura-api's contract (`repos/aura-api/README.md`, Uploads): bearer
 //! checked, image types or `application/octet-stream`, each user's
@@ -107,8 +107,9 @@ async fn fake_aura_api() -> (String, Shared) {
 
 struct Token(Option<&'static str>);
 
+#[async_trait::async_trait]
 impl SignIn for Token {
-    fn bearer(&self) -> Option<Zeroizing<String>> {
+    async fn bearer(&self) -> Option<Zeroizing<String>> {
         self.0.map(|token| Zeroizing::new(token.to_string()))
     }
 }

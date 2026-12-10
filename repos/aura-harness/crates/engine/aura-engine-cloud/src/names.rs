@@ -51,7 +51,7 @@ pub fn one_operator(current: &Owner, left: &str, right: &str) -> bool {
     if left == right {
         return true;
     }
-    let Owner::Zos { .. } = current else {
+    let Owner::Zid { .. } = current else {
         return false;
     };
     let local = owner_tag(&Owner::Local);
@@ -75,7 +75,7 @@ pub fn plan_secret(owner_tag: &str, install: &str, kind: ProviderKind) -> Option
         ProviderKind::Claude => "CLAUDE",
         ProviderKind::Chatgpt => "CHATGPT",
         ProviderKind::OpenRouter => "OPENROUTER",
-        ProviderKind::Local | ProviderKind::Zos => return None,
+        ProviderKind::Local | ProviderKind::Zid => return None,
     };
     let clean = |raw: &str, len: usize| -> String {
         raw.chars()
@@ -348,10 +348,10 @@ mod tests {
 
     #[test]
     fn owner_tags_hide_the_user_and_name_their_secrets() {
-        let alice = Owner::Zos {
+        let alice = Owner::Zid {
             user_id: "user-alice".into(),
         };
-        let bob = Owner::Zos {
+        let bob = Owner::Zid {
             user_id: "user-bob".into(),
         };
         let tag = owner_tag(&alice);
@@ -373,7 +373,7 @@ mod tests {
         );
         assert!(is_plan_secret_of(&name, &tag));
         assert!(!is_plan_secret_of(&name, &owner_tag(&bob)));
-        assert_eq!(plan_secret(&tag, "i", ProviderKind::Zos), None);
+        assert_eq!(plan_secret(&tag, "i", ProviderKind::Zid), None);
         assert_eq!(owner_ledger(&tag), format!("0://cloud/owner/{tag}"));
 
         let slot = |kind, slot| plan_slot_secret(&tag, "ab12cd-ef", kind, slot);
@@ -402,7 +402,7 @@ mod tests {
         assert!(is_repo_secret(&name));
         assert_ne!(name, repo_secret("ab12cd34ef56", "cypher-asi/other"));
         assert_ne!(name, repo_secret("ffffff", "cypher-asi/aura-harness"));
-        let alice = owner_tag(&Owner::Zos {
+        let alice = owner_tag(&Owner::Zid {
             user_id: "alice".into(),
         });
         let plan = plan_secret(&alice, "ab12cd", ProviderKind::Claude).expect("plan");

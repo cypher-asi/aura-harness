@@ -150,3 +150,25 @@ impl Vault {
         Ok(moved)
     }
 }
+
+/// The index's links that still parse. A link of an owner or provider
+/// this build no longer has (one owned by a zOS user) is dropped, not
+/// migrated, and the rest of the index is kept.
+pub(super) fn readable<'de, D>(deserializer: D) -> Result<Vec<LinkedAccount>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let raw: Vec<serde_json::Value> = serde::Deserialize::deserialize(deserializer)?;
+    let total = raw.len();
+    let links: Vec<LinkedAccount> = raw
+        .into_iter()
+        .filter_map(|value| serde_json::from_value(value).ok())
+        .collect();
+    if links.len() < total {
+        tracing::warn!(
+            dropped = total - links.len(),
+            "Dropped plan links this version can't read (zOS-owned links aren't migrated)"
+        );
+    }
+    Ok(links)
+}

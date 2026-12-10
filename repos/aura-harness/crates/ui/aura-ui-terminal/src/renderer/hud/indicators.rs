@@ -116,15 +116,15 @@ pub(super) fn alert_parts<'a>(app: &'a App, theme: &Theme) -> Vec<Vec<Span<'a>>>
     parts
 }
 
-/// The label of the account that serves the chat's model: `zOS` for the
-/// zOS sign-in, a plan's label (`Claude Max 20x`), or `local` when signed
+/// The label of the account that serves the chat's model: `zID` for the
+/// zID sign-in, a plan's label (`Claude Max 20x`), or `local` when signed
 /// out. It follows the model as it changes; when no sign-in serves it (a
 /// local model, say) the first one stands.
 fn serving_account(app: &App) -> &str {
     // Each sign-in, tagged with the provider id it serves models for.
     let mut accounts: Vec<(&str, &str)> = Vec::new();
     if app.user().is_some() {
-        accounts.push(("zos", "zOS"));
+        accounts.push(("zid", "zID"));
     }
     for plan in app.plans() {
         accounts.push((plan.split_whitespace().next().unwrap_or_default(), plan));
@@ -139,14 +139,14 @@ fn serving_account(app: &App) -> &str {
         .map_or("local", |(_, label)| label)
 }
 
-/// Provider id (`zos`, `claude`, `chatgpt`, `openrouter`) that serves the
+/// Provider id (`zid`, `claude`, `chatgpt`, `openrouter`) that serves the
 /// chat's model. Under Gate it is the one serving Gate's next pick, read
 /// from the route label, e.g. `claude-sonnet-4-6 (claude plan)`.
 fn current_provider(app: &App) -> Option<&str> {
     if app.current_model() == "gate" {
         let (_, backend) = app.model_route()?.rsplit_once('(')?;
         return match backend.split_whitespace().next()?.trim_end_matches(')') {
-            "cloud" => Some("zos"),
+            "cloud" => Some("zid"),
             id => Some(id),
         };
     }

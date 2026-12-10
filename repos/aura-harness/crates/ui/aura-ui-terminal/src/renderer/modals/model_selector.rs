@@ -158,7 +158,7 @@ fn model_row<'a>(
         String::new()
     } else {
         match model.provider.as_deref() {
-            Some(provider) if provider != "zos" => format!("  /login {provider}"),
+            Some(provider) if provider != "zid" => format!("  /login {provider}"),
             _ => "  login required".to_string(),
         }
     };

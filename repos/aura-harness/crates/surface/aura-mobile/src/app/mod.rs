@@ -11,8 +11,8 @@ pub use render::{Control, ControlKind};
 
 use crate::keys::Field;
 use crate::store::SessionStore;
-use crate::worker::{Update, Work, Worker};
-use crate::zos::Session;
+use crate::worker::{Origins, Update, Work, Worker};
+use crate::zid::Session;
 use aura_ui_relay::{Channel, Device};
 use std::time::Instant;
 use uuid::Uuid;
@@ -34,8 +34,11 @@ pub enum Screen {
 /// How the app is started.
 #[derive(Debug, Clone)]
 pub struct Options {
-    /// aura-api's origin
+    /// aura-api's origin; hosts default it to [`DEFAULT_API`]
     pub api: String,
+    /// zauth's origin, where the app signs in with zID; empty is
+    /// [`crate::ZAUTH_URL`]
+    pub zauth: String,
     /// The fixture, with no network
     pub demo: bool,
     /// The host puts its own text fields over the drawn ones (the
@@ -80,6 +83,9 @@ pub struct App {
     changed: bool,
 }
 
+/// aura-api's production origin, which hosts use when none is named.
+pub const DEFAULT_API: &str = "https://api.aura.ai";
+
 /// What the sign-in screen says when the host names no aura-api.
 pub(crate) const NO_API: &str =
     "This build names no aura-api address (AURA_API_URL), so it can't sign in.";
@@ -93,7 +99,13 @@ impl App {
         } else if options.api.trim().is_empty() {
             Backend::Offline
         } else {
-            Backend::Network(Worker::start(options.api.trim()))
+            Backend::Network(Worker::start(&Origins {
+                api: options.api.trim(),
+                zauth: match options.zauth.trim() {
+                    "" => crate::ZAUTH_URL,
+                    zauth => zauth,
+                },
+            }))
         };
         let mut app = Self {
             backend,
@@ -154,6 +166,7 @@ impl App {
         self.changed = true;
         match update {
             Update::SignedIn(session) => self.signed_in(&session),
+            Update::Renewed(session) => self.store.save(&session),
             Update::SignInFailed(why) => {
                 self.signing_in = false;
                 self.notice = Some(why);
@@ -168,7 +181,7 @@ impl App {
     fn signed_in(&mut self, session: &Session) {
         self.store.save(session);
         self.signing_in = false;
-        self.user = Some(session.name.clone());
+        self.user = Some(session.name().to_string());
         self.password = TextInputState::default();
         self.notice = None;
         if self.screen == Screen::SignIn {

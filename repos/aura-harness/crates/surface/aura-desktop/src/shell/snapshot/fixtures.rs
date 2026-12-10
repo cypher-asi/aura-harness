@@ -6,7 +6,7 @@ use crate::shell::tests::Stage;
 use aura_ui::events::{
     AgentDefinitionSummary, AgentSummary, CallUsage, LinkedPlanStatus, LinkedPlanView, MessageData,
     MessageRole, ModelOptionView, ProcessKind, ProcessStatus, ProcessSummary, SourceUsage,
-    ToolData, UiCommand, ZosAccountView,
+    ToolData, UiCommand, ZidAccountView,
 };
 use winit::keyboard::NamedKey;
 
@@ -130,9 +130,9 @@ fn models() -> UiCommand {
         current: "local/qwen3-coder".into(),
         route: None,
         user: Some("demo@aura.dev".into()),
-        account: Some(ZosAccountView {
-            zid: "0://demo".into(),
-            user_id: "demo-user".into(),
+        account: Some(ZidAccountView {
+            email: "demo@example.com".into(),
+            identity_id: "demo-user".into(),
             signed_in_at_ms: 1_750_000_000_000,
         }),
         // The Claude models above wait on a sign-in, so its plan does too.

@@ -14,7 +14,7 @@ async fn paste_link_is_owned_by_local_identity() {
     assert_eq!(link.owner, Owner::Local);
     assert_eq!(link.label, "me@example.com");
     assert!(manager.summary().can_use(ProviderKind::Claude));
-    assert!(!manager.summary().can_use(ProviderKind::Zos));
+    assert!(!manager.summary().can_use(ProviderKind::Zid));
     let credential = manager
         .inference_credential(ProviderKind::Claude)
         .await
@@ -54,23 +54,23 @@ async fn browser_link_uses_loopback_callback() {
 }
 
 #[tokio::test]
-async fn the_summary_carries_the_zos_account_while_signed_in() {
+async fn the_summary_carries_the_zid_account_while_signed_in() {
     let dir = tempfile::tempdir().unwrap();
     let (manager, _) = manager(dir.path(), FakeSub::default());
-    assert_eq!(manager.summary().zos_account, None, "a guest has none");
+    assert_eq!(manager.summary().zid_account, None, "a guest has none");
 
-    let session = manager.login_zos("alice", "pw").await.unwrap();
-    let account = manager.summary().zos_account.expect("signed in");
-    assert_eq!(account.zid, "0://alice");
-    assert_eq!(account.user_id, "user-alice");
+    let session = manager.login_zid("alice", "pw").await.unwrap();
+    let account = manager.summary().zid_account.expect("signed in");
+    assert_eq!(account.email, "alice");
+    assert_eq!(account.identity_id, "user-alice");
     assert_eq!(account.signed_in_at, session.created_at);
 
-    manager.logout_zos().await.unwrap();
-    assert_eq!(manager.summary().zos_account, None, "gone at logout");
+    manager.logout_zid().await.unwrap();
+    assert_eq!(manager.summary().zid_account, None, "gone at logout");
 }
 
 #[tokio::test]
-async fn zos_login_scopes_links_and_move_reassigns() {
+async fn zid_login_scopes_links_and_move_reassigns() {
     let dir = tempfile::tempdir().unwrap();
     let (manager, _) = manager(
         dir.path(),
@@ -81,26 +81,26 @@ async fn zos_login_scopes_links_and_move_reassigns() {
     );
     link_by_paste(&manager).await;
 
-    manager.login_zos("alice", "pw").await.unwrap();
-    assert!(manager.links().is_empty(), "local links hidden under zOS");
+    manager.login_zid("alice", "pw").await.unwrap();
+    assert!(manager.links().is_empty(), "local links hidden under zID");
     assert!(matches!(
         manager.inference_credential(ProviderKind::Claude).await,
         Err(ProviderError::NotLinked(ProviderKind::Claude))
     ));
-    assert_eq!(manager.move_local_links_to_zos().unwrap(), 1);
+    assert_eq!(manager.move_local_links_to_zid().unwrap(), 1);
     assert_eq!(
         manager.link(ProviderKind::Claude).unwrap().owner,
-        Owner::Zos {
+        Owner::Zid {
             user_id: "user-alice".into()
         }
     );
 
-    manager.logout_zos().await.unwrap();
-    assert!(manager.links().is_empty(), "zOS links hidden after logout");
-    manager.login_zos("alice", "pw").await.unwrap();
+    manager.logout_zid().await.unwrap();
+    assert!(manager.links().is_empty(), "zID links hidden after logout");
+    manager.login_zid("alice", "pw").await.unwrap();
     assert_eq!(manager.links().len(), 1, "same user gets links back");
-    manager.logout_zos().await.unwrap();
-    manager.login_zos("bob", "pw").await.unwrap();
+    manager.logout_zid().await.unwrap();
+    manager.login_zid("bob", "pw").await.unwrap();
     assert!(manager.links().is_empty(), "other user never sees them");
 }
 

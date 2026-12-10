@@ -9,6 +9,7 @@ const PHONE: Size = Size { w: 393.0, h: 852.0 };
 fn demo() -> App {
     let options = Options {
         api: String::new(),
+        zauth: String::new(),
         demo: true,
         native_fields: false,
     };
@@ -150,6 +151,7 @@ fn the_timeline_keeps_its_newest_entry_in_view_and_scrolls_within_it() {
 fn signed_out() -> App {
     let options = Options {
         api: "http://127.0.0.1:9".to_string(),
+        zauth: "http://127.0.0.1:9".to_string(),
         demo: false,
         native_fields: false,
     };
@@ -185,6 +187,7 @@ fn native_fields_draw_their_box_but_not_their_words() {
     let fonts = Fonts::new();
     let options = Options {
         api: String::new(),
+        zauth: String::new(),
         demo: true,
         native_fields: true,
     };
@@ -208,6 +211,7 @@ fn a_build_without_aura_api_says_it_cannot_sign_in() {
     let fonts = Fonts::new();
     let options = Options {
         api: "  ".to_string(),
+        zauth: String::new(),
         demo: false,
         native_fields: false,
     };

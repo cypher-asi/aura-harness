@@ -44,23 +44,18 @@ pub(super) async fn unlock(state: &mut LoopState<'_>) {
     }
 }
 
-/// Drop what was kept while locked, take up the zOS session when no
+/// Drop what was kept while locked, take up the zID session when no
 /// token came from the environment, and tell the models and agents.
 async fn after_unlock(state: &mut LoopState<'_>) {
     let vault = state.auth.vault().clone();
     let session = tokio::task::spawn_blocking(move || {
         vault.forget_kept();
-        vault.zos_session()
+        vault.zid_session()
     })
     .await
     .ok()
     .flatten();
-    let from_env = aura_agent::session_bootstrap::load_auth_token().is_some();
-    if let (Some(session), false) = (&session, from_env) {
-        state
-            .agent_loop
-            .set_auth_token(Some(session.access_token.clone()));
-    }
+    auth::sync_router_token(state).await;
     show_system_message(
         state,
         format!("{KEYRING}Unlocked. Sign-ins and plan tokens were read again."),

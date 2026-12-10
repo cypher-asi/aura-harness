@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::components::billing::{BillingBody, PlanActions, Tone};
 use crate::events::{
     ActionOutcome, BillingAction, BillingRequest, BillingUpdate, PaidPlan, SubscriptionState,
-    SubscriptionView, UiCommand, UiEvent, ZosAccountView,
+    SubscriptionView, UiCommand, UiEvent, ZidAccountView,
 };
 use crossterm::event::KeyCode;
 use tokio::sync::mpsc;
@@ -276,9 +276,9 @@ fn signing_in_as_someone_else_forgets_the_actions() {
     let (mut app, _rx) = in_page(sample());
     app.press_billing(1);
     assert!(app.is_confirming_cancel());
-    let other = ZosAccountView {
-        user_id: "someone-else".into(),
-        ..ZosAccountView::default()
+    let other = ZidAccountView {
+        identity_id: "someone-else".into(),
+        ..ZidAccountView::default()
     };
     app.note_sign_in(Some("other"), Some(&other));
     assert_eq!(app.shell.billing.actions.stage, ActionStage::Idle);

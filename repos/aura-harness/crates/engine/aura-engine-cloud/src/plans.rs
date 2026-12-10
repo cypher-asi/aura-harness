@@ -59,7 +59,7 @@ pub const fn plan_host(kind: ProviderKind) -> Option<&'static str> {
         ProviderKind::Claude => Some("api.anthropic.com"),
         ProviderKind::Chatgpt => Some("chatgpt.com"),
         ProviderKind::OpenRouter => Some("openrouter.ai"),
-        ProviderKind::Local | ProviderKind::Zos => None,
+        ProviderKind::Local | ProviderKind::Zid => None,
     }
 }
 

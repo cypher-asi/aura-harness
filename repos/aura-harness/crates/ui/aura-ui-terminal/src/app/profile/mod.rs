@@ -4,7 +4,7 @@
 //! from a service, z-billing through the gateway (see [`billing`]).
 //!
 //! - **Overview:** the display name or Guest, whether they are signed in
-//!   to zOS, the zID, user id and sign-in date of their session, and Sign
+//!   to zID, the email, identity id and sign-in date of their session, and Sign
 //!   in, Sign out and Account details (what `/whoami` prints).
 //! - **Plans:** each linked subscription plan with its details (provider,
 //!   tier, email, masked token, link date, status), rows that link
@@ -50,7 +50,7 @@ impl App {
             PageRow::heading("Account"),
             PageRow::info("Name", user.unwrap_or("Guest")),
             PageRow::info(
-                "zOS",
+                "zID",
                 if user.is_some() {
                     "signed in"
                 } else {
@@ -78,23 +78,23 @@ impl App {
         rows
     }
 
-    /// The signed-in account's zID, user id and sign-in date, each `not
-    /// available` when the sign-in has no session to read them from (a
-    /// router token from the environment). None for a guest.
+    /// The signed-in account's email, identity id and sign-in date, each
+    /// `not available` when the sign-in has no session to read them from
+    /// (a token from the environment). None for a guest.
     pub(crate) fn identity_rows(&self) -> Vec<PageRow> {
         if self.account.user.is_none() {
             return Vec::new();
         }
-        let Some(zos) = &self.account.zos else {
-            return ["zID", "User id", "Signed in"]
+        let Some(zid) = &self.account.zid else {
+            return ["Email", "Identity id", "Signed in"]
                 .into_iter()
                 .map(|label| PageRow::info(label, NOT_AVAILABLE).tone(Value::Quiet))
                 .collect();
         };
         vec![
-            PageRow::info("zID", zos.zid.as_str()),
-            PageRow::info("User id", zos.user_id.as_str()),
-            PageRow::info("Signed in", sign_in_date(zos.signed_in_at_ms)),
+            PageRow::info("Email", zid.email.as_str()),
+            PageRow::info("Identity id", zid.identity_id.as_str()),
+            PageRow::info("Signed in", sign_in_date(zid.signed_in_at_ms)),
         ]
     }
 

@@ -148,7 +148,7 @@ impl ModelBackend {
     pub const fn required_provider(self) -> Option<ProviderKind> {
         match self {
             Self::Local => None,
-            Self::Router => Some(ProviderKind::Zos),
+            Self::Router => Some(ProviderKind::Zid),
             Self::Claude => Some(ProviderKind::Claude),
             Self::Chatgpt => Some(ProviderKind::Chatgpt),
             Self::OpenRouter => Some(ProviderKind::OpenRouter),
