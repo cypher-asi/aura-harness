@@ -1,6 +1,6 @@
 //! Accepted sign-ins, by token fingerprint, for a short TTL.
 
-use super::ZosUserId;
+use crate::ZosUserId;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};

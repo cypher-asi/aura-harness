@@ -56,17 +56,10 @@ pub const ENV_VARS: &[&str] = &[
     "RUST_LOG",
 ];
 
-/// zauth, the ZID sign-in service whose tokens aura-api accepts, when
-/// `ZAUTH_URL` isn't set.
-pub const DEFAULT_ZAUTH_URL: &str = "https://zauth.zero.tech";
-
-/// The `iss` zauth's access tokens carry when `ZAUTH_ISSUER` isn't set:
-/// zauth's own default (`JWT_ISSUER`), as its live tokens show.
-pub const DEFAULT_ZAUTH_ISSUER: &str = "https://zid.zero.tech";
-
-/// The audience zauth's access tokens carry when `ZAUTH_AUDIENCE` isn't
-/// set: zauth's own default (`JWT_AUDIENCE`), as its live tokens show.
-pub const DEFAULT_ZAUTH_AUDIENCE: &str = "zero-vault";
+/// zauth's defaults, when `ZAUTH_URL`, `ZAUTH_ISSUER` or `ZAUTH_AUDIENCE`
+/// isn't set: zauth's own (`JWT_ISSUER`, `JWT_AUDIENCE`), as its live
+/// tokens show.
+pub use aura_zauth::{DEFAULT_ZAUTH_AUDIENCE, DEFAULT_ZAUTH_ISSUER, DEFAULT_ZAUTH_URL};
 
 /// A setting that is missing or can't be used.
 #[derive(Debug, thiserror::Error)]
@@ -109,26 +102,7 @@ pub struct Config {
     pub blob: Option<BlobConfig>,
 }
 
-/// zauth, the ZID sign-in service. None of it is secret: its keys are
-/// public and introspection takes the caller's own token.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ZauthConfig {
-    /// Its origin, `https://host[:port]` (`ZAUTH_URL`, default
-    /// [`DEFAULT_ZAUTH_URL`]).
-    pub url: String,
-    /// The `iss` a token must carry (`ZAUTH_ISSUER`, default
-    /// [`DEFAULT_ZAUTH_ISSUER`]).
-    pub issuer: String,
-    /// The audience a token must name (`ZAUTH_AUDIENCE`, default
-    /// [`DEFAULT_ZAUTH_AUDIENCE`]).
-    pub audience: String,
-    /// Longest a call to it takes (`ZAUTH_TIMEOUT_SECS`, 10 s).
-    pub timeout: Duration,
-    /// How long its signing keys are kept before they are fetched again
-    /// (`ZAUTH_JWKS_CACHE_SECS`, 600 s); a token with a key id not among
-    /// them fetches them sooner.
-    pub jwks_cache: Duration,
-}
+pub use aura_zauth::ZauthConfig;
 
 /// How callers are let in.
 #[derive(Debug, Clone, PartialEq, Eq)]

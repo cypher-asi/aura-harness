@@ -7,7 +7,7 @@
 //! the settings; `exp` must be ahead and `nbf`, when present, behind, each
 //! within [`LEEWAY_SECS`] of clock skew.
 
-use crate::auth::AuthError;
+use crate::AuthError;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use ed25519_dalek::{Signature, VerifyingKey};

@@ -16,6 +16,7 @@ path = "src/main.rs"
 
 [dependencies]
 aura-db = { workspace = true }
+aura-zauth = { workspace = true }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 base64 = { workspace = true }

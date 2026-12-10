@@ -28,6 +28,7 @@ cargo test                  # needs no Postgres and no zauth
 |---|---|
 | `crates/aura-api` | The service: config, auth, database, Blob, routes, and `app::build`, which wires them for a host. |
 | `crates/aura-api-vercel` | The bridge to Vercel's Rust runtime (`vercel_runtime`). |
+| `crates/aura-zauth` | The zauth token check below, as a crate of its own with no Aura dependency, so the harness's cloud hub checks its clients' tokens with the same code (`repos/aura-harness/docs/aura-in-the-cloud.md` section 4). |
 | `api/aura-api-vercel.rs` | The Vercel Function itself: where Vercel looks for it. |
 | `vercel.json` | Every path rewritten to that function; at most 60 s per request. |
 | `public/` | The only static files Vercel serves (a `robots.txt`), so the sources are never published. |
@@ -220,8 +221,8 @@ them and aura-api stays as it is.
 ## How a request is let in
 
 Sign-in is ZID's: the caller sends a **zauth** access token
-(`https://zauth.zero.tech`), and aura-api checks it itself. It holds no
-secret for it and calls no gateway.
+(`https://zauth.zero.tech`), and aura-api checks it itself, with the
+`aura-zauth` crate. It holds no secret for it and calls no gateway.
 
 1. The client sends its zauth access token as
    `Authorization: Bearer <token>`. zauth issues it at sign-in (email,
