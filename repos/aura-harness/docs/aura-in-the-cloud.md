@@ -1,6 +1,6 @@
 # Aura in the cloud, activated by zID
 
-Status: **approved design; P1 built, P2 to P13 to come.** Phases P1 to P13 below land one at
+Status: **approved design; P1 and P2a built, P2b to P13 to come.** Phases P1 to P13 below land one at
 a time through the merge queue, smallest useful step first. Each phase
 leaves main working and says what the user can do afterwards that they
 couldn't before.
@@ -147,8 +147,14 @@ once the hub runs in the cloud it is an account setting.
   boxd account without a provider, or debugging. RUS810's upload is also
   the last fallback in `cloud`.
 
-The boot fact `build source` says `runner cache`, `provider`,
-`provider (pushed)`, `runner cache (pushed)` or `upload`.
+The boot fact `build source` says `runner cache`, `runner cache (pushed)`,
+`provider`, `provider (delta)`, `provider (pushed)` or `upload`. A boot
+never fails because of the provider: every miss is the upload.
+
+Once the hub runs in the cloud (P6a), its own build is a provider build
+too. It updates itself when idle or at a set hour, never in the middle of
+a handoff or a move, and its nodes reconnect afterwards as they do after
+any hub restart (`hub/reconnect.rs`).
 
 ### The build provider
 
@@ -227,20 +233,46 @@ aura-api already checks zauth tokens (EdDSA JWTs against zauth's JWKS),
 makes the user and their personal org on first sign-in (D5) and runs the
 relay. It gets one table and three routes:
 
-- **`hubs`** (an `aura-db` migration, RLS by user as every table):
-  `hub_id` (UUIDv7), `org_id`, `user_id`, `kind` (`local` or `cloud`),
-  `state` (`activating`, `active`, `moving`, `retired`), `device_id` for a
-  local hub, `machine`, `region`, `domain`, `wire_version`,
-  `public_key` (the hub's X25519 key for sealed handoffs), times.
-  At most one `active` hub per user (a partial unique index).
+- **`hubs`** (an `aura-db` migration, RLS on user and org as the notes
+  tables have): `hub_id` (UUIDv7), `org_id`, `user_id`, `kind` (`local`
+  or `cloud`), `state` (`activating`, `active`, `moving`, `retired`),
+  `device_id` for a local hub, the boxd `machine` and `region`, the node
+  `domain`, `wire_version`, `public_key` (the hub's X25519 key for sealed
+  handoffs), `session_id` (the zID session the hub signs in with),
+  `created_at` and `last_seen_at`. One active hub per user per org (a
+  partial unique index).
 - **`GET /v1/hub`**: the caller's active hub, or 404.
-- **`PUT /v1/hub`**: register or update it: by a signed-in device for
-  its local hub, by the cloud hub with its own session for itself.
+- **`POST /v1/hub`**: register or replace it. A cloud hub registers with
+  its own session, and replaces only a row whose `session_id` is that
+  session, or during activation with a sign-in fresher than the row; a
+  device registers its local hub.
+- **`POST /v1/hub/heartbeat`**: the hub calls it every minute; it sets
+  `last_seen_at` and `wire_version`, so clients can tell a hub that is
+  down from one that is busy.
 - **`DELETE /v1/hub`**: retire it.
+
+Every route takes the zID bearer, makes the caller's account on first
+use as `POST /v1/sign-in` does, and sees only the caller's own rows:
+another user's hub is a 404, another org's invisible.
 
 The local hub registers itself too (P3), so a phone finds "the hub"
 whether it runs on the laptop or in the cloud, and moving it is changing
 one row.
+
+### Activation
+
+1. `aura login`, then `GET /v1/hub`.
+2. With no hub, the HOST tab and `/cloud activate` show its monthly cost
+   (section 9). On yes, the device creates the machine from the base
+   snapshot with a provider build, using the user's boxd key, installs
+   the systemd unit, and waits for the hub's public key.
+3. The user types their zID password again. A second OPAQUE sign-in runs
+   on the device, and its refresh token is sealed to the hub's key. Only
+   the hub refreshes it from then on (zauth rotates refresh tokens and
+   refuses one spent twice). If zauth allows a machine key, the hub uses
+   an Ed25519 key of its own instead: asked of the zID team in P3.
+4. The device calls `POST /v1/hub` and attaches. Every other device
+   signed in with the same zID finds the same hub.
 
 ### Securing it
 
@@ -250,7 +282,17 @@ one row.
   **`aura-zauth`** (no aura dependencies; in aura-api's workspace, the
   harness depending on it by path, as it does on `aura-db`). The hub lets
   in only its owner: the token's subject must be the `user_id` in its
-  `hubs` row. A token that expires mid-connection closes it at expiry.
+  `hubs` row. The checks are aura-api's: EdDSA with a `kid` from the
+  JWKS, `iss`, `aud`, `exp` and `nbf`, and introspection cached for
+  60 s, so a revoked session is refused within a minute. Access tokens
+  last about 15 minutes; a client sends each new one on the open socket,
+  and the hub closes a socket whose token expired or was revoked.
+- **Sign-out and revocation.** Signing out on a device detaches it at
+  once. Revoking the hub's own session (in zID, where it shows as "Aura
+  cloud hub") stops its refreshes, and every client shows "Re-activate
+  your cloud hub with zID".
+- **What answers without a zID token**: only webhooks and preview links,
+  each with its own per-link secret.
 - **The hub's own zID session.** zauth rotates refresh tokens and refuses
   one spent twice, so the hub can't share the laptop's session. At
   activation the device runs a **second** OPAQUE sign-in (the user types
@@ -293,8 +335,11 @@ The handoff:
    environment (`machine_env.rs`).
 3. The hub opens it, stores each secret in its vault, and records every
    entry as a `handoff` row in the vault's audit log.
-4. The device keeps its own copies for `local` mode and stops refreshing
-   the handed ones.
+4. Once the hub confirms, the device deletes its copies of the plan
+   sign-ins and the GitHub App key, and keeps `BOXD_API_KEY` only for
+   `local` mode. A plan signed in to later on any device is handed
+   straight to the hub. The database credential lives only on the hub;
+   machines never get one (D3).
 
 ## 6. Clients
 
@@ -423,20 +468,58 @@ changeable:
 ### P2. Builds are made in the cloud
 
 The `build-provider` programmed agent: its machine and systemd unit, warm
-`target/`, origin mirror, tip pre-builds, `POST /v1/builds/request`, delta
-builds, `BuildKey` and index version 2, hibernation after 30 minutes idle,
-its HOST row and Stop. In `cloud` the hub requests, waits (the provider's
-build feed shown on the boot) and adopts; it never compiles the cloud build
-locally. The runner stops publishing once a provider is up.
+`target/`, origin mirror, tip pre-builds, build requests, delta builds,
+`BuildKey`, hibernation after 30 minutes idle, its HOST row and Stop. In
+`cloud` the hub requests, waits (the provider's build feed shown on the
+boot) and adopts; it never compiles the cloud build locally. The runner
+stops publishing once a provider is up. It lands in two entries.
+
+**P2a, the provider service (built).** What a provider's node does, with
+no machine of its own yet:
+
+- `build_cache/key.rs`: `BuildKey` (commit, the source delta's blake3,
+  folder) and its id; the triple and profile are fixed by the build
+  script, the toolchain's fingerprint kept on each record.
+- `build_cache/request.rs`: a hub asks by writing files into the cache's
+  `requests/` folder (the delta, a bundle of commits origin lacks, then
+  the request named by its key's id); the node writes an outcome the hub
+  polls. A malformed request, or a delta whose blake3 isn't the key's,
+  fails and is never built.
+- `build_cache/delta_apply.rs`: the delta (`delta.rs`'s tar) is applied
+  on top of the commit, refused whole if any entry escapes the clone or
+  writes a denied file.
+- `build_cache/provider.rs` and `publish.rs`: a node whose machine has
+  a provider spec (`/home/boxd/aura-builds/provider.json`) runs the
+  publisher over its mirror: each tick fetches origin, builds the oldest
+  pending request, then the target's new tip. Records say
+  `origin: requested` with their delta and toolchain; `by_commit` never
+  returns a delta build.
+
+**P2b, the provider machine and the hub (next).** `CloudHub` starts
+`BLD1` (base snapshot, the hub's build, the node's systemd unit, a claim
+with the repository's git access, the mirror cloned, the spec written),
+wakes it before a placement, and in `cloud` adopts from it: a clean tree
+at an origin commit asks for that commit, a dirty tree for its commit
+plus delta (with a bundle of local commits), waiting with the build's
+progress on the boot. The app shows `BLD1` in AGENTS and the HOST tab's
+Builds row, and `/cloud builds` shows and sets the source.
 
 - **Afterwards the user can** work on a branch or with uncommitted changes
   and still start machines with no build upload at all.
-- **Tests**: `BuildKey` and index round-trips, v1 still read; delta build
-  against a bare origin; pruning never drops a build in use; a failed
-  provider build falls back to a push; the runner doesn't publish while a
-  provider is up.
-- **End to end**: land a commit; within the build time the provider holds
-  its build; start a member: boot fact `provider`, nothing uploaded.
+- **Tests (P2a)**: `BuildKey` validity, id and round-trip; requests
+  oldest first, malformed ones failed, the delta's hash checked; a
+  provider fetches a new branch and builds a requested commit before the
+  tip, builds a dirty tree from commit and delta, builds a commit only a
+  bundle holds, records a failure once; a runner's publisher ignores
+  requests; a hostile delta is refused whole; the node opens a provider's
+  publisher from its spec only under its home.
+- **Tests (P2b)**: the provider's provisioning with the fake provider;
+  `BuildKey` for a clean tree, a dirty tree and an installed hub; a
+  hibernated provider is woken; a failed provider build falls back to a
+  push; the runner doesn't publish while a provider is up.
+- **End to end** (user-run follow-up): land a commit; within the build
+  time the provider holds its build; start a member: boot fact
+  `provider`, nothing uploaded; after a local edit, `provider (delta)`.
 
 ### P3. zID turns cloud on
 
@@ -667,8 +750,11 @@ boxd list rates (`PriceRates::boxd_list`: €0.039 per active vCPU-hour,
 - `AURA_COORDINATOR_HOST=local` places new coordinators on the laptop.
 - `aura cloud move --back` returns every channel and lease to the laptop
   hub; local data is kept by the move, so nothing is lost.
-- Stopping `HUB1` (HOST tab or `/cloud stop-hub`) after `--back` ends its
-  cost; its disk is kept until the user deletes it.
+- `/cloud deactivate` stops `HUB1` and revokes its zID session, keeping
+  its disk until the user deletes it; after `--back` it ends the hub's
+  cost.
+- For the merge queue, a repo without a runner keeps the local queue
+  (P8).
 
 ## 12. Decisions
 
@@ -691,7 +777,14 @@ Each taken as the safe, conventional option; each can be changed.
 | C13 | Webhooks go public only on the cloud hub's domain, with the existing secrets and limits |
 | C14 | The local git agent becomes an optional desktop follower, off by default with a cloud hub |
 | C15 | Local data is kept after the move; `--back` reverses it |
-| C16 | The web client is the phone app on wasm, at `app.aura.ai` |
+| C16 | The web client is the phone app on wasm, at `app.aura.ai`, with a TypeScript client as the fallback |
+| C17 | Machines run in the user's own boxd account; an Aura-run hub billed through z-billing comes later |
+| C18 | Clients send zauth access tokens straight to the hub: no device tokens of our own |
+| C19 | Projects without a GitHub remote, `local/*` (Ollama) models and the local git agent stay on a device |
+| C20 | The phone reads the hub directly; aura-api's relay stays for local hubs |
+| C21 | The hub is `S2x8` with a 50 GiB disk |
+| C22 | `AURA_BUILD_SOURCE` and `AURA_COORDINATOR_HOST` default to `cloud`; `local` is the rollback |
+| C23 | Requests to the build provider, like pushes, are files written into its cache through boxd's file calls; its node is the only writer, so no route or credential exists for asking (P2a) |
 
 ## 13. What only the user can do
 
@@ -704,3 +797,8 @@ Each taken as the safe, conventional option; each can be changed.
 - Ask the zID team whether zauth can issue machine keys for a service.
 - Set up DNS for `app.aura.ai` before P12.
 - Ship the phone app through their Apple account (TestFlight) for P11.
+- Set the P13 key-wrapping secret in aura-api's Vercel project.
+- Run, or give an agent a boxd key for, each phase's live end-to-end
+  check on boxd and the phone. The agents' machines hold no boxd key
+  (`machine_env.rs`), so these are recorded as follow-ups rather than
+  waited on.

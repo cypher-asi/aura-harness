@@ -62,6 +62,9 @@ pub struct Publisher {
     timeout: Duration,
     /// The tip tried last
     tried: Mutex<Option<String>>,
+    /// Whether it is a build provider's: it fetches its clone from origin
+    /// each tick and builds requests (`provider.rs`, `request.rs`)
+    mirror: bool,
 }
 
 impl Publisher {
@@ -77,7 +80,26 @@ impl Publisher {
             store,
             timeout: BUILD_TIMEOUT,
             tried: Mutex::new(None),
+            mirror: false,
         })
+    }
+
+    /// The publisher of a build provider over the mirror `spec` names
+    /// (`provider.rs`): it fetches the mirror from origin each tick, and
+    /// builds requests before tips. Blocking.
+    ///
+    /// # Errors
+    /// As [`Self::open`].
+    pub fn provider(spec: RunnerSpec) -> std::io::Result<Self> {
+        let mut publisher = Self::open(spec)?;
+        publisher.mirror = true;
+        Ok(publisher)
+    }
+
+    /// Whether it is a build provider's.
+    #[must_use]
+    pub const fn is_provider(&self) -> bool {
+        self.mirror
     }
 
     /// This publisher with builds limited to `timeout` (tests).
@@ -99,8 +121,18 @@ impl Publisher {
         Arc::clone(&self.store)
     }
 
-    /// Build and keep the target's tip when it is new; see [`Tick`].
+    /// Build and keep the target's tip when it is new; see [`Tick`]. A
+    /// provider first fetches its mirror and builds the oldest pending
+    /// request, if any, as this tick's work.
     pub async fn tick(&self) -> Tick {
+        if self.mirror {
+            if let Err(why) = self.refresh().await {
+                tracing::warn!(%why, "the build provider could not fetch origin");
+            }
+            if let Some(tick) = self.serve_request().await {
+                return tick;
+            }
+        }
         let target = resolve_target(&self.spec.repo).await;
         let tip_ref = format!("refs/remotes/{}/{target}^{{commit}}", self.spec.remote);
         let Ok(tip) = git(&self.spec.repo, &["rev-parse", "--verify", &tip_ref]).await else {
@@ -161,6 +193,17 @@ impl Publisher {
     /// cache's clone; where the build is.
     async fn build(&self, commit: &str, target: &str, dir: &str) -> Result<PathBuf, String> {
         let src = self.checkout(commit, target).await?;
+        self.run_script(&src, dir, commit).await
+    }
+
+    /// Run the build script of folder `dir` of the checkout at `src`, made
+    /// from `commit`; where the build is.
+    pub(super) async fn run_script(
+        &self,
+        src: &Path,
+        dir: &str,
+        commit: &str,
+    ) -> Result<PathBuf, String> {
         let script = src.join(dir).join(SCRIPT);
         if !script.is_file() {
             return Err(format!("{} has no {SCRIPT}", src.join(dir).display()));
@@ -201,6 +244,43 @@ impl Publisher {
             self.spec.remote
         );
         git(&src, &["fetch", "--no-tags", &origin, &refspec]).await?;
+        git(&src, &["checkout", "-q", "-f", "--detach", commit]).await?;
+        git(&src, &["clean", "-fdq"]).await?;
+        Ok(src)
+    }
+}
+
+impl Publisher {
+    /// Fetch the mirror's branches from origin, pruning gone ones.
+    async fn refresh(&self) -> Result<(), String> {
+        let remote = self.spec.remote.as_str();
+        git(&self.spec.repo, &["fetch", "--prune", "--no-tags", remote]).await?;
+        Ok(())
+    }
+
+    /// The cache's clone at `commit`, which origin's branches (as the
+    /// mirror has them) or the bundle at `bundle` hold.
+    pub(super) async fn checkout_any(
+        &self,
+        commit: &str,
+        bundle: Option<&Path>,
+    ) -> Result<PathBuf, String> {
+        let src = self.store.dir().join("src");
+        let origin = self.spec.repo.display().to_string();
+        if !src.join(".git").exists() {
+            let dest = src.display().to_string();
+            git(
+                self.store.dir(),
+                &["clone", "--no-checkout", &origin, &dest],
+            )
+            .await?;
+        }
+        let refspec = format!("+refs/remotes/{}/*:refs/remotes/runner/*", self.spec.remote);
+        git(&src, &["fetch", "--no-tags", &origin, &refspec]).await?;
+        if let Some(bundle) = bundle {
+            let bundle = bundle.display().to_string();
+            git(&src, &["fetch", "--no-tags", &bundle]).await?;
+        }
         git(&src, &["checkout", "-q", "-f", "--detach", commit]).await?;
         git(&src, &["clean", "-fdq"]).await?;
         Ok(src)
@@ -273,6 +353,9 @@ async fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     }
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
+
+#[path = "publish_request.rs"]
+mod serve;
 
 #[cfg(test)]
 #[path = "publish_tests.rs"]

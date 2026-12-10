@@ -161,6 +161,8 @@ impl CacheStore {
             used_ms: now_ms,
             dir: String::new(),
             origin: BuildOrigin::Pushed,
+            delta: None,
+            toolchain: None,
         })
     }
 

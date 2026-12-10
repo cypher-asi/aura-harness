@@ -261,6 +261,8 @@ async fn a_build_the_runner_already_holds_is_not_pushed_again() {
             used_ms: 1,
             dir: String::new(),
             origin: crate::build_cache::BuildOrigin::Pushed,
+            delta: None,
+            toolchain: None,
         }],
         ..CacheIndex::default()
     };

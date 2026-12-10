@@ -7,7 +7,7 @@ use crate::test_git::git as run_git;
 /// A repo on `main` whose config names `cloud_build` (when `publishes`)
 /// and whose build script runs `script`, cloned where a runner keeps its
 /// clone; the runner's spec.
-fn runner_repo(top: &Path, publishes: bool, script: &str) -> RunnerSpec {
+pub(super) fn runner_repo(top: &Path, publishes: bool, script: &str) -> RunnerSpec {
     let origin = top.join("origin");
     std::fs::create_dir_all(origin.join("proj/scripts")).unwrap_or_else(|e| panic!("{e}"));
     std::fs::create_dir_all(origin.join(".aura")).unwrap_or_else(|e| panic!("{e}"));
@@ -38,7 +38,7 @@ fn runner_repo(top: &Path, publishes: bool, script: &str) -> RunnerSpec {
 }
 
 /// Writes the commit it was built from as the build.
-const BUILDS: &str = "printf 'aura %s' \"$AURA_GIT_SHA\" > \"$AURA_CLOUD_BINARY_OUT\"\n";
+pub(super) const BUILDS: &str = "printf 'aura %s' \"$AURA_GIT_SHA\" > \"$AURA_CLOUD_BINARY_OUT\"\n";
 
 fn tip(spec: &RunnerSpec) -> String {
     let out = crate::test_git::command()

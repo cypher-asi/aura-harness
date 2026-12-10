@@ -2,7 +2,9 @@
 //! (`aura_engine_cloud::build_cache`, `docs/merge-queue-runner.md` §3,
 //! "Cloud build cache").
 //!
-//! While the node hosts a merge queue runner, [`publish_builds`] ticks
+//! While the node hosts a merge queue runner, or the hub made its machine
+//! the build provider (`build_cache::provider`, a spec file under
+//! `/home/boxd/aura-builds`), [`publish_builds`] ticks
 //! the cache's publisher: after each landing it builds the target's tip
 //! at low priority and keeps it, keyed by build id. A new machine of the
 //! same install fetches its build with `GET /v1/builds/:build/packed`
@@ -19,7 +21,7 @@
 //! - Serving a build marks it used, so pruning keeps what machines fetch.
 
 use aura_engine_cloud::build_cache::publish::{Publisher, Tick, PUBLISH_EVERY};
-use aura_engine_cloud::build_cache::{is_build_id, opens, CacheStore};
+use aura_engine_cloud::build_cache::{is_build_id, opens, provider, CacheStore};
 use aura_exec_merge_queue::runner::RunnerSpec;
 use axum::body::Body;
 use axum::http::{HeaderMap, Method};
@@ -124,9 +126,10 @@ pub(in crate::gateway) async fn publish_builds(state: RouterState) {
     tokio::time::sleep(FIRST_LOOK).await;
     let mut publisher: Option<Arc<Publisher>> = None;
     loop {
-        if let Some(spec) = hosted_spec(&state) {
-            if publisher.as_ref().map(|p| p.spec()) != Some(&spec) {
-                publisher = open_publisher(&state, spec).await;
+        if let Some(wanted) = wanted_publisher(&state).await {
+            let current = publisher.as_ref().map(|p| (p.spec(), p.is_provider()));
+            if current != Some((&wanted.spec, wanted.provider)) {
+                publisher = open_publisher(&state, wanted).await;
             }
             if let Some(publisher) = &publisher {
                 if let Tick::Failed(why) = publisher.tick().await {
@@ -138,6 +141,35 @@ pub(in crate::gateway) async fn publish_builds(state: RouterState) {
     }
 }
 
+/// Which publisher the node should run.
+struct Wanted {
+    spec: RunnerSpec,
+    /// A build provider's (`build_cache::provider`), not a runner's
+    provider: bool,
+}
+
+/// The runner this node hosts, else the build provider whose spec the
+/// hub wrote on this machine; `None` when neither.
+async fn wanted_publisher(state: &RouterState) -> Option<Wanted> {
+    if let Some(spec) = hosted_spec(state) {
+        return Some(Wanted {
+            spec,
+            provider: false,
+        });
+    }
+    let read = tokio::task::spawn_blocking(|| {
+        provider::read_spec(
+            &provider::spec_path(),
+            std::path::Path::new(provider::PROVIDER_HOME),
+        )
+    });
+    let spec = read.await.ok().flatten()?;
+    Some(Wanted {
+        spec,
+        provider: true,
+    })
+}
+
 /// The spec of the runner this node hosts; `None` when it hosts none or
 /// its slot is busy (a start or restart under way).
 fn hosted_spec(state: &RouterState) -> Option<RunnerSpec> {
@@ -145,9 +177,17 @@ fn hosted_spec(state: &RouterState) -> Option<RunnerSpec> {
     slot.as_ref().map(|runner| runner.spec().clone())
 }
 
-/// The publisher for `spec`, its cache served from now on.
-async fn open_publisher(state: &RouterState, spec: RunnerSpec) -> Option<Arc<Publisher>> {
-    let opened = tokio::task::spawn_blocking(move || Publisher::open(spec)).await;
+/// The publisher `wanted` names, its cache served from now on.
+async fn open_publisher(state: &RouterState, wanted: Wanted) -> Option<Arc<Publisher>> {
+    let Wanted { spec, provider } = wanted;
+    let opened = tokio::task::spawn_blocking(move || {
+        if provider {
+            Publisher::provider(spec)
+        } else {
+            Publisher::open(spec)
+        }
+    })
+    .await;
     match opened {
         Ok(Ok(publisher)) => {
             *state.builds.write().unwrap_or_else(PoisonError::into_inner) = Some(publisher.store());
