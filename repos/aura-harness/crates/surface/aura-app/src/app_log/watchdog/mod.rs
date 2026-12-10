@@ -25,6 +25,7 @@
 //!   it up is armed before anything is written.
 
 mod beat;
+pub mod systemd;
 
 use super::supervision::{self, Phase, FREEZE_LIMIT, QUIT_OVERDUE, WATCHDOG_LEAD};
 use super::swarm;
@@ -172,6 +173,7 @@ fn watch() {
         let (in_flight, last_end) = swarm::loop_state();
         let found = diagnose(in_flight, last_end, heartbeat_age());
         beat::tick(found.as_ref().map_or(Duration::ZERO, |stall| stall.stuck));
+        systemd::tick(found.is_none());
         let quit = quitting_for();
         match (decide(found.as_ref(), supervised, quit), &found) {
             (Act::Restart, Some(stall)) => restart(stall),

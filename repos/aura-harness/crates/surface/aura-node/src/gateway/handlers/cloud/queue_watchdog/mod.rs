@@ -43,12 +43,11 @@
 //! [`QueueRunner::renewal_waited`]: aura_exec_merge_queue::runner::QueueRunner::renewal_waited
 //! [`QueueRunner::stop_for_trouble`]: aura_exec_merge_queue::runner::QueueRunner::stop_for_trouble
 
-mod notify;
 #[cfg(test)]
 mod tests;
 
 use super::*;
-use notify::{Notifier, Notify};
+use aura_engine_cloud::sd_notify::{Notifier, Notify};
 use std::future::Future;
 
 /// How often the watchdog looks and pings.

@@ -1,6 +1,7 @@
-//! Telling systemd how the node is, over the socket it names in
+//! Telling systemd how this process is, over the socket it names in
 //! `NOTIFY_SOCKET` (`sd_notify(3)`), with no library: one datagram of
-//! `KEY=value` lines per message.
+//! `KEY=value` lines per message. Used by the merge queue runner's node
+//! watchdog and by the headless hub (`aura hub serve`).
 //!
 //! ## Invariants
 //!
@@ -14,14 +15,14 @@
 use std::ffi::OsStr;
 
 /// What sends the node's state to systemd; a recorder in tests.
-pub(super) trait Notify: Send + Sync {
+pub trait Notify: Send + Sync {
     /// Send `state` (`WATCHDOG=1`, `WATCHDOG_USEC=…`).
     fn notify(&self, state: &str);
 }
 
 /// The socket systemd listens on.
 #[derive(Debug)]
-pub(super) struct Notifier {
+pub struct Notifier {
     #[cfg(unix)]
     socket: std::os::unix::net::UnixDatagram,
     #[cfg(unix)]
@@ -31,14 +32,14 @@ pub(super) struct Notifier {
 impl Notifier {
     /// The socket `NOTIFY_SOCKET` names, when this process runs under
     /// systemd with notifications allowed.
-    pub(super) fn from_env() -> Option<Self> {
+    pub fn from_env() -> Option<Self> {
         Self::from_value(std::env::var_os("NOTIFY_SOCKET").as_deref())
     }
 
     /// The socket `value` (as `NOTIFY_SOCKET` says it) names; `None` for
     /// none or one that isn't a socket address.
     #[cfg(unix)]
-    pub(super) fn from_value(value: Option<&OsStr>) -> Option<Self> {
+    pub fn from_value(value: Option<&OsStr>) -> Option<Self> {
         use std::os::unix::ffi::OsStrExt;
         use std::os::unix::net::{SocketAddr, UnixDatagram};
         let bytes = value?.as_bytes();
@@ -54,7 +55,7 @@ impl Notifier {
 
     /// No systemd off Unix.
     #[cfg(not(unix))]
-    pub(super) fn from_value(_value: Option<&OsStr>) -> Option<Self> {
+    pub fn from_value(_value: Option<&OsStr>) -> Option<Self> {
         None
     }
 }

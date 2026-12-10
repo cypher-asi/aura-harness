@@ -7,6 +7,7 @@ mod channel_terminal;
 mod chat_load_perf;
 mod cloud_live;
 mod highlight_priority;
+mod hub_serve;
 mod shutdown_perf;
 mod startup_perf;
 mod uploads_api;

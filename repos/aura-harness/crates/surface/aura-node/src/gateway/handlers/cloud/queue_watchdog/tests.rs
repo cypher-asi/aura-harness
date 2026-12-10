@@ -3,8 +3,8 @@
 //! healthy one (slow renewals included) is pinged and never restarted.
 //! And the notify socket, as systemd names it.
 
-use super::notify::{Notifier, Notify};
 use super::*;
+use aura_engine_cloud::sd_notify::{Notifier, Notify};
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::time::Instant;
 
