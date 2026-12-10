@@ -18,10 +18,23 @@ use tempfile::TempDir;
 
 const TRUSTED_INTEGRATION_RUNTIME_METADATA_KEY: &str = "trusted_integration_runtime";
 
+/// A resolver whose installed tools may call the loopback test servers.
 fn make_catalog_and_resolver() -> (Arc<ToolCatalog>, ToolResolver) {
+    make_catalog_and_resolver_with(net_guard::PrivateAccess {
+        any: true,
+        ..Default::default()
+    })
+}
+
+fn make_catalog_and_resolver_with(
+    access: net_guard::PrivateAccess,
+) -> (Arc<ToolCatalog>, ToolResolver) {
     let cat = Arc::new(ToolCatalog::new());
-    let resolver = ToolResolver::new(cat.clone(), ToolConfig::default());
-    (cat, resolver)
+    let config = ToolConfig {
+        installed_tool_private_access: access,
+        ..ToolConfig::default()
+    };
+    (cat.clone(), ToolResolver::new(cat, config))
 }
 
 fn test_context() -> (ExecuteContext, TempDir) {

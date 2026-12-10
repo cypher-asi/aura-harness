@@ -12,8 +12,15 @@ async fn git_with_index(
     args: &[&str],
     index: Option<&std::path::Path>,
 ) -> ApiResult<String> {
+    // The workspace's `.git` is the agent's to write: none of its hooks
+    // or fsmonitor run here.
     let mut command = tokio::process::Command::new("git");
-    command.arg("-C").arg(dir).args(args);
+    command
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "core.fsmonitor=false"])
+        .args(["-c", "core.hooksPath=/dev/null"])
+        .args(args);
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index);
     }

@@ -22,6 +22,7 @@ mod credits;
 mod health;
 mod lago;
 mod live_api;
+mod referral;
 mod settings_races;
 mod stripe;
 mod subscriptions;

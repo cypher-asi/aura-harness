@@ -13,6 +13,7 @@
 
 use axum::{
     extract::{Request, State},
+    http::Method,
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -24,13 +25,14 @@ use aura_auth_kit::bearer::check_bearer_any;
 /// Bearer token in its `Authorization` header.
 ///
 /// The expected token is pulled from [`RouterState::config`], which was
-/// populated by `Node::run` from `AURA_NODE_AUTH_TOKEN`, a persisted
-/// `$data_dir/auth_token` file, or a freshly-minted per-launch random
-/// value. When the node runs as a swarm pod, the platform internal
+/// populated by `Node::run` from `AURA_NODE_AUTH_TOKEN`, or on loopback
+/// from a persisted `$data_dir/auth_token` file or a freshly-minted
+/// random value. When the node runs as a swarm pod, the platform internal
 /// token (`AURA_SWARM_INTERNAL_TOKEN`, injected by the scheduler) is
-/// accepted as an additional valid bearer — that is what the swarm
-/// cron service presents when firing `POST /v1/processes/:id/trigger`
-/// (Swarm TEE R2 integration fix). Both checks are constant-time via
+/// also accepted on `POST /v1/processes/:id/trigger` alone — that is
+/// what the swarm cron service presents when firing a process (Swarm
+/// TEE R2 integration fix). The platform token is shared beyond this
+/// node, so it opens nothing else. Both checks are constant-time via
 /// [`aura_auth_kit::bearer::check_bearer_any`].
 ///
 /// Returns `401 UNAUTHORIZED` when neither secret matches. On success
@@ -59,14 +61,25 @@ pub(crate) async fn require_bearer_mw(
         }
         return next.run(request).await;
     }
-    if let Err(status) = check_bearer_any(
-        request.headers(),
-        &state.config.auth_token,
-        state.config.swarm_internal_token.as_deref(),
-    ) {
+    let swarm_token = state
+        .config
+        .swarm_internal_token
+        .as_deref()
+        .filter(|_| is_process_trigger(request.method(), request.uri().path()));
+    if let Err(status) = check_bearer_any(request.headers(), &state.config.auth_token, swarm_token)
+    {
         return status.into_response();
     }
     next.run(request).await
+}
+
+/// Whether the request is `POST /v1/processes/{id}/trigger`.
+fn is_process_trigger(method: &Method, path: &str) -> bool {
+    method == Method::POST
+        && path
+            .strip_prefix("/v1/processes/")
+            .and_then(|rest| rest.strip_suffix("/trigger"))
+            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
 }
 
 #[cfg(test)]
@@ -120,5 +133,26 @@ mod tests {
             check_bearer_any(&headers, "node-token", None),
             Err(StatusCode::UNAUTHORIZED)
         );
+    }
+
+    #[test]
+    fn swarm_token_route_is_the_process_trigger_alone() {
+        assert!(is_process_trigger(
+            &Method::POST,
+            "/v1/processes/p-1/trigger"
+        ));
+        for (method, path) in [
+            (Method::GET, "/v1/processes/p-1/trigger"),
+            (Method::POST, "/v1/processes//trigger"),
+            (Method::POST, "/v1/processes/a/b/trigger"),
+            (Method::POST, "/v1/processes/p-1/trigger/"),
+            (Method::POST, "/v1/processes/p-1"),
+            (Method::POST, "/v1/processes"),
+            (Method::POST, "/v1/run"),
+            (Method::GET, "/ws/terminal"),
+            (Method::GET, "/secrets"),
+        ] {
+            assert!(!is_process_trigger(&method, path), "{method} {path}");
+        }
     }
 }

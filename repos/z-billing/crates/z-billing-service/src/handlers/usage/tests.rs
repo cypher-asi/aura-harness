@@ -1,4 +1,15 @@
+use super::charge::check_cost;
 use super::{append_cost_observability_properties, effective_required_cents, CheckBalanceRequest};
+
+#[test]
+fn check_cost_allows_zero_to_the_maximum() {
+    assert!(check_cost(0, 100).is_ok());
+    assert!(check_cost(100, 100).is_ok());
+    assert!(check_cost(101, 100).is_err());
+    assert!(check_cost(-1, 100).is_err());
+    assert!(check_cost(i64::MIN, 100).is_err());
+    assert!(check_cost(i64::MAX, 100).is_err());
+}
 
 #[test]
 fn effective_required_cents_uses_model_pricing_for_zero_required_balance() {

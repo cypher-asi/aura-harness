@@ -16,6 +16,7 @@ mod credit_checks;
 mod live_smoke;
 mod live_smoke_xai_fireworks;
 mod provider_controls;
+mod public_guest_ip;
 mod upstream_errors;
 mod usage_billing;
 
@@ -166,6 +167,7 @@ pub(crate) fn test_state(
         ),
         internal_token: InternalToken("internal-test-token".to_string()),
         public_rate_limiter: std::sync::Arc::new(aura_gateway_auth::PublicRateLimiter::new()),
+        trusted_proxies: aura_gateway_auth::TrustedProxies::default(),
         http_client: reqwest::Client::new(),
         rate_limiter: std::sync::Arc::new(aura_gateway_proxy::rate_limit::RateLimiter::new(
             120, 60,

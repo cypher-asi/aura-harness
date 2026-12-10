@@ -159,6 +159,7 @@ pub fn file_at(project: &Path, commit: &str, path: &str) -> Option<Vec<u8>> {
     let output = Command::new("git")
         .arg("-C")
         .arg(project)
+        .args(super::NO_REPO_PROGRAMS)
         .args(["show", &format!("{commit}:{path}")])
         .output()
         .ok()?;
@@ -327,6 +328,7 @@ fn fetch_origin(project: &Path, refspec: &str) -> Result<(), String> {
     let output = command
         .arg("-C")
         .arg(project)
+        .args(super::NO_REPO_PROGRAMS)
         .args(["fetch", "-q", "--no-tags", "origin", refspec])
         .env("GIT_TERMINAL_PROMPT", "0")
         .env(

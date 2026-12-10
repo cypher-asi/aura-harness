@@ -28,6 +28,7 @@ pub(crate) mod handlers;
 pub(crate) mod middleware;
 pub(crate) mod session;
 pub(crate) mod state;
+#[cfg(feature = "local-shell")]
 mod terminal_ws;
 
 #[cfg(test)]

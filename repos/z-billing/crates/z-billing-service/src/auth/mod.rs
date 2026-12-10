@@ -1,7 +1,8 @@
 //! Authentication extractors.
 //!
 //! - [`AuthUser`]: an end user, from a ZID/zOS JWT (`Authorization: Bearer`).
-//! - [`ServiceAuth`]: another service, from `X-API-Key` (`SERVICE_API_KEY`).
+//! - [`ServiceAuth`]: another service, from `X-API-Key` (one of
+//!   `SERVICE_API_KEYS`, or the shared `SERVICE_API_KEY`).
 //! - [`AdminAuth`]: an operator, from `X-Admin-Key` (`ADMIN_API_KEY`).
 //!
 //! There is no test bypass: tests sign real HS256 tokens with their own
@@ -16,6 +17,7 @@ use axum::http::request::Parts;
 
 use z_billing_core::UserId;
 
+use crate::config::{ServiceScope, ServiceScopes};
 use crate::crypto::constant_time_eq;
 use crate::error::ApiError;
 use crate::state::AppState;
@@ -62,8 +64,22 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
 /// Used for service-to-service requests (aura-gateway, aura-network).
 #[derive(Debug, Clone)]
 pub struct ServiceAuth {
-    /// The service name from `X-Service-Name`, or `unknown`.
+    /// The key's service; with the shared key, `X-Service-Name` or
+    /// `unknown`.
     pub service_name: String,
+    /// The routes the key may call; handlers check with [`Self::require`].
+    pub scopes: ServiceScopes,
+}
+
+impl ServiceAuth {
+    /// 403 unless the key holds `scope`.
+    pub fn require(&self, scope: ServiceScope) -> Result<(), ApiError> {
+        if self.scopes.allows(scope) {
+            return Ok(());
+        }
+        tracing::warn!(service = %self.service_name, scope = ?scope, "Service key used outside its scopes");
+        Err(ApiError::Forbidden)
+    }
 }
 
 #[async_trait]
@@ -74,10 +90,21 @@ impl FromRequestParts<Arc<AppState>> for ServiceAuth {
         parts: &mut Parts,
         state: &Arc<AppState>,
     ) -> Result<Self, Self::Rejection> {
+        let given = header(parts, "x-api-key").ok_or(ApiError::Unauthorized)?;
+        let claimed = header(parts, "x-service-name");
+        if let Some(key) = state.config.service_keys.find(given) {
+            if claimed.is_some_and(|name| name != key.service) {
+                tracing::warn!(service = %key.service, claimed = ?claimed, "X-Service-Name differs from the key's service; using the key's");
+            }
+            return Ok(Self {
+                service_name: key.service.clone(),
+                scopes: key.scopes,
+            });
+        }
         check_key(parts, "x-api-key", state.config.service_api_key.as_deref())?;
-        let service_name = header(parts, "x-service-name").unwrap_or("unknown");
         Ok(Self {
-            service_name: service_name.to_string(),
+            service_name: claimed.unwrap_or("unknown").to_string(),
+            scopes: ServiceScopes::ALL,
         })
     }
 }

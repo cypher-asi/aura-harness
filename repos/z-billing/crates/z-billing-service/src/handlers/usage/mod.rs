@@ -7,6 +7,7 @@ use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use crate::auth::ServiceAuth;
+use crate::config::ServiceScope;
 use crate::error::ApiError;
 use crate::handlers::credits::apply_lazy_grants;
 use crate::state::AppState;
@@ -56,7 +57,8 @@ pub struct UsageRequest {
     pub agent_id: Option<String>,
     /// Usage metric details.
     pub metric: UsageMetricRequest,
-    /// Pre-calculated cost in cents (optional, will be calculated if not provided).
+    /// Pre-calculated cost in cents (optional, will be calculated if not
+    /// provided). Either way it must be 0 to `MAX_USAGE_COST_CENTS`.
     pub cost_cents: Option<i64>,
     /// Whether the user has a ZERO Pro entitlement. This is separate from
     /// z-billing subscription plans and controls LLM markup.
@@ -147,6 +149,7 @@ pub async fn quote_usage(
     auth: ServiceAuth,
     Json(body): Json<UsageQuoteRequest>,
 ) -> Result<Json<UsageQuoteResponse>, ApiError> {
+    auth.require(ServiceScope::Usage)?;
     tracing::debug!(
         service = %auth.service_name,
         "Quoting usage event"
@@ -167,12 +170,14 @@ pub async fn quote_usage(
 /// Report a single usage event: debit its cost from the user's balance.
 ///
 /// The account is created with a zero balance if it doesn't exist. An event
-/// ID seen before gives 409 `duplicate_event`; too few credits give 402.
+/// ID seen before gives 409 `duplicate_event`; too few credits give 402; a
+/// cost above `MAX_USAGE_COST_CENTS` gives 400.
 pub async fn report_usage(
     State(state): State<Arc<AppState>>,
     auth: ServiceAuth,
     Json(body): Json<UsageRequest>,
 ) -> Result<Json<UsageResponse>, ApiError> {
+    auth.require(ServiceScope::Usage)?;
     tracing::debug!(service = %auth.service_name, event_id = %body.event_id, user_id = %body.user_id, "Processing usage event");
     let user_id = parse_user_id(&body.user_id)?;
     let account = state.store.get_or_create_account(&user_id).await?;
@@ -248,6 +253,7 @@ pub async fn report_usage_batch(
     auth: ServiceAuth,
     Json(body): Json<BatchUsageRequest>,
 ) -> Result<Json<BatchUsageResponse>, ApiError> {
+    auth.require(ServiceScope::Usage)?;
     let mut results = Vec::with_capacity(body.events.len());
     for event_req in body.events {
         let event_id = event_req.event_id.clone();
@@ -327,9 +333,10 @@ fn effective_required_cents(
 /// grants first, so credits appear on first use of the day.
 pub async fn check_balance(
     State(state): State<Arc<AppState>>,
-    _auth: ServiceAuth,
+    auth: ServiceAuth,
     Json(body): Json<CheckBalanceRequest>,
 ) -> Result<Json<CheckBalanceResponse>, ApiError> {
+    auth.require(ServiceScope::Usage)?;
     let user_id = parse_user_id(&body.user_id)?;
     let account = state.store.get_or_create_account(&user_id).await?;
     let account = apply_lazy_grants(&state, account).await?;
