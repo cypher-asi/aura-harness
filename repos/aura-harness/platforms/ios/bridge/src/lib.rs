@@ -42,7 +42,9 @@ unsafe fn string(text: *const c_char) -> String {
         .into_owned()
 }
 
-/// Start the app against the aura-api at `api`, or the demo. Free it with [`aura_destroy`].
+/// Start the app against the aura-api at `api` (null or empty is
+/// `https://api.aura.ai`), signed in with zID, or the demo. Free it with
+/// [`aura_destroy`].
 ///
 /// # Safety
 /// `api` is null or a NUL-terminated string.

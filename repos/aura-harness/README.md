@@ -48,9 +48,8 @@ The app's only sign-in is **zID**, through zauth (`https://zauth.zero.tech`): `a
 
 - aura-router and aura-gateway: the `aura-*` cloud models, Aura credits, the plan-limit fallback to aura-router (`AURA_PLAN_LIMIT_FALLBACK=zos`), and cloud machines' calls to aura-router models. Models on a linked Claude, ChatGPT or OpenRouter plan and local models keep working.
 - Billing (Profile › Billing), which goes to z-billing through aura-gateway.
-- The phone app, which still signs in to zOS, so aura-api refuses it and the phone link works end to end only once the phone moves to zID.
 
-What works with zID now: attachment uploads to aura-api, Notes sync and the desktop's side of the phone link. All three reach aura-api at `https://api.aura.ai` unless `AURA_API_URL` names another deployment, so a zID sign-in is all they need.
+What works with zID now: attachment uploads to aura-api, Notes sync and the phone link, both sides: the phone app signs in with the same zID account through zauth (`docs/native-app.md`). All three reach aura-api at `https://api.aura.ai` unless `AURA_API_URL` names another deployment, so a zID sign-in is all they need.
 
 ## Resources
 

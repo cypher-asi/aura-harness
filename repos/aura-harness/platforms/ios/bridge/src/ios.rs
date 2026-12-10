@@ -5,9 +5,11 @@ use aura_mobile::{decode, encode, Session, SessionStore};
 use aura_ui_wgpu::Display;
 use std::ffi::c_void;
 
-/// The Keychain item the zOS sign-in is kept in.
+/// The Keychain item the zID sign-in is kept in.
 const SERVICE: &str = "ai.aura.mobile";
-const ACCOUNT: &str = "zos-session";
+const ACCOUNT: &str = "zid-session";
+/// The item earlier builds kept their zOS token in: deleted, never read.
+const RETIRED_ACCOUNT: &str = "zos-session";
 
 /// The sign-in, in the iOS Keychain.
 pub(crate) struct Keychain;
@@ -15,6 +17,14 @@ pub(crate) struct Keychain;
 impl Keychain {
     fn entry() -> Option<keyring::Entry> {
         keyring::Entry::new(SERVICE, ACCOUNT).ok()
+    }
+
+    /// Delete the retired zOS token, so no old bearer stays on the phone.
+    fn forget_retired() {
+        if let Ok(entry) = keyring::Entry::new(SERVICE, RETIRED_ACCOUNT) {
+            // Nothing kept is nothing to forget.
+            let _ = entry.delete_credential();
+        }
     }
 }
 
@@ -25,6 +35,7 @@ impl SessionStore for Keychain {
     }
 
     fn save(&self, session: &Session) {
+        Self::forget_retired();
         if let Some(entry) = Self::entry() {
             // A sign-in that can't be kept lasts until the app quits.
             let _ = entry.set_password(&encode(session));
@@ -32,6 +43,7 @@ impl SessionStore for Keychain {
     }
 
     fn clear(&self) {
+        Self::forget_retired();
         if let Some(entry) = Self::entry() {
             // Nothing kept is nothing to forget.
             let _ = entry.delete_credential();

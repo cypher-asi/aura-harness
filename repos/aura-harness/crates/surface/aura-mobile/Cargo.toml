@@ -15,15 +15,16 @@ name = "aura-mobile-preview"
 path = "src/bin/aura-mobile-preview/main.rs"
 test = false
 
-# Nothing of the harness: it runs on an iPhone, against aura-api.
+# Nothing of the harness but the zID sign-in: it runs on an iPhone,
+# against zauth and aura-api.
 [dependencies]
+aura-auth-zid = { path = "../../auth/aura-auth-zid" }
+aura-core-auth = { path = "../../core/aura-core-auth" }
 aura-ui-relay = { path = "../../ui/aura-ui-relay" }
 aura-ui-wgpu = { path = "../../ui/aura-ui-wgpu" }
+chrono = { workspace = true }
 zui = { path = "../../../../zui" }
-reqwest = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
-thiserror = { workspace = true }
 tokio = { workspace = true }
 uuid = { workspace = true }
 zeroize = { workspace = true }
@@ -35,8 +36,12 @@ winit = "0.30"
 wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles", "metal", "dx12"] }
 
 [dev-dependencies]
-# A stub aura-api on 127.0.0.1:0 for the network test.
+# A stub aura-api and a stub zauth (real OPAQUE) on 127.0.0.1:0 for the
+# network tests.
 axum = { workspace = true }
+base64 = { workspace = true }
+opaque-ke = { workspace = true }
+rand_core = { workspace = true }
 
 [lints]
 workspace = true

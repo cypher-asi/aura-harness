@@ -1386,13 +1386,16 @@ dependencies = [
 name = "aura-mobile"
 version = "0.1.0"
 dependencies = [
+ "aura-auth-zid",
+ "aura-core-auth",
  "aura-ui-relay",
  "aura-ui-wgpu",
  "axum",
- "reqwest",
- "serde",
+ "base64 0.22.1",
+ "opaque-ke",
+ "rand_core 0.6.4",
+ "sad-chrono",
  "serde_json",
- "thiserror 1.0.69",
  "tokio",
  "uuid",
  "wgpu",

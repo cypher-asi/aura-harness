@@ -20,16 +20,16 @@ mod keys;
 mod store;
 mod view;
 mod worker;
-mod zos;
+mod zid;
 
 #[cfg(test)]
 mod tests;
 
-pub use app::{App, Control, ControlKind, Options, Screen, LOCAL_DESKTOP};
+pub use app::{App, Control, ControlKind, Options, Screen, DEFAULT_API, LOCAL_DESKTOP};
 pub use keys::Field;
 pub use store::{decode, encode, MemoryStore, SessionStore};
 pub use view::{theme, BACKGROUND};
-pub use zos::Session;
+pub use zid::{Session, ZAUTH_URL};
 
 // `workspace-hack` is here only to unify dependency features
 // (cargo-hakari); no code names it.
