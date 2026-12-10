@@ -1,7 +1,8 @@
 //! The supervisor's [`Ladder`], saved next to the hub's queue file, so a
 //! restart of the app goes on where the last run of it left off: how
-//! often the runner was recycled since it last moved, and whether the
-//! queue was handed back to this computer.
+//! often the runner was recycled since it last moved, and when its
+//! machine was last replaced. A ladder of a build from before P8 may
+//! also say the queue was handed back to this computer; that is ignored.
 
 use super::supervisor::Ladder;
 use std::path::{Path, PathBuf};

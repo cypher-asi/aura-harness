@@ -1,9 +1,9 @@
 # Aura in the cloud, activated by zID
 
-Status: **approved design; P1 to P4 built, P5 to P13 to come.** Phases P1 to P13 below land one at
-a time through the merge queue, smallest useful step first. Each phase
-leaves main working and says what the user can do afterwards that they
-couldn't before.
+Status: **approved design; P1 to P4, P5a and P8a built, the rest to
+come.** Phases P1 to P13 below land one at a time through the merge
+queue, smallest useful step first. Each phase leaves main working and
+says what the user can do afterwards that they couldn't before.
 
 The goal: **the user can close their laptop and everything carries on.**
 Coordinators, channels, todos, the merge queue, builds, schedules and every
@@ -36,7 +36,7 @@ It builds on:
 | **The hub** | `aura-app` `session::start` (`session/mod.rs`) | The event loop and the `CloudHub` run only inside the desktop or terminal app. `aura run --ui none` starts a node, not a hub. Closing the app stops coordination: channels, mail between agents, todos, schedules, C2 integration calls ("no link to the app") and plan token refreshes. |
 | **Credentials** | OS keychain, `~/.aura/auth`, `~/.aura/.env`, `~/.aura/github-app.pem`, the hub's `vault` family | The zID session, Claude/ChatGPT/OpenRouter plan tokens (Claude's last about 4 h, ChatGPT's about 1 h), `BOXD_API_KEY`, the GitHub App key (installation tokens last 30 to 60 min), the `gh` login, integration secrets, the vault key and the store key. Only the laptop holds and refreshes them. |
 | **State** | `D/db` (RocksDB), `D/inbox-owed.json`, `D/sessions/`, `D/checkpoints/`, `AURA_HOME` | Channels, inboxes, todos, memories, placements. The Postgres copy goes one way and its bodies are sealed with this device's store key (`aura-store-shadow`), so no other machine can read it. The per-org data key isn't built. |
-| **Merge queue** | `aura-app` `event_loop/factory/runner/` | The cloud runner owns landing, but the app keeps a mirror, a supervisor ladder that recycles the runner, and a hand-back to the laptop. The agents' queue notices come from the app's mirror. |
+| **Merge queue** | `aura-app` `event_loop/factory/runner/` | The cloud runner owns landing. Since P8a nothing automatic hands it back to the laptop: a broken runner is recycled, then replaced. The app still keeps a mirror (the view until P8b) and the supervisor ladder, and the agents' queue notices come from that mirror. |
 | **Workflows** | the hub's event loop, its local `api_server` | Schedules, webhooks (bound to `127.0.0.1`) and app events fire only while the app runs (workflows.md, "What can fire while the app is closed": nothing). |
 | **Supervision** | `aura-desktop` `supervise/` | The app supervisor restarts the desktop app; nothing restarts a hub elsewhere. |
 | **Phone** | `aura_app::phone_link` | The phone sees what the desktop publishes to aura-api every 2 s, and only while the desktop runs. It can send, allow, deny and stop. |
@@ -583,8 +583,8 @@ Decisions, each changeable:
 - *Only new cloud work needs zID.* Machines already placed are taken
   back at a restart and brought home with `/local` without a sign-in, so
   signing out never strands work. The merge queue runner keeps starting
-  without zID until P8 makes it the queue's only owner: landing must not
-  stop over a sign-in.
+  without zID, also after P8 made it the queue's only owner: landing must
+  not stop over a sign-in.
 - *Replacing a live hub is guarded by its session, not by a check of the
   caller's token's `session_id`*: row-level security already keeps other
   users out, and the guard is against a second device of the same user
@@ -742,13 +742,95 @@ routes go. A broken runner is replaced by a fresh runner machine. The
 agents' queue notices are made from the runner's page. A repo without
 GitHub or a boxd key keeps the local queue as today.
 
+**As built (P8a).** Nothing automatic lands a runner's repo on the laptop
+any more:
+
+- *The supervisor never hands back* (`aura-app`
+  `factory/runner/supervisor.rs`). A runner in trouble is recycled twice
+  as before. After that its machine is **replaced**: destroyed, gone from
+  boxd, and made again from the base snapshot under the same name
+  (`CloudHub::replace_queue_runner`, `hub/queue_runner/replace.rs`). The
+  fresh runner is the same lease owner (`runner:<name>`), so it takes its
+  own lease back at once. A replacement happens at most once every
+  `REPLACE_EVERY` (1 h). `Action::HandBack`, `CLOUD_AGAIN_AFTER`,
+  `may_return`, `keep_hand_back`, `runner_kept_lease` and the ladder's
+  `handed_back_at`/`handed_back_why` are gone. A ladder file saved by an
+  older build that says the queue was handed back still reads. The old
+  fields are ignored, and the queue goes back to the runner.
+- *The link has no fallback* (`runner/link.rs`). `FALLBACK_MISSES` and
+  `RunnerLink::without_fallback` are gone. A missed poll answers
+  `Unreachable { misses }` however many polls miss, and it never opens
+  the gate. `LinkState::Fallback` and `RunnerState::Fallback` are now
+  `HandingBack`. That state only occurs when the user asks for the cloud
+  again after landing here, while the hub finishes its run and hands the
+  lease back.
+- *No processor while the runner owns the queue* (`factory/service/stop.rs`,
+  `factory/runner/local.rs`). The QUEUE tab's feed and the watcher start
+  for every repo. The processor starts at once only for a repo with no
+  runner hook: no GitHub, no boxd key, or `AURA_QUEUE_RUNNER` off. That
+  repo keeps the local queue exactly as before. A runner's repo gets its
+  processor the first time the gate opens, and only then. Once started it
+  stays for the rest of the run, with the gate shut again after a return
+  to the cloud, so it lands nothing.
+
+Decisions, each changeable:
+
+- *The user's explicit local mode stays* (roadmap §2.4, "local landing
+  is a mode"). The HOST tab's Stop, `/cloud stop-runner`, `/local` and a
+  saved local choice still land merges on this computer, behind the
+  lease. They are the escape hatch of [cloud-outages.md](cloud-outages.md),
+  and the user chooses them. The doc above said every route that serves
+  them goes. That would remove the only way to land during a boxd
+  outage, so it was the unsafe reading.
+- *So `/v1/queue/handoff`, `/v1/queue/release` and
+  `/v1/queue/release-if-drained` stay on the node*, and the link's
+  `hand_back` stays too. The switch back to the cloud needs the handoff.
+  Without it, the runner's branch intake would queue again the heads the
+  hub cancelled or failed while it landed. Nothing automatic calls these
+  routes now.
+- *The takeover gate stays*, as the fence of that mode. Only a user
+  action opens it.
+- *A replacement needs proof that the runner stopped.* It destroys a
+  disk (the warm cache and the run logs), so the lease read from GitHub
+  must show expired or missing. A lease that can't be read proves
+  nothing, because a laptop that lost its network sees the same thing,
+  and neither does any live lease. Without that proof, merges wait, and
+  the ladder starts over once an hour has passed since its last recycle.
+- *Nothing waiting is lost with the replaced disk.* The hub's queue keeps
+  every push and sends it again, the new runner's branch intake finds
+  every `aura/*` head, and it numbers entries past every id on main.
+- *The runner still starts without zID* (P3). It is now the queue's only
+  owner, so gating it on a sign-in would stop landing over a sign-in.
+- *The read-only view is the mirrored queue file for now.* The app's
+  `MergeQueue` stays as the store that the QUEUE tab, the agents'
+  notices and the overlap warnings read, with no processor on it. A
+  page-only view that deletes `state/mirror.rs`, `state/import.rs`,
+  `processor/landed.rs` and their tests (roadmap §2.3) is **P8b**. It
+  changes what every one of those readers reads, so it lands on its own.
+
 - **Afterwards the user can** trust that nothing they do on the laptop
-  (closing it, a crash, a stale lease) changes what the queue lands.
-- **Tests**: the deleted code's behaviour is covered by the runner's own
-  tests; a view-only repo never starts a processor; notices from a
-  fixture page; a local-mode repo lands as before.
-- **End to end**: queue three entries, quit the app: all three land, and
-  on reopening the QUEUE tab and the agents' notices show them landed.
+  (closing it, a crash, a stale lease, a runner that stops answering)
+  changes what the queue lands. Only their own `/local` or Stop does.
+- **Tests**: the supervisor recycles twice and then replaces, never hands
+  back, waits out the hour between replacements, never replaces on an
+  unreadable or live lease, and forgets an old ladder's hand-back
+  (`supervisor/tests.rs`). The fake provider shows a replaced runner's
+  machine destroyed and a new one made under its name
+  (`hub/tests/queue_runner.rs`). An unreachable runner keeps merges
+  waiting for fifty polls with the gate shut, and its push reaches it on
+  return (`tests/it/runner_view.rs`). The hub never takes an expired
+  runner lease until the user lands here, and the queue goes back on the
+  user's return to the cloud (`runner_link.rs`, `runner_hold.rs`). The
+  agents' notices are made from a fixture runner page, each finish once
+  (`runner_view.rs`). A view-only repo starts no processor until the user
+  lands here, then exactly one, and a repo saved local starts one at once
+  (`factory/runner/tests.rs`). A repo with no runner lands as before (the
+  merge queue's own suite and `factory_restart`).
+- **End to end** (user-run follow-up): queue three entries, quit the app:
+  all three land, and on reopening the QUEUE tab and the agents' notices
+  show them landed. Then `kill -STOP` the runner's node with work queued.
+  The runner is recycled twice, then replaced, and the HOST row never
+  says the hub lands.
 
 ### P9. Existing state moves to the hub
 
@@ -870,7 +952,8 @@ boxd list rates (`PriceRates::boxd_list`: €0.039 per active vCPU-hour,
   its disk until the user deletes it; after `--back` it ends the hub's
   cost.
 - For the merge queue, a repo without a runner keeps the local queue
-  (P8).
+  (P8). For a repo with one, `/local` or the runner's Stop lands merges
+  on this computer by the user's choice, behind the lease.
 
 ## 12. Decisions
 
@@ -889,7 +972,7 @@ Each taken as the safe, conventional option; each can be changed.
 | C9 | Credentials move once in a sealed bundle; the hub becomes the only refresher |
 | C10 | The `gh` login isn't moved; the GitHub App covers the hub and the runner |
 | C11 | The UI wire is JSON over WSS, versioned, with replay; one driving desktop until P13 |
-| C12 | The merge queue for a repo with a runner never lands on the laptop; local landing stays a mode for other repos |
+| C12 | The merge queue for a repo with a runner never lands on the laptop on its own; local landing stays a mode for other repos and the user's explicit `/local` or Stop (P8a) |
 | C13 | Webhooks go public only on the cloud hub's domain, with the existing secrets and limits |
 | C14 | The local git agent becomes an optional desktop follower, off by default with a cloud hub |
 | C15 | Local data is kept after the move; `--back` reverses it |

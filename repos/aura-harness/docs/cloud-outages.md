@@ -25,5 +25,7 @@ Merge queues become eligible to run locally immediately. The remote landing
 lease still applies: if the cloud runner remains alive and renewing its lease,
 it remains the landing owner. Otherwise local landing begins after release or
 expiry. Remote release and hibernation are attempted with a timeout in the
-background. A user-requested local runner choice survives app restart; automatic
-supervisor handbacks retain their existing retry policy.
+background. A user-requested local runner choice survives app restart. Aura never
+moves a merge queue to this computer on its own: a cloud runner that stops working
+is recycled and then replaced with a fresh machine while merges wait for it, so
+these actions are the only way to land here.

@@ -1,4 +1,5 @@
-//! Stopping this app's queue processors as it quits: a planned stop, so
+//! Starting this app's queue processors where merges land here, and
+//! stopping them as it quits: a planned stop, so
 //! the run under way goes back uncharged
 //! (`aura_exec_merge_queue::processor::stop`) instead of being dropped
 //! with the runtime and counted as a crash at the next start.
@@ -12,10 +13,10 @@
 //!   ending then is left, and its run is charged at the next start as
 //!   before.
 
-use super::SERVICE;
+use super::{QueueService, RepoQueue, SERVICE};
 use crate::event_loop::subagents::lock;
 use aura_exec_merge_queue::MergeQueue;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -55,6 +56,30 @@ impl Processors {
             }
         }
         left
+    }
+}
+
+impl QueueService {
+    /// Follow `repo_queue` into the QUEUE tabs and back to the agents, and
+    /// run its processor where merges land here: at once for a repo with
+    /// no cloud runner (no GitHub, no boxd key, the runner off), and for
+    /// one with a runner only once the user lands merges here. While the
+    /// runner owns the queue the hub's queue is a view of the runner's,
+    /// with no processor (`docs/aura-in-the-cloud.md` P8).
+    pub(super) fn spawn_processor(self: &Arc<Self>, repo_queue: &Arc<RepoQueue>) {
+        let queue = repo_queue.queue.clone();
+        let events = queue.subscribe();
+        match &repo_queue.runner {
+            None => self.processors.spawn(queue),
+            Some(runner) => {
+                let service = Arc::clone(self);
+                runner.start_processor_when_local(Box::new(move || {
+                    service.processors.spawn(queue);
+                }));
+            }
+        }
+        tokio::spawn(Arc::clone(self).watch(Arc::clone(repo_queue), events));
+        self.spawn_feed(repo_queue);
     }
 }
 

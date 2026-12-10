@@ -118,8 +118,8 @@ fn each_state_has_its_label_and_price() {
             cost.idle_awake,
         ),
         (
-            RunnerState::Fallback,
-            "fallback: the hub lands",
+            RunnerState::HandingBack,
+            "handing back: the hub finishes its run",
             cost.idle_awake,
         ),
         (RunnerState::Stopped, "stopped: the hub lands", cost.asleep),

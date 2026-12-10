@@ -4,7 +4,6 @@
 use super::local::FILE as LOCAL_FILE;
 use super::{cloud, lock, status, LinkState, PollJob, RepoPaths, RunnerHook};
 use aura_exec_merge_queue::lease::LeaseSeen;
-use std::sync::atomic::Ordering;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -155,8 +154,8 @@ impl RunnerHook {
         }
         slot.take();
         self.local_token().cancel();
-        self.show(|shown| shown.stopped(None));
-        self.gate.store(true, Ordering::SeqCst);
+        self.show(status::Shown::stopped);
+        self.open_gate();
         Ok(())
     }
 
@@ -195,7 +194,7 @@ impl RunnerHook {
                 }))
             }
         } else {
-            self.show(|shown| shown.stopped(None));
+            self.show(status::Shown::stopped);
             Err("cloud start failed; local ownership was not released".into())
         };
         job.queue.drain_for(Duration::ZERO);
@@ -205,7 +204,7 @@ impl RunnerHook {
         } else if self.local_token().is_cancelled() {
             // Nothing polls a link while merges land here by request; the
             // hub kept the lease, so tearing the link down keeps them here.
-            self.stop_because(None).await;
+            self.stop_here().await;
         }
         result
     }

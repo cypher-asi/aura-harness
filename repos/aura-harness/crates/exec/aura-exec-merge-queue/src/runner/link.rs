@@ -2,9 +2,10 @@
 //! every push goes into the hub's own queue first and then to the
 //! runner; each poll mirrors the runner's queue into the hub's, so the
 //! Queue tab and the agents' notices read the hub's queue as always; and
-//! the hub's processor may take the landing lease only once the runner
-//! couldn't be reached [`FALLBACK_MISSES`] times in a row, or never, on a
-//! link [`RunnerLink::without_fallback`], until the runner is stopped.
+//! the hub's processor may take the landing lease only once the user
+//! stopped the runner ([`RunnerLink::stop`], [`RunnerLink::take_local`]).
+//! A runner that can't be reached never gives the hub the queue
+//! (`docs/aura-in-the-cloud.md` P8): merges wait for it.
 //!
 //! ## Invariants
 //!
@@ -12,10 +13,11 @@
 //!   asked, and one the runner doesn't have is sent again on every poll
 //!   (queueing is idempotent on branch and head).
 //! - One landing owner: the hub's lease is gated
-//!   ([`RemoteLease::with_takeover_gate`]); the gate opens only while the
-//!   runner is unreachable (with a fallback) or stopped, and the lease
-//!   still has to expire first. When the runner answers again, the hub
-//!   hands the lease back between entries, with its queue.
+//!   ([`RemoteLease::with_takeover_gate`]); the gate opens only when the
+//!   user stops the runner, never because polls miss, and the lease still
+//!   has to be released or expire first. When a new link's runner answers
+//!   while the hub holds the lease, the hub hands the lease back between
+//!   entries, with its queue.
 //! - One name per entry: the runner's (`docs/merge-queue-roadmap.md`
 //!   §2.2). A push the hub sends takes the id the runner answers with
 //!   ([`RunnerLink::forward`]); one queued while the runner was away
@@ -58,23 +60,21 @@ use crate::state::Enqueued;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 
-/// Polls in a row the runner must miss before the hub may take over.
-pub const FALLBACK_MISSES: u32 = 3;
-
 /// Who lands, as the last poll found it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkState {
     /// The runner answers and lands
     Runner,
-    /// The runner missed `misses` polls; the hub waits (for good, on a
-    /// link without a fallback)
+    /// The runner missed `misses` polls in a row; merges wait for it,
+    /// however many it misses
     Unreachable {
         /// Polls missed in a row
         misses: u32,
     },
-    /// The runner is gone: the hub may take the lease once it expires,
-    /// and lands while it holds it
-    Fallback,
+    /// The hub holds the lease from the user's local mode and hands it
+    /// back to the runner, with its queue, once no run of its own is
+    /// under way; it lands until then
+    HandingBack,
     /// The user stopped the runner ([`RunnerLink::stop`]): the hub lands
     Stopped,
 }
@@ -103,8 +103,6 @@ pub struct RunnerLink {
     misses: AtomicU32,
     /// Why the last poll missed, until one answers
     last_error: std::sync::Mutex<Option<String>>,
-    /// Whether missed polls open the gate ([`FALLBACK_MISSES`])
-    fallback: bool,
     origins: Option<OriginFill>,
     stopped: AtomicBool,
     stop: tokio_util::sync::CancellationToken,
@@ -131,21 +129,11 @@ impl RunnerLink {
             gate_change: std::sync::Mutex::new(()),
             misses: AtomicU32::new(0),
             last_error: std::sync::Mutex::new(None),
-            fallback: true,
             origins: None,
             stopped: AtomicBool::new(false),
             stop: tokio_util::sync::CancellationToken::new(),
             poll_now: tokio::sync::Notify::new(),
         }
-    }
-
-    /// This link, never opening the gate for a runner that can't be
-    /// reached: merges wait for it, and only [`Self::stop`] gives the
-    /// queue to the hub.
-    #[must_use]
-    pub fn without_fallback(mut self) -> Self {
-        self.fallback = false;
-        self
     }
 
     /// This link, filling in with `fill` the origin of each entry the
@@ -349,18 +337,13 @@ impl RunnerLink {
         entries
     }
 
+    /// A poll that couldn't reach the runner: merges wait for it, and the
+    /// gate stays as it is, however many polls miss.
     fn missed(&self, error: &super::RunnerError) -> LinkState {
         let misses = self.misses.fetch_add(1, Ordering::SeqCst) + 1;
-        tracing::warn!(%error, misses, "The merge queue runner can't be reached");
+        tracing::warn!(%error, misses, "The merge queue runner can't be reached; merges wait for it");
         *self.error_slot() = Some(error.to_string());
-        if misses < FALLBACK_MISSES || !self.fallback {
-            return LinkState::Unreachable { misses };
-        }
-        if !self.gate.swap(true, Ordering::SeqCst) {
-            tracing::warn!("The hub may land the merge queue once the runner's lease expires");
-        }
-        self.local.own_claims();
-        LinkState::Fallback
+        LinkState::Unreachable { misses }
     }
 
     /// Why the last poll couldn't reach the runner; `None` once one did.
@@ -424,11 +407,12 @@ impl RunnerLink {
         }
     }
 
-    /// The runner answers while the hub holds the lease: once no entry
-    /// runs here, give the lease and the hub's queue back, the hub's hold
-    /// by hand first, so the runner never lands a run the hub held. A
-    /// runner whose hold couldn't be made to match doesn't get the lease
-    /// yet; the next poll tries again.
+    /// The runner answers while the hub holds the lease, which it took
+    /// only in the user's local mode (the user then asked for the cloud
+    /// again on a new link): once no entry runs here, give the lease and
+    /// the hub's queue back, the hub's hold by hand first, so the runner
+    /// never lands a run the hub held. A runner whose hold couldn't be
+    /// made to match doesn't get the lease yet; the next poll tries again.
     async fn hand_back(&self, page: &RunnerPage) -> LinkState {
         // The hub lands until the hand-back is done: its loop's note is the one.
         self.local.own_claims();
@@ -438,14 +422,14 @@ impl RunnerLink {
             .iter()
             .any(|entry| entry.status == MergeStatus::Running && entry.tested_by.is_none())
         {
-            return LinkState::Fallback;
+            return LinkState::HandingBack;
         }
         if !self.match_pause(page).await {
-            return LinkState::Fallback;
+            return LinkState::HandingBack;
         }
         if let Err(error) = self.api.handoff(entries).await {
             tracing::warn!(%error, "The runner didn't take the hub's queue; retaining the lease");
-            return LinkState::Fallback;
+            return LinkState::HandingBack;
         }
         if let Err(error) = self.local.forget_unsent().await {
             tracing::warn!(%error, "Could not forget the changes the hub's queue carried to the runner");
@@ -455,7 +439,7 @@ impl RunnerLink {
         }
         if let Err(error) = self.lease.release().await {
             tracing::warn!(%error, "Could not release the landing lease");
-            return LinkState::Fallback;
+            return LinkState::HandingBack;
         }
         self.local.mirror_claims(page.claims.clone());
         LinkState::Runner

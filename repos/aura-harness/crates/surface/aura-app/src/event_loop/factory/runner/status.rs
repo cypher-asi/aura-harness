@@ -25,8 +25,6 @@ pub(super) struct Shown {
     failed: bool,
     /// Why its last poll couldn't reach it, for the swarm journal
     error: Option<String>,
-    /// Why the app stopped it, when the user didn't
-    stop_why: Option<String>,
     /// When a poll last reached it, Unix seconds
     heard_at: Option<i64>,
     /// What its supervisor found wrong and does about it, while it does
@@ -84,7 +82,6 @@ impl Shown {
             since: Instant::now(),
             failed: false,
             error: None,
-            stop_why: None,
             heard_at: None,
             trouble: None,
             build: None,
@@ -182,22 +179,21 @@ impl Shown {
         }
     }
 
-    /// The user stopped it, or (`why`) the app did.
-    pub(super) fn stopped(&mut self, why: Option<&str>) {
+    /// The user stopped it: merges land on this computer. Only the user
+    /// stops it; the app never does (`docs/aura-in-the-cloud.md` P8).
+    pub(super) fn stopped(&mut self) {
         self.bill();
         self.state = RunnerState::Stopped;
-        self.stop_why = why.map(str::to_string);
         self.trouble = None;
-        self.journal("queue_runner", Some(why.unwrap_or("stopped by the user")));
+        self.journal("queue_runner", Some("stopped by the user"));
     }
 
-    /// The app starts it again after it stopped it.
+    /// The user asked for it again after stopping it.
     pub(super) fn resumed(&mut self) {
         self.bill();
         self.state = RunnerState::Starting;
         self.failed = false;
-        self.stop_why = None;
-        self.journal("queue_runner", Some("tried again after a hand-back"));
+        self.journal("queue_runner", Some("asked for again by the user"));
     }
 
     /// Its supervisor found it in trouble and says what it does about it
@@ -232,17 +228,12 @@ impl Shown {
                 self.state,
                 RunnerState::Landing | RunnerState::Idle | RunnerState::Hibernated
             ),
-            hub_lands: matches!(self.state, RunnerState::Fallback | RunnerState::Stopped),
+            hub_lands: matches!(self.state, RunnerState::HandingBack | RunnerState::Stopped),
             starting: self.state == RunnerState::Starting,
             heard_at: self.heard_at,
             error: self.error.clone(),
             trouble: self.trouble.clone(),
         }
-    }
-
-    /// Whether the app stopped it, not the user.
-    pub(super) const fn stopped_by_app(&self) -> bool {
-        self.stop_why.is_some()
     }
 
     /// Whether the user stopped it.
@@ -327,17 +318,13 @@ impl Shown {
             RunnerState::StartFailed => {
                 format!("The cloud runner can't start; merges wait for its next try. {here}")
             }
-            RunnerState::Fallback => {
-                "The cloud runner can't be reached; merges land on this computer until it answers."
-                    .to_string()
+            RunnerState::HandingBack => format!(
+                "This computer finishes its merge, then hands the queue back to the cloud runner \
+                 {machine}."
+            ),
+            RunnerState::Stopped => {
+                "The cloud runner is stopped; merges land on this computer.".to_string()
             }
-            RunnerState::Stopped => match &self.stop_why {
-                Some(why) => format!(
-                    "The cloud runner is stopped ({why}); merges land on this computer, and the \
-                     runner is tried again later."
-                ),
-                None => "The cloud runner is stopped; merges land on this computer.".to_string(),
-            },
         }
     }
 }
@@ -350,7 +337,7 @@ impl Shown {
             machine: self.machine.clone(),
             started_ms: self.started_ms,
             trouble: self.trouble.is_some() && !self.is_stopped(),
-            stoppable: !self.is_stopped() || self.stopped_by_app(),
+            stoppable: !self.is_stopped(),
             says: self.says(),
         }
     }
@@ -403,11 +390,11 @@ impl Shown {
             RunnerState::StartFailed => {
                 waits("Its cloud runner can't start; merges wait".to_string())
             }
-            RunnerState::Fallback => here("On this computer until the runner answers".to_string()),
-            RunnerState::Stopped => here(match &self.stop_why {
-                Some(why) => format!("On this computer; runner stopped ({why}), tried again later"),
-                None => "On this computer; runner stopped".to_string(),
-            }),
+            RunnerState::HandingBack => RunnerSays {
+                busy: true,
+                ..here(format!("Handing the queue back to {machine}"))
+            },
+            RunnerState::Stopped => here("On this computer; runner stopped".to_string()),
         }
     }
 }
@@ -419,7 +406,7 @@ pub(super) fn state_of(link: Option<LinkState>, busy: bool, asleep: bool) -> Run
         None => RunnerState::Starting,
         Some(LinkState::Stopped) => RunnerState::Stopped,
         Some(LinkState::Unreachable { .. }) => RunnerState::Unreachable,
-        Some(LinkState::Fallback) => RunnerState::Fallback,
+        Some(LinkState::HandingBack) => RunnerState::HandingBack,
         Some(LinkState::Runner) if busy => RunnerState::Landing,
         Some(LinkState::Runner) if asleep => RunnerState::Hibernated,
         Some(LinkState::Runner) => RunnerState::Idle,

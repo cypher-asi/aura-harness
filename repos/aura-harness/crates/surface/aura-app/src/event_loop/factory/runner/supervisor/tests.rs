@@ -64,7 +64,7 @@ fn work_waits_since_the_latest_move_or_the_oldest_wait_after_it() {
 }
 
 #[test]
-fn a_runner_whose_lease_ran_out_is_recycled_twice_then_the_hub_lands_across_restarts() {
+fn a_runner_whose_lease_ran_out_is_recycled_twice_then_replaced_never_handed_back() {
     let entries = tonight();
     let mut ladder = Ladder::default();
     let dead = |now| Facts {
@@ -89,16 +89,112 @@ fn a_runner_whose_lease_ran_out_is_recycled_twice_then_the_hub_lands_across_rest
         "{second:?}"
     );
     let mut ladder = restarted(&ladder);
-    let back = decide(&dead(at(51)), &mut ladder);
+    let replaced = decide(&dead(at(51)), &mut ladder);
     assert!(
-        matches!(&back, Action::HandBack { why } if why.contains("lease")),
-        "{back:?}"
+        matches!(&replaced, Action::Replace { why } if why.contains("lease")),
+        "{replaced:?}"
     );
-    assert!(ladder.handed_back(at(52)));
-    assert!(restarted(&ladder).handed_back(at(52)), "a restart keeps it");
+    assert_eq!(
+        restarted(&ladder).replaced_at,
+        Some(at(51)),
+        "a restart keeps it"
+    );
+
+    still_dead_after_a_replacement_at_51(&dead, ladder);
+}
+
+/// Replaced at minute 51 and still dead: recycled twice more, then it
+/// waits out the hour before another replacement. Nothing ever hands the
+/// queue back.
+fn still_dead_after_a_replacement_at_51(dead: &dyn Fn(DateTime<Utc>) -> Facts, mut ladder: Ladder) {
+    let mut steps = Vec::new();
+    for minute in 52..51 + 60 {
+        let mut kept = restarted(&ladder);
+        steps.push(decide(&dead(at(minute)), &mut kept));
+        ladder = kept;
+    }
+    let recycles = steps
+        .iter()
+        .filter(|step| matches!(step, Action::Recycle { .. }))
+        .count();
+    assert_eq!(recycles, 2, "{steps:?}");
     assert!(
-        !ladder.handed_back(at(51 + 61)),
-        "tried again after an hour"
+        steps
+            .iter()
+            .all(|step| matches!(step, Action::Recycle { .. } | Action::Wait)),
+        "no replacement within the hour: {steps:?}"
+    );
+    assert!(super::exhausted(&dead(at(100)), &ladder), "merges wait");
+    let again = decide(&dead(at(51 + 61)), &mut ladder);
+    assert!(matches!(again, Action::Replace { .. }), "{again:?}");
+}
+
+#[test]
+fn only_a_lease_read_that_shows_the_runner_stopped_replaces_its_machine() {
+    let entries = tonight();
+    let exhausted = Ladder {
+        moved: Some(at(28)),
+        recycles: RECYCLES,
+        recycled_at: Some(at(30)),
+        ..Ladder::default()
+    };
+    let silent = |lease| Facts {
+        reach: Reach::Silent,
+        lease,
+        ..Facts::of(&entries, at(40))
+    };
+    let mut ladder = Ladder {
+        silent_since: Some(at(29)),
+        ..exhausted.clone()
+    };
+    assert_eq!(
+        decide(&silent(None), &mut ladder),
+        Action::Wait,
+        "a lease that can't be read (a laptop offline) proves nothing"
+    );
+    let other = live_lease("hub:1234abcd", 45);
+    assert_eq!(
+        decide(&silent(Some(other)), &mut ladder),
+        Action::Wait,
+        "a live lease, anyone's, may still land"
+    );
+    let replaced = decide(&silent(Some(LeaseSeen::None)), &mut ladder);
+    assert!(matches!(replaced, Action::Replace { .. }), "{replaced:?}");
+
+    // Without that proof, the ladder starts over after an hour.
+    let mut ladder = Ladder {
+        silent_since: Some(at(29)),
+        ..exhausted
+    };
+    let later = Facts {
+        now: at(30 + 60),
+        ..silent(None)
+    };
+    let over = decide(&later, &mut ladder);
+    assert!(
+        matches!(over, Action::Recycle { attempt: 1, .. }),
+        "{over:?}"
+    );
+}
+
+#[test]
+fn a_ladder_saved_handed_back_by_an_older_build_goes_on_in_the_cloud() {
+    let saved: Ladder = serde_json::from_value(serde_json::json!({
+        "recycles": 0,
+        "handed_back_at": at(0),
+        "handed_back_why": "it landed nothing while merges waited",
+    }))
+    .unwrap();
+    assert_eq!(saved, Ladder::default(), "the hand-back is forgotten");
+    let entries = tonight();
+    let dead = Facts {
+        lease: Some(runner_lease(38)),
+        ..facts(&entries, at(41))
+    };
+    let step = decide(&dead, &mut saved.clone());
+    assert!(
+        matches!(step, Action::Recycle { attempt: 1, .. }),
+        "{step:?}"
     );
 }
 
@@ -190,29 +286,6 @@ fn a_runner_the_hub_cannot_reach_but_that_renews_its_lease_is_not_recycled() {
         matches!(&gone, Action::Recycle { why, .. } if why.contains("hasn't answered for 17 min")),
         "a lease that isn't a runner's says nothing of it: {gone:?}"
     );
-}
-
-#[test]
-fn a_hand_back_the_runner_never_heard_of_returns_the_queue_to_it() {
-    let ttl = Duration::minutes(10);
-    let handed_back = Some(at(0));
-    let runner = |until| live_lease("runner:aura-queue-8ca31cee", until);
-    assert!(
-        !runner_kept_lease(&runner(8), handed_back, ttl),
-        "the lease it held at the hand-back, not renewed since"
-    );
-    assert!(
-        runner_kept_lease(&runner(14), handed_back, ttl),
-        "renewed after the hand-back: it never stopped landing"
-    );
-    assert!(runner_kept_lease(&runner(1), None, ttl));
-    assert!(!runner_kept_lease(
-        &live_lease("hub:1234abcd", 30),
-        handed_back,
-        ttl
-    ));
-    assert!(!runner_kept_lease(&runner_lease(20), handed_back, ttl));
-    assert!(!runner_kept_lease(&LeaseSeen::None, handed_back, ttl));
 }
 
 #[test]

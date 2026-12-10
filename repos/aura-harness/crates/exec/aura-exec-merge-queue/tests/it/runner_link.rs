@@ -1,8 +1,8 @@
 //! The hub as the client of its cloud runner: pushes go to the hub's
 //! queue and on to the runner, the hub's queue (which the Queue tab
-//! reads) mirrors the runner's, the hub lands only once the runner is
-//! gone and its lease expired, and hands the queue back when it returns;
-//! without a fallback, it lands only once the runner is stopped.
+//! reads) mirrors the runner's, the hub lands only once the user stopped
+//! the runner (never because it is gone, `docs/aura-in-the-cloud.md` P8),
+//! and hands the queue back when the user asks for the cloud again.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -212,30 +212,38 @@ async fn the_queue_tab_reads_the_runners_state_through_the_hubs_queue() {
 }
 
 /// The runner's machine goes away with `aura/a` landed: a push still
-/// reaches the hub, which waits out the runner's lease and lands it.
-pub(crate) async fn fall_back(world: &World, hub: &Hub, remote: &Remote, runner: &QueueRunner) {
-    // The runner's machine goes away; a push still reaches the hub.
+/// reaches the hub, which waits for the runner however many polls miss
+/// and however long ago its lease expired (`docs/aura-in-the-cloud.md`
+/// P8). Only the user's choice to land here ([`RunnerLink::take_local`])
+/// lets the hub take the lease and land.
+pub(crate) async fn land_here_by_hand(
+    world: &World,
+    hub: &Hub,
+    remote: &Remote,
+    runner: &QueueRunner,
+) {
     runner.stop().await;
     remote.down.store(true, Ordering::SeqCst);
     hub.link
         .forward(agent_pushes(world, "aura/b", "b.txt", "b\n"))
         .await
         .unwrap();
-    assert_eq!(
-        hub.link.sync(10).await,
-        LinkState::Unreachable { misses: 1 }
-    );
-    assert_eq!(
-        hub.link.sync(10).await,
-        LinkState::Unreachable { misses: 2 }
-    );
-    assert_eq!(hub.link.sync(10).await, LinkState::Fallback);
-    // Its lease is still live: the hub waits for it to expire.
-    assert!(matches!(
-        hub.integrator.own_landing().await,
-        Ownership::HeldBy { .. }
-    ));
+    for misses in 1..=10 {
+        assert_eq!(hub.link.sync(10).await, LinkState::Unreachable { misses });
+    }
+    // Long after the runner's lease expired, the hub still doesn't land.
     hub.clock.store(13, Ordering::SeqCst);
+    assert!(!hub.gate.load(Ordering::SeqCst), "no miss opens the gate");
+    assert_eq!(hub.integrator.own_landing().await, Ownership::Standby);
+    let waiting = hub.queue.entries().await;
+    assert_eq!(
+        status_in(&waiting, "aura/b").await,
+        Some(MergeStatus::Queued),
+        "the push waits for the runner"
+    );
+    // The user lands here: the hub takes the expired lease.
+    hub.link.take_local();
+    assert_eq!(hub.link.sync(10).await, LinkState::Stopped);
     assert_eq!(hub.integrator.own_landing().await, Ownership::Owned);
     let landed = hub.processor.process_next().await.unwrap().unwrap();
     assert_eq!(
@@ -244,8 +252,19 @@ pub(crate) async fn fall_back(world: &World, hub: &Hub, remote: &Remote, runner:
     );
 }
 
+/// A new link of `hub` to `remote`, as the user's request for the cloud
+/// again makes one: its gate starts shut.
+pub(crate) fn relink(hub: &Hub, remote: Arc<impl RunnerApi + 'static>) -> RunnerLink {
+    RunnerLink::new(
+        remote,
+        hub.queue.clone(),
+        Arc::clone(&hub.lease),
+        Arc::clone(&hub.gate),
+    )
+}
+
 #[tokio::test]
-async fn the_hub_falls_back_when_the_runner_is_gone_and_hands_back_when_it_returns() {
+async fn an_unreachable_runner_keeps_merges_waiting_until_the_user_lands_here_and_back() {
     if !has_git() {
         return;
     }
@@ -268,12 +287,14 @@ async fn the_hub_falls_back_when_the_runner_is_gone_and_hands_back_when_it_retur
     runner_merged(&runner, "aura/a").await;
     assert_eq!(hub.link.sync(10).await, LinkState::Runner);
 
-    fall_back(&world, &hub, &remote, &runner).await;
+    land_here_by_hand(&world, &hub, &remote, &runner).await;
 
-    // The runner comes back: the hub hands the lease and its queue back.
+    // The runner comes back and the user asks for the cloud again: the
+    // hub hands the lease and its queue back.
     let back = start_runner(&world).await;
     *remote.runner.write().await = Arc::clone(&back);
     remote.down.store(false, Ordering::SeqCst);
+    let link = relink(&hub, Arc::clone(&remote));
     // A readable page alone isn't a successful import. Make the runner's
     // queue unwritable and verify the hub keeps its lease for a retry.
     let file = back
@@ -284,11 +305,11 @@ async fn the_hub_falls_back_when_the_runner_is_gone_and_hands_back_when_it_retur
     let saved = file.with_extension("saved");
     std::fs::rename(&file, &saved).unwrap();
     std::fs::create_dir(&file).unwrap();
-    assert_eq!(hub.link.sync(10).await, LinkState::Fallback);
+    assert_eq!(link.sync(10).await, LinkState::HandingBack);
     assert!(hub.lease.holds().await);
     std::fs::remove_dir(&file).unwrap();
     std::fs::rename(saved, file).unwrap();
-    assert_eq!(hub.link.sync(10).await, LinkState::Runner);
+    assert_eq!(link.sync(10).await, LinkState::Runner);
     assert!(!hub.lease.holds().await);
     assert_eq!(hub.integrator.own_landing().await, Ownership::Standby);
     let page = back.page(10).await;
@@ -304,7 +325,7 @@ async fn the_hub_falls_back_when_the_runner_is_gone_and_hands_back_when_it_retur
 }
 
 #[tokio::test]
-async fn without_a_fallback_the_hub_waits_for_its_runner_until_it_is_stopped() {
+async fn the_hub_waits_for_its_runner_until_it_is_stopped() {
     if !has_git() {
         return;
     }
@@ -320,8 +341,7 @@ async fn without_a_fallback_the_hub_waits_for_its_runner_until_it_is_stopped() {
         hub.queue.clone(),
         Arc::clone(&hub.lease),
         Arc::clone(&hub.gate),
-    )
-    .without_fallback();
+    );
     link.forward(agent_pushes(&world, "aura/a", "a.txt", "a\n"))
         .await
         .unwrap();

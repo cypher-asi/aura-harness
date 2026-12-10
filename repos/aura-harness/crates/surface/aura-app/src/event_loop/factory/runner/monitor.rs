@@ -3,8 +3,8 @@ use super::*;
 
 impl RunnerHook {
     /// Start the runner and poll it until `job.quit`, or until the user
-    /// stops it, its [`supervisor`] taking each poll's step. One the app
-    /// handed back, in this run of it or the last, is tried again later.
+    /// stops it, its [`supervisor`] taking each poll's step. The app never
+    /// stops it on its own: merges wait for it, whatever its trouble.
     pub(in crate::event_loop::factory) async fn run(self: Arc<Self>, job: PollJob) {
         loop {
             let local = self.local_token();
@@ -30,21 +30,18 @@ impl RunnerHook {
         let mut ladder = ladder::load(&self.ladder_path);
         rollback::remember_rejected(&ladder);
         let mut lease = facts::LeaseRead::default();
-        self.keep_hand_back(&ladder).await;
         loop {
             let operation = self.operation.lock().await;
             self.refresh_effective(&mut lease).await;
             if lock(&self.status).is_stopped() {
-                let automatic = lock(&self.status).stopped_by_app();
-                if !automatic || !self.may_return(&mut ladder, &job.queue).await {
-                    drop(operation);
-                    tokio::select! {
-                        () = job.quit.cancelled() => return,
-                        () = self.wake.notified() => continue,
-                        () = tokio::time::sleep(BUSY_POLL * 4) => continue,
-                    }
+                // Stopped by the user: only their request for the cloud
+                // starts it again ([`Self::switch`]).
+                drop(operation);
+                tokio::select! {
+                    () = job.quit.cancelled() => return,
+                    () = self.wake.notified() => continue,
+                    () = tokio::time::sleep(BUSY_POLL * 4) => continue,
                 }
-                tried = None;
             }
             let link = self.link.read().await.clone();
             let state = self.poll_and_note(link.as_deref(), job).await;
@@ -57,9 +54,7 @@ impl RunnerHook {
                 .await;
             scan_added(&added, job).await;
             let healthy = state == Some(LinkState::Runner);
-            if !self.take(action, healthy, job, (&mut tried, opened)).await {
-                continue;
-            }
+            self.take(action, healthy, job, (&mut tried, opened)).await;
             let pause = self.pause(&job.queue).await;
             drop(operation);
             tokio::select! {
@@ -82,16 +77,5 @@ impl RunnerHook {
         };
         self.note(state, &job.queue).await;
         state
-    }
-
-    /// A queue the app handed back, in this run of it or the last, lands
-    /// here until the ladder says to try the runner again.
-    async fn keep_hand_back(&self, ladder: &Ladder) {
-        let _operation = self.operation.lock().await;
-        if !lock(&self.status).is_stopped() && ladder.handed_back(chrono::Utc::now()) {
-            let why = ladder.handed_back_why.as_deref().unwrap_or(HANDED_BACK);
-            info!(%why, "The merge queue was handed back to this computer before the app started; it lands here");
-            self.stop_because(Some(why)).await;
-        }
     }
 }

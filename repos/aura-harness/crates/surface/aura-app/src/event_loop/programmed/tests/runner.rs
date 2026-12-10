@@ -146,7 +146,7 @@ fn each_runner_state_maps_to_an_instance_state_and_place() {
         (RunnerState::Hibernated, Idle, cloud()),
         (RunnerState::Unreachable, Stuck, cloud()),
         (RunnerState::StartFailed, Stuck, cloud()),
-        (RunnerState::Fallback, Idle, local.clone()),
+        (RunnerState::HandingBack, Idle, local.clone()),
         (RunnerState::Stopped, Stopped, local.clone()),
     ];
     for (runner, state, place) in cases {

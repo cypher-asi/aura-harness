@@ -3,9 +3,9 @@
 //! runner's node answered.
 
 use super::probation;
-use super::supervisor::{self, Facts, Ladder, Reach};
+use super::supervisor::{Facts, Reach};
 use super::RunnerHook;
-use aura_exec_merge_queue::lease::{LeaseSeen, LeaseTimes, RemoteLease};
+use aura_exec_merge_queue::lease::{LeaseSeen, RemoteLease};
 use aura_exec_merge_queue::runner::LinkState;
 use aura_exec_merge_queue::MergeQueue;
 use std::time::{Duration, Instant};
@@ -74,25 +74,6 @@ impl RunnerHook {
             facts.lease = lease.read(&self.lease).await;
         }
         facts
-    }
-}
-
-impl RunnerHook {
-    /// Whether the GitHub lease says the runner kept landing after the
-    /// queue was handed back here ([`supervisor::runner_kept_lease`]); not
-    /// when the lease can't be read.
-    pub(super) async fn runner_kept_lease(&self, ladder: &Ladder) -> bool {
-        match self.lease.seen().await {
-            Ok(seen) => supervisor::runner_kept_lease(
-                &seen,
-                ladder.handed_back_at,
-                LeaseTimes::default().ttl,
-            ),
-            Err(error) => {
-                tracing::debug!(%error, "Could not read the merge queue's landing lease");
-                false
-            }
-        }
     }
 }
 

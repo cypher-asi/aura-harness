@@ -7,7 +7,10 @@
 //! it how it is. Each poll gathers [`Facts`] that don't depend on it
 //! (the lease on GitHub, the hub's own copy of the queue, whether its
 //! node answered) and [`decide`] climbs one [`Ladder`]: recycle the
-//! runner's machine, again, then land on this computer.
+//! runner's machine, again, then replace it with a fresh one. The queue
+//! never comes back to this computer on its own (`docs/aura-in-the-cloud.md`
+//! P8): merges wait for the runner, and only the user's own choice lands
+//! them here.
 //!
 //! # Invariants
 //!
@@ -20,9 +23,13 @@
 //!   moved for [`RUN_AFTER`].
 //! - Trouble recycles the runner ([`Action::Recycle`]) at most
 //!   [`RECYCLES`] times, each given [`RECYCLE_WAIT`] to get going; then
-//!   the queue is handed back to this computer ([`Action::HandBack`]),
-//!   whose lease takes the runner's once it runs out, so one owner lands
-//!   at a time. The runner is tried again [`CLOUD_AGAIN_AFTER`] later.
+//!   its machine is replaced with a fresh one ([`Action::Replace`]), at
+//!   most once every [`REPLACE_EVERY`]. A replacement destroys a disk, so
+//!   it needs proof the runner stopped: the lease, read from GitHub, ran
+//!   out or is gone ([`may_replace`]). Silence alone, which a laptop that
+//!   lost its network also sees, never replaces a runner. Without that
+//!   proof the ladder starts over once [`REPLACE_EVERY`] passed since the
+//!   last recycle, and merges wait meanwhile.
 //! - Any start or end of a run starts the ladder over. Entries finished
 //!   without running (cancelled, superseded) aren't the runner's doing
 //!   and don't.
@@ -58,12 +65,13 @@ pub(super) const IDLE_AFTER: Duration = Duration::minutes(5);
 /// How long a run may go without moving: past the runner's own limit
 /// on one entry (3 hours), with a margin.
 pub(super) const RUN_AFTER: Duration = Duration::minutes(3 * 60 + 15);
-/// Recycles before the queue is handed back.
+/// Recycles before the runner's machine is replaced.
 pub(super) const RECYCLES: u32 = 2;
-/// How long a recycled runner has to get going.
+/// How long a recycled or replaced runner has to get going.
 pub(super) const RECYCLE_WAIT: Duration = Duration::minutes(5);
-/// How long after a hand-back the runner is tried again.
-pub(super) const CLOUD_AGAIN_AFTER: Duration = Duration::hours(1);
+/// The least time between two replacements of the runner's machine, and
+/// how long a ladder that can't replace it waits before it starts over.
+pub(super) const REPLACE_EVERY: Duration = Duration::hours(1);
 /// How often a runner is recycled onto a hub build it was recycled onto
 /// already and still doesn't run.
 pub(super) const UPGRADE_EVERY: Duration = Duration::hours(6);
@@ -154,12 +162,12 @@ pub(super) struct Ladder {
     pub(super) recycles: u32,
     #[serde(default)]
     pub(super) recycled_at: Option<DateTime<Utc>>,
-    /// When the queue was handed back to this computer, while it is
+    /// When its machine was last replaced with a fresh one. A ladder saved
+    /// by a build from before P8 may also have `handed_back_at` and
+    /// `handed_back_why`, which are ignored: the queue goes back to the
+    /// runner.
     #[serde(default)]
-    pub(super) handed_back_at: Option<DateTime<Utc>>,
-    /// Why it was
-    #[serde(default)]
-    pub(super) handed_back_why: Option<String>,
+    pub(super) replaced_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub(super) upgraded_at: Option<DateTime<Utc>>,
     /// The hub build it was recycled onto then
@@ -176,15 +184,6 @@ pub(super) struct Ladder {
     pub(super) rejected: Option<Rejected>,
 }
 
-impl Ladder {
-    /// Whether the queue was handed back to this computer, and the
-    /// runner isn't due to be tried again at `now`.
-    pub(super) fn handed_back(&self, now: DateTime<Utc>) -> bool {
-        self.handed_back_at
-            .is_some_and(|at| now - at < CLOUD_AGAIN_AFTER)
-    }
-}
-
 /// What to do about the runner after a poll.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Action {
@@ -195,8 +194,8 @@ pub(super) enum Action {
         why: String,
         attempt: u32,
     },
-    /// Stop it and land on this computer, because of `why`
-    HandBack {
+    /// Destroy its machine and start it on a fresh one, because of `why`
+    Replace {
         why: String,
     },
     /// Recycle an idle or drained runner onto the hub's build
@@ -236,6 +235,18 @@ pub(super) fn decide(facts: &Facts, ladder: &mut Ladder) -> Action {
     if ladder.recycled_at.is_some_and(|at| now - at < RECYCLE_WAIT) {
         return Action::Wait;
     }
+    let start_over = ladder
+        .recycled_at
+        .is_some_and(|at| now - at >= REPLACE_EVERY);
+    if ladder.recycles >= RECYCLES && may_replace(facts, ladder) {
+        ladder.recycles = 0;
+        ladder.recycled_at = Some(now);
+        ladder.replaced_at = Some(now);
+        return Action::Replace { why };
+    }
+    if ladder.recycles >= RECYCLES && start_over {
+        ladder.recycles = 0;
+    }
     if ladder.recycles < RECYCLES {
         ladder.recycles += 1;
         ladder.recycled_at = Some(now);
@@ -244,18 +255,29 @@ pub(super) fn decide(facts: &Facts, ladder: &mut Ladder) -> Action {
             attempt: ladder.recycles,
         };
     }
-    *ladder = Ladder {
-        moved: ladder.moved,
-        handed_back_at: Some(now),
-        handed_back_why: Some(why.clone()),
-        upgraded_at: ladder.upgraded_at,
-        upgraded_to: ladder.upgraded_to.take(),
-        node: ladder.node.take(),
-        probation: ladder.probation.take(),
-        rejected: ladder.rejected.take(),
-        ..Ladder::default()
-    };
-    Action::HandBack { why }
+    Action::Wait
+}
+
+/// Whether the runner's machine may be replaced now: the lease read from
+/// GitHub proves no runner lands (it ran out or is gone; one that can't
+/// be read proves nothing), and the last replacement is at least
+/// [`REPLACE_EVERY`] old.
+pub(super) fn may_replace(facts: &Facts, ladder: &Ladder) -> bool {
+    let stopped = matches!(
+        facts.lease,
+        Some(LeaseSeen::None | LeaseSeen::Expired { .. })
+    );
+    stopped
+        && ladder
+            .replaced_at
+            .is_none_or(|at| facts.now - at >= REPLACE_EVERY)
+}
+
+/// Whether the ladder is at its top for `facts`: the runner is in
+/// trouble, recycled [`RECYCLES`] times, and can't be replaced yet, so
+/// merges wait for it.
+pub(super) fn exhausted(facts: &Facts, ladder: &Ladder) -> bool {
+    ladder.recycles >= RECYCLES && !may_replace(facts, ladder) && trouble(facts, ladder).is_some()
 }
 
 /// Why the runner fails the work waiting on it, if it does.
@@ -300,27 +322,6 @@ pub(super) fn trouble(facts: &Facts, ladder: &Ladder) -> Option<String> {
 /// it again rather than recycle it.
 fn runner_renews(lease: Option<&LeaseSeen>) -> bool {
     matches!(lease, Some(LeaseSeen::Live { owner, .. }) if owner.starts_with(RUNNER_OWNER))
-}
-
-/// Whether a queue handed back to this computer at `handed_back_at` is
-/// still the runner's, as the lease `seen` says: a runner renewed it
-/// since (it outlives the hand-back by more than its `ttl`), so the
-/// hand-back never reached the runner, which goes on landing. The hub
-/// then follows the runner again at once: it can land nothing while the
-/// runner holds the lease, and only the runner's state is the queue's
-/// (2026-12-07: a hand-back that never told the runner left the hub blind
-/// to q1389 to q1398 while the runner landed them).
-pub(super) fn runner_kept_lease(
-    seen: &LeaseSeen,
-    handed_back_at: Option<DateTime<Utc>>,
-    ttl: Duration,
-) -> bool {
-    match seen {
-        LeaseSeen::Live { owner, until } if owner.starts_with(RUNNER_OWNER) => {
-            handed_back_at.is_none_or(|at| *until > at + ttl)
-        }
-        _ => false,
-    }
 }
 
 /// How a cloud runner names itself as the lease's owner.
