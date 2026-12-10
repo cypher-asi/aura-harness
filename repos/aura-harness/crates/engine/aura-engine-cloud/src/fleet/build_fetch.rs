@@ -77,15 +77,17 @@ impl VmFleet {
             Err(why) => return Self::uploading(machine, digest, &why, stage, boot),
         };
         let adopted = match self.cached_build().await {
-            Some(cached) if cached.build == digest => {
-                self.try_fetch(machine, &cached, &sha256, stage, boot).await
-            }
+            Some(cached) if cached.build == digest => self
+                .try_fetch(machine, &cached, &sha256, stage, boot)
+                .await
+                .map(|holder| (holder, cached.source)),
             Some(_) => Err(format!("no cached build of {digest}")),
             None => Err("no cached build".to_string()),
         };
         let why = match adopted {
-            Ok(runner) => {
-                Self::fetched(digest, &runner, "runner cache", stage, boot);
+            Ok((holder, source)) => {
+                let source = source.as_deref().unwrap_or("runner cache");
+                Self::fetched(digest, &holder, source, stage, boot);
                 return true;
             }
             Err(why) => why,

@@ -347,6 +347,10 @@ pub struct CachedBuild {
     pub runner: String,
     /// The bearer that opens it ([`capability`])
     pub capability: String,
+    /// Where machines get it, as the boot fact `build source` says:
+    /// `provider` or `provider (delta)`; `None` for the runner's cache
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// Where the hub keeps the [`CachedBuild`] of its cloud build at `binary`.

@@ -104,18 +104,7 @@ impl VmFleet {
             .await?;
         let key = parse_key(&String::from_utf8_lossy(&key))
             .ok_or_else(|| "the runner cache's key doesn't read".to_string())?;
-        let held = self
-            .read(
-                &runner.name,
-                &format!("{cache}/{INDEX_FILE}"),
-                MAX_INDEX_BYTES,
-            )
-            .await
-            .map(|bytes| CacheIndex::parse(&bytes))
-            .unwrap_or_default()
-            .get(digest)
-            .is_some_and(|record| record.sha256 == sha256);
-        if held {
+        if self.holds(&runner.name, &cache, digest, sha256).await {
             boot.log(
                 stage,
                 false,
@@ -131,9 +120,21 @@ impl VmFleet {
             sha256: sha256.to_string(),
             runner: runner.name.clone(),
             capability: capability(&key, digest),
+            source: None,
         };
         *self.pushed_builds.pushed.lock() = Some(cached.clone());
         Ok(cached)
+    }
+
+    /// Whether the cache at `cache` on `runner` holds build `digest` with
+    /// sha256 `sha256` already.
+    async fn holds(&self, runner: &str, cache: &str, digest: &str, sha256: &str) -> bool {
+        self.read(runner, &format!("{cache}/{INDEX_FILE}"), MAX_INDEX_BYTES)
+            .await
+            .map(|bytes| CacheIndex::parse(&bytes))
+            .unwrap_or_default()
+            .get(digest)
+            .is_some_and(|record| record.sha256 == sha256)
     }
 
     /// The awake runner of this install to push to, other than `machine`:

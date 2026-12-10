@@ -28,7 +28,7 @@ fn plan(size: MachineSize) -> RunnerPlan {
 /// A hub whose boxd has the base snapshot of a 4x16 machine, where a
 /// machine's node runs until a resize reboots it and runs again once
 /// started; with how many times one was started.
-async fn hub_with_base() -> (
+pub(super) async fn hub_with_base() -> (
     Arc<CloudHub>,
     FakeProvider,
     Arc<AtomicUsize>,

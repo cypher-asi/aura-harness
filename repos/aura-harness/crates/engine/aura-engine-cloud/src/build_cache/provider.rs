@@ -29,6 +29,23 @@ use crate::names::repo_tag;
 pub const PROVIDER_HOME: &str = "/home/boxd/aura-builds";
 /// The spec file in [`PROVIDER_HOME`].
 pub const SPEC_FILE: &str = "provider.json";
+/// The marker a hub writes in a runner's cache folder when it started a
+/// provider for the same repository: while it is fresher than
+/// [`PROVIDER_UP_FOR`], the runner builds no tips, the provider does.
+pub const PROVIDER_UP: &str = "provider-up";
+/// How long a [`PROVIDER_UP`] marker holds: a hub writes it at each
+/// start, so a provider that stops being started hands tips back.
+pub const PROVIDER_UP_FOR: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// Whether the cache at `dir` has a fresh [`PROVIDER_UP`] marker.
+#[must_use]
+pub fn provider_up(dir: &Path) -> bool {
+    std::fs::metadata(dir.join(PROVIDER_UP))
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|at| at.elapsed().ok())
+        .is_some_and(|age| age < PROVIDER_UP_FOR)
+}
 
 /// The spec of the provider on `machine` for `repo` (`owner/name`): its
 /// mirror at `<PROVIDER_HOME>/<repo tag>/repo`, its cache beside it.
