@@ -35,7 +35,7 @@ pub(super) fn paths(dir: &Path, textcat: TextcatSource) -> NotesPaths {
         trash: dir.join("data").join("notes-trash"),
         default_root: Some(dir.join("Notes")),
         textcat,
-        cloud_url: "http://127.0.0.1:9".to_owned(),
+        api_origin: "http://127.0.0.1:9".to_owned(),
     }
 }
 

@@ -61,7 +61,7 @@ async fn record_auth_change(state: &LoopState<'_>, payload: serde_json::Value) {
 pub(super) async fn publish_auth(state: &mut LoopState<'_>) {
     super::cloud::on_auth_change(state);
     if let Some(notes) = &state.hub.notes {
-        notes.set_sign_in(crate::notes::zos_token(&state.auth));
+        notes.set_sign_in(crate::notes::sign_in(&state.auth));
     }
     let summary = auth_summary(
         &state.auth,

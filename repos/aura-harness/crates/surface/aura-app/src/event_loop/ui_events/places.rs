@@ -83,7 +83,7 @@ async fn notes_request(state: &mut LoopState<'_>, request: aura_ui::events::Note
         request,
         aura_ui::events::NotesRequest::Open | aura_ui::events::NotesRequest::SetSync { .. }
     ) {
-        notes.set_sign_in(crate::notes::zos_token(&state.auth));
+        notes.set_sign_in(crate::notes::sign_in(&state.auth));
     }
     let aura_ui::events::NotesRequest::NewChat(note) = request else {
         notes.send(request);
