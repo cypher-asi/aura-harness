@@ -21,6 +21,11 @@ fn type_text(app: &mut App, text: &str) {
     }
 }
 
+/// When `nightly` last ran: Nov 14 2023, 22:13:20 on the reader's clock.
+fn last_run_ms() -> u64 {
+    crate::wall_clock::local_ms(2023, 11, 14, (22, 13, 20))
+}
+
 pub(crate) fn views() -> Vec<WorkflowView> {
     vec![
         WorkflowView {
@@ -31,7 +36,7 @@ pub(crate) fn views() -> Vec<WorkflowView> {
             ignition_label: "every 1h".to_string(),
             last_run: Some(WorkflowRun {
                 status: WorkflowRunStatus::Ok,
-                at_ms: 1_700_000_000_000,
+                at_ms: last_run_ms(),
             }),
             nodes: 7,
             ..WorkflowView::default()
@@ -69,8 +74,8 @@ fn summaries() -> Vec<WorkflowSummary> {
         version: aura_core_workflows::WorkflowVersion(1),
         fired_by: aura_core_workflows::IgnitionFireKind::Schedule,
         status: RunStatus::Succeeded,
-        started_at_ms: 1_699_999_990_000,
-        ended_at_ms: Some(1_700_000_000_000),
+        started_at_ms: last_run_ms() - 10_000,
+        ended_at_ms: Some(last_run_ms()),
         cost_usd: None,
     });
     let deploy = summary("wf-2", "deploy", IgnitionKind::Webhook, "", 3);

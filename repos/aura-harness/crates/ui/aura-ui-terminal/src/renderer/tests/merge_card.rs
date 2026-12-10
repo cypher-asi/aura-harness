@@ -5,7 +5,7 @@
 //! leaves the title, and a click on the title opens the entry as its row
 //! does.
 
-use super::channel_queue::{entry, queue_app, send_queue, zode_queue, QUEUED_AT, TALL};
+use super::channel_queue::{entry, queue_app, queued_at, send_queue, zode_queue, TALL};
 use super::member_card::for_agent;
 use super::*;
 use crate::app::{PaneTab, SidePanelTab};
@@ -13,6 +13,7 @@ use crate::events::{
     EntryCommitView, EntryTodoView, MergeEntryView, MergeQueueView, MergeStateView, TodoProof,
     TodoState, TodoView, UiCommand,
 };
+use crate::wall_clock::local_rfc3339;
 use crossterm::event::{MouseButton, MouseEventKind};
 use ratatui::buffer::Buffer;
 
@@ -23,8 +24,8 @@ const WIDTH: u16 = 160;
 fn queue() -> MergeQueueView {
     let mut queue = zode_queue();
     queue.entries[2] = MergeEntryView {
-        started_at: Some("2024-11-27T20:35:00Z".into()),
-        finished_at: Some("2024-11-27T20:44:00Z".into()),
+        started_at: Some(local_rfc3339(2024, 11, 27, (20, 35, 0))),
+        finished_at: Some(local_rfc3339(2024, 11, 27, (20, 44, 0))),
         merged: Some("c9827ec7".into()),
         pr: Some("https://github.com/o/r/pull/844".into()),
         tested_on: Some("aura-queue-8ca31cee".into()),
@@ -213,7 +214,7 @@ fn hovering_a_landed_merge_in_history_shows_the_same_card() {
 fn a_merge_without_recorded_contents_says_so() {
     let mut app = queue_app();
     let mut bare = zode_queue();
-    bare.entries[2].queued_at = QUEUED_AT.to_string();
+    bare.entries[2].queued_at = queued_at();
     send_queue(&mut app, bare);
     let buffer = draw(&mut app);
     let title = panel_cell(&app, &buffer, "readme");

@@ -16,6 +16,7 @@ use crate::components::ListHeading;
 use crate::design::{self, NAME_COLUMN};
 use crate::events::{MergeEntryView, MergeStateView};
 use crate::view::{ListItem, ListRow, ListView};
+use crate::wall_clock::local_rfc3339;
 use crate::Icon;
 use ratatui::text::Line;
 
@@ -180,11 +181,11 @@ fn tasks_head_each_day_and_fold_each_plan_with_the_shared_chevron() {
 fn two_day_queue() -> crate::events::MergeQueueView {
     let mut queue = zode_queue();
     queue.entries[2] = MergeEntryView {
-        queued_at: "2024-11-26T12:00:00Z".to_string(),
+        queued_at: local_rfc3339(2024, 11, 26, (12, 0, 0)),
         ..entry("q1", "docs/readme", MergeStateView::Merged)
     };
     for newer in &mut queue.entries[..2] {
-        newer.queued_at = "2024-11-27T12:00:00Z".to_string();
+        newer.queued_at = local_rfc3339(2024, 11, 27, (12, 0, 0));
     }
     queue
 }

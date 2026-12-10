@@ -73,7 +73,19 @@ impl Tab {
         let (tx, changes) = std_mpsc::channel();
         let mut config = SessionConfig::new(self.dir.path().to_path_buf(), size);
         config.shell = Some("/bin/sh".to_string());
-        config.env = vec![("PS1".into(), "$ ".into()), ("ENV".into(), String::new())];
+        // The same shell on every machine: no rc file, and nothing of the
+        // user's settings, language or files in their home folder (vim's
+        // and less's history, a `LESS` that changes how less pages).
+        let home = self.dir.path().display().to_string();
+        config.env = [
+            ("PS1", "$ "),
+            ("ENV", ""),
+            ("HOME", home.as_str()),
+            ("LC_ALL", "C"),
+            ("LESS", ""),
+        ]
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .to_vec();
         let session = Session::spawn(&config, Arc::new(Changed(Mutex::new(tx)))).unwrap();
         self.changes = changes;
         let update = TerminalUpdate::Attach {
@@ -162,6 +174,21 @@ fn installed(program: &str) -> bool {
         .any(|dir| Path::new(dir).join(program).exists())
 }
 
+/// Whether `programs` are all installed; when not, says the test that
+/// needs them is skipped.
+fn needs(test: &str, programs: &[&str]) -> bool {
+    let missing: Vec<&str> = programs.iter().copied().filter(|p| !installed(p)).collect();
+    if !missing.is_empty() {
+        eprintln!("skipping {test}: {} not installed", missing.join(", "));
+    }
+    missing.is_empty()
+}
+
+/// Whether a panel's row is one of vim's `~` rows past the file's end.
+fn vim_tildes(screen: &str) -> bool {
+    panel_rows(screen).any(|row| row == "~")
+}
+
 #[test]
 fn the_terminal_tab_runs_a_real_shell_and_keys_reach_it() {
     let mut tab = Tab::open(100, 30);
@@ -169,10 +196,16 @@ fn the_terminal_tab_runs_a_real_shell_and_keys_reach_it() {
     tab.type_line("echo hi there");
     tab.wait_for(|screen| row_shows(screen, "hi there"));
 
-    // Ctrl-C interrupts the program instead of quitting the app.
-    tab.type_line("echo started; sleep 30");
-    tab.wait_for(|screen| row_shows(screen, "started"));
+    // Ctrl-C interrupts the program instead of quitting the app. The
+    // program is cat, waiting on its input once it has repeated a line:
+    // a shell's `echo started; sleep 30` can take the Ctrl-C between its
+    // echo and its sleep, and then sleeps on.
+    tab.type_line("cat");
+    tab.type_line("started");
+    tab.wait_for(|screen| panel_rows(screen).filter(|row| *row == "started").count() == 2);
     tab.key(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    // Wait for the prompt, as a person would, before typing again.
+    tab.wait_for(|screen| row_shows(screen, "$"));
     tab.type_line("echo back");
     tab.wait_for(|screen| {
         screen
@@ -197,12 +230,16 @@ fn clear_empties_the_tab() {
 
 #[test]
 fn vim_edits_a_file_in_the_tab() {
-    if !installed("vim") {
+    if !needs("vim_edits_a_file_in_the_tab", &["vim"]) {
         return;
     }
     let mut tab = Tab::open(100, 30);
-    tab.type_line("vim -u NONE -N notes.txt");
-    tab.wait_for(|screen| screen.contains("notes.txt") && screen.contains('~'));
+    // No vimrc and no viminfo: nothing of the machine's vim settings.
+    tab.type_line("vim -u NONE -i NONE -N notes.txt");
+    // Vim is up once its `~` rows are drawn. Its message line is no sign:
+    // how it names the file (`"notes.txt" [New]`, or a full path cut to
+    // `"<tes.txt" [New]` beside the ruler) changes from build to build.
+    tab.wait_for(vim_tildes);
     // Each step waits for vim, as a person would: vim reads an Esc
     // followed at once by more keys as one key's code.
     tab.key(KeyCode::Char('i'), KeyModifiers::NONE);
@@ -214,14 +251,17 @@ fn vim_edits_a_file_in_the_tab() {
     tab.wait_for(|screen| !screen.contains("-- INSERT --"));
     tab.type_line(":wq");
     // Back at the prompt, with the main screen as it was.
-    tab.wait_for(|screen| !screen.contains('~') && screen.contains("$ vim -u NONE"));
+    tab.wait_for(|screen| !vim_tildes(screen) && screen.contains("$ vim -u NONE"));
     let written = std::fs::read_to_string(tab.dir.path().join("notes.txt")).unwrap();
     assert_eq!(written, "hello from vim\n");
 }
 
 #[test]
 fn less_pages_a_file_and_q_gives_the_prompt_back() {
-    if !installed("less") || !installed("seq") {
+    if !needs(
+        "less_pages_a_file_and_q_gives_the_prompt_back",
+        &["less", "seq"],
+    ) {
         return;
     }
     let mut tab = Tab::open(100, 30);

@@ -169,6 +169,18 @@ fn queue_paints_from_its_view() {
     same_both_ways("rest-queue", &mut h);
 }
 
+/// Noon of `y-mo-d` on the reader's clock, as RFC 3339: a merge queued
+/// then is listed under that day in every time zone, where noon UTC is
+/// the next day's early hours east of UTC+12.
+fn local_noon(y: i32, mo: u32, d: u32) -> String {
+    use chrono::TimeZone;
+    chrono::Local
+        .with_ymd_and_hms(y, mo, d, 12, 0, 0)
+        .earliest()
+        .expect("noon is a local time everywhere")
+        .to_rfc3339()
+}
+
 /// A day heading `day` reads, its chevron Carbon's, open or folded.
 fn day(open: bool, day: &str) -> String {
     use aura_ui::icon::Icon;
@@ -199,8 +211,8 @@ fn queue_days_fold_on_a_click_in_the_window() {
         queue: MergeQueueView {
             target: "main".into(),
             entries: vec![
-                merge("q2", "fix-lexer", "2025-11-11T12:00:00Z"),
-                merge("q1", "fix-parser", "2025-11-10T12:00:00Z"),
+                merge("q2", "fix-lexer", &local_noon(2025, 11, 11)),
+                merge("q1", "fix-parser", &local_noon(2025, 11, 10)),
             ],
             ..MergeQueueView::default()
         },
@@ -279,7 +291,7 @@ fn one_merge_queue() -> Stage {
                 id: "q1".into(),
                 branch: "fix-parser".into(),
                 state: aura_ui::events::MergeStateView::Merged,
-                queued_at: "2025-11-11T12:00:00Z".into(),
+                queued_at: local_noon(2025, 11, 11),
                 ..MergeEntryView::default()
             }],
             ..MergeQueueView::default()

@@ -10,17 +10,19 @@ use crate::events::{
     ChannelCommand, ChannelPostAuthor, ChannelPostView, MergeEntryView, MergeQueueView,
     MergeStateView, UiCommand,
 };
+use crate::wall_clock::{local_ms, local_rfc3339};
 use crossterm::event::{MouseButton, MouseEventKind};
 
-/// A merge of `#zode`'s queue, `state`, finished at `finished_at`.
-fn merge(id: &str, branch: &str, state: MergeStateView, finished_at: &str) -> MergeEntryView {
+/// A merge of `#zode`'s queue, `state`, finished at `finished_at`
+/// (local time).
+fn merge(id: &str, branch: &str, state: MergeStateView, finished_at: String) -> MergeEntryView {
     MergeEntryView {
         id: id.to_string(),
         branch: branch.to_string(),
         agent: Some("RUS3".to_string()),
         state,
-        queued_at: "2024-01-02T12:00:00Z".to_string(),
-        finished_at: Some(finished_at.to_string()),
+        queued_at: local_rfc3339(2024, 1, 2, (12, 0, 0)),
+        finished_at: Some(finished_at),
         ..MergeEntryView::default()
     }
 }
@@ -35,8 +37,7 @@ fn busy_channel_app() -> crate::App {
             seq: 1,
             author: ChannelPostAuthor::User,
             text: "Kick off the footer work".to_string(),
-            // 2024-01-02 12:53 UTC.
-            at_ms: 1_704_200_000_000,
+            at_ms: local_ms(2024, 1, 2, (12, 53, 20)),
             ..ChannelPostView::default()
         }],
     }));
@@ -49,13 +50,13 @@ fn busy_channel_app() -> crate::App {
                     "q2",
                     "broken-branch",
                     MergeStateView::Failed,
-                    "2024-01-02T13:40:00Z",
+                    local_rfc3339(2024, 1, 2, (13, 40, 0)),
                 ),
                 merge(
                     "q1",
                     "fix-parser",
                     MergeStateView::Merged,
-                    "2024-01-02T13:30:00Z",
+                    local_rfc3339(2024, 1, 2, (13, 30, 0)),
                 ),
             ],
             ..MergeQueueView::default()

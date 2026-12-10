@@ -6,13 +6,28 @@ use super::*;
 use crate::app::channel_form::ChannelField;
 use crate::app::folder_picker::FolderPicker;
 use crate::host::PlacementView;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-fn edit_with_twins() -> (App, mpsc::Receiver<UiEvent>, tempfile::TempDir) {
-    let root = tempfile::tempdir().unwrap();
+/// The fixture's temporary folder, kept while the test runs, at `path`
+/// with links resolved: the folder picker shows and sends the resolved
+/// path, which differs where the temporary folder is reached through a
+/// link (macOS's `/var`, a `TMPDIR` that is one).
+struct Root {
+    _dir: tempfile::TempDir,
+    path: PathBuf,
+}
+
+fn fixture_root() -> Root {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().canonicalize().unwrap();
+    Root { _dir: dir, path }
+}
+
+fn edit_with_twins() -> (App, mpsc::Receiver<UiEvent>, Root) {
+    let root = fixture_root();
     let mut projects = Vec::new();
     for id in ["original", "replacement"] {
-        let folder = root.path().join(id).join("repo");
+        let folder = root.path.join(id).join("repo");
         std::fs::create_dir_all(folder.join("src")).unwrap();
         let mut project = project_summary(id, "repo");
         project.folder = folder.display().to_string();
@@ -57,28 +72,28 @@ fn pick_replacement(app: &mut App, root: &Path) {
     app.handle_key(key(KeyCode::Enter)); // Use this folder
     assert_eq!(app.state(), AppState::Form);
     let text = drawn_text(app);
-    assert!(text.contains(&picked.display().to_string()), "{text}");
+    assert!(shows_folder(&text, "repo", &picked), "{text}");
     assert_eq!(form_project(app).as_deref(), Some("replacement"));
 }
 
 #[test]
 fn cancel_after_picking_the_other_repo_reopens_on_the_original() {
     let (mut app, mut rx, root) = edit_with_twins();
-    pick_replacement(&mut app, root.path());
+    pick_replacement(&mut app, &root.path);
     app.handle_key(key(KeyCode::Esc));
     assert_eq!(app.state(), AppState::Idle);
     open_edit_form(&mut app);
     assert_eq!(form_project(&app).as_deref(), Some("original"));
     let text = drawn_text(&mut app);
-    let original = root.path().join("original").join("repo");
-    assert!(text.contains(&original.display().to_string()), "{text}");
+    let original = root.path.join("original").join("repo");
+    assert!(shows_folder(&text, "repo", &original), "{text}");
     assert!(rx.try_recv().is_err(), "cancel sent nothing");
 }
 
 #[test]
 fn save_after_picking_the_other_repo_sends_its_id_not_its_namesakes() {
     let (mut app, mut rx, root) = edit_with_twins();
-    pick_replacement(&mut app, root.path());
+    pick_replacement(&mut app, &root.path);
     assert!(
         rx.try_recv().is_err(),
         "picking a listed folder only edits the draft"
@@ -104,7 +119,7 @@ fn save_after_picking_the_other_repo_sends_its_id_not_its_namesakes() {
     );
     assert_eq!(description, "Ship the zode crate");
     assert_eq!(project, "replacement");
-    let repo = root.path().join("replacement/repo").canonicalize().unwrap();
+    let repo = root.path.join("replacement").join("repo");
     let picked = repo.join("src");
     assert_eq!(working_folder.as_ref(), Some(&picked));
     assert!(rx.try_recv().is_err(), "exactly one update");
@@ -120,7 +135,8 @@ fn save_after_picking_the_other_repo_sends_its_id_not_its_namesakes() {
     ]));
     open_edit_form(&mut app);
     assert_eq!(form_project(&app).as_deref(), Some("replacement"));
-    assert!(drawn_text(&mut app).contains(&picked.display().to_string()));
+    let text = drawn_text(&mut app);
+    assert!(shows_folder(&text, "repo", &picked), "{text}");
     app.handle_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::CONTROL));
     assert!(
         matches!(rx.try_recv(), Ok(UiEvent::UpdateChannel { working_folder: Some(path), .. }) if path == picked)
