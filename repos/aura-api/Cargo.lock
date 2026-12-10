@@ -57,6 +57,7 @@ dependencies = [
  "async-trait",
  "aura-db",
  "aura-db-driver",
+ "aura-zauth",
  "axum",
  "base64 0.22.1",
  "dotenvy",
@@ -106,6 +107,22 @@ version = "0.1.0"
 dependencies = [
  "sqlx-core",
  "sqlx-postgres",
+]
+
+[[package]]
+name = "aura-zauth"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
