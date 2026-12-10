@@ -238,7 +238,7 @@ async fn run_prompt(
         origin: Some(prompt.origin),
         prompt: text,
         title_model,
-        auth_jwt: zos_token(state),
+        auth_jwt: zid_token(state).await,
         ..ask
     };
     start_turn(state, &hub, agent, ui, ask, extras).await;
@@ -447,10 +447,18 @@ async fn turn_titles(
     (title_model, titles)
 }
 
-/// The access token of the zOS session signed in here, if any.
-fn zos_token(state: &LoopState<'_>) -> Option<String> {
-    match state.auth.identity() {
-        aura_auth::Identity::Zid(session) => Some(session.access_token),
-        aura_auth::Identity::Local => None,
+/// How long the zID token a cloud turn carries has left at least, so
+/// the turn's model calls start on one that holds.
+const CLOUD_TOKEN_MARGIN_SECS: i64 = 600;
+
+/// The access token of the zID session signed in here, renewed when it
+/// is close to expiry; `None` while signed out or when it can't be had.
+async fn zid_token(state: &LoopState<'_>) -> Option<String> {
+    match state.auth.zid_access_token(CLOUD_TOKEN_MARGIN_SECS).await {
+        Ok(token) => token.map(|token| token.to_string()),
+        Err(error) => {
+            tracing::warn!(%error, "No zID token for the cloud turn");
+            None
+        }
     }
 }

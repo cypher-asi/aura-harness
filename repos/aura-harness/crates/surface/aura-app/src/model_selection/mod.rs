@@ -340,7 +340,7 @@ impl ModelSelection {
         self.dropped.insert(id.to_string());
     }
 
-    /// Whether the user is logged in to zOS (and so aura-router).
+    /// Whether the user is signed in with zID (whose token aura-router is sent).
     pub const fn logged_in(&self) -> bool {
         self.auth.zid_user.is_some()
     }

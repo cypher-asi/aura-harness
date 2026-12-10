@@ -1,5 +1,5 @@
 //! Only the user who placed a cloud agent manages it. A machine placed
-//! by this computer's local profile stays manageable after a zOS sign-in.
+//! by this computer's local profile stays manageable after a zID sign-in.
 
 use super::*;
 
@@ -21,7 +21,7 @@ pub(super) fn refusal_for(
     owner_name: Option<String>,
     current: &aura_core_auth::Owner,
 ) -> Option<String> {
-    // The local profile is this computer before a zOS sign-in, so the
+    // The local profile is this computer before a zID sign-in, so the
     // signed-in user can still wake, kill and replace those machines.
     if current.manages(owner) {
         return None;

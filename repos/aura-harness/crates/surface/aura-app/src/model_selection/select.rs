@@ -291,7 +291,7 @@ impl ModelSelection {
     }
 }
 
-/// What Profile shows of the zOS account: copied field by field, so no
+/// What Profile shows of the zID account: copied field by field, so no
 /// token can ride along.
 fn account_view(account: &aura_auth::ZidAccount) -> aura_ui::events::ZidAccountView {
     aura_ui::events::ZidAccountView {

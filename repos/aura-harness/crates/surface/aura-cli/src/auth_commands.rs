@@ -144,7 +144,7 @@ fn print_plan_linked(auth: &AuthManager, kind: ProviderKind, link: &LinkedAccoun
         "{} {} linked to {}",
         "✓".green().bold(),
         kind.label(),
-        owner_label(&auth.owner()),
+        owner_label(auth),
     );
     println!("  {}", describe_link(link));
     let accounts = auth.links_of(kind).len();
@@ -223,7 +223,7 @@ pub(crate) async fn cmd_whoami() -> anyhow::Result<()> {
             println!("  zID:      {}", session.email);
             println!("  Identity: {}", session.identity_id);
             println!(
-                "  Since:   {}",
+                "  Since:    {}",
                 session.created_at.format("%Y-%m-%d %H:%M UTC")
             );
         }
