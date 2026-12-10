@@ -106,13 +106,13 @@ The app keeps every upload in its data dir, and a durable copy at
 **aura-api** (`repos/aura-api`, the backend Aura API), which keeps it in
 the private Vercel Blob store. The Blob token (`BLOB_READ_WRITE_TOKEN`)
 lives only on aura-api: the app holds no Blob token and calls aura-api
-with the signed-in user's zOS access token, which aura-api checks through
+with the signed-in user's zID access token (zauth), which aura-api checks through
 aura-gateway's `GET /v1/auth/me`.
 
 | What | How |
 |---|---|
 | Where | `AURA_API_URL`, aura-api's Vercel deployment; no default, and unset keeps uploads on this computer (`docs/configuration.md`) |
-| Upload | `PUT /v1/uploads/<upload id>/<name>`, `Authorization: Bearer <zOS token>`, the raw bytes. An image goes as its type (`image/png`, `image/jpeg`, `image/gif` or `image/webp`), any other file as `application/octet-stream` |
+| Upload | `PUT /v1/uploads/<upload id>/<name>`, `Authorization: Bearer <zID token>`, the raw bytes. An image goes as its type (`image/png`, `image/jpeg`, `image/gif` or `image/webp`), any other file as `application/octet-stream` |
 | Read back | `GET /v1/uploads/<upload id>/<name>`, same header |
 | Whose | aura-api keeps each user's uploads apart: one user can't read another's |
 | Limits | aura-api's: an image at most 3.75 MiB, as the app's own; a file at most 4 MiB on Vercel, whose functions take no bigger body (the app's own is 10 MiB: a bigger file stays on this computer, and the message still goes) |
@@ -127,7 +127,7 @@ when it has none.
 
 What happens:
 
-- **Not signed in to zOS:** uploads stay on this computer, said once in
+- **Not signed in with zID:** uploads stay on this computer, said once in
   the log. Attaching and sending work as before, for local and cloud
   agents.
 - **Signed in:** each staged upload is sent to aura-api before the
@@ -215,7 +215,7 @@ use isolated nodes or OS-enforced sandboxing when agents are not trusted.
 ### Live check, once aura-api is deployed
 
 `repos/aura-api/README.md` (Uploads) has the route-level check with
-`curl`. For the app: set `AURA_API_URL` to the deployment, sign in to zOS, attach an image and send it. No warning
+`curl`. For the app: set `AURA_API_URL` to the deployment, sign in with zID (`aura login`), attach an image and send it. No warning
 means aura-api stored it; then remove that upload's folder from
 `<data dir>/uploads/` and reload the chat or forward the file: it is read
 back from aura-api.

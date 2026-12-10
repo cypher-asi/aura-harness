@@ -24,7 +24,7 @@ ollama pull qwen3:4b        # one-time; the UI defaults to this local model
 cargo run                   # desktop window (no account needed)
 cargo run -- --terminal     # the same UI in this terminal
 cargo run -- --mode plan    # desktop window in plan mode
-cargo run -- login          # optional: unlock cloud models (or /login in the UI)
+cargo run -- login          # optional: sign in with zID (or /login in the UI); see Signing in
 cargo run -- run --ui none  # headless server on 127.0.0.1:8080
 ```
 
@@ -35,6 +35,22 @@ Or with Docker:
 ```sh
 docker build -t aura . && docker run -p 8080:8080 aura
 ```
+
+## Signing in
+
+The app's only sign-in is **zID**, through zauth (`https://zauth.zero.tech`): `aura login` or `/login` asks for an email and password and signs in with OPAQUE, so the password never leaves this machine. zauth answers with a 15-minute access token and a 30-day refresh token. The app keeps both in the OS keyring (or `~/.aura/zid.json`, sealed), renews the access token before it expires (refresh tokens rotate, and only one aura process renews at a time), and revokes the session at zauth on `aura logout`.
+
+**Why zID, and only zID.** aura-api, the backend Aura API, accepts only zauth's tokens, so attachment uploads and the phone link need a zID sign-in. Keeping a zOS sign-in beside it would have meant two accounts per user and two owners for every plan link and cloud machine. So the zOS sign-in (`zosapi.zero.tech`) is gone, with its stored token and `aura login zos`, and the zID access token is the one bearer the app sends everywhere. Linked plans and cloud machines are owned by the zID identity (`zid:<identity id>`), and aura-db personal organizations are keyed by it.
+
+**Nothing made under zOS ids is migrated.** Plan links owned by a zOS user are dropped (sign in with zID and link the plans again; links made while signed out stay and move with `aura auth move --to-zid`). Cloud machines and names placed under a zOS user no longer belong to anyone signed in, and organizations made in aura-db under zOS ids aren't moved over. The old zOS session is deleted at the first zID sign-in or sign-out.
+
+**What refuses the zID token until it accepts zauth tokens:**
+
+- aura-router and aura-gateway: the `aura-*` cloud models, Aura credits, the plan-limit fallback to aura-router (`AURA_PLAN_LIMIT_FALLBACK=zos`), and cloud machines' calls to aura-router models. Models on a linked Claude, ChatGPT or OpenRouter plan and local models keep working.
+- Billing (Profile › Billing), which goes to z-billing through aura-gateway.
+- The phone app, which still signs in to zOS, so aura-api refuses it and the phone link works end to end only once the phone moves to zID.
+
+What works with zID now: attachment uploads to aura-api and the desktop's side of the phone link.
 
 ## Resources
 
