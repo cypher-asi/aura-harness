@@ -2,11 +2,12 @@
 //! before zID.
 //!
 //! Machines placed under a zOS user id are not migrated (zID is the only
-//! sign-in). Such an owner reads as a zID owner no identity has,
-//! `retired-zos:<user id>`, so the placement still loads with the rest
-//! of the file and its machine stays listed, but nobody signed in now
-//! manages it. Failing the whole file instead would drop every other
-//! placement with it.
+//! sign-in). Such an owner, or any other this build can't read, reads as
+//! the one zID owner no identity has ([`retired`]), so the placement
+//! still loads with the rest of the file and its machine stays listed,
+//! but nobody signed in now manages it. The old user id isn't kept: the
+//! cloud engine reads no raw user identity. Failing the whole file
+//! instead would drop every other placement with it.
 
 use aura_core_auth::Owner;
 use serde::{Deserialize, Deserializer};
@@ -21,16 +22,16 @@ pub(super) fn deserialize<'de, D: Deserializer<'de>>(
     Ok(Some(owner_of(&raw)))
 }
 
-fn owner_of(raw: &serde_json::Value) -> Owner {
-    if let Ok(owner) = Owner::deserialize(raw) {
-        return owner;
-    }
-    let field = |name: &str| raw.get(name).and_then(serde_json::Value::as_str);
-    let kind = field("kind").unwrap_or("unknown");
-    let user_id = field("user_id").unwrap_or_default();
+/// The owner of every placement from before zID: no zID identity id
+/// looks like it (they are UUIDs).
+fn retired() -> Owner {
     Owner::Zid {
-        user_id: format!("retired-{kind}:{user_id}"),
+        user_id: "retired-zos-owner".to_string(),
     }
+}
+
+fn owner_of(raw: &serde_json::Value) -> Owner {
+    Owner::deserialize(raw).unwrap_or_else(|_| retired())
 }
 
 #[cfg(test)]
@@ -50,12 +51,7 @@ mod tests {
     #[test]
     fn a_zos_owner_reads_as_a_zid_owner_nobody_has() {
         let owner = owner_of(&json!({ "kind": "zos", "user_id": "alice" }));
-        assert_eq!(
-            owner,
-            Owner::Zid {
-                user_id: "retired-zos:alice".into()
-            }
-        );
+        assert_eq!(owner, retired());
         let someone = Owner::Zid {
             user_id: "alice".into(),
         };
