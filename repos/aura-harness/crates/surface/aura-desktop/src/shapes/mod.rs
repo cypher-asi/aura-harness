@@ -262,6 +262,7 @@ fn is_sketched(c: char) -> bool {
                 | '☐'
                 | '☒'
                 | '▣'
+                | '⋯'
     ) || chevron_degrees(c).is_some()
         || aura_ui_terminal::context_ring_percent(c).is_some()
 }

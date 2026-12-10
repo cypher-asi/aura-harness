@@ -173,6 +173,7 @@ fn symbol(pen: &mut Pen, c: char, cell: Rectangle) {
         '▰' | '▱' => progress(pen, c, cell, g, thin),
         '☐' | '☒' | '▣' => to_do(pen, c, g, thin),
         '⬢' => hexagon(pen, g),
+        '⋯' => ellipsis(pen, g),
         _ => {}
     }
 }
@@ -339,4 +340,13 @@ fn hexagon(pen: &mut Pen, g: Grid) {
         })
         .collect();
     pen.fill(Outline::polygon(&corners));
+}
+
+/// The midline ellipsis, as a card's `⋯ 3 more` line begins: three dots
+/// across the middle of the cell, the size of the text's full stops.
+fn ellipsis(pen: &mut Pen, g: Grid) {
+    let radius = (g.w * 0.1).max(0.8);
+    for dx in [-0.32, 0.0, 0.32] {
+        pen.fill(Outline::circle(g.p(dx, 0.0), radius));
+    }
 }
