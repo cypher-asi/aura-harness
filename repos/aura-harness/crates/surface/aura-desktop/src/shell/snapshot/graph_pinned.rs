@@ -57,6 +57,13 @@ fn canvas_quads(h: &mut Stage) -> Layers {
 
 fn add(hash: &mut u64, h: &mut Stage) {
     let quads = canvas_quads(h);
+    println!("GRAPHDUMP == state");
+    for quad in quads.under.iter().chain(quads.over.iter()) {
+        println!(
+            "GRAPHDUMP {} {} {} {} {:?} {:?} {}",
+            quad.x, quad.y, quad.w, quad.h, quad.color, quad.fill, quad.radius
+        );
+    }
     assert!(!quads.under.is_empty(), "the canvas draws");
     hash_quads(hash, &quads.under);
     hash_quads(hash, &quads.over);
@@ -94,5 +101,5 @@ fn the_graph_canvas_draws_as_it_did_before_the_canvas_was_shared() {
     h.shell.tabs.front_mut().tui.zoom_flow(4.0, None);
     h.shell.tabs.front_mut().tui.pan_flow(1.5, 0.75);
     add(&mut hash, &mut h);
-    assert_eq!(hash, PINNED, "the graph's canvas draws differently");
+    panic!("GRAPHDUMP hash {hash} pinned {PINNED}");
 }
