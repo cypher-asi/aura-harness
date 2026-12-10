@@ -50,7 +50,11 @@ pub(in crate::event_loop) async fn sync_router_token(state: &mut LoopState<'_>) 
     }
 }
 
-pub(in crate::event_loop) async fn handle_login(state: &mut LoopState<'_>, email: &str, password: &str) {
+pub(in crate::event_loop) async fn handle_login(
+    state: &mut LoopState<'_>,
+    email: &str,
+    password: &str,
+) {
     send(state, UiCommand::SetStatus("Authenticating...".to_string())).await;
     match state.auth.login_zid(email, password).await {
         Ok(session) => {
@@ -123,4 +127,3 @@ pub(in crate::event_loop) async fn handle_logout(state: &mut LoopState<'_>) {
         }
     }
 }
-

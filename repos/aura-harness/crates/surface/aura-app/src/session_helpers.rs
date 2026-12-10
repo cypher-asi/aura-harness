@@ -29,8 +29,7 @@ pub use aura_agent::session_bootstrap::{
 /// pass-through so existing callers see no behaviour change.
 #[must_use]
 pub fn default_agent_config(model: impl Into<String>) -> aura_agent::AgentLoopConfig {
-    let auth_token = aura_agent::session_bootstrap::load_auth_token()
-        .or_else(stored_zid_token);
+    let auth_token = aura_agent::session_bootstrap::load_auth_token().or_else(stored_zid_token);
     default_agent_config_with_auth(model, auth_token)
 }
 

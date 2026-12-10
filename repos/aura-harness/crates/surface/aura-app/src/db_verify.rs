@@ -22,7 +22,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// What verify says when the user has no org in Postgres.
-pub const NO_ORG: &str = "Postgres has nothing of yours yet: your zID identity has no organization \
+pub const NO_ORG: &str =
+    "Postgres has nothing of yours yet: your zID identity has no organization \
      there. Run aura with AURA_DB_MODE=shadow first, which copies your records to it.";
 
 /// What verify says without a zID sign-in.

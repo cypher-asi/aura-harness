@@ -101,9 +101,8 @@ pub(super) async fn handle_whoami(state: &LoopState<'_>) {
             session.identity_id,
             session.created_at.format("%Y-%m-%d %H:%M UTC"),
         )),
-        None => lines.push(
-            "Not signed in — local models only. Use /login to sign in with zID.".to_string(),
-        ),
+        None => lines
+            .push("Not signed in — local models only. Use /login to sign in with zID.".to_string()),
     }
     let book = crate::harness::plan_book();
     let now = aura_core_types::time::now_ms() / 1000;
