@@ -32,6 +32,17 @@ pub struct Published<'a> {
     pub now_ms: u64,
 }
 
+/// How a build kept with [`CacheStore::publish_as`] was made.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Provenance {
+    /// Published from a tip, or built on request
+    pub origin: BuildOrigin,
+    /// The blake3 of the source delta on top of its commit
+    pub delta: Option<String>,
+    /// Its toolchain's fingerprint
+    pub toolchain: Option<String>,
+}
+
 /// The cache's folder.
 #[derive(Debug)]
 pub struct CacheStore {
@@ -120,6 +131,18 @@ impl CacheStore {
     /// # Errors
     /// The binary can't be read, or the cache can't be written.
     pub fn publish(&self, published: Published<'_>) -> std::io::Result<BuildRecord> {
+        self.publish_as(published, Provenance::default())
+    }
+
+    /// [`Self::publish`], recording how the build was made.
+    ///
+    /// # Errors
+    /// As [`Self::publish`].
+    pub fn publish_as(
+        &self,
+        published: Published<'_>,
+        provenance: Provenance,
+    ) -> std::io::Result<BuildRecord> {
         let bytes = std::fs::read(published.binary)?;
         let build = crate::fleet::build_digest(&bytes);
         let packed = pack(&bytes)?;
@@ -133,7 +156,9 @@ impl CacheStore {
             published_ms: published.now_ms,
             used_ms: published.now_ms,
             dir: published.dir.to_string(),
-            origin: BuildOrigin::Published,
+            origin: provenance.origin,
+            delta: provenance.delta,
+            toolchain: provenance.toolchain,
         };
         self.keep(&record)?;
         Ok(record)

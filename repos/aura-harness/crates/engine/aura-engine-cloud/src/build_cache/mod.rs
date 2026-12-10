@@ -76,8 +76,12 @@ use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 
 pub mod fetch;
+pub mod delta_apply;
 pub mod intake;
+pub mod key;
+pub mod provider;
 pub mod publish;
+pub mod request;
 pub mod store;
 
 pub use store::CacheStore;
@@ -121,6 +125,14 @@ pub struct BuildRecord {
     /// published
     #[serde(default)]
     pub origin: BuildOrigin,
+    /// The blake3 of the source delta applied on top of `commit`, for a
+    /// build of a dirty tree ([`key::BuildKey`]); `None` for a commit
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delta: Option<String>,
+    /// The toolchain it was built with: the first 16 hex of the blake3 of
+    /// the commit's `rust-toolchain.toml`, when it has one
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toolchain: Option<String>,
 }
 
 /// How a build came into the cache.
@@ -133,6 +145,9 @@ pub enum BuildOrigin {
     /// A hub pushed its own build once, for its machines to fetch
     /// (`intake.rs`); it has no commit or folder
     Pushed,
+    /// The build provider built it on a hub's request (`request.rs`): a
+    /// commit, or a commit with a source delta on top
+    Requested,
 }
 
 /// The version of the index this code writes: 2 added
@@ -186,12 +201,24 @@ impl CacheIndex {
         self.builds.iter().find(|record| record.build == build)
     }
 
-    /// The build of `commit` made in folder `dir`.
+    /// The build of `commit` made in folder `dir`, with no delta on top.
     #[must_use]
     pub fn by_commit(&self, commit: &str, dir: &str) -> Option<&BuildRecord> {
+        self.by_key(commit, None, dir)
+    }
+
+    /// The build of `commit` with the source delta whose blake3 is
+    /// `delta` (none: the commit alone) on top, made in folder `dir`.
+    #[must_use]
+    pub fn by_key(&self, commit: &str, delta: Option<&str>, dir: &str) -> Option<&BuildRecord> {
         self.builds
             .iter()
-            .filter(|record| record.commit == commit && same_dir(&record.dir, dir))
+            .filter(|record| {
+                record.origin != BuildOrigin::Pushed
+                    && record.commit == commit
+                    && record.delta.as_deref() == delta
+                    && same_dir(&record.dir, dir)
+            })
             .max_by_key(|record| record.published_ms)
     }
 
