@@ -44,7 +44,7 @@ pub(crate) fn with_local() -> Vec<ModelOption> {
 /// The candidates with every sign-in, and the local model.
 pub(crate) fn all() -> Vec<Candidate> {
     let providers = [
-        ProviderKind::Zos,
+        ProviderKind::Zid,
         ProviderKind::Claude,
         ProviderKind::Chatgpt,
     ];

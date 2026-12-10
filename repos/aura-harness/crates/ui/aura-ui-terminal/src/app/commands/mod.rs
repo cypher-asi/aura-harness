@@ -177,7 +177,7 @@ impl App {
                 thinking,
             } => {
                 self.note_sign_in(user.as_deref(), account.as_ref());
-                self.account.zos = account;
+                self.account.zid = account;
                 self.account.linked = linked;
                 self.cmd_set_models(options, current, route, user, plans, thinking);
             }

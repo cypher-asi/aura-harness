@@ -240,7 +240,7 @@ fn print_owners(placements: &str) {
                         .and_then(|o| o.get("kind"))
                         .and_then(|k| k.as_str())
                     {
-                        Some("zos") => "a zOS user".to_string(),
+                        Some("zid") => "a zID user".to_string(),
                         _ => "local profile".to_string(),
                     },
                     str::to_string,

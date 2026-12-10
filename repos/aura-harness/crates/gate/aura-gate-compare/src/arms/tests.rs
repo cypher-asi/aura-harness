@@ -7,7 +7,7 @@ use aura_model::model_catalog::{catalog, ModelBackend};
 fn zos_candidates() -> Vec<Candidate> {
     candidates(
         &catalog("local/qwen3:4b", &["qwen3:4b".to_string()]),
-        |p| p == ProviderKind::Zos,
+        |p| p == ProviderKind::Zid,
         |_| false,
     )
 }

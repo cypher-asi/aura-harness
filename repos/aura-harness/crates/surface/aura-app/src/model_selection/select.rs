@@ -66,8 +66,8 @@ impl ModelSelection {
             route: self
                 .is_gate()
                 .then(|| model_catalog::route_label(&self.turn_model())),
-            user: self.auth.zos_user.clone(),
-            account: self.auth.zos_account.as_ref().map(account_view),
+            user: self.auth.zid_user.clone(),
+            account: self.auth.zid_account.as_ref().map(account_view),
             linked: self.auth.links.iter().map(linked_plan_view).collect(),
             plans: self.auth.plan_names.clone(),
             thinking: self
@@ -291,12 +291,12 @@ impl ModelSelection {
     }
 }
 
-/// What Profile shows of the zOS account: copied field by field, so no
+/// What Profile shows of the zID account: copied field by field, so no
 /// token can ride along.
-fn account_view(account: &aura_auth::ZosAccount) -> aura_ui::events::ZosAccountView {
-    aura_ui::events::ZosAccountView {
-        zid: account.zid.clone(),
-        user_id: account.user_id.clone(),
+fn account_view(account: &aura_auth::ZidAccount) -> aura_ui::events::ZidAccountView {
+    aura_ui::events::ZidAccountView {
+        email: account.email.clone(),
+        identity_id: account.identity_id.clone(),
         signed_in_at_ms: account.signed_in_at.timestamp_millis(),
     }
 }

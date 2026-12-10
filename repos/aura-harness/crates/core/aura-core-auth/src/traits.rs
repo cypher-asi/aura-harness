@@ -2,21 +2,26 @@
 
 use crate::{
     AuthError, AuthorizationRequest, CallbackParams, DeviceLogin, InferenceCredential, LinkGrant,
-    LinkedAccount, OAuthTokens, PlanAccount, ProviderKind, RedirectStrategy, StoredSession,
+    LinkedAccount, OAuthTokens, PlanAccount, ProviderKind, RedirectStrategy, ZidSession,
 };
 use async_trait::async_trait;
 
-/// An account system that owns credentials on this machine (zOS today).
+/// An account system that owns credentials on this machine (zID).
 #[async_trait]
 pub trait IdentityProvider: Send + Sync {
     /// Which provider this is.
     fn kind(&self) -> ProviderKind;
 
     /// Sign in with email and password.
-    async fn login(&self, email: &str, password: &str) -> Result<StoredSession, AuthError>;
+    async fn login(&self, email: &str, password: &str) -> Result<ZidSession, AuthError>;
 
-    /// Best-effort remote sign-out.
-    async fn logout(&self, session: &StoredSession);
+    /// Renew `session`'s tokens, spending its refresh token. Must return
+    /// [`AuthError::ReauthRequired`] when the session is gone for good and
+    /// [`AuthError::Unavailable`] for passing failures.
+    async fn refresh(&self, session: &ZidSession) -> Result<ZidSession, AuthError>;
+
+    /// Best-effort remote sign-out: end `session` at the provider.
+    async fn logout(&self, session: &ZidSession);
 }
 
 /// A personal plan that supplies inference credentials via OAuth.

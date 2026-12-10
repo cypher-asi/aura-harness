@@ -133,12 +133,12 @@ impl PlanCredentials for FakeCredentials {
 }
 
 fn alice() -> Owner {
-    Owner::Zos {
+    Owner::Zid {
         user_id: "alice".into(),
     }
 }
 fn bob() -> Owner {
-    Owner::Zos {
+    Owner::Zid {
         user_id: "bob".into(),
     }
 }

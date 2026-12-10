@@ -87,7 +87,7 @@ pub(super) fn loaded(summary: BillingSummary) -> BillingBody {
 #[test]
 fn each_state_body_says_what_it_is() {
     assert_eq!(shown(BillingBody::Loading), LOADING);
-    assert!(shown(BillingBody::SignedOut).contains("Sign in to zOS"));
+    assert!(shown(BillingBody::SignedOut).contains("Sign in to zID"));
     let failed = shown(BillingBody::Failed(
         "Billing is unavailable right now.".into(),
     ));

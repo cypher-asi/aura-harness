@@ -9,7 +9,7 @@ fn cloud(fixture: &Fixture, dir: &TempDir, foreign: bool) -> (Arc<CloudHub>, Fak
     });
     row["children"] = serde_json::json!([fixture.first.to_hex()]);
     if foreign {
-        row["owner"] = serde_json::json!({"kind": "zos", "user_id": "someone-else"});
+        row["owner"] = serde_json::json!({"kind": "zid", "user_id": "someone-else"});
     }
     std::fs::write(
         dir.path().join("placements.json"),

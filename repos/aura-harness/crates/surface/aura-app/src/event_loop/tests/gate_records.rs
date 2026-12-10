@@ -31,7 +31,7 @@ fn signed_in_on_gate(fixture: &Fixture) -> ModelSelection {
         &fixture.config,
         aura_model::model_catalog::GATE_MODEL_ID,
         aura_auth::AuthSummary {
-            zos_user: Some("alice".to_string()),
+            zid_user: Some("alice".to_string()),
             ..aura_auth::AuthSummary::default()
         },
     )
@@ -103,7 +103,7 @@ async fn a_failing_classifier_fails_the_routed_turn() {
         &fixture.config,
         aura_model::model_catalog::GATE_MODEL_ID,
         aura_auth::AuthSummary {
-            zos_user: Some("alice".to_string()),
+            zid_user: Some("alice".to_string()),
             ..aura_auth::AuthSummary::default()
         },
     );
@@ -134,7 +134,7 @@ async fn a_classifier_reply_without_a_label_is_asked_again_then_fails() {
         &fixture.config,
         aura_model::model_catalog::GATE_MODEL_ID,
         aura_auth::AuthSummary {
-            zos_user: Some("alice".to_string()),
+            zid_user: Some("alice".to_string()),
             ..aura_auth::AuthSummary::default()
         },
     );

@@ -62,12 +62,12 @@ fn options_include_unlisted_current_model() {
 }
 
 #[test]
-fn the_ui_gets_the_zos_account_of_the_session() {
+fn the_ui_gets_the_zid_account_of_the_session() {
     let signed_in_at = chrono::DateTime::from_timestamp_millis(1_750_000_000_000).unwrap();
     let auth = AuthSummary {
-        zos_account: Some(aura_auth::ZosAccount {
-            zid: "0://alice".to_string(),
-            user_id: "user-1".to_string(),
+        zid_account: Some(aura_auth::ZidAccount {
+            email: "alice@example.com".to_string(),
+            identity_id: "user-1".to_string(),
             signed_in_at,
         }),
         ..signed_in(Some("alice"), &[])
@@ -79,9 +79,9 @@ fn the_ui_gets_the_zos_account_of_the_session() {
     assert_eq!(user.as_deref(), Some("alice"));
     assert_eq!(
         account,
-        Some(aura_ui::events::ZosAccountView {
-            zid: "0://alice".to_string(),
-            user_id: "user-1".to_string(),
+        Some(aura_ui::events::ZidAccountView {
+            email: "alice@example.com".to_string(),
+            identity_id: "user-1".to_string(),
             signed_in_at_ms: 1_750_000_000_000,
         })
     );

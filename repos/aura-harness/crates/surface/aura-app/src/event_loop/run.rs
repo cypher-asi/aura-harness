@@ -168,6 +168,7 @@ pub(super) async fn run_loop(
 ) -> LoopEnd {
     let hub = Arc::clone(&state.hub);
     super::workflows::start_scheduler(state);
+    super::auth::sync_router_token(state).await;
     let mut waits = Waits::new(state);
     loop {
         let Some(arrived) = next_arrival(state, inbox, &mut waits, startup).await else {
@@ -205,6 +206,18 @@ pub(super) async fn run_loop(
     }
 }
 
+/// The minute's sweep: the agents' zID token renewed well before it runs
+/// out, then stalls, retries and refreshes.
+async fn sweep(state: &mut LoopState<'_>) {
+    super::auth::sync_router_token(state).await;
+    agents::retry_finished(state).await;
+    stalls::sweep(state).await;
+    keep_going::sweep(state).await;
+    recover::tick(state).await;
+    local_git::refresh(state).await;
+    super::channel_target::refresh(&state.hub);
+}
+
 /// Handle `arrived`. Returns how the loop ends, when it is to stop.
 async fn handle(
     state: &mut LoopState<'_>,
@@ -213,14 +226,7 @@ async fn handle(
     startup: &startup::Startup,
 ) -> Option<LoopEnd> {
     match arrived {
-        Arrived::Sweep => {
-            agents::retry_finished(state).await;
-            stalls::sweep(state).await;
-            keep_going::sweep(state).await;
-            recover::tick(state).await;
-            local_git::refresh(state).await;
-            super::channel_target::refresh(&state.hub);
-        }
+        Arrived::Sweep => sweep(state).await,
         Arrived::Done(done) => handle_work_done(state, *done).await,
         Arrived::CloudEnded(ended) => cloud::handle_ended(state, ended).await,
         Arrived::CloudConnected(hub) => {

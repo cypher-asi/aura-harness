@@ -23,7 +23,7 @@ pub enum BillingRequest {
 pub enum BillingUpdate {
     /// Everything read
     Loaded(Box<BillingSnapshot>),
-    /// Nobody is signed in to zOS, so there is no billing account to read
+    /// Nobody is signed in to zID, so there is no billing account to read
     SignedOut,
     /// The account or the subscription could not be read
     Failed {

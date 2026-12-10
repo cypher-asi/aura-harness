@@ -13,7 +13,7 @@ async fn a_wider_margin_refreshes_early_for_the_named_owner_only() {
     link_by_paste(&manager).await;
     let local = aura_core_auth::Owner::Local;
     assert_eq!(manager.linked_plans(&local), vec![ProviderKind::Claude]);
-    let bob = aura_core_auth::Owner::Zos {
+    let bob = aura_core_auth::Owner::Zid {
         user_id: "bob".into(),
     };
     assert!(manager.linked_plans(&bob).is_empty());

@@ -71,7 +71,7 @@ pub const LOADING: &str = "Loading your billing…";
 
 /// What the signed-out body says.
 pub const SIGNED_OUT: &str =
-    "Sign in to zOS to see your credits and billing (Profile › Overview › Sign in).";
+    "Sign in to zID to see your credits and billing (Profile › Overview › Sign in).";
 
 /// What follows a failure.
 pub const RETRY: &str = "Press r to try again.";
@@ -290,7 +290,7 @@ pub struct BillingSummary {
 pub enum BillingBody {
     /// The first read is on its way
     Loading,
-    /// Nobody is signed in to zOS
+    /// Nobody is signed in to zID
     SignedOut,
     /// The read failed: why
     Failed(String),

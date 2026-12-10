@@ -28,9 +28,11 @@ async fn a_hung_keyring_is_unavailable_for_now() {
         .unwrap();
     fake.hold(&format!("{}:", ProviderKind::Claude.id()));
 
-    let manager =
-        AuthManager::with_identity(Vault::with_keyring(dir.path(), keyring), Arc::new(FakeZos))
-            .with_subscription(Arc::new(FakeSub::default()));
+    let manager = AuthManager::with_identity(
+        Vault::with_keyring(dir.path(), keyring),
+        Arc::new(FakeZid::default()),
+    )
+    .with_subscription(Arc::new(FakeSub::default()));
     let err = manager
         .inference_credential_for(&Owner::Local, ProviderKind::Claude, 0)
         .await

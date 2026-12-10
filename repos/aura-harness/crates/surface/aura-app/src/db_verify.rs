@@ -22,23 +22,24 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 /// What verify says when the user has no org in Postgres.
-pub const NO_ORG: &str = "Postgres has nothing of yours yet: your zOS user has no organization \
+pub const NO_ORG: &str =
+    "Postgres has nothing of yours yet: your zID identity has no organization \
      there. Run aura with AURA_DB_MODE=shadow first, which copies your records to it.";
 
-/// What verify says without a zOS sign-in.
-pub const NO_SIGN_IN: &str = "aura db verify needs a zOS sign-in: your personal organization is \
+/// What verify says without a zID sign-in.
+pub const NO_SIGN_IN: &str = "aura db verify needs a zID sign-in: your personal organization is \
      whose copy it checks. Sign in with `aura login`.";
 
 /// Compare the local store in `data_dir` with its copy in `config`'s
-/// database, for the signed-in zOS user.
+/// database, for the signed-in zID identity.
 ///
 /// # Errors
-/// No zOS sign-in, no org in Postgres, a local store that can't be opened
+/// No zID sign-in, no org in Postgres, a local store that can't be opened
 /// (not encrypted, mid-migration, no key), or a database that can't be
 /// reached.
 pub async fn verify(data_dir: &Path, config: &DbConfig) -> anyhow::Result<VerifyReport> {
     let auth = aura_auth::AuthManager::new().context("loading sign-in state")?;
-    let Owner::Zos { user_id } = auth.owner() else {
+    let Owner::Zid { user_id } = auth.owner() else {
         anyhow::bail!("{NO_SIGN_IN}");
     };
     let scratch = tempfile::Builder::new()
@@ -58,16 +59,16 @@ pub async fn verify(data_dir: &Path, config: &DbConfig) -> anyhow::Result<Verify
     report
 }
 
-/// [`verify`] on an open store (in `data_dir`) and pool, for zOS user
-/// `zos_user`.
+/// [`verify`] on an open store (in `data_dir`) and pool, for zID identity
+/// `zid_user`.
 async fn verify_with(
     store: Arc<RocksStore>,
     data_dir: &Path,
     pool: &aura_db::PgPool,
-    zos_user: &str,
+    zid_user: &str,
     writer: Option<aura_db::Uuid>,
 ) -> anyhow::Result<VerifyReport> {
-    let tenant: Tenant = aura_db::find_personal_org(pool, zos_user)
+    let tenant: Tenant = aura_db::find_personal_org(pool, zid_user)
         .await?
         .ok_or_else(|| anyhow::anyhow!("{NO_ORG}"))?;
     // A data dir that never synced has no writer id: a fresh one has no

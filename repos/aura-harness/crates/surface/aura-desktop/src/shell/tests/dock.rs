@@ -143,7 +143,7 @@ fn alt_shift_d_opens_dev_and_its_features_show_the_feed_newest_first() {
 }
 
 #[test]
-fn profile_in_the_window_shows_the_zos_account_the_session_sent() {
+fn profile_in_the_window_shows_the_zid_account_the_session_sent() {
     let mut stage = stage();
     stage.seed(false);
     stage.shell.commands([aura_ui::UiCommand::SetModels {
@@ -151,9 +151,9 @@ fn profile_in_the_window_shows_the_zos_account_the_session_sent() {
         current: String::new(),
         route: None,
         user: Some("Ada".into()),
-        account: Some(aura_ui::events::ZosAccountView {
-            zid: "0://ada".into(),
-            user_id: "u-1815".into(),
+        account: Some(aura_ui::events::ZidAccountView {
+            email: "ada@example.com".into(),
+            identity_id: "u-1815".into(),
             // 2025-06-15 15:06:40 UTC
             signed_in_at_ms: 1_750_000_000_000,
         }),
@@ -169,7 +169,7 @@ fn profile_in_the_window_shows_the_zos_account_the_session_sent() {
     assert_eq!(stage.shell.tabs.front().tui.shell_app(), ShellApp::Profile);
     stage.shell.frame(stage.now);
     let text = stage.shell.text();
-    for shown in ["0://ada", "u-1815", "2025-06-15 15:06 UTC"] {
+    for shown in ["ada@example.com", "u-1815", "2025-06-15 15:06 UTC"] {
         assert!(text.contains(shown), "{shown} missing:\n{text}");
     }
 }

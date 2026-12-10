@@ -17,22 +17,26 @@ pub trait NotesSignIn: Send + Sync {
 
 /// The session's sign-in: the zID session the vault holds.
 struct AuraSignIn {
-    #[allow(dead_code)] // read once the zID session lands (below)
     auth: Arc<aura_auth::AuthManager>,
     /// The session's runtime; `None` outside one, and then no token
-    #[allow(dead_code)]
     runtime: Option<tokio::runtime::Handle>,
 }
 
+/// How long the token handed to a pass has left at least: a pass takes
+/// seconds, so a minute is room to spare.
+const TOKEN_MARGIN_SECS: i64 = 60;
+
 impl NotesSignIn for AuraSignIn {
     fn access_token(&self) -> Option<String> {
-        // The zID session (`AuthManager::zid_access_token`, RUS822's
-        // sign-in change) is aura-api's only bearer. Until it is on this
-        // branch there is none to hand out, so sync shows "sign in to sync"
-        // and sends nothing. Once it is:
-        // `self.runtime?.block_on(self.auth.zid_access_token(60))`, its
-        // token as text, `None` on an error.
-        None
+        // Called on the sync worker's plain thread, never on a runtime
+        // thread (where `block_on` would panic), so it may wait on the
+        // session's runtime while zauth renews the token.
+        let runtime = self.runtime.as_ref()?;
+        runtime
+            .block_on(self.auth.zid_access_token(TOKEN_MARGIN_SECS))
+            .ok()
+            .flatten()
+            .map(|token| token.to_string())
     }
 }
 

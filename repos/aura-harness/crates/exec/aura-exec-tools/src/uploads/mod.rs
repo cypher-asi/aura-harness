@@ -30,7 +30,7 @@
 //!
 //! Every error names the path or file it is about. File work runs on the
 //! blocking pool under [`IO_TIMEOUT`], so a hung disk can't stall a turn.
-//! Without a zOS sign-in nothing is copied to aura-api; a failed copy is
+//! Without a zID sign-in nothing is copied to aura-api; a failed copy is
 //! returned for the caller to show, and the local copy still serves.
 
 mod api;

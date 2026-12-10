@@ -4,7 +4,7 @@ pub(super) const LOCAL: &str = "local/qwen3:4b";
 
 pub(super) fn signed_in(user: Option<&str>, plans: &[ProviderKind]) -> AuthSummary {
     AuthSummary {
-        zos_user: user.map(str::to_string),
+        zid_user: user.map(str::to_string),
         subscriptions: plans.to_vec(),
         ..AuthSummary::default()
     }

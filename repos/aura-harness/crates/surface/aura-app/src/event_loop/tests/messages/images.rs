@@ -100,12 +100,13 @@ async fn an_image_reaches_the_model_through_the_hub_store_without_aura_api() {
     assert!(stored, "the chat is told the image is stored");
 }
 
-/// Signed in, as a zOS session is.
+/// Signed in, as a zID session is.
 struct SignedIn;
 
+#[async_trait::async_trait]
 impl aura_exec_tools::uploads::SignIn for SignedIn {
-    fn bearer(&self) -> Option<zeroize::Zeroizing<String>> {
-        Some(zeroize::Zeroizing::new("zos-token".to_string()))
+    async fn bearer(&self) -> Option<zeroize::Zeroizing<String>> {
+        Some(zeroize::Zeroizing::new("zid-token".to_string()))
     }
 }
 

@@ -5,12 +5,12 @@ use clap::{Args, Subcommand};
 /// Arguments for `aura login`.
 #[derive(Args, Debug)]
 pub struct LoginArgs {
-    /// `zos` (default) for cloud models via aura-router, `claude` /
-    /// `chatgpt` to use your own plan directly (again with another
+    /// `zid` (default) to sign in with zID (email and password through
+    /// zauth), `claude` / `chatgpt` to use your own plan directly (again with another
     /// account to add it: calls go to the account with the most usage
     /// left), or `openrouter` for models billed to your OpenRouter
     /// credits.
-    #[arg(default_value = "zos")]
+    #[arg(default_value = "zid")]
     pub provider: String,
     /// Headless sign-in instead of a local browser redirect. Claude and
     /// OpenRouter show a code to paste (OpenRouter also accepts an
@@ -23,15 +23,15 @@ pub struct LoginArgs {
 /// Arguments for `aura logout`.
 #[derive(Args, Debug)]
 pub struct LogoutArgs {
-    /// `zos` (default) to sign out, or `claude` / `chatgpt` /
+    /// `zid` (default) to sign out, or `claude` / `chatgpt` /
     /// `openrouter` to unlink.
-    #[arg(default_value = "zos", conflicts_with = "all")]
+    #[arg(default_value = "zid", conflicts_with = "all")]
     pub provider: String,
     /// The account to unlink when the plan has several: its email, or
     /// its number in `aura whoami`.
     #[arg(conflicts_with = "all")]
     pub account: Option<String>,
-    /// Unlink every plan and sign out of zOS.
+    /// Unlink every plan and sign out of zID.
     #[arg(long)]
     pub all: bool,
 }
@@ -46,10 +46,10 @@ pub struct AuthCommand {
 /// Subcommands under `aura auth`.
 #[derive(Subcommand, Debug)]
 pub enum AuthSubcommand {
-    /// Attach plans linked while signed out to the signed-in zOS account.
+    /// Attach plans linked while signed out to the signed-in zID account.
     Move {
-        /// Move to the signed-in zOS account (required).
+        /// Move to the signed-in zID account (required).
         #[arg(long, required = true)]
-        to_zos: bool,
+        to_zid: bool,
     },
 }

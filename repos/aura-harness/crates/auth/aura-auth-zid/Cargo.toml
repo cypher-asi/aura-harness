@@ -1,6 +1,6 @@
 [package]
-name = "aura-auth-zos"
-description = "zOS identity provider (email/password login) for Aura"
+name = "aura-auth-zid"
+description = "zID identity provider for Aura: email and password sign-in through zauth (OPAQUE), refresh and sign-out"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,15 +13,20 @@ doctest = false
 aura-core-auth = { path = "../../core/aura-core-auth" }
 aura-auth-kit = { path = "../aura-auth-kit" }
 async-trait = { workspace = true }
+base64 = { workspace = true }
+chrono = { workspace = true }
+opaque-ke = { workspace = true }
+rand_core = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-chrono = { workspace = true }
-thiserror = { workspace = true }
+sha2 = { workspace = true }
 tracing = { workspace = true }
+zeroize = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 
 [dev-dependencies]
+axum = { workspace = true }
 tokio = { workspace = true }
 
 [lints]

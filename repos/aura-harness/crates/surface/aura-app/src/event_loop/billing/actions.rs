@@ -141,7 +141,7 @@ pub(crate) async fn act(
 }
 
 /// What a page is told when nobody is signed in.
-const SIGNED_OUT: &str = "Sign in to zOS first (Profile › Overview › Sign in).";
+const SIGNED_OUT: &str = "Sign in with zID first (Profile › Overview › Sign in).";
 
 /// Open `link`, the answer for `page`, in the browser: `Opened`, or
 /// `Failed` with why.

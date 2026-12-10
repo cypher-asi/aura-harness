@@ -1,38 +1,44 @@
 //! Connecting the upload store to aura-api: the durable copy of each
-//! upload goes there, signed in with the zOS session's access token. The
+//! upload goes there, signed in with the zID session's access token. The
 //! app holds no Blob token; aura-api does.
 
 use super::AgentHub;
-use aura_auth::{AuthManager, Identity};
+use aura_auth::AuthManager;
 use aura_core_types::attachments::AttachmentRef;
 use aura_exec_tools::uploads::{SignIn, UploadApi, UploadStore};
 use aura_ui::events::Attachment;
 use std::sync::Arc;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 use zeroize::Zeroizing;
 
-/// The signed-in zOS session's access token, read at each call so a
-/// renewed one is used as soon as it is saved.
-struct ZosSignIn(Arc<AuthManager>);
+/// How close to its expiry the access token is renewed before an upload,
+/// which may take up to a minute.
+const TOKEN_MARGIN_SECS: i64 = 120;
 
-impl SignIn for ZosSignIn {
-    fn bearer(&self) -> Option<Zeroizing<String>> {
-        match self.0.identity() {
-            Identity::Zos(session) => Some(Zeroizing::new(session.access_token)),
-            Identity::Local => None,
+/// The signed-in zID session's access token, asked for at each call and
+/// renewed when it is close to expiry.
+struct ZidSignIn(Arc<AuthManager>);
+
+#[async_trait::async_trait]
+impl SignIn for ZidSignIn {
+    async fn bearer(&self) -> Option<Zeroizing<String>> {
+        match self.0.zid_access_token(TOKEN_MARGIN_SECS).await {
+            Ok(token) => token,
+            Err(error) => {
+                debug!(%error, "No zID token for aura-api");
+                None
+            }
         }
     }
 }
 
-/// Point `hub`'s uploads at aura-api (`AURA_API_URL`), signed in as
-/// `auth`'s zOS session. Without `AURA_API_URL`, or with one that isn't
-/// an origin, that is logged and uploads stay on this computer.
+/// Point `hub`'s uploads at aura-api (`AURA_API_URL`, else
+/// `https://api.aura.ai`), signed in as `auth`'s zID session. With an
+/// `AURA_API_URL` that isn't an origin, that is logged and uploads stay
+/// on this computer.
 pub(crate) fn connect(hub: &AgentHub, auth: Arc<AuthManager>) {
-    let Some(origin) = aura_config::aura_api_env::aura_api_url() else {
-        info!("AURA_API_URL is not set: attachments are kept on this computer only");
-        return;
-    };
-    match UploadApi::new(&origin, Arc::new(ZosSignIn(auth))) {
+    let origin = aura_config::aura_api_env::aura_api_origin();
+    match UploadApi::new(&origin, Arc::new(ZidSignIn(auth))) {
         Ok(api) => {
             info!(
                 origin = api.origin(),

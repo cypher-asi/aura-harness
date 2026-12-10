@@ -143,7 +143,7 @@ mod tests {
     fn a_tone_shows_as_the_shared_status_dot() {
         let theme = Theme::cyber();
         let rows = [
-            PageRow::info("zOS", "signed in").tone(Value::Flag),
+            PageRow::info("zID", "signed in").tone(Value::Flag),
             PageRow::info("Database sync", "down").tone(Value::Error),
             PageRow::info("Route", "x").tone(Value::Quiet),
         ];

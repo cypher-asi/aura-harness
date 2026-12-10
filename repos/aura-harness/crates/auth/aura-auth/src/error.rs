@@ -2,15 +2,9 @@
 
 use std::path::PathBuf;
 
-pub use aura_auth_zos::ZosError;
-
 /// Errors from credential storage or any auth provider.
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
-    /// zOS API client failure.
-    #[error(transparent)]
-    Zos(#[from] ZosError),
-
     /// A provider-level failure (sign-in, refresh, validation).
     #[error(transparent)]
     Provider(#[from] aura_core_auth::AuthError),
@@ -74,7 +68,6 @@ impl From<AuthError> for aura_core_auth::AuthError {
     fn from(error: AuthError) -> Self {
         match error {
             AuthError::Provider(e) => e,
-            AuthError::Zos(e) => e.into(),
             AuthError::Serialization(e) => Self::Serialization(e),
             other => Self::Storage(other.to_string()),
         }

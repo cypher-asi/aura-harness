@@ -1,10 +1,10 @@
-//! Suite 5: ZOS login and JWT authentication.
+//! Suite 5: zID login and JWT authentication.
 
 use super::support::*;
-use crate::require_zos;
+use crate::require_zid;
 
 // ============================================================================
-// Suite 5: ZOS Login + JWT Authentication
+// Suite 5: zID Login + JWT Authentication
 //
 // Phase A note: the `jwt_via_session_init_token` test was deleted —
 // the `SessionInit.token` field no longer exists; the model JWT now
@@ -15,13 +15,13 @@ use crate::require_zos;
 // ============================================================================
 
 #[tokio::test]
-async fn zos_login_obtains_jwt() {
+async fn zid_login_obtains_jwt() {
     let _ = aura_config::env_file::load();
-    let (email, password) = require_zos!();
+    let (email, password) = require_zid!();
 
-    let token = common::zos_login(&email, &password)
+    let token = common::zid_login(&email, &password)
         .await
-        .expect("ZOS login should succeed");
+        .expect("zID login should succeed");
     assert!(!token.is_empty(), "JWT should be non-empty");
     // JWTs typically start with "eyJ"
     assert!(
@@ -32,35 +32,38 @@ async fn zos_login_obtains_jwt() {
 }
 
 #[tokio::test]
-async fn zos_login_invalid_credentials() {
+async fn zid_login_invalid_credentials() {
     let _ = aura_config::env_file::load();
     // Only run if we have valid creds (so we know the endpoint is reachable)
-    let _valid_creds = require_zos!();
+    let _valid_creds = require_zid!();
 
-    let result = common::zos_login("bad-email@nonexistent.test", "wrong-password").await;
+    let result = common::zid_login("bad-email@nonexistent.test", "wrong-password").await;
     assert!(result.is_err(), "bad credentials should fail");
 }
 
 #[tokio::test]
-async fn zos_whoami_after_login() {
+async fn zid_session_after_login() {
     let _ = aura_config::env_file::load();
-    let (email, password) = require_zos!();
+    let (email, password) = require_zid!();
 
-    let client = aura_auth::ZosClient::new().unwrap();
+    let client = aura_auth::ZidClient::new().unwrap();
     let session = client.login(&email, &password).await.unwrap();
 
-    assert!(!session.user_id.is_empty(), "user_id should be populated");
     assert!(
-        !session.display_name.is_empty(),
-        "display_name should be populated"
+        !session.identity_id.is_empty(),
+        "identity_id should be populated"
+    );
+    assert!(
+        !session.refresh_token.is_empty(),
+        "refresh_token should be populated"
     );
 }
 
 #[tokio::test]
 async fn jwt_via_bearer_header() {
     let _ = aura_config::env_file::load();
-    let (email, password) = require_zos!();
-    let token = common::zos_login(&email, &password).await.unwrap();
+    let (email, password) = require_zid!();
+    let token = common::zid_login(&email, &password).await.unwrap();
 
     let server = TestServer::start().await;
     let ws_path = server.workspaces_path().join("jwt-bearer");
@@ -87,8 +90,8 @@ async fn jwt_via_bearer_header() {
 #[tokio::test]
 async fn jwt_llm_turn() {
     let _ = aura_config::env_file::load();
-    let (email, password) = require_zos!();
-    let token = common::zos_login(&email, &password).await.unwrap();
+    let (email, password) = require_zid!();
+    let token = common::zid_login(&email, &password).await.unwrap();
 
     let server = TestServer::start().await;
     let ws_path = server.workspaces_path().join("jwt-proxy-llm");
@@ -108,8 +111,8 @@ async fn jwt_llm_turn() {
 #[tokio::test]
 async fn jwt_tool_turn() {
     let _ = aura_config::env_file::load();
-    let (email, password) = require_zos!();
-    let token = common::zos_login(&email, &password).await.unwrap();
+    let (email, password) = require_zid!();
+    let token = common::zid_login(&email, &password).await.unwrap();
 
     let server = TestServer::start().await;
     let ws_path = server.workspaces_path().join("jwt-proxy-tool");
@@ -136,7 +139,7 @@ async fn jwt_tool_turn() {
 #[tokio::test]
 async fn jwt_missing_errors() {
     let _ = aura_config::env_file::load();
-    let _creds = require_zos!();
+    let _creds = require_zid!();
 
     let server = TestServer::start().await;
     let ws_path = server.workspaces_path().join("jwt-missing");

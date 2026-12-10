@@ -5,7 +5,7 @@
 //!
 //! The UI knows an account by the label it is given: a plan's display
 //! name (`Claude Max 20x`, `Claude ×2`, `ChatGPT Pro`, `OpenRouter`),
-//! `zOS` for the zOS sign-in, or `local` when signed out.
+//! `zID` for the zID sign-in, or `local` when signed out.
 
 /// The slug of a label with no letters or digits to make one from.
 pub const UNKNOWN_SLUG: &str = "??";
@@ -20,7 +20,7 @@ const SLUGS: [(&[&str], &str); 9] = [
     (&["claude"], "CL"),
     (&["chatgpt"], "CG"),
     (&["openrouter"], "OR"),
-    (&["zos"], "ZO"),
+    (&["zid"], "ZI"),
     (&["local"], "LO"),
 ];
 
@@ -94,7 +94,7 @@ mod tests {
             ("ChatGPT Plus", "CG"),
             ("ChatGPT ×3", "CG"),
             ("OpenRouter", "OR"),
-            ("zOS", "ZO"),
+            ("zID", "ZI"),
             ("local", "LO"),
         ];
         for (label, slug) in cases {
@@ -106,7 +106,7 @@ mod tests {
     fn case_and_spacing_do_not_matter() {
         assert_eq!(account_slug("claude max 20X"), "CM");
         assert_eq!(account_slug("  OPENROUTER  "), "OR");
-        assert_eq!(account_slug("Zos"), "ZO");
+        assert_eq!(account_slug("Zid"), "ZI");
     }
 
     #[test]

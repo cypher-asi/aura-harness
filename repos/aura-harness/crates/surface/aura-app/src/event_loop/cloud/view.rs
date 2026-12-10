@@ -8,7 +8,7 @@ fn owner_label(hub: &CloudHub, agent: AgentId) -> String {
 /// How `owner`, saved as `name`, is named here.
 fn owner_text(owner: Option<&aura_core_auth::Owner>, name: Option<String>) -> String {
     name.unwrap_or_else(|| match owner {
-        Some(aura_core_auth::Owner::Zos { .. }) => "another user".to_string(),
+        Some(aura_core_auth::Owner::Zid { .. }) => "another user".to_string(),
         _ => "local profile".to_string(),
     })
 }

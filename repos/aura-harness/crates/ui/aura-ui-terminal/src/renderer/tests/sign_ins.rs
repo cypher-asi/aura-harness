@@ -12,7 +12,7 @@ fn footer(app: &mut crate::App) -> String {
 
 /// Whether `line` names the account by its full label anywhere.
 fn shows_a_long_label(line: &str) -> bool {
-    ["Claude Max", "CLAUDE MAX", "OPENROUTER", "(zOS)", "alice"]
+    ["Claude Max", "CLAUDE MAX", "OPENROUTER", "(zID)", "alice"]
         .iter()
         .any(|label| line.contains(label))
 }
@@ -24,20 +24,20 @@ fn test_header_row_holds_no_model_thinking_or_slug() {
     let header = rows[0].trim();
     assert!(header.starts_with("AURA CLI"), "{header:?}");
     assert!(header.ends_with('☰'), "{header:?}");
-    for gone in ["●", "○", "qwen3:4b", "auto", " ZO", " CM"] {
+    for gone in ["●", "○", "qwen3:4b", "auto", " ZI", " CM"] {
         assert!(!header.contains(gone), "{gone} in {header:?}");
     }
 }
 
 #[test]
-fn test_status_line_shows_the_zos_slug_for_a_logged_in_user() {
+fn test_status_line_shows_the_zid_slug_for_a_logged_in_user() {
     let shown = footer(&mut app_with_auth(Some("alice"), &[]));
-    assert!(shown.contains("qwen3:4b · auto · ZO"), "{shown:?}");
+    assert!(shown.contains("qwen3:4b · auto · ZI"), "{shown:?}");
     assert!(!shows_a_long_label(&shown), "{shown:?}");
 }
 
 #[test]
-fn test_status_line_shows_a_linked_plans_slug_without_zos() {
+fn test_status_line_shows_a_linked_plans_slug_without_zid() {
     let shown = footer(&mut app_with_auth(None, &["Claude Max 20x"]));
     assert!(shown.contains("qwen3:4b · auto · CM"), "{shown:?}");
     assert!(!shows_a_long_label(&shown), "{shown:?}");
@@ -49,7 +49,7 @@ fn test_status_line_shows_only_one_slug() {
         Some("alice"),
         &["ChatGPT Pro", "Claude"],
     ));
-    assert!(shown.contains("· auto · ZO"), "{shown:?}");
+    assert!(shown.contains("· auto · ZI"), "{shown:?}");
     assert!(!shown.contains(" CG"), "{shown:?}");
     assert!(!shown.contains(" CL"), "{shown:?}");
 }
@@ -93,10 +93,10 @@ fn test_status_line_shows_the_slug_of_the_sign_in_serving_the_model() {
     assert!(shown.contains("· auto · CM"), "{shown:?}");
     assert!(!shows_a_long_label(&shown), "{shown:?}");
 
-    select_model(&mut app, "aura-claude-haiku-4-5", Some("zos"), None);
+    select_model(&mut app, "aura-claude-haiku-4-5", Some("zid"), None);
     let shown = footer(&mut app);
     assert!(
-        shown.contains("aura-claude-haiku-4-5 · auto · ZO"),
+        shown.contains("aura-claude-haiku-4-5 · auto · ZI"),
         "{shown:?}"
     );
     assert!(!shows_a_long_label(&shown), "{shown:?}");
@@ -120,7 +120,7 @@ fn test_status_line_follows_gates_pick() {
 #[test]
 fn test_status_line_shows_the_first_sign_ins_slug_for_a_local_model() {
     let shown = footer(&mut app_with_auth(Some("alice"), &["Claude Max 20x"]));
-    assert!(shown.contains("qwen3:4b · auto · ZO"), "{shown:?}");
+    assert!(shown.contains("qwen3:4b · auto · ZI"), "{shown:?}");
     assert!(!shown.contains(" CM"), "{shown:?}");
 }
 
@@ -273,7 +273,7 @@ fn test_on_one_model_the_ring_measures_context_against_its_window() {
             local: false,
             installed: true,
             group: "Cloud (aura-router)".to_string(),
-            provider: Some("zos".to_string()),
+            provider: Some("zid".to_string()),
             available: true,
             context_window: Some(200_000),
         }],

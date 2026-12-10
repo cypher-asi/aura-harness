@@ -89,7 +89,7 @@ impl App {
     pub(super) fn account_rows(&self) -> Vec<PageRow> {
         let user = self.account.user.as_deref();
         let mut rows = vec![
-            PageRow::heading("zOS"),
+            PageRow::heading("zID"),
             PageRow::info("Signed in as", user.unwrap_or("nobody: local models only")),
         ];
         rows.extend(self.identity_rows());
