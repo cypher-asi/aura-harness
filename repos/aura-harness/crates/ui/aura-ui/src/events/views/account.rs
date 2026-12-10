@@ -2,7 +2,7 @@
 
 /// Who is signed in to zID and since when. It never holds a token or any
 /// other secret: only what Profile shows.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ZidAccountView {
     /// The email signed in with
     pub email: String,
@@ -14,7 +14,7 @@ pub struct ZidAccountView {
 
 /// One linked subscription plan, as Profile lists it. It never holds a
 /// token: only the token's last characters, which are kept for this.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LinkedPlanView {
     /// The link's local id, stable while it stays linked
     pub id: String,
@@ -51,7 +51,7 @@ impl LinkedPlanView {
 }
 
 /// Whether a linked plan can serve requests.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LinkedPlanStatus {
     /// Signed in and usable
     #[default]

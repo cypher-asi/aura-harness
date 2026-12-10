@@ -1,6 +1,6 @@
 # Aura in the cloud, activated by zID
 
-Status: **approved design; P1 to P3 built, P4 to P13 to come.** Phases P1 to P13 below land one at
+Status: **approved design; P1 to P4 built, P5 to P13 to come.** Phases P1 to P13 below land one at
 a time through the merge queue, smallest useful step first. Each phase
 leaves main working and says what the user can do afterwards that they
 couldn't before.
@@ -612,25 +612,67 @@ Decisions, each changeable:
 
 ### P4. The hub runs with no UI
 
-`aura hub serve [--dir D]`: `session::start` with no window, its UI
-commands kept in the replay ring (P5 sends them), and the systemd unit
-`aura-hub.service` (`Restart=always`, `WatchdogSec=120`), pinged by the
-event loop's existing watchdog beat, as the runner's node pings after each
-lease renewal. It runs on any Linux box, the laptop included.
+**Built.** `aura hub serve [--dir D] [--provider P]` (`aura-app`
+`hub_serve`): `session::start` with no window or terminal, every UI
+command drained at once so no agent waits on a UI, stopped by `SIGTERM`
+or `SIGINT` the way quitting the app is. Under systemd it says `READY=1`
+once its session is open, and its freeze watchdog (`app_log::watchdog`,
+which already watches the event loop) sends `WATCHDOG=1` on each tick
+while nothing is stalled (`app_log/watchdog/systemd.rs`); a stalled hub
+sends nothing and systemd restarts it. `aura_engine_cloud::hub_host` holds
+the unit `aura-hub.service` (`Type=notify`, `WatchdogSec=120`,
+`Restart=on-failure`, data in `/var/lib/aura-hub`, the store key the
+`0600` file `store.key` there) and its install script, which P6a runs.
+The `sd_notify` sender moved from the runner's node into
+`aura_engine_cloud::sd_notify`, shared by both.
 
-- **Afterwards the user can** run their hub on a server they own and let
-  it keep coordinating with no app open (driven through the API until P5).
-- **Tests**: end to end with the fake fleet: start `hub serve`, post a
-  message to a coordinator through the API, its turn runs, kill the
-  process, restart, the channel and the todo list are intact; a stalled
-  loop stops pinging and is restarted.
-- **End to end**: on a Linux box, `systemctl start aura-hub`, a schedule
-  fires a workflow with no client attached.
+Decisions, each changeable:
+
+- *`Restart=on-failure`, not `always`*: a clean stop (a move back to the
+  laptop, `/cloud deactivate`) stays stopped, as the runner's unit does.
+- *The watchdog pings from the existing freeze watchdog*, not a new
+  timer: it already knows when the event loop is stuck, the same signal
+  the desktop's supervisor restarts on.
+- *The store key is a key file on the hub's disk*: a server has no OS
+  keychain to unlock, and a session waiting for an unlock would never
+  open. P9 writes the laptop's key there; P13 wraps it.
+- *No replay ring yet*: commands are counted and dropped. What a client
+  sees on attach is rebuilt from the session by P5's wire, which needs
+  serializable commands first.
+
+- **Afterwards the user can** run their hub on a Linux box of their own
+  with `aura hub serve` (or the unit), where it keeps coordinating, firing
+  schedules and running turns with no app open, until P5 lets a desktop
+  attach.
+- **Tests**: a hub with no UI opens on a fresh folder (its key a file),
+  drains what a UI would get and stops cleanly; a stalled app sends
+  systemd no ping; the unit's lines (notify, watchdog, restart on
+  failure, key file); the runner's watchdog tests still pass on the moved
+  sender.
+- **End to end** (user-run follow-up): on a Linux box, install the unit,
+  `systemctl start aura-hub`, and see a scheduled workflow fire with no
+  client attached; `kill -STOP` the process and see systemd restart it
+  within two minutes.
 
 ### P5. The desktop attaches over the network
 
-`aura-hub-wire` (§6), landed in variant groups, and the desktop as a
-client of a hub at a URL, first a local `aura hub serve` over loopback.
+`aura-hub-wire` (section 6), and the desktop as a client of a hub at a
+URL, first a local `aura hub serve` over loopback. In two entries:
+
+- **P5a, the protocol is serde (built).** Every `UiCommand` and
+  `UiEvent`, and every type they carry (about 130 more derives in
+  `aura-ui`), so the derive covers each variant at compile time rather
+  than group by group. Three variants are local only, `#[serde(skip)]`,
+  and fail to serialize: `UiCommand::Terminal` (a live shell of this
+  process), `UiCommand::CopySecret` (a vault value for the clipboard,
+  whose `RevealedSecret` keeps having no `Serialize`) and
+  `UiEvent::LoginCredentials` (a typed password). The wire drops them
+  with a counted warning; the borrowed `TimelineItem` view stays as it is.
+- **P5b, the wire, the door and the client (next).**
+
+Decision: *all variants at once, not in groups*. Adding the derives was
+mechanical and compiled with three exceptions, so landing it whole costs
+less than tracking which groups are converted.
 
 - **Afterwards the user can** close the desktop window and reopen it
   without stopping any agent: the hub kept running and the window catches

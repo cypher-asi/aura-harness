@@ -5,7 +5,7 @@ use crate::mode_command::{ApprovalLevel, PermissionMode};
 use std::path::PathBuf;
 
 /// Commands sent from the application logic to the UI.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[allow(clippy::large_enum_variant)]
 pub enum UiCommand {
     /// Set the status message
@@ -175,8 +175,7 @@ pub enum UiCommand {
     UserSteered(String),
     /// Another agent's inbox message reached this agent's running turn
     MailSteered(SteeredMail),
-    /// How storing the attachments of the user's oldest message still
-    /// sending went
+    /// How storing the attachments of the user's oldest message still sending went
     Uploads(UploadOutcome),
 
     /// Usage of one model call, added to the agent's session totals
@@ -308,8 +307,7 @@ pub enum UiCommand {
         /// Its entries, or why it could not be listed
         entries: Result<Vec<crate::sandbox::RemoteEntry>, String>,
     },
-    /// A file of the active agent's machine, asked for with
-    /// [`UiEvent::ReadSandboxFile`]
+    /// A file of the active agent's machine, asked for with [`UiEvent::ReadSandboxFile`]
     SandboxFile {
         /// The file, as asked for
         path: PathBuf,
@@ -480,7 +478,8 @@ pub enum UiCommand {
     SetIntegrations(Vec<crate::events::IntegrationView>),
     /// The VAULT screen: every entry, without values
     SetVault(Box<crate::events::VaultView>),
-    /// The value of entry `name`, for the clipboard only; never drawn
+    /// Entry `name`'s value for the clipboard; never drawn, never on the wire
+    #[serde(skip)]
     CopySecret {
         /// The entry
         name: String,
@@ -495,6 +494,7 @@ pub enum UiCommand {
     Notes(crate::events::NotesUpdate),
     /// Profile's Billing; see [`crate::events::BillingUpdate`]
     Billing(crate::events::BillingUpdate),
-    /// A TERMINAL tab's shell; see [`crate::events::TerminalUpdate`]
+    /// A TERMINAL tab's live shell (local only, never on the wire)
+    #[serde(skip)]
     Terminal(crate::events::TerminalUpdate),
 }

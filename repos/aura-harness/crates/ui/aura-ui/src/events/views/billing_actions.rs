@@ -8,7 +8,7 @@
 ///
 /// Prices and credits copy z-billing-core's constants for display only:
 /// Stripe Checkout shows the price that is charged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PaidPlan {
     /// $20 a month, 5,000 credits
     Pro,
@@ -70,7 +70,7 @@ impl PaidPlan {
 }
 
 /// A change the user asked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum BillingAction {
     /// Open Stripe Checkout for the plan in the browser, then watch for
     /// the subscription: answered `Opened`, then `Done`, `NotYet` or
@@ -86,7 +86,7 @@ pub enum BillingAction {
 }
 
 /// What came of a [`BillingAction`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ActionOutcome {
     /// A Stripe page to finish in
     Opened {

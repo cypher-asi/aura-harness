@@ -8,7 +8,7 @@ use super::{
 
 /// Something for one channel's tabs: its posts, their summaries, or the
 /// merge queue of its repo.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum ChannelCommand {
     /// Result of a New Channel folder probe.
     CheckoutProbed {

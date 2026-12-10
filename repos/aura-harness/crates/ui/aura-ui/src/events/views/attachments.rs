@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 /// A file or image the user attached to a message, with its bytes.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Attachment {
     /// Image (shown to the model) or file (put in the agent's workspace)
     pub kind: AttachmentKind,
@@ -53,7 +53,7 @@ impl std::fmt::Debug for Attachment {
 /// Where an attachment of a sent message stands: the chat shows it on
 /// the attachment's chip. Never saved: a message read back from history
 /// was stored long ago.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum UploadState {
     /// Sent with its message and not stored yet
     Pending,
@@ -66,7 +66,7 @@ pub enum UploadState {
 }
 
 /// How storing the attachments of a message went, for its chat.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum UploadOutcome {
     /// They were stored as these, in the order they were sent
     Stored(Vec<AttachmentView>),

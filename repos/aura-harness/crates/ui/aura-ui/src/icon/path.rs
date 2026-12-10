@@ -12,7 +12,7 @@ use super::arc;
 use thiserror::Error;
 
 /// A point on an icon's grid.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct Point {
     pub x: f32,
     pub y: f32,
@@ -40,7 +40,7 @@ impl Point {
 }
 
 /// One step of an outline, in absolute coordinates.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Segment {
     /// Start a new subpath here.
     MoveTo(Point),
@@ -53,7 +53,7 @@ pub enum Segment {
 }
 
 /// Why path data could not be read.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Error, serde::Serialize, serde::Deserialize)]
 pub enum PathError {
     #[error("unexpected `{found}` at byte {at} of the path data")]
     Unexpected { found: char, at: usize },

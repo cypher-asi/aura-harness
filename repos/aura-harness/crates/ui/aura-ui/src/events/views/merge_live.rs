@@ -121,7 +121,7 @@ pub enum LiveUpdate {
 }
 
 /// How far along a run is at a moment.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Progress {
     /// Done, from 0 to 1
     pub done: f64,

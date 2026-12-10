@@ -7,7 +7,7 @@ use crate::mode_command::{ApprovalLevel, PermissionMode};
 use std::path::PathBuf;
 
 /// Events sent from the UI to the application logic.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum UiEvent {
     /// User submitted a message to an agent
     UserMessage {
@@ -214,7 +214,8 @@ pub enum UiEvent {
     /// User asked something of a programmed agent's instance in AGENTS
     Programmed(crate::events::ProgrammedAction),
 
-    /// User submitted login credentials (email, password) from the TUI
+    /// Login credentials typed in the TUI (local only, never on the wire)
+    #[serde(skip)]
     LoginCredentials { email: String, password: String },
 
     /// User requested zID sign-out
@@ -465,8 +466,7 @@ pub enum UiEvent {
         /// state, so `None` clears the project
         project_id: Option<String>,
         working_folder: Option<PathBuf>,
-        /// Where the members it starts from now on run; members it has
-        /// stay where they are
+        /// Where the members it starts from now on run; members it has stay where they are
         placement: crate::host::PlacementView,
         /// The branch its merge queue lands on; `None` clears it
         target_branch: Option<String>,

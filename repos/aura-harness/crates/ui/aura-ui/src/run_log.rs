@@ -127,7 +127,7 @@ impl LogView {
 }
 
 /// What the LOG tab asks of the event loop.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum LogRequest {
     /// The log of the agent on screen's latest run, written to its
     /// `log.json` ([`crate::UiCommand::LogView`])

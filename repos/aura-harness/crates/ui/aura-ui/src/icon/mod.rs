@@ -85,7 +85,7 @@ const HOSTED: [&str; Icon::ALL.len()] = [
 ];
 
 /// An icon, by what it means.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Icon {
     /// Add or create (Carbon `add`)
     Add,

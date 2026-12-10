@@ -25,7 +25,7 @@ pub use tasks::{BenchTaskCell, BenchTaskRow, BenchTaskSetup};
 pub use view::{BenchPhase, BenchProgress, BenchView};
 
 /// Where a benchmark stands.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum BenchStatus {
     /// Runs are under way.
     #[default]

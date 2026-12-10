@@ -8,7 +8,7 @@ use super::{
 };
 
 /// A benchmark as the BENCH tab shows it.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchView {
     /// Hex id of the benchmark's own agent
     pub id: String,
@@ -51,7 +51,7 @@ pub struct BenchView {
 }
 
 /// What a benchmark is doing, as its progress shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BenchPhase {
     /// Fetching example tasks' files before any run works
     SettingUp,
@@ -84,7 +84,7 @@ impl BenchPhase {
 }
 
 /// How far a benchmark's runs have got.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BenchProgress {
     /// Runs it makes: per arm, `repeats` of each example task, or
     /// `repeats` of its work

@@ -36,7 +36,9 @@ pub type Grid = [[Tier; SIDE]; SIDE];
 pub type PooledGrid = [[Tier; POOLED]; POOLED];
 
 /// How strongly a cell of a trace is drawn, weakest first.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
 pub enum Tier {
     /// Off now and before: the tile's ground shows
     Ground,
@@ -82,7 +84,7 @@ impl Tier {
 /// The theme's grays an avatar is drawn in, and nothing else: each front
 /// end maps them onto its tokens of the same names, so day mode turns
 /// every avatar over by itself.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum Shade {
     Background,
     Surface,
@@ -96,7 +98,7 @@ pub const BORDER: Shade = Shade::Faint;
 
 /// One member's avatar: their trace's 8 by 8 tiers and whether they are
 /// the human.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct Avatar {
     grid: Grid,
     human: bool,

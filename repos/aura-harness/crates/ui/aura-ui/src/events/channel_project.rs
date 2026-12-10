@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 /// What the UI asks about a channel's project.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ChannelProjectEvent {
     /// Inspect `folder` without changing it; `generation` identifies the
     /// selection.

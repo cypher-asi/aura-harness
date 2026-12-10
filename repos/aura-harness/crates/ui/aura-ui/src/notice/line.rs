@@ -21,7 +21,7 @@
 use std::ops::Range;
 
 /// What a notice is about, by the prefix its text starts with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum NoticeKind {
     /// The merge queue: entries queued, testing, landed, failed, parked
     MergeQueue,
@@ -71,7 +71,7 @@ impl NoticeKind {
 }
 
 /// A notice's text as the chat lays it out.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NoticeText {
     pub kind: NoticeKind,
     /// Its lines, past the kind's prefix, without blank ones; an item's
