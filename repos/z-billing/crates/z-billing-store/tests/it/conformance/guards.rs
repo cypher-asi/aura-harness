@@ -76,3 +76,14 @@ pub async fn each_guard_grants_once_under_contention(store: Arc<dyn Store>) {
     let renewal = CreditRequest::guarded(monthly(user_id), CreditGuard::MonthlyRenewal);
     assert_eq!(store.credit(&renewal).await.unwrap(), Some(50));
 }
+
+pub async fn the_referral_cap_holds_under_contention(store: Arc<dyn Store>) {
+    let user_id = new_account(&store).await;
+    let cap = CreditGuard::ReferralsBelow { max: 3 };
+    assert_eq!(race_grant(&store, user_id, cap, referral).await, 3);
+    assert_eq!(race_grant(&store, user_id, cap, referral).await, 0);
+    let once = CreditGuard::ReferralOnce;
+    assert_eq!(race_grant(&store, user_id, once, referral).await, 0);
+    let account = store.get_account(&user_id).await.unwrap().unwrap();
+    assert_eq!(account.balance_cents, 30);
+}

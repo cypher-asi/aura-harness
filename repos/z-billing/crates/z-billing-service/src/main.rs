@@ -31,6 +31,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for warning in config.cors_origins.warnings() {
         tracing::warn!(setting = "CORS_ORIGINS", "{warning}");
     }
+    let legacy_key_set = config
+        .service_api_key
+        .as_deref()
+        .is_some_and(|k| !k.is_empty());
+    for warning in config.service_keys.warnings(legacy_key_set) {
+        tracing::warn!(setting = "SERVICE_API_KEYS", "{warning}");
+    }
 
     let database_url = config
         .database_url

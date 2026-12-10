@@ -4,8 +4,14 @@ use z_billing_core::PricingConfig;
 
 mod cors;
 mod secrets;
+mod service_keys;
 
 pub use cors::CorsOrigins;
+pub use service_keys::{ServiceKey, ServiceKeys, ServiceScope, ServiceScopes};
+
+/// The largest usage charge one request may debit, by default: $50,
+/// about twice the dearest single model call or video the gateway sells.
+pub const DEFAULT_MAX_USAGE_COST_CENTS: i64 = 5000;
 
 /// Service configuration loaded from environment variables.
 ///
@@ -27,8 +33,16 @@ pub struct ServiceConfig {
     /// Shared secret for HS256 token validation (same as aura-network/zOS).
     pub auth_cookie_secret: Option<String>,
 
-    /// Service API key for service-to-service auth.
+    /// The shared service API key (`SERVICE_API_KEY`): every service
+    /// route, under the name the caller gives.
     pub service_api_key: Option<String>,
+
+    /// Per-service keys (`SERVICE_API_KEYS`), each bound to its service
+    /// and scopes.
+    pub service_keys: ServiceKeys,
+
+    /// The largest cost one usage event may debit (`MAX_USAGE_COST_CENTS`).
+    pub max_usage_cost_cents: i64,
 
     /// Admin API key for admin-only endpoints (e.g., adding credits).
     pub admin_api_key: Option<String>,
@@ -95,6 +109,8 @@ impl ServiceConfig {
             auth_audience: env_or("AUTH_AUDIENCE", defaults.auth_audience),
             auth_cookie_secret: env_opt("AUTH_COOKIE_SECRET"),
             service_api_key: env_opt("SERVICE_API_KEY"),
+            service_keys: ServiceKeys::parse(env_opt("SERVICE_API_KEYS").as_deref()),
+            max_usage_cost_cents: env_parse("MAX_USAGE_COST_CENTS", defaults.max_usage_cost_cents),
             admin_api_key: env_opt("ADMIN_API_KEY"),
             lago_api_url: lago.api_url,
             lago_api_key: lago.api_key,
@@ -148,6 +164,8 @@ impl Default for ServiceConfig {
             auth_audience: "z-billing".into(),
             auth_cookie_secret: None,
             service_api_key: None,
+            service_keys: ServiceKeys::default(),
+            max_usage_cost_cents: DEFAULT_MAX_USAGE_COST_CENTS,
             admin_api_key: None,
             lago_api_url: None,
             lago_api_key: None,
@@ -189,6 +207,8 @@ impl std::fmt::Debug for ServiceConfig {
                 &redacted(self.auth_cookie_secret.as_ref()),
             )
             .field("service_api_key", &redacted(self.service_api_key.as_ref()))
+            .field("service_keys", &self.service_keys)
+            .field("max_usage_cost_cents", &self.max_usage_cost_cents)
             .field("admin_api_key", &redacted(self.admin_api_key.as_ref()))
             .field("lago_api_url", &self.lago_api_url)
             .field("lago_api_key", &redacted(self.lago_api_key.as_ref()))
@@ -230,6 +250,7 @@ mod tests {
             database_url: Some("postgres://u:db-password@h/d".into()),
             auth_cookie_secret: Some("cookie-secret".into()),
             service_api_key: Some("service-key".into()),
+            service_keys: super::ServiceKeys::parse(Some("aura-router:usage=router-key")),
             admin_api_key: Some("admin-key".into()),
             lago_api_key: Some("lago-key".into()),
             lago_webhook_secret: Some("lago-hook".into()),
@@ -245,6 +266,7 @@ mod tests {
             "db-password",
             "cookie-secret",
             "service-key",
+            "router-key",
             "admin-key",
             "lago-key",
             "lago-hook",

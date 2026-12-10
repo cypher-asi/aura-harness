@@ -76,7 +76,9 @@ curl http://localhost:8080/health
 | `AUTH_BASE_URL` | No | Auth0/ZID domain for JWKS (default: `https://zid.zero.tech`) |
 | `AUTH_AUDIENCE` | No | JWT audience (default: `z-billing`) |
 | `AUTH_COOKIE_SECRET` | No | Shared secret for HS256 token validation (same as aura-network) |
-| `SERVICE_API_KEY` | Yes | Service-to-service auth key (aura-router uses this) |
+| `SERVICE_API_KEY` | No | The shared service key: every service route, as any service. Warned about at startup; replace it with `SERVICE_API_KEYS` |
+| `SERVICE_API_KEYS` | Yes, or `SERVICE_API_KEY` | One key per service, `service:scopes=key` comma-separated, scopes `usage`, `grants` or `usage+grants` (docs/api.md, Authentication) |
+| `MAX_USAGE_COST_CENTS` | No | Largest cost one usage event may debit (default 5000, $50) |
 | `ADMIN_API_KEY` | No | Admin key for manual credit operations |
 | `STRIPE_API_KEY` | No | Stripe secret key for payment processing |
 | `STRIPE_WEBHOOK_SECRET` | No | Stripe webhook signing secret |
@@ -91,6 +93,7 @@ curl http://localhost:8080/health
 | `LAGO_WEBHOOK_SECRET` | No | Lago webhook signing secret |
 | `STRIPE_PRICE_PRO`, `_PRO_LEGACY`, `_CRUSADER`, `_SAGE` | No | Stripe price IDs of the plans |
 | `SIGNUP_GRANT_CREDITS`, `REFERRAL_GRANT_CREDITS`, `DAILY_GRANT_<PLAN>` | No | Grant amounts (defaults 5000, 5000, and 50/100/200/400) |
+| `REFERRAL_INVITER_CAP` | No | Most referral bonuses one account may receive (default 20) |
 | `ZOS_API_URL`, `ZOS_API_INTERNAL_TOKEN` | No | zOS pro-status sync |
 
 `.env.example` lists them all.
@@ -101,7 +104,7 @@ curl http://localhost:8080/health
 
 **User endpoints** (balance, purchases) accept a JWT in the `Authorization: Bearer <token>` header. Both RS256 (Auth0 JWKS) and HS256 (shared secret) tokens are accepted — same token format as aura-network and aura-storage.
 
-**Service endpoints** (usage reporting) use `X-API-Key` and `X-Service-Name` headers. aura-router uses this to check balances and report usage.
+**Service endpoints** (usage reporting, grants) use the `X-API-Key` header. A key from `SERVICE_API_KEYS` belongs to one service and opens only its scopes (`usage`, `grants`); the shared `SERVICE_API_KEY` opens both and takes its name from `X-Service-Name`. aura-router uses this to check balances and report usage.
 
 **Admin endpoints** (manual credit operations) use `X-Admin-Key` header.
 
