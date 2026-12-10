@@ -4,6 +4,7 @@ use crate::accounts::Accounts;
 use crate::auth::Authenticator;
 use crate::blob::BlobStore;
 use crate::devices::Devices;
+use crate::hubs::Hubs;
 use crate::notes::Notes;
 use axum::extract::FromRef;
 use std::sync::Arc;
@@ -17,6 +18,8 @@ pub struct AppState {
     pub accounts: Arc<dyn Accounts>,
     /// The device relay (`crate::devices`).
     pub devices: Arc<dyn Devices>,
+    /// Where each user's hub is (`crate::hubs`).
+    pub hubs: Arc<dyn Hubs>,
     /// Each user's synced Notes (`crate::notes`); their contents go to
     /// [`Self::uploads`]' store.
     pub notes: Arc<dyn Notes>,
