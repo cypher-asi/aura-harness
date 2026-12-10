@@ -48,15 +48,22 @@ cargo test                  # needs no Postgres and no zauth
 | `DELETE /v1/devices/{device_id}/commands/{command_id}` | bearer | Take a command once applied. |
 | `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep the body as the caller's upload in the private Blob store (Uploads, below). |
 | `GET /v1/uploads/{upload_id}/{name}` | bearer | One of the caller's uploads, as bytes. |
+| `GET /v1/notes/libraries` | bearer | The caller's synced Notes folders (Notes, below). |
+| `POST /v1/notes/libraries` | bearer | The library called `name`, made when there is none. |
+| `GET /v1/notes/libraries/{library_id}/changes` | bearer | Files written after a commit number. |
+| `POST /v1/notes/libraries/{library_id}/commit` | bearer | A device's changes, all or nothing. |
+| `POST /v1/notes/objects/missing` | bearer | Which contents aren't kept yet. |
+| `PUT /v1/notes/objects/{sha256}` | bearer | Keep note contents, named by their SHA-256. |
+| `GET /v1/notes/objects/{sha256}` | bearer | Note contents the caller keeps, as bytes. |
 
 Errors have aura-gateway's shape, `{"error":{"code","message"}}`:
 `UNAUTHORIZED` (401), `AUTH_UNAVAILABLE` (503, zauth couldn't be asked
 about the token), `NOT_FOUND` (404), `DATABASE_UNAVAILABLE` (503),
-`DATABASE_ERROR` (500), the uploads codes below, and the device
+`DATABASE_ERROR` (500), the uploads codes below, the device
 relay's `INVALID_REQUEST` (400), `TOO_LARGE` (413) and
-`TOO_MANY_COMMANDS` (429). Every request is bounded by
+`TOO_MANY_COMMANDS` (429), and the notes codes below. Every request is bounded by
 `AURA_API_REQUEST_TIMEOUT_SECS` (408 past it), and every body but an
-upload's by 1 MiB. On Vercel, a request body over 4.5 MB is refused by
+upload's or note contents' by 1 MiB. On Vercel, a request body over 4.5 MB is refused by
 Vercel itself before aura-api runs: 413 with Vercel's
 `FUNCTION_PAYLOAD_TOO_LARGE`, not aura-api's error shape.
 
@@ -111,6 +118,78 @@ send the token as a bearer header marked sensitive, follow no redirect,
 and read every body with a bound. Logs carry the upload id, the size and,
 for a refusal, Vercel's status and error code: never the token, a body
 or the bytes.
+
+## Notes
+
+The desktop app's Notes sync (`repos/aura-harness/docs/notes.md`, Sync)
+goes through these routes and nowhere else: a note folder syncs as a
+**library** of the signed-in zID user, the same folder on every
+computer. Records are aura-db's notes tables
+(`repos/aura-db/crates/aura-db/migrations/0005_notes.sql`); contents are
+in the private Blob store the uploads use. Every route needs
+`Authorization: Bearer <zauth token>`, makes the caller's account on
+first use as `POST /v1/sign-in` does, and answers `Cache-Control:
+no-store`.
+
+**The model.** Each file of a library is one row: its `path`, a
+`version` bumped by every commit to it, the `sha256` and `size` of its
+contents, and `seq`, the library's commit number that last wrote it. A
+deletion keeps the row as a tombstone (`deleted`, no `sha256`), so every
+device sees it. A device keeps, per path, the version and hash both
+sides last agreed on, and per library the highest `seq` it read; each
+sync it reads the changes since that number, sends what changed on its
+side, and takes what changed on the other.
+
+- **`GET /v1/notes/libraries`**: `{"libraries":[{"library_id","name","created_at_ms"}]}`, by name.
+- **`POST /v1/notes/libraries`** `{"name"}`: the library with that name
+  (trimmed, 1 to 120 characters, no `/`, `\` or control character),
+  200, or a new one, 201: `{"library":{...}}`. Two computers linking the
+  same folder name at once get the same library.
+- **`GET /v1/notes/libraries/{library_id}/changes?since=&limit=`**: the
+  files written after commit `since` (default 0), oldest first, at most
+  `limit` (1 to 1000, default 1000):
+  `{"entries":[{"path","sha256","size","version","deleted","seq","updated_at_ms"}],"cursor","more"}`;
+  `cursor` is the last entry's `seq` (or `since`), and `more` says
+  another page follows.
+- **`POST /v1/notes/libraries/{library_id}/commit`**
+  `{"entries":[{"path","base_version","sha256"}|{"path","base_version","deleted":true}]}`,
+  at most 200, each path once: all or nothing, in order. Each entry
+  answers in `{"results":[...]}`:
+  - `{"status":"ok","version","seq"}`: written. Deleting a path that has
+    no row is `ok` with `version` and `seq` 0.
+  - `{"status":"conflict","current"}`: `base_version` isn't the path's
+    version (0 for a new path); `current` is the row, or `null`.
+  - `{"status":"missing_object"}`: the contents aren't kept yet.
+- **`POST /v1/notes/objects/missing`** `{"hashes":[...]}` (at most 200):
+  `{"missing":[...]}`, those not kept yet.
+- **`PUT /v1/notes/objects/{sha256}`**, the raw bytes: kept, 201, or
+  kept already, 200: `{"sha256","size"}`. The bytes must hash to the
+  name (400 `HASH_MISMATCH`). At most the host's file limit (413
+  `TOO_LARGE`: 4 MiB on Vercel, 10 MiB as a server), and 512 MiB of
+  contents per user (413 `QUOTA_EXCEEDED`).
+- **`GET /v1/notes/objects/{sha256}`**: the bytes, or 404.
+
+Paths are relative, `/`-separated, 1 to 1024 characters, with no empty,
+`.` or `..` part, backslash, control character or drive letter; hashes
+are 64 lowercase hex digits. Anything else is 400 `INVALID_REQUEST`.
+Without `BLOB_READ_WRITE_TOKEN`, contents answer 503 `NOTES_UNAVAILABLE`
+(empty contents need no Blob and still work).
+
+**Whose.** The tables' row-level security binds the user as well as the
+org, and every query names both, so a member of a shared org never sees
+another's notes. Contents are at the Blob pathname
+`notes/<owner>/<sha256>`, the owner as for uploads. Another user's
+library or contents is 404, as one that doesn't exist.
+
+**Contents no note uses.** A contents row is touched before its bytes go
+to Blob and marked stored after. After a commit that wrote something,
+aura-api sweeps up to 100 of the caller's contents that no file names
+and that weren't touched for an hour: it deletes them from Blob
+(`@vercel/blob`'s `del`: a `POST` of their URLs to the Blob API's
+`delete`), then their rows. A failed sweep never fails the commit: it is
+logged, the contents it was removing are marked not kept (so a device
+sends them again rather than naming bytes that may be gone), and the next
+sweep tries again.
 
 ## The device relay
 
@@ -212,7 +291,7 @@ aura-api runs as one Vercel Function on Vercel's Rust runtime (beta, on
 Fluid compute). `vercel.json` rewrites every path to
 `api/aura-api-vercel.rs`, which serves every route in Routes (`/health`,
 `/health/ready`, `/v1/sign-in`, `/v1/me`, the device relay's
-`/v1/devices...` and the uploads routes) with the same router as the
+`/v1/devices...`, the uploads routes and the notes routes) with the same router as the
 server. Vercel builds it
 from source with `cargo build --release --bin aura-api-vercel`, using
 the toolchain the repo's `rust-toolchain.toml` pins.
@@ -277,8 +356,9 @@ opens none until a route needs one.
 - **zauth:** `https://zauth.zero.tech` (or `ZAUTH_URL`) serving
   `/.well-known/jwks.json` and `POST /v1/auth/introspect`. Without it
   every signed-in request answers 503 `AUTH_UNAVAILABLE`.
-- **The schema:** `/v1/sign-in` and `/v1/me` read and write aura-db's
-  tables in that database. aura-api never creates them.
+- **The schema:** `/v1/sign-in`, `/v1/me` and the notes routes read and
+  write aura-db's tables in that database, the notes routes those of
+  `0005_notes.sql`. aura-api never creates them.
 
 ### Limits on Vercel
 
@@ -389,6 +469,41 @@ Choices made when this was built; each can be changed.
 - **One crate.** Config, auth, database and routes are modules of
   `crates/aura-api`; it splits into crates when a second binary needs a
   part.
+- **Notes sync is aura-api's only.** The desktop's Notes sync used
+  textcat's cloud with the zOS token; it now goes only through the notes
+  routes with the zID token, and textcat's cloud client is gone. Notes
+  kept in textcat's cloud are not moved over: a folder that synced there
+  syncs here from its files on the computer.
+- **The sync model is the one the desktop already had.** Notes are plain
+  files in folders, edited on several computers, sometimes offline.
+  Each path has a version, and a commit names the version it builds on,
+  so a write never lands over one it didn't see (optimistic
+  concurrency); there is no lock or lease to lose. The server decides
+  nothing beyond "is your base current": the device merges.
+- **Conflicts keep both.** A stale commit answers `conflict`; the
+  desktop then keeps its own file at the path, writes the other version
+  beside it as `<name> (conflict <device> <time>)`, and commits its own
+  over the version it now has. An edit beats a delete, and a deletion
+  stays as a tombstone so every device sees it, moving the file to the
+  Notes trash rather than deleting it.
+- **Libraries by folder name.** A folder named "Notes" on two computers
+  is one library, found or made by `POST /v1/notes/libraries`, as the
+  desktop linked folders before.
+- **One commit number per library.** A library's commits take its row
+  lock, so commit numbers become visible in order and a device that
+  reads "after N" never skips a write that landed late.
+- **Contents by hash, in Blob.** The same contents are kept once per
+  user, a retried upload is harmless (a note's object may be
+  overwritten; an upload still may not), and the database holds no
+  note text. Unused contents go after an hour, so a device that sent
+  bytes and hasn't committed yet keeps them.
+- **512 MiB per user, 4 MiB per file on Vercel.** The quota is what
+  textcat's cloud gave each user. The file limit is Vercel's request
+  body cap (Limits on Vercel); a larger note stays on its computer, and
+  the desktop says so, while the rest of its folder syncs.
+- **Notes are the user's, not their org's.** Notes are personal: the
+  policies bind the user as well as the org, so sharing an org later
+  shares nothing of them.
 
 ## Where it came from
 

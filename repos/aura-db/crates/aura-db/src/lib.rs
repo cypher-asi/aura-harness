@@ -16,6 +16,8 @@
 //!   phase 5, each row a sealed body under its key, per writer.
 //! - [`put_blob_chunk`], [`blob_chunk_ids`] and [`BlobChunk`]: their
 //!   large values, content-addressed, in chunks (section 2.4).
+//! - [`note_libraries`], [`commit_notes`] and the note objects: each
+//!   user's synced Notes, which aura-api serves.
 //!
 //! This is the Postgres layer; `aura-store-db` is the local RocksDB store.
 //!
@@ -35,6 +37,7 @@ mod codes;
 mod config;
 mod error;
 mod mode;
+mod notes;
 mod pool;
 mod queries;
 mod record;
@@ -50,6 +53,12 @@ pub use codes::ASSIGNED;
 pub use config::{DbConfig, DATABASE_URL_ENV};
 pub use error::DbError;
 pub use mode::{DbMode, DB_MODE_ENV};
+pub use notes::{
+    commit_notes, decide_commit, delete_note_objects, ensure_note_library, mark_note_object_stored,
+    note_bytes_used, note_changes, note_libraries, stored_note_objects, sweep_note_objects,
+    touch_note_object, unstore_note_objects, Decision, NoteChange, NoteCommit, NoteFile,
+    NoteLibrary, NotePage,
+};
 pub use pool::{check, connect, connect_lazy, migrate, ServerInfo};
 pub use record::{
     acquire_writer, append, head, heads, release_writer, scan, AgentKey, Head, Lease, RecordRow,

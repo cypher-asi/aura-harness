@@ -8,7 +8,7 @@
 //! the read stops at the limit. Logs carry the upload id and size only.
 
 use crate::auth::Caller;
-use crate::blob::BlobStore;
+use crate::blob::{BlobStore, Overwrite};
 use crate::error::ApiError;
 use crate::state::AppState;
 use crate::uploads::{key, FileName, UploadError, UploadId, UploadType};
@@ -48,7 +48,9 @@ pub(super) async fn put(
     let bytes = read_body(&headers, body, kind, state.file_limit).await?;
     kind.check(&bytes)?;
     let size = bytes.len();
-    store.put(&key(&caller.user, &id, &name), bytes).await?;
+    store
+        .put(&key(&caller.user, &id, &name), bytes, Overwrite::Never)
+        .await?;
     tracing::info!(upload_id = %id, bytes = size, "upload stored");
     let stored = Stored {
         upload_id: id.to_string(),
