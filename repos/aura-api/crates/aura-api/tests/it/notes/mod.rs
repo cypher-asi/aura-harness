@@ -47,6 +47,7 @@ pub(super) async fn fixture_with(file_limit: usize, with_blob: bool) -> Fixture 
         )),
         accounts: Arc::clone(&accounts) as Arc<dyn Accounts>,
         devices: Arc::new(MemoryDevices::default()),
+        hubs: Arc::new(aura_api::hubs::MemoryHubs::default()),
         notes: Arc::clone(&notes) as Arc<dyn Notes>,
         uploads,
         file_limit,
