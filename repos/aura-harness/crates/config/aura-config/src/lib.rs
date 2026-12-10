@@ -98,6 +98,7 @@
 //! | `AURA_CLOUD_ISOLATED` | bool | `true` | [`CloudConfig::isolated`] |
 //! | `AURA_CLOUD_FORK_ON_SPAWN` | bool | `true` | [`CloudConfig::fork_on_spawn`] |
 //! | `AURA_BUILD_SOURCE` | `cloud` or `local` | `cloud` | [`CloudConfig::build_source`] |
+//! | `AURA_CLOUD_REQUIRE_ZID` | bool | `true` | [`CloudConfig::require_zid`] |
 //! | `AURA_CLOUD_PRICE_VCPU_HOUR` | f64 | boxd's | [`CloudConfig::price_vcpu_hour`] |
 //! | `AURA_CLOUD_PRICE_MEM_GIB_HOUR` | f64 | boxd's | [`CloudConfig::price_mem_gib_hour`] |
 //! | `AURA_CLOUD_PRICE_DISK_GIB_HOUR` | f64 | boxd's | [`CloudConfig::price_disk_gib_hour`] |
@@ -195,6 +196,7 @@ pub use automaton::AutomatonConfig;
 pub use cloud::{
     BoxdApiKey, BoxdCredential, BoxdToken, BuildSource, CloudConfig, GithubAppConfig, MachineSize,
     MachineSizeError, QueueRunnerConfig, RunnerIdle, MISSING_CREDENTIAL_NOTICE,
+    ZID_REQUIRED_NOTICE,
 };
 pub use compaction::{CompactionConfig, COMPACTION_TRIGGER_DEFAULT};
 pub use conflict::ConflictConfig;
