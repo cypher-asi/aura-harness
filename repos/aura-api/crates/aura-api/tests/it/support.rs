@@ -6,6 +6,7 @@ use aura_api::auth::{Authenticator, ZauthIdentity, ZosUserId};
 use aura_api::blob::BlobStore;
 use aura_api::config::{ZauthConfig, DEFAULT_ZAUTH_AUDIENCE, DEFAULT_ZAUTH_ISSUER};
 use aura_api::devices::MemoryDevices;
+use aura_api::notes::MemoryNotes;
 use aura_api::routes::{router, RouterOptions};
 use aura_api::state::AppState;
 use aura_db::{DbError, Tenant, Uuid};
@@ -269,6 +270,7 @@ pub fn app_on(
         )),
         accounts,
         devices: Arc::new(MemoryDevices::default()),
+        notes: Arc::new(MemoryNotes::default()),
         uploads,
         file_limit,
     };

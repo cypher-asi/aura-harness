@@ -7,7 +7,7 @@ use aura_api::config::{BlobConfig, Secret};
 use axum::extract::{DefaultBodyLimit, Query, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::routing::put;
+use axum::routing::{post, put};
 use axum::{Json, Router};
 use reqwest::Url;
 use serde_json::json;
@@ -28,11 +28,15 @@ pub enum Mode {
 }
 
 /// What the fake keeps: objects by their URL path, the pathnames it was
-/// asked to store, and every request it saw.
+/// asked to store, the URL paths it was asked to delete, and every
+/// request it saw.
 #[derive(Default)]
 pub struct Kept {
     pub objects: HashMap<String, Vec<u8>>,
     pub pathnames: Vec<String>,
+    pub deleted: Vec<String>,
+    /// When set, the Blob API's `delete` answers 500.
+    pub fail_deletes: bool,
     pub requests: usize,
 }
 
@@ -60,6 +64,7 @@ impl FakeBlob {
         };
         let app = Router::new()
             .route("/api/blob/", put(store))
+            .route("/api/blob/delete", post(remove))
             .fallback(object)
             .layer(DefaultBodyLimit::disable())
             .with_state(fake);
@@ -103,14 +108,19 @@ fn protocol_ok(headers: &HeaderMap) -> bool {
     header(headers, "x-vercel-blob-store-id") == Some(STORE)
         && header(headers, "x-api-version") == Some("13")
         && header(headers, "x-api-blob-request-attempt") == Some("0")
-        && header(headers, "x-vercel-blob-access") == Some("private")
-        && header(headers, "x-allow-overwrite") == Some("0")
-        && header(headers, "x-add-random-suffix") == Some("0")
-        && header(headers, "x-content-type") == Some("application/octet-stream")
         && id_ok
 }
 
-/// The Blob API's `PUT ?pathname=`: store the body, never over another.
+fn put_ok(headers: &HeaderMap) -> bool {
+    protocol_ok(headers)
+        && header(headers, "x-vercel-blob-access") == Some("private")
+        && matches!(header(headers, "x-allow-overwrite"), Some("0" | "1"))
+        && header(headers, "x-add-random-suffix") == Some("0")
+        && header(headers, "x-content-type") == Some("application/octet-stream")
+}
+
+/// The Blob API's `PUT ?pathname=`: store the body, over another only
+/// when overwriting is allowed.
 async fn store(
     State(fake): State<Fake>,
     Query(query): Query<HashMap<String, String>>,
@@ -126,7 +136,7 @@ async fn store(
     if !signed(&headers) {
         return vercel_error(StatusCode::FORBIDDEN, "forbidden");
     }
-    if !protocol_ok(&headers) {
+    if !put_ok(&headers) {
         return vercel_error(StatusCode::BAD_REQUEST, "bad_request");
     }
     let Some(pathname) = query.get("pathname") else {
@@ -137,13 +147,48 @@ async fn store(
         .unwrap()
         .pop_if_empty()
         .extend(pathname.split('/'));
+    let overwrite = header(&headers, "x-allow-overwrite") == Some("1");
     let mut kept = fake.kept.lock().unwrap();
-    if kept.objects.contains_key(url.path()) {
+    if !overwrite && kept.objects.contains_key(url.path()) {
         return vercel_error(StatusCode::BAD_REQUEST, "blob_already_exists");
     }
     kept.objects.insert(url.path().to_string(), body.to_vec());
     kept.pathnames.push(pathname.clone());
     Json(json!({ "url": url.as_str(), "pathname": pathname })).into_response()
+}
+
+/// The Blob API's `POST delete`: forget the objects at the URLs given,
+/// which must be this store's.
+async fn remove(
+    State(fake): State<Fake>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    fake.kept.lock().unwrap().requests += 1;
+    if fake.mode == Mode::Fails || fake.kept.lock().unwrap().fail_deletes {
+        return vercel_error(StatusCode::INTERNAL_SERVER_ERROR, "internal_error");
+    }
+    if !signed(&headers) {
+        return vercel_error(StatusCode::FORBIDDEN, "forbidden");
+    }
+    if !protocol_ok(&headers) {
+        return vercel_error(StatusCode::BAD_REQUEST, "bad_request");
+    }
+    let Some(urls) = body["urls"].as_array() else {
+        return vercel_error(StatusCode::BAD_REQUEST, "bad_request");
+    };
+    let mut kept = fake.kept.lock().unwrap();
+    for url in urls {
+        let Some(url) = url.as_str().and_then(|u| Url::parse(u).ok()) else {
+            return vercel_error(StatusCode::BAD_REQUEST, "bad_request");
+        };
+        if !url.as_str().starts_with(&fake.origin) {
+            return vercel_error(StatusCode::BAD_REQUEST, "bad_request");
+        }
+        kept.objects.remove(url.path());
+        kept.deleted.push(url.path().to_string());
+    }
+    Json(json!({})).into_response()
 }
 
 /// An object's `GET` on the store's private host.

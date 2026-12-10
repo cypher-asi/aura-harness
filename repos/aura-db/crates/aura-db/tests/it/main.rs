@@ -7,6 +7,7 @@
 
 mod blobs;
 mod live;
+mod notes;
 mod record;
 mod rows;
 mod support;

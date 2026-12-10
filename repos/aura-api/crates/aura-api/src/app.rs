@@ -22,6 +22,7 @@ use crate::auth::{Authenticator, ZauthIdentity};
 use crate::blob::{BlobError, BlobStore};
 use crate::config::Config;
 use crate::devices::PgDevices;
+use crate::notes::PgNotes;
 use crate::routes::{router, RouterOptions};
 use crate::schema::Schema;
 use crate::state::AppState;
@@ -98,7 +99,8 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
             config.database.clone(),
             schema,
         )),
-        devices: Arc::new(PgDevices::new(pool)),
+        devices: Arc::new(PgDevices::new(pool.clone())),
+        notes: Arc::new(PgNotes::new(pool)),
         uploads,
         file_limit: host.file_limit(),
     };

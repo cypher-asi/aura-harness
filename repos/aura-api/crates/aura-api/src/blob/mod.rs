@@ -13,8 +13,9 @@
 //! - The token is never logged or put in an error: its header value is
 //!   marked sensitive, and a [`BlobError`] carries only the HTTP status and
 //!   Vercel's error code, never a response body.
-//! - Objects are never overwritten (`x-allow-overwrite: 0`) and keep the
-//!   exact pathname asked for (`x-add-random-suffix: 0`).
+//! - Uploads are never overwritten (`x-allow-overwrite: 0`); note
+//!   objects, named by their hash, may be ([`Overwrite`]). Every object
+//!   keeps the exact pathname asked for (`x-add-random-suffix: 0`).
 //! - A `PUT` counts as stored only when Vercel's receipt names the same
 //!   pathname and object URL; every response body is read with a bound.
 
@@ -44,19 +45,19 @@ pub enum BlobError {
     /// Blob didn't answer within the timeout.
     #[error("the Blob {request} timed out")]
     Timeout {
-        /// `PUT` or `GET`.
+        /// `PUT`, `GET` or `DELETE`.
         request: &'static str,
     },
     /// The request couldn't be sent or its answer read.
     #[error("the Blob {request} failed")]
     Request {
-        /// `PUT` or `GET`.
+        /// `PUT`, `GET` or `DELETE`.
         request: &'static str,
     },
     /// Blob answered with an error status.
     #[error("Blob refused the {request} (HTTP {status}, code {})", code.as_deref().unwrap_or("none"))]
     Rejected {
-        /// `PUT` or `GET`.
+        /// `PUT`, `GET` or `DELETE`.
         request: &'static str,
         /// The HTTP status.
         status: u16,
@@ -66,7 +67,7 @@ pub enum BlobError {
     /// Blob answered 2xx with something that isn't the expected answer.
     #[error("Blob answered the {request} wrongly: {why}")]
     Invalid {
-        /// `PUT` or `GET`.
+        /// `PUT`, `GET` or `DELETE`.
         request: &'static str,
         /// What was wrong with it.
         why: &'static str,
@@ -78,6 +79,15 @@ pub enum BlobError {
 struct Receipt {
     url: String,
     pathname: String,
+}
+
+/// Whether a `PUT` may replace an object already at its key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Overwrite {
+    /// Never: Blob refuses the `PUT` (uploads).
+    Never,
+    /// Yes: the key names its bytes (note objects, by hash).
+    Allowed,
 }
 
 /// The private Blob store: where objects are written and read.
@@ -137,21 +147,34 @@ impl BlobStore {
         })
     }
 
-    /// Store `bytes` at `key` (`/`-separated pathname), never replacing an
-    /// object already there.
+    /// Store `bytes` at `key` (`/`-separated pathname). With
+    /// [`Overwrite::Never`] an object already there is never replaced
+    /// (Blob refuses the `PUT`); with [`Overwrite::Allowed`] it is, for
+    /// content-addressed objects, where the same key always holds the
+    /// same bytes and a retried `PUT` must succeed.
     ///
     /// # Errors
     /// [`BlobError::Timeout`] past the timeout, [`BlobError::Rejected`]
-    /// when Blob refuses (an object already at `key` included),
-    /// [`BlobError::Invalid`] for a receipt that doesn't confirm `key`,
-    /// [`BlobError::Request`] when the request fails otherwise.
-    pub async fn put(&self, key: &str, bytes: Vec<u8>) -> Result<(), BlobError> {
+    /// when Blob refuses (an object already at `key` included, unless
+    /// overwriting), [`BlobError::Invalid`] for a receipt that doesn't
+    /// confirm `key`, [`BlobError::Request`] when the request fails
+    /// otherwise.
+    pub async fn put(
+        &self,
+        key: &str,
+        bytes: Vec<u8>,
+        overwrite: Overwrite,
+    ) -> Result<(), BlobError> {
         const PUT: &str = "PUT";
+        let allow = match overwrite {
+            Overwrite::Never => "0",
+            Overwrite::Allowed => "1",
+        };
         let response = self
             .api_request(self.client.put(self.api.clone()))
             .query(&[("pathname", key)])
             .header("x-vercel-blob-access", "private")
-            .header("x-allow-overwrite", "0")
+            .header("x-allow-overwrite", allow)
             .header("x-add-random-suffix", "0")
             .header("x-content-type", "application/octet-stream")
             .body(bytes)
@@ -201,6 +224,37 @@ impl BlobStore {
                 why: "the object is larger than any upload",
             })?;
         Ok(Some(bytes))
+    }
+
+    /// Delete the objects at `keys`, as `@vercel/blob`'s `del` does: a
+    /// `POST` of their URLs to the Blob API's `delete`. Deleting an
+    /// object that isn't there is not an error.
+    ///
+    /// # Errors
+    /// As [`Self::put`].
+    pub async fn delete(&self, keys: &[String]) -> Result<(), BlobError> {
+        const DELETE: &str = "DELETE";
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let urls: Vec<String> = keys
+            .iter()
+            .map(|key| self.object_url(key).to_string())
+            .collect();
+        let api = self.api.join("delete").map_err(|_| BlobError::Invalid {
+            request: DELETE,
+            why: "the Blob API URL can't take a path",
+        })?;
+        let response = self
+            .api_request(self.client.post(api))
+            .json(&serde_json::json!({ "urls": urls }))
+            .send()
+            .await
+            .map_err(|e| failed(DELETE, &e))?;
+        if !response.status().is_success() {
+            return Err(rejected(DELETE, response).await);
+        }
+        Ok(())
     }
 
     /// The object's URL: the store's origin, then `key`'s segments each
