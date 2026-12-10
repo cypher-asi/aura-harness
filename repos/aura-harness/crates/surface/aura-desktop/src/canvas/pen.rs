@@ -171,6 +171,24 @@ impl CanvasPen<'_> {
         self.write(mark.encode_utf8(&mut utf8), (x, y), color, Align::Left);
     }
 
+    /// Text from canvas point `(x, y)` that begins with a mark, such as a
+    /// card's `⋯ 3 more`: the mark drawn as [`Self::mark`] draws it, the
+    /// rest written after it. Geist Mono has no `⋯`, so written whole it
+    /// would come from whichever system font has it. Zoomed far out, one
+    /// bar as long as the text.
+    pub(crate) fn write_marked(&mut self, text: &str, (x, y): (f32, f32), color: Color) {
+        let mut chars = text.chars();
+        let Some(mark) = chars.next() else {
+            return;
+        };
+        if self.zoom < GREEK_BELOW {
+            return self.write(text, (x, y), color, Align::Left);
+        }
+        self.mark(mark, (x, y), color);
+        let width = mark.width().unwrap_or(1) as f32;
+        self.write(chars.as_str(), (x + width, y), color, Align::Left);
+    }
+
     /// The pixels of canvas cell `(x, y)`, snapped to half a pixel as
     /// text sizes are.
     fn cell_at(&self, x: f32, y: f32) -> Rectangle {

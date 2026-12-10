@@ -59,12 +59,8 @@ impl Pen<'_, '_> {
                     Some(hidden) => self.row(card, hidden, line, true, (left + edge, right - edge)),
                     None => {
                         let more = flow.more_label(card);
-                        self.write(
-                            &more,
-                            (rect.x as f32 + 2.0, line_top(line)),
-                            colors.muted,
-                            Align::Left,
-                        );
+                        let at = (rect.x as f32 + 2.0, line_top(line));
+                        self.write_marked(&more, at, colors.muted);
                     }
                 }
                 continue;

@@ -56,8 +56,8 @@ fn cell_2_1(metrics: Metrics) -> crate::geom::Rectangle {
     )
 }
 
-/// The quads `mark` draws for `c` in canvas cell (2, 1) at zoom 1.
-fn marked(c: char) -> Vec<Quad> {
+/// The quads `draw` draws over the canvas with a pen at zoom 1, in red.
+fn drawn_by(draw: impl FnOnce(&mut CanvasPen, Color)) -> Vec<Quad> {
     let mut out = Layers::default();
     crate::text::with(|text| {
         let at = Placement {
@@ -68,9 +68,28 @@ fn marked(c: char) -> Vec<Quad> {
             bg: Color::from_rgb8(0, 0, 0),
         };
         let red = Color::from_rgb8(RED[0], RED[1], RED[2]);
-        CanvasPen::new(text, Metrics::new(14.0), &mut out, at).mark(c, (2.0, 1.0), red);
+        draw(
+            &mut CanvasPen::new(text, Metrics::new(14.0), &mut out, at),
+            red,
+        );
     });
     out.over
+}
+
+/// The quads `mark` draws for `c` in canvas cell (2, 1) at zoom 1.
+fn marked(c: char) -> Vec<Quad> {
+    drawn_by(|pen, red| pen.mark(c, (2.0, 1.0), red))
+}
+
+/// The quads the window's own shape for `c` is drawn with in canvas
+/// cell (2, 1) at zoom 1, if it has one.
+fn shape_of(c: char) -> Option<Vec<Quad>> {
+    let mut shaped = Vec::new();
+    let cell = cell_2_1(Metrics::new(14.0));
+    let is_shape = crate::text::with(|text| {
+        crate::zui_paint::cells::shape((text, &mut shaped), c, cell, (RED, None))
+    });
+    is_shape.then_some(shaped)
 }
 
 /// Geist Mono has no `✓` or `✗`: written, they came from whichever
@@ -80,12 +99,7 @@ fn marked(c: char) -> Vec<Quad> {
 fn status_marks_are_the_windows_shapes_not_a_system_fonts_glyphs() {
     for mark in ['✓', '✗', '●'] {
         let drawn = marked(mark);
-        let mut shaped = Vec::new();
-        let cell = cell_2_1(Metrics::new(14.0));
-        let is_shape = crate::text::with(|text| {
-            crate::zui_paint::cells::shape((text, &mut shaped), mark, cell, (RED, None))
-        });
-        assert!(is_shape, "{mark} has a shape");
+        let shaped = shape_of(mark).unwrap_or_else(|| panic!("{mark} has a shape"));
         assert!(!drawn.is_empty(), "{mark} is drawn");
         assert_eq!(drawn, shaped, "{mark} is drawn as its shape");
     }
@@ -94,4 +108,15 @@ fn status_marks_are_the_windows_shapes_not_a_system_fonts_glyphs() {
 #[test]
 fn a_mark_without_a_shape_is_written() {
     assert!(!marked('!').is_empty(), "the warning mark is written");
+}
+
+/// Geist Mono has no `⋯` either: a card's `⋯ 6 more` line, written
+/// whole, took it from whichever system font had it.
+#[test]
+fn a_cards_more_line_begins_with_the_windows_ellipsis_not_a_system_fonts() {
+    let shaped = shape_of('⋯').expect("⋯ has a shape");
+    let rest = drawn_by(|pen, red| pen.write(" 6 more", (3.0, 1.0), red, Align::Left));
+    assert!(!shaped.is_empty() && !rest.is_empty(), "both parts draw");
+    let line = drawn_by(|pen, red| pen.write_marked("⋯ 6 more", (2.0, 1.0), red));
+    assert_eq!(line, [shaped, rest].concat(), "the ⋯ is its shape");
 }
