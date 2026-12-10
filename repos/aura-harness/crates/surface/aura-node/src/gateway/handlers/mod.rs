@@ -38,6 +38,7 @@
 pub(crate) mod cloud;
 pub(crate) mod files;
 pub(crate) mod memory;
+#[cfg(feature = "local-shell")]
 pub(crate) mod preview_tcp;
 pub(crate) mod processes;
 pub(crate) mod run;

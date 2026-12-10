@@ -197,6 +197,7 @@ fn terminal_command(
     tags: &super::ProcessTags,
 ) -> CommandBuilder {
     let mut builder = command_builder(command);
+    crate::child_env::restrict_pty(&mut builder);
     builder.cwd(working_dir);
     display_env(&mut builder, cols);
     agent_env(&mut builder);
@@ -287,13 +288,11 @@ pub(super) fn display_env(builder: &mut CommandBuilder, cols: u16) {
 
 /// What an agent's command runs with besides: no push to a remote (they
 /// go through the merge queue), the build-job limit, and the cloud build
-/// and vault settings. It runs without the desktop supervisor's
-/// variables ([`aura_exec_traits::supervisor_env`]), so a test it runs
-/// doesn't take itself for the supervised app.
+/// and vault settings. It starts from [`crate::child_env`], so it has none
+/// of the desktop supervisor's variables
+/// ([`aura_exec_traits::supervisor_env`]) and a test it runs doesn't take
+/// itself for the supervised app.
 fn agent_env(builder: &mut CommandBuilder) {
-    for name in aura_exec_traits::supervisor_env::supervisor_vars() {
-        builder.env_remove(name);
-    }
     for (key, value) in super::push_guard::PUSH_BLOCK_ENV {
         builder.env(key, value);
     }

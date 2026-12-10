@@ -48,7 +48,8 @@ pub struct UserCommand {
     /// The folder it runs in
     pub cwd: PathBuf,
     /// The variables its shell starts with: those the terminal's last
-    /// line ended with. `None` starts with this process's own
+    /// line ended with. `None` starts with those of this process's own
+    /// that [`crate::child_env`] passes on
     pub env: Option<ShellEnv>,
     /// Width of the terminal it runs in
     pub cols: u16,
@@ -92,8 +93,9 @@ pub fn run_user_command(command: &UserCommand) -> Result<UserCommandRun, ToolErr
     }
     let state = StateFiles::new();
     let mut builder = shell_builder(&command.line);
-    if let Some(env) = &command.env {
-        env.apply(&mut builder);
+    match &command.env {
+        Some(env) => env.apply(&mut builder),
+        None => crate::child_env::restrict_pty(&mut builder),
     }
     state.name_in(&mut builder);
     builder.cwd(&command.cwd);

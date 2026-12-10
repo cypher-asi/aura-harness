@@ -40,10 +40,15 @@ impl Tables {
             .ok_or_else(|| not_found(user_id))
     }
 
-    fn has_referral_bonus(&self, user_id: &UserId) -> bool {
-        self.transactions.iter().any(|tx| {
-            tx.user_id == *user_id && tx.transaction_type == TransactionType::ReferralBonus
-        })
+    fn referral_bonuses(&self, user_id: &UserId) -> i64 {
+        let count = self
+            .transactions
+            .iter()
+            .filter(|tx| {
+                tx.user_id == *user_id && tx.transaction_type == TransactionType::ReferralBonus
+            })
+            .count();
+        i64::try_from(count).unwrap_or(i64::MAX)
     }
 }
 
@@ -187,7 +192,7 @@ impl Store for MemoryStore {
     }
 
     async fn has_referral_bonus(&self, user_id: &UserId) -> Result<bool> {
-        Ok(self.tables.lock().await.has_referral_bonus(user_id))
+        Ok(self.tables.lock().await.referral_bonuses(user_id) > 0)
     }
 
     async fn get_usage_event(&self, event_id: &str) -> Result<Option<UsageEvent>> {
@@ -240,13 +245,13 @@ impl Store for MemoryStore {
             });
         }
         let mut tables = self.tables.lock().await;
-        let has_referral_bonus = tables.has_referral_bonus(&tx.user_id);
+        let referral_bonuses = tables.referral_bonuses(&tx.user_id);
         let account = tables.account_mut(&tx.user_id)?;
         let state = GrantState {
             signup_grant_at: account.signup_grant_at,
             last_daily_grant_at: account.last_daily_grant_at,
             last_monthly_grant_at: account.last_monthly_grant_at,
-            has_referral_bonus,
+            referral_bonuses,
         };
         if !request.guard.allows(&state) {
             return Ok(None);

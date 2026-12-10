@@ -22,6 +22,21 @@ pub(super) fn parse_user_id(raw: &str) -> Result<UserId, ApiError> {
         .map_err(|_| ApiError::BadRequest("Invalid user ID".into()))
 }
 
+/// Refuse a cost below 0 or above `max_cents`, wherever it came from.
+pub(super) fn check_cost(cost_cents: i64, max_cents: i64) -> Result<(), ApiError> {
+    if cost_cents < 0 {
+        return Err(ApiError::BadRequest(
+            "cost_cents must not be negative".into(),
+        ));
+    }
+    if cost_cents > max_cents {
+        return Err(ApiError::BadRequest(format!(
+            "cost_cents {cost_cents} is over the per-event maximum of {max_cents}"
+        )));
+    }
+    Ok(())
+}
+
 /// Validate the request and price it. The cost is the caller's
 /// `cost_cents` when given, else z-billing's own pricing.
 pub(super) fn prepare_charge(
@@ -45,10 +60,9 @@ pub(super) fn prepare_charge(
     let cost_cents = body
         .cost_cents
         .unwrap_or_else(|| calculate_cost(&state.config.pricing, zero_pro_user, &body.metric));
-    if cost_cents < 0 {
-        return Err(ApiError::BadRequest(
-            "cost_cents must not be negative".into(),
-        ));
+    if let Err(e) = check_cost(cost_cents, state.config.max_usage_cost_cents) {
+        tracing::warn!(service = %service_name, event_id = %body.event_id, user_id = %user_id, cost_cents = %cost_cents, "Usage cost refused");
+        return Err(e);
     }
     let (metric, quantity) = convert_metric(&body.metric);
     let event = UsageEvent {

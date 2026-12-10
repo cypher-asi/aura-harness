@@ -570,10 +570,10 @@ cargo hakari manage-deps`. Only the docs and `.cursor/rules.md` change.
 - `Dockerfile` and `Dockerfile.render` copy root paths (`Cargo.toml`,
   `src/`, `crates/`, `workspace-hack/`). Moved into the harness and built
   with `repos/aura-harness` as the context, those lines stay as they are.
-- **User:** the harness's Render service sets its Dockerfile path and
-  build context to `repos/aura-harness`. The gateway's Render switch (D4)
-  points at `repos/aura-gateway` instead of `gateway`, so it is best done
-  after the move, once.
+- **User:** the gateway's Render switch (D4) points at
+  `repos/aura-gateway` instead of `gateway`, so it is best done after
+  the move, once. (The harness's Render service was retired on
+  2026-12-10; see D18.)
 
 **CI workflows** (installed from `.github/ci-workflows/`, 10.10).
 
@@ -672,8 +672,8 @@ quiet moment:
 4. Re-run commit 1's script on the latest `main`, rebase commits 2 and 3
    onto it, and run both projects' checks (`.aura/queue-check.sh`).
 5. Land it with the queue's own merge, resume the queue.
-6. The user: the CI workflows, the harness's Render settings and this
-   project's build and test commands in Aura.
+6. The user: the CI workflows and this project's build and test
+   commands in Aura.
 
 **Following it** (landed as #277, `74c32ee8`). A branch from before the
 move:
@@ -953,7 +953,7 @@ The user handed the open decisions to COO2, who settled them:
 | D15 | `aura-db` is a new project. Until the move it is the harness member `crates/store/aura-db` (#245); the move makes it `repos/aura-db/`, a workspace of its own the harness depends on by path (10.7) |
 | D16 | The harness depends on `aura-db` by path, never the other way; `aura-db` uses no harness crate and no `workspace-hack` |
 | D17 | The `aws_config` replacement lands before the move; axum 0.8 after it |
-| D18 | No harness Render service is assumed: if one deploys `Dockerfile.render`, its Dockerfile path becomes `repos/aura-harness/Dockerfile.render` the day of the move, with the repo's top as context (10.10; the user) |
+| D18 | The harness has no Render service: the one that deployed `Dockerfile.render` was retired on 2026-12-10 with that file and `publish-ghcr.yml` (10.10) |
 | D19 | `.cursor/`, `.aura/` and `.github/` stay at the top; their paths gain `repos/<project>/` in the move PR |
 | D20 | The PR title on a QUEUE entry: the branch slug until the queue records PR titles (a follow-up) |
 | axum | The gateway moves to axum 0.8 after the move, in a PR of its own |
@@ -1049,7 +1049,6 @@ as a whole can't be ignored):
 | `ci.yml` | `repos/aura-harness`; its MSRV job runs `cargo +1.91.0` | the harness, `repos/aura-db` and `repos/zui` (used by path), `rust-toolchain.toml` |
 | `invariants.yml` | the harness; the file-size job from the top, as it covers every project | `repos/**` |
 | `security.yml` | the harness's manifest, lockfile and `deny.toml` | those files and aura-db's manifests; plus weekly |
-| `publish-ghcr.yml` | context the repo's top, `repos/aura-harness/Dockerfile.render` | the harness, aura-db, the toolchain on `main`; every `v*` tag |
 | `eval-live.yml` | the harness, `AURA_GATEWAY_JWT` from the `AURA_ROUTER_JWT` secret | run by hand only |
 | `gateway.yml` (new) | `repos/aura-gateway`; fmt, clippy with `-D warnings`, and tests | the gateway, the toolchain |
 | `aura-db.yml` (new) | `repos/aura-db`, `SQLX_OFFLINE=true`; live tests skip without `AURA_DB_TEST_URL` | aura-db, the toolchain |
@@ -1061,13 +1060,22 @@ as a whole can't be ignored):
 Each workflow also runs when its own file changes, and each installs
 the compiler the top's `rust-toolchain.toml` pins (`rustup toolchain
 install`, run from the top), the one the merge queue builds and lints
-with, so a new Rust release changes nothing until the pin is bumped. The image builds
-from the repo's top, not `repos/aura-harness` as D18 first said:
-`Dockerfile.render` needs the top's `rust-toolchain.toml` and
-`repos/aura-db`, which the harness uses by path. Its builder copies
-those in the repo's layout, and `Dockerfile.render.dockerignore` keeps
-the context to them. Build it by hand with
-`docker build -f repos/aura-harness/Dockerfile.render .` from the top.
+with, so a new Rust release changes nothing until the pin is bumped. The harness's
+`Dockerfile` builds from the repo's top, not `repos/aura-harness` as D18
+first said: it needs the top's `rust-toolchain.toml`, `repos/aura-db`
+and `repos/zui`, which the harness uses by path. Its builder copies
+those in the repo's layout, and `Dockerfile.dockerignore` keeps the
+context to them. Build it by hand with
+`docker build -f repos/aura-harness/Dockerfile -t aura .` from the top.
+
+No workflow builds or publishes a harness image. The Render-hosted
+harness, its `Dockerfile.render` and the `publish-ghcr.yml` that pushed
+`ghcr.io/cypher-asi/aura-harness` and called Render's deploy hook were
+retired on 2026-12-10; cloud nodes run on boxd machines with the binary
+from `repos/aura-harness/scripts/build-cloud-binary.sh`. A workflow
+removed from `.github/ci-workflows/` must be deleted from
+`.github/workflows/` by hand too: the install script leaves workflows
+with no template as they are.
 
 Once the workflows are on `main`, the root shims (10.4a) can go: see
 10.12.

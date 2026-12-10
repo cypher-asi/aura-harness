@@ -58,6 +58,22 @@ curl http://localhost:3000/health
 | `AURA_STORAGE_TOKEN` | No | aura-storage internal service token |
 | `CORS_ORIGINS` | No | Comma-separated allowed origins. Omit for permissive (dev mode) |
 | `RATE_LIMIT_RPM` | No | Max requests per minute per user (default: 60) |
+| `TRUSTED_PROXY_HOPS` | No | Reverse proxies in front of the gateway that append to `X-Forwarded-For`, counting the one that connects to it (default: 0). See [Client IP](#client-ip) |
+
+### Client IP
+
+The public-guest rate limit is per client IP. By default that is the
+socket peer address and `X-Forwarded-For` is ignored, since any client
+can send one. Behind reverse proxies, set `TRUSTED_PROXY_HOPS` to how
+many of them append to `X-Forwarded-For`: the client is then the entry
+that many places from the right, and anything left of it is ignored.
+
+On Render (`*.onrender.com`) a request passes Cloudflare, Render's load
+balancer and the proxy that connects to the service, and the header
+arrives as `<client-sent entries>, <client>, <Cloudflare>, <load
+balancer>`, so set `TRUSTED_PROXY_HOPS=3`. Without it every guest shares
+the proxy's address and one limit. A custom domain or another proxy in
+front changes the count: check the header the service receives first.
 
 ---
 

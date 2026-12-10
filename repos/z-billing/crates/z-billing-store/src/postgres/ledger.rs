@@ -150,13 +150,31 @@ async fn lock_grant_state(
         .await
         .map_err(StoreError::db("credit"))?
         .ok_or_else(|| account_not_found(user_id))?;
-    let has_referral_bonus = with_referral_lookup && referral_exists(&mut *db, user_id).await?;
+    let referral_bonuses = if with_referral_lookup {
+        referral_count(&mut *db, user_id).await?
+    } else {
+        0
+    };
     Ok(GrantState {
         signup_grant_at,
         last_daily_grant_at,
         last_monthly_grant_at,
-        has_referral_bonus,
+        referral_bonuses,
     })
+}
+
+/// How many `referral_bonus` ledger rows the user has.
+async fn referral_count(db: &mut PgConnection, user_id: &UserId) -> Result<i64> {
+    sqlx::query_scalar::<_, i64>(
+        r"
+        SELECT COUNT(*) FROM credit_transactions
+        WHERE user_id = $1 AND transaction_type = 'referral_bonus'
+        ",
+    )
+    .bind(user_id.as_uuid())
+    .fetch_one(db)
+    .await
+    .map_err(StoreError::db("credit"))
 }
 
 /// Whether the user has a `referral_bonus` ledger row.

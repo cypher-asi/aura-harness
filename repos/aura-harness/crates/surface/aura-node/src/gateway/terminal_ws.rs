@@ -131,9 +131,7 @@ fn setup_pty(cols: u16, rows: u16) -> Result<PtySetup, String> {
         .openpty(size)
         .map_err(|e| format!("Failed to open PTY: {e}"))?;
 
-    let mut cmd = CommandBuilder::new(&shell);
-    cmd.cwd(&cwd);
-    cmd.env("TERM", "xterm-256color");
+    let cmd = shell_command(&shell, &cwd);
     let _child = pair
         .slave
         .spawn_command(cmd)
@@ -150,6 +148,17 @@ fn setup_pty(cols: u16, rows: u16) -> Result<PtySetup, String> {
     let master: Arc<Mutex<Box<dyn MasterPty + Send>>> = Arc::new(Mutex::new(pair.master));
 
     Ok((shell, master, reader, writer))
+}
+
+/// `shell` in `cwd`, with only the variables of this process
+/// [`aura_exec_tools::child_env`] passes on: the node's own hold its
+/// auth token and model keys.
+fn shell_command(shell: &str, cwd: &str) -> CommandBuilder {
+    let mut cmd = CommandBuilder::new(shell);
+    aura_exec_tools::child_env::restrict_pty(&mut cmd);
+    cmd.cwd(cwd);
+    cmd.env("TERM", "xterm-256color");
+    cmd
 }
 
 async fn bridge_pty_ws(
@@ -328,6 +337,23 @@ fn read_pty_loop(
                 let _ = exit_tx.blocking_send(-1);
                 break;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aura_exec_tools::child_env::is_inherited;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn the_shell_gets_only_the_variables_child_env_passes_on() {
+        let cmd = shell_command("sh", "/");
+        assert_eq!(cmd.get_env("AURA_NODE_AUTH_TOKEN"), None);
+        assert_eq!(cmd.get_env("TERM"), Some(OsStr::new("xterm-256color")));
+        for (name, _) in cmd.iter_full_env_as_str() {
+            assert!(is_inherited(OsStr::new(name)), "{name} reached the shell");
         }
     }
 }

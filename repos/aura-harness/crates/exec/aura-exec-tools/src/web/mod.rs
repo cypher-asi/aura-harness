@@ -16,9 +16,9 @@ pub use search::{
     SearxngSearch, TavilySearch, WebSearchSettings, WebSearchTool, WEB_SEARCH_TOOL_NAME,
 };
 
+use crate::net_guard;
 use aura_core_types::ErrorChain;
 use reqwest::Url;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
 
 /// Total time allowed for one request, body included.
@@ -27,8 +27,7 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(20);
 /// Time allowed to open the connection.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Redirects followed before a fetch gives up.
-pub const MAX_REDIRECTS: usize = 5;
+pub use crate::net_guard::MAX_REDIRECTS;
 
 const USER_AGENT: &str = concat!("aura-harness/", env!("CARGO_PKG_VERSION"), " (web tools)");
 
@@ -70,6 +69,11 @@ impl WebError {
         if err.is_timeout() {
             return Self::Timeout { url: url.into() };
         }
+        if let Some(refused) = net_guard::refused_host(err) {
+            return Self::PrivateAddress {
+                host: refused.host.clone(),
+            };
+        }
         // Redirect-policy rejections carry our own message as the source.
         let mut reason = err.to_string();
         let mut source = std::error::Error::source(err);
@@ -86,11 +90,10 @@ impl WebError {
 
 /// Parse `raw` and check it is something the web tools may request: an
 /// absolute `http`/`https` URL with a host and no embedded credentials,
-/// and, unless `allow_private`, not a loopback, private, or link-local
-/// address.
+/// and, unless `allow_private`, not a literal local or private address
+/// or a `localhost` name ([`net_guard::check_host`]).
 ///
-/// Only literal addresses and `localhost` names are recognised; a public
-/// name that resolves to a private address is not caught here.
+/// Other names are checked when [`fetch_client`] resolves them.
 pub fn validate_url(raw: &str, allow_private: bool) -> Result<Url, WebError> {
     let invalid = |reason: &str| WebError::InvalidUrl {
         url: raw.to_string(),
@@ -115,63 +118,19 @@ fn check_url(url: &Url, allow_private: bool) -> Result<(), WebError> {
     if !url.username().is_empty() || url.password().is_some() {
         return Err(invalid("URLs with embedded credentials are not allowed"));
     }
-    let host = url
-        .host_str()
-        .filter(|h| !h.is_empty())
-        .ok_or_else(|| invalid("the URL has no host"))?;
+    if url.host_str().is_none_or(str::is_empty) {
+        return Err(invalid("the URL has no host"));
+    }
     if allow_private {
         return Ok(());
     }
-    // `Url` normalises hosts: IPv4 is dotted-decimal, IPv6 is bracketed.
-    let private = match host
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .parse::<IpAddr>()
-    {
-        Ok(ip) => is_private_ip(ip),
-        Err(_) => {
-            let name = host.trim_end_matches('.').to_ascii_lowercase();
-            name == "localhost" || name.ends_with(".localhost")
-        }
-    };
-    if private {
-        return Err(WebError::PrivateAddress {
-            host: host.to_string(),
-        });
-    }
-    Ok(())
-}
-
-fn is_private_ip(ip: IpAddr) -> bool {
-    match ip {
-        IpAddr::V4(v4) => is_private_v4(v4),
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return is_private_v4(v4);
-            }
-            let first = v6.segments()[0];
-            v6 == Ipv6Addr::LOCALHOST
-                || v6 == Ipv6Addr::UNSPECIFIED
-                || (first & 0xfe00) == 0xfc00 // unique local
-                || (first & 0xffc0) == 0xfe80 // link local
-        }
-    }
-}
-
-fn is_private_v4(ip: Ipv4Addr) -> bool {
-    let [a, b, ..] = ip.octets();
-    ip.is_loopback()
-        || ip.is_private()
-        || ip.is_link_local()
-        || ip.is_unspecified()
-        || ip.is_broadcast()
-        // Carrier-grade NAT, 100.64.0.0/10.
-        || (a == 100 && (64..128).contains(&b))
+    net_guard::check_host(url).map_err(|e| WebError::PrivateAddress { host: e.host })
 }
 
 /// Client for `web_fetch`: bounded timeouts and a redirect policy that
 /// re-checks every hop, so a public page cannot bounce the fetch to a
-/// local address or a non-HTTP scheme.
+/// local address or a non-HTTP scheme. Unless `allow_private`, names
+/// resolve only to public addresses ([`net_guard::public_only`]).
 pub(crate) fn fetch_client(allow_private: bool) -> Result<reqwest::Client, WebError> {
     let policy = reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() >= MAX_REDIRECTS {
@@ -182,7 +141,13 @@ pub(crate) fn fetch_client(allow_private: bool) -> Result<reqwest::Client, WebEr
             Err(e) => attempt.error(format!("redirect refused: {e}")),
         }
     });
-    reqwest::Client::builder()
+    let builder = reqwest::Client::builder();
+    let builder = if allow_private {
+        builder
+    } else {
+        net_guard::public_only(builder)
+    };
+    builder
         .timeout(REQUEST_TIMEOUT)
         .connect_timeout(CONNECT_TIMEOUT)
         .redirect(policy)

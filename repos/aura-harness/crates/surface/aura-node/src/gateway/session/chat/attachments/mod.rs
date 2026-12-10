@@ -7,9 +7,11 @@ mod tests;
 use crate::protocol::{ErrorMsg, MessageAttachment, UserMessage};
 use aura_core_types::attachments::{with_attachments_note, AttachmentRef};
 use aura_core_types::ErrorChain;
+use aura_exec_tools::net_guard;
 use aura_model::{ContentBlock, ImageSource, Message, Role};
 use base64::Engine;
 use std::path::Path;
+use std::sync::OnceLock;
 use tracing::warn;
 
 /// A turn's user message, and the attachments the record keeps with it.
@@ -129,16 +131,33 @@ fn decode_text_attachment(att: &MessageAttachment, payload_b64: &str) -> Option<
 
 /// Fetch attachment content from a URL (e.g. S3) and return as base64.
 ///
-/// Only HTTPS URLs are accepted to prevent fetching from arbitrary sources.
+/// Only HTTPS URLs on public addresses are accepted, so a sender cannot
+/// point the node at a local or internal service.
 async fn fetch_attachment_data(url: &str) -> Result<String, String> {
     if !url.starts_with("https://") {
         return Err("Only HTTPS URLs are allowed".into());
     }
-    let bytes = reqwest::get(url)
+    let parsed = reqwest::Url::parse(url).map_err(|e| format!("invalid URL: {e}"))?;
+    net_guard::check_host(&parsed).map_err(|e| e.to_string())?;
+    let bytes = attachment_client()?
+        .get(parsed)
+        .send()
         .await
         .map_err(|e| format!("fetch failed: {}", ErrorChain(&e)))?
         .bytes()
         .await
         .map_err(|e| format!("read failed: {}", ErrorChain(&e)))?;
     Ok(base64::engine::general_purpose::STANDARD.encode(&bytes))
+}
+
+fn attachment_client() -> Result<&'static reqwest::Client, String> {
+    static CLIENT: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+    CLIENT
+        .get_or_init(|| {
+            net_guard::public_client_builder()
+                .build()
+                .map_err(|e| format!("no HTTP client: {}", ErrorChain(&e)))
+        })
+        .as_ref()
+        .map_err(Clone::clone)
 }

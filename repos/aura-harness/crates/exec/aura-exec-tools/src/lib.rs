@@ -21,6 +21,7 @@ pub mod agents;
 pub mod automaton_tools;
 pub mod build_env;
 pub mod catalog;
+pub mod child_env;
 pub mod computer_tool;
 pub mod confine;
 #[cfg(test)]
@@ -36,6 +37,7 @@ pub mod http_tool;
 pub mod intent_classifier;
 pub mod jobs;
 pub mod memory;
+pub mod net_guard;
 pub mod notes;
 pub mod owned_processes;
 mod path_locks;
@@ -313,6 +315,9 @@ pub struct ToolConfig {
     /// Extra filesystem paths to allow beyond the workspace root.
     /// Granted by skill permissions at runtime.
     pub extra_allowed_paths: Vec<std::path::PathBuf>,
+    /// The local or private addresses installed tools may call; every other
+    /// installed-tool URL must resolve to public addresses.
+    pub installed_tool_private_access: net_guard::PrivateAccess,
 }
 
 impl Default for ToolConfig {
@@ -352,6 +357,7 @@ impl ToolConfig {
             commit_credit: None,
             checkout_guard: None,
             extra_allowed_paths: vec![],
+            installed_tool_private_access: net_guard::PrivateAccess::default(),
         }
     }
 

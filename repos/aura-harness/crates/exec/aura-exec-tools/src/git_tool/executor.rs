@@ -85,9 +85,14 @@ fn ensure_allowed(subcmd: &str) -> Result<(), GitToolError> {
 /// repository. A workspace that isn't the top of its own repository
 /// fails as "not a git repository" instead of committing, or pushing
 /// from, a checkout that happens to contain it.
+///
+/// The agent can write the workspace's `.git`, so its hooks and
+/// fsmonitor never run in the harness's git.
 fn git_in(workspace: &Path) -> Command {
     let mut cmd = Command::new("git");
-    cmd.current_dir(workspace)
+    cmd.args(["-c", "core.fsmonitor=false"])
+        .args(["-c", "core.hooksPath=/dev/null"])
+        .current_dir(workspace)
         // Never prompt for credentials: a push authenticates through
         // git's configured helper or fails.
         .env("GIT_TERMINAL_PROMPT", "0");

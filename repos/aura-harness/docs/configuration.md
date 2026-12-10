@@ -261,14 +261,14 @@ Connection strings never reach the commands aura starts. `DATABASE_URL`, any nam
 | `AURA_PROJECT_BASE` | — | Remaps incoming project paths to `{base}/{slug}` (remote VM mode). |
 | `AURA_STORAGE_URL` | `https://aura-storage.onrender.com` | Aura Storage service URL. |
 | `AURA_NETWORK_URL` | `https://aura-network.onrender.com` | Aura Network service URL. |
-| `AURA_OS_SERVER_URL` (alias `AURA_SERVER_BASE_URL`) | `http://127.0.0.1:19847` on loopback binds, else unset | Routes spec/task/project/log writes (and the cross-agent `send_to_agent` hook) through `aura-os-server`. |
+| `AURA_OS_SERVER_URL` (alias `AURA_SERVER_BASE_URL`) | `http://127.0.0.1:19847` on loopback binds, else unset | Routes spec/task/project/log writes (and the cross-agent `send_to_agent` hook) through `aura-os-server`. Installed tools may call its origin even on a local or private address; every other installed-tool URL must resolve to public addresses. |
 | `AURA_ALLOW_UNRESTRICTED_FULL_ACCESS` | `false` | Operator ceiling letting FullAccess sessions bypass command allowlists. Mirrors `--allow-unrestricted-full-access`. |
-| `AURA_NODE_REQUIRE_AUTH` | `false` | Enable the bearer-token gate (see below). |
-| `AURA_NODE_AUTH_TOKEN` | — | Shared-secret bearer token used when auth is on. |
+| `AURA_NODE_REQUIRE_AUTH` | `false` on loopback, always on otherwise | Enable the bearer-token gate on a loopback node (see below). |
+| `AURA_NODE_AUTH_TOKEN` | — | Shared-secret bearer token used when auth is on. Required when the node listens beyond loopback. |
 
 ## Authentication
 
-By default (`AURA_NODE_REQUIRE_AUTH` unset or `0`) the node accepts requests without an `Authorization` header. That suits a loopback-bound local setup.
+On a loopback listener with `AURA_NODE_REQUIRE_AUTH` unset or `0`, the node accepts requests without an `Authorization` header.
 
 Set `AURA_NODE_REQUIRE_AUTH=1` to require a shared-secret bearer token on every route except `/health` (missing or wrong tokens get `401`). The node then:
 
@@ -276,4 +276,8 @@ Set `AURA_NODE_REQUIRE_AUTH=1` to require a shared-secret bearer token on every 
 2. Attaches `require_bearer_mw` to the protected routes, and checks again inside `/stream/:run_id`.
 3. Prints the embedded TUI API server token to stderr so a browser or `curl` can use it.
 
-Running a non-loopback listener (`AURA_LISTEN_ADDR=0.0.0.0:...`) without auth is a deliberate trust decision; pair it with firewall or network-level controls.
+A node that listens beyond loopback (`AURA_LISTEN_ADDR=0.0.0.0:...`) always requires the token, whatever `AURA_NODE_REQUIRE_AUTH` says. It takes the token only from `AURA_NODE_AUTH_TOKEN` and refuses to start without it; it never mints a token or reads `$AURA_DATA_DIR/auth_token`. A cloud node takes only its hub's claim tokens.
+
+`AURA_SWARM_INTERNAL_TOKEN` is accepted only on `POST /v1/processes/{id}/trigger`.
+
+`/ws/terminal` and `/ws/preview/tcp/{port}` exist only in builds with the `local-shell` feature (on by default; `--no-default-features` builds, including the cloud binary, drop it), and are mounted only on a loopback, non-cloud node.

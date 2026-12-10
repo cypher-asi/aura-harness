@@ -10,7 +10,7 @@ use std::time::Instant;
 
 /// Hardcoded limits for public-guest requests. Tunable by changing
 /// the constants and redeploying — no env vars needed.
-const PUBLIC_MAX_REQUESTS_PER_WINDOW: u32 = 20;
+pub const PUBLIC_MAX_REQUESTS_PER_WINDOW: u32 = 20;
 const PUBLIC_WINDOW_SECS: u64 = 3600; // 1 hour
 
 /// Per-IP rate limiter for public-guest requests.

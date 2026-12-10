@@ -124,7 +124,7 @@ const DIFFS: &[&[&str]] = &[&["diff"], &["show"], &["log"], &["stash", "show"]];
 /// one of the read-only subcommands in [`READ_ONLY`].
 ///
 /// The repo is the agent's to change, `.git/config` included, so the
-/// config can't make the call run anything: fsmonitor hooks and signature
+/// config can't make the call run anything: fsmonitor, hooks and signature
 /// checks are off, and a diff runs no external diff or textconv program
 /// and names its files `a/` and `b/`, whatever the config says.
 /// Nothing prompts, `status` takes no lock, paths are never patterns, the
@@ -141,6 +141,7 @@ pub async fn read_only(dir: &Path, args: &[&str]) -> Result<String, String> {
     let mut command = Command::new("git");
     command
         .args(["-c", "core.fsmonitor=false"])
+        .args(["-c", "core.hooksPath=/dev/null"])
         .args(["-c", "log.showSignature=false"])
         .args(["-c", "core.quotePath=false"])
         .args(subcommand);

@@ -62,12 +62,15 @@ pub const BUILD_OUTPUT: &[&str] = &[
 ];
 
 /// A `git` command for the working tree `root`, using `git_dir` instead
-/// of the one git would find there when given.
+/// of the one git would find there when given. Agents can write the
+/// repository's `.git`, so none of its hooks or fsmonitor run.
 fn git(root: &Path, git_dir: Option<&Path>) -> Command {
     let mut command = Command::new("git");
     #[cfg(test)]
     crate::test_git::isolate(&mut command);
     command
+        .args(["-c", "core.fsmonitor=false"])
+        .args(["-c", "core.hooksPath=/dev/null"])
         .current_dir(root)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env_remove("GIT_DIR")

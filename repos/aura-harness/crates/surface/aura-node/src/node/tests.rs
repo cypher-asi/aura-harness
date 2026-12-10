@@ -44,6 +44,24 @@ fn test_node_config_propagation() {
     );
 }
 
+/// A cloud machine's node listens on `0.0.0.0` with no
+/// `AURA_NODE_AUTH_TOKEN`: it must still start, holding no token of its
+/// own and writing no token file, since only its hub's claim counts.
+#[test]
+fn a_cloud_node_off_loopback_starts_without_a_token_of_its_own() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut node = Node::new(NodeConfig {
+        data_dir: dir.path().to_path_buf(),
+        bind_addr: "0.0.0.0:8080".to_string(),
+        cloud_node: true,
+        ..NodeConfig::default()
+    });
+    node.resolve_auth_token().unwrap();
+    assert!(node.config.require_auth);
+    assert!(node.config.auth_token.is_empty());
+    assert!(!dir.path().join("auth_token").exists());
+}
+
 #[test]
 fn test_create_model_provider_returns_something() {
     let _provider = aura_model::default_provider_from_env().expect("default provider should build");

@@ -1,9 +1,12 @@
+use std::net::{IpAddr, SocketAddr};
+
 use async_trait::async_trait;
-use axum::extract::FromRequestParts;
+use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::request::Parts;
 
 use aura_gateway_core::AppError;
 
+use crate::client_ip::TrustedProxies;
 use crate::public_rate_limit::PublicRateLimiter;
 use crate::validate::{TokenClaims, TokenValidator};
 
@@ -82,7 +85,7 @@ impl AuthUserOrGuest {
 #[async_trait]
 impl<S> FromRequestParts<S> for AuthUserOrGuest
 where
-    S: Send + Sync + AsRef<TokenValidator> + AsRef<PublicRateLimiter>,
+    S: Send + Sync + AsRef<TokenValidator> + AsRef<PublicRateLimiter> + AsRef<TrustedProxies>,
 {
     type Rejection = AppError;
 
@@ -95,9 +98,9 @@ where
 
         // No Authorization header → public-guest path with IP rate limiting.
         let Some(token) = token else {
-            let ip = extract_client_ip(parts);
+            let ip = extract_client_ip(parts, state).await?;
             let public_limiter: &PublicRateLimiter = state.as_ref();
-            if let Err(retry_after) = public_limiter.check(&ip) {
+            if let Err(retry_after) = public_limiter.check(&ip.to_string()) {
                 return Err(AppError::RateLimited {
                     retry_after,
                     message: "Public rate limit exceeded".into(),
@@ -127,29 +130,19 @@ where
     }
 }
 
-/// Extract the client IP from request headers. Checks X-Forwarded-For
-/// (first hop) then X-Real-IP, falls back to 127.0.0.1.
-fn extract_client_ip(parts: &Parts) -> String {
-    if let Some(forwarded) = parts
-        .headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .and_then(|s| s.split(',').next())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        return forwarded.to_string();
-    }
-    if let Some(real) = parts
-        .headers
-        .get("x-real-ip")
-        .and_then(|v| v.to_str().ok())
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        return real.to_string();
-    }
-    "127.0.0.1".to_string()
+/// The client IP: the socket peer, or the `X-Forwarded-For` entry the
+/// trusted proxies point at. Refuses the request when the server was
+/// not started with connect info, rather than lumping every guest
+/// together.
+async fn extract_client_ip<S>(parts: &mut Parts, state: &S) -> Result<IpAddr, AppError>
+where
+    S: Send + Sync + AsRef<TrustedProxies>,
+{
+    let ConnectInfo(peer) = ConnectInfo::<SocketAddr>::from_request_parts(parts, state)
+        .await
+        .map_err(|_| AppError::Internal("Client address unavailable".into()))?;
+    let trusted: &TrustedProxies = state.as_ref();
+    Ok(trusted.client_ip(&parts.headers, peer))
 }
 
 /// Internal service auth extracted from X-Internal-Token header.

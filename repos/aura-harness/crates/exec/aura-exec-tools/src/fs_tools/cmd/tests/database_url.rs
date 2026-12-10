@@ -90,12 +90,12 @@ fn with_the_env_loaded_commands_see_no_connection_string() {
     }
 }
 
-/// `result`, a run of `env`, shows the setting but no connection string.
+/// `result`, a run of `env`, shows `PATH` but no connection string.
 /// Failures name the variable, never its value.
 fn assert_sees_no_connection_string(how: &str, result: &ToolResult) {
     let seen = String::from_utf8_lossy(&result.stdout);
     assert!(result.ok, "{how}: the command failed");
-    assert!(seen.contains("AURA_DB_MODE=off"), "{how}: the env was read");
+    assert!(seen.contains("PATH="), "{how}: the env was read");
     for (name, value) in FROM_SHELL.into_iter().chain([FROM_FILE]) {
         assert!(!seen.contains(name), "{how}: {name} reached the command");
         assert!(!seen.contains(value), "{how}: {name}'s value reached it");

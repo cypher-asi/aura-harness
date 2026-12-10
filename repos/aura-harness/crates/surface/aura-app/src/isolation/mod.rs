@@ -322,9 +322,13 @@ fn strip_unc_prefix(path: &Path) -> PathBuf {
 }
 
 /// A `git` command; a test's is cut off from the machine's git config.
+/// Agents can write the repository's `.git`, so none of its hooks or
+/// fsmonitor run.
 fn git_command() -> Command {
-    #[cfg_attr(not(test), allow(unused_mut))]
     let mut command = Command::new("git");
+    command
+        .args(["-c", "core.fsmonitor=false"])
+        .args(["-c", "core.hooksPath=/dev/null"]);
     #[cfg(test)]
     crate::test_git::isolate(&mut command);
     command

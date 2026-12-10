@@ -14,6 +14,7 @@ use serde::Deserialize;
 use z_billing_core::{Account, CreditTransaction, Plan, UserId};
 use z_billing_store::{CreditGuard, CreditRequest};
 
+use crate::config::ServiceScope;
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -62,9 +63,10 @@ pub struct SignupGrantRequest {
 /// (`reason: already_granted`). Requires service auth (`X-API-Key`).
 pub async fn signup_grant(
     State(state): State<Arc<AppState>>,
-    _auth: crate::auth::ServiceAuth,
+    auth: crate::auth::ServiceAuth,
     Json(body): Json<SignupGrantRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    auth.require(ServiceScope::Grants)?;
     let user_id = parse_user_id(&body.user_id, "user ID")?;
     let account = state.store.get_or_create_account(&user_id).await?;
     let amount = signup_grant_amount();
@@ -264,9 +266,10 @@ pub struct DailyGrantRequest {
 /// Requires service-to-service auth via `X-API-Key` header.
 pub async fn daily_grant(
     State(state): State<Arc<AppState>>,
-    _auth: crate::auth::ServiceAuth,
+    auth: crate::auth::ServiceAuth,
     Json(body): Json<DailyGrantRequest>,
 ) -> Result<Json<serde_json::Value>, ApiError> {
+    auth.require(ServiceScope::Grants)?;
     let user_id = parse_user_id(&body.user_id, "user ID")?;
     let account = state
         .store

@@ -91,6 +91,31 @@ fn test_bind_addr_env() {
 }
 
 #[test]
+fn auth_is_forced_on_beyond_loopback() {
+    let _lock = ENV_LOCK.lock().unwrap();
+    clear_node_env_vars();
+
+    for addr in [
+        "0.0.0.0:8080",
+        "[::]:8080",
+        "10.0.0.5:8080",
+        "aura.example:8080",
+    ] {
+        std::env::set_var("AURA_LISTEN_ADDR", addr);
+        assert!(NodeConfig::from_env().require_auth, "{addr}");
+        std::env::set_var("AURA_NODE_REQUIRE_AUTH", "0");
+        assert!(NodeConfig::from_env().require_auth, "{addr} with auth off");
+        std::env::remove_var("AURA_NODE_REQUIRE_AUTH");
+    }
+    for addr in ["127.0.0.1:8080", "[::1]:8080", "localhost:8080"] {
+        std::env::set_var("AURA_LISTEN_ADDR", addr);
+        assert!(!NodeConfig::from_env().require_auth, "{addr}");
+    }
+
+    clear_node_env_vars();
+}
+
+#[test]
 fn test_full_env_override() {
     let _lock = ENV_LOCK.lock().unwrap();
     clear_node_env_vars();
