@@ -21,9 +21,9 @@
  │                                 │ │                                                                          │ │ ↑  main  1 ahead of o… bbbb2222 │ 
  │                                 │ │                                                                          │ │ ▾  Uncommitted changes   1 file │ 
  │                                 │ │                                                                          │ │   M  src/lib.rs          staged │ 
- │                                 │ │                                                                          │ │ ○  Add the REPO tab       2970w │ 
- │                                 │ │                                                                          │ │ ↑  Pushed 2 commits       2970w │ 
- │                                 │ │                                                                          │ │ ●  Start                  2970w │ 
+ │                                 │ │                                                                          │ │ ○  Add the REPO tab          2h │ 
+ │                                 │ │                                                                          │ │ ↑  Pushed 2 commits          3h │ 
+ │                                 │ │                                                                          │ │ ●  Start                     1d │ 
  │                                 │ ├──────────────────────────────────────────────────────────────────────────┤ │                                 │ 
  │                                 │ │ +  Ask anything                                                          │ │                                 │ 
  └─────────────────────────────────┘ └──────────────────────────────────────────────────────────────────────────┘ └─────────────────────────────────┘ 
@@ -238,7 +238,7 @@
 23 114..115 Rgb(90, 90, 90) Reset NONE Reset
 23 116..117 Rgb(1, 244, 203) Reset NONE Reset
 23 119..135 Rgb(179, 179, 179) Reset NONE Reset
-23 141..148 Rgb(128, 128, 128) Reset NONE Reset
+23 144..148 Rgb(128, 128, 128) Reset NONE Reset
 23 148..149 Rgb(90, 90, 90) Reset NONE Reset
 24 1..2 Rgb(90, 90, 90) Reset NONE Reset
 24 35..36 Rgb(90, 90, 90) Reset NONE Reset
@@ -247,7 +247,7 @@
 24 114..115 Rgb(90, 90, 90) Reset NONE Reset
 24 116..117 Rgb(1, 244, 203) Reset NONE Reset
 24 119..135 Rgb(179, 179, 179) Reset NONE Reset
-24 141..148 Rgb(128, 128, 128) Reset NONE Reset
+24 144..148 Rgb(128, 128, 128) Reset NONE Reset
 24 148..149 Rgb(90, 90, 90) Reset NONE Reset
 25 1..2 Rgb(90, 90, 90) Reset NONE Reset
 25 35..36 Rgb(90, 90, 90) Reset NONE Reset
@@ -256,7 +256,7 @@
 25 114..115 Rgb(90, 90, 90) Reset NONE Reset
 25 116..117 Rgb(128, 128, 128) Reset NONE Reset
 25 119..124 Rgb(179, 179, 179) Reset NONE Reset
-25 141..148 Rgb(128, 128, 128) Reset NONE Reset
+25 144..148 Rgb(128, 128, 128) Reset NONE Reset
 25 148..149 Rgb(90, 90, 90) Reset NONE Reset
 26 1..2 Rgb(90, 90, 90) Reset NONE Reset
 26 35..36 Rgb(90, 90, 90) Reset NONE Reset

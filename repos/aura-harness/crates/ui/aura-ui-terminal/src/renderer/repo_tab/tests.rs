@@ -74,11 +74,18 @@ fn repo() -> RepoView {
             ahead: 1,
             behind: 0,
             gone: false,
-            at: 50,
+            at: ago(150),
             subject: "Add the REPO tab".into(),
         }],
         ..RepoView::default()
     }
+}
+
+/// `minutes` before now, in seconds since the epoch. The tests pick ages
+/// far from where the age drawn changes unit or number (`2h`, `3h`,
+/// `1d`), so it is the same on whatever day the test runs.
+fn ago(minutes: i64) -> i64 {
+    chrono::Utc::now().timestamp() - minutes * 60
 }
 
 /// The timeline of [`repo`], newest first.
@@ -101,21 +108,21 @@ fn events() -> Vec<RepoEvent> {
         event(
             EventKind::Commit,
             EventState::Pending,
-            50,
+            ago(150),
             "Add the REPO tab",
             commit("b"),
         ),
         event(
             EventKind::Push,
             EventState::Done,
-            40,
+            ago(210),
             "Pushed 2 commits",
             pushed,
         ),
         event(
             EventKind::Commit,
             EventState::Done,
-            30,
+            ago(1_500),
             "Start",
             commit("a"),
         ),
