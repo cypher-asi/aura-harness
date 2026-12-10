@@ -3,7 +3,7 @@
 //! | Route | Auth | What |
 //! |---|---|---|
 //! | `GET /health` | none | Liveness: the process answers. |
-//! | `GET /health/ready` | none | Readiness: the database and the gateway answer. |
+//! | `GET /health/ready` | none | Readiness: the database answers. |
 //! | `POST /v1/sign-in` | bearer | The caller's tenant, made on first sign-in. |
 //! | `GET /v1/me` | bearer | The caller's tenant, if they have signed in. |
 //! | `/v1/devices...` | bearer | The device relay: desktops' states and commands for them ([`devices`]). |

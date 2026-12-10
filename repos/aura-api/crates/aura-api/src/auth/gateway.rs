@@ -1,7 +1,7 @@
 //! [`GatewayIdentity`]: asks aura-gateway who a bearer token belongs to.
 
 use super::{AuthError, Identity, ZosUserId};
-use crate::config::GatewayConfig;
+use crate::config::ZauthConfig;
 use async_trait::async_trait;
 use reqwest::StatusCode;
 use serde::Deserialize;
@@ -28,7 +28,7 @@ impl GatewayIdentity {
     ///
     /// # Errors
     /// When the HTTP client can't be built (no TLS roots).
-    pub fn new(config: &GatewayConfig) -> Result<Self, reqwest::Error> {
+    pub fn new(config: &ZauthConfig) -> Result<Self, reqwest::Error> {
         let http = reqwest::Client::builder()
             .timeout(config.timeout)
             .connect_timeout(config.timeout)
@@ -67,28 +67,6 @@ impl Identity for GatewayIdentity {
             .map_err(|_| AuthError::Unavailable(format!("{ME_PATH} sent no user id")))?;
         ZosUserId::new(me.user_id)
             .ok_or_else(|| AuthError::Unavailable(format!("{ME_PATH} sent a blank user id")))
-    }
-
-    /// The gateway's `GET /v1/auth/me` without a token, which a gateway
-    /// that can check sign-ins refuses with 401 (or 403). Its `/health`
-    /// alone is not enough: a gateway built before that route answers
-    /// `/health` while every sign-in fails.
-    async fn ping(&self) -> Result<(), AuthError> {
-        let response = self
-            .http
-            .get(format!("{}{ME_PATH}", self.origin))
-            .send()
-            .await
-            .map_err(|e| unavailable(&e))?;
-        match response.status() {
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Ok(()),
-            StatusCode::NOT_FOUND => Err(AuthError::Unavailable(format!(
-                "the gateway has no {ME_PATH}"
-            ))),
-            status => Err(AuthError::Unavailable(format!(
-                "{ME_PATH} without a token answered {status}"
-            ))),
-        }
     }
 }
 

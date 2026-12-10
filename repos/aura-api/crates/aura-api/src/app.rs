@@ -69,7 +69,7 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
         Host::Server => aura_db::connect(&config.database).await?,
         Host::Vercel => aura_db::connect_lazy(&config.database),
     };
-    let identity = GatewayIdentity::new(&config.gateway).map_err(StartError::Gateway)?;
+    let identity = GatewayIdentity::new(&config.zauth).map_err(StartError::Gateway)?;
     let uploads = config
         .blob
         .as_ref()
@@ -92,7 +92,7 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
     };
     tracing::info!(
         ?host,
-        gateway = %config.gateway.url,
+        zauth = %config.zauth.url,
         resend = config.resend.is_some(),
         blob = config.blob.is_some(),
         file_limit = host.file_limit(),

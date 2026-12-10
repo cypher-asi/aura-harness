@@ -1,6 +1,6 @@
 //! The service's settings, read once from the environment at start
 //! ([`Config::from_env`]). This is the one place aura-api reads its env:
-//! the database, the gateway, auth, Resend and Blob. `.env.example` at
+//! the database, zauth, auth, Resend and Blob. `.env.example` at
 //! the project's root lists every variable, by name only.
 //!
 //! # Invariants
@@ -8,7 +8,7 @@
 //! - No secret is ever shown: secrets are [`Secret`]s, the database URL
 //!   is aura-db's `DatabaseUrl`, and a [`ConfigError`] names the variable
 //!   and what is wrong with it, never its value.
-//! - Every outbound call has a bound: the gateway's and Blob's timeouts
+//! - Every outbound call has a bound: zauth's and Blob's timeouts
 //!   and the database's connect, acquire and statement timeouts all come
 //!   from here.
 
@@ -39,8 +39,8 @@ pub const ENV_VARS: &[&str] = &[
     "AURA_DB_ACQUIRE_TIMEOUT_SECS",
     "AURA_DB_IDLE_TIMEOUT_SECS",
     "AURA_DB_STATEMENT_TIMEOUT_MS",
-    "AURA_GATEWAY_URL",
-    "AURA_GATEWAY_TIMEOUT_SECS",
+    "ZAUTH_URL",
+    "ZAUTH_TIMEOUT_SECS",
     "AURA_API_AUTH_CACHE_SECS",
     "CORS_ORIGINS",
     "RESEND_API_KEY",
@@ -50,10 +50,9 @@ pub const ENV_VARS: &[&str] = &[
     "RUST_LOG",
 ];
 
-/// The gateway aura-api checks sign-ins with when none is set: the one the
-/// desktop app calls by default (the harness's `DEFAULT_GATEWAY_URL`), so
-/// both trust the same sign-in.
-pub const DEFAULT_GATEWAY_URL: &str = "https://aura-router.onrender.com";
+/// zauth, the ZID sign-in service whose tokens aura-api accepts, when
+/// `ZAUTH_URL` isn't set.
+pub const DEFAULT_ZAUTH_URL: &str = "https://zauth.zero.tech";
 
 /// A setting that is missing or can't be used.
 #[derive(Debug, thiserror::Error)]
@@ -82,8 +81,8 @@ pub struct Config {
     pub request_timeout: Duration,
     /// The Postgres database, through aura-db.
     pub database: DbConfig,
-    /// aura-gateway, which checks sign-ins.
-    pub gateway: GatewayConfig,
+    /// zauth, which issues the sign-ins aura-api accepts.
+    pub zauth: ZauthConfig,
     /// How callers are let in.
     pub auth: AuthConfig,
     /// Resend, for email; `None` until both its variables are set.
@@ -92,12 +91,13 @@ pub struct Config {
     pub blob: Option<BlobConfig>,
 }
 
-/// aura-gateway, where a caller's zOS sign-in is checked.
+/// zauth, the ZID sign-in service.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GatewayConfig {
-    /// Its origin, `https://host[:port]` (`AURA_GATEWAY_URL`).
+pub struct ZauthConfig {
+    /// Its origin, `https://host[:port]` (`ZAUTH_URL`, default
+    /// [`DEFAULT_ZAUTH_URL`]).
     pub url: String,
-    /// Longest a call to it takes (`AURA_GATEWAY_TIMEOUT_SECS`, 10 s).
+    /// Longest a call to it takes (`ZAUTH_TIMEOUT_SECS`, 10 s).
     pub timeout: Duration,
 }
 
@@ -162,7 +162,7 @@ impl Config {
             listen: listen(&env)?,
             request_timeout: env.secs("AURA_API_REQUEST_TIMEOUT_SECS", 30, 1, 600)?,
             database,
-            gateway: gateway(&env)?,
+            zauth: zauth(&env)?,
             auth: auth(&env)?,
             resend: resend(&env)?,
             blob: blob::blob(&env)?,
@@ -187,13 +187,13 @@ fn listen<F: Fn(&str) -> Option<String>>(env: &Env<F>) -> Result<SocketAddr, Con
     Ok(SocketAddr::from(([0, 0, 0, 0], port)))
 }
 
-fn gateway<F: Fn(&str) -> Option<String>>(env: &Env<F>) -> Result<GatewayConfig, ConfigError> {
+fn zauth<F: Fn(&str) -> Option<String>>(env: &Env<F>) -> Result<ZauthConfig, ConfigError> {
     let raw = env
-        .text("AURA_GATEWAY_URL")
-        .unwrap_or_else(|| DEFAULT_GATEWAY_URL.to_string());
-    Ok(GatewayConfig {
-        url: origin("AURA_GATEWAY_URL", &raw)?,
-        timeout: env.secs("AURA_GATEWAY_TIMEOUT_SECS", 10, 1, 120)?,
+        .text("ZAUTH_URL")
+        .unwrap_or_else(|| DEFAULT_ZAUTH_URL.to_string());
+    Ok(ZauthConfig {
+        url: origin("ZAUTH_URL", &raw)?,
+        timeout: env.secs("ZAUTH_TIMEOUT_SECS", 10, 1, 120)?,
     })
 }
 

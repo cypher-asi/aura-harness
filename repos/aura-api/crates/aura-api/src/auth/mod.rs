@@ -76,11 +76,6 @@ pub enum AuthError {
 pub trait Identity: Send + Sync {
     /// The user `token` signs in as.
     async fn user(&self, token: &str) -> Result<ZosUserId, AuthError>;
-
-    /// Whether it can answer at all, for the readiness check.
-    async fn ping(&self) -> Result<(), AuthError> {
-        Ok(())
-    }
 }
 
 /// Checks bearer tokens with an [`Identity`], remembering accepted ones.
@@ -106,14 +101,6 @@ impl Authenticator {
     /// [`AuthError::Unavailable`] when the gateway can't say.
     pub async fn check(&self, token: &str) -> Result<ZosUserId, AuthError> {
         self.check_at(token, Instant::now()).await
-    }
-
-    /// Whether the identity service answers, for the readiness check.
-    ///
-    /// # Errors
-    /// [`AuthError::Unavailable`] when it doesn't.
-    pub async fn ping(&self) -> Result<(), AuthError> {
-        self.identity.ping().await
     }
 
     async fn check_at(&self, token: &str, now: Instant) -> Result<ZosUserId, AuthError> {

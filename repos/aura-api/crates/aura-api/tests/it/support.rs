@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use aura_api::accounts::Accounts;
 use aura_api::auth::{Authenticator, GatewayIdentity, ZosUserId};
 use aura_api::blob::BlobStore;
-use aura_api::config::GatewayConfig;
+use aura_api::config::ZauthConfig;
 use aura_api::devices::MemoryDevices;
 use aura_api::routes::{router, RouterOptions};
 use aura_api::state::AppState;
@@ -75,7 +75,7 @@ impl StubGateway {
 }
 
 pub fn identity_at(origin: &str) -> GatewayIdentity {
-    GatewayIdentity::new(&GatewayConfig {
+    GatewayIdentity::new(&ZauthConfig {
         url: origin.to_string(),
         timeout: Duration::from_secs(5),
     })

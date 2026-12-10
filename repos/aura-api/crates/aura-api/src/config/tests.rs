@@ -19,8 +19,8 @@ fn defaults_need_only_the_database() {
     let config = config(&[DB]).unwrap();
     assert_eq!(config.listen, "0.0.0.0:8080".parse().unwrap());
     assert_eq!(config.request_timeout, Duration::from_secs(30));
-    assert_eq!(config.gateway.url, DEFAULT_GATEWAY_URL);
-    assert_eq!(config.gateway.timeout, Duration::from_secs(10));
+    assert_eq!(config.zauth.url, DEFAULT_ZAUTH_URL);
+    assert_eq!(config.zauth.timeout, Duration::from_secs(10));
     assert_eq!(config.auth.cache_ttl, Duration::from_secs(60));
     assert!(config.auth.cors_origins.is_empty());
     assert!(config.resend.is_none());
@@ -50,8 +50,8 @@ fn every_setting_is_read() {
         DB,
         ("PORT", "10000"),
         ("AURA_API_REQUEST_TIMEOUT_SECS", "5"),
-        ("AURA_GATEWAY_URL", "http://127.0.0.1:3000/"),
-        ("AURA_GATEWAY_TIMEOUT_SECS", "3"),
+        ("ZAUTH_URL", "http://127.0.0.1:3000/"),
+        ("ZAUTH_TIMEOUT_SECS", "3"),
         ("AURA_API_AUTH_CACHE_SECS", "0"),
         ("CORS_ORIGINS", "https://app.aura.ai, http://localhost:5173"),
         ("RESEND_API_KEY", "re_key"),
@@ -63,8 +63,8 @@ fn every_setting_is_read() {
     .unwrap();
     assert_eq!(config.listen, "0.0.0.0:10000".parse().unwrap());
     assert_eq!(config.request_timeout, Duration::from_secs(5));
-    assert_eq!(config.gateway.url, "http://127.0.0.1:3000");
-    assert_eq!(config.gateway.timeout, Duration::from_secs(3));
+    assert_eq!(config.zauth.url, "http://127.0.0.1:3000");
+    assert_eq!(config.zauth.timeout, Duration::from_secs(3));
     assert_eq!(config.auth.cache_ttl, Duration::ZERO);
     assert_eq!(
         config.auth.cors_origins,
@@ -95,10 +95,10 @@ fn a_bad_value_names_its_variable_not_its_value() {
         ("PORT", "eighty"),
         ("AURA_API_LISTEN", "nowhere"),
         ("AURA_API_REQUEST_TIMEOUT_SECS", "9999"),
-        ("AURA_GATEWAY_URL", "http://gateway.example"),
-        ("AURA_GATEWAY_URL", "https://user:pw@gateway.example"),
-        ("AURA_GATEWAY_URL", "https://gateway.example/v1?x=1"),
-        ("AURA_GATEWAY_TIMEOUT_SECS", "-1"),
+        ("ZAUTH_URL", "http://zauth.example"),
+        ("ZAUTH_URL", "https://user:pw@zauth.example"),
+        ("ZAUTH_URL", "https://zauth.example/v1?x=1"),
+        ("ZAUTH_TIMEOUT_SECS", "-1"),
         ("AURA_API_AUTH_CACHE_SECS", "86400"),
         ("CORS_ORIGINS", "not a url"),
         ("AURA_DB_MAX_CONNECTIONS", "lots"),
