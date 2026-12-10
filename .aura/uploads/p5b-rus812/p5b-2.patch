@@ -1,0 +1,895 @@
+diff --git a/repos/aura-harness/crates/surface/aura-app/src/hub_serve/door.rs b/repos/aura-harness/crates/surface/aura-app/src/hub_serve/door.rs
+new file mode 100644
+index 0000000000..6479c85058
+--- /dev/null
++++ b/repos/aura-harness/crates/surface/aura-app/src/hub_serve/door.rs
+@@ -0,0 +1,337 @@
++//! The hub's door (`docs/aura-in-the-cloud.md` section 4 and P5): the
++//! WebSocket clients attach to, `GET /v1/hub/wire`, speaking
++//! `aura-ui-wire`.
++//!
++//! ## Invariants
++//!
++//! - Nothing is sent before a client's `Hello` passes: its wire version
++//!   first, then its zID token, which must be the hub owner's
++//!   ([`Doorman`]). A client that says nothing within [`HELLO_WITHIN`] is
++//!   closed.
++//! - One client drives at a time: a new driver takes over, and the old
++//!   one is told and stays attached read-only. Only the driver's events
++//!   reach the session.
++//! - A client's token is checked again every [`RECHECK_EVERY`] and on each
++//!   refresh; one that no longer passes ends its connection.
++//! - At most [`MAX_CLIENTS`] at once.
++//! - A client that falls behind the stream is closed rather than slowing
++//!   the hub; it reconnects and is replayed from the ring.
++
++use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
++use std::sync::Arc;
++use std::time::Duration;
++
++use async_trait::async_trait;
++use aura_ui::{UiCommand, UiEvent};
++use aura_ui_wire::{decode, encode, refusal, ClientFrame, HubFrame, Missed, Replay, WIRE_VERSION};
++use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
++use axum::extract::State;
++use axum::response::Response;
++use parking_lot::Mutex;
++use tokio::sync::{broadcast, mpsc, watch};
++
++/// Longest a client may take to say `Hello`.
++pub const HELLO_WITHIN: Duration = Duration::from_secs(10);
++/// How often an attached client's token is checked again.
++pub const RECHECK_EVERY: Duration = Duration::from_secs(60);
++/// Most clients attached at once.
++pub const MAX_CLIENTS: usize = 4;
++/// Frames a client may fall behind before it is closed.
++const BACKLOG: usize = 1024;
++
++/// Who may come in: the hub owner's zID token.
++#[async_trait]
++pub trait Doorman: Send + Sync {
++    /// Ok when `token` is the owner's live sign-in; why not otherwise.
++    async fn admit(&self, token: &str) -> Result<(), String>;
++}
++
++/// What every connection shares: the stream, the ring, who drives.
++pub struct Door {
++    replay: Mutex<Replay>,
++    stream: broadcast::Sender<(u64, String)>,
++    driver: watch::Sender<u64>,
++    events: mpsc::Sender<UiEvent>,
++    doorman: Arc<dyn Doorman>,
++    next_client: AtomicU64,
++    clients: AtomicUsize,
++}
++
++impl Door {
++    /// A door into the session whose events go to `events`, letting in
++    /// whom `doorman` admits.
++    #[must_use]
++    pub fn new(events: mpsc::Sender<UiEvent>, doorman: Arc<dyn Doorman>) -> Arc<Self> {
++        Arc::new(Self {
++            replay: Mutex::new(Replay::new()),
++            stream: broadcast::channel(BACKLOG).0,
++            driver: watch::channel(0).0,
++            events,
++            doorman,
++            next_client: AtomicU64::new(1),
++            clients: AtomicUsize::new(0),
++        })
++    }
++
++    /// Keep `command` for clients and send it to the attached ones.
++    pub fn publish(&self, command: UiCommand) {
++        let pushed = self.replay.lock().push(command);
++        if let Some(frame) = pushed {
++            // No client attached is fine: the ring keeps it.
++            let _ = self.stream.send(frame);
++        }
++    }
++
++    /// The router serving the wire.
++    pub fn router(self: &Arc<Self>) -> axum::Router {
++        axum::Router::new()
++            .route(aura_ui_wire::WIRE_PATH, axum::routing::get(upgrade))
++            .with_state(Arc::clone(self))
++    }
++
++    /// What a client attaching now gets first, and the stream after it,
++    /// taken together so nothing falls between them.
++    fn attach(&self, last_seq: Option<u64>) -> (Missed, broadcast::Receiver<(u64, String)>) {
++        let replay = self.replay.lock();
++        let stream = self.stream.subscribe();
++        (replay.missed(last_seq), stream)
++    }
++}
++
++async fn upgrade(State(door): State<Arc<Door>>, ws: WebSocketUpgrade) -> Response {
++    ws.max_message_size(aura_ui_wire::MAX_FRAME)
++        .on_upgrade(move |socket| serve_client(door, socket))
++}
++
++/// What a client said in its `Hello`.
++struct Hello {
++    token: String,
++    client: String,
++    drive: bool,
++    last_seq: Option<u64>,
++}
++
++async fn serve_client(door: Arc<Door>, mut socket: WebSocket) {
++    let Some(hello) = admit(&door, &mut socket).await else {
++        return;
++    };
++    if door.clients.fetch_add(1, Ordering::SeqCst) >= MAX_CLIENTS {
++        door.clients.fetch_sub(1, Ordering::SeqCst);
++        refuse(&mut socket, "too many clients are attached to this hub").await;
++        return;
++    }
++    let id = door.next_client.fetch_add(1, Ordering::SeqCst);
++    if hello.drive {
++        door.driver.send_replace(id);
++    }
++    tracing::info!(client = %hello.client, id, drive = hello.drive, "A client attached to the hub");
++    let attached = Attached {
++        door: Arc::clone(&door),
++        id,
++        token: hello.token,
++    };
++    attached.run(socket, hello.last_seq).await;
++    door.clients.fetch_sub(1, Ordering::SeqCst);
++    tracing::info!(client = %hello.client, id, "A client left the hub");
++}
++
++/// The client's `Hello`, once its version and token pass; `None` after
++/// refusing or closing it.
++async fn admit(door: &Door, socket: &mut WebSocket) -> Option<Hello> {
++    let first = tokio::time::timeout(HELLO_WITHIN, socket.recv())
++        .await
++        .ok()??
++        .ok()?;
++    let Message::Text(text) = first else {
++        return None;
++    };
++    let ClientFrame::Hello {
++        wire,
++        token,
++        client,
++        drive,
++        last_seq,
++    } = decode(&text).ok()?
++    else {
++        refuse(socket, "say hello first").await;
++        return None;
++    };
++    if let Some(refused) = refusal(wire, WIRE_VERSION) {
++        send(socket, &refused).await;
++        return None;
++    }
++    if let Err(why) = door.doorman.admit(&token).await {
++        refuse(socket, &why).await;
++        return None;
++    }
++    Some(Hello {
++        token,
++        client,
++        drive,
++        last_seq,
++    })
++}
++
++/// One attached client.
++struct Attached {
++    door: Arc<Door>,
++    id: u64,
++    token: String,
++}
++
++impl Attached {
++    fn drives(&self) -> bool {
++        *self.door.driver.borrow() == self.id
++    }
++
++    /// Welcome the client, replay what it missed, then stream until it
++    /// leaves, falls behind or its sign-in lapses.
++    async fn run(mut self, mut socket: WebSocket, last_seq: Option<u64>) {
++        let (missed, mut stream) = self.door.attach(last_seq);
++        let (from_start, frames) = match missed {
++            Missed::After(frames) => (false, frames),
++            Missed::FromStart(frames) => (true, frames),
++        };
++        let welcome = HubFrame::Welcome {
++            wire: WIRE_VERSION,
++            driver: self.drives(),
++            from_start,
++        };
++        if !send(&mut socket, &welcome).await {
++            return;
++        }
++        let mut sent = 0;
++        for (seq, frame) in frames {
++            sent = seq;
++            if socket.send(Message::Text(frame.into())).await.is_err() {
++                return;
++            }
++        }
++        let mut driver = self.door.driver.subscribe();
++        let mut recheck = tokio::time::interval(RECHECK_EVERY);
++        recheck.tick().await;
++        loop {
++            let go_on = tokio::select! {
++                frame = stream.recv() => self.forward(&mut socket, frame, &mut sent).await,
++                message = socket.recv() => self.take(&mut socket, message).await,
++                changed = driver.changed() => self.driver_changed(&mut socket, changed.is_ok()).await,
++                _ = recheck.tick() => self.recheck(&mut socket).await,
++            };
++            if !go_on {
++                return;
++            }
++        }
++    }
++
++    /// Send a streamed command not sent yet; false to stop.
++    async fn forward(
++        &self,
++        socket: &mut WebSocket,
++        frame: Result<(u64, String), broadcast::error::RecvError>,
++        sent: &mut u64,
++    ) -> bool {
++        match frame {
++            Ok((seq, _)) if seq <= *sent => true,
++            Ok((seq, frame)) => {
++                *sent = seq;
++                socket.send(Message::Text(frame.into())).await.is_ok()
++            }
++            Err(broadcast::error::RecvError::Lagged(_)) => {
++                detach(
++                    socket,
++                    "this client fell behind the hub; reconnect to catch up",
++                )
++                .await;
++                false
++            }
++            Err(broadcast::error::RecvError::Closed) => false,
++        }
++    }
++
++    /// Act on what the client sent; false to stop.
++    async fn take(
++        &mut self,
++        socket: &mut WebSocket,
++        message: Option<Result<Message, axum::Error>>,
++    ) -> bool {
++        let Some(Ok(message)) = message else {
++            return false;
++        };
++        let Message::Text(text) = message else {
++            return !matches!(message, Message::Close(_));
++        };
++        match decode::<ClientFrame>(&text) {
++            Ok(ClientFrame::Event { event }) if self.drives() => {
++                self.door.events.send(event).await.is_ok()
++            }
++            Ok(ClientFrame::Event { .. }) => true,
++            Ok(ClientFrame::Token { token }) => {
++                self.token = token;
++                self.recheck(socket).await
++            }
++            Ok(ClientFrame::Ping) => send(socket, &HubFrame::Pong).await,
++            Ok(ClientFrame::Hello { .. }) | Err(_) => true,
++        }
++    }
++
++    /// Tell a driver another client took over; it stays, read-only.
++    async fn driver_changed(&self, socket: &mut WebSocket, open: bool) -> bool {
++        if !open {
++            return false;
++        }
++        if self.drives() {
++            return true;
++        }
++        let detached = HubFrame::Detached {
++            reason: "another client took over driving".into(),
++        };
++        send(socket, &detached).await
++    }
++
++    /// Check the client's token again; false (after telling it) when it no
++    /// longer passes.
++    async fn recheck(&self, socket: &mut WebSocket) -> bool {
++        match self.door.doorman.admit(&self.token).await {
++            Ok(()) => true,
++            Err(why) => {
++                detach(
++                    socket,
++                    &format!("your sign-in no longer lets you in: {why}"),
++                )
++                .await;
++                false
++            }
++        }
++    }
++}
++
++async fn send(socket: &mut WebSocket, frame: &HubFrame) -> bool {
++    match encode(frame) {
++        Ok(text) => socket.send(Message::Text(text.into())).await.is_ok(),
++        Err(error) => {
++            tracing::warn!(%error, "A hub frame could not be encoded");
++            true
++        }
++    }
++}
++
++async fn refuse(socket: &mut WebSocket, reason: &str) {
++    send(
++        socket,
++        &HubFrame::Refused {
++            reason: reason.to_string(),
++            update: None,
++        },
++    )
++    .await;
++}
++
++async fn detach(socket: &mut WebSocket, reason: &str) {
++    send(
++        socket,
++        &HubFrame::Detached {
++            reason: reason.to_string(),
++        },
++    )
++    .await;
++}
+diff --git a/repos/aura-harness/crates/surface/aura-app/src/hub_serve/mod.rs b/repos/aura-harness/crates/surface/aura-app/src/hub_serve/mod.rs
+index 2e768c07a4..7e862e621b 100644
+--- a/repos/aura-harness/crates/surface/aura-app/src/hub_serve/mod.rs
++++ b/repos/aura-harness/crates/surface/aura-app/src/hub_serve/mod.rs
+@@ -7,8 +7,9 @@
+ //! ## Invariants
+ //!
+ //! - Every command the session sends a UI is drained at once, so agents
+-//!   never wait on a UI that isn't there ([`drain`]). What a client sees
+-//!   when it attaches (P5) is rebuilt from the session, not from these.
++//!   never wait on a UI that isn't there ([`drain`]); with a door
++//!   (`--listen`, [`door`]), each goes to the attached clients and the
++//!   replay ring.
+ //! - It tells systemd it is ready once the session is open, and its
+ //!   freeze watchdog pings systemd only while the event loop moves
+ //!   (`app_log::watchdog::systemd`).
+@@ -16,8 +17,12 @@
+ //!   turns are cancelled and saved within the session's grace, under the
+ //!   same quit limit.
+ 
++pub mod door;
++mod zid_door;
++
++use std::net::SocketAddr;
+ use std::sync::atomic::{AtomicU64, Ordering};
+-use std::sync::Arc;
++use std::sync::{Arc, OnceLock};
+ 
+ use anyhow::Context as _;
+ use aura_ui::UiCommand;
+@@ -28,18 +33,31 @@ use tracing::info;
+ use crate::app_log::watchdog::{self, systemd};
+ use crate::session::{self, SessionOptions, UiSession};
+ 
++pub use door::{Door, Doorman};
++pub use zid_door::ZidDoorman;
++
+ /// What a serving hub has done, for its log and tests.
+ #[derive(Debug, Default)]
+ pub struct Served {
+-    /// UI commands the session sent and nobody needed
++    /// UI commands the session sent
+     pub drained: AtomicU64,
++    /// Where its door listens, once bound
++    pub bound: OnceLock<SocketAddr>,
++}
++
++/// Where clients attach (`--listen`), and who may.
++pub struct Listen {
++    /// The address to listen on; boxd's proxy puts TLS in front of it
++    pub addr: SocketAddr,
++    /// Who it lets in: the hub owner's zID sign-in
++    pub doorman: Arc<dyn Doorman>,
+ }
+ 
+ /// Serve the session `options` describe until `SIGTERM` or `SIGINT`.
+ ///
+ /// # Errors
+ /// The session can't be opened, or its event loop ended with an error.
+-pub async fn serve(options: &SessionOptions) -> anyhow::Result<()> {
++pub async fn serve(options: &SessionOptions, listen: Option<Listen>) -> anyhow::Result<()> {
+     let quit = CancellationToken::new();
+     let on_signal = quit.clone();
+     tokio::spawn(async move {
+@@ -47,20 +65,32 @@ pub async fn serve(options: &SessionOptions) -> anyhow::Result<()> {
+         on_signal.cancel();
+     });
+     let served = Arc::new(Served::default());
+-    serve_until(options, quit, served, Some(crate::shutdown::QUIT_LIMIT)).await
++    let stop = Stop {
++        quit,
++        limit: Some(crate::shutdown::QUIT_LIMIT),
++    };
++    serve_until(options, listen, stop, served).await
+ }
+ 
+-/// Serve the session `options` describe until `quit` is cancelled,
+-/// counting what it drains in `served`; the stop is held to `limit`
+-/// (the process is ended past it), when given.
++/// How a serving hub stops: when `quit` is cancelled, its stop held to
++/// `limit` (the process is ended past it), when given.
++pub struct Stop {
++    /// Cancelled to stop
++    pub quit: CancellationToken,
++    /// Longest the stop may take
++    pub limit: Option<std::time::Duration>,
++}
++
++/// Serve the session `options` describe, with a door at `listen` when
++/// given, until `stop` says, counting what it does in `served`.
+ ///
+ /// # Errors
+-/// As [`serve`].
++/// As [`serve`], or the door's address can't be bound.
+ pub async fn serve_until(
+     options: &SessionOptions,
+-    quit: CancellationToken,
++    listen: Option<Listen>,
++    stop: Stop,
+     served: Arc<Served>,
+-    limit: Option<std::time::Duration>,
+ ) -> anyhow::Result<()> {
+     let session = session::start(options, None)
+         .await
+@@ -72,15 +102,19 @@ pub async fn serve_until(
+         data_dir,
+     } = session;
+     info!(data = %data_dir.display(), "The hub serves with no UI");
++    let door = match listen {
++        Some(listen) => Some(open_door(listen, events.clone(), &stop.quit, &served).await?),
++        None => None,
++    };
+     systemd::ready();
+-    let draining = tokio::spawn(drain(commands, Arc::clone(&served)));
+-    quit.cancelled().await;
++    let draining = tokio::spawn(drain(commands, Arc::clone(&served), door));
++    stop.quit.cancelled().await;
+     info!(
+         drained = served.drained.load(Ordering::Relaxed),
+         "The hub is stopping"
+     );
+     systemd::stopping();
+-    let _limit = limit.map(|limit| {
++    let _limit = stop.limit.map(|limit| {
+         watchdog::quitting(false);
+         crate::shutdown::QuitLimit::arm(limit)
+     });
+@@ -90,10 +124,45 @@ pub async fn serve_until(
+     finished
+ }
+ 
+-/// Take every command the session sends, so none waits on a UI.
+-async fn drain(mut commands: mpsc::Receiver<UiCommand>, served: Arc<Served>) {
+-    while commands.recv().await.is_some() {
++/// Bind the door at `listen`, serving until `quit`.
++async fn open_door(
++    listen: Listen,
++    events: mpsc::Sender<aura_ui::UiEvent>,
++    quit: &CancellationToken,
++    served: &Served,
++) -> anyhow::Result<Arc<Door>> {
++    let door = Door::new(events, listen.doorman);
++    let listener = tokio::net::TcpListener::bind(listen.addr)
++        .await
++        .with_context(|| format!("listening on {}", listen.addr))?;
++    let bound = listener
++        .local_addr()
++        .context("reading the door's address")?;
++    let _ = served.bound.set(bound);
++    info!(%bound, "The hub's door is open");
++    let router = door.router();
++    let quit = quit.clone();
++    tokio::spawn(async move {
++        let served = axum::serve(listener, router).with_graceful_shutdown(quit.cancelled_owned());
++        if let Err(error) = served.await {
++            tracing::warn!(%error, "The hub's door closed");
++        }
++    });
++    Ok(door)
++}
++
++/// Take every command the session sends, so none waits on a UI, and
++/// give each to the door's clients when there is a door.
++async fn drain(
++    mut commands: mpsc::Receiver<UiCommand>,
++    served: Arc<Served>,
++    door: Option<Arc<Door>>,
++) {
++    while let Some(command) = commands.recv().await {
+         served.drained.fetch_add(1, Ordering::Relaxed);
++        if let Some(door) = &door {
++            door.publish(command);
++        }
+     }
+ }
+ 
+diff --git a/repos/aura-harness/crates/surface/aura-app/src/hub_serve/zid_door.rs b/repos/aura-harness/crates/surface/aura-app/src/hub_serve/zid_door.rs
+new file mode 100644
+index 0000000000..658eaf4c1a
+--- /dev/null
++++ b/repos/aura-harness/crates/surface/aura-app/src/hub_serve/zid_door.rs
+@@ -0,0 +1,100 @@
++//! The hub's doorman for zID (`docs/aura-in-the-cloud.md` section 4): a
++//! client's token is checked with `aura-zauth`, the code aura-api checks
++//! sign-ins with, and must belong to the hub's owner.
++//!
++//! ## Invariants
++//!
++//! - Only the owner's zID identity gets in: a valid token of anyone else
++//!   is refused.
++//! - Tokens are never logged; a refusal names the reason only.
++//! - An accepted token is trusted for at most a minute
++//!   ([`aura_zauth::Authenticator`]), so a sign-out or a revoked session
++//!   ends an attached client within the door's recheck plus that minute.
++
++use std::time::Duration;
++
++use async_trait::async_trait;
++use aura_zauth::{AuthError, Authenticator, ZauthConfig, ZauthIdentity};
++
++use super::door::Doorman;
++
++/// How long an accepted token is trusted before zauth is asked again.
++const TRUST_FOR: Duration = Duration::from_secs(60);
++
++/// Lets in the hub owner's live zID sign-ins.
++pub struct ZidDoorman {
++    authenticator: Authenticator,
++    owner: String,
++}
++
++impl ZidDoorman {
++    /// A doorman for `owner` (a zID identity id), checking tokens against
++    /// zauth as `config` says.
++    ///
++    /// # Errors
++    /// When the HTTP client for zauth can't be built.
++    pub fn new(config: &ZauthConfig, owner: impl Into<String>) -> anyhow::Result<Self> {
++        let identity = ZauthIdentity::new(config)?;
++        Ok(Self::with_identity(Box::new(identity), owner))
++    }
++
++    /// A doorman for `owner` checking tokens with `identity` (tests).
++    #[must_use]
++    pub fn with_identity(
++        identity: Box<dyn aura_zauth::Identity>,
++        owner: impl Into<String>,
++    ) -> Self {
++        Self {
++            authenticator: Authenticator::new(identity, TRUST_FOR),
++            owner: owner.into(),
++        }
++    }
++}
++
++#[async_trait]
++impl Doorman for ZidDoorman {
++    async fn admit(&self, token: &str) -> Result<(), String> {
++        match self.authenticator.check(token).await {
++            Ok(user) if user.as_str() == self.owner => Ok(()),
++            Ok(_) => Err("this hub belongs to another zID account".to_string()),
++            Err(AuthError::Missing | AuthError::Refused) => {
++                Err("the zID sign-in was refused; sign in again".to_string())
++            }
++            Err(AuthError::Unavailable(why)) => {
++                Err(format!("zID couldn't check the sign-in: {why}"))
++            }
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use aura_zauth::{Identity, ZosUserId};
++
++    /// Accepts `alice-token` as alice and `bob-token` as bob.
++    struct Fixed;
++
++    #[async_trait]
++    impl Identity for Fixed {
++        async fn user(&self, token: &str) -> Result<ZosUserId, AuthError> {
++            match token {
++                "alice-token" => ZosUserId::new("alice").ok_or(AuthError::Refused),
++                "bob-token" => ZosUserId::new("bob").ok_or(AuthError::Refused),
++                "down" => Err(AuthError::Unavailable("timed out".into())),
++                _ => Err(AuthError::Refused),
++            }
++        }
++    }
++
++    #[tokio::test]
++    async fn only_the_owners_live_sign_in_gets_in() {
++        let doorman = ZidDoorman::with_identity(Box::new(Fixed), "alice");
++        assert_eq!(doorman.admit("alice-token").await, Ok(()));
++        let other = doorman.admit("bob-token").await.expect_err("bob");
++        assert!(other.contains("another zID account"), "{other}");
++        assert!(doorman.admit("forged").await.is_err());
++        let down = doorman.admit("down").await.expect_err("down");
++        assert!(down.contains("couldn't check"), "{down}");
++    }
++}
+diff --git a/repos/aura-harness/crates/surface/aura-app/tests/it/hub_serve.rs b/repos/aura-harness/crates/surface/aura-app/tests/it/hub_serve.rs
+index 8d84f49def..3a3b7f58aa 100644
+--- a/repos/aura-harness/crates/surface/aura-app/tests/it/hub_serve.rs
++++ b/repos/aura-harness/crates/surface/aura-app/tests/it/hub_serve.rs
+@@ -1,11 +1,19 @@
+ //! The hub with no UI (`aura hub serve`): it opens its session, drains
+ //! what a UI would be sent so no agent waits on one, stops cleanly when
+-//! told, with its store and key on disk for the next start.
++//! told, with its store and key on disk for the next start; and with a
++//! door (`--listen`), a desktop attaches over the wire, is replayed what
++//! it missed and drives the hub, while a client the doorman refuses, or
++//! on another wire version, never gets in.
+ 
+ #![allow(clippy::unwrap_used, clippy::expect_used)]
+ 
+-use aura_app::hub_serve::{serve_until, Served};
+-use aura_app::session::SessionOptions;
++use async_trait::async_trait;
++use aura_app::hub_client::{attach, Attach, TokenSource};
++use aura_app::hub_serve::{serve_until, Doorman, Listen, Served, Stop};
++use aura_app::session::{SessionOptions, UiSession};
++use aura_ui::{UiCommand, UiEvent};
++use aura_ui_wire::{decode, encode, ClientFrame, HubFrame, Update, WIRE_PATH};
++use futures_util::{SinkExt as _, StreamExt as _};
+ use std::sync::atomic::Ordering;
+ use std::sync::Arc;
+ use std::time::Duration;
+@@ -19,6 +27,13 @@ struct ServerHome {
+ }
+ 
+ impl ServerHome {
++    /// The one home every test here shares: the variables are the
++    /// process's, so tests running at once must agree on them.
++    fn shared() -> &'static Self {
++        static HOME: std::sync::OnceLock<ServerHome> = std::sync::OnceLock::new();
++        HOME.get_or_init(Self::set)
++    }
++
+     fn set() -> Self {
+         let home = TempDir::new().unwrap();
+         let key = TempDir::new().unwrap();
+@@ -30,50 +45,194 @@ impl ServerHome {
+     }
+ }
+ 
+-/// Serve on `dir` until the session sent its UI something, then stop;
+-/// how many commands were drained.
+-async fn serve_once(dir: &std::path::Path) -> u64 {
+-    let options = SessionOptions {
+-        dir: Some(dir.to_path_buf()),
+-        provider: "mock".to_string(),
+-        ..SessionOptions::default()
++/// Lets in `good` only.
++struct OnlyGood;
++
++#[async_trait]
++impl Doorman for OnlyGood {
++    async fn admit(&self, token: &str) -> Result<(), String> {
++        (token == "good")
++            .then_some(())
++            .ok_or_else(|| "refused".to_string())
++    }
++}
++
++struct Fixed(&'static str);
++
++#[async_trait]
++impl TokenSource for Fixed {
++    async fn token(&self) -> Result<String, String> {
++        Ok(self.0.to_string())
++    }
++}
++
++/// A serving hub on `dir`, with a door when `door`.
++struct Hub {
++    quit: CancellationToken,
++    served: Arc<Served>,
++    serving: tokio::task::JoinHandle<anyhow::Result<()>>,
++}
++
++impl Hub {
++    async fn start(dir: &std::path::Path, door: bool) -> Self {
++        let options = SessionOptions {
++            dir: Some(dir.to_path_buf()),
++            provider: "mock".to_string(),
++            ..SessionOptions::default()
++        };
++        let listen = door.then(|| Listen {
++            addr: "127.0.0.1:0".parse().unwrap(),
++            doorman: Arc::new(OnlyGood),
++        });
++        let quit = CancellationToken::new();
++        let served = Arc::new(Served::default());
++        let stop = Stop {
++            quit: quit.clone(),
++            limit: None,
++        };
++        let serving = tokio::spawn({
++            let served = Arc::clone(&served);
++            async move { serve_until(&options, listen, stop, served).await }
++        });
++        let hub = Self {
++            quit,
++            served,
++            serving,
++        };
++        hub.until(|served| {
++            served.drained.load(Ordering::Relaxed) > 0 && (!door || served.bound.get().is_some())
++        })
++        .await;
++        hub
++    }
++
++    async fn until(&self, done: impl Fn(&Served) -> bool) {
++        let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
++        while !done(&self.served) {
++            assert!(
++                !self.serving.is_finished(),
++                "the hub ended before it served"
++            );
++            assert!(
++                tokio::time::Instant::now() < deadline,
++                "the hub never got there"
++            );
++            tokio::time::sleep(Duration::from_millis(20)).await;
++        }
++    }
++
++    fn url(&self) -> String {
++        format!("ws://{}", self.served.bound.get().expect("bound"))
++    }
++
++    async fn stop(self) {
++        self.quit.cancel();
++        tokio::time::timeout(Duration::from_secs(60), self.serving)
++            .await
++            .expect("the hub stopped in time")
++            .expect("joined")
++            .expect("stopped cleanly");
++    }
++}
++
++async fn client(hub: &Hub, token: &'static str, name: &str) -> anyhow::Result<UiSession> {
++    let data = TempDir::new().unwrap();
++    let attach_to = Attach {
++        url: hub.url(),
++        client: name.to_string(),
++        drive: true,
++        tokens: Arc::new(Fixed(token)),
+     };
+-    let quit = CancellationToken::new();
+-    let served = Arc::new(Served::default());
+-    let serving = tokio::spawn({
+-        let (quit, served) = (quit.clone(), Arc::clone(&served));
+-        async move { serve_until(&options, quit, served, None).await }
+-    });
+-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+-    while served.drained.load(Ordering::Relaxed) == 0 {
+-        if serving.is_finished() {
+-            let ended = serving.await.expect("joined");
+-            panic!("the hub ended before it served: {ended:?}");
++    attach(attach_to, data.path().to_path_buf()).await
++}
++
++/// The next command `session` gets that `pick` takes.
++async fn next<T>(session: &mut UiSession, mut pick: impl FnMut(&UiCommand) -> Option<T>) -> T {
++    loop {
++        let command = tokio::time::timeout(Duration::from_secs(60), session.commands.recv())
++            .await
++            .expect("a command in time")
++            .expect("the link is up");
++        if let Some(found) = pick(&command) {
++            return found;
+         }
+-        assert!(
+-            tokio::time::Instant::now() < deadline,
+-            "the session sent nothing"
+-        );
+-        tokio::time::sleep(Duration::from_millis(20)).await;
+     }
+-    quit.cancel();
+-    tokio::time::timeout(Duration::from_secs(60), serving)
+-        .await
+-        .expect("the hub stopped in time")
+-        .expect("joined")
+-        .expect("stopped cleanly");
+-    served.drained.load(Ordering::Relaxed)
+ }
+ 
+ #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+ async fn a_hub_with_no_ui_drains_what_a_ui_would_get_and_stops_cleanly() {
+-    let home = ServerHome::set();
++    let home = ServerHome::shared();
+     let data = TempDir::new().unwrap();
+-    assert!(serve_once(data.path()).await > 0);
++    let hub = Hub::start(data.path(), false).await;
++    hub.stop().await;
+     assert!(
+         home.key.path().join("store.key").exists(),
+         "its key is a file"
+     );
+-    // Its store is on disk, for the next process systemd starts.
+-    assert!(data.path().join("db").is_dir());
++    assert!(data.path().join("db").is_dir(), "its store is on disk");
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn a_desktop_attaches_is_replayed_the_opening_drives_and_another_takes_over() {
++    let _home = ServerHome::shared();
++    let data = TempDir::new().unwrap();
++    let hub = Hub::start(data.path(), true).await;
++    let mut first = client(&hub, "good", "first").await.expect("attached");
++    // The opening was sent before it attached: the ring replays it.
++    next(&mut first, |c| {
++        matches!(c, UiCommand::SetRecords(_)).then_some(())
++    })
++    .await;
++    first.events.send(UiEvent::RefreshAgents).await.unwrap();
++    next(&mut first, |c| {
++        matches!(c, UiCommand::SetAgents(_)).then_some(())
++    })
++    .await;
++    let _second = client(&hub, "good", "second").await.expect("attached");
++    let warning = next(&mut first, |c| match c {
++        UiCommand::ShowWarning(text) => Some(text.clone()),
++        _ => None,
++    })
++    .await;
++    assert!(warning.contains("another client took over"), "{warning}");
++    hub.stop().await;
++}
++
++#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
++async fn a_refused_sign_in_or_another_wire_version_never_gets_in() {
++    let _home = ServerHome::shared();
++    let data = TempDir::new().unwrap();
++    let hub = Hub::start(data.path(), true).await;
++    let refused = client(&hub, "forged", "x").await.err().expect("refused");
++    assert!(format!("{refused:#}").contains("refused"), "{refused:#}");
++    let url = format!("{}{WIRE_PATH}", hub.url());
++    let (mut socket, _) = tokio_tungstenite::connect_async(url.as_str())
++        .await
++        .unwrap();
++    let hello = ClientFrame::Hello {
++        wire: 999,
++        token: "good".into(),
++        client: "future".into(),
++        drive: true,
++        last_seq: None,
++    };
++    socket
++        .send(tokio_tungstenite::tungstenite::Message::Text(
++            encode(&hello).unwrap().into(),
++        ))
++        .await
++        .unwrap();
++    let answer = socket.next().await.unwrap().unwrap();
++    let frame: HubFrame = decode(answer.to_text().unwrap()).unwrap();
++    assert!(
++        matches!(
++            frame,
++            HubFrame::Refused {
++                update: Some(Update::Hub),
++                ..
++            }
++        ),
++        "{frame:?}"
++    );
++    hub.stop().await;
+ }

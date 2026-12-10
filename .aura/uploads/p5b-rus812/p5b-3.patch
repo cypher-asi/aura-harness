@@ -1,0 +1,366 @@
+diff --git a/repos/aura-harness/changelog.d/hub-wire-and-door-rus812.md b/repos/aura-harness/changelog.d/hub-wire-and-door-rus812.md
+new file mode 100644
+index 0000000000..86063b7fa6
+--- /dev/null
++++ b/repos/aura-harness/changelog.d/hub-wire-and-door-rus812.md
+@@ -0,0 +1,13 @@
++### Drive a hub on another machine: `aura desktop --hub`
++
++##### Added
++
++- `aura hub serve --listen ADDR` opens a door desktops attach to over a
++  WebSocket (`/v1/hub/wire`, the new `aura-ui-wire` frames), letting in
++  only the zID account the hub is signed in with, checked with
++  `aura-zauth` and again every minute. One desktop drives at a time; a
++  new one takes over and the old one is told.
++- `aura desktop --hub URL` drives that hub instead of running one here:
++  it is replayed the commands it missed (the last 4,096), reconnects by
++  itself when the link drops, and quitting the window leaves the hub and
++  its agents running.
+diff --git a/repos/aura-harness/crates/surface/aura-cli/Cargo.toml b/repos/aura-harness/crates/surface/aura-cli/Cargo.toml
+index 07e89815fc..ee1b9b862f 100644
+--- a/repos/aura-harness/crates/surface/aura-cli/Cargo.toml
++++ b/repos/aura-harness/crates/surface/aura-cli/Cargo.toml
+@@ -23,6 +23,7 @@ aura-agent = { path = "../../agent/aura-agent" }
+ aura-gate = { path = "../../gate/aura-gate" }
+ aura-agent-trace = { path = "../../agent/aura-agent-trace" }
+ aura-auth = { path = "../../auth/aura-auth" }
++aura-zauth = { path = "../../../../aura-api/crates/aura-zauth" }
+ aura-node = { path = "../aura-node" }
+ aura-plugin = { path = "../../plugin/aura-plugin" }
+ clap = { version = "4.5", features = ["derive"] }
+diff --git a/repos/aura-harness/crates/surface/aura-cli/src/cli/cloud.rs b/repos/aura-harness/crates/surface/aura-cli/src/cli/cloud.rs
+index 70397da7c2..8bb46a4b29 100644
+--- a/repos/aura-harness/crates/surface/aura-cli/src/cli/cloud.rs
++++ b/repos/aura-harness/crates/surface/aura-cli/src/cli/cloud.rs
+@@ -90,5 +90,10 @@ pub enum HubSubcommand {
+         /// Model provider: `anthropic` (default) or `mock`.
+         #[arg(long, default_value = "anthropic")]
+         provider: String,
++        /// Open the door clients attach to (`aura desktop --hub`) on this
++        /// address, such as `127.0.0.1:8740`; only the zID account this
++        /// hub is signed in with gets in.
++        #[arg(long)]
++        listen: Option<std::net::SocketAddr>,
+     },
+ }
+diff --git a/repos/aura-harness/crates/surface/aura-cli/src/cli/run.rs b/repos/aura-harness/crates/surface/aura-cli/src/cli/run.rs
+index c7f3e0ffd4..b9d7c64432 100644
+--- a/repos/aura-harness/crates/surface/aura-cli/src/cli/run.rs
++++ b/repos/aura-harness/crates/surface/aura-cli/src/cli/run.rs
+@@ -91,6 +91,11 @@ pub struct DesktopArgs {
+     /// Run against a scripted session instead of a real agent
+     #[arg(long)]
+     pub demo: bool,
++
++    /// Drive the hub at this URL (`ws://host:port`, `wss://host`) instead
++    /// of running one here; signed in with zID as the hub's owner
++    #[arg(long, conflicts_with = "demo")]
++    pub hub: Option<String>,
+ }
+ 
+ impl Default for DesktopArgs {
+@@ -103,6 +108,7 @@ impl Default for DesktopArgs {
+             verbose: false,
+             allow_unrestricted_full_access: false,
+             demo: false,
++            hub: None,
+         }
+     }
+ }
+diff --git a/repos/aura-harness/crates/surface/aura-cli/src/runner/hub.rs b/repos/aura-harness/crates/surface/aura-cli/src/runner/hub.rs
+new file mode 100644
+index 0000000000..06749d97f8
+--- /dev/null
++++ b/repos/aura-harness/crates/surface/aura-cli/src/runner/hub.rs
+@@ -0,0 +1,42 @@
++//! `aura hub serve`: the hub with no UI, as a service
++//! (`docs/aura-in-the-cloud.md` P4 and P5).
++
++use anyhow::Context;
++use aura_app::session;
++
++/// `aura hub serve`: the hub with no UI, as a service.
++pub(super) async fn cmd_hub(args: crate::cli::HubCommand) -> anyhow::Result<()> {
++    let crate::cli::HubSubcommand::Serve {
++        dir,
++        provider,
++        listen,
++    } = args.action;
++    aura_app::app_log::start();
++    let options = session::SessionOptions {
++        dir,
++        provider,
++        ..session::SessionOptions::default()
++    };
++    let listen = match listen {
++        Some(addr) => Some(hub_door(addr)?),
++        None => None,
++    };
++    aura_app::hub_serve::serve(&options, listen).await
++}
++
++/// The door at `addr`, letting in the zID account this hub is signed in
++/// with.
++fn hub_door(addr: std::net::SocketAddr) -> anyhow::Result<aura_app::hub_serve::Listen> {
++    let auth = aura_auth::AuthManager::new().context("loading sign-in state")?;
++    let session = auth.vault().zid_session().context(
++        "the hub's door lets in only its owner: sign in with zID on the hub first (aura login)",
++    )?;
++    let doorman = aura_app::hub_serve::ZidDoorman::new(
++        &aura_zauth::ZauthConfig::default(),
++        session.identity_id.clone(),
++    )?;
++    Ok(aura_app::hub_serve::Listen {
++        addr,
++        doorman: std::sync::Arc::new(doorman),
++    })
++}
+diff --git a/repos/aura-harness/crates/surface/aura-cli/src/runner/mod.rs b/repos/aura-harness/crates/surface/aura-cli/src/runner/mod.rs
+index 5e7302461d..87d151a8c5 100644
+--- a/repos/aura-harness/crates/surface/aura-cli/src/runner/mod.rs
++++ b/repos/aura-harness/crates/surface/aura-cli/src/runner/mod.rs
+@@ -4,6 +4,7 @@
+ //! entrypoint lives in `aura_node::run_node` and is re-exported from
+ //! this crate root.
+ 
++mod hub;
+ mod migrate;
+ 
+ use crate::appearance;
+@@ -158,7 +159,7 @@ pub async fn run_cli(cli: Cli) -> anyhow::Result<std::process::ExitCode> {
+         Some(Commands::Db(args)) => crate::db_commands::cmd_db(args).await,
+         Some(Commands::Changelog(args)) => crate::changelog_commands::cmd_changelog(args).await,
+         Some(Commands::Node(args)) => crate::cloud_commands::cmd_node(args).await,
+-        Some(Commands::Hub(args)) => cmd_hub(args).await,
++        Some(Commands::Hub(args)) => hub::cmd_hub(args).await,
+         Some(Commands::Run(args)) => run_with_args(args, requested_mode, approval).await,
+         None => run_with_args(RunArgs::default(), requested_mode, approval).await,
+     }
+@@ -457,18 +458,6 @@ async fn run_terminal(
+     Ok(())
+ }
+ 
+-/// `aura hub serve`: the hub with no UI, as a service.
+-async fn cmd_hub(args: crate::cli::HubCommand) -> anyhow::Result<()> {
+-    let crate::cli::HubSubcommand::Serve { dir, provider } = args.action;
+-    aura_app::app_log::start();
+-    let options = session::SessionOptions {
+-        dir,
+-        provider,
+-        ..session::SessionOptions::default()
+-    };
+-    aura_app::hub_serve::serve(&options).await
+-}
+-
+ // ============================================================================
+ // Headless Mode (Node)
+ // ============================================================================
+diff --git a/repos/aura-harness/crates/surface/aura-desktop/src/lib.rs b/repos/aura-harness/crates/surface/aura-desktop/src/lib.rs
+index 347ed59cf0..2d8546460a 100644
+--- a/repos/aura-harness/crates/surface/aura-desktop/src/lib.rs
++++ b/repos/aura-harness/crates/surface/aura-desktop/src/lib.rs
+@@ -67,6 +67,9 @@ pub struct DesktopOptions {
+     /// Approval level agents start at; `None` reads `AURA_TUI_APPROVAL`,
+     /// else `yolo`
+     pub approval: Option<ApprovalLevel>,
++    /// Drive the hub at this URL (`ws://host:port`, `wss://host`) instead
++    /// of running one here (`docs/aura-in-the-cloud.md` P5)
++    pub hub: Option<String>,
+ }
+ 
+ impl Default for DesktopOptions {
+@@ -80,10 +83,27 @@ impl Default for DesktopOptions {
+             allow_unrestricted_full_access: false,
+             demo: false,
+             approval: None,
++            hub: None,
+         }
+     }
+ }
+ 
++/// The session the window drives: the hub at `hub` when given, else one
++/// started here.
++async fn open_session(
++    options: &SessionOptions,
++    hub: Option<&str>,
++    mode: Option<AgentMode>,
++) -> anyhow::Result<aura_app::session::UiSession> {
++    match hub {
++        Some(url) => {
++            let data_dir = aura_app::session::data_dir(options);
++            aura_app::hub_client::attach_signed_in(url, data_dir).await
++        }
++        None => aura_app::session::start(options, mode).await,
++    }
++}
++
+ /// Point `options` at the chat the window was last in, read from its
+ /// saved selection before the session starts, so that chat comes first
+ /// and once. Returns the selection file.
+@@ -186,7 +206,7 @@ fn run_on(
+             open_on: None,
+         };
+         let file = open_on_last(&mut options);
+-        let session = runtime.block_on(aura_app::session::start(&options, mode))?;
++        let session = runtime.block_on(open_session(&options, args.hub.as_deref(), mode))?;
+         selection_file = Some(file);
+         appearance_file = Some(aura_app::session::appearance_file(&options));
+         let handles = shell::Handles {
+diff --git a/repos/aura-harness/crates/surface/aura-desktop/src/main.rs b/repos/aura-harness/crates/surface/aura-desktop/src/main.rs
+index ec9335140b..1e430128d2 100644
+--- a/repos/aura-harness/crates/surface/aura-desktop/src/main.rs
++++ b/repos/aura-harness/crates/surface/aura-desktop/src/main.rs
+@@ -85,6 +85,7 @@ fn main() -> anyhow::Result<()> {
+         allow_unrestricted_full_access: args.allow_unrestricted_full_access,
+         demo: args.demo,
+         approval: args.approval,
++        hub: None,
+     };
+     aura_desktop::run(options, args.mode.map(Into::into))
+ }
+diff --git a/repos/aura-harness/docs/aura-in-the-cloud.md b/repos/aura-harness/docs/aura-in-the-cloud.md
+index fd912a98bc..2d12b9edfc 100644
+--- a/repos/aura-harness/docs/aura-in-the-cloud.md
++++ b/repos/aura-harness/docs/aura-in-the-cloud.md
+@@ -1,6 +1,6 @@
+ # Aura in the cloud, activated by zID
+ 
+-Status: **approved design; P1 to P4 built, P5 to P13 to come.** Phases P1 to P13 below land one at
++Status: **approved design; P1 to P5 built, P6a to P13 to come.** Phases P1 to P13 below land one at
+ a time through the merge queue, smallest useful step first. Each phase
+ leaves main working and says what the user can do afterwards that they
+ couldn't before.
+@@ -343,10 +343,10 @@ The handoff:
+ 
+ ## 6. Clients
+ 
+-### The wire: `aura-hub-wire`
++### The wire: `aura-ui-wire`
+ 
+ `UiCommand` (about 106 variants) and `UiEvent` (about 99) can't cross a
+-network today: most have no serde. A new crate, `aura-hub-wire`, carries
++network today: most have no serde. A new crate, `aura-ui-wire`, carries
+ them over WSS:
+ 
+ - JSON frames, `{"v", "seq", "kind", "body"}`, versioned with
+@@ -656,7 +656,7 @@ Decisions, each changeable:
+ 
+ ### P5. The desktop attaches over the network
+ 
+-`aura-hub-wire` (section 6), and the desktop as a client of a hub at a
++`aura-ui-wire` (section 6), and the desktop as a client of a hub at a
+ URL, first a local `aura hub serve` over loopback. In two entries:
+ 
+ - **P5a, the protocol is serde (built).** Every `UiCommand` and
+@@ -668,7 +668,46 @@ URL, first a local `aura hub serve` over loopback. In two entries:
+   whose `RevealedSecret` keeps having no `Serialize`) and
+   `UiEvent::LoginCredentials` (a typed password). The wire drops them
+   with a counted warning; the borrowed `TimelineItem` view stays as it is.
+-- **P5b, the wire, the door and the client (next).**
++- **P5b, the wire, the door and the client (built).**
++  - `crates/ui/aura-ui-wire`: `ClientFrame` (`hello`, `token`,
++    `event`, `ping`) and `HubFrame` (`welcome`, `refused`, `command`,
++    `detached`, `pong`) as tagged JSON, `WIRE_VERSION` 1, frames up to
++    1 MiB both ways, and `Replay`, the ring of the last 4,096 encoded
++    commands: a reconnecting client gets what came after its `last_seq`,
++    or the whole ring (`from_start`) when it is further behind.
++  - The door (`aura-app` `hub_serve/door.rs`): `aura hub serve --listen
++    ADDR` serves `GET /v1/hub/wire`. A client's `hello` must come within
++    10 s; its wire version is checked first, then its token by the
++    `Doorman`, which for a real hub is `ZidDoorman`: `aura-zauth` (the
++    check aura-api uses), and the token's subject must be the zID
++    identity the hub is signed in with (`aura hub serve --listen` refuses
++    to start without one). Each attached client's token is checked again
++    every minute and on each refresh. One client drives at a time; a new
++    driver takes over and the old one is told and stays read-only. At
++    most 4 clients; one that falls behind the stream is closed and
++    reconnects from the ring.
++  - The client (`aura-app` `hub_client`): `aura desktop --hub URL`
++    attaches as this device's zID sign-in and drives, with the same
++    `UiSession` a local session has. The first attach fails loudly;
++    later drops are retried with backoff from the last command seen, and
++    the window shows a warning while the hub is out of reach. A fresh
++    token goes up every 10 minutes. Quitting the window ends only the
++    link.
++
++Decisions, each changeable:
++
++- *The replay is the ring, not a rebuilt opening.* A client that
++  attaches late gets the last 4,096 commands, which hold the opening for
++  a hub that has been quiet, and can ask for fresh lists with the events
++  it already sends (refreshing agents, opening a chat). Rebuilding the
++  opening on request comes with P13's per-desktop views.
++- *The door has no TLS of its own*: on the cloud hub, boxd's proxy puts
++  TLS in front of it (`wss://`), and on a LAN or loopback it is `ws://`.
++- *The desktop drives only*: a read-only attach is in the wire
++  (`drive: false`) for the phone and web (P11, P12).
++- *The terminal UI's `--hub` waits*: the desktop window is the client
++  users run; `aura run --hub` is a small follow-up on the same
++  `attach_signed_in`.
+ 
+ Decision: *all variants at once, not in groups*. Adding the derives was
+ mechanical and compiled with three exceptions, so landing it whole costs
+@@ -677,12 +716,19 @@ less than tracking which groups are converted.
+ - **Afterwards the user can** close the desktop window and reopen it
+   without stopping any agent: the hub kept running and the window catches
+   up.
+-- **Tests**: a round trip of every converted variant; replay from the
+-  ring and the fresh opening when too far behind; a version mismatch
+-  refused with its message; a token that expires closes the socket.
+-- **End to end**: run `hub serve` locally, attach the desktop, start a
+-  turn, close the window mid-turn, reopen: the reply streamed meanwhile is
+-  there.
++- **Tests**: commands, nested commands and events round-trip, and the
++  local-only ones never serialize; frames round-trip, are refused over
++  1 MiB, and versions refuse each other naming who updates; the ring
++  replays what was missed, or everything when too far behind, and drops
++  local-only commands without a gap; the zID doorman lets in only the
++  owner's live sign-in; against a real `hub serve` on loopback, a desktop
++  attaches, is replayed the opening, drives (an event gets its answer)
++  and is told when another client takes over, while a refused sign-in or
++  another wire version never gets in.
++- **End to end** (user-run follow-up): run `aura hub serve --listen
++  127.0.0.1:8740` signed in with zID, attach `aura desktop --hub
++  ws://127.0.0.1:8740`, start a turn, close the window mid-turn, reopen:
++  the reply streamed meanwhile is there.
+ 
+ ### P6a. A cloud hub, activated with zID
+ 
+diff --git a/repos/aura-harness/docs/cli.md b/repos/aura-harness/docs/cli.md
+index 08a46038d8..b544e4216d 100644
+--- a/repos/aura-harness/docs/cli.md
++++ b/repos/aura-harness/docs/cli.md
+@@ -14,6 +14,8 @@ Defined in [`crates/surface/aura-cli/src/cli/`](../crates/surface/aura-cli/src/c
+ | Command | Description |
+ |---------|-------------|
+ | `aura desktop` (default) | Run the agent in the desktop window; `--workspace`, `--demo` and the `aura run` flags below. Needs a build with the default `desktop` feature. See [running.md](running.md#desktop-app). |
++| `aura desktop --hub <url>` | Drive the hub at `url` (`ws://host:port`, `wss://host`) instead of running one here, signed in with zID as its owner; quitting the window leaves the hub running. See [aura-in-the-cloud.md](aura-in-the-cloud.md) P5. |
++| `aura hub serve [--dir D] [--listen ADDR]` | Run the hub with no UI, as a service under systemd (ready and watchdog notifications). `--listen` opens the door desktops attach to, letting in only the zID account the hub is signed in with. See [aura-in-the-cloud.md](aura-in-the-cloud.md) P4 and P5. |
+ | `aura run`, `aura --terminal` | Run the agent in the terminal (`--ui none`: as a headless server). Flags below. |
+ | `aura -p "prompt"` | Run one prompt without the terminal UI, print the result and exit. See [`aura -p`](#aura--p-one-prompt-without-the-terminal). |
+ | `aura login [zid\|claude\|chatgpt\|openrouter] [--paste]` | `zid` (default) signs in with zID: email and password through zauth (`https://zauth.zero.tech`, OPAQUE, so the password never leaves this machine). Its token goes to aura-api (uploads, the phone link) and to aura-router; see [Signing in](../README.md#signing-in) for what refuses it until it accepts zauth tokens. `claude` and `chatgpt` link your own Claude Pro/Max or ChatGPT plan through the browser; `openrouter` links your OpenRouter account (OAuth PKCE, which returns an API key you own). `--paste` is the headless path: Claude and OpenRouter show a code to paste (OpenRouter also accepts an existing `sk-or-…` key); ChatGPT shows a device code and waits for approval. Signing in to `claude` or `chatgpt` with another account links that account too, and one already linked signs in again (see [Several accounts of a plan](#several-accounts-of-a-plan)). `/login [provider] [paste]` in the TUI does the same. |
+diff --git a/repos/aura-harness/src/main.rs b/repos/aura-harness/src/main.rs
+index f8a33d0e31..91451bc48f 100644
+--- a/repos/aura-harness/src/main.rs
++++ b/repos/aura-harness/src/main.rs
+@@ -49,5 +49,6 @@ fn desktop_options(args: aura_cli::cli::DesktopArgs) -> aura_desktop::DesktopOpt
+         allow_unrestricted_full_access: args.allow_unrestricted_full_access,
+         demo: args.demo,
+         approval: None,
++        hub: args.hub,
+     }
+ }
+diff --git a/repos/aura-harness/tests/it/snapshots/it__cli_golden__desktop.snap b/repos/aura-harness/tests/it/snapshots/it__cli_golden__desktop.snap
+index 21426c80ff..f03b5a1d97 100644
+--- a/repos/aura-harness/tests/it/snapshots/it__cli_golden__desktop.snap
++++ b/repos/aura-harness/tests/it/snapshots/it__cli_golden__desktop.snap
+@@ -47,5 +47,8 @@ Options:
+       --demo
+           Run against a scripted session instead of a real agent
+ 
++      --hub <HUB>
++          Drive the hub at this URL (`ws://host:port`, `wss://host`) instead of running one here; signed in with zID as the hub's owner
++
+   -h, --help
+           Print help (see a summary with '-h')
