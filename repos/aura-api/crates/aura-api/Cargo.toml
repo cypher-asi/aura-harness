@@ -35,6 +35,9 @@ tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 tower = { workspace = true }
+# aura-db's own Postgres-only SQLx, for the live schema test's setup (a
+# schema to migrate into); no crate the lockfile doesn't already hold.
+sqlx = { package = "aura-db-driver", path = "../../../aura-db/crates/aura-db-driver" }
 
 [lints]
 workspace = true

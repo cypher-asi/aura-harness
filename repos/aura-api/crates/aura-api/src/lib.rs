@@ -23,5 +23,6 @@ pub mod devices;
 pub mod error;
 pub mod notes;
 pub mod routes;
+pub mod schema;
 pub mod state;
 pub mod uploads;

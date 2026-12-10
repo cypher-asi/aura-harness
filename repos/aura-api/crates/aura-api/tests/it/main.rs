@@ -1,6 +1,7 @@
 //! aura-api's integration tests: the HTTP routes against a stub
 //! aura-gateway on `127.0.0.1:0` and an in-memory database. They need no
-//! Postgres; aura-db's own live tests cover the queries.
+//! Postgres; aura-db's own live tests cover the queries. `schema` alone
+//! runs against a live Postgres, when `AURA_DB_TEST_URL` names one.
 
 // Integration-test crate: test code may unwrap/expect.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -10,5 +11,6 @@ mod devices;
 mod fake_blob;
 mod health;
 mod notes;
+mod schema;
 mod support;
 mod uploads;

@@ -270,6 +270,7 @@ password.
 | `AURA_API_LISTEN` | no | | A full `address:port` instead of `PORT`. The server only. |
 | `AURA_API_REQUEST_TIMEOUT_SECS` | no | `30` | Longest one request may take (1 to 600). |
 | `DATABASE_URL` | **yes** | | The Postgres connection string, read by aura-db. Neon's, as its Vercel integration sets it, works as given (Deploying on Vercel). Use the app role, not a superuser or `BYPASSRLS` role. |
+| `DATABASE_URL_UNPOOLED` | no | `DATABASE_URL`, without Neon's `-pooler` | The same database over a direct connection, which aura-db's migrations run on (aura-api applies them itself). Neon's integration sets it. |
 | `AURA_DB_MAX_CONNECTIONS`, `AURA_DB_MIN_CONNECTIONS` | no | `10`, `0` | Pool size, per running instance. |
 | `AURA_DB_CONNECT_TIMEOUT_SECS`, `AURA_DB_ACQUIRE_TIMEOUT_SECS`, `AURA_DB_IDLE_TIMEOUT_SECS` | no | `10`, `10`, `600` | Pool timeouts. |
 | `AURA_DB_STATEMENT_TIMEOUT_MS` | no | `30000` | Longest one statement runs. |
@@ -322,10 +323,12 @@ the toolchain the repo's `rust-toolchain.toml` pins.
    run `vercel deploy --prod` from the repo's top folder.
 5. **Check:** `GET https://<domain>/health` answers 200 and
    `GET https://<domain>/health/ready` answers 200 once the database
-   answers and holds aura-db's schema. `"accounts": "find the user"`
-   (or another step) with `"database": "ok"` means the schema is missing
-   or the role can't use it: run `aura db migrate` against it. Then
-   check sign-in and uploads (below).
+   answers and holds aura-db's schema, which aura-api applies itself on
+   an instance's first database request. `"accounts": "migrate"` with
+   `"database": "ok"` means the schema couldn't be applied (the log
+   says why: often a role that may not create tables);
+   `"accounts": "find the user"` (or another step), that the role can't
+   use it. Then check sign-in and uploads (below).
 6. **The address:** Settings, Domains shows the production domain.
    `aura-prod.vercel.app` and `aura-api.vercel.app` belong to other
    accounts, so it is another `*.vercel.app` or a custom domain. The
@@ -338,6 +341,7 @@ the toolchain the repo's `rust-toolchain.toml` pins.
 | Variable | Used |
 |---|---|
 | `DATABASE_URL` | **Yes**, exactly as Neon sets it. |
+| `DATABASE_URL_UNPOOLED` | **Yes**, for migrations only, when set. Without it, `DATABASE_URL` with `-pooler` taken out of its host. |
 | `PGUSER`, `PGPASSWORD`, `POSTGRES_HOST`, `POSTGRES_USER` | No: they repeat parts of `DATABASE_URL`. |
 | `NEON_AI_GATEWAY_*`, `AWS_ENDPOINT_URL_S3` | No. |
 
@@ -357,8 +361,15 @@ opens none until a route needs one.
   `/.well-known/jwks.json` and `POST /v1/auth/introspect`. Without it
   every signed-in request answers 503 `AUTH_UNAVAILABLE`.
 - **The schema:** `/v1/sign-in`, `/v1/me` and the notes routes read and
-  write aura-db's tables in that database, the notes routes those of
-  `0005_notes.sql`. aura-api never creates them.
+  write aura-db's tables in that database (the notes routes those of
+  `0005_notes.sql`). aura-api applies aura-db's migrations itself:
+  the server before it serves, a Vercel Function on each instance's
+  first database request (a few round trips once they are all applied).
+  They run over one direct connection, never Neon's pooler: sqlx holds
+  a session advisory lock while it migrates, which a transaction-mode
+  PgBouncer can't keep, so two instances never apply one migration at
+  once. The role needs to create tables in its database, as Neon's
+  `neondb_owner` may.
 
 ### Limits on Vercel
 
@@ -427,9 +438,13 @@ Choices made when this was built; each can be changed.
   (RUSTSEC-2023-0071) and whose other one needs aws-lc's C build.
 - **Readiness is the database.** zauth isn't probed: the keys are
   cached, and a zauth outage already answers 503 per request.
-- **No migrations.** aura-api never changes the schema, so two
-  instances never race to; the database it is given already holds
-  aura-db's.
+- **aura-api applies the schema.** The deploy has no migration step of
+  its own, and a database without aura-db's tables failed every
+  sign-in with 500 `DATABASE_ERROR`. aura-api runs aura-db's migrations
+  once per process (`src/schema.rs`), over a direct connection so
+  sqlx's advisory lock serializes instances; on Vercel lazily, so
+  `/health` and uploads never wait on the database. There is no switch
+  to turn it off: add one if a role without DDL rights is ever used.
 - **Vercel, on its Rust runtime.** One function serves every route
   through the same axum router the server uses, so nothing is ported to
   another language. The runtime is in beta on Vercel; the server binary

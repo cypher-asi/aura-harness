@@ -6,7 +6,9 @@
 //! how the graph looks.
 //!
 //! Glyphs are hashed by where they are drawn, their size and color, not
-//! by where they sit in the atlas, which the tests on a thread share.
+//! by where they sit in the atlas, which the tests on a thread share. So
+//! every glyph must come from the bundled fonts: one a system font
+//! supplies is drawn at another size on another machine.
 
 use super::fixtures::seed;
 use super::flows::flow;
@@ -18,9 +20,15 @@ use crate::shell::tests::{stage, Stage};
 use aura_ui_terminal::{ChatTab, PaneSplits, PaneTab};
 use winit::keyboard::NamedKey;
 
-/// The hash of every state's quads, as the graph drew them on main
-/// before its canvas became a shared component.
-const PINNED: u64 = 18_422_789_586_050_612_263;
+/// The hash of every state's quads. First taken on main before the
+/// graph's canvas became a shared component; re-taken when the cards'
+/// status marks (`✓`, `✗`, `●`) became the window's own shapes, as the
+/// grid draws them (`CanvasPen::mark`). Written in Geist Mono, which has
+/// no `✓` or `✗`, the `✓` came from whichever system font had it, so the
+/// old hash held only on machines with the fonts of GitHub's runners
+/// and failed on the user's computer, with the same drawing at every
+/// commit back to Dec 4. Nothing else in the drawing changed.
+const PINNED: u64 = 16_755_796_774_503_432_312;
 
 /// FNV-1a over the bytes of what each quad draws.
 fn hash_quads(hash: &mut u64, quads: &[Quad]) {
