@@ -18,6 +18,7 @@ impl App {
     pub fn local() -> Self {
         let options = super::Options {
             api: String::new(),
+            zauth: String::new(),
             demo: false,
             native_fields: false,
         };

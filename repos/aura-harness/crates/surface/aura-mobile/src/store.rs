@@ -1,11 +1,16 @@
-//! [`SessionStore`]: where the zOS sign-in is kept between runs. The
+//! [`SessionStore`]: where the zID sign-in is kept between runs. The
 //! iPhone keeps it in the Keychain (`platforms/ios/bridge`); the preview
 //! window only in memory.
+//!
+//! The whole zauth session is kept, refresh token included: refresh
+//! tokens rotate, so every renewal is kept again ([`SessionStore::save`]).
+//! A record of another shape (the old zOS sign-in's) reads as nothing,
+//! and the user signs in again.
 
-use crate::zos::Session;
-use serde::{Deserialize, Serialize};
+use crate::zid::Session;
+use aura_core_auth::ZidSession;
 use std::sync::Mutex;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 /// Keeps one sign-in.
 pub trait SessionStore: Send {
@@ -17,34 +22,22 @@ pub trait SessionStore: Send {
     fn clear(&self);
 }
 
-/// A sign-in as a store keeps it: one JSON string.
-#[derive(Serialize, Deserialize)]
-struct Kept {
-    token: String,
-    name: String,
-}
-
-/// `session` as the text a store keeps.
+/// `session` as the text a store keeps: the JSON of its zauth session.
 #[must_use]
 pub fn encode(session: &Session) -> Zeroizing<String> {
-    let kept = Kept {
-        token: session.token.to_string(),
-        name: session.name.clone(),
-    };
-    let text = serde_json::to_string(&kept).unwrap_or_default();
-    // The copy of the token in `kept` goes with it.
-    drop(Zeroizing::new(kept.token));
-    Zeroizing::new(text)
+    Zeroizing::new(serde_json::to_string(session.zid()).unwrap_or_default())
 }
 
 /// The session kept as `text`, if it reads as one.
 #[must_use]
 pub fn decode(text: &str) -> Option<Session> {
-    let kept: Kept = serde_json::from_str(text).ok()?;
-    Some(Session {
-        token: Zeroizing::new(kept.token),
-        name: kept.name,
-    })
+    let mut kept: ZidSession = serde_json::from_str(text).ok()?;
+    if kept.access_token.is_empty() || kept.refresh_token.is_empty() {
+        kept.access_token.zeroize();
+        kept.refresh_token.zeroize();
+        return None;
+    }
+    Some(Session::from(kept))
 }
 
 /// A store in memory: the sign-in lasts until the app quits.

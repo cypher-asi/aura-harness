@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+// `api` is aura-api's origin; empty is https://api.aura.ai.
 void *aura_create(const char *api, bool demo);
 bool aura_attach_layer(void *handle, void *metal_layer, uint32_t width, uint32_t height);
 void aura_destroy(void *handle);
