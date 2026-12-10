@@ -1,6 +1,6 @@
 //! What Notes keeps of its own between runs, in `<data dir>/notes/
 //! config.json`: the roots, the Notes area of Settings, which notes
-//! the sidekick may edit, and which roots sync with which cloud library.
+//! the sidekick may edit, and which roots sync with which library.
 //! Written atomically after each change.
 
 use aura_core_notes::settings::NotesSettings;
@@ -29,12 +29,9 @@ pub(crate) struct NotesConfig {
     /// The roots that sync, by root id, and their libraries; none by
     /// default
     pub(crate) sync: BTreeMap<String, SyncLink>,
-    /// This device's id for textcat's cloud (24 hex characters, made
-    /// once)
-    pub(crate) device_id: String,
 }
 
-/// The cloud library a root syncs with.
+/// The aura-api library a root syncs with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct SyncLink {
     /// Its id
@@ -62,18 +59,6 @@ impl NotesConfig {
         std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
         let json = serde_json::to_vec_pretty(self).map_err(|e| format!("encoding: {e}"))?;
         write_atomic(&dir.join(FILE), &json).map_err(|e| e.to_string())
-    }
-
-    /// This device's id, made and kept the first time it is asked for.
-    pub(crate) fn device_id(&mut self, dir: &Path) -> String {
-        if !aura_store_notes::sync::naming::is_device_id(&self.device_id) {
-            let fresh = uuid::Uuid::new_v4().simple().to_string();
-            self.device_id = fresh.chars().take(24).collect();
-            if let Err(error) = self.save(dir) {
-                tracing::warn!(%error, "keeping the notes device id failed");
-            }
-        }
-        self.device_id.clone()
     }
 
     /// The roots as a [`Roots`].

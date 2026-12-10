@@ -68,7 +68,7 @@ pub(super) fn run(parts: Parts, rx: &mpsc::Receiver<Input>) {
             Ok(Input::Disk(change)) => service.disk(&change),
             Ok(Input::Keeper(call)) => service.keeper(call),
             Ok(Input::Tie { agent, note }) => service.tie(agent, note),
-            Ok(Input::SignIn(token)) => service.to_sync(super::sync::SyncInput::Token(token)),
+            Ok(Input::SignIn(source)) => service.to_sync(super::sync::SyncInput::SignIn(source)),
             Ok(Input::Synced(event)) => service.synced(event),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
