@@ -103,7 +103,7 @@ fn a_missing_object_reruns_and_lands_on_the_rerun() {
 }
 
 #[test]
-fn a_full_read_every_ten_minutes_catches_a_slow_commit() {
+fn a_full_read_every_ten_minutes_catches_a_row_below_the_cursor() {
     let stub = StubCloud::start(TOKEN).unwrap();
     let (id, mut a, mut b) = pair(&stub);
     let slow = stub.reserve_seq();

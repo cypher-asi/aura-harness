@@ -13,7 +13,7 @@ doctest = false
 [dependencies]
 aura-core-notes = { path = "../../core/aura-core-notes" }
 aura-store-snapshot = { path = "../aura-store-snapshot" }
-# The stub of textcat's cloud that sync's tests run against
+# The stub of aura-api's notes routes that sync's tests run against
 # (`sync::stub`, compiled in per the rule against test features).
 axum = { workspace = true }
 blake3 = { workspace = true }
@@ -22,11 +22,12 @@ hex = { workspace = true }
 # The watcher (textcat-watch uses it too): the standard library has no
 # file system events.
 notify = { version = "8", default-features = false, features = ["macos_fsevent"] }
-# The client for textcat's cloud (`sync::http`), on its own runtime.
+# The client for aura-api's notes routes (`sync::client`), on its own
+# runtime.
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-# textcat's cloud names objects by SHA-256.
+# Note contents are named by SHA-256.
 sha2 = "0.10"
 thiserror = { workspace = true }
 tokio = { workspace = true }

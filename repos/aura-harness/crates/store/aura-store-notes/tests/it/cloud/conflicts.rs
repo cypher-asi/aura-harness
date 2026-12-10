@@ -1,4 +1,4 @@
-//! Conflicts, as textcat settles them: this device's file keeps its
+//! Conflicts, settled as textcat settled them: this device's file keeps its
 //! name, the cloud's becomes the copy.
 
 use super::{library, text, Device, TOKEN};

@@ -71,7 +71,7 @@ mod tests {
     use Action::{Adopt, Conflict, DeleteRemote, Download, Keep, TrashLocal, Upload};
 
     #[test]
-    fn every_case_of_textcats_table_is_decided() {
+    fn every_case_of_the_table_is_decided() {
         let (a, b, c) = (Some("a"), Some("b"), Some("c"));
         let up = |base_version| Upload { base_version };
         for (base, local, remote, action) in [

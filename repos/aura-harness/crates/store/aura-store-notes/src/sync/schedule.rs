@@ -1,4 +1,4 @@
-//! When the next pass runs, by textcat's policy: no request is retried
+//! When the next pass runs (textcat-sync's policy): no request is retried
 //! on its own, the whole pass reruns, and every pass is idempotent.
 //!
 //! | After | Next pass |
@@ -7,8 +7,8 @@
 //! | a save | [`AFTER_SAVE`] |
 //! | 401 | none until the user signs in again |
 //! | 404 on a library route | none for that root: its library is gone |
-//! | 502/503/504, no connection, a timeout | max([`OFFLINE_FLOOR`], the poll interval) |
-//! | 400, 409, 413, 500, any other status | the poll interval, the error shown |
+//! | 408/502/503/504, no connection, a timeout | max([`OFFLINE_FLOOR`], the poll interval) |
+//! | 400, 413, 500, any other status | the poll interval, the error shown |
 //! | a conflict, a missing object, a failed transfer | [`RERUN_SOON`] |
 
 use super::{poll_interval, CloudError, PassReport};
@@ -59,7 +59,7 @@ mod tests {
     }
 
     #[test]
-    fn each_failure_class_gets_textcats_delay() {
+    fn each_failure_class_gets_its_delay() {
         let secs = |s| Next::In(Duration::from_secs(s));
         let path = NotePath::new("a.md").unwrap();
         let refused = CloudError::Refused {

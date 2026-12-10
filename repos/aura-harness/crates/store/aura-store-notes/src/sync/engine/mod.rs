@@ -1,4 +1,4 @@
-//! One sync pass of one root, in textcat's steps: pull, scan, decide,
+//! One sync pass of one root, in textcat-sync's steps: pull, scan, decide,
 //! receive, send, keep the cursor.
 
 mod pull;
@@ -25,7 +25,7 @@ pub struct Pass<'a> {
     pub cloud: &'a dyn SyncCloud,
     /// Where files the cloud deleted go
     pub trash: &'a Trash,
-    /// This device's name, for conflict copies and commits
+    /// This device's name, for conflict copies
     pub device: &'a str,
     /// Now, in ms since the epoch
     pub now_ms: u64,
@@ -56,7 +56,7 @@ pub struct PassReport {
 }
 
 impl PassReport {
-    /// Whether textcat's policy reruns the pass after
+    /// Whether the policy reruns the pass after
     /// [`super::schedule::RERUN_SOON`].
     #[must_use]
     pub const fn rerun_soon(&self) -> bool {
