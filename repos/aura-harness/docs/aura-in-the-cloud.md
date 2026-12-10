@@ -1,0 +1,683 @@
+# Aura in the cloud, activated by zID
+
+Status: **approved design, not built.** Phases P1 to P13 below land one at
+a time through the merge queue, smallest useful step first. Each phase
+leaves main working and says what the user can do afterwards that they
+couldn't before.
+
+The goal: **the user can close their laptop and everything carries on.**
+Coordinators, channels, todos, the merge queue, builds, schedules and every
+agent's turns keep running in the cloud. Any device (the desktop, the
+phone and later the web) attaches to the same cloud state after signing in
+with zID. Cloud functions are turned on by a zID sign-in: no zID session
+means no cloud functions, and signing in on a device attaches it to that
+user's cloud hub.
+
+It builds on:
+
+- [merge-queue-runner.md](merge-queue-runner.md) and
+  [merge-queue-roadmap.md](merge-queue-roadmap.md): the runner is already
+  an always-on aura node on a boxd machine under systemd, and is the
+  model for every machine here;
+- [postgres-migration.md](postgres-migration.md): the record copy and the
+  shadow sync of the other stores;
+- [render-network-and-vault.md](render-network-and-vault.md): the vault,
+  and C2, through which cloud agents reach integrations via the hub;
+- [workflows.md](workflows.md), [app-supervisor.md](app-supervisor.md),
+  [local-git.md](local-git.md), [native-app.md](native-app.md);
+- aura-api (`repos/aura-api/README.md`): zID sign-in checks, Notes sync,
+  uploads and the device relay.
+
+## 1. What ties Aura to the laptop today
+
+| Tie | Where | Effect |
+|---|---|---|
+| **Builds** | `~/.aura/cloud/bin/aura`, `fleet/build_upload.rs` | Every new cloud machine must run exactly the hub's cloud build. Unless the hub adopted the merge queue runner's cached build (clean tree, at a commit the runner built, runner awake: `snapshots/adopt.rs`), the hub uploads its own build to each machine: about 59 MiB gzipped, two at a time (`BUILD_UPLOADS_AT_ONCE`), limited to `CREATE_TIMEOUT` plus the bytes at 512 KiB/s (about 298 s). On a slow uplink, starts fail with `UploadFileStream failed (Cancelled): Timeout expired`. |
+| **The hub** | `aura-app` `session::start` (`session/mod.rs`) | The event loop and the `CloudHub` run only inside the desktop or terminal app. `aura run --ui none` starts a node, not a hub. Closing the app stops coordination: channels, mail between agents, todos, schedules, C2 integration calls ("no link to the app") and plan token refreshes. |
+| **Credentials** | OS keychain, `~/.aura/auth`, `~/.aura/.env`, `~/.aura/github-app.pem`, the hub's `vault` family | The zID session, Claude/ChatGPT/OpenRouter plan tokens (Claude's last about 4 h, ChatGPT's about 1 h), `BOXD_API_KEY`, the GitHub App key (installation tokens last 30 to 60 min), the `gh` login, integration secrets, the vault key and the store key. Only the laptop holds and refreshes them. |
+| **State** | `D/db` (RocksDB), `D/inbox-owed.json`, `D/sessions/`, `D/checkpoints/`, `AURA_HOME` | Channels, inboxes, todos, memories, placements. The Postgres copy goes one way and its bodies are sealed with this device's store key (`aura-store-shadow`), so no other machine can read it. The per-org data key isn't built. |
+| **Merge queue** | `aura-app` `event_loop/factory/runner/` | The cloud runner owns landing, but the app keeps a mirror, a supervisor ladder that recycles the runner, and a hand-back to the laptop. The agents' queue notices come from the app's mirror. |
+| **Workflows** | the hub's event loop, its local `api_server` | Schedules, webhooks (bound to `127.0.0.1`) and app events fire only while the app runs (workflows.md, "What can fire while the app is closed": nothing). |
+| **Supervision** | `aura-desktop` `supervise/` | The app supervisor restarts the desktop app; nothing restarts a hub elsewhere. |
+| **Phone** | `aura_app::phone_link` | The phone sees what the desktop publishes to aura-api every 2 s, and only while the desktop runs. It can send, allow, deny and stop. |
+
+Measured on the user's computer (2026-12-10): `D/db` 3.0 GB, `sessions/`
+657 MB, `checkpoints/` 96 MB, `uploads/` 12 MB, `inbox-owed.json` 92 KB;
+`AURA_HOME/cloud` 174 MB, `runs/` 668 MB, `evals/` 928 MB. The data
+folder's `worktrees/` hold 155 GB and stay where they are.
+
+## 2. The shape
+
+```mermaid
+flowchart LR
+  subgraph Devices
+    D[desktop]
+    P[phone]
+    W[web, P12]
+  end
+  subgraph aura-api["aura-api (Vercel)"]
+    Z[zID check]
+    H[(hubs table)]
+  end
+  subgraph boxd["boxd (the user's account)"]
+    HUB["HUB1: aura hub serve<br/>channels, coordinators' hub,<br/>vault, schedules, RocksDB"]
+    BLD["BLD1: build provider"]
+    MRU["MRU1: merge queue runner"]
+    M1["member and coordinator machines"]
+  end
+  PG[(Postgres)]
+  ZA[zauth]
+  D -- "zID sign-in" --> ZA
+  D -- "GET /v1/hub" --> aura-api
+  D -- "WSS + zID token" --> HUB
+  P -- "WSS + zID token" --> HUB
+  W -- "WSS + zID token" --> HUB
+  HUB -- "mesh, turns" --> M1
+  HUB -- "build requests" --> BLD
+  M1 -- "GET /v1/builds/id/packed" --> BLD
+  HUB -- "page, actions" --> MRU
+  HUB -- "copy, restore" --> PG
+```
+
+- **The cloud hub (`HUB1`).** A programmed agent, one per user, running
+  today's hub with no UI (`aura hub serve`) on a small always-awake boxd
+  machine (`S2x8`) with a persistent disk. It runs under systemd with a
+  watchdog, as the merge queue runner's node does. It owns the
+  `AgentHost`, channels, mesh, placements, the fleet, the vault, the
+  workflow engine and the Postgres client.
+- **The hub runs no agent tools.** Coordinators are placed on machines of
+  their own through the existing placement path, as members are. A
+  command a model chooses never runs next to the boxd key, the GitHub App
+  key or plan tokens.
+- **The build provider (`BLD1`).** One per account and region. It makes
+  every build in the cloud (§3). The cloud hub runs a provider build, and
+  machines run that same build, so "the hub's build" stops being a file
+  on a laptop.
+- **The merge queue runner (`MRU1`).** Unchanged, except that it becomes
+  the only owner of its queue (P8).
+- **Devices are clients.** The desktop, the phone and the web attach to
+  the hub over WSS with the user's zID token (§6). With none attached,
+  everything keeps running.
+- **Projects come from GitHub.** The hub keeps clones on its own disk and
+  seeds machines from them (`pack_project` against its clone), not from
+  the user's folder. A project with no GitHub remote stays on a local hub
+  (a mode, as in merge-queue-roadmap.md §2.4).
+
+### The main choice: the hub keeps its own store
+
+The cloud hub keeps **its own RocksDB store on its persistent disk**,
+opened with the store key the laptop hands over once (§5). Postgres stays
+what it is today, the verified copy, and becomes the way to restore a
+lost hub.
+
+- The move then doesn't wait on the parts of postgres-migration.md that
+  aren't built: Phase 5's remaining stores, the per-org data key (§6
+  there) and per-org roles (Phase 7). The hub is the store's only writer,
+  so no data key needs sharing between devices.
+- The handed store key also opens the record already copied to Postgres
+  (sealed with that key), so the hub takes each agent's record from
+  Postgres instead of over the slow uplink (P9).
+- Clients never read Postgres; they read the hub. Machines never connect
+  to Postgres either (D3 there).
+- Rejected alternative: Postgres as the live truth for every store first.
+  It is the long-term direction and stays on its own track, but it would
+  put the whole Phase 5 to 7 programme and the per-org data key in front
+  of the first useful cloud step.
+
+## 3. Builds
+
+### The setting
+
+**`AURA_BUILD_SOURCE`**: `cloud` (the default) or `local`. Shown and
+changed in the HOST tab's Builds row and with `/cloud builds cloud|local`;
+once the hub runs in the cloud it is an account setting.
+
+- **`cloud`.** Builds live in the cloud. The hub works out the build's key
+  from its source tree (a clean tree at a commit on origin: that commit;
+  otherwise the commit plus the source delta; an installed hub without
+  its source tree: its stamped `AURA_GIT_SHA`), asks the cloud store for
+  it, and adopts it. Machines fetch it inside boxd's network. When the
+  cloud can't make it, the hub pushes its local build **once**, and every
+  machine fetches that one copy. Only when the cloud store can't be
+  reached at all does a machine get the per-machine upload, and the boot
+  says so.
+- **`local`.** Today's behaviour: a local build (or adoption), then one
+  upload per machine, with RUS810's reliable upload on a slow link
+  (resumable, with limits from the measured rate). For offline work, a
+  boxd account without a provider, or debugging. RUS810's upload is also
+  the last fallback in `cloud`.
+
+The boot fact `build source` says `runner cache`, `provider`,
+`provider (pushed)`, `runner cache (pushed)` or `upload`.
+
+### The build provider
+
+A programmed agent, `build-provider` (`BLD1`), on a boxd machine of its
+own, following the runner's precedent: persistent disk, the node as the
+systemd unit `aura-node.service`, its own state, log, HOST row and Stop.
+It serves `/v1/builds/*` from the same `aura` binary, generalizing today's
+`build_cache` (index, pruning, capability, fetch script).
+
+Where builds come from, in order:
+
+1. **From a commit (the main path).** The provider keeps a mirror of
+   origin, lists the target's tip every 30 s (`git ls-remote`, as the
+   runner's intake does) and pre-builds each new tip, so a build usually
+   exists before anyone asks. Any commit can be requested
+   (`POST /v1/builds/request`). It reads GitHub with a read-only App token
+   held as a host-bound boxd secret, as the runner does.
+2. **From local source.** A hub with local commits or uncommitted changes
+   sends what `delta.rs` already makes: a git bundle since the nearest
+   commit origin has, and the packed changed files (never `.env` files).
+   Kilobytes to a few MB, once. The provider builds that commit plus the
+   delta.
+3. **Pushed once.** For a build the provider can't make (a custom
+   toolchain, a debugging binary) or one that failed there, the hub
+   uploads its local build once and the provider serves it. N machines
+   cost one upload, not N.
+
+Keys, storage and checks:
+
+- **`BuildKey`**: the source (a full commit, a commit plus the delta's
+  blake3, or a pushed build's digest), the target
+  (`x86_64-unknown-linux-gnu`, glibc at most 2.39), the profile
+  (`cloud-dev` or `release`), the folder (`repos/aura-harness`) and the
+  toolchain's fingerprint.
+- **Index**: keys map to a build id, the first 16 hex of the binary's
+  blake3, as the hub and nodes compare today. Builds are kept as
+  `<build>.gz` with `index.json` version 2 (version 1 still read); LRU
+  pruning keeps today's 40 builds and 3 GiB and never prunes the newest
+  build or one in use.
+- **Provenance**: each record says whether the provider built it from a
+  commit, from a delta, or an install pushed it, with its build log.
+- **Checks, unchanged**: the hub checks blake3 against the id and sha256
+  against the index before adopting; a machine checks the sha256 the hub
+  sends on `Exec` stdin, never the provider's own word; `--help` and
+  `aura node protocol` run before install.
+- **Pull**: machines `curl` `GET /v1/builds/<id>/packed` inside boxd's
+  network with a per-build capability on stdin (`build_cache/fetch.rs`):
+  a second or two instead of minutes.
+- **Wake**: in `cloud` the hub wakes the provider before a placement.
+  Today's adoption never wakes the runner.
+
+| Option | Speed for machines | Cost | Verdict |
+|---|---|---|---|
+| The runner's cache (today) | Fast when it hits | none extra | Misses after every landing and on any dirty tree; couples landing and building |
+| **Own machine, `BLD1` (chosen)** | Fast, same network | about €2 to €4 a month hibernated, about €0.45 to €0.55 an hour building on `S8x32` | Fixes the misses, frees the runner |
+| Object storage plus GitHub Actions | Slower: egress into boxd | a new credential, Actions minutes | Only as a cross-region backup later |
+| Builds baked into snapshots | Instant boot | snapshot storage | A later optimization on top of `BLD1` |
+
+## 4. zID turns the cloud on
+
+### The rule
+
+- No zID session, no cloud functions: `/cloud`, placements, the merge
+  queue runner's start, the build provider and the cloud hub all refuse
+  with "Sign in with zID to use cloud" (`aura login`). Local agents keep
+  working without a sign-in, as today.
+- Signing in on a device attaches it to that user's cloud hub, if they
+  have one; signing out detaches it and stops nothing in the cloud.
+- `AURA_CLOUD_REQUIRE_ZID=0` lifts the rule for development and the
+  fake-provider tests only; it is documented as such and never set in a
+  release.
+
+### Identity to hub
+
+aura-api already checks zauth tokens (EdDSA JWTs against zauth's JWKS),
+makes the user and their personal org on first sign-in (D5) and runs the
+relay. It gets one table and three routes:
+
+- **`hubs`** (an `aura-db` migration, RLS by user as every table):
+  `hub_id` (UUIDv7), `org_id`, `user_id`, `kind` (`local` or `cloud`),
+  `state` (`activating`, `active`, `moving`, `retired`), `device_id` for a
+  local hub, `machine`, `region`, `domain`, `wire_version`,
+  `public_key` (the hub's X25519 key for sealed handoffs), times.
+  At most one `active` hub per user (a partial unique index).
+- **`GET /v1/hub`**: the caller's active hub, or 404.
+- **`PUT /v1/hub`**: register or update it: by a signed-in device for
+  its local hub, by the cloud hub with its own session for itself.
+- **`DELETE /v1/hub`**: retire it.
+
+The local hub registers itself too (P3), so a phone finds "the hub"
+whether it runs on the laptop or in the cloud, and moving it is changing
+one row.
+
+### Securing it
+
+- **Clients** present their zID access token on the WSS upgrade and again
+  whenever they refresh it. The hub checks it against zauth's JWKS
+  itself, with the same code aura-api uses, moved into a small crate,
+  **`aura-zauth`** (no aura dependencies; in aura-api's workspace, the
+  harness depending on it by path, as it does on `aura-db`). The hub lets
+  in only its owner: the token's subject must be the `user_id` in its
+  `hubs` row. A token that expires mid-connection closes it at expiry.
+- **The hub's own zID session.** zauth rotates refresh tokens and refuses
+  one spent twice, so the hub can't share the laptop's session. At
+  activation the device runs a **second** OPAQUE sign-in (the user types
+  their password once more; it never leaves the device) and hands that
+  new session to the hub, sealed; the device never uses it. The hub
+  refreshes it from then on. If zauth offers machine keys for services,
+  that replaces the second sign-in: to ask the zID team.
+- **Transport.** WSS to the hub's boxd proxy domain (TLS by boxd). The
+  hub's domain and public key come from the `hubs` row, read with the
+  user's token; a device refuses a hub whose domain isn't in its row.
+- **What aura-api never holds**: the store key, the vault key, plan
+  tokens or the boxd key. It knows where the hub is, not what it keeps.
+
+## 5. Credentials
+
+Each moves once, in one sealed bundle, at activation (P6b). The hub then
+becomes the **only** refresher of each token: a refresh revokes the token
+it replaces, so two refreshers would cut each other off.
+
+| Credential | Today | In the cloud |
+|---|---|---|
+| zID session | keychain, `~/.aura/auth` | Each device keeps its own; the hub has its own second session (§4) |
+| Claude, ChatGPT, OpenRouter plans | keychain, `~/.aura/auth`, refreshed by the app | Handed over; the hub refreshes them (Claude about 4 h, ChatGPT about 1 h) and rotates the machines' host-bound secrets as the app does today. The device marks them "held by your cloud hub" and stops refreshing |
+| `BOXD_API_KEY` | `~/.aura/.env` | The hub's vault. The device keeps it only for `local` mode |
+| GitHub App key | `~/.aura/github-app.pem` | The hub's vault; the hub mints installation tokens (30 to 60 min) for machines and the runner, as it does now |
+| `gh` login | `gh auth` on the laptop | Not moved. The runner already has its own GitHub access; the REPO tab reads through the App's token |
+| Integration secrets | `vault` family, `integrations/secrets.sealed` | The hub's vault, unchanged format; C2 calls run there |
+| Vault key, store key | keychain or the `0600` key file (#93) | Handed over; on the hub, a `0600` key file on its persistent disk, wrapped in P13 |
+| `DATABASE_URL` | `.env` | The hub's vault (one shared credential until per-org roles, D12) |
+
+The handoff:
+
+1. `aura hub serve --activate` makes an X25519 key pair on the hub's disk
+   and prints the public key, which the device reads over boxd `Exec`
+   (authenticated by the user's boxd key) and checks against what the hub
+   wrote to its `hubs` row.
+2. The device seals the bundle to that key (X25519 + AES-256-GCM, with the
+   hub id and a version as associated data) and writes it to the hub on
+   `Exec` stdin. Nothing is written in the clear or put in the machine's
+   environment (`machine_env.rs`).
+3. The hub opens it, stores each secret in its vault, and records every
+   entry as a `handoff` row in the vault's audit log.
+4. The device keeps its own copies for `local` mode and stops refreshing
+   the handed ones.
+
+## 6. Clients
+
+### The wire: `aura-hub-wire`
+
+`UiCommand` (about 106 variants) and `UiEvent` (about 99) can't cross a
+network today: most have no serde. A new crate, `aura-hub-wire`, carries
+them over WSS:
+
+- JSON frames, `{"v", "seq", "kind", "body"}`, versioned with
+  `HUB_WIRE`. A client and a hub on different versions refuse each other
+  with a clear message, and the hub updates itself from the provider.
+- serde derives are added to the `aura-ui` types, in groups of variants,
+  one PR per group, each with a round-trip test; a variant not converted
+  yet is dropped on the wire with a counted warning, so the client works
+  for what is converted.
+- **Replay.** The hub keeps the last 4,096 commands per client in a ring.
+  A client that reconnects sends its last `seq`; the hub replays from the
+  ring, or sends a fresh opening (`show_opening`, the channel list, the
+  open chat) when it is too far behind.
+- **Who drives.** At first one desktop drives at a time; others attach
+  read-only and may take over. Each desktop's own views (tabs, selection,
+  scroll) stay on it; several driving desktops come in P13.
+- **Limits.** Frames up to 1 MiB (attachments go through aura-api's
+  uploads, as now), at most 4 client connections per hub, a 30 s ping.
+
+### Desktop
+
+The desktop finds its hub through `GET /v1/hub`. With a cloud hub it
+opens no store of its own: it is a client. With none, or with
+`AURA_HUB=local`, it runs the hub in process as today. P5 first proves the
+split against a local `aura hub serve` over loopback, without the cloud.
+
+### Phone
+
+The phone reads the hub's projection directly (P11), with every desktop
+closed, instead of the desktop's 2 s publish to aura-api. Beyond send,
+allow, deny and stop, it can open any channel's members and todos, read
+the merge queue, start, stop and move members between cloud and local,
+change a member's model, start a channel and attach files. The relay stays
+for a desktop running its own local hub.
+
+### Web
+
+`aura-mobile` built for `wasm32` with `aura-ui-wgpu` on WebGPU (WebGL2
+fallback), served as static files at `app.aura.ai` on Vercel, signing in
+with zauth OPAQUE in the browser and attaching over the same WSS (P12).
+
+### What the user's computer still carries
+
+The UI stream (text and events, kilobytes a second), attachments the user
+adds (once, to aura-api), sign-in handoffs, the optional local git
+follower's fetches, and the user's own pushes. It no longer carries builds,
+seed bundles, record pages, node mirrors, mesh mail, C2 calls or token
+refreshes.
+
+## 7. Where each piece of state goes
+
+| State | Today | In the cloud |
+|---|---|---|
+| Channels, members, posts, workflows | `D/db` | Hub store; Postgres copy |
+| Inboxes, owed reports, todos, session checkpoints | `D/db`, `inbox-owed.json`, `sessions/` | Hub store and disk |
+| Agent records | `D/db`, copied to Postgres | Hub store, taken from Postgres at the move |
+| Memories | hub records; `memory_*` on nodes | Hub store; nodes' memories synced (postgres-migration.md Phase 6) |
+| Merge queue view | the app's mirror | A read-only view of the runner's page, served by the hub (P8) |
+| Vault, integration secrets | `vault` family | Hub vault |
+| Placements, snapshots index | `AURA_HOME/cloud/*.json` | Hub disk; the hub keeps this install's id, so boxd secret names (`AURA_<owner>_<install>_CLAUDE`) stay the same |
+| Permanent agent definitions, skills | `AURA_HOME/*.md`, `skills/` | Hub disk, per account |
+| Schedules, webhooks, app events | the hub's event loop | The cloud hub (P10) |
+| Local git agent | a hub worker on the user's checkout | Optional: the desktop's checkout follower (P7) |
+| UI layout: tabs, selection, theme | `AURA_HOME` | Stays on each device |
+| `local/*` models (Ollama), local-mode projects | the device | Stay local |
+| Trace runs, evals, logs | `AURA_HOME/runs`, `evals`, `logs` | Stay local; new ones are made on the hub |
+| Worktrees | `D/worktrees` (155 GB) | Stay local; machines work in their own clones |
+
+## 8. Phases
+
+Each phase is one or a few merge-queue entries that keep main green.
+**P1, P2, P3 and P8 don't depend on each other** and can run side by
+side. Then P4 → P5 → P6a (needs P3) → P6b → P7 → P9 → P10; P11 needs
+P6a; P12 follows P11; P13 last.
+
+### P1. One build push serves every machine
+
+`AURA_BUILD_SOURCE` with `cloud` as the default. On a cache miss in
+`cloud`, the hub pushes its build **once** into the runner's build cache
+instead of uploading it to each machine: it uploads the packed build to
+the runner's staging folder (B0's resumable upload), then runs an intake
+command there that checks its blake3 is its id, adds it to `index.json`
+with provenance `pushed`, and writes the sidecar machines fetch by. The
+hub wakes the runner for it. A repo without a runner, or a runner that
+can't be reached, falls back to the per-machine upload.
+
+- **Afterwards the user can** start a channel of N cloud members after
+  main moves, on a slow uplink, with one 59 MiB upload instead of N.
+- **Tests**: intake refuses a build whose digest isn't its id, and keeps
+  the index whole under an interrupted intake; the fake provider shows one
+  upload for three placements; `local` makes per-machine uploads as today.
+- **End to end**: with a dirty tree, start three members; the boot facts
+  say `runner cache (pushed)` on all three, and the hub's log shows one
+  upload.
+
+### P2. Builds are made in the cloud
+
+The `build-provider` programmed agent: its machine and systemd unit, warm
+`target/`, origin mirror, tip pre-builds, `POST /v1/builds/request`, delta
+builds, `BuildKey` and index version 2, hibernation after 30 minutes idle,
+its HOST row and Stop. In `cloud` the hub requests, waits (the provider's
+build feed shown on the boot) and adopts; it never compiles the cloud build
+locally. The runner stops publishing once a provider is up.
+
+- **Afterwards the user can** work on a branch or with uncommitted changes
+  and still start machines with no build upload at all.
+- **Tests**: `BuildKey` and index round-trips, v1 still read; delta build
+  against a bare origin; pruning never drops a build in use; a failed
+  provider build falls back to a push; the runner doesn't publish while a
+  provider is up.
+- **End to end**: land a commit; within the build time the provider holds
+  its build; start a member: boot fact `provider`, nothing uploaded.
+
+### P3. zID turns cloud on
+
+The zID rule (§4), `aura-zauth` moved out of aura-api, the `hubs` table
+and `/v1/hub` routes, and the local hub registering itself as
+`kind = local`.
+
+- **Afterwards the user can** see in the HOST tab and `aura cloud status`
+  which hub their zID points at; signed out, cloud controls say why
+  they're off instead of failing later.
+- **Tests**: `aura-zauth` against a fixed JWKS (good, expired, wrong key,
+  wrong issuer); RLS: a user never reads another's `hubs` row; at most one
+  active hub per user; placements refused without a session.
+- **End to end**: sign out, `/cloud` refuses; sign in, the local hub's row
+  appears in `GET /v1/hub`.
+
+### P4. The hub runs with no UI
+
+`aura hub serve [--dir D]`: `session::start` with no window, its UI
+commands kept in the replay ring (P5 sends them), and the systemd unit
+`aura-hub.service` (`Restart=always`, `WatchdogSec=120`), pinged by the
+event loop's existing watchdog beat, as the runner's node pings after each
+lease renewal. It runs on any Linux box, the laptop included.
+
+- **Afterwards the user can** run their hub on a server they own and let
+  it keep coordinating with no app open (driven through the API until P5).
+- **Tests**: end to end with the fake fleet: start `hub serve`, post a
+  message to a coordinator through the API, its turn runs, kill the
+  process, restart, the channel and the todo list are intact; a stalled
+  loop stops pinging and is restarted.
+- **End to end**: on a Linux box, `systemctl start aura-hub`, a schedule
+  fires a workflow with no client attached.
+
+### P5. The desktop attaches over the network
+
+`aura-hub-wire` (§6), landed in variant groups, and the desktop as a
+client of a hub at a URL, first a local `aura hub serve` over loopback.
+
+- **Afterwards the user can** close the desktop window and reopen it
+  without stopping any agent: the hub kept running and the window catches
+  up.
+- **Tests**: a round trip of every converted variant; replay from the
+  ring and the fresh opening when too far behind; a version mismatch
+  refused with its message; a token that expires closes the socket.
+- **End to end**: run `hub serve` locally, attach the desktop, start a
+  turn, close the window mid-turn, reopen: the reply streamed meanwhile is
+  there.
+
+### P6a. A cloud hub, activated with zID
+
+The `hub` programmed agent: `HUB1` on `S2x8`, always awake, provider build,
+systemd unit, its clones, `--activate` with the second zID session, its
+`hubs` row (`kind = cloud`), and the desktop's discovery. In this phase it
+runs new channels only; existing ones stay local until P9.
+
+- **Afterwards the user can** make a channel on their cloud hub, close the
+  laptop, and find it carried on when they open it on another computer
+  after signing in.
+- **Tests**: activation against the fake provider; the hub refuses a
+  token for another user; a desktop refuses a domain not in its row; a
+  hub restart keeps the session and refreshes it.
+- **End to end**: activate, start a cloud channel, shut the laptop for an
+  hour, sign in on a second computer: the channel's work and todos moved
+  on.
+
+### P6b. Credentials move to the hub
+
+The sealed handoff (§5), the hub as sole refresher of plan tokens and
+minter of GitHub tokens, the device's "held by your cloud hub" state.
+
+- **Afterwards the user can** leave cloud members working on Claude or
+  ChatGPT plans for days with the laptop off; GitHub pushes and C2
+  integration calls keep working.
+- **Tests**: a bundle sealed to another key, or replayed with another hub
+  id, doesn't open; the device stops refreshing a handed token; audit
+  rows for each entry; refresh on the hub rotates the machines' secrets.
+- **End to end**: hand over, turn the laptop off for 6 hours, the members'
+  plan turns still run and their pushes land.
+
+### P7. Coordinators on cloud machines by default
+
+`AURA_COORDINATOR_HOST`: `cloud` (the default once a cloud hub exists) or
+`local`. The local git agent becomes an optional checkout follower in the
+desktop (`AURA_LOCAL_GIT=on|off`, default off with a cloud hub), fetching
+landed commits into the user's checkout when the desktop runs.
+
+- **Afterwards the user can** start a channel whose coordinator and
+  members are all cloud agents, with nothing of it running on the laptop.
+- **Tests**: a new channel's coordinator is placed; the follower
+  fast-forwards and recovers as `local-git.md` describes, from the
+  desktop.
+- **End to end**: new channel, laptop closed, the coordinator assigns,
+  members ship, the queue lands; reopen: the follower brings main up to
+  date.
+
+### P8. The merge queue is cloud-only
+
+merge-queue-roadmap.md §2.3 and §2.4: for a repo with a runner the app
+keeps no `MergeQueue` or processor, only a read-only view of the runner's
+page; actions (requeue, cancel, hold, clear) are calls to the runner. No
+hand-back: the takeover gate, `FALLBACK_MISSES`, `hand_back`,
+`CLOUD_AGAIN_AFTER` and the node's `/v1/queue/handoff` and `/release`
+routes go. A broken runner is replaced by a fresh runner machine. The
+agents' queue notices are made from the runner's page. A repo without
+GitHub or a boxd key keeps the local queue as today.
+
+- **Afterwards the user can** trust that nothing they do on the laptop
+  (closing it, a crash, a stale lease) changes what the queue lands.
+- **Tests**: the deleted code's behaviour is covered by the runner's own
+  tests; a view-only repo never starts a processor; notices from a
+  fixture page; a local-mode repo lands as before.
+- **End to end**: queue three entries, quit the app: all three land, and
+  on reopening the QUEUE tab and the agents' notices show them landed.
+
+### P9. Existing state moves to the hub
+
+`aura cloud move` (with a plan step that writes nothing, as
+`aura db import` does):
+
+1. `aura db verify`; refuse on anything unclean.
+2. Upload, resumably and while the app keeps working, the stores the hub
+   needs that Postgres lacks: the non-record families of `D/db` as a
+   sealed RocksDB checkpoint, `inbox-owed.json`, `sessions/`,
+   `checkpoints/`, `AURA_HOME/cloud`, agent definitions and skills.
+   About 0.8 GB plus whatever of `D/db` isn't records; traces stay local.
+3. The hub takes each agent's record from Postgres, opened with the
+   handed store key.
+4. The switch: running turns finish or pause, each agent's writer lease
+   goes to the hub, a last delta is sent, the hub claims the running
+   machines by name with the boxd key, and the `hubs` row turns `cloud`.
+   Turns pause for minutes, not hours.
+5. Local data is kept (D10). `aura cloud move --back` is the same in
+   reverse.
+
+- **Afterwards the user can** take their existing channels, members and
+  history to the cloud and close the laptop.
+- **Tests**: an interrupted upload resumes; a record mismatch stops the
+  move before the switch; the hub claims running fake machines; `--back`
+  leaves the laptop's store as the truth again.
+- **End to end**: move a live channel with members working; their turns
+  resume on the cloud hub; `--back` and forth once more.
+
+### P10. Webhooks and supervision in the cloud
+
+Webhooks are served on the hub's domain (`POST /v1/workflows/hooks/{id}`
+behind boxd's proxy, the existing per-hook secrets, size and rate limits),
+so they fire from the internet. Systemd is the hub's supervisor; the
+`supervisor` programmed agent (`SUP1`) reads the unit's state, restarts
+and watchdog kills; the desktop's supervisor stays for a local hub.
+
+- **Afterwards the user can** fire a workflow from GitHub or any service
+  with the laptop off, and see in the panel when the hub was restarted.
+- **Tests**: webhook auth, limits and unknown hooks on the hub; SUP1 parses
+  the unit's states and restart counts.
+- **End to end**: a webhook from `curl` on another machine starts a run;
+  `kill -9` the hub, systemd restarts it, SUP1 says so.
+
+### P11. The phone reads the hub
+
+The phone attaches to the hub's projection over WSS (§6) with the wider
+set of actions.
+
+- **Afterwards the user can** run their swarm from the phone with every
+  computer off.
+- **Tests**: the app's tests against a stub hub; each new action round
+  trips; the relay still works for a local hub.
+- **End to end**: laptop off, from the phone: start a channel, send a
+  task, approve a call, read the queue.
+
+### P12. A web client
+
+`aura-mobile` on wasm at `app.aura.ai` (§6).
+
+- **Afterwards the user can** use Aura from any browser.
+- **Tests**: the wasm build in CI; the app's tests on the wasm target
+  where they run; offscreen screenshots.
+- **End to end**: sign in at `app.aura.ai` on a computer that never had
+  Aura, open a channel, send a message.
+
+### P13. Hardening
+
+- **Several driving desktops**, each with its own views.
+- **A wrapped store key**: the hub's key file is wrapped by a key aura-api
+  releases only to the hub's zID session, so a copy of the disk alone
+  doesn't open the store.
+- **Daily boxd snapshots of the hub's disk** and a restore drill: a new
+  hub from the latest snapshot, then the records from Postgres, checked
+  with `aura db verify`.
+- **Per-org Postgres roles** (postgres-migration.md Phase 7) before a
+  second org.
+
+## 9. Cost
+
+boxd list rates (`PriceRates::boxd_list`: €0.039 per active vCPU-hour,
+€0.012 per GiB-hour of memory in use, €0.00008 per GiB-hour of disk).
+
+| Machine | Estimate |
+|---|---|
+| Cloud hub, `S2x8`, always awake | about €30 to €60 a month |
+| Build provider, hibernated | about €2 to €4 a month |
+| Build provider, building on `S8x32` | about €0.45 to €0.55 an hour: about €15 to €30 a month at an hour a day |
+| Coordinator machines | what members cost today, hibernating when idle |
+| Merge queue runner | unchanged (merge-queue-runner.md §8) |
+
+## 10. Risks
+
+- **Secrets on a cloud machine.** The boxd key, the GitHub App key and
+  plan tokens leave the device. Mitigations: the hub runs no agent tools;
+  everything is sealed in its vault; nothing is in its environment; every
+  handoff is audited; P13 wraps the key.
+- **A single point of failure.** A hub that is down stops coordination.
+  Mitigations: systemd with a watchdog, boxd's persistent disk, daily
+  snapshots, restore from Postgres, and `aura cloud move --back`.
+- **Plan terms.** Claude Pro/Max and ChatGPT plans are meant for one
+  person's interactive use; running them from a cloud hub doesn't change
+  that (configuration.md, "Cloud agents").
+- **The UI wire is large.** About 200 variants; landed in groups, with
+  unconverted variants dropped and counted rather than breaking a client.
+- **Two refreshers.** A device that keeps refreshing a handed token would
+  revoke the hub's. The handoff marks the token as held by the hub and the
+  device's refresher skips it; a test pins that.
+- **zID outages.** A client can't attach while zauth is down; the hub keeps
+  working (it checks tokens against cached JWKS keys).
+
+## 11. Rollback
+
+- `AURA_BUILD_SOURCE=local` brings back per-machine uploads.
+- `AURA_COORDINATOR_HOST=local` places new coordinators on the laptop.
+- `aura cloud move --back` returns every channel and lease to the laptop
+  hub; local data is kept by the move, so nothing is lost.
+- Stopping `HUB1` (HOST tab or `/cloud stop-hub`) after `--back` ends its
+  cost; its disk is kept until the user deletes it.
+
+## 12. Decisions
+
+Each taken as the safe, conventional option; each can be changed.
+
+| # | Decision |
+|---|---|
+| C1 | Builds: `cloud` by default, through a build provider machine of its own; RUS810's upload stays as `local` and the last fallback |
+| C2 | Smallest first step: one push into the runner's existing cache (P1), before the provider exists |
+| C3 | The cloud hub keeps its own RocksDB store; Postgres is the copy and the restore path, not the live truth, for now |
+| C4 | The hub runs no agent tools; coordinators get machines of their own |
+| C5 | One cloud hub per user, `S2x8`, always awake |
+| C6 | zID is required for every cloud function; `AURA_CLOUD_REQUIRE_ZID=0` only for development and tests |
+| C7 | The hub checks zID tokens itself with `aura-zauth`, admits only its owner, and has its own second zID session |
+| C8 | aura-api holds where the hub is (`hubs`), never its keys or tokens |
+| C9 | Credentials move once in a sealed bundle; the hub becomes the only refresher |
+| C10 | The `gh` login isn't moved; the GitHub App covers the hub and the runner |
+| C11 | The UI wire is JSON over WSS, versioned, with replay; one driving desktop until P13 |
+| C12 | The merge queue for a repo with a runner never lands on the laptop; local landing stays a mode for other repos |
+| C13 | Webhooks go public only on the cloud hub's domain, with the existing secrets and limits |
+| C14 | The local git agent becomes an optional desktop follower, off by default with a cloud hub |
+| C15 | Local data is kept after the move; `--back` reverses it |
+| C16 | The web client is the phone app on wasm, at `app.aura.ai` |
+
+## 13. What only the user can do
+
+- Approve the spend: about €30 to €60 a month for the hub, about €20 to
+  €35 for the build provider, and boxd quota for two more machines.
+- Re-type the zID password at activation, and agree to move the boxd key,
+  the GitHub App key, plan sign-ins and integration secrets to the hub.
+- Choose when to run `aura cloud move`: turns pause briefly at the switch.
+- Deploy aura-api with the `hubs` migration and routes.
+- Ask the zID team whether zauth can issue machine keys for a service.
+- Set up DNS for `app.aura.ai` before P12.
+- Ship the phone app through their Apple account (TestFlight) for P11.
