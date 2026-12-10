@@ -7,7 +7,7 @@ use aura_core_auth::LinkStatus;
 /// A second "process": its own manager, and so its own in-process
 /// locks, over the same vault and the same provider.
 fn second(dir: &std::path::Path, sub: &Arc<FakeSub>) -> AuthManager {
-    AuthManager::with_identity(Vault::files_at(dir), Arc::new(FakeZos))
+    AuthManager::with_identity(Vault::files_at(dir), Arc::new(FakeZid::default()))
         .with_subscription(sub.clone())
 }
 

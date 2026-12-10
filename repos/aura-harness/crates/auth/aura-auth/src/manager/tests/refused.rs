@@ -27,8 +27,9 @@ async fn a_token_refused_after_another_process_replaced_it_is_not_refreshed_agai
     let dir = tempfile::tempdir().unwrap();
     let (first, sub) = linked_for_an_hour(dir.path(), 0);
     let link = link_by_paste(&first).await;
-    let other = AuthManager::with_identity(Vault::files_at(dir.path()), Arc::new(FakeZos))
-        .with_subscription(sub.clone());
+    let other =
+        AuthManager::with_identity(Vault::files_at(dir.path()), Arc::new(FakeZid::default()))
+            .with_subscription(sub.clone());
     other.refused(&link.id, "access-0");
     assert_eq!(bearer(&other).await, "access-1");
 
@@ -131,8 +132,9 @@ async fn a_refresh_moves_the_renewals_and_the_epoch_every_process_sees() {
     let (first, sub) = linked_for_an_hour(dir.path(), 0);
     let link = link_by_paste(&first).await;
     let owner = first.owner();
-    let other = AuthManager::with_identity(Vault::files_at(dir.path()), Arc::new(FakeZos))
-        .with_subscription(sub.clone());
+    let other =
+        AuthManager::with_identity(Vault::files_at(dir.path()), Arc::new(FakeZid::default()))
+            .with_subscription(sub.clone());
     let mut renewals = other.renewals();
     let epoch = first.credential_epoch(&owner);
     assert_eq!(

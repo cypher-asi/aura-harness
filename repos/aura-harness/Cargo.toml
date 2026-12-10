@@ -76,7 +76,7 @@ members = [
     "crates/gate/aura-gate-live",
     "crates/gate/aura-gate",
     "crates/auth/aura-auth-kit",
-    "crates/auth/aura-auth-zos",
+    "crates/auth/aura-auth-zid",
     "crates/auth/aura-auth-chatgpt",
     "crates/auth/aura-auth-claude",
     "crates/auth/aura-auth-openrouter",
@@ -354,6 +354,12 @@ dbus-secret-service = { version = "4.1", features = ["crypto-rust"] }
 # Sealed state-at-rest (Swarm TEE upgrade phase 5)
 aes-gcm = "0.10"
 zeroize = "1"
+# zID sign-in: zauth's OPAQUE suite (Ristretto255, TripleDH over SHA-512,
+# Argon2id), as its own `zid-client` uses it. The password never leaves
+# this computer.
+opaque-ke = { version = "4", features = ["argon2"] }
+sha2 = { version = "0.10", default-features = false }
+rand_core = { version = "0.6", features = ["getrandom"] }
 # JWTs: ChatGPT id tokens, and the GitHub App JWTs the cloud hub signs.
 # 10.3.0 fixes GHSA-h395-gr6q-cpjc. The crypto backend is aws-lc-rs:
 # `rust_crypto` would pull in `rsa`, which carries an unfixed advisory of

@@ -14,7 +14,7 @@ pub const CODEX_CLIENT_VERSION: &str = "0.172.0";
 
 /// Every auth method Aura understands.
 ///
-/// `Local` and `Zos` are identities (who owns this machine's
+/// `Local` and `Zid` are identities (who owns this machine's
 /// credentials); `Chatgpt` and `Claude` are subscriptions that supply
 /// inference credentials and are linked to an identity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -22,8 +22,9 @@ pub const CODEX_CLIENT_VERSION: &str = "0.172.0";
 pub enum ProviderKind {
     /// No account; local models only.
     Local,
-    /// zOS account (aura-router JWT).
-    Zos,
+    /// zID account, signed in through zauth: the bearer for every Aura
+    /// service.
+    Zid,
     /// Personal ChatGPT plan.
     Chatgpt,
     /// Personal Claude Pro/Max plan.
@@ -42,7 +43,7 @@ impl ProviderKind {
     pub const fn id(self) -> &'static str {
         match self {
             Self::Local => "local",
-            Self::Zos => "zos",
+            Self::Zid => "zid",
             Self::Chatgpt => "chatgpt",
             Self::Claude => "claude",
             Self::OpenRouter => "openrouter",
@@ -54,7 +55,7 @@ impl ProviderKind {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Local => "Local",
-            Self::Zos => "zOS",
+            Self::Zid => "zID",
             Self::Chatgpt => "ChatGPT",
             Self::Claude => "Claude",
             Self::OpenRouter => "OpenRouter",
@@ -85,7 +86,7 @@ impl fmt::Display for ProviderKind {
 
 /// Returned when parsing an unrecognised provider id.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("unknown auth provider `{0}` (expected local, zos, chatgpt, claude or openrouter)")]
+#[error("unknown auth provider `{0}` (expected local, zid, chatgpt, claude or openrouter)")]
 pub struct UnknownProvider(pub String);
 
 impl FromStr for ProviderKind {
@@ -94,7 +95,7 @@ impl FromStr for ProviderKind {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.trim().to_ascii_lowercase().as_str() {
             "local" => Ok(Self::Local),
-            "zos" | "zero" => Ok(Self::Zos),
+            "zid" | "zero" => Ok(Self::Zid),
             "chatgpt" | "openai" => Ok(Self::Chatgpt),
             "claude" | "anthropic" => Ok(Self::Claude),
             "openrouter" | "open-router" | "or" => Ok(Self::OpenRouter),
@@ -109,9 +110,10 @@ impl FromStr for ProviderKind {
 pub enum Owner {
     /// Not signed in to any account.
     Local,
-    /// A zOS user, keyed by its immutable user id.
-    Zos {
-        /// zOS user id.
+    /// A zID user, keyed by its zauth identity id (the access token's
+    /// `sub`).
+    Zid {
+        /// zauth identity id.
         user_id: String,
     },
 }
@@ -120,7 +122,7 @@ impl fmt::Display for Owner {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Local => f.write_str("local"),
-            Self::Zos { user_id } => write!(f, "zos:{user_id}"),
+            Self::Zid { user_id } => write!(f, "zid:{user_id}"),
         }
     }
 }
@@ -131,13 +133,13 @@ impl Owner {
     /// it work.
     ///
     /// A machine placed by this computer's local profile stays manageable
-    /// after a zOS sign-in. That profile is this computer before sign-in,
-    /// and the machine keeps the plan secrets it was given. Two zOS users
-    /// cannot manage each other, and signing out does not manage a zOS
+    /// after a zID sign-in. That profile is this computer before sign-in,
+    /// and the machine keeps the plan secrets it was given. Two zID users
+    /// cannot manage each other, and signing out does not manage a zID
     /// user's machines.
     #[must_use]
     pub fn manages(&self, placed: &Self) -> bool {
-        self == placed || matches!((self, placed), (Self::Zos { .. }, Self::Local))
+        self == placed || matches!((self, placed), (Self::Zid { .. }, Self::Local))
     }
 }
 
@@ -149,7 +151,7 @@ mod tests {
     fn provider_ids_round_trip() {
         for kind in [
             ProviderKind::Local,
-            ProviderKind::Zos,
+            ProviderKind::Zid,
             ProviderKind::Chatgpt,
             ProviderKind::Claude,
             ProviderKind::OpenRouter,
@@ -175,21 +177,21 @@ mod tests {
 
     #[test]
     fn owner_serialises_tagged() {
-        let owner = Owner::Zos {
+        let owner = Owner::Zid {
             user_id: "u-1".into(),
         };
         let json = serde_json::to_value(&owner).unwrap();
-        assert_eq!(json["kind"], "zos");
+        assert_eq!(json["kind"], "zid");
         assert_eq!(json["user_id"], "u-1");
-        assert_eq!(owner.to_string(), "zos:u-1");
+        assert_eq!(owner.to_string(), "zid:u-1");
     }
 
     #[test]
     fn a_signed_in_user_manages_this_computers_local_profile() {
-        let alice = Owner::Zos {
+        let alice = Owner::Zid {
             user_id: "alice".into(),
         };
-        let bob = Owner::Zos {
+        let bob = Owner::Zid {
             user_id: "bob".into(),
         };
         assert!(alice.manages(&alice));

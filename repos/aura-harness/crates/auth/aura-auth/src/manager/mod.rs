@@ -1,12 +1,12 @@
 //! [`AuthManager`]: composes identity and subscription providers with the vault.
 
 use crate::error::AuthError;
-use crate::identity::{Identity, ZosAccount};
+use crate::identity::ZidAccount;
 use crate::vault::Vault;
 use aura_auth_kit::LoopbackListener;
 use aura_core_auth::{
     AuthError as ProviderError, AuthorizationRequest, DeviceLogin, IdentityProvider, LinkedAccount,
-    Owner, PlanAccount, ProviderKind, StoredSession, SubscriptionProvider,
+    Owner, PlanAccount, ProviderKind, SubscriptionProvider,
 };
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -75,12 +75,12 @@ pub fn sign_in_notice(provider: ProviderKind) -> Option<&'static str> {
 /// Snapshot of what the active identity can use, for UI gating.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuthSummary {
-    /// zOS display name when signed in.
-    pub zos_user: Option<String>,
-    /// The zOS session's zID, user id and sign-in time. `None` when
-    /// signed out, and when a sign-in has no stored session (a router
+    /// zID display name (the email) when signed in.
+    pub zid_user: Option<String>,
+    /// The zID session's email, identity id and sign-in time. `None`
+    /// when signed out, and when a sign-in has no stored session (a
     /// token from the environment).
-    pub zos_account: Option<ZosAccount>,
+    pub zid_account: Option<ZidAccount>,
     /// Subscription providers with a usable link, each once.
     pub subscriptions: Vec<ProviderKind>,
     /// Display names of those providers' plans, e.g. `Claude Max 20x`,
@@ -101,7 +101,7 @@ impl AuthSummary {
     pub fn can_use(&self, provider: ProviderKind) -> bool {
         match provider {
             ProviderKind::Local => true,
-            ProviderKind::Zos => self.zos_user.is_some(),
+            ProviderKind::Zid => self.zid_user.is_some(),
             other => self.subscriptions.contains(&other),
         }
     }
@@ -135,7 +135,9 @@ fn badge_name(links: &[&LinkedAccount]) -> String {
 /// fresh subscription credentials per request.
 pub struct AuthManager {
     vault: Vault,
-    zos: Arc<dyn IdentityProvider>,
+    zid: Arc<dyn IdentityProvider>,
+    /// Held by this process's zID refresh, inside the cross-process lock.
+    zid_refresh: tokio::sync::Mutex<()>,
     subscriptions: BTreeMap<ProviderKind, Arc<dyn SubscriptionProvider>>,
     refresh_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// When each link's last early refresh failed.
@@ -152,7 +154,7 @@ pub struct AuthManager {
 }
 
 impl AuthManager {
-    /// Production manager: `~/.aura` vault, zOS, ChatGPT, Claude and
+    /// Production manager: `~/.aura` vault, zID, ChatGPT, Claude and
     /// OpenRouter.
     ///
     /// # Errors
@@ -161,20 +163,21 @@ impl AuthManager {
     pub fn new() -> Result<Self, AuthError> {
         let vault = Vault::default_location()?;
         Ok(
-            Self::with_identity(vault, Arc::new(aura_auth_zos::ZosIdentity::new()?))
+            Self::with_identity(vault, Arc::new(aura_auth_zid::ZidIdentity::new()?))
                 .with_subscription(Arc::new(aura_auth_chatgpt::ChatgptProvider::new()))
                 .with_subscription(Arc::new(aura_auth_claude::ClaudeProvider::new()))
                 .with_subscription(Arc::new(aura_auth_openrouter::OpenRouterProvider::new())),
         )
     }
 
-    /// Manager with an explicit vault and zOS provider and no
+    /// Manager with an explicit vault and zID provider and no
     /// subscriptions; add them with [`Self::with_subscription`].
     #[must_use]
-    pub fn with_identity(vault: Vault, zos: Arc<dyn IdentityProvider>) -> Self {
+    pub fn with_identity(vault: Vault, zid: Arc<dyn IdentityProvider>) -> Self {
         Self {
             vault,
-            zos,
+            zid,
+            zid_refresh: tokio::sync::Mutex::new(()),
             subscriptions: BTreeMap::new(),
             refresh_locks: Mutex::new(HashMap::new()),
             early_failed: Mutex::new(HashMap::new()),
@@ -210,49 +213,6 @@ impl AuthManager {
         self.subscriptions.get(&kind).ok_or_else(|| {
             ProviderError::Invalid(format!("{} is not a subscription provider", kind.label()))
         })
-    }
-
-    // ---- identity --------------------------------------------------------
-
-    /// The active identity.
-    #[must_use]
-    pub fn identity(&self) -> Identity {
-        self.vault
-            .zos_session()
-            .map_or(Identity::Local, Identity::Zos)
-    }
-
-    /// Owner of links for the active identity.
-    #[must_use]
-    pub fn owner(&self) -> Owner {
-        self.identity().owner()
-    }
-
-    /// Sign in to zOS. Links made while local stay local until moved
-    /// with [`Self::move_local_links_to_zos`].
-    ///
-    /// # Errors
-    ///
-    /// Propagates provider and storage failures.
-    pub async fn login_zos(&self, email: &str, password: &str) -> Result<StoredSession, AuthError> {
-        let session = self.zos.login(email, password).await?;
-        self.vault.save_zos_session(&session)?;
-        Ok(session)
-    }
-
-    /// Sign out of zOS. The user's links are kept but hidden until the
-    /// same user signs in again. Returns the previous session.
-    ///
-    /// # Errors
-    ///
-    /// Propagates storage failures.
-    pub async fn logout_zos(&self) -> Result<Option<StoredSession>, AuthError> {
-        let session = self.vault.zos_session();
-        if let Some(session) = &session {
-            self.zos.logout(session).await;
-        }
-        self.vault.clear_zos_session()?;
-        Ok(session)
     }
 
     // ---- subscriptions ---------------------------------------------------
@@ -304,8 +264,8 @@ impl AuthManager {
             .map(PlanAccount::from)
             .collect();
         AuthSummary {
-            zos_user: identity.display_name().map(str::to_owned),
-            zos_account: identity.zos_account(),
+            zid_user: identity.display_name().map(str::to_owned),
+            zid_account: identity.zid_account(),
             subscriptions,
             plan_names,
             accounts,
@@ -319,6 +279,7 @@ mod linking;
 mod recheck;
 mod refresh_lock;
 mod renewal;
+mod zid;
 
 pub use recheck::Recheck;
 
