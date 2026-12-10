@@ -1,6 +1,6 @@
 # Aura in the cloud, activated by zID
 
-Status: **approved design, not built.** Phases P1 to P13 below land one at
+Status: **approved design; P1 built, P2 to P13 to come.** Phases P1 to P13 below land one at
 a time through the merge queue, smallest useful step first. Each phase
 leaves main working and says what the user can do afterwards that they
 couldn't before.
@@ -380,22 +380,45 @@ P6a; P12 follows P11; P13 last.
 ### P1. One build push serves every machine
 
 `AURA_BUILD_SOURCE` with `cloud` as the default. On a cache miss in
-`cloud`, the hub pushes its build **once** into the runner's build cache
-instead of uploading it to each machine: it uploads the packed build to
-the runner's staging folder (B0's resumable upload), then runs an intake
-command there that checks its blake3 is its id, adds it to `index.json`
-with provenance `pushed`, and writes the sidecar machines fetch by. The
-hub wakes the runner for it. A repo without a runner, or a runner that
-can't be reached, falls back to the per-machine upload.
+`cloud`, the hub pushes its build **once** into an awake runner's build
+cache instead of uploading it to each machine: the packed build, then a
+manifest (id, sha256, packed size), into the cache's `incoming/` folder.
+The runner's node takes it in on the first fetch, after checking its
+blake3 is its id and its sha256 the manifest's, and indexes it with
+`origin: pushed` (`index.json` version 2; version 1 still reads). The hub
+keeps what machines fetch it by in memory. A repo without an awake
+runner, or a runner whose aura doesn't take pushes, falls back to the
+per-machine upload.
+
+**As built** (`build_cache/intake.rs`, `fleet/build_push.rs`; see
+`merge-queue-runner.md` §3, "Cloud build cache"). Decisions, each
+changeable:
+
+- *The node takes the push in, not an intake command.* The node is the
+  cache's only writer, so no second process races its index, and no new
+  route or credential exists. The intake runs on the first fetch.
+- *A push never wakes the runner.* Waking a runner the user stopped, or
+  one the app is about to upgrade, would fight its supervisor; an asleep
+  runner is a miss. P2's provider is woken for builds.
+- *The upload is today's upload* (the same limits, two at a time). It
+  gets RUS810's resumable upload when that lands; until then a push that
+  times out on a slow link is a miss like any other.
+- *`AURA_BUILD_SOURCE` is read from the environment* and shown by
+  `aura cloud status`; the HOST tab's Builds row and `/cloud builds`
+  come with P2, when there is a provider to show.
 
 - **Afterwards the user can** start a channel of N cloud members after
   main moves, on a slow uplink, with one 59 MiB upload instead of N.
-- **Tests**: intake refuses a build whose digest isn't its id, and keeps
-  the index whole under an interrupted intake; the fake provider shows one
-  upload for three placements; `local` makes per-machine uploads as today.
-- **End to end**: with a dirty tree, start three members; the boot facts
-  say `runner cache (pushed)` on all three, and the hub's log shows one
-  upload.
+- **Tests**: intake refuses a build whose digest isn't its id or whose
+  sha256 isn't its manifest's, leaves a push still arriving and keeps the
+  index whole; index version 2 round-trips and version 1 reads; the fake
+  provider shows one push and three fetches for three placements, and the
+  fallbacks (`local`, no awake runner, an older runner, a push machines
+  can't fetch) each upload per machine; the node serves a pushed build on
+  its first fetch and 404s one that fails its checks.
+- **End to end** (user-run, recorded as a follow-up): with a dirty tree,
+  start a channel of four members; the boot facts say
+  `runner cache (pushed)` on all four, and `aura.log` shows one push.
 
 ### P2. Builds are made in the cloud
 

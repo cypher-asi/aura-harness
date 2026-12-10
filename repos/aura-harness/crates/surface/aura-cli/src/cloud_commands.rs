@@ -124,6 +124,7 @@ fn print_settings(config: &aura_config::CloudConfig) {
         "sleep: hibernate after {}s idle; isolated: {}; fork on spawn: {}",
         config.idle_hibernate_secs, config.isolated, config.fork_on_spawn
     );
+    println!("build source: {} (AURA_BUILD_SOURCE)", config.build_source);
 }
 
 /// `aura node claim --stdin` and `aura node protocol`: run inside a cloud

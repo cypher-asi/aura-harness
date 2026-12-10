@@ -223,6 +223,7 @@ async fn a_build_whose_sha256_is_not_the_indexs_builds_here() {
                 ..record
             }],
             building: None,
+            ..CacheIndex::default()
         };
         let path = cache().join(INDEX_FILE).display().to_string();
         let bytes = serde_json::to_vec(&index).unwrap_or_else(|e| panic!("{e}"));
@@ -241,6 +242,7 @@ async fn a_commit_the_runner_builds_now_is_waited_for() {
     let building = CacheIndex {
         builds: Vec::new(),
         building: Some(commit.clone()),
+        ..CacheIndex::default()
     };
     let index_path = cache().join(INDEX_FILE).display().to_string();
     let bytes = serde_json::to_vec(&building).unwrap_or_else(|e| panic!("{e}"));

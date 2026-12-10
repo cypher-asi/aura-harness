@@ -393,6 +393,24 @@ inside boxd's network, and new machines fetch theirs from it
 - **Pruning.** After each publish, the least recently used builds
   beyond 40, or beyond 3 GiB packed, are deleted; the newest stays.
   Serving a build marks it used.
+- **Pushed builds** (`AURA_BUILD_SOURCE=cloud`, the default;
+  `docs/aura-in-the-cloud.md` P1). When the hub's build wasn't adopted
+  from the cache, the hub pushes it **once** into an awake runner of this
+  install instead of uploading it to each machine (`fleet/build_push.rs`):
+  the packed build, then a manifest (id, sha256, packed size), into the
+  cache's `incoming/` folder through boxd's file calls. The runner's node
+  takes it in on the first `GET /v1/builds/<build>/packed`
+  (`build_cache/intake.rs`), once its size is the manifest's, its blake3
+  is its id and its sha256 the manifest's, so the node stays the cache's
+  only writer and no route or credential exists for pushing. It is
+  indexed with `origin: pushed` and no commit, so adoption never takes it.
+  The index is version 2 (`version`, `origin`); version 1 still reads.
+  A push never wakes a runner and never goes to the machine being given
+  the build; a runner whose node doesn't make `incoming/` (an older
+  build) gets no push; a build its index already holds isn't sent again;
+  and a pushed build machines then can't fetch isn't pushed again. Each
+  of those is a miss: the machine gets the upload, and the boot fact
+  `build source` says `runner cache (pushed)` or `upload`.
 
 ## 4. The hub as a client
 

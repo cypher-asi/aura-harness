@@ -26,6 +26,7 @@ fn settings(idle: Duration) -> FleetSettings {
         isolated: true,
         idle_hibernate: idle,
         idle_standby: Duration::ZERO,
+        build_source: aura_config::BuildSource::Cloud,
     }
 }
 
@@ -143,6 +144,7 @@ fn fact<'a>(events: &'a [BootEvent], wanted: &str) -> Option<&'a str> {
 }
 
 mod build_cache;
+mod build_push;
 mod cancelled_create;
 mod claims;
 mod domain;

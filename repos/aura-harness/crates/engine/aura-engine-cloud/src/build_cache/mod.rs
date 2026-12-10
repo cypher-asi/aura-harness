@@ -50,6 +50,18 @@
 //!   against the sha256 the hub computed from its own bytes, not the
 //!   cache's, before it is run.
 //!
+//! ## Pushed builds
+//!
+//! With `AURA_BUILD_SOURCE=cloud` (the default), a hub whose build the
+//! cache lacks pushes it **once** instead of uploading it to each machine
+//! (`fleet/build_push.rs`): it uploads the packed build and a small
+//! manifest into [`intake::INCOMING_FOLDER`], and the runner's node takes
+//! it in on the first request for it ([`CacheStore::take_pushed`]),
+//! after checking that its blake3 digest is its id and its sha256 the
+//! manifest's. The node stays the cache's only writer. A pushed build is
+//! indexed with [`BuildOrigin::Pushed`] and no commit, so adoption never
+//! takes it for a commit.
+//!
 //! ## Pruning
 //!
 //! After each publish the least recently used builds beyond
@@ -64,6 +76,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 
 pub mod fetch;
+pub mod intake;
 pub mod publish;
 pub mod store;
 
@@ -104,17 +117,56 @@ pub struct BuildRecord {
     /// The folder, relative to the repo's top, it was built in
     /// (`cloud_build` in the queue's config)
     pub dir: String,
+    /// How it came into the cache; an index from before pushes reads as
+    /// published
+    #[serde(default)]
+    pub origin: BuildOrigin,
 }
 
+/// How a build came into the cache.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildOrigin {
+    /// The runner built it from the target's tip (`publish.rs`)
+    #[default]
+    Published,
+    /// A hub pushed its own build once, for its machines to fetch
+    /// (`intake.rs`); it has no commit or folder
+    Pushed,
+}
+
+/// The version of the index this code writes: 2 added
+/// [`BuildRecord::origin`] and this field. Version 1, which has neither,
+/// still reads (as published builds).
+pub const INDEX_VERSION: u32 = 2;
+
 /// What the cache holds.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CacheIndex {
+    /// The index's version; 1 when it doesn't say
+    #[serde(default = "first_version")]
+    pub version: u32,
     /// Its builds, in no order
     #[serde(default)]
     pub builds: Vec<BuildRecord>,
     /// The commit the publisher builds right now
     #[serde(default)]
     pub building: Option<String>,
+}
+
+impl Default for CacheIndex {
+    fn default() -> Self {
+        Self {
+            version: INDEX_VERSION,
+            builds: Vec::new(),
+            building: None,
+        }
+    }
+}
+
+/// The version of an index that doesn't name one.
+const fn first_version() -> u32 {
+    1
 }
 
 impl CacheIndex {

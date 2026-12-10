@@ -12,6 +12,7 @@ fn record(build: &str, published_ms: u64, used_ms: u64, packed_size: u64) -> Bui
         published_ms,
         used_ms,
         dir: "repos/aura-harness".to_string(),
+        origin: BuildOrigin::Published,
     }
 }
 
@@ -31,6 +32,7 @@ fn pruning_drops_the_least_recently_used_beyond_the_count() {
             record("d", 4, 5, 1),
         ],
         building: None,
+        ..CacheIndex::default()
     };
     let removed = prune(&mut index, 2, u64::MAX);
     // `d` is the newest, so it stays though it was used least; `b` is
@@ -50,6 +52,7 @@ fn pruning_keeps_the_packed_bytes_under_the_limit_and_always_the_newest() {
             record("c", 3, 1, 500),
         ],
         building: None,
+        ..CacheIndex::default()
     };
     let removed = prune(&mut index, 10, 100);
     assert_eq!(ids(&index), ["c"], "the newest stays even when too big");
@@ -58,6 +61,7 @@ fn pruning_keeps_the_packed_bytes_under_the_limit_and_always_the_newest() {
     let mut index = CacheIndex {
         builds: vec![record("a", 1, 50, 40), record("b", 2, 1, 40)],
         building: None,
+        ..CacheIndex::default()
     };
     assert!(prune(&mut index, 10, 100).is_empty());
 }
@@ -73,6 +77,7 @@ fn a_build_is_found_by_its_commit_and_folder() {
     let index = CacheIndex {
         builds: vec![record("a", 1, 1, 1)],
         building: Some("next".into()),
+        ..CacheIndex::default()
     };
     assert!(index.by_commit("commit-a", "repos/aura-harness/").is_some());
     assert!(index.by_commit("commit-a", "other").is_none());
