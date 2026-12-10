@@ -1,10 +1,9 @@
-//! Linking a root to its library: the one with the name asked for, or a
-//! new one (textcat matches libraries to folders by name).
+//! Linking a root to its library: the one with the name asked for, made
+//! when there is none (libraries match folders by name, as in textcat).
 
 use super::worker::Worker;
 use super::SyncEvent;
 use crate::notes::Input;
-use aura_store_notes::sync::wire::Library;
 use aura_store_notes::sync::{CloudError, SyncCloud};
 use aura_store_notes::Root;
 use aura_ui::events::SyncStatus;
@@ -19,7 +18,7 @@ impl Worker {
             self.show(&root.id, library, SyncStatus::SignedOut);
             return;
         };
-        match find_or_make(cloud, name) {
+        match cloud.create_library(name) {
             Ok(found) => {
                 let event = SyncEvent::Linked {
                     root: root.id.clone(),
@@ -35,16 +34,5 @@ impl Worker {
                 self.show(&root.id, None, SyncStatus::Failed { message });
             }
         }
-    }
-}
-
-fn find_or_make(cloud: &dyn SyncCloud, name: &str) -> Result<Library, CloudError> {
-    let existing = cloud
-        .libraries()?
-        .into_iter()
-        .find(|library| library.name == name);
-    match existing {
-        Some(library) => Ok(library),
-        None => cloud.create_library(name),
     }
 }

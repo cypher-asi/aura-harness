@@ -1,9 +1,9 @@
-//! A stub of textcat's cloud for tests: an HTTP server on localhost
-//! that keeps the `/api/v1` contract in memory ([`StubState`]), with Blob
-//! URLs of its own. It checks the bearer against [`StubState::tokens`],
-//! paths, hashes and names, versions and tombstones, the global seq and
-//! paging, upload announcements and sizes, the 25 MiB limit and the
-//! quota, and answers errors as `{code, message}`.
+//! A stub of aura-api's notes routes for tests: an HTTP server on
+//! localhost that keeps the `/v1/notes` contract in memory
+//! ([`StubState`]). It checks the bearer against [`StubState::tokens`]
+//! (each token a user of its own), paths, hashes and names, versions and
+//! tombstones, the seq and paging, each user's contents, the object limit
+//! and the quota, and answers errors as `{"error":{"code","message"}}`.
 //!
 //! Compiled in rather than behind a feature, per the repo's rule on test
 //! helpers; nothing outside tests starts one.
@@ -37,7 +37,7 @@ impl StubCloud {
         state.tokens.insert(token.to_owned());
         let state = Arc::new(Mutex::new(state));
         let (stop, stopped) = tokio::sync::oneshot::channel();
-        let app = routes::router(Arc::clone(&state), url.clone());
+        let app = routes::router(Arc::clone(&state));
         let thread = std::thread::Builder::new()
             .name("stub-cloud".into())
             .spawn(move || serve(listener, app, stopped))?;
@@ -49,7 +49,7 @@ impl StubCloud {
         })
     }
 
-    /// Its base URL.
+    /// Its origin, as aura-api's.
     #[must_use]
     pub fn url(&self) -> &str {
         &self.url
@@ -72,16 +72,16 @@ impl StubCloud {
         self.state().next_seq()
     }
 
-    /// Land a slow commit of `bytes` at `path` in `library` with the seq
-    /// it took earlier, as textcat's cloud can.
+    /// Land a row of `bytes` at `path` in `library` with a seq taken
+    /// earlier, below cursors read since: aura-api serializes commits, so
+    /// this stands for a row put back from outside (a restore).
     pub fn land_late(&self, library: &str, path: &str, bytes: &[u8], seq: u64) {
         let hash = sha256_hex(bytes);
         let mut state = self.state();
-        state.blobs.insert(hash.clone(), bytes.to_vec());
-        state
-            .announced
-            .insert(hash.clone(), u64::try_from(bytes.len()).unwrap_or(u64::MAX));
-        state.confirmed.insert(hash.clone());
+        let Some(owner) = state.libraries.get(library).map(|l| l.owner.clone()) else {
+            return;
+        };
+        state.objects.insert((owner, hash.clone()), bytes.to_vec());
         let version = state
             .libraries
             .get(library)
@@ -90,21 +90,19 @@ impl StubCloud {
         state.place_row(library, path, Some(hash), version, seq);
     }
 
-    /// Lose the stored bytes of `bytes`'s object, as if its upload never
-    /// landed.
+    /// Lose every user's copy of `bytes`, as if it was swept.
     pub fn lose_object(&self, bytes: &[u8]) {
         let hash = sha256_hex(bytes);
-        let mut state = self.state();
-        state.blobs.remove(&hash);
-        state.confirmed.remove(&hash);
+        self.state().objects.retain(|(_, held), _| *held != hash);
     }
 
     /// The bytes of `path` in `library`, when it holds a live row.
     #[must_use]
     pub fn file(&self, library: &str, path: &str) -> Option<Vec<u8>> {
         let state = self.state();
-        let row = state.libraries.get(library)?.rows.get(path)?;
-        state.blobs.get(row.sha256.as_ref()?).cloned()
+        let stub = state.libraries.get(library)?;
+        let hash = stub.rows.get(path)?.sha256.clone()?;
+        state.objects.get(&(stub.owner.clone(), hash)).cloned()
     }
 
     /// The id of the library called `name`.

@@ -2,7 +2,7 @@ use super::*;
 use aura_core_notes::NotePath;
 
 #[test]
-fn the_state_round_trips_and_polls_are_textcats() {
+fn the_state_round_trips_and_polls_are_as_set() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("sync").join("home.json");
     let mut state = SyncState::linked("00000000-0000-4000-8000-000000000001");

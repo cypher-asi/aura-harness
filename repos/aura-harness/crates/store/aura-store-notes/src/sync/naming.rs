@@ -1,4 +1,5 @@
-//! Names and hashes as textcat makes them.
+//! Names and hashes: contents by SHA-256, conflict copies and library
+//! names as textcat made them, so folders shared with it read the same.
 
 use sha2::{Digest, Sha256};
 
@@ -68,17 +69,7 @@ pub fn conflict_name(name: &str, device: &str, minute: &str, n: u32) -> String {
     }
 }
 
-/// Whether `id` is a device id textcat's cloud takes: 1 to 64 of
-/// `A-Za-z0-9_-`.
-#[must_use]
-pub fn is_device_id(id: &str) -> bool {
-    (1..=64).contains(&id.len())
-        && id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
-/// `name` as a library name the cloud takes: trimmed, 1 to 120
+/// `name` as a library name aura-api takes: trimmed, 1 to 120
 /// characters, no `/`, `\` or control characters, not `.` or `..`.
 #[must_use]
 pub fn library_name(name: &str) -> Option<String> {
@@ -117,13 +108,11 @@ mod tests {
     }
 
     #[test]
-    fn hashes_ids_and_names_follow_the_contract() {
+    fn hashes_and_names_follow_the_contract() {
         assert_eq!(
             sha256_hex(b"abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
-        assert!(is_device_id("a1b2c3d4e5f6a1b2c3d4e5f6"));
-        assert!(!is_device_id("") && !is_device_id("a b") && !is_device_id(&"a".repeat(65)));
         assert_eq!(library_name("  Notes "), Some("Notes".into()));
         for bad in ["", "..", "a/b", "a\\b", "a\nb", &"x".repeat(121)] {
             assert_eq!(library_name(bad), None, "{bad:?}");

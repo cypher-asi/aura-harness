@@ -1,10 +1,10 @@
 //! The HTTP client against the stub, route by route.
 
 use super::{client, client_with, library, TOKEN};
-use aura_store_notes::sync::api::{ErrorCode, MAX_OBJECT_BYTES};
+use aura_store_notes::sync::api::ErrorCode;
 use aura_store_notes::sync::naming::sha256_hex;
 use aura_store_notes::sync::stub::StubCloud;
-use aura_store_notes::sync::wire::{CommitEntry, CommitResult, ObjectRef};
+use aura_store_notes::sync::wire::{CommitEntry, CommitResult};
 use aura_store_notes::sync::{CloudError, SyncCloud};
 
 fn refused_code(error: CloudError) -> (u16, ErrorCode) {
@@ -33,28 +33,22 @@ fn delete_entry(path: &str, base_version: u32) -> CommitEntry {
 }
 
 fn commit_one(cloud: &impl SyncCloud, id: &str, entry: CommitEntry) -> Vec<CommitResult> {
-    cloud.commit(id, &[entry], Some("laptop")).unwrap()
+    cloud.commit(id, &[entry]).unwrap()
 }
 
-/// Announce and PUT `bytes`.
+/// Keep `bytes` in the cloud.
 fn store(cloud: &impl SyncCloud, bytes: &[u8]) {
-    let object = ObjectRef {
-        sha256: sha256_hex(bytes),
-        size: bytes.len() as u64,
-    };
-    let targets = cloud.upload_urls(&[object]).unwrap();
-    for target in targets {
-        let results = cloud.put_blobs(&[(target, bytes.to_vec())]);
-        assert!(results.iter().all(Result::is_ok), "{results:?}");
-    }
+    let results = cloud.put_objects(&[(sha256_hex(bytes), bytes.to_vec())]);
+    assert!(results.iter().all(Result::is_ok), "{results:?}");
 }
 
 #[test]
-fn libraries_are_listed_by_name_suffixed_when_taken_and_named_by_the_rules() {
+fn libraries_are_found_or_made_by_name_and_named_by_the_rules() {
     let stub = StubCloud::start(TOKEN).unwrap();
     let cloud = client(&stub);
-    assert_eq!(cloud.create_library(" Notes ").unwrap().name, "Notes");
-    assert_eq!(cloud.create_library("Notes").unwrap().name, "Notes (2)");
+    let made = cloud.create_library(" Notes ").unwrap();
+    assert_eq!(made.name, "Notes");
+    assert_eq!(cloud.create_library("Notes").unwrap(), made, "found again");
     cloud.create_library("Archive").unwrap();
     let names: Vec<String> = cloud
         .libraries()
@@ -62,25 +56,16 @@ fn libraries_are_listed_by_name_suffixed_when_taken_and_named_by_the_rules() {
         .into_iter()
         .map(|l| l.name)
         .collect();
-    assert_eq!(names, ["Archive", "Notes", "Notes (2)"]);
+    assert_eq!(names, ["Archive", "Notes"]);
     let bad = cloud.create_library("a/b").unwrap_err();
     assert_eq!(refused_code(bad), (400, ErrorCode::Invalid));
-    for _ in 3..=50 {
-        cloud.create_library("Notes").unwrap();
-    }
-    let full = cloud.create_library("Notes").unwrap_err();
-    assert_eq!(refused_code(full), (409, ErrorCode::NameTaken));
-    let stub_state = stub.state();
-    assert!(stub_state
-        .devices
-        .iter()
-        .all(|d| d.as_deref() == Some("a1b2c3d4e5f6a1b2c3d4e5f6")));
 }
 
 #[test]
-fn a_refused_token_is_signed_out_and_another_users_library_is_gone() {
+fn a_refused_token_is_signed_out_and_another_users_notes_are_out_of_reach() {
     let stub = StubCloud::start(TOKEN).unwrap();
     let id = library(&stub);
+    store(&client(&stub), b"mine");
     assert_eq!(
         client_with(&stub, "stale").libraries(),
         Err(CloudError::SignedOut)
@@ -91,10 +76,19 @@ fn a_refused_token_is_signed_out_and_another_users_library_is_gone() {
         other.changes(&id, 0),
         Err(CloudError::LibraryGone(id.clone()))
     );
-    client(&stub).delete_library(&id).unwrap();
     assert_eq!(
-        client(&stub).changes(&id, 0),
+        other.commit(&id, &[delete_entry("a.md", 0)]),
         Err(CloudError::LibraryGone(id))
+    );
+    assert!(other.libraries().unwrap().is_empty());
+    let hash = sha256_hex(b"mine");
+    assert!(matches!(
+        &other.get_objects(std::slice::from_ref(&hash))[..],
+        [Err(CloudError::MissingObject(_))]
+    ));
+    assert_eq!(
+        other.missing_objects(std::slice::from_ref(&hash)).unwrap(),
+        [hash]
     );
 }
 
@@ -135,69 +129,64 @@ fn versions_tombstones_and_re_creation_follow_the_write_rules() {
     ));
     let back = commit_one(&cloud, &id, put_entry("a.md", 2, b"one"));
     assert!(matches!(back[..], [CommitResult::Ok { version: 3, .. }]));
-    assert_eq!(
-        stub.state().device_names.last().map(String::as_str),
-        Some("laptop")
-    );
 }
 
 #[test]
-fn an_unannounced_object_is_missing_and_a_bad_entry_stops_the_batch_midway() {
+fn unknown_contents_are_missing_and_a_bad_entry_refuses_the_whole_batch() {
     let stub = StubCloud::start(TOKEN).unwrap();
     let id = library(&stub);
     let cloud = client(&stub);
-    let missing = cloud
-        .commit(&id, &[put_entry("a.md", 0, b"never sent")], None)
-        .unwrap();
+    let missing = commit_one(&cloud, &id, put_entry("a.md", 0, b"never sent"));
     assert!(matches!(missing[..], [CommitResult::MissingObject { .. }]));
     store(&cloud, b"x");
-    let batch = [put_entry("ok.md", 0, b"x"), put_entry("../bad.md", 0, b"x")];
-    let error = cloud.commit(&id, &batch, None).unwrap_err();
-    assert_eq!(refused_code(error), (400, ErrorCode::Invalid));
-    assert!(stub.row(&id, "ok.md").is_some(), "the entry before landed");
+    let batch = [
+        put_entry("good.md", 0, b"x"),
+        put_entry("../bad.md", 0, b"x"),
+    ];
+    let refused = cloud.commit(&id, &batch).unwrap_err();
+    assert_eq!(refused_code(refused), (400, ErrorCode::Invalid));
+    assert!(stub.row(&id, "good.md").is_none(), "all or nothing");
 }
 
 #[test]
-fn objects_over_the_limit_or_the_quota_are_refused_with_413() {
+fn contents_are_checked_against_their_hash_the_limit_and_the_quota() {
     let stub = StubCloud::start(TOKEN).unwrap();
     let cloud = client(&stub);
-    let huge = ObjectRef {
-        sha256: sha256_hex(b"huge"),
-        size: MAX_OBJECT_BYTES + 1,
+    let wrong = cloud.put_objects(&[(sha256_hex(b"this"), b"that".to_vec())]);
+    let [Err(wrong)] = &wrong[..] else {
+        panic!("{wrong:?}");
     };
-    let error = cloud.upload_urls(&[huge]).unwrap_err();
-    assert_eq!(refused_code(error), (413, ErrorCode::TooLarge));
-    stub.state().quota = 4;
-    let object = ObjectRef {
-        sha256: sha256_hex(b"five!"),
-        size: 5,
+    assert_eq!(refused_code(wrong.clone()), (400, ErrorCode::HashMismatch));
+    stub.state().object_limit = 3;
+    let big = cloud.put_objects(&[(sha256_hex(b"four"), b"four".to_vec())]);
+    let [Err(big)] = &big[..] else {
+        panic!("{big:?}");
     };
-    let error = cloud.upload_urls(&[object]).unwrap_err();
-    assert_eq!(refused_code(error), (413, ErrorCode::QuotaExceeded));
+    assert_eq!(refused_code(big.clone()), (413, ErrorCode::TooLarge));
+    stub.state().object_limit = 100;
+    stub.state().quota = 5;
+    store(&cloud, b"abc");
+    let over = cloud.put_objects(&[(sha256_hex(b"xyz"), b"xyz".to_vec())]);
+    let [Err(over)] = &over[..] else {
+        panic!("{over:?}");
+    };
+    assert_eq!(refused_code(over.clone()), (413, ErrorCode::QuotaExceeded));
 }
 
 #[test]
-fn objects_held_already_need_no_upload_and_unknown_ones_cant_be_downloaded() {
+fn contents_held_already_are_not_missing_and_unknown_ones_cant_be_read() {
     let stub = StubCloud::start(TOKEN).unwrap();
-    let id = library(&stub);
     let cloud = client(&stub);
     store(&cloud, b"held");
-    cloud
-        .commit(&id, &[put_entry("a.md", 0, b"held")], None)
-        .unwrap();
-    let held = ObjectRef {
-        sha256: sha256_hex(b"held"),
-        size: 4,
-    };
-    assert_eq!(cloud.upload_urls(&[held]).unwrap(), []);
+    store(&cloud, b"held");
     let hashes = [sha256_hex(b"held"), sha256_hex(b"nobody")];
-    assert!(matches!(
-        cloud.download_urls(&hashes),
-        Err(CloudError::MissingObject(_))
-    ));
-    let targets = cloud.download_urls(&hashes[..1]).unwrap();
-    let bytes = cloud.get_blobs(&targets);
-    assert_eq!(bytes, [Ok(b"held".to_vec())]);
+    assert_eq!(
+        cloud.missing_objects(&hashes).unwrap(),
+        [sha256_hex(b"nobody")]
+    );
+    let read = cloud.get_objects(&hashes);
+    assert_eq!(read[0], Ok(b"held".to_vec()));
+    assert!(matches!(read[1], Err(CloudError::MissingObject(_))));
 }
 
 #[test]
@@ -209,7 +198,7 @@ fn the_feed_pages_by_limit_oldest_first() {
     let entries: Vec<CommitEntry> = (0..5)
         .map(|n| put_entry(&format!("{n}.md"), 0, b"x"))
         .collect();
-    cloud.commit(&id, &entries, None).unwrap();
+    cloud.commit(&id, &entries).unwrap();
     let first = cloud.changes(&id, 0).unwrap();
     assert_eq!((first.entries.len(), first.more), (2, true));
     assert_eq!(first.cursor, first.entries[1].seq);

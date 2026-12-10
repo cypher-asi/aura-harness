@@ -26,6 +26,7 @@ mod keeper;
 mod live;
 mod manage;
 mod service;
+mod sign_in;
 mod sync;
 mod sync_requests;
 mod textcat;
@@ -35,6 +36,8 @@ mod turn;
 pub(crate) use keeper::HubNotes;
 pub(crate) use turn::{fit_turn, with_chat_note};
 
+pub(crate) use sign_in::sign_in;
+pub use sign_in::NotesSignIn;
 pub use ties::NoteTies;
 
 #[cfg(test)]
@@ -60,8 +63,9 @@ pub struct NotesPaths {
     pub default_root: Option<PathBuf>,
     /// Where to look for textcat's data
     pub textcat: TextcatSource,
-    /// textcat's cloud (`TEXTCAT_CLOUD_API_URL`, else its default)
-    pub cloud_url: String,
+    /// aura-api's origin, where sync goes (`AURA_API_URL`, else
+    /// `https://api.aura.ai`)
+    pub api_origin: String,
 }
 
 impl NotesPaths {
@@ -74,7 +78,7 @@ impl NotesPaths {
             trash: data_dir.join("notes-trash"),
             default_root: dirs::home_dir().map(|home| home.join("Notes")),
             textcat: TextcatSource::Discover,
-            cloud_url: aura_store_notes::sync::http::base_url_from(|name| std::env::var(name).ok()),
+            api_origin: aura_config::aura_api_env::aura_api_origin(),
         }
     }
 }
@@ -119,8 +123,8 @@ pub(crate) enum Input {
         agent: aura_core_types::AgentId,
         note: aura_core_notes::NoteRef,
     },
-    /// The session's zOS token, or that there is none
-    SignIn(Option<String>),
+    /// Where sync gets its token now; also says the sign-in changed
+    SignIn(std::sync::Arc<dyn NotesSignIn>),
     Synced(sync::SyncEvent),
     Stop,
 }
@@ -202,10 +206,10 @@ impl NotesHandle {
             .ok()
     }
 
-    /// The session's zOS token (`None`: signed out), for sync. Never
-    /// logged.
-    pub fn set_sign_in(&self, token: Option<String>) {
-        let _ = self.inner.inbox.send(Input::SignIn(token));
+    /// Where sync gets the signed-in user's token from; sent again when
+    /// the sign-in changes, so sync tries at once.
+    pub fn set_sign_in(&self, sign_in: std::sync::Arc<dyn NotesSignIn>) {
+        let _ = self.inner.inbox.send(Input::SignIn(sign_in));
     }
 
     /// Hand `request` to the service.

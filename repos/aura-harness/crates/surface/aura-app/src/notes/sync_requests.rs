@@ -14,9 +14,8 @@ impl Service {
         let setup = WorkerSetup {
             state_dir: self.paths.dir.join("sync"),
             trash_dir: self.paths.trash.clone(),
-            device_id: self.config.device_id(&self.paths.dir),
             device_name: device_name(),
-            base_url: self.paths.cloud_url.clone(),
+            api_origin: self.paths.api_origin.clone(),
             commands: self.commands.clone(),
             inbox: self.inbox.clone(),
         };

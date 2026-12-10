@@ -6,7 +6,7 @@
 - The zID access token is the app's one bearer: attachment uploads and the phone link to aura-api (which now accept it), and aura-router, aura-gateway and billing, which refuse it until they accept zauth tokens (see "Signing in" in the README).
 - Plan links, cloud machines and aura-db personal organizations are owned by the zID identity (`zid:<identity id>`). `aura auth move --to-zid` replaces `--to-zos`.
 - Chat attachment uploads and the phone link reach aura-api at `https://api.aura.ai` when `AURA_API_URL` is unset, as Notes sync does; `AURA_API_URL` only names another deployment.
-- Notes sync gets no token for now; its move to aura-api comes separately.
+- Notes sync, which now goes through aura-api, signs in with the zID token, asked for (and renewed) before each pass.
 
 ##### Removed
 

@@ -1,31 +1,26 @@
-//! Sync against the stub of textcat's cloud: the HTTP client route by
-//! route, and whole passes between two devices.
+//! Sync against the stub of aura-api's notes routes: the HTTP client
+//! route by route, and whole passes between two devices.
 
 mod client;
 mod conflicts;
 mod pass;
 
 use aura_core_notes::RootId;
-use aura_store_notes::sync::http::{HttpCloud, HttpConfig};
+use aura_store_notes::sync::client::ApiCloud;
 use aura_store_notes::sync::stub::StubCloud;
 use aura_store_notes::sync::{sync_root, CloudError, Pass, PassReport, SyncCloud, SyncState};
 use aura_store_notes::trash::Trash;
 use aura_store_notes::{Root, Roots};
 
-pub(super) const TOKEN: &str = "zos-token";
+pub(super) const TOKEN: &str = "zid-token";
 /// 2026-10-11 18:42 UTC
 pub(super) const NOW_MS: u64 = 1_791_744_120_000;
 
-pub(super) fn client_with(stub: &StubCloud, token: &str) -> HttpCloud {
-    HttpCloud::new(HttpConfig {
-        base_url: format!("{}/", stub.url()),
-        token: token.into(),
-        device_id: "a1b2c3d4e5f6a1b2c3d4e5f6".into(),
-    })
-    .unwrap()
+pub(super) fn client_with(stub: &StubCloud, token: &str) -> ApiCloud {
+    ApiCloud::new(&format!("{}/", stub.url()), token.into()).unwrap()
 }
 
-pub(super) fn client(stub: &StubCloud) -> HttpCloud {
+pub(super) fn client(stub: &StubCloud) -> ApiCloud {
     client_with(stub, TOKEN)
 }
 
@@ -40,7 +35,7 @@ pub(super) struct Device {
     pub roots: Roots,
     pub trash: Trash,
     pub state: SyncState,
-    pub cloud: HttpCloud,
+    pub cloud: ApiCloud,
     pub name: &'static str,
     pub now_ms: u64,
 }
@@ -50,7 +45,7 @@ impl Device {
         Self::with_cloud(client(stub), library, name)
     }
 
-    pub fn with_cloud(cloud: HttpCloud, library: &str, name: &'static str) -> Self {
+    pub fn with_cloud(cloud: ApiCloud, library: &str, name: &'static str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("notes")).unwrap();
         let root = Root::new(RootId::new("home").unwrap(), dir.path().join("notes"));
