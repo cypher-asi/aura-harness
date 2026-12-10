@@ -7,7 +7,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Most sign-ins remembered at once; past it, new ones are not cached
-/// until old ones expire, which only costs a call to the gateway.
+/// until old ones expire, which only costs a call to zauth.
 const CAPACITY: usize = 10_000;
 
 /// A token's SHA-256: what the cache keys on instead of the token.

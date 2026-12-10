@@ -1,8 +1,8 @@
 //! aura-api: the backend Aura API.
 //!
 //! One hosted service that holds Aura's server-side settings (the
-//! database, Resend, Blob, the gateway; [`config`]), checks a caller's
-//! zOS sign-in through aura-gateway ([`auth`]), serves their database
+//! database, Resend, Blob, zauth; [`config`]), checks a caller's ZID
+//! sign-in, a zauth access token ([`auth`]), serves their database
 //! requests through aura-db ([`accounts`], [`devices`], [`routes`]) and keeps their
 //! uploads in the private Vercel Blob store ([`uploads`], [`blob`]).
 //! Devices hold no database or Blob credential: this service does

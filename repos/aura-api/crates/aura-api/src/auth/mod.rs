@@ -1,26 +1,28 @@
-//! Who is calling: the caller's zOS sign-in, checked by aura-gateway.
+//! Who is calling: the caller's ZID sign-in, a zauth access token.
 //!
-//! aura-api holds no JWT secret. A request's bearer token goes to the
-//! gateway's `GET /v1/auth/me` ([`GatewayIdentity`]), which validates it
-//! the way it validates every model call and answers with the zOS user id.
-//! [`Authenticator`] keeps the answer for a short while, keyed by a
-//! SHA-256 fingerprint of the token, so a burst of requests asks once.
+//! aura-api holds no secret for it. [`ZauthIdentity`] checks a request's
+//! bearer token itself against zauth's published keys, then asks zauth's
+//! `POST /v1/auth/introspect` whether the session is still live, and
+//! answers with the ZID identity id (the token's `sub`). [`Authenticator`]
+//! keeps an accepted answer for a short while, keyed by a SHA-256
+//! fingerprint of the token, so a burst of requests introspects once.
 //!
 //! # Invariants
 //!
 //! - The token itself is never stored, logged or put in an error: the
 //!   cache holds its fingerprint only.
-//! - Only accepted sign-ins are cached; a refusal or a gateway failure is
-//!   asked again next time.
+//! - Only accepted sign-ins are cached; a refusal or a zauth failure is
+//!   checked again next time.
 //! - A cached sign-in is trusted for at most the configured TTL (capped at
 //!   five minutes by the config), so signing out takes effect within it.
+//!   The token's own expiry is checked locally on every new check.
 
 mod cache;
-mod gateway;
 #[cfg(test)]
 mod tests;
+mod zauth;
 
-pub use gateway::GatewayIdentity;
+pub use zauth::ZauthIdentity;
 
 use async_trait::async_trait;
 use axum::extract::{FromRef, FromRequestParts};
@@ -32,7 +34,8 @@ use std::time::{Duration, Instant};
 
 use crate::error::ApiError;
 
-/// A zOS user id, as the gateway reports it.
+/// The signed-in user: a ZID identity id, the `sub` of a zauth token.
+/// (aura-db and the API still call it `zos_user_id`.)
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ZosUserId(String);
 
@@ -63,24 +66,20 @@ pub enum AuthError {
     /// The request has no `Authorization: Bearer` token.
     #[error("missing bearer token")]
     Missing,
-    /// The gateway refused the token: expired, invalid or signed out.
+    /// The token was refused: forged, expired, for another service, or
+    /// its session signed out.
     #[error("the sign-in was refused")]
     Refused,
-    /// The gateway couldn't be asked, or gave an answer that isn't one.
-    #[error("the gateway could not check the sign-in: {0}")]
+    /// zauth couldn't be asked, or gave an answer that isn't one.
+    #[error("zauth could not check the sign-in: {0}")]
     Unavailable(String),
 }
 
-/// Something that turns a bearer token into the zOS user it belongs to.
+/// Something that turns a bearer token into the user it belongs to.
 #[async_trait]
 pub trait Identity: Send + Sync {
     /// The user `token` signs in as.
     async fn user(&self, token: &str) -> Result<ZosUserId, AuthError>;
-
-    /// Whether it can answer at all, for the readiness check.
-    async fn ping(&self) -> Result<(), AuthError> {
-        Ok(())
-    }
 }
 
 /// Checks bearer tokens with an [`Identity`], remembering accepted ones.
@@ -102,18 +101,10 @@ impl Authenticator {
     /// The user `token` signs in as.
     ///
     /// # Errors
-    /// [`AuthError::Refused`] when the gateway refuses it,
-    /// [`AuthError::Unavailable`] when the gateway can't say.
+    /// [`AuthError::Refused`] when the token is refused,
+    /// [`AuthError::Unavailable`] when zauth can't say.
     pub async fn check(&self, token: &str) -> Result<ZosUserId, AuthError> {
         self.check_at(token, Instant::now()).await
-    }
-
-    /// Whether the identity service answers, for the readiness check.
-    ///
-    /// # Errors
-    /// [`AuthError::Unavailable`] when it doesn't.
-    pub async fn ping(&self) -> Result<(), AuthError> {
-        self.identity.ping().await
     }
 
     async fn check_at(&self, token: &str, now: Instant) -> Result<ZosUserId, AuthError> {

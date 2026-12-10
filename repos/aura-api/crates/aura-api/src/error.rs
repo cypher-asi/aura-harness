@@ -1,7 +1,7 @@
 //! [`ApiError`]: every way a request fails, and the JSON it answers with.
 //!
 //! The body has aura-gateway's shape, `{"error":{"code","message"}}`, so
-//! clients read both the same way. A database, gateway or Blob failure
+//! clients read both the same way. A database, zauth or Blob failure
 //! answers with a generic message; the cause is logged here, once, with no
 //! secret in it (aura-db's errors never carry the URL's user or password;
 //! a [`BlobError`] carries only the status and Vercel's error code).
