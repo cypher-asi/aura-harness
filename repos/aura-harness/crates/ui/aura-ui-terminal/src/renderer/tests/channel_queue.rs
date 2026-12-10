@@ -8,9 +8,15 @@ use super::*;
 use crate::events::ChannelCommand;
 use crate::events::{MergeEntryView, MergeQueueView, MergeStateView, UiCommand, UiEvent};
 
-/// When a merge of the tests was queued, and when one finished.
-pub(super) const QUEUED_AT: &str = "2024-11-27T20:31:00Z";
-const FINISHED_AT: &str = "2024-11-27T20:44:00Z";
+/// When a merge of the tests was queued, on the reader's clock.
+pub(super) fn queued_at() -> String {
+    crate::wall_clock::local_rfc3339(2024, 11, 27, (20, 31, 0))
+}
+
+/// When a merge of the tests finished, on the reader's clock.
+fn finished_at() -> String {
+    crate::wall_clock::local_rfc3339(2024, 11, 27, (20, 44, 0))
+}
 
 /// [`channels_app`] with `#zode` open on its QUEUE tab.
 pub(super) fn queue_app() -> crate::App {
@@ -48,7 +54,7 @@ pub(super) fn entry(id: &str, branch: &str, state: MergeStateView) -> MergeEntry
         head: format!("{id}abc1"),
         agent: Some("RE36".to_string()),
         state,
-        queued_at: QUEUED_AT.to_string(),
+        queued_at: queued_at(),
         ..MergeEntryView::default()
     }
 }
@@ -67,13 +73,13 @@ pub(super) fn zode_queue() -> MergeQueueView {
                 ..entry("q3", "feat/lexer", MergeStateView::Running)
             },
             MergeEntryView {
-                finished_at: Some(FINISHED_AT.to_string()),
+                finished_at: Some(finished_at()),
                 attempts: 2,
                 detail: Some("cargo test failed".to_string()),
                 ..entry("q2", "fix/escapes", MergeStateView::Failed)
             },
             MergeEntryView {
-                finished_at: Some(FINISHED_AT.to_string()),
+                finished_at: Some(finished_at()),
                 merged: Some("9f8e7d6".to_string()),
                 ..entry("q1", "docs/readme", MergeStateView::Merged)
             },
@@ -203,7 +209,7 @@ fn test_queue_lists_every_merge_newest_first_four_rows_each() {
 /// `#zode`'s queue with one entry in each state, by title.
 fn every_state() -> MergeQueueView {
     let done = |entry: MergeEntryView| MergeEntryView {
-        finished_at: Some(FINISHED_AT.to_string()),
+        finished_at: Some(finished_at()),
         ..entry
     };
     MergeQueueView {

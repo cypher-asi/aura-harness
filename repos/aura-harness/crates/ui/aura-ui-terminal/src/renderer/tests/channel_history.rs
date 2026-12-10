@@ -17,8 +17,9 @@ fn post(seq: u64, author: ChannelPostAuthor, text: &str) -> ChannelPostView {
         seq,
         author,
         text: text.to_string(),
-        // 2024-01-02, long before today: shown with its date.
-        at_ms: 1_704_200_000_000 + seq * 60_000,
+        // 2024-01-02 on the reader's clock, long before today: shown with
+        // its date.
+        at_ms: crate::wall_clock::local_ms(2024, 1, 2, (12, 53, 20)) + seq * 60_000,
         ..ChannelPostView::default()
     }
 }

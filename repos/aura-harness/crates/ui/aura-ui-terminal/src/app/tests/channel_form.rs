@@ -139,7 +139,7 @@ fn a_browsed_subdirectory_is_probed_and_saved_with_its_deepest_project() {
     let (generation, folder) = checkout_probe(&mut rx);
     assert_eq!(folder, picked);
     assert_eq!(form_project(&app).as_deref(), Some("inner"));
-    assert!(drawn_text(&mut app).contains(&picked.display().to_string()));
+    assert!(shows_folder(&drawn_text(&mut app), "inner", &picked));
     app.process_command(UiCommand::Channel(ChannelCommand::CheckoutProbed {
         generation,
         folder,

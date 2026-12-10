@@ -2,8 +2,10 @@ use super::*;
 use crate::canvas::{AgentStep, Edge, NodeKind, Placement, RunStatus, RunStep, Trigger};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
-/// 2024-01-02, a fixed day.
-const DAY: u64 = 1_704_200_000_000;
+/// 2024-01-02 12:53:20 on the reader's clock, a fixed time.
+fn day() -> u64 {
+    crate::wall_clock::local_ms(2024, 1, 2, (12, 53, 20))
+}
 
 fn step(node: &str, code: &str, at: u64) -> RunStep {
     RunStep {
@@ -11,8 +13,8 @@ fn step(node: &str, code: &str, at: u64) -> RunStep {
         agent_code: code.to_string(),
         agent_id: format!("{node}-agent"),
         status: RunStatus::Ok,
-        started_ms: DAY + at,
-        ended_ms: Some(DAY + at + 65_000),
+        started_ms: day() + at,
+        ended_ms: Some(day() + at + 65_000),
         inputs: "the PR list".to_string(),
         outputs: "2 reviews".to_string(),
     }
@@ -50,8 +52,8 @@ pub(crate) fn workflow() -> WorkflowGraph {
         id: id.to_string(),
         ignition: ignition.to_string(),
         status,
-        started_ms: DAY,
-        ended_ms: Some(DAY + 125_000),
+        started_ms: day(),
+        ended_ms: Some(day() + 125_000),
         steps: vec![
             step("ignition", "IGN", 0),
             step("review", "RUS12", 1_000),

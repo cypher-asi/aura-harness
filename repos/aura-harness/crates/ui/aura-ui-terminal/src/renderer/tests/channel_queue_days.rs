@@ -7,17 +7,18 @@ use super::channel_queue::{entry, queue_app, queue_buffer, send_queue, zode_queu
 use super::*;
 use crate::app::HoverTarget;
 use crate::events::{MergeQueueView, MergeStateView};
+use crate::wall_clock::local_rfc3339;
 use crossterm::event::{MouseButton, MouseEventKind};
 
 /// `#zode`'s queue with its oldest merge queued the day before the rest.
 fn two_day_queue() -> MergeQueueView {
     let mut queue = zode_queue();
     queue.entries[2] = crate::events::MergeEntryView {
-        queued_at: "2024-11-26T12:00:00Z".to_string(),
+        queued_at: local_rfc3339(2024, 11, 26, (12, 0, 0)),
         ..entry("q1", "docs/readme", MergeStateView::Merged)
     };
     for newer in &mut queue.entries[..2] {
-        newer.queued_at = "2024-11-27T12:00:00Z".to_string();
+        newer.queued_at = local_rfc3339(2024, 11, 27, (12, 0, 0));
     }
     queue
 }
@@ -43,8 +44,8 @@ fn test_a_merge_queued_one_day_and_landed_the_next_stays_under_its_queue_day() {
     let mut app = queue_app();
     let mut queue = two_day_queue();
     // The oldest landed the next day, after the others changed.
-    queue.entries[2].changed_at = Some("2024-11-28T12:00:00Z".to_string());
-    queue.entries[2].finished_at = Some("2024-11-28T12:00:00Z".to_string());
+    queue.entries[2].changed_at = Some(local_rfc3339(2024, 11, 28, (12, 0, 0)));
+    queue.entries[2].finished_at = Some(local_rfc3339(2024, 11, 28, (12, 0, 0)));
     send_queue(&mut app, queue);
     let buffer = queue_buffer(&mut app, &test_theme());
     let newer = row_of(&buffer, "▾  WEDNESDAY, NOVEMBER 27 2024");
@@ -94,10 +95,10 @@ fn test_the_order_stays_put_as_a_split_batch_runs_and_lands() {
     let before = order(&mut app);
     // q1 and q2 split out of a failed batch and run again; q1 lands.
     queue.entries[2].state = MergeStateView::Merged;
-    queue.entries[2].changed_at = Some("2024-11-28T09:00:00Z".to_string());
+    queue.entries[2].changed_at = Some(local_rfc3339(2024, 11, 28, (9, 0, 0)));
     queue.entries[1].state = MergeStateView::Running;
-    queue.entries[1].started_at = Some("2024-11-28T09:30:00Z".to_string());
-    queue.entries[1].changed_at = Some("2024-11-28T09:30:00Z".to_string());
+    queue.entries[1].started_at = Some(local_rfc3339(2024, 11, 28, (9, 30, 0)));
+    queue.entries[1].changed_at = Some(local_rfc3339(2024, 11, 28, (9, 30, 0)));
     queue.entries.reverse();
     send_queue(&mut app, queue);
     assert_eq!(order(&mut app), before);
