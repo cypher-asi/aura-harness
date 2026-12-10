@@ -63,10 +63,14 @@ pub(crate) enum HoverTarget {
     SwarmSlot(usize),
     /// The code of a listed member at the right end of its first MEMBERS
     /// row, by the member's index: the card of that member shows and the
-    /// code is underlined while the pointer is on it, a click opens that
-    /// card as a modal over the chat, and the row lights as under the
-    /// pointer.
+    /// code is underlined while the pointer is on it, and the row lights
+    /// as under the pointer.
     ChannelMemberCode(usize),
+    /// The name of a listed member on its first MEMBERS row, by the
+    /// member's index: underlined as a link while the pointer is on it,
+    /// and a click opens the member's card as a modal over the chat. The
+    /// row lights as under the pointer.
+    ChannelMemberName(usize),
     /// A row of a channel's HISTORY side tab, a day heading or an item,
     /// by its row in the list
     ChannelHistoryRow(usize),

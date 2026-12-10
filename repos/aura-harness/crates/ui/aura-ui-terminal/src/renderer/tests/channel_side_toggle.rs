@@ -97,8 +97,8 @@ fn test_a_channel_panel_the_hamburger_hid_leaves_no_member_rows_to_hover() {
     app.handle_mouse(moved(column, row));
     assert_eq!(
         app.hover(),
-        Some(HoverTarget::ChannelMemberRow(1)),
-        "its name is its row"
+        Some(HoverTarget::ChannelMemberName(1)),
+        "its name is the link to its card"
     );
     app.handle_mouse(moved(column, row + 1));
     assert_eq!(
@@ -119,11 +119,15 @@ fn test_a_channel_panel_the_hamburger_hid_leaves_no_member_rows_to_hover() {
     assert!(!on_a_member(app.hover()), "{:?}", app.hover());
 }
 
-/// Whether `hover` is on a MEMBERS row: its code or the rest.
+/// Whether `hover` is on a MEMBERS row: its name, its code or the rest.
 fn on_a_member(hover: Option<crate::app::HoverTarget>) -> bool {
     use crate::app::HoverTarget;
     matches!(
         hover,
-        Some(HoverTarget::ChannelMemberRow(_) | HoverTarget::ChannelMemberCode(_))
+        Some(
+            HoverTarget::ChannelMemberRow(_)
+                | HoverTarget::ChannelMemberCode(_)
+                | HoverTarget::ChannelMemberName(_)
+        )
     )
 }
