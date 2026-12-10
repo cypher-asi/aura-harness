@@ -1,12 +1,12 @@
-//! Step 6, send: announce the objects through upload-urls, PUT those the
-//! cloud lacks a few at once (each file hashed again first), then commit
-//! every upload and deletion in batches.
+//! Step 6, send: ask which contents the cloud lacks, PUT those a few at
+//! once (each file hashed again first), then commit every upload and
+//! deletion in batches.
 
 use super::{local_failure, Failure, Item, Pass, PassReport};
 use crate::sync::api::{MAX_ITEMS_PER_REQUEST, MAX_OBJECT_BYTES, PARALLEL_TRANSFERS};
 use crate::sync::decide::Action;
 use crate::sync::naming::sha256_hex;
-use crate::sync::wire::{CommitEntry, CommitResult, ObjectRef, UploadTarget};
+use crate::sync::wire::{CommitEntry, CommitResult};
 use crate::sync::{Base, CloudError, Stamp, SyncState};
 use aura_core_notes::NotePath;
 use std::collections::{BTreeSet, HashMap};
@@ -72,70 +72,63 @@ fn outgoing<'a>(items: &'a [Item], report: &mut PassReport) -> Vec<Outgoing<'a>>
     out
 }
 
-/// Announce and PUT the objects of `outgoing`; the hashes that failed.
+/// PUT the contents of `outgoing` the cloud lacks; the hashes that
+/// failed.
 fn upload_objects(
     pass: &Pass<'_>,
     outgoing: &[Outgoing<'_>],
     report: &mut PassReport,
 ) -> Result<BTreeSet<String>, CloudError> {
-    let objects: BTreeSet<ObjectRef> = outgoing
+    let hashes: BTreeSet<String> = outgoing
         .iter()
         .filter_map(|out| out.file)
-        .map(|(hash, stamp)| ObjectRef {
-            sha256: hash.to_owned(),
-            size: stamp.size,
-        })
+        .map(|(hash, _)| hash.to_owned())
         .collect();
-    let objects: Vec<ObjectRef> = objects.into_iter().collect();
+    let hashes: Vec<String> = hashes.into_iter().collect();
     let mut failed = BTreeSet::new();
-    for chunk in objects.chunks(MAX_ITEMS_PER_REQUEST) {
-        let targets = match pass.cloud.upload_urls(chunk) {
-            Ok(targets) => targets,
+    for chunk in hashes.chunks(MAX_ITEMS_PER_REQUEST) {
+        let missing = match pass.cloud.missing_objects(chunk) {
+            Ok(missing) => missing,
             Err(error) if error.ends_pass() => return Err(error),
             Err(error) => {
-                for object in chunk {
-                    fail_hash(
-                        outgoing,
-                        &object.sha256,
-                        &Failure::Cloud(error.clone()),
-                        report,
-                    );
-                    failed.insert(object.sha256.clone());
+                for hash in chunk {
+                    fail_hash(outgoing, hash, &Failure::Cloud(error.clone()), report);
+                    failed.insert(hash.clone());
                 }
                 continue;
             }
         };
-        for group in targets.chunks(PARALLEL_TRANSFERS) {
+        for group in missing.chunks(PARALLEL_TRANSFERS) {
             put_group(pass, group, outgoing, &mut failed, report);
         }
     }
     Ok(failed)
 }
 
-/// PUT one group of objects, each read and hashed again first.
+/// PUT one group of contents, each read and hashed again first.
 fn put_group(
     pass: &Pass<'_>,
-    group: &[UploadTarget],
+    group: &[String],
     outgoing: &[Outgoing<'_>],
     failed: &mut BTreeSet<String>,
     report: &mut PassReport,
 ) {
     let mut ready = Vec::new();
-    for target in group {
-        match read_object(pass, outgoing, &target.sha256) {
-            Ok(bytes) => ready.push((target.clone(), bytes)),
+    for hash in group {
+        match read_object(pass, outgoing, hash) {
+            Ok(bytes) => ready.push((hash.clone(), bytes)),
             Err(why) => {
-                fail_hash(outgoing, &target.sha256, &why, report);
+                fail_hash(outgoing, hash, &why, report);
                 report.rerun = true;
-                failed.insert(target.sha256.clone());
+                failed.insert(hash.clone());
             }
         }
     }
-    let results = pass.cloud.put_blobs(&ready);
-    for ((target, _), result) in ready.iter().zip(results) {
+    let results = pass.cloud.put_objects(&ready);
+    for ((hash, _), result) in ready.iter().zip(results) {
         if let Err(error) = result {
-            fail_hash(outgoing, &target.sha256, &Failure::Cloud(error), report);
-            failed.insert(target.sha256.clone());
+            fail_hash(outgoing, hash, &Failure::Cloud(error), report);
+            failed.insert(hash.clone());
         }
     }
 }
@@ -180,14 +173,11 @@ fn commit_chunk(
             deleted: out.file.is_none(),
         })
         .collect();
-    let results = match pass
-        .cloud
-        .commit(&state.library, &entries, Some(pass.device))
-    {
+    let results = match pass.cloud.commit(&state.library, &entries) {
         Ok(results) => results,
         Err(error) if error.ends_pass() => return Err(error),
         Err(error) => {
-            // Earlier entries may have landed; the next feed shows which.
+            // A commit is all or nothing: none of these landed.
             for out in chunk {
                 report.fail(out.path, Failure::Cloud(error.clone()));
             }

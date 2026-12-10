@@ -1,24 +1,23 @@
-//! The bodies of textcat's cloud `/api/v1`, in its camelCase.
+//! The bodies of aura-api's notes routes (`repos/aura-api/README.md`,
+//! "Notes"), in its snake_case.
 
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
-/// A cloud library: one synced folder.
+/// A library: one synced folder of the signed-in user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct Library {
-    /// Its id, a lowercase UUID
+    /// Its id, a UUID
+    #[serde(rename = "library_id")]
     pub id: String,
     /// Its name, which matches a folder's
     pub name: String,
-    /// When it was made (ISO 8601)
-    pub created_at: String,
+    /// When it was made, in ms since the epoch
+    pub created_at_ms: i64,
 }
 
 /// One path's row in a library. A deletion is a tombstone: `deleted`,
 /// no hash, size 0.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct FileEntry {
     /// Where it is in the library
     pub path: String,
@@ -30,10 +29,10 @@ pub struct FileEntry {
     pub version: u32,
     /// Whether it is a tombstone
     pub deleted: bool,
-    /// The global sequence number of its last commit
+    /// The commit number that last wrote it
     pub seq: u64,
-    /// When it last changed (ISO 8601)
-    pub updated_at: String,
+    /// When it last changed, in ms since the epoch
+    pub updated_at_ms: i64,
 }
 
 /// One page of a library's changes feed.
@@ -47,41 +46,8 @@ pub struct ChangesPage {
     pub more: bool,
 }
 
-/// An object as upload-urls is asked about it.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct ObjectRef {
-    /// Its SHA-256
-    pub sha256: String,
-    /// Its size in bytes
-    pub size: u64,
-}
-
-/// Where to PUT an object the cloud doesn't hold yet.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UploadTarget {
-    /// The object's SHA-256
-    pub sha256: String,
-    /// The presigned URL, good for 10 minutes
-    pub url: String,
-    /// Always `PUT`
-    pub method: String,
-    /// Headers to send exactly as given
-    #[serde(default)]
-    pub headers: BTreeMap<String, String>,
-}
-
-/// Where to GET an object.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DownloadTarget {
-    /// The object's SHA-256
-    pub sha256: String,
-    /// The presigned URL, good for 10 minutes
-    pub url: String,
-}
-
 /// One change sent to commit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct CommitEntry {
     /// The path
     pub path: String,
@@ -99,7 +65,8 @@ pub struct CommitEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum CommitResult {
-    /// Stored as `version`
+    /// Stored as `version` (0, with seq 0, for deleting a path that had
+    /// no row)
     Ok {
         /// The path
         path: String,
@@ -108,14 +75,14 @@ pub enum CommitResult {
         /// Its new seq
         seq: u64,
     },
-    /// The stored version wasn't the entry's `baseVersion`
+    /// The stored version wasn't the entry's `base_version`
     Conflict {
         /// The path
         path: String,
-        /// What the cloud holds, if anything
+        /// What aura-api holds, if anything
         current: Option<FileEntry>,
     },
-    /// The object was never announced, or isn't stored at its size
+    /// The contents named aren't kept yet
     MissingObject {
         /// The path
         path: String,
@@ -139,12 +106,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bodies_read_and_write_textcats_camel_case() {
+    fn bodies_read_and_write_aura_apis_snake_case() {
         let entry: FileEntry = serde_json::from_str(
-            r#"{"path":"a.md","sha256":null,"size":0,"version":3,"deleted":true,"seq":9,"updatedAt":"2026-01-01T00:00:00Z"}"#,
+            r#"{"path":"a.md","sha256":null,"size":0,"version":3,"deleted":true,"seq":9,"updated_at_ms":1700000000000}"#,
         )
         .unwrap();
         assert!(entry.deleted && entry.sha256.is_none());
+        let library: Library = serde_json::from_str(
+            r#"{"library_id":"0190f0f0-0000-7000-8000-000000000001","name":"Notes","created_at_ms":1}"#,
+        )
+        .unwrap();
+        assert_eq!(library.id, "0190f0f0-0000-7000-8000-000000000001");
         let delete = CommitEntry {
             path: "a.md".into(),
             base_version: 3,
@@ -153,7 +125,7 @@ mod tests {
         };
         assert_eq!(
             serde_json::to_string(&delete).unwrap(),
-            r#"{"path":"a.md","baseVersion":3,"deleted":true}"#
+            r#"{"path":"a.md","base_version":3,"deleted":true}"#
         );
         let results: Vec<CommitResult> = serde_json::from_str(
             r#"[{"path":"a","status":"ok","version":1,"seq":4},
