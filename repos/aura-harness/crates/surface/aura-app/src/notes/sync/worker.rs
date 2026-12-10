@@ -3,8 +3,8 @@
 
 use super::{Linked, SyncEvent, SyncInput, WorkerSetup};
 use crate::notes::Input;
-use aura_core_notes::RootId;
 use crate::notes::NotesSignIn;
+use aura_core_notes::RootId;
 use aura_store_notes::sync::client::ApiCloud;
 use aura_store_notes::sync::schedule::{next_pass, Next, AFTER_SAVE};
 use aura_store_notes::sync::{sync_root, CloudError, Pass, PassReport, SyncState};

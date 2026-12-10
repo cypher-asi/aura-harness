@@ -30,8 +30,8 @@
 //!   an unreadable file or folder is left alone the same way.
 
 pub mod api;
-pub mod decide;
 pub mod client;
+pub mod decide;
 mod engine;
 pub mod naming;
 pub mod schedule;
@@ -167,6 +167,9 @@ pub trait SyncCloud: Send + Sync {
     ///
     /// # Errors
     /// [`CloudError`]; nothing is committed then.
-    fn commit(&self, library: &str, entries: &[CommitEntry])
-        -> Result<Vec<CommitResult>, CloudError>;
+    fn commit(
+        &self,
+        library: &str,
+        entries: &[CommitEntry],
+    ) -> Result<Vec<CommitResult>, CloudError>;
 }
