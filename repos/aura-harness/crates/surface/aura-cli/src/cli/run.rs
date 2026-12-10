@@ -91,6 +91,11 @@ pub struct DesktopArgs {
     /// Run against a scripted session instead of a real agent
     #[arg(long)]
     pub demo: bool,
+
+    /// Drive the hub at this URL (`ws://host:port`, `wss://host`) instead
+    /// of running one here; signed in with zID as the hub's owner
+    #[arg(long, conflicts_with = "demo")]
+    pub hub: Option<String>,
 }
 
 impl Default for DesktopArgs {
@@ -103,6 +108,7 @@ impl Default for DesktopArgs {
             verbose: false,
             allow_unrestricted_full_access: false,
             demo: false,
+            hub: None,
         }
     }
 }

@@ -511,6 +511,7 @@ dependencies = [
  "aura-exec-release-feed",
  "aura-exec-tools",
  "aura-gate",
+ "aura-hub-wire",
  "aura-model",
  "aura-node",
  "aura-store-db",
@@ -523,6 +524,7 @@ dependencies = [
  "aura-ui",
  "aura-ui-relay",
  "aura-ui-terminal",
+ "aura-zauth",
  "axum",
  "base64 0.22.1",
  "blake3",
@@ -549,6 +551,7 @@ dependencies = [
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
+ "tokio-tungstenite",
  "tokio-util",
  "toml",
  "tower",
@@ -710,6 +713,7 @@ dependencies = [
  "aura-node",
  "aura-plugin",
  "aura-ui-terminal",
+ "aura-zauth",
  "clap",
  "colored",
  "dirs",
@@ -1370,6 +1374,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "aura-hub-wire"
+version = "0.1.0"
+dependencies = [
+ "aura-ui",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "workspace-hack",
+]
+
+[[package]]
 name = "aura-ios"
 version = "0.1.0"
 dependencies = [
@@ -1746,6 +1761,21 @@ dependencies = [
  "unicode-width 0.2.0",
  "workspace-hack",
  "zui",
+]
+
+[[package]]
+name = "aura-zauth"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 1.0.69",
+ "tracing",
 ]
 
 [[package]]
@@ -2949,6 +2979,7 @@ version = "2.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "115531babc129696a58c64a4fef0a8bf9e9698629fb97e9e40767d235cfbcd53"
 dependencies = [
+ "pkcs8",
  "serde",
  "signature",
 ]
@@ -2965,6 +2996,7 @@ dependencies = [
  "sha2",
  "signature",
  "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -9603,6 +9635,7 @@ dependencies = [
  "crossbeam-utils",
  "crypto-common",
  "cursor-icon",
+ "curve25519-dalek",
  "digest",
  "either",
  "errno",

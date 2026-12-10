@@ -85,6 +85,7 @@ fn main() -> anyhow::Result<()> {
         allow_unrestricted_full_access: args.allow_unrestricted_full_access,
         demo: args.demo,
         approval: args.approval,
+        hub: None,
     };
     aura_desktop::run(options, args.mode.map(Into::into))
 }
