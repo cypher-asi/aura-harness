@@ -7,7 +7,7 @@
 //! Credits are z-billing's cents: one credit is one cent of a US dollar.
 
 /// A request of the UI about billing.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BillingRequest {
     /// Read the account, the subscription, the credit history and the
     /// payments: answered by [`BillingUpdate::Loaded`], `SignedOut` or
@@ -19,7 +19,7 @@ pub enum BillingRequest {
 }
 
 /// The session's word to the UI about billing.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BillingUpdate {
     /// Everything read
     Loaded(Box<BillingSnapshot>),
@@ -40,7 +40,7 @@ pub enum BillingUpdate {
 }
 
 /// The signed-in user's billing as the page shows it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BillingSnapshot {
     /// Balance and lifetime totals
     pub credits: CreditsView,
@@ -58,7 +58,7 @@ pub struct BillingSnapshot {
 }
 
 /// The account's credits.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CreditsView {
     /// What can be spent now
     pub balance_cents: i64,
@@ -73,7 +73,7 @@ pub struct CreditsView {
 }
 
 /// Credits used since `since_ms`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct UsageView {
     /// Where the window starts, in Unix milliseconds
     pub since_ms: i64,
@@ -84,7 +84,7 @@ pub struct UsageView {
 }
 
 /// The window usage is summed over.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum UsageWindow {
     /// The subscription's current billing period
     Period,
@@ -93,7 +93,7 @@ pub enum UsageWindow {
 }
 
 /// The plan and its billing period.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SubscriptionView {
     /// z-billing's plan id: `mortal` (free), `pro`, `crusader`, `sage`
     pub plan: String,
@@ -120,7 +120,7 @@ impl SubscriptionView {
 }
 
 /// Where a paid subscription stands.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum SubscriptionState {
     /// Paid up; renews at the period's end
     Active,
@@ -133,7 +133,7 @@ pub enum SubscriptionState {
 }
 
 /// What moved credits.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum CreditKind {
     /// Bought
     Purchase,
@@ -160,7 +160,7 @@ pub enum CreditKind {
 }
 
 /// One credit transaction.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CreditTransactionView {
     /// z-billing's id
     pub id: String,
@@ -178,7 +178,7 @@ pub struct CreditTransactionView {
 }
 
 /// The card payments, or why they could not be read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PaymentsView {
     /// The payments, newest first; empty when there are none
     Listed {
@@ -193,7 +193,7 @@ pub enum PaymentsView {
 }
 
 /// One card payment.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PaymentView {
     /// Stripe's id
     pub id: String,

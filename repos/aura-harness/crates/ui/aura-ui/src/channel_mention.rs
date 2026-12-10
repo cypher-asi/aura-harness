@@ -31,7 +31,7 @@ use std::borrow::Cow;
 pub const SCHEME: &str = "aura-channel:";
 
 /// A channel the user picked from the `#` picker for the draft.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ChannelPick {
     /// Its slug as picked, written after the `#`
     pub slug: String,

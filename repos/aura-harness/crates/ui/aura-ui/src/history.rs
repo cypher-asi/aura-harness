@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 const MAX_HISTORY: usize = 100;
 
 /// Input history for command recall.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct InputHistory {
     /// History entries (newest first)
     entries: VecDeque<String>,

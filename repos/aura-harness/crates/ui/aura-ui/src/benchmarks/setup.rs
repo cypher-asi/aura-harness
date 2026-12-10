@@ -1,7 +1,7 @@
 //! Setting up new benchmarks: examples, sessions, specs and requests.
 
 /// A built-in example task, as the BENCH tab lists it.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchExample {
     /// The suite it is from, as `gate_hard`
     pub suite: String,
@@ -9,7 +9,7 @@ pub struct BenchExample {
 }
 
 /// An earlier session of the agent on screen, to replay.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchSession {
     pub started_ms: u64,
     /// Its first prompt, cut short
@@ -26,7 +26,7 @@ pub struct BenchSession {
 }
 
 /// What each run of a new benchmark works on.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BenchWork {
     /// This prompt
     Prompt(String),
@@ -43,7 +43,7 @@ pub enum BenchWork {
 }
 
 /// A new benchmark as the BENCH tab's form sets it up.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct BenchSpec {
     pub work: BenchWork,
     /// Arm A: `gate`, `gate:nodelegate`, or a model id
@@ -62,7 +62,7 @@ pub struct BenchSpec {
 }
 
 /// What the BENCH tab asks of the event loop.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum BenchRequest {
     /// Every benchmark, of every tree ([`crate::UiCommand::BenchList`])
     List,

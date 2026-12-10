@@ -62,7 +62,7 @@ impl TabStyle {
 /// [`TabStyle`] as a file holds it, with a place for a style this build
 /// doesn't know, so it reads as [`TabStyle::Full`] and the rest of the
 /// file still reads.
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 enum StoredTabStyle {
     Full,

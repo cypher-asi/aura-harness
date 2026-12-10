@@ -3,7 +3,7 @@
 /// One message between two agents, for the Kernel panel's INBOX tab.
 /// Messages with the same `thread_id` are one conversation, the way an
 /// email subject groups mail.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MailView {
     /// Unique per message, in the order messages were sent
     pub id: u64,
@@ -29,7 +29,7 @@ pub struct MailView {
 
 /// How an inbox message reached an agent whose turn was running
 /// (`aura-app`'s `inbox::follow_up`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MailDelivery {
     /// Added to the running turn at its next step
     Injected,
@@ -63,7 +63,7 @@ impl MailDelivery {
 
 /// An inbox message given to an agent whose turn was running, for its
 /// chat: the whole message as the agent gets it, and how it went.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SteeredMail {
     /// The inbox prompt: its header, naming line and body
     pub prompt: String,

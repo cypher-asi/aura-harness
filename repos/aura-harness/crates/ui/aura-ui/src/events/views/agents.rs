@@ -312,7 +312,7 @@ pub struct ProjectSummary {
 
 /// The project the session opened for the folder a `CreateProject`
 /// named: that folder's own, or a listed one whose folder holds it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ProjectOpened {
     /// The folder, as the event named it
     pub folder: PathBuf,
@@ -325,7 +325,7 @@ pub struct ProjectOpened {
 /// A short line of what an agent is doing, written by the title model
 /// for one live step. The members row shows it while that step is still
 /// the one under way.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct NowLine {
     /// Agent the line is about (hex id)
     pub agent_id: String,

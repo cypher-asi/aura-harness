@@ -120,7 +120,7 @@ impl TodoView {
 }
 
 /// A background job an agent started.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct JobView {
     /// Job id the agent uses, e.g. `job-1`
     pub id: String,
@@ -131,7 +131,7 @@ pub struct JobView {
 }
 
 /// One message or command waiting in an agent's queue.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct QueuedItemView {
     /// Id of the entry, stable while it waits; events naming the entry
     /// use it
@@ -147,7 +147,7 @@ pub struct QueuedItemView {
 }
 
 /// Estimated make-up of an agent's context.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ContextView {
     /// System prompt
     pub system_tokens: u64,
@@ -171,7 +171,7 @@ pub struct ContextView {
 
 /// A project instruction file (`AGENTS.md`, `CLAUDE.md`, a Cursor rule)
 /// and how the agent's system prompt uses it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct InstructionFileView {
     /// Where it is, with the home directory shortened to `~`
     pub path: String,
@@ -184,7 +184,7 @@ pub struct InstructionFileView {
 }
 
 /// How the system prompt uses an instruction file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InstructionStatus {
     /// Included whole
     Included,

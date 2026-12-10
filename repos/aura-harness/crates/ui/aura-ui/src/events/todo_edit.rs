@@ -3,7 +3,7 @@
 
 /// What the user changed of one of an agent's todos
 /// ([`crate::events::UiEvent::EditTodo`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct TodoEdit {
     /// Agent whose list it is (hex id)
     pub agent_id: String,
@@ -14,7 +14,7 @@ pub struct TodoEdit {
 }
 
 /// How a todo changed by hand.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TodoChange {
     /// It reads this now
     Content(String),

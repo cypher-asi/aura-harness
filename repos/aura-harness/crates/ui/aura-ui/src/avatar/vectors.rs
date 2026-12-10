@@ -6,7 +6,7 @@
 use super::{Avatar, Grid, PooledGrid, Tier};
 
 /// One sender's expected trace.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Vector {
     /// The header's text, as the front ends pass it
     pub sender: &'static str,

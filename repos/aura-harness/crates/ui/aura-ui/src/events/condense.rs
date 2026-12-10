@@ -2,7 +2,7 @@
 //! ([`super::UiEvent::CondenseNow`]).
 
 /// A working agent's status line for one step, longer than its row.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CondenseRequest {
     /// Agent the line is about (hex id)
     pub agent_id: String,

@@ -32,7 +32,7 @@ use crate::workspace::WorkspaceView;
 
 /// What a member's session used, as its card shows it: the HUD's totals
 /// of the agent, with its cost already written out.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MemberUsage {
     /// Models the calls went to, first use first
     pub models: Vec<String>,
@@ -52,7 +52,7 @@ pub struct MemberUsage {
 }
 
 /// One line of the facts block.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MemberFact {
     /// What it is (`Tokens`), drawn muted; none on a placeholder line
     pub label: Option<&'static str>,

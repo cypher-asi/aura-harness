@@ -30,7 +30,7 @@ const FALLBACK_ROW: u8 = 0x18;
 const FALLBACK_HALF: u8 = 0x1;
 
 /// Which way time runs across the tile.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) enum Way {
     Down,
     Up,
@@ -62,7 +62,7 @@ impl Way {
 }
 
 /// The trace kept for a sender, with how it was picked.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Trace {
     /// 0-based index of the word kept
     pub(crate) attempt: usize,

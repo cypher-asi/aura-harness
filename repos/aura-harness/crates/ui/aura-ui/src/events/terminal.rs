@@ -10,7 +10,7 @@
 //! terminal ([`TerminalUpdate::Unavailable`]).
 
 /// What the UI asks of the event loop about a chat's shell.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum TerminalRequest {
     /// Start the shell of `agent_id`'s chat, unless it runs already, and
     /// attach it
@@ -24,7 +24,8 @@ pub enum TerminalRequest {
     },
 }
 
-/// What the event loop tells the UI about a chat's shell.
+/// What the event loop tells the UI about a chat's shell. Not on the
+/// network wire: it hands over a live shell of this process.
 #[derive(Debug, Clone)]
 pub enum TerminalUpdate {
     /// `agent_id`'s chat's shell is `session`

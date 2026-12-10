@@ -7,7 +7,7 @@
 //! addressed to any agent, as the chat that asked may show another's.
 
 /// Read `path` on the cloud machine of `agent_id`, without waking it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AgentFileRequest {
     /// Whose machine (hex id)
     pub agent_id: String,
@@ -18,7 +18,7 @@ pub struct AgentFileRequest {
 
 /// What [`AgentFileRequest`] read: the request, and the file's text or
 /// why it could not be read.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AgentFileText {
     /// Whose machine (hex id), as asked for
     pub agent_id: String,

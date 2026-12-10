@@ -39,7 +39,7 @@ const fn is_zero(n: &u32) -> bool {
 }
 
 /// Tokens and cost of one model call, for the session totals.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct CallStats {
     /// Model the call went to
     pub model: String,
@@ -69,7 +69,7 @@ impl CallStats {
 }
 
 /// Usage of a session so far.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SessionTotals {
     /// Model calls made
     pub calls: u32,

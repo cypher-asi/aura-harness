@@ -3,7 +3,7 @@
 use super::BenchCost;
 
 /// The judge's verdict on one pair of runs.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchVerdict {
     pub a_run: String,
     pub b_run: String,
@@ -18,7 +18,7 @@ pub struct BenchVerdict {
 }
 
 /// The blind judge of a benchmark.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchJudge {
     pub model: String,
     /// What its priced calls cost

@@ -7,7 +7,7 @@
 
 /// What the user picked in the power menu, besides force quit, which
 /// needs nothing from the session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum PowerStop {
     /// Stop, check the build, then quit
     Shutdown,
@@ -16,7 +16,7 @@ pub enum PowerStop {
 }
 
 /// Where a power stop has got to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum StopStage {
     /// Work is being stopped; `running` turns have not ended yet
     Stopping {
@@ -38,7 +38,7 @@ pub enum StopStage {
 }
 
 /// How the build check after a stop went.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BuildCheck {
     /// The app does not run from an aura source checkout
     Skipped,
@@ -63,7 +63,7 @@ impl BuildCheck {
 }
 
 /// A step of a power stop, for the UI to show.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PowerProgress {
     /// What the stop is for
     pub stop: PowerStop,

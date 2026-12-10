@@ -50,7 +50,7 @@ const CUT: char = '…';
 
 /// The message a reply answers: who wrote it, when, and the part of it
 /// quoted.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ReplyTo {
     /// Its sender, as the chat's header names them
     pub author: String,

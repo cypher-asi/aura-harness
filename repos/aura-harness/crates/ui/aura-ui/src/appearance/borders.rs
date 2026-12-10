@@ -9,7 +9,7 @@
 use serde::{Deserialize, Serialize};
 
 /// A top-level panel the app draws with a border.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum BorderPanel {
     /// The left column: the agents panel, or the areas of Settings and
     /// Profile

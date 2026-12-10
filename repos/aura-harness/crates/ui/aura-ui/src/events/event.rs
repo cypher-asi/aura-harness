@@ -7,7 +7,7 @@ use crate::mode_command::{ApprovalLevel, PermissionMode};
 use std::path::PathBuf;
 
 /// Events sent from the UI to the application logic.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum UiEvent {
     /// User submitted a message to an agent
     UserMessage {
@@ -214,7 +214,9 @@ pub enum UiEvent {
     /// User asked something of a programmed agent's instance in AGENTS
     Programmed(crate::events::ProgrammedAction),
 
-    /// User submitted login credentials (email, password) from the TUI
+    /// User submitted login credentials (email, password) from the TUI.
+    /// Local only: a password never crosses the network wire.
+    #[serde(skip)]
     LoginCredentials { email: String, password: String },
 
     /// User requested zID sign-out
