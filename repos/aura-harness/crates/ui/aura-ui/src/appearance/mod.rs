@@ -205,7 +205,7 @@ impl Appearance {
 /// Where the appearance is kept, and what it was when last written: a
 /// front end keeps the user's latest choice with [`Self::keep`] as often
 /// as it likes, and only a change reaches the disk.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AppearanceFile {
     /// `None` keeps nothing: a demo, a test, or no home to keep it in
     path: Option<PathBuf>,

@@ -101,7 +101,7 @@ pub enum RecordStatus {
 }
 
 /// Memory transactions of one agent, by record sequence, oldest first.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MemoryLog {
     /// Agent ID (hex encoded)
     pub agent_id: String,

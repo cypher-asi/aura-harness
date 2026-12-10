@@ -119,7 +119,7 @@ impl std::fmt::Display for PermissionMode {
 }
 
 /// Errors raised when parsing a `/mode <name>` slash command.
-#[derive(Debug, Error, Clone, PartialEq, Eq)]
+#[derive(Debug, Error, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ModeCommandError {
     /// The slash command body did not match any known [`PermissionMode`].
     #[error("unknown mode `{0}`; expected one of {MODE_NAMES}")]
@@ -136,7 +136,7 @@ pub enum ModeCommandError {
 }
 
 /// Parsed `/mode <name>` slash-command payload.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SlashModeCommand {
     /// The parsed mode the operator typed.
     pub requested: PermissionMode,
@@ -160,7 +160,7 @@ impl SlashModeCommand {
 }
 
 /// Errors raised when parsing an `/approval <level>` slash command.
-#[derive(Debug, Error, Clone, PartialEq, Eq)]
+#[derive(Debug, Error, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ApprovalCommandError {
     /// The argument did not match any [`ApprovalLevel`].
     #[error("unknown approval level `{0}`; expected one of {APPROVAL_LEVEL_NAMES}")]

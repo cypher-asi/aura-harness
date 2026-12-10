@@ -28,7 +28,7 @@ pub const RUN_LINES: usize = 20_000;
 const TAB: &str = "    ";
 
 /// Part of a run's output, as the hub sends it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RunOutput {
     /// The attempt it is of
     pub attempt: u32,
@@ -44,7 +44,7 @@ pub struct RunOutput {
 }
 
 /// A run's output as the panel holds it.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct RunOutputView {
     /// The attempt it is of
     pub attempt: u32,
@@ -139,7 +139,7 @@ fn clean_line(line: &str) -> Cow<'_, str> {
 
 /// The output of each run a channel's merge runner panel follows, by
 /// entry id.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct MergeRunnerLogs {
     /// Each entry's run
     pub runs: HashMap<String, RunOutputView>,

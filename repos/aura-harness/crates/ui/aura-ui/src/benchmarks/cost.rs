@@ -5,7 +5,7 @@ pub const UNPRICED_MARK: &str = "+?";
 
 /// A list-price cost and how many of the calls in it had no known price,
 /// so that it is only what the others cost.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchCost {
     /// What the priced calls cost
     pub usd: f64,
@@ -123,7 +123,7 @@ pub fn per_fix_cells(
 }
 
 /// What a replayed session cost when it ran.
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 pub struct BenchBaseline {
     pub calls: u32,
     pub cost_usd: f64,

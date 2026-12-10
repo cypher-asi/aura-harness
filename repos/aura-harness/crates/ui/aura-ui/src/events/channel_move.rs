@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 
 /// What the user asked to move, and where.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ChannelMove {
     /// Agent whose queue, chat or list holds the item (hex id)
     pub agent_id: String,
@@ -21,7 +21,7 @@ pub struct ChannelMove {
 }
 
 /// One item that moves.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum MoveItem {
     /// A message waiting in the agent's queue, by its id there
     Queued { id: u64 },

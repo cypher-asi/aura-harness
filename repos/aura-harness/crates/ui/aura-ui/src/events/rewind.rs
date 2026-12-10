@@ -1,7 +1,7 @@
 //! How far `/rewind` goes back.
 
 /// What `/rewind` puts back.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum RewindScope {
     /// Files the agent changed with its file tools
     Code,

@@ -23,7 +23,7 @@ pub const BORDER_WIDTH: f32 = 1.0;
 pub const CORNER_RADIUS: f32 = 3.0;
 
 /// One border cell of a popup card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PopupEdge {
     TopLeft,
     Top,
@@ -36,7 +36,7 @@ pub enum PopupEdge {
 }
 
 /// The outer sides of its cell an edge's border runs along.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct EdgeSides {
     pub top: bool,
     pub right: bool,

@@ -10,7 +10,7 @@ pub use parts::{parts, Parts};
 pub use quote::{origin_of, quote_body, MARKERS};
 
 /// What an inbox message is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum InboxKind {
     /// Work a channel's coordinator hands out
     Assignment,
@@ -113,7 +113,7 @@ pub fn id_of(text: &str) -> Option<&str> {
 }
 
 /// An inbox message as a chat folds it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Folded<'a> {
     pub kind: InboxKind,
     /// The line it folds to: who sent it and what about
