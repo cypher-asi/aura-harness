@@ -14,10 +14,12 @@
 
 mod blob;
 mod env;
+mod migrations;
 mod secret;
 #[cfg(test)]
 mod tests;
 
+pub use migrations::DATABASE_URL_UNPOOLED_ENV;
 pub use secret::Secret;
 
 use aura_db::DbConfig;
@@ -33,6 +35,7 @@ pub const ENV_VARS: &[&str] = &[
     "AURA_API_LISTEN",
     "AURA_API_REQUEST_TIMEOUT_SECS",
     "DATABASE_URL",
+    "DATABASE_URL_UNPOOLED",
     "AURA_DB_MAX_CONNECTIONS",
     "AURA_DB_MIN_CONNECTIONS",
     "AURA_DB_CONNECT_TIMEOUT_SECS",
@@ -92,6 +95,10 @@ pub struct Config {
     pub request_timeout: Duration,
     /// The Postgres database, through aura-db.
     pub database: DbConfig,
+    /// The same database over a direct connection, which aura-db's
+    /// migrations run on (`DATABASE_URL_UNPOOLED`, else `DATABASE_URL`
+    /// without Neon's `-pooler`). One connection.
+    pub migrations: DbConfig,
     /// zauth, which issues the sign-ins aura-api accepts.
     pub zauth: ZauthConfig,
     /// How callers are let in.
@@ -183,6 +190,7 @@ impl Config {
         Ok(Self {
             listen: listen(&env)?,
             request_timeout: env.secs("AURA_API_REQUEST_TIMEOUT_SECS", 30, 1, 600)?,
+            migrations: migrations::migrations(&env, &database)?,
             database,
             zauth: zauth(&env)?,
             auth: auth(&env)?,
