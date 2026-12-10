@@ -194,13 +194,23 @@ fn the_terminal_tab_runs_a_real_shell_and_keys_reach_it() {
     let mut tab = Tab::open(100, 30);
     assert!(tab.app.terminal_takes_keys());
     tab.type_line("echo hi there");
-    tab.wait_for(|screen| row_shows(screen, "hi there"));
+    // Each line waits for the program that reads it, as a person would.
+    // A shell that edits its line (bash, zsh; `/bin/sh` is bash on some
+    // machines) turns the terminal's echo and line mode off while it
+    // reads one, and turns them back on only once the line has ended:
+    // keys typed in between reach the next program unechoed, so a
+    // `started` typed right behind `cat` can show as `arted`, the `st`
+    // read before the echo came back.
+    tab.wait_for(|screen| row_shows(screen, "hi there") && row_shows(screen, "$"));
 
     // Ctrl-C interrupts the program instead of quitting the app. The
     // program is cat, waiting on its input once it has repeated a line:
     // a shell's `echo started; sleep 30` can take the Ctrl-C between its
-    // echo and its sleep, and then sleeps on.
-    tab.type_line("cat");
+    // echo and its sleep, and then sleeps on. The shell prints `cat-reads`
+    // after it gave the terminal back, so the line typed then is echoed
+    // and waits for cat.
+    tab.type_line("echo cat-reads; cat");
+    tab.wait_for(|screen| row_shows(screen, "cat-reads"));
     tab.type_line("started");
     tab.wait_for(|screen| panel_rows(screen).filter(|row| *row == "started").count() == 2);
     tab.key(KeyCode::Char('c'), KeyModifiers::CONTROL);
@@ -218,7 +228,7 @@ fn the_terminal_tab_runs_a_real_shell_and_keys_reach_it() {
 fn clear_empties_the_tab() {
     let mut tab = Tab::open(100, 30);
     tab.type_line("echo one-two-three");
-    tab.wait_for(|screen| row_shows(screen, "one-two-three"));
+    tab.wait_for(|screen| row_shows(screen, "one-two-three") && row_shows(screen, "$"));
     let clear = if installed("clear") {
         "clear"
     } else {
