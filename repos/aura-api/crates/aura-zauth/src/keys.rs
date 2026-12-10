@@ -11,7 +11,7 @@
 //! - When a fetch fails, keys already kept still check tokens: zauth being
 //!   down for a moment doesn't sign everyone out.
 
-use crate::auth::AuthError;
+use crate::AuthError;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
 use ed25519_dalek::VerifyingKey;
@@ -156,7 +156,7 @@ impl KeySet {
             .get(&self.url)
             .send()
             .await
-            .map_err(|e| super::unavailable("fetching its keys", &e))?;
+            .map_err(|e| crate::unavailable("fetching its keys", &e))?;
         if !response.status().is_success() {
             return Err(AuthError::Unavailable(format!(
                 "its keys answered {}",
@@ -172,7 +172,7 @@ impl KeySet {
         let body = response
             .bytes()
             .await
-            .map_err(|e| super::unavailable("reading its keys", &e))?;
+            .map_err(|e| crate::unavailable("reading its keys", &e))?;
         parse(&body)
     }
 
