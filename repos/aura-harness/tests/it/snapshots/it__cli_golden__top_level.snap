@@ -9,9 +9,9 @@ Usage: aura [OPTIONS] [COMMAND]
 Commands:
   desktop    Run the agent in the desktop window (default with no subcommand)
   run        Run the agent in the terminal, or as a server with `--ui none`
-  login      Sign in to zOS, or link a Claude / ChatGPT plan
-  logout     Sign out of zOS, or unlink a plan
-  whoami     Show the zOS sign-in and linked plans
+  login      Sign in with zID, or link a Claude / ChatGPT plan
+  logout     Sign out of zID, or unlink a plan
+  whoami     Show the zID sign-in and linked plans
   auth       Manage linked plans
   hello      Print "Hello, World!" and exit (Spec 01)
   migrate    Preview or apply an explicit state migration

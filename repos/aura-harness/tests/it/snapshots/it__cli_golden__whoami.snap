@@ -2,7 +2,7 @@
 source: tests/it/cli_golden.rs
 expression: help
 ---
-Show the zOS sign-in and linked plans
+Show the zID sign-in and linked plans
 
 Usage: aura whoami [OPTIONS]
 

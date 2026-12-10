@@ -2,15 +2,15 @@
 source: tests/it/cli_golden.rs
 expression: help
 ---
-Sign in to zOS, or link a Claude / ChatGPT plan
+Sign in with zID, or link a Claude / ChatGPT plan
 
 Usage: aura login [OPTIONS] [PROVIDER]
 
 Arguments:
   [PROVIDER]
-          `zos` (default) for cloud models via aura-router, `claude` / `chatgpt` to use your own plan directly (again with another account to add it: calls go to the account with the most usage left), or `openrouter` for models billed to your OpenRouter credits
+          `zid` (default) to sign in with zID (email and password through zauth), `claude` / `chatgpt` to use your own plan directly (again with another account to add it: calls go to the account with the most usage left), or `openrouter` for models billed to your OpenRouter credits
           
-          [default: zos]
+          [default: zid]
 
 Options:
       --mode <MODE>

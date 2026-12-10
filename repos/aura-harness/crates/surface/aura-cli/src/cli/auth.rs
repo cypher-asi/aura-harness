@@ -6,8 +6,7 @@ use clap::{Args, Subcommand};
 #[derive(Args, Debug)]
 pub struct LoginArgs {
     /// `zid` (default) to sign in with zID (email and password through
-    /// zauth), the sign-in every Aura service takes, `claude` /
-    /// `chatgpt` to use your own plan directly (again with another
+    /// zauth), `claude` / `chatgpt` to use your own plan directly (again with another
     /// account to add it: calls go to the account with the most usage
     /// left), or `openrouter` for models billed to your OpenRouter
     /// credits.

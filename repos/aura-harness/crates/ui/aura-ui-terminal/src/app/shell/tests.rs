@@ -261,12 +261,12 @@ fn ada() -> crate::events::ZidAccountView {
 }
 
 #[test]
-fn profile_shows_the_zid_user_id_and_sign_in_date_the_session_sent() {
+fn profile_shows_the_zid_email_identity_and_sign_in_date_the_session_sent() {
     let (mut app, _rx) = app_with_agents();
     app.process_command(signed_in("Ada", Some(ada())));
     app.switch_shell_app(ShellApp::Profile);
     let drawn = screen(&mut app);
-    for shown in ["0://ada", "u-1815", "2025-06-15 15:06 UTC"] {
+    for shown in ["ada@example.com", "u-1815", "2025-06-15 15:06 UTC"] {
         assert!(drawn.contains(shown), "{shown} missing:\n{drawn}");
     }
     // Settings' Account area shows the same.
@@ -274,7 +274,7 @@ fn profile_shows_the_zid_user_id_and_sign_in_date_the_session_sent() {
     app.pick_shell_area(4);
     let drawn = screen(&mut app);
     assert!(
-        drawn.contains("0://ada") && drawn.contains("u-1815"),
+        drawn.contains("ada@example.com") && drawn.contains("u-1815"),
         "{drawn}"
     );
 }
@@ -297,7 +297,7 @@ fn a_guest_sees_no_identity_rows_and_signing_out_clears_them() {
     app.switch_shell_app(ShellApp::Profile);
     let drawn = screen(&mut app);
     assert!(
-        !drawn.contains("zID") && !drawn.contains("User id"),
+        !drawn.contains("Identity id") && !drawn.contains("Email"),
         "{drawn}"
     );
 
@@ -313,5 +313,5 @@ fn a_guest_sees_no_identity_rows_and_signing_out_clears_them() {
         thinking: None,
     });
     let drawn = screen(&mut app);
-    assert!(!drawn.contains("0://ada"), "{drawn}");
+    assert!(!drawn.contains("ada@example.com"), "{drawn}");
 }

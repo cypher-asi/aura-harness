@@ -2,22 +2,22 @@
 source: tests/it/cli_golden.rs
 expression: help
 ---
-Sign out of zOS, or unlink a plan
+Sign out of zID, or unlink a plan
 
 Usage: aura logout [OPTIONS] [PROVIDER] [ACCOUNT]
 
 Arguments:
   [PROVIDER]
-          `zos` (default) to sign out, or `claude` / `chatgpt` / `openrouter` to unlink
+          `zid` (default) to sign out, or `claude` / `chatgpt` / `openrouter` to unlink
           
-          [default: zos]
+          [default: zid]
 
   [ACCOUNT]
           The account to unlink when the plan has several: its email, or its number in `aura whoami`
 
 Options:
       --all
-          Unlink every plan and sign out of zOS
+          Unlink every plan and sign out of zID
 
       --mode <MODE>
           Session mode for the desktop window or terminal. Overrides the daemon default (`AURA_DEFAULT_MODE`); the kernel denies any tool call the mode does not allow

@@ -169,7 +169,7 @@ fn profile_in_the_window_shows_the_zid_account_the_session_sent() {
     assert_eq!(stage.shell.tabs.front().tui.shell_app(), ShellApp::Profile);
     stage.shell.frame(stage.now);
     let text = stage.shell.text();
-    for shown in ["0://ada", "u-1815", "2025-06-15 15:06 UTC"] {
+    for shown in ["ada@example.com", "u-1815", "2025-06-15 15:06 UTC"] {
         assert!(text.contains(shown), "{shown} missing:\n{text}");
     }
 }
