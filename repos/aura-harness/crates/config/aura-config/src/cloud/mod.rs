@@ -15,6 +15,7 @@
 //!   boxd calls `expose()` at that single point.
 //! - An empty or blank variable counts as unset.
 
+mod build_source;
 mod credential;
 mod machine_size;
 mod queue_runner;
@@ -24,11 +25,11 @@ mod tests;
 use std::path::PathBuf;
 
 use crate::env::{
-    ConfigError, AURA_CLOUD_BINARY, AURA_CLOUD_FORK_ON_SPAWN, AURA_CLOUD_IDLE_HIBERNATE_SECS,
-    AURA_CLOUD_IDLE_STANDBY_SECS, AURA_CLOUD_ISOLATED, AURA_CLOUD_PRICE_DISK_GIB_HOUR,
-    AURA_CLOUD_PRICE_MEM_GIB_HOUR, AURA_CLOUD_PRICE_VCPU_HOUR, AURA_CLOUD_SIZE, AURA_GITHUB_APP_ID,
-    AURA_GITHUB_APP_PRIVATE_KEY_PATH, BOXD_API_KEY, BOXD_API_URL, BOXD_BASE_URL, BOXD_ORG,
-    BOXD_REGION, BOXD_TOKEN,
+    ConfigError, AURA_BUILD_SOURCE, AURA_CLOUD_BINARY, AURA_CLOUD_FORK_ON_SPAWN,
+    AURA_CLOUD_IDLE_HIBERNATE_SECS, AURA_CLOUD_IDLE_STANDBY_SECS, AURA_CLOUD_ISOLATED,
+    AURA_CLOUD_PRICE_DISK_GIB_HOUR, AURA_CLOUD_PRICE_MEM_GIB_HOUR, AURA_CLOUD_PRICE_VCPU_HOUR,
+    AURA_CLOUD_SIZE, AURA_GITHUB_APP_ID, AURA_GITHUB_APP_PRIVATE_KEY_PATH, BOXD_API_KEY,
+    BOXD_API_URL, BOXD_BASE_URL, BOXD_ORG, BOXD_REGION, BOXD_TOKEN,
 };
 
 /// Shown when cloud mode is asked for without a credential.
@@ -47,6 +48,7 @@ pub const DEFAULT_IDLE_HIBERNATE_SECS: u64 = 300;
 const TRUTHY: &[&str] = &["1", "true", "yes", "on"];
 const FALSY: &[&str] = &["0", "false", "no", "off"];
 
+pub use build_source::BuildSource;
 pub use credential::{BoxdApiKey, BoxdCredential, BoxdToken};
 pub use machine_size::{MachineSize, MachineSizeError};
 pub use queue_runner::{
@@ -106,6 +108,8 @@ pub struct CloudConfig {
     /// unset) keeps cloud agents' commits on their machines until a
     /// pull brings them back.
     pub github_app: Option<GithubAppConfig>,
+    /// Where machines get the hub's aura build (`AURA_BUILD_SOURCE`).
+    pub build_source: BuildSource,
 }
 
 impl CloudConfig {
@@ -127,6 +131,7 @@ impl CloudConfig {
             price_disk_gib_hour: None,
             binary: None,
             github_app: None,
+            build_source: BuildSource::Cloud,
         }
     }
 
@@ -183,6 +188,7 @@ impl CloudConfig {
             price_disk_gib_hour: parse_price(&get, AURA_CLOUD_PRICE_DISK_GIB_HOUR)?,
             binary: get(AURA_CLOUD_BINARY).map(PathBuf::from),
             github_app,
+            build_source: parse_build_source(&get)?,
         })
     }
 
@@ -221,6 +227,16 @@ fn parse_credential(get: &impl Fn(&str) -> Option<String>) -> Option<BoxdCredent
     } else {
         None
     }
+}
+
+fn parse_build_source(get: &impl Fn(&str) -> Option<String>) -> Result<BuildSource, ConfigError> {
+    get(AURA_BUILD_SOURCE).map_or(Ok(BuildSource::Cloud), |raw| {
+        raw.parse().map_err(|message| ConfigError::InvalidValue {
+            name: AURA_BUILD_SOURCE,
+            raw,
+            message,
+        })
+    })
 }
 
 fn parse_size(

@@ -15,8 +15,8 @@ use std::path::{Path, PathBuf};
 use parking_lot::Mutex;
 
 use super::{
-    packed_file, parse_key, prune, sha256_hex, BuildRecord, CacheIndex, INDEX_FILE, KEY_FILE,
-    MAX_BUILDS, MAX_PACKED_BYTES,
+    packed_file, parse_key, prune, sha256_hex, BuildOrigin, BuildRecord, CacheIndex, INDEX_FILE,
+    INDEX_VERSION, KEY_FILE, MAX_BUILDS, MAX_PACKED_BYTES,
 };
 
 /// A published build's facts, as [`CacheStore::publish`] is given them.
@@ -39,6 +39,9 @@ pub struct CacheStore {
     key: [u8; 32],
     /// Held across each read-change-write of the index
     index_lock: Mutex<()>,
+    /// Held while a pushed build is checked and taken in, so two
+    /// requests for it check it once
+    pub(super) intake_lock: Mutex<()>,
 }
 
 impl CacheStore {
@@ -47,12 +50,13 @@ impl CacheStore {
     /// # Errors
     /// The folder or its key can't be made or read.
     pub fn open(dir: &Path) -> std::io::Result<Self> {
-        std::fs::create_dir_all(dir)?;
+        std::fs::create_dir_all(dir.join(super::intake::INCOMING_FOLDER))?;
         let key = read_or_make_key(&dir.join(KEY_FILE))?;
         Ok(Self {
             dir: dir.to_path_buf(),
             key,
             index_lock: Mutex::new(()),
+            intake_lock: Mutex::new(()),
         })
     }
 
@@ -129,10 +133,21 @@ impl CacheStore {
             published_ms: published.now_ms,
             used_ms: published.now_ms,
             dir: published.dir.to_string(),
+            origin: BuildOrigin::Published,
         };
+        self.keep(&record)?;
+        Ok(record)
+    }
+
+    /// Index `record`, whose packed file is whole, replacing any record
+    /// of the same build, then prune the cache.
+    ///
+    /// # Errors
+    /// The index can't be written.
+    pub(super) fn keep(&self, record: &BuildRecord) -> std::io::Result<()> {
         let mut removed = Vec::new();
         self.change(|index| {
-            index.builds.retain(|r| r.build != build);
+            index.builds.retain(|r| r.build != record.build);
             index.builds.push(record.clone());
             removed = prune(index, MAX_BUILDS, MAX_PACKED_BYTES);
         })?;
@@ -141,7 +156,7 @@ impl CacheStore {
             // names it.
             let _ = std::fs::remove_file(self.packed_path(&gone));
         }
-        Ok(record)
+        Ok(())
     }
 
     /// Read the index, apply `edit`, write it back, under the lock.
@@ -149,6 +164,7 @@ impl CacheStore {
         let _held = self.index_lock.lock();
         let mut index = self.index();
         edit(&mut index);
+        index.version = INDEX_VERSION;
         let bytes = serde_json::to_vec_pretty(&index).map_err(std::io::Error::other)?;
         write_replacing(&self.dir.join(INDEX_FILE), &bytes)
     }
@@ -156,7 +172,7 @@ impl CacheStore {
 
 /// `binary` gzipped, as uploads are packed: machines unpack it with
 /// `gzip -d`.
-pub(crate) fn pack(binary: &[u8]) -> std::io::Result<Vec<u8>> {
+pub fn pack(binary: &[u8]) -> std::io::Result<Vec<u8>> {
     let mut encoder = flate2::write::GzEncoder::new(
         Vec::with_capacity(binary.len() / 2),
         flate2::Compression::fast(),

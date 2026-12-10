@@ -38,6 +38,7 @@
 //! and costs fall back to the estimate.
 
 mod build_fetch;
+mod build_push;
 mod build_upload;
 mod claim;
 mod configure;
@@ -65,7 +66,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use aura_config::{BoxdToken, CloudConfig, MachineSize};
+use aura_config::{BoxdToken, BuildSource, CloudConfig, MachineSize};
 use aura_core_protocol::cloud::{GitClaim, PlanTemplate, VaultEnv};
 use aura_core_types::{VmEvent, VmPayload, VmResources};
 use parking_lot::Mutex;
@@ -310,6 +311,8 @@ pub struct FleetSettings {
     pub idle_hibernate: Duration,
     /// Go to standby after this long idle first; zero skips standby.
     pub idle_standby: Duration,
+    /// Where machines get the hub's build (`AURA_BUILD_SOURCE`)
+    pub build_source: BuildSource,
 }
 
 impl FleetSettings {
@@ -322,6 +325,7 @@ impl FleetSettings {
             isolated: config.isolated,
             idle_hibernate: Duration::from_secs(config.idle_hibernate_secs),
             idle_standby: Duration::from_secs(config.idle_standby_secs),
+            build_source: config.build_source,
         }
     }
 }
@@ -343,6 +347,8 @@ pub struct VmFleet {
     packed_build: tokio::sync::Mutex<build_upload::PackedBuild>,
     /// The runner's cached build the hub's build may be fetched as.
     cached_builds: build_fetch::CachedBuilds,
+    /// The hub's build pushed once into a runner's cache.
+    pushed_builds: build_push::PushedBuilds,
 }
 
 fn random_token() -> BoxdToken {
@@ -371,6 +377,7 @@ impl VmFleet {
             build_uploads: tokio::sync::Semaphore::new(build_upload::BUILD_UPLOADS_AT_ONCE),
             packed_build: tokio::sync::Mutex::new(None),
             cached_builds: build_fetch::CachedBuilds::default(),
+            pushed_builds: build_push::PushedBuilds::default(),
         }
     }
 
