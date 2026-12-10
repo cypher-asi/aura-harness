@@ -69,3 +69,26 @@ pub enum NodeSubcommand {
         member: String,
     },
 }
+
+/// `aura hub` parent command.
+#[derive(Args, Debug)]
+pub struct HubCommand {
+    /// Hub subcommand to run.
+    #[command(subcommand)]
+    pub action: HubSubcommand,
+}
+
+/// Subcommands under `aura hub`.
+#[derive(Subcommand, Debug)]
+pub enum HubSubcommand {
+    /// Run the hub with no UI until stopped (`SIGTERM`): the cloud hub's
+    /// service (`docs/aura-in-the-cloud.md` P4).
+    Serve {
+        /// Data directory (default: `AURA_DATA_DIR` or `./aura_data`).
+        #[arg(long)]
+        dir: Option<std::path::PathBuf>,
+        /// Model provider: `anthropic` (default) or `mock`.
+        #[arg(long, default_value = "anthropic")]
+        provider: String,
+    },
+}

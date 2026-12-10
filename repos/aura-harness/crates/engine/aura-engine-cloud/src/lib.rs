@@ -76,6 +76,7 @@ pub mod glibc;
 pub mod host;
 mod host_secret;
 pub mod hub;
+pub mod hub_host;
 pub mod machine_env;
 pub mod machine_up;
 pub mod mesh;
@@ -86,6 +87,7 @@ pub mod proxy_port;
 pub mod queue_runner;
 pub mod replica;
 pub mod repos;
+pub mod sd_notify;
 pub mod sizes;
 pub mod snapshots;
 #[cfg(test)]
