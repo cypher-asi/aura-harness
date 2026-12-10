@@ -9,5 +9,6 @@ mod blobs;
 mod live;
 mod record;
 mod rows;
+mod schema;
 mod support;
 mod tenancy;

@@ -19,6 +19,7 @@ use crate::blob::{BlobError, BlobStore};
 use crate::config::Config;
 use crate::devices::PgDevices;
 use crate::routes::{router, RouterOptions};
+use crate::schema::Schema;
 use crate::state::AppState;
 use crate::uploads::{FILE_LIMIT, VERCEL_FILE_LIMIT};
 use axum::Router;
@@ -69,6 +70,7 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
         Host::Server => aura_db::connect(&config.database).await?,
         Host::Vercel => aura_db::connect_lazy(&config.database),
     };
+    let schema = Arc::new(Schema::new(pool.clone()));
     let identity = ZauthIdentity::new(&config.zauth).map_err(StartError::Zauth)?;
     let uploads = config
         .blob
@@ -81,8 +83,12 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
             Box::new(identity),
             config.auth.cache_ttl,
         )),
-        accounts: Arc::new(PgAccounts::new(pool.clone(), config.database.clone())),
-        devices: Arc::new(PgDevices::new(pool)),
+        accounts: Arc::new(PgAccounts::new(
+            pool.clone(),
+            config.database.clone(),
+            Arc::clone(&schema),
+        )),
+        devices: Arc::new(PgDevices::new(pool, schema)),
         uploads,
         file_limit: host.file_limit(),
     };
@@ -146,5 +152,26 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
+    }
+
+    /// A schema check that failed is tried again on the next request, not
+    /// remembered: the database may answer, or the role be fixed, later.
+    #[tokio::test]
+    async fn readiness_retries_the_schema_after_a_failure() {
+        let app = build(&config_with_no_database(), Host::Vercel)
+            .await
+            .unwrap();
+        for attempt in 0..2 {
+            let response = app
+                .clone()
+                .oneshot(Request::get("/health/ready").body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "attempt {attempt}"
+            );
+        }
     }
 }

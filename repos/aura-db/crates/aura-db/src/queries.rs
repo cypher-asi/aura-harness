@@ -150,6 +150,17 @@ pub(crate) const STATEMENT_TIMEOUT: &str = "SET statement_timeout = ";
 pub(crate) const BYPASSES_RLS: &str =
     "SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user";
 
+/// Whether sqlx's migration table exists (in the search path).
+pub(crate) const MIGRATIONS_TABLE_EXISTS: &str =
+    "SELECT to_regclass('_sqlx_migrations') IS NOT NULL";
+
+/// The migrations applied successfully, with their checksums.
+pub(crate) const APPLIED_MIGRATIONS: &str =
+    "SELECT version, checksum FROM _sqlx_migrations WHERE success";
+
+/// The lock every serialized migration run holds until it commits.
+pub(crate) const MIGRATION_LOCK: &str = "SELECT pg_advisory_xact_lock($1)";
+
 /// Every statement, by name, for the tenancy test.
 #[cfg(test)]
 pub(crate) const ALL: &[(&str, &str)] = &[
@@ -183,6 +194,9 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("DELETE_BLOBS", DELETE_BLOBS),
     ("VERSION", VERSION),
     ("STATEMENT_TIMEOUT", STATEMENT_TIMEOUT),
+    ("MIGRATIONS_TABLE_EXISTS", MIGRATIONS_TABLE_EXISTS),
+    ("APPLIED_MIGRATIONS", APPLIED_MIGRATIONS),
+    ("MIGRATION_LOCK", MIGRATION_LOCK),
 ];
 
 /// Statements on a tenant table that may go without an `org_id` filter,

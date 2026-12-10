@@ -16,5 +16,15 @@ Run `cargo` here (`cd repos/aura-db`).
 - It builds and tests with no running Postgres (`SQLX_OFFLINE=true` with
   the committed `.sqlx/` data); tests that need a database run only when
   `DATABASE_URL` is set.
+- Two ways to apply the schema, recorded the same way in
+  `_sqlx_migrations`: `migrate` (`aura db migrate`, an operator's run)
+  and `migrate_serialized`, for a service that migrates its own
+  database as it serves (aura-api). The second first reads what is
+  applied and does nothing more when it is all there; otherwise it runs
+  as one transaction under `pg_advisory_xact_lock`, so many runners at
+  once apply each migration once, even behind a transaction-mode pooler
+  (Neon's `-pooler` host, PgBouncer), where sqlx's session lock could
+  leak. When the role may not create tables, its error's `what` is
+  `NO_CREATE_PRIVILEGE`.
 - The merge queue runs its checks (`.aura/queue-check.sh`), and the
   harness's too, as the harness depends on it.

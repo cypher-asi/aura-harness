@@ -194,6 +194,8 @@ pub struct FakeAccounts {
     pub down: bool,
     /// The database answers, but a sign-in's queries fail (no schema).
     pub no_schema: bool,
+    /// The schema is missing and the role can't create it.
+    pub no_create: bool,
 }
 
 impl FakeAccounts {
@@ -230,6 +232,13 @@ impl Accounts for FakeAccounts {
     }
 
     async fn check_sign_in(&self) -> Result<(), DbError> {
+        if self.no_create {
+            return Err(DbError::Query {
+                what: aura_db::NO_CREATE_PRIVILEGE,
+                target: "the test database".to_string(),
+                why: "permission denied for schema public (SQLSTATE 42501)".to_string(),
+            });
+        }
         if self.no_schema {
             return Err(DbError::Query {
                 what: "find the user",

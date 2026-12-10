@@ -7,7 +7,9 @@
 //!   or password.
 //! - [`connect`] and [`check`]: a pool, and the server's version;
 //!   [`connect_lazy`]: a pool that opens nothing until used.
-//! - [`migrate`]: the schema, from the versioned files in `migrations/`.
+//! - [`migrate`]: the schema, from the versioned files in `migrations/`;
+//!   [`migrate_serialized`]: the same, safe for many runners at once
+//!   behind a transaction-mode pooler.
 //! - [`Tenant`], [`TenantTx`] and [`ensure_personal_org`]: who each query
 //!   runs for (`docs/postgres-migration.md`, section 2.5).
 //! - [`append`], [`head`], [`scan`] and the writer lease: the kernel
@@ -39,6 +41,7 @@ mod pool;
 mod queries;
 mod record;
 mod rows;
+mod schema;
 mod signin;
 mod tenant;
 mod url;
@@ -50,11 +53,12 @@ pub use codes::ASSIGNED;
 pub use config::{DbConfig, DATABASE_URL_ENV};
 pub use error::DbError;
 pub use mode::{DbMode, DB_MODE_ENV};
-pub use pool::{check, connect, connect_lazy, migrate, ServerInfo};
+pub use pool::{check, connect, connect_lazy, ServerInfo};
 pub use record::{
     acquire_writer, append, head, heads, release_writer, scan, AgentKey, Head, Lease, RecordRow,
 };
 pub use rows::{delete_keyed, keyed_digests, keyed_rows, put_keyed, KeyedRow, Table};
+pub use schema::{migrate, migrate_serialized, SchemaState, NO_CREATE_PRIVILEGE};
 pub use signin::{ensure_personal_org, find_personal_org};
 pub use tenant::{members, org, Member, Org, Tenant, TenantTx};
 pub use url::DatabaseUrl;

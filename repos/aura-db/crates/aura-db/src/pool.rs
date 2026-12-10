@@ -85,28 +85,6 @@ pub fn connect_lazy(config: &DbConfig) -> PgPool {
         .connect_lazy_with(config.url.options())
 }
 
-/// The applied schema: run every migration in `migrations/` that `pool`'s
-/// database doesn't have yet, in order, each in its own transaction.
-/// Returns the latest version.
-///
-/// # Errors
-/// [`DbError::Query`] when a migration fails; the ones before it stay.
-pub async fn migrate(pool: &PgPool) -> Result<i64, DbError> {
-    use sqlx::migrate::{Migration, MigrationType, Migrator};
-    use std::borrow::Cow;
-
-    static MIGRATOR: Migrator = Migrator {
-        migrations: Cow::Borrowed(include!(concat!(env!("OUT_DIR"), "/migrations.rs"))),
-        ..Migrator::DEFAULT
-    };
-    MIGRATOR.run(pool).await.map_err(|err| DbError::Query {
-        what: "migrate",
-        target: "the database".to_string(),
-        why: err.to_string(),
-    })?;
-    Ok(MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0))
-}
-
 /// `SELECT version()` on `pool`, under `config`'s statement timeout.
 ///
 /// # Errors

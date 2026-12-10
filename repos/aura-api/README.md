@@ -37,7 +37,7 @@ cargo test                  # needs no Postgres and no zauth
 | Route | Auth | What |
 |---|---|---|
 | `GET /health` | none | Liveness: the process answers. Use it as the host's health check. |
-| `GET /health/ready` | none | Readiness: 200 when the database answers and a sign-in's queries run (a read-only look-up of nobody, so aura-db's schema is there and the role may use it), 5 s each; else 503: `{"status","database","accounts","uploads"}`. `accounts` is `ok` or the step that failed (like `find the user`), never the database's message. `uploads` is `configured` or `not configured` (Blob isn't called) and never changes the status. zauth isn't probed: see How a request is let in. |
+| `GET /health/ready` | none | Readiness: 200 when the database answers and a sign-in's queries run (a read-only look-up of nobody, so aura-db's schema is there, applied first if it wasn't, and the role may use it), 5 s each; else 503: `{"status","database","accounts","uploads"}`. `accounts` is `ok` or the step that failed (like `find the user`, or `migrate: the database role can't create tables`), never the database's message. `uploads` is `configured` or `not configured` (Blob isn't called) and never changes the status. zauth isn't probed: see How a request is let in. |
 | `POST /v1/sign-in` | bearer | The caller's account: `{zos_user_id, user_id, org_id}`. Makes the user and their personal org on first sign-in (D5); safe to repeat. |
 | `GET /v1/me` | bearer | The same, read-only; 404 `NOT_FOUND` before the first sign-in. |
 | `GET /v1/devices` | bearer | Every published device state: `{"devices":[{"device_id","state"}]}`. |
@@ -243,10 +243,12 @@ the toolchain the repo's `rust-toolchain.toml` pins.
    run `vercel deploy --prod` from the repo's top folder.
 5. **Check:** `GET https://<domain>/health` answers 200 and
    `GET https://<domain>/health/ready` answers 200 once the database
-   answers and holds aura-db's schema. `"accounts": "find the user"`
-   (or another step) with `"database": "ok"` means the schema is missing
-   or the role can't use it: run `aura db migrate` against it. Then
-   check sign-in and uploads (below).
+   answers and holds aura-db's schema, which aura-api applies itself
+   (Decisions, "Migrations on first use"). `"accounts": "migrate: the
+   database role can't create tables"` means the role in
+   `DATABASE_URL` may not: run `aura db migrate` as the database's owner
+   once, or give that role CREATE on the schema. Then check sign-in and
+   uploads (below).
 6. **The address:** Settings, Domains shows the production domain.
    `aura-prod.vercel.app` and `aura-api.vercel.app` belong to other
    accounts, so it is another `*.vercel.app` or a custom domain. The
@@ -277,8 +279,11 @@ opens none until a route needs one.
 - **zauth:** `https://zauth.zero.tech` (or `ZAUTH_URL`) serving
   `/.well-known/jwks.json` and `POST /v1/auth/introspect`. Without it
   every signed-in request answers 503 `AUTH_UNAVAILABLE`.
-- **The schema:** `/v1/sign-in` and `/v1/me` read and write aura-db's
-  tables in that database. aura-api never creates them.
+- **The schema:** `/v1/sign-in`, `/v1/me` and the device relay read and
+  write aura-db's tables in that database. aura-api applies aura-db's
+  migrations itself the first time a request needs the database, so the
+  role in `DATABASE_URL` must be able to create tables until they exist
+  (Neon's default owner role can).
 
 ### Limits on Vercel
 
@@ -347,9 +352,30 @@ Choices made when this was built; each can be changed.
   (RUSTSEC-2023-0071) and whose other one needs aws-lc's C build.
 - **Readiness is the database.** zauth isn't probed: the keys are
   cached, and a zauth outage already answers 503 per request.
-- **No migrations.** aura-api never changes the schema, so two
-  instances never race to; the database it is given already holds
-  aura-db's.
+- **Migrations on first use.** Nobody had the deployment's
+  `DATABASE_URL` to run `aura db migrate`, so aura-api brings the schema
+  up to date itself with the URL Vercel gives it: the first request on
+  each instance that needs the database runs aura-db's
+  `migrate_serialized`, and `/health` and uploads never wait for it.
+  - It first reads `_sqlx_migrations`; when every migration is there
+    with its checksum it is done, with no lock and no DDL, so an
+    up-to-date database needs no CREATE privilege.
+  - Otherwise one transaction takes `pg_advisory_xact_lock`, applies
+    only what is missing and commits. Concurrent cold starts wait on the
+    lock (bounded by the statement timeout) and then find nothing left.
+    A transaction-scoped lock is used, not sqlx's session lock, because
+    Neon's `-pooler` URL is PgBouncer in transaction mode, where a
+    session lock can be released on another server connection and leak.
+  - Only aura-db's own migrations run, recorded as `aura db migrate`
+    records them, so either can follow the other; a migration changed
+    after it was applied is an error, never rewritten. A failure rolls
+    the whole run back and is retried on the next request.
+  - A role that can't create tables makes readiness say `"accounts":
+    "migrate: the database role can't create tables"`, and nothing of
+    the database's message; the user then runs `aura db migrate` as the
+    owner, or grants CREATE. A role that can't even read
+    `_sqlx_migrations` is taken to be a least-privilege one whose
+    owner keeps the schema up to date.
 - **Vercel, on its Rust runtime.** One function serves every route
   through the same axum router the server uses, so nothing is ported to
   another language. The runtime is in beta on Vercel; the server binary

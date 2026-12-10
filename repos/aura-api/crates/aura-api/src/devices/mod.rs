@@ -28,9 +28,11 @@ mod memory;
 
 pub use memory::MemoryDevices;
 
+use crate::schema::Schema;
 use async_trait::async_trait;
 use aura_db::{DbError, KeyedRow, PgPool, Table, Tenant, TenantTx, Uuid};
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 /// The table of published device states.
 pub const STATES: Table = Table::new(50, "device_states");
@@ -116,16 +118,18 @@ fn row(key: Vec<u8>, body: Vec<u8>) -> KeyedRow {
 /// [`Devices`] in Postgres, through aura-db's keyed rows.
 pub struct PgDevices {
     pool: PgPool,
+    schema: Arc<Schema>,
 }
 
 impl PgDevices {
-    /// Serve from `pool`.
+    /// Serve from `pool`, with `schema` its schema.
     #[must_use]
-    pub const fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub const fn new(pool: PgPool, schema: Arc<Schema>) -> Self {
+        Self { pool, schema }
     }
 
     async fn begin(&self, tenant: Tenant) -> Result<TenantTx, DbError> {
+        self.schema.ensure().await?;
         TenantTx::begin(&self.pool, tenant).await
     }
 }

@@ -39,8 +39,20 @@ fn admin_url() -> Option<String> {
 }
 
 impl TestDb {
-    /// A fresh schema and role, or `None` when no test database is named.
+    /// A fresh schema, migrated, and a role, or `None` when no test
+    /// database is named.
     pub async fn open() -> Option<Self> {
+        Self::open_with(true).await
+    }
+
+    /// A fresh empty schema (no migrations) and a role that may only use
+    /// it, or `None` when no test database is named.
+    #[allow(dead_code)]
+    pub async fn open_empty() -> Option<Self> {
+        Self::open_with(false).await
+    }
+
+    async fn open_with(migrated: bool) -> Option<Self> {
         let Some(raw) = admin_url() else {
             eprintln!("skipped: set AURA_DB_TEST_URL to run it against a Postgres");
             return None;
@@ -70,12 +82,14 @@ impl TestDb {
             .connect_with(in_schema(base.clone()))
             .await
             .expect("admin in schema");
-        aura_db::migrate(&admin).await.expect("migrate");
-        let grant = format!(
-            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO {role}; \
-             GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA {schema} TO {role}"
-        );
-        admin.execute(grant.as_str()).await.expect("grant");
+        if migrated {
+            aura_db::migrate(&admin).await.expect("migrate");
+            let grant = format!(
+                "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO {role}; \
+                 GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA {schema} TO {role}"
+            );
+            admin.execute(grant.as_str()).await.expect("grant");
+        }
         let app = PgPoolOptions::new()
             .max_connections(8)
             .connect_with(in_schema(base.username(&role).password("test")))
@@ -88,6 +102,32 @@ impl TestDb {
             role,
             root,
         })
+    }
+
+    /// Another pool as the admin, in the schema, of `size` connections.
+    #[allow(dead_code)]
+    pub async fn admin_pool(&self, size: u32) -> PgPool {
+        let raw = admin_url().expect("a test database");
+        let options = PgConnectOptions::from_str(&raw)
+            .expect("options")
+            .options([("search_path", self.schema.as_str())]);
+        PgPoolOptions::new()
+            .max_connections(size)
+            .connect_with(options)
+            .await
+            .expect("admin pool")
+    }
+
+    /// The schema's name, for statements that name it.
+    #[allow(dead_code)]
+    pub fn schema(&self) -> &str {
+        &self.schema
+    }
+
+    /// The app role's name.
+    #[allow(dead_code)]
+    pub fn role(&self) -> &str {
+        &self.role
     }
 
     /// The config `aura_db::connect` would get for the app role.

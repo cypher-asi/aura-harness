@@ -59,6 +59,26 @@ async fn ready_reports_a_database_without_the_schema() {
     assert!(!body.to_string().contains("users"), "{body}");
 }
 
+/// A role that can't create aura-db's tables: readiness says so plainly,
+/// so the user knows to step in, and shows nothing of the database's
+/// message.
+#[tokio::test]
+async fn ready_says_when_the_role_cant_create_the_tables() {
+    let no_create = Arc::new(FakeAccounts {
+        no_create: true,
+        ..FakeAccounts::default()
+    });
+    let app = app(identity_at("http://127.0.0.1:9"), no_create);
+    let (status, _, body) = call(&app, "GET", "/health/ready", None).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["database"], "ok");
+    assert_eq!(
+        body["accounts"],
+        "migrate: the database role can't create tables"
+    );
+    assert!(!body.to_string().contains("SQLSTATE"), "{body}");
+}
+
 #[tokio::test]
 async fn ready_says_whether_uploads_are_configured_without_calling_blob() {
     let blob = FakeBlob::start(Mode::Hangs).await;
