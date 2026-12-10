@@ -57,7 +57,7 @@ pub(super) fn stale(cloud: SystemTime, hub: SystemTime) -> bool {
 /// The rebuild script of the source tree this hub was built from, when
 /// that tree is still there.
 #[must_use]
-pub(super) fn source_script() -> Option<PathBuf> {
+pub(crate) fn source_script() -> Option<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
     let script = root.join(SCRIPT);
     script.is_file().then_some(script)

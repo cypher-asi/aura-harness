@@ -56,6 +56,7 @@ use crate::queue_runner::{
 mod bound;
 mod build;
 mod disk;
+mod provider;
 mod target;
 mod tools;
 
@@ -63,6 +64,7 @@ use bound::{required_binding, start_bound};
 
 use build::RunnerClaim;
 pub use build::{other_build, BuildNow, HubBuild};
+pub use provider::StartedProvider;
 
 /// Longest the runner's first clone may take.
 const CLONE_TIMEOUT: Duration = Duration::from_secs(20 * 60);
@@ -335,8 +337,23 @@ impl CloudHub {
     async fn clone_on(
         &self,
         machine: &str,
+        repo: (&RepoRef, &RepoBinding, &str),
+        spec: &RunnerSpec,
+    ) -> CloudResult<()> {
+        self.clone_repo(machine, repo, spec, "the merge queue runner")
+            .await?;
+        self.container_engine_on(machine).await;
+        Ok(())
+    }
+
+    /// Clone or fetch the repository where `spec` keeps it on `machine`,
+    /// for `whom` (as an error names it).
+    async fn clone_repo(
+        &self,
+        machine: &str,
         (original, binding, target): (&RepoRef, &RepoBinding, &str),
         spec: &RunnerSpec,
+        whom: &str,
     ) -> CloudResult<()> {
         let dir = spec.repo.display().to_string();
         let rename = refresh_script(&dir, &binding.known_names(original), &binding.canonical)?;
@@ -348,12 +365,11 @@ impl CloudHub {
             .exec(machine, &command, None, CLONE_TIMEOUT)
             .await?;
         if out.success() {
-            self.container_engine_on(machine).await;
             return Ok(());
         }
         Err(CloudError::ExecFailed {
             machine: machine.to_string(),
-            command: "clone the repository for the merge queue runner".to_string(),
+            command: format!("clone the repository for {whom}"),
             exit_code: out.exit_code,
             stderr: out.stderr_summary(400),
         })
@@ -455,43 +471,4 @@ pub fn clone_script(url: &str, dir: &str, target: &str) -> CloudResult<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test(start_paused = true)]
-    async fn a_start_that_never_ends_fails_as_a_timeout() {
-        let hung = std::future::pending::<CloudResult<()>>();
-        let ended = within(START_TIMEOUT, "queue runner start", hung).await;
-        assert!(
-            matches!(ended, Err(CloudError::Timeout { op: "queue runner start", after }) if after == START_TIMEOUT),
-            "{ended:?}"
-        );
-        let quick = within(START_TIMEOUT, "queue runner start", async { Ok(7) }).await;
-        assert_eq!(quick.ok(), Some(7));
-    }
-
-    #[test]
-    fn a_machine_with_an_engine_installs_none() {
-        assert!(ENGINE_SCRIPT.starts_with(
-            "set -e; if command -v docker >/dev/null 2>&1 || command -v podman >/dev/null 2>&1; then exit 0; fi;"
-        ));
-        assert!(ENGINE_SCRIPT.contains("docker.io"));
-    }
-
-    #[test]
-    fn the_runner_clone_is_fetched_when_it_is_there() {
-        let script = clone_script(
-            "https://github.com/o/r.git",
-            "/home/boxd/aura-queue/ab/repo",
-            "master",
-        )
-        .unwrap();
-        assert!(
-            script.ends_with("cd '/home/boxd/aura-queue/ab/repo'; git config aura.target 'master'")
-        );
-        assert!(script.contains("if [ -d '/home/boxd/aura-queue/ab/repo/.git' ]"));
-        assert!(script.contains("fetch --prune origin"));
-        assert!(script
-            .contains("git clone 'https://github.com/o/r.git' '/home/boxd/aura-queue/ab/repo'"));
-    }
-}
+mod tests;

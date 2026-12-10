@@ -36,6 +36,8 @@ use crate::queue_runner::{runner_spec, LABEL_REPO, ROLE_QUEUE_RUNNER};
 
 /// How long adoption waits for a runner that builds the commit now.
 const WAIT_FOR_BUILD: Duration = Duration::from_secs(10 * 60);
+/// How long adoption waits for the build provider to build a request.
+const WAIT_FOR_REQUEST: Duration = Duration::from_secs(45 * 60);
 /// How often it reads the index meanwhile.
 const POLL: Duration = Duration::from_secs(15);
 /// Most bytes an adopted build may unpack to.
@@ -50,6 +52,12 @@ pub(super) struct Adopter {
     install: String,
     wait: Duration,
     poll: Duration,
+    /// Whether builds come from the cloud (`AURA_BUILD_SOURCE=cloud`):
+    /// the build provider is asked first, woken and sent requests
+    /// (`adopt_provider.rs`)
+    requests: bool,
+    /// Longest a request to the provider is waited for
+    request_wait: Duration,
 }
 
 impl std::fmt::Debug for Adopter {
@@ -77,7 +85,16 @@ impl Adopter {
             install,
             wait: WAIT_FOR_BUILD,
             poll: POLL,
+            requests: false,
+            request_wait: WAIT_FOR_REQUEST,
         }
+    }
+
+    /// This adopter, asking the build provider first when `requests`.
+    #[must_use]
+    pub(super) const fn requesting(mut self, requests: bool) -> Self {
+        self.requests = requests;
+        self
     }
 
     /// This adopter, waiting `wait` for a build under way, reading every
@@ -86,6 +103,7 @@ impl Adopter {
     pub(super) const fn waiting(mut self, wait: Duration, poll: Duration) -> Self {
         self.wait = wait;
         self.poll = poll;
+        self.request_wait = wait;
         self
     }
 
@@ -100,26 +118,49 @@ impl Adopter {
             .parent()
             .and_then(Path::parent)
             .ok_or_else(|| format!("{} has no source tree", script.display()))?;
+        if self.requests {
+            match self.adopt_from_provider(root, out).await {
+                Ok(cached) => return Ok(cached),
+                Err(why) => {
+                    tracing::info!(%why, "the build provider gave no cloud build; trying the runner's cache");
+                }
+            }
+        }
         let source = source(root).await?;
         let runner = self.runner(&source.repo).await?;
         let cache = cache_dir(&runner_spec(&runner.name, &source.repo));
         let record = self.record(&runner.name, &cache, &source).await?;
+        self.take(&runner, &cache, record, out, None).await
+    }
+
+    /// Download `record`'s build from the cache at `cache` on `holder`,
+    /// check it and install it at `out` with its sidecar, which names
+    /// `source` as where machines get it (`None`: the runner's cache).
+    pub(super) async fn take(
+        &self,
+        holder: &MachineInfo,
+        cache: &Path,
+        record: BuildRecord,
+        out: &Path,
+        source: Option<&str>,
+    ) -> Result<CachedBuild, String> {
         let packed = self
             .read(
-                &runner.name,
+                &holder.name,
                 &cache.join(packed_file(&record.build)),
                 MAX_PACKED_DOWNLOAD,
             )
             .await?;
-        let key_text = self.read(&runner.name, &cache.join(KEY_FILE), 1024).await?;
+        let key_text = self.read(&holder.name, &cache.join(KEY_FILE), 1024).await?;
         let key = parse_key(&String::from_utf8_lossy(&key_text))
             .ok_or_else(|| "the cache's key doesn't read".to_string())?;
         let cached = CachedBuild {
             build: record.build.clone(),
             commit: record.commit.clone(),
             sha256: record.sha256.clone(),
-            runner: runner.name.clone(),
+            runner: holder.name.clone(),
             capability: capability(&key, &record.build),
+            source: source.map(str::to_string),
         };
         let installing = (out.to_path_buf(), cached.clone());
         tokio::task::spawn_blocking(move || {
@@ -239,6 +280,9 @@ async fn source(root: &Path) -> Result<Source, String> {
         repo: slug.to_string(),
     })
 }
+
+#[path = "adopt_provider.rs"]
+mod from_provider;
 
 #[cfg(test)]
 #[path = "adopt_tests.rs"]

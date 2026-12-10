@@ -46,6 +46,7 @@ fn sidecar(fleet: &VmFleet, build: &[u8], sha256: &str) -> tempfile::TempDir {
         sha256: sha256.to_string(),
         runner: RUNNER.into(),
         capability: CAPABILITY.into(),
+        source: None,
     };
     std::fs::write(&path, serde_json::to_vec(&cached).expect("json")).expect("write");
     fleet.set_build_sidecar(path);

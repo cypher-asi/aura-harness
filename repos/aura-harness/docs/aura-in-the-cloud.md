@@ -1,6 +1,6 @@
 # Aura in the cloud, activated by zID
 
-Status: **approved design; P1 and P2a built, P2b to P13 to come.** Phases P1 to P13 below land one at
+Status: **approved design; P1 and P2 built, P3 to P13 to come.** Phases P1 to P13 below land one at
 a time through the merge queue, smallest useful step first. Each phase
 leaves main working and says what the user can do afterwards that they
 couldn't before.
@@ -495,14 +495,44 @@ no machine of its own yet:
   `origin: requested` with their delta and toolchain; `by_commit` never
   returns a delta build.
 
-**P2b, the provider machine and the hub (next).** `CloudHub` starts
-`BLD1` (base snapshot, the hub's build, the node's systemd unit, a claim
-with the repository's git access, the mirror cloned, the spec written),
-wakes it before a placement, and in `cloud` adopts from it: a clean tree
-at an origin commit asks for that commit, a dirty tree for its commit
-plus delta (with a bundle of local commits), waiting with the build's
-progress on the boot. The app shows `BLD1` in AGENTS and the HOST tab's
-Builds row, and `/cloud builds` shows and sets the source.
+**P2b, the provider machine and the hub (built).**
+
+- `build_provider.rs`: the machine, found by its labels (role
+  `build-provider`, the repository's tag, the install), named
+  `aura-builds-<install>-<repo tag>`, `S8x32` when the quota allows,
+  hibernating after 30 minutes idle.
+- `hub/queue_runner/provider.rs`: `CloudHub::start_build_provider` runs
+  the runner's start steps (base snapshot, the node as a systemd unit,
+  resize, a claim with the repository's git access that installs the
+  hub's build) without a queue or container engine, clones the mirror,
+  then writes its spec. `start_own_build_provider` does that for the
+  source tree the hub was built from, and marks this install's awake
+  runners `provider-up`, after which they build no tips for 24 hours.
+  The app calls it once per run, in the background, when it makes its
+  cloud hub with `AURA_BUILD_SOURCE=cloud`.
+- `snapshots/adopt_provider.rs`: when the cloud build is stale, the hub
+  asks the provider first (`delta::request_source`: the commit, a bundle
+  of commits origin lacks, the uncommitted changes from the repository's
+  top), waking it if it sleeps; a build it holds is adopted at once, one
+  it lacks is requested and waited for (up to 45 minutes). Machines then
+  fetch it from the provider with the boot fact `provider` or
+  `provider (delta)`. A failed or timed-out request falls back to the
+  runner's cache, then to a build here and its one push (P1).
+
+Decisions, each changeable:
+
+- *The provider builds aura only*, from the hub's own source repository,
+  one per install and repository; a project's own builds stay in its
+  snapshot.
+- *An installed hub without a source tree starts no provider* and keeps
+  P1's push. Building from its stamped `AURA_GIT_SHA` comes with P6a,
+  where the hub's own build is a provider build.
+- *The runner hands tips to the provider by a marker*, not by a call: a
+  runner that misses it builds a tip twice, which costs time, not
+  correctness.
+- *The HOST tab's Builds row, `/cloud builds` and `BLD1`'s AGENTS row
+  come with P6a's rows for `HUB1`*, which share the programmed-agent
+  rows; until then `aura cloud status` and the boot fact show the source.
 
 - **Afterwards the user can** work on a branch or with uncommitted changes
   and still start machines with no build upload at all.

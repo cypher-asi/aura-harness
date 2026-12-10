@@ -63,6 +63,7 @@ fn builder_for(fake: &FakeProvider, home: &Path, version: &str) -> Arc<SnapshotB
             isolated: true,
             aura_version: version.to_string(),
             binary: AuraBinary::Installed,
+            build_source: aura_config::BuildSource::Local,
         },
         home.join("cloud"),
     ))
