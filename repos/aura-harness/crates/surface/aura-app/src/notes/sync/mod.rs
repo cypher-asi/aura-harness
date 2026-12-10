@@ -1,8 +1,9 @@
-//! Notes' sync with textcat's cloud, on a thread of its own so a pass
-//! (up to 300 s per request) never holds up the editor.
+//! Notes' sync with aura-api, on a thread of its own so a pass (up to
+//! 60 s per request) never holds up the editor.
 //!
-//! The worker holds the zOS token the session hands it, the roots that
-//! sync and when each one's next pass is due by textcat's schedule
+//! The worker holds where to get the signed-in user's token
+//! ([`super::NotesSignIn`], asked before every pass), the roots that sync
+//! and when each one's next pass is due
 //! (`aura_store_notes::sync::schedule`). It writes notes straight to
 //! disk; the service's watcher sees those writes like any outside
 //! change and merges them into open notes. It reports each root's state
@@ -31,8 +32,8 @@ pub(crate) struct Linked {
 
 /// What the worker is told.
 pub(crate) enum SyncInput {
-    /// The zOS token, or that there is none
-    Token(Option<String>),
+    /// Where the token comes from now; the sign-in may have changed
+    SignIn(std::sync::Arc<dyn super::NotesSignIn>),
     /// The roots that sync now
     Roots(Vec<Linked>),
     /// Find or make the library called `name` for `root`
@@ -58,7 +59,7 @@ pub(crate) enum SyncEvent {
         library: String,
         name: String,
     },
-    /// `root`'s library is gone from the cloud
+    /// `root`'s library is gone from aura-api
     Gone(aura_core_notes::RootId),
 }
 
@@ -68,9 +69,10 @@ pub(crate) struct WorkerSetup {
     pub(crate) state_dir: PathBuf,
     /// The Notes trash, where files the cloud deleted go
     pub(crate) trash_dir: PathBuf,
-    pub(crate) device_id: String,
+    /// This device's name, for conflict copies
     pub(crate) device_name: String,
-    pub(crate) base_url: String,
+    /// aura-api's origin
+    pub(crate) api_origin: String,
     pub(crate) commands: tokio_mpsc::Sender<UiCommand>,
     pub(crate) inbox: mpsc::Sender<Input>,
 }
@@ -103,7 +105,7 @@ impl Drop for SyncHandle {
     }
 }
 
-/// This device's name for conflict copies and commits: its hostname.
+/// This device's name for conflict copies: its hostname.
 pub(crate) fn device_name() -> String {
     let from_file = |path: &str| std::fs::read_to_string(path).ok();
     from_file("/proc/sys/kernel/hostname")

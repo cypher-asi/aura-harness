@@ -3,8 +3,9 @@
 
 use super::{Linked, SyncEvent, SyncInput, WorkerSetup};
 use crate::notes::Input;
+use crate::notes::NotesSignIn;
 use aura_core_notes::RootId;
-use aura_store_notes::sync::http::{HttpCloud, HttpConfig};
+use aura_store_notes::sync::client::ApiCloud;
 use aura_store_notes::sync::schedule::{next_pass, Next, AFTER_SAVE};
 use aura_store_notes::sync::{sync_root, CloudError, Pass, PassReport, SyncState};
 use aura_store_notes::trash::Trash;
@@ -13,6 +14,7 @@ use aura_ui::events::{NotesUpdate, RootSync, SyncStatus};
 use aura_ui::UiCommand;
 use std::collections::HashMap;
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// How long after the user's last request Notes counts as in front.
@@ -20,8 +22,8 @@ const FOCUS_WINDOW: Duration = Duration::from_secs(60);
 
 pub(super) struct Worker {
     pub(super) setup: WorkerSetup,
-    token: Option<String>,
-    cloud: Option<HttpCloud>,
+    sign_in: Option<Arc<dyn NotesSignIn>>,
+    cloud: Option<ApiCloud>,
     roots: Vec<Linked>,
     due: HashMap<RootId, Instant>,
     shown: HashMap<RootId, (Option<String>, SyncStatus)>,
@@ -31,7 +33,7 @@ pub(super) struct Worker {
 pub(super) fn run(setup: WorkerSetup, rx: &mpsc::Receiver<SyncInput>) {
     let mut worker = Worker {
         setup,
-        token: None,
+        sign_in: None,
         cloud: None,
         roots: Vec::new(),
         due: HashMap::new(),
@@ -56,7 +58,7 @@ impl Worker {
     fn handle(&mut self, input: SyncInput) {
         let now = Instant::now();
         match input {
-            SyncInput::Token(token) => self.set_token(token),
+            SyncInput::SignIn(source) => self.set_sign_in(source),
             SyncInput::Roots(roots) => self.set_roots(roots),
             SyncInput::Link { root, name } => self.link(&root, &name),
             SyncInput::Saved => {
@@ -74,24 +76,14 @@ impl Worker {
         }
     }
 
-    fn set_token(&mut self, token: Option<String>) {
-        if token == self.token {
-            return;
-        }
-        self.token = token;
-        self.cloud = None;
-        let ids: Vec<(RootId, String)> = self
-            .roots
-            .iter()
-            .map(|l| (l.root.id.clone(), l.name.clone()))
-            .collect();
-        for (id, name) in ids {
-            if self.token.is_some() {
-                self.due.insert(id, Instant::now());
-            } else {
-                self.due.remove(&id);
-                self.show(&id, Some(name), SyncStatus::SignedOut);
-            }
+    /// Take `source` as where tokens come from; the sign-in may have
+    /// changed, so every root passes now (signed out, a pass sends
+    /// nothing and shows it).
+    fn set_sign_in(&mut self, source: Arc<dyn NotesSignIn>) {
+        self.sign_in = Some(source);
+        let now = Instant::now();
+        for linked in &self.roots {
+            self.due.insert(linked.root.id.clone(), now);
         }
     }
 
@@ -110,17 +102,17 @@ impl Worker {
         self.roots = roots;
     }
 
-    /// The client for the token held; `None` while signed out.
-    pub(super) fn cloud(&mut self) -> Option<&HttpCloud> {
-        if self.cloud.is_none() {
-            let config = HttpConfig {
-                base_url: self.setup.base_url.clone(),
-                token: self.token.clone()?,
-                device_id: self.setup.device_id.clone(),
-            };
-            self.cloud = HttpCloud::new(config)
-                .map_err(|error| tracing::warn!(%error, "the notes sync client didn't start"))
-                .ok();
+    /// The client, calling with a token fresh from the sign-in; `None`
+    /// while signed out.
+    pub(super) fn cloud(&mut self) -> Option<&ApiCloud> {
+        let token = self.sign_in.as_ref()?.access_token()?;
+        match &mut self.cloud {
+            Some(cloud) => cloud.set_token(token),
+            None => {
+                self.cloud = ApiCloud::new(&self.setup.api_origin, token)
+                    .map_err(|error| tracing::warn!(%error, "the notes sync client didn't start"))
+                    .ok();
+            }
         }
         self.cloud.as_ref()
     }
@@ -149,8 +141,8 @@ impl Worker {
                 self.show(&id, name, status_of(&result));
             }
             Next::UntilSignedIn => {
-                // The token was refused: every root waits for a new one.
-                self.cloud = None;
+                // Signed out, or the token was refused: every root waits
+                // for the sign-in to change.
                 let ids: Vec<(RootId, String)> = self
                     .roots
                     .iter()

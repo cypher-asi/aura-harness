@@ -1,14 +1,13 @@
 //! Step 5, receive: take what the cloud changed. Downloads and conflict
-//! copies fetch their objects through download-urls, a few GETs at once,
-//! each checked against its hash; tombstones move files to the trash.
+//! copies fetch their contents a few GETs at once, each checked against
+//! its hash; tombstones move files to the trash.
 
 use super::{local_failure, unchanged_since_scan, Failure, Item, Pass, PassReport};
 use crate::atomic::write_atomic;
 use crate::error::io;
-use crate::sync::api::{MAX_ITEMS_PER_REQUEST, PARALLEL_TRANSFERS};
+use crate::sync::api::PARALLEL_TRANSFERS;
 use crate::sync::decide::Action;
 use crate::sync::naming::{conflict_name, sha256_hex, utc_minute};
-use crate::sync::wire::DownloadTarget;
 use crate::sync::{Base, CloudError, Stamp, SyncState};
 use aura_core_notes::{NotePath, NoteRef};
 use std::collections::BTreeSet;
@@ -28,8 +27,8 @@ pub(super) fn receive(
         .filter_map(|item| item.remote_hash.clone())
         .collect();
     let wanted: Vec<String> = wanted.into_iter().collect();
-    for chunk in wanted.chunks(MAX_ITEMS_PER_REQUEST) {
-        all &= fetch_chunk(pass, chunk, items, state, report)?;
+    for group in wanted.chunks(PARALLEL_TRANSFERS) {
+        all &= fetch_group(pass, group, items, state, report)?;
     }
     for item in items
         .iter()
@@ -40,72 +39,41 @@ pub(super) fn receive(
     Ok(all)
 }
 
-/// Fetch the objects of `hashes` and apply each to the items needing it.
-fn fetch_chunk(
+/// Fetch the contents of `group` and apply each to the items needing it;
+/// whether all of them were. A failure that fails every call (signed
+/// out, offline) ends the pass.
+fn fetch_group(
     pass: &Pass<'_>,
-    hashes: &[String],
+    group: &[String],
     items: &mut [Item],
     state: &mut SyncState,
     report: &mut PassReport,
 ) -> Result<bool, CloudError> {
-    let targets = match pass.cloud.download_urls(hashes) {
-        Ok(targets) => targets,
-        Err(error) if error.ends_pass() => return Err(error),
-        Err(error) => {
-            for hash in hashes {
-                fail_hash(items, hash, &Failure::Cloud(error.clone()), report);
-            }
-            return Ok(false);
-        }
-    };
     let mut all = true;
-    for hash in hashes {
-        if !targets.iter().any(|target| &target.sha256 == hash) {
-            let missing = CloudError::MissingObject(hash.clone());
-            fail_hash(items, hash, &Failure::Cloud(missing), report);
-            all = false;
-        }
-    }
-    for group in targets.chunks(PARALLEL_TRANSFERS) {
-        all &= fetch_group(pass, group, items, state, report);
-    }
-    Ok(all)
-}
-
-fn fetch_group(
-    pass: &Pass<'_>,
-    group: &[DownloadTarget],
-    items: &mut [Item],
-    state: &mut SyncState,
-    report: &mut PassReport,
-) -> bool {
-    let mut all = true;
-    for (target, blob) in group.iter().zip(pass.cloud.get_blobs(group)) {
-        let checked = blob.and_then(|bytes| {
-            if sha256_hex(&bytes) == target.sha256 {
+    for (hash, fetched) in group.iter().zip(pass.cloud.get_objects(group)) {
+        let checked = fetched.and_then(|bytes| {
+            if &sha256_hex(&bytes) == hash {
                 Ok(bytes)
             } else {
-                Err(CloudError::Transfer(format!(
-                    "{} didn't match",
-                    target.sha256
-                )))
+                Err(CloudError::Transfer(format!("{hash} didn't match")))
             }
         });
         match checked {
             Ok(bytes) => {
                 for item in items.iter_mut() {
-                    if item.remote_hash.as_deref() == Some(target.sha256.as_str()) {
+                    if item.remote_hash.as_deref() == Some(hash.as_str()) {
                         all &= apply(pass, item, &bytes, state, report);
                     }
                 }
             }
+            Err(error) if error.ends_pass() => return Err(error),
             Err(error) => {
-                fail_hash(items, &target.sha256, &Failure::Cloud(error), report);
+                fail_hash(items, hash, &Failure::Cloud(error), report);
                 all = false;
             }
         }
     }
-    all
+    Ok(all)
 }
 
 fn fail_hash(items: &[Item], hash: &str, why: &Failure, report: &mut PassReport) {

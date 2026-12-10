@@ -1,38 +1,38 @@
-//! Sync with textcat's cloud, rebuilt from `textcat-sync`: opt-in per
-//! root, each root a cloud library. A pass runs textcat's steps
-//! ([`sync_root`]): pull the library's changes feed, scan the folder,
-//! decide each path against the last state both sides agreed on
-//! ([`decide::decide`] over a [`Base`]), receive what the cloud changed,
-//! send what this device changed, and keep the cursor.
+//! Sync with aura-api (`repos/aura-api/README.md`, "Notes"): opt-in per
+//! root, each root a library of the signed-in zID user. A pass
+//! ([`sync_root`]) pulls the library's changes feed, scans the folder,
+//! decides each path against the last state both sides agreed on
+//! ([`decide::decide`] over a [`Base`]), receives what the other side
+//! changed, sends what this device changed, and keeps the cursor.
 //!
 //! - A conflict keeps this device's file at its path and writes the
-//!   cloud's beside it as `<stem> (conflict <device> <YYYY-MM-DD
+//!   other side's beside it as `<stem> (conflict <device> <YYYY-MM-DD
 //!   HHMM>)<.ext>` ([`naming::conflict_name`]); the copy goes up on the
 //!   next pass like any new file.
-//! - A tombstone in the cloud moves this device's file to the Notes
-//!   trash; nothing is ever hard-deleted.
-//! - No request is retried on its own. As in textcat, a failure reruns
-//!   the whole pass, which is idempotent, after a delay its class picks
+//! - A tombstone moves this device's file to the Notes trash; nothing
+//!   is ever hard-deleted.
+//! - No request is retried on its own: a failure reruns the whole pass,
+//!   which is idempotent, after a delay its class picks
 //!   ([`schedule::next_pass`]).
 //!
-//! The cloud is a [`SyncCloud`]: [`http::HttpCloud`] talks to textcat's
-//! service, and [`stub`] keeps the same contract in memory for tests.
-//! [`api`] and [`wire`] hold the contract.
+//! The cloud is a [`SyncCloud`]: [`client::ApiCloud`] talks to aura-api,
+//! and [`stub`] keeps the same contract in memory for tests. [`api`] and
+//! [`wire`] hold the contract.
 //!
 //! # Invariants
 //!
 //! * Nothing this device changed is lost: an edit beats a delete, a
 //!   conflict keeps both, and a file is only written over after its size
 //!   and mtime are checked again against the scan.
-//! * `baseVersion` always comes from a [`Base`], and a [`Base`] moves only
-//!   for a path a pass settled; anything left behind reruns the pass.
+//! * `base_version` always comes from a [`Base`], and a [`Base`] moves
+//!   only for a path a pass settled; anything left behind reruns the pass.
 //! * A missing root folder is skipped, never read as everything deleted;
 //!   an unreadable file or folder is left alone the same way.
 
 pub mod api;
+pub mod client;
 pub mod decide;
 mod engine;
-pub mod http;
 pub mod naming;
 pub mod schedule;
 mod state;
@@ -48,9 +48,7 @@ pub use state::{Base, Stamp, SyncState};
 
 use aura_core_notes::NotePath;
 use std::time::Duration;
-use wire::{
-    ChangesPage, CommitEntry, CommitResult, DownloadTarget, Library, ObjectRef, UploadTarget,
-};
+use wire::{ChangesPage, CommitEntry, CommitResult, Library};
 
 /// Time between passes while Notes is in front.
 pub const FOCUSED_POLL: Duration = Duration::from_secs(5);
@@ -70,19 +68,18 @@ pub const fn poll_interval(focused: bool) -> Duration {
     }
 }
 
-/// Why a cloud call failed, in the classes textcat's retry policy acts
-/// on ([`schedule::next_pass`]).
+/// Why a cloud call failed, in the classes the retry policy acts on ([`schedule::next_pass`]).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CloudError {
     /// Per entry: the file changed in the cloud since the version the
-    /// call named (textcat's `conflict`).
+    /// call named (a commit's `conflict`).
     #[error("{0} changed in the cloud")]
     Changed(NotePath),
-    /// Per entry: an object the call named isn't in the cloud, or isn't
-    /// confirmed yet (`missing_object`, or a 404 from download-urls).
+    /// Per entry: contents the call named aren't kept in the cloud yet
+    /// (`missing_object`, or a 404 for an object).
     #[error("an object is missing in the cloud: {0}")]
     MissingObject(String),
-    /// A Blob upload or download failed, or its bytes didn't match.
+    /// An object's upload or download failed, or its bytes didn't match.
     #[error("a transfer failed: {0}")]
     Transfer(String),
     /// 401: not signed in, or the sign-in lapsed.
@@ -95,7 +92,7 @@ pub enum CloudError {
     /// 502, 503 or 504, no connection, or a timeout.
     #[error("the cloud is unreachable: {0}")]
     Offline(String),
-    /// Any other status (400, 409, 413, 500, ...).
+    /// Any other status (400, 413, 500, ...).
     #[error("the cloud refused it ({status} {code:?}): {message}")]
     Refused {
         /// The HTTP status
@@ -118,7 +115,7 @@ impl CloudError {
         )
     }
 
-    /// Whether textcat reruns the pass after [`schedule::RERUN_SOON`]
+    /// Whether the pass reruns after [`schedule::RERUN_SOON`]
     /// for it: the cloud moved under the pass, which the next pass sees.
     #[must_use]
     pub const fn reruns_soon(&self) -> bool {
@@ -129,27 +126,20 @@ impl CloudError {
     }
 }
 
-/// textcat's cloud, one method per route. Batches are at most
+/// aura-api's notes routes, one method per route. Batches are at most
 /// [`api::MAX_ITEMS_PER_REQUEST`] items; the engine splits them.
 pub trait SyncCloud: Send + Sync {
-    /// Every library of the account, by name.
+    /// Every library of the user, by name.
     ///
     /// # Errors
     /// [`CloudError`].
     fn libraries(&self) -> Result<Vec<Library>, CloudError>;
 
-    /// A new library called `name` (suffixed `" (2)"` and so on when
-    /// taken).
-    ///
-    /// # Errors
-    /// [`CloudError`]; 409 `name_taken` after `" (50)"`.
-    fn create_library(&self, name: &str) -> Result<Library, CloudError>;
-
-    /// Delete `library` with all its files and history.
+    /// The library called `name`, made when there is none.
     ///
     /// # Errors
     /// [`CloudError`].
-    fn delete_library(&self, library: &str) -> Result<(), CloudError>;
+    fn create_library(&self, name: &str) -> Result<Library, CloudError>;
 
     /// The page of `library`'s changes after `since`.
     ///
@@ -157,35 +147,29 @@ pub trait SyncCloud: Send + Sync {
     /// [`CloudError`].
     fn changes(&self, library: &str, since: u64) -> Result<ChangesPage, CloudError>;
 
-    /// Where to PUT those of `objects` the account doesn't hold yet.
+    /// Those of `hashes` the user doesn't keep yet.
     ///
     /// # Errors
-    /// [`CloudError`]; 413 `too_large` or `quota_exceeded`.
-    fn upload_urls(&self, objects: &[ObjectRef]) -> Result<Vec<UploadTarget>, CloudError>;
+    /// [`CloudError`].
+    fn missing_objects(&self, hashes: &[String]) -> Result<Vec<String>, CloudError>;
 
-    /// Where to GET each of `hashes`, in any order.
-    ///
-    /// # Errors
-    /// [`CloudError::MissingObject`] when any hash is unknown.
-    fn download_urls(&self, hashes: &[String]) -> Result<Vec<DownloadTarget>, CloudError>;
-
-    /// PUT each body to its target, a few at once; one result each, in
+    /// Keep each body under its hash, a few at once; one result each, in
     /// order.
-    fn put_blobs(&self, uploads: &[(UploadTarget, Vec<u8>)]) -> Vec<Result<(), CloudError>>;
+    fn put_objects(&self, objects: &[(String, Vec<u8>)]) -> Vec<Result<(), CloudError>>;
 
-    /// GET each target, a few at once; one result each, in order. The
-    /// bytes aren't checked here.
-    fn get_blobs(&self, downloads: &[DownloadTarget]) -> Vec<Result<Vec<u8>, CloudError>>;
+    /// The bytes of each of `hashes`, a few at once; one result each, in
+    /// order ([`CloudError::MissingObject`] for one not kept). The bytes
+    /// aren't checked here.
+    fn get_objects(&self, hashes: &[String]) -> Vec<Result<Vec<u8>, CloudError>>;
 
-    /// Commit `entries` to `library` from the device called `device`;
-    /// one result per entry, in order.
+    /// Commit `entries` to `library`, all or nothing; one result per
+    /// entry, in order.
     ///
     /// # Errors
-    /// [`CloudError`]. A 400 may leave earlier entries committed.
+    /// [`CloudError`]; nothing is committed then.
     fn commit(
         &self,
         library: &str,
         entries: &[CommitEntry],
-        device: Option<&str>,
     ) -> Result<Vec<CommitResult>, CloudError>;
 }

@@ -1,5 +1,5 @@
-//! What a device keeps of one library between passes: textcat's
-//! `sync.sqlite3`, as one JSON file per root.
+//! What a device keeps of one library between passes (textcat-sync's
+//! `sync.sqlite3`), as one JSON file per root.
 
 use aura_core_notes::NotePath;
 use serde::{Deserialize, Serialize};
