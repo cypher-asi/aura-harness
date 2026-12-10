@@ -17,7 +17,7 @@ the app), `app_log/watchdog/` (the app's side),
 
 ```mermaid
 flowchart LR
-    S[supervisor] -- spawns, own process group,<br/>stdin /dev/null, output relayed --> A[app]
+    S[supervisor] -- spawns; app takes its own session,<br/>stdin /dev/null, output relayed --> A[app]
     A -- app.json beat<br/>every 5 s and on start/quit/freeze --> R[(run folder)]
     S -- supervisor.json status<br/>every 5 s --> R
     S -- reads beat every 1 s --> R
@@ -100,8 +100,18 @@ occurrence names its cause.
 
 - The supervisor ignores SIGHUP: closing its terminal leaves it running.
   SIGTERM and SIGINT are still passed on, so Ctrl+C still quits both.
-- The app runs in a process group of its own, so the terminal's SIGHUP
-  and Ctrl+C reach only the supervisor, which decides.
+- The app takes a session of its own as it starts (`setsid`, in
+  `supervise::parent`), so it has no controlling terminal: the terminal's
+  SIGHUP and Ctrl+C reach only the supervisor, which decides. The
+  supervisor starts it in its own process group for that, since a group
+  leader can't take a session.
+- Nothing the app runs can have job control stop it. It used to run in a
+  background process group on the supervisor's terminal, and the kernel
+  stops such a group whole when any process in it reads or sets up that
+  terminal: a startup `git fetch` whose ssh asked for a passphrase on
+  `/dev/tty` froze the app and every fetch with it (all threads in `T`,
+  `do_signal_stop`), until the freeze limit killed it. Without a terminal,
+  such a prompt fails, and the fetch with it.
 - The app's stdin is `/dev/null`; its stdout and stderr are pipes the
   supervisor relays on threads of its own (`supervise/unix/relay.rs`). The
   reader never waits on the terminal: past 256 queued chunks it drops

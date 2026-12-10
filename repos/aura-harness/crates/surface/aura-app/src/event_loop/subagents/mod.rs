@@ -439,6 +439,8 @@ pub struct AgentHub {
     /// Agents held through trouble they can get past instead of failed:
     /// a refused sign-in, a model out of reach, a failed cloud start
     pub(crate) recovery: super::recover::Recovery,
+    /// The agents brought back one at a time after a restart
+    pub(crate) restart_pace: super::restart_pace::RestartPace,
     /// The coordinators' asks of their members and their members' cloud
     /// machines, for the event loop, and what they were told of them
     pub(crate) coordinated: super::coordinator_view::Coordinated,

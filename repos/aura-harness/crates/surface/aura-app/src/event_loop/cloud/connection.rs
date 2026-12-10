@@ -2,6 +2,7 @@
 //! accounted for, saved cloud work stays queued and local chats remain usable.
 
 use super::*;
+use crate::event_loop::restart_pace::Entry;
 
 /// Own the unfinished connection so closing Aura stops it, too.
 pub(super) struct Connection {
@@ -93,6 +94,7 @@ pub(in crate::event_loop) async fn finish_connection(
     let Some(hub) = hub else { return };
     install_hub(state, &hub).await;
     if !resume_pending {
+        // One agent at a time, as after a restart.
         let queued: HashSet<AgentId> = state
             .queued
             .items()
@@ -101,9 +103,10 @@ pub(in crate::event_loop) async fn finish_connection(
             .collect();
         for agent in queued {
             if !state.hub.is_running(agent) {
-                crate::event_loop::start_next(state, agent).await;
+                state.hub.restart_pace.push(Entry::Queue(agent));
             }
         }
+        crate::event_loop::restart_pace::start_next(state).await;
     }
 }
 

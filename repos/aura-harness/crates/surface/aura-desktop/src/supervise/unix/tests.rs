@@ -190,17 +190,46 @@ async fn the_supervisor_says_it_watches_and_leaves_no_run_folder_behind() {
 }
 
 #[tokio::test]
-async fn the_child_runs_in_a_process_group_of_its_own() {
+async fn the_child_is_no_group_leader_so_it_can_leave_the_terminal() {
     let home = tempfile::tempdir().unwrap();
     let supervisor = supervisor(home.path(), "exec sleep 600");
     let mut child = supervisor.start().unwrap();
     let pid = Pid::from_child(&child);
     let group = rustix::process::getpgid(Some(pid)).unwrap();
-    assert_eq!(
-        group, pid,
-        "the terminal's SIGHUP and Ctrl+C don't reach it"
-    );
-    assert_ne!(group, rustix::process::getpgrp());
+    assert_ne!(group, pid, "a group leader can't take a session of its own");
+    assert_eq!(group, rustix::process::getpgrp());
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// The app's first step under the supervisor, as a shell: `setsid`
+/// (util-linux) takes a session for the child itself, as
+/// [`super::super::leave_terminal`] does in the app.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn the_child_takes_a_session_of_its_own_with_no_terminal() {
+    if !Path::new("/usr/bin/setsid").exists() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let supervisor = supervisor(home.path(), "exec /usr/bin/setsid sleep 600");
+    let mut child = supervisor.start().unwrap();
+    let pid = Pid::from_child(&child);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while rustix::process::getsid(Some(pid)).ok() != Some(pid) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no session of its own"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(rustix::process::getpgid(Some(pid)).unwrap(), pid);
+    let tty = std::fs::read_to_string(format!("/proc/{}/stat", pid.as_raw_nonzero()))
+        .unwrap()
+        .rsplit_once(") ")
+        .and_then(|(_, rest)| rest.split(' ').nth(4).map(str::to_owned))
+        .unwrap();
+    assert_eq!(tty, "0", "no controlling terminal");
     let _ = child.kill();
     let _ = child.wait();
 }

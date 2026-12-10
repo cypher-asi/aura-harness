@@ -208,6 +208,7 @@ pub(super) async fn forward(
         .waiting
         .as_ref()
         .map(|mark| (Arc::clone(&mark.hub), mark.agent));
+    let mut loading = Loading(rows.clone());
     let mut chat = TurnChat::new(ui, cancel, rows);
     let mut end = TurnEnd::Failed(CLOSED_EARLY.to_string());
     while let Some(event) = rx.recv().await {
@@ -235,6 +236,7 @@ pub(super) async fn forward(
         if !matches!(event, RemoteEvent::Copied) {
             chat.end_wake(&event).await;
         }
+        loading.see(&event);
         chat.close_open(&event).await;
         if takes_record_event(extras, &event).await {
             continue;
@@ -250,6 +252,31 @@ pub(super) async fn forward(
     }
     chat.finish(extras).await;
     end
+}
+
+/// Says a cloud turn's machine is up, for the agents a restart brings
+/// back after it ([`crate::event_loop::restart_pace`]): once anything past
+/// waking it comes, else as its stream ends.
+struct Loading(Option<(Arc<AgentHub>, AgentId)>);
+
+impl Loading {
+    fn see(&mut self, event: &RemoteEvent) {
+        if !matches!(event, RemoteEvent::Copied | RemoteEvent::Status(_)) {
+            self.loaded();
+        }
+    }
+
+    fn loaded(&mut self) {
+        if let Some((hub, agent)) = self.0.take() {
+            hub.restart_pace.loaded(agent);
+        }
+    }
+}
+
+impl Drop for Loading {
+    fn drop(&mut self) {
+        self.loaded();
+    }
 }
 
 /// Take `event` when it tells of the turn's record rather than its

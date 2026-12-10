@@ -61,6 +61,7 @@ pub(crate) mod record_ui;
 pub(crate) mod recover;
 pub(crate) mod release_feed;
 pub(crate) mod repo;
+pub(crate) mod restart_pace;
 mod rewind;
 mod run;
 pub(crate) mod run_command;

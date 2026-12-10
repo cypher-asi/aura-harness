@@ -102,6 +102,7 @@ mod refused_turns;
 mod release_feed;
 mod renewed_sign_in;
 mod restart;
+mod restart_pacing;
 mod rewinding;
 mod selected_model_dispatch;
 mod sent;

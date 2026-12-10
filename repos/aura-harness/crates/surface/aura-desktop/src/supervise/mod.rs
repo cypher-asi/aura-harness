@@ -24,9 +24,12 @@
 //! - At most [`Limits::max_crashes`] restarts in [`Limits::crash_window`];
 //!   past them the supervisor exits as the child did.
 //! - Neither process depends on the terminal: the supervisor ignores
-//!   SIGHUP, the child runs in a process group of its own with stdin
-//!   from `/dev/null`, and its output is relayed by threads that drop
-//!   what a stuck terminal won't take.
+//!   SIGHUP, the child takes a session of its own as it starts
+//!   ([`leave_terminal`]) with stdin from `/dev/null`, and its output is
+//!   relayed by threads that drop what a stuck terminal won't take.
+//!   With no controlling terminal, nothing the child runs (ssh asking
+//!   for a passphrase) can have job control stop it, and the terminal's
+//!   SIGHUP and Ctrl+C reach only the supervisor.
 //! - `AURA_SUPERVISE=0` runs the app without one.
 //! - Each restart, kill and giving up is a record in the swarm journal
 //!   and the supervisor journal (`logs/supervisor.jsonl`); the supervisor
@@ -105,7 +108,11 @@ impl Default for Limits {
 /// the child, supervision is off, or no child could be started.
 #[must_use]
 pub fn parent() -> Option<ExitCode> {
-    if std::env::var_os(SUPERVISED).is_some() || std::env::var(SWITCH).is_ok_and(|v| v == "0") {
+    if std::env::var_os(SUPERVISED).is_some() {
+        leave_terminal();
+        return None;
+    }
+    if std::env::var(SWITCH).is_ok_and(|v| v == "0") {
         return None;
     }
     parent_here()
@@ -120,3 +127,17 @@ fn parent_here() -> Option<ExitCode> {
 fn parent_here() -> Option<ExitCode> {
     None
 }
+
+/// As the supervised child: leave the supervisor's terminal for a session
+/// of its own. A background process group that touches its terminal is
+/// stopped whole, so one git fetch whose ssh asks for a passphrase on
+/// `/dev/tty` would freeze the app; with no terminal, that ask fails.
+/// It can fail only for a group leader, which the supervisor doesn't
+/// make the child; the app then runs on as before.
+#[cfg(unix)]
+fn leave_terminal() {
+    let _ = rustix::process::setsid();
+}
+
+#[cfg(not(unix))]
+fn leave_terminal() {}

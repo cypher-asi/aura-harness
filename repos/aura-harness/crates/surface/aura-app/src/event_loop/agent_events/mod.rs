@@ -209,6 +209,9 @@ pub(crate) async fn forward_agent_events(
         plan,
         turn_tokens: 0,
     };
+    // The turn's first output from its model says it loaded, for the
+    // agents a restart brings back after it.
+    let mut loading = Some(sink.plan.hub.clone());
 
     loop {
         let event = match sink.pending.as_ref().map(|p| p.flush_at) {
@@ -224,6 +227,11 @@ pub(crate) async fn forward_agent_events(
         let Some(event) = event else {
             break;
         };
+        if shows_model_at_work(&event) {
+            if let Some(hub) = loading.take().and_then(|link| link.hub()) {
+                hub.restart_pace.loaded(sink.plan.agent);
+            }
+        }
         if let Some(rec) = &recorder {
             rec.on_event(&event);
         }
@@ -238,6 +246,21 @@ pub(crate) async fn forward_agent_events(
     sink.flush_delta().await;
 
     sink.state
+}
+
+/// Whether `event` is the model's own output, or its call failing: the
+/// turn is past loading. Progress and warnings come before the first
+/// call answers.
+fn shows_model_at_work(event: &AgentLoopEvent) -> bool {
+    matches!(
+        event,
+        AgentLoopEvent::TextDelta(_)
+            | AgentLoopEvent::ThinkingDelta(_)
+            | AgentLoopEvent::ThinkingComplete
+            | AgentLoopEvent::ToolStart { .. }
+            | AgentLoopEvent::IterationComplete { .. }
+            | AgentLoopEvent::Error { .. }
+    )
 }
 
 #[cfg(test)]

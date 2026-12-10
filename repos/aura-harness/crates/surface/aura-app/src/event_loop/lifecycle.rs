@@ -158,15 +158,11 @@ pub(super) async fn handle_work_done(state: &mut LoopState<'_>, done: WorkDone) 
         refused_models,
         health,
     } = done;
+    state.hub.restart_pace.loaded(agent_id);
     inbox::turn_ended(&state.hub, agent_id);
     inbox::always_on::release_after_turn(&state.hub, agent_id);
     super::checkpoints::trigger(&state.hub, agent_id, super::checkpoints::Why::TurnEnd);
-    if !refused_models.is_empty() {
-        for model in &refused_models {
-            state.models.drop_model(model);
-        }
-        let _ = state.commands.send(state.models.ui_command()).await;
-    }
+    drop_refused_models(state, &refused_models).await;
     if !unseen.is_empty() {
         for (source, text) in unseen.into_iter().rev() {
             // A user message sent mid-turn is already in the chat.
@@ -202,6 +198,18 @@ pub(super) async fn handle_work_done(state: &mut LoopState<'_>, done: WorkDone) 
     agents::archive_finished(state, agent_id).await;
     start_next(state, agent_id).await;
     agents::send_agent_list(state).await;
+}
+
+/// Take the `refused` models, whose route refused the user's sign-in or
+/// plan, off the picker.
+async fn drop_refused_models(state: &mut LoopState<'_>, refused: &[String]) {
+    if refused.is_empty() {
+        return;
+    }
+    for model in refused {
+        state.models.drop_model(model);
+    }
+    let _ = state.commands.send(state.models.ui_command()).await;
 }
 
 /// Whether `agent_id`'s turn, which went as `health` says, is held for the

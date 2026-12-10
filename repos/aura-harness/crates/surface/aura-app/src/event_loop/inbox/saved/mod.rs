@@ -43,7 +43,9 @@ mod snapshot;
 mod tests;
 
 pub(crate) use file::SAVED_FILE;
-pub(in crate::event_loop) use resume::{resume_prompt_for, resume_saved};
+pub(in crate::event_loop) use resume::{
+    restored_queues, resume_prompt_for, resume_saved, start_cut_short, start_owing,
+};
 pub(in crate::event_loop) use snapshot::Resume;
 
 /// Where the inbox is kept, what was last written there, and what is

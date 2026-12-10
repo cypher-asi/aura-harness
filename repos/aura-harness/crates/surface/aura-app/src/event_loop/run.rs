@@ -36,6 +36,8 @@ enum Arrived {
     SignIn(coordinator_view::sign_in::SignInMsg),
     /// The next wave of held members is due
     WaveDue,
+    /// The next agent a restart brings back may start
+    PaceDue,
     /// The agent lists asked for within their interval are due
     ListsDue,
     /// The loop's paced inbox save is due
@@ -70,6 +72,7 @@ impl Arrived {
             Self::Member(_) => "member ask",
             Self::SignIn(_) => "sign-in fix",
             Self::WaveDue => "held members wave",
+            Self::PaceDue => "restart pace",
             Self::ListsDue => "agent lists",
             Self::SaveDue => "inbox save",
             Self::GatherDue => "gathered messages",
@@ -142,6 +145,7 @@ async fn next_arrival(
         Some(msg) = waits.sign_in.recv() => Arrived::SignIn(msg),
         Some(done) = waits.repo_setups.recv() => Arrived::RepoSetUp(Box::new(done)),
         () = hub.recovery.wave_due() => Arrived::WaveDue,
+        () = hub.restart_pace.due() => Arrived::PaceDue,
         () = hub.spawn_finished.notified() => Arrived::SpawnFinished,
         Some(tx) = inbox.process_completions.recv() => Arrived::Completion(tx),
         Some(notice) = inbox.notice_rx.recv() => Arrived::Notice(notice),
@@ -213,14 +217,7 @@ async fn handle(
     startup: &startup::Startup,
 ) -> Option<LoopEnd> {
     match arrived {
-        Arrived::Sweep => {
-            agents::retry_finished(state).await;
-            stalls::sweep(state).await;
-            keep_going::sweep(state).await;
-            recover::tick(state).await;
-            local_git::refresh(state).await;
-            super::channel_target::refresh(&state.hub);
-        }
+        Arrived::Sweep => sweep(state).await,
         Arrived::Done(done) => handle_work_done(state, *done).await,
         Arrived::CloudEnded(ended) => cloud::handle_ended(state, ended).await,
         Arrived::CloudConnected(hub) => {
@@ -231,6 +228,7 @@ async fn handle(
         Arrived::Member(ask) => agents::handle_member_ask(state, ask).await,
         Arrived::SignIn(msg) => recover::resync::handle(state, msg).await,
         Arrived::WaveDue => recover::wave_due(state).await,
+        Arrived::PaceDue => restart_pace::start_next(state).await,
         Arrived::SpawnFinished => {
             state.park_finished_spawns().await;
             // A sub-agent whose report reached its parent goes now.
@@ -263,6 +261,17 @@ async fn handle(
         }
     }
     None
+}
+
+/// The periodic sweep: finished sub-agents, stalls, recovery holds, the
+/// local git panels and the channels' target branches.
+async fn sweep(state: &mut LoopState<'_>) {
+    agents::retry_finished(state).await;
+    stalls::sweep(state).await;
+    keep_going::sweep(state).await;
+    recover::tick(state).await;
+    local_git::refresh(state).await;
+    super::channel_target::refresh(&state.hub);
 }
 
 /// Pass mail on to the INBOX tab, asking for its thread's title when it

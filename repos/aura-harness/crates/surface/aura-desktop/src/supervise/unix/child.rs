@@ -5,7 +5,6 @@ use super::relay;
 use aura_app::app_log::supervision::{RUN_DIR, SUPERVISOR_PID};
 use aura_app::app_log::watchdog::{LAST_END, RESTARTED_AT, RESTARTS, STARTED_AT, SUPERVISED};
 use std::ffi::OsString;
-use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
@@ -39,10 +38,11 @@ pub(crate) fn now_ms() -> u64 {
         })
 }
 
-/// The command that starts `spec` with what it is `told`: in a process
-/// group of its own (the terminal's SIGHUP and Ctrl+C reach only the
-/// supervisor, which decides), reading nothing, its output piped to the
-/// supervisor to relay. It gets the secrets the supervisor holds out of
+/// The command that starts `spec` with what it is `told`: in the
+/// supervisor's process group, so that it can take a session of its own
+/// as it starts (`super::super::leave_terminal`: no terminal stops it, and
+/// the terminal's SIGHUP and Ctrl+C reach only the supervisor, which
+/// decides), reading nothing, its output piped to the supervisor to relay. It gets the secrets the supervisor holds out of
 /// its environment (`aura_config::env_file::restart_env`): the child is
 /// the app, and takes them back out of its own at start.
 fn command(spec: &ChildSpec, told: &Told<'_>) -> Command {
@@ -56,7 +56,6 @@ fn command(spec: &ChildSpec, told: &Told<'_>) -> Command {
         .env(SUPERVISED, "1")
         .env(STARTED_AT, told.started_ms.to_string())
         .env(SUPERVISOR_PID, std::process::id().to_string())
-        .process_group(0)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());

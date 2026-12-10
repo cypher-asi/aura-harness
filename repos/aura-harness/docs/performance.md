@@ -614,6 +614,38 @@ agent (`SessionOptions::open_on`, read from `ui_selection.json`).
 Before, it opened on the registry's active agent and the UI then
 switched, loading a second chat.
 
+### Agents come back one at a time
+
+What a restart brings back starts one agent at a time
+(`event_loop::restart_pace`): the cloud turns followed again on their
+machines, the turns the quit cut short, the agents that still owe
+reports, and the restored queues, in that order. A reconnect of the
+cloud later in a run starts its queued agents the same way. Before,
+each of those loops started every agent at once, and with many agents
+the sessions, kernels, first model calls and machine wakes all loading
+together could take down the computer.
+
+- The next agent starts once the one before has loaded: a local turn's
+  first output from its model (or its call failing), a cloud turn's
+  first event past waking its machine, or its turn, move or start
+  ending. One that hasn't loaded within 3 minutes (`LOAD_TIMEOUT`, as a
+  sleeping machine can take that long to wake) stops holding up the
+  rest.
+- An agent with nothing to load (skipped, busy, held, or queued behind
+  its own work) doesn't wait: the next one starts straight after it.
+- A followed cloud turn counts as running from when it is queued, so no
+  second turn starts on its machine meanwhile. One the user stops while
+  it waits goes next, loading or not, since only reaching its machine
+  stops it there.
+- An agent waiting its turn stays in the saved inbox's `pending_resume`
+  until it carries on, so a quit partway through resumes the rest next
+  time.
+- Work the user sends never waits: it starts its agent at once, and that
+  agent's entry finds it busy when its turn comes.
+- Tests run unpaced (`RestartPace::paced` is off under `cfg(test)`), so
+  they see every agent back at once, as before; `tests/restart_pacing.rs`
+  turns it on.
+
 ## Channel members' status lines
 
 The second line under each member of a channel's MEMBERS tab says what

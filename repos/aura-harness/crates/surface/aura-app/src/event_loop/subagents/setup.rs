@@ -113,6 +113,7 @@ impl AgentHub {
             factory_flows: crate::event_loop::factory::Flows::default(),
             status: status::AgentStatus::default(),
             recovery: crate::event_loop::recover::Recovery::paced(),
+            restart_pace: crate::event_loop::restart_pace::RestartPace::paced(),
             coordinated: crate::event_loop::coordinator_view::Coordinated::default(),
             shown: Shown::default(),
         }

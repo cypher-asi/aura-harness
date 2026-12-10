@@ -7,6 +7,7 @@ use super::forward::{chat_reload, title_sink, Titles, TurnExtras};
 use super::submit::{note_turn, watch_turn};
 use super::*;
 use crate::cloud::hub::TurnMark;
+use crate::event_loop::restart_pace::Entry;
 
 /// Said in the chat of a followed turn.
 const FOLLOWED: &str = "This turn kept running on its cloud machine while Aura was closed. \
@@ -30,31 +31,68 @@ pub(in crate::event_loop) async fn bring_back_archived(state: &LoopState<'_>, hu
 }
 
 /// Follow each turn `hub`'s machines were asked for that no hub saw end,
-/// the one of the agent on screen first. Each is picked up in the
-/// background: its machine is reconnected to, never woken
-/// ([`CloudHub::follow_turn`]).
+/// the one of the agent on screen first. Each counts as running at once,
+/// so no other turn starts on its machine, but its machine is reconnected
+/// to one at a time ([`crate::event_loop::restart_pace`]), in the
+/// background, never woken ([`CloudHub::follow_turn`]).
 pub(super) async fn follow_unfinished(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
     let mut unfinished = hub.unfinished_turns();
     unfinished.sort_by_key(|(agent, _)| *agent != state.active);
+    let paced = state.hub.restart_pace.is_paced();
     for (agent, mark) in unfinished {
         if state.cloud.is_running(agent) {
             continue;
         }
         info!(%agent, run = %mark.run_id, "Following a cloud turn that ran on while Aura was closed");
-        follow(state, hub, agent, mark).await;
+        let cancel = begin_follow(state, agent, &mark).await;
+        if paced {
+            state.hub.restart_pace.push(Entry::Follow {
+                agent,
+                mark,
+                cancel,
+            });
+        } else {
+            follow(state, hub, agent, mark, cancel).await;
+        }
     }
 }
 
-/// Follow `agent`'s turn `mark`: it works, shows in PROCESSES and can be
-/// stopped as a turn started here can, and what it was asked settles
-/// when it ends.
-async fn follow(state: &LoopState<'_>, hub: &Arc<CloudHub>, agent: AgentId, mark: TurnMark) {
+/// Count `agent` as working on its turn `mark`: it shows in PROCESSES
+/// and can be stopped as a turn started here can. Returns what stops it.
+async fn begin_follow(state: &LoopState<'_>, agent: AgentId, mark: &TurnMark) -> CancellationToken {
     let cancel = CancellationToken::new();
     let model = mark.model.as_deref().unwrap_or_default();
     let mut row = crate::event_loop::handlers::turn_summary(agent, &mark.label, model);
     row.model.clone_from(&mark.model);
     row.started_ms = mark.started_ms;
     note_turn(state, agent, row, &cancel).await;
+    cancel
+}
+
+/// Follow `agent`'s turn `mark`, its turn in the restart's queue come
+/// ([`Entry::Follow`]). With no hub left to follow it on, its turn ends.
+pub(in crate::event_loop) async fn start_followed(
+    state: &LoopState<'_>,
+    agent: AgentId,
+    mark: TurnMark,
+    cancel: CancellationToken,
+) {
+    match state.cloud.hub() {
+        Some(hub) => follow(state, &hub, agent, mark, cancel).await,
+        None => state.cloud.shared.end_turn(agent, None),
+    }
+}
+
+/// Follow `agent`'s turn `mark`, counted as working ([`begin_follow`]):
+/// its chat fills in from its machine, and what it was asked settles
+/// when it ends.
+async fn follow(
+    state: &LoopState<'_>,
+    hub: &Arc<CloudHub>,
+    agent: AgentId,
+    mark: TurnMark,
+    cancel: CancellationToken,
+) {
     let ui = AgentUi::new(state.commands.clone(), agent);
     // Its machine sends the title again as the run's history replays.
     let titles = (mark.titled && state.hub.titles_turn(agent, true)).then(|| {

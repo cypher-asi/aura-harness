@@ -1,7 +1,9 @@
 //! After a restart: who carries on, and how. The peers are told first,
 //! then each turn the restart cut short is resumed with a prompt that
 //! names what it still owes, then every idle agent that owes reports is
-//! asked to carry on, and last the restored queues start.
+//! asked to carry on, and last the restored queues start. Each agent
+//! waits for the one before it to load
+//! ([`crate::event_loop::restart_pace`]).
 //!
 //! A cloud turn its machine ran on is not resumed here: the cloud hub
 //! marks every turn it asks for and follows the unfinished ones as it
@@ -23,6 +25,7 @@
 use super::queue_items::{dropped_images_note, dropped_overlaps_note};
 use super::*;
 use crate::event_loop::handlers::system_message;
+use crate::event_loop::restart_pace::{is_busy, Entry};
 use std::collections::HashSet;
 
 /// What a chat says of a turn the quit cut short that doesn't resume on
@@ -30,7 +33,8 @@ use std::collections::HashSet;
 const CUT_SHORT: &str = "Its turn was cut short when the app quit. Send a message to carry on.";
 
 /// Once the loop has started, the cloud hub up: carry on with what the
-/// restart cut short ([`Resume`]), then start the restored queues.
+/// restart cut short ([`Resume`]), then start the restored queues, one
+/// agent at a time ([`crate::event_loop::restart_pace`]).
 pub(in crate::event_loop) async fn resume_saved(state: &mut LoopState<'_>, resume: Resume) {
     let Resume {
         queued,
@@ -40,12 +44,16 @@ pub(in crate::event_loop) async fn resume_saved(state: &mut LoopState<'_>, resum
     } = resume;
     // Routing between members needs their peers before anything runs.
     crate::event_loop::cloud::refresh_reach(state).await;
+    let pace = &state.hub.restart_pace;
     let mut resumed = HashSet::new();
     for (agent, _) in running {
         if resumed.insert(agent) && !is_busy(state, agent) {
-            resume_turn(state, agent).await;
+            // It stays in the file until it carries on, should the app
+            // quit before its turn comes.
+            pace.push(Entry::CutShort(agent));
+        } else {
+            forget_pending(state, agent);
         }
-        lock(&state.hub.inbox.saved.pending_resume).retain(|run| run.agent != agent.to_hex());
     }
     let owing: Vec<AgentId> = state
         .hub
@@ -57,29 +65,61 @@ pub(in crate::event_loop) async fn resume_saved(state: &mut LoopState<'_>, resum
     for agent in owing {
         let waits = state.queued.len(agent) > 0;
         if !waits && resumed.insert(agent) && !is_busy(state, agent) {
-            carry_on(state, agent, false).await;
+            pace.push(Entry::Owing(agent));
         }
     }
+    crate::event_loop::restart_pace::start_next(state).await;
     for (agent, dropped) in images_dropped {
         note(state, agent, dropped_images_note(dropped)).await;
     }
     for (agent, dropped) in overlaps_dropped {
         note(state, agent, dropped_overlaps_note(dropped)).await;
     }
-    resume_queues(state, queued).await;
+    state.hub.restart_pace.push(Entry::Queues(queued));
+    crate::event_loop::restart_pace::start_next(state).await;
 }
 
-/// Include work sent while cloud startup waited, after interrupted turns
-/// have resumed. Existing saved queues retain their order.
-async fn resume_queues(state: &mut LoopState<'_>, mut queued: Vec<AgentId>) {
+/// `agent`'s turn the quit cut short is taken up: the file no longer
+/// keeps it.
+fn forget_pending(state: &LoopState<'_>, agent: AgentId) {
+    lock(&state.hub.inbox.saved.pending_resume).retain(|run| run.agent != agent.to_hex());
+}
+
+/// Carry on `agent`'s turn the quit cut short ([`Entry::CutShort`]).
+/// Busy with work that came since it was queued, it carries on after
+/// that work.
+pub(in crate::event_loop) async fn start_cut_short(state: &mut LoopState<'_>, agent: AgentId) {
+    forget_pending(state, agent);
+    resume_turn(state, agent).await;
+}
+
+/// Have idle `agent` carry on the reports it owes ([`Entry::Owing`]),
+/// unless work that came since it was queued answers them.
+pub(in crate::event_loop) async fn start_owing(state: &mut LoopState<'_>, agent: AgentId) {
+    let waits = state.queued.len(agent) > 0;
+    let owes = state
+        .hub
+        .inbox
+        .owing()
+        .iter()
+        .any(|(owing, _)| *owing == agent);
+    if waits || !owes || is_busy(state, agent) {
+        return;
+    }
+    carry_on(state, agent, false).await;
+}
+
+/// The agents whose restored queues start ([`Entry::Queues`]), `queued`
+/// first in their order, then any with work sent while cloud startup
+/// waited or the agents before them resumed.
+pub(in crate::event_loop) fn restored_queues(
+    state: &LoopState<'_>,
+    mut queued: Vec<AgentId>,
+) -> Vec<AgentId> {
     queued.extend(state.queued.items().into_iter().map(|(agent, _)| agent));
     let mut seen = HashSet::new();
-    for agent in queued.into_iter().filter(|agent| seen.insert(*agent)) {
-        if !is_busy(state, agent) {
-            crate::event_loop::start_next(state, agent).await;
-        }
-        crate::event_loop::hud::send_queued(state, agent).await;
-    }
+    queued.retain(|agent| seen.insert(*agent));
+    queued
 }
 
 /// `agent`'s turn was under way when the app quit: have it carry on, or
@@ -183,11 +223,6 @@ fn resumes_on_its_own(state: &LoopState<'_>, agent: AgentId) -> bool {
     lock(&state.hub.channel_members).contains(&agent)
         || crate::event_loop::channels::is_coordinator_agent(&state.hub, agent)
         || state.hub.inbox.owed_by(agent) > 0
-}
-
-/// Whether `agent` has work running, here or in the cloud, or moves.
-fn is_busy(state: &LoopState<'_>, agent: AgentId) -> bool {
-    state.hub.is_running(agent) || state.cloud.is_running(agent) || state.cloud.is_moving(agent)
 }
 
 /// Say `text` in `agent`'s chat.

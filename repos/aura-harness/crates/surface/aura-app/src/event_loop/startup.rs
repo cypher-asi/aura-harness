@@ -18,6 +18,8 @@
 //!   comes after [`Step::Cloud`], as resuming needs the hub up, and runs
 //!   [`super::inbox::resume_saved`] exactly as a blocking startup did:
 //!   cut-short turns and owed reports resume, busy agents are skipped.
+//!   They come back one agent at a time, after the step too
+//!   ([`super::restart_pace`]).
 //! - The last step tells the UI startup is done
 //!   ([`UiCommand::StartupDone`]).
 //!
