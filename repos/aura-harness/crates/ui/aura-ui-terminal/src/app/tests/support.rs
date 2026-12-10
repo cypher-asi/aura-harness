@@ -325,6 +325,25 @@ pub(super) fn drawn_text(app: &mut App) -> String {
         .join("\n")
 }
 
+/// Whether a form drawn as `text` shows `folder` under its project
+/// chooser on `label`: whole, or, when the temporary folder makes it
+/// wider than the field, as many of its first characters as fit (the
+/// field keeps as much room on its right as it is indented on its left).
+pub(super) fn shows_folder(text: &str, label: &str, folder: &std::path::Path) -> bool {
+    let chooser = format!("‹ {label} ›");
+    let lines: Vec<&str> = text.lines().collect();
+    let Some(at) = lines.iter().position(|line| line.contains(&chooser)) else {
+        return false;
+    };
+    let Some(inside) = lines.get(at + 1).and_then(|row| row.split('│').nth(1)) else {
+        return false;
+    };
+    let indent = inside.chars().count() - inside.trim_start().chars().count();
+    let room = inside.chars().count().saturating_sub(2 * indent);
+    let fits: String = folder.display().to_string().chars().take(room).collect();
+    inside.trim() == fits
+}
+
 pub(super) fn load_chat_of(app: &mut App, id: &str, text: &str) {
     app.process_command(UiCommand::ForAgent {
         agent_id: id.to_string(),
