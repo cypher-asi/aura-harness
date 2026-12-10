@@ -21,7 +21,7 @@ survey of them (textcat HEAD `a1ca4a1`, read by EXP192), not copied:
 | `textcat-autosave` (`scheduler.rs`) | `aura-core-notes::autosave` |
 | `textcat-entities` (model, indexing rules) | `aura-core-notes::entities`, `aura-store-notes::index` |
 | `textcat-fs`, `-workspace`, `-watch` | `aura-store-notes` |
-| `textcat-sync` | `aura-store-notes::sync` |
+| `textcat-sync` | `aura-store-notes::sync`, now against aura-api |
 | `textcat-settings`, `entities.sqlite3`, `chats.sqlite3` | read once by `aura-store-notes-import` |
 | `textcat-ai`, `-secrets`, `-chats`, `-agents`, `-zos` | Aura's gateway, agents, vault and `aura-auth-zos` |
 
@@ -285,34 +285,41 @@ instance of the built-in `sidekick` agent (`aura-engine-registry`'s
 
 ## Sync
 
-Notes syncs a folder with textcat's cloud, so a folder shared with
-textcat on another device syncs from Aura too. Sync is off for every
-root until it is switched on.
+Notes syncs a folder through aura-api, the backend Aura API at
+`https://api.aura.ai` (`repos/aura-api/README.md`, "Notes"), as a
+library of the signed-in zID user: the same folder on each of the user's
+computers. Note records are in aura-db and contents in aura-api's private
+Vercel Blob store, reached only through aura-api. This is the only Notes
+sync: textcat's cloud is no longer used, and notes kept there aren't
+moved. Sync is off for every root until it is switched on.
 
 - **The switch.** `s` on a root in the list asks for a library name
   (the folder's, by default) and sends `NotesRequest::SetSync`. Notes
-  then uses the library with that name, or makes it when there is none,
-  since textcat matches libraries to folders by name. `s` again sends
-  `StopSync`: the files and the cloud library both stay. The root's row
-  shows its state (`NotesUpdate::Sync`): linking, synced, offline, sign
-  in to sync, folder missing, library deleted or the failure. The
-  config keeps each synced root's library and this device's id
-  (24 random hex characters).
-- **Sign-in.** Sync signs in with the user's zOS account. It reuses the
-  zOS session Aura already holds in its vault (sealed store or OS
-  keychain); the event loop hands that token to Notes when Notes opens,
-  when a root is switched on, and on every sign-in and sign-out. Without
-  a session, `s` goes Home and asks for the email and password (Aura's
-  zOS sign-in, so it signs Aura in too). A 401 pauses every root's sync
-  until the token changes. The token is never logged.
+  then uses the library with that name, which aura-api makes when there
+  is none (`POST /v1/notes/libraries` finds or makes it, so two computers
+  linking one folder name meet on one library). `s` again sends
+  `StopSync`: the files and the library both stay. The root's row shows
+  its state (`NotesUpdate::Sync`): linking, synced, offline, sign in to
+  sync, folder missing, library deleted or the failure. The config keeps
+  each synced root's library.
+- **Sign-in.** Sync calls aura-api with the user's zID access token, the
+  same sign-in the rest of the app uses. The event loop hands Notes a
+  `NotesSignIn` (`aura-app/src/notes/sign_in.rs`) when Notes opens, when a
+  root is switched on, and on every sign-in and sign-out; the worker asks
+  it for a fresh token before each pass, since zID tokens last minutes.
+  Without one, nothing is sent and the row shows "sign in to sync". A
+  401 pauses every root's sync until the sign-in changes. The token is
+  never logged.
+- **Where it goes.** `AURA_API_URL` when set, else `https://api.aura.ai`
+  (`aura_config::aura_api_env::aura_api_origin`).
 - **Where it runs.** A `notes-sync` thread owned by the Notes service
   (`aura-app/src/notes/sync/`). Each root's state is kept in
   `<data dir>/notes/sync/<root>.json`. Downloads are written straight
   to disk, and the watcher merges them into an open note like any
   outside change.
 
-`aura-store-notes::sync` runs textcat's pass for one root
-(`sync_root`):
+`aura-store-notes::sync` runs one pass of one root (`sync_root`), in
+textcat-sync's steps:
 
 1. **Pull.** Read the changes feed, in full from 0 when the cursor is 0
    or the last full read is over 10 minutes old, else from the cursor,
@@ -323,76 +330,52 @@ root until it is switched on.
    library, and an unreadable file or folder is left alone, so neither
    ever reads as deleted.
 3. **Decide** (`decide::decide`). This device changed a path when its
-   hash differs from the base's; the cloud did when its version differs.
-   One side's change goes to the other, a tombstone moves the file to
-   the trash, the same content on both sides is adopted, an edit beats a
-   delete, and a base with no cloud row is forgotten so the path goes up
-   as new.
-4. **Receive.** Fetch objects through download-urls, 6 GETs at once,
-   each checked against its hash. A file is written atomically only if
-   its size and mtime still match the scan. A tombstone moves the file
-   to the Notes trash and never deletes it. On a conflict, this device's
-   file keeps its path and the cloud's is written beside it as `<stem>
-   (conflict <device> <YYYY-MM-DD HHMM>)<.ext>` (UTC), with `<device>
-   2`, `3`... when that name is taken.
-5. **Send.** Announce objects through upload-urls in batches of 200, and
-   PUT the ones the cloud lacks, 6 at once, re-hashing each file first.
-   Then commit every upload and delete in batches of 200, each naming
-   its base's version. A conflict's own file is committed in the same
-   pass over the cloud's version; its copy goes up on the next.
+   hash differs from the base's; the other side did when its version
+   differs. One side's change goes to the other, a tombstone moves the
+   file to the trash, the same content on both sides is adopted, an edit
+   beats a delete, and a base with no row is forgotten so the path goes
+   up as new.
+4. **Receive.** GET contents by hash, 6 at once, each checked against
+   its hash. A file is written atomically only if its size and mtime
+   still match the scan. A tombstone moves the file to the Notes trash
+   and never deletes it. On a conflict, this device's file keeps its path
+   and the other side's is written beside it as `<stem> (conflict
+   <device> <YYYY-MM-DD HHMM>)<.ext>` (UTC), with `<device> 2`, `3`...
+   when that name is taken.
+5. **Send.** Ask which contents aura-api lacks (`objects/missing`, 200 at
+   a time) and PUT those, 6 at once, re-hashing each file first. Then
+   commit every upload and delete in batches of 200, each naming its
+   base's version; a batch lands whole or not at all. A conflict's own
+   file is committed in the same pass over the other side's version; its
+   copy goes up on the next.
 6. **Keep the cursor** as the highest one read, and the time of a full
    read.
 
 Anything left behind (a conflict, `missing_object`, a failed transfer,
 a file that changed mid-pass) reruns the pass after 250 ms.
 
-The HTTP client is `sync::http::HttpCloud`. It uses reqwest with a
+The HTTP client is `sync::client::ApiCloud`. It uses reqwest with a
 current-thread runtime of its own, because the engine is blocking on its
-thread. Every `/api/v1` call carries the bearer and `x-textcat-device`,
-and Blob URLs get neither. Upload headers are passed on as given, and
-error texts drop URLs, since Blob URLs carry signatures. The base URL is
-`TEXTCAT_CLOUD_API_URL` with trailing slashes trimmed, else
-`https://textcat-cloud.vercel.app`.
-
-`sync::stub::StubCloud` keeps the same contract in memory for tests, on
-localhost. It checks the bearer, paths, hashes and names, versions and
-tombstones, the global seq and paging, upload announcements and sizes,
-the 25 MiB limit and the quota. No test calls the live service.
-
-### textcat's cloud contract
-
-There is no written spec: the service's route handlers are the contract,
-as EXP194 read them. `sync::api` holds what is known.
-
-- Every `/api/v1` response, errors included, is `application/json` with
-  `cache-control: private, no-store`. There are no ETag, Last-Modified,
-  Retry-After, rate-limit or CORS headers, and no 429: the server has no
-  rate limits.
-- An error body is `{code, message}`. The client matches on the status
-  and the code; the message is only shown.
-- Limits: 200 items per request, 1000 entries per changes page,
-  26214400 bytes per object (a larger file fails on this device without
-  a request), and a quota of 512 MiB by default.
-- `conflict` and `missing_object` are per-entry results inside a 200,
-  not errors. Blob PUT/GET failures are not in the error format.
-- Timeouts are 10 s to connect and 300 s per request, with 6 transfers
-  at once.
+thread, follows no redirect, and drops URLs from error texts. Timeouts
+are 10 s to connect and 60 s per request. `sync::stub::StubCloud` keeps
+aura-api's notes contract in memory for tests, on localhost: bearers
+(each a user of its own), paths, hashes and names, versions and
+tombstones, paging, each user's contents, the object limit and the
+quota. No test calls the live service.
 
 | Response | `CloudError` | Next pass |
 |---|---|---|
-| 401 `unauthorized` | `SignedOut` | none until the user signs in again |
+| 401 `UNAUTHORIZED`, or no token | `SignedOut` | none until the sign-in changes |
 | 404 on a library route | `LibraryGone` | none for that root |
-| 502, 503 `upstream`, 504, no connection, a timeout | `Offline` | max(30 s, the poll interval) |
-| 400, 409, 413, 500, any other status | `Refused` | the poll interval, the error shown |
-| `conflict`, `missing_object`, 404 from download-urls, a failed or mismatched Blob transfer | `Changed`, `MissingObject`, `Transfer` | 250 ms |
+| 408, 502, 503 (`AUTH_UNAVAILABLE`, `DATABASE_UNAVAILABLE`, `NOTES_UNAVAILABLE`), 504, no connection, a timeout | `Offline` | max(30 s, the poll interval) |
+| 400, 413 (`TOO_LARGE`, `QUOTA_EXCEEDED`), 500, any other status | `Refused` | the poll interval, the error shown |
+| `conflict`, `missing_object`, 404 for contents, a failed or mismatched transfer | `Changed`, `MissingObject`, `Transfer` | 250 ms |
 
 `SignedOut`, `LibraryGone` and `Offline` end the pass at once, since
 every further call would fail the same way; the paths settled before it
 keep their synced state. Any other failure fails only its path, and the
-pass goes on.
-
-Unknowns: nobody has confirmed the live deployment runs the version the
-contract was read from, and the zOS token's lifetime is unknown.
+pass goes on. A file over 4 MiB (aura-api's limit as a Vercel Function)
+fails on this device without a request, and the rest of the root syncs.
 
 ## Limits
 
@@ -443,24 +426,26 @@ The plan's decisions D1 to D13 hold. Decided while building:
 - **Adjacent edits merge.** Changes to neighbouring lines on the two
   sides both land; only overlapping changes, or two insertions at one
   place, conflict.
-- **Sync retries like textcat.** No request is retried on its own, and
-  there is no per-request exponential backoff (the interim rule this
-  replaces). A failure reruns the whole pass, which is idempotent, after
-  the delay its class picks in the table under Sync, so Aura and textcat
-  load the shared cloud the same way.
-- **A refused path doesn't stop the pass.** textcat's handlers don't say
-  whether a 400, 409, 413 or 500 on one file should end a pass; Notes
-  fails only that path, so one bad file can't hold up the rest.
+- **Sync retries like textcat did.** No request is retried on its own,
+  and there is no per-request exponential backoff. A failure reruns the
+  whole pass, which is idempotent, after the delay its class picks in
+  the table under Sync.
+- **A refused path doesn't stop the pass.** A 400, 413 or 500 on one
+  file fails only that path, so one bad file can't hold up the rest.
 - **Conflict copies are textcat's, without duplicates.** They follow
   textcat's naming exactly. A name already holding the same bytes is
   reused rather than adding `<device> 2`, so a pass cut short after
   writing the copy doesn't make a second one.
-- **Sync signs in as Aura does.** It reuses Aura's zOS session from the
-  vault, and asks for the email and password through Aura's own zOS
-  sign-in when there is none. Because of that, `TEXTCAT_ZOS_API_URL`
-  isn't read: the token must come from the zOS Aura signs in to.
-- **The Notes trash stands in for the OS trash.** A file the cloud
-  deleted goes to the Notes trash, where it can be restored for 30 days.
+- **Sync goes through aura-api only.** textcat's cloud, its client and
+  its settings (`TEXTCAT_CLOUD_API_URL`, the device id) are gone, with
+  no migration of what textcat's cloud holds. The engine and its model
+  stayed: aura-api's routes were made for it (per-path versions, a
+  changes feed, contents by hash), so only the transport changed.
+- **Sync asks for a token before each pass.** zID tokens last minutes,
+  so the worker pulls a fresh one from the session (`NotesSignIn`)
+  rather than keeping one it was handed.
+- **The Notes trash stands in for the OS trash.** A file deleted on
+  another computer goes to the Notes trash, where it can be restored for 30 days.
   If that move fails, the file stays and the pass is tried again.
 - **A download left behind holds the cursor.** textcat always moves
   the cursor. Notes keeps it while a download, trash or copy is left
