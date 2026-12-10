@@ -69,21 +69,25 @@ impl Identity for GatewayIdentity {
             .ok_or_else(|| AuthError::Unavailable(format!("{ME_PATH} sent a blank user id")))
     }
 
-    /// The gateway's `GET /health`.
+    /// The gateway's `GET /v1/auth/me` without a token, which a gateway
+    /// that can check sign-ins refuses with 401 (or 403). Its `/health`
+    /// alone is not enough: a gateway built before that route answers
+    /// `/health` while every sign-in fails.
     async fn ping(&self) -> Result<(), AuthError> {
         let response = self
             .http
-            .get(format!("{}/health", self.origin))
+            .get(format!("{}{ME_PATH}", self.origin))
             .send()
             .await
             .map_err(|e| unavailable(&e))?;
-        if response.status().is_success() {
-            Ok(())
-        } else {
-            Err(AuthError::Unavailable(format!(
-                "health answered {}",
-                response.status()
-            )))
+        match response.status() {
+            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Ok(()),
+            StatusCode::NOT_FOUND => Err(AuthError::Unavailable(format!(
+                "the gateway has no {ME_PATH}"
+            ))),
+            status => Err(AuthError::Unavailable(format!(
+                "{ME_PATH} without a token answered {status}"
+            ))),
         }
     }
 }
