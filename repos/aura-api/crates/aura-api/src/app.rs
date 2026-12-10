@@ -100,6 +100,7 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
             schema,
         )),
         devices: Arc::new(PgDevices::new(pool.clone())),
+        hubs: Arc::new(crate::hubs::PgHubs::new(pool.clone())),
         notes: Arc::new(PgNotes::new(pool)),
         uploads,
         file_limit: host.file_limit(),

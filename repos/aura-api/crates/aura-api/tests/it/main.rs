@@ -10,6 +10,7 @@ mod account;
 mod devices;
 mod fake_blob;
 mod health;
+mod hub;
 mod notes;
 mod schema;
 mod support;

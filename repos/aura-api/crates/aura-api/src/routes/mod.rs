@@ -6,6 +6,7 @@
 //! | `GET /health/ready` | none | Readiness: the database answers. |
 //! | `POST /v1/sign-in` | bearer | The caller's tenant, made on first sign-in. |
 //! | `GET /v1/me` | bearer | The caller's tenant, if they have signed in. |
+//! | `/v1/hub...` | bearer | Where the caller's hub is ([`hub`]). |
 //! | `/v1/devices...` | bearer | The device relay: desktops' states and commands for them ([`devices`]). |
 //! | `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep an upload in the private Blob store. |
 //! | `GET /v1/uploads/{upload_id}/{name}` | bearer | One of the caller's uploads. |
@@ -19,6 +20,7 @@
 mod account;
 pub mod devices;
 mod health;
+pub mod hub;
 pub mod notes;
 mod uploads;
 
@@ -52,16 +54,8 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
         .route("/health/ready", get(health::ready))
         .route("/v1/sign-in", post(account::sign_in))
         .route("/v1/me", get(account::me))
-        .route("/v1/devices", get(devices::list))
-        .route(
-            "/v1/devices/{device_id}",
-            put(devices::publish).delete(devices::forget),
-        )
-        .route("/v1/devices/{device_id}/commands", get(devices::commands))
-        .route(
-            "/v1/devices/{device_id}/commands/{command_id}",
-            put(devices::put_command).delete(devices::take_command),
-        )
+        .merge(hub_routes())
+        .merge(device_routes())
         .route(
             "/v1/notes/libraries",
             get(notes::libraries).post(notes::create_library),
@@ -97,6 +91,31 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
         Some(cors) => routes.layer(cors),
         None => routes,
     }
+}
+
+/// The device relay ([`devices`]).
+fn device_routes() -> Router<AppState> {
+    Router::new()
+        .route("/v1/devices", get(devices::list))
+        .route(
+            "/v1/devices/{device_id}",
+            put(devices::publish).delete(devices::forget),
+        )
+        .route("/v1/devices/{device_id}/commands", get(devices::commands))
+        .route(
+            "/v1/devices/{device_id}/commands/{command_id}",
+            put(devices::put_command).delete(devices::take_command),
+        )
+}
+
+/// Where the caller's hub is ([`hub`]).
+fn hub_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/v1/hub",
+            get(hub::get).post(hub::register).delete(hub::retire),
+        )
+        .route("/v1/hub/heartbeat", post(hub::heartbeat))
 }
 
 /// CORS for the configured origins, or none without any.
