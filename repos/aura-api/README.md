@@ -37,7 +37,7 @@ cargo test                  # needs no Postgres and no gateway
 | Route | Auth | What |
 |---|---|---|
 | `GET /health` | none | Liveness: the process answers. Use it as the host's health check. |
-| `GET /health/ready` | none | Readiness: 200 when the database and the gateway both answer (5 s each), else 503 with which one is down. |
+| `GET /health/ready` | none | Readiness: 200 when the database answers and the gateway can check sign-ins (its `GET /v1/auth/me` refuses a request without a token with 401), 5 s each; else 503 with which one is down. |
 | `POST /v1/sign-in` | bearer | The caller's account: `{zos_user_id, user_id, org_id}`. Makes the user and their personal org on first sign-in (D5); safe to repeat. |
 | `GET /v1/me` | bearer | The same, read-only; 404 `NOT_FOUND` before the first sign-in. |
 | `GET /v1/devices` | bearer | Every published device state: `{"devices":[{"device_id","state"}]}`. |
@@ -249,7 +249,12 @@ opens none until a route needs one.
 - **The gateway:** aura-gateway with its `GET /v1/auth/me` route at
   `AURA_GATEWAY_URL`. Without it every signed-in request answers 503
   `AUTH_UNAVAILABLE`. Today `https://aura-router.onrender.com/v1/auth/me`
-  answers 404: that gateway must be redeployed first.
+  answers 404: that gateway must be redeployed first, from
+  `repos/aura-gateway` as `docs/monorepo.md` section 10.9 says.
+  `https://router.aura.ai` doesn't resolve, so it is not a default
+  either. `/health/ready` says so: it asks the gateway's `/v1/auth/me`
+  without a token, and reports `"gateway": "unavailable"` unless that
+  answers 401 (or 403).
 - **The schema:** `/v1/sign-in` and `/v1/me` read and write aura-db's
   tables in that database. aura-api never creates them.
 
