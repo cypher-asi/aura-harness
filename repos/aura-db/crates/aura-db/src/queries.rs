@@ -14,6 +14,9 @@ pub(crate) const TENANT_TABLES: &[&str] = &[
     "record_entries",
     "keyed_rows",
     "blobs",
+    "note_libraries",
+    "note_files",
+    "note_objects",
 ];
 
 /// Set the transaction's tenant; lasts until it commits or rolls back.
@@ -140,6 +143,98 @@ pub(crate) const PUT_BLOB_CHUNK: &str = "INSERT INTO blobs \
 pub(crate) const DELETE_BLOBS: &str = "DELETE FROM blobs \
      WHERE org_id = $1 AND writer_id = $2 AND kind = $3 AND hash = ANY($4::bytea[])";
 
+/// The user's note libraries, by name.
+pub(crate) const NOTE_LIBRARIES: &str = "SELECT library_id, name, \
+     (extract(epoch FROM created_at) * 1000)::bigint FROM note_libraries \
+     WHERE org_id = $1 AND user_id = $2 ORDER BY name";
+
+/// A new note library; nothing when the name is taken.
+pub(crate) const INSERT_NOTE_LIBRARY: &str = "INSERT INTO note_libraries \
+     (org_id, user_id, library_id, name) VALUES ($1, $2, $3, $4) \
+     ON CONFLICT (org_id, user_id, name) DO NOTHING RETURNING library_id";
+
+/// A note library by name.
+pub(crate) const NOTE_LIBRARY_NAMED: &str = "SELECT library_id, name, \
+     (extract(epoch FROM created_at) * 1000)::bigint FROM note_libraries \
+     WHERE org_id = $1 AND user_id = $2 AND name = $3";
+
+/// Whether a note library is the user's.
+pub(crate) const NOTE_LIBRARY_SEQ: &str = "SELECT seq FROM note_libraries \
+     WHERE org_id = $1 AND user_id = $2 AND library_id = $3";
+
+/// A note library's commit number, locked until the transaction ends, so
+/// commits to it run one at a time.
+pub(crate) const LOCK_NOTE_LIBRARY: &str = "SELECT seq FROM note_libraries \
+     WHERE org_id = $1 AND user_id = $2 AND library_id = $3 FOR UPDATE";
+
+/// Move a note library's commit number.
+pub(crate) const MOVE_NOTE_LIBRARY: &str = "UPDATE note_libraries SET seq = $4 \
+     WHERE org_id = $1 AND user_id = $2 AND library_id = $3";
+
+/// Up to `$5` of a library's files written after commit `$4`, oldest first.
+pub(crate) const NOTE_CHANGES: &str = "SELECT path, sha256, size, version, seq, \
+     (extract(epoch FROM updated_at) * 1000)::bigint FROM note_files \
+     WHERE org_id = $1 AND user_id = $2 AND library_id = $3 AND seq > $4 \
+     ORDER BY seq LIMIT $5";
+
+/// The files of a library at these paths.
+pub(crate) const NOTE_FILES_AT: &str = "SELECT path, sha256, size, version, seq, \
+     (extract(epoch FROM updated_at) * 1000)::bigint FROM note_files \
+     WHERE org_id = $1 AND user_id = $2 AND library_id = $3 AND path = ANY($4::text[])";
+
+/// Write files of a library, replacing those at the same paths.
+pub(crate) const PUT_NOTE_FILES: &str = "INSERT INTO note_files \
+     (org_id, user_id, library_id, path, version, sha256, size, seq) \
+     SELECT $1, $2, $3, t.path, t.version, t.sha256, t.size, t.seq \
+     FROM UNNEST($4::text[], $5::integer[], $6::text[], $7::bigint[], $8::bigint[]) \
+       AS t(path, version, sha256, size, seq) \
+     ON CONFLICT (org_id, user_id, library_id, path) DO UPDATE \
+     SET version = EXCLUDED.version, sha256 = EXCLUDED.sha256, size = EXCLUDED.size, \
+         seq = EXCLUDED.seq, updated_at = now()";
+
+/// The stored objects among these hashes, share-locked so no sweep takes
+/// them before the transaction ends.
+pub(crate) const LOCK_STORED_NOTE_OBJECTS: &str = "SELECT sha256, size FROM note_objects \
+     WHERE org_id = $1 AND user_id = $2 AND sha256 = ANY($3::text[]) AND stored \
+     FOR SHARE";
+
+/// The stored objects among these hashes.
+pub(crate) const STORED_NOTE_OBJECTS: &str = "SELECT sha256, size FROM note_objects \
+     WHERE org_id = $1 AND user_id = $2 AND sha256 = ANY($3::text[]) AND stored";
+
+/// An object about to be sent: made, or its touch moved to now. Returns
+/// whether it is stored already.
+pub(crate) const TOUCH_NOTE_OBJECT: &str = "INSERT INTO note_objects \
+     (org_id, user_id, sha256, size) VALUES ($1, $2, $3, $4) \
+     ON CONFLICT (org_id, user_id, sha256) DO UPDATE SET touched_at = now() \
+     RETURNING stored";
+
+/// An object whose bytes are in Blob now.
+pub(crate) const MARK_NOTE_OBJECT_STORED: &str = "UPDATE note_objects \
+     SET stored = true, touched_at = now() \
+     WHERE org_id = $1 AND user_id = $2 AND sha256 = $3";
+
+/// The bytes of the user's stored objects.
+pub(crate) const NOTE_BYTES_USED: &str = "SELECT coalesce(sum(size), 0)::bigint \
+     FROM note_objects WHERE org_id = $1 AND user_id = $2 AND stored";
+
+/// Up to `$4` objects no file uses that weren't touched for `$3` seconds,
+/// locked; those another transaction holds are skipped.
+pub(crate) const SWEEP_NOTE_OBJECTS: &str = "SELECT o.sha256 FROM note_objects o \
+     WHERE o.org_id = $1 AND o.user_id = $2 \
+       AND o.touched_at < now() - make_interval(secs => $3) \
+       AND NOT EXISTS (SELECT 1 FROM note_files f \
+         WHERE f.org_id = $1 AND f.user_id = $2 AND f.sha256 = o.sha256) \
+     ORDER BY o.touched_at LIMIT $4 FOR UPDATE OF o SKIP LOCKED";
+
+/// Forget objects by hash.
+pub(crate) const DELETE_NOTE_OBJECTS: &str = "DELETE FROM note_objects \
+     WHERE org_id = $1 AND user_id = $2 AND sha256 = ANY($3::text[])";
+
+/// Objects whose bytes may be gone: they read as missing until sent again.
+pub(crate) const UNSTORE_NOTE_OBJECTS: &str = "UPDATE note_objects SET stored = false \
+     WHERE org_id = $1 AND user_id = $2 AND sha256 = ANY($3::text[])";
+
 /// The server's version.
 pub(crate) const VERSION: &str = "SELECT version()";
 
@@ -181,6 +276,23 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("BLOB_CHUNK_BODY", BLOB_CHUNK_BODY),
     ("PUT_BLOB_CHUNK", PUT_BLOB_CHUNK),
     ("DELETE_BLOBS", DELETE_BLOBS),
+    ("NOTE_LIBRARIES", NOTE_LIBRARIES),
+    ("INSERT_NOTE_LIBRARY", INSERT_NOTE_LIBRARY),
+    ("NOTE_LIBRARY_NAMED", NOTE_LIBRARY_NAMED),
+    ("NOTE_LIBRARY_SEQ", NOTE_LIBRARY_SEQ),
+    ("LOCK_NOTE_LIBRARY", LOCK_NOTE_LIBRARY),
+    ("MOVE_NOTE_LIBRARY", MOVE_NOTE_LIBRARY),
+    ("NOTE_CHANGES", NOTE_CHANGES),
+    ("NOTE_FILES_AT", NOTE_FILES_AT),
+    ("PUT_NOTE_FILES", PUT_NOTE_FILES),
+    ("LOCK_STORED_NOTE_OBJECTS", LOCK_STORED_NOTE_OBJECTS),
+    ("STORED_NOTE_OBJECTS", STORED_NOTE_OBJECTS),
+    ("TOUCH_NOTE_OBJECT", TOUCH_NOTE_OBJECT),
+    ("MARK_NOTE_OBJECT_STORED", MARK_NOTE_OBJECT_STORED),
+    ("NOTE_BYTES_USED", NOTE_BYTES_USED),
+    ("SWEEP_NOTE_OBJECTS", SWEEP_NOTE_OBJECTS),
+    ("DELETE_NOTE_OBJECTS", DELETE_NOTE_OBJECTS),
+    ("UNSTORE_NOTE_OBJECTS", UNSTORE_NOTE_OBJECTS),
     ("VERSION", VERSION),
     ("STATEMENT_TIMEOUT", STATEMENT_TIMEOUT),
 ];

@@ -9,5 +9,6 @@ mod account;
 mod devices;
 mod fake_blob;
 mod health;
+mod notes;
 mod support;
 mod uploads;

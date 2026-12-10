@@ -18,6 +18,7 @@ use crate::auth::{Authenticator, ZauthIdentity};
 use crate::blob::{BlobError, BlobStore};
 use crate::config::Config;
 use crate::devices::PgDevices;
+use crate::notes::PgNotes;
 use crate::routes::{router, RouterOptions};
 use crate::state::AppState;
 use crate::uploads::{FILE_LIMIT, VERCEL_FILE_LIMIT};
@@ -82,7 +83,8 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
             config.auth.cache_ttl,
         )),
         accounts: Arc::new(PgAccounts::new(pool.clone(), config.database.clone())),
-        devices: Arc::new(PgDevices::new(pool)),
+        devices: Arc::new(PgDevices::new(pool.clone())),
+        notes: Arc::new(PgNotes::new(pool)),
         uploads,
         file_limit: host.file_limit(),
     };

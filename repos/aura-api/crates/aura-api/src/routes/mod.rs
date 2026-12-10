@@ -9,13 +9,16 @@
 //! | `/v1/devices...` | bearer | The device relay: desktops' states and commands for them ([`devices`]). |
 //! | `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep an upload in the private Blob store. |
 //! | `GET /v1/uploads/{upload_id}/{name}` | bearer | One of the caller's uploads. |
+//! | `/v1/notes/...` | bearer | The caller's synced Notes ([`notes`]). |
 //!
-//! The uploads routes take bodies up to the host's file limit and check
-//! them themselves ([`crate::uploads`], [`crate::app::Host`]); every other route takes at most [`BODY_LIMIT`].
+//! The uploads routes and `PUT /v1/notes/objects/{sha256}` take bodies up
+//! to the host's file limit and check them themselves ([`crate::uploads`],
+//! [`crate::app::Host`]); every other route takes at most [`BODY_LIMIT`].
 
 mod account;
 pub mod devices;
 mod health;
+pub mod notes;
 mod uploads;
 
 use crate::state::AppState;
@@ -58,11 +61,29 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
             "/v1/devices/{device_id}/commands/{command_id}",
             put(devices::put_command).delete(devices::take_command),
         )
+        .route(
+            "/v1/notes/libraries",
+            get(notes::libraries).post(notes::create_library),
+        )
+        .route(
+            "/v1/notes/libraries/{library_id}/changes",
+            get(notes::changes),
+        )
+        .route(
+            "/v1/notes/libraries/{library_id}/commit",
+            post(notes::commit),
+        )
+        .route("/v1/notes/objects/missing", post(notes::missing))
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT));
-    let upload_routes = Router::new().route(
-        "/v1/uploads/{upload_id}/{name}",
-        put(uploads::put).get(uploads::get),
-    );
+    let upload_routes = Router::new()
+        .route(
+            "/v1/uploads/{upload_id}/{name}",
+            put(uploads::put).get(uploads::get),
+        )
+        .route(
+            "/v1/notes/objects/{sha256}",
+            put(notes::put_object).get(notes::get_object),
+        );
     let routes = small
         .merge(upload_routes)
         .with_state(state)
