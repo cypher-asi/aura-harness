@@ -276,17 +276,6 @@ async fn handle(
     None
 }
 
-/// The periodic sweep: finished sub-agents, stalls, recovery holds, the
-/// local git panels and the channels' target branches.
-async fn sweep(state: &mut LoopState<'_>) {
-    agents::retry_finished(state).await;
-    stalls::sweep(state).await;
-    keep_going::sweep(state).await;
-    recover::tick(state).await;
-    local_git::refresh(state).await;
-    super::channel_target::refresh(&state.hub);
-}
-
 /// Pass mail on to the INBOX tab, asking for its thread's title when it
 /// is the thread's first.
 async fn forward_mail(state: &LoopState<'_>, item: mail::MailItem) {
