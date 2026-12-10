@@ -204,7 +204,8 @@ run_band "§2" "append_entry_* used outside the kernel / store crates / tests" \
 #   * `crates/engine/aura-engine-cloud/src/build_cache/publish.rs` — the
 #     merge queue runner's cloud build cache: `rev-parse` / `show` in the
 #     runner's clone, then `clone` / `fetch` / `checkout` / `clean` of the
-#     cache's own clone, by local path. No push, no remote. Its
+#     cache's own clone, by local path; on a build provider, `fetch` of its
+#     own mirror from origin and of a request's bundle. No push. Its
 #     subcommands are pinned by the check after this band; declared
 #     exception in docs/invariants.md.
 #   * `crates/surface/aura-app/build.rs` — the build script stamps the
