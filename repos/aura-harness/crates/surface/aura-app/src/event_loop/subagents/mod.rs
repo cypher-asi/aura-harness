@@ -122,8 +122,7 @@ const SCAN_BATCH: usize = 500;
 /// is waited for stops, so it ends with its run closed and a reason.
 const STOP_BEFORE_CALLER: Duration = Duration::from_secs(30);
 
-/// How long before a subtask's time is up it is told to reply with what
-/// it has.
+/// How long before a subtask's time is up it is told to reply with what it has.
 const WRAP_UP_BEFORE: Duration = Duration::from_secs(3 * 60);
 
 /// An agent with work in flight.

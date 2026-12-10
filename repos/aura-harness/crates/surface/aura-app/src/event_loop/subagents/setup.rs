@@ -404,8 +404,7 @@ impl AgentHub {
         }
     }
 
-    /// Show `agent_id` the instruction files its turns load from
-    /// `workspace`.
+    /// Show `agent_id` the instruction files its turns load from `workspace`.
     pub(in crate::event_loop) async fn send_instructions(
         &self,
         agent_id: AgentId,
