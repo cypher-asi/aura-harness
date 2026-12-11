@@ -79,7 +79,8 @@ pub(super) fn validate(repo: &RepoRef) -> CloudResult<()> {
 }
 
 /// Where bindings live: a folder, or memory for a hub without a home.
-#[derive(Default)]
+/// A clone shares both: a [`super::RepoSync::reader`] uses its writer's pins.
+#[derive(Default, Clone)]
 pub(super) struct Bindings {
     pub(super) dir: Option<PathBuf>,
     memory: Arc<Mutex<HashMap<RepoRef, RepoBinding>>>,

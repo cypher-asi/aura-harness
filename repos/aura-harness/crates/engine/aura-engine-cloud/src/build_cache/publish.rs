@@ -1,25 +1,30 @@
 //! Publishing the cloud build after each landing, on the merge queue
-//! runner (`docs/merge-queue-runner.md` §3, "Cloud build cache").
+//! runner (`docs/merge-queue-runner.md` §3, "Cloud build cache"), and on
+//! the build provider (`provider.rs`).
 //!
-//! The runner's node ticks a [`Publisher`] every [`PUBLISH_EVERY`] while
-//! it hosts a runner. A tick reads the tip of the target in the runner's
-//! clone, read-only: when it is new, not in the cache, and its
-//! `.aura/merge-queue.toml` names `cloud_build` (only aura's repo does),
-//! it builds that commit and keeps the build in the cache, keyed by its
-//! build id, then prunes the cache.
+//! The node ticks a [`Publisher`] every [`PUBLISH_EVERY`] while it hosts
+//! a runner or a provider. A tick reads the tip of the target in the
+//! runner's clone (a provider's mirror, fetched first), read-only: when
+//! it is new, not built yet, and its `.aura/merge-queue.toml` names
+//! `cloud_build` (only aura's repo does), it builds that commit and keeps
+//! the build in the cache, keyed by its build id, then prunes the cache.
 //!
 //! ## Invariants
 //!
-//! - The build runs in the cache's own clone (`builds/src`), fetched by
-//!   path from the runner's clone: it never changes the queue's refs,
-//!   worktrees or cache, and needs no network or credential.
+//! - The build is hostile: it runs in the jail (`jail.rs`), as another
+//!   user, without network, sudo, the node's environment or its home,
+//!   from a clone the node made (`publish_build.rs`). It can't write the
+//!   cache, its index or its keys, and never sees a GitHub token.
+//! - Every git the node runs here, on the runner's clone, the provider's
+//!   mirror and its own source clone, runs no hook or fsmonitor
+//!   (`core.hooksPath=/dev/null`, `core.fsmonitor=false`).
 //! - Only the newest tip is built; landings that come while one builds
 //!   are coalesced into the next tick's tip. A tip is tried once, so a
 //!   build that fails doesn't loop.
-//! - The build runs at the lowest priority (`nice -n 19`) on half the
-//!   CPUs, within [`BUILD_TIMEOUT`], killed with its process after it.
-//!   Landings keep the machine first.
-//! - What a tick publishes is only ever written to the runner's disk.
+//! - The build runs at the lowest priority on half the CPUs, within
+//!   [`BUILD_TIMEOUT`], killed with everything it started after it.
+//! - Only a record the node attested counts as built (`attest.rs`), so a
+//!   record from before attestations is built again once.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -29,7 +34,8 @@ use aura_exec_merge_queue::runner::RunnerSpec;
 use aura_exec_merge_queue::{cloud_build_in, resolve_target, CONFIG_PATH};
 use parking_lot::Mutex;
 
-use super::store::Published;
+use super::jail::{Jail, Lane};
+use super::store::{Provenance, Published};
 use super::{cache_dir, BuildRecord, CacheStore};
 
 /// How often the runner's node ticks the publisher.
@@ -59,6 +65,7 @@ pub enum Tick {
 pub struct Publisher {
     spec: RunnerSpec,
     store: Arc<CacheStore>,
+    jail: Jail,
     timeout: Duration,
     /// The tip tried last
     tried: Mutex<Option<String>>,
@@ -69,15 +76,20 @@ pub struct Publisher {
 
 impl Publisher {
     /// The publisher of the runner `spec` runs, its cache opened (and
-    /// made) next to the runner's clone. Blocking.
+    /// made) next to the runner's clone, building in `jail`. Blocking.
     ///
     /// # Errors
-    /// The cache's folder or key can't be made.
-    pub fn open(spec: RunnerSpec) -> std::io::Result<Self> {
-        let store = Arc::new(CacheStore::open(&cache_dir(&spec))?);
+    /// The cache's folder or keys can't be made.
+    pub fn open(spec: RunnerSpec, jail: Jail) -> std::io::Result<Self> {
+        let dir = cache_dir(&spec);
+        let store = Arc::new(CacheStore::open(&dir)?);
+        // Builds used to run in a clone here, which they could write;
+        // the jail's lanes replace it.
+        let _ = std::fs::remove_dir_all(dir.join("src"));
         Ok(Self {
             spec,
             store,
+            jail,
             timeout: BUILD_TIMEOUT,
             tried: Mutex::new(None),
             mirror: false,
@@ -90,8 +102,8 @@ impl Publisher {
     ///
     /// # Errors
     /// As [`Self::open`].
-    pub fn provider(spec: RunnerSpec) -> std::io::Result<Self> {
-        let mut publisher = Self::open(spec)?;
+    pub fn provider(spec: RunnerSpec, jail: Jail) -> std::io::Result<Self> {
+        let mut publisher = Self::open(spec, jail)?;
         publisher.mirror = true;
         Ok(publisher)
     }
@@ -121,6 +133,12 @@ impl Publisher {
         Arc::clone(&self.store)
     }
 
+    /// Where its builds run.
+    #[must_use]
+    pub const fn jail(&self) -> &Jail {
+        &self.jail
+    }
+
     /// Build and keep the target's tip when it is new; see [`Tick`]. A
     /// provider first fetches its mirror and builds the oldest pending
     /// request, if any, as this tick's work.
@@ -145,18 +163,45 @@ impl Publisher {
             return Tick::Idle;
         }
         *self.tried.lock() = Some(tip.clone());
-        if self.store.index().builds.iter().any(|r| r.commit == tip) {
+        let built = self.store.attested();
+        if built
+            .builds
+            .iter()
+            .any(|r| r.commit == tip && r.delta.is_none())
+        {
             return Tick::Idle;
         }
         let config = git(&self.spec.repo, &["show", &format!("{tip}:{CONFIG_PATH}")]).await;
         let Some(dir) = config.ok().and_then(|text| cloud_build_in(&text)) else {
             return Tick::NotPublished;
         };
+        self.publish_tip(&tip, &target, &dir).await
+    }
+
+    /// Build and keep `tip` of `target`, made in folder `dir`.
+    async fn publish_tip(&self, tip: &str, target: &str, dir: &str) -> Tick {
         tracing::info!(commit = %tip, %dir, "building the cloud build for the cache");
-        let _ = self.store.set_building(Some(&tip));
-        let built = self.build(&tip, &target, &dir).await;
-        let tick = match built {
-            Ok(binary) => self.publish(&tip, &dir, binary).await,
+        let _ = self.store.set_building(Some(tip));
+        let refspec = format!(
+            "+refs/remotes/{}/{target}:refs/remotes/runner/{target}",
+            self.spec.remote
+        );
+        let source = build::Source {
+            commit: tip,
+            refspec,
+            bundle: None,
+            delta: None,
+            dir,
+            lane: Lane::Tips,
+        };
+        let tick = match self.build(source).await {
+            Ok(built) => {
+                let provenance = Provenance {
+                    toolchain: built.toolchain,
+                    ..Provenance::default()
+                };
+                self.keep(tip, None, dir, built.binary, provenance).await
+            }
             Err(why) => Tick::Failed(why),
         };
         let _ = self.store.set_building(None);
@@ -172,17 +217,32 @@ impl Publisher {
         tick
     }
 
-    /// Keep the build at `binary`, of `commit` in `dir`, in the cache.
-    async fn publish(&self, commit: &str, dir: &str, binary: PathBuf) -> Tick {
+    /// Keep the build at `binary`, of `commit` (with the delta `delta`)
+    /// in `dir`, in the cache.
+    pub(super) async fn keep(
+        &self,
+        commit: &str,
+        delta: Option<String>,
+        dir: &str,
+        binary: PathBuf,
+        provenance: Provenance,
+    ) -> Tick {
         let store = Arc::clone(&self.store);
         let (commit, dir) = (commit.to_string(), dir.to_string());
+        let provenance = Provenance {
+            delta,
+            ..provenance
+        };
         let kept = tokio::task::spawn_blocking(move || {
-            store.publish(Published {
-                commit: &commit,
-                dir: &dir,
-                binary: &binary,
-                now_ms: aura_core_types::time::now_ms(),
-            })
+            store.publish_as(
+                Published {
+                    commit: &commit,
+                    dir: &dir,
+                    binary: &binary,
+                    now_ms: aura_core_types::time::now_ms(),
+                },
+                provenance,
+            )
         })
         .await;
         match kept {
@@ -192,154 +252,32 @@ impl Publisher {
         }
     }
 
-    /// Build `commit` of the runner's `target` in folder `dir` of the
-    /// cache's clone; where the build is.
-    async fn build(&self, commit: &str, target: &str, dir: &str) -> Result<PathBuf, String> {
-        let src = self.checkout(commit, target).await?;
-        self.run_script(&src, dir, commit).await
-    }
-
-    /// Run the build script of folder `dir` of the checkout at `src`, made
-    /// from `commit`; where the build is.
-    pub(super) async fn run_script(
-        &self,
-        src: &Path,
-        dir: &str,
-        commit: &str,
-    ) -> Result<PathBuf, String> {
-        let script = src.join(dir).join(SCRIPT);
-        if !script.is_file() {
-            return Err(format!("{} has no {SCRIPT}", src.join(dir).display()));
-        }
-        let staging = self.store.dir().join("staging");
-        tokio::fs::create_dir_all(&staging)
-            .await
-            .map_err(|e| format!("creating {}: {e}", staging.display()))?;
-        let out = staging.join("aura");
-        let _ = tokio::fs::remove_file(&out).await;
-        let run = BuildRun {
-            script: &script,
-            out: &out,
-            commit,
-            log: &self.store.dir().join("build.log"),
-            timeout: self.timeout,
-        };
-        run.go().await?;
-        Ok(out)
-    }
-
-    /// The cache's clone, at `commit` of the runner's `target`, with no
-    /// change to its tracked files and no untracked file that isn't
-    /// ignored (its `target/` stays warm).
-    async fn checkout(&self, commit: &str, target: &str) -> Result<PathBuf, String> {
-        let src = self.store.dir().join("src");
-        let origin = self.spec.repo.display().to_string();
-        if !src.join(".git").exists() {
-            let dest = src.display().to_string();
-            git(
-                self.store.dir(),
-                &["clone", "--no-checkout", &origin, &dest],
-            )
-            .await?;
-        }
-        let refspec = format!(
-            "+refs/remotes/{}/{target}:refs/remotes/runner/{target}",
-            self.spec.remote
-        );
-        git(&src, &["fetch", "--no-tags", &origin, &refspec]).await?;
-        git(&src, &["checkout", "-q", "-f", "--detach", commit]).await?;
-        git(&src, &["clean", "-fdq"]).await?;
-        Ok(src)
-    }
-}
-
-impl Publisher {
     /// Fetch the mirror's branches from origin, pruning gone ones.
     async fn refresh(&self) -> Result<(), String> {
         let remote = self.spec.remote.as_str();
         git(&self.spec.repo, &["fetch", "--prune", "--no-tags", remote]).await?;
         Ok(())
     }
-
-    /// The cache's clone at `commit`, which origin's branches (as the
-    /// mirror has them) or the bundle at `bundle` hold.
-    pub(super) async fn checkout_any(
-        &self,
-        commit: &str,
-        bundle: Option<&Path>,
-    ) -> Result<PathBuf, String> {
-        let src = self.store.dir().join("src");
-        let origin = self.spec.repo.display().to_string();
-        if !src.join(".git").exists() {
-            let dest = src.display().to_string();
-            git(
-                self.store.dir(),
-                &["clone", "--no-checkout", &origin, &dest],
-            )
-            .await?;
-        }
-        let refspec = format!("+refs/remotes/{}/*:refs/remotes/runner/*", self.spec.remote);
-        git(&src, &["fetch", "--no-tags", &origin, &refspec]).await?;
-        if let Some(bundle) = bundle {
-            let bundle = bundle.display().to_string();
-            git(&src, &["fetch", "--no-tags", &bundle]).await?;
-        }
-        git(&src, &["checkout", "-q", "-f", "--detach", commit]).await?;
-        git(&src, &["clean", "-fdq"]).await?;
-        Ok(src)
-    }
 }
 
-/// One run of the build script.
-struct BuildRun<'a> {
-    script: &'a Path,
-    out: &'a Path,
-    commit: &'a str,
-    log: &'a Path,
-    timeout: Duration,
+/// `git -C dir args`'s trimmed stdout, running no hook or fsmonitor of
+/// the repository's.
+pub(super) async fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+    git_with(dir, args, &[]).await
 }
 
-impl BuildRun<'_> {
-    /// Run it, its output in its log.
-    async fn go(&self) -> Result<(), String> {
-        let log = std::fs::File::create(self.log)
-            .map_err(|e| format!("creating {}: {e}", self.log.display()))?;
-        let err_log = log
-            .try_clone()
-            .map_err(|e| format!("opening {}: {e}", self.log.display()))?;
-        let jobs = std::thread::available_parallelism().map_or(1, |n| (n.get() / 2).max(1));
-        let mut child = tokio::process::Command::new("nice")
-            .args(["-n", "19", "bash"])
-            .arg(self.script)
-            .env("AURA_CLOUD_BINARY_OUT", self.out)
-            .env("AURA_GIT_SHA", self.commit.get(..12).unwrap_or(self.commit))
-            .env("CARGO_BUILD_JOBS", jobs.to_string())
-            .stdin(std::process::Stdio::null())
-            .stdout(log)
-            .stderr(err_log)
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| format!("running {}: {e}", self.script.display()))?;
-        let status = tokio::time::timeout(self.timeout, child.wait())
-            .await
-            .map_err(|_| format!("took longer than {} s", self.timeout.as_secs()))?
-            .map_err(|e| format!("waiting for {}: {e}", self.script.display()))?;
-        if !status.success() {
-            return Err(format!("{status}; see {}", self.log.display()));
-        }
-        if !self.out.is_file() {
-            return Err(format!("the script left no {}", self.out.display()));
-        }
-        Ok(())
-    }
-}
-
-/// `git -C dir args`'s trimmed stdout.
-async fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
+/// [`git`] with `env` set for it.
+pub(super) async fn git_with(
+    dir: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+) -> Result<String, String> {
     let run = tokio::process::Command::new("git")
         .arg("-C")
         .arg(dir)
+        .args(crate::delta::NO_REPO_PROGRAMS)
         .args(args)
+        .envs(env.iter().copied())
         .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true)
@@ -357,9 +295,16 @@ async fn git(dir: &Path, args: &[&str]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
+#[path = "publish_build.rs"]
+mod build;
+
 #[path = "publish_request.rs"]
 mod serve;
 
 #[cfg(test)]
 #[path = "publish_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "publish_isolation_tests.rs"]
+mod isolation_tests;

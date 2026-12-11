@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use super::super::tests::{head, publish, runner, source_tree, INSTALL, REPO};
 use super::super::Adopter;
+use crate::build_cache::attest::ATTEST_KEY_FILE;
 use crate::build_cache::key::BuildKey;
 use crate::build_cache::provider::provider_spec;
 use crate::build_cache::request::{
@@ -82,6 +83,7 @@ fn provide(fake: &FakeProvider, key: &BuildKey, binary: &[u8]) {
     for name in [
         INDEX_FILE.to_string(),
         KEY_FILE.to_string(),
+        ATTEST_KEY_FILE.to_string(),
         packed_file(&record.build),
     ] {
         let bytes = std::fs::read(store.dir().join(&name)).unwrap_or_else(|e| panic!("{e}"));
@@ -150,7 +152,7 @@ fn answer_first_request(fake: &Arc<FakeProvider>) -> tokio::task::JoinHandle<Bui
                     serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{e}"));
                 let id = request.key.id();
                 assert!(
-                    file(&building, &delta_path(&id)).is_some(),
+                    request.key.delta.is_none() || file(&building, &delta_path(&id)).is_some(),
                     "the delta came first"
                 );
                 provide(&building, &request.key, b"the dirty aura");
@@ -243,4 +245,35 @@ async fn without_requests_the_provider_is_never_asked() {
     let out = tree.path().join("home/bin/aura");
     assert!(local.adopt(&script, &out).await.is_err());
     assert!(fake.calls_matching("Wake(").is_empty());
+}
+
+#[tokio::test]
+async fn a_record_the_provider_did_not_attest_is_asked_for_again() {
+    let (tree, script) = source_tree();
+    on_origin(tree.path());
+    let fake = Arc::new(FakeProvider::new());
+    provider(&fake, MachineStatus::Running);
+    let key = BuildKey::commit(head(tree.path()), "proj");
+    provide(&fake, &key, b"a build that wrote its own record");
+    let index_path = cache().join(INDEX_FILE).display().to_string();
+    let bytes = fake.file(PROVIDER, &index_path).unwrap_or_default();
+    let mut index = crate::build_cache::CacheIndex::parse(&bytes);
+    for record in &mut index.builds {
+        record.attestation = None;
+    }
+    let json = serde_json::to_vec(&index).unwrap_or_else(|e| panic!("{e}"));
+    fake.put_file(PROVIDER, &index_path, json);
+    let provider_side = answer_first_request(&fake);
+    let out = tree.path().join("home/bin/aura");
+    adopter(&fake)
+        .adopt(&script, &out)
+        .await
+        .unwrap_or_else(|w| panic!("{w}"));
+    let request = provider_side.await.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(request.key, key);
+    assert_eq!(
+        std::fs::read(&out).ok().as_deref(),
+        Some(&b"the dirty aura"[..]),
+        "only the attested build is adopted"
+    );
 }

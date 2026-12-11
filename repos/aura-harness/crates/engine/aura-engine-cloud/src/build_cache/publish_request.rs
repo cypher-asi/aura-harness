@@ -1,13 +1,12 @@
 //! A build provider building what a hub asked for (`request.rs`): the
 //! oldest pending request, one per tick, before the target's tip.
 
-use std::path::Path;
-
-use super::super::delta_apply;
+use super::super::jail::Lane;
 use super::super::key::BuildKey;
 use super::super::request::{BuildRequest, RequestOutcome};
-use super::super::store::{Provenance, Published};
+use super::super::store::Provenance;
 use super::super::{BuildOrigin, BuildRecord};
+use super::build::Source;
 use super::{Publisher, Tick};
 
 impl Publisher {
@@ -50,15 +49,16 @@ impl Publisher {
         Some(tick)
     }
 
-    /// The build the cache already holds for `key`.
+    /// The build the cache already holds for `key`, attested.
     fn known(&self, key: &BuildKey) -> Option<BuildRecord> {
         self.store
-            .index()
+            .attested()
             .by_key(&key.commit, key.delta.as_deref(), &key.dir)
             .cloned()
     }
 
-    /// Check out, apply the delta, build and keep request `id`.
+    /// Build and keep request `id`: its commit from origin's branches or
+    /// its bundle, its delta committed on top, in the requests' lane.
     async fn build_request(&self, id: &str, request: &BuildRequest) -> Result<BuildRecord, String> {
         let store = self.store();
         let (owned_id, owned) = (id.to_string(), request.clone());
@@ -69,46 +69,35 @@ impl Publisher {
         .await
         .map_err(|e| e.to_string())??;
         let key = &request.key;
-        let src = self.checkout_any(&key.commit, bundle.as_deref()).await?;
-        if let Some(bytes) = delta {
-            let root = src.clone();
-            tokio::task::spawn_blocking(move || {
-                let changes = delta_apply::read(&bytes)?;
-                delta_apply::apply(&root, &changes)
-            })
-            .await
-            .map_err(|e| e.to_string())??;
-        }
-        let toolchain = toolchain_of(&src);
-        let binary = self.run_script(&src, &key.dir, &key.commit).await?;
-        let store = self.store();
+        let source = Source {
+            commit: &key.commit,
+            refspec: format!("+refs/remotes/{}/*:refs/remotes/runner/*", self.spec.remote),
+            bundle: bundle.as_deref(),
+            delta,
+            dir: &key.dir,
+            lane: Lane::Requests,
+        };
+        let built = self.build(source).await?;
         let provenance = Provenance {
             origin: BuildOrigin::Requested,
-            delta: key.delta.clone(),
-            toolchain,
+            delta: None,
+            toolchain: built.toolchain,
         };
-        let (commit, dir) = (key.commit.clone(), key.dir.clone());
-        let kept = tokio::task::spawn_blocking(move || {
-            store.publish_as(
-                Published {
-                    commit: &commit,
-                    dir: &dir,
-                    binary: &binary,
-                    now_ms: aura_core_types::time::now_ms(),
-                },
+        match self
+            .keep(
+                &key.commit,
+                key.delta.clone(),
+                &key.dir,
+                built.binary,
                 provenance,
             )
-        });
-        kept.await
-            .map_err(|e| e.to_string())?
-            .map_err(|e| format!("keeping the build: {e}"))
+            .await
+        {
+            Tick::Published(record) => Ok(record),
+            Tick::Failed(why) => Err(why),
+            Tick::Idle | Tick::NotPublished => Err("the build wasn't kept".to_string()),
+        }
     }
-}
-
-/// The first 16 hex of the blake3 of `src`'s `rust-toolchain.toml`.
-fn toolchain_of(src: &Path) -> Option<String> {
-    let bytes = std::fs::read(src.join("rust-toolchain.toml")).ok()?;
-    Some(blake3::hash(&bytes).to_hex()[..16].to_string())
 }
 
 #[cfg(test)]
