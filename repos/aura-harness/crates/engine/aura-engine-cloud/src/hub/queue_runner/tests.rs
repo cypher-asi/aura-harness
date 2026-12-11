@@ -35,3 +35,61 @@ fn the_runner_clone_is_fetched_when_it_is_there() {
         script.contains("git clone 'https://github.com/o/r.git' '/home/boxd/aura-queue/ab/repo'")
     );
 }
+
+fn secrets() -> land::RunnerSecrets {
+    land::RunnerSecrets {
+        land: "AURA_GHQ_INST01_0A1B2C3D".into(),
+        members: "AURA_GH_INST01_0A1B2C3D".into(),
+    }
+}
+
+/// A claim that refuses the names in `refused` as an older node does,
+/// recording every name it was asked with.
+fn claim<'a>(
+    refused: &'a [&'a str],
+    asked: &'a parking_lot::Mutex<Vec<String>>,
+) -> impl FnMut(String) -> std::future::Ready<CloudResult<String>> + 'a {
+    move |secret: String| {
+        asked.lock().push(secret.clone());
+        std::future::ready(if refused.contains(&secret.as_str()) {
+            Err(CloudError::InvalidResponse {
+                op: "claim",
+                message: format!("{secret} which is not a repository secret"),
+            })
+        } else {
+            Ok(secret)
+        })
+    }
+}
+
+#[tokio::test]
+async fn the_runner_is_claimed_with_its_own_secret() {
+    let asked = parking_lot::Mutex::new(Vec::new());
+    let claimed = land::claim_with_fallback(&secrets(), claim(&[], &asked)).await;
+    assert_eq!(claimed.ok(), Some(secrets().land));
+    assert_eq!(*asked.lock(), [secrets().land], "claimed once");
+    assert_eq!(secrets().both(), [secrets().land, secrets().members]);
+}
+
+#[tokio::test]
+async fn an_older_runner_node_is_claimed_again_with_the_members_secret() {
+    let asked = parking_lot::Mutex::new(Vec::new());
+    let refused = [secrets().land];
+    let refused = [refused[0].as_str()];
+    let claimed = land::claim_with_fallback(&secrets(), claim(&refused, &asked)).await;
+    assert_eq!(claimed.ok(), Some(secrets().members));
+    assert_eq!(*asked.lock(), [secrets().land, secrets().members]);
+}
+
+#[tokio::test]
+async fn when_both_claims_fail_the_first_error_is_returned() {
+    let asked = parking_lot::Mutex::new(Vec::new());
+    let both = secrets();
+    let refused = [both.land.as_str(), both.members.as_str()];
+    let claimed = land::claim_with_fallback(&both, claim(&refused, &asked)).await;
+    let Err(CloudError::InvalidResponse { message, .. }) = claimed else {
+        panic!("not the claim's error: {claimed:?}");
+    };
+    assert!(message.starts_with(&both.land), "{message}");
+    assert_eq!(asked.lock().len(), 2, "claimed once more, then no more");
+}

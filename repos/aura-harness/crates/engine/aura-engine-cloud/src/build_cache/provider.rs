@@ -60,6 +60,7 @@ pub fn provider_spec(machine: &str, repo: &str) -> RunnerSpec {
         work: format!("{folder}/work").into(),
         remote: "origin".to_string(),
         owner: format!("provider:{machine}"),
+        checks: aura_exec_merge_queue::runner::CheckConfinement::Jail,
     }
 }
 

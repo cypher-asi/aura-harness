@@ -16,4 +16,9 @@
 [toolchain]
 channel = "1.100.1"
 components = ["rustfmt", "clippy"]
+# The web client's crates are linted for wasm32 (P12). Listed here so the
+# merge queue's jail, whose checks run without network, has the target
+# installed before a check needs it (repos/aura-harness/docs/merge-queue-runner.md,
+# "Checks in the jail").
+targets = ["wasm32-unknown-unknown"]
 profile = "minimal"

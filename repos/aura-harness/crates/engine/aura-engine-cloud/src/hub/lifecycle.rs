@@ -351,17 +351,25 @@ async fn maintain(hub: Weak<CloudHub>, stop: CancellationToken) {
                 let Some(hub) = hub.upgrade() else { return };
                 hub.sync_all_plans().await;
                 hub.sync_vault().await;
-                let repos = hub.placed_repos();
-                if !repos.is_empty() {
-                    hub.repo_sync().tick(&repos).await;
-                }
-                // The build provider's read-only tokens last an hour too.
-                let reader = hub.repo_sync().reader();
-                let held = reader.synced();
-                if !held.is_empty() {
-                    reader.tick(&held).await;
-                }
+                tick_repos(&hub).await;
             }
+        }
+    }
+}
+
+/// Keep every repository token the hub holds fresh: the members' of
+/// placed projects, and the build provider's read-only and the merge
+/// queue runner's tokens, which last an hour too.
+async fn tick_repos(hub: &CloudHub) {
+    let writer = hub.repo_sync();
+    let repos = hub.placed_repos();
+    if !repos.is_empty() {
+        writer.tick(&repos).await;
+    }
+    for twin in [writer.reader(), writer.lander()] {
+        let held = twin.synced();
+        if !held.is_empty() {
+            twin.tick(&held).await;
         }
     }
 }

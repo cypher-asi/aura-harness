@@ -35,6 +35,7 @@ pub(super) fn runner_repo(top: &Path, publishes: bool, script: &str) -> RunnerSp
         work: queue.join("work"),
         remote: "origin".into(),
         owner: "runner:test".into(),
+        checks: aura_exec_merge_queue::runner::CheckConfinement::Jail,
     }
 }
 
@@ -130,6 +131,7 @@ async fn a_runner_without_its_clone_is_idle() {
         work: top.path().join("missing/work"),
         remote: "origin".into(),
         owner: "runner:test".into(),
+        checks: aura_exec_merge_queue::runner::CheckConfinement::Jail,
     };
     let publisher = Publisher::open(spec, jail(top.path())).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(publisher.tick().await, Tick::Idle);

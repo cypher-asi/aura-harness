@@ -99,6 +99,40 @@ async fn an_always_awake_runner_turns_both_idle_clocks_off() {
     );
 }
 
+/// A runner made before it had a token of its own listed only the
+/// members' secret: found running or woken, it is given the land secret.
+#[tokio::test]
+async fn a_found_runner_gets_the_land_secret_attached() {
+    let provider = FakeProvider::new();
+    let (land, members) = ("AURA_GHQ_INST01_0A1B2C3D", "AURA_GH_INST01_0A1B2C3D");
+    for name in [land, members] {
+        let secret = crate::provider::HostSecret {
+            name: name.to_string(),
+            value: zeroize::Zeroizing::new("token".to_string()),
+            domains: vec!["github.com".to_string()],
+            replace_in: Vec::new(),
+        };
+        provider.set_secret(&secret).await.unwrap();
+    }
+    let mut old = plan(true);
+    old.secrets = vec![members.to_string()];
+    ensure_runner(&provider, &old).await.unwrap();
+    let name = runner_name(&old.repo);
+    assert_eq!(provider.machine_secrets(&name), [members]);
+
+    let mut now = plan(true);
+    now.secrets = vec![land.to_string(), members.to_string()];
+    let found = ensure_runner(&provider, &now).await.unwrap();
+    assert!(matches!(found, Provisioned::Running(_)));
+    let listed = provider.machine_secrets(&name);
+    assert!(listed.iter().any(|s| s == land), "{listed:?}");
+    assert!(listed.iter().any(|s| s == members), "{listed:?}");
+
+    provider.set_status(&name, MachineStatus::Hibernated);
+    ensure_runner(&provider, &now).await.unwrap();
+    assert_eq!(provider.calls_matching("AttachSecrets(").len(), 2);
+}
+
 #[test]
 fn the_runner_spec_keeps_everything_on_the_machines_disk() {
     let spec = runner_spec("aura-queue-1234abcd", "cypher-asi/aura-harness");

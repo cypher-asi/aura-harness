@@ -270,14 +270,14 @@ async fn a_token_is_minted_for_one_repo_with_narrowed_permissions() {
         mock.token_requests[1],
         json!({
             "repository_ids": [17],
-            "permissions": {"contents": "write", "pull_requests": "write", "workflows": "write"},
+            "permissions": {"contents": "write", "pull_requests": "write"},
         })
     );
     assert_eq!(
         mock.token_requests[0],
         json!({
             "repositories": ["app"],
-            "permissions": {"contents": "write", "pull_requests": "write", "workflows": "write"},
+            "permissions": {"contents": "write", "pull_requests": "write"},
         })
     );
     // The installation was looked up once, then cached: one lookup,
@@ -376,9 +376,11 @@ async fn app_ids_may_be_numbers() {
     assert_eq!(verify(&mock.lock().jwts[0])["iss"], json!(12345));
 }
 
-/// An installation that hasn't approved Workflows write still gets a
-/// token for everything else, and the first mint after its approval has
-/// Workflows write, with no setting and no restart.
+/// The merge queue runner's token asks for Workflows write. An
+/// installation that hasn't approved it still gets a token for everything
+/// else, and the first mint after its approval has Workflows write, with
+/// no setting and no restart. A member's mint never asks for it, so it
+/// needs no retry.
 #[tokio::test]
 async fn workflows_are_dropped_only_while_the_installation_refuses_them() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -390,26 +392,31 @@ async fn workflows_are_dropped_only_while_the_installation_refuses_them() {
     let repo = RepoRef::from_remote("https://github.com/acme/app").expect("repo");
     let with = json!({"contents": "write", "pull_requests": "write", "workflows": "write"});
     let without = json!({"contents": "write", "pull_requests": "write"});
+    let asked = |mock: &Shared| -> Vec<Value> {
+        let mut mock = mock.lock();
+        let asked = mock.token_requests.iter().map(|b| b["permissions"].clone());
+        let asked = asked.collect();
+        mock.token_requests.clear();
+        asked
+    };
 
-    let token = github.mint(&repo).await.expect("mint without workflows");
+    github.mint(&repo).await.expect("member mint");
+    assert_eq!(
+        asked(&mock),
+        std::slice::from_ref(&without),
+        "no workflows, no retry"
+    );
+    let token = github.mint_land(&repo, None).await.expect("land mint");
     assert_eq!(token.token.as_str(), "ghs_minted_5");
-    let asked: Vec<Value> = mock
-        .lock()
-        .token_requests
-        .iter()
-        .map(|body| body["permissions"].clone())
-        .collect();
-    assert_eq!(asked, [with.clone(), without]);
+    assert_eq!(asked(&mock), [with.clone(), without]);
 
     mock.lock().workflows_refused = false;
-    mock.lock().token_requests.clear();
-    github
-        .mint_id(&repo, 17)
-        .await
-        .expect("mint with workflows");
+    let token = github.mint_land(&repo, Some(17)).await;
+    assert_eq!(token.expect("pinned land mint").repository_id, 17);
     let mock = mock.lock();
     assert_eq!(mock.token_requests.len(), 1);
     assert_eq!(mock.token_requests[0]["permissions"], with);
+    assert_eq!(mock.token_requests[0]["repository_ids"], json!([17]));
 }
 
 #[tokio::test]

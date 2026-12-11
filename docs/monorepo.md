@@ -313,9 +313,10 @@ the user.
 The workflow edits (`paths-ignore: ['gateway/**']` on the harness's
 `ci.yml`, `invariants.yml`, `security.yml` and `publish-ghcr.yml`, and the
 gateway's own `gateway.yml`) are in `.github/ci-workflows/`, waiting to
-be installed (10.10). Since 2026-12-08 the hub's GitHub App tokens carry
-the `workflows` permission (asked for on every mint, granted by the
-App's installation), so agents can install them through the merge queue.
+be installed (10.10). Agents' GitHub App tokens have no `workflows`
+permission (repos/aura-harness/docs/cloud-isolation.md, step I8): a
+person installs them with `scripts/install-ci-workflows.sh`, and the
+merge queue, whose own token keeps it, lands the PR.
 
 ### Progress
 
@@ -359,9 +360,8 @@ Left, each waiting for the user or for someone with the access:
   `ci.yml`, `invariants.yml`, `security.yml` and `publish-ghcr.yml`, a
   `gateway.yml` of the gateway's own, and `eval-live.yml` passing its
   secret as `AURA_GATEWAY_JWT` (it still works as `AURA_ROUTER_JWT`).
-  They wait in `.github/ci-workflows/` to be installed (10.10), which
-  agents can do now that the hub's tokens carry the `workflows`
-  permission.
+  They wait in `.github/ci-workflows/` to be installed (10.10) by a
+  person: agents' tokens have no `workflows` permission (I8).
 - **The axum 0.8 move.** The gateway is on axum 0.7 and the harness on
   0.8. Moving the gateway to 0.8 comes first; then joining it to the root
   workspace is optional.
@@ -947,7 +947,7 @@ The user handed the open decisions to COO2, who settled them:
 | D9 | Each project keeps its own Cargo workspace; no root workspace. `aura-db` is a library the harness depends on by path |
 | D10 | Top-level `docs/` keeps `monorepo.md`, `software-factory.md` and an index; the rest moves with the harness (10.1) |
 | D11 | COO2 holds the queue for the move PR when it is ready (10.6) |
-| D12 | The CI workflows are installed from `.github/ci-workflows/` (10.10), by an agent through the queue since the hub's tokens carry `workflows` (2026-12-08), and the user makes the Render switch (10.9) after the move |
+| D12 | The CI workflows are installed from `.github/ci-workflows/` (10.10), by a person with `scripts/install-ci-workflows.sh` and landed by the merge queue (agents' tokens lost `workflows` with I8 of repos/aura-harness/docs/cloud-isolation.md), and the user makes the Render switch (10.9) after the move |
 | D13 | BENCH's `aura_data/` moves into `repos/aura-harness/` at the cut-over |
 | D14 | `rust-toolchain.toml` stays at the top; the gateway gets a copy of `clippy.toml` |
 | D15 | `aura-db` is a new project. Until the move it is the harness member `crates/store/aura-db` (#245); the move makes it `repos/aura-db/`, a workspace of its own the harness depends on by path (10.7) |

@@ -31,7 +31,7 @@
 //! charged to the entry (`docs/merge-queue-reliability.md` §4.2).
 
 use super::{GitIntegrator, Step, Stop};
-use crate::checks::{run_check_on, TESTS_ENV, TIP_ENV};
+use crate::checks::{run_check_in, TESTS_ENV, TIP_ENV};
 use crate::config::QueueConfig;
 use crate::entry::short_sha;
 use crate::failure::{failed_tests, rerun_command, test_excerpt};
@@ -80,10 +80,10 @@ impl GitIntegrator {
         let log = self.repo.check_log().with_extension("rerun.log");
         // The whole command again, not only the tests that failed: a pass
         // of just those could hide a test they break in others.
-        if run_check_on(
+        if run_check_in(
+            self.check_jail.as_ref(),
             &worktree,
-            command,
-            config.check_limits(),
+            (command, config.check_limits()),
             &log,
             &self.check_env(target),
         )
@@ -143,10 +143,10 @@ impl GitIntegrator {
         if let Err(error) = checked_out {
             return Stop::from(error);
         }
-        if run_check_on(
+        if run_check_in(
+            self.check_jail.as_ref(),
             &worktree,
-            rerun.command(),
-            config.check_limits(),
+            (rerun.command(), config.check_limits()),
             &log,
             &env,
         )

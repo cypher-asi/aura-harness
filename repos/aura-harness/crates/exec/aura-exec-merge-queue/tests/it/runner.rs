@@ -32,6 +32,7 @@ pub(crate) fn spec(world: &World) -> RunnerSpec {
         work: world.root.path().join("runner-work"),
         remote: "origin".to_string(),
         owner: "runner:test".to_string(),
+        checks: aura_exec_merge_queue::runner::CheckConfinement::Unconfined,
     }
 }
 

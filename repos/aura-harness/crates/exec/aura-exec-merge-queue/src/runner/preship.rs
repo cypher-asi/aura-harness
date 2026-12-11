@@ -133,6 +133,8 @@ pub(super) struct PreshipJobs {
     limit: Duration,
     /// Where a passing check is kept for the queue's run of the same code
     passed: Arc<PassedChecks>,
+    /// Where the checks run confined, on a cloud runner
+    jail: Option<crate::checks::CheckJail>,
 }
 
 #[derive(Debug)]
@@ -153,7 +155,14 @@ impl PreshipJobs {
             next: AtomicU64::new(1),
             limit,
             passed,
+            jail: None,
         }
+    }
+
+    /// These jobs, checking in `jail` when there is one.
+    pub(super) fn with_jail(mut self, jail: Option<crate::checks::CheckJail>) -> Self {
+        self.jail = jail;
+        self
     }
 
     fn jobs(&self) -> std::sync::MutexGuard<'_, HashMap<String, Kept>> {
@@ -229,6 +238,7 @@ impl QueueRunner {
             repo: self.queue.repo().clone(),
             remote: self.spec.remote.clone(),
             passed: Arc::clone(&self.preship.passed),
+            jail: self.preship.jail.clone(),
         };
         let cancel = self.cancel.clone();
         let job = id.clone();

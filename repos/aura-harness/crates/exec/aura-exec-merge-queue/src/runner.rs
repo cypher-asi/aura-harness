@@ -48,8 +48,8 @@ pub use preship::{
 };
 pub use scan::RUNNER_SCAN_EVERY;
 pub use wire::{
-    ActAnswer, ActRequest, DrainRequest, EnqueueAnswer, EnqueueRequest, FilesRecord, Handoff,
-    RunnerError, RunnerPage, RunnerSpec,
+    ActAnswer, ActRequest, CheckConfinement, DrainRequest, EnqueueAnswer, EnqueueRequest,
+    FilesRecord, Handoff, RunnerError, RunnerPage, RunnerSpec,
 };
 
 /// Finished entries a released runner hands back.
@@ -218,9 +218,22 @@ impl QueueRunner {
     /// The new runner couldn't open the repo, work folder or queue file
     /// within [`START_LIMIT`]; this one is stopped all the same.
     pub async fn restart(&self) -> Result<Self, QueueError> {
+        self.restart_checking(self.spec.checks).await
+    }
+
+    /// [`Self::restart`], its checks run as `checks` says from now on:
+    /// the hub turned the jail on or off ([`CheckConfinement`]).
+    ///
+    /// # Errors
+    /// As [`Self::restart`].
+    pub async fn restart_checking(&self, checks: CheckConfinement) -> Result<Self, QueueError> {
         self.stop().await;
-        tracing::info!(repo = %self.spec.repo.display(), "Restarting the merge queue runner");
-        Self::start(self.spec.clone(), self.forge.clone(), self.times).await
+        tracing::info!(repo = %self.spec.repo.display(), ?checks, "Restarting the merge queue runner");
+        let spec = RunnerSpec {
+            checks,
+            ..self.spec.clone()
+        };
+        Self::start(spec, self.forge.clone(), self.times).await
     }
 
     /// Stop landing and give the lease up, for a hand-off to the hub.

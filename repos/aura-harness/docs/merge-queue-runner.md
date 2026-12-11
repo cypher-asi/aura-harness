@@ -192,13 +192,69 @@ way, in seconds. A failed install is logged: the tests then run with
 the policy with a warning (GitHub CI's jobs still check it) rather than
 holding the queue.
 
-**GitHub access.** The runner uses the repo's existing GitHub App
-installation token, kept as a boxd host-bound secret
-([`aura-engine-cloud` `repos`](../crates/engine/aura-engine-cloud/src/repos.rs)).
-The machine only ever sees a `bxds_` placeholder, which boxd swaps for the
-token on requests to `github.com` and `api.github.com`. Git and the
-forge client read the placeholder from the environment; nothing logs it.
-That's the same path cloud agents push with today.
+**GitHub access.** The runner uses a GitHub App installation token of
+its own, kept as a boxd host-bound secret, `AURA_GHQ_<install>_<repo>`
+([`aura-engine-cloud` `repos`](../crates/engine/aura-engine-cloud/src/repos.rs),
+`RepoSync::lander`). The machine only ever sees a `bxds_` placeholder,
+which boxd swaps for the token on requests to `github.com` and
+`api.github.com`. Git and the forge client read the placeholder from
+the node's git and `gh` files; nothing logs it. Its token has
+`contents`, `pull_requests` and `workflows` write, so it can land a
+change to `.github/workflows/`; the agents' token
+(`AURA_GH_<install>_<repo>`) has no `workflows` since I8
+(`docs/cloud-isolation.md`), so a workflow change comes from a person's
+branch (`scripts/install-ci-workflows.sh`) and the queue lands it. The
+machine lists the agents' secret too, only so a runner on a build from
+before the split (which refuses `AURA_GHQ_` names) is claimed with it
+until its upgrade.
+
+**Checks in the jail.** The checks run whatever the entry's branch
+brings, and the node's home holds that placeholder, so on a runner they
+don't run as the node (`aura_exec_merge_queue::jail`, I8 in
+`docs/cloud-isolation.md`). Each build, test and pre-ship check, and
+each rerun the queue makes of one, runs as the `aura-build` user (the
+cloud build's, below) in transient systemd units under
+`/var/lib/aura-build/checks/<repo>/`:
+
+1. The node pushes the commit to check, and the base and tip commits
+   the queue's variables name, into the jail's `source/`, a bare copy of
+   the repository it owns (made once with `git clone --bare --local`,
+   which hardlinks the objects).
+2. *Prepare*, with network and nothing of the tree's run: the build
+   user's clone of that tree (one per node tree: the worktree, each
+   worker's and each pre-ship slot's) fetches and checks the commit out,
+   the toolchains its `rust-toolchain.toml` files name are installed
+   with their components and targets, and each Cargo workspace's crates
+   are fetched, from `/` so no cargo config of the tree's applies.
+3. *Check*: the command, in that clone, with `PrivateNetwork` (a
+   loopback of its own: no GitHub, no boxd metadata, no node API) and
+   `CARGO_NET_OFFLINE`, `ProtectHome` (the node's home, git credentials,
+   `gh` login, data and caches don't exist for it), `ProtectProc`, no
+   container socket, `NoNewPrivileges` and an environment from nothing
+   but the queue's own variables. Only the jail's `work/` is writable:
+   its `CARGO_HOME`, `HOME`, clones and build caches (one per cache the
+   queue names in `CARGO_TARGET_DIR`).
+
+The output goes to the check's log as before, so the time and silence
+limits, notes and failure tails are unchanged; a check cut off has its
+unit stopped. The script learns it is jailed from `AURA_QUEUE_OFFLINE=1`
+(with `AURA_QUEUE_INSTALL=0` and `AURA_QUEUE_CONTAINER=none`): it
+installs nothing, skips the website's `npm ci` and the live Postgres
+suites with a note (CI's workflows run them), and finds the check tools
+(cargo-nextest, -machete, -deny, -hakari) the node had, copied into the
+jail's `bin/`. A jail that can't run a check (no `sudo`, a push or
+prepare step that fails) is a check that couldn't start: the queue
+holds as for any runner trouble, and nothing falls back to running the
+check unconfined. The settle step's rerun "on a clean build cache"
+clears the jail's cache through the prepare step, and the hub's cleanup
+of a full disk clears the jail's caches too, with `sudo`. On a boxd
+machine that isn't a runner, `cargo test -p aura-exec-merge-queue --lib
+-- --ignored the_systemd_check_jail` checks the sandbox (a check trying
+the placeholder file, the node's home and process, `sudo`, DNS, GitHub
+by name and address and the Docker socket, all refused) and runs this
+repository's `.aura/queue-check.sh` in it (`AURA_JAIL_CHECK_DIR`,
+`AURA_JAIL_CHECK`). `AURA_QUEUE_JAIL=0` on the hub (§9) is the switch
+off.
 
 **API** (node routes, node token required, every call with a timeout):
 
@@ -1476,8 +1532,9 @@ unchanged `main`.
 2. **CI runs fmt, clippy and tests in each project's folder**: the
    workflows in `.github/ci-workflows/` (`ci.yml` for the harness,
    `gateway.yml`, `aura-db.yml`, `zui.yml`, `z-billing.yml`), installed
-   into `.github/workflows/` by an agent through the queue or by a
-   person with `bash scripts/install-ci-workflows.sh`
+   into `.github/workflows/` by a person with
+   `bash scripts/install-ci-workflows.sh` (agents' tokens have no
+   `workflows` permission; the queue's lands the PR)
    (docs/monorepo.md 10.10). Each installs the pinned toolchain.
 3. **The toolchain is pinned** to a version, `1.100.1` in the top's
    `rust-toolchain.toml`, not `stable`. New lints come only with a
@@ -1544,6 +1601,7 @@ is (`aura_config::QueueRunnerConfig`):
 | `AURA_QUEUE_RUNNER_SIZE` | the largest size the org's boxd quota allows |
 | `AURA_QUEUE_RUNNER_IDLE` | `hibernate` (or `suspend`, `awake`) |
 | `AURA_QUEUE_RUNNER_IDLE_SECS` | `7200` |
+| `AURA_QUEUE_JAIL` | on: the runner's checks run in its jail (§3, "Checks in the jail"); `0` runs them as its node's user, with its GitHub token in reach, only to keep a queue landing on a machine the jail can't run on |
 
 The sizes come from boxd at runtime (`VmProvider::machine_sizes`, from
 `GetOrgMachineDefaults`): the class ladder 1x4, 2x8, 4x16, ... up to the

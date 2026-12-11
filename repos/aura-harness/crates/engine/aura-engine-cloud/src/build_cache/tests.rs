@@ -116,6 +116,7 @@ fn the_cache_folder_sits_next_to_the_runners_clone() {
         work: "/home/boxd/aura-queue/abcd1234/work".into(),
         remote: "origin".into(),
         owner: "runner:m".into(),
+        checks: aura_exec_merge_queue::runner::CheckConfinement::Jail,
     };
     assert_eq!(
         cache_dir(&spec),
