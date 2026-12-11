@@ -1,6 +1,6 @@
 # Aura in the cloud, activated by zID
 
-Status: **approved design; P1 to P4, P5a and P8a built, the rest to
+Status: **approved design; P1 to P5 and P8a built, the rest to
 come.** Phases P1 to P13 below land one at a time through the merge
 queue, smallest useful step first. Each phase leaves main working and
 says what the user can do afterwards that they couldn't before.
@@ -505,10 +505,10 @@ limit (C30).
 
 ## 6. Clients
 
-### The wire: `aura-hub-wire`
+### The wire: `aura-ui-wire`
 
 `UiCommand` (about 106 variants) and `UiEvent` (about 99) can't cross a
-network today: most have no serde. A new crate, `aura-hub-wire`, carries
+network today: most have no serde. A new crate, `aura-ui-wire`, carries
 them over WSS:
 
 - JSON frames, `{"v", "seq", "kind", "body"}`, versioned with
@@ -835,7 +835,7 @@ Decisions, each changeable:
 
 ### P5. The desktop attaches over the network
 
-`aura-hub-wire` (section 6), and the desktop as a client of a hub at a
+`aura-ui-wire` (section 6), and the desktop as a client of a hub at a
 URL, first a local `aura hub serve` over loopback. In two entries:
 
 - **P5a, the protocol is serde (built).** Every `UiCommand` and
@@ -847,7 +847,46 @@ URL, first a local `aura hub serve` over loopback. In two entries:
   whose `RevealedSecret` keeps having no `Serialize`) and
   `UiEvent::LoginCredentials` (a typed password). The wire drops them
   with a counted warning; the borrowed `TimelineItem` view stays as it is.
-- **P5b, the wire, the door and the client (next).**
+- **P5b, the wire, the door and the client (built).**
+  - `crates/ui/aura-ui-wire`: `ClientFrame` (`hello`, `token`,
+    `event`, `ping`) and `HubFrame` (`welcome`, `refused`, `command`,
+    `detached`, `pong`) as tagged JSON, `WIRE_VERSION` 1, frames up to
+    1 MiB both ways, and `Replay`, the ring of the last 4,096 encoded
+    commands: a reconnecting client gets what came after its `last_seq`,
+    or the whole ring (`from_start`) when it is further behind.
+  - The door (`aura-app` `hub_serve/door.rs`): `aura hub serve --listen
+    ADDR` serves `GET /v1/hub/wire`. A client's `hello` must come within
+    10 s; its wire version is checked first, then its token by the
+    `Doorman`, which for a real hub is `ZidDoorman`: `aura-zauth` (the
+    check aura-api uses), and the token's subject must be the zID
+    identity the hub is signed in with (`aura hub serve --listen` refuses
+    to start without one). Each attached client's token is checked again
+    every minute and on each refresh. One client drives at a time; a new
+    driver takes over and the old one is told and stays read-only. At
+    most 4 clients; one that falls behind the stream is closed and
+    reconnects from the ring.
+  - The client (`aura-app` `hub_client`): `aura desktop --hub URL`
+    attaches as this device's zID sign-in and drives, with the same
+    `UiSession` a local session has. The first attach fails loudly;
+    later drops are retried with backoff from the last command seen, and
+    the window shows a warning while the hub is out of reach. A fresh
+    token goes up every 10 minutes. Quitting the window ends only the
+    link.
+
+Decisions, each changeable:
+
+- *The replay is the ring, not a rebuilt opening.* A client that
+  attaches late gets the last 4,096 commands, which hold the opening for
+  a hub that has been quiet, and can ask for fresh lists with the events
+  it already sends (refreshing agents, opening a chat). Rebuilding the
+  opening on request comes with P13's per-desktop views.
+- *The door has no TLS of its own*: on the cloud hub, boxd's proxy puts
+  TLS in front of it (`wss://`), and on a LAN or loopback it is `ws://`.
+- *The desktop drives only*: a read-only attach is in the wire
+  (`drive: false`) for the phone and web (P11, P12).
+- *The terminal UI's `--hub` waits*: the desktop window is the client
+  users run; `aura run --hub` is a small follow-up on the same
+  `attach_signed_in`.
 
 Decision: *all variants at once, not in groups*. Adding the derives was
 mechanical and compiled with three exceptions, so landing it whole costs
@@ -856,12 +895,19 @@ less than tracking which groups are converted.
 - **Afterwards the user can** close the desktop window and reopen it
   without stopping any agent: the hub kept running and the window catches
   up.
-- **Tests**: a round trip of every converted variant; replay from the
-  ring and the fresh opening when too far behind; a version mismatch
-  refused with its message; a token that expires closes the socket.
-- **End to end**: run `hub serve` locally, attach the desktop, start a
-  turn, close the window mid-turn, reopen: the reply streamed meanwhile is
-  there.
+- **Tests**: commands, nested commands and events round-trip, and the
+  local-only ones never serialize; frames round-trip, are refused over
+  1 MiB, and versions refuse each other naming who updates; the ring
+  replays what was missed, or everything when too far behind, and drops
+  local-only commands without a gap; the zID doorman lets in only the
+  owner's live sign-in; against a real `hub serve` on loopback, a desktop
+  attaches, is replayed the opening, drives (an event gets its answer)
+  and is told when another client takes over, while a refused sign-in or
+  another wire version never gets in.
+- **End to end** (user-run follow-up): run `aura hub serve --listen
+  127.0.0.1:8740` signed in with zID, attach `aura desktop --hub
+  ws://127.0.0.1:8740`, start a turn, close the window mid-turn, reopen:
+  the reply streamed meanwhile is there.
 
 ### P6a. A cloud hub, activated with zID, that runs no agent
 

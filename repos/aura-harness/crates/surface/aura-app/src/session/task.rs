@@ -30,6 +30,14 @@ pub struct SessionTask {
 
 enum State {
     Running(Running),
+    /// A client of a hub elsewhere (`crate::hub_client`): no loop here,
+    /// only the link to it
+    Remote {
+        /// Tells the link the UI is gone
+        quit: CancellationToken,
+        /// The link
+        link: JoinHandle<()>,
+    },
     /// Waiting for the keyring's unlock, then opening the session
     Gated {
         /// Tells the wait the UI is gone
@@ -54,6 +62,13 @@ impl SessionTask {
     pub(super) fn running(running: Running) -> Self {
         Self {
             state: State::Running(running),
+        }
+    }
+
+    /// The task of a client of a hub elsewhere: `link` ends on `quit`.
+    pub(crate) fn remote(quit: CancellationToken, link: JoinHandle<()>) -> Self {
+        Self {
+            state: State::Remote { quit, link },
         }
     }
 
@@ -82,6 +97,12 @@ impl SessionTask {
     pub async fn finish(self) -> anyhow::Result<()> {
         match self.state {
             State::Running(running) => running.finish().await,
+            State::Remote { quit, link } => {
+                // The hub goes on: only the link here ends.
+                quit.cancel();
+                let _ = tokio::time::timeout(event_loop::FINISH_GRACE, link).await;
+                Ok(())
+            }
             State::Gated { quit, opening } => match finish_gate(quit, opening).await? {
                 Some(running) => running.finish().await,
                 None => Ok(()),
