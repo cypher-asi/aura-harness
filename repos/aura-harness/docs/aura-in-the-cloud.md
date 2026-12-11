@@ -85,10 +85,14 @@ flowchart LR
   watchdog, as the merge queue runner's node does. It owns the
   `AgentHost`, channels, mesh, placements, the fleet, the vault, the
   workflow engine and the Postgres client.
-- **The hub runs no agent tools.** Coordinators are placed on machines of
-  their own through the existing placement path, as members are. A
-  command a model chooses never runs next to the boxd key, the GitHub App
-  key or plan tokens.
+- **The hub runs no agent tools and no typed commands.** It holds every
+  credential the user has: the boxd key, the GitHub App key, plan tokens,
+  the vault key and the store key. So it runs in **cloud-hub mode**
+  (P6a): it has no local agent host and places every agent, coordinators
+  included, on machines of their own through the existing placement path,
+  as members are. A command a model chooses or a user types never runs
+  next to those keys. The hub runs as its own system user without sudo,
+  from a build without `local-shell`, and serves no preview links.
 - **The build provider (`BLD1`).** One per account and region. It makes
   every build in the cloud (§3). The cloud hub runs a provider build, and
   machines run that same build, so "the hub's build" stops being a file
@@ -152,9 +156,12 @@ The boot fact `build source` says `runner cache`, `runner cache (pushed)`,
 never fails because of the provider: every miss is the upload.
 
 Once the hub runs in the cloud (P6a), its own build is a provider build
-too. It updates itself when idle or at a set hour, never in the middle of
-a handoff or a move, and its nodes reconnect afterwards as they do after
-any hub restart (`hub/reconnect.rs`).
+too, always one without `local-shell` (P6a). It updates itself when idle
+or at a set hour, never in the middle of a handoff or a move, and its
+nodes reconnect afterwards as they do after any hub restart
+(`hub/reconnect.rs`). The update goes through boxd `Exec` with the boxd
+key, as `fleet/update.rs` updates machines; the hub's own system user
+has no sudo to do it locally.
 
 ### The build provider
 
@@ -291,8 +298,14 @@ one row.
   once. Revoking the hub's own session (in zID, where it shows as "Aura
   cloud hub") stops its refreshes, and every client shows "Re-activate
   your cloud hub with zID".
-- **What answers without a zID token**: only webhooks and preview links,
-  each with its own per-link secret.
+- **What answers without a zID token**: on the hub's domain, only
+  webhooks (P10), each with its own per-hook secret. **Preview links are
+  not served by the hub** (P6a). Each stays where it is today: a gate on
+  the agent's own machine with its own per-link token, reached through a
+  named boxd proxy to that machine. The hub only opens and closes those
+  proxies through the boxd API (`hub/previews.rs`). It never serves,
+  forwards or tunnels preview traffic, and its own machine has no gate
+  and no preview route.
 - **The hub's own zID session.** zauth rotates refresh tokens and refuses
   one spent twice, so the hub can't share the laptop's session. At
   activation the device runs a **second** OPAQUE sign-in (the user types
@@ -325,6 +338,11 @@ it replaces, so two refreshers would cut each other off.
 
 The handoff:
 
+0. Before sealing anything, the device checks over boxd `Exec` that the
+   hub is in cloud-hub mode (P6a): its unit runs `aura hub serve --cloud`
+   as the system user `aura-hub`, `sudo -l -U aura-hub` grants nothing,
+   and the installed build reports no `local-shell`. On any other answer
+   the handoff stops and nothing leaves the device.
 1. `aura hub serve --activate` makes an X25519 key pair on the hub's disk
    and prints the public key, which the device reads over boxd `Exec`
    (authenticated by the user's boxd key) and checks against what the hub
@@ -378,8 +396,9 @@ split against a local `aura hub serve` over loopback, without the cloud.
 The phone reads the hub's projection directly (P11), with every desktop
 closed, instead of the desktop's 2 s publish to aura-api. Beyond send,
 allow, deny and stop, it can open any channel's members and todos, read
-the merge queue, start, stop and move members between cloud and local,
-change a member's model, start a channel and attach files. The relay stays
+the merge queue, start, stop and move members between cloud machines and
+a desktop's own local hub (never onto a cloud hub itself, P6a), change a
+member's model, start a channel and attach files. The relay stays
 for a desktop running its own local hub.
 
 ### Web
@@ -421,6 +440,14 @@ Each phase is one or a few merge-queue entries that keep main green.
 **P1, P2, P3 and P8 don't depend on each other** and can run side by
 side. Then P4 → P5 → P6a (needs P3) → P6b → P7 → P9 → P10; P11 needs
 P6a; P12 follows P11; P13 last.
+
+**Security order** (REV97's review, findings H2 and M1). No key moves onto
+a cloud hub before the hub runs no agent. So P6a carries cloud-hub mode
+and the placement of coordinators, which P7 had before, and P6b (the
+first phase that puts keys on the hub) depends on both having landed. P6a
+also makes the hub its own user without sudo, keeps `local-shell` out of
+every cloud hub build, and keeps preview links off the hub. Every later
+phase keeps these rules, and its tests say so where it touches them.
 
 ### P1. One build push serves every machine
 
@@ -626,6 +653,12 @@ the unit `aura-hub.service` (`Type=notify`, `WatchdogSec=120`,
 The `sd_notify` sender moved from the runner's node into
 `aura_engine_cloud::sd_notify`, shared by both.
 
+As built, the unit runs as the machine's login user (`User=@USER@`), who
+has passwordless sudo: the install script itself runs `sudo`. That is
+fine for a hub on the user's own box, but no cloud hub may run that way.
+P6a gives the cloud hub a system user of its own before any cloud hub is
+made.
+
 Decisions, each changeable:
 
 - *`Restart=on-failure`, not `always`*: a clean stop (a move back to the
@@ -684,49 +717,186 @@ less than tracking which groups are converted.
   turn, close the window mid-turn, reopen: the reply streamed meanwhile is
   there.
 
-### P6a. A cloud hub, activated with zID
+### P6a. A cloud hub, activated with zID, that runs no agent
 
 The `hub` programmed agent: `HUB1` on `S2x8`, always awake, provider build,
 systemd unit, its clones, `--activate` with the second zID session, its
 `hubs` row (`kind = cloud`), and the desktop's discovery. In this phase it
 runs new channels only; existing ones stay local until P9.
 
-- **Afterwards the user can** make a channel on their cloud hub, close the
+The hub will hold every credential the user has from P6b: the boxd key,
+the GitHub App key, plan tokens, the vault key and the store key. So
+P6a also lands the four rules below (REV97's H2 and M1). P6b doesn't
+start until all of them are on main.
+
+**Cloud-hub mode.** `aura hub serve --cloud` (`HubMode::Cloud`) is the
+only way a cloud hub runs: the unit's `ExecStart` on `HUB1` says it, and
+the mode can't change while the hub runs. In it:
+
+- *No local agent host.* The hub's `AgentHost` has no local runner, and
+  every agent is placed on a machine through the existing placement path.
+  That covers members, **coordinators** (placed when their channel is
+  made, before its first turn), the agents of workflow runs, subagents
+  that would have run in the hub, and agents taken back at a restart.
+  A placement that fails leaves the agent waiting, with the reason on
+  its row ("no machine: <why>"). It never falls back to running here.
+- *Placing coordinators lands here, not in P7.* It is the change that
+  lets a channel run on a cloud hub at all, and it must be on main before
+  P6b moves any key onto the hub.
+- *Refusals.* `AURA_COORDINATOR_HOST=local`, `/local` for an agent,
+  `local/*` (Ollama) models and anything else that would run an agent
+  in the hub's process are refused with "This hub is in the cloud; it
+  runs no agents itself".
+- *No typed commands on the hub.* A chat's TERMINAL tab runs on that
+  chat's agent's machine (`user_terminal/machine.rs`), as a cloud agent's
+  does today. `UiCommand::Terminal` (the local PTY; already local-only on
+  the wire since P5a) and a channel's own terminal are refused. Nothing a
+  client sends starts a process on the hub.
+- *No local landing.* The hub starts no merge queue processor for any
+  repo, because landing runs a project's build and tests, which is
+  agent-written code. A repo with a runner lands there. `/local` and the
+  runner's Stop, P8a's escape hatch, are refused on a cloud hub with a
+  pointer to `aura cloud move --back`, after which the laptop's own hub
+  lands. A repo without a runner, or without GitHub, stays on a device's
+  local hub (C19).
+- *No local git agent.* The hub's own git (its clones, `pack_project`)
+  runs no code from a repository: hooks off (`core.hooksPath=/dev/null`),
+  no filters, no submodules, no builds.
+- *What may run in the hub's process* is code only: the hub itself,
+  schedules, the mesh, placements, and C2's integration calls. A
+  programmed agent that would run a model's tools is placed like any
+  other agent.
+
+**Its own user, without sudo.** `hub_host.rs` changes before any cloud
+hub is made:
+
+- The install script, run once over boxd `Exec` by the device, makes a
+  system user `aura-hub` (`useradd --system --shell /usr/sbin/nologin`,
+  home `/var/lib/aura-hub`). The user is in no group with sudo rights
+  and has no sudoers entry.
+- The unit says `User=aura-hub` and `Group=aura-hub` instead of
+  `User=@USER@`. It adds `NoNewPrivileges=yes`, an empty
+  `CapabilityBoundingSet=` and `AmbientCapabilities=`,
+  `ProtectSystem=strict`, `ProtectHome=yes`, `PrivateTmp=yes`,
+  `RestrictSUIDSGID=yes`, `UMask=0077`, and `ReadWritePaths=` limited to
+  its data and log folders.
+- The data folder is `0700`, and its key files `0600`, all owned by
+  `aura-hub`.
+- The machine's login user keeps its sudo for boxd `Exec` (activation,
+  repair, the hub's own updates, §3). The hub's process can't use it, and
+  with `ProtectHome=yes` it can't read that user's home.
+
+**No `local-shell` in a cloud hub build.** The hub runs a provider build
+made with `--no-default-features` (`scripts/build-cloud-binary.sh`), so
+its node has neither the `/ws/terminal` PTY nor the
+`/ws/preview/tcp/{port}` tunnel. P6a turns that habit into a rule:
+
+- `aura hub serve --cloud` refuses to start in a build with `local-shell`
+  (a compile-time check). The reason goes to `hub.log` and becomes the
+  unit's failure.
+- Activation and every self-update check the build's reported features
+  before installing it.
+- A `BuildKey` for a hub build has no feature set to choose, so the
+  provider can't make one with `local-shell`.
+
+**Preview links stay off the hub** (§4). The hub's domain answers its
+door only: the WSS upgrade with a zID token (P5b) and, from P10,
+webhooks with their per-hook secrets. Preview links stay on agents'
+machines, as today, each a gate with its own per-link token behind a
+named boxd proxy. The hub opens and closes those proxies through the boxd
+API and never carries their traffic. Since it runs no agent, nothing on
+it publishes a port.
+
+**Activation checks it all.** Before registering the `hubs` row, the
+device reads over boxd `Exec`: the unit's `ExecStart` (with `--cloud`) and
+`User=aura-hub`, `sudo -l -U aura-hub` (nothing granted), and the
+installed build's features (no `local-shell`). On any other answer it
+stops with the reason and registers nothing. P6b repeats the check
+before it seals a key.
+
+- **Afterwards the user can** make a channel on their cloud hub, with its
+  coordinator and members each on a machine of their own, close the
   laptop, and find it carried on when they open it on another computer
   after signing in.
-- **Tests**: activation against the fake provider; the hub refuses a
-  token for another user; a desktop refuses a domain not in its row; a
-  hub restart keeps the session and refreshes it.
+- **Tests**:
+  - activation against the fake provider; the hub refuses a token for
+    another user; a desktop refuses a domain not in its row; a hub
+    restart keeps the session and refreshes it;
+  - in cloud mode: a new channel's coordinator is placed before its first
+    turn (fake provider); a member, a workflow run's agent and a subagent
+    are placed; a failed placement leaves the agent waiting, and a
+    counting fake shows the local runner never called;
+  - `AURA_COORDINATOR_HOST=local`, `/local` for an agent and a `local/*`
+    model are refused with the message; `UiCommand::Terminal` and a
+    channel terminal are refused, and a TERMINAL line goes to the
+    agent's machine;
+  - no merge queue processor starts for any repo, even one with no
+    runner, and `/local` and Stop on the queue are refused;
+  - a clone holding a hook that would write a file leaves no file after
+    the hub's fetch and `pack_project`;
+  - the unit has `User=aura-hub`, the hardening lines and no
+    `User=@USER@`; the install script makes the user and grants no sudo
+    (no `sudo` group, no sudoers file);
+  - a build with `local-shell` refuses `hub serve --cloud`; a hub
+    `BuildKey` has no features;
+  - activation refuses a hub not in cloud mode, running as a user with
+    sudo, or reporting `local-shell`;
+  - the hub opens named proxies only to member machines' gates, never to
+    its own machine; a cloud hub build answers 404 on
+    `/ws/preview/tcp/{port}` and `/ws/terminal`.
 - **End to end**: activate, start a cloud channel, shut the laptop for an
   hour, sign in on a second computer: the channel's work and todos moved
-  on.
+  on. On `HUB1`, `sudo -n true` as `aura-hub` fails, `ps` shows no agent's
+  process, and the HOST tab shows the coordinator and every member on
+  machines of their own.
 
 ### P6b. Credentials move to the hub
 
 The sealed handoff (§5), the hub as sole refresher of plan tokens and
 minter of GitHub tokens, the device's "held by your cloud hub" state.
+**Needs P6a's cloud-hub mode, coordinator placement, own user and build
+rule on main.** The device repeats P6a's activation check before it seals
+anything (§5, step 0). A hub whose vault holds handed credentials won't
+open the vault outside cloud mode. Machines still get only their
+host-bound tokens (`machine_env.rs`), never the boxd key, the GitHub App
+key, the vault key or the store key.
 
 - **Afterwards the user can** leave cloud members working on Claude or
   ChatGPT plans for days with the laptop off; GitHub pushes and C2
   integration calls keep working.
-- **Tests**: a bundle sealed to another key, or replayed with another hub
-  id, doesn't open; the device stops refreshing a handed token; audit
-  rows for each entry; refresh on the hub rotates the machines' secrets.
+- **Tests**:
+  - a bundle sealed to another key, or replayed with another hub id,
+    doesn't open;
+  - the device stops refreshing a handed token;
+  - audit rows for each entry;
+  - refresh on the hub rotates the machines' secrets;
+  - the handoff is refused, with nothing sealed, to a hub not in cloud
+    mode, one whose unit runs as a user with sudo, or one with a
+    `local-shell` build;
+  - a hub holding handed credentials refuses to open its vault when
+    started without `--cloud`;
+  - a placed agent's environment holds none of the handed keys.
 - **End to end**: hand over, turn the laptop off for 6 hours, the members'
   plan turns still run and their pushes land.
 
-### P7. Coordinators on cloud machines by default
+### P7. The local git follower, and coordinators placed from a local hub
 
-`AURA_COORDINATOR_HOST`: `cloud` (the default once a cloud hub exists) or
-`local`. The local git agent becomes an optional checkout follower in the
-desktop (`AURA_LOCAL_GIT=on|off`, default off with a cloud hub), fetching
-landed commits into the user's checkout when the desktop runs.
+Coordinators on a cloud hub are placed from P6a, with no setting. P7
+gives the same choice to a desktop's own local hub:
+`AURA_COORDINATOR_HOST`, either `cloud` (the default once the user has a
+cloud hub) or `local`. A cloud hub refuses `local` (P6a). The local git
+agent becomes an optional checkout follower in the desktop
+(`AURA_LOCAL_GIT=on|off`, default off with a cloud hub). It fetches
+landed commits into the user's checkout when the desktop runs, and never
+runs on a cloud hub.
 
-- **Afterwards the user can** start a channel whose coordinator and
-  members are all cloud agents, with nothing of it running on the laptop.
-- **Tests**: a new channel's coordinator is placed; the follower
-  fast-forwards and recovers as `local-git.md` describes, from the
-  desktop.
+- **Afterwards the user can** start a channel from a local hub whose
+  coordinator and members are all cloud agents, and keep their own
+  checkout up to date with what landed while the laptop was closed.
+- **Tests**: on a local hub, a new channel's coordinator is placed with
+  `cloud` and runs here with `local`; the follower fast-forwards and
+  recovers as `local-git.md` describes, from the desktop; a cloud hub
+  starts no follower and refuses `AURA_COORDINATOR_HOST=local`.
 - **End to end**: new channel, laptop closed, the coordinator assigns,
   members ship, the queue lands; reopen: the follower brings main up to
   date.
@@ -781,7 +951,10 @@ Decisions, each changeable:
   lease. They are the escape hatch of [cloud-outages.md](cloud-outages.md),
   and the user chooses them. The doc above said every route that serves
   them goes. That would remove the only way to land during a boxd
-  outage, so it was the unsafe reading.
+  outage, so it was the unsafe reading. **On a cloud hub this mode is
+  refused** (P6a): landing runs a project's tests, which never run next
+  to the hub's keys. There the escape hatch is `aura cloud move --back`
+  and then `/local` on the laptop's hub.
 - *So `/v1/queue/handoff`, `/v1/queue/release` and
   `/v1/queue/release-if-drained` stay on the node*, and the link's
   `hand_back` stays too. The switch back to the cloud needs the handoff.
@@ -848,15 +1021,19 @@ Decisions, each changeable:
 4. The switch: running turns finish or pause, each agent's writer lease
    goes to the hub, a last delta is sent, the hub claims the running
    machines by name with the boxd key, and the `hubs` row turns `cloud`.
-   Turns pause for minutes, not hours.
+   Every agent that ran on the laptop, coordinators included, is placed
+   on a machine at the switch, because the cloud hub runs none itself
+   (P6a). An agent whose placement fails waits with the reason and stays
+   runnable after `--back`. Turns pause for minutes, not hours.
 5. Local data is kept (D10). `aura cloud move --back` is the same in
    reverse.
 
 - **Afterwards the user can** take their existing channels, members and
   history to the cloud and close the laptop.
 - **Tests**: an interrupted upload resumes; a record mismatch stops the
-  move before the switch; the hub claims running fake machines; `--back`
-  leaves the laptop's store as the truth again.
+  move before the switch; the hub claims running fake machines; every
+  local agent and coordinator is placed at the switch and none runs in
+  the hub; `--back` leaves the laptop's store as the truth again.
 - **End to end**: move a live channel with members working; their turns
   resume on the cloud hub; `--back` and forth once more.
 
@@ -864,14 +1041,19 @@ Decisions, each changeable:
 
 Webhooks are served on the hub's domain (`POST /v1/workflows/hooks/{id}`
 behind boxd's proxy, the existing per-hook secrets, size and rate limits),
-so they fire from the internet. Systemd is the hub's supervisor; the
+so they fire from the internet. They are the only route on the hub's
+domain that answers without a zID token. A run a webhook starts places
+its agents as every run does (P6a), and no preview or shell route is
+added. Systemd is the hub's supervisor; the
 `supervisor` programmed agent (`SUP1`) reads the unit's state, restarts
 and watchdog kills; the desktop's supervisor stays for a local hub.
 
 - **Afterwards the user can** fire a workflow from GitHub or any service
   with the laptop off, and see in the panel when the hub was restarted.
-- **Tests**: webhook auth, limits and unknown hooks on the hub; SUP1 parses
-  the unit's states and restart counts.
+- **Tests**: webhook auth, limits and unknown hooks on the hub; a run a
+  webhook fires places its agent and runs nothing in the hub; with no
+  zID token, every path other than a hook answers 401 or 404; SUP1
+  parses the unit's states and restart counts.
 - **End to end**: a webhook from `curl` on another machine starts a run;
   `kill -9` the hub, systemd restarts it, SUP1 says so.
 
@@ -883,7 +1065,8 @@ set of actions.
 - **Afterwards the user can** run their swarm from the phone with every
   computer off.
 - **Tests**: the app's tests against a stub hub; each new action round
-  trips; the relay still works for a local hub.
+  trips; asking a cloud hub to run a member locally or open a shell is
+  refused with P6a's message; the relay still works for a local hub.
 - **End to end**: laptop off, from the phone: start a channel, send a
   task, approve a call, read the queue.
 
@@ -925,9 +1108,21 @@ boxd list rates (`PriceRates::boxd_list`: €0.039 per active vCPU-hour,
 ## 10. Risks
 
 - **Secrets on a cloud machine.** The boxd key, the GitHub App key and
-  plan tokens leave the device. Mitigations: the hub runs no agent tools;
-  everything is sealed in its vault; nothing is in its environment; every
-  handoff is audited; P13 wraps the key.
+  plan tokens leave the device. Mitigations:
+  - cloud-hub mode: the hub runs no agent, coordinators included, and no
+    typed command, and it lands nothing itself;
+  - it runs as `aura-hub` without sudo, under systemd's sandboxing;
+  - its build never has `local-shell`, and it serves no preview links;
+  - the device checks all of this before handing anything over (P6a,
+    P6b);
+  - everything is sealed in its vault, nothing is in its environment,
+    and every handoff is audited;
+  - P13 wraps the key.
+
+  What is left: the boxd key itself can `Exec` as the login user on any
+  machine of the account, the hub's own included. The user split protects
+  against code that runs in the hub's process, not against a stolen
+  key.
 - **A single point of failure.** A hub that is down stops coordination.
   Mitigations: systemd with a watchdog, boxd's persistent disk, daily
   snapshots, restore from Postgres, and `aura cloud move --back`.
@@ -945,7 +1140,9 @@ boxd list rates (`PriceRates::boxd_list`: €0.039 per active vCPU-hour,
 ## 11. Rollback
 
 - `AURA_BUILD_SOURCE=local` brings back per-machine uploads.
-- `AURA_COORDINATOR_HOST=local` places new coordinators on the laptop.
+- `AURA_COORDINATOR_HOST=local` places new coordinators on the laptop,
+  from a local hub only. A cloud hub has no such rollback: it places
+  every agent, and `aura cloud move --back` is the way back.
 - `aura cloud move --back` returns every channel and lease to the laptop
   hub; local data is kept by the move, so nothing is lost.
 - `/cloud deactivate` stops `HUB1` and revokes its zID session, keeping
@@ -964,7 +1161,7 @@ Each taken as the safe, conventional option; each can be changed.
 | C1 | Builds: `cloud` by default, through a build provider machine of its own; RUS810's upload stays as `local` and the last fallback |
 | C2 | Smallest first step: one push into the runner's existing cache (P1), before the provider exists |
 | C3 | The cloud hub keeps its own RocksDB store; Postgres is the copy and the restore path, not the live truth, for now |
-| C4 | The hub runs no agent tools; coordinators get machines of their own |
+| C4 | The hub runs no agent tools and no typed commands: in cloud-hub mode (P6a) it places every agent, coordinators included, on a machine of its own, runs no terminal and lands nothing itself. This lands before any key moves to the hub (P6b) |
 | C5 | One cloud hub per user, `S2x8`, always awake |
 | C6 | zID is required for every cloud function; `AURA_CLOUD_REQUIRE_ZID=0` only for development and tests |
 | C7 | The hub checks zID tokens itself with `aura-zauth`, admits only its owner, and has its own second zID session |
@@ -984,6 +1181,9 @@ Each taken as the safe, conventional option; each can be changed.
 | C21 | The hub is `S2x8` with a 50 GiB disk |
 | C22 | `AURA_BUILD_SOURCE` and `AURA_COORDINATOR_HOST` default to `cloud`; `local` is the rollback |
 | C23 | Requests to the build provider, like pushes, are files written into its cache through boxd's file calls; its node is the only writer, so no route or credential exists for asking (P2a) |
+| C24 | The cloud hub runs as the system user `aura-hub`, with no sudo, no capabilities and systemd's sandboxing; the login user keeps sudo for boxd `Exec` only (P6a) |
+| C25 | Cloud hub builds never have `local-shell`: `hub serve --cloud` refuses such a build, and activation and updates check for it (P6a) |
+| C26 | Preview links are dropped from the hub: they stay on agents' machines behind per-link tokens, and the hub only opens and closes their boxd proxies. Rejected: a preview route on the hub's domain with a per-link secret and a port allowlist, which would put an internet-facing proxy without zID next to the keys for no gain, since no app runs on the hub (P6a) |
 
 ## 13. What only the user can do
 
