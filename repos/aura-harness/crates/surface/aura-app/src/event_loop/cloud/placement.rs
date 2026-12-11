@@ -15,6 +15,12 @@ pub(in crate::event_loop) async fn handle_set_placement(
         state.cloud.shared.publish_now();
         return;
     };
+    if placement == PlacementView::Local && state.hub.is_cloud_hub() {
+        // The switch showed a move when it was clicked; put it right.
+        state.cloud.shared.publish_now();
+        system(state, agent, crate::hub_mode::RUNS_NO_AGENTS).await;
+        return;
+    }
     if placement == PlacementView::Local && state.cloud.connecting() {
         super::local_fallback::handle(state, agent, false).await;
         return;

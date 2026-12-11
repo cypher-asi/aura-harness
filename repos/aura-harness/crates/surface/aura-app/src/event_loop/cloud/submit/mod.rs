@@ -59,7 +59,8 @@ pub(in crate::event_loop) async fn submit(
         state.idle.remove(&agent);
     }
     if !state.cloud.is_cloud(agent) {
-        if lock(&state.hub.cloud_members).contains(&agent) {
+        // On a cloud hub every agent is a cloud member, placed before its work.
+        if state.hub.claim_for_cloud(agent) || lock(&state.hub.cloud_members).contains(&agent) {
             start_before(state, agent, work).await;
             return None;
         }

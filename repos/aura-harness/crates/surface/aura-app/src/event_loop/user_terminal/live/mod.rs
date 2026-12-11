@@ -53,6 +53,9 @@ pub(crate) async fn handle(state: &LoopState<'_>, request: TerminalRequest) {
 /// The shell of `agent_id`'s chat, started when it has none running.
 async fn open(state: &LoopState<'_>, agent_id: &str, size: Size) -> Result<Session, String> {
     let agent = AgentId::from_hex(agent_id).map_err(|e| e.to_string())?;
+    if let Some(why) = crate::event_loop::cloud_mode::refused_here(&state.hub) {
+        return Err(why.into());
+    }
     if state.cloud.machine_of(agent).is_some() {
         return Err("its agent runs on a cloud machine".into());
     }
