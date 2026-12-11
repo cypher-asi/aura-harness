@@ -4,8 +4,11 @@
 //! For each repository cloud agents work on, [`GithubApp`] signs a
 //! short-lived App JWT, looks up the App's installation on that
 //! repository and mints an installation token scoped to that one
-//! repository, with `contents` and `pull_requests` write (and
-//! `workflows` write when the installation grants it). [`crate::repos::RepoSync`]
+//! repository. A member's (an agent's) token has `contents` and
+//! `pull_requests` write ([`GithubApp::member_permissions`]), never
+//! `workflows`; only the merge queue runner's ([`RepoTokens::mint_land`])
+//! also asks for `workflows` write, kept while the installation grants it
+//! ([`GithubApp::land_permissions`]). [`crate::repos::RepoSync`]
 //! keeps the token in a boxd host-bound secret; machines hold only its
 //! placeholder. Commits, pushes and pull requests are then the App's bot,
 //! `<slug>[bot]` ([`BotIdentity`]).
@@ -16,8 +19,9 @@
 //!   logged; tokens are [`Zeroizing`] and [`RepoToken`]'s `Debug` hides
 //!   them. Error messages carry GitHub's `message` field only, never a
 //!   response body.
-//! - A token is scoped to one repository and to [`GithubApp::permissions`],
-//!   or to `contents: read` alone ([`RepoTokens::mint_read`]).
+//! - A token is scoped to one repository and to a member's permissions,
+//!   the runner's ([`RepoTokens::mint_land`]), or `contents: read` alone
+//!   ([`RepoTokens::mint_read`]).
 //! - Every call has a timeout ([`CALL_TIMEOUT`]).
 
 mod app;
@@ -253,7 +257,8 @@ pub trait RepoTokens: Send + Sync {
     /// When GitHub can't be asked or the key can't sign.
     async fn identity(&self) -> Result<BotIdentity, GithubError>;
 
-    /// A token for `repo` alone.
+    /// A member's (an agent's) token for `repo` alone: `contents` and
+    /// `pull_requests` write, no `workflows`.
     ///
     /// # Errors
     ///
@@ -261,11 +266,21 @@ pub trait RepoTokens: Send + Sync {
     /// otherwise as [`Self::identity`].
     async fn mint(&self, repo: &RepoRef) -> Result<RepoToken, GithubError>;
 
-    /// Use `repo` to find the installation, but restrict the token by immutable ID.
+    /// As [`Self::mint`], using `repo` to find the installation but
+    /// restricting the token by immutable ID.
     ///
     /// # Errors
     /// When the installation cannot issue a token for that ID.
     async fn mint_id(&self, repo: &RepoRef, id: u64) -> Result<RepoToken, GithubError>;
+
+    /// The merge queue runner's token for `repo` alone, restricted to
+    /// repository `id` when given: a member's permissions and `workflows`
+    /// write, which is dropped (and logged) while the installation
+    /// doesn't grant it.
+    ///
+    /// # Errors
+    /// As [`Self::mint`], or [`Self::mint_id`] with an `id`.
+    async fn mint_land(&self, repo: &RepoRef, id: Option<u64>) -> Result<RepoToken, GithubError>;
 
     /// A token for `repo` alone with only `contents: read` (GitHub adds
     /// `metadata: read`), restricted to repository `id` when given: for

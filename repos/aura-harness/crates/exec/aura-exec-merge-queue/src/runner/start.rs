@@ -3,7 +3,7 @@
 //! ([`START_LIMIT`]).
 
 use super::{QueueRunner, RunnerSpec, START_LIMIT};
-use crate::checks::PassedChecks;
+use crate::checks::{CheckJail, PassedChecks};
 use crate::config::QueueConfig;
 use crate::error::QueueError;
 use crate::follow::TargetFollower;
@@ -68,7 +68,8 @@ impl QueueRunner {
                 .with_repository_id(spec.repository_id),
         );
         let passed = Arc::new(PassedChecks::default());
-        let build = integrators(&repo, &lease, forge.clone(), &passed);
+        let jail = spec.checks.jail();
+        let build = integrators(&repo, &lease, (forge.clone(), jail.clone()), &passed);
         // The runner's clone carries the hub's target in `aura.target`
         // (`aura-engine-cloud`, `clone_script`); the follower picks up a
         // change the hub writes there.
@@ -89,22 +90,26 @@ impl QueueRunner {
             times,
             cancel,
             task: Mutex::new(Some(task)),
-            preship: Arc::new(super::preship::PreshipJobs::new(
-                super::PRESHIP_SLOTS,
-                super::PRESHIP_LIMIT,
-                passed,
-            )),
+            preship: Arc::new(
+                super::preship::PreshipJobs::new(
+                    super::PRESHIP_SLOTS,
+                    super::PRESHIP_LIMIT,
+                    passed,
+                )
+                .with_jail(jail),
+            ),
         })
     }
 }
 
 /// How the runner's queue makes its integrator for a target: fenced on
-/// `lease`, checking with the repo's lasting cache and skipping what
-/// `passed` holds, landing through `forge` when there is one.
+/// `lease`, checking with the repo's lasting cache, in `jail` when there
+/// is one, and skipping what `passed` holds, landing through `forge` when
+/// there is one.
 fn integrators(
     repo: &RepoPaths,
     lease: &Arc<RemoteLease>,
-    forge: Option<Arc<dyn Forge>>,
+    (forge, jail): (Option<Arc<dyn Forge>>, Option<CheckJail>),
     passed: &Arc<PassedChecks>,
 ) -> impl Fn(&str) -> GitIntegrator + Send + Sync + 'static {
     let cache = repo.check_cache().display().to_string();
@@ -114,6 +119,7 @@ fn integrators(
         let integrator = GitIntegrator::new(repo.clone(), QueueConfig::unchecked(target))
             .with_lease(Arc::clone(&lease))
             .with_check_env(vec![cache_env.clone()])
+            .with_check_jail(jail.clone())
             .with_passed_checks(Arc::clone(&passed))
             .owns_clone();
         match &forge {

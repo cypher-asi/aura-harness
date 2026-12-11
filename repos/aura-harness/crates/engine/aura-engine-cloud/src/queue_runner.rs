@@ -10,9 +10,12 @@
 //!   ([`LABEL_ROLE`] = [`ROLE_QUEUE_RUNNER`], [`LABEL_REPO`] = its tag),
 //!   so the agents' orphan sweep, which only takes `agent` machines,
 //!   never removes it.
-//! - The repository's GitHub token reaches the machine only as the boxd
-//!   secret named in [`RunnerPlan::secrets`] (a `bxds_` placeholder on
-//!   the machine), as for agent machines.
+//! - The repository's GitHub tokens reach the machine only as the boxd
+//!   secrets named in [`RunnerPlan::secrets`] (`bxds_` placeholders on
+//!   the machine): the runner's own, the only one with `workflows` write
+//!   ([`crate::names::repo_land_secret`]), then the members', which only
+//!   an older runner node falls back to. A runner found running or asleep
+//!   is given them again, best effort.
 
 use std::collections::BTreeMap;
 
@@ -55,7 +58,8 @@ pub struct RunnerPlan {
     pub repo: String,
     /// What the machine boots from: the project's snapshot
     pub origin: MachineOrigin,
-    /// The boxd secrets it gets: the repository's GitHub token
+    /// The boxd secrets it gets: the runner's GitHub token
+    /// ([`crate::names::repo_land_secret`]), then the members'
     pub secrets: Vec<String>,
     /// Its environment (an allowlist, as for agent machines)
     pub env: BTreeMap<String, String>,
@@ -140,9 +144,13 @@ pub async fn ensure_runner(
     let provisioned = match found {
         Some(machine) if is_asleep(&machine.status) => {
             provider.wake(&machine.name).await?;
+            attach_secrets(provider, &machine.name, plan).await;
             Provisioned::Woken(machine)
         }
-        Some(machine) => Provisioned::Running(machine),
+        Some(machine) => {
+            attach_secrets(provider, &machine.name, plan).await;
+            Provisioned::Running(machine)
+        }
         None => {
             let created = provider.create(&new_machine(plan), &plan.origin).await?;
             tracing::info!(machine = %created.name, size = %plan.size, "Created the merge queue runner");
@@ -166,6 +174,18 @@ pub(crate) fn is_asleep(status: &MachineStatus) -> bool {
         status,
         MachineStatus::Standby | MachineStatus::Hibernated | MachineStatus::Stopped
     )
+}
+
+/// Make the found runner `machine` list `plan`'s secrets: one made before
+/// the runner had a token of its own listed only the members'. Best
+/// effort: a failure is logged and the start goes on.
+async fn attach_secrets(provider: &dyn VmProvider, machine: &str, plan: &RunnerPlan) {
+    if plan.secrets.is_empty() {
+        return;
+    }
+    if let Err(error) = provider.attach_secrets(machine, &plan.secrets).await {
+        tracing::warn!(%machine, %error, "Could not give the merge queue runner its GitHub secrets");
+    }
 }
 
 fn new_machine(plan: &RunnerPlan) -> NewMachine {

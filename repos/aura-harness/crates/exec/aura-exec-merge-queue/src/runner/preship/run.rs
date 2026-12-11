@@ -3,7 +3,7 @@
 //! worktree and run the command there with the slot's build cache.
 
 use super::{PreshipRequest, PreshipState, PRESHIP_REFS};
-use crate::checks::{run_check_on, PassedChecks, BASE_ENV};
+use crate::checks::{run_check_in, CheckLimits, PassedChecks, BASE_ENV};
 use crate::config::{preship_in, CONFIG_PATH, GIT_TIMEOUT};
 use crate::git;
 use crate::integrate::RepoPaths;
@@ -20,6 +20,7 @@ pub(super) struct Work {
     pub(super) repo: RepoPaths,
     pub(super) remote: String,
     pub(super) passed: Arc<PassedChecks>,
+    pub(super) jail: Option<crate::checks::CheckJail>,
 }
 
 impl Work {
@@ -95,7 +96,8 @@ impl Work {
         let log = self.repo.preship_log(k);
         tracing::info!(id = %job, branch = %request.branch, head = %request.head, slot = k, %command, "Pre-ship check started");
         let started = Instant::now();
-        let ran = run_check_on(&tree, command, left, &log, &env).await;
+        let limits = CheckLimits::from(left);
+        let ran = run_check_in(self.jail.as_ref(), &tree, (command, limits), &log, &env).await;
         let secs = started.elapsed().as_secs();
         match ran {
             Ok(()) => {

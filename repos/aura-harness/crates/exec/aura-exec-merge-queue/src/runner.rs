@@ -48,8 +48,8 @@ pub use preship::{
 };
 pub use scan::RUNNER_SCAN_EVERY;
 pub use wire::{
-    ActAnswer, ActRequest, DrainRequest, EnqueueAnswer, EnqueueRequest, FilesRecord, Handoff,
-    RunnerError, RunnerPage, RunnerSpec,
+    ActAnswer, ActRequest, CheckConfinement, DrainRequest, EnqueueAnswer, EnqueueRequest,
+    FilesRecord, Handoff, RunnerError, RunnerPage, RunnerSpec,
 };
 
 /// Finished entries a released runner hands back.

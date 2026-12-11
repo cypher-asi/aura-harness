@@ -20,6 +20,34 @@ pub struct RunnerSpec {
     pub remote: String,
     /// Who the runner holds the lease as (`runner:<machine>`)
     pub owner: String,
+    /// Where its checks run: in the jail unless the hub says otherwise
+    /// (a spec from before the jail, without the field, is jailed too)
+    #[serde(default)]
+    pub checks: CheckConfinement,
+}
+
+/// Where a runner runs its checks ([`crate::checks::jail`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckConfinement {
+    /// As the build user, in a systemd sandbox without network
+    #[default]
+    Jail,
+    /// As the node's own user (`AURA_QUEUE_JAIL=0` on the hub), with the
+    /// node's GitHub access in reach: only to keep a queue landing on a
+    /// machine the jail can't run on
+    Unconfined,
+}
+
+impl CheckConfinement {
+    /// The jail checks run in, `None` unconfined.
+    #[must_use]
+    pub fn jail(self) -> Option<crate::checks::CheckJail> {
+        match self {
+            Self::Jail => Some(crate::checks::CheckJail::system()),
+            Self::Unconfined => None,
+        }
+    }
 }
 
 /// The queue as a runner shows it: `GET /v1/queue/page`.

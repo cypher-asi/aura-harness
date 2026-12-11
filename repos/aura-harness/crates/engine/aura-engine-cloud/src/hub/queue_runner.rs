@@ -10,8 +10,8 @@
 //! has it started before its claim. Before the resize its node is made a
 //! systemd service ([`crate::queue_runner::boot`]): from then on every
 //! boot starts it, and it starts the runner it kept the spec of. The
-//! repository's GitHub token reaches it only as its boxd secret, as for
-//! agent machines.
+//! repository's GitHub tokens reach it only as boxd secrets, its own with
+//! `workflows` write first ([`land`]).
 //!
 //! A runner made, or woken from sleep, whose node runs another aura than
 //! the hub's cloud build gets the hub's before it starts: the runner lands
@@ -56,6 +56,7 @@ use crate::queue_runner::{
 mod bound;
 mod build;
 mod disk;
+mod land;
 mod provider;
 mod replace;
 mod target;
@@ -131,21 +132,18 @@ impl CloudHub {
     ) -> CloudResult<StartedRunner> {
         let base = self.snapshots.ensure_base_reported(boot).await?;
         let repos = self.repo_sync();
-        let status = repos.ensure(repo).await?;
+        let secrets = self.runner_secrets(repo).await?;
         let binding = required_binding(&repos, repo).await?;
         let identity = repos.identity().await;
         let plan = self
-            .runner_plan(repo, config, &base.name, &status.secret)
+            .runner_plan(repo, config, &base.name, secrets.both())
             .await;
         let size = plan.size;
         let (machine, quiet) = self.runner_machine(&plan, boot).await?;
-        let git = Self::git_claim(
-            Some(target),
-            Some(&binding.canonical),
-            Some(status.secret),
-            identity.as_ref(),
-        );
-        let claim = self.claim_runner(&machine, git, quiet, boot).await?;
+        let access = (target, &binding, identity.as_ref());
+        let claim = self
+            .claim_landing(&machine, access, &secrets, quiet, boot)
+            .await?;
         let mut spec = runner_spec(&machine.name, &repo.full_name());
         spec.repository_id = Some(binding.id);
         self.clone_on(&machine.name, (repo, &binding, target), &spec)
@@ -286,13 +284,14 @@ impl CloudHub {
     }
 
     /// The plan of `repo`'s runner: the size the org's quota allows, the
-    /// base snapshot `base`, and the repository's token `secret`.
+    /// base snapshot `base`, and the repository's token `secrets` (the
+    /// runner's own first, [`land::RunnerSecrets::both`]).
     async fn runner_plan(
         &self,
         repo: &RepoRef,
         config: &QueueRunnerConfig,
         base: &str,
-        secret: &str,
+        secrets: Vec<String>,
     ) -> RunnerPlan {
         let offer = size_offer(self.fleet.provider().as_ref()).await;
         RunnerPlan {
@@ -301,7 +300,7 @@ impl CloudHub {
             install: self.placements.lock().install.clone(),
             repo: repo.full_name(),
             origin: MachineOrigin::Snapshot(base.to_string()),
-            secrets: vec![secret.to_string()],
+            secrets,
             env: BTreeMap::new(),
         }
     }

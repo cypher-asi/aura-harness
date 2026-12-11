@@ -20,6 +20,8 @@ pub struct FakeRepoTokens {
     mints: Mutex<Vec<RepoRef>>,
     /// Read-only mints, apart from `mints`.
     read_mints: Mutex<Vec<RepoRef>>,
+    /// The merge queue runner's mints, apart from `mints`.
+    land_mints: Mutex<Vec<RepoRef>>,
     /// Old names GitHub redirects to the name they became
     renamed: Mutex<HashMap<RepoRef, RepoRef>>,
 }
@@ -37,6 +39,7 @@ impl FakeRepoTokens {
             tokens: Mutex::new(HashMap::new()),
             mints: Mutex::new(Vec::new()),
             read_mints: Mutex::new(Vec::new()),
+            land_mints: Mutex::new(Vec::new()),
             renamed: Mutex::default(),
         }
     }
@@ -82,6 +85,12 @@ impl FakeRepoTokens {
     #[must_use]
     pub fn read_mints(&self, repo: &RepoRef) -> usize {
         self.read_mints.lock().iter().filter(|r| *r == repo).count()
+    }
+
+    /// How often the merge queue runner's token for `repo` was asked for.
+    #[must_use]
+    pub fn land_mints(&self, repo: &RepoRef) -> usize {
+        self.land_mints.lock().iter().filter(|r| *r == repo).count()
     }
 
     /// What minting for `repo` gives, restricted to `id` when given.
@@ -133,6 +142,14 @@ impl RepoTokens for FakeRepoTokens {
         self.read_mints.lock().push(repo.clone());
         let mut token = self.grant(repo, id)?;
         token.token = Zeroizing::new(format!("read:{}", token.token.as_str()));
+        Ok(token)
+    }
+
+    /// As [`Self::mint`], counted apart, with the token `land:<token>`.
+    async fn mint_land(&self, repo: &RepoRef, id: Option<u64>) -> Result<RepoToken, GithubError> {
+        self.land_mints.lock().push(repo.clone());
+        let mut token = self.grant(repo, id)?;
+        token.token = Zeroizing::new(format!("land:{}", token.token.as_str()));
         Ok(token)
     }
 

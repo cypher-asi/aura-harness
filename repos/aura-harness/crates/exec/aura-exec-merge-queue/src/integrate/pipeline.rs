@@ -28,7 +28,7 @@ use super::checking::{check_failed, check_notes, TARGET_DIR_ENV};
 use super::diagnose::read_log;
 use super::{GitIntegrator, Step, Stop};
 use crate::batch::BatchOutcome;
-use crate::checks::{run_check_on, CheckLimits, BATCH_ENV};
+use crate::checks::{run_check_in, CheckLimits, BATCH_ENV};
 use crate::config::QueueConfig;
 use crate::entry::short_sha;
 use crate::forge::Forge;
@@ -62,6 +62,7 @@ struct WorkerChecks {
     env: Vec<(String, String)>,
     checks: Vec<(&'static str, String)>,
     limits: CheckLimits,
+    jail: Option<crate::checks::CheckJail>,
 }
 
 impl GitIntegrator {
@@ -122,6 +123,7 @@ impl GitIntegrator {
                 env: self.worker_env(k, target),
                 checks: commands(config),
                 limits: config.check_limits(),
+                jail: self.check_jail.clone(),
             };
             jobs.push(Job(tokio::spawn(checks.run())));
         }
@@ -189,7 +191,15 @@ impl WorkerChecks {
             if let Err(error) = tokio::fs::remove_file(&self.log).await {
                 tracing::trace!(%error, "No worker check log to clear");
             }
-            let ran = run_check_on(&self.tree, command, self.limits, &self.log, &self.env).await;
+            let jail = self.jail.as_ref();
+            let ran = run_check_in(
+                jail,
+                &self.tree,
+                (command, self.limits),
+                &self.log,
+                &self.env,
+            )
+            .await;
             if let Err(failure) = ran {
                 let Stop::Fail(mut failure) = check_failed(name, &failure) else {
                     return Checked::Untested;

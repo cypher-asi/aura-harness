@@ -74,6 +74,7 @@ mod tests {
             work: "/home/boxd/aura-queue/ab/work".into(),
             remote: "origin".into(),
             owner: "runner:aura-queue-ab".into(),
+            checks: super::super::CheckConfinement::Jail,
         }
     }
 
@@ -89,6 +90,20 @@ mod tests {
         other.save(&path).await.expect("save again");
         assert_eq!(RunnerSpec::load(&path).await.expect("load"), Some(other));
         assert!(!path.with_extension("json.tmp").exists(), "nothing aside");
+    }
+
+    /// A spec kept before the jail, or sent by a hub from before it, says
+    /// nothing of its checks: they run in the jail. Only a hub that says
+    /// so runs them unconfined.
+    #[test]
+    fn a_spec_without_its_checks_place_jails_them() {
+        let legacy = r#"{"repo": "/r", "work": "/w", "remote": "origin", "owner": "runner:x"}"#;
+        let spec: RunnerSpec = serde_json::from_str(legacy).expect("legacy spec");
+        assert_eq!(spec.checks, super::super::CheckConfinement::Jail);
+        assert!(spec.checks.jail().is_some());
+        let unconfined = r#"{"repo": "/r", "work": "/w", "remote": "origin", "owner": "runner:x", "checks": "unconfined"}"#;
+        let spec: RunnerSpec = serde_json::from_str(unconfined).expect("unconfined spec");
+        assert!(spec.checks.jail().is_none());
     }
 
     #[tokio::test]
