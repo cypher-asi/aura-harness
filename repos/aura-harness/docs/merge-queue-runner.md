@@ -365,6 +365,13 @@ inside boxd's network, and new machines fetch theirs from it
   the toolchain and runs `cargo fetch --locked` with network but
   nothing of the tree's; the second builds with no network at all. The
   build never sees the runner's GitHub token, its cache or its keys.
+  On a boxd machine, `cargo test -p aura-engine-cloud --lib -- --ignored
+  the_systemd_jail` checks the sandbox and builds this checkout's aura
+  in it, from cold, as a provider builds a tip (`AURA_JAIL_BUILD_COMMIT`
+  picks another commit). On a 4-vCPU machine (two build jobs, `nice 19`)
+  main's cold build took 24 minutes; delete the `aura-build` user and
+  `/var/lib/aura-build` afterwards on a machine that isn't a runner or
+  provider.
 - **Where and how it is keyed.** On the runner's disk, next to its
   clone: `/home/boxd/aura-queue/<repo tag>/builds`. Each build is kept
   gzipped as `<build>.gz`, keyed by its build id (the first 16 hex of
