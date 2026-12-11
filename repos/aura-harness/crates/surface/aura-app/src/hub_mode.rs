@@ -26,6 +26,11 @@ pub enum HubMode {
 /// or a terminal in its own process.
 pub const RUNS_NO_AGENTS: &str = "This hub is in the cloud; it runs no agents itself";
 
+/// What a cloud hub answers a request to land merges itself.
+pub const LANDS_NOTHING: &str = "This hub is in the cloud; it lands no merges itself. \
+     Merges land on the repo's cloud runner; to land them on this computer, \
+     move the hub back first (`aura cloud move --back`)";
+
 impl HubMode {
     /// Whether this is a cloud hub.
     #[must_use]

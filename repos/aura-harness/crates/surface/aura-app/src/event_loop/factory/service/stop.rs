@@ -70,6 +70,11 @@ impl QueueService {
         let queue = repo_queue.queue.clone();
         let events = queue.subscribe();
         match &repo_queue.runner {
+            // Landing runs a project's build and tests: agent-written code,
+            // which never runs next to a cloud hub's keys.
+            _ if self.hub.is_cloud_hub() => {
+                info!(repo = %repo_queue.queue.repo().common.display(), "A cloud hub starts no merge queue processor");
+            }
             None => self.processors.spawn(queue),
             Some(runner) => {
                 let service = Arc::clone(self);

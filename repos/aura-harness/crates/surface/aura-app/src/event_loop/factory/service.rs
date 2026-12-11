@@ -469,11 +469,27 @@ fn linked_todos(hub: &AgentHub, agent: AgentId) -> Vec<LinkedTodo> {
         .collect()
 }
 
+/// Why merges can't land on this hub by the user's choice, or `None`
+/// when they can: a cloud hub lands none itself (`docs/aura-in-the-cloud.md`
+/// P6a).
+pub(crate) fn refuse_local_landing() -> Option<&'static str> {
+    let service = SERVICE.get()?;
+    service
+        .hub
+        .is_cloud_hub()
+        .then_some(crate::hub_mode::LANDS_NOTHING)
+}
+
 /// Run a channel placement request against the same queue its pushes use.
 pub(crate) async fn switch_runner(
     channel_id: &str,
     requested: Option<bool>,
 ) -> Result<String, String> {
+    if requested == Some(false) {
+        if let Some(why) = refuse_local_landing() {
+            return Err(why.to_string());
+        }
+    }
     let (service, queue) = coordinators::repo_queue_of(channel_id)
         .await
         .ok_or("This channel has no open merge queue")?;

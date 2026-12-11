@@ -21,6 +21,7 @@ pub(crate) mod channel_target;
 pub(crate) mod channels;
 pub(crate) mod checkpoints;
 mod cloud;
+pub(crate) mod cloud_mode;
 pub(crate) mod command_output;
 mod compare;
 pub(crate) mod coordinator_view;

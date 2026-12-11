@@ -27,7 +27,8 @@ struct Launch {
 
 /// Run `work` on `agent_id` in the background.
 pub(super) async fn start_work(state: &mut LoopState<'_>, agent_id: AgentId, work: Work) {
-    if state.hub.inbox.is_stopped(agent_id) {
+    if state.hub.inbox.is_stopped(agent_id) || super::cloud_mode::refuse_run(state, agent_id).await
+    {
         return;
     }
     let ui = AgentUi::new(state.commands.clone(), agent_id);
