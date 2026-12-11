@@ -22,6 +22,7 @@ use crate::auth::{Authenticator, ZauthIdentity};
 use crate::blob::{BlobError, BlobStore};
 use crate::config::Config;
 use crate::devices::PgDevices;
+use crate::hub_auth::{HubAuth, HubSigner, PgHubGrants};
 use crate::notes::PgNotes;
 use crate::routes::{router, RouterOptions};
 use crate::schema::Schema;
@@ -90,6 +91,8 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
         accounts,
         devices: Arc::new(PgDevices::new(pool.clone())),
         hubs: Arc::new(crate::hubs::PgHubs::new(pool.clone())),
+        grants: Arc::new(PgHubGrants::new(pool.clone())),
+        hub_auth: Arc::new(hub_auth(config)),
         notes: Arc::new(PgNotes::new(pool)),
         uploads,
         file_limit: host.file_limit(),
@@ -129,6 +132,17 @@ async fn database(config: &Config, host: Host) -> Result<(PgPool, Arc<PgAccounts
         accounts.ready().await?;
     }
     Ok((pool, accounts))
+}
+
+/// Hub authentication as `config` sets it. The key was checked when the
+/// config was read; one that doesn't read here leaves hub tokens off.
+fn hub_auth(config: &Config) -> HubAuth {
+    let signer = config
+        .hub_tokens
+        .signing_key
+        .as_ref()
+        .and_then(|key| HubSigner::from_base64(key.expose()).ok());
+    HubAuth::new(signer, config.hub_tokens.origin.clone())
 }
 
 #[cfg(test)]

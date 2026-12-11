@@ -4,7 +4,7 @@
 //! |---|---|
 //! | `GET /v1/hub` | The caller's hub, or 404. A retired one is 404 too. |
 //! | `POST /v1/hub` | Register or replace it; 409 `HUB_TAKEN` while another live hub holds it, 401 `FRESH_SIGN_IN_REQUIRED` when a live hub would change on a sign-in over 10 minutes old. |
-//! | `POST /v1/hub/heartbeat` | The hub says it is up: `{"hub_id","wire_version"}`, from the session that registered it. |
+//! | `POST /v1/hub/heartbeat` | The hub says it is up: `{"hub_id","wire_version","state"}`, with its hub token (`hub:self`) or from the session that registered it. |
 //! | `DELETE /v1/hub` | Retire it; a live hub needs a fresh sign-in (401 `FRESH_SIGN_IN_REQUIRED`). |
 //!
 //! The `session_id` kept is the caller's token's, never the body's
@@ -16,6 +16,7 @@
 
 use crate::auth::Caller;
 use crate::error::ApiError;
+use crate::hub_auth::{scopes, HubAuthError, Principal};
 use crate::hubs::{decide, is_live, HubRecord, HubState, Refusal, Registrant, Registration};
 use crate::state::AppState;
 use aura_db::{Tenant, Uuid};
@@ -49,6 +50,12 @@ pub enum HubError {
 
 impl From<aura_db::DbError> for HubError {
     fn from(error: aura_db::DbError) -> Self {
+        Self::Api(error.into())
+    }
+}
+
+impl From<HubAuthError> for HubError {
+    fn from(error: HubAuthError) -> Self {
         Self::Api(error.into())
     }
 }
@@ -119,35 +126,66 @@ struct Heartbeat {
     hub_id: Uuid,
     #[serde(default)]
     wire_version: Option<u32>,
+    /// `active`, for an activating hub that now serves.
+    #[serde(default)]
+    state: Option<HubState>,
 }
 
 /// The hub says it is up; 404 when the caller has no hub, 400 when it
-/// isn't this one.
+/// isn't this one. A hub beats with its hub token (scope `hub:self`, its
+/// own `hub_id` only); a device with a zID token of the session that
+/// registered the hub.
 pub(super) async fn heartbeat(
     State(state): State<AppState>,
-    caller: Caller,
+    principal: Principal,
     body: Bytes,
 ) -> Result<StatusCode, HubError> {
     let beat: Heartbeat =
         serde_json::from_slice(&body).map_err(|e| HubError::Invalid(format!("the body: {e}")))?;
-    let tenant = tenant(&state, &caller).await?;
+    let tenant = match &principal {
+        Principal::User(caller) => tenant(&state, caller).await?,
+        Principal::Hub(hub) => {
+            hub.require(scopes::SELF)?;
+            if hub.hub_id != beat.hub_id {
+                return Err(HubError::Invalid("a hub beats only for itself".to_string()));
+            }
+            hub.tenant
+        }
+    };
     let mut hub = live(&state, tenant)
         .await?
         .ok_or(ApiError::NotFound("no hub yet"))?;
     if hub.hub_id != beat.hub_id {
         return Err(HubError::Invalid("that hub was replaced".to_string()));
     }
-    if hub.registration.session_id.is_some() && hub.registration.session_id != caller.session_id {
-        return Err(HubError::Taken(
-            "only the session that registered the hub beats for it".to_string(),
-        ));
+    if let Principal::User(caller) = &principal {
+        if hub.registration.session_id.is_some() && hub.registration.session_id != caller.session_id
+        {
+            return Err(HubError::Taken(
+                "only the session that registered the hub beats for it".to_string(),
+            ));
+        }
     }
     hub.last_seen_at_ms = now_ms();
     if let Some(version) = beat.wire_version {
         hub.registration.wire_version = version;
     }
+    if let Some(next) = beat.state {
+        hub.registration.state = next_state(hub.registration.state, next)?;
+    }
     state.hubs.put(tenant, &hub).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// The state a heartbeat may move a hub to: only from activating (or
+/// active) to active.
+fn next_state(now: HubState, next: HubState) -> Result<HubState, HubError> {
+    match (now, next) {
+        (HubState::Activating | HubState::Active, HubState::Active) => Ok(HubState::Active),
+        _ => Err(HubError::Invalid(
+            "a heartbeat only moves an activating hub to active".to_string(),
+        )),
+    }
 }
 
 /// Retire the caller's hub; retiring none is fine. A live hub needs a
@@ -181,7 +219,8 @@ async fn tenant(state: &AppState, caller: &Caller) -> Result<Tenant, ApiError> {
     Ok(state.accounts.sign_in(&caller.user).await?)
 }
 
-fn now_ms() -> i64 {
+/// Now, in ms since the Unix epoch.
+pub(crate) fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| {
