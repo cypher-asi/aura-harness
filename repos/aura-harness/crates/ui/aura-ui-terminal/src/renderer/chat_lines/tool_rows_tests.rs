@@ -49,6 +49,7 @@ fn rows(chat: &VecDeque<Message>, open: bool) -> (Vec<String>, ChatLineCache) {
     let chosen = HashMap::new();
     let groups = GroupState {
         plans: &HashMap::new(),
+        records: None,
         open: &chosen,
         expand_all: open,
         turn_live: false,

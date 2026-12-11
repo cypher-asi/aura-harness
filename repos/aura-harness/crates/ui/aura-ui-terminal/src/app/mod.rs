@@ -166,6 +166,7 @@ mod tool_view;
 pub mod trace_feed;
 mod trace_json;
 mod turn;
+pub(crate) use turn::turn_records;
 mod view_state;
 pub mod vim;
 pub(crate) mod wheel_gesture;

@@ -367,6 +367,7 @@ fn the_chat_shows_a_streaming_reply_as_it_will_once_it_is_done() {
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         expand_all: false,
         turn_live: true,

@@ -33,6 +33,7 @@ fn a_chat_laid_out_across_threads_is_laid_out_as_it_is_a_message_at_a_time() {
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         expand_all: false,
         turn_live: false,
@@ -88,6 +89,7 @@ fn a_live_group_drawn_from_its_kept_steps_matches_one_laid_out_afresh() {
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         // Open (as `Ctrl+O` opens it): a running group is folded otherwise.
         expand_all: true,
@@ -165,6 +167,7 @@ fn a_live_group_keeps_its_finished_steps_but_not_running_ones() {
     let open = HashMap::new();
     let live = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         // Open (as `Ctrl+O` opens it): a running group is folded otherwise.
         expand_all: true,
@@ -226,6 +229,7 @@ fn a_running_tool_drawn_from_its_kept_parts_matches_one_laid_out_afresh() {
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         // Open (as `Ctrl+O` opens it): a running group is folded otherwise.
         expand_all: true,
@@ -350,6 +354,7 @@ fn update_until_highlighted(cache: &mut ChatLineCache, chat: &VecDeque<Message>,
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         expand_all: false,
         turn_live: live,
@@ -385,6 +390,7 @@ fn long_code_is_drawn_plain_then_again_once_another_thread_highlights_it() {
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         expand_all: false,
         turn_live: false,
@@ -412,6 +418,7 @@ fn a_reply_shown_mid_block_is_highlighted_on_another_thread_as_it_goes_on() {
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         expand_all: false,
         turn_live: true,

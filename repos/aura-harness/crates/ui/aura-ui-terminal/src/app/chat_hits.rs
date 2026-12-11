@@ -115,9 +115,9 @@ impl App {
         }
     }
 
-    /// Open or close the group of steps, the step or the to-do checklist
-    /// at screen `row`, or open a turn's records. Returns whether anything
-    /// was toggled.
+    /// Open or close the group of steps, the step, the records under a
+    /// thought or the to-do checklist at screen `row`, or show a record.
+    /// Returns whether anything was toggled.
     pub(super) fn toggle_activity_at(&mut self, column: u16, row: u16) -> bool {
         let Some(toggle) = self.toggle_row_at(column, row) else {
             return false;
@@ -137,6 +137,10 @@ impl App {
                 message.set_expanded(expanded);
             }
             ToggleTarget::TurnRecords(started_ms) => self.show_turn_records(started_ms),
+            ToggleTarget::StepRecords(id) => {
+                self.chat.records_open.insert(id, !toggle.open);
+            }
+            ToggleTarget::Record(seq) => self.show_record_seq(seq),
             ToggleTarget::Thought(block) => return self.toggle_running_thought(block),
             ToggleTarget::RunningTool(block) => return self.toggle_running_tool(block),
             ToggleTarget::More(id, section) => {

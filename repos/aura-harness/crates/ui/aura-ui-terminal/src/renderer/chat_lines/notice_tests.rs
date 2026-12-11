@@ -36,6 +36,7 @@ fn drawn(chat: &VecDeque<Message>) -> Vec<(bool, Vec<String>)> {
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         expand_all: false,
         turn_live: false,
@@ -134,6 +135,7 @@ fn a_local_git_notice_leads_with_its_label_and_sets_its_facts_apart() {
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         expand_all: false,
         turn_live: false,

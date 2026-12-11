@@ -210,6 +210,7 @@ impl App {
         self.chat.activity_expanded = !self.chat.activity_expanded;
         let expanded = self.chat.activity_expanded;
         self.chat.group_open.clear();
+        self.chat.records_open.clear();
         for message in &mut self.messages {
             message.set_expanded(expanded);
         }
