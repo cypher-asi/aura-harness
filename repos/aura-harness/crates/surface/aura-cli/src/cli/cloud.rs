@@ -95,5 +95,13 @@ pub enum HubSubcommand {
         /// hub is signed in with gets in.
         #[arg(long)]
         listen: Option<std::net::SocketAddr>,
+        /// Run as a cloud hub (`docs/aura-in-the-cloud.md` P6a): run no
+        /// agent here and place every one on a machine of its own.
+        /// Refused by a build with `local-shell`.
+        #[arg(long)]
+        cloud: bool,
     },
+    /// Print this build's cargo features, one per line (`none` when it
+    /// has none): what a desktop checks before trusting a cloud hub.
+    BuildFeatures,
 }
