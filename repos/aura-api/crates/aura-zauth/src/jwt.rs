@@ -48,6 +48,24 @@ struct Claims {
     aud: Audience,
     exp: u64,
     nbf: Option<u64>,
+    #[serde(default)]
+    iat: Option<u64>,
+    #[serde(default)]
+    auth_time: Option<u64>,
+    #[serde(default)]
+    session_id: Option<String>,
+}
+
+/// What a checked token says about its sign-in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Verified {
+    /// The user (`sub`).
+    pub sub: String,
+    /// The zID session (`session_id`), when the token names one.
+    pub session_id: Option<String>,
+    /// When the user last proved who they are: `auth_time` when the token
+    /// carries it, else `iat`.
+    pub authenticated_at: Option<u64>,
 }
 
 /// `aud`: zauth sends a list; a single string is the same claim.
@@ -94,7 +112,7 @@ pub(super) fn parse(token: &str) -> Result<Parsed<'_>, AuthError> {
     })
 }
 
-/// The user (`sub`) of `token` if `key` signed it and its claims are
+/// The sign-in `token` carries if `key` signed it and its claims are
 /// `expected` and current at `now` (seconds since the Unix epoch).
 ///
 /// # Errors
@@ -105,7 +123,7 @@ pub(super) fn verify(
     key: &VerifyingKey,
     expected: &Expected<'_>,
     now: u64,
-) -> Result<String, AuthError> {
+) -> Result<Verified, AuthError> {
     let signature = URL_SAFE_NO_PAD
         .decode(token.signature)
         .ok()
@@ -132,7 +150,12 @@ pub(super) fn verify(
     if claims.sub.trim().is_empty() {
         return Err(refused("no subject"));
     }
-    Ok(claims.sub)
+    let session_id = claims.session_id.filter(|id| !id.trim().is_empty());
+    Ok(Verified {
+        sub: claims.sub,
+        session_id,
+        authenticated_at: claims.auth_time.or(claims.iat),
+    })
 }
 
 /// A base64url JSON part of the token.

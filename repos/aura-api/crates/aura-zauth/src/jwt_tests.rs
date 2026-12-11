@@ -44,7 +44,22 @@ fn check(token: &str) -> Result<String, AuthError> {
         issuer: ISSUER,
         audience: AUDIENCE,
     };
-    verify(&parsed, &key(7).verifying_key(), &expected, NOW)
+    verify(&parsed, &key(7).verifying_key(), &expected, NOW).map(|verified| verified.sub)
+}
+
+fn verified(claims: &Value) -> Verified {
+    let signed = token(&key(7), &header(), claims);
+    let expected = Expected {
+        issuer: ISSUER,
+        audience: AUDIENCE,
+    };
+    verify(
+        &parse(&signed).unwrap(),
+        &key(7).verifying_key(),
+        &expected,
+        NOW,
+    )
+    .unwrap()
 }
 
 fn with(field: &str, value: Value) -> Value {
@@ -63,6 +78,28 @@ fn a_token_zauth_signed_names_its_subject() {
     );
     let one_audience = token(&key(7), &header(), &with("aud", json!(AUDIENCE)));
     assert!(check(&one_audience).is_ok());
+}
+
+#[test]
+fn the_session_and_the_sign_in_time_are_read() {
+    let plain = verified(&claims());
+    assert_eq!(plain.session_id.as_deref(), Some("s"));
+    assert_eq!(
+        plain.authenticated_at,
+        Some(NOW - 10),
+        "iat without auth_time"
+    );
+
+    let with_auth_time = verified(&with("auth_time", json!(NOW - 500)));
+    assert_eq!(with_auth_time.authenticated_at, Some(NOW - 500));
+
+    let mut bare = claims();
+    for field in ["iat", "session_id"] {
+        bare.as_object_mut().unwrap().remove(field);
+    }
+    let bare = verified(&bare);
+    assert_eq!((bare.session_id, bare.authenticated_at), (None, None));
+    assert_eq!(verified(&with("session_id", json!(" "))).session_id, None);
 }
 
 #[test]

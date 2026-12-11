@@ -29,6 +29,7 @@ async fn ready_is_the_database() {
     assert_eq!(body["accounts"], "ok");
     assert_eq!(body["uploads"], "not configured");
     assert!(body.get("gateway").is_none(), "{body}");
+    assert_eq!(body["role"], "unknown", "the fake has no role");
 
     let down = Arc::new(FakeAccounts {
         down: true,
@@ -57,6 +58,21 @@ async fn ready_reports_a_database_without_the_schema() {
     assert_eq!(body["database"], "ok");
     assert_eq!(body["accounts"], "find the user");
     assert!(!body.to_string().contains("users"), "{body}");
+}
+
+/// The role's attitude to row-level security is reported, so production
+/// can be checked before aura-api refuses a role that bypasses it.
+#[tokio::test]
+async fn ready_reports_whether_the_role_obeys_rls() {
+    for (bypasses, word) in [(false, "obeys_rls"), (true, "bypasses_rls")] {
+        let accounts = Arc::new(FakeAccounts {
+            bypasses_rls: Some(bypasses),
+            ..FakeAccounts::default()
+        });
+        let app = app(identity_at("http://127.0.0.1:9"), accounts);
+        let (_, _, body) = call(&app, "GET", "/health/ready", None).await;
+        assert_eq!(body["role"], word);
+    }
 }
 
 #[tokio::test]
