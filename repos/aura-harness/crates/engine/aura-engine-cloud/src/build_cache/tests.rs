@@ -15,6 +15,7 @@ fn record(build: &str, published_ms: u64, used_ms: u64, packed_size: u64) -> Bui
         origin: BuildOrigin::Published,
         delta: None,
         toolchain: None,
+        attestation: None,
     }
 }
 

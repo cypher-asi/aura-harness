@@ -8,6 +8,10 @@
 //!   and is in the index only once its file is whole.
 //! - The index is written the same way, so a reader never sees half of
 //!   one; one that doesn't parse reads as empty.
+//! - Every record kept is attested with the cache's attestation key
+//!   ([`super::attest`]); builds never run as this folder's owner
+//!   (`jail.rs`), so none can write the index, the packed builds or the
+//!   keys.
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -48,6 +52,8 @@ pub struct Provenance {
 pub struct CacheStore {
     dir: PathBuf,
     key: [u8; 32],
+    /// The key records are attested with ([`super::attest`])
+    attest_key: [u8; 32],
     /// Held across each read-change-write of the index
     index_lock: Mutex<()>,
     /// Held while a pushed build is checked and taken in, so two
@@ -64,9 +70,11 @@ impl CacheStore {
         std::fs::create_dir_all(dir.join(super::intake::INCOMING_FOLDER))?;
         std::fs::create_dir_all(dir.join(super::request::REQUESTS_FOLDER))?;
         let key = read_or_make_key(&dir.join(KEY_FILE))?;
+        let attest_key = read_or_make_key(&dir.join(super::attest::ATTEST_KEY_FILE))?;
         Ok(Self {
             dir: dir.to_path_buf(),
             key,
+            attest_key,
             index_lock: Mutex::new(()),
             intake_lock: Mutex::new(()),
         })
@@ -83,6 +91,18 @@ impl CacheStore {
     #[must_use]
     pub const fn key(&self) -> &[u8; 32] {
         &self.key
+    }
+
+    /// The key its records are attested with.
+    #[must_use]
+    pub const fn attest_key(&self) -> &[u8; 32] {
+        &self.attest_key
+    }
+
+    /// What it holds now that its node attested: what counts as built.
+    #[must_use]
+    pub fn attested(&self) -> CacheIndex {
+        self.index().attested(&self.attest_key)
     }
 
     /// Where build `build` is kept packed.
@@ -160,17 +180,19 @@ impl CacheStore {
             origin: provenance.origin,
             delta: provenance.delta,
             toolchain: provenance.toolchain,
+            attestation: None,
         };
-        self.keep(&record)?;
-        Ok(record)
+        self.keep(record)
     }
 
-    /// Index `record`, whose packed file is whole, replacing any record
-    /// of the same build, then prune the cache.
+    /// Attest and index `record`, whose packed file is whole, replacing
+    /// any record of the same build, then prune the cache; the record as
+    /// kept.
     ///
     /// # Errors
     /// The index can't be written.
-    pub(super) fn keep(&self, record: &BuildRecord) -> std::io::Result<()> {
+    pub(super) fn keep(&self, mut record: BuildRecord) -> std::io::Result<BuildRecord> {
+        record.attestation = Some(super::attest::attest(&self.attest_key, &record));
         let mut removed = Vec::new();
         self.change(|index| {
             index.builds.retain(|r| r.build != record.build);
@@ -182,7 +204,7 @@ impl CacheStore {
             // names it.
             let _ = std::fs::remove_file(self.packed_path(&gone));
         }
-        Ok(())
+        Ok(record)
     }
 
     /// Read the index, apply `edit`, write it back, under the lock.

@@ -471,6 +471,10 @@ impl VmProvider for BoxdProvider {
         self.attach(machine, names).await
     }
 
+    async fn detach_secrets(&self, machine: &str, names: &[String]) -> CloudResult<Vec<String>> {
+        self.detach(machine, names).await
+    }
+
     async fn balance(&self) -> CloudResult<Balance> {
         let request = proto::ListBillingActivityRequest {
             org: self.org.clone(),

@@ -263,6 +263,7 @@ async fn a_build_the_runner_already_holds_is_not_pushed_again() {
             origin: crate::build_cache::BuildOrigin::Pushed,
             delta: None,
             toolchain: None,
+            attestation: None,
         }],
         ..CacheIndex::default()
     };

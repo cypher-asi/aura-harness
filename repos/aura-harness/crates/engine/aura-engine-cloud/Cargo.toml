@@ -45,6 +45,8 @@ sysinfo = { workspace = true }
 tar = { workspace = true }
 tempfile = { workspace = true }
 thiserror = { workspace = true }
+# The toolchain file a cloud build needs (`build_cache::toolchain`).
+toml = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 # The hub drives each node's run stream and mesh socket.

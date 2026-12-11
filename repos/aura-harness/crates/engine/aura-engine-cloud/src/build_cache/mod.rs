@@ -24,7 +24,12 @@
 //! - [`INDEX_FILE`]: a [`CacheIndex`], one [`BuildRecord`] per build and
 //!   the commit being built;
 //! - [`KEY_FILE`]: 32 random bytes in hex, mode 0600, made on first use;
-//! - `src/` (the publisher's own clone), `staging/` and `build.log`.
+//! - [`attest::ATTEST_KEY_FILE`]: the key every record is attested with;
+//! - `staging/` and `build.log`.
+//!
+//! Builds themselves run elsewhere, in the jail ([`jail`]): as their own
+//! user, without network, sudo, the node's environment or its home, so
+//! none can write this folder or read its keys.
 //!
 //! ## Keying
 //!
@@ -45,6 +50,9 @@
 //!   is about to install anyway. It reaches the machine on the fetch
 //!   command's stdin, as a curl header, and is never written to its disk
 //!   ([`fetch`]).
+//! - Attestation: the hub adopts only a record the node attested with
+//!   the attestation key ([`attest`]), so an index entry a build could
+//!   have written is never taken.
 //! - Integrity: the hub checks an adopted build's blake3 digest and
 //!   sha256 before installing it; a machine checks the build it fetched
 //!   against the sha256 the hub computed from its own bytes, not the
@@ -75,14 +83,17 @@ use aura_exec_merge_queue::runner::RunnerSpec;
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 
+pub mod attest;
 pub mod delta_apply;
 pub mod fetch;
 pub mod intake;
+pub mod jail;
 pub mod key;
 pub mod provider;
 pub mod publish;
 pub mod request;
 pub mod store;
+pub mod toolchain;
 
 pub use store::CacheStore;
 
@@ -133,6 +144,10 @@ pub struct BuildRecord {
     /// the commit's `rust-toolchain.toml`, when it has one
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub toolchain: Option<String>,
+    /// The node's attestation of this record ([`attest::attest`]): only
+    /// an attested record is adopted or counted as built
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attestation: Option<String>,
 }
 
 /// How a build came into the cache.

@@ -32,8 +32,10 @@ use std::process::Command;
 use crate::error::{CloudError, CloudResult};
 
 mod request;
+mod secrets;
 mod source;
 pub use request::{request_source, RequestSource};
+pub use secrets::is_secret_name;
 pub use source::{
     build_source, bundle_source, bundle_start, dirs_at, fetch_commit, file_at, resolve_commit,
     start_commit, BuildSource,

@@ -14,8 +14,10 @@
 //! ## Invariants
 //!
 //! - The spec file holds paths and names only; no credential. The mirror
-//!   fetches with the repository's token as a host-bound boxd secret,
-//!   which the claim sets up as for a runner.
+//!   fetches with the provider's own read-only (`contents: read`) token
+//!   as a host-bound boxd secret (`names::repo_read_secret`), which the
+//!   claim sets up; never the agents' repository secret.
+//! - Builds run in the jail (`jail.rs`), never as the node's user.
 //! - A spec whose clone isn't under [`PROVIDER_HOME`] is ignored, so a
 //!   file written elsewhere can't point the publisher at another folder.
 

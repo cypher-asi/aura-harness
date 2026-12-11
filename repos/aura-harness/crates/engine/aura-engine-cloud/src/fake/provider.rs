@@ -450,6 +450,20 @@ impl VmProvider for FakeProvider {
         Ok(listed.clone())
     }
 
+    async fn detach_secrets(&self, machine: &str, names: &[String]) -> CloudResult<Vec<String>> {
+        self.log(format!("DetachSecrets({machine}, {})", names.join(",")));
+        let mut state = self.state.lock();
+        let Some(name) = Self::find(&state, machine) else {
+            return Err(CloudError::NotFound {
+                what: "machine",
+                name: machine.to_string(),
+            });
+        };
+        let listed = state.machine_secrets.entry(name).or_default();
+        listed.retain(|secret| !names.contains(secret));
+        Ok(listed.clone())
+    }
+
     async fn balance(&self) -> CloudResult<Balance> {
         Ok(Balance {
             currency: "eur".into(),

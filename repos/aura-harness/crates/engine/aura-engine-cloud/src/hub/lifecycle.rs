@@ -355,6 +355,12 @@ async fn maintain(hub: Weak<CloudHub>, stop: CancellationToken) {
                 if !repos.is_empty() {
                     hub.repo_sync().tick(&repos).await;
                 }
+                // The build provider's read-only tokens last an hour too.
+                let reader = hub.repo_sync().reader();
+                let held = reader.synced();
+                if !held.is_empty() {
+                    reader.tick(&held).await;
+                }
             }
         }
     }

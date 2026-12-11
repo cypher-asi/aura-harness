@@ -9,8 +9,12 @@
 //!   labels ([`LABEL_ROLE`] = [`ROLE_BUILD_PROVIDER`], [`LABEL_REPO`] = the
 //!   repository's tag, [`LABEL_INSTALL`]), so the agents' orphan sweep,
 //!   which only takes `agent` machines, never removes it.
-//! - The repository's GitHub token reaches it only as the boxd secret in
-//!   [`ProviderPlan::secrets`], as for the runner.
+//! - Its GitHub token is its own read-only (`contents: read`) one, reaching
+//!   it only as the boxd secret in [`ProviderPlan::secrets`]
+//!   ([`crate::names::repo_read_secret`]); never the agents' write token. A
+//!   provider found running or asleep is given its secrets again and made
+//!   to drop [`ProviderPlan::revoked`] (one made before listed the write
+//!   secret), best effort.
 //! - It hibernates after [`IDLE_SECS`] with nothing to do; its own fetches
 //!   don't count as activity.
 
@@ -41,8 +45,10 @@ pub struct ProviderPlan {
     pub repo: String,
     /// What the machine boots from: the base snapshot
     pub origin: MachineOrigin,
-    /// The boxd secrets it gets: the repository's GitHub token
+    /// The boxd secrets it gets: the repository's read-only GitHub token
     pub secrets: Vec<String>,
+    /// The boxd secrets it must not list: the agents' write token
+    pub revoked: Vec<String>,
 }
 
 /// The name of `install`'s provider for `repo`.
@@ -106,9 +112,13 @@ pub async fn ensure_provider(
     let provisioned = match find_provider(provider, &plan.install, &plan.repo).await? {
         Some(machine) if is_asleep(&machine.status) => {
             provider.wake(&machine.name).await?;
+            sync_secrets(provider, &machine.name, plan).await;
             Provisioned::Woken(machine)
         }
-        Some(machine) => Provisioned::Running(machine),
+        Some(machine) => {
+            sync_secrets(provider, &machine.name, plan).await;
+            Provisioned::Running(machine)
+        }
         None => {
             let created = provider.create(&new_machine(plan), &plan.origin).await?;
             tracing::info!(machine = %created.name, size = %plan.size, "Created the build provider");
@@ -129,6 +139,21 @@ pub async fn ensure_provider(
         provider.set_bot_protection(&machine.name, false).await?;
     }
     Ok(provisioned)
+}
+
+/// Make the found provider `machine` list `plan`'s secrets and none it
+/// revokes. Best effort: a failure is logged and the start goes on.
+async fn sync_secrets(provider: &dyn VmProvider, machine: &str, plan: &ProviderPlan) {
+    if !plan.secrets.is_empty() {
+        if let Err(error) = provider.attach_secrets(machine, &plan.secrets).await {
+            tracing::warn!(%machine, %error, "Could not give the build provider its secrets");
+        }
+    }
+    if !plan.revoked.is_empty() {
+        if let Err(error) = provider.detach_secrets(machine, &plan.revoked).await {
+            tracing::warn!(%machine, %error, "Could not take the agents' GitHub secret from the build provider");
+        }
+    }
 }
 
 fn new_machine(plan: &ProviderPlan) -> NewMachine {
@@ -156,7 +181,40 @@ mod tests {
             repo: "cypher-asi/aura-harness".into(),
             origin: MachineOrigin::Fresh,
             secrets: Vec::new(),
+            revoked: Vec::new(),
         }
+    }
+
+    /// A provider made before it had a read-only token listed the agents'
+    /// write secret: found again, it lists its own and drops that one.
+    #[tokio::test]
+    async fn a_found_provider_gets_its_read_secret_and_loses_the_write_one() {
+        let fake = FakeProvider::new();
+        let (read, write) = ("AURA_GHR_INST12_0A1B2C3D", "AURA_GH_INST12_0A1B2C3D");
+        let old = ProviderPlan {
+            secrets: vec![write.to_string()],
+            ..plan()
+        };
+        let Provisioned::Created(machine) = ensure_provider(&fake, &old).await.expect("made")
+        else {
+            panic!("not created");
+        };
+        assert_eq!(fake.machine_secrets(&machine.name), [write]);
+        let now = ProviderPlan {
+            secrets: vec![read.to_string()],
+            revoked: vec![write.to_string()],
+            ..plan()
+        };
+        assert!(matches!(
+            ensure_provider(&fake, &now).await.expect("found"),
+            Provisioned::Running(_)
+        ));
+        assert_eq!(fake.machine_secrets(&machine.name), [read]);
+        assert_eq!(fake.calls_matching("DetachSecrets(").len(), 1);
+
+        fake.set_status(&machine.name, MachineStatus::Hibernated);
+        ensure_provider(&fake, &now).await.expect("woken");
+        assert_eq!(fake.machine_secrets(&machine.name), [read]);
     }
 
     #[tokio::test]
