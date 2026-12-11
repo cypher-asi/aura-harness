@@ -1,0 +1,20 @@
+[package]
+name = "aura-ui-wire"
+description = "The UI protocol over a network: frames, versions and replay between a hub and its clients"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+aura-ui = { path = "../aura-ui" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[lints]
+workspace = true

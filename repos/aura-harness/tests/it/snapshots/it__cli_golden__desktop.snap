@@ -47,5 +47,8 @@ Options:
       --demo
           Run against a scripted session instead of a real agent
 
+      --hub <HUB>
+          Drive the hub at this URL (`ws://host:port`, `wss://host`) instead of running one here; signed in with zID as the hub's owner
+
   -h, --help
           Print help (see a summary with '-h')

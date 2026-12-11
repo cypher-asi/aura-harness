@@ -90,5 +90,10 @@ pub enum HubSubcommand {
         /// Model provider: `anthropic` (default) or `mock`.
         #[arg(long, default_value = "anthropic")]
         provider: String,
+        /// Open the door clients attach to (`aura desktop --hub`) on this
+        /// address, such as `127.0.0.1:8740`; only the zID account this
+        /// hub is signed in with gets in.
+        #[arg(long)]
+        listen: Option<std::net::SocketAddr>,
     },
 }

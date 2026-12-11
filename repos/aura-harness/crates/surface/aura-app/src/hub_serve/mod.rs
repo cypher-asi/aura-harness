@@ -7,8 +7,9 @@
 //! ## Invariants
 //!
 //! - Every command the session sends a UI is drained at once, so agents
-//!   never wait on a UI that isn't there ([`drain`]). What a client sees
-//!   when it attaches (P5) is rebuilt from the session, not from these.
+//!   never wait on a UI that isn't there ([`drain`]); with a door
+//!   (`--listen`, [`door`]), each goes to the attached clients and the
+//!   replay ring.
 //! - It tells systemd it is ready once the session is open, and its
 //!   freeze watchdog pings systemd only while the event loop moves
 //!   (`app_log::watchdog::systemd`).
@@ -16,8 +17,12 @@
 //!   turns are cancelled and saved within the session's grace, under the
 //!   same quit limit.
 
+pub mod door;
+mod zid_door;
+
+use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::Context as _;
 use aura_ui::UiCommand;
@@ -28,18 +33,31 @@ use tracing::info;
 use crate::app_log::watchdog::{self, systemd};
 use crate::session::{self, SessionOptions, UiSession};
 
+pub use door::{Door, Doorman};
+pub use zid_door::ZidDoorman;
+
 /// What a serving hub has done, for its log and tests.
 #[derive(Debug, Default)]
 pub struct Served {
-    /// UI commands the session sent and nobody needed
+    /// UI commands the session sent
     pub drained: AtomicU64,
+    /// Where its door listens, once bound
+    pub bound: OnceLock<SocketAddr>,
+}
+
+/// Where clients attach (`--listen`), and who may.
+pub struct Listen {
+    /// The address to listen on; boxd's proxy puts TLS in front of it
+    pub addr: SocketAddr,
+    /// Who it lets in: the hub owner's zID sign-in
+    pub doorman: Arc<dyn Doorman>,
 }
 
 /// Serve the session `options` describe until `SIGTERM` or `SIGINT`.
 ///
 /// # Errors
 /// The session can't be opened, or its event loop ended with an error.
-pub async fn serve(options: &SessionOptions) -> anyhow::Result<()> {
+pub async fn serve(options: &SessionOptions, listen: Option<Listen>) -> anyhow::Result<()> {
     let quit = CancellationToken::new();
     let on_signal = quit.clone();
     tokio::spawn(async move {
@@ -47,20 +65,32 @@ pub async fn serve(options: &SessionOptions) -> anyhow::Result<()> {
         on_signal.cancel();
     });
     let served = Arc::new(Served::default());
-    serve_until(options, quit, served, Some(crate::shutdown::QUIT_LIMIT)).await
+    let stop = Stop {
+        quit,
+        limit: Some(crate::shutdown::QUIT_LIMIT),
+    };
+    serve_until(options, listen, stop, served).await
 }
 
-/// Serve the session `options` describe until `quit` is cancelled,
-/// counting what it drains in `served`; the stop is held to `limit`
-/// (the process is ended past it), when given.
+/// How a serving hub stops: when `quit` is cancelled, its stop held to
+/// `limit` (the process is ended past it), when given.
+pub struct Stop {
+    /// Cancelled to stop
+    pub quit: CancellationToken,
+    /// Longest the stop may take
+    pub limit: Option<std::time::Duration>,
+}
+
+/// Serve the session `options` describe, with a door at `listen` when
+/// given, until `stop` says, counting what it does in `served`.
 ///
 /// # Errors
-/// As [`serve`].
+/// As [`serve`], or the door's address can't be bound.
 pub async fn serve_until(
     options: &SessionOptions,
-    quit: CancellationToken,
+    listen: Option<Listen>,
+    stop: Stop,
     served: Arc<Served>,
-    limit: Option<std::time::Duration>,
 ) -> anyhow::Result<()> {
     let session = session::start(options, None)
         .await
@@ -72,15 +102,19 @@ pub async fn serve_until(
         data_dir,
     } = session;
     info!(data = %data_dir.display(), "The hub serves with no UI");
+    let door = match listen {
+        Some(listen) => Some(open_door(listen, events.clone(), &stop.quit, &served).await?),
+        None => None,
+    };
     systemd::ready();
-    let draining = tokio::spawn(drain(commands, Arc::clone(&served)));
-    quit.cancelled().await;
+    let draining = tokio::spawn(drain(commands, Arc::clone(&served), door));
+    stop.quit.cancelled().await;
     info!(
         drained = served.drained.load(Ordering::Relaxed),
         "The hub is stopping"
     );
     systemd::stopping();
-    let _limit = limit.map(|limit| {
+    let _limit = stop.limit.map(|limit| {
         watchdog::quitting(false);
         crate::shutdown::QuitLimit::arm(limit)
     });
@@ -90,10 +124,45 @@ pub async fn serve_until(
     finished
 }
 
-/// Take every command the session sends, so none waits on a UI.
-async fn drain(mut commands: mpsc::Receiver<UiCommand>, served: Arc<Served>) {
-    while commands.recv().await.is_some() {
+/// Bind the door at `listen`, serving until `quit`.
+async fn open_door(
+    listen: Listen,
+    events: mpsc::Sender<aura_ui::UiEvent>,
+    quit: &CancellationToken,
+    served: &Served,
+) -> anyhow::Result<Arc<Door>> {
+    let door = Door::new(events, listen.doorman);
+    let listener = tokio::net::TcpListener::bind(listen.addr)
+        .await
+        .with_context(|| format!("listening on {}", listen.addr))?;
+    let bound = listener
+        .local_addr()
+        .context("reading the door's address")?;
+    let _ = served.bound.set(bound);
+    info!(%bound, "The hub's door is open");
+    let router = door.router();
+    let quit = quit.clone();
+    tokio::spawn(async move {
+        let served = axum::serve(listener, router).with_graceful_shutdown(quit.cancelled_owned());
+        if let Err(error) = served.await {
+            tracing::warn!(%error, "The hub's door closed");
+        }
+    });
+    Ok(door)
+}
+
+/// Take every command the session sends, so none waits on a UI, and
+/// give each to the door's clients when there is a door.
+async fn drain(
+    mut commands: mpsc::Receiver<UiCommand>,
+    served: Arc<Served>,
+    door: Option<Arc<Door>>,
+) {
+    while let Some(command) = commands.recv().await {
         served.drained.fetch_add(1, Ordering::Relaxed);
+        if let Some(door) = &door {
+            door.publish(command);
+        }
     }
 }
 
