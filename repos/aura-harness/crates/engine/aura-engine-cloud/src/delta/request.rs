@@ -8,14 +8,22 @@
 //! - The delta is [`super::collect`] and [`super::pack`] over the whole
 //!   repository, so the same denied files (`.env` files, `target/`,
 //!   `.git/` and the rest) are never sent.
+//! - A tree whose changes hold a file with a secret-looking name
+//!   ([`super::is_secret_name`]: private keys, `.netrc`, `*.pem` and the
+//!   like) sends nothing: [`request_source`] fails naming those files, so
+//!   the tree is built here. Committed files go as history, as they would
+//!   to origin.
 //! - A bundle is made only when origin's branches don't hold `HEAD`, and
 //!   only of the commits since its merge base with origin's `target`.
 //! - Blocking: call it from `spawn_blocking`.
 
 use std::path::{Path, PathBuf};
 
-use super::{bundle_since_rev, collect, git, pack};
+use super::{bundle_since_rev, collect, git, is_secret_name, pack, repo_error, Delta};
 use crate::error::CloudResult;
+
+/// Secret-looking paths an error names before saying how many more.
+const SECRETS_NAMED: usize = 3;
 
 /// A source tree as the build provider gets it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,11 +46,41 @@ fn toplevel(project: &Path) -> CloudResult<PathBuf> {
     ))
 }
 
+/// Refuse `changes` when a file it writes has a secret-looking name.
+fn refuse_secrets(project: &Path, changes: &Delta) -> CloudResult<()> {
+    let secrets: Vec<&PathBuf> = changes
+        .files
+        .iter()
+        .filter(|path| is_secret_name(path))
+        .collect();
+    if secrets.is_empty() {
+        return Ok(());
+    }
+    let mut named = secrets
+        .iter()
+        .take(SECRETS_NAMED)
+        .map(|path| path.display().to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let more = secrets.len().saturating_sub(SECRETS_NAMED);
+    if more > 0 {
+        named = format!("{named} and {more} more");
+    }
+    Err(repo_error(
+        project,
+        format!(
+            "the source tree changes {named}, which look like secrets; they are never sent to \
+             the build provider, so this tree is built here"
+        ),
+    ))
+}
+
 /// `project`'s tree as the provider gets it; `target` is the branch on
 /// origin a bundle's commits are counted from.
 ///
 /// # Errors
-/// When git fails, or the delta or bundle is too large.
+/// When git fails, the delta or bundle is too large, or the uncommitted
+/// changes hold a file with a secret-looking name.
 pub fn request_source(project: &Path, target: &str) -> CloudResult<RequestSource> {
     let top = toplevel(project)?;
     let head = git(&top, &["rev-parse", "HEAD"])?.trim().to_string();
@@ -67,6 +105,7 @@ pub fn request_source(project: &Path, target: &str) -> CloudResult<RequestSource
         bundle_since_rev(&top, "HEAD", base.trim())?
     };
     let changes = collect(&top, &head)?;
+    refuse_secrets(project, &changes)?;
     let delta = if changes.is_empty() {
         None
     } else {
@@ -125,5 +164,38 @@ mod tests {
             crate::build_cache::delta_apply::read(&source.delta.expect("a delta")).expect("reads");
         let paths: Vec<_> = changes.files.iter().map(|(p, _)| p.clone()).collect();
         assert_eq!(paths, [PathBuf::from("b.txt")], "never the .env");
+    }
+
+    #[test]
+    fn a_tree_changing_a_secret_looking_file_is_refused_naming_it() {
+        for secret in ["deploy/id_rsa", "prod.pem"] {
+            let (_top, hub) = clone();
+            let path = hub.join(secret);
+            std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+            std::fs::write(&path, "PRIVATE KEY").expect("write");
+            let err = request_source(&hub.join("proj"), "main")
+                .expect_err(secret)
+                .to_string();
+            assert!(err.contains(secret), "{secret}: {err}");
+            assert!(err.contains("look like secrets"), "{secret}: {err}");
+        }
+    }
+
+    #[test]
+    fn public_keys_and_source_named_secrets_are_sent() {
+        let (_top, hub) = clone();
+        std::fs::write(hub.join("id_rsa.pub"), "ssh-rsa AAAA").expect("write");
+        std::fs::write(hub.join("proj/secrets.rs"), "pub fn load() {}").expect("write");
+        let source = request_source(&hub.join("proj"), "main").expect("source");
+        let changes =
+            crate::build_cache::delta_apply::read(&source.delta.expect("a delta")).expect("reads");
+        let paths: Vec<_> = changes.files.iter().map(|(p, _)| p.clone()).collect();
+        assert_eq!(
+            paths,
+            [
+                PathBuf::from("id_rsa.pub"),
+                PathBuf::from("proj/secrets.rs")
+            ]
+        );
     }
 }

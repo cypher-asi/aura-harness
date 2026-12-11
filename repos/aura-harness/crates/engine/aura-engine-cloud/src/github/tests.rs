@@ -293,6 +293,36 @@ async fn a_token_is_minted_for_one_repo_with_narrowed_permissions() {
     assert!(exp - now <= 600, "GitHub refuses JWTs over ten minutes");
 }
 
+/// A read-only token asks for `contents: read` alone, with no workflows
+/// retry, by name or by pinned id.
+#[tokio::test]
+async fn a_read_token_asks_for_contents_read_only() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mock: Shared = Arc::default();
+    mock.lock().installed.insert("acme/app".into(), 99);
+    mock.lock().workflows_refused = true;
+    let base = serve(Arc::clone(&mock)).await;
+    let github = GithubApp::with_api(app_config(dir.path()), base).expect("app");
+    let repo = RepoRef::from_full_name("acme/app").expect("repo");
+
+    let token = github.mint_read(&repo, None).await.expect("read mint");
+    assert_eq!(token.token.as_str(), "ghs_minted_99");
+    assert_eq!(token.repository_id, 17);
+    github
+        .mint_read(&repo, Some(17))
+        .await
+        .expect("pinned read mint");
+
+    let mock = mock.lock();
+    assert_eq!(
+        mock.token_requests,
+        [
+            json!({"repositories": ["app"], "permissions": {"contents": "read"}}),
+            json!({"repository_ids": [17], "permissions": {"contents": "read"}}),
+        ]
+    );
+}
+
 #[tokio::test]
 async fn unverified_token_grants_are_rejected() {
     let dir = tempfile::tempdir().expect("tempdir");

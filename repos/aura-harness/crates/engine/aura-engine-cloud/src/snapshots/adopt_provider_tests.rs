@@ -15,6 +15,7 @@ use crate::build_cache::request::{
     delta_path, outcome_path, request_path, BuildRequest, RequestOutcome,
 };
 use crate::build_cache::store::{Provenance, Published};
+use crate::build_cache::attest::ATTEST_KEY_FILE;
 use crate::build_cache::{cache_dir, packed_file, BuildOrigin, CacheStore, INDEX_FILE, KEY_FILE};
 use crate::build_provider::ROLE_BUILD_PROVIDER;
 use crate::fake::FakeProvider;
@@ -82,6 +83,7 @@ fn provide(fake: &FakeProvider, key: &BuildKey, binary: &[u8]) {
     for name in [
         INDEX_FILE.to_string(),
         KEY_FILE.to_string(),
+        ATTEST_KEY_FILE.to_string(),
         packed_file(&record.build),
     ] {
         let bytes = std::fs::read(store.dir().join(&name)).unwrap_or_else(|e| panic!("{e}"));

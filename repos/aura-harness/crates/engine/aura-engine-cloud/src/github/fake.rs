@@ -18,6 +18,8 @@ pub struct FakeRepoTokens {
     ids: Mutex<HashMap<RepoRef, u64>>,
     tokens: Mutex<HashMap<RepoRef, FakeMint>>,
     mints: Mutex<Vec<RepoRef>>,
+    /// Read-only mints, apart from `mints`.
+    read_mints: Mutex<Vec<RepoRef>>,
     /// Old names GitHub redirects to the name they became
     renamed: Mutex<HashMap<RepoRef, RepoRef>>,
 }
@@ -34,6 +36,7 @@ impl FakeRepoTokens {
             ids: Mutex::default(),
             tokens: Mutex::new(HashMap::new()),
             mints: Mutex::new(Vec::new()),
+            read_mints: Mutex::new(Vec::new()),
             renamed: Mutex::default(),
         }
     }
@@ -74,6 +77,34 @@ impl FakeRepoTokens {
     pub fn mints(&self, repo: &RepoRef) -> usize {
         self.mints.lock().iter().filter(|r| *r == repo).count()
     }
+
+    /// How often a read-only token for `repo` was asked for.
+    #[must_use]
+    pub fn read_mints(&self, repo: &RepoRef) -> usize {
+        self.read_mints.lock().iter().filter(|r| *r == repo).count()
+    }
+
+    /// What minting for `repo` gives, restricted to `id` when given.
+    fn grant(&self, repo: &RepoRef, id: Option<u64>) -> Result<RepoToken, GithubError> {
+        let not_installed = || GithubError::NotInstalled {
+            repo: repo.full_name(),
+            install_url: Some(self.identity.install_url()),
+        };
+        let Some((token, expires_at_ms)) = self.tokens.lock().get(repo).cloned().transpose()?
+        else {
+            return Err(not_installed());
+        };
+        let repository_id = self.ids.lock().get(repo).copied().ok_or_else(not_installed)?;
+        if id.is_some_and(|id| id != repository_id) {
+            return Err(not_installed());
+        }
+        Ok(RepoToken {
+            repository_id,
+            canonical: repo.clone(),
+            token: Zeroizing::new(token),
+            expires_at_ms,
+        })
+    }
 }
 
 #[async_trait]
@@ -84,29 +115,19 @@ impl RepoTokens for FakeRepoTokens {
 
     async fn mint(&self, repo: &RepoRef) -> Result<RepoToken, GithubError> {
         self.mints.lock().push(repo.clone());
-        match self.tokens.lock().get(repo).cloned() {
-            Some(Ok((token, expires_at_ms))) => Ok(RepoToken {
-                repository_id: self.ids.lock()[repo],
-                canonical: repo.clone(),
-                token: Zeroizing::new(token),
-                expires_at_ms,
-            }),
-            Some(Err(err)) => Err(err),
-            None => Err(GithubError::NotInstalled {
-                repo: repo.full_name(),
-                install_url: Some(self.identity.install_url()),
-            }),
-        }
+        self.grant(repo, None)
     }
 
     async fn mint_id(&self, repo: &RepoRef, id: u64) -> Result<RepoToken, GithubError> {
-        let token = self.mint(repo).await?;
-        if token.repository_id != id {
-            return Err(GithubError::NotInstalled {
-                repo: repo.full_name(),
-                install_url: Some(self.identity.install_url()),
-            });
-        }
+        self.mints.lock().push(repo.clone());
+        self.grant(repo, Some(id))
+    }
+
+    /// As [`Self::mint`], counted apart, with the token `read:<token>`.
+    async fn mint_read(&self, repo: &RepoRef, id: Option<u64>) -> Result<RepoToken, GithubError> {
+        self.read_mints.lock().push(repo.clone());
+        let mut token = self.grant(repo, id)?;
+        token.token = Zeroizing::new(format!("read:{}", token.token.as_str()));
         Ok(token)
     }
 

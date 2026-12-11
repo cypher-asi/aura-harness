@@ -103,7 +103,7 @@ impl CacheStore {
             }
         };
         std::fs::rename(&packed_path, self.packed_path(build))?;
-        self.keep(&record)?;
+        let record = self.keep(record)?;
         let _ = std::fs::remove_file(self.dir().join(incoming_manifest(build)));
         tracing::info!(build = %build, size = record.size, "took in a pushed aura build");
         Ok(Some(record))
@@ -163,6 +163,7 @@ impl CacheStore {
             origin: BuildOrigin::Pushed,
             delta: None,
             toolchain: None,
+            attestation: None,
         })
     }
 

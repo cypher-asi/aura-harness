@@ -14,6 +14,9 @@
 //!   build made in the same folder of the repo.
 //! - Only this install's runner, and only while it is awake: adoption
 //!   never wakes or makes a machine.
+//! - Only a record the cache's node attested (`build_cache::attest`,
+//!   checked with the cache's `attest-key`) is adopted: an index entry a
+//!   build could have written is a miss.
 //! - The build is installed only once its blake3 digest is its build id
 //!   and its sha256 is the one the index names, through a temporary file
 //!   and a rename. Every miss or failure says why, and the caller builds
@@ -25,6 +28,7 @@ use std::time::{Duration, Instant};
 
 use aura_exec_merge_queue::forge::origin_slug;
 
+use crate::build_cache::attest::{is_attested, ATTEST_KEY_FILE};
 use crate::build_cache::store::{unpack, write_replacing};
 use crate::build_cache::{
     cache_dir, capability, packed_file, parse_key, sha256_hex, sidecar_path, BuildRecord,
@@ -144,6 +148,13 @@ impl Adopter {
         out: &Path,
         source: Option<&str>,
     ) -> Result<CachedBuild, String> {
+        let attest_key = self.attest_key(&holder.name, cache).await?;
+        if !is_attested(&attest_key, &record) {
+            return Err(format!(
+                "build {} carries no valid attestation from {}",
+                record.build, holder.name
+            ));
+        }
         let packed = self
             .read(
                 &holder.name,
@@ -205,16 +216,37 @@ impl Adopter {
             let bytes = self
                 .read(runner, &cache.join(INDEX_FILE), MAX_INDEX_BYTES)
                 .await?;
-            let index = CacheIndex::parse(&bytes);
+            // A runner that made no attestation key yet has attested nothing.
+            let index = match self.attest_key(runner, cache).await {
+                Ok(key) => CacheIndex::parse(&bytes).attested(&key),
+                Err(_) => CacheIndex {
+                    builds: Vec::new(),
+                    ..CacheIndex::parse(&bytes)
+                },
+            };
             if let Some(record) = index.by_commit(&source.head, &source.dir) {
                 return Ok(record.clone());
             }
             if !index.is_building(&source.head) || started.elapsed() >= self.wait {
-                return Err(format!("the runner has no build of {}", source.head));
+                return Err(format!(
+                    "the runner has no attested build of {}",
+                    source.head
+                ));
             }
             tracing::info!(commit = %source.head, "waiting for the runner's build of this commit");
             tokio::time::sleep(self.poll).await;
         }
+    }
+
+    /// The attestation key of the cache at `cache` on `holder`: only the
+    /// records it attests are adopted.
+    pub(super) async fn attest_key(&self, holder: &str, cache: &Path) -> Result<[u8; 32], String> {
+        let text = self
+            .read(holder, &cache.join(ATTEST_KEY_FILE), 1024)
+            .await
+            .map_err(|why| format!("the cache attests no build: {why}"))?;
+        parse_key(&String::from_utf8_lossy(&text))
+            .ok_or_else(|| "the cache's attestation key doesn't read".to_string())
     }
 
     /// `path` on `runner`, at most `max` bytes.

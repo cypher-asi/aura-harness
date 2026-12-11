@@ -185,22 +185,38 @@ pub fn repo_tag(full_name: &str) -> String {
 /// Every owner's machines in that repository's projects share it.
 #[must_use]
 pub fn repo_secret(install: &str, full_name: &str) -> String {
+    repo_secret_with("AURA_GH_", install, full_name)
+}
+
+/// Name of the boxd secret holding install `install`'s read-only
+/// (`contents: read`) GitHub token for `full_name`, for machines that
+/// only fetch: `AURA_GHR_<install6>_<repo8>`.
+#[must_use]
+pub fn repo_read_secret(install: &str, full_name: &str) -> String {
+    repo_secret_with("AURA_GHR_", install, full_name)
+}
+
+fn repo_secret_with(prefix: &str, install: &str, full_name: &str) -> String {
     let install: String = install
         .chars()
         .filter(char::is_ascii_alphanumeric)
         .take(6)
         .collect();
     format!(
-        "AURA_GH_{}_{}",
+        "{prefix}{}_{}",
         install.to_ascii_uppercase(),
         repo_tag(full_name).to_ascii_uppercase()
     )
 }
 
-/// Whether `name` is a repository secret ([`repo_secret`], any install).
+/// Whether `name` is a repository secret ([`repo_secret`] or
+/// [`repo_read_secret`], any install).
 #[must_use]
 pub fn is_repo_secret(name: &str) -> bool {
-    let Some(rest) = name.strip_prefix("AURA_GH_") else {
+    let Some(rest) = name
+        .strip_prefix("AURA_GH_")
+        .or_else(|| name.strip_prefix("AURA_GHR_"))
+    else {
         return false;
     };
     let Some((install, repo)) = rest.split_once('_') else {
@@ -414,6 +430,20 @@ mod tests {
             "AURA_GH_AB12CD_xyz",
             "GH_AB_12345678",
         ] {
+            assert!(!is_repo_secret(not), "{not}");
+        }
+    }
+
+    #[test]
+    fn read_secrets_are_repo_secrets_apart_from_the_write_one() {
+        let read = repo_read_secret("ab12cd34ef56", "Cypher-ASI/aura-harness");
+        let write = repo_secret("ab12cd34ef56", "cypher-asi/aura-harness");
+        assert_eq!(
+            read,
+            format!("AURA_GHR_{}", write.trim_start_matches("AURA_GH_"))
+        );
+        assert!(is_repo_secret(&read), "the node takes it as git's env");
+        for not in ["AURA_GHR_", "AURA_GHR_AB12CD", "AURA_GHR_AB12CD_xyz"] {
             assert!(!is_repo_secret(not), "{not}");
         }
     }
