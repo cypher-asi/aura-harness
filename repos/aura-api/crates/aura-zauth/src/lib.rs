@@ -108,6 +108,52 @@ impl fmt::Display for ZosUserId {
     }
 }
 
+/// A checked sign-in: who, in which zID session, and since when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignIn {
+    /// Who signed in.
+    pub user: ZosUserId,
+    /// The zID session the token belongs to, when it names one.
+    pub session_id: Option<String>,
+    /// When the user last proved who they are, in seconds since the Unix
+    /// epoch: the token's `auth_time`, else its `iat`; `None` when it
+    /// carries neither.
+    pub authenticated_at: Option<u64>,
+}
+
+impl SignIn {
+    /// A sign-in that says only who: no session, no time.
+    #[must_use]
+    pub const fn of(user: ZosUserId) -> Self {
+        Self {
+            user,
+            session_id: None,
+            authenticated_at: None,
+        }
+    }
+
+    /// Whether the user proved who they are at most `within_secs` before
+    /// `now` (seconds since the Unix epoch). A sign-in with no time is
+    /// never fresh; one from up to [`FRESH_LEEWAY_SECS`] in the future
+    /// (clock skew) is.
+    #[must_use]
+    pub fn is_fresh(&self, within_secs: u64, now: u64) -> bool {
+        is_fresh(self.authenticated_at, within_secs, now)
+    }
+}
+
+/// Whether a sign-in at `authenticated_at` is at most `within_secs` old at
+/// `now`, as [`SignIn::is_fresh`] judges it.
+#[must_use]
+pub fn is_fresh(authenticated_at: Option<u64>, within_secs: u64, now: u64) -> bool {
+    authenticated_at.is_some_and(|at| {
+        at <= now.saturating_add(FRESH_LEEWAY_SECS) && now.saturating_sub(at) <= within_secs
+    })
+}
+
+/// Clock skew allowed for a sign-in time ahead of ours.
+pub const FRESH_LEEWAY_SECS: u64 = 60;
+
 /// Why a caller wasn't let in.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum AuthError {
@@ -128,6 +174,12 @@ pub enum AuthError {
 pub trait Identity: Send + Sync {
     /// The user `token` signs in as.
     async fn user(&self, token: &str) -> Result<ZosUserId, AuthError>;
+
+    /// The sign-in `token` carries. The default knows only the user; an
+    /// identity that reads the session and its time overrides it.
+    async fn sign_in(&self, token: &str) -> Result<SignIn, AuthError> {
+        self.user(token).await.map(SignIn::of)
+    }
 }
 
 /// Checks bearer tokens with an [`Identity`], remembering accepted ones.
@@ -152,17 +204,25 @@ impl Authenticator {
     /// [`AuthError::Refused`] when the token is refused,
     /// [`AuthError::Unavailable`] when zauth can't say.
     pub async fn check(&self, token: &str) -> Result<ZosUserId, AuthError> {
+        self.check_sign_in(token).await.map(|sign_in| sign_in.user)
+    }
+
+    /// The sign-in `token` carries: the user, the session and its time.
+    ///
+    /// # Errors
+    /// As [`Self::check`].
+    pub async fn check_sign_in(&self, token: &str) -> Result<SignIn, AuthError> {
         self.check_at(token, Instant::now()).await
     }
 
-    async fn check_at(&self, token: &str, now: Instant) -> Result<ZosUserId, AuthError> {
+    async fn check_at(&self, token: &str, now: Instant) -> Result<SignIn, AuthError> {
         let fingerprint = cache::fingerprint(token);
-        if let Some(user) = self.cache.get(&fingerprint, now) {
-            return Ok(user);
+        if let Some(sign_in) = self.cache.get(&fingerprint, now) {
+            return Ok(sign_in);
         }
-        let user = self.identity.user(token).await?;
-        self.cache.insert(fingerprint, user.clone(), now);
-        Ok(user)
+        let sign_in = self.identity.sign_in(token).await?;
+        self.cache.insert(fingerprint, sign_in.clone(), now);
+        Ok(sign_in)
     }
 }
 
@@ -241,21 +301,30 @@ impl ZauthIdentity {
 #[async_trait]
 impl Identity for ZauthIdentity {
     async fn user(&self, token: &str) -> Result<ZosUserId, AuthError> {
+        self.sign_in(token).await.map(|sign_in| sign_in.user)
+    }
+
+    async fn sign_in(&self, token: &str) -> Result<SignIn, AuthError> {
         let parsed = jwt::parse(token)?;
         let key = self.keys.key(&parsed.kid).await?;
         let expected = jwt::Expected {
             issuer: &self.issuer,
             audience: &self.audience,
         };
-        let user = jwt::verify(&parsed, &key, &expected, unix_now())?;
-        self.introspect(token, &user).await?;
-        ZosUserId::new(user).ok_or(AuthError::Refused)
+        let verified = jwt::verify(&parsed, &key, &expected, unix_now())?;
+        self.introspect(token, &verified.sub).await?;
+        Ok(SignIn {
+            user: ZosUserId::new(verified.sub).ok_or(AuthError::Refused)?,
+            session_id: verified.session_id,
+            authenticated_at: verified.authenticated_at,
+        })
     }
 }
 
 /// Seconds since the Unix epoch; 0 for a clock set before it, which only
 /// makes tokens look newer than they are (`nbf` still holds them back).
-fn unix_now() -> u64 {
+#[must_use]
+pub fn unix_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_secs())

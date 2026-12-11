@@ -3,9 +3,12 @@
 //! | Route | What |
 //! |---|---|
 //! | `GET /v1/hub` | The caller's hub, or 404. A retired one is 404 too. |
-//! | `POST /v1/hub` | Register or replace it; 409 `HUB_TAKEN` while another live hub holds it. |
-//! | `POST /v1/hub/heartbeat` | The hub says it is up: `{"hub_id","wire_version"}`. |
-//! | `DELETE /v1/hub` | Retire it. |
+//! | `POST /v1/hub` | Register or replace it; 409 `HUB_TAKEN` while another live hub holds it, 401 `FRESH_SIGN_IN_REQUIRED` when a live hub would change on a sign-in over 10 minutes old. |
+//! | `POST /v1/hub/heartbeat` | The hub says it is up: `{"hub_id","wire_version"}`, from the session that registered it. |
+//! | `DELETE /v1/hub` | Retire it; a live hub needs a fresh sign-in (401 `FRESH_SIGN_IN_REQUIRED`). |
+//!
+//! The `session_id` kept is the caller's token's, never the body's
+//! (`crate::hubs::decide`).
 //!
 //! Each takes a zID bearer token and makes the caller's account on first
 //! use, as `POST /v1/sign-in` does; every answer is `Cache-Control:
@@ -13,7 +16,7 @@
 
 use crate::auth::Caller;
 use crate::error::ApiError;
-use crate::hubs::{decide, HubRecord, HubState, Refusal, Registration};
+use crate::hubs::{decide, is_live, HubRecord, HubState, Refusal, Registrant, Registration};
 use crate::state::AppState;
 use aura_db::{Tenant, Uuid};
 use axum::body::Bytes;
@@ -39,6 +42,9 @@ pub enum HubError {
     /// Another live hub holds the account.
     #[error("{0}")]
     Taken(String),
+    /// A live hub changes only with a sign-in under 10 minutes old.
+    #[error("{0}")]
+    NotFresh(String),
 }
 
 impl From<aura_db::DbError> for HubError {
@@ -52,6 +58,7 @@ impl From<Refusal> for HubError {
         match refusal {
             Refusal::Invalid(why) => Self::Invalid(why.to_string()),
             Refusal::Taken => Self::Taken(refusal.to_string()),
+            Refusal::NotFresh => Self::NotFresh(refusal.to_string()),
         }
     }
 }
@@ -63,6 +70,7 @@ impl IntoResponse for HubError {
             Self::Api(error) => return error.into_response(),
             Self::Invalid(_) => (StatusCode::BAD_REQUEST, "INVALID_REQUEST"),
             Self::Taken(_) => (StatusCode::CONFLICT, "HUB_TAKEN"),
+            Self::NotFresh(_) => (StatusCode::UNAUTHORIZED, "FRESH_SIGN_IN_REQUIRED"),
         };
         let body = json!({ "error": { "code": code, "message": message } });
         (status, Json(body)).into_response()
@@ -96,7 +104,11 @@ pub(super) async fn register(
         serde_json::from_slice(&body).map_err(|e| HubError::Invalid(format!("the body: {e}")))?;
     let tenant = tenant(&state, &caller).await?;
     let current = state.hubs.get(tenant).await?;
-    let hub = decide(current.as_ref(), registration, now_ms())?;
+    let registrant = Registrant {
+        session_id: caller.session_id.as_deref(),
+        fresh: caller.is_fresh(),
+    };
+    let hub = decide(current.as_ref(), registration, registrant, now_ms())?;
     state.hubs.put(tenant, &hub).await?;
     Ok(private(&hub))
 }
@@ -125,6 +137,11 @@ pub(super) async fn heartbeat(
     if hub.hub_id != beat.hub_id {
         return Err(HubError::Invalid("that hub was replaced".to_string()));
     }
+    if hub.registration.session_id.is_some() && hub.registration.session_id != caller.session_id {
+        return Err(HubError::Taken(
+            "only the session that registered the hub beats for it".to_string(),
+        ));
+    }
     hub.last_seen_at_ms = now_ms();
     if let Some(version) = beat.wire_version {
         hub.registration.wire_version = version;
@@ -133,13 +150,18 @@ pub(super) async fn heartbeat(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Retire the caller's hub; retiring none is fine.
+/// Retire the caller's hub; retiring none is fine. A live hub needs a
+/// fresh sign-in, so a token taken from a device long ago can't retire it
+/// to register another in its place.
 pub(super) async fn retire(
     State(state): State<AppState>,
     caller: Caller,
 ) -> Result<StatusCode, HubError> {
     let tenant = tenant(&state, &caller).await?;
     if let Some(mut hub) = state.hubs.get(tenant).await? {
+        if is_live(&hub, now_ms()) && !caller.is_fresh() {
+            return Err(Refusal::NotFresh.into());
+        }
         hub.registration.state = HubState::Retired;
         state.hubs.put(tenant, &hub).await?;
     }

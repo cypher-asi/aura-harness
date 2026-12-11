@@ -1,6 +1,6 @@
 //! Accepted sign-ins, by token fingerprint, for a short TTL.
 
-use crate::ZosUserId;
+use crate::SignIn;
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
@@ -19,7 +19,7 @@ pub(super) fn fingerprint(token: &str) -> Fingerprint {
 
 pub(super) struct TokenCache {
     ttl: Duration,
-    entries: Mutex<HashMap<Fingerprint, (ZosUserId, Instant)>>,
+    entries: Mutex<HashMap<Fingerprint, (SignIn, Instant)>>,
 }
 
 impl TokenCache {
@@ -30,17 +30,17 @@ impl TokenCache {
         }
     }
 
-    /// The user of a sign-in accepted less than the TTL before `now`.
-    pub(super) fn get(&self, key: &Fingerprint, now: Instant) -> Option<ZosUserId> {
+    /// A sign-in accepted less than the TTL before `now`.
+    pub(super) fn get(&self, key: &Fingerprint, now: Instant) -> Option<SignIn> {
         // A poisoned lock only means a panic elsewhere mid-insert; the map
         // is still a valid map of fingerprints, so keep using it.
         let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        let (user, at) = entries.get(key)?;
-        (now.saturating_duration_since(*at) < self.ttl).then(|| user.clone())
+        let (sign_in, at) = entries.get(key)?;
+        (now.saturating_duration_since(*at) < self.ttl).then(|| sign_in.clone())
     }
 
-    /// Remember that the token with `key` signs in as `user`, as of `now`.
-    pub(super) fn insert(&self, key: Fingerprint, user: ZosUserId, now: Instant) {
+    /// Remember that the token with `key` carries `sign_in`, as of `now`.
+    pub(super) fn insert(&self, key: Fingerprint, sign_in: SignIn, now: Instant) {
         if self.ttl.is_zero() {
             return;
         }
@@ -49,7 +49,7 @@ impl TokenCache {
             entries.retain(|_, (_, at)| now.saturating_duration_since(*at) < self.ttl);
         }
         if entries.len() < CAPACITY {
-            entries.insert(key, (user, now));
+            entries.insert(key, (sign_in, now));
         }
     }
 }

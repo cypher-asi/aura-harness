@@ -19,11 +19,15 @@
 //!
 //! # Invariants
 //!
-//! - A hub is replaced only by itself (the same zID `session_id`), or
-//!   when the one there can't be: it is `activating` or `retired`, or its
-//!   last heartbeat is older than [`STALE_AFTER_MS`]. Any other
-//!   registration is refused ([`decide`]), so a second device can't take
-//!   over a live hub by accident.
+//! - A live hub (see [`is_live`]) is changed only by itself: a token of
+//!   the same zID `session_id` (taken from the token, never the body), or
+//!   for a local hub its own device, and only with a sign-in under 10
+//!   minutes old. Any other registration of a live hub is refused
+//!   ([`decide`]), so a token that echoes the hub's `session_id` can't
+//!   steer devices to another machine. A hub that is `activating`,
+//!   `retired` or silent for [`STALE_AFTER_MS`] may be replaced by any
+//!   sign-in of its user.
+//! - Retiring a live hub needs the same fresh sign-in.
 //! - Ids, keys and names are checked before they are kept ([`check`]).
 
 mod memory;
@@ -90,7 +94,7 @@ pub struct Registration {
     /// Its X25519 public key, 64 lowercase hex, for sealed handoffs
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_key: Option<String>,
-    /// The zID session it signs in with
+    /// The zID session that registered it: the token's, never the body's
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
 }
@@ -116,19 +120,52 @@ pub enum Refusal {
     /// Another hub is live: only it may replace itself.
     #[error("another hub is live for this account; retire it or let it register itself")]
     Taken,
+    /// Changing a live hub needs a recent sign-in, and this one is older.
+    #[error("sign in again: changing a live hub needs a sign-in under 10 minutes old")]
+    NotFresh,
 }
 
-/// The record `registration` makes, given the hub kept now (`current`)
-/// and the time; refused when it may not replace it.
+/// Who registers: the zID session of their token, and whether they signed
+/// in recently enough to change a live hub.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Registrant<'a> {
+    /// The token's `session_id`; the record keeps this, never the body's.
+    pub session_id: Option<&'a str>,
+    /// Whether the sign-in is under [`crate::auth::FRESH_SIGN_IN_SECS`]
+    /// old.
+    pub fresh: bool,
+}
+
+/// Whether `hub` is live at `now_ms`: active or moving, and heard from in
+/// the last [`STALE_AFTER_MS`]. Only a live hub is guarded; any other may
+/// be replaced or retired by any sign-in of its user.
+#[must_use]
+pub fn is_live(hub: &HubRecord, now_ms: i64) -> bool {
+    !matches!(
+        hub.registration.state,
+        HubState::Activating | HubState::Retired
+    ) && now_ms.saturating_sub(hub.last_seen_at_ms) <= STALE_AFTER_MS
+}
+
+/// The record `registration` makes when `registrant` sends it, given the
+/// hub kept now (`current`) and the time; refused when it may not replace
+/// it.
+///
+/// The record's `session_id` is always the registrant's, whatever the
+/// body says, so a hub is "the same" only for a token of its own
+/// session. A live hub is changed only by its own session (or, for a
+/// local hub, its own device) with a fresh sign-in.
 ///
 /// # Errors
-/// [`Refusal`] when it isn't well formed or the hub there is live and
-/// another's.
+/// [`Refusal`] when it isn't well formed, the hub there is live and
+/// another's, or it is live and the sign-in isn't fresh.
 pub fn decide(
     current: Option<&HubRecord>,
-    registration: Registration,
+    mut registration: Registration,
+    registrant: Registrant<'_>,
     now_ms: i64,
 ) -> Result<HubRecord, Refusal> {
+    registration.session_id = registrant.session_id.map(str::to_string);
     check(&registration)?;
     let Some(current) = current else {
         return Ok(fresh(registration, now_ms));
@@ -139,21 +176,21 @@ pub fn decide(
         && current.registration.kind == HubKind::Local
         && registration.device_id.is_some()
         && registration.device_id == current.registration.device_id;
-    let replaceable = matches!(
-        current.registration.state,
-        HubState::Activating | HubState::Retired
-    ) || now_ms.saturating_sub(current.last_seen_at_ms) > STALE_AFTER_MS;
+    let live = is_live(current, now_ms);
     if same || same_device {
+        if live && !registrant.fresh {
+            return Err(Refusal::NotFresh);
+        }
         return Ok(HubRecord {
             registration,
             last_seen_at_ms: now_ms,
             ..current.clone()
         });
     }
-    if replaceable {
-        return Ok(fresh(registration, now_ms));
+    if live {
+        return Err(Refusal::Taken);
     }
-    Err(Refusal::Taken)
+    Ok(fresh(registration, now_ms))
 }
 
 fn fresh(registration: Registration, now_ms: i64) -> HubRecord {

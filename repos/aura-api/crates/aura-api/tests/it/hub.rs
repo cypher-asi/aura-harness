@@ -2,7 +2,7 @@
 //! the same zID, kept from another live hub, and invisible to everyone
 //! else.
 
-use crate::support::{app, FakeAccounts, StubZauth, GOOD_TOKEN, OTHER_TOKEN};
+use crate::support::{app, token_for, FakeAccounts, StubZauth, GOOD_TOKEN, OTHER_TOKEN, USER};
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use axum::Router;
@@ -53,56 +53,114 @@ fn cloud(session: &str) -> Value {
     })
 }
 
+/// A token of [`USER`] in zID session `session`, signed in just now.
+fn fresh(session: &str) -> String {
+    token_for(USER, session, 0)
+}
+
+/// A token of [`USER`] in zID session `session`, signed in 11 minutes ago.
+fn old(session: &str) -> String {
+    token_for(USER, session, 11 * 60)
+}
+
 #[tokio::test]
 async fn a_registered_hub_is_found_beats_and_retires() {
     let app = server().await;
+    let s1 = fresh("s1");
     assert_eq!(
-        send(&app, GOOD_TOKEN, "GET", "/v1/hub", Value::Null)
-            .await
-            .0,
+        send(&app, &s1, "GET", "/v1/hub", Value::Null).await.0,
         StatusCode::NOT_FOUND
     );
-    let (status, made) = send(&app, GOOD_TOKEN, "POST", "/v1/hub", cloud("s1")).await;
+    let (status, made) = send(&app, &s1, "POST", "/v1/hub", cloud("s1")).await;
     assert_eq!(status, StatusCode::OK, "{made}");
     let hub_id = made["hub"]["hub_id"].clone();
     let (status, found) = send(&app, GOOD_TOKEN, "GET", "/v1/hub", Value::Null).await;
-    assert_eq!(status, StatusCode::OK);
+    assert_eq!(status, StatusCode::OK, "any device of the user finds it");
     assert_eq!(found["hub"]["domain"], "aura-hub-1.boxd.sh");
     assert_eq!(found["hub"]["hub_id"], hub_id);
     let beat = json!({ "hub_id": hub_id, "wire_version": 2 });
     assert_eq!(
-        send(&app, GOOD_TOKEN, "POST", "/v1/hub/heartbeat", beat)
+        send(&app, &old("s1"), "POST", "/v1/hub/heartbeat", beat)
             .await
             .0,
+        StatusCode::NO_CONTENT,
+        "a heartbeat needs no fresh sign-in"
+    );
+    let (_, found) = send(&app, &s1, "GET", "/v1/hub", Value::Null).await;
+    assert_eq!(found["hub"]["wire_version"], 2);
+    assert_eq!(
+        send(&app, &s1, "DELETE", "/v1/hub", Value::Null).await.0,
         StatusCode::NO_CONTENT
     );
-    let (_, found) = send(&app, GOOD_TOKEN, "GET", "/v1/hub", Value::Null).await;
-    assert_eq!(found["hub"]["wire_version"], 2);
+    assert_eq!(
+        send(&app, &s1, "GET", "/v1/hub", Value::Null).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (status, _) = send(&app, &old("s2"), "POST", "/v1/hub", cloud("s2")).await;
+    assert_eq!(status, StatusCode::OK, "a retired hub is replaced");
+}
+
+#[tokio::test]
+async fn the_session_kept_is_the_tokens_and_another_session_echoing_it_is_taken() {
+    let app = server().await;
+    let (_, made) = send(&app, &fresh("s1"), "POST", "/v1/hub", cloud("forged")).await;
+    assert_eq!(
+        made["hub"]["session_id"], "s1",
+        "the body's session is ignored"
+    );
+
+    let (_, found) = send(&app, &fresh("s2"), "GET", "/v1/hub", Value::Null).await;
+    let mut echo = cloud("s1");
+    echo["session_id"] = found["hub"]["session_id"].clone();
+    echo["domain"] = json!("attacker.boxd.sh");
+    let (status, body) = send(&app, &fresh("s2"), "POST", "/v1/hub", echo).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["error"]["code"], "HUB_TAKEN");
+    let (_, found) = send(&app, &fresh("s1"), "GET", "/v1/hub", Value::Null).await;
+    assert_eq!(found["hub"]["domain"], "aura-hub-1.boxd.sh");
+
+    let beat = json!({ "hub_id": found["hub"]["hub_id"] });
+    let (status, _) = send(&app, &fresh("s2"), "POST", "/v1/hub/heartbeat", beat).await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "another session can't beat for it"
+    );
+}
+
+#[tokio::test]
+async fn a_stale_sign_in_cant_change_or_retire_a_live_hub() {
+    let app = server().await;
+    send(&app, &fresh("s1"), "POST", "/v1/hub", cloud("s1")).await;
+    let mut moved = cloud("s1");
+    moved["domain"] = json!("elsewhere.boxd.sh");
+    let (status, body) = send(&app, &old("s1"), "POST", "/v1/hub", moved.clone()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(body["error"]["code"], "FRESH_SIGN_IN_REQUIRED");
+    let (status, body) = send(&app, &old("s1"), "DELETE", "/v1/hub", Value::Null).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     assert_eq!(
         send(&app, GOOD_TOKEN, "DELETE", "/v1/hub", Value::Null)
             .await
             .0,
-        StatusCode::NO_CONTENT
+        StatusCode::UNAUTHORIZED,
+        "a token with no sign-in time is never fresh"
     );
-    assert_eq!(
-        send(&app, GOOD_TOKEN, "GET", "/v1/hub", Value::Null)
-            .await
-            .0,
-        StatusCode::NOT_FOUND
-    );
-    let (status, _) = send(&app, GOOD_TOKEN, "POST", "/v1/hub", cloud("s2")).await;
-    assert_eq!(status, StatusCode::OK, "a retired hub is replaced");
+    let (_, found) = send(&app, &fresh("s1"), "GET", "/v1/hub", Value::Null).await;
+    assert_eq!(found["hub"]["state"], "active", "still live");
+    let (status, _) = send(&app, &fresh("s1"), "POST", "/v1/hub", moved).await;
+    assert_eq!(status, StatusCode::OK, "a fresh sign-in of its session may");
 }
 
 #[tokio::test]
 async fn another_session_cant_take_a_live_hub() {
     let app = server().await;
-    send(&app, GOOD_TOKEN, "POST", "/v1/hub", cloud("s1")).await;
-    let (status, body) = send(&app, GOOD_TOKEN, "POST", "/v1/hub", cloud("s2")).await;
+    send(&app, &fresh("s1"), "POST", "/v1/hub", cloud("s1")).await;
+    let (status, body) = send(&app, &fresh("s2"), "POST", "/v1/hub", cloud("s2")).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(body["error"]["code"], "HUB_TAKEN");
     let stale = json!({ "hub_id": "0190a0a0-0000-7000-8000-000000000000" });
-    let (status, _) = send(&app, GOOD_TOKEN, "POST", "/v1/hub/heartbeat", stale).await;
+    let (status, _) = send(&app, &fresh("s1"), "POST", "/v1/hub/heartbeat", stale).await;
     assert_eq!(
         status,
         StatusCode::BAD_REQUEST,
@@ -113,7 +171,7 @@ async fn another_session_cant_take_a_live_hub() {
 #[tokio::test]
 async fn another_users_hub_is_not_found_and_a_malformed_one_is_refused() {
     let app = server().await;
-    send(&app, GOOD_TOKEN, "POST", "/v1/hub", cloud("s1")).await;
+    send(&app, &fresh("s1"), "POST", "/v1/hub", cloud("s1")).await;
     assert_eq!(
         send(&app, OTHER_TOKEN, "GET", "/v1/hub", Value::Null)
             .await

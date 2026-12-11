@@ -7,7 +7,7 @@
 //! `neondb_owner`: row-level security is forced on the tables, so it
 //! applies to the owner too.
 
-use aura_api::accounts::{Accounts, PgAccounts};
+use aura_api::accounts::{Accounts, PgAccounts, RlsPolicy};
 use aura_api::auth::ZosUserId;
 use aura_api::schema::Schema;
 use aura_db::{DatabaseUrl, DbConfig, PgPool, Uuid};
@@ -79,7 +79,13 @@ async fn an_empty_database_gets_the_schema_and_a_sign_in_runs_on_it() {
     assert_eq!(scratch.tables().await, 0);
     let schema = Arc::new(Schema::new(scratch.config.clone()));
     let pool = aura_db::connect_lazy(&scratch.config);
-    let accounts = PgAccounts::new(pool.clone(), scratch.config.clone(), schema);
+    let accounts = PgAccounts::new(
+        pool.clone(),
+        scratch.config.clone(),
+        schema,
+        RlsPolicy::Warn,
+    );
+    assert!(accounts.bypasses_rls().await.unwrap().is_some());
 
     accounts.check_sign_in().await.unwrap();
     assert!(scratch.tables().await > 0);

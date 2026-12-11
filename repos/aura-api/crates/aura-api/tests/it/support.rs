@@ -78,6 +78,17 @@ pub fn claims_for(sub: &str) -> Value {
     })
 }
 
+/// A token the stub zauth signs for `sub` in zID session `session`,
+/// issued `age_secs` ago.
+pub fn token_for(sub: &str, session: &str, age_secs: u64) -> String {
+    let mut claims = claims_for(sub);
+    let issued = claims["iat"].as_u64().unwrap() - age_secs;
+    claims["iat"] = json!(issued);
+    claims["nbf"] = json!(issued);
+    claims["session_id"] = json!(session);
+    sign(ZAUTH_SEED, KID, &claims)
+}
+
 /// What the stub zauth publishes and answers, and how often it was asked.
 #[derive(Default)]
 pub struct ZauthState {
@@ -195,6 +206,8 @@ pub struct FakeAccounts {
     pub down: bool,
     /// The database answers, but a sign-in's queries fail (no schema).
     pub no_schema: bool,
+    /// What the database role says about row-level security.
+    pub bypasses_rls: Option<bool>,
 }
 
 impl FakeAccounts {
@@ -239,6 +252,11 @@ impl Accounts for FakeAccounts {
             });
         }
         self.fail()
+    }
+
+    async fn bypasses_rls(&self) -> Result<Option<bool>, DbError> {
+        self.fail()?;
+        Ok(self.bypasses_rls)
     }
 }
 
