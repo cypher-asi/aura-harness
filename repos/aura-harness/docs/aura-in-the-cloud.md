@@ -60,16 +60,21 @@ flowchart LR
     H[(hubs table)]
   end
   subgraph boxd["boxd (the user's account)"]
-    HUB["HUB1: aura hub serve<br/>channels, coordinators' hub,<br/>vault, schedules, RocksDB"]
-    BLD["BLD1: build provider"]
-    MRU["MRU1: merge queue runner"]
-    M1["member and coordinator machines"]
+    subgraph HORG["hub org: HUB1 alone, reached by desktops' key only"]
+      HUB["HUB1: aura hub serve<br/>channels, coordinators' hub,<br/>vault, schedules, RocksDB"]
+    end
+    subgraph FORG["fleet org: reached by the hub's fleet key"]
+      BLD["BLD1: build provider"]
+      MRU["MRU1: merge queue runner"]
+      M1["member and coordinator machines"]
+    end
   end
   PG[(Postgres)]
   ZA[zauth]
   D -- "zID sign-in" --> ZA
   D -- "GET /v1/hub" --> aura-api
   D -- "WSS + zID token" --> HUB
+  D -. "boxd Exec: activation, updates (hub-org key)" .-> HUB
   P -- "WSS + zID token" --> HUB
   W -- "WSS + zID token" --> HUB
   HUB -- "mesh, turns" --> M1
@@ -86,13 +91,15 @@ flowchart LR
   `AgentHost`, channels, mesh, placements, the fleet, the vault, the
   workflow engine and the Postgres client.
 - **The hub runs no agent tools and no typed commands.** It holds every
-  credential the user has: the boxd key, the GitHub App key, plan tokens,
-  the vault key and the store key. So it runs in **cloud-hub mode**
+  credential the user has: a boxd key for the fleet, the GitHub App key,
+  plan tokens, the vault key and the store key. So it runs in **cloud-hub mode**
   (P6a): it has no local agent host and places every agent, coordinators
   included, on machines of their own through the existing placement path,
   as members are. A command a model chooses or a user types never runs
   next to those keys. The hub runs as its own system user without sudo,
-  from a build without `local-shell`, and serves no preview links.
+  from a build without `local-shell`, and serves no preview links. Its
+  machine sits alone in a boxd org of its own, which no key the hub
+  holds reaches (§5, "Which boxd key reaches what").
 - **The build provider (`BLD1`).** One per account and region. It makes
   every build in the cloud (§3). The cloud hub runs a provider build, and
   machines run that same build, so "the hub's build" stops being a file
@@ -156,12 +163,15 @@ The boot fact `build source` says `runner cache`, `runner cache (pushed)`,
 never fails because of the provider: every miss is the upload.
 
 Once the hub runs in the cloud (P6a), its own build is a provider build
-too, always one without `local-shell` (P6a). It updates itself when idle
-or at a set hour, never in the middle of a handoff or a move, and its
-nodes reconnect afterwards as they do after any hub restart
-(`hub/reconnect.rs`). The update goes through boxd `Exec` with the boxd
-key, as `fleet/update.rs` updates machines; the hub's own system user
-has no sudo to do it locally.
+too, always one without `local-shell` (P6a). The hub never installs one
+itself: no key on `HUB1` reaches `HUB1` (§5, "Which boxd key reaches
+what"), and its own system user has no sudo. When the provider holds a
+newer build, the hub says "Hub update ready" on every attached client,
+and a desktop applies it through boxd `Exec` with its hub-org key, as
+`fleet/update.rs` updates machines: when the hub is idle or at a set
+hour, never in the middle of a handoff or a move. Its nodes reconnect
+afterwards as they do after any hub restart (`hub/reconnect.rs`). Until a
+desktop attaches, the hub keeps its build and places machines with it.
 
 ### The build provider
 
@@ -271,7 +281,8 @@ one row.
 1. `aura login`, then `GET /v1/hub`.
 2. With no hub, the HOST tab and `/cloud activate` show its monthly cost
    (section 9). On yes, the device creates the machine from the base
-   snapshot with a provider build, using the user's boxd key, installs
+   snapshot with a provider build in the hub's own boxd org, isolated,
+   with its hub-org key (§5, "Which boxd key reaches what"), installs
    the systemd unit, and waits for the hub's public key.
 3. The user types their zID password again. A second OPAQUE sign-in runs
    on the device, and its refresh token is sealed to the hub's key. Only
@@ -317,7 +328,7 @@ one row.
   hub's domain and public key come from the `hubs` row, read with the
   user's token; a device refuses a hub whose domain isn't in its row.
 - **What aura-api never holds**: the store key, the vault key, plan
-  tokens or the boxd key. It knows where the hub is, not what it keeps.
+  tokens or any boxd key. It knows where the hub is, not what it keeps.
 
 ## 5. Credentials
 
@@ -329,7 +340,8 @@ it replaces, so two refreshers would cut each other off.
 |---|---|---|
 | zID session | keychain, `~/.aura/auth` | Each device keeps its own; the hub has its own second session (§4) |
 | Claude, ChatGPT, OpenRouter plans | keychain, `~/.aura/auth`, refreshed by the app | Handed over; the hub refreshes them (Claude about 4 h, ChatGPT about 1 h) and rotates the machines' host-bound secrets as the app does today. The device marks them "held by your cloud hub" and stops refreshing |
-| `BOXD_API_KEY` | `~/.aura/.env` | The hub's vault. The device keeps it only for `local` mode |
+| `BOXD_API_KEY` | `~/.aura/.env` | Stays on the device, for `local` mode. The hub gets a key of its own instead, minted for it and fenced to the fleet org (below) |
+| `BOXD_HUB_API_KEY` (new) | none | Only on the desktops that run the hub, in the OS keychain: the only key that reaches `HUB1`. Never handed over |
 | GitHub App key | `~/.aura/github-app.pem` | The hub's vault; the hub mints installation tokens (30 to 60 min) for machines and the runner, as it does now |
 | `gh` login | `gh auth` on the laptop | Not moved. The runner already has its own GitHub access; the REPO tab reads through the App's token |
 | Integration secrets | `vault` family, `integrations/secrets.sealed` | The hub's vault, unchanged format; C2 calls run there |
@@ -338,15 +350,17 @@ it replaces, so two refreshers would cut each other off.
 
 The handoff:
 
-0. Before sealing anything, the device checks over boxd `Exec` that the
+0. Before sealing anything, the device checks over boxd `Exec`, with its
+   hub-org key, that the
    hub is in cloud-hub mode (P6a): its unit runs `aura hub serve --cloud`
    as the system user `aura-hub`, `sudo -l -U aura-hub` grants nothing,
-   and the installed build reports no `local-shell`. On any other answer
-   the handoff stops and nothing leaves the device.
+   and the installed build reports no `local-shell`. It also checks with
+   `GetVm` that `HUB1` is isolated, not shared, and alone in the hub org.
+   On any other answer the handoff stops and nothing leaves the device.
 1. `aura hub serve --activate` makes an X25519 key pair on the hub's disk
    and prints the public key, which the device reads over boxd `Exec`
-   (authenticated by the user's boxd key) and checks against what the hub
-   wrote to its `hubs` row.
+   (authenticated by the device's hub-org key) and checks against what
+   the hub wrote to its `hubs` row.
 2. The device seals the bundle to that key (X25519 + AES-256-GCM, with the
    hub id and a version as associated data) and writes it to the hub on
    `Exec` stdin. Nothing is written in the clear or put in the machine's
@@ -354,10 +368,133 @@ The handoff:
 3. The hub opens it, stores each secret in its vault, and records every
    entry as a `handoff` row in the vault's audit log.
 4. Once the hub confirms, the device deletes its copies of the plan
-   sign-ins and the GitHub App key, and keeps `BOXD_API_KEY` only for
-   `local` mode. A plan signed in to later on any device is handed
+   sign-ins and the GitHub App key. It keeps its own boxd keys:
+   `BOXD_API_KEY` for `local` mode and `BOXD_HUB_API_KEY` for the hub;
+   neither is ever in the bundle, which carries the fleet key minted for
+   the hub instead. A plan signed in to later on any device is handed
    straight to the hub. The database credential lives only on the hub;
    machines never get one (D3).
+
+### Which boxd key reaches what
+
+The hub must create, wake, update and destroy machines, so it needs a
+boxd key. Before this section that was the user's own key, which can
+`Exec`, as the login user with sudo, on every machine of the account,
+the hub's own included: whoever copied it off the hub owned the hub,
+past the `aura-hub` user split. This section settles that before P6b
+moves any key.
+
+**What boxd offers.** From its API (`proto/boxd/api/v1/api.proto`) and
+how Aura calls it (`token.rs`, `boxd/`):
+
+- *Keys are fenced to one org.* `CreateApiKey` takes the org, a kind
+  and an expiry. A key never reaches another org's machines. A `member`
+  key acts as the user inside its org; an `org` key is userless and
+  reaches only the org's shared machines. Keys can expire, are listed
+  with `last_used_at`, and `DeleteApiKey` revokes one at once. Aura
+  exchanges a key for one-hour JWTs (`token.rs`).
+- *Nothing finer than an org.* No key is limited to some machines, some
+  labels, some calls or a source machine or address. A key that can
+  create a machine can `Exec` on every machine it reaches, and `Exec`
+  takes no user: it runs as the login user, who has passwordless sudo.
+- *Machines never move between orgs* (`ShareVm`): a machine is born in
+  its org and stays there.
+- *Only an interactive session makes an org* (`CreateOrg`): no API key
+  or in-machine token can.
+- *An isolated machine carries no boxd credential.* A machine that isn't
+  `isolated` has the in-machine boxd CLI signed in as its owner and a
+  metadata adapter that mints tokens fenced to its org
+  (`AURA_CLOUD_ISOLATED` in configuration.md). An isolated machine has
+  neither, and nothing can turn isolation off later. Aura's machines
+  are isolated by default (`NewMachine::named`).
+- *Scheduled backups* (`SetBackupSchedule`) run on boxd's side, with no
+  key held anywhere.
+
+**The design: two orgs.**
+
+- **The hub org** holds `HUB1` and nothing else. The user makes it once
+  in boxd's console (boxd allows that only interactively), as its only
+  member, and makes a `member` key fenced to it for each desktop that
+  runs the hub: `BOXD_HUB_ORG` and `BOXD_HUB_API_KEY`, kept in the OS
+  keychain and never handed over. The device creates `HUB1` there,
+  isolated and not shared (P6a). So no key the hub holds reaches `HUB1`,
+  and nothing running on `HUB1` can mint one that does.
+- **The fleet org** is the org Aura places machines in today
+  (`BOXD_ORG`, else the key's own): members, coordinators, `MRU1` and
+  `BLD1`. The hub holds a key of its own for it (P6b): a `member` key
+  named `aura-hub-<hub_id>`, fenced to the fleet org, expiring after 90
+  days. It is minted for the handoff, not copied: the device's own key
+  never leaves the device, so revoking one never breaks the other.
+- **The hub never `Exec`s on itself.** Its updates (§3), repairs,
+  restarts, the activation and handoff checks and `/cloud deactivate`
+  are done by a desktop with the hub-org key.
+- **What the fleet key reaches is shown before it is minted.** The
+  device lists the fleet org's machines. Any without this install's
+  `aura.install` label are named ("Your hub's key will also reach: …;
+  set `BOXD_ORG` to an org of Aura's own to keep them out"), and the
+  user confirms.
+- **Rotation.** A desktop that attaches while the fleet key has 30 days
+  or less left mints a new one, hands it over sealed as in the handoff,
+  waits for the hub to confirm it (`ListVms` on the fleet org with the
+  new key), then deletes the old one. A failed confirmation keeps the old
+  key. From 14 days before expiry every client, the phone included,
+  shows "Open Aura on a desktop to renew your hub's boxd key". An
+  expired key stops new placements with that reason; running machines
+  keep running.
+- **Revocation.** `/cloud deactivate` deletes the fleet key. Deleting it
+  in boxd's console cuts the hub off at once, and nothing else the user
+  has stops working.
+
+**What is left.** A stolen fleet key still does anything in the fleet
+org: create, destroy and `Exec` as root on every member, coordinator,
+`MRU1` and `BLD1`; spend up to the org's machine limit; use the plan
+sign-ins bound to those machines (use, not read: they are host-bound
+secrets); and plant a build on `BLD1` that the next hub update would
+install (P13 closes that). It can't reach `HUB1`, its disk or backups,
+the vault, the store key, the GitHub App key, or the user's other orgs.
+A stolen desktop reaches everything, as the laptop does today.
+
+**Rejected:**
+
+- *One key for everything* (the plan before this section): any copy of
+  it is root on `HUB1`.
+- *An `org`-kind key for the fleet*: it reaches only shared machines,
+  so every fleet machine would be shared with every member of the org,
+  and `HUB1`, in the same org, would still be reached by the user's own
+  keys and by any non-isolated machine's in-machine token.
+- *Moving the fleet to a new org instead of the hub*: machines never
+  move between orgs, so P9 would replace every running machine instead
+  of claiming it.
+- *A second boxd account for the hub*: another sign-up and bill for what
+  an org gives.
+- *A root updater on `HUB1` that `aura-hub` triggers*: a path from the
+  hub's process to root, through a build from `BLD1`, which the fleet
+  key reaches.
+- *Short tokens instead of a key* (`CreateToken`): a hub that runs for
+  days with no device must refresh something itself; an expiring key
+  does the same with fewer moving parts.
+- *An egress allowlist on `HUB1` now*: C2's integration calls reach
+  every integration's host and the fleet's domains are all under
+  `*.boxd.sh`, so it would narrow little. P13 revisits it.
+
+**To ask boxd** (the user, §13). Each would narrow the fleet key further:
+
+1. Keys limited to machines by label (`aura.install=<id>`) or to the
+   machines the key created, so a stolen key reaches only Aura's
+   machines and the fleet needs no org of its own.
+2. Keys bound to a source: usable only from a named machine (as
+   in-machine tokens are, but for another org) or address range, so a
+   key copied off `HUB1` is useless elsewhere.
+3. Per-key calls or an `Exec` user: a key whose `Exec` runs as a named
+   user without sudo, or that can't `Exec` at all on some machines.
+4. Whether an API key may call `CreateApiKey`, with an expiry no longer
+   than its own. Until it can, the user mints the fleet key in the
+   console at activation and at each rotation; P6b checks this live
+   first.
+5. A per-key log of calls beyond `last_used_at`, to see what a key did.
+
+Until then, the org fence, the 90-day expiry and revocation are the
+limit (C30).
 
 ## 6. Clients
 
@@ -369,7 +506,8 @@ them over WSS:
 
 - JSON frames, `{"v", "seq", "kind", "body"}`, versioned with
   `HUB_WIRE`. A client and a hub on different versions refuse each other
-  with a clear message, and the hub updates itself from the provider.
+  with a clear message, and the next desktop to attach updates the hub
+  (§3).
 - serde derives are added to the `aura-ui` types, in groups of variants,
   one PR per group, each with a round-trip test; a variant not converted
   yet is dropped on the wire with a counted warning, so the client works
@@ -446,7 +584,8 @@ a cloud hub before the hub runs no agent. So P6a carries cloud-hub mode
 and the placement of coordinators, which P7 had before, and P6b (the
 first phase that puts keys on the hub) depends on both having landed. P6a
 also makes the hub its own user without sudo, keeps `local-shell` out of
-every cloud hub build, and keeps preview links off the hub. Every later
+every cloud hub build, keeps preview links off the hub, and puts `HUB1`
+alone in a boxd org that no key the hub holds reaches. Every later
 phase keeps these rules, and its tests say so where it touches them.
 
 ### P1. One build push serves every machine
@@ -724,10 +863,11 @@ systemd unit, its clones, `--activate` with the second zID session, its
 `hubs` row (`kind = cloud`), and the desktop's discovery. In this phase it
 runs new channels only; existing ones stay local until P9.
 
-The hub will hold every credential the user has from P6b: the boxd key,
-the GitHub App key, plan tokens, the vault key and the store key. So
-P6a also lands the four rules below (REV97's H2 and M1). P6b doesn't
-start until all of them are on main.
+The hub will hold every credential the user has from P6b: a boxd key
+for the fleet, the GitHub App key, plan tokens, the vault key and the
+store key. So P6a also lands the five rules below (REV97's H2 and M1,
+and the boxd key's reach, §5). P6b doesn't start until all of them are
+on main.
 
 **Cloud-hub mode.** `aura hub serve --cloud` (`HubMode::Cloud`) is the
 only way a cloud hub runs: the unit's `ExecStart` on `HUB1` says it, and
@@ -783,8 +923,28 @@ hub is made:
 - The data folder is `0700`, and its key files `0600`, all owned by
   `aura-hub`.
 - The machine's login user keeps its sudo for boxd `Exec` (activation,
-  repair, the hub's own updates, §3). The hub's process can't use it, and
-  with `ProtectHome=yes` it can't read that user's home.
+  repair, the hub's updates, §3), which only a desktop's hub-org key
+  reaches. The hub's process can't use it, and with `ProtectHome=yes` it
+  can't read that user's home.
+
+**Its own boxd org, isolated** (§5, "Which boxd key reaches what").
+`HUB1` never shares an org with anything a hub key reaches:
+
+- Activation needs `BOXD_HUB_ORG` and `BOXD_HUB_API_KEY` on the device,
+  a key fenced to that org. It refuses, saying why, a hub org that is
+  the fleet org, has another member (`GetOrgMembers`), or holds a
+  machine other than `HUB1`.
+- The device creates `HUB1` there `isolated` (no in-machine boxd CLI, no
+  metadata adapter, no networks; boxd allows no way back) and not
+  shared.
+- `HUB1` holds no boxd key in this phase. From P6b it holds only the
+  fleet key, which can't reach it.
+- The hub never updates or repairs itself (§3): when the provider has a
+  newer build it says so to its clients, and a desktop installs it with
+  the hub-org key after the same feature check.
+- A hub whose own boxd key reaches `HUB1` refuses to start in cloud
+  mode: at start it looks itself up with its key (`GetVm` on its own
+  name) and stops, with the reason in `hub.log`, if the call succeeds.
 
 **No `local-shell` in a cloud hub build.** The hub runs a provider build
 made with `--no-default-features` (`scripts/build-cloud-binary.sh`), so
@@ -808,9 +968,12 @@ API and never carries their traffic. Since it runs no agent, nothing on
 it publishes a port.
 
 **Activation checks it all.** Before registering the `hubs` row, the
-device reads over boxd `Exec`: the unit's `ExecStart` (with `--cloud`) and
-`User=aura-hub`, `sudo -l -U aura-hub` (nothing granted), and the
-installed build's features (no `local-shell`). On any other answer it
+device reads over boxd `Exec`, with its hub-org key: the unit's
+`ExecStart` (with `--cloud`) and `User=aura-hub`, `sudo -l -U aura-hub`
+(nothing granted), and the installed build's features (no
+`local-shell`). It reads with `GetVm` that `HUB1` is isolated, not
+shared and in the hub org, and with `ListVms` and `GetOrgMembers` that
+the hub org holds nothing else and no one else. On any other answer it
 stops with the reason and registers nothing. P6b repeats the check
 before it seals a key.
 
@@ -843,12 +1006,22 @@ before it seals a key.
     sudo, or reporting `local-shell`;
   - the hub opens named proxies only to member machines' gates, never to
     its own machine; a cloud hub build answers 404 on
-    `/ws/preview/tcp/{port}` and `/ws/terminal`.
+    `/ws/preview/tcp/{port}` and `/ws/terminal`;
+  - the fake provider learns orgs and key fences (a call on a machine of
+    another org is refused as boxd refuses it). With it: `HUB1` is
+    created isolated and not shared in the hub org; activation refuses a
+    hub org that is the fleet org, has another member or holds another
+    machine; a hub whose key reaches its own machine refuses to start in
+    cloud mode;
+  - the hub never calls `Exec` or an upload on `HUB1` (a counting fake),
+    including when a newer build appears: it only tells its clients, and
+    a desktop's update does the `Exec` with the hub-org key.
 - **End to end**: activate, start a cloud channel, shut the laptop for an
   hour, sign in on a second computer: the channel's work and todos moved
   on. On `HUB1`, `sudo -n true` as `aura-hub` fails, `ps` shows no agent's
   process, and the HOST tab shows the coordinator and every member on
-  machines of their own.
+  machines of their own. `boxd` with the fleet org's key can't `exec` on
+  `HUB1`; with the hub-org key it can.
 
 ### P6b. Credentials move to the hub
 
@@ -857,9 +1030,16 @@ minter of GitHub tokens, the device's "held by your cloud hub" state.
 **Needs P6a's cloud-hub mode, coordinator placement, own user and build
 rule on main.** The device repeats P6a's activation check before it seals
 anything (§5, step 0). A hub whose vault holds handed credentials won't
-open the vault outside cloud mode. Machines still get only their
-host-bound tokens (`machine_env.rs`), never the boxd key, the GitHub App
+open the vault outside cloud mode. The hub's boxd key is a fleet key
+minted for it, never the device's own (§5, "Which boxd key reaches
+what"). Machines still get only their
+host-bound tokens (`machine_env.rs`), never the fleet key, the GitHub App
 key, the vault key or the store key.
+
+Its first step is a live check of whether boxd lets an API key call
+`CreateApiKey`. If it does, the device mints the fleet key with its
+own `BOXD_API_KEY`; if not, activation and rotation ask the user to
+mint it in boxd's console and paste it (§5, "To ask boxd", item 4).
 
 - **Afterwards the user can** leave cloud members working on Claude or
   ChatGPT plans for days with the laptop off; GitHub pushes and C2
@@ -875,9 +1055,25 @@ key, the vault key or the store key.
     `local-shell` build;
   - a hub holding handed credentials refuses to open its vault when
     started without `--cloud`;
-  - a placed agent's environment holds none of the handed keys.
+  - a placed agent's environment holds none of the handed keys;
+  - the fleet key in the bundle is a new `member` key fenced to the
+    fleet org, with a 90-day expiry; neither of the device's own keys is
+    in the bundle;
+  - with the org-aware fake provider, every call the hub makes on
+    `HUB1` with the fleet key is refused, and its calls on fleet machines
+    succeed;
+  - fleet machines without this install's `aura.install` label are
+    listed, and nothing is minted until the user confirms;
+  - rotation: with 30 days left an attaching desktop mints, hands over
+    and, once the hub confirms, deletes the old key; a failed
+    confirmation keeps the old key; the 14-day notice reaches every
+    client; an expired key refuses new placements with the reason and
+    stops no running machine;
+  - `/cloud deactivate` deletes the fleet key.
 - **End to end**: hand over, turn the laptop off for 6 hours, the members'
-  plan turns still run and their pushes land.
+  plan turns still run and their pushes land. In boxd's console the hub's
+  key shows as `aura-hub-<hub_id>`, fenced to the fleet org, with its
+  expiry, and deleting it stops new placements at once.
 
 ### P7. The local git follower, and coordinators placed from a local hub
 
@@ -1020,7 +1216,8 @@ Decisions, each changeable:
    handed store key.
 4. The switch: running turns finish or pause, each agent's writer lease
    goes to the hub, a last delta is sent, the hub claims the running
-   machines by name with the boxd key, and the `hubs` row turns `cloud`.
+   machines by name with its fleet key (they are already in the fleet
+   org, so none is replaced), and the `hubs` row turns `cloud`.
    Every agent that ran on the laptop, coordinators included, is placed
    on a machine at the switch, because the cloud hub runs none itself
    (P6a). An agent whose placement fails waits with the reason and stays
@@ -1086,9 +1283,19 @@ set of actions.
 - **A wrapped store key**: the hub's key file is wrapped by a key aura-api
   releases only to the hub's zID session, so a copy of the disk alone
   doesn't open the store.
-- **Daily boxd snapshots of the hub's disk** and a restore drill: a new
-  hub from the latest snapshot, then the records from Postgres, checked
-  with `aura db verify`.
+- **Daily backups of the hub's disk**, on boxd's own schedule
+  (`SetBackupSchedule`), set on `HUB1` by a desktop with the hub-org key,
+  so the fleet key can neither take nor delete them; snapshots taken by
+  a desktop where the cluster has no backup store. Then a restore drill:
+  a new hub from the latest backup, then the records from Postgres,
+  checked with `aura db verify`.
+- **Hub builds vouched for outside the fleet.** A desktop installs on
+  `HUB1` only a build whose digest something outside the fleet org
+  vouches for (a commit build's GitHub Actions attestation, or the
+  desktop's own build of the same key), so a build planted on `BLD1`
+  with a stolen fleet key never reaches the hub (§5, "What is left").
+- **Narrower boxd keys** as boxd offers them (§5, "To ask boxd"), and an
+  egress allowlist on `HUB1` once C2's hosts are listed.
 - **Per-org Postgres roles** (postgres-migration.md Phase 7) before a
   second org.
 
@@ -1107,25 +1314,29 @@ boxd list rates (`PriceRates::boxd_list`: €0.039 per active vCPU-hour,
 
 ## 10. Risks
 
-- **Secrets on a cloud machine.** The boxd key, the GitHub App key and
-  plan tokens leave the device. Mitigations:
+- **Secrets on a cloud machine.** The hub's boxd key, the GitHub App key
+  and plan tokens leave the device. Mitigations:
   - cloud-hub mode: the hub runs no agent, coordinators included, and no
     typed command, and it lands nothing itself;
   - it runs as `aura-hub` without sudo, under systemd's sandboxing;
   - its build never has `local-shell`, and it serves no preview links;
+  - `HUB1` sits alone and isolated in a boxd org of its own; the boxd
+    key the hub holds is minted for it, fenced to the fleet org,
+    expires after 90 days and can't reach `HUB1` (§5, "Which boxd key
+    reaches what");
   - the device checks all of this before handing anything over (P6a,
     P6b);
   - everything is sealed in its vault, nothing is in its environment,
     and every handoff is audited;
   - P13 wraps the key.
 
-  What is left: the boxd key itself can `Exec` as the login user on any
-  machine of the account, the hub's own included. The user split protects
-  against code that runs in the hub's process, not against a stolen
-  key.
+  What is left: a stolen fleet key is root on every machine of the
+  fleet org and can plant a build on `BLD1` (P13 closes that), and a
+  stolen desktop reaches the hub. boxd has no key narrower than an org;
+  §5 lists what to ask boxd for.
 - **A single point of failure.** A hub that is down stops coordination.
   Mitigations: systemd with a watchdog, boxd's persistent disk, daily
-  snapshots, restore from Postgres, and `aura cloud move --back`.
+  backups, restore from Postgres, and `aura cloud move --back`.
 - **Plan terms.** Claude Pro/Max and ChatGPT plans are meant for one
   person's interactive use; running them from a cloud hub doesn't change
   that (configuration.md, "Cloud agents").
@@ -1145,9 +1356,9 @@ boxd list rates (`PriceRates::boxd_list`: €0.039 per active vCPU-hour,
   every agent, and `aura cloud move --back` is the way back.
 - `aura cloud move --back` returns every channel and lease to the laptop
   hub; local data is kept by the move, so nothing is lost.
-- `/cloud deactivate` stops `HUB1` and revokes its zID session, keeping
-  its disk until the user deletes it; after `--back` it ends the hub's
-  cost.
+- `/cloud deactivate` stops `HUB1`, revokes its zID session and deletes
+  its fleet key, keeping its disk until the user deletes it; after
+  `--back` it ends the hub's cost.
 - For the merge queue, a repo without a runner keeps the local queue
   (P8). For a repo with one, `/local` or the runner's Stop lands merges
   on this computer by the user's choice, behind the lease.
@@ -1181,16 +1392,30 @@ Each taken as the safe, conventional option; each can be changed.
 | C21 | The hub is `S2x8` with a 50 GiB disk |
 | C22 | `AURA_BUILD_SOURCE` and `AURA_COORDINATOR_HOST` default to `cloud`; `local` is the rollback |
 | C23 | Requests to the build provider, like pushes, are files written into its cache through boxd's file calls; its node is the only writer, so no route or credential exists for asking (P2a) |
-| C24 | The cloud hub runs as the system user `aura-hub`, with no sudo, no capabilities and systemd's sandboxing; the login user keeps sudo for boxd `Exec` only (P6a) |
+| C24 | The cloud hub runs as the system user `aura-hub`, with no sudo, no capabilities and systemd's sandboxing; the login user keeps sudo for boxd `Exec` only, which only a desktop's hub-org key reaches (P6a, C27) |
 | C25 | Cloud hub builds never have `local-shell`: `hub serve --cloud` refuses such a build, and activation and updates check for it (P6a) |
 | C26 | Preview links are dropped from the hub: they stay on agents' machines behind per-link tokens, and the hub only opens and closes their boxd proxies. Rejected: a preview route on the hub's domain with a per-link secret and a port allowlist, which would put an internet-facing proxy without zID next to the keys for no gain, since no app runs on the hub (P6a) |
+| C27 | `HUB1` runs alone in a boxd org of its own, isolated and not shared; the fleet stays in the org Aura uses today. No key the hub holds reaches `HUB1`. Rejected: one key for everything, an `org`-kind fleet key, moving the fleet instead, a second boxd account (§5, P6a) |
+| C28 | The hub's boxd key is a `member` key minted for it, fenced to the fleet org, expiring after 90 days, rotated by a desktop at 30 days left and deleted by `/cloud deactivate`; the device's own keys never leave it (P6b) |
+| C29 | The hub never updates or repairs itself: a desktop does, through boxd `Exec` with its hub-org key. Rejected: a root updater on `HUB1` the hub triggers (§3, P6a) |
+| C30 | boxd keys go no finer than an org, so the org fence, the expiry and revocation are the limit until boxd offers keys limited by machine, label, source or call; we ask boxd for those (§5, §13) |
 
 ## 13. What only the user can do
 
 - Approve the spend: about €30 to €60 a month for the hub, about €20 to
   €35 for the build provider, and boxd quota for two more machines.
-- Re-type the zID password at activation, and agree to move the boxd key,
-  the GitHub App key, plan sign-ins and integration secrets to the hub.
+- Re-type the zID password at activation, and agree to give the hub a
+  boxd key of its own for the fleet and to move the GitHub App key, plan
+  sign-ins and integration secrets to it.
+- Make the hub's boxd org in boxd's console (only an interactive session
+  can) and a key fenced to it for each desktop that runs the hub; mint
+  the hub's fleet key there too, at activation and each rotation, if
+  boxd won't let an API key call `CreateApiKey` (P6b's first check).
+- Open Aura on a desktop now and then: it renews the hub's fleet key
+  (at least once in each key's last 30 days) and applies hub updates.
+- Ask boxd for keys limited by machine label, keys bound to a source
+  machine, keys limited in calls or `Exec` user, `CreateApiKey` from an
+  API key, and a per-key call log (§5, "To ask boxd").
 - Choose when to run `aura cloud move`: turns pause briefly at the switch.
 - Deploy aura-api with the `hubs` migration and routes.
 - Ask the zID team whether zauth can issue machine keys for a service.
