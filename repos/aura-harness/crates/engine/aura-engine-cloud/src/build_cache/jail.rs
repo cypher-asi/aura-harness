@@ -110,14 +110,16 @@ const PROPERTIES: &[&str] = &[
     "UMask=0022",
 ];
 
-/// The fetch step's script, run as the build user with network.
+/// The fetch step's script, run as the build user with network. Builds of
+/// other caches share `RUSTUP_HOME`, so installs take turns: two at once
+/// break the toolchain they both install.
 pub const FETCH_SCRIPT: &str = r#"set -eu
 mkdir -p "$CARGO_HOME"
 rm -f "$CARGO_HOME/config" "$CARGO_HOME/config.toml" "$CARGO_HOME/credentials" "$CARGO_HOME/credentials.toml"
 if [ -n "${AURA_TOOLCHAIN:-}" ]; then
   set --
   for component in ${AURA_COMPONENTS:-}; do set -- "$@" --component "$component"; done
-  rustup toolchain install "$AURA_TOOLCHAIN" --profile minimal --no-self-update "$@"
+  flock -w 900 "$RUSTUP_HOME/.install-lock" rustup toolchain install "$AURA_TOOLCHAIN" --profile minimal --no-self-update "$@"
 fi
 if [ -f "$AURA_MANIFEST" ]; then
   cd /
