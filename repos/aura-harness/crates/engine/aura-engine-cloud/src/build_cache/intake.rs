@@ -163,6 +163,7 @@ impl CacheStore {
             origin: BuildOrigin::Pushed,
             delta: None,
             toolchain: None,
+            attestation: None,
         })
     }
 

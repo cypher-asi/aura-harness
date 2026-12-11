@@ -16,7 +16,8 @@
 //!   logged; tokens are [`Zeroizing`] and [`RepoToken`]'s `Debug` hides
 //!   them. Error messages carry GitHub's `message` field only, never a
 //!   response body.
-//! - A token is scoped to one repository and to [`GithubApp::permissions`].
+//! - A token is scoped to one repository and to [`GithubApp::permissions`],
+//!   or to `contents: read` alone ([`RepoTokens::mint_read`]).
 //! - Every call has a timeout ([`CALL_TIMEOUT`]).
 
 mod app;
@@ -265,6 +266,14 @@ pub trait RepoTokens: Send + Sync {
     /// # Errors
     /// When the installation cannot issue a token for that ID.
     async fn mint_id(&self, repo: &RepoRef, id: u64) -> Result<RepoToken, GithubError>;
+
+    /// A token for `repo` alone with only `contents: read` (GitHub adds
+    /// `metadata: read`), restricted to repository `id` when given: for
+    /// machines that only fetch, such as the build provider.
+    ///
+    /// # Errors
+    /// As [`Self::mint`], or [`Self::mint_id`] with an `id`.
+    async fn mint_read(&self, repo: &RepoRef, id: Option<u64>) -> Result<RepoToken, GithubError>;
 
     /// The repository GitHub serves at `repo` now, read with `via`: after a
     /// rename GitHub redirects the old name to the repository it became, so

@@ -75,9 +75,11 @@ use aura_exec_merge_queue::runner::RunnerSpec;
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 
+pub mod attest;
 pub mod delta_apply;
 pub mod fetch;
 pub mod intake;
+pub mod jail;
 pub mod key;
 pub mod provider;
 pub mod publish;
@@ -133,6 +135,10 @@ pub struct BuildRecord {
     /// the commit's `rust-toolchain.toml`, when it has one
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub toolchain: Option<String>,
+    /// The node's attestation of this record ([`attest::attest`]): only
+    /// an attested record is adopted or counted as built
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attestation: Option<String>,
 }
 
 /// How a build came into the cache.

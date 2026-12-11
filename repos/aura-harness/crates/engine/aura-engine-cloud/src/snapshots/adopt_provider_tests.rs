@@ -76,6 +76,7 @@ fn provide(fake: &FakeProvider, key: &BuildKey, binary: &[u8]) {
                 origin: BuildOrigin::Requested,
                 delta: key.delta.clone(),
                 toolchain: None,
+                attestation: None,
             },
         )
         .unwrap_or_else(|e| panic!("{e}"));
