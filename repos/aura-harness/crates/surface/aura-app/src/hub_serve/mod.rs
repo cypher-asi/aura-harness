@@ -101,7 +101,7 @@ pub async fn serve_until(
         task,
         data_dir,
     } = session;
-    info!(data = %data_dir.display(), "The hub serves with no UI");
+    info!(data = %data_dir.display(), mode = ?options.mode, "The hub serves with no UI");
     let door = match listen {
         Some(listen) => Some(open_door(listen, events.clone(), &stop.quit, &served).await?),
         None => None,
