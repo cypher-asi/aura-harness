@@ -14,14 +14,20 @@ aura-core-modes = { path = "../../core/aura-core-modes" }
 aura-core-notes = { path = "../../core/aura-core-notes" }
 aura-core-types = { path = "../../core/aura-core-types" }
 aura-core-workflows = { path = "../../core/aura-core-workflows" }
-# The TERMINAL tab's shell session, handed to the UI (events::terminal).
-aura-exec-pty = { path = "../../exec/aura-exec-pty" }
-serde = { workspace = true }
+# `rc`: attachments share their bytes as `Arc<[u8]>` (views::attachments).
+serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 zeroize = { workspace = true }
 # The UI component framework (repos/zui): its motion and style tokens.
 zui = { path = "../../../../zui" }
+
+# Native only: the web client (wasm32) builds this crate without them.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The TERMINAL tab's shell session, handed to the UI (events::terminal).
+aura-exec-pty = { path = "../../exec/aura-exec-pty" }
+# Lists every feature the native workspace unifies; much of it (tokio's
+# full runtime, rustls, zstd) doesn't build for wasm32 (docs/development.md).
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 
 [dev-dependencies]

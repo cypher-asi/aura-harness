@@ -8,6 +8,10 @@
 //! ([`TerminalUpdate::Changed`], once until it is drawn). A chat whose
 //! shell can't run here (a cloud agent's) keeps the line-at-a-time
 //! terminal ([`TerminalUpdate::Unavailable`]).
+//!
+//! A live shell is native only: on `wasm32` (the web client) there is no
+//! `Attach` and no `aura-exec-pty`, so every chat there keeps the
+//! line-at-a-time terminal.
 
 /// What the UI asks of the event loop about a chat's shell.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -29,6 +33,7 @@ pub enum TerminalRequest {
 #[derive(Debug, Clone)]
 pub enum TerminalUpdate {
     /// `agent_id`'s chat's shell is `session`
+    #[cfg(not(target_arch = "wasm32"))]
     Attach {
         /// The agent whose chat it is (hex id)
         agent_id: String,
