@@ -1,0 +1,88 @@
+//! The read-only twin of a [`RepoSync`].
+
+use super::*;
+use crate::fake::FakeProvider;
+use crate::github::FakeRepoTokens;
+
+fn repo() -> RepoRef {
+    RepoRef::from_full_name("acme/app").expect("repo")
+}
+
+fn sync() -> (RepoSync, FakeProvider, Arc<FakeRepoTokens>) {
+    let fake = FakeProvider::new();
+    let tokens = Arc::new(FakeRepoTokens::new("aura-agents"));
+    let sync = RepoSync::new(Arc::new(fake.clone()), Some(tokens.clone()), "inst01abcdef");
+    (sync, fake, tokens)
+}
+
+fn in_minutes(minutes: u64) -> u64 {
+    now_ms() + minutes * 60 * 1000
+}
+
+#[tokio::test]
+async fn a_reader_keeps_a_read_token_in_its_own_secret() {
+    let (sync, fake, tokens) = sync();
+    tokens.install(&repo(), "ghs_one", in_minutes(60));
+    let reader = sync.reader();
+    assert!(Arc::ptr_eq(&reader, &sync.reader()), "made once");
+    assert_eq!(reader.access(), RepoAccess::Read);
+
+    let status = reader.ensure(&repo()).await.expect("ensure");
+    assert!(status.linked);
+    assert!(
+        status.secret.starts_with("AURA_GHR_INST01_"),
+        "{}",
+        status.secret
+    );
+    assert!(names::is_repo_secret(&status.secret));
+    assert_eq!(
+        status.secret,
+        names::repo_read_secret("inst01abcdef", "acme/app")
+    );
+    assert_eq!(
+        fake.secret_value(&status.secret).as_deref(),
+        Some("read:ghs_one")
+    );
+    let secret = &fake.secrets()[&status.secret];
+    assert_eq!(secret.domains, ["github.com", "api.github.com"]);
+    assert_eq!(secret.replace_in, ["headers"]);
+    assert_eq!(tokens.read_mints(&repo()), 1);
+    assert_eq!(tokens.mints(&repo()), 0, "never a write token");
+
+    // The writer is untouched: no secret, no state, no mint.
+    let write = sync.secret_name(&repo());
+    assert_ne!(write, status.secret);
+    assert_eq!(fake.secret_value(&write), None);
+    assert!(sync.synced().is_empty());
+    assert_eq!(reader.synced(), [repo()]);
+    assert_eq!(fake.secrets().len(), 1);
+}
+
+#[tokio::test]
+async fn a_reader_mints_under_its_writers_pin() {
+    let (sync, fake, tokens) = sync();
+    let dir = tempfile::tempdir().expect("binding home");
+    let sync = sync.with_binding_home(dir.path());
+    tokens.install_id(&repo(), 41, "ghs_one", in_minutes(60));
+    let write = sync.ensure(&repo()).await.expect("writer pins").secret;
+    let reader = sync.reader();
+    let read = reader.ensure(&repo()).await.expect("reader").secret;
+    assert_eq!(
+        reader.binding(&repo()).await.expect("pin").map(|b| b.id),
+        Some(41)
+    );
+    assert_eq!(fake.secret_value(&write).as_deref(), Some("ghs_one"));
+    assert_eq!(fake.secret_value(&read).as_deref(), Some("read:ghs_one"));
+
+    // Another repository at the pinned name: the reader refuses it too.
+    tokens.install_id(&repo(), 99, "ghs_other", in_minutes(60));
+    reader
+        .repos
+        .lock()
+        .get_mut(&repo())
+        .expect("state")
+        .expires_at_ms = Some(in_minutes(5));
+    reader.tick(&reader.synced()).await;
+    assert_eq!(fake.secret_value(&read).as_deref(), Some(UNLINKED));
+    assert_eq!(tokens.read_mints(&repo()), 2);
+}

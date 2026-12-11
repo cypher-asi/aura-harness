@@ -17,7 +17,39 @@ fn plan() -> ProviderPlan {
         repo: "o/r".into(),
         origin: MachineOrigin::Snapshot("aura-base".into()),
         secrets: Vec::new(),
+        revoked: Vec::new(),
     }
+}
+
+/// The provider's plan names its own read-only secret, holding a read
+/// token, and revokes the agents' write secret, which it never syncs.
+#[tokio::test]
+async fn the_provider_gets_the_read_secret_never_the_write_one() {
+    let (hub, fake, _starts, _dir) = hub_with_base().await;
+    let tokens = std::sync::Arc::new(crate::github::FakeRepoTokens::new("aura-agents"));
+    hub.set_repo_tokens(Some(tokens.clone()));
+    let repo = crate::github::RepoRef::from_full_name("o/r").expect("repo");
+    tokens.install(
+        &repo,
+        "ghs_one",
+        aura_core_types::time::now_ms() + 3_600_000,
+    );
+
+    let access = hub.provider_access(&repo).await.expect("access");
+    assert!(access.secret.starts_with("AURA_GHR_"), "{}", access.secret);
+    assert_eq!(
+        fake.secret_value(&access.secret).as_deref(),
+        Some("read:ghs_one")
+    );
+    assert_eq!(access.revoked, hub.repo_sync().secret_name(&repo));
+    assert_eq!(fake.secret_value(&access.revoked), None);
+    assert_eq!(tokens.mints(&repo), 0, "no write token is minted for it");
+    assert_eq!(access.binding.canonical, repo);
+    assert_eq!(
+        hub.repo_sync().reader().synced(),
+        [repo],
+        "the hub's tick keeps it fresh"
+    );
 }
 
 #[tokio::test]

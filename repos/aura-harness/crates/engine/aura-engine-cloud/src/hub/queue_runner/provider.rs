@@ -12,7 +12,10 @@
 //! ## Invariants
 //!
 //! - Only with `AURA_BUILD_SOURCE=cloud`; the app calls it then.
-//! - The repository's token reaches the machine only as its boxd secret.
+//! - The repository's token reaches the machine only as its boxd secret,
+//!   and that is its own read-only (`contents: read`) token
+//!   ([`crate::repos::RepoSync::reader`]), never the agents' write one,
+//!   which a provider found from before is made to drop.
 //! - The spec is written last, once the mirror is cloned, so the node
 //!   never runs the publisher over a missing clone.
 
@@ -24,10 +27,11 @@ use crate::boot::{BootReporter, BootStage};
 use crate::build_cache::provider::{provider_spec, spec_path};
 use crate::build_provider::{choose_size, ensure_provider, ProviderPlan};
 use crate::error::{CloudError, CloudResult};
-use crate::github::RepoRef;
+use crate::github::{BotIdentity, RepoRef};
 use crate::machine_up::await_up;
 use crate::provider::{MachineInfo, MachineOrigin};
 use crate::queue_runner::{size_offer, Provisioned};
+use crate::repos::RepoBinding;
 
 /// A build provider the hub started.
 #[derive(Debug, Clone)]
@@ -38,6 +42,19 @@ pub struct StartedProvider {
     pub spec: RunnerSpec,
     /// The build its node said it runs at its claim
     pub build: Option<String>,
+}
+
+/// What [`CloudHub::provider_access`] gives a build provider.
+#[derive(Debug, Clone)]
+pub(in crate::hub) struct ProviderAccess {
+    /// Its read-only token's secret ([`crate::names::repo_read_secret`])
+    pub(in crate::hub) secret: String,
+    /// The agents' write secret, which it must not list
+    pub(in crate::hub) revoked: String,
+    /// The repository's verified binding, shared with the agents
+    pub(in crate::hub) binding: RepoBinding,
+    /// The App's bot, for its git identity
+    pub(in crate::hub) identity: Option<BotIdentity>,
 }
 
 impl CloudHub {
@@ -73,24 +90,23 @@ impl CloudHub {
         boot: &BootReporter,
     ) -> CloudResult<StartedProvider> {
         let base = self.snapshots.ensure_base_reported(boot).await?;
-        let repos = self.repo_sync();
-        let status = repos.ensure(repo).await?;
-        let binding = required_binding(&repos, repo).await?;
-        let identity = repos.identity().await;
+        let access = self.provider_access(repo).await?;
         let offer = size_offer(self.fleet.provider().as_ref()).await;
         let plan = ProviderPlan {
             size: choose_size(&offer),
             install: self.placements.lock().install.clone(),
             repo: repo.full_name(),
             origin: MachineOrigin::Snapshot(base.name.clone()),
-            secrets: vec![status.secret.clone()],
+            secrets: vec![access.secret.clone()],
+            revoked: vec![access.revoked],
         };
         let (machine, quiet) = self.provider_machine(&plan, boot).await?;
+        let binding = access.binding;
         let git = Self::git_claim(
             Some(target),
             Some(&binding.canonical),
-            Some(status.secret),
-            identity.as_ref(),
+            Some(access.secret),
+            access.identity.as_ref(),
         );
         let claim = self.claim_runner(&machine, git, quiet, boot).await?;
         let spec = provider_spec(&machine.name, &repo.full_name());
@@ -107,6 +123,25 @@ impl CloudHub {
             machine,
             spec,
             build: claim.build,
+        })
+    }
+
+    /// The provider's GitHub access to `repo`: its own read-only secret,
+    /// synced now, under the writer's pin, and the agents' write secret,
+    /// which it must not list.
+    pub(in crate::hub) async fn provider_access(
+        &self,
+        repo: &RepoRef,
+    ) -> CloudResult<ProviderAccess> {
+        let writer = self.repo_sync();
+        let reader = writer.reader();
+        let status = reader.ensure(repo).await?;
+        let binding = required_binding(&reader, repo).await?;
+        Ok(ProviderAccess {
+            secret: status.secret,
+            revoked: writer.secret_name(repo),
+            binding,
+            identity: reader.identity().await,
         })
     }
 

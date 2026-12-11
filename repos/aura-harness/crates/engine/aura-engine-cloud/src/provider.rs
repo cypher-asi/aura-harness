@@ -469,6 +469,17 @@ pub trait VmProvider: Send + Sync {
             ),
         })
     }
+    /// Stop `machine` listing any of `names`; returns what it lists after.
+    /// Providers that can't refuse.
+    async fn detach_secrets(&self, machine: &str, names: &[String]) -> CloudResult<Vec<String>> {
+        Err(CloudError::InvalidResponse {
+            op: "UpdateMachineSpec",
+            message: format!(
+                "this provider can't take the secrets {} from {machine}",
+                names.join(", ")
+            ),
+        })
+    }
     /// The org's credit balance.
     async fn balance(&self) -> CloudResult<Balance>;
 }

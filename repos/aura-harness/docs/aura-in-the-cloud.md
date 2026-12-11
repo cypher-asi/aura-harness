@@ -187,8 +187,15 @@ Where builds come from, in order:
    origin, lists the target's tip every 30 s (`git ls-remote`, as the
    runner's intake does) and pre-builds each new tip, so a build usually
    exists before anyone asks. Any commit can be requested
-   (`POST /v1/builds/request`). It reads GitHub with a read-only App token
-   held as a host-bound boxd secret, as the runner does.
+   (`POST /v1/builds/request`). It reads GitHub with its own read-only
+   (`contents: read`) App token, held as the host-bound boxd secret
+   `AURA_GHR_<install>_<repo tag>`, never the agents' repository secret.
+   Builds run in a jail (`build_cache/jail.rs`): as the `aura-build`
+   user in a systemd sandbox with no sudo, the node's home and cache
+   hidden and a cleared environment; sources and crates are fetched
+   first, and the build itself has no network. Every record is attested
+   with a key the build can't reach, and the hub adopts only attested
+   records (`build_cache/attest.rs`).
 2. **From local source.** A hub with local commits or uncommitted changes
    sends what `delta.rs` already makes: a git bundle since the nearest
    commit origin has, and the packed changed files (never `.env` files).

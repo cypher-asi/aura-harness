@@ -10,8 +10,9 @@
 //!   it sleeps: a provider, unlike the runner, exists to be asked.
 //! - A request writes its delta and bundle first and its request file
 //!   last, so the provider never reads a request before its files.
-//! - A build is installed only after the same checks as a runner's
-//!   (`adopt.rs`'s `install`); a failed or timed-out request is a miss,
+//! - Only a record the provider's node attested counts as its build; a
+//!   build is installed only after the same checks as a runner's
+//!   (`adopt.rs`'s `take` and `install`); a failed or timed-out request is a miss,
 //!   and the caller tries the runner's cache, then builds here.
 
 use std::path::Path;
@@ -115,7 +116,8 @@ impl Adopter {
         }
     }
 
-    /// The provider's build of `key`, when its index has one.
+    /// The provider's build of `key`, when its index has one its node
+    /// attested.
     async fn provider_record(
         &self,
         machine: &str,
@@ -126,7 +128,9 @@ impl Adopter {
             .read(machine, &cache.join(INDEX_FILE), MAX_INDEX_BYTES)
             .await
             .ok()?;
+        let attest_key = self.attest_key(machine, cache).await.ok()?;
         CacheIndex::parse(&bytes)
+            .attested(&attest_key)
             .by_key(&key.commit, key.delta.as_deref(), &key.dir)
             .cloned()
     }

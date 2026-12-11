@@ -4,7 +4,7 @@
 
 use std::path::Path;
 
-use super::super::tests::{runner_repo, BUILDS};
+use super::super::tests::{jail, runner_repo, BUILDS};
 use crate::build_cache::key::BuildKey;
 use crate::build_cache::publish::{Publisher, Tick};
 use crate::build_cache::request::{
@@ -63,7 +63,7 @@ async fn a_provider_fetches_a_new_branch_and_builds_a_requested_commit_before_th
     let origin = top.path().join("origin");
     let main = rev(&origin, "main");
     let feature = commit_script(&origin, "feature", BUILDS);
-    let publisher = Publisher::provider(spec).unwrap_or_else(|e| panic!("{e}"));
+    let publisher = Publisher::provider(spec, jail(top.path())).unwrap_or_else(|e| panic!("{e}"));
     assert!(publisher.is_provider());
     let store = publisher.store();
     let id = ask(&store, &BuildKey::commit(&feature, "proj"), None, None);
@@ -105,7 +105,7 @@ async fn a_dirty_tree_is_built_from_its_commit_and_delta() {
     let changes = crate::delta::collect(&hub, &main).unwrap_or_else(|e| panic!("{e}"));
     let packed = crate::delta::pack(&hub, &changes).unwrap_or_else(|e| panic!("{e}"));
     let key = BuildKey::with_delta(&main, &packed, "proj");
-    let publisher = Publisher::provider(spec).unwrap_or_else(|e| panic!("{e}"));
+    let publisher = Publisher::provider(spec, jail(top.path())).unwrap_or_else(|e| panic!("{e}"));
     let store = publisher.store();
     ask(&store, &key, Some(&packed), None);
     let Tick::Published(record) = publisher.tick().await else {
@@ -144,7 +144,7 @@ async fn a_commit_origin_lacks_is_built_from_its_bundle() {
         ],
     );
     let bytes = std::fs::read(&bundle).unwrap_or_else(|e| panic!("{e}"));
-    let publisher = Publisher::provider(spec).unwrap_or_else(|e| panic!("{e}"));
+    let publisher = Publisher::provider(spec, jail(top.path())).unwrap_or_else(|e| panic!("{e}"));
     let store = publisher.store();
     let id = ask(
         &store,
@@ -166,7 +166,7 @@ async fn a_commit_origin_lacks_is_built_from_its_bundle() {
 async fn a_failed_request_is_recorded_and_not_built_again() {
     let top = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let spec = runner_repo(top.path(), true, BUILDS);
-    let publisher = Publisher::provider(spec).unwrap_or_else(|e| panic!("{e}"));
+    let publisher = Publisher::provider(spec, jail(top.path())).unwrap_or_else(|e| panic!("{e}"));
     let store = publisher.store();
     let missing = "0123456789abcdef0123456789abcdef01234567";
     let id = ask(&store, &BuildKey::commit(missing, "proj"), None, None);
@@ -184,7 +184,7 @@ async fn a_runners_publisher_ignores_requests() {
     let spec = runner_repo(top.path(), true, BUILDS);
     let origin = top.path().join("origin");
     let main = rev(&origin, "main");
-    let publisher = Publisher::open(spec).unwrap_or_else(|e| panic!("{e}"));
+    let publisher = Publisher::open(spec, jail(top.path())).unwrap_or_else(|e| panic!("{e}"));
     let store = publisher.store();
     let missing = "0123456789abcdef0123456789abcdef01234567";
     ask(&store, &BuildKey::commit(missing, "proj"), None, None);
@@ -199,7 +199,7 @@ async fn a_runners_publisher_ignores_requests() {
 async fn a_runner_builds_no_tips_while_a_provider_is_up() {
     let top = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let spec = runner_repo(top.path(), true, BUILDS);
-    let publisher = Publisher::open(spec).unwrap_or_else(|e| panic!("{e}"));
+    let publisher = Publisher::open(spec, jail(top.path())).unwrap_or_else(|e| panic!("{e}"));
     let store = publisher.store();
     let marker = store.dir().join(crate::build_cache::provider::PROVIDER_UP);
     std::fs::write(&marker, b"").unwrap_or_else(|e| panic!("{e}"));

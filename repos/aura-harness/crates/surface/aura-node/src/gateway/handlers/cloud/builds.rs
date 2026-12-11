@@ -20,6 +20,7 @@
 //!   folder by its checked id, never a path from the request.
 //! - Serving a build marks it used, so pruning keeps what machines fetch.
 
+use aura_engine_cloud::build_cache::jail::Jail;
 use aura_engine_cloud::build_cache::publish::{Publisher, Tick, PUBLISH_EVERY};
 use aura_engine_cloud::build_cache::{is_build_id, opens, provider, CacheStore};
 use aura_exec_merge_queue::runner::RunnerSpec;
@@ -182,9 +183,9 @@ async fn open_publisher(state: &RouterState, wanted: Wanted) -> Option<Arc<Publi
     let Wanted { spec, provider } = wanted;
     let opened = tokio::task::spawn_blocking(move || {
         if provider {
-            Publisher::provider(spec)
+            Publisher::provider(spec, Jail::system())
         } else {
-            Publisher::open(spec)
+            Publisher::open(spec, Jail::system())
         }
     })
     .await;
