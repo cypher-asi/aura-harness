@@ -2,6 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use super::*;
+use crate::build_cache::jail::Jail;
 use crate::test_git::git as run_git;
 
 /// A repo on `main` whose config names `cloud_build` (when `publishes`)
@@ -37,6 +38,12 @@ pub(super) fn runner_repo(top: &Path, publishes: bool, script: &str) -> RunnerSp
     }
 }
 
+/// The unconfined jail of a test under `top`: the same scripts and
+/// environment as the sandbox, as this user.
+pub(super) fn jail(top: &Path) -> Jail {
+    Jail::unconfined(&top.join("jail"))
+}
+
 /// Writes the commit it was built from as the build.
 pub(super) const BUILDS: &str = "printf 'aura %s' \"$AURA_GIT_SHA\" > \"$AURA_CLOUD_BINARY_OUT\"\n";
 
@@ -55,7 +62,7 @@ async fn a_new_tip_is_built_and_kept_once() {
     let top = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let spec = runner_repo(top.path(), true, BUILDS);
     let commit = tip(&spec);
-    let publisher = Publisher::open(spec).unwrap_or_else(|e| panic!("{e}"));
+    let publisher = Publisher::open(spec, jail(top.path())).unwrap_or_else(|e| panic!("{e}"));
     let Tick::Published(record) = publisher.tick().await else {
         panic!("not published");
     };
@@ -73,7 +80,7 @@ async fn a_new_tip_is_built_and_kept_once() {
         "next to the clone"
     );
     assert_eq!(publisher.tick().await, Tick::Idle, "once per tip");
-    let again = Publisher::open(publisher.spec().clone()).unwrap_or_else(|e| panic!("{e}"));
+    let again = Publisher::open(publisher.spec().clone(), jail(top.path())).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(again.tick().await, Tick::Idle, "a kept build isn't rebuilt");
 }
 
@@ -81,7 +88,7 @@ async fn a_new_tip_is_built_and_kept_once() {
 async fn a_repo_that_names_no_cloud_build_publishes_nothing() {
     let top = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let spec = runner_repo(top.path(), false, BUILDS);
-    let publisher = Publisher::open(spec).unwrap_or_else(|e| panic!("{e}"));
+    let publisher = Publisher::open(spec, jail(top.path())).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(publisher.tick().await, Tick::NotPublished);
     assert!(publisher.store().index().builds.is_empty());
 }
@@ -90,7 +97,7 @@ async fn a_repo_that_names_no_cloud_build_publishes_nothing() {
 async fn a_failed_build_is_reported_and_not_tried_again() {
     let top = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let spec = runner_repo(top.path(), true, "echo 'error: linker failed'\nexit 3\n");
-    let publisher = Publisher::open(spec).unwrap_or_else(|e| panic!("{e}"));
+    let publisher = Publisher::open(spec, jail(top.path())).unwrap_or_else(|e| panic!("{e}"));
     assert!(matches!(publisher.tick().await, Tick::Failed(_)));
     assert_eq!(publisher.tick().await, Tick::Idle);
     let store = publisher.store();
@@ -104,7 +111,7 @@ async fn a_failed_build_is_reported_and_not_tried_again() {
 async fn a_build_past_its_limit_is_stopped() {
     let top = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
     let spec = runner_repo(top.path(), true, "sleep 30\n");
-    let publisher = Publisher::open(spec)
+    let publisher = Publisher::open(spec, jail(top.path()))
         .unwrap_or_else(|e| panic!("{e}"))
         .with_timeout(Duration::from_millis(300));
     assert!(
@@ -123,6 +130,6 @@ async fn a_runner_without_its_clone_is_idle() {
         remote: "origin".into(),
         owner: "runner:test".into(),
     };
-    let publisher = Publisher::open(spec).unwrap_or_else(|e| panic!("{e}"));
+    let publisher = Publisher::open(spec, jail(top.path())).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(publisher.tick().await, Tick::Idle);
 }

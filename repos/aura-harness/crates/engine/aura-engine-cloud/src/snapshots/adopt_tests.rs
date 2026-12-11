@@ -95,6 +95,7 @@ pub(super) fn publish(fake: &FakeProvider, commit: &str, dir: &str, binary: &[u8
     for name in [
         INDEX_FILE.to_string(),
         KEY_FILE.to_string(),
+        crate::build_cache::attest::ATTEST_KEY_FILE.to_string(),
         packed_file(&record.build),
     ] {
         let bytes = std::fs::read(store.dir().join(&name)).unwrap_or_else(|e| panic!("{e}"));
@@ -171,7 +172,7 @@ async fn a_commit_the_runner_did_not_build_builds_here() {
         publish(fake, "another-commit", "proj", b"aura");
     })
     .await;
-    assert!(why.contains("no build of"), "{why}");
+    assert!(why.contains("no attested build of"), "{why}");
 }
 
 #[tokio::test]
@@ -181,7 +182,7 @@ async fn a_build_from_another_folder_builds_here() {
         publish(fake, &head(tree), "other", b"aura");
     })
     .await;
-    assert!(why.contains("no build of"), "{why}");
+    assert!(why.contains("no attested build of"), "{why}");
 }
 
 #[tokio::test]
@@ -212,17 +213,67 @@ async fn a_build_whose_bytes_are_not_its_id_builds_here() {
     assert!(why.contains("digest"), "{why}");
 }
 
+/// Write `records` as the runner's index, each attested with its cache's
+/// key when `attested`.
+fn rewrite_index(fake: &FakeProvider, records: Vec<BuildRecord>, attested: bool) {
+    let key_path = cache()
+        .join(crate::build_cache::attest::ATTEST_KEY_FILE)
+        .display()
+        .to_string();
+    let key_text = fake.file(RUNNER, &key_path).unwrap_or_default();
+    let key = parse_key(&String::from_utf8_lossy(&key_text)).unwrap_or([0; 32]);
+    let builds = records
+        .into_iter()
+        .map(|mut record| {
+            record.attestation =
+                attested.then(|| crate::build_cache::attest::attest(&key, &record));
+            record
+        })
+        .collect();
+    let index = CacheIndex {
+        builds,
+        ..CacheIndex::default()
+    };
+    let path = cache().join(INDEX_FILE).display().to_string();
+    let bytes = serde_json::to_vec(&index).unwrap_or_else(|e| panic!("{e}"));
+    fake.put_file(RUNNER, &path, bytes);
+}
+
 #[tokio::test]
 async fn a_build_whose_sha256_is_not_the_indexs_builds_here() {
     let why = misses(|tree, fake| {
         runner(fake, MachineStatus::Running);
         let record = publish(fake, &head(tree), "proj", b"aura");
+        let wrong = BuildRecord {
+            sha256: "f".repeat(64),
+            ..record
+        };
+        rewrite_index(fake, vec![wrong], true);
+    })
+    .await;
+    assert!(why.contains("sha256"), "{why}");
+}
+
+#[tokio::test]
+async fn an_index_entry_the_node_did_not_attest_is_never_adopted() {
+    let why = misses(|tree, fake| {
+        runner(fake, MachineStatus::Running);
+        // A build that could write the index would add its own record,
+        // with bytes that do match its id and sha256.
+        let record = publish(fake, &head(tree), "proj", b"aura");
+        rewrite_index(fake, vec![record], false);
+    })
+    .await;
+    assert!(why.contains("no attested build of"), "{why}");
+    let why = misses(|tree, fake| {
+        runner(fake, MachineStatus::Running);
+        let record = publish(fake, &head(tree), "proj", b"aura");
+        let forged = BuildRecord {
+            attestation: Some("0".repeat(64)),
+            ..record
+        };
         let index = CacheIndex {
-            builds: vec![BuildRecord {
-                sha256: "f".repeat(64),
-                ..record
-            }],
-            building: None,
+            builds: vec![forged],
             ..CacheIndex::default()
         };
         let path = cache().join(INDEX_FILE).display().to_string();
@@ -230,7 +281,7 @@ async fn a_build_whose_sha256_is_not_the_indexs_builds_here() {
         fake.put_file(RUNNER, &path, bytes);
     })
     .await;
-    assert!(why.contains("sha256"), "{why}");
+    assert!(why.contains("no attested build of"), "{why}");
 }
 
 #[tokio::test]

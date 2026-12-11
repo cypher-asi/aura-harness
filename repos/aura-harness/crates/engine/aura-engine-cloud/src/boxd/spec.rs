@@ -50,14 +50,46 @@ impl BoxdProvider {
     /// [`crate::VmProvider::attach_secrets`]: read the machine's spec, and
     /// patch its secrets when `names` adds any.
     pub(super) async fn attach(&self, machine: &str, names: &[String]) -> CloudResult<Vec<String>> {
-        let endpoint = self.endpoint_of(machine);
+        let mut listed = self.listed_secrets(machine).await?;
+        let before = listed.len();
+        for name in names {
+            if !listed.contains(name) {
+                listed.push(name.clone());
+            }
+        }
+        if listed.len() == before {
+            return Ok(listed);
+        }
+        let added = listed.len() - before;
+        let listed = self.write_secrets(machine, listed).await?;
+        tracing::info!(%machine, added, "the machine lists its owner's new plan secrets");
+        Ok(listed)
+    }
+
+    /// [`crate::VmProvider::detach_secrets`]: read the machine's spec, and
+    /// patch its secrets when it lists any of `names`.
+    pub(super) async fn detach(&self, machine: &str, names: &[String]) -> CloudResult<Vec<String>> {
+        let mut listed = self.listed_secrets(machine).await?;
+        let before = listed.len();
+        listed.retain(|name| !names.contains(name));
+        if listed.len() == before {
+            return Ok(listed);
+        }
+        let removed = before - listed.len();
+        let listed = self.write_secrets(machine, listed).await?;
+        tracing::info!(%machine, removed, "the machine no longer lists secrets it mustn't have");
+        Ok(listed)
+    }
+
+    /// The secrets `machine`'s spec lists.
+    async fn listed_secrets(&self, machine: &str) -> CloudResult<Vec<String>> {
         let request = proto::GetVmRequest {
             vm_id: machine.to_string(),
         };
         let vm = self
             .unary(
                 "GetVm",
-                &endpoint,
+                &self.endpoint_of(machine),
                 request,
                 CALL_TIMEOUT,
                 |mut c, r| async move { c.get_vm(r).await },
@@ -69,21 +101,16 @@ impl BoxdProvider {
                 message: format!("{machine} has no machine spec to list secrets in"),
             });
         };
-        let mut listed = spec.secrets;
-        let before = listed.len();
-        for name in names {
-            if !listed.contains(name) {
-                listed.push(name.clone());
-            }
-        }
-        if listed.len() == before {
-            return Ok(listed);
-        }
+        Ok(spec.secrets)
+    }
+
+    /// Make `machine`'s spec list exactly `listed`; what it lists after.
+    async fn write_secrets(&self, machine: &str, listed: Vec<String>) -> CloudResult<Vec<String>> {
         let request = secrets_request(machine, &listed);
         let answer = self
             .unary(
                 "UpdateMachineSpec",
-                &endpoint,
+                &self.endpoint_of(machine),
                 request,
                 CALL_TIMEOUT,
                 |mut c, r| async move { c.update_machine_spec(r).await },
@@ -95,8 +122,6 @@ impl BoxdProvider {
                 message: format!("boxd didn't apply {machine}'s new secrets"),
             });
         }
-        let added = listed.len() - before;
-        tracing::info!(%machine, added, "the machine lists its owner's new plan secrets");
         Ok(answer.spec.map_or(listed, |spec| spec.secrets))
     }
 }

@@ -350,17 +350,29 @@ inside boxd's network, and new machines fetch theirs from it
   runner's clone is new and its `.aura/merge-queue.toml` names
   `cloud_build` (the folder whose `scripts/build-cloud-binary.sh`
   builds aura; this repo sets `repos/aura-harness`, other repos never
-  build aura), it builds that commit in a clone of its own
-  (`builds/src`, fetched by path from the runner's clone, so the
-  queue's refs and worktrees are never touched), with `nice -n 19`, half
-  the CPUs and a 45-minute limit. Only the newest tip is built: a burst
-  of landings is one build. A tip is tried once.
+  build aura), it builds that commit, with `nice -n 19`, half the CPUs
+  and a 45-minute limit. Only the newest tip is built: a burst of
+  landings is one build. A tip is tried once.
+- **Isolation.** The build runs code from the tree it builds, so it
+  runs apart from the node (`build_cache/jail.rs`). The node makes the
+  commit in a source clone of its own under `/var/lib/aura-build`
+  (fetched by path from the runner's clone, so the queue's refs and
+  worktrees are never touched; its git runs no repository hook). Then
+  two transient systemd units run as the `aura-build` user, with no
+  sudo, `NoNewPrivileges`, the node's home hidden (`ProtectHome`), a
+  read-only system with only the build's own folder writable, no docker
+  socket, and an environment built from nothing: the first installs
+  the toolchain and runs `cargo fetch --locked` with network but
+  nothing of the tree's; the second builds with no network at all. The
+  build never sees the runner's GitHub token, its cache or its keys.
 - **Where and how it is keyed.** On the runner's disk, next to its
   clone: `/home/boxd/aura-queue/<repo tag>/builds`. Each build is kept
   gzipped as `<build>.gz`, keyed by its build id (the first 16 hex of
   its blake3 hash, the id the hub and nodes already compare), and
   `index.json` names each build's commit, folder, sha256, sizes and
-  times, and the commit being built.
+  times, and the commit being built. The node attests every record with
+  `builds/attest-key` (mode 0600, out of the build's reach), and only an
+  attested record counts as built or is adopted.
 - **Adoption.** A build made on the runner is never byte-identical to
   one made on the user's computer, and a machine may only run the hub's
   build. So when the hub's cloud build is stale (older than the hub)

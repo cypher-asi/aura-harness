@@ -20,6 +20,10 @@ use super::{
     ASSUMED_TOKEN_LIFETIME_MS, CALL_TIMEOUT, CONNECT_TIMEOUT, JWT_BACKDATE_SECS, JWT_LIFETIME_SECS,
 };
 
+/// Read-only tokens, over this module's lookups and grants.
+#[path = "read.rs"]
+mod read;
+
 /// A GitHub App over GitHub's REST API.
 pub struct GithubApp {
     config: GithubAppConfig,
@@ -292,6 +296,10 @@ impl RepoTokens for GithubApp {
 
     async fn mint_id(&self, repo: &RepoRef, id: u64) -> Result<RepoToken, GithubError> {
         self.mint_scoped(repo, Some(id)).await
+    }
+
+    async fn mint_read(&self, repo: &RepoRef, id: Option<u64>) -> Result<RepoToken, GithubError> {
+        self.mint_read_only(repo, id).await
     }
 
     async fn identify(&self, repo: &RepoRef, via: &RepoToken) -> Result<RepoIdentity, GithubError> {

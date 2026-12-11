@@ -6,16 +6,19 @@
 //!
 //! - Only regular files are written, each under the clone, at a path
 //!   [`crate::delta::is_denied`] lets through: no `..`, no absolute path,
-//!   nothing under `.git/`, `target/` and the rest, no `.env` file. Any
-//!   other entry fails the whole delta before anything is written.
-//! - The `.aura-deleted` list removes files by the same rule.
+//!   nothing under `.git/`, `target/` and the rest, no `.env` file, and no
+//!   file whose name looks like a secret ([`crate::delta::is_secret_name`]:
+//!   private keys, `.netrc`, `*.pem` and the like). Any other entry fails
+//!   the whole delta before anything is written.
+//! - The `.aura-deleted` list removes files by the `is_denied` rule alone:
+//!   deleting a secret-looking file sends nothing anywhere.
 //! - A delta unpacks to at most [`MAX_UNPACKED`] bytes.
 //! - Blocking IO: call it from `spawn_blocking`.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
-use crate::delta::is_denied;
+use crate::delta::{is_denied, is_secret_name};
 
 /// The entry naming the files the delta deletes.
 pub const DELETED_LIST: &str = ".aura-deleted";
@@ -66,7 +69,7 @@ pub fn read(packed: &[u8]) -> Result<Changes, String> {
             changes.deleted = deleted(&bytes)?;
             continue;
         }
-        if is_denied(&path) || path.as_os_str().is_empty() {
+        if is_denied(&path) || is_secret_name(&path) || path.as_os_str().is_empty() {
             return Err(format!("the delta may not write {}", path.display()));
         }
         changes.files.push((path, bytes));
@@ -179,6 +182,15 @@ mod tests {
         }
         let err = read(&packed(&[], "../../etc/passwd\n")).expect_err("delete outside");
         assert!(err.contains("may not delete"), "{err}");
+    }
+
+    #[test]
+    fn a_delta_writing_a_secret_looking_file_is_refused_whole() {
+        let delta = packed(&[("ok.rs", b"fine"), ("keys/server.pem", b"KEY")], "");
+        let err = read(&delta).expect_err("a key file");
+        assert!(err.contains("may not write keys/server.pem"), "{err}");
+        let changes = read(&packed(&[], "keys/old.pem\n")).expect("deleting is harmless");
+        assert_eq!(changes.deleted, vec![PathBuf::from("keys/old.pem")]);
     }
 
     #[test]
