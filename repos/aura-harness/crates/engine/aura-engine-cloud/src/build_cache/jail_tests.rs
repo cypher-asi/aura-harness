@@ -186,3 +186,41 @@ fn each_cache_gets_its_own_folder_under_the_root() {
         "source"
     );
 }
+
+/// Builds of two caches share the rustup home: their fetch steps install
+/// the toolchain one at a time, or both break it.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn toolchain_installs_take_turns() {
+    let top = tempfile::tempdir().expect("tempdir");
+    let jail = Jail::unconfined(&top.path().join("jail"));
+    let caches = [top.path().join("a"), top.path().join("b")];
+    for cache in &caches {
+        jail.provision(cache).await.expect("provision");
+    }
+    let rustup = top.path().join("jail/bin/rustup");
+    let fake = "#!/bin/sh\n\
+                mkdir \"$RUSTUP_HOME/installing\" 2>/dev/null || echo overlap >> \"$RUSTUP_HOME/overlaps\"\n\
+                sleep 0.5\n\
+                rmdir \"$RUSTUP_HOME/installing\"\n";
+    std::fs::write(&rustup, fake).expect("write");
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(&rustup, mode).expect("chmod");
+    let log = top.path().join("fetch.log");
+    let fetch = || Step {
+        kind: StepKind::Fetch,
+        lane: Lane::Tips,
+        settings: vec![
+            ("AURA_TOOLCHAIN", "1.100.1".to_string()),
+            ("AURA_MANIFEST", "/nonexistent/Cargo.toml".to_string()),
+        ],
+        timeout: Duration::from_secs(60),
+        log: &log,
+    };
+    let (first, second) = (fetch(), fetch());
+    let (a, b) = tokio::join!(jail.run(&caches[0], &first), jail.run(&caches[1], &second));
+    let shown = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(a.is_ok() && b.is_ok(), "{a:?} {b:?}\n{shown}");
+    let overlaps = top.path().join("jail/rustup/overlaps");
+    assert!(!overlaps.exists(), "two installs ran at once");
+}
