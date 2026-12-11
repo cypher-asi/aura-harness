@@ -234,3 +234,68 @@ async fn the_systemd_jail_fetches_then_builds_offline() {
     assert!(record.toolchain.is_some());
     assert!(record.size > 10_000, "{record:?}");
 }
+
+/// The real sandbox builds this repository's aura, as a provider does a
+/// target's tip: the commit checked out here (or `AURA_JAIL_BUILD_COMMIT`)
+/// as `main` of a local origin, its toolchain and crates fetched, then
+/// `scripts/build-cloud-binary.sh` offline. The record is attested and its
+/// binary runs. Takes as long as a cold build of aura; prints how long.
+#[tokio::test]
+#[ignore = "a full cold build of aura: sudo, systemd and network on a boxd machine"]
+async fn the_systemd_jail_builds_aura() {
+    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let top_level = crate::test_git::command()
+        .arg("-C")
+        .arg(here)
+        .args(["rev-parse", "--show-toplevel", "HEAD"])
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    let text = String::from_utf8_lossy(&top_level.stdout).into_owned();
+    let mut lines = text.lines();
+    let (Some(source), Some(head)) = (lines.next(), lines.next()) else {
+        panic!("not in a git checkout: {text}");
+    };
+    let commit = std::env::var("AURA_JAIL_BUILD_COMMIT").unwrap_or_else(|_| head.to_string());
+    let top = tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"));
+    let origin = top.path().join("origin");
+    let queue = top.path().join("queue");
+    std::fs::create_dir_all(&queue).unwrap_or_else(|e| panic!("{e}"));
+    git(top.path(), &["clone", "-q", "--bare", source, "origin"]);
+    git(&origin, &["update-ref", "refs/heads/main", &commit]);
+    git(&queue, &["clone", "-q", &origin.display().to_string(), "repo"]);
+    let spec = aura_exec_merge_queue::runner::RunnerSpec {
+        repository_id: None,
+        repo: queue.join("repo"),
+        work: queue.join("work"),
+        remote: "origin".into(),
+        owner: "runner:test".into(),
+    };
+    let publisher = Publisher::provider(spec, super::Jail::system())
+        .unwrap_or_else(|e| panic!("{e}"))
+        .with_timeout(std::time::Duration::from_secs(3 * 60 * 60));
+    let started = std::time::Instant::now();
+    let tick = publisher.tick().await;
+    let took = started.elapsed();
+    let log = std::fs::read_to_string(publisher.store().dir().join("build.log"));
+    let Tick::Published(record) = tick else {
+        panic!("{tick:?} after {took:?}\n{}", log.unwrap_or_default());
+    };
+    println!("built {commit} in the jail in {} s", took.as_secs());
+    assert_eq!(record.commit, commit);
+    assert!(crate::build_cache::attest::is_attested(
+        publisher.store().attest_key(),
+        &record
+    ));
+    let packed = std::fs::read(publisher.store().packed_path(&record.build))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let binary = top.path().join("aura");
+    std::fs::write(&binary, unpack(&packed, 1 << 30).unwrap_or_else(|e| panic!("{e}")))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let mode = std::os::unix::fs::PermissionsExt::from_mode(0o755);
+    std::fs::set_permissions(&binary, mode).unwrap_or_else(|e| panic!("{e}"));
+    let help = std::process::Command::new(&binary)
+        .arg("--help")
+        .output()
+        .unwrap_or_else(|e| panic!("{e}"));
+    assert!(help.status.success(), "{help:?}");
+}
