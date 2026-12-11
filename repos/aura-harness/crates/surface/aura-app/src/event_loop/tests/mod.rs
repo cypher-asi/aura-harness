@@ -40,6 +40,7 @@ mod channel_repo_setup;
 mod channel_repo_setup_loop;
 mod channels_projects;
 mod channels_projects_zode;
+mod cloud_hub_mode;
 mod cloud_members;
 mod cloud_plan_tasks;
 mod cloud_reconnect;

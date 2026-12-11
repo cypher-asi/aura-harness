@@ -65,13 +65,18 @@ impl QueueService {
     /// no cloud runner (no GitHub, no boxd key, the runner off), and for
     /// one with a runner only once the user lands merges here. While the
     /// runner owns the queue the hub's queue is a view of the runner's,
-    /// with no processor (`docs/aura-in-the-cloud.md` P8).
+    /// with no processor (`docs/aura-in-the-cloud.md` P8). A cloud hub runs
+    /// none (P6a).
     pub(super) fn spawn_processor(self: &Arc<Self>, repo_queue: &Arc<RepoQueue>) {
         let queue = repo_queue.queue.clone();
         let events = queue.subscribe();
-        match &repo_queue.runner {
-            None => self.processors.spawn(queue),
-            Some(runner) => {
+        match (processor_for(self.hub.is_cloud_hub()), &repo_queue.runner) {
+            (Processor::Never, _) => {
+                let repo = repo_queue.queue.repo().common.display().to_string();
+                info!(%repo, "A cloud hub starts no merge queue processor");
+            }
+            (Processor::Here, None) => self.processors.spawn(queue),
+            (Processor::Here, Some(runner)) => {
                 let service = Arc::clone(self);
                 runner.start_processor_when_local(Box::new(move || {
                     service.processors.spawn(queue);
@@ -80,6 +85,38 @@ impl QueueService {
         }
         tokio::spawn(Arc::clone(self).watch(Arc::clone(repo_queue), events));
         self.spawn_feed(repo_queue);
+    }
+}
+
+/// Why merges can't land on this hub by the user's choice, or `None`
+/// when they can: a cloud hub lands none itself (`docs/aura-in-the-cloud.md`
+/// P6a).
+pub(crate) fn refuse_local_landing() -> Option<&'static str> {
+    let service = SERVICE.get()?;
+    service
+        .hub
+        .is_cloud_hub()
+        .then_some(crate::hub_mode::LANDS_NOTHING)
+}
+
+/// Whether a hub runs merge queue processors at all.
+#[derive(Debug, PartialEq, Eq)]
+enum Processor {
+    /// Here: at once for a repo with no cloud runner, else once the user
+    /// lands merges here
+    Here,
+    /// Never: a cloud hub lands nothing itself, because landing runs a
+    /// project's build and tests, which are agent-written code
+    /// (`docs/aura-in-the-cloud.md` P6a)
+    Never,
+}
+
+/// Whether a hub runs processors, given whether it is a cloud hub.
+fn processor_for(cloud_hub: bool) -> Processor {
+    if cloud_hub {
+        Processor::Never
+    } else {
+        Processor::Here
     }
 }
 
@@ -113,6 +150,12 @@ mod tests {
         async fn integrate(&self, _entry: &MergeEntry) -> RunOutcome {
             std::future::pending().await
         }
+    }
+
+    #[test]
+    fn a_cloud_hub_runs_no_processor_and_a_local_hub_does() {
+        assert_eq!(processor_for(true), Processor::Never);
+        assert_eq!(processor_for(false), Processor::Here);
     }
 
     #[tokio::test]

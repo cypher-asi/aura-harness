@@ -193,7 +193,7 @@ pub(crate) fn add_agent(
 /// synchronous: callers on the async runtime run it on a blocking thread.
 /// A member that runs in the cloud goes on [`AgentHub::cloud_starts`], so
 /// the loop moves it to a machine before the work it is started for; one
-/// that runs here gets a worktree of its own. A lead runs here, wherever
+/// that runs here gets a worktree of its own. On a local hub a lead runs here, wherever
 /// the channel's members do, and in no worktree: it only runs members, as
 /// the coordinator does.
 ///
@@ -215,8 +215,7 @@ pub(crate) fn add_agent_placed(
     let mut registry = lock(&hub.registry);
     let (channel_id, channel) = open_channel_run_by(store, &registry, coordinator)?;
     let lead = is_lead(Some(definition));
-    let chosen = lead.then_some(ChannelPlacement::Local).or(chosen);
-    let placement = chosen.unwrap_or(channel.placement);
+    let (chosen, placement) = member_placement(hub, lead, chosen, &channel)?;
     if chosen == Some(ChannelPlacement::Cloud) && !has_known_project(&registry, &channel) {
         bail!(
             "#{} has no project, so a cloud machine has nothing to start from; leave \
@@ -257,6 +256,32 @@ pub(crate) fn add_agent_placed(
         "Started a new channel member"
     );
     Ok(agent)
+}
+
+/// Where a new member runs, as chosen and as it will: a lead here, with
+/// the channel's members, unless chosen otherwise. On a cloud hub every
+/// member, leads included, runs on a machine of its own, and choosing
+/// here is refused.
+///
+/// # Errors
+/// `chosen` is [`ChannelPlacement::Local`] on a cloud hub.
+fn member_placement(
+    hub: &AgentHub,
+    lead: bool,
+    chosen: Option<ChannelPlacement>,
+    channel: &ChannelRecord,
+) -> anyhow::Result<(Option<ChannelPlacement>, ChannelPlacement)> {
+    if !hub.is_cloud_hub() {
+        let chosen = lead.then_some(ChannelPlacement::Local).or(chosen);
+        return Ok((chosen, chosen.unwrap_or(channel.placement)));
+    }
+    if chosen == Some(ChannelPlacement::Local) {
+        bail!(
+            "{}: leave `placement` out, and the member gets a machine of its own",
+            crate::hub_mode::RUNS_NO_AGENTS
+        );
+    }
+    Ok((chosen, ChannelPlacement::Cloud))
 }
 
 /// Keep what the hub holds in memory of `agent`, a new member of

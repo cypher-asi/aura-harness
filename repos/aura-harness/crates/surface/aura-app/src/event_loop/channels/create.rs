@@ -145,6 +145,8 @@ fn register_coordinator(
     if channel.project_id.is_none() {
         lock(&hub.hidden_members).insert(channel.coordinator);
     }
+    // A cloud hub places it on a machine of its own before its first turn.
+    hub.claim_for_cloud(channel.coordinator);
     coordinator
 }
 

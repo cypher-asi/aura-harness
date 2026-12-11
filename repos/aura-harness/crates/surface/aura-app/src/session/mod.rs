@@ -151,6 +151,7 @@ async fn open_session(
     let (side, run, inbox) = agent_side(args, requested_mode, &cmd_tx, &workspace)?;
     let history = workspace.data_dir.join(PROCESS_HISTORY_FILE);
     let harness = build_hub(hub_setup(workspace, side, &run, &cmd_tx));
+    harness.hub.set_hub_mode(args.mode);
     launch(harness, run, opening, inbox, events, cmd_tx, history).await
 }
 

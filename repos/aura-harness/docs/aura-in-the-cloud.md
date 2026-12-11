@@ -1125,6 +1125,19 @@ event loop (coordinators placed, nothing run in the hub, the refusals,
 no local landing); **P6a-3** activation itself and the first live run
 on boxd, which needs a boxd key from the user (§13).
 
+As built in P6a-2 (`aura-app` `event_loop/cloud_mode`): the mode is set
+once as the session opens. On a cloud hub, a new channel's coordinator
+and every member, leads included, are cloud members from the start, and
+any other agent becomes one when work first reaches it, so the work
+places it through the existing `start_in_cloud` path before it runs. The
+local runner (`start_work`) refuses whatever still reaches it, with the
+reason in the agent's chat. `assign` with `placement: local`, `/local`,
+a chat's local terminal, the runner's Stop, `/cloud stop-runner` and a
+request to land locally are refused with the hub's reason, and no merge
+queue processor starts. `local/*` models are already refused for cloud
+agents (`cloud/submit/model.rs`). `AURA_COORDINATOR_HOST` doesn't exist
+yet (P7 adds it, and a cloud hub ignores it).
+
 - **Afterwards the user can** make a channel on their cloud hub, with its
   coordinator and members each on a machine of their own, close the
   laptop, and find it carried on when they open it on another computer
