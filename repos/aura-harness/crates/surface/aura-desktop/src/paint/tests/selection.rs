@@ -35,6 +35,51 @@ fn a_selected_cell_paints_black_text_on_the_accent() {
     assert_eq!(rgba(stage.palette.on_text_selection), [0, 0, 0, 255]);
 }
 
+#[test]
+fn a_selected_shimmer_sweeps_in_the_selection_ink() {
+    let mut text = TextSystem::new();
+    let mut stage = Stage::new();
+    let theme = aura_ui_terminal::Theme::by_name("cyber");
+    let muted = Style::default().fg(TermColor::Rgb(128, 128, 128));
+    stage.buffer.set_string(0, 0, "Running", muted);
+    for x in 0..3 {
+        stage.buffer[(x, 0)].set_style(selected_cell_style(&theme));
+    }
+    let runs = [CellRun {
+        y: 0,
+        x: 0,
+        width: 7,
+        kind: RunKind::Shimmer {
+            hi: TermColor::Rgb(250, 250, 250),
+        },
+    }];
+    let view = View {
+        content: &runs,
+        ..stage.view()
+    };
+    let quads = Painter::default()
+        .paint_with(&view, &mut text)
+        .quads
+        .clone();
+    let ink = rgba(stage.palette.on_text_selection);
+    let mut sweeps: Vec<(i32, [u8; 4], [u8; 4])> = (quads.iter())
+        .filter_map(|quad| match quad.motion {
+            Motion::Shimmer { base, hi, .. } => Some((quad.x, base, hi)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sweeps.len(), 7, "a glyph a letter: {sweeps:?}");
+    sweeps.sort_by_key(|(x, ..)| *x);
+    for (column, (_, base, hi)) in sweeps.into_iter().enumerate() {
+        if column < 3 {
+            assert_eq!((base, hi), (ink, ink), "selected, column {column}");
+        } else {
+            assert_ne!(base, ink, "unselected, column {column}");
+            assert_eq!(hi, [250, 250, 250, 255], "its band, column {column}");
+        }
+    }
+}
+
 /// A panel item's words, one content run on row 0.
 const WORDS: &str = "Wavy text, kerned AV";
 
