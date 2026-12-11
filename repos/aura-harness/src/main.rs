@@ -49,5 +49,6 @@ fn desktop_options(args: aura_cli::cli::DesktopArgs) -> aura_desktop::DesktopOpt
         allow_unrestricted_full_access: args.allow_unrestricted_full_access,
         demo: args.demo,
         approval: None,
+        hub: args.hub,
     }
 }

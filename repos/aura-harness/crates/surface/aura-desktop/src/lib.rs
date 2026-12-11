@@ -67,6 +67,9 @@ pub struct DesktopOptions {
     /// Approval level agents start at; `None` reads `AURA_TUI_APPROVAL`,
     /// else `yolo`
     pub approval: Option<ApprovalLevel>,
+    /// Drive the hub at this URL (`ws://host:port`, `wss://host`) instead
+    /// of running one here (`docs/aura-in-the-cloud.md` P5)
+    pub hub: Option<String>,
 }
 
 impl Default for DesktopOptions {
@@ -80,7 +83,24 @@ impl Default for DesktopOptions {
             allow_unrestricted_full_access: false,
             demo: false,
             approval: None,
+            hub: None,
         }
+    }
+}
+
+/// The session the window drives: the hub at `hub` when given, else one
+/// started here.
+async fn open_session(
+    options: &SessionOptions,
+    hub: Option<&str>,
+    mode: Option<AgentMode>,
+) -> anyhow::Result<aura_app::session::UiSession> {
+    match hub {
+        Some(url) => {
+            let data_dir = aura_app::session::data_dir(options);
+            aura_app::hub_client::attach_signed_in(url, data_dir).await
+        }
+        None => aura_app::session::start(options, mode).await,
     }
 }
 
@@ -186,7 +206,7 @@ fn run_on(
             open_on: None,
         };
         let file = open_on_last(&mut options);
-        let session = runtime.block_on(aura_app::session::start(&options, mode))?;
+        let session = runtime.block_on(open_session(&options, args.hub.as_deref(), mode))?;
         selection_file = Some(file);
         appearance_file = Some(aura_app::session::appearance_file(&options));
         let handles = shell::Handles {

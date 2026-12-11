@@ -32,6 +32,7 @@ pub mod event_loop;
 pub mod file_checkpoints;
 mod harness;
 pub mod headless;
+pub mod hub_client;
 pub mod hub_serve;
 pub mod integrations;
 pub mod isolation;
