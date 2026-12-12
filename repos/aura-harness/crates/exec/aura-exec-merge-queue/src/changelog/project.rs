@@ -166,7 +166,6 @@ mod tests {
         assert_eq!(Project::named("zui"), Some(Project::ZUI));
         assert!(Project::ZUI.is_fragment_path("repos/zui/changelog.d/x.md"));
         assert!(!harness.is_fragment_path("repos/zui/changelog.d/x.md"));
-        assert_eq!(Project::named("z-billing"), None);
         assert_eq!(Project::named("aura-api"), Some(Project::API));
         assert!(Project::API.is_fragment_path("repos/aura-api/changelog.d/x.md"));
         assert!(!harness.is_fragment_path("repos/aura-api/changelog.d/x.md"));

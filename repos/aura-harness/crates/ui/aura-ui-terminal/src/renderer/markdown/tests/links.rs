@@ -147,8 +147,8 @@ fn file_paths_in_prose_link_to_their_files() {
 fn github_repos_in_prose_and_code_link_to_github() {
     assert_eq!(
         linked(
-            "In `cypher-asi/aura-billing`, cypher-asi/z-billing#12 and \
-             github.com/cypher-asi/z-billing; src/lib.rs stays a file."
+            "In `cypher-asi/aura-billing`, cypher-asi/old-billing#12 and \
+             github.com/cypher-asi/old-billing; src/lib.rs stays a file."
         ),
         pairs(&[
             (
@@ -156,12 +156,12 @@ fn github_repos_in_prose_and_code_link_to_github() {
                 "aura-repo:cypher-asi/aura-billing"
             ),
             (
-                "cypher-asi/z-billing#12",
-                "https://github.com/cypher-asi/z-billing/issues/12"
+                "cypher-asi/old-billing#12",
+                "https://github.com/cypher-asi/old-billing/issues/12"
             ),
             (
-                "github.com/cypher-asi/z-billing",
-                "https://github.com/cypher-asi/z-billing"
+                "github.com/cypher-asi/old-billing",
+                "https://github.com/cypher-asi/old-billing"
             ),
             ("src/lib.rs", "aura-file:src/lib.rs"),
         ])
