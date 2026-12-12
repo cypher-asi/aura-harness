@@ -1,4 +1,4 @@
-use super::turn::cloud_git_note;
+use super::turn::{cloud_git_note, require_model};
 use super::*;
 use aura_core_types::{
     AgentPermissions, Capability, InstalledIntegrationDefinition, InstalledToolDefinition,
@@ -244,6 +244,21 @@ fn the_cloud_git_note_names_the_branch_and_the_tools() {
             && note.contains("repos/<project>/changelog.d/"),
         "entries go in fragments: {note}"
     );
+}
+
+#[test]
+fn a_turn_without_a_model_is_refused_with_what_is_missing() {
+    let ctx = test_context();
+    let mut session = Session::new(ctx.workspace_base.clone());
+    for blank in ["", "   "] {
+        session.model = blank.to_string();
+        let refused = require_model(&session).expect_err("a blank model is refused");
+        assert_eq!(refused.code, "missing_model");
+        assert!(refused.message.contains("model.id"), "{}", refused.message);
+        assert!(!refused.message.contains("must not be empty"));
+    }
+    session.model = "claude/claude-opus-4-7".to_string();
+    assert!(require_model(&session).is_ok());
 }
 
 fn hub_tool() -> aura_core_protocol::cloud::HubTool {

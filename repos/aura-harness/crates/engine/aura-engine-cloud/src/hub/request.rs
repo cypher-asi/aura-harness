@@ -16,7 +16,9 @@ pub struct TurnAsk {
     pub resume_existing: bool,
     /// What the agent is asked.
     pub prompt: String,
-    /// The model to run, else the node's own.
+    /// The model to run. Callers set it: a node has no default model for
+    /// chat runs, and a turn without one fails there with "model name
+    /// must not be empty" (aura-app resolves Gate to a concrete pick).
     pub model: Option<String>,
     /// The model that titles the chat from the prompt, when it wants a
     /// title.
