@@ -162,18 +162,28 @@ fn the_install_and_adopted_build_are_read_from_the_cloud_folder() {
     assert_eq!(hub_plan("ab12").size, HUB_SIZE);
 }
 
+/// A user who confirms whatever the review names.
+struct Yes;
+
+#[async_trait::async_trait]
+impl ConfirmExposure for Yes {
+    async fn confirm(&self, _: &Exposure) -> Result<(), String> {
+        Ok(())
+    }
+}
+
 #[tokio::test]
 async fn nothing_runs_without_a_key_an_install_or_a_build() {
     let dir = tempfile::tempdir().expect("tempdir");
     let quiet = |_| {};
     let none = CloudConfig::defaults();
-    let err = activate_with(&none, "zid", dir.path(), KeySource::Device, &quiet).await;
+    let err = activate_with(&none, "zid", dir.path(), KeySource::Device, &Yes, &quiet).await;
     assert!(matches!(err, Err(ActivateError::NoBoxdKey)));
     let config = with_key(&none, &BoxdApiKey::new("bxd_device"));
-    let err = activate_with(&config, "zid", dir.path(), KeySource::Device, &quiet).await;
+    let err = activate_with(&config, "zid", dir.path(), KeySource::Device, &Yes, &quiet).await;
     assert!(matches!(err, Err(ActivateError::NoInstall(_))));
     std::fs::write(dir.path().join("placements.json"), r#"{"install":"ab12"}"#).expect("write");
-    let err = activate_with(&config, "zid", dir.path(), KeySource::Device, &quiet).await;
+    let err = activate_with(&config, "zid", dir.path(), KeySource::Device, &Yes, &quiet).await;
     assert!(matches!(err, Err(ActivateError::NoBuild { .. })));
 }
 

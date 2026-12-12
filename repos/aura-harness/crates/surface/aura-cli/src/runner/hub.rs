@@ -3,6 +3,7 @@
 
 use anyhow::Context;
 use aura_app::hub_access;
+use aura_app::hub_fence::OwnFence;
 use aura_app::hub_mode::HubMode;
 use aura_app::session;
 
@@ -69,6 +70,9 @@ async fn serve(
         tracing::error!(refusal, "The hub won't start");
         anyhow::bail!(refusal);
     }
+    if mode.is_cloud() {
+        own_fence().await?;
+    }
     let options = session::SessionOptions {
         dir,
         provider,
@@ -86,6 +90,23 @@ async fn serve(
         None => None,
     };
     aura_app::hub_serve::serve(&options, listen).await
+}
+
+/// A cloud hub's check that its own boxd key can't reach its own machine
+/// (`docs/aura-in-the-cloud.md` P6a): refused, with the reason in
+/// `hub.log`, when it can or when boxd can't say.
+async fn own_fence() -> anyhow::Result<()> {
+    match aura_app::hub_fence::check_installed().await {
+        Ok(OwnFence::Fenced { machine }) => {
+            tracing::info!(%machine, "The hub's own boxd key can't reach its machine");
+            Ok(())
+        }
+        Ok(OwnFence::NoKey) => Ok(()),
+        Err(refusal) => {
+            tracing::error!(refusal, "The hub won't start");
+            anyhow::bail!(refusal)
+        }
+    }
 }
 
 /// A cloud hub's access to aura-api: refused with a zID session on disk,

@@ -22,6 +22,7 @@ mod end;
 mod named_proxy;
 mod provider;
 mod proxy_port;
+mod roster;
 mod spec;
 mod streams;
 mod wire;

@@ -67,3 +67,15 @@ async fn an_old_key_that_wont_delete_is_a_warning_not_a_failure() {
         KeyHandedOver::Minted { replaced: 0, .. }
     ));
 }
+
+#[tokio::test]
+async fn the_hub_learns_its_machines_name_with_its_key() {
+    let harness = Harness::new().await;
+    harness.run_minting().await.expect("activated");
+    let told = harness
+        .on_hub()
+        .into_iter()
+        .find(|(command, _)| *command == hub_machine_file_script())
+        .and_then(|(_, stdin)| stdin);
+    assert_eq!(told.as_deref(), Some(format!("{HUB1}\n").as_bytes()));
+}

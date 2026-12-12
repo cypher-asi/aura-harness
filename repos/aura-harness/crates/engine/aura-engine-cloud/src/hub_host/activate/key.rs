@@ -92,7 +92,8 @@ pub(super) async fn give_key(
     Ok((given, warnings))
 }
 
-/// Check the fence with `key`, then hand it to the hub on `machine`.
+/// Check the fence with `key`, then hand it to the hub on `machine`
+/// with that machine's name, for the hub's own check at start.
 async fn fence_and_hand_over(
     run: &Activation<'_>,
     machine: &str,
@@ -105,7 +106,8 @@ async fn fence_and_hand_over(
         .map_err(provider(machine, "a client for the hub's key"))?;
     check_fence(fleet.as_ref(), machine).await?;
     (run.on_step)(ActivationStep::HandOver);
-    hand_over_fleet_key(run.device, machine, key.expose()).await
+    hand_over_fleet_key(run.device, machine, key.expose()).await?;
+    super::tell_hub_its_machine(run.device, machine).await
 }
 
 /// Mint the hub's `org`-kind key `name` in `org`.

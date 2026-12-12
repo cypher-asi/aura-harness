@@ -1,8 +1,10 @@
 //! `activate` against the fake boxd: the happy path and re-runs here,
-//! failed steps in `failures.rs`, the hub's key in `keys.rs`.
+//! failed steps in `failures.rs`, the hub's key in `keys.rs`, the review
+//! before anything is made in `review.rs`.
 
 mod failures;
 mod keys;
+mod review;
 
 use std::sync::Arc;
 
@@ -15,8 +17,9 @@ use crate::build_cache::CachedBuild;
 use crate::fake::FakeProvider;
 use crate::fleet::INSTALL_BINARY;
 use crate::hub_host::activate::{
-    hub_granted_script, hub_key_name, hub_key_script, installed_build_script, HubGrant,
-    HubRegistration, HUB_KEY_LIFETIME_SECS,
+    hub_granted_script, hub_key_name, hub_key_script, hub_machine_file_script,
+    installed_build_script, ConfirmExposure, Exposure, HubGrant, HubRegistration,
+    HUB_KEY_LIFETIME_SECS,
 };
 use crate::hub_host::{hub_checks_script, hub_key_file_script, install_hub_unit_script, HUB_USER};
 use crate::names::{LABEL_INSTALL, LABEL_ROLE, ROLE_HUB};
@@ -90,6 +93,22 @@ impl HubGrants for FakeGrants {
     }
 }
 
+/// The user at the review: what they were shown, and their answer.
+#[derive(Default)]
+struct Confirmer {
+    shown: Mutex<Vec<Exposure>>,
+    /// Why the user declines; `None`, they confirm.
+    declines: Mutex<Option<String>>,
+}
+
+#[async_trait::async_trait]
+impl ConfirmExposure for Confirmer {
+    async fn confirm(&self, exposure: &Exposure) -> Result<(), String> {
+        self.shown.lock().push(exposure.clone());
+        self.declines.lock().clone().map_or(Ok(()), Err)
+    }
+}
+
 /// `(machine, command, stdin)` of each `Exec` answered.
 type Seen = Arc<Mutex<Vec<(String, String, Option<Vec<u8>>)>>>;
 
@@ -100,6 +119,7 @@ struct Harness {
     /// `(machine, command, stdin)` of every `Exec` the handler answered.
     seen: Seen,
     grants: FakeGrants,
+    confirmer: Confirmer,
     steps: Mutex<Vec<ActivationStep>>,
 }
 
@@ -114,6 +134,7 @@ impl Harness {
             answers: Arc::new(Mutex::new(Answers::default())),
             seen: Arc::new(Mutex::new(Vec::new())),
             grants: FakeGrants::default(),
+            confirmer: Confirmer::default(),
             steps: Mutex::new(Vec::new()),
         };
         harness.answer();
@@ -138,6 +159,8 @@ impl Harness {
         let on_step = |step| self.steps.lock().push(step);
         activate(Activation {
             device: &self.fake,
+            roster: &self.fake,
+            confirm: &self.confirmer,
             plan: plan(),
             build: build(),
             key,
@@ -256,6 +279,7 @@ async fn a_first_run_makes_the_hub_and_runs_every_step_in_order() {
     assert_eq!(
         *harness.steps.lock(),
         [
+            ActivationStep::Review,
             ActivationStep::Machine,
             ActivationStep::Build,
             ActivationStep::Unit,
@@ -271,6 +295,10 @@ async fn a_first_run_makes_the_hub_and_runs_every_step_in_order() {
     assert_eq!(done.machine, HUB1);
     assert_eq!(done.hub_id, format!("hub-of-{HUB1}"));
     assert!(done.warnings.is_empty(), "{:?}", done.warnings);
+    assert!(
+        harness.confirmer.shown.lock().is_empty(),
+        "nothing to name, nothing asked"
+    );
     assert_private_hub(&harness);
     let commands: Vec<String> = harness.on_hub().into_iter().map(|(c, _)| c).collect();
     let granted = hub_granted_script(&HubGrant {
@@ -285,6 +313,7 @@ async fn a_first_run_makes_the_hub_and_runs_every_step_in_order() {
         install_hub_unit_script(),
         hub_checks_script(),
         hub_key_file_script(),
+        hub_machine_file_script(),
         hub_key_script(),
         granted,
         RESTART.to_string(),

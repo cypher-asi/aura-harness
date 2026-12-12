@@ -35,6 +35,7 @@ pub mod headless;
 pub mod hub_access;
 pub mod hub_activate;
 pub mod hub_client;
+pub mod hub_fence;
 pub mod hub_mode;
 pub mod hub_revoke;
 pub mod hub_serve;
