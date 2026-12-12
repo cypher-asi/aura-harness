@@ -14,8 +14,9 @@ use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::trace::TraceLayer;
 
 use aura_gateway_auth::{
-    InternalToken, PublicRateLimiter, TokenValidator, TrustedProxies, AURA_API_ORIGIN_ENV,
-    DEFAULT_AURA_API_ORIGIN,
+    InternalToken, PublicRateLimiter, TokenValidator, TrustedProxies, ZauthConfig,
+    AURA_API_ORIGIN_ENV, DEFAULT_AURA_API_ORIGIN, ZAUTH_AUDIENCE_ENV, ZAUTH_ISSUER_ENV,
+    ZAUTH_URL_ENV,
 };
 use aura_gateway_proxy::rate_limit::RateLimiter;
 
@@ -90,8 +91,7 @@ async fn state_from_env() -> anyhow::Result<AppState> {
         google_api_key: optional("GOOGLE_API_KEY"),
         tripo_api_key: optional("TRIPO_API_KEY"),
         ark_api_key: optional("ARK_API_KEY"),
-        zpay_url: optional("ZPAY_URL").unwrap_or_else(|| ZPAY_DEFAULT_URL.to_string()),
-        zpay_api_key: required("ZPAY_API_KEY")?,
+        zpay_url: zpay_url_from_env(),
         aura_network_url: optional("AURA_NETWORK_URL"),
         aura_network_token: optional("AURA_NETWORK_TOKEN"),
         aura_storage_url: optional("AURA_STORAGE_URL"),
@@ -101,18 +101,44 @@ async fn state_from_env() -> anyhow::Result<AppState> {
     })
 }
 
-/// Checks zID tokens (Auth0's keys, or the shared HS256 secret) and
-/// aura-api's gateway tokens.
+/// zpay's origin: `ZPAY_URL`, else [`ZPAY_DEFAULT_URL`]. The gateway
+/// calls it with each user's own token, so a left-over `ZPAY_API_KEY` is
+/// ignored, with a warning so it gets deleted.
+fn zpay_url_from_env() -> String {
+    if optional("ZPAY_API_KEY").is_some() {
+        tracing::warn!(
+            "ZPAY_API_KEY is set but unused: zpay is called with each user's own token; delete it"
+        );
+    }
+    optional("ZPAY_URL").unwrap_or_else(|| ZPAY_DEFAULT_URL.to_string())
+}
+
+/// Checks zauth access tokens, zID tokens (Auth0's keys, or the shared
+/// HS256 secret) and aura-api's gateway tokens.
 fn validator_from_env() -> anyhow::Result<TokenValidator> {
     let aura_api_origin =
         optional(AURA_API_ORIGIN_ENV).unwrap_or_else(|| DEFAULT_AURA_API_ORIGIN.to_string());
     tracing::info!(aura_api_origin = %aura_api_origin, "Taking aura-api gateway tokens");
+    let zauth = zauth_from_env();
+    tracing::info!(zauth_url = %zauth.url, zauth_issuer = %zauth.issuer, "Taking zauth access tokens");
     Ok(TokenValidator::new(
         required("AUTH0_DOMAIN")?,
         required("AUTH0_AUDIENCE")?,
         required("AUTH_COOKIE_SECRET")?,
     )
-    .with_aura_api_origin(&aura_api_origin))
+    .with_aura_api_origin(&aura_api_origin)
+    .with_zauth(&zauth))
+}
+
+/// zauth's origin, issuer and audience: `ZAUTH_URL`, `ZAUTH_ISSUER` and
+/// `ZAUTH_AUDIENCE`, each defaulting to zauth's production value.
+fn zauth_from_env() -> ZauthConfig {
+    let defaults = ZauthConfig::default();
+    ZauthConfig {
+        url: optional(ZAUTH_URL_ENV).unwrap_or(defaults.url),
+        issuer: optional(ZAUTH_ISSUER_ENV).unwrap_or(defaults.issuer),
+        audience: optional(ZAUTH_AUDIENCE_ENV).unwrap_or(defaults.audience),
+    }
 }
 
 /// `CORS_ORIGINS`, comma-separated; unset allows any origin.

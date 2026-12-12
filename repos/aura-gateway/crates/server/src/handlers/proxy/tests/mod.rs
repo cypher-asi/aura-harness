@@ -19,6 +19,7 @@ mod provider_controls;
 mod public_guest_ip;
 mod upstream_errors;
 mod usage_billing;
+mod zpay_token;
 
 // Submodules call these as `super::name`, as they did before the split.
 use super::{
@@ -152,6 +153,15 @@ pub(crate) fn test_jwt(secret: &str, user_id: &str) -> String {
     .expect("test jwt")
 }
 
+/// A signed-in user `user_id`, with a token of its own for zpay.
+pub(crate) fn test_auth(user_id: &str) -> aura_gateway_auth::AuthUser {
+    aura_gateway_auth::AuthUser {
+        user_id: user_id.to_string(),
+        claims: serde_json::from_value(json!({ "id": user_id })).expect("claims"),
+        token: aura_gateway_auth::UserToken::new(format!("token-of-{user_id}")),
+    }
+}
+
 pub(crate) fn test_state(
     cookie_secret: &str,
     billing_url: String,
@@ -182,7 +192,6 @@ pub(crate) fn test_state(
         tripo_api_key: None,
         ark_api_key: None,
         zpay_url: billing_url,
-        zpay_api_key: "billing-test-key".to_string(),
         aura_network_url: None,
         aura_network_token: None,
         aura_storage_url: None,

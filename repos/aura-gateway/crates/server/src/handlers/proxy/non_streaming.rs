@@ -108,7 +108,7 @@ pub(super) async fn handle_non_streaming(
 
     spawn_post_request_tasks(
         &state,
-        &auth.user_id,
+        &auth,
         org_id_ref,
         project_id_ref,
         agent_id_ref,

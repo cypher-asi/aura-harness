@@ -2,7 +2,9 @@ use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 use serde::Deserialize;
 
 use crate::aura_api::{AuraApiTokens, DEFAULT_AURA_API_ORIGIN};
+use crate::eddsa::unverified_issuer;
 use crate::jwks::{JwksClient, JwksTiming};
+use crate::zauth::{ZauthConfig, ZauthTokens};
 
 const SELF_SIGNED_KID: &str = "jFNXMnFjGrSoDafnLQBohoCNalWcFcTjnKEbkRzWFBHyYJFikdLMHP";
 
@@ -22,18 +24,22 @@ impl TokenClaims {
 pub struct TokenValidator {
     jwks: JwksClient,
     aura_api: AuraApiTokens,
+    zauth: ZauthTokens,
     cookie_secret: String,
     auth0_domain: String,
     auth0_audience: String,
 }
 
 impl TokenValidator {
-    /// A validator taking zID tokens (Auth0 RS256 and self-signed HS256)
-    /// and aura-api's gateway tokens from [`DEFAULT_AURA_API_ORIGIN`].
+    /// A validator taking zauth access tokens (zauth's production
+    /// settings, [`ZauthConfig::default`]), Auth0 RS256 and self-signed
+    /// HS256 tokens, and aura-api's gateway tokens from
+    /// [`DEFAULT_AURA_API_ORIGIN`].
     pub fn new(auth0_domain: String, auth0_audience: String, cookie_secret: String) -> Self {
         Self {
             jwks: JwksClient::auth0(&auth0_domain),
             aura_api: AuraApiTokens::new(DEFAULT_AURA_API_ORIGIN, JwksTiming::default()),
+            zauth: ZauthTokens::new(&ZauthConfig::default(), JwksTiming::default()),
             cookie_secret,
             auth0_domain,
             auth0_audience,
@@ -48,8 +54,18 @@ impl TokenValidator {
         self
     }
 
+    /// Takes zauth access tokens as `config` describes instead of
+    /// zauth's production settings.
+    #[must_use]
+    pub fn with_zauth(mut self, config: &ZauthConfig) -> Self {
+        self.zauth = ZauthTokens::new(config, JwksTiming::default());
+        self
+    }
+
     /// The claims of `token`: a self-signed HS256 token (told by its key
-    /// id), an aura-api gateway token (EdDSA) or an Auth0 RS256 token.
+    /// id), an EdDSA token (a zauth access token when it claims zauth's
+    /// issuer, else an aura-api gateway token; either check verifies the
+    /// issuer itself) or an Auth0 RS256 token.
     pub async fn validate(&self, token: &str) -> Result<TokenClaims, String> {
         let header =
             jsonwebtoken::decode_header(token).map_err(|e| format!("Invalid token header: {e}"))?;
@@ -59,7 +75,12 @@ impl TokenValidator {
         if kid == SELF_SIGNED_KID {
             self.validate_hs256(token)
         } else if header.alg == Algorithm::EdDSA {
-            self.aura_api.validate(token, header.kid.as_deref()).await
+            let kid = header.kid.as_deref();
+            if unverified_issuer(token).as_deref() == Some(self.zauth.issuer()) {
+                self.zauth.validate(token, kid).await
+            } else {
+                self.aura_api.validate(token, kid).await
+            }
         } else {
             self.validate_rs256(token, kid).await
         }

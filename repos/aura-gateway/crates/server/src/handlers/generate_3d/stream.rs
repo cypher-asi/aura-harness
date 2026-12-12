@@ -45,9 +45,7 @@ pub async fn generate_3d_stream(
     // upstream rate limiter in aura-os-server.
     if !auth.is_public_guest() {
         let balance = billing::check_credits(
-            &state.http_client,
-            &state.zpay_url,
-            &state.zpay_api_key,
+            &state.zpay_for(&auth.token),
             &auth.user_id,
             tripo::IMAGE_TO_3D_COST_CENTS,
             None,
@@ -80,6 +78,8 @@ pub async fn generate_3d_stream(
     let (event_tx, mut event_rx) = tokio::sync::mpsc::channel::<serde_json::Value>(32);
 
     let gen_state = state.clone();
+
+    let gen_zpay = state.zpay_for(&auth.token);
     let gen_user_id = auth.user_id.clone();
     let gen_project_id = input.project_id.clone();
     let gen_parent_id = input.parent_id.clone();
@@ -112,9 +112,7 @@ pub async fn generate_3d_stream(
 
         // Debit credits
         let _ = billing::report_image_usage(
-            &gen_state.http_client,
-            &gen_state.zpay_url,
-            &gen_state.zpay_api_key,
+            &gen_zpay,
             &billing::ImageUsage {
                 event_id: &uuid::Uuid::new_v4().to_string(),
                 user_id: &gen_user_id,

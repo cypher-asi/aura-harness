@@ -469,8 +469,9 @@ display list and the standard components (`zui::kit`).
 **Billing is not in this repo.** It is zpay, kept in its own repo
 (`cypher-asi/zpay`) and served at `https://zpay.zero.tech`. The gateway
 calls it on every model call to check a balance and debit credits
-(`ZPAY_URL`, `ZPAY_API_KEY`), and the Profile app's Billing section and
-its subscribe and cancel actions go through the gateway to it. An
+(`ZPAY_URL`) with the user's own token, holding no zpay key, and the
+Profile app's Billing section and its subscribe and cancel actions go
+through the gateway to it. An
 earlier in-repo copy of the billing service, with its CI workflow,
 merge-queue check and CODEOWNERS line, was removed on 2026-12-11.
 
@@ -583,9 +584,11 @@ Suspended" on 2026-12-12.
   `main` that changes the gateway, as for aura-api. It needs no GitHub
   secret and no workflow.
 - **No database.** The gateway keeps no data of its own. Credits and
-  usage are zpay's (`https://zpay.zero.tech`), over HTTP; how the gateway
-  reaches zpay, and with zauth for access, is being reworked in a task of
-  its own. Stats and stored messages go to
+  usage are zpay's (`https://zpay.zero.tech`), over HTTP, and the gateway
+  holds no key for it: it takes the user's zID access token (a zauth
+  sign-in, checked against zauth's published keys) and sends that same
+  token to zpay for each credit check and debit, so zpay bills whoever
+  the token names. Stats and stored messages go to
   aura-network and aura-storage (optional), and generated images to S3.
   Rate limits and key caches are in memory, per instance.
 
@@ -609,10 +612,13 @@ In the Vercel dashboard, in this order:
    `AURA_STORAGE_*`, `S3_BUCKET_NAME`, `CORS_ORIGINS`, `RATE_LIMIT_RPM`
    and `RUST_LOG`. The bucket's keys go in as `S3_ACCESS_KEY_ID` and
    `S3_SECRET_ACCESS_KEY` and its region as `S3_REGION`, because Vercel
-   reserves the `AWS_*` names. Billing is zpay; the old billing
-   service's settings are gone. Until the zpay switch lands, the
-   gateway needs `ZPAY_API_KEY` (zpay's service key) to start; that
-   task says what replaces it.
+   reserves the `AWS_*` names. Billing is zpay, reached with each
+   user's own token: set no zpay key, and delete
+   `ZPAY_API_KEY` if it was set (it is ignored, with a warning).
+   `ZPAY_URL` (default `https://zpay.zero.tech`) and `ZAUTH_URL`,
+   `ZAUTH_ISSUER` and `ZAUTH_AUDIENCE` (defaults `https://zauth.zero.tech`,
+   `https://zid.zero.tech`, `zero-vault`) are set only to point at
+   other deployments.
 6. **Deployments**: deploy `main` (or push a change to the gateway).
 7. **Settings, Domains**: add `gateway.aura.ai`. Its DNS already points at
    Vercel (a CNAME to `aura.ai`); if Vercel asks for a different record,

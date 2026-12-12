@@ -1,27 +1,79 @@
-//! zpay HTTP client: credit pre-checks and usage reporting.
+//! zpay HTTP client: credit pre-checks and usage reporting, as the user.
+//!
+//! Every call carries the signed-in user's own bearer token (their zauth
+//! access token) and nothing of the gateway's: no API key, no service
+//! name. zpay decides from that token whose account is checked or
+//! debited; the `user_id` in each body is the gateway's view of the same
+//! user, for zpay to match against the token.
+//!
+//! Failure modes:
+//! - zpay refusing the token on a credit check (401 or 403) is
+//!   [`AppError::Forbidden`]: the user is signed in to the gateway, but
+//!   zpay won't bill that sign-in. It is not a 401, so clients don't take
+//!   it for an expired sign-in.
+//! - zpay unreachable, slower than [`ZPAY_TIMEOUT`], answering anything
+//!   else that isn't a success, or answering unreadably is
+//!   [`AppError::BillingError`] (503). Model calls fail closed on it.
+//! - A debit runs after the answer is done, with the same token. A zauth
+//!   token lives 15 minutes, so a long request's debit can meet an expired
+//!   token; it fails like any refused debit and is logged with its
+//!   `event_id`.
+
+use std::time::Duration;
 
 use aura_gateway_core::AppError;
+use reqwest::StatusCode;
 
 use super::{CheckBalanceResponse, ImageUsage, LlmUsage, UsageResponse};
 
-/// The service name the gateway sends zpay (`X-Service-Name`). zpay
-/// labels usage events with it and may key cost telemetry and
-/// per-service keys on it, so the value stays what zpay was set up
-/// with. Renaming it belongs to the zpay switch, in step with zpay's
-/// configuration.
-pub const SERVICE_NAME: &str = "aura-router";
+/// How long zpay has to answer a check or a debit.
+pub const ZPAY_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// zpay as one signed-in user reaches it: the HTTP client, zpay's origin
+/// and that user's bearer token. `Debug` never shows the token.
+#[derive(Clone)]
+pub struct Zpay {
+    client: reqwest::Client,
+    url: String,
+    user_token: String,
+}
+
+impl Zpay {
+    /// zpay at `url` (such as `https://zpay.zero.tech`), called with
+    /// `user_token`, the token the user signed in to the gateway with.
+    pub fn new(client: reqwest::Client, url: &str, user_token: &str) -> Self {
+        Self {
+            client,
+            url: url.trim_end_matches('/').to_string(),
+            user_token: user_token.to_string(),
+        }
+    }
+
+    fn post(&self, path: &str) -> reqwest::RequestBuilder {
+        self.client
+            .post(format!("{}{path}", self.url))
+            .bearer_auth(&self.user_token)
+            .timeout(ZPAY_TIMEOUT)
+    }
+}
+
+impl std::fmt::Debug for Zpay {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Zpay")
+            .field("url", &self.url)
+            .field("user_token", &"redacted")
+            .finish_non_exhaustive()
+    }
+}
 
 /// Pre-check whether a user has sufficient credits.
 pub async fn check_credits(
-    client: &reqwest::Client,
-    billing_url: &str,
-    api_key: &str,
+    zpay: &Zpay,
     user_id: &str,
     required_cents: i64,
     provider: Option<&str>,
     model: Option<&str>,
 ) -> Result<CheckBalanceResponse, AppError> {
-    let url = format!("{billing_url}/v1/usage/check");
     let mut request_body = serde_json::json!({
         "user_id": user_id,
         "required_cents": required_cents
@@ -33,17 +85,21 @@ pub async fn check_credits(
         request_body["model"] = serde_json::Value::String(model.to_string());
     }
 
-    let resp = client
-        .post(&url)
-        .header("x-api-key", api_key)
-        .header("x-service-name", SERVICE_NAME)
+    let resp = zpay
+        .post("/v1/usage/check")
         .json(&request_body)
         .send()
         .await
-        .map_err(|e| AppError::BillingError(format!("zpay unreachable: {e}")))?;
+        .map_err(unreachable)?;
 
-    if !resp.status().is_success() {
-        let status = resp.status();
+    let status = resp.status();
+    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
+        tracing::warn!(%status, user_id, "zpay refused the user's token for a credit check");
+        return Err(AppError::Forbidden(format!(
+            "zpay refused this sign-in for billing ({status})"
+        )));
+    }
+    if !status.is_success() {
         let body = resp.text().await.unwrap_or_default();
         return Err(AppError::BillingError(format!(
             "zpay check failed ({status}): {body}"
@@ -57,54 +113,26 @@ pub async fn check_credits(
 
 /// Report image generation usage and debit a flat cost.
 pub async fn report_image_usage(
-    client: &reqwest::Client,
-    billing_url: &str,
-    api_key: &str,
+    zpay: &Zpay,
     usage: &ImageUsage<'_>,
 ) -> Result<UsageResponse, AppError> {
-    let url = format!("{billing_url}/v1/usage");
-
-    let resp = client
-        .post(&url)
-        .header("x-api-key", api_key)
-        .header("x-service-name", SERVICE_NAME)
-        .json(&serde_json::json!({
-            "event_id": usage.event_id,
-            "user_id": usage.user_id,
-            "cost_cents": usage.cost_cents,
-            "metric": {
-                "type": "llm_tokens",
-                "provider": usage.provider,
-                "model": usage.model,
-                "input_tokens": 0,
-                "output_tokens": 0
-            }
-        }))
-        .send()
-        .await
-        .map_err(|e| AppError::BillingError(format!("zpay unreachable: {e}")))?;
-
-    if !resp.status().is_success() {
-        let status = resp.status();
-        let body = resp.text().await.unwrap_or_default();
-        tracing::warn!(status = %status, body = %body, "zpay image usage report failed");
-        return Err(AppError::BillingError(format!(
-            "zpay usage report failed ({status})"
-        )));
-    }
-
-    resp.json::<UsageResponse>()
-        .await
-        .map_err(|e| AppError::BillingError(format!("zpay response parse error: {e}")))
+    let body = serde_json::json!({
+        "event_id": usage.event_id,
+        "user_id": usage.user_id,
+        "cost_cents": usage.cost_cents,
+        "metric": {
+            "type": "llm_tokens",
+            "provider": usage.provider,
+            "model": usage.model,
+            "input_tokens": 0,
+            "output_tokens": 0
+        }
+    });
+    debit(zpay, usage.event_id, &body).await
 }
 
 /// Report LLM usage and debit credits.
-pub async fn report_usage(
-    client: &reqwest::Client,
-    billing_url: &str,
-    api_key: &str,
-    usage: LlmUsage<'_>,
-) -> Result<UsageResponse, AppError> {
+pub async fn report_usage(zpay: &Zpay, usage: LlmUsage<'_>) -> Result<UsageResponse, AppError> {
     let LlmUsage {
         event_id,
         user_id,
@@ -115,7 +143,6 @@ pub async fn report_usage(
         cost_cents,
         metadata,
     } = usage;
-    let url = format!("{billing_url}/v1/usage");
     let mut body = serde_json::json!({
         "event_id": event_id,
         "user_id": user_id,
@@ -133,20 +160,26 @@ pub async fn report_usage(
     if let Some(metadata) = metadata {
         body["metadata"] = metadata;
     }
+    debit(zpay, event_id, &body).await
+}
 
-    let resp = client
-        .post(&url)
-        .header("x-api-key", api_key)
-        .header("x-service-name", SERVICE_NAME)
-        .json(&body)
+/// `POST /v1/usage` with `body`, the usage event `event_id`.
+async fn debit(
+    zpay: &Zpay,
+    event_id: &str,
+    body: &serde_json::Value,
+) -> Result<UsageResponse, AppError> {
+    let resp = zpay
+        .post("/v1/usage")
+        .json(body)
         .send()
         .await
-        .map_err(|e| AppError::BillingError(format!("zpay unreachable: {e}")))?;
+        .map_err(unreachable)?;
 
-    if !resp.status().is_success() {
-        let status = resp.status();
+    let status = resp.status();
+    if !status.is_success() {
         let body = resp.text().await.unwrap_or_default();
-        tracing::warn!(status = %status, body = %body, "zpay usage report failed");
+        tracing::warn!(%status, event_id, body = %body, "zpay usage report failed");
         return Err(AppError::BillingError(format!(
             "zpay usage report failed ({status})"
         )));
@@ -156,3 +189,10 @@ pub async fn report_usage(
         .await
         .map_err(|e| AppError::BillingError(format!("zpay response parse error: {e}")))
 }
+
+fn unreachable(e: reqwest::Error) -> AppError {
+    AppError::BillingError(format!("zpay unreachable: {e}"))
+}
+
+#[cfg(test)]
+mod tests;
