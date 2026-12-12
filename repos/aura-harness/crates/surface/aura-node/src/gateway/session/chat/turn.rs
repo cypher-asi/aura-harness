@@ -109,6 +109,7 @@ async fn prepare_turn_context(
     outbound_tx: &mpsc::Sender<OutboundMessage>,
     cancel_token: &CancellationToken,
 ) -> Result<PreparedTurn, ErrorMsg> {
+    require_model(session)?;
     super::disk::guard_disk(ctx).await?;
     let tool_config = skill_tool_config(session, ctx);
     let kernel = build_turn_kernel(session, ctx, &tool_config, outbound_tx, cancel_token).await?;
@@ -258,6 +259,25 @@ async fn build_turn_kernel(
             })
         }
     }
+}
+
+/// Refuse a turn of `session` whose run request named no model. A node
+/// has no default model for chat runs, so the agent loop would fail its
+/// first model call with "model name must not be empty"; the turn ends
+/// before its prompt is recorded, saying what is missing.
+pub(super) fn require_model(session: &Session) -> Result<(), ErrorMsg> {
+    if !session.model.trim().is_empty() {
+        return Ok(());
+    }
+    error!(session_id = %session.session_id, "Turn refused: the run request named no model");
+    Err(ErrorMsg {
+        code: "missing_model".into(),
+        message: "This run has no model: its run request set no `model.id`, and a node has no \
+                  default model for chat runs. Start the run again with a model."
+            .into(),
+        recoverable: false,
+        support_id: None,
+    })
 }
 
 pub(super) async fn record_user_prompt(
