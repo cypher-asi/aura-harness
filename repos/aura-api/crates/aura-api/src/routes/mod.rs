@@ -9,6 +9,7 @@
 //! | `/v1/hub...` | bearer | Where the caller's hub is ([`hub`]); the heartbeat takes a hub token too. |
 //! | `/v1/hub/grants...` | bearer | Hub grants (`hub_grants`). |
 //! | `POST /v1/hub/token` | hub assertion | A hub token for a granted hub (`hub_grants`). |
+//! | `POST /v1/hub/gateway-token` | hub token (`hub:gateway`) | A model-gateway token for one of the hub's agents ([`hub_gateway`]). |
 //! | `GET /.well-known/jwks.json` | none | aura-api's hub-token key. |
 //! | `/v1/devices...` | bearer | The device relay: desktops' states and commands for them ([`devices`]). |
 //! | `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep an upload in the private Blob store. |
@@ -28,6 +29,7 @@ mod account;
 pub mod devices;
 mod health;
 pub mod hub;
+pub mod hub_gateway;
 mod hub_grants;
 pub mod notes;
 mod uploads;
@@ -131,6 +133,7 @@ fn hub_routes() -> Router<AppState> {
         )
         .route("/v1/hub/grants/{hub_id}/extend", post(hub_grants::extend))
         .route(hub_grants::TOKEN_PATH, post(hub_grants::token))
+        .route("/v1/hub/gateway-token", post(hub_gateway::gateway_token))
         .route("/.well-known/jwks.json", get(hub_grants::jwks))
 }
 

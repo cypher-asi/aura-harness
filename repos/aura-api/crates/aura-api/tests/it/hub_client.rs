@@ -4,6 +4,9 @@
 
 use crate::support::{app_with_hubs, token_for, FakeAccounts, HubParts, StubZauth, USER};
 use aura_hub_client::{DeviceApi, HubApi, HubIdentity, HubKey};
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde_json::json;
 use std::sync::Arc;
 use std::time::Duration;
@@ -88,4 +91,57 @@ async fn a_hub_with_another_key_gets_no_token() {
     )
     .unwrap();
     assert!(thief.token().await.is_err());
+}
+
+#[tokio::test]
+async fn a_hub_gets_a_gateway_token_for_its_agent_signed_with_the_published_key() {
+    let origin = serve().await;
+    let device = DeviceApi::new(&origin, Duration::from_secs(5)).unwrap();
+    let zid = token_for(USER, "s1", 0);
+    let registration = json!({
+        "kind": "cloud", "state": "activating", "machine": "aura-hub-1",
+        "domain": "aura-hub-1.boxd.sh",
+    });
+    let hub = device.register(&zid, &registration).await.unwrap();
+    let key = HubKey::from_seed(&[11; 32]);
+    device.grant(&zid, &hub.hub_id, &key.jwk()).await.unwrap();
+    let identity = HubIdentity {
+        origin: origin.clone(),
+        hub_id: hub.hub_id.clone(),
+        user: USER.to_string(),
+    };
+    let api = HubApi::new(identity, key, Duration::from_secs(5)).unwrap();
+    let token = api.gateway_token("0a1b2c").await.unwrap();
+
+    let (signed, signature) = token.rsplit_once('.').unwrap();
+    let claims: serde_json::Value = serde_json::from_slice(
+        &URL_SAFE_NO_PAD
+            .decode(signed.split_once('.').unwrap().1)
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(claims["aud"], "aura-gateway");
+    assert_eq!(claims["sub"], USER);
+    assert_eq!(claims["agent"], "0a1b2c");
+    assert_eq!(claims["iss"], origin);
+    let lasts = claims["exp"].as_u64().unwrap() - claims["iat"].as_u64().unwrap();
+    assert_eq!(lasts, 15 * 60);
+
+    let keys: serde_json::Value = reqwest::get(format!("{origin}/.well-known/jwks.json"))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let x = URL_SAFE_NO_PAD
+        .decode(keys["keys"][0]["x"].as_str().unwrap())
+        .unwrap();
+    let public = VerifyingKey::from_bytes(&x.try_into().unwrap()).unwrap();
+    let signature = Signature::from_slice(&URL_SAFE_NO_PAD.decode(signature).unwrap()).unwrap();
+    public.verify_strict(signed.as_bytes(), &signature).unwrap();
+
+    assert!(
+        api.gateway_token("a b").await.is_err(),
+        "a plain agent id only"
+    );
 }
