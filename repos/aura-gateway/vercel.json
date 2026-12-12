@@ -1,9 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "ignoreCommand": "git diff --quiet HEAD^ HEAD -- . ../../rust-toolchain.toml",
   "functions": {
     "api/aura-gateway-vercel.rs": {
-      "maxDuration": 800
+      "maxDuration": 300
     }
   },
   "rewrites": [
