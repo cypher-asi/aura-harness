@@ -46,6 +46,6 @@ The cost line under the input is `SessionStats::cost_label` in `aura-ui-terminal
 
 ## Tests
 
-- Every model in the selector catalog, every aura-router alias, and known Claude plan and Codex ids has a price.
+- Every model in the selector catalog, every aura-gateway alias, and known Claude plan and Codex ids has a price.
 - One calculation test per price component (input, output, cache write, cache read), plus OpenAI-shaped cache reads.
 - Family fallback: dated, versioned, variant and Fireworks names; unknown families stay unpriced and are logged once.

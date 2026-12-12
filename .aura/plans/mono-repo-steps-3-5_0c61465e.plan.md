@@ -1,6 +1,6 @@
 ---
 name: Mono-repo steps 3-5
-overview: 'Finish the mono-repo work RUS202 started, in three small PRs: per-project changelog fragments (harness and gateway) with the duplicate check for both; the harness''s AURA_GATEWAY_URL/JWT with the old AURA_ROUTER_* names kept as aliases; and splitting the gateway''s eight files over 500 lines so its size exemption can go. Each PR keeps scripts/queue-check.sh green for both projects and carries its own fragments.'
+overview: 'Finish the mono-repo work RUS202 started, in three small PRs: per-project changelog fragments (harness and gateway) with the duplicate check for both; the harness''s AURA_GATEWAY_URL/JWT with the old AURA_GATEWAY_* names kept as aliases; and splitting the gateway''s eight files over 500 lines so its size exemption can go. Each PR keeps scripts/queue-check.sh green for both projects and carries its own fragments.'
 created_at: 2026-11-29T06:26:12Z
 author: 6d00d1a1b2ac94f72d6344359aa941e8438c07275f6a08083424c82b71a03a31
 model: claude/claude-opus-5-5
@@ -28,7 +28,7 @@ todos:
 
 # Mono-repo steps 3-5
 
-Finish the mono-repo work RUS202 started, in three small PRs: per-project changelog fragments (harness and gateway) with the duplicate check for both; the harness's AURA_GATEWAY_URL/JWT with the old AURA_ROUTER_* names kept as aliases; and splitting the gateway's eight files over 500 lines so its size exemption can go. Each PR keeps scripts/queue-check.sh green for both projects and carries its own fragments.
+Finish the mono-repo work RUS202 started, in three small PRs: per-project changelog fragments (harness and gateway) with the duplicate check for both; the harness's AURA_GATEWAY_URL/JWT with the old AURA_GATEWAY_* names kept as aliases; and splitting the gateway's eight files over 500 lines so its size exemption can go. Each PR keeps scripts/queue-check.sh green for both projects and carries its own fragments.
 
 ## Todos
 
@@ -43,13 +43,13 @@ Finish the mono-repo work RUS202 started, in three small PRs: per-project change
 
 ## Where things stand
 
-Steps 1 and 2 are on main: #184 added `scripts/queue-check.sh`, and #183 imported aura-router as `gateway/`, renamed to `aura-gateway-{core,auth,proxy,server}`. `gateway/changelog.d/README.md` and `gateway/CHANGELOG.md` exist, but nothing enforces them yet.
+Steps 1 and 2 are on main: #184 added `scripts/queue-check.sh`, and #183 imported aura-gateway as `gateway/`, renamed to `aura-gateway-{core,auth,proxy,server}`. `gateway/changelog.d/README.md` and `gateway/CHANGELOG.md` exist, but nothing enforces them yet.
 
 RUS202 left no branch with work on steps 3–5. Their only branch on origin is `aura/why-members-stall-rus202`, which is unrelated, so I start from main.
 
 Each step ships as its own PR, in order. This machine pushes only `aura/channels-ui-polish-batch-rus206`, so each PR goes out from that branch after the previous one merges; I'll use `git_ship` if it's offered. Each PR must pass `bash scripts/queue-check.sh build` and `test`. Before each push I run both projects' checks by hand (`cargo test --workspace` at the root and `cargo test --manifest-path gateway/Cargo.toml --workspace`), plus fmt, clippy on the touched files and `scripts/check_file_size.sh`.
 
-I won't touch the Render deploy, the aura-router repo or the repo name.
+I won't touch the Render deploy, the aura-gateway repo or the repo name.
 
 ## PR 1: changelog fragments per project
 
@@ -82,21 +82,21 @@ Today every fragment rule is the harness's only. `FRAGMENT_DIR` is `changelog.d`
 
 ## PR 2: `AURA_GATEWAY_*` with the old names as aliases (D5)
 
-The harness reads `AURA_ROUTER_URL` in four places:
+The harness reads `AURA_GATEWAY_URL` in four places:
 - `aura-model/src/anthropic/config.rs`, the default base URL;
 - `provider_factory.rs`;
 - `aura-node/src/node/services.rs`;
 - `aura-node/src/gateway/{state,session}`, docs only, plus messages in `session/chat/idle.rs`.
 
-It reads `AURA_ROUTER_JWT` in `aura-agent/src/session_bootstrap.rs` and `tests/it/common/auth.rs`, and names it in `aura-app/src/event_loop/auth.rs`'s summary and in `aura-engine-cloud/src/machine_env.rs`'s secret list.
+It reads `AURA_GATEWAY_JWT` in `aura-agent/src/session_bootstrap.rs` and `tests/it/common/auth.rs`, and names it in `aura-app/src/event_loop/auth.rs`'s summary and in `aura-engine-cloud/src/machine_env.rs`'s secret list.
 
-- **One helper.** The new `aura-config` module `gateway_env.rs` has `GATEWAY_URL = ["AURA_GATEWAY_URL", "AURA_ROUTER_URL"]`, `GATEWAY_JWT = [...]`, and `fn gateway_var(names) -> Option<String>`. It returns the first one set and non-empty, so a new name wins over an old one.
+- **One helper.** The new `aura-config` module `gateway_env.rs` has `GATEWAY_URL = ["AURA_GATEWAY_URL", "AURA_GATEWAY_URL"]`, `GATEWAY_JWT = [...]`, and `fn gateway_var(names) -> Option<String>`. It returns the first one set and non-empty, so a new name wins over an old one.
   - Every reader above uses it.
   - aura-config is already a dependency of those crates; I'll check, and otherwise put it in the lowest crate they share.
 - **Messages and docs** name the new variable and say the old one still works: `AURA_GATEWAY_URL is not configured`, the auth summary's source label, the `eval-live` script and workflow comments, and `docs/configuration.md`.
-  - The CI secret stays `AURA_ROUTER_JWT`, because changing a secret's name is a repo-settings change. The workflow passes it as both env names.
-- **Secrets.** `machine_env` refuses `AURA_GATEWAY_JWT` as well as `AURA_ROUTER_JWT`, so neither leaks into a cloud machine's env.
-- **Unchanged:** the default URL `https://aura-router.onrender.com` (D5, until the Render switch) and the aura-node `gateway` module name (D6).
+  - The CI secret stays `AURA_GATEWAY_JWT`, because changing a secret's name is a repo-settings change. The workflow passes it as both env names.
+- **Secrets.** `machine_env` refuses `AURA_GATEWAY_JWT` as well as `AURA_GATEWAY_JWT`, so neither leaks into a cloud machine's env.
+- **Unchanged:** the default URL `https://gateway.aura.ai` (D5, until the Render switch) and the aura-node `gateway` module name (D6).
 - **Tests.**
   - `gateway_var` precedence: the new name wins, the old name works alone, and empty counts as unset. I'll run these on a pure function over a lookup closure, so the tests don't touch the process env.
   - `provider_factory` and `anthropic/config` tests for both names.
