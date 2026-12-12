@@ -31,6 +31,42 @@ pub struct GrantView {
     pub revoked_at_ms: Option<i64>,
 }
 
+/// Where making the user's cloud hub stands (`/v1/hub/cloud`).
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CloudHubView {
+    /// `making`, `ready` or `failed`.
+    pub state: String,
+    /// The step it is at, or last ran: `machine`, `running`, `build`,
+    /// `build_wait`, `checks`, `key`, `grant`, `start` or `done`.
+    pub step: String,
+    /// The step in words, for the user.
+    #[serde(default)]
+    pub step_text: String,
+    /// The hub's boxd machine.
+    #[serde(default)]
+    pub machine: Option<String>,
+    /// Its `hubs` row, once registered.
+    #[serde(default)]
+    pub hub_id: Option<String>,
+    /// Why it failed, or the last transient error it is retrying.
+    #[serde(default)]
+    pub reason: Option<String>,
+}
+
+impl CloudHubView {
+    /// Whether the hub is made and started.
+    #[must_use]
+    pub fn is_ready(&self) -> bool {
+        self.state == "ready"
+    }
+
+    /// Whether making it stopped for good (its leftovers cleaned up).
+    #[must_use]
+    pub fn is_failed(&self) -> bool {
+        self.state == "failed"
+    }
+}
+
 /// A device's client for the hub routes.
 #[derive(Debug, Clone)]
 pub struct DeviceApi {
@@ -116,6 +152,44 @@ impl DeviceApi {
             .map(|_| ())
     }
 
+    /// Make the user's cloud hub in Aura's boxd account, or carry on
+    /// making it: each call runs steps for up to about 40 s and says where
+    /// it stands. Call again until [`CloudHubView::is_ready`] or
+    /// [`CloudHubView::is_failed`]. Needs a sign-in under 10 minutes old
+    /// and a client timeout over a minute.
+    ///
+    /// # Errors
+    /// [`HubApiError::Refused`]: `FRESH_SIGN_IN_REQUIRED`,
+    /// `TOO_MANY_HUBS` (429) or `CLOUD_HUBS_UNAVAILABLE` (503).
+    pub async fn make_cloud_hub(&self, zid: &str) -> Result<CloudHubView, HubApiError> {
+        let body = self.call(zid, Method::POST, "/v1/hub/cloud", None).await?;
+        cloud_hub_of(&body)
+    }
+
+    /// Where making the user's cloud hub stands, without running a step;
+    /// `None` when it was never asked for.
+    ///
+    /// # Errors
+    /// [`HubApiError`] for anything but 404.
+    pub async fn cloud_hub(&self, zid: &str) -> Result<Option<CloudHubView>, HubApiError> {
+        match self.call(zid, Method::GET, "/v1/hub/cloud", None).await {
+            Ok(body) => cloud_hub_of(&body).map(Some),
+            Err(HubApiError::Refused { status: 404, .. }) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Destroy the user's cloud hub: its machine, its boxd key, its grant
+    /// and its `hubs` row. Needs a sign-in under 10 minutes old.
+    ///
+    /// # Errors
+    /// [`HubApiError`] when aura-api can't be reached or refuses.
+    pub async fn destroy_cloud_hub(&self, zid: &str) -> Result<(), HubApiError> {
+        self.call(zid, Method::DELETE, "/v1/hub/cloud", None)
+            .await
+            .map(|_| ())
+    }
+
     async fn call(
         &self,
         zid: &str,
@@ -138,6 +212,11 @@ impl DeviceApi {
 fn hub_of(body: &Value) -> Result<HubView, HubApiError> {
     serde_json::from_value(body["hub"].clone())
         .map_err(|e| HubApiError::Malformed(format!("the hub: {e}")))
+}
+
+fn cloud_hub_of(body: &Value) -> Result<CloudHubView, HubApiError> {
+    serde_json::from_value(body["cloud_hub"].clone())
+        .map_err(|e| HubApiError::Malformed(format!("the cloud hub: {e}")))
 }
 
 fn grant_of(body: &Value) -> Result<GrantView, HubApiError> {

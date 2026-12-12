@@ -20,6 +20,7 @@
 use crate::accounts::{PgAccounts, RLS_POLICY};
 use crate::auth::{Authenticator, ZauthIdentity};
 use crate::blob::{BlobError, BlobStore};
+use crate::cloud_hubs::CloudHubs;
 use crate::config::Config;
 use crate::devices::PgDevices;
 use crate::hub_auth::{HubAuth, HubSigner, PgHubGrants};
@@ -65,6 +66,9 @@ pub enum StartError {
     /// The Blob client couldn't be built.
     #[error("building the Blob client: {0}")]
     Blob(#[from] BlobError),
+    /// The boxd client for cloud hubs couldn't be built.
+    #[error("building the boxd client: {0}")]
+    Boxd(#[from] crate::cloud_hubs::BoxdError),
 }
 
 /// Every route over `config`'s database, zauth and Blob store, set up
@@ -83,6 +87,12 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
         .map(BlobStore::new)
         .transpose()?
         .map(Arc::new);
+    let cloud_hubs = config
+        .cloud_hubs
+        .as_ref()
+        .map(|hubs| CloudHubs::live(hubs, pool.clone(), &config.hub_tokens.origin))
+        .transpose()?
+        .map(Arc::new);
     let state = AppState {
         authenticator: Arc::new(Authenticator::new(
             Box::new(identity),
@@ -97,6 +107,7 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
         notes: Arc::new(PgNotes::new(pool)),
         uploads,
         file_limit: host.file_limit(),
+        cloud_hubs,
     };
     let options = RouterOptions {
         request_timeout: config.request_timeout,

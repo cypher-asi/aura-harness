@@ -13,12 +13,16 @@
 //!   from here.
 
 mod blob;
+mod cloud_hubs;
 mod env;
 mod migrations;
 mod secret;
 #[cfg(test)]
 mod tests;
 
+pub use cloud_hubs::{
+    is_sha256, CloudHubConfig, HubBuild, DEFAULT_BOXD_BASE_URL, DEFAULT_HUB_BUILD_URL,
+};
 pub use migrations::DATABASE_URL_UNPOOLED_ENV;
 pub use secret::Secret;
 
@@ -55,6 +59,11 @@ pub const ENV_VARS: &[&str] = &[
     "AURA_API_BLOB_TIMEOUT_SECS",
     "AURA_API_ORIGIN",
     "AURA_API_HUB_SIGNING_KEY",
+    "BOXD_API_KEY",
+    "BOXD_ORG",
+    "BOXD_BASE_URL",
+    "AURA_HUB_BUILD_URL",
+    "AURA_HUB_BUILD_SHA256",
     "RUST_LOG",
 ];
 
@@ -104,6 +113,9 @@ pub struct Config {
     pub blob: Option<BlobConfig>,
     /// Hub tokens (`crate::hub_auth`).
     pub hub_tokens: HubTokenConfig,
+    /// Making cloud hubs in the central boxd account
+    /// (`crate::cloud_hubs`); `None` until `BOXD_API_KEY` is set.
+    pub cloud_hubs: Option<CloudHubConfig>,
 }
 
 /// The public origin aura-api serves at, when `AURA_API_ORIGIN` isn't set.
@@ -191,6 +203,7 @@ impl Config {
             resend: resend(&env)?,
             blob: blob::blob(&env)?,
             hub_tokens: hub_tokens(&env)?,
+            cloud_hubs: cloud_hubs::cloud_hubs(&env)?,
         })
     }
 }
