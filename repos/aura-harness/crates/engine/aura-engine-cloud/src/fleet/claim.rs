@@ -7,7 +7,7 @@ use crate::names::{self, LABEL_OWNER};
 use crate::provider::{MachineInfo, MachineStatus};
 use aura_config::BoxdToken;
 use aura_core_protocol::cloud::{
-    GitClaim, NodeClaim, NodeClaimed, PlanTemplate, VaultEnv, NODE_PROTOCOL,
+    GitClaim, NodeClaim, NodeClaimed, NodeRole, PlanTemplate, VaultEnv, NODE_PROTOCOL,
 };
 use aura_core_types::time::now_ms;
 use aura_core_types::{VmEvent, VmPayload};
@@ -15,7 +15,7 @@ use std::time::Instant;
 
 use super::{
     random_token, Entry, MachineView, VmFleet, VmState, AUTO_SUSPEND_SECS, CLAIM_COMMAND,
-    CLAIM_TIMEOUT,
+    CLAIM_TIMEOUT, NODE_TOKEN_LIFE,
 };
 
 /// Which nodes a claim takes.
@@ -181,6 +181,8 @@ impl VmFleet {
             git: target.git.clone(),
             public_url: Some(target.machine.url()),
             vault_env: target.vault_env.clone(),
+            role: Some(NodeRole::Agent),
+            expires_in_secs: Some(NODE_TOKEN_LIFE.as_secs()),
         }
     }
 
@@ -294,6 +296,7 @@ impl VmFleet {
         let mut machines = self.machines.lock();
         if let Some(entry) = machines.get_mut(agent) {
             entry.node_token = Some(node_token);
+            entry.claimed_at = Some(Instant::now());
             entry.node_protocol = claimed.protocol;
             entry.node_tools.clone_from(&claimed.tools);
             entry.node_features.clone_from(&claimed.features);
@@ -371,6 +374,7 @@ impl VmFleet {
                 busy: 0,
                 idle_since: Instant::now(),
                 node_token: None,
+                claimed_at: None,
                 node_protocol: 0,
                 node_tools: Vec::new(),
                 node_features: Vec::new(),

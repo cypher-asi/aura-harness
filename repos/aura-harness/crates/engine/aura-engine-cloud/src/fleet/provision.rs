@@ -407,6 +407,7 @@ impl VmFleet {
                 busy: 0,
                 idle_since: Instant::now(),
                 node_token: None,
+                claimed_at: None,
                 node_protocol: 0,
                 node_tools: Vec::new(),
                 node_features: Vec::new(),

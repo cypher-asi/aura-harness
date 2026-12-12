@@ -19,6 +19,7 @@
 //! - The spec is written last, once the mirror is cloned, so the node
 //!   never runs the publisher over a missing clone.
 
+use aura_core_protocol::cloud::NodeRole;
 use aura_exec_merge_queue::runner::RunnerSpec;
 
 use super::bound::required_binding;
@@ -108,7 +109,9 @@ impl CloudHub {
             Some(access.secret),
             access.identity.as_ref(),
         );
-        let claim = self.claim_runner(&machine, git, quiet, boot).await?;
+        let claim = self
+            .claim_runner(&machine, git, NodeRole::Provider, quiet, boot)
+            .await?;
         let spec = provider_spec(&machine.name, &repo.full_name());
         self.clone_repo(
             &machine.name,

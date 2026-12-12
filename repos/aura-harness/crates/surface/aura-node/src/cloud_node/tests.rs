@@ -1,14 +1,14 @@
 use super::*;
-use axum::http::HeaderValue;
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 
-fn node() -> Arc<CloudNode> {
+pub(super) fn node() -> Arc<CloudNode> {
     CloudNode::new(&NodeConfig {
         cloud_node: true,
         ..NodeConfig::default()
     })
 }
 
-fn bearer(token: &str) -> HeaderMap {
+pub(super) fn bearer(token: &str) -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert(
         "authorization",
@@ -17,12 +17,14 @@ fn bearer(token: &str) -> HeaderMap {
     headers
 }
 
-fn claim(seal: Vec<String>) -> NodeClaim {
+pub(super) fn claim(seal: Vec<String>) -> NodeClaim {
     NodeClaim {
         vault_env: Vec::new(),
         node_id: "aura-re36-3f9c".into(),
         node_token: "node-token-0123456789".into(),
         mesh_token: "mesh-token-0123456789".into(),
+        role: None,
+        expires_in_secs: None,
         seal,
         owner: None,
         plans: Vec::new(),
@@ -117,6 +119,8 @@ fn claim_with(owner: &str, env: &str) -> NodeClaim {
         node_id: "aura-x".into(),
         node_token: "t".into(),
         mesh_token: "m".into(),
+        role: None,
+        expires_in_secs: None,
         seal: Vec::new(),
         owner: Some(owner.into()),
         plans: vec![aura_core_protocol::cloud::PlanTemplate {
