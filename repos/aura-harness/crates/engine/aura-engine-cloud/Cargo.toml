@@ -66,6 +66,7 @@ tonic-build = { version = "0.13", default-features = false, features = ["prost",
 
 [dev-dependencies]
 axum = { workspace = true }
+tracing-subscriber = { workspace = true }
 
 # Only the gRPC client tonic-build generates into OUT_DIR uses prost,
 # and cargo-machete reads only the crate's own sources.

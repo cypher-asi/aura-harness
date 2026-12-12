@@ -175,6 +175,7 @@ impl SnapshotBuilder {
             warm: 0,
             crates: None,
             parts: Some(parts),
+            light: false,
         };
         self.store(BASE_SNAPSHOT, record.clone()).await?;
         Ok(record)
@@ -205,9 +206,9 @@ impl SnapshotBuilder {
     }
 
     /// [`Self::ensure_project`], showing what it finds and builds on
-    /// `boot`. When only the lockfiles changed since the project's last
-    /// snapshot, that one is returned while the next builds in the
-    /// background (`reuse.rs`).
+    /// `boot`. When the project's last snapshot can still host a member,
+    /// that one is returned while the next builds in the background
+    /// (`reuse.rs`).
     ///
     /// # Errors
     ///
@@ -269,14 +270,6 @@ impl SnapshotBuilder {
             Some(reason) => Some(reason.clone()),
             None => self.stale_because(current.as_ref(), &key, boot).await?,
         };
-        if let (None, Some(record)) = (&stale, &current) {
-            boot.fact(
-                "snapshot",
-                format!("{} v{} (cached)", record.name, record.version),
-            );
-            return Ok(record.clone());
-        }
-        let reason = stale.unwrap_or_else(|| FIRST_BUILD.into());
         let wanted = Wanted {
             project_id: project_id.to_string(),
             project_dir: project_dir.to_path_buf(),
@@ -287,10 +280,14 @@ impl SnapshotBuilder {
             parts: key.parts,
             from,
         };
+        if let (None, Some(record)) = (&stale, &current) {
+            return Ok(self.reuse(record, wanted, boot));
+        }
+        let reason = stale.unwrap_or_else(|| FIRST_BUILD.into());
         if let Some(last) = current.as_ref().filter(|_| force.is_none()) {
-            if self.fit_to_start_from(last, &wanted, boot).await? {
-                tracing::info!(%snapshot, %reason, "starting from the last snapshot while the next builds");
-                return Ok(self.start_from_last(last.clone(), wanted, boot));
+            if let Some(next) = self.fit_to_start_from(last, &wanted, boot).await? {
+                tracing::info!(%snapshot, %reason, ?next, "starting from the last snapshot while the next builds");
+                return Ok(self.start_from_last(last.clone(), wanted, (next, &reason), boot));
             }
         }
         let this = Arc::clone(self);
@@ -303,12 +300,32 @@ impl SnapshotBuilder {
         .await
     }
 
+    /// `record`, current for `wanted`, shown as cached; a light one's full
+    /// build is started unless it runs (`light.rs`).
+    fn reuse(
+        self: &Arc<Self>,
+        record: &SnapshotRecord,
+        wanted: Wanted,
+        boot: &BootReporter,
+    ) -> SnapshotRecord {
+        let light = if record.light { ", light" } else { "" };
+        boot.fact(
+            "snapshot",
+            format!("{} v{} (cached{light})", record.name, record.version),
+        );
+        if record.light {
+            self.finish_light(record, wanted, boot);
+        }
+        record.clone()
+    }
+
     /// Build `wanted` on the base while the start waits, `current` being
     /// the project's snapshot it replaces, because of `reason` (`forced`
-    /// when asked for, which tries a commit whose build failed again).
-    /// Remembers and returns it.
+    /// when asked for, which tries a commit whose build failed again):
+    /// a light snapshot when it may be one, its full build following in
+    /// the background (`light.rs`). Remembers and returns it.
     async fn build_now(
-        &self,
+        self: &Arc<Self>,
         wanted: Wanted,
         current: Option<&SnapshotRecord>,
         (reason, forced): (&str, bool),
@@ -326,11 +343,25 @@ impl SnapshotBuilder {
         report_rebuild(boot, REBUILT_BECAUSE, &snapshot, reason);
         boot.fact("build command", wanted.command.clone());
         let crates = current.and_then(|record| record.crates);
-        let source = self.project_source(&wanted, crates, boot).await?;
+        let light = self.light_source(&wanted, crates, boot).await?;
+        let is_light = light.is_some();
+        let source = match light {
+            Some(source) => {
+                boot.fact(
+                    "snapshot",
+                    format!("{snapshot}: light first (cloned and fetched), the full build follows"),
+                );
+                source
+            }
+            None => self.project_source(&wanted, crates, boot).await?,
+        };
         let outcome = self.build_project_retried(project_id, source, boot).await;
         self.remember_build(project_id, (fingerprint, &from.commit), &outcome);
         let record = outcome?;
         self.store(project_id, record.clone()).await?;
+        if is_light {
+            self.finish_light(&record, wanted, boot);
+        }
         Ok(record)
     }
 

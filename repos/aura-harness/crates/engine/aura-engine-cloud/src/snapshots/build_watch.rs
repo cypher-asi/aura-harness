@@ -58,12 +58,25 @@ impl BuildWatch {
     /// Take a line of the build's output on `builder`: the build's new
     /// waiting line when it is cargo's `Compiling` or `Finished`.
     pub(super) fn see(&mut self, line: &str, builder: &str) -> Option<String> {
-        match line.split_whitespace().next() {
-            Some("Compiling") => self.compiled += 1,
-            Some("Finished") => self.finished += 1,
-            _ => return None,
+        match LineKind::of(line) {
+            LineKind::Compiling => self.compiled += 1,
+            LineKind::Finished => self.finished += 1,
+            LineKind::Other => return None,
         }
         self.line(builder)
+    }
+
+    /// What the build is in now: its Cargo workspace, or its command.
+    pub(super) fn part(&self) -> &str {
+        self.parts
+            .get(self.finished)
+            .or(self.parts.last())
+            .map_or("", String::as_str)
+    }
+
+    /// About how many crates it compiles, when known.
+    pub(super) fn expected(&self) -> Option<u64> {
+        self.expected
     }
 
     /// The build's waiting line on `builder`, once cargo has compiled a
@@ -91,6 +104,27 @@ impl BuildWatch {
     /// The crates compiled so far.
     pub(super) fn compiled(&self) -> u64 {
         self.compiled
+    }
+}
+
+/// What a line of a build's output says of cargo's progress.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LineKind {
+    /// `Compiling <crate>`: one more crate.
+    Compiling,
+    /// `Finished ...`: a Cargo workspace is done.
+    Finished,
+    /// Anything else.
+    Other,
+}
+
+impl LineKind {
+    pub(super) fn of(line: &str) -> Self {
+        match line.split_whitespace().next() {
+            Some("Compiling") => Self::Compiling,
+            Some("Finished") => Self::Finished,
+            _ => Self::Other,
+        }
     }
 }
 
