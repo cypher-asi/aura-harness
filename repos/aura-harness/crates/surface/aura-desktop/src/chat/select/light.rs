@@ -3,7 +3,7 @@
 
 use super::super::hits::{columns_of, Spot, SpotKind};
 use super::Mark;
-use crate::scene::{Fill, Quad};
+use crate::scene::{Fill, Motion, Quad};
 use crate::text::RichLayout;
 use crate::zui_paint;
 
@@ -84,34 +84,106 @@ pub fn ink_selected(over: &mut [Quad], shades: &[Quad], ink: [u8; 4]) {
 
 /// [`ink_selected`] part way: the glyphs on `shades` move from their own
 /// color toward `ink` by `amount`, 0 to 1, as a fading jump flash takes
-/// them.
-pub fn ink_toward(over: &mut [Quad], shades: &[Quad], (ink, amount): ([u8; 4], f32)) {
-    let Some(bounds) = shades.iter().map(edges).reduce(|a, b| {
-        [
-            a[0].min(b[0]),
-            a[1].min(b[1]),
-            a[2].max(b[2]),
-            a[3].max(b[3]),
-        ]
-    }) else {
+/// them. A glyph the window recolors each frame (a shimmer's sweep, a
+/// spinner) takes the ink on its motion too, so it stays inked.
+pub fn ink_toward(over: &mut [Quad], shades: &[Quad], ink: ([u8; 4], f32)) {
+    let Some(shades) = Shades::of(shades) else {
         return;
     };
-    let inside =
-        |[x0, y0, x1, y1]: [i64; 4], (x, y): (i64, i64)| x0 <= x && x < x1 && y0 <= y && y < y1;
-    let amount = amount.clamp(0.0, 1.0);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let mix = |from: u8, to: u8| {
-        let (from, to) = (f32::from(from), f32::from(to));
-        (from + (to - from) * amount).round().clamp(0.0, 255.0) as u8
-    };
-    for glyph in over.iter_mut().filter(|quad| quad.fill == Fill::Mask) {
-        let [x0, y0, x1, y1] = edges(glyph);
-        let centre = ((x0 + x1) / 2, (y0 + y1) / 2);
-        if inside(bounds, centre) && shades.iter().any(|shade| inside(edges(shade), centre)) {
-            let [r, g, b, a] = glyph.color;
-            glyph.color = [mix(r, ink[0]), mix(g, ink[1]), mix(b, ink[2]), a];
-        }
+    for glyph in over
+        .iter_mut()
+        .filter(|quad| is_ink(quad) && shades.hold(quad))
+    {
+        ink_quad(glyph, ink);
     }
+}
+
+/// The ink drawn under the selection, among `under`, lifted over it: a
+/// copy in `ink` of each icon, built-in shape and spinner of `under`
+/// that sits on one of `shades`. Those are drawn with the backgrounds,
+/// so the selection's fills, drawn after them, would hide them; the
+/// copies go with the glyphs, over every fill.
+pub fn lift_selected(under: &[Quad], shades: &[Quad], ink: [u8; 4]) -> Vec<Quad> {
+    let Some(shades) = Shades::of(shades) else {
+        return Vec::new();
+    };
+    under
+        .iter()
+        .filter(|quad| is_ink(quad) && shades.hold(quad))
+        .map(|quad| {
+            let mut lifted = *quad;
+            ink_quad(&mut lifted, (ink, 1.0));
+            lifted
+        })
+        .collect()
+}
+
+/// The selection's fills, and the box round them all.
+struct Shades<'a> {
+    fills: &'a [Quad],
+    bounds: [i64; 4],
+}
+
+impl<'a> Shades<'a> {
+    /// `None` when there are no fills.
+    fn of(fills: &'a [Quad]) -> Option<Self> {
+        let bounds = fills.iter().map(edges).reduce(|a, b| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        })?;
+        Some(Self { fills, bounds })
+    }
+
+    /// Whether the centre of `quad` is on one of the fills.
+    fn hold(&self, quad: &Quad) -> bool {
+        let [x0, y0, x1, y1] = edges(quad);
+        let centre = ((x0 + x1) / 2, (y0 + y1) / 2);
+        let inside =
+            |[x0, y0, x1, y1]: [i64; 4], (x, y): (i64, i64)| x0 <= x && x < x1 && y0 <= y && y < y1;
+        inside(self.bounds, centre) && self.fills.iter().any(|fill| inside(edges(fill), centre))
+    }
+}
+
+/// Whether `quad` is drawn in one ink a selection recolors: a glyph or a
+/// shape (an atlas mask), or a spinner's stand-in, which the frame stamps
+/// as one. Fills, images and color glyphs are not.
+fn is_ink(quad: &Quad) -> bool {
+    quad.fill == Fill::Mask || matches!(quad.motion, Motion::Glyph { .. })
+}
+
+/// Move `quad`'s color, and the colors its motion paints it in each
+/// frame, toward `ink` by `amount`, 0 to 1, keeping each one's alpha.
+fn ink_quad(quad: &mut Quad, (ink, amount): ([u8; 4], f32)) {
+    let amount = amount.clamp(0.0, 1.0);
+    let toward = |color: [u8; 4]| {
+        let [r, g, b, a] = color;
+        [
+            mix(r, ink[0], amount),
+            mix(g, ink[1], amount),
+            mix(b, ink[2], amount),
+            a,
+        ]
+    };
+    quad.color = toward(quad.color);
+    match &mut quad.motion {
+        Motion::Still => {}
+        Motion::Shimmer { base, hi, .. } => {
+            *base = toward(*base);
+            *hi = toward(*hi);
+        }
+        Motion::Glyph { color, .. } => *color = toward(*color),
+    }
+}
+
+/// `from` moved toward `to` by `amount`, 0 to 1.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn mix(from: u8, to: u8, amount: f32) -> u8 {
+    let (from, to) = (f32::from(from), f32::from(to));
+    (from + (to - from) * amount).round().clamp(0.0, 255.0) as u8
 }
 
 /// A quad's left, top, right and bottom pixel edges.

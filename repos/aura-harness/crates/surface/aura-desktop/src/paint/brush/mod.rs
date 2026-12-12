@@ -192,16 +192,24 @@ impl Brush<'_> {
 
     /// [`Self::looks`] with `marks`, the row's runs from [`marks_on`]:
     /// a centred icon's cells centred, a held shimmer's lit by its band.
+    /// A selected cell of a shimmer sweeps in its own ink, the
+    /// selection's, so its glyph stays dark on the accent as the band
+    /// passes.
     pub(super) fn marked_looks(&self, cells: &[Cell], marks: &[CellRun]) -> Vec<Look> {
         let mut looks = self.looks(cells);
         for run in marks {
             let columns = usize::from(run.x)..usize::from(run.x.saturating_add(run.width));
-            for look in looks.get_mut(columns).into_iter().flatten() {
+            let cells = cells.get(columns.clone()).unwrap_or_default();
+            for (look, cell) in looks.get_mut(columns).into_iter().flatten().zip(cells) {
                 match run.kind {
                     RunKind::CentredIcon => look.centred = true,
                     RunKind::Shimmer { hi } => {
                         look.sweep = true;
-                        look.hi = grid::color(hi, self.palette.fg);
+                        look.hi = if selected::is_selected(cell) {
+                            look.fg
+                        } else {
+                            grid::color(hi, self.palette.fg)
+                        };
                     }
                     RunKind::Content => {}
                 }
