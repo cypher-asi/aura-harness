@@ -284,10 +284,13 @@ done <<<"$build_calls"
 # command tool (`fs_tools/cmd/spawn.rs`, `confine.rs`), the verify runner,
 # the evals, and the merge queue's build and test checks
 # (`aura-exec-merge-queue/src/checks/mod.rs`, run in the queue's own
-# worktree in a process group of their own). Declared in docs/invariants.md.
+# worktree in a process group of their own), and `aura hub cloud-setup`
+# (`aura-app/src/hub_setup.rs`: fixed hub_host scripts compiled into the
+# build, run on a new cloud hub's machine for aura-api). Declared in
+# docs/invariants.md.
 run_band "§1" "Command::new(\"sh\") outside the declared command runners" \
     'Command::new\("sh"\)' \
-    '^(crates/exec/aura-exec-tools/src/fs_tools/cmd/spawn\.rs|crates/exec/aura-exec-tools/src/confine\.rs|crates/agent/aura-agent/src/verify/runner/mod\.rs|crates/surface/aura-cli/src/evals/run\.rs|crates/exec/aura-exec-merge-queue/src/checks/mod\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
+    '^(crates/exec/aura-exec-tools/src/fs_tools/cmd/spawn\.rs|crates/exec/aura-exec-tools/src/confine\.rs|crates/agent/aura-agent/src/verify/runner/mod\.rs|crates/surface/aura-cli/src/evals/run\.rs|crates/exec/aura-exec-merge-queue/src/checks/mod\.rs|crates/surface/aura-app/src/hub_setup\.rs|.*/tests/|.*test.*\.rs|.*tests.*\.rs)'
 
 # §1 — the git subcommands `changes/mod.rs` runs outside its tests (the first
 # literal of each `.arg(` / `.args([`) stay in the local-only set its row in

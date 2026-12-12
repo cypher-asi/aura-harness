@@ -55,6 +55,7 @@ pub const ASSIGNED: &[(i16, &str)] = &[
     (53, "hub_grants"),
     (54, "hub_jtis"),
     (55, "hub_audit"),
+    (56, "cloud_hub_makes"),
 ];
 
 #[cfg(test)]

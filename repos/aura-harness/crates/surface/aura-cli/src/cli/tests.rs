@@ -382,7 +382,7 @@ fn theme_is_the_saved_one_unless_a_run_asks() {
 }
 
 #[test]
-fn cloud_activate_reads_one_key_from_stdin_at_most() {
+fn cloud_activate_takes_no_key_and_yes_for_scripts() {
     let activate = |args: &[&str]| match parse(&[&["cloud", "activate"], args].concat()) {
         Ok(Cli {
             command: Some(Commands::Cloud(CloudCommand { action })),
@@ -393,27 +393,36 @@ fn cloud_activate_reads_one_key_from_stdin_at_most() {
     };
     assert!(matches!(
         activate(&[]),
-        Ok(CloudSubcommand::Activate {
-            admin_key_stdin: false,
-            hub_key_stdin: false,
-            yes: false,
-        })
+        Ok(CloudSubcommand::Activate { yes: false })
     ));
     assert!(matches!(
-        activate(&["--yes", "--hub-key-stdin"]),
-        Ok(CloudSubcommand::Activate {
-            hub_key_stdin: true,
-            yes: true,
-            ..
-        })
+        activate(&["--yes"]),
+        Ok(CloudSubcommand::Activate { yes: true })
     ));
-    assert!(matches!(
-        activate(&["--hub-key-stdin"]),
-        Ok(CloudSubcommand::Activate {
-            hub_key_stdin: true,
+    assert!(activate(&["--hub-key-stdin"]).is_err());
+    assert!(activate(&["--admin-key-stdin"]).is_err());
+}
+
+#[test]
+fn hub_cloud_setup_takes_each_step() {
+    let setup = |step: &str| match parse(&["hub", "cloud-setup", step]) {
+        Ok(Cli {
+            command: Some(Commands::Hub(HubCommand { action })),
             ..
-        })
-    ));
-    assert!(activate(&["--admin-key-stdin", "--hub-key-stdin"]).is_err());
-    assert!(activate(&["--admin-key", "bxd_x"]).is_err());
+        }) => Ok(action),
+        Ok(_) => panic!("not a hub command"),
+        Err(err) => Err(err),
+    };
+    for (arg, step) in [
+        ("unit", CloudSetupStep::Unit),
+        ("check", CloudSetupStep::Check),
+        ("key-file", CloudSetupStep::KeyFile),
+        ("machine-file", CloudSetupStep::MachineFile),
+    ] {
+        assert!(
+            matches!(setup(arg), Ok(HubSubcommand::CloudSetup { step: got }) if got == step),
+            "{arg}"
+        );
+    }
+    assert!(setup("rm").is_err());
 }

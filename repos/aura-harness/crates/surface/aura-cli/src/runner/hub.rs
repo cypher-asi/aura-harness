@@ -37,6 +37,21 @@ pub(super) async fn cmd_hub(args: crate::cli::HubCommand) -> anyhow::Result<()> 
             };
             hub_access::write_grant(&hub_access::folder()?, &grant)
         }
+        crate::cli::HubSubcommand::CloudSetup { step } => {
+            Ok(aura_app::hub_setup::run(setup_step(step))?)
+        }
+    }
+}
+
+/// The CLI's step as `aura_app::hub_setup` names it.
+const fn setup_step(step: crate::cli::CloudSetupStep) -> aura_app::hub_setup::SetupStep {
+    use crate::cli::CloudSetupStep as Cli;
+    use aura_app::hub_setup::SetupStep;
+    match step {
+        Cli::Unit => SetupStep::Unit,
+        Cli::Check => SetupStep::Check,
+        Cli::KeyFile => SetupStep::KeyFile,
+        Cli::MachineFile => SetupStep::MachineFile,
     }
 }
 

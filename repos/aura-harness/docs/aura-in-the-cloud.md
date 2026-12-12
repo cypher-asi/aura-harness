@@ -299,20 +299,40 @@ one row.
 
 ### Activation
 
-1. `aura login`, then `GET /v1/hub`.
-2. With no hub, the HOST tab and `/cloud activate` show its monthly cost
-   (section 9). On yes, the device creates the machine from the base
-   snapshot with a provider build, in the org Aura already uses, with
-   its own `BOXD_API_KEY`: private (not shared), isolated and labelled
-   `aura.role=hub` (§5, "Which boxd key reaches what"), installs
-   the systemd unit, and waits for the hub's public key.
-3. The hub makes an Ed25519 key pair of its own at `--activate`, and the
-   device, with the user's zID sign-in, makes a **hub grant** in aura-api
-   for that key. The hub exchanges it for 15-minute hub tokens bound to
-   its key with DPoP proofs, so it holds **no zID session** and no second
-   OPAQUE sign-in runs (`docs/cloud-isolation.md` D3, D4, I3).
-4. The device calls `POST /v1/hub` and attaches. Every other device
-   signed in with the same zID finds the same hub.
+Every hub is made by **aura-api, in one central boxd account** (C17):
+never a boxd account, org or key per user, and no boxd key on the
+user's computer for it. The central account's key is aura-api's
+`BOXD_API_KEY`, a production variable of the Vercel project; it never
+reaches a desktop or a hub (`repos/aura-api/README.md`, "Cloud hubs").
+
+1. `aura login`, then `GET /v1/hub`. A running cloud hub is used as it
+   is.
+2. With none, the coordinator's switch flipped to the cloud (or
+   `aura cloud activate`, for scripts) calls `POST /v1/hub/cloud` with
+   the user's own zauth token, renewed before each call, and again every
+   few seconds until the answer is `ready` or `failed`. There is no
+   prompt: the flip is the request.
+3. aura-api, with the central key, makes the user's machine
+   `aura-hub-<user id>`: private (not shared), isolated, labelled
+   `aura.role=hub` and `aura.user=<user id>`, one per user. It installs
+   the hub build aura-api names (checked by sha256), whose own
+   `aura hub cloud-setup` installs the unit and runs the hub's checks.
+   It mints the hub's `org`-kind key, checks the fence with it, and hands
+   it over on `Exec` stdin (P6a). Each poll runs about 18 s of steps,
+   since a Vercel Function does no work after it answers.
+4. The hub makes an Ed25519 key pair of its own (`aura hub key`), and
+   aura-api, serving the user's own fresh sign-in, registers the `hubs`
+   row and writes a **hub grant** for that key. The hub exchanges it for
+   15-minute hub tokens bound to its key with DPoP proofs, so it holds
+   **no zID session**, no service key and no `DATABASE_URL`
+   (`docs/cloud-isolation.md` D1, D3, D4, I3).
+5. A failed attempt destroys what it made (machine, keys, grant, row).
+   At most 3 attempts per user a day; an attempt is given up after
+   20 minutes. `DELETE /v1/hub/cloud` destroys a made hub.
+
+Before this, the device made the hub in the user's own boxd account with
+its own `BOXD_API_KEY` (P6a-3's `aura cloud activate`, below). That path
+is gone: `aura cloud activate` now calls aura-api too.
 
 ### Securing it
 
@@ -367,7 +387,7 @@ it replaces, so two refreshers would cut each other off.
 |---|---|---|
 | zID session | keychain, `~/.aura/auth` | Each device keeps its own; the hub holds none, only its grant and its own key (§4, `docs/cloud-isolation.md` D4) |
 | Claude, ChatGPT, OpenRouter plans | keychain, `~/.aura/auth`, refreshed by the app | Handed over; the hub refreshes them (Claude about 4 h, ChatGPT about 1 h) and rotates the machines' host-bound secrets as the app does today. The device marks them "held by your cloud hub" and stops refreshing |
-| `BOXD_API_KEY` | `~/.aura/.env` | Stays on the device: for `local` mode, and the one key that creates, checks, updates and repairs `HUB1`. Never handed over. The hub gets a key of its own instead, an `org`-kind key minted for it (below) |
+| `BOXD_API_KEY` | `~/.aura/.env` | Stays on the device, only for what already uses it (placing agents from a desktop's own hub). Making the hub doesn't need it: aura-api makes `HUB1` with the central account's key, its own `BOXD_API_KEY`, which never leaves aura-api. Never handed over. The hub gets a key of its own instead, an `org`-kind key minted for it (below) |
 | GitHub App key | `~/.aura/github-app.pem` | The hub's vault; the hub mints installation tokens (30 to 60 min) for machines and the runner, as it does now |
 | `gh` login | `gh auth` on the laptop | Not moved. The runner already has its own GitHub access; the REPO tab reads through the App's token |
 | Integration secrets | `vault` family, `integrations/secrets.sealed` | The hub's vault, unchanged format; C2 calls run there |
@@ -501,7 +521,7 @@ change) that leaned on `HUB1` having an org of its own:
 | A hub whose own key reaches `HUB1` refuses to start | `GetVm` on itself with its key | Kept, the same check: with the `org`-kind key the call must be refused |
 | The hub never `Exec`s or uploads on itself, even for an update | The fleet key couldn't | The fleet key can't (private `HUB1`); also a code guard: the hub's fleet code never acts on an `aura.role=hub` machine, and the orphan sweep (`fleet/teardown.rs`) touches only `aura.role=agent` machines |
 | Backups of `HUB1` the fleet key can neither take nor delete (P13) | Other org | `HUB1` is private, so the `org`-kind key can't reach its backups either |
-| Activation, updates and repairs need a key only desktops hold | `BOXD_HUB_API_KEY`, fenced to the hub org | The desktop's own `BOXD_API_KEY`, never handed over |
+| Activation, updates and repairs need a key no hub holds | `BOXD_HUB_API_KEY`, fenced to the hub org | aura-api's central `BOXD_API_KEY`, never handed over (C17; it was the desktop's own key before) |
 | The login user's sudo on `HUB1` is reached only by desktops (C24) | Only the hub-org key reached `HUB1` | Only the user's `member` keys reach private `HUB1`: the desktops' |
 
 **What is left.** A stolen fleet key still does anything to the org's
@@ -1058,7 +1078,10 @@ hub is made:
 
 **Private and isolated, in the org Aura already uses** (§5, "Which boxd
 key reaches what"). There is no boxd org of the hub's own (C27), so no
-`BOXD_HUB_ORG` and no `BOXD_HUB_API_KEY`:
+`BOXD_HUB_ORG` and no `BOXD_HUB_API_KEY`. *Since C17 changed, "the
+device" below is aura-api with the central account's key, and "the org
+Aura already uses" is that account's one org (Activation, §4); the
+steps and fences are the same, run by `/v1/hub/cloud`:*
 
 - Activation uses the device's own `BOXD_API_KEY` and the org it
   already places machines in (`BOXD_ORG`, else the key's own).
@@ -1205,23 +1228,21 @@ panel is ignored, because any of them could be a `member` key that
 reaches `HUB1`. Without the file the hub places nothing and says why.
 
 The user's steps by hand, for a script (the app's switch, below, needs
-none of them):
+none of them). *Since the hub moved to Aura's account (C17), this is all
+there is:*
 
-1. On a desktop with `aura cloud setup` done, move one agent to the
-   cloud, so Aura adopts the build provider's build and writes this
-   install's id.
-2. Sign in with zID (`aura login`).
-3. Run `aura cloud activate`. If the desktop's boxd key isn't an org
-   admin's, use `aura cloud activate --admin-key-stdin < admin.key`. If
-   boxd won't let an API key mint, mint an `org`-kind key named
-   `aura-hub-<install>`, expiring in 90 days, in boxd's console, then run
-   `aura cloud activate --hub-key-stdin < hub.key`. At a terminal, both
-   flags ask for the key without showing it. When the review names
-   anyone, the run asks `[y/N]` at a terminal; `--yes` confirms without
-   asking, and a key piped on stdin needs it.
-4. Run `aura cloud activate` again at any time to finish a run that
-   stopped part way, or to rotate the hub's key. Each run restarts the
-   hub.
+1. Sign in with zID (`aura login`).
+2. Run `aura cloud activate` (`--yes` is accepted for scripts and asks
+   nothing, as nothing is asked any more). It calls aura-api's
+   `POST /v1/hub/cloud` until the hub is made, printing a line per step.
+   The device-key flags `--admin-key-stdin` and `--hub-key-stdin` are
+   gone: no key of the user's is involved.
+3. Run it again to finish or retry an attempt that stopped.
+
+*As first built* (P6a-3's second entry, kept for the record): the device
+ran these steps itself with its own boxd key, in the user's own account,
+from the build it adopted and its install id, with the flags above for a
+non-admin key or a hand-minted one.
 
 Choices made in this entry (each can be changed):
 
@@ -1281,73 +1302,68 @@ Choices made in the third entry (each can be changed):
   hub from running. The unit restarts it every 5 s
   (`Restart=on-failure`), so an outage only delays it.
 
-**The switch** (built after P6a-3, `aura-app` `hub_switch` and
-`event_loop/cloud/hub_switch.rs`). No build, variable or flag picks
-local or cloud: a channel coordinator's footer switch, flipped from "Run
-on this machine" to "Run in the cloud" on a desktop's own hub, takes the
-user to the cloud, making their cloud hub when they have none, with the
-steps and guarantees of `aura cloud activate` above.
+**The switch** (`aura-app` `hub_switch` and
+`event_loop/cloud/hub_switch.rs`; aura-api `cloud_hubs`). No build,
+variable, flag or prompt picks local or cloud: a channel coordinator's
+footer switch, flipped from "Run on this machine" to "Run in the cloud"
+on a desktop's own hub, takes the user to the cloud, and the first flip
+makes their cloud hub when they have none.
 
-1. **The first flip** asks aura-api whether the user's cloud hub runs
+1. **The flip** asks aura-api whether the user's cloud hub runs
    (`GET /v1/hub`: a row `active` on a machine; at most 10 s, on the
    loop). If it does, the coordinator moves to a machine of its own at
-   once, as any agent does. If not, nothing moves: the switch goes back,
-   and off the loop the device runs the review's survey (`Whoami`,
-   `GetOrgMembers`, `ListVms`, reads only) and the coordinator's chat
-   shows the offer: one private, isolated machine, always on, its
-   monthly cost, the hub's own boxd key that can't reach it, a grant
-   made with the user's zID sign-in and no service key, then what the
-   survey named (or that it named nobody).
-2. **Flipping to the cloud again within 10 minutes** confirms it. The
-   coordinator moves first, because activation needs this install's id
-   and the adopted cloud build, which that placement writes. Once the
-   move succeeded, a console "Making your cloud hub" in the
-   coordinator's chat runs the activation, a line per step, and ends
-   with what was made or the step that stopped and why. The coordinator
-   isn't held as moving meanwhile. A move that fails makes no hub.
-3. **Flipping back** brings the coordinator home as before, and drops an
-   offer still waiting ("No cloud hub was made"). A hub already made
-   keeps running: it is the user's, not the channel's;
-   `/cloud revoke-hub` ends it.
+   once, as any agent does.
+2. **If none runs**, the coordinator moves all the same, and once its
+   move ended (moved or not) a console "Making your cloud hub" in its
+   chat polls `POST /v1/hub/cloud` every few seconds, with a zID token
+   renewed before each call, a line per step aura-api reports, until the
+   hub is made or the step that stopped says why. The hub doesn't wait
+   on the move: it no longer needs anything the placement writes.
+3. **Flipping back** brings the coordinator home as before. A hub
+   already made keeps running: it is the user's, not the channel's;
+   `DELETE /v1/hub/cloud` (or `/cloud revoke-hub` for its grant) ends
+   it.
 
-What stays as `aura cloud activate` has it: the device's own boxd key
-mints the hub's `org`-kind key and never goes to `HUB1`; the fence is
-checked before the hand-over; `HUB1` gets no zID session, no service key
-and no `DATABASE_URL` (`docs/cloud-isolation.md` D1, D3, D4, I1 to I9).
-Members' switches, `/cloud` for any other agent and a coordinator's
-`manage_members` move as before.
+What holds as before: the hub's machine is private and isolated, its
+own key is `org`-kind and fenced off it (checked by aura-api before the
+hand-over and by the hub at every start, `hub_fence`), and it gets no
+zID session, no service key and no `DATABASE_URL`
+(`docs/cloud-isolation.md` D1, D3, D4, I1 to I9). What changed: aura-api
+makes it in Aura's central account with its own key, so the desktop
+needs no boxd key and never `Exec`s on `HUB1`. Members' switches,
+`/cloud` for any other agent and a coordinator's `manage_members` move
+as before.
 
 Choices made (each can be changed):
 
-- *The in-app confirmation is a second flip within 10 minutes*, as
-  `/local force`, `/cloud destroy` and Replace confirm, not a new dialog
-  type in both front ends. Anything else, waiting included, makes
-  nothing.
-- *The offer is always shown on a first activation*, even when the
-  review names nobody (the CLI doesn't ask then): the switch makes an
-  always-on paid machine, and a stray click mustn't.
-- *The confirming run checks what the user saw.* Its review must name
-  no one and no machine the offer didn't; otherwise it stops with
-  `NotConfirmed` before anything is made, and the next flip shows the
-  new list.
-- *A fresh zID token per aura-api call* (`hub_switch::FreshDevice`): the
-  run takes minutes before its grant, and aura-api takes a grant only
-  from a sign-in under 10 minutes old.
-- *A hub row `activating`* (a run that stopped part way, or a hub that
-  hasn't beaten yet) is offered again, and the run finishes it.
-- *aura-api unreachable at the first flip keeps the coordinator here*,
-  saying so, rather than moving it without knowing about the hub.
+- *No confirmation.* The flip is the request (the user's decision,
+  2026-12-12). The offer, the second flip within 10 minutes and the
+  review's survey are gone: in Aura's own account there are no other
+  members of the user's or machines of theirs to name.
+- *Making is driven by the desktop's polls*, because a Vercel Function
+  stops when it answers and is limited to 30 s a request here. Each step
+  is safe to run again, and a lease keeps two requests from running
+  steps at once.
+- *aura-api picks the hub's build* (`AURA_HUB_BUILD_URL`, by default the
+  `hub-build` release CI publishes, with its sha256). A build the user
+  chose could read the hub's key, which reaches every shared machine in
+  the one org (`docs/cloud-isolation.md`, the single-org limit).
+- *The coordinator still moves through the desktop's own placement*,
+  which places it with the desktop's boxd setup as for any member.
+  Carrying the channel to the cloud hub, so the hub places it, is P9.
+- *aura-api unreachable at the flip keeps the coordinator here*, saying
+  so, rather than moving it without knowing about the hub.
 - *Signed out with `AURA_CLOUD_REQUIRE_ZID=0`* (development only), the
   coordinator moves without the hub step, as before.
-- *To retry a hub that wasn't made* while the coordinator already runs
-  in the cloud, flip it back and to the cloud again, or run
-  `aura cloud activate`.
+- *To retry a hub that wasn't made*, flip the coordinator back and to
+  the cloud again, or run `aura cloud activate`.
 - *Not built yet.* The channel's own state (history, todos, inbox, the
   queue) is still coordinated by the desktop's hub: carrying it to the
   cloud hub is P9's `aura cloud move`, and a desktop attaching to the
-  cloud hub needs its door on `HUB1` and the desktop's discovery. Until
-  then the coordinator's turns run on its cloud machine and the laptop's
-  hub relays them, as for any cloud agent.
+  cloud hub needs its door on `HUB1` and the desktop's discovery. Key
+  rotation (C28) and hub updates (C29) by a desktop no longer work for a
+  hub in Aura's account, since no desktop key reaches it; both move to
+  aura-api next.
 
 - **Afterwards the user can** make a channel on their cloud hub, with its
   coordinator and members each on a machine of their own, close the
@@ -1769,7 +1785,7 @@ Each taken as the safe, conventional option; each can be changed.
 | C14 | The local git agent becomes an optional desktop follower, off by default with a cloud hub |
 | C15 | Local data is kept after the move; `--back` reverses it |
 | C16 | The web client is the phone app on wasm, at `app.aura.ai`, with a TypeScript client as the fallback |
-| C17 | Machines run in the user's own boxd account; an Aura-run hub billed through zpay comes later |
+| C17 | *Superseded 2026-12-12 (the user's decision).* Every cloud hub is made by aura-api in **one central boxd account**, with aura-api's own `BOXD_API_KEY` (a Vercel production variable): never a boxd account, org or key per hub or per user. One org in that account for now; users sharing it is a known limit (`docs/cloud-isolation.md` §4) until an org per user or label-scoped keys (I10). Was: machines run in the user's own boxd account, an Aura-run hub billed through zpay later |
 | C18 | Clients send zauth access tokens straight to the hub: no device tokens of our own |
 | C19 | Projects without a GitHub remote, `local/*` (Ollama) models and the local git agent stay on a device |
 | C20 | The phone reads the hub directly; aura-api's relay stays for local hubs |
@@ -1779,7 +1795,7 @@ Each taken as the safe, conventional option; each can be changed.
 | C24 | The cloud hub runs as the system user `aura-hub`, with no sudo, no capabilities and systemd's sandboxing; the login user keeps sudo for boxd `Exec` only, which only the user's own `member` keys reach, the desktops' (P6a, C27) |
 | C25 | Cloud hub builds never have `local-shell`: `hub serve --cloud` refuses such a build, and activation and updates check for it (P6a) |
 | C26 | Preview links are dropped from the hub: they stay on agents' machines behind per-link tokens, and the hub only opens and closes their boxd proxies. Rejected: a preview route on the hub's domain with a per-link secret and a port allowlist, which would put an internet-facing proxy without zID next to the keys for no gain, since no app runs on the hub (P6a) |
-| C27 | The user's decision: no boxd org of the hub's own. `HUB1` runs in the org Aura already uses, next to the fleet, private (not shared), isolated and labelled `aura.role=hub`, made with the desktop's own `BOXD_API_KEY`; there is no `BOXD_HUB_ORG` or `BOXD_HUB_API_KEY`. No key the hub holds reaches `HUB1`, through boxd's private/shared line (C28). Rejected: a hub org (the earlier design), one key for everything, a second boxd account (§5, P6a) |
+| C27 | (Under C17's change, "the org Aura already uses" is the central account's org and the desktop's key is aura-api's.) The user's decision: no boxd org of the hub's own. `HUB1` runs in the org Aura already uses, next to the fleet, private (not shared), isolated and labelled `aura.role=hub`, made with the desktop's own `BOXD_API_KEY`; there is no `BOXD_HUB_ORG` or `BOXD_HUB_API_KEY`. No key the hub holds reaches `HUB1`, through boxd's private/shared line (C28). Rejected: a hub org (the earlier design), one key for everything, a second boxd account (§5, P6a) |
 | C28 | The hub's boxd key is an `org`-kind key minted for it, which reaches only the org's shared machines; every machine the hub places is shared. 90-day expiry, rotated by a desktop at 30 days left, deleted by `/cloud deactivate`; the device's own key never leaves it. P6a hands it over as a `0600` key file; P6b moves it into the vault. A `member` fleet key, which would reach `HUB1`, only by the user's explicit choice (P6a, P6b) |
 | C29 | The hub never updates or repairs itself: a desktop does, through boxd `Exec` with its own key. Rejected: a root updater on `HUB1` the hub triggers (§3, P6a) |
 | C30 | boxd keys go no finer than an org plus the private/shared line, so that line, the expiry and revocation are the limit until boxd offers keys limited by machine, label, source or call; we ask boxd for those, and for a written promise that `org`-kind keys never reach private machines (§5, §13) |
@@ -1796,26 +1812,23 @@ Each taken as the safe, conventional option; each can be changed.
   boxd key of its own for the fleet and to move the GitHub App key, plan
   sign-ins and integration secrets to it. (Moving stored secrets
   approved, 2026-12.)
-- No boxd org to make: the hub runs in the org Aura already uses (C27).
-  Activation uses the desktop's own `BOXD_API_KEY`, which must be an
-  admin's key of that org so an `org`-kind key can be minted. Mint the
-  hub's `org`-kind fleet key in boxd's console, at activation and each
-  rotation, if boxd won't let an API key call `CreateApiKey` (P6a-3's
-  first check).
-- Confirm, at activation, the org's other members and any non-isolated
-  machines of yours in it that activation names: the members reach the
-  shared fleet, and a non-isolated machine's in-machine token reaches
-  `HUB1`.
-- For P6a-3's live activation, flip a channel coordinator's switch to
-  the cloud twice from a desktop signed in with zID and with boxd set
-  up (or run `aura cloud activate`; the steps are in P6a), or give an
-  agent a boxd key for the
-  org and a zID sign-in (agents' machines hold neither,
-  `machine_env.rs`). The live run is what shows whether boxd lets an API
-  key mint an `org`-kind key, and whether `HUB1`, which is isolated,
-  can fetch from the build provider's address.
-- Open Aura on a desktop now and then: it renews the hub's fleet key
-  (at least once in each key's last 30 days) and applies hub updates.
+- ~~No boxd org to make; activation with the desktop's own key.~~
+  Superseded (C17): every hub is made by aura-api in one central boxd
+  account. Set `BOXD_API_KEY` (a `member` key of an org admin of that
+  account, so it can mint `org`-kind keys) in the Vercel project "aura
+  prod", Production. (Set, 2026-12-12.) Optional there: `BOXD_ORG`,
+  `BOXD_BASE_URL`, `AURA_HUB_BUILD_URL`, `AURA_HUB_BUILD_SHA256`.
+- Install `.github/ci-workflows/hub-build.yml` with
+  `bash scripts/install-ci-workflows.sh` (agents' tokens can't write
+  workflows, I8): it publishes the hub build and its sha256 to the
+  `hub-build` release that aura-api installs by default.
+- For the live run, flip a channel coordinator's switch to the cloud from
+  a desktop signed in with zID (or run `aura cloud activate`). It shows
+  whether boxd lets the central key mint an `org`-kind key and whether
+  an isolated `HUB1` can download the build.
+- ~~Open Aura on a desktop now and then to renew the hub's key and apply
+  updates.~~ A hub in Aura's account is out of every desktop's reach;
+  key rotation and updates move to aura-api (not built yet).
 - Ask boxd for keys limited by machine label, keys bound to a source
   machine, keys limited in calls or `Exec` user, `CreateApiKey` from an
   API key, a per-key call log, and a written promise that an `org`-kind

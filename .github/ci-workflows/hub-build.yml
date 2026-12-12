@@ -1,0 +1,82 @@
+# Kept in `.github/ci-workflows/` and installed into `.github/workflows/`
+# by `scripts/install-ci-workflows.sh` (docs/monorepo.md, section 10.10):
+# edit it there and run the script again.
+name: hub-build
+
+# The build every cloud hub runs. aura-api makes each user's hub in Aura's
+# central boxd account and installs this build on it, checked by sha256
+# (repos/aura-api/README.md, "Cloud hubs"; AURA_HUB_BUILD_URL's default).
+# Built from main without `local-shell` (a cloud hub refuses a build with
+# it) on ubuntu-24.04, whose glibc 2.39 matches boxd's machines, and
+# uploaded with its sha256 to the `hub-build` release, replacing the last.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'repos/aura-harness/**'
+      - 'repos/aura-api/crates/aura-hub-client/**'
+      - 'repos/aura-api/crates/aura-zauth/**'
+      - 'repos/aura-db/**'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/hub-build.yml'
+      - '!repos/*/changelog.d/**'
+      - '!repos/*/docs/**'
+  workflow_dispatch:
+
+concurrency:
+  group: hub-build
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: cloud build of aura for hubs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: repos/aura-harness
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
+
+      - name: Install the pinned toolchain
+        working-directory: .
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/aura-harness -> target/cloud
+          key: hub-build
+
+      - name: Build (no local-shell)
+        env:
+          AURA_GIT_SHA: ${{ github.sha }}
+        run: |
+          cargo build --profile cloud-dev --locked --no-default-features --bin aura \
+            --target-dir target/cloud
+          strip target/cloud/cloud-dev/aura
+          cp target/cloud/cloud-dev/aura "$RUNNER_TEMP/aura"
+          if target/cloud/cloud-dev/aura hub build-features | grep -qw local-shell; then
+            echo "the build has local-shell" >&2; exit 1
+          fi
+          (cd "$RUNNER_TEMP" && sha256sum aura > aura.sha256 && cat aura.sha256)
+
+      - name: Publish to the hub-build release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view hub-build >/dev/null 2>&1 || gh release create hub-build \
+            --title "Cloud hub build" --notes "The build aura-api installs on cloud hubs." \
+            --prerelease
+          gh release upload hub-build "$RUNNER_TEMP/aura" "$RUNNER_TEMP/aura.sha256" --clobber
+          gh release edit hub-build --notes "Built from ${GITHUB_SHA}."

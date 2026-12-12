@@ -14,7 +14,8 @@ mod runs;
 pub use auth::{AuthCommand, AuthSubcommand, LoginArgs, LogoutArgs};
 pub use changelog::ChangelogArgs;
 pub use cloud::{
-    CloudCommand, CloudSubcommand, HubCommand, HubSubcommand, NodeCommand, NodeSubcommand,
+    CloudCommand, CloudSetupStep, CloudSubcommand, HubCommand, HubSubcommand, NodeCommand,
+    NodeSubcommand,
 };
 pub use db::{DbCommand, DbSubcommand};
 pub use eval::{DatasetCommand, DatasetSubcommand, EvalCommand, EvalSubcommand};

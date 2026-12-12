@@ -20,6 +20,7 @@ pub(crate) async fn serve() -> String {
         grants: Arc::default(),
         signs: true,
         origin: Some(origin.clone()),
+        cloud: None,
     };
     let app = app_with_hubs(
         zauth.identity(),

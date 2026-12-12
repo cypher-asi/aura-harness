@@ -1,0 +1,266 @@
+//! `/v1/hub/cloud`: aura-api makes the caller's cloud hub in Aura's
+//! central boxd account (a fake boxd here), one per user, with the hub's
+//! own key fenced off its machine, and cleans up what a failed attempt
+//! made.
+
+mod failures;
+
+use crate::support::{
+    app_with_hubs, call, token_for, FakeAccounts, HubParts, StubZauth, OTHER_USER, USER,
+};
+use aura_api::cloud_hubs::fake::FakeBoxd;
+use aura_api::cloud_hubs::{Clock, CloudHubs, MemoryMakings};
+use aura_api::config::HubBuild;
+use axum::http::StatusCode;
+use axum::Router;
+use serde_json::Value;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+pub const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+pub const BUILD_URL: &str = "https://builds.aura.test/hub-build/aura";
+
+/// An app whose cloud hubs are made in `boxd`, its clock at `now` ms.
+pub struct World {
+    pub app: Router,
+    pub boxd: FakeBoxd,
+    pub now: Arc<AtomicI64>,
+    _zauth: StubZauth,
+}
+
+impl World {
+    pub async fn new() -> Self {
+        let zauth = StubZauth::start().await;
+        let boxd = FakeBoxd::new();
+        let now = Arc::new(AtomicI64::new(1_800_000_000_000));
+        let clock_now = Arc::clone(&now);
+        let clock: Clock = Arc::new(move || clock_now.load(Ordering::SeqCst));
+        let hubs = CloudHubs {
+            boxd: Arc::new(boxd.clone()),
+            makings: Arc::new(MemoryMakings::default()),
+            build: HubBuild {
+                url: BUILD_URL.to_string(),
+                sha256: Some(SHA.to_string()),
+            },
+            api_origin: "https://api.aura.test".to_string(),
+            clock,
+            budget: Duration::from_secs(5),
+        };
+        let parts = HubParts {
+            grants: Arc::default(),
+            signs: true,
+            origin: None,
+            cloud: Some(Arc::new(hubs)),
+        };
+        let app = app_with_hubs(
+            zauth.identity(),
+            Arc::new(FakeAccounts::default()),
+            None,
+            aura_api::uploads::FILE_LIMIT,
+            &parts,
+        );
+        Self {
+            app,
+            boxd,
+            now,
+            _zauth: zauth,
+        }
+    }
+
+    /// Move the clock on by `ms`.
+    pub fn later(&self, ms: i64) {
+        self.now.fetch_add(ms, Ordering::SeqCst);
+    }
+
+    pub async fn post(&self, user: &str) -> (StatusCode, Value) {
+        let token = token_for(user, "session-1", 0);
+        let (status, _, body) = call(&self.app, "POST", "/v1/hub/cloud", Some(&token)).await;
+        (status, body)
+    }
+
+    /// POST until the hub is ready or failed (at most `polls` times).
+    pub async fn make(&self, user: &str, polls: usize) -> Value {
+        let mut last = Value::Null;
+        for _ in 0..polls {
+            let (status, body) = self.post(user).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            last = body["cloud_hub"].clone();
+            if last["state"] != "making" {
+                break;
+            }
+        }
+        last
+    }
+
+    pub async fn send(&self, user: &str, method: &str, uri: &str) -> (StatusCode, Value) {
+        let token = token_for(user, "session-1", 0);
+        let (status, _, body) = call(&self.app, method, uri, Some(&token)).await;
+        (status, body)
+    }
+
+    pub fn machines(&self) -> Vec<String> {
+        self.boxd.state().machines.keys().cloned().collect()
+    }
+
+    pub fn key_count(&self) -> usize {
+        self.boxd.state().keys.len()
+    }
+
+    pub fn count(&self, prefix: &str) -> usize {
+        self.boxd
+            .calls()
+            .iter()
+            .filter(|c| c.starts_with(prefix))
+            .count()
+    }
+}
+
+#[tokio::test]
+async fn every_route_needs_a_sign_in() {
+    let world = World::new().await;
+    for method in ["POST", "GET", "DELETE"] {
+        let (status, _, body) = call(&world.app, method, "/v1/hub/cloud", None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{method}: {body}");
+    }
+    assert!(world.boxd.calls().is_empty());
+}
+
+#[tokio::test]
+async fn making_and_destroying_need_a_fresh_sign_in() {
+    let world = World::new().await;
+    let stale = token_for(USER, "session-1", 3600);
+    for method in ["POST", "DELETE"] {
+        let (status, _, body) = call(&world.app, method, "/v1/hub/cloud", Some(&stale)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+        assert_eq!(body["error"]["code"], "FRESH_SIGN_IN_REQUIRED");
+    }
+    assert!(world.boxd.calls().is_empty());
+}
+
+#[tokio::test]
+async fn without_a_central_key_the_routes_say_so() {
+    let zauth = StubZauth::start().await;
+    let app = crate::support::app(zauth.identity(), Arc::new(FakeAccounts::default()));
+    let token = token_for(USER, "session-1", 0);
+    let (status, _, body) = call(&app, "POST", "/v1/hub/cloud", Some(&token)).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["error"]["code"], "CLOUD_HUBS_UNAVAILABLE");
+}
+
+#[tokio::test]
+async fn the_first_call_makes_a_private_isolated_hub_with_a_fenced_key_and_a_grant() {
+    let world = World::new().await;
+    let hub = world.make(USER, 5).await;
+    assert_eq!(hub["state"], "ready", "{hub}");
+    let machine = hub["machine"].as_str().unwrap().to_string();
+    assert!(machine.starts_with("aura-hub-"));
+    {
+        let state = world.boxd.state();
+        let vm = &state.machines[&machine];
+        assert!(vm.isolated && !vm.shared);
+        assert_eq!(vm.labels["aura.role"], "hub");
+        assert!(vm.labels.contains_key("aura.user"));
+        let (key_id, (key_name, secret)) = state.keys.iter().next().unwrap();
+        assert_eq!(key_name, &machine);
+        assert!(!hub.to_string().contains(secret.as_str()));
+        assert!(!hub.to_string().contains(key_id.as_str()));
+        let stdin_of = |cmd: &str| {
+            state
+                .stdins
+                .iter()
+                .find(|(c, _)| c.ends_with(cmd))
+                .map(|(_, s)| String::from_utf8_lossy(s).into_owned())
+        };
+        assert_eq!(
+            stdin_of("cloud-setup key-file").as_deref(),
+            Some(secret.as_str())
+        );
+        assert_eq!(
+            stdin_of("cloud-setup machine-file").as_deref(),
+            Some(format!("{machine}\n").as_str())
+        );
+        assert!(state.calls.iter().all(|c| !c.contains(secret.as_str())));
+    }
+    for fence in ["GetVm", "ListVms", "Exec"] {
+        let checked = world
+            .boxd
+            .calls()
+            .iter()
+            .any(|c| c.starts_with(fence) && c.ends_with("(org key)"));
+        assert!(checked, "the fence didn't try {fence} with the hub's key");
+    }
+    row_and_grant_name(&world, &hub, &machine).await;
+}
+
+/// The `hubs` row names the hub's machine and a grant is the user's.
+async fn row_and_grant_name(world: &World, hub: &Value, machine: &str) {
+    let (status, row) = world.send(USER, "GET", "/v1/hub").await;
+    assert_eq!(status, StatusCode::OK, "{row}");
+    assert_eq!(row["hub"]["kind"], "cloud");
+    assert_eq!(row["hub"]["machine"], machine);
+    let hub_id = hub["hub_id"].as_str().unwrap();
+    assert_eq!(row["hub"]["hub_id"], hub_id);
+    let (status, grant) = world
+        .send(USER, "GET", &format!("/v1/hub/grants/{hub_id}"))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{grant}");
+    assert_eq!(grant["grant"]["user"], USER);
+}
+
+#[tokio::test]
+async fn one_hub_per_user_however_often_they_ask() {
+    let world = World::new().await;
+    let first = world.make(USER, 5).await;
+    let again = world.make(USER, 5).await;
+    assert_eq!(first["machine"], again["machine"]);
+    assert_eq!(first["hub_id"], again["hub_id"]);
+    assert_eq!(world.count("CreateVm"), 1);
+    assert_eq!(world.count("CreateApiKey"), 1);
+    let other = world.make(OTHER_USER, 5).await;
+    assert_eq!(other["state"], "ready");
+    assert_ne!(other["machine"], first["machine"]);
+    assert_eq!(world.machines().len(), 2);
+}
+
+#[tokio::test]
+async fn a_slow_install_is_polled_and_the_status_reads_without_running_a_step() {
+    let world = World::new().await;
+    world.boxd.state().setup_polls = 2;
+    let (_, first) = world.post(USER).await;
+    assert_eq!(first["cloud_hub"]["state"], "making");
+    assert_eq!(first["cloud_hub"]["step"], "build_wait");
+    let calls = world.boxd.calls().len();
+    let (status, read) = world.send(USER, "GET", "/v1/hub/cloud").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(read["cloud_hub"]["step"], "build_wait");
+    assert_eq!(world.boxd.calls().len(), calls, "GET ran a step");
+    let hub = world.make(USER, 5).await;
+    assert_eq!(hub["state"], "ready");
+}
+
+#[tokio::test]
+async fn status_is_404_before_anything_was_asked_for() {
+    let world = World::new().await;
+    let (status, body) = world.send(USER, "GET", "/v1/hub/cloud").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+}
+
+#[tokio::test]
+async fn destroying_takes_the_machine_its_keys_its_grant_and_its_row() {
+    let world = World::new().await;
+    let hub = world.make(USER, 5).await;
+    let hub_id = hub["hub_id"].as_str().unwrap().to_string();
+    let (status, body) = world.send(USER, "DELETE", "/v1/hub/cloud").await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert!(world.machines().is_empty());
+    assert_eq!(world.key_count(), 0);
+    let (status, _) = world.send(USER, "GET", "/v1/hub").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (_, grant) = world
+        .send(USER, "GET", &format!("/v1/hub/grants/{hub_id}"))
+        .await;
+    assert!(grant["grant"]["revoked_at_ms"].is_i64(), "{grant}");
+    let (_, read) = world.send(USER, "GET", "/v1/hub/cloud").await;
+    assert_eq!(read["cloud_hub"]["state"], "failed");
+}

@@ -286,6 +286,7 @@ pub fn app_on(
         grants: Arc::default(),
         signs: true,
         origin: None,
+        cloud: None,
     };
     app_with_hubs(identity, accounts, uploads, file_limit, &hubs)
 }
@@ -302,6 +303,8 @@ pub struct HubParts {
     pub signs: bool,
     /// The origin hub tokens name; [`HUB_ORIGIN`] when `None`.
     pub origin: Option<String>,
+    /// Cloud hubs over a fake boxd, when the test makes them.
+    pub cloud: Option<Arc<aura_api::cloud_hubs::CloudHubs>>,
 }
 
 /// [`app_on`] with `hubs`' grants and key.
@@ -330,6 +333,7 @@ pub fn app_with_hubs(
         notes: Arc::new(MemoryNotes::default()),
         uploads,
         file_limit,
+        cloud_hubs: hubs.cloud.clone(),
     };
     let options = RouterOptions {
         request_timeout: Duration::from_secs(10),

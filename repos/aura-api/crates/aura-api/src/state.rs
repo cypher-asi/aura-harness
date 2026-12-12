@@ -3,6 +3,7 @@
 use crate::accounts::Accounts;
 use crate::auth::Authenticator;
 use crate::blob::BlobStore;
+use crate::cloud_hubs::CloudHubs;
 use crate::devices::Devices;
 use crate::hub_auth::{HubAuth, HubGrants};
 use crate::hub_records::HubRecords;
@@ -40,6 +41,9 @@ pub struct AppState {
     /// [`crate::uploads::FILE_LIMIT`] for the server,
     /// [`crate::uploads::VERCEL_FILE_LIMIT`] as a Vercel Function.
     pub file_limit: usize,
+    /// Making users' cloud hubs in Aura's boxd account; `None` without
+    /// `BOXD_API_KEY`, and `/v1/hub/cloud` answers 503.
+    pub cloud_hubs: Option<Arc<CloudHubs>>,
 }
 
 impl FromRef<AppState> for Arc<Authenticator> {
