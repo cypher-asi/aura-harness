@@ -24,7 +24,7 @@
 
 use std::time::Duration;
 
-use aura_config::BoxdToken;
+use crate::fleet::NodeToken;
 
 use super::super::CloudHub;
 use super::StartedRunner;
@@ -76,7 +76,7 @@ pub enum BuildNow {
 /// What the claim of a runner's machine gave.
 pub(super) struct RunnerClaim {
     /// The token the hub calls its node with
-    pub(super) token: BoxdToken,
+    pub(super) token: NodeToken,
     /// The hub's cloud build, when its node runs another
     pub(super) outdated: Option<String>,
     /// The build its node said it runs
@@ -115,7 +115,7 @@ impl CloudHub {
     /// The claim that gave `token`, of a node that says it runs `build`,
     /// against the hub's cloud build now: not outdated while that isn't
     /// known, which the app then asks again.
-    pub(super) async fn claimed(&self, token: BoxdToken, build: Option<String>) -> RunnerClaim {
+    pub(super) async fn claimed(&self, token: NodeToken, build: Option<String>) -> RunnerClaim {
         let hub = self.hub_build_now().await;
         RunnerClaim {
             token,

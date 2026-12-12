@@ -477,7 +477,7 @@ plan's security order still holds: **no key moves onto a cloud hub
 | **I3. The hub signs in with its grant** | M | harness: `hub_serve`, `aura-cli` `runner/hub.rs`, activation | The Ed25519 key at `--activate`; the device makes the grant; an assertion and DPoP client; registration, heartbeat and the door's owner from the grant; a cloud hub refuses to start with a zID session on disk. Replaces the plan's second OPAQUE sign-in | With P6a and P6b |
 | **I4. The record copy through aura-api** | M | aura-api routes `/v1/hub/records/*`; harness `db_shadow`, `aura-store-shadow` | Sealed bodies and digests under the hub token, with the hub's `writer_id`. A cloud hub refuses `DATABASE_URL` and never puts it in its vault. Local hubs follow, then the harness loses its Postgres driver | With P6b; local hubs with P9 |
 | **I5. Members talk only to the hub** | S | harness: `fleet/claim.rs`, `fleet/mod.rs`, `engine/aura-engine-cloud/src/mesh.rs`, node `cloud/mesh.rs`, `hub/links/sender.rs` | Drop the project mesh token and peer URLs from the directory; `/v1/mesh/mail` accepts only the node token; the hub relays peer mail (it already relays when a socket is down); unknown sender ids are refused on both sides | Before P6b |
-| **I6. Narrow node tokens** | S | harness: `auth_mw.rs`, `cloud_node/mod.rs`, `fleet/claim.rs` | A 24 h expiry with re-claim over `Exec`; routes by role (`/v1/queue/*` only on a runner, `/v1/builds/*` only on a provider); a node refuses its routes after expiry | Before P6b |
+| **I6. Narrow node tokens** | S | harness: `auth_mw.rs`, `cloud_node/mod.rs`, `fleet/claim.rs`, `fleet/machine_claim.rs` | A 24 h expiry with re-claim over `Exec`; routes by role (`/v1/queue/*` only on a runner, `/v1/builds/*` only on a provider); a node refuses its routes after expiry | Before P6b |
 | **I7. No zID token on members** | M | harness `cloud/submit`, node session; aura-api (`scope=gateway`); the model gateway | The hub exchanges a gateway-only token per turn (`aud` the gateway, `sub` the user, the agent's id, 15 min). The gateway accepts aura-api's JWKS for that audience. Until the gateway does, zID-billed models are refused on cloud members, which run on plan tokens | Before P6b (after it the hub has no zID token to hand on) |
 | **I8. The queue and GitHub** | M | harness `aura-exec-merge-queue` `checks/`, `build_cache/jail.rs`, `github/app.rs`, `names.rs` | Checks run in the jail as `aura-build` with no GitHub egress and the token out of reach; members' tokens without `workflows`; per-owner `AURA_GH_` names. The user protects each target branch so only the queue lands | With P8b |
 | **I9. Revoke a hub** | S | harness CLI, desktop | `/cloud revoke-hub`: deletes the grant, deletes the boxd key, stops `HUB1`, and lists what the user must rotate by hand (App key, plan sessions, integrations: 5.3) | With P13 |
@@ -625,11 +625,33 @@ is the conventional choice; change it here if it should be otherwise.
 - Agent machines' tokens last 24 hours. The hub claims an awake, idle
   machine again after 20 hours, and any machine at its next wake once
   its claim is that old; a busy machine is never claimed mid-call.
-- Not yet: the runner's and the provider's tokens carry their role but
-  no expiry. The app's runner link holds its token for as long as the
-  runner runs, and a re-claim under it would cut the link and stop the
-  queue until the runner is restarted. The follow-up is a link that
-  takes the new token from the hub's re-claim.
+- The merge queue runner's and the build provider's tokens last 24
+  hours too. The fleet keeps their claims (machine, role, git access) by
+  machine name and claims a running one again after 20 hours, on the
+  hub's 30-second maintenance tick (`VmFleet::renew_machine_claims`). A
+  machine on standby keeps its node and is looked at again next tick. A
+  hibernated or stopped one lost its node's claim with the node, and a
+  gone one is forgotten: its next start claims it anew, as it always
+  did.
+- Every claim of one of those machines, a renewal or a start that finds
+  it running, swaps its new token into the same cell (`fleet::NodeToken`).
+  The `NodeClient` the app's runner link holds was made from that cell
+  (`NodeClient::renewable`), so it calls with the new token at once and
+  the link is never cut or made again. Claims of one machine go through
+  its claim gate, one at a time.
+- A call that raced a claim (the node took the new token, the hub had
+  not swapped it in yet) is refused with 401. It waits for the claim
+  under way to end and goes again once with the new token. A 401 with
+  the token unchanged stands: the claim is gone or expired, and the
+  app's supervision starts the runner again, which claims it. The
+  runner's live socket checks the token only when it opens, and reopens
+  with the current one.
+- Choices: the hub renews a busy runner too, unlike an agent's machine,
+  since its calls follow the cell and the 401 resend covers the swap;
+  the node keeps accepting only the latest claim's token, with no grace
+  period for the one before. Calls sent over boxd's exec API (a recall
+  of an agent whose domain is down) aren't resent; runners aren't
+  reached that way.
 
 ### I7: no zID token on members
 
