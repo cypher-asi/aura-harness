@@ -24,6 +24,7 @@ aura-gate = { path = "../../gate/aura-gate" }
 aura-agent-trace = { path = "../../agent/aura-agent-trace" }
 aura-auth = { path = "../../auth/aura-auth" }
 aura-zauth = { path = "../../../../aura-api/crates/aura-zauth" }
+aura-hub-client = { path = "../../../../aura-api/crates/aura-hub-client" }
 aura-node = { path = "../aura-node", default-features = false }
 aura-plugin = { path = "../../plugin/aura-plugin" }
 clap = { version = "4.5", features = ["derive"] }

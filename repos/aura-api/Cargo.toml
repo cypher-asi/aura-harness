@@ -4,7 +4,7 @@
 # or `workspace-hack`, so it needs no `cargo hakari`.
 [workspace]
 resolver = "2"
-members = ["crates/aura-api", "crates/aura-api-vercel", "crates/aura-zauth"]
+members = ["crates/aura-api", "crates/aura-api-vercel", "crates/aura-hub-client", "crates/aura-zauth"]
 
 [workspace.package]
 version = "0.1.0"

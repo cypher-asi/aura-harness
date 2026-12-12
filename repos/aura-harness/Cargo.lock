@@ -511,6 +511,7 @@ dependencies = [
  "aura-exec-release-feed",
  "aura-exec-tools",
  "aura-gate",
+ "aura-hub-client",
  "aura-model",
  "aura-node",
  "aura-store-db",
@@ -538,6 +539,7 @@ dependencies = [
  "image",
  "mimalloc",
  "parking_lot",
+ "rand_core 0.6.4",
  "ratatui",
  "rayon",
  "regex",
@@ -709,6 +711,7 @@ dependencies = [
  "aura-exec-merge-queue",
  "aura-exec-tools",
  "aura-gate",
+ "aura-hub-client",
  "aura-model",
  "aura-node",
  "aura-plugin",
@@ -1372,6 +1375,21 @@ dependencies = [
  "aura-gate-evidence",
  "aura-model",
  "workspace-hack",
+]
+
+[[package]]
+name = "aura-hub-client"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]

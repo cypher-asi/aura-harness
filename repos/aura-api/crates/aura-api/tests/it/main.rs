@@ -11,6 +11,7 @@ mod devices;
 mod fake_blob;
 mod health;
 mod hub;
+mod hub_client;
 mod hub_tokens;
 mod notes;
 mod schema;

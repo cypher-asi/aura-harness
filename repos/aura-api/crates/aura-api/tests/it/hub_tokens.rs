@@ -135,6 +135,7 @@ async fn world(signs: bool) -> World {
     let parts = HubParts {
         grants: Arc::default(),
         signs,
+        origin: None,
     };
     let app = app_with_hubs(
         zauth.identity(),
