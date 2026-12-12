@@ -20,6 +20,7 @@ fn laid_out(reply: &str) -> (ChatLineCache, ChatDoc) {
     let plans = HashMap::new();
     let groups = GroupState {
         plans: &plans,
+        records: None,
         open: &open,
         expand_all: false,
         turn_live: false,

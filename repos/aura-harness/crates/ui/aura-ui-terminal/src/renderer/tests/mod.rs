@@ -156,6 +156,7 @@ mod todo_drawer_hover;
 mod todo_drawer_merges;
 mod todos;
 mod turn_activity;
+mod turn_records;
 mod update_failed;
 mod workflow_history;
 mod workflows_panel;

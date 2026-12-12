@@ -25,6 +25,7 @@ fn doc_with(chat: &VecDeque<Message>, names: Names) -> ChatDoc {
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         expand_all: false,
         turn_live: false,

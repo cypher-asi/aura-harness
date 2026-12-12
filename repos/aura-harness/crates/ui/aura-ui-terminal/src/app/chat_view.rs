@@ -27,6 +27,10 @@ pub(crate) struct ChatView {
     /// Groups of steps the user opened (`true`) or closed, by the id of
     /// their first message
     pub(crate) group_open: HashMap<u64, bool>,
+    /// The `records for this turn` rows under thinking steps the user
+    /// opened (`true`) or closed, by the step's message id; the rest
+    /// follow [`Self::activity_expanded`]
+    pub(crate) records_open: HashMap<u64, bool>,
     /// Plan cards the user opened (`true`) or folded, by the id of their
     /// `create_plan` message; the rest are open only while newest
     pub(crate) plan_open: HashMap<u64, bool>,
@@ -104,6 +108,7 @@ impl Default for ChatView {
             width: 0,
             activity_expanded: false,
             group_open: HashMap::new(),
+            records_open: HashMap::new(),
             plan_open: HashMap::new(),
             streaming_content: String::new(),
             prose_rows: Vec::new(),

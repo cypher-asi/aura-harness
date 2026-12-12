@@ -8,6 +8,7 @@ fn inbox_blocks(chat: &VecDeque<Message>) -> Vec<(bool, Vec<String>, bool)> {
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         expand_all: false,
         turn_live: false,

@@ -37,6 +37,10 @@ impl App {
             expand_all: self.chat.activity_expanded,
             turn_live: self.chat_state == AppState::Processing,
             plans: &self.chat.plan_open,
+            records: Some(crate::renderer::RecordsState {
+                open: &self.chat.records_open,
+                items: &self.records.items,
+            }),
         };
         let cache = if self.terminal_mode {
             self.chat.terminal_lines.set_prompt(&self.shell_prompt);

@@ -6,11 +6,13 @@
 
 mod args;
 mod group;
+mod records;
 mod tool;
 
 #[cfg(test)]
 pub(super) use group::group_header;
 pub(super) use group::{group_header_of, StepTally, Tally};
+pub(super) use records::{records_link, records_row};
 pub(super) use tool::ToolParts;
 
 use super::chat_panel::format_elapsed;
@@ -221,20 +223,6 @@ fn step_marker(
 /// at the text's edge, its number's lead inside a group.
 fn body_indent(number: Option<StepNumber>) -> usize {
     number.map_or(0, StepNumber::lead_width)
-}
-
-/// `→ records for this turn`, under an open thinking step: the row that
-/// jumps to the kernel records the turn wrote.
-pub(super) fn records_link(
-    number: Option<StepNumber>,
-    width: usize,
-    theme: &Theme,
-) -> Line<'static> {
-    Body::new(body_indent(number), width).line(
-        "→ records for this turn".to_string(),
-        Style::default().fg(theme.colors.muted),
-        theme,
-    )
 }
 
 /// `5 steps` under a collapsed group's summary line, in the list's second

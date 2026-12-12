@@ -176,8 +176,16 @@ pub(crate) enum ToggleTarget {
     Group(u64),
     /// One step, by message id
     Step(u64),
-    /// The kernel records of a turn, by when its prompt was sent (Unix ms)
+    /// The kernel records of a turn, by when its prompt was sent (Unix ms):
+    /// it shows the first of them in the Kernel panel
     TurnRecords(u64),
+    /// The `records for this turn` row under an open thinking step, by
+    /// the step's message id: it lists the turn's records under it, or
+    /// folds them
+    StepRecords(u64),
+    /// One record listed under a thinking step, by its seq: it shows the
+    /// record in the Kernel panel
+    Record(u64),
     /// The `show all thinking` / `hide thinking` row under the working
     /// line, by the running thought's block (`App::running_thought`)
     Thought(u64),

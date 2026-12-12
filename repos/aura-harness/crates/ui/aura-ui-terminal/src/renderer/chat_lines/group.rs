@@ -3,12 +3,12 @@
 use super::inbox::{inbox_lines, inbox_parts};
 use super::message::message_lines;
 use super::stream::Laid;
+use super::turn_records::{push_records_rows, RecordsAt, StepRecords};
 use super::{StepLines, TurnPlace};
 use crate::app::{ToggleRow, ToggleTarget};
 use crate::components::{Activity, Message};
 use crate::renderer::activity::{
-    activity_lines, collapsed_steps, group_header_of, records_link, GroupView, Marks, Shown,
-    StepNumber, Tally,
+    activity_lines, collapsed_steps, group_header_of, GroupView, Marks, Shown, StepNumber, Tally,
 };
 use crate::renderer::boot::boot_fold_rows;
 use crate::renderer::text::Measure;
@@ -61,7 +61,7 @@ pub(super) type KeptSteps = HashMap<u64, StepLines>;
 pub(super) fn group_lines(
     members: &[&Message],
     (view, live): (GroupView, bool),
-    place: &TurnPlace<'_>,
+    (place, records): (&TurnPlace<'_>, &StepRecords),
     look: (usize, &Theme, Marks<'_>),
     mut kept: Option<KeptSteps>,
 ) -> (Vec<Line<'static>>, Vec<ToggleRow>, KeptSteps) {
@@ -106,7 +106,7 @@ pub(super) fn group_lines(
         push_steps(
             (&mut lines, &mut toggles),
             (&steps, &mut drawn),
-            (place, keeping),
+            (place, records, keeping),
             look,
         );
     }
@@ -134,7 +134,7 @@ fn keep_steps(steps: &[(&Message, &Activity)], drawn: Vec<StepLines>, keeping: b
 fn push_steps(
     (lines, toggles): (&mut Vec<Line<'static>>, &mut Vec<ToggleRow>),
     (steps, drawn): (&[(&Message, &Activity)], &mut [StepLines]),
-    (place, keeping): (&TurnPlace<'_>, bool),
+    (place, records, keeping): (&TurnPlace<'_>, &StepRecords, bool),
     (width, theme, marks): (usize, &Theme, Marks<'_>),
 ) {
     let last = place.first_step + steps.len().saturating_sub(1);
@@ -153,36 +153,14 @@ fn push_steps(
         );
         toggles.extend(more_toggles(member, more, lines.len()));
         lines.extend(step_lines);
-        push_records_link(
-            lines,
-            toggles,
-            (step, member.is_expanded()),
-            Some(step_number),
+        let at = RecordsAt {
+            records,
             place,
-            (width, theme),
-        );
+            number: Some(step_number),
+            look: (width, theme, marks),
+        };
+        push_records_rows((&mut *lines, &mut *toggles), (member, step), &at);
     }
-}
-
-/// After an open thinking step, the row that jumps to the records its
-/// turn wrote.
-fn push_records_link(
-    lines: &mut Vec<Line<'static>>,
-    toggles: &mut Vec<ToggleRow>,
-    (step, expanded): (&Activity, bool),
-    number: Option<StepNumber>,
-    place: &TurnPlace<'_>,
-    (width, theme): (usize, &Theme),
-) {
-    if !expanded || !matches!(step, Activity::Thinking(_)) {
-        return;
-    }
-    toggles.push(ToggleRow {
-        line: lines.len(),
-        target: ToggleTarget::TurnRecords(place.started_ms),
-        open: false,
-    });
-    lines.push(records_link(number, width, theme));
 }
 
 /// A block of one message, and its rows that toggle; a lone agent step
@@ -190,7 +168,7 @@ fn push_records_link(
 /// it `kept` the last frame, as a live group's steps are.
 pub(super) fn single_lines(
     message: &Message,
-    place: &TurnPlace<'_>,
+    (place, records): (&TurnPlace<'_>, &StepRecords),
     (width, measure): (usize, Measure),
     theme: &Theme,
     spinner: &str,
@@ -235,14 +213,13 @@ pub(super) fn single_lines(
         None => activity_lines(step, Shown::of(message), None, marks, width, theme),
     };
     toggles.extend(more_toggles(message, more, 0));
-    push_records_link(
-        &mut lines,
-        &mut toggles,
-        (step, message.is_expanded()),
-        None,
+    let at = RecordsAt {
+        records,
         place,
-        (width, theme),
-    );
+        number: None,
+        look: (width, theme, marks),
+    };
+    push_records_rows((&mut lines, &mut toggles), (message, step), &at);
     (Laid::of(lines), toggles)
 }
 
