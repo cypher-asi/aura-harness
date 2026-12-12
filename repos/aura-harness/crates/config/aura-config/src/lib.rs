@@ -105,6 +105,8 @@
 //! | `AURA_CLOUD_BINARY` | path | unset (the hub picks) | [`CloudConfig::binary`] |
 //! | `AURA_GITHUB_APP_ID` | string | unset (no pushes from cloud machines) | [`CloudConfig::github_app`] |
 //! | `AURA_GITHUB_APP_PRIVATE_KEY_PATH` | path | unset | [`CloudConfig::github_app`] |
+//! | `AURA_GITHUB_RUNNER_APP_ID` | string | unset (the runner pushes as the members' App) | [`CloudConfig::runner_app`] |
+//! | `AURA_GITHUB_RUNNER_APP_PRIVATE_KEY_PATH` | path | unset | [`CloudConfig::runner_app`] |
 //!
 //! Tool-sandbox knobs (`file_ops::SKIP_DIRS`, `INCLUDE_EXTENSIONS`),
 //! console formatting constants, transport-layer debug / emergency /

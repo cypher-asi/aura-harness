@@ -160,6 +160,28 @@ fn overrides_apply() {
 }
 
 #[test]
+fn the_runner_has_an_app_of_its_own_when_both_its_variables_are_set() {
+    let cfg = config(&[
+        (AURA_GITHUB_APP_ID, "111"),
+        (AURA_GITHUB_APP_PRIVATE_KEY_PATH, "/keys/members.pem"),
+        (AURA_GITHUB_RUNNER_APP_ID, "222"),
+        (AURA_GITHUB_RUNNER_APP_PRIVATE_KEY_PATH, "/keys/runner.pem"),
+    ])
+    .expect("parse");
+    assert_eq!(
+        cfg.runner_app,
+        Some(GithubAppConfig {
+            app_id: "222".into(),
+            private_key_path: PathBuf::from("/keys/runner.pem"),
+        })
+    );
+    assert_eq!(cfg.github_app.map(|app| app.app_id).as_deref(), Some("111"));
+    let half = config(&[(AURA_GITHUB_RUNNER_APP_ID, "222")]).expect("parse");
+    assert_eq!(half.runner_app, None, "an id without a key is off");
+    assert_eq!(config(&[]).expect("parse").runner_app, None);
+}
+
+#[test]
 fn the_github_app_needs_its_id_and_key() {
     assert_eq!(config(&[]).expect("parse").github_app, None);
     let cfg = config(&[

@@ -193,7 +193,9 @@ the policy with a warning (GitHub CI's jobs still check it) rather than
 holding the queue.
 
 **GitHub access.** The runner uses a GitHub App installation token of
-its own, kept as a boxd host-bound secret, `AURA_GHQ_<install>_<repo>`
+its own, from an App of its own when `AURA_GITHUB_RUNNER_APP_ID` names
+one (else the agents' App), kept as a boxd host-bound secret,
+`AURA_GHQ_<install>_<repo>`
 ([`aura-engine-cloud` `repos`](../crates/engine/aura-engine-cloud/src/repos.rs),
 `RepoSync::lander`). The machine only ever sees a `bxds_` placeholder,
 which boxd swaps for the token on requests to `github.com` and
