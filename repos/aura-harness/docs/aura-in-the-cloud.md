@@ -266,22 +266,28 @@ relay. It gets one table and three routes:
   or `cloud`), `state` (`activating`, `active`, `moving`, `retired`),
   `device_id` for a local hub, the boxd `machine` and `region`, the node
   `domain`, `wire_version`, `public_key` (the hub's X25519 key for sealed
-  handoffs), `session_id` (the zID session the hub signs in with),
-  `created_at` and `last_seen_at`. One active hub per user per org (one
-  key per user).
+  handoffs), `session_id` (the zID session that registered the row,
+  taken from the caller's token, never the body), `created_at` and
+  `last_seen_at`. One active hub per user per org (one key per user).
+  A cloud hub holds no zID session (it refuses to start with one); it
+  signs in with its grant (`docs/cloud-isolation.md` I3).
 - **`GET /v1/hub`**: the caller's active hub, or 404.
-- **`POST /v1/hub`**: register or replace it. A cloud hub registers with
-  its own session, and replaces only a row whose `session_id` is that
-  session, or during activation with a sign-in fresher than the row; a
-  device registers its local hub.
-- **`POST /v1/hub/heartbeat`**: the hub calls it every minute; it sets
-  `last_seen_at` and `wire_version`, so clients can tell a hub that is
-  down from one that is busy.
+- **`POST /v1/hub`**: register or replace it, with a user's zID token
+  only. The device that activates a cloud hub registers it, as a device
+  registers its local hub. A live hub is replaced only by a token of
+  the row's `session_id` (or a local hub's own device) with a sign-in
+  under 10 minutes old; any sign-in of the user replaces one that is
+  activating, retired or silent for 10 minutes.
+- **`POST /v1/hub/heartbeat`**: the hub calls it every minute, a cloud
+  hub with its hub token (`hub:self`); it sets `last_seen_at` and
+  `wire_version`, so clients can tell a hub that is down from one that
+  is busy.
 - **`DELETE /v1/hub`**: retire it.
 
-Every route takes the zID bearer, makes the caller's account on first
-use as `POST /v1/sign-in` does, and sees only the caller's own rows:
-another user's hub is a 404, another org's invisible.
+Every route takes the zID bearer (the heartbeat a hub token too), makes
+the caller's account on first use as `POST /v1/sign-in` does, and sees
+only the caller's own rows: another user's hub is a 404, another org's
+invisible.
 
 The local hub registers itself too (P3), so a phone finds "the hub"
 whether it runs on the laptop or in the cloud, and moving it is changing

@@ -359,7 +359,7 @@ second OPAQUE sign-in are both dropped.**
 | No rate limits and no audit log in aura-api | `repos/aura-api/crates/aura-api/src/routes/mod.rs` (only body limits and timeouts) | I2 (audit rows for grants and exchanges) |
 | The hub's Postgres copy connects to Neon directly with the shared credential | `surface/aura-app/src/db_shadow/mod.rs:48-52`, `:168`; `docs/postgres-migration.md` D12 | I4 |
 | The plan's §5 moves `DATABASE_URL` into the hub's vault | `docs/aura-in-the-cloud.md` §5 table | I4 overrides it |
-| `aura hub serve --listen` needs a zID session on the hub for its door | `surface/aura-cli/src/runner/hub.rs:29-41` | I3 |
+| ~~`aura hub serve --listen` needs a zID session on the hub for its door~~ | `surface/aura-cli/src/runner/hub.rs` (`door_owner`) | Fixed by I3 (q1577): a cloud hub's door owner is its grant's user, and it refuses a zID session; a desktop hub's is still its zID session |
 | The harness has no `/v1/hub` client: no registration or heartbeat | not found | I3 |
 | The user's zID access token goes to every cloud member with each turn | `surface/aura-app/src/event_loop/cloud/submit/mod.rs:241`, `:456`; `surface/aura-node/src/gateway/session/state/apply.rs:62` | I7 |
 
