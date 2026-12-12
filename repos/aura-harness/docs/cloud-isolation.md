@@ -577,7 +577,12 @@ is the conventional choice; change it here if it should be otherwise.
   device grants it with `aura cloud grant-hub --key ...` (renewing its
   zID token so the sign-in is fresh), and `aura hub granted --hub-id
   --user` keeps what the hub needs in `AURA_HOME/hub/hub_grant.json`.
-  P6a's activation runs the three over boxd `Exec`.
+  P6a's activation runs the three over boxd `Exec`, whether `aura cloud
+  activate` or a coordinator's switch flipped to the cloud starts it
+  (`docs/aura-in-the-cloud.md` P6a, "The switch"). The switch's device
+  renews its zID token before each aura-api call, so the grant's
+  sign-in is fresh after the run's longer steps, and makes nothing
+  before the user confirmed, in the app, what the review named.
 - `aura hub serve --cloud` refuses to start with a zID session on disk
   or a `DATABASE_URL`, lets in only the grant's user at its door, and
   beats every minute (the first beat marks it `active`). A grant that

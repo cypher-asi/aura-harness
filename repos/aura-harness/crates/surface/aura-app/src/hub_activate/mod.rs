@@ -18,6 +18,7 @@
 //!   D3, D4, I3).
 
 mod confirm;
+mod device;
 mod grants;
 #[cfg(test)]
 mod tests;
@@ -25,19 +26,20 @@ mod tests;
 use std::path::Path;
 
 use aura_config::{BoxdApiKey, BoxdCredential, CloudConfig, MachineSize};
-use aura_engine_cloud::api_keys::ApiKeys;
-use aura_engine_cloud::boxd::BoxdKeyReach;
 use aura_engine_cloud::build_cache::{sidecar_path, CachedBuild};
-use aura_engine_cloud::hub_host::activate::{activate, Activation, HubActivation, HubKey};
+use aura_engine_cloud::hub_host::activate::{
+    activate, Activation, HubActivation, HubGrants, HubKey,
+};
 use aura_engine_cloud::provider::MachineOrigin;
 use aura_engine_cloud::snapshots::cloud_binary_path;
-use aura_engine_cloud::{BoxdProvider, CloudError};
+use aura_engine_cloud::CloudError;
 
 pub use aura_engine_cloud::hub_host::activate::{
     Activated, ActivationError, ActivationStep, ConfirmExposure, Exposure, KeyHandedOver,
 };
 pub use confirm::{confirms, TerminalConfirm, DECLINED, NO_TERMINAL};
-pub use grants::{parse_hub_key, DeviceGrants};
+pub use device::DeviceBoxd;
+pub use grants::{parse_hub_key, DeviceGrants, HubAccount, HubRow};
 
 /// The hub machine's size (C5).
 pub const HUB_SIZE: MachineSize = MachineSize::S2x8;
@@ -87,6 +89,9 @@ pub enum ActivateError {
     /// A step stopped.
     #[error("activation stopped: {0}")]
     Step(#[from] ActivationError),
+    /// aura-api couldn't say whether the user has a cloud hub.
+    #[error("aura-api couldn't say whether you have a cloud hub: {0}")]
+    Account(String),
 }
 
 /// This install's id, from the placements file in `cloud_home`.
@@ -125,6 +130,66 @@ pub fn hub_plan(install: &str) -> HubActivation {
     }
 }
 
+/// What a run needs from this computer: the hub machine of its install
+/// and the cloud build it adopted.
+#[derive(Debug, Clone)]
+pub struct Prepared {
+    /// The hub machine to find or make.
+    pub plan: HubActivation,
+    /// The build it gets.
+    pub build: CachedBuild,
+}
+
+/// This install's hub plan and adopted build, from the cloud folder
+/// `cloud_home`.
+///
+/// # Errors
+/// [`ActivateError::NoInstall`] or [`ActivateError::NoBuild`].
+pub fn prepare(cloud_home: &Path) -> Result<Prepared, ActivateError> {
+    let placements = cloud_home.join("placements.json");
+    let install = saved_install(cloud_home)
+        .ok_or_else(|| ActivateError::NoInstall(placements.display().to_string()))?;
+    Ok(Prepared {
+        plan: hub_plan(&install),
+        build: adopted_build(cloud_home)?,
+    })
+}
+
+/// Who a run asks and tells: `confirm` about what the review names,
+/// `on_step` as each step starts.
+pub struct Asking<'a> {
+    /// Asked to confirm what the review names.
+    pub confirm: &'a dyn ConfirmExposure,
+    /// Told each step as it starts.
+    pub on_step: &'a (dyn Fn(ActivationStep) + Send + Sync),
+}
+
+/// Run the activation of `prepared` with the device's boxd `device`, the
+/// hub's key from `key`, and aura-api's hub routes `grants`.
+///
+/// # Errors
+/// [`ActivateError::Step`] naming the step that stopped.
+pub async fn run_on(
+    device: &DeviceBoxd,
+    prepared: Prepared,
+    key: HubKey<'_>,
+    grants: &dyn HubGrants,
+    asking: Asking<'_>,
+) -> Result<Activated, ActivateError> {
+    let run = Activation {
+        device: device.vms.as_ref(),
+        roster: device.roster.as_ref(),
+        confirm: asking.confirm,
+        plan: prepared.plan,
+        build: prepared.build,
+        key,
+        reach: device.reach.as_ref(),
+        grants,
+        on_step: asking.on_step,
+    };
+    Ok(activate(run).await?)
+}
+
 /// Run the activation with this computer's cloud settings `config`, the
 /// user's fresh zID token `zid` and the cloud folder `cloud_home`,
 /// asking `confirm` about who else in the org reaches the user's machines
@@ -143,36 +208,23 @@ pub async fn activate_with(
     if !config.is_configured() {
         return Err(ActivateError::NoBoxdKey);
     }
-    let placements = cloud_home.join("placements.json");
-    let install = saved_install(cloud_home)
-        .ok_or_else(|| ActivateError::NoInstall(placements.display().to_string()))?;
-    let build = adopted_build(cloud_home)?;
-    let device = BoxdProvider::from_config(config)?;
+    let prepared = prepare(cloud_home)?;
+    let device = DeviceBoxd::from_config(config)?;
     let admin = match &key {
-        KeySource::Admin(admin) => Some(BoxdProvider::from_config(&with_key(config, admin))?),
+        KeySource::Admin(admin) => Some(DeviceBoxd::from_config(&with_key(config, admin))?),
         KeySource::Device | KeySource::HandMinted(_) => None,
     };
-    let minter: &dyn ApiKeys = admin.as_ref().unwrap_or(&device);
+    let minter = admin.as_ref().unwrap_or(&device);
     let hub_key = match key {
         KeySource::HandMinted(given) => HubKey::Given(given),
         KeySource::Device | KeySource::Admin(_) => HubKey::Mint {
-            keys: minter,
-            org: config.org.clone().unwrap_or_default(),
+            keys: minter.keys.as_ref(),
+            org: device.org.clone(),
         },
     };
     let grants = DeviceGrants::new(&aura_config::aura_api_env::aura_api_origin(), zid)?;
-    let run = Activation {
-        device: &device,
-        roster: &device,
-        confirm,
-        plan: hub_plan(&install),
-        build,
-        key: hub_key,
-        reach: &BoxdKeyReach::new(config.clone()),
-        grants: &grants,
-        on_step,
-    };
-    Ok(activate(run).await?)
+    let asking = Asking { confirm, on_step };
+    run_on(&device, prepared, hub_key, &grants, asking).await
 }
 
 /// `config` acting with `key` instead of its own credential.

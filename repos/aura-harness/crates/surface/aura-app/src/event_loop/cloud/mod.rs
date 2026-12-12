@@ -74,6 +74,7 @@ pub(in crate::event_loop) mod follow;
 mod follow_tests;
 pub(in crate::event_loop) mod forward;
 mod host_action;
+pub(in crate::event_loop) mod hub_switch;
 mod local_fallback;
 mod machine;
 mod member_start;
@@ -92,6 +93,7 @@ mod replace_tests;
 mod revoke_hub;
 #[cfg(test)]
 mod saved_tests;
+mod setup;
 pub(in crate::event_loop) mod spawns;
 #[cfg(test)]
 mod spawns_tests;
@@ -134,13 +136,12 @@ pub(super) use owners::archive_refusal;
 use owners::foreign_owner;
 #[cfg(test)]
 use owners::refusal_for;
-pub(super) use placement::{
-    handle_set_placement, handle_setup, on_archive, refresh_reach, remember_destination,
-};
+pub(super) use placement::{handle_set_placement, on_archive, refresh_reach, remember_destination};
 pub(super) use plan_push::on_auth_change;
 use publish::start_publisher;
 pub(super) use publish::{mark_saved_agents, start};
 pub(super) use replace::handle_machine_ask;
+pub(super) use setup::handle_setup;
 use spawns::spawned_on_machine;
 #[cfg(test)]
 use submit::plan_of_model;
@@ -208,6 +209,9 @@ struct Shared {
     confirms: move_anyway::Confirms,
     /// Member starts under way, each cancellable ([`cancel_start`])
     starts: Starts,
+    /// Cloud hub offers a coordinator's switch showed, until flipped
+    /// again ([`hub_switch`])
+    hub_offers: hub_switch::HubOffers,
 }
 
 impl Shared {
