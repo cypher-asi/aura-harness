@@ -40,8 +40,9 @@ async fn resumed_runner_refuses_an_unverifiable_push_destination_before_intake()
     let error = QueueRunner::start(saved, None, LeaseTimes::default())
         .await
         .unwrap_err();
+    // Refused as an unverified destination, naming the URL that failed.
     assert!(
-        error.to_string().contains("verify runner push destination"),
+        matches!(&error, QueueError::UnverifiedDestination(why) if why.contains("push URL")),
         "{error}"
     );
     assert!(run(&["--git-dir", wrong, "for-each-ref"]).is_empty());
