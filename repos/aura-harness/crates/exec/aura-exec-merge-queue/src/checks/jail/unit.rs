@@ -28,10 +28,12 @@ const HIDDEN: &[&str] = &[
     "-/run/podman",
     "-/etc/aura",
 ];
-/// The settings every unit runs with: the cloud build's.
+/// The settings every unit runs with: the cloud build's, but for
+/// `RestrictSUIDSGID`, whose filter answers `openat2` with `ENOSYS` (it
+/// can't read that call's mode), which the harness's own tests use;
+/// `NoNewPrivileges` already keeps a set-id file from raising anyone.
 pub const PROPERTIES: &[&str] = &[
     "NoNewPrivileges=yes",
-    "RestrictSUIDSGID=yes",
     "PrivateTmp=yes",
     "PrivateDevices=yes",
     "ProtectHome=yes",

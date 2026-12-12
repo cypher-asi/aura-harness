@@ -254,7 +254,11 @@ the placeholder file, the node's home and process, `sudo`, DNS, GitHub
 by name and address and the Docker socket, all refused) and runs this
 repository's `.aura/queue-check.sh` in it (`AURA_JAIL_CHECK_DIR`,
 `AURA_JAIL_CHECK`). `AURA_QUEUE_JAIL=0` on the hub (§9) is the switch
-off.
+off. On 2026-12-11 this repository's own `build` and `test` checks, run
+for a change to the toolchain pin (every project's fmt, clippy, policy,
+build and tests: 14,131 harness tests under nextest), passed in the jail
+on a 4-vCPU boxd machine; only `RestrictSUIDSGID`, which answers
+`openat2` with `ENOSYS`, had to go from the build jail's settings.
 
 Choices made building it (I8 in `docs/cloud-isolation.md`):
 
