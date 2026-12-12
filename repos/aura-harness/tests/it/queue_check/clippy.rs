@@ -1,9 +1,12 @@
-//! The lints: `cargo clippy --all-targets ... -- -D warnings` for each
-//! project an entry gets checked, after the format and size checks and
-//! before anything is built. The harness lints the crates it picks; the
-//! other projects lint their whole workspace with their build's flags. A
-//! warning fails the entry with the fix as its last line; without clippy
-//! the check exits 127, the runner's trouble.
+//! The lints as a pass of their own, as they run when the toolchain's
+//! clippy driver can't compile them with the build (the stub `rustc`'s
+//! default; `lints_in_build.rs` has the driver): `cargo clippy
+//! --all-targets ... -- -D warnings` for each project an entry gets
+//! checked, after the format and size checks and before anything is
+//! built. The harness lints the crates it picks; the other projects lint
+//! their whole workspace with their build's flags. A warning fails the
+//! entry with the fix as its last line; without clippy the check exits
+//! 127, the runner's trouble.
 
 use super::wasm::WASM_LINT;
 use super::*;
@@ -32,10 +35,7 @@ fn every_project() -> Repo {
 #[test]
 fn a_harness_change_lints_the_picked_crates_before_building_them() {
     let cases = [
-        (
-            "build",
-            "build --lib --bins --tests --examples -p app -p aura",
-        ),
+        ("build", "build --all-targets -p app -p aura"),
         ("test", "test -p app -p aura"),
     ];
     for (check, then) in cases {

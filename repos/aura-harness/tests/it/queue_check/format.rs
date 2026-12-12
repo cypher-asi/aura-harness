@@ -12,7 +12,7 @@ const MISFORMATTED: &str = "pub fn  answer( )->u32{42}\n";
 const CLEAN: &str = "pub fn answer() -> u32 {\n    42\n}\n";
 const REAL_FMT: (&str, &str) = ("QUEUE_CHECK_REAL_FMT", "1");
 const NO_RUSTFMT: (&str, &str) = ("QUEUE_CHECK_NO_RUSTFMT", "1");
-const HARNESS_BUILD: &str = "build --lib --bins --tests --examples --workspace";
+const HARNESS_BUILD: &str = "build --all-targets --workspace";
 
 /// Whether this machine's cargo has rustfmt; says so when it hasn't.
 fn has_rustfmt() -> bool {

@@ -1,19 +1,27 @@
 //! The stub tools a case runs the script with, in `.stub-bin` at the top
 //! of its repo, first on `PATH`: `stub_cargo.sh` (mod.rs says how it
-//! answers) and `stub_rustup.sh`. The stub `rustup` has the wasm32 target
-//! installed, and has it missing under `QUEUE_CHECK_NO_WASM`: then its
-//! `rustup target add` is recorded and works, or fails when the variable
-//! is `unaddable`. Neither stub ever touches this machine's toolchain.
+//! answers), `stub_rustup.sh` and `stub_rustc.sh`. The stub `rustup` has
+//! the wasm32 target installed, and has it missing under
+//! `QUEUE_CHECK_NO_WASM`: then its `rustup target add` is recorded and
+//! works, or fails when the variable is `unaddable`. The stub `rustc`'s
+//! sysroot has no clippy driver, so the lints run as a pass of their own,
+//! unless `QUEUE_CHECK_STUB_DRIVER` is set: then its sysroot is
+//! `.stub-sysroot`, whose `bin/clippy-driver` (`stub_clippy_driver.sh`)
+//! fails on the script's probe, as clippy denying a warning does, or lets
+//! it through when the variable is `lax`. No stub ever touches this
+//! machine's toolchain.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
 const STUB_CARGO: &str = include_str!("stub_cargo.sh");
 const STUB_RUSTUP: &str = include_str!("stub_rustup.sh");
+const STUB_RUSTC: &str = include_str!("stub_rustc.sh");
+const STUB_DRIVER: &str = include_str!("stub_clippy_driver.sh");
 
 /// Run under the queue, these tests inherit its variables: the case
 /// decides them, so each is cleared first.
-pub(super) const INHERITED: [&str; 26] = [
+pub(super) const INHERITED: [&str; 28] = [
     "AURA_QUEUE_BASE",
     // What the queue's jail sets (aura_exec_merge_queue::jail).
     "AURA_QUEUE_OFFLINE",
@@ -38,17 +46,28 @@ pub(super) const INHERITED: [&str; 26] = [
     "QUEUE_CHECK_NO_POLICY_TOOL",
     "QUEUE_CHECK_FAIL_ONCE",
     "QUEUE_CHECK_NO_WASM",
+    "QUEUE_CHECK_STUB_DRIVER",
+    // What the script exports for clippy's driver.
+    "CLIPPY_ARGS",
     "CARGO_DB_URLS",
     "AURA_DB_TEST_URL",
     "DATABASE_URL",
 ];
 
-/// Write the stub `cargo` and `rustup` into `root/.stub-bin`; that folder.
+/// Write the stub `cargo`, `rustup` and `rustc` into `root/.stub-bin`,
+/// and the clippy driver into `root/.stub-sysroot/bin`; `.stub-bin`.
 pub(super) fn install(root: &Path) -> PathBuf {
     let bin = root.join(".stub-bin");
-    fs::create_dir_all(&bin).unwrap();
-    for (name, text) in [("cargo", STUB_CARGO), ("rustup", STUB_RUSTUP)] {
-        let tool = bin.join(name);
+    let sysroot = root.join(".stub-sysroot/bin");
+    let tools = [
+        (&bin, "cargo", STUB_CARGO),
+        (&bin, "rustup", STUB_RUSTUP),
+        (&bin, "rustc", STUB_RUSTC),
+        (&sysroot, "clippy-driver", STUB_DRIVER),
+    ];
+    for (dir, name, text) in tools {
+        fs::create_dir_all(dir).unwrap();
+        let tool = dir.join(name);
         fs::write(&tool, text).unwrap();
         make_executable(&tool);
     }

@@ -54,7 +54,7 @@ fn a_zui_change_runs_its_own_check_and_waits_for_it() {
     assert_eq!(calls, [ZUI_TEST], "the harness doesn't use it yet");
     assert_eq!(
         repo.check("build").1,
-        ["build --lib --bins --tests --examples --manifest-path repos/zui/Cargo.toml --workspace"]
+        ["build --all-targets --manifest-path repos/zui/Cargo.toml --workspace"]
     );
 }
 

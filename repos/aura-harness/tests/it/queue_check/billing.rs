@@ -36,7 +36,7 @@ fn a_billing_change_runs_only_its_own_check_and_waits_for_it() {
     assert_eq!(calls, [BILLING_TEST], "nothing else builds with it");
     assert_eq!(
         repo.check("build").1,
-        ["build --lib --bins --tests --examples --manifest-path repos/z-billing/Cargo.toml --workspace"]
+        ["build --all-targets --manifest-path repos/z-billing/Cargo.toml --workspace"]
     );
 }
 

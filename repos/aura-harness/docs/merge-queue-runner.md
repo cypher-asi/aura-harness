@@ -1504,27 +1504,48 @@ fragments skip it, as do the diagnosis's reruns of named tests
 
 ### Lints next
 
-After the format and the file-size checks, before Postgres starts or
-anything is built, `.aura/queue-check.sh` runs clippy with `-D
-warnings` for each project the entry gets checked, in the build and the
-test check alike:
+Clippy lints every project the entry gets checked with `-D warnings`,
+in the build and the test check alike, and since 2026-12-12 it does so
+**in the build's own compile**: `.aura/queue-check.sh` makes clippy's
+driver cargo's workspace wrapper for each build and test it runs
+(`--config build.rustc-workspace-wrapper="<sysroot>/bin/clippy-driver"`,
+as `cargo clippy` makes it the wrapper) and exports `CLIPPY_ARGS` as
+`cargo clippy -- -D warnings` sets it. Each project's own crates are
+then compiled once, by clippy's driver, which lints them and builds
+them; dependencies are built by rustc, as under `cargo clippy`. The
+build's targets are `--all-targets`, clippy's set. Before, a `cargo
+clippy --all-targets` pass ran first, a check-mode compile of the same
+crates again.
 
-| Project | Command |
-|---|---|
-| harness | `cargo clippy --all-targets <the picked -p crates, or --workspace> -- -D warnings`, in `repos/aura-harness` |
-| gateway | `cargo clippy --all-targets --manifest-path repos/aura-gateway/Cargo.toml --workspace -- -D warnings` |
-| aura-db | the same for `repos/aura-db`, under `SQLX_OFFLINE=true` as its build |
-| zui | the same for `repos/zui` |
-| z-billing | the same for `repos/z-billing` |
-| aura-api | the same for `repos/aura-api`, under `SQLX_OFFLINE=true` as its build; an aura-db change lints it too |
+- **The driver is proved first.** Before anything compiles, the script
+  compiles a one-line crate with a `clippy::ptr_arg` finding through the
+  driver with those arguments; it must fail naming the lint. When it
+  doesn't (the toolchain has no clippy, or a later clippy reads its
+  arguments otherwise), the lints run as their own pass, as before, for
+  each project the entry gets checked, before Postgres or any build:
 
-- **The build's cache serves it.** It uses each project's build flags
-  and target folder, and `-D warnings` goes to clippy after `--`, not into
-  `RUSTFLAGS`, so nothing the build made is rebuilt. Clippy's check-mode
-  artifacts sit beside the build's: a cold cache checks every dependency
-  once, later runs lint only what changed. The test check finds the
-  build check's lint cached. It runs through the build's stale
-  incremental retry too.
+  | Project | Command |
+  |---|---|
+  | harness | `cargo clippy --all-targets <the picked -p crates, or --workspace> -- -D warnings`, in `repos/aura-harness` |
+  | gateway | `cargo clippy --all-targets --manifest-path repos/aura-gateway/Cargo.toml --workspace -- -D warnings` |
+  | aura-db | the same for `repos/aura-db`, under `SQLX_OFFLINE=true` as its build |
+  | zui | the same for `repos/zui` |
+  | z-billing | the same for `repos/z-billing` |
+  | aura-api | the same for `repos/aura-api`, under `SQLX_OFFLINE=true` as its build; an aura-db change lints it too |
+
+  Without clippy that pass exits 127 with `rustup component add
+  clippy` as the fix, which the queue reads as its runner's trouble;
+  `rust-toolchain.toml` lists the component.
+- **A flag, not a variable.** `RUSTC_WORKSPACE_WRAPPER` would reach the
+  tests, and a test that runs cargo on a scratch crate (the eval suite's
+  polyglot tasks) would lint it with `-D warnings` and fail. `CLIPPY_ARGS`
+  reaches only clippy's driver.
+- **Its own artifacts.** Cargo keeps a crate built through a wrapper
+  apart from one built without, so the test check and the diagnosis's
+  reruns of named tests (`AURA_QUEUE_TESTS`) build with the driver too,
+  and find the build check's artifacts. A cache made before this change
+  builds each project's own crates once more, the first time (not their
+  dependencies).
 - **Any warning fails the entry**, one the target already has included
   (unlike the format check's notes): with the toolchain pinned, a new
   warning comes from code, or from a bump of the pin, and a bump runs
@@ -1532,30 +1553,39 @@ test check alike:
   The output ends with the fix, inside the lines the queue quotes:
 
   ```text
-  queue-check: harness: clippy failed: fix the warnings above (`cargo clippy --workspace --all-targets -- -D warnings` in repos/aura-harness), commit and ship again
+  queue-check: lints: a warning failed the build (clippy's lints and rustc's warnings are denied as `cargo clippy -- -D warnings` denies them): fix the warnings above (`cargo clippy --workspace --all-targets -- -D warnings` in the project's folder), commit and ship again
   ```
 
+  (The separate pass ends with `queue-check: <project>: clippy failed:
+  ...` instead.) A lint now fails the build where it compiles, not
+  before the build starts.
 - **Skipped** for entries that only change docs, plans or changelog
-  fragments (the harness lints what it checks: nothing), for the
-  diagnosis's reruns of named tests (`AURA_QUEUE_TESTS`) and with
-  `AURA_QUEUE_CLIPPY=0`.
-- **Without clippy** the check exits 127 with `rustup component add
-  clippy` as the fix, which the queue reads as its runner's trouble;
-  `rust-toolchain.toml` lists the component.
-- **What it costs** (measured on a 4-vCPU machine, warm build cache):
+  fragments (nothing is built), and with `AURA_QUEUE_CLIPPY=0`, which
+  builds without the driver.
+- **What it saves**, measured in the check jail of a 4-vCPU boxd machine
+  (warm cache; an entry changing `aura-core-types`, which nearly every
+  harness crate depends on, and `.aura/queue-check.sh`, so every
+  project is checked):
 
-  | Entry | Lint | The build check after it |
+  | Step | Before | Lints in the build |
   |---|---|---|
-  | a leaf crate (`aura-cli`: lints `-p aura -p aura-cli`) | 31 s | 55 s |
-  | a core crate (`aura-core-modes`: nearly the whole harness) | 105 s | 307 s |
-  | the same commit again (the test check after the build check) | 1 s or less | |
-  | a warning in a leaf crate, failing (no build follows) | 50 s for the whole check | |
+  | jail: push and prepare, per check | 2 to 3 s | the same |
+  | fmt, file size, invariants (each check) | 11 s | the same |
+  | `cargo clippy` pass, every project | 96 s | none |
+  | harness `cargo build` (with its tests) | 350 s | 357 s, lints included |
+  | wasm32 lint of the web client | 11 s | 10 s |
+  | the other projects' builds (cached) | 2 s | 2 s |
+  | **build check** | **473 s** | **384 s** |
+  | test check: gates, then nextest (14,225 tests, 160 s), doctests, the other projects' tests | 188 s | 186 s |
+  | **both checks** | **661 s** | **570 s** |
 
-  A cold cache lints the harness's dependencies once, about 3 to 4
-  minutes; the gateway takes about a minute, aura-db and z-billing
-  15 to 20 s, zui a second. So an entry's build check grows by 35 to
-  55% of its build time, less against the whole check (the tests take
-  minutes more), and the test check by about nothing.
+  The lints add 7 s to a build that already compiles those crates,
+  instead of 96 s of a compile of their own. The first build after this
+  change compiles each project's own crates once more (426 s for this
+  entry). Mold as the linker in the jail (the node's `RUSTFLAGS`, which
+  the jail drops) saved another 17 s on top, against a cold rebuild of
+  every jail cache to switch, and was left out; incremental builds, on
+  in the jail, were as fast as mold with them off.
 
 ### Decided (COO2, 2026-12-06)
 

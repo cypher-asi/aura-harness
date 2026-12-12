@@ -9,8 +9,7 @@ use super::*;
 
 /// What aura-api's test check runs.
 const API_TEST: &str = "test --manifest-path repos/aura-api/Cargo.toml --workspace";
-const API_BUILD: &str =
-    "build --lib --bins --tests --examples --manifest-path repos/aura-api/Cargo.toml --workspace";
+const API_BUILD: &str = "build --all-targets --manifest-path repos/aura-api/Cargo.toml --workspace";
 const FRAGMENT_TEST: &str = "test -p aura --test it changelog_fragments::";
 
 /// A repo with aura-api beside the harness.

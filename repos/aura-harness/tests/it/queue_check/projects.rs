@@ -74,7 +74,7 @@ fn an_aura_db_change_checks_only_the_harness_crates_that_use_it() {
     );
     assert_eq!(
         repo.check("build").1[0],
-        "build --lib --bins --tests --examples -p aura -p store"
+        "build --all-targets -p aura -p store"
     );
 
     // With a harness crate changed too, both sets.
