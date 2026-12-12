@@ -138,10 +138,41 @@ pub enum ActivationError {
         /// Which call reached it.
         how: &'static str,
     },
+    /// boxd won't let the minting key make the hub's `org`-kind key.
+    #[error(
+        "boxd won't let this key mint the hub's own key ({source}). Mint it by hand: an \
+         `org`-kind boxd key named {name}, expiring in 90 days, in the org the hub's machine \
+         is in; then run `aura cloud activate --hub-key-stdin` with the key on stdin"
+    )]
+    MintRefused {
+        /// The name the key should have.
+        name: String,
+        /// What boxd said.
+        #[source]
+        source: CloudError,
+    },
+    /// The cloud build couldn't be put on the hub's machine.
+    #[error("the cloud build didn't go onto hub machine {machine}: {reason}")]
+    Build {
+        /// The hub's machine.
+        machine: String,
+        /// Why, as a sentence.
+        reason: String,
+    },
+    /// aura-api refused or couldn't be reached while granting the hub.
+    #[error("{what} for hub machine {machine} failed: {reason}")]
+    Api {
+        /// The hub's machine.
+        machine: String,
+        /// What was being done.
+        what: &'static str,
+        /// What aura-api said.
+        reason: String,
+    },
 }
 
 /// Maps a boxd error about `machine`'s `op` call.
-fn provider<'a>(
+pub(super) fn provider<'a>(
     machine: &'a str,
     op: &'static str,
 ) -> impl FnOnce(CloudError) -> ActivationError + 'a {
@@ -152,7 +183,7 @@ fn provider<'a>(
     }
 }
 
-fn refused(machine: &str, reason: impl Into<String>) -> ActivationError {
+pub(super) fn refused(machine: &str, reason: impl Into<String>) -> ActivationError {
     ActivationError::Refused {
         machine: machine.to_string(),
         reason: reason.into(),
@@ -182,7 +213,7 @@ pub async fn create_hub_machine(
     if let Some(existing) = existing_hub(device, plan).await? {
         return Err(ActivationError::HubExists {
             install: plan.install_id.clone(),
-            machine: existing,
+            machine: existing.name,
         });
     }
     let made = device
@@ -199,11 +230,11 @@ pub async fn create_hub_machine(
         .ok_or_else(|| refused(&made.name, "boxd no longer lists the hub's new machine."))
 }
 
-/// The name of a machine of `plan`'s install labelled as its hub.
-async fn existing_hub(
+/// The machine of `plan`'s install labelled as its hub, if it has one.
+pub(super) async fn existing_hub(
     device: &dyn VmProvider,
     plan: &HubActivation,
-) -> Result<Option<String>, ActivationError> {
+) -> Result<Option<MachineInfo>, ActivationError> {
     let selector = names::install_selector(&plan.install_id);
     let listed = device
         .list(&[selector])
@@ -211,13 +242,12 @@ async fn existing_hub(
         .map_err(provider(&plan.machine, "ListVms"))?;
     Ok(listed
         .into_iter()
-        .find(|m| m.labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_HUB))
-        .map(|m| m.name))
+        .find(|m| m.labels.get(LABEL_ROLE).map(String::as_str) == Some(ROLE_HUB)))
 }
 
 /// Run `command` on `machine` with `stdin` as the device; its output when
 /// it exits 0.
-async fn run_step(
+pub(super) async fn run_step(
     device: &dyn VmProvider,
     machine: &str,
     step: &'static str,
@@ -381,6 +411,16 @@ pub async fn hand_over_fleet_key(
     .await?;
     Ok(())
 }
+
+mod build;
+mod grant;
+mod key;
+mod run;
+
+pub use build::{installed_build_script, put_hub_build};
+pub use grant::{hub_granted_script, hub_key_script, HubGrant, HubGrants, HubRegistration};
+pub use key::{hub_key_name, HubKey, KeyHandedOver, HUB_KEY_LIFETIME_SECS};
+pub use run::{activate, Activated, Activation, ActivationStep};
 
 #[cfg(test)]
 mod tests;
