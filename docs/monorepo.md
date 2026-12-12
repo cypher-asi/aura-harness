@@ -3,10 +3,11 @@
 Status: **the `repos/` layout is in place** (section 10): the harness is
 in `repos/aura-harness/`, the gateway in `repos/aura-gateway/`, aura-db in
 `repos/aura-db/`, zui (the UI component framework, 10.7a) in `repos/zui/`,
-z-billing (the billing service, imported under its own name, 10.7b) in
-`repos/z-billing/`, aura-api (the backend Aura API, 10.7c) in
+aura-api (the backend Aura API, 10.7c) in
 `repos/aura-api/`, the aura.ai website (10.7d) in `repos/aura-website/`,
-and the company docs in `docs/`. Section 1 tells how the gateway came
+and the company docs in `docs/`. Billing is not here: it is zpay
+(`cypher-asi/zpay`) at `https://zpay.zero.tech`, and the imported
+z-billing copy is gone (10.7b). Section 1 tells how the gateway came
 in. The gateway is served by the Vercel project `aura-gateway` at
 `https://gateway.aura.ai` (10.9). What is left waits for the user
 (Progress, and 10.9 to 10.11).
@@ -22,7 +23,7 @@ done, so this summary replaces them.
 
 - **What it is.** The LLM proxy and billing service for Aura. Clients
   send model calls to it. It checks the caller's token and credit
-  (z-billing), calls the provider with the platform key, and records
+  (zpay), calls the provider with the platform key, and records
   usage. It also proxies image, video and 3D generation and S3 uploads.
   It is Rust only and has no database (section 10.9).
 - **History.** Its separate repository's `main` was brought
@@ -70,9 +71,8 @@ Left, each waiting for the user or for someone with the access:
 
 - **The Vercel project and its domain (10.9)**, for the user.
 - **The repo rename (D2).** Not now; ask later.
-- **z-billing (10.7b).** Imported. Left for the user: freezing and
-  archiving `cypher-asi/z-billing`, and switching its Render service to
-  `repos/z-billing`. A full review is its own task.
+- **z-billing (10.7b).** Removed: billing is zpay (`cypher-asi/zpay`)
+  at `https://zpay.zero.tech`, its own repo.
 - **The axum 0.8 move.** The gateway is on axum 0.7 and the harness on
   0.8.
 
@@ -90,7 +90,6 @@ This section replaces the first plan's `gateway/` folder: the gateway is
 │   ├── aura-gateway/   today's gateway/
 │   ├── aura-db/        new: the Postgres data layer (10.7)
 │   ├── zui/            new: the UI component framework (10.7a)
-│   ├── z-billing/      imported: the billing service (10.7b)
 │   ├── aura-api/       new: the backend Aura API (10.7c)
 │   └── aura-website/   new: the aura.ai website, npm (10.7d)
 ├── docs/               company-wide docs
@@ -467,6 +466,12 @@ display list and the standard components (`zui::kit`).
 
 ### 10.7b `z-billing`
 
+**Removed 2026-12-11.** `repos/z-billing`, its CI workflow, its
+merge-queue check and its CODEOWNERS line are gone. Billing is zpay,
+the successor kept in its own repo (`cypher-asi/zpay`) and served at
+`https://zpay.zero.tech`; the gateway calls it there (`ZPAY_URL`,
+`ZPAY_API_KEY`). What follows is how it was imported.
+
 `z-billing` is `cypher-asi/z-billing`, AURA's credit billing service,
 imported with its history and its name (the user's decision: no rename
 of the folder, the crates or anything else). The gateway calls it on
@@ -694,7 +699,9 @@ Suspended" on 2026-12-12.
   `main` that changes the gateway, as for aura-api. It needs no GitHub
   secret and no workflow.
 - **No database.** The gateway keeps no data of its own. Credits and
-  usage are z-billing's, over HTTP. Stats and stored messages go to
+  usage are zpay's (`https://zpay.zero.tech`), over HTTP; how the gateway
+  reaches zpay, and with zauth for access, is being reworked in a task of
+  its own. Stats and stored messages go to
   aura-network and aura-storage (optional), and generated images to S3.
   Rate limits and key caches are in memory, per instance.
 
@@ -714,23 +721,22 @@ In the Vercel dashboard, in this order:
    `TRUSTED_PROXY_HOPS` and the `AWS_*` ones. That is `AUTH0_DOMAIN`,
    `AUTH0_AUDIENCE` (the Auth0 API identifier, as it was), and
    `AUTH_COOKIE_SECRET`, `INTERNAL_SERVICE_TOKEN`, the provider keys,
-   `Z_BILLING_URL`, `Z_BILLING_API_KEY`, `AURA_NETWORK_*`,
+   `AURA_NETWORK_*`,
    `AURA_STORAGE_*`, `S3_BUCKET_NAME`, `CORS_ORIGINS`, `RATE_LIMIT_RPM`
    and `RUST_LOG`. The bucket's keys go in as `S3_ACCESS_KEY_ID` and
    `S3_SECRET_ACCESS_KEY` and its region as `S3_REGION`, because Vercel
-   reserves the `AWS_*` names.
+   reserves the `AWS_*` names. Billing is zpay, not z-billing: set no
+   `Z_BILLING_*`. Until the zpay switch lands, the gateway needs
+   `ZPAY_API_KEY` (zpay's service key) to start; that task says what
+   replaces it.
 6. **Deployments**: deploy `main` (or push a change to the gateway).
 7. **Settings, Domains**: add `gateway.aura.ai`. Its DNS already points at
    Vercel (a CNAME to `aura.ai`); if Vercel asks for a different record,
    set the one it shows.
-8. **z-billing**: if its `SERVICE_API_KEYS` holds an entry for the
-   gateway, rename that entry's service to `aura-gateway`. The gateway
-   now reports itself under that name (`X-Service-Name`), and z-billing
-   takes cost telemetry only from it.
-9. **Check**: `curl https://gateway.aura.ai/health` answers 200 with
+8. **Check**: `curl https://gateway.aura.ai/health` answers 200 with
    `"status":"ok"`. Then run one model call through the harness, signed
    in (`aura login`), whose default gateway is now this address.
-10. **Retire the old one**: delete the old Render service and archive the
+9. **Retire the old one**: delete the old Render service and archive the
     gateway's old GitHub repository, with a README line pointing here.
 
 **Limits on Vercel** (`repos/aura-gateway/README.md`): request bodies
@@ -789,7 +795,6 @@ as a whole can't be ignored):
 | `eval-live.yml` | the harness, with the `AURA_GATEWAY_JWT` secret | run by hand only |
 | `gateway.yml` (new) | `repos/aura-gateway`; fmt, clippy with `-D warnings`, and tests | the gateway, the toolchain |
 | `aura-db.yml` (new) | `repos/aura-db`, `SQLX_OFFLINE=true`; live tests skip without `AURA_DB_TEST_URL` | aura-db, the toolchain |
-| `z-billing.yml` (new) | `repos/z-billing`; fmt, clippy with `-D warnings` and tests, with a `postgres:17` service for the store's live tests | z-billing, the toolchain |
 | `zui.yml` (new) | `repos/zui`; fmt, clippy with `-D warnings`, and tests | zui, the toolchain |
 | `aura-api.yml` (new) | `repos/aura-api`, `SQLX_OFFLINE=true`; fmt, clippy with `-D warnings`, and tests | aura-api, aura-db (used by path), the toolchain |
 | `website.yml` (new) | `repos/aura-website`; `npm ci`, typecheck, lint, build and test on Node 24 | the website |

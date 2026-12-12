@@ -16,10 +16,8 @@
 
 ##### Changed
 
-- The gateway reports itself to z-billing as `aura-gateway`
-  (`X-Service-Name`), and its cost estimates carry the pricing source
-  `aura-gateway-static-2026-09-02`. A per-service key for it in
-  z-billing's `SERVICE_API_KEYS` must be named `aura-gateway`.
+- Its cost estimates carry the pricing source
+  `aura-gateway-static-2026-09-02`.
 - A missing required setting stops the gateway with an error naming it
   instead of a panic, and the watermark for generated images is built in
   (`WATERMARK_PATH` still overrides it).

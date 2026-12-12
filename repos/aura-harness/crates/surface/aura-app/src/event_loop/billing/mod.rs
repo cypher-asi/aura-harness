@@ -1,6 +1,6 @@
 //! The session's side of Profile › Billing (`UiEvent::Billing`): the
 //! signed-in user's credits, plan and billing period, credit history and
-//! payments, read from z-billing through the gateway with the session's
+//! payments, read from zpay through the gateway with the session's
 //! zID token and answered with `UiCommand::Billing` (`docs/billing.md`).
 //!
 //! # Invariants
@@ -13,7 +13,7 @@
 //!   watch (`LoopState::billing_watch`).
 //! * The token is only sent to the gateway (`AURA_GATEWAY_URL`), the same
 //!   place model calls already go; the app opens no new connection to
-//!   z-billing.
+//!   zpay.
 
 pub(crate) mod actions;
 pub(crate) mod client;

@@ -2,12 +2,12 @@
 //! with the session's zID token (`repos/aura-gateway/docs/api.md`,
 //! Billing).
 //!
-//! The account is read first, because z-billing creates the billing
+//! The account is read first, because zpay creates the billing
 //! account on that read; the subscription, the history and the payments
 //! are then read together. The account, the subscription or the history
 //! failing fails the page; the payments fail on their own
 //! ([`PaymentsView::Unavailable`]), and a user without a Stripe customer
-//! (z-billing's `404`) simply has none.
+//! (zpay's `404`) simply has none.
 //!
 //! The subscription is changed over the gateway's `POST
 //! /v1/billing/subscription/*` routes ([`Gateway::checkout`],
@@ -23,7 +23,7 @@ use aura_ui::events::{BillingUpdate, PaidPlan, PaymentsView};
 use reqwest::{Method, StatusCode};
 use serde::de::DeserializeOwned;
 
-/// How long one read may take, the gateway's own 10 s to z-billing
+/// How long one read may take, the gateway's own 10 s to zpay
 /// included.
 const READ_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -50,9 +50,9 @@ pub(crate) enum ReadError {
     Unauthorized,
     /// The gateway has no such route: one deployed before billing
     NotServed,
-    /// z-billing said the thing does not exist
+    /// zpay said the thing does not exist
     NotFound(String),
-    /// The gateway or z-billing could not be reached, or timed out
+    /// The gateway or zpay could not be reached, or timed out
     Unavailable,
     /// Anything else, with what was said
     Other(String),
@@ -74,7 +74,7 @@ impl ReadError {
     }
 
     /// What the page says when `what` (`Stripe Checkout could not be
-    /// opened`) failed for this reason; z-billing's own words, such as
+    /// opened`) failed for this reason; zpay's own words, such as
     /// `You already have a subscription.`, are shown as they are.
     pub(crate) fn action_message(&self, base: &str, what: &str) -> String {
         match self {
@@ -165,7 +165,7 @@ impl Gateway {
         Err(status_error(status, &body))
     }
 
-    /// The subscription as z-billing has it now.
+    /// The subscription as zpay has it now.
     pub(crate) async fn subscription(&self) -> Result<SubscriptionWire, ReadError> {
         self.get("/v1/billing/subscription").await
     }
@@ -213,7 +213,7 @@ fn status_error(status: StatusCode, body: &[u8]) -> ReadError {
         .map(|e| e.error.message);
     match status {
         StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => ReadError::Unauthorized,
-        // An error body is z-billing's; none is a route the gateway lacks.
+        // An error body is zpay's; none is a route the gateway lacks.
         StatusCode::NOT_FOUND => said.map_or(ReadError::NotServed, ReadError::NotFound),
         StatusCode::BAD_GATEWAY | StatusCode::SERVICE_UNAVAILABLE | StatusCode::GATEWAY_TIMEOUT => {
             ReadError::Unavailable
@@ -222,7 +222,7 @@ fn status_error(status: StatusCode, body: &[u8]) -> ReadError {
     }
 }
 
-/// The payments, or why they could not be read: z-billing's `404` means
+/// The payments, or why they could not be read: zpay's `404` means
 /// no Stripe customer, so none.
 fn payments_view(read: Result<PaymentsWire, ReadError>) -> PaymentsView {
     match read {

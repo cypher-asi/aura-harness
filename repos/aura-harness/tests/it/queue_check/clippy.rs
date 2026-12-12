@@ -22,10 +22,10 @@ fn project_lint(dir: &str) -> String {
     )
 }
 
-/// The harness beside the gateway, aura-db, zui, z-billing and aura-api.
+/// The harness beside the gateway, aura-db, zui and aura-api.
 fn every_project() -> Repo {
     let repo = harness();
-    for project in ["aura-db", "zui", "z-billing", "aura-api"] {
+    for project in ["aura-db", "zui", "aura-api"] {
         repo.write(&format!("{project}/Cargo.toml"), "[workspace]\n");
     }
     repo.commit("projects");
@@ -62,10 +62,6 @@ fn each_project_lints_its_own_workspace_with_its_build_flags() {
         ),
         ("zui/src/lib.rs", vec![project_lint("zui")]),
         (
-            "z-billing/crates/z-billing-core/src/lib.rs",
-            vec![project_lint("z-billing")],
-        ),
-        (
             "aura-api/crates/aura-api/src/main.rs",
             vec![project_lint("aura-api")],
         ),
@@ -96,16 +92,15 @@ fn the_toolchain_pin_lints_every_project_first() {
         project_lint("aura-gateway"),
         project_lint("aura-db"),
         project_lint("zui"),
-        project_lint("z-billing"),
         project_lint("aura-api"),
     ];
-    assert_eq!(calls[..6], lints, "{calls:?}");
+    assert_eq!(calls[..5], lints, "{calls:?}");
     // The harness's whole workspace includes the web client's crates:
     // their wasm32 lint follows the harness's build, before the others'.
-    assert!(calls[6].starts_with("build "), "{calls:?}");
-    assert_eq!(calls[7], WASM_LINT, "{calls:?}");
+    assert!(calls[5].starts_with("build "), "{calls:?}");
+    assert_eq!(calls[6], WASM_LINT, "{calls:?}");
     assert!(
-        calls[8..].iter().all(|call| call.starts_with("build ")),
+        calls[7..].iter().all(|call| call.starts_with("build ")),
         "{calls:?}"
     );
 }
@@ -119,9 +114,9 @@ fn a_warning_fails_the_entry_with_the_fix_and_nothing_is_built() {
             "` in repos/aura-harness",
         ),
         (
-            "z-billing/crates/z-billing-core/src/lib.rs",
-            "z-billing",
-            "--all-targets -- -D warnings` in repos/z-billing",
+            "zui/src/lib.rs",
+            "zui",
+            "--all-targets -- -D warnings` in repos/zui",
         ),
     ];
     for (file, project, fix) in cases {

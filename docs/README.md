@@ -20,9 +20,9 @@ Each project's docs:
 - [`repos/aura-db/README.md`](../repos/aura-db/README.md): aura-db's.
 - [`repos/zui/docs/design.md`](../repos/zui/docs/design.md): zui's, the
   UI component framework.
-- [`repos/z-billing/README.md`](../repos/z-billing/README.md) and
-  [`repos/z-billing/docs/`](../repos/z-billing/docs/): the billing
-  service's.
+- zpay, the billing service, is not in this repo: it is
+  [`cypher-asi/zpay`](https://github.com/cypher-asi/zpay), served at
+  `https://zpay.zero.tech`.
 - [`repos/aura-api/README.md`](../repos/aura-api/README.md): aura-api's,
   the backend Aura API.
 - [`repos/aura-website/README.md`](../repos/aura-website/README.md): the

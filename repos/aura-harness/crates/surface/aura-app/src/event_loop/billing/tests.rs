@@ -1,4 +1,4 @@
-//! Profile › Billing's session side: z-billing's JSON mapped to the page's
+//! Profile › Billing's session side: zpay's JSON mapped to the page's
 //! snapshot, and the loads against a stub gateway on `127.0.0.1:0`.
 
 use super::client::Gateway;
@@ -50,7 +50,7 @@ fn subscription_states_follow_status_then_is_subscribed() {
             true,
             Some(SubscriptionState::Other("paused".into())),
         ),
-        // An older z-billing sends no status.
+        // An older zpay sends no status.
         (None, true, Some(SubscriptionState::Active)),
         (None, false, None),
     ];
@@ -89,7 +89,7 @@ fn subscribed_from(day: i64) -> SubscriptionView {
 
 #[test]
 fn usage_sums_the_periods_usage_only() {
-    // Newest first, as z-billing lists them.
+    // Newest first, as zpay lists them.
     let history = [
         spent(9, CreditKind::Usage, -40),
         spent(8, CreditKind::Purchase, 500),

@@ -1,6 +1,6 @@
-//! The billing pass-through against a stub z-billing on `127.0.0.1:0`:
-//! the caller's token forwarded, z-billing's status and body passed back,
-//! the query capped, a missing token refused and z-billing down a 503.
+//! The billing pass-through against a stub zpay on `127.0.0.1:0`:
+//! the caller's token forwarded, zpay's status and body passed back,
+//! the query capped, a missing token refused and zpay down a 503.
 
 use std::sync::{Arc, Mutex};
 
@@ -22,7 +22,7 @@ const SECRET: &str = "billing-test-secret";
 /// authorization header.
 type Seen = Arc<Mutex<Vec<(String, String)>>>;
 
-/// A stub z-billing: the account and transactions answer, the
+/// A stub zpay: the account and transactions answer, the
 /// subscription is not found, and every request is recorded.
 async fn start_stub() -> (String, Seen) {
     let seen: Seen = Arc::default();
@@ -119,7 +119,7 @@ async fn the_account_is_passed_through_with_the_callers_token() {
 }
 
 #[tokio::test]
-async fn a_request_without_a_token_is_refused_before_z_billing() {
+async fn a_request_without_a_token_is_refused_before_zpay() {
     let (url, seen) = start_stub().await;
     let (status, body) = get_as(gateway(url), "/v1/billing/account", None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -128,7 +128,7 @@ async fn a_request_without_a_token_is_refused_before_z_billing() {
 }
 
 #[tokio::test]
-async fn z_billings_not_found_is_passed_through() {
+async fn zpays_not_found_is_passed_through() {
     let (url, _seen) = start_stub().await;
     let jwt = test_jwt(SECRET, "user-billing");
     let (status, body) = get_as(gateway(url), "/v1/billing/subscription", Some(&jwt)).await;
@@ -175,7 +175,7 @@ async fn a_page_that_is_not_a_number_is_a_bad_request() {
 }
 
 #[tokio::test]
-async fn z_billing_down_is_billing_unavailable() {
+async fn zpay_down_is_billing_unavailable() {
     // Bind a port and drop it, so nothing listens there.
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());

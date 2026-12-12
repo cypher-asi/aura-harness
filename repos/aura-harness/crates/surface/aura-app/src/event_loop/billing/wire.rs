@@ -1,10 +1,10 @@
-//! The serde mirrors of z-billing's user JSON, as the gateway's
-//! `/v1/billing/*` routes pass it through unchanged. Fields z-billing
-//! added later default, so an older z-billing still reads.
+//! The serde mirrors of zpay's user JSON, as the gateway's
+//! `/v1/billing/*` routes pass it through unchanged. Fields zpay
+//! added later default, so an older zpay still reads.
 
 use serde::Deserialize;
 
-/// `GET /v1/billing/account` (z-billing `GET /v1/accounts/me`).
+/// `GET /v1/billing/account` (zpay `GET /v1/accounts/me`).
 #[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct AccountWire {
     pub(crate) balance_cents: i64,
@@ -18,7 +18,7 @@ pub(crate) struct AccountWire {
     pub(crate) auto_refill_enabled: bool,
 }
 
-/// `GET /v1/billing/subscription` (z-billing `GET /v1/subscriptions/me`).
+/// `GET /v1/billing/subscription` (zpay `GET /v1/subscriptions/me`).
 #[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct SubscriptionWire {
     pub(crate) plan: String,
@@ -36,7 +36,7 @@ pub(crate) struct SubscriptionWire {
     pub(crate) current_period_end: Option<String>,
 }
 
-/// `GET /v1/billing/transactions` (z-billing `GET /v1/credits/transactions`).
+/// `GET /v1/billing/transactions` (zpay `GET /v1/credits/transactions`).
 #[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct TransactionsWire {
     pub(crate) transactions: Vec<TransactionWire>,
@@ -58,7 +58,7 @@ pub(crate) struct TransactionWire {
     pub(crate) created_at: String,
 }
 
-/// `GET /v1/billing/payments` (z-billing `GET /v1/payments`).
+/// `GET /v1/billing/payments` (zpay `GET /v1/payments`).
 #[derive(Debug, Clone, Default, Deserialize)]
 pub(crate) struct PaymentsWire {
     pub(crate) payments: Vec<PaymentWire>,
@@ -87,7 +87,7 @@ pub(crate) struct LinkWire {
     pub(crate) url: String,
 }
 
-/// The error body z-billing and the gateway both answer with:
+/// The error body zpay and the gateway both answer with:
 /// `{"error": {"code": ..., "message": ...}}`.
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct ErrorWire {

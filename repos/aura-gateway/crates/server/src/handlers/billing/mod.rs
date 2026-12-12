@@ -1,18 +1,18 @@
-//! A signed-in user's own billing, read from z-billing: `GET
+//! A signed-in user's own billing, read from zpay: `GET
 //! /v1/billing/account`, `/subscription`, `/transactions` and `/payments`;
 //! and the subscription changed there: `POST
 //! /v1/billing/subscription/checkout`, `/portal` and `/cancel`
 //! ([`actions`]).
 //!
 //! Each route checks the caller's JWT ([`AuthUser`]), then forwards the
-//! same bearer token to z-billing's matching user endpoint and passes its
-//! status and JSON body back unchanged. Authorization stays in z-billing,
+//! same bearer token to zpay's matching user endpoint and passes its
+//! status and JSON body back unchanged. Authorization stays in zpay,
 //! which reads the user from the token; the gateway's service key is not
 //! used here, so a caller only ever reads their own account.
 //!
-//! - Only `limit` and `offset` reach z-billing, as numbers, capped at
+//! - Only `limit` and `offset` reach zpay, as numbers, capped at
 //!   [`MAX_LIMIT`] and [`MAX_OFFSET`].
-//! - z-billing gets [`UPSTREAM_TIMEOUT`] to answer; unreachable or too
+//! - zpay gets [`UPSTREAM_TIMEOUT`] to answer; unreachable or too
 //!   slow is `503 BILLING_UNAVAILABLE`.
 
 pub mod actions;
@@ -36,10 +36,10 @@ use aura_gateway_core::AppError;
 
 use crate::state::AppState;
 
-/// How long z-billing has to answer a billing read.
+/// How long zpay has to answer a billing read.
 const UPSTREAM_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The most rows a page may ask for (z-billing's own cap).
+/// The most rows a page may ask for (zpay's own cap).
 const MAX_LIMIT: u32 = 100;
 
 /// The furthest a page may start into the history.
@@ -53,7 +53,7 @@ pub struct PageQuery {
 }
 
 impl PageQuery {
-    /// The query string z-billing gets, capped; empty without paging.
+    /// The query string zpay gets, capped; empty without paging.
     fn forwarded(&self) -> String {
         let mut parts = Vec::new();
         if let Some(limit) = self.limit {
@@ -71,7 +71,7 @@ impl PageQuery {
 }
 
 /// `GET /v1/billing/account`: balance and lifetime totals
-/// (z-billing `GET /v1/accounts/me`, which creates the account on first
+/// (zpay `GET /v1/accounts/me`, which creates the account on first
 /// read).
 pub async fn account(
     _auth: AuthUser,
@@ -82,7 +82,7 @@ pub async fn account(
 }
 
 /// `GET /v1/billing/subscription`: plan, status and billing period
-/// (z-billing `GET /v1/subscriptions/me`).
+/// (zpay `GET /v1/subscriptions/me`).
 pub async fn subscription(
     _auth: AuthUser,
     State(state): State<AppState>,
@@ -92,7 +92,7 @@ pub async fn subscription(
 }
 
 /// `GET /v1/billing/transactions?limit&offset`: credit history, newest
-/// first (z-billing `GET /v1/credits/transactions`).
+/// first (zpay `GET /v1/credits/transactions`).
 pub async fn transactions(
     _auth: AuthUser,
     State(state): State<AppState>,
@@ -103,7 +103,7 @@ pub async fn transactions(
     forward(&state, &headers, &path).await
 }
 
-/// `GET /v1/billing/payments?limit`: Stripe payments (z-billing `GET
+/// `GET /v1/billing/payments?limit`: Stripe payments (zpay `GET
 /// /v1/payments`). Only `limit` applies there.
 pub async fn payments(
     _auth: AuthUser,
@@ -128,13 +128,13 @@ fn bearer(headers: &HeaderMap) -> Result<&str, AppError> {
         .ok_or_else(|| AppError::Unauthorized("Missing authorization header".into()))
 }
 
-/// GET `path` on z-billing with the caller's token and hand its status
+/// GET `path` on zpay with the caller's token and hand its status
 /// and body back.
 async fn forward(state: &AppState, headers: &HeaderMap, path: &str) -> Result<Response, AppError> {
     send(state, headers, Method::GET, path, None).await
 }
 
-/// `method` `path` on z-billing with the caller's token and `body` as
+/// `method` `path` on zpay with the caller's token and `body` as
 /// JSON, if any, and hand its status and body back.
 async fn send(
     state: &AppState,
@@ -144,7 +144,7 @@ async fn send(
     body: Option<Value>,
 ) -> Result<Response, AppError> {
     let token = bearer(headers)?;
-    let url = format!("{}{path}", state.z_billing_url.trim_end_matches('/'));
+    let url = format!("{}{path}", state.zpay_url.trim_end_matches('/'));
     let mut request = state
         .http_client
         .request(method, &url)
@@ -154,15 +154,15 @@ async fn send(
         request = request.json(&body);
     }
     let upstream = request.send().await.map_err(|e| {
-        tracing::warn!(error = %e, path, "z-billing unreachable for a billing call");
-        AppError::BillingError(format!("z-billing unreachable: {e}"))
+        tracing::warn!(error = %e, path, "zpay unreachable for a billing call");
+        AppError::BillingError(format!("zpay unreachable: {e}"))
     })?;
     let status = StatusCode::from_u16(upstream.status().as_u16())
-        .map_err(|e| AppError::Internal(format!("z-billing status: {e}")))?;
+        .map_err(|e| AppError::Internal(format!("zpay status: {e}")))?;
     let body = upstream
         .bytes()
         .await
-        .map_err(|e| AppError::BillingError(format!("z-billing answer could not be read: {e}")))?;
+        .map_err(|e| AppError::BillingError(format!("zpay answer could not be read: {e}")))?;
     Response::builder()
         .status(status)
         .header(header::CONTENT_TYPE, "application/json")

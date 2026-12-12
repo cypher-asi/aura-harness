@@ -22,6 +22,9 @@ use aura_gateway_proxy::rate_limit::RateLimiter;
 use crate::router;
 use crate::state::AppState;
 
+/// zpay, the billing service, unless `ZPAY_URL` names another deployment.
+const ZPAY_DEFAULT_URL: &str = "https://zpay.zero.tech";
+
 /// The watermark used when `WATERMARK_PATH` is unset or unreadable. It is
 /// compiled in: a Vercel function has no `assets/` folder beside it.
 const DEFAULT_WATERMARK: &[u8] = include_bytes!("../../../assets/watermark.png");
@@ -87,8 +90,8 @@ async fn state_from_env() -> anyhow::Result<AppState> {
         google_api_key: optional("GOOGLE_API_KEY"),
         tripo_api_key: optional("TRIPO_API_KEY"),
         ark_api_key: optional("ARK_API_KEY"),
-        z_billing_url: required("Z_BILLING_URL")?,
-        z_billing_api_key: required("Z_BILLING_API_KEY")?,
+        zpay_url: optional("ZPAY_URL").unwrap_or_else(|| ZPAY_DEFAULT_URL.to_string()),
+        zpay_api_key: required("ZPAY_API_KEY")?,
         aura_network_url: optional("AURA_NETWORK_URL"),
         aura_network_token: optional("AURA_NETWORK_TOKEN"),
         aura_storage_url: optional("AURA_STORAGE_URL"),
