@@ -21,6 +21,7 @@ pub mod blob;
 pub mod config;
 pub mod devices;
 pub mod error;
+pub mod hub_auth;
 pub mod hubs;
 pub mod notes;
 pub mod routes;

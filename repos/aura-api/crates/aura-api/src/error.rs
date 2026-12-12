@@ -8,6 +8,7 @@
 
 use crate::auth::AuthError;
 use crate::blob::BlobError;
+use crate::hub_auth::HubAuthError;
 use crate::uploads::UploadError;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -35,6 +36,9 @@ pub enum ApiError {
     /// Blob failed, refused, answered wrongly or didn't answer in time.
     #[error(transparent)]
     Blob(#[from] BlobError),
+    /// A hub's token, proof or grant was refused (`crate::hub_auth`).
+    #[error(transparent)]
+    Hub(#[from] HubAuthError),
 }
 
 /// A status, the stable code clients match on, and the message.
@@ -62,6 +66,7 @@ impl ApiError {
                 "uploads are not configured on this server".to_string(),
             ),
             Self::Blob(error) => blob_parts(error),
+            Self::Hub(error) => hub_parts(error),
         }
     }
 }
@@ -98,6 +103,18 @@ fn upload_parts(error: &UploadError) -> Parts {
     (status, code, error.to_string())
 }
 
+fn hub_parts(error: &HubAuthError) -> Parts {
+    let (status, code) = match error {
+        HubAuthError::Missing | HubAuthError::Refused => {
+            (StatusCode::UNAUTHORIZED, "HUB_UNAUTHORIZED")
+        }
+        HubAuthError::NotLive => (StatusCode::UNAUTHORIZED, "HUB_GRANT_NOT_LIVE"),
+        HubAuthError::Scope(_) => (StatusCode::FORBIDDEN, "INSUFFICIENT_SCOPE"),
+        HubAuthError::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "HUB_TOKENS_UNAVAILABLE"),
+    };
+    (status, code, error.to_string())
+}
+
 fn blob_parts(error: &BlobError) -> Parts {
     match error {
         BlobError::Timeout { .. } => (
@@ -129,6 +146,7 @@ impl IntoResponse for ApiError {
                 tracing::warn!(request, status, code = code.as_deref(), "Blob refused");
             }
             Self::Blob(_) => tracing::warn!(error = %self, "Blob request failed"),
+            Self::Hub(error) => tracing::info!(%error, "hub refused"),
             Self::Auth(_) | Self::NotFound(_) | Self::Upload(_) | Self::UploadsUnavailable => {}
         }
         let body = json!({ "error": { "code": code, "message": message } });
