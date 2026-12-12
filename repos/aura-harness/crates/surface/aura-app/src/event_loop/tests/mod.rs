@@ -64,6 +64,7 @@ mod gate_review;
 mod gate_routing;
 mod gathered_messages;
 mod held_members;
+mod hub_switch_flips;
 mod helpers;
 mod idle_sessions;
 mod inbox;
