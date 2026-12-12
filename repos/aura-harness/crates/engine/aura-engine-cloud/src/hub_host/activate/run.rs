@@ -4,6 +4,9 @@
 //!
 //! ## Steps
 //!
+//! 0. The review ([`review`]): the org's other members and the machines
+//!    that aren't isolated, named for the user to confirm. Declining
+//!    stops the run before anything is made.
 //! 1. This install's hub machine: the one boxd lists (woken when it
 //!    sleeps), else a new one ([`create_hub_machine`]). Never a second.
 //! 2. The cloud build on it ([`put_hub_build`]).
@@ -24,6 +27,7 @@
 use super::build::put_hub_build;
 use super::grant::{grant_hub, HubGrants};
 use super::key::{give_key, HubKey, KeyHandedOver};
+use super::review::{review, ConfirmExposure};
 use super::{
     check_hub, create_hub_machine, existing_hub, install_hub_unit, provider, run_step,
     ActivationError, HubActivation,
@@ -34,10 +38,13 @@ use crate::build_cache::CachedBuild;
 use crate::hub_host::HUB_UNIT_NAME;
 use crate::machine_up;
 use crate::provider::{MachineInfo, VmProvider};
+use crate::roster::OrgRoster;
 
 /// A step of the run, said before it starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActivationStep {
+    /// Naming who else reaches the user's machines, to confirm.
+    Review,
     /// Finding or making the hub's machine.
     Machine,
     /// Putting the cloud build on it.
@@ -63,6 +70,7 @@ impl ActivationStep {
     #[must_use]
     pub const fn describe(self) -> &'static str {
         match self {
+            Self::Review => "naming who else in your boxd org reaches your machines",
             Self::Machine => "finding or making the hub's machine (private, isolated)",
             Self::Build => "putting the cloud build on it",
             Self::Unit => "installing the hub's service (user aura-hub, no sudo)",
@@ -83,6 +91,10 @@ pub struct Activation<'a> {
     /// The device's own boxd client: its `member` key, the only one that
     /// reaches the hub's machine.
     pub device: &'a dyn VmProvider,
+    /// The device's own roster calls, for the review.
+    pub roster: &'a dyn OrgRoster,
+    /// Asked to confirm what the review names.
+    pub confirm: &'a dyn ConfirmExposure,
     /// The hub machine to find or make.
     pub plan: HubActivation,
     /// The cloud build the device adopted, held in the cloud.
@@ -123,6 +135,8 @@ pub struct Activated {
 /// The first step's [`ActivationError`]; nothing after it runs.
 pub async fn activate(run: Activation<'_>) -> Result<Activated, ActivationError> {
     let step = run.on_step;
+    step(ActivationStep::Review);
+    review(&run).await?;
     step(ActivationStep::Machine);
     let (info, created) = hub_machine(run.device, &run.plan).await?;
     let machine = info.name.clone();

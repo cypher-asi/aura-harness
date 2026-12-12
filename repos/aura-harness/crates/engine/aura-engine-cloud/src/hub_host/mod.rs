@@ -35,7 +35,7 @@ pub mod activate;
 
 pub use activate::{
     check_fence, check_hub, create_hub_machine, hand_over_fleet_key, hub_key_file_script,
-    install_hub_unit, ActivationError, HubActivation, HUB_BOXD_KEY_FILE,
+    install_hub_unit, ActivationError, HubActivation, HUB_BOXD_KEY_FILE, HUB_MACHINE_FILE,
 };
 
 /// The unit's name.

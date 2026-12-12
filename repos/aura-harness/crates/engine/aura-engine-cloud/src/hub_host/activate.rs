@@ -159,6 +159,12 @@ pub enum ActivationError {
         /// Why, as a sentence.
         reason: String,
     },
+    /// The user didn't confirm what the review named; nothing was made.
+    #[error("activation stopped before anything changed: {reason}")]
+    NotConfirmed {
+        /// Why, as a sentence.
+        reason: String,
+    },
     /// aura-api refused or couldn't be reached while granting the hub.
     #[error("{what} for hub machine {machine} failed: {reason}")]
     Api {
@@ -415,11 +421,15 @@ pub async fn hand_over_fleet_key(
 mod build;
 mod grant;
 mod key;
+mod machine_file;
+mod review;
 mod run;
 
 pub use build::{installed_build_script, put_hub_build};
 pub use grant::{hub_granted_script, hub_key_script, HubGrant, HubGrants, HubRegistration};
 pub use key::{hub_key_name, HubKey, KeyHandedOver, HUB_KEY_LIFETIME_SECS};
+pub use machine_file::{hub_machine_file_script, tell_hub_its_machine, HUB_MACHINE_FILE};
+pub use review::{survey, ConfirmExposure, ExposedMachine, Exposure};
 pub use run::{activate, Activated, Activation, ActivationStep};
 
 #[cfg(test)]

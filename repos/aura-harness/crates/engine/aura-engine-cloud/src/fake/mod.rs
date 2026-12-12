@@ -6,6 +6,7 @@ mod api_keys;
 mod create;
 mod provider;
 mod proxy;
+mod roster;
 #[cfg(test)]
 mod tests;
 
@@ -18,6 +19,8 @@ use parking_lot::Mutex;
 
 use crate::error::{CloudError, CloudResult};
 use crate::provider::{ExecOutput, HostSecret, MachineInfo, MachineStatus, SnapshotInfo};
+
+pub use roster::FAKE_CALLER;
 
 /// Answers an `exec`: machine name, command and stdin to output.
 pub type ExecHandler = Arc<dyn Fn(&str, &str, Option<&[u8]>) -> ExecOutput + Send + Sync>;
@@ -81,6 +84,8 @@ struct State {
     /// Whether minting makes `member` keys whatever kind is asked for
     /// ([`FakeProvider::mint_member_keys`]).
     mint_member_keys: bool,
+    /// The org's members ([`FakeProvider::add_member`]).
+    members: Vec<crate::roster::OrgMember>,
 }
 
 impl State {

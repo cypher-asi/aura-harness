@@ -28,7 +28,8 @@ pub(crate) async fn cmd_cloud(args: CloudCommand) -> anyhow::Result<()> {
         CloudSubcommand::Activate {
             admin_key_stdin,
             hub_key_stdin,
-        } => activate::activate(admin_key_stdin, hub_key_stdin).await,
+            yes,
+        } => activate::activate(admin_key_stdin, hub_key_stdin, yes).await,
         CloudSubcommand::GrantHub { key } => hub_grant::grant_hub(&key).await,
         CloudSubcommand::RevokeHub { yes } => revoke_hub(yes).await,
     }

@@ -395,7 +395,16 @@ fn cloud_activate_reads_one_key_from_stdin_at_most() {
         activate(&[]),
         Ok(CloudSubcommand::Activate {
             admin_key_stdin: false,
-            hub_key_stdin: false
+            hub_key_stdin: false,
+            yes: false,
+        })
+    ));
+    assert!(matches!(
+        activate(&["--yes", "--hub-key-stdin"]),
+        Ok(CloudSubcommand::Activate {
+            hub_key_stdin: true,
+            yes: true,
+            ..
         })
     ));
     assert!(matches!(

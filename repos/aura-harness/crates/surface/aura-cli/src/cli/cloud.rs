@@ -43,6 +43,11 @@ pub enum CloudSubcommand {
         /// from stdin, when boxd won't let an API key mint one.
         #[arg(long)]
         hub_key_stdin: bool,
+        /// Confirm without a prompt, for scripts: before anything is made,
+        /// the run lists the org's other members and your machines that
+        /// aren't isolated, and asks.
+        #[arg(long)]
+        yes: bool,
     },
     /// Grant your cloud hub's key, so it calls aura-api as itself with no
     /// zID session (`docs/cloud-isolation.md` I3). Prints the grant.

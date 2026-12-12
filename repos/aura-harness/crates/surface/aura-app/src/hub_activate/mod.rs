@@ -17,6 +17,7 @@
 //!   own boxd key and a grant for its own key (`docs/cloud-isolation.md`
 //!   D3, D4, I3).
 
+mod confirm;
 mod grants;
 #[cfg(test)]
 mod tests;
@@ -33,8 +34,9 @@ use aura_engine_cloud::snapshots::cloud_binary_path;
 use aura_engine_cloud::{BoxdProvider, CloudError};
 
 pub use aura_engine_cloud::hub_host::activate::{
-    Activated, ActivationError, ActivationStep, KeyHandedOver,
+    Activated, ActivationError, ActivationStep, ConfirmExposure, Exposure, KeyHandedOver,
 };
+pub use confirm::{confirms, TerminalConfirm, DECLINED, NO_TERMINAL};
 pub use grants::{parse_hub_key, DeviceGrants};
 
 /// The hub machine's size (C5).
@@ -125,7 +127,8 @@ pub fn hub_plan(install: &str) -> HubActivation {
 
 /// Run the activation with this computer's cloud settings `config`, the
 /// user's fresh zID token `zid` and the cloud folder `cloud_home`,
-/// telling `on_step` each step.
+/// asking `confirm` about who else in the org reaches the user's machines
+/// (before anything is made) and telling `on_step` each step.
 ///
 /// # Errors
 /// [`ActivateError`] naming what was missing or which step stopped.
@@ -134,6 +137,7 @@ pub async fn activate_with(
     zid: &str,
     cloud_home: &Path,
     key: KeySource,
+    confirm: &dyn ConfirmExposure,
     on_step: &(dyn Fn(ActivationStep) + Send + Sync),
 ) -> Result<Activated, ActivateError> {
     if !config.is_configured() {
@@ -159,6 +163,8 @@ pub async fn activate_with(
     let grants = DeviceGrants::new(&aura_config::aura_api_env::aura_api_origin(), zid)?;
     let run = Activation {
         device: &device,
+        roster: &device,
+        confirm,
         plan: hub_plan(&install),
         build,
         key: hub_key,

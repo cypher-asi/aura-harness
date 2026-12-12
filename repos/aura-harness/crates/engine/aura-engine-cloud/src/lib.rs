@@ -88,6 +88,7 @@ pub mod proxy_port;
 pub mod queue_runner;
 pub mod replica;
 pub mod repos;
+pub mod roster;
 pub mod sd_notify;
 pub mod sizes;
 pub mod snapshots;

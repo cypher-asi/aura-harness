@@ -4,7 +4,7 @@
 use std::io::{IsTerminal, Read};
 
 use anyhow::Context;
-use aura_app::hub_activate::{activate_with, describe, ActivationStep, KeySource};
+use aura_app::hub_activate::{activate_with, describe, ActivationStep, KeySource, TerminalConfirm};
 use aura_config::BoxdApiKey;
 
 /// Most bytes a key read from stdin may have.
@@ -12,11 +12,16 @@ const MAX_KEY_BYTES: u64 = 4096;
 
 /// Run the activation, the hub's key minted with an admin key from stdin
 /// (`admin_key_stdin`), given from stdin (`hub_key_stdin`), or minted
-/// with this computer's own key.
+/// with this computer's own key. What the review names is confirmed
+/// unasked with `yes`, else at a prompt.
 ///
 /// # Errors
 /// What was missing, or the step that stopped and why.
-pub(super) async fn activate(admin_key_stdin: bool, hub_key_stdin: bool) -> anyhow::Result<()> {
+pub(super) async fn activate(
+    admin_key_stdin: bool,
+    hub_key_stdin: bool,
+    yes: bool,
+) -> anyhow::Result<()> {
     let key = match (admin_key_stdin, hub_key_stdin) {
         (true, _) => KeySource::Admin(read_key("an org admin's boxd key")?),
         (false, true) => KeySource::HandMinted(read_key("the hub's org-kind boxd key")?),
@@ -32,7 +37,8 @@ pub(super) async fn activate(admin_key_stdin: bool, hub_key_stdin: bool) -> anyh
     let cloud_home = super::aura_home()?.join("cloud");
     println!("Activating your cloud hub on boxd. Each step stops the run if it fails.");
     let on_step = |step: ActivationStep| println!("- {}", step.describe());
-    let done = activate_with(&config, &zid, &cloud_home, key, &on_step).await?;
+    let confirm = TerminalConfirm { yes };
+    let done = activate_with(&config, &zid, &cloud_home, key, &confirm, &on_step).await?;
     println!("{}", describe(&done));
     Ok(())
 }

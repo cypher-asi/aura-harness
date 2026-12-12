@@ -438,11 +438,14 @@ as P6a builds it (`aura-in-the-cloud.md`, C27 and C28):
     `machine_env.rs` deny list refuses `BOXD_` and every name with
     `KEY` or `TOKEN` (`engine/aura-engine-cloud/src/machine_env.rs:31-51`).
   - The start check "a hub whose key reaches `HUB1` refuses to start"
-    stays: it is checked live at activation and at each handoff.
+    stays: it is checked live at activation and at each handoff, and
+    a cloud hub runs it at each start with the key in its key file
+    (built in P6a-3c, `aura-app` `hub_fence`).
 - **What it costs.** The hub's key is still root on every shared
   machine of the org: every member, the coordinator, `BLD1` and `MRU1`.
   Other people in the org reach those machines too, and activation
-  names them. The `aura-hub` user without sudo (P6a) keeps an exploit
+  names them for the user to confirm before anything is made (built in
+  P6a-3c). The `aura-hub` user without sudo (P6a) keeps an exploit
   of the hub's parser from root in one step, but such an attacker reads
   the vault and takes the boxd key.
 - **What narrows it** is a boxd key limited to machines by label or

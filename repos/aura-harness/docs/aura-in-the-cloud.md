@@ -1067,7 +1067,8 @@ key reaches what"). There is no boxd org of the hub's own (C27), so no
 - It lists the org's members and the user's non-isolated machines in
   it; any found are named and the user confirms before `HUB1` is made
   (the in-machine token of a non-isolated machine of the user's reaches
-  private `HUB1`).
+  private `HUB1`). Built in P6a-3's third entry; `--yes` confirms in a
+  script.
 - The hub's boxd key is the one credential P6a gives it, because a
   cloud hub can place nothing without one: an `org`-kind key named
   `aura-hub-<install>`, 90-day expiry, written by the device over `Exec`
@@ -1085,8 +1086,9 @@ key reaches what"). There is no boxd org of the hub's own (C27), so no
   never acts on an `aura.role=hub` machine, and the orphan sweep touches
   only `aura.role=agent` ones.
 - A hub whose own boxd key reaches `HUB1` refuses to start in cloud
-  mode: at start it looks itself up with its key (`GetVm` on its own
-  name) and stops, with the reason in `hub.log`, if the call succeeds.
+  mode: at start it runs the fence check with its key against its own
+  machine's name (written at the hand-over) and stops, with the reason
+  in `hub.log`, if any call reaches it (built in P6a-3's third entry).
 
 **No `local-shell` in a cloud hub build.** The hub runs a provider build
 made with `--no-default-features` (`scripts/build-cloud-binary.sh`), so
@@ -1159,6 +1161,8 @@ in order from a desktop (`aura-engine-cloud` `hub_host::activate::run`,
 with the device's side in `aura-app` `hub_activate`). Each step stops
 the run with its reason, and nothing after it runs:
 
+0. **The review** (built in P6a-3's third entry, below): who else in
+   the org reaches the user's machines, for the user to confirm.
 1. **The hub's machine.** This install's `aura.role=hub` machine if boxd
    lists one (woken if it sleeps), else a new one, `aura-hub-<install>`,
    `S2x8`, private and isolated. Never a second one for the install.
@@ -1209,7 +1213,9 @@ The user's steps:
    boxd won't let an API key mint, mint an `org`-kind key named
    `aura-hub-<install>`, expiring in 90 days, in boxd's console, then run
    `aura cloud activate --hub-key-stdin < hub.key`. At a terminal, both
-   flags ask for the key without showing it.
+   flags ask for the key without showing it. When the review names
+   anyone, the run asks `[y/N]` at a terminal; `--yes` confirms without
+   asking, and a key piped on stdin needs it.
 4. Run `aura cloud activate` again at any time to finish a run that
    stopped part way, or to rotate the hub's key. Each run restarts the
    hub.
@@ -1226,9 +1232,51 @@ Choices made in this entry (each can be changed):
   or grant takes effect.
 - Builds from the runner's cache count as cloud builds, like the
   provider's: both are made in the cloud and attested.
-- Not built yet: listing the org's other members and the user's
-  non-isolated machines for the user to confirm, a hub that checks at
-  start that its own key can't reach `HUB1`, and the live run (§13).
+- Not built yet: the live run (§13).
+
+Built in P6a-3's third entry: the two checks the second entry left out.
+
+- **The review** (`hub_host::activate::review`, step 0). Before
+  anything is made, the device reads, with its own key, who it is
+  (`Whoami`), the org's roster (`GetOrgMembers`, in `BOXD_ORG` or the
+  key's own org) and the machines it lists there (`ListVms`). It names
+  the org's members other than the user, because they reach every
+  shared machine the hub places. It also names every machine that isn't
+  isolated, because such a machine holds a boxd token acting as its
+  owner, and one of the user's reaches private `HUB1`. When nothing is
+  found the run doesn't ask. When something is, `aura cloud activate`
+  prints the list and asks `[y/N]` at a terminal, and `--yes` confirms
+  without asking, for scripts. With no terminal and no `--yes`, or any
+  answer but yes, the run stops with `NotConfirmed` before any machine,
+  key or grant is touched. A roster or list boxd can't give stops the
+  run too, without asking.
+- **The hub's own check at start** (`aura-app` `hub_fence`, run by
+  `aura hub serve --cloud` before the session opens). The hand-over
+  also writes `HUB1`'s name, on `Exec` stdin, to `machine` in the
+  hub's data folder (`HUB_MACHINE_FILE`, `0600`, owned by `aura-hub`).
+  At each start a cloud hub runs activation's own `check_fence` with
+  the key in `boxd.key` against that name: `GetVm`, `ListVms` and
+  `Exec true` on its own machine must all be refused. If the key
+  reaches the machine, the hub refuses to run, writes the reason to
+  `hub.log`, and the failure is the unit's. With no `boxd.key` there is
+  nothing to check, and the hub runs placing nothing, as before.
+
+Choices made in the third entry (each can be changed):
+
+- The run asks only when the review finds someone or something to
+  name, since there is nothing to confirm otherwise.
+- Shared machines that aren't isolated are named too, as "yours or
+  another member's": boxd's `GetVm` doesn't say who owns a machine, and
+  only the user's own reach `HUB1`. A private one the device lists is
+  always the user's.
+- The hub learns its machine's name from a file written at the
+  hand-over, not from its hostname, which boxd doesn't promise to match
+  the machine's name. A hub given its key before this entry has no such
+  file, so it refuses to run until `aura cloud activate` runs again.
+- The start check fails closed. A key without the machine's name, or
+  an answer from boxd that isn't a refusal (an outage), also keeps the
+  hub from running. The unit restarts it every 5 s
+  (`Restart=on-failure`), so an outage only delays it.
 
 - **Afterwards the user can** make a channel on their cloud hub, with its
   coordinator and members each on a machine of their own, close the
