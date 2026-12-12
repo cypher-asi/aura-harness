@@ -44,14 +44,9 @@ async fn start_header_recording_zpay(status: StatusCode) -> (String, SeenHeaders
 }
 
 /// A model call signed in with `jwt`, against a gateway billing at `zpay_url`.
-async fn model_call(cookie_secret: &str, zpay_url: String, jwt: &str) -> StatusCode {
-    let app = router::create_router().with_state(test_state(
-        cookie_secret,
-        zpay_url,
-        "unused".to_string(),
-        None,
-        None,
-    ));
+async fn model_call(zpay_url: String, jwt: &str) -> StatusCode {
+    let app =
+        router::create_router().with_state(test_state(zpay_url, "unused".to_string(), None, None));
     let req = Request::builder()
         .method("POST")
         .uri("/v1/messages")
@@ -71,11 +66,10 @@ async fn model_call(cookie_secret: &str, zpay_url: String, jwt: &str) -> StatusC
 
 #[tokio::test]
 async fn the_credit_check_carries_the_callers_token_and_no_gateway_key() {
-    let cookie_secret = "test-cookie-secret";
-    let jwt = test_jwt(cookie_secret, "user-own-token");
+    let jwt = test_jwt("user-own-token");
     let (zpay_url, seen) = start_header_recording_zpay(StatusCode::OK).await;
 
-    let status = model_call(cookie_secret, zpay_url, &jwt).await;
+    let status = model_call(zpay_url, &jwt).await;
     assert_eq!(status, StatusCode::PAYMENT_REQUIRED);
 
     let seen = seen.lock().unwrap();
@@ -90,11 +84,10 @@ async fn the_credit_check_carries_the_callers_token_and_no_gateway_key() {
 
 #[tokio::test]
 async fn zpay_refusing_the_callers_token_is_forbidden() {
-    let cookie_secret = "test-cookie-secret";
-    let jwt = test_jwt(cookie_secret, "user-zpay-refuses");
+    let jwt = test_jwt("user-zpay-refuses");
     for zpay_status in [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN] {
         let (zpay_url, _) = start_header_recording_zpay(zpay_status).await;
-        let status = model_call(cookie_secret, zpay_url, &jwt).await;
+        let status = model_call(zpay_url, &jwt).await;
         assert_eq!(status, StatusCode::FORBIDDEN, "zpay answered {zpay_status}");
     }
 }

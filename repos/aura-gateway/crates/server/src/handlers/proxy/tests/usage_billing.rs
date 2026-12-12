@@ -4,14 +4,13 @@ use super::*;
 
 #[tokio::test]
 async fn reports_deepseek_cache_aware_usage_cost_to_billing() {
-    let cookie_secret = "test-cookie-secret";
     let (billing_url, recorded_requests, _billing_handle) = start_recording_billing(json!({
         "sufficient": true,
         "balance_cents": 1_000_000,
         "required_cents": 1,
     }))
     .await;
-    let state = test_state(cookie_secret, billing_url, "unused".to_string(), None, None);
+    let state = test_state(billing_url, "unused".to_string(), None, None);
 
     super::spawn_post_request_tasks(
         &state,
@@ -56,14 +55,13 @@ async fn reports_deepseek_cache_aware_usage_cost_to_billing() {
 
 #[tokio::test]
 async fn reports_fireworks_kimi_cache_aware_usage_cost_to_billing() {
-    let cookie_secret = "test-cookie-secret";
     let (billing_url, recorded_requests, _billing_handle) = start_recording_billing(json!({
         "sufficient": true,
         "balance_cents": 1_000_000,
         "required_cents": 1,
     }))
     .await;
-    let state = test_state(cookie_secret, billing_url, "unused".to_string(), None, None);
+    let state = test_state(billing_url, "unused".to_string(), None, None);
 
     super::spawn_post_request_tasks(
         &state,
@@ -103,14 +101,13 @@ async fn reports_fireworks_kimi_cache_aware_usage_cost_to_billing() {
 
 #[tokio::test]
 async fn reports_openai_cache_aware_usage_cost_to_billing() {
-    let cookie_secret = "test-cookie-secret";
     let (billing_url, recorded_requests, _billing_handle) = start_recording_billing(json!({
         "sufficient": true,
         "balance_cents": 1_000_000,
         "required_cents": 1,
     }))
     .await;
-    let state = test_state(cookie_secret, billing_url, "unused".to_string(), None, None);
+    let state = test_state(billing_url, "unused".to_string(), None, None);
 
     super::spawn_post_request_tasks(
         &state,
@@ -152,14 +149,13 @@ async fn reports_openai_cache_aware_usage_cost_to_billing() {
 
 #[tokio::test]
 async fn reports_anthropic_provider_cost_details_to_billing() {
-    let cookie_secret = "test-cookie-secret";
     let (billing_url, recorded_requests, _billing_handle) = start_recording_billing(json!({
         "sufficient": true,
         "balance_cents": 1_000_000,
         "required_cents": 1,
     }))
     .await;
-    let state = test_state(cookie_secret, billing_url, "unused".to_string(), None, None);
+    let state = test_state(billing_url, "unused".to_string(), None, None);
 
     super::spawn_post_request_tasks(
         &state,
@@ -239,14 +235,13 @@ async fn reports_anthropic_provider_cost_details_to_billing() {
 
 #[tokio::test]
 async fn reports_provider_reported_usage_cost_to_billing() {
-    let cookie_secret = "test-cookie-secret";
     let (billing_url, recorded_requests, _billing_handle) = start_recording_billing(json!({
         "sufficient": true,
         "balance_cents": 1_000_000,
         "required_cents": 1,
     }))
     .await;
-    let state = test_state(cookie_secret, billing_url, "unused".to_string(), None, None);
+    let state = test_state(billing_url, "unused".to_string(), None, None);
 
     super::spawn_post_request_tasks(
         &state,

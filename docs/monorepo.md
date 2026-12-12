@@ -603,12 +603,15 @@ In the Vercel dashboard, in this order:
 3. **Settings, Git**: production branch `main`.
 4. **Settings, Functions**: Fluid compute on (the default). `maxDuration`
    800 needs the Pro plan; on Hobby, set it to 300 in `vercel.json`.
-5. **Settings, Environment Variables** (Production and Preview): copy
-   every variable of the old Render service except `PORT`,
-   `TRUSTED_PROXY_HOPS` and the `AWS_*` ones. That is `AUTH0_DOMAIN`,
-   `AUTH0_AUDIENCE` (the Auth0 API identifier, as it was), and
-   `AUTH_COOKIE_SECRET`, `INTERNAL_SERVICE_TOKEN`, the provider keys,
-   `AURA_NETWORK_*`,
+5. **Settings, Environment Variables** (Production and Preview): none
+   is required; the gateway starts and `/health` answers with no
+   variable set. Auth0 (`AUTH0_DOMAIN`, `AUTH0_AUDIENCE`), the cookie
+   secret (`AUTH_COOKIE_SECRET`) and `INTERNAL_SERVICE_TOKEN` are
+   deprecated and no longer read (decided 2026-12-12; sign-in is zauth
+   and aura-api tokens checked against their published keys): delete
+   them. Add the provider keys for the models the gateway should serve
+   (`ANTHROPIC_API_KEY` and the others; a provider without one answers
+   "not configured"), and, for the optional features, `AURA_NETWORK_*`,
    `AURA_STORAGE_*`, `S3_BUCKET_NAME`, `CORS_ORIGINS`, `RATE_LIMIT_RPM`
    and `RUST_LOG`. The bucket's keys go in as `S3_ACCESS_KEY_ID` and
    `S3_SECRET_ACCESS_KEY` and its region as `S3_REGION`, because Vercel

@@ -10,12 +10,9 @@ use tower::ServiceExt;
 use crate::handlers::proxy::tests::{test_jwt, test_state};
 use crate::router;
 
-const SECRET: &str = "auth-me-test-secret";
-
 fn gateway() -> Router {
     // Nothing upstream is called, so the billing URL is never used.
     router::create_router().with_state(test_state(
-        SECRET,
         "http://127.0.0.1:9".to_string(),
         "unused".to_string(),
         None,
@@ -48,7 +45,7 @@ async fn me_with(authorization: Option<&str>) -> (StatusCode, Option<String>, Va
 
 #[tokio::test]
 async fn a_valid_token_answers_its_user_id_alone_and_uncached() {
-    let jwt = test_jwt(SECRET, "user-auth-me");
+    let jwt = test_jwt("user-auth-me");
     let (status, cache_control, body) = me_with(Some(&format!("Bearer {jwt}"))).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(cache_control.as_deref(), Some("no-store"));
@@ -70,8 +67,8 @@ async fn a_garbage_token_is_unauthorized() {
 }
 
 #[tokio::test]
-async fn a_token_signed_with_another_secret_is_unauthorized() {
-    let jwt = test_jwt("some-other-secret", "user-auth-me");
+async fn a_token_signed_by_a_key_zauth_does_not_publish_is_unauthorized() {
+    let jwt = crate::test_zauth::forged_token("user-auth-me");
     let (status, _, body) = me_with(Some(&format!("Bearer {jwt}"))).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(body["error"]["code"], "UNAUTHORIZED");

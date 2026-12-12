@@ -26,8 +26,6 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
 /// Which keys of the set are taken; the rest are skipped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum KeyKind {
-    /// RSA keys (`n`, `e`), for RS256.
-    Rsa,
     /// Ed25519 keys (`kty` `OKP`, `crv` `Ed25519`, `x`), for EdDSA.
     Ed25519,
 }
@@ -58,17 +56,12 @@ struct JwkKey {
     kid: Option<String>,
     kty: Option<String>,
     crv: Option<String>,
-    n: Option<String>,
-    e: Option<String>,
     x: Option<String>,
 }
 
 impl JwkKey {
     fn decoding_key(&self, kind: KeyKind) -> Option<DecodingKey> {
         match kind {
-            KeyKind::Rsa => {
-                DecodingKey::from_rsa_components(self.n.as_deref()?, self.e.as_deref()?).ok()
-            }
             KeyKind::Ed25519 => {
                 if self.kty.as_deref() != Some("OKP") || self.crv.as_deref() != Some("Ed25519") {
                     return None;
@@ -110,15 +103,6 @@ impl JwksClient {
             cache: Arc::new(RwLock::new(None)),
             fetching: Arc::new(Mutex::new(())),
         }
-    }
-
-    /// Auth0's key set for `auth0_domain`.
-    pub(crate) fn auth0(auth0_domain: &str) -> Self {
-        Self::new(
-            format!("https://{auth0_domain}/.well-known/jwks.json"),
-            KeyKind::Rsa,
-            JwksTiming::default(),
-        )
     }
 
     /// The key with id `kid`, fetching the set when it isn't cached.

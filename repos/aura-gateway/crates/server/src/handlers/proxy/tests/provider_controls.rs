@@ -2,10 +2,9 @@
 
 use super::*;
 
-#[test]
-fn xai_requires_platform_key() {
+#[tokio::test]
+async fn xai_requires_platform_key() {
     let state = test_state(
-        "test-cookie-secret",
         "http://billing.test".to_string(),
         "anthropic-unused".to_string(),
         None,
@@ -22,10 +21,9 @@ fn xai_requires_platform_key() {
     );
 }
 
-#[test]
-fn xai_uses_platform_key() {
+#[tokio::test]
+async fn xai_uses_platform_key() {
     let mut state = test_state(
-        "test-cookie-secret",
         "http://billing.test".to_string(),
         "anthropic-unused".to_string(),
         None,
@@ -39,10 +37,9 @@ fn xai_uses_platform_key() {
     assert_eq!(key, "platform-xai-key");
 }
 
-#[test]
-fn moonshot_requires_and_uses_platform_key() {
+#[tokio::test]
+async fn moonshot_requires_and_uses_platform_key() {
     let mut state = test_state(
-        "test-cookie-secret",
         "http://billing.test".to_string(),
         "anthropic-unused".to_string(),
         None,

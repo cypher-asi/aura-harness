@@ -26,9 +26,14 @@ impl TrustedProxies {
 
     /// Reads [`TRUSTED_PROXY_HOPS_ENV`]; unset or empty is `0`.
     pub fn from_env() -> Result<Self, String> {
-        match std::env::var(TRUSTED_PROXY_HOPS_ENV) {
-            Ok(value) if !value.trim().is_empty() => value
-                .trim()
+        Self::from_value(std::env::var(TRUSTED_PROXY_HOPS_ENV).ok().as_deref())
+    }
+
+    /// `value`, the setting [`TRUSTED_PROXY_HOPS_ENV`] names when it is
+    /// set; `None` or empty is `0`.
+    pub fn from_value(value: Option<&str>) -> Result<Self, String> {
+        match value.map(str::trim) {
+            Some(value) if !value.is_empty() => value
                 .parse()
                 .map(Self::new)
                 .map_err(|_| format!("{TRUSTED_PROXY_HOPS_ENV} must be a non-negative integer")),
