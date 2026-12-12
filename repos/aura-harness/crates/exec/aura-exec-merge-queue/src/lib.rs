@@ -102,9 +102,10 @@ pub mod union_files;
 mod waiting;
 
 pub use batch::{BatchOutcome, DEFAULT_BATCH, DEFAULT_PIPELINE, MAX_BATCH, MAX_PIPELINE};
+pub use checks::jail;
 pub use checks::{
-    run_check_on, CheckFailure, CheckLimits, PassedChecks, BASE_ENV, BATCH_ENV,
-    DEFAULT_CHECK_SILENCE, TESTS_ENV, TIP_ENV,
+    run_check_in, run_check_on, CheckFailure, CheckJail, CheckLimits, PassedChecks, BASE_ENV,
+    BATCH_ENV, DEFAULT_CHECK_SILENCE, TESTS_ENV, TIP_ENV,
 };
 pub use commits::{CommitLog, EntryCommit};
 pub use config::{

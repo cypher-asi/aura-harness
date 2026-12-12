@@ -196,6 +196,14 @@ pub fn repo_read_secret(install: &str, full_name: &str) -> String {
     repo_secret_with("AURA_GHR_", install, full_name)
 }
 
+/// Name of the boxd secret holding install `install`'s GitHub token for
+/// `full_name`'s merge queue runner (a member's permissions and workflows
+/// write, which members' tokens lack): `AURA_GHQ_<install6>_<repo8>`.
+#[must_use]
+pub fn repo_land_secret(install: &str, full_name: &str) -> String {
+    repo_secret_with("AURA_GHQ_", install, full_name)
+}
+
 fn repo_secret_with(prefix: &str, install: &str, full_name: &str) -> String {
     let install: String = install
         .chars()
@@ -209,13 +217,13 @@ fn repo_secret_with(prefix: &str, install: &str, full_name: &str) -> String {
     )
 }
 
-/// Whether `name` is a repository secret ([`repo_secret`] or
-/// [`repo_read_secret`], any install).
+/// Whether `name` is a repository secret ([`repo_secret`],
+/// [`repo_read_secret`] or [`repo_land_secret`], any install).
 #[must_use]
 pub fn is_repo_secret(name: &str) -> bool {
-    let Some(rest) = name
-        .strip_prefix("AURA_GH_")
-        .or_else(|| name.strip_prefix("AURA_GHR_"))
+    let Some(rest) = ["AURA_GH_", "AURA_GHR_", "AURA_GHQ_"]
+        .iter()
+        .find_map(|prefix| name.strip_prefix(prefix))
     else {
         return false;
     };
@@ -446,6 +454,19 @@ mod tests {
         for not in ["AURA_GHR_", "AURA_GHR_AB12CD", "AURA_GHR_AB12CD_xyz"] {
             assert!(!is_repo_secret(not), "{not}");
         }
+    }
+
+    #[test]
+    fn land_secrets_are_repo_secrets_apart_from_the_members_one() {
+        let land = repo_land_secret("ab12cd34ef56", "Cypher-ASI/aura-harness");
+        let write = repo_secret("ab12cd34ef56", "cypher-asi/aura-harness");
+        let tail = write.trim_start_matches("AURA_GH_");
+        assert_eq!(land, format!("AURA_GHQ_{tail}"));
+        assert!(is_repo_secret(&land), "the node takes it as git's env");
+        for not in ["AURA_GHQ_", "AURA_GHQ_AB12CD", "AURA_GHQ_AB12CD_xyz"] {
+            assert!(!is_repo_secret(not), "{not}");
+        }
+        assert!(!is_repo_secret(&format!("AURA_GHX_{tail}")));
     }
 
     #[test]

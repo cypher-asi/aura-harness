@@ -243,6 +243,8 @@ pub struct GitIntegrator {
     credentials: Option<Arc<dyn GitCredentials>>,
     /// Variables every check runs with (a runner's `CARGO_TARGET_DIR`)
     check_env: Vec<(String, String)>,
+    /// Where a cloud runner's checks run confined ([`crate::checks::jail`])
+    check_jail: Option<crate::checks::CheckJail>,
     /// The checks a runner's pre-ship checks passed: one that passed on
     /// the merge's very tree and target isn't run again
     passed: Option<Arc<crate::checks::PassedChecks>>,
@@ -276,6 +278,7 @@ impl GitIntegrator {
             lease: None,
             credentials: None,
             check_env: Vec::new(),
+            check_jail: None,
             passed: None,
             git_env: Vec::new(),
             testing_batch: std::sync::atomic::AtomicBool::new(false),
@@ -292,6 +295,14 @@ impl GitIntegrator {
     #[must_use]
     pub fn with_check_env(mut self, env: Vec<(String, String)>) -> Self {
         self.check_env = env;
+        self
+    }
+
+    /// This integrator, running every check in `jail`: a cloud runner's
+    /// ([`crate::checks::jail`]).
+    #[must_use]
+    pub fn with_check_jail(mut self, jail: Option<crate::checks::CheckJail>) -> Self {
+        self.check_jail = jail;
         self
     }
 

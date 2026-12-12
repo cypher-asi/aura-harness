@@ -13,8 +13,12 @@ const STUB_RUSTUP: &str = include_str!("stub_rustup.sh");
 
 /// Run under the queue, these tests inherit its variables: the case
 /// decides them, so each is cleared first.
-pub(super) const INHERITED: [&str; 23] = [
+pub(super) const INHERITED: [&str; 26] = [
     "AURA_QUEUE_BASE",
+    // What the queue's jail sets (aura_exec_merge_queue::jail).
+    "AURA_QUEUE_OFFLINE",
+    "AURA_QUEUE_INSTALL",
+    "AURA_QUEUE_CONTAINER",
     "AURA_QUEUE_SELECT",
     "AURA_QUEUE_BATCH",
     "AURA_QUEUE_NEXTEST",

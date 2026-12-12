@@ -184,6 +184,25 @@ fn the_git_placeholder_is_filled_like_the_plans() {
     assert!(err.contains("not a repository secret"), "{err}");
 }
 
+/// The merge queue runner's claim names its own secret, the one with
+/// `workflows` (`AURA_GHQ_`): its placeholder is filled the same way.
+#[test]
+fn the_queue_runners_own_git_secret_is_filled_too() {
+    let land = "AURA_GHQ_INST01_0A1B2C3D";
+    let mut claim = claim(Vec::new());
+    let mut git = git_claim(None);
+    git.env = Some(land.into());
+    claim.git = Some(git);
+    fill_placeholders(&mut claim, |name| {
+        (name == land).then(|| "bxds_land".to_string())
+    })
+    .expect("filled");
+    assert_eq!(
+        claim.git.and_then(|g| g.placeholder).as_deref(),
+        Some("bxds_land")
+    );
+}
+
 #[test]
 fn git_files_hold_only_the_placeholder_and_only_the_user_reads_them() {
     let home = tempfile::tempdir().expect("tempdir");

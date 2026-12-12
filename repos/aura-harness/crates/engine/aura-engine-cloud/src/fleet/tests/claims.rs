@@ -180,3 +180,14 @@ async fn an_agents_claim_lasts_a_day_and_is_renewed_before() {
     assert_ne!(first.expose(), second.expose(), "a new token");
     assert!(fleet.reclaim_stale().await.is_empty());
 }
+
+/// An agent's machine never lists the merge queue runner's token, the
+/// only one with `workflows` write (I8).
+#[tokio::test]
+async fn the_runners_land_secret_is_refused_for_an_agent() {
+    let (fleet, _, _) = fleet(Duration::from_secs(300));
+    let mut cc = request("cc", MachineOrigin::Fresh);
+    cc.repo_secret = Some(crate::names::repo_land_secret("inst-1", "acme/app"));
+    let err = fleet.provision(cc).await.expect_err("the runner's secret");
+    assert!(err.to_string().contains("member's"), "{err}");
+}

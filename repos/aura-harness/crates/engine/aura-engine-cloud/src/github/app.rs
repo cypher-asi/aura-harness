@@ -14,12 +14,15 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
-use super::workflows::{is_ungranted_permission, Workflows};
+use super::workflows::Workflows;
 use super::{
     BotIdentity, GithubError, RepoIdentity, RepoRef, RepoToken, RepoTokens, API_BASE, API_VERSION,
     ASSUMED_TOKEN_LIFETIME_MS, CALL_TIMEOUT, CONNECT_TIMEOUT, JWT_BACKDATE_SECS, JWT_LIFETIME_SECS,
 };
 
+/// The workflows drop-and-retry of the merge queue runner's tokens.
+#[path = "land.rs"]
+mod land;
 /// Read-only tokens, over this module's lookups and grants.
 #[path = "read.rs"]
 mod read;
@@ -105,11 +108,19 @@ impl GithubApp {
         })
     }
 
-    /// The permissions every token asks for. `workflows` is dropped from
-    /// a mint whose installation hasn't granted it,
-    /// and asked for again on the next.
+    /// The permissions a member's (an agent's) token asks for
+    /// ([`RepoTokens::mint`]): contents and pull requests, never workflows.
     #[must_use]
-    pub fn permissions(&self) -> Value {
+    pub fn member_permissions() -> Value {
+        json!({"contents": "write", "pull_requests": "write"})
+    }
+
+    /// The permissions the merge queue runner's token asks for
+    /// ([`RepoTokens::mint_land`]): a member's and workflows. `workflows` is
+    /// dropped from a mint whose installation hasn't granted it, and asked
+    /// for again on the next.
+    #[must_use]
+    pub fn land_permissions() -> Value {
         json!({"contents": "write", "pull_requests": "write", "workflows": "write"})
     }
 
@@ -291,11 +302,17 @@ impl RepoTokens for GithubApp {
     }
 
     async fn mint(&self, repo: &RepoRef) -> Result<RepoToken, GithubError> {
-        self.mint_scoped(repo, None).await
+        self.mint_scoped(repo, None, Self::member_permissions())
+            .await
     }
 
     async fn mint_id(&self, repo: &RepoRef, id: u64) -> Result<RepoToken, GithubError> {
-        self.mint_scoped(repo, Some(id)).await
+        self.mint_scoped(repo, Some(id), Self::member_permissions())
+            .await
+    }
+
+    async fn mint_land(&self, repo: &RepoRef, id: Option<u64>) -> Result<RepoToken, GithubError> {
+        self.mint_scoped(repo, id, Self::land_permissions()).await
     }
 
     async fn mint_read(&self, repo: &RepoRef, id: Option<u64>) -> Result<RepoToken, GithubError> {
@@ -338,31 +355,23 @@ struct Repository {
 }
 
 impl GithubApp {
-    async fn mint_scoped(&self, repo: &RepoRef, id: Option<u64>) -> Result<RepoToken, GithubError> {
+    /// A token for `repo` (restricted to `id` when given) with
+    /// `permissions`; `workflows`, when asked for and not granted, is
+    /// dropped and the mint retried.
+    async fn mint_scoped(
+        &self,
+        repo: &RepoRef,
+        id: Option<u64>,
+        mut permissions: Value,
+    ) -> Result<RepoToken, GithubError> {
         const OP: &str = "token mint";
         let jwt = self.app_jwt().await?;
         let Some(installation) = self.installation(repo, &jwt).await? else {
             return Err(self.not_installed(repo).await);
         };
-        let mut permissions = self.permissions();
-        let mut answer = self
-            .request_token(&jwt, installation.id, repo, id, &permissions)
+        let (status, body) = self
+            .request_granting(&jwt, installation.id, (repo, id), &mut permissions)
             .await?;
-        if answer.0 == 422 && is_ungranted_permission(&answer.1) && drop_workflows(&mut permissions)
-        {
-            // An installation without Workflows write still gets a token
-            // for everything else.
-            tracing::info!(
-                %repo,
-                installation_id = installation.id,
-                "the App's installation doesn't grant Workflows write, so this token can't \
-                 change .github/workflows; once it is granted on GitHub, the next mint has it"
-            );
-            answer = self
-                .request_token(&jwt, installation.id, repo, id, &permissions)
-                .await?;
-        }
-        let (status, body) = answer;
         match status {
             200 | 201 => {
                 let (token, effective) = Self::parse_grant(OP, &body, repo, id)?;
@@ -452,12 +461,4 @@ impl GithubApp {
             workflows,
         ))
     }
-}
-
-/// Take `workflows` out of `permissions`; whether it was there.
-fn drop_workflows(permissions: &mut Value) -> bool {
-    permissions
-        .as_object_mut()
-        .and_then(|map| map.remove("workflows"))
-        .is_some()
 }

@@ -1,6 +1,6 @@
 # Cloud isolation: hubs, members and aura-api/db
 
-Status: **I1 to I7 and I9 built**; section 10 says how, and what is
+Status: **I1 to I9 built**; section 10 says how, and what is
 left (I1's RLS refusal, the runner's token expiry, the gateway's side of
 I7). It answers one question: how aura-api and
 its database are kept apart from each hub (the coordinator that connects
@@ -406,7 +406,7 @@ machine.
   checks) as the node's user, not in the jail
   (`exec/aura-exec-merge-queue/src/checks/mod.rs:234-253`). Any branch's
   tests can therefore use the repository's write placeholder and land
-  or rewrite branches. I8 moves checks into the jail.
+  or rewrite branches. I8 moves checks into the jail (section 10).
 - **aura-api.** It holds the database and, from I2, its signing key. It
   can mint hub tokens, but they only work at aura-api itself. It can't
   reach a hub: the door checks zauth's signatures, which aura-api can't
@@ -492,7 +492,9 @@ plan's security order still holds: **no key moves onto a cloud hub
   - Confirm in Neon that aura-api's role is neither superuser nor
     `BYPASSRLS`; I1 then enforces it.
   - Protect each target branch on GitHub so that only the queue's App
-    identity may push (I8).
+    identity may push (I8). Not possible yet: the runner and the
+    members mint from one App, so GitHub sees one bot. It waits for a
+    second App for the runner (section 10, I8).
   - Rotate the GitHub App key, plan sessions and integration secrets
     after a hub compromise (I9 lists them).
   - Approve D5, the accepted risk of one org: the hub's key reaches
@@ -653,3 +655,54 @@ is the conventional choice; change it here if it should be otherwise.
   stale.
 - The hub's boxd key is deleted by P6a's `/cloud deactivate` (C28);
   until P6b hands the hub a key, it holds none.
+
+### I8: the queue and GitHub
+
+- **Checks in the jail.** A cloud runner runs every build, test and
+  pre-ship check, and every rerun the queue makes of one, as
+  `aura-build` in transient systemd units
+  (`exec/aura-exec-merge-queue/src/checks/jail/`): a clone of its own
+  under `/var/lib/aura-build/checks/<repo>/`, fed from a bare copy the
+  node pushes the commits to; a prepare step with network that runs
+  nothing of the tree's (checkout, toolchains with their components and
+  targets, `cargo fetch` of each workspace); then the check with
+  `PrivateNetwork`, `ProtectHome`, `ProtectProc=invisible`, no container
+  socket and an environment from nothing but the queue's variables. The
+  node's home, with its `bxds_` placeholder, git credentials and `gh`
+  login, doesn't exist for it. The runner's spec carries `checks`
+  (`jail` by default, also for a spec saved before); `AURA_QUEUE_JAIL=0`
+  on the hub sends `unconfined`. merge-queue-runner.md, "Checks in the
+  jail", has the details.
+- **Members' tokens without `workflows`.** `mint` and `mint_id` ask
+  `contents` and `pull_requests` only. The runner's token
+  (`RepoSync::lander`, `mint_land`) keeps `workflows` in a secret of its
+  own, `AURA_GHQ_<install>_<repo>`, attached to runners found from
+  before; an agent machine that asks for it is refused
+  (`fleet/provision.rs`). An older runner node, which refuses
+  `AURA_GHQ_` names, is claimed with the members' secret until its
+  upgrade. Agents can't install CI workflows any more: a person runs
+  `scripts/install-ci-workflows.sh`, and the queue lands the PR.
+- **Tested** on a disposable boxd machine, not the live runner
+  (`cargo test -p aura-exec-merge-queue --lib -- --ignored
+  the_systemd_check_jail`): a hostile check reaches neither the
+  placeholder file, the node's home or `/proc`, `sudo`, DNS, GitHub by
+  name or address, nor the Docker socket; this repository's full `build`
+  and `test` checks pass inside (14,131 harness tests).
+- **Choices.**
+  - Its own clone rather than a bind of the node's worktree: a writable
+    worktree would let a check plant a git hook the node then runs.
+  - No network at all during a check rather than a GitHub address block
+    (the doc's "no GitHub egress"): GitHub's ranges move and boxd's egress
+    is a transparent proxy. The cost: the website's `npm ci` and the live
+    Postgres suites no longer run in the queue; CI still runs them.
+  - No unconfined fallback: a jail that can't run holds the queue as
+    runner trouble.
+  - `RestrictSUIDSGID` is left out of the check units: its filter answers
+    `openat2` with `ENOSYS`, which harness tests use; `NoNewPrivileges`
+    already covers set-id files.
+  - Per-owner `AURA_GH_` names are deferred: every owner's members get
+    the same token, so separate names would change no one's reach.
+- **Left.** Fencing the target to the queue needs a second GitHub App
+  for the runner; until then a member's token can still push the target,
+  as before. A Postgres the node starts and hands the jail over a socket
+  would bring the live database suites back into the queue.

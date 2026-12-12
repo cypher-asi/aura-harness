@@ -140,6 +140,16 @@
 # `AURA_QUEUE_INSTALL=0` installs none of its missing tools;
 # `AURA_QUEUE_CLIPPY=0` skips the lints.
 #
+# On a cloud runner the queue runs this script in its jail
+# (repos/aura-harness/docs/merge-queue-runner.md, "Checks in the jail"):
+# as the build user, on a clone of its own, with no network. The jail
+# sets `AURA_QUEUE_OFFLINE=1` (and `AURA_QUEUE_INSTALL=0`,
+# `AURA_QUEUE_CONTAINER=none`): nothing is installed or downloaded, the
+# website's npm check and the live Postgres suites are skipped with a
+# note (CI runs them), and the toolchain, its components and targets
+# (rust-toolchain.toml) and every workspace's crates are there already,
+# fetched by the jail before the script starts.
+#
 # The queue's diagnosis of a failing test (integrate/diagnose.rs) runs the
 # failing tests again on the plain target, over the crates the entry's
 # merge picked: it checks out the target and sets `AURA_QUEUE_TIP` to the
@@ -1018,6 +1028,10 @@ check_website() {
     fi
     if [[ ! -f "$WEBSITE_DIR/package.json" ]]; then
         echo "queue-check: website: no ${WEBSITE_DIR}/package.json yet; skipped"
+        return 0
+    fi
+    if [[ "${AURA_QUEUE_OFFLINE:-}" == 1 ]]; then
+        echo "queue-check: note: website: the queue's checks run without network, so npm ci can't; skipped, CI's website.yml checks it"
         return 0
     fi
     if ! command -v "$npm" >/dev/null 2>&1; then

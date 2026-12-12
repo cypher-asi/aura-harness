@@ -103,6 +103,7 @@ async fn the_hub_starts_the_runner_queues_a_push_and_reads_it_landed() {
         "work": dir.path().join("queue-work"),
         "remote": "origin",
         "owner": "runner:test",
+        "checks": "unconfined",
     });
     let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec.clone())).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -181,6 +182,7 @@ async fn a_node_shutting_down_puts_its_run_back_uncharged() {
         "work": dir.path().join("queue-work"),
         "remote": "origin",
         "owner": "runner:test",
+        "checks": "unconfined",
     });
     let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -220,6 +222,7 @@ async fn a_restart_replaces_a_runner_stuck_on_a_run_that_landed() {
         "work": dir.path().join("queue-work"),
         "remote": "origin",
         "owner": "runner:test",
+        "checks": "unconfined",
     });
     let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec.clone())).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -265,6 +268,7 @@ async fn a_drained_runner_starts_nothing_until_the_hub_ends_the_drain() {
         "work": dir.path().join("queue-work"),
         "remote": "origin",
         "owner": "runner:test",
+        "checks": "unconfined",
     });
     let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -311,6 +315,7 @@ async fn a_preship_job_is_started_read_and_unknown_ids_are_not_found() {
         "work": dir.path().join("queue-work"),
         "remote": "origin",
         "owner": "runner:test",
+        "checks": "unconfined",
     });
     let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -352,6 +357,7 @@ async fn a_node_restarted_with_a_saved_spec_serves_the_queue_routes() {
         "work": dir.path().join("queue-work"),
         "remote": "origin",
         "owner": "runner:test",
+        "checks": "unconfined",
     });
     {
         let state = cloud_state(dir.path());
@@ -389,4 +395,37 @@ async fn a_node_restarted_with_a_saved_spec_serves_the_queue_routes() {
     again.await.expect("ended");
     let (status, _) = node(&state, "GET", "/v1/queue/page", None).await;
     assert_eq!(status, StatusCode::CONFLICT, "nothing runs");
+}
+
+/// The hub turning the checks' jail on or off starts the same runner
+/// again with its checks where it says, and keeps that for the next boot.
+#[tokio::test]
+async fn a_start_that_only_moves_the_checks_restarts_the_runner() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let state = cloud_state(dir.path());
+    claim(&state);
+    let (clone, _) = repo(dir.path());
+    let spec = |checks: &str| {
+        json!({
+            "repo": clone,
+            "work": dir.path().join("queue-work"),
+            "remote": "origin",
+            "owner": "runner:test",
+            "checks": checks,
+        })
+    };
+    let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec("unconfined"))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec("jail"))).await;
+    assert_eq!(status, StatusCode::OK, "the same runner, jailed: {body}");
+    let running = state.queue.lock().await.clone().expect("a runner");
+    assert_eq!(
+        running.spec().checks,
+        aura_exec_merge_queue::runner::CheckConfinement::Jail
+    );
+    let saved =
+        std::fs::read_to_string(dir.path().join("merge-queue-runner.json")).expect("the kept spec");
+    assert!(saved.contains("\"jail\""), "{saved}");
+    let (status, _) = node(&state, "POST", "/v1/queue/release", None).await;
+    assert_eq!(status, StatusCode::OK);
 }

@@ -134,7 +134,7 @@ fn run(script: &str) -> Freed {
 fn a_full_runner_disk_loses_its_check_caches_and_nothing_else() {
     let home = runner_home();
     let root = home.root.to_str().expect("utf-8");
-    let freed = run(&runner_cleanup_at(root, 0).expect("script"));
+    let freed = run(&runner_cleanup_at(root, root, 0).expect("script"));
     assert!(freed.total > 0, "df was read");
     for cache in [
         "ab/repo/target",
@@ -158,7 +158,7 @@ fn a_full_runner_disk_loses_its_check_caches_and_nothing_else() {
 fn a_runner_disk_with_room_keeps_its_caches() {
     let home = runner_home();
     let root = home.root.to_str().expect("utf-8");
-    run(&runner_cleanup_at(root, 101).expect("script"));
+    run(&runner_cleanup_at(root, root, 101).expect("script"));
     assert!(home.has("ab/work/repo-1a2b/cargo-target/debug/incremental/a.o"));
     assert!(home.has("ab/repo/target/cloud-dev/aura"));
     assert_eq!(runner_cleanup_script("/aura'queue"), None);

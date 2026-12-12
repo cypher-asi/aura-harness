@@ -191,6 +191,7 @@ async fn a_drained_runner_says_so_and_lands_what_waited_once_the_drain_ends() {
         work: world.root.path().join("runner-work"),
         remote: "origin".to_string(),
         owner: "runner:test".to_string(),
+        checks: aura_exec_merge_queue::runner::CheckConfinement::Unconfined,
     };
     let runner = QueueRunner::start(spec, None, LeaseTimes::default())
         .await

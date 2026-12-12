@@ -29,9 +29,11 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::process::{Child, Command};
 
+pub mod jail;
 mod passed;
 mod silence;
 
+pub use jail::CheckJail;
 pub use passed::PassedChecks;
 
 /// How long a check may print nothing by default before it is cut off.
@@ -118,7 +120,24 @@ pub async fn run_check_on(
     log: &Path,
     env: &[(String, String)],
 ) -> Result<(), CheckFailure> {
-    run_check_watched(dir, command, limits.into(), (log, env), None).await
+    run_check_watched(dir, (command, limits.into()), (log, env), None, None).await
+}
+
+/// [`run_check_on`], in `jail` when there is one ([`jail`]): the check
+/// then runs as the build user on the jail's clone of `dir`'s commit,
+/// without network.
+///
+/// # Errors
+/// As [`run_check_on`]; a jail that can't run the check is a check that
+/// couldn't start.
+pub async fn run_check_in(
+    jail: Option<&CheckJail>,
+    dir: &Path,
+    (command, limits): (&str, CheckLimits),
+    log: &Path,
+    env: &[(String, String)],
+) -> Result<(), CheckFailure> {
+    run_check_watched(dir, (command, limits), (log, env), None, jail).await
 }
 
 /// [`run_check_on`], telling `watch` the process group the check leads
@@ -128,10 +147,10 @@ pub async fn run_check_on(
 /// As [`run_check_on`].
 pub(crate) async fn run_check_watched(
     dir: &Path,
-    command: &str,
-    limits: CheckLimits,
+    (command, limits): (&str, CheckLimits),
     (log, env): (&Path, &[(String, String)]),
     watch: Option<&CheckWatch>,
+    jail: Option<&CheckJail>,
 ) -> Result<(), CheckFailure> {
     let failure = |reason: String| CheckFailure {
         command: command.to_string(),
@@ -139,9 +158,13 @@ pub(crate) async fn run_check_watched(
         timed_out: false,
         exited: false,
     };
-    let mut child = spawn(dir, command, log, env)
-        .await
-        .map_err(|e| failure(format!("could not start: {e}")))?;
+    let (mut child, unit) = match spawn(dir, (command, limits.total), (log, env), jail).await {
+        Ok(started) => started,
+        Err(e) => {
+            let said = tail(&read_tail(log).await);
+            return Err(failure(format!("could not start: {e}\n{said}")));
+        }
+    };
     if let (Some(watch), Some(group)) = (watch, child.id()) {
         watch.started(group);
     }
@@ -158,7 +181,10 @@ pub(crate) async fn run_check_watched(
     // Whatever the shell left running in the background goes with it.
     drop(group);
     let status = match ended {
-        Ended::Exited(status) => status,
+        Ended::Exited(status) => {
+            unit.finished();
+            status
+        }
         Ended::TooLong => {
             let why = format!("check timed out after {}", span(limits.total));
             return Err(cut_off(&mut child, log, why, failure).await);
@@ -171,16 +197,26 @@ pub(crate) async fn run_check_watched(
     if status.success() {
         return Ok(());
     }
+    Err(exited(status, log, failure).await)
+}
+
+/// The failure of a check that exited with `status`, a failure: its own
+/// verdict, with the end of its output.
+async fn exited(
+    status: ExitStatus,
+    log: &Path,
+    failure: impl Fn(String) -> CheckFailure,
+) -> CheckFailure {
     let code = status
         .code()
         .map_or_else(|| "a signal".to_string(), |code| format!("exit {code}"));
-    Err(CheckFailure {
+    CheckFailure {
         exited: true,
         ..failure(format!(
             "ended with {code}:\n{}",
             tail(&read_tail(log).await)
         ))
-    })
+    }
 }
 
 /// The failure of a check cut off for `why`, once its group was killed:
@@ -203,15 +239,25 @@ async fn cut_off(
     }
 }
 
+/// Start the check: `sh -c` in `dir`, or the jail's unit for it. The
+/// log is replaced; a jail's prepare step writes to it first.
 async fn spawn(
     dir: &Path,
-    command: &str,
-    log: &Path,
-    env: &[(String, String)],
-) -> std::io::Result<Child> {
-    let out = tokio::fs::File::create(log).await?.into_std().await;
-    let err = out.try_clone()?;
-    let mut child = check_command(dir, command, env);
+    (command, limit): (&str, Duration),
+    (log, env): (&Path, &[(String, String)]),
+    jail: Option<&CheckJail>,
+) -> Result<(Child, jail::UnitGuard), String> {
+    let opened = |e: std::io::Error| format!("opening {}: {e}", log.display());
+    let out = tokio::fs::File::create(log)
+        .await
+        .map_err(opened)?
+        .into_std()
+        .await;
+    let (mut child, unit) = match jail {
+        Some(jail) => jail.start(dir, (command, limit), env, &out).await?,
+        None => (check_command(dir, command, env), jail::UnitGuard::none()),
+    };
+    let err = out.try_clone().map_err(opened)?;
     child
         .stdin(Stdio::null())
         .stdout(Stdio::from(out))
@@ -219,7 +265,8 @@ async fn spawn(
         .kill_on_drop(true);
     #[cfg(unix)]
     child.process_group(0);
-    spawn_lowered(&mut child)
+    let child = spawn_lowered(&mut child).map_err(|e| e.to_string())?;
+    Ok((child, unit))
 }
 
 /// `sh -c <command>` in `dir` with `env` set. The queue's own variables

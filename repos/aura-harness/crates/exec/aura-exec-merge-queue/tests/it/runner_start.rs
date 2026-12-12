@@ -74,6 +74,7 @@ async fn a_start_that_hangs_on_its_queue_file_gives_up_in_time() {
         work: world.root.path().join("runner-work"),
         remote: "origin".to_string(),
         owner: "runner:test".to_string(),
+        checks: aura_exec_merge_queue::runner::CheckConfinement::Unconfined,
     };
     let queue_dir = RepoPaths::of(&spec.repo)
         .await

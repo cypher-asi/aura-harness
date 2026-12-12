@@ -25,6 +25,7 @@ async fn the_watchdog_reads_the_hosted_runner_and_its_stop_keeps_the_spec() {
         "work": dir.path().join("queue-work"),
         "remote": "origin",
         "owner": "runner:test",
+        "checks": "unconfined",
     });
     let (status, body) = node(&state, "POST", "/v1/queue/start", Some(spec)).await;
     assert_eq!(status, StatusCode::OK, "{body}");

@@ -54,6 +54,17 @@ pub(in crate::gateway) async fn queue_start_handler(
             keep_spec(&state, &spec).await;
             return Ok(Json(running.page(0).await));
         }
+        if running.spec().same_runner(&spec) {
+            // The hub turned the checks' jail on or off: the same runner,
+            // started again with its checks where the hub says.
+            let started = running
+                .restart_checking(spec.checks)
+                .await
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+            let page = host(&mut slot, started).await;
+            keep_spec(&state, &spec).await;
+            return Ok(Json(page));
+        }
         return Err((
             StatusCode::CONFLICT,
             format!("a runner for {} runs here", running.spec().repo.display()),

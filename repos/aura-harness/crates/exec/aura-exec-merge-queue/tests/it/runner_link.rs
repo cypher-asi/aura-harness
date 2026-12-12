@@ -90,6 +90,7 @@ pub(crate) fn runner_spec(world: &World) -> RunnerSpec {
         work: world.root.path().join("runner-work"),
         remote: "origin".to_string(),
         owner: "runner:r1".to_string(),
+        checks: aura_exec_merge_queue::runner::CheckConfinement::Unconfined,
     }
 }
 

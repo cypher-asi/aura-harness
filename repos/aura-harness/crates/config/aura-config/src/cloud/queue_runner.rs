@@ -9,6 +9,7 @@
 //! | `AURA_QUEUE_RUNNER_SIZE` | machine size | the largest the org's boxd quota allows |
 //! | `AURA_QUEUE_RUNNER_IDLE` | `hibernate`, `suspend` or `awake` | `hibernate` |
 //! | `AURA_QUEUE_RUNNER_IDLE_SECS` | u64 | `7200` |
+//! | `AURA_QUEUE_JAIL` | bool | `true`: the runner's checks run in its jail; `0` runs them as its node's user, with its GitHub access in reach |
 
 use crate::ConfigError;
 
@@ -22,6 +23,8 @@ pub const AURA_QUEUE_RUNNER_SIZE: &str = "AURA_QUEUE_RUNNER_SIZE";
 pub const AURA_QUEUE_RUNNER_IDLE: &str = "AURA_QUEUE_RUNNER_IDLE";
 /// `AURA_QUEUE_RUNNER_IDLE_SECS`.
 pub const AURA_QUEUE_RUNNER_IDLE_SECS: &str = "AURA_QUEUE_RUNNER_IDLE_SECS";
+/// `AURA_QUEUE_JAIL`.
+pub const AURA_QUEUE_JAIL: &str = "AURA_QUEUE_JAIL";
 
 /// What a runner with nothing queued does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -48,6 +51,10 @@ pub struct QueueRunnerConfig {
     pub idle: RunnerIdle,
     /// Idle seconds before it does it
     pub idle_secs: u64,
+    /// Whether its checks run in its jail (`docs/merge-queue-runner.md`,
+    /// "Checks in the jail"); off only to keep landing on a machine the
+    /// jail can't run on
+    pub jail: bool,
 }
 
 impl Default for QueueRunnerConfig {
@@ -57,6 +64,7 @@ impl Default for QueueRunnerConfig {
             size: None,
             idle: RunnerIdle::Hibernate,
             idle_secs: 7200,
+            jail: true,
         }
     }
 }
@@ -99,6 +107,7 @@ impl QueueRunnerConfig {
             idle,
             idle_secs: parse_number(&get, AURA_QUEUE_RUNNER_IDLE_SECS)?
                 .unwrap_or(defaults.idle_secs),
+            jail: parse_switch(&get, AURA_QUEUE_JAIL, defaults.jail)?,
         })
     }
 }
@@ -138,6 +147,8 @@ mod tests {
         assert_eq!(config.size, None, "the largest the quota allows");
         assert_eq!(config.idle, RunnerIdle::Hibernate);
         assert_eq!(config.idle_secs, 7200);
+        assert!(config.jail, "checks are jailed unless turned off");
+        assert!(!read(&[(AURA_QUEUE_JAIL, "0")]).unwrap().jail);
         for off in ["0", "false", "off"] {
             assert!(!read(&[(AURA_QUEUE_RUNNER, off)]).unwrap().enabled, "{off}");
         }
