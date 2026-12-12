@@ -1,10 +1,10 @@
 //! What the UI and the session say about Profile › Billing: one type each
 //! way, carried by `UiEvent::Billing` and `UiCommand::Billing`. The
-//! session reads z-billing through the gateway and hands the page a
-//! [`BillingSnapshot`], already mapped from z-billing's JSON; see
+//! session reads zpay through the gateway and hands the page a
+//! [`BillingSnapshot`], already mapped from zpay's JSON; see
 //! `docs/billing.md`.
 //!
-//! Credits are z-billing's cents: one credit is one cent of a US dollar.
+//! Credits are zpay's cents: one credit is one cent of a US dollar.
 
 /// A request of the UI about billing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -95,13 +95,13 @@ pub enum UsageWindow {
 /// The plan and its billing period.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SubscriptionView {
-    /// z-billing's plan id: `mortal` (free), `pro`, `crusader`, `sage`
+    /// zpay's plan id: `mortal` (free), `pro`, `crusader`, `sage`
     pub plan: String,
     /// The subscription's state; `None` without a paid subscription
     pub state: Option<SubscriptionState>,
     /// Credits the plan grants each month
     pub monthly_credits: i64,
-    /// What the plan costs each month, in cents; `None` from a z-billing
+    /// What the plan costs each month, in cents; `None` from a zpay
     /// that does not say
     pub monthly_price_cents: Option<i64>,
     /// Start of the current billing period, in Unix milliseconds
@@ -128,7 +128,7 @@ pub enum SubscriptionState {
     Cancelled,
     /// A payment failed
     PastDue,
-    /// A state this build does not know, as z-billing named it
+    /// A state this build does not know, as zpay named it
     Other(String),
 }
 
@@ -155,14 +155,14 @@ pub enum CreditKind {
     DailyGrant,
     /// A referral bonus
     ReferralBonus,
-    /// A kind this build does not know, as z-billing named it
+    /// A kind this build does not know, as zpay named it
     Other(String),
 }
 
 /// One credit transaction.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct CreditTransactionView {
-    /// z-billing's id
+    /// zpay's id
     pub id: String,
     /// What moved the credits
     pub kind: CreditKind,
@@ -170,9 +170,9 @@ pub struct CreditTransactionView {
     pub amount_cents: i64,
     /// The balance after it
     pub balance_after_cents: i64,
-    /// What z-billing says about it
+    /// What zpay says about it
     pub description: String,
-    /// When, in Unix milliseconds; `None` when z-billing's time did not
+    /// When, in Unix milliseconds; `None` when zpay's time did not
     /// read
     pub at_ms: Option<i64>,
 }

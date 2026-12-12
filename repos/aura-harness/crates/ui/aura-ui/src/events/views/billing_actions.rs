@@ -4,9 +4,9 @@
 //! page the user confirms in, and cancelling ends the plan with its
 //! period; see `docs/billing.md`.
 
-/// A plan z-billing sells through Stripe Checkout.
+/// A plan zpay sells through Stripe Checkout.
 ///
-/// Prices and credits copy z-billing-core's constants for display only:
+/// Prices and credits copy zpay's `z-billing-core` constants for display only:
 /// Stripe Checkout shows the price that is charged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PaidPlan {
@@ -22,7 +22,7 @@ impl PaidPlan {
     /// Every paid plan, cheapest first.
     pub const ALL: [Self; 3] = [Self::Pro, Self::Crusader, Self::Sage];
 
-    /// z-billing's id of the plan (`pro`).
+    /// zpay's id of the plan (`pro`).
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
@@ -62,7 +62,7 @@ impl PaidPlan {
         }
     }
 
-    /// The paid plan z-billing calls `id`, if it is one.
+    /// The paid plan zpay calls `id`, if it is one.
     #[must_use]
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|plan| plan.id() == id)
@@ -96,9 +96,9 @@ pub enum ActionOutcome {
         /// the link
         opened: bool,
     },
-    /// z-billing shows the change: the page loads again
+    /// zpay shows the change: the page loads again
     Done,
-    /// Stripe took it but z-billing did not show it in time
+    /// Stripe took it but zpay did not show it in time
     NotYet,
     /// It failed: why, for the user
     Failed(String),

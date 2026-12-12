@@ -269,7 +269,7 @@ Choices made building it (I8 in `docs/cloud-isolation.md`):
 - **No network at all while a check runs**, rather than a block of
   GitHub's addresses: they move, and boxd's egress is a transparent
   proxy. The cost: the website's `npm ci` and the live Postgres suites
-  (aura-db, z-billing's store) no longer run in the queue; CI's
+  (aura-db's) no longer run in the queue; CI's
   workflows still do. A Postgres the node starts itself and hands the
   jail over a socket would bring them back.
 - **No unconfined fallback.** A jail that can't run holds the queue; the
@@ -1532,7 +1532,6 @@ crates again.
   | gateway | `cargo clippy --all-targets --manifest-path repos/aura-gateway/Cargo.toml --workspace -- -D warnings` |
   | aura-db | the same for `repos/aura-db`, under `SQLX_OFFLINE=true` as its build |
   | zui | the same for `repos/zui` |
-  | z-billing | the same for `repos/z-billing` |
   | aura-api | the same for `repos/aura-api`, under `SQLX_OFFLINE=true` as its build; an aura-db change lints it too |
 
   Without clippy that pass exits 127 with `rustup component add
@@ -1602,7 +1601,7 @@ unchanged `main`.
    cache ("Lints next" above). CI no longer keeps that gate alone.
 2. **CI runs fmt, clippy and tests in each project's folder**: the
    workflows in `.github/ci-workflows/` (`ci.yml` for the harness,
-   `gateway.yml`, `aura-db.yml`, `zui.yml`, `z-billing.yml`), installed
+   `gateway.yml`, `aura-db.yml`, `zui.yml`), installed
    into `.github/workflows/` by a person with
    `bash scripts/install-ci-workflows.sh` (agents' tokens have no
    `workflows` permission; the queue's lands the PR)

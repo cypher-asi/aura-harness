@@ -1697,7 +1697,7 @@ Each taken as the safe, conventional option; each can be changed.
 | C14 | The local git agent becomes an optional desktop follower, off by default with a cloud hub |
 | C15 | Local data is kept after the move; `--back` reverses it |
 | C16 | The web client is the phone app on wasm, at `app.aura.ai`, with a TypeScript client as the fallback |
-| C17 | Machines run in the user's own boxd account; an Aura-run hub billed through z-billing comes later |
+| C17 | Machines run in the user's own boxd account; an Aura-run hub billed through zpay comes later |
 | C18 | Clients send zauth access tokens straight to the hub: no device tokens of our own |
 | C19 | Projects without a GitHub remote, `local/*` (Ollama) models and the local git agent stay on a device |
 | C20 | The phone reads the hub directly; aura-api's relay stays for local hubs |
