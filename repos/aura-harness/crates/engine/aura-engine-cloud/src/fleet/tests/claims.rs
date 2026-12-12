@@ -115,3 +115,14 @@ async fn machines_carry_their_owner_and_only_their_owners_secrets() {
         "mesh tokens are per owner"
     );
 }
+
+/// An agent's machine never lists the merge queue runner's token, the
+/// only one with `workflows` write (I8).
+#[tokio::test]
+async fn the_runners_land_secret_is_refused_for_an_agent() {
+    let (fleet, _, _) = fleet(Duration::from_secs(300));
+    let mut cc = request("cc", MachineOrigin::Fresh);
+    cc.repo_secret = Some(crate::names::repo_land_secret("inst-1", "acme/app"));
+    let err = fleet.provision(cc).await.expect_err("the runner's secret");
+    assert!(err.to_string().contains("member's"), "{err}");
+}

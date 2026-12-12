@@ -72,6 +72,10 @@ pub(super) fn machine_facts(boot: &BootReporter, machine: &MachineInfo, networks
     }
 }
 
+/// The prefix of the merge queue runner's repository secrets
+/// ([`names::repo_land_secret`]).
+const LAND_PREFIX: &str = "AURA_GHQ_";
+
 /// Refuse a secret `request` lists that isn't its owner's to list.
 fn check_secrets(request: &ProvisionRequest) -> CloudResult<()> {
     if let Some(foreign) = request
@@ -88,12 +92,14 @@ fn check_secrets(request: &ProvisionRequest) -> CloudResult<()> {
     if let Some(foreign) = request
         .repo_secret
         .as_deref()
-        .filter(|name| !names::is_repo_secret(name))
+        .filter(|name| !names::is_repo_secret(name) || name.starts_with(LAND_PREFIX))
     {
+        // The merge queue runner's token (`AURA_GHQ_`, with `workflows`)
+        // is never an agent's.
         return Err(CloudError::BadState {
             machine: request.name.clone(),
             state: format!("asked for secret {foreign}"),
-            op: "list a repository secret that is not one",
+            op: "list a repository secret that is not a member's",
         });
     }
     Ok(())
