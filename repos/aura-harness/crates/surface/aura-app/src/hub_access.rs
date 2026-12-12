@@ -28,7 +28,7 @@ use anyhow::Context as _;
 use aura_hub_client::{HubApi, HubApiError, HubIdentity, HubKey};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 /// The hub's private key, in its folder.
@@ -126,6 +126,34 @@ pub fn load(dir: &Path) -> anyhow::Result<(GrantFile, Arc<HubApi>)> {
     };
     let api = HubApi::new(identity, key, aura_hub_client::TIMEOUT)?;
     Ok((grant, Arc::new(api)))
+}
+
+/// The serving hub's client for aura-api, once a cloud hub started with
+/// its grant. Process-wide because a process serves one hub, and the
+/// cloud turn path reads it for gateway tokens ([`model_token_for`])
+/// without a session field threaded through for it.
+static CLIENT: OnceLock<Arc<HubApi>> = OnceLock::new();
+
+/// Make `api` the serving hub's client for aura-api; a second call keeps
+/// the first.
+pub fn install(api: Arc<HubApi>) {
+    let _ = CLIENT.set(api);
+}
+
+/// The serving hub's client for aura-api, when this process is a cloud
+/// hub with a grant.
+#[must_use]
+pub fn client() -> Option<Arc<HubApi>> {
+    CLIENT.get().cloned()
+}
+
+/// A model-gateway token for `agent`'s turn on its machine, when this
+/// process is a cloud hub (`docs/cloud-isolation.md` I7): `Some(Ok)` the
+/// token, `Some(Err)` when aura-api couldn't give one, `None` when this
+/// is no cloud hub and the caller decides.
+pub async fn model_token_for(agent: &str) -> Option<Result<String, HubApiError>> {
+    let api = client()?;
+    Some(api.gateway_token(agent).await)
 }
 
 /// Why a cloud hub won't start with what is on its disk, or `None`.
@@ -229,6 +257,14 @@ mod tests {
         let (read, api) = load(dir.path()).unwrap();
         assert_eq!(read, grant);
         assert_eq!(api.identity().user, "u1");
+    }
+
+    /// No test installs a client: a process that isn't a cloud hub leaves
+    /// the model token to its caller.
+    #[tokio::test]
+    async fn without_a_grant_the_caller_picks_the_model_token() {
+        assert!(client().is_none());
+        assert!(model_token_for("0a1b").await.is_none());
     }
 
     #[test]

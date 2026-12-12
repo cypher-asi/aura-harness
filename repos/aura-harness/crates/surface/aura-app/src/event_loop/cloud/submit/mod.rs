@@ -239,7 +239,7 @@ async fn run_prompt(
         origin: Some(prompt.origin),
         prompt: text,
         title_model,
-        auth_jwt: zid_token(state).await,
+        auth_jwt: model_token(state, agent).await,
         ..ask
     };
     start_turn(state, &hub, agent, ui, ask, extras).await;
@@ -451,6 +451,21 @@ async fn turn_titles(
 /// How long the zID token a cloud turn carries has left at least, so
 /// the turn's model calls start on one that holds.
 const CLOUD_TOKEN_MARGIN_SECS: i64 = 600;
+
+/// The token `agent`'s machine calls the model gateway with: on a cloud
+/// hub, a gateway-only token from aura-api, never a zID token
+/// (`docs/cloud-isolation.md` I7); elsewhere, until the gateway takes
+/// those, the zID session's ([`zid_token`]).
+async fn model_token(state: &LoopState<'_>, agent: AgentId) -> Option<String> {
+    match crate::hub_access::model_token_for(&agent.to_hex()).await {
+        Some(Ok(token)) => Some(token),
+        Some(Err(error)) => {
+            tracing::warn!(%error, "No gateway token for the cloud turn");
+            None
+        }
+        None => zid_token(state).await,
+    }
+}
 
 /// The access token of the zID session signed in here, renewed when it
 /// is close to expiry; `None` while signed out or when it can't be had.

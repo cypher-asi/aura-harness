@@ -98,6 +98,7 @@ fn cloud_access(auth: &aura_auth::AuthManager) -> anyhow::Result<String> {
         anyhow::bail!(refusal);
     }
     let (grant, api) = hub_access::load(&hub_access::folder()?)?;
+    hub_access::install(std::sync::Arc::clone(&api));
     hub_access::spawn_heartbeat(api);
     Ok(grant.user)
 }

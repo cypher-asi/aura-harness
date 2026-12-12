@@ -116,6 +116,24 @@ impl HubApi {
             .map(|_| ())
     }
 
+    /// A token `agent_id`'s machine calls the model gateway with for one
+    /// turn, instead of the user's zID token (`docs/cloud-isolation.md`
+    /// I7): it names the gateway as its only audience, the user and the
+    /// agent, and lasts 15 minutes.
+    ///
+    /// # Errors
+    /// As [`Self::call`]; [`HubApiError::Malformed`] without a token.
+    pub async fn gateway_token(&self, agent_id: &str) -> Result<String, HubApiError> {
+        let body = json!({ "agent_id": agent_id });
+        let answer = self
+            .call(Method::POST, "/v1/hub/gateway-token", Some(&body))
+            .await?;
+        answer["token"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| HubApiError::Malformed("no gateway token".to_string()))
+    }
+
     async fn call_once(
         &self,
         method: Method,
