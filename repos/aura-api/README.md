@@ -474,7 +474,7 @@ Choices made when this was built; each can be changed.
   minute. Local alone would leave a signed-out session working for up to
   15 minutes; introspection alone would send every forged token to
   zauth. zpay's check doesn't fit: it expects RS256 tokens with
-  audience `z-billing` from `zid.zero.tech`, and zauth signs EdDSA for
+  zpay's own audience from `zid.zero.tech`, and zauth signs EdDSA for
   `zero-vault`. aura-gateway's `GET /v1/auth/me` (the previous check)
   is gone. The JWT is checked with `ed25519-dalek` and `base64`, not
   `jsonwebtoken`, whose pure-Rust backend pulls in `rsa`

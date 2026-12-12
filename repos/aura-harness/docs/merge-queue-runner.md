@@ -269,7 +269,7 @@ Choices made building it (I8 in `docs/cloud-isolation.md`):
 - **No network at all while a check runs**, rather than a block of
   GitHub's addresses: they move, and boxd's egress is a transparent
   proxy. The cost: the website's `npm ci` and the live Postgres suites
-  (aura-db, z-billing's store) no longer run in the queue; CI's
+  (aura-db's) no longer run in the queue; CI's
   workflows still do. A Postgres the node starts itself and hands the
   jail over a socket would bring them back.
 - **No unconfined fallback.** A jail that can't run holds the queue; the
