@@ -1,7 +1,8 @@
 use jsonwebtoken::{decode, Algorithm, DecodingKey, Validation};
 use serde::Deserialize;
 
-use crate::jwks::JwksClient;
+use crate::aura_api::{AuraApiTokens, DEFAULT_AURA_API_ORIGIN};
+use crate::jwks::{JwksClient, JwksTiming};
 
 const SELF_SIGNED_KID: &str = "jFNXMnFjGrSoDafnLQBohoCNalWcFcTjnKEbkRzWFBHyYJFikdLMHP";
 
@@ -20,21 +21,35 @@ impl TokenClaims {
 #[derive(Clone)]
 pub struct TokenValidator {
     jwks: JwksClient,
+    aura_api: AuraApiTokens,
     cookie_secret: String,
     auth0_domain: String,
     auth0_audience: String,
 }
 
 impl TokenValidator {
+    /// A validator taking zID tokens (Auth0 RS256 and self-signed HS256)
+    /// and aura-api's gateway tokens from [`DEFAULT_AURA_API_ORIGIN`].
     pub fn new(auth0_domain: String, auth0_audience: String, cookie_secret: String) -> Self {
         Self {
-            jwks: JwksClient::new(&auth0_domain),
+            jwks: JwksClient::auth0(&auth0_domain),
+            aura_api: AuraApiTokens::new(DEFAULT_AURA_API_ORIGIN, JwksTiming::default()),
             cookie_secret,
             auth0_domain,
             auth0_audience,
         }
     }
 
+    /// Takes aura-api's gateway tokens from aura-api at `origin` instead
+    /// of [`DEFAULT_AURA_API_ORIGIN`].
+    #[must_use]
+    pub fn with_aura_api_origin(mut self, origin: &str) -> Self {
+        self.aura_api = AuraApiTokens::new(origin, JwksTiming::default());
+        self
+    }
+
+    /// The claims of `token`: a self-signed HS256 token (told by its key
+    /// id), an aura-api gateway token (EdDSA) or an Auth0 RS256 token.
     pub async fn validate(&self, token: &str) -> Result<TokenClaims, String> {
         let header =
             jsonwebtoken::decode_header(token).map_err(|e| format!("Invalid token header: {e}"))?;
@@ -43,6 +58,8 @@ impl TokenValidator {
 
         if kid == SELF_SIGNED_KID {
             self.validate_hs256(token)
+        } else if header.alg == Algorithm::EdDSA {
+            self.aura_api.validate(token, header.kid.as_deref()).await
         } else {
             self.validate_rs256(token, kid).await
         }
@@ -72,3 +89,6 @@ impl TokenValidator {
             .map_err(|e| format!("RS256 validation failed: {e}"))
     }
 }
+
+#[cfg(test)]
+mod tests;
