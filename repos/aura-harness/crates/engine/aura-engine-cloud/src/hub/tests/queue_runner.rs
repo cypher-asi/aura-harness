@@ -93,7 +93,7 @@ async fn a_runner_boxd_rebooted_to_resize_has_its_node_started_before_its_claim(
     assert_eq!(fake.calls_matching("Resize(").len(), 1);
     assert_eq!(starts.load(Ordering::SeqCst), 1, "its node started again");
     hub.fleet
-        .claim_machine(&machine, None)
+        .claim_machine(&machine, None, aura_core_protocol::cloud::NodeRole::Runner)
         .await
         .expect("its node takes the claim");
 }
@@ -110,7 +110,7 @@ async fn a_runner_whose_node_answers_keeps_it() {
     assert!(fake.calls_matching("Resize(").is_empty(), "at its size");
     assert_eq!(starts.load(Ordering::SeqCst), 0, "the snapshot's node runs");
     hub.fleet
-        .claim_machine(&machine, None)
+        .claim_machine(&machine, None, aura_core_protocol::cloud::NodeRole::Runner)
         .await
         .expect("claimed");
 }
@@ -153,7 +153,11 @@ async fn a_runner_found_running_without_its_node_has_it_started() {
     fake.resize(&machine.name, MachineSize::S4x16)
         .await
         .expect("a reboot by boxd");
-    assert!(hub.fleet.claim_machine(&machine, None).await.is_err());
+    assert!(hub
+        .fleet
+        .claim_machine(&machine, None, aura_core_protocol::cloud::NodeRole::Runner)
+        .await
+        .is_err());
 
     let (again, quiet) = hub
         .runner_machine(&plan(MachineSize::S4x16), &BootReporter::none())
@@ -164,7 +168,7 @@ async fn a_runner_found_running_without_its_node_has_it_started() {
     assert_eq!(again.name, machine.name);
     assert_eq!(starts.load(Ordering::SeqCst), 1);
     hub.fleet
-        .claim_machine(&again, None)
+        .claim_machine(&again, None, aura_core_protocol::cloud::NodeRole::Runner)
         .await
         .expect("its node takes the claim");
 }

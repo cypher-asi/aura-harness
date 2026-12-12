@@ -268,6 +268,10 @@ struct Entry {
     busy: u32,
     idle_since: Instant,
     node_token: Option<BoxdToken>,
+    /// When its node took [`Self::node_token`]: the token opens nothing
+    /// after [`NODE_TOKEN_LIFE`], so it is claimed again after
+    /// [`RECLAIM_AFTER`].
+    claimed_at: Option<Instant>,
     /// What the node answered its last claim with; 0 until claimed.
     node_protocol: u32,
     /// The git tools its node offered at its last claim; empty until
@@ -292,6 +296,13 @@ struct Entry {
     /// ([`VmFleet::pin_agent_domain`]).
     domain_pinned: bool,
 }
+
+/// How long a node token opens its node (`docs/cloud-isolation.md` I6).
+pub const NODE_TOKEN_LIFE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// A claim this old is renewed: at the next wake, or by
+/// [`VmFleet::reclaim_stale`] while its machine is awake and idle.
+pub const RECLAIM_AFTER: Duration = Duration::from_secs(20 * 60 * 60);
 
 /// Settings of the fleet.
 #[derive(Debug, Clone, PartialEq, Eq)]

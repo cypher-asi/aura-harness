@@ -231,6 +231,42 @@ pub struct NodeClaim {
     /// before vault delivery; older nodes ignore it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vault_env: Vec<VaultEnv>,
+    /// What the machine is for: its node opens only that role's routes
+    /// with the node token (`docs/cloud-isolation.md` I6). `None` from
+    /// hubs before roles: every route.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<NodeRole>,
+    /// How long the node token opens anything, in seconds from when the
+    /// node takes the claim; the hub claims again before then. `None`
+    /// from hubs before expiry: until the next claim.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_secs: Option<u64>,
+}
+
+/// What a claimed machine is for, and so which routes its node opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NodeRole {
+    /// One agent's machine: no merge queue and no build cache.
+    Agent,
+    /// The merge queue runner: the queue, and the build cache it serves.
+    Runner,
+    /// The build provider: the build cache, no queue.
+    Provider,
+}
+
+impl NodeRole {
+    /// Whether a node of this role opens `path` to the node token.
+    #[must_use]
+    pub fn opens(self, path: &str) -> bool {
+        let queue = path == "/v1/queue" || path.starts_with("/v1/queue/");
+        let builds = path == "/v1/builds" || path.starts_with("/v1/builds/");
+        match self {
+            Self::Agent => !queue && !builds,
+            Self::Runner => true,
+            Self::Provider => !queue,
+        }
+    }
 }
 
 /// A host-bound vault entry on a machine (`docs/render-network-and-vault.md`,
@@ -347,6 +383,8 @@ mod tests {
                 credit: None,
             }),
             public_url: Some("https://aura-re36-3f9c.boxd.sh".into()),
+            role: Some(NodeRole::Agent),
+            expires_in_secs: Some(86_400),
         };
         let text = claim.to_string();
         assert!(!text.contains("secret"), "{text}");
@@ -365,6 +403,30 @@ mod tests {
             serde_json::from_str::<NodeClaim>(&json).expect("parse"),
             claim
         );
+    }
+
+    #[test]
+    fn each_role_opens_only_its_routes() {
+        for (path, agent, runner, provider) in [
+            ("/v1/run", true, true, true),
+            ("/v1/queue/start", false, true, false),
+            ("/v1/queue", false, true, false),
+            ("/v1/queueing", true, true, true),
+            ("/v1/builds/abc/packed", false, true, true),
+            ("/v1/mesh/mail", true, true, true),
+        ] {
+            assert_eq!(NodeRole::Agent.opens(path), agent, "agent {path}");
+            assert_eq!(NodeRole::Runner.opens(path), runner, "runner {path}");
+            assert_eq!(NodeRole::Provider.opens(path), provider, "provider {path}");
+        }
+    }
+
+    #[test]
+    fn a_claim_from_a_hub_before_roles_has_no_role_or_expiry() {
+        let claim: NodeClaim =
+            serde_json::from_str(r#"{"node_id":"n","node_token":"t","mesh_token":"m","seal":[]}"#)
+                .expect("parse");
+        assert_eq!((claim.role, claim.expires_in_secs), (None, None));
     }
 
     #[test]
