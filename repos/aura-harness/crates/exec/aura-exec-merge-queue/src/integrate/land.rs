@@ -93,8 +93,8 @@ impl GitIntegrator {
                 Err(Stop::Hold(Box::new(lease_lost())))
             }
             // An unverified push was never attempted. Do not infer success from a ref.
-            Err(crate::QueueError::UnverifiedDestination) => {
-                Err(Stop::from(crate::QueueError::UnverifiedDestination))
+            Err(unverified @ crate::QueueError::UnverifiedDestination(_)) => {
+                Err(Stop::from(unverified))
             }
             // A push cut off by its timeout may have landed all the same.
             Err(error) => match self.remote_holds(remote, landing).await {

@@ -173,6 +173,8 @@ fn queue_errors_hold_for_trouble_and_fail_for_the_rest() {
         source: std::io::Error::other("disk gone"),
     };
     assert_eq!(held(io), Some(HoldKind::Runner));
+    let unverified = QueueError::UnverifiedDestination("gh api: HTTP 401".to_string());
+    assert_eq!(held(unverified), Some(HoldKind::Runner));
     assert!(matches!(
         Stop::from(git("rev-parse", "fatal: bad revision 'abc'")),
         Stop::Fail(failure) if failure.kind == FailureKind::Other

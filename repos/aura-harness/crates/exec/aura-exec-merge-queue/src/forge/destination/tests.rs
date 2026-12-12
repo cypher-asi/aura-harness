@@ -132,3 +132,63 @@ fn refuses_ambiguous_push_destinations() {
     assert!(push_slug(&format!("{good}\n{good}")).is_err());
     assert!(push_slug("file:///tmp/o/r.git").is_err());
 }
+
+/// A clone whose origin fetches and pushes `https://github.com/o/r.git`,
+/// and a fake `gh` that runs `script` for any call.
+#[cfg(unix)]
+fn clone_with_gh(script: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let top = dir.path();
+    let git = |args: &[&str]| {
+        assert!(std::process::Command::new("git")
+            .current_dir(top)
+            .args(args)
+            .status()
+            .unwrap()
+            .success());
+    };
+    let url = "https://github.com/o/r.git";
+    git(&["init", "--quiet"]);
+    git(&["remote", "add", "origin", url]);
+    git(&["remote", "set-url", "--push", "origin", url]);
+    let gh = top.join("gh");
+    aura_core_types::test_support::write_executable(&gh, script).unwrap();
+    (dir, gh)
+}
+
+/// The runner's token expired (2026-12-11, `lease_unknown` for hours):
+/// the refusal says GitHub refused the lookup, and is the error the queue
+/// holds on, not a corrupt queue file.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_refused_lookup_says_why_and_is_an_unverified_destination() {
+    let (dir, gh) = clone_with_gh("#!/bin/sh\necho 'gh: Bad credentials (HTTP 401)' >&2\nexit 1\n");
+    let client = |slug| GhForge::new(slug).with_program(gh.clone());
+    let refused = verify_push_with(dir.path(), "origin", 42, client).await;
+    let Err(QueueError::UnverifiedDestination(why)) = refused else {
+        panic!(
+            "expected an unverified destination, got {:?}",
+            refused.err()
+        );
+    };
+    assert!(
+        why.contains("o/r") && why.contains("Bad credentials"),
+        "{why}"
+    );
+    assert!(why.contains("renewed through boxd"), "{why}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn another_repository_id_names_both() {
+    let (dir, gh) = clone_with_gh("#!/bin/sh\necho 43\n");
+    let client = |slug| GhForge::new(slug).with_program(gh.clone());
+    let refused = verify_push_with(dir.path(), "origin", 42, client).await;
+    let Err(QueueError::UnverifiedDestination(why)) = refused else {
+        panic!(
+            "expected an unverified destination, got {:?}",
+            refused.err()
+        );
+    };
+    assert!(why.contains("43") && why.contains("pinned 42"), "{why}");
+}
