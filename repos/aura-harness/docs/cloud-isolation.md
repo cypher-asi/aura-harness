@@ -313,7 +313,7 @@ three):
 
 1. **aura-api:** any device runs `DELETE /v1/hub/grants/<hub>` (or
    retires the hub). Hub calls stop within 60 s.
-2. **boxd:** delete `aura-hub-<hub_id>` in boxd's console, or let the
+2. **boxd:** delete `aura-hub-<install>` in boxd's console, or let the
    device delete it with its own key. Placements, `Exec` and file calls
    stop at once. Then stop `HUB1` with the device's key.
 3. **GitHub:** generate a new App private key and delete the old one in

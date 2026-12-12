@@ -380,3 +380,31 @@ fn theme_is_the_saved_one_unless_a_run_asks() {
         Some("matrix")
     );
 }
+
+#[test]
+fn cloud_activate_reads_one_key_from_stdin_at_most() {
+    let activate = |args: &[&str]| match parse(&[&["cloud", "activate"], args].concat()) {
+        Ok(Cli {
+            command: Some(Commands::Cloud(CloudCommand { action })),
+            ..
+        }) => Ok(action),
+        Ok(_) => panic!("not a cloud command"),
+        Err(err) => Err(err),
+    };
+    assert!(matches!(
+        activate(&[]),
+        Ok(CloudSubcommand::Activate {
+            admin_key_stdin: false,
+            hub_key_stdin: false
+        })
+    ));
+    assert!(matches!(
+        activate(&["--hub-key-stdin"]),
+        Ok(CloudSubcommand::Activate {
+            hub_key_stdin: true,
+            ..
+        })
+    ));
+    assert!(activate(&["--admin-key-stdin", "--hub-key-stdin"]).is_err());
+    assert!(activate(&["--admin-key", "bxd_x"]).is_err());
+}

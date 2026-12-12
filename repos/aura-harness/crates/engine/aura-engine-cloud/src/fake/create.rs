@@ -3,7 +3,7 @@
 use aura_config::MachineSize;
 use aura_core_types::VmSource;
 
-use super::{FakeProvider, State};
+use super::State;
 use crate::error::{CloudError, CloudResult};
 use crate::provider::{MachineInfo, MachineOrigin, MachineStatus, NewMachine, MACHINE_DISK_BYTES};
 
@@ -107,10 +107,12 @@ impl State {
     }
 
     fn fork_basis(&mut self, spec: &NewMachine, parent: &str) -> CloudResult<Basis> {
-        let parent_name = FakeProvider::find(self, parent).ok_or_else(|| CloudError::NotFound {
-            what: "machine",
-            name: parent.to_string(),
-        })?;
+        let parent_name = self
+            .find_reached(parent, false)
+            .ok_or_else(|| CloudError::NotFound {
+                what: "machine",
+                name: parent.to_string(),
+            })?;
         let parent_info =
             self.machines
                 .get(&parent_name)
@@ -144,7 +146,12 @@ impl State {
     }
 
     /// Add `spec`'s machine, running, made from `basis`.
-    pub(super) fn add_machine(&mut self, spec: &NewMachine, basis: Basis) -> MachineInfo {
+    pub(super) fn add_machine(
+        &mut self,
+        spec: &NewMachine,
+        basis: Basis,
+        org_key: bool,
+    ) -> MachineInfo {
         self.next_id += 1;
         if self.boot_gets > 0 {
             self.booting.insert(spec.name.clone(), self.boot_gets);
@@ -170,7 +177,7 @@ impl State {
             ssh_port: 22_000,
             isolated: spec.isolated,
             // An `org`-kind key makes only shared machines.
-            shared: spec.shared || self.reach_only_shared,
+            shared: spec.shared || self.reach_only_shared || org_key,
             labels: spec.labels.clone(),
             source: Some(basis.source),
             created_ms: 1,
