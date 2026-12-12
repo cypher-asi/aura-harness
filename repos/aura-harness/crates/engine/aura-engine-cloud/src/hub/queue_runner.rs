@@ -35,7 +35,7 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use aura_config::{MachineSize, QueueRunnerConfig};
-use aura_core_protocol::cloud::GitClaim;
+use aura_core_protocol::cloud::{GitClaim, NodeRole};
 use aura_exec_merge_queue::runner::{CheckConfinement, RunnerSpec};
 
 use super::repository_refresh::refresh_script;
@@ -261,10 +261,11 @@ impl CloudHub {
         &self,
         machine: &MachineInfo,
         git: Option<GitClaim>,
+        role: NodeRole,
         quiet: bool,
         boot: &BootReporter,
     ) -> CloudResult<RunnerClaim> {
-        let (claimed, token) = self.fleet.claim_machine(machine, git.clone()).await?;
+        let (claimed, token) = self.fleet.claim_machine(machine, git.clone(), role).await?;
         if !quiet {
             return Ok(self.claimed(token, claimed.build).await);
         }
@@ -280,7 +281,7 @@ impl CloudHub {
         if let Err(error) = installed {
             tracing::warn!(machine = %machine.name, %error, "Could not give the merge queue runner the hub's aura build; it keeps its own");
         }
-        let (claimed, token) = self.fleet.claim_machine(machine, git).await?;
+        let (claimed, token) = self.fleet.claim_machine(machine, git, role).await?;
         Ok(self.claimed(token, claimed.build).await)
     }
 

@@ -6,12 +6,21 @@
 //! | `GET /health/ready` | none | Readiness: the database answers. |
 //! | `POST /v1/sign-in` | bearer | The caller's tenant, made on first sign-in. |
 //! | `GET /v1/me` | bearer | The caller's tenant, if they have signed in. |
-//! | `/v1/hub...` | bearer | Where the caller's hub is ([`hub`]). |
+//! | `/v1/hub...` | bearer | Where the caller's hub is ([`hub`]); the heartbeat takes a hub token too. |
+//! | `/v1/hub/grants...` | bearer | Hub grants (`hub_grants`). |
+//! | `POST /v1/hub/token` | hub assertion | A hub token for a granted hub (`hub_grants`). |
+//! | `POST /v1/hub/gateway-token` | hub token (`hub:gateway`) | A model-gateway token for one of the hub's agents ([`hub_gateway`]). |
+//! | `POST /v1/hub/records/{op}` | hub token (`hub:records`) | A cloud hub's record copy (`hub_records`). |
+//! | `GET /.well-known/jwks.json` | none | aura-api's hub-token key. |
 //! | `/v1/devices...` | bearer | The device relay: desktops' states and commands for them ([`devices`]). |
 //! | `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep an upload in the private Blob store. |
 //! | `GET /v1/uploads/{upload_id}/{name}` | bearer | One of the caller's uploads. |
 //! | `DELETE /v1/uploads/{upload_id}/{name}` | bearer | Delete one of the caller's uploads (204, there or not). |
 //! | `/v1/notes/...` | bearer | The caller's synced Notes ([`notes`]). |
+//!
+//! "bearer" is a zID access token ([`crate::auth::Caller`]); a hub token
+//! (`Authorization: DPoP` and a proof, [`crate::hub_auth::HubCaller`]) is
+//! taken only where the table says so, and refused everywhere else.
 //!
 //! The uploads routes and `PUT /v1/notes/objects/{sha256}` take bodies up
 //! to the host's file limit and check them themselves ([`crate::uploads`],
@@ -21,6 +30,9 @@ mod account;
 pub mod devices;
 mod health;
 pub mod hub;
+pub mod hub_gateway;
+mod hub_grants;
+mod hub_records;
 pub mod notes;
 mod uploads;
 
@@ -78,7 +90,8 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
         .route(
             "/v1/notes/objects/{sha256}",
             put(notes::put_object).get(notes::get_object),
-        );
+        )
+        .route("/v1/hub/records/{op}", post(hub_records::op));
     let routes = small
         .merge(upload_routes)
         .with_state(state)
@@ -116,6 +129,15 @@ fn hub_routes() -> Router<AppState> {
             get(hub::get).post(hub::register).delete(hub::retire),
         )
         .route("/v1/hub/heartbeat", post(hub::heartbeat))
+        .route("/v1/hub/grants", post(hub_grants::create))
+        .route(
+            "/v1/hub/grants/{hub_id}",
+            get(hub_grants::get).delete(hub_grants::revoke),
+        )
+        .route("/v1/hub/grants/{hub_id}/extend", post(hub_grants::extend))
+        .route(hub_grants::TOKEN_PATH, post(hub_grants::token))
+        .route("/v1/hub/gateway-token", post(hub_gateway::gateway_token))
+        .route("/.well-known/jwks.json", get(hub_grants::jwks))
 }
 
 /// CORS for the configured origins, or none without any.

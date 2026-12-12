@@ -26,6 +26,7 @@ mod open;
 mod reports;
 pub(crate) mod retarget;
 mod stop;
+pub(crate) use stop::refuse_local_landing;
 mod watch;
 pub(crate) use coordinators::{channel_act, channel_queue, user_act, ChannelQueue};
 pub(crate) use journal::queues_now;
@@ -474,6 +475,11 @@ pub(crate) async fn switch_runner(
     channel_id: &str,
     requested: Option<bool>,
 ) -> Result<String, String> {
+    if requested == Some(false) {
+        if let Some(why) = refuse_local_landing() {
+            return Err(why.to_string());
+        }
+    }
     let (service, queue) = coordinators::repo_queue_of(channel_id)
         .await
         .ok_or("This channel has no open merge queue")?;

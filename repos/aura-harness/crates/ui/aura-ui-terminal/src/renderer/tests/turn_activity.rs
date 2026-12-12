@@ -114,7 +114,7 @@ fn test_step_group_runs_folded_then_collapses_and_clicks_open() {
 }
 
 /// Click the first chat text on screen that reads `needle`.
-fn click_text(app: &mut crate::App, needle: &str) {
+pub(super) fn click_text(app: &mut crate::App, needle: &str) {
     use crossterm::event::{KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 
     let buffer = render_buffer(app, 120);
@@ -133,7 +133,7 @@ fn click_text(app: &mut crate::App, needle: &str) {
     }
 }
 
-fn read_tool(app: &mut crate::App, id: &str, path: &str) {
+pub(super) fn read_tool(app: &mut crate::App, id: &str, path: &str) {
     use crate::events::{ToolData, UiCommand};
 
     app.process_command(UiCommand::ShowTool(ToolData {
@@ -264,7 +264,7 @@ fn test_live_steps_are_numbered_in_order_then_condense() {
     assert!(!open.contains("6 steps"), "{open}");
 }
 
-fn record_at(seq: u64, ts_ms: u64) -> crate::events::RecordSummary {
+pub(super) fn record_at(seq: u64, ts_ms: u64) -> crate::events::RecordSummary {
     crate::events::RecordSummary {
         seq,
         timestamp: "12:00:00".to_string(),
@@ -286,33 +286,6 @@ fn record_at(seq: u64, ts_ms: u64) -> crate::events::RecordSummary {
         ts_ms,
         policy: None,
     }
-}
-
-#[test]
-fn test_open_thinking_shows_its_reasoning_and_jumps_to_turn_records() {
-    use crate::app::DetailView;
-    use crate::events::UiCommand;
-
-    let mut app = crate::App::new();
-    app.process_command(UiCommand::NewRecord(record_at(1, 1_000)));
-    submit_message(&mut app, "fix it");
-    let now = u64::try_from(chrono::Utc::now().timestamp_millis()).unwrap();
-    app.process_command(UiCommand::NewRecord(record_at(2, now)));
-    app.process_command(UiCommand::NewRecord(record_at(3, now + 5)));
-    app.process_command(UiCommand::StartThinking);
-    app.process_command(UiCommand::FinishThinking);
-    read_tool(&mut app, "t1", "src/main.rs");
-    app.process_command(UiCommand::Complete);
-
-    click_text(&mut app, "2 steps");
-    click_text(&mut app, "Thought");
-    let open = render_rows(&mut app, 120).join("\n");
-    assert!(open.contains("the model shared no reasoning"), "{open}");
-    assert!(open.contains("→ records for this turn"), "{open}");
-
-    click_text(&mut app, "records for this turn");
-    assert_eq!(app.detail_view(), Some(&DetailView::Record));
-    assert_eq!(app.selected_record(), 1);
 }
 
 #[test]

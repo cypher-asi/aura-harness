@@ -73,4 +73,5 @@ pub use file::{FileBody, FileKind, FileMeta, LineEnding};
 pub use mentions::{Directive, Mention, Sigil};
 pub use path::{NotePath, NoteRef, PathError, RootId};
 
+#[cfg(not(target_arch = "wasm32"))]
 use workspace_hack as _;

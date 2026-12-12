@@ -91,6 +91,21 @@ impl CloudHub {
             .collect()
     }
 
+    /// Whether `agent` (hex) was spawned on `hex`'s machine: its record
+    /// names it as a child, or the machine's last process list holds it.
+    /// The list comes every second on the same socket as the machine's
+    /// mail, so a spawned agent is known before its first mail.
+    pub(super) fn spawned_on(&self, hex: &str, agent: &str) -> bool {
+        self.children_of(hex)
+            .iter()
+            .any(|child| child.to_hex() == agent)
+            || self.work.lock().get(hex).is_some_and(|work| {
+                work.rows
+                    .iter()
+                    .any(|row| row.is_agent() && row.agent_id == agent)
+            })
+    }
+
     /// `hex`'s turn is streamed from `run` on its node until the guard
     /// drops.
     pub(super) fn streaming_turn(&self, hex: &str, run: String) -> StreamedTurn<'_> {

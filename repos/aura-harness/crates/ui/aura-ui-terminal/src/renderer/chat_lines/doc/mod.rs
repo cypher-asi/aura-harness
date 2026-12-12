@@ -34,7 +34,7 @@ use super::plan_card;
 use super::senders::Heading;
 use super::timeline::is_notice;
 use crate::app::agent_links::AgentCodes;
-use crate::app::CodeCopyHit;
+use crate::app::{CodeCopyHit, ToggleRow};
 use crate::components::{Message, MessageRole, PlanCard};
 use crate::renderer::markdown::{notice_view, Breaks, DocText};
 use crate::view::chat::{BlockRole, ChatBlock, ChatDoc, Element, RowCopy};
@@ -66,6 +66,8 @@ pub(crate) struct BlockSource<'a> {
     pub(crate) rows: &'a [Line<'static>],
     /// The copy buttons drawn in `rows`
     pub(crate) copies: &'a [CodeCopyHit],
+    /// The rows of `rows` a click acts on
+    pub(crate) toggles: &'a [ToggleRow],
     /// Whether it is open, when it is a plan card
     pub(crate) plan_open: bool,
     /// Who wrote it, by agent id, when one agent did
@@ -254,6 +256,7 @@ fn build_block(
         elements,
         links,
         copies: row_copies(role, source),
+        toggles: row_toggles(role, source),
     }
 }
 
@@ -310,6 +313,22 @@ fn row_copies(role: BlockRole, source: &BlockSource<'_>) -> Vec<RowCopy> {
             width: hit.width,
         })
         .collect()
+}
+
+/// The rows a click acts on that a block of `role` hands over, from the
+/// first of its own rows: those of its rows, when it keeps the
+/// terminal's rows.
+fn row_toggles(role: BlockRole, source: &BlockSource<'_>) -> Vec<usize> {
+    if role != BlockRole::Rows {
+        return Vec::new();
+    }
+    let skip = source.header_rows();
+    let mut rows: Vec<usize> = (source.toggles.iter())
+        .filter_map(|toggle| toggle.line.checked_sub(skip))
+        .collect();
+    rows.sort_unstable();
+    rows.dedup();
+    rows
 }
 
 /// What `members`, of `role`, say, as elements: a run of notices each in

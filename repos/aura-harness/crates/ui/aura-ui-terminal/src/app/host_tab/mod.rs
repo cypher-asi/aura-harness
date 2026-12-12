@@ -175,7 +175,7 @@ impl App {
         }
     }
 
-    /// `/cloud [setup|pull|sleep|wake|destroy|replace]`, `/local [force]` and
+    /// `/cloud [setup|pull|sleep|wake|destroy|replace|revoke-hub]`, `/local [force]` and
     /// `/host`.
     pub(super) fn handle_cloud_command(&mut self, cmd: &str, arg: &str) {
         match (cmd, arg) {
@@ -195,10 +195,14 @@ impl App {
             ("cloud", "stop-runner") => self.request_host_action(HostAction::StopRunner),
             ("cloud", "destroy") => self.request_host_action(HostAction::Destroy),
             ("cloud", "replace") => self.request_host_action(HostAction::Replace),
+            ("cloud", "revoke-hub") => {
+                self.notify(aura_ui::host::REVOKE_HUB_WARNING, NotificationType::Warning);
+            }
+            ("cloud", "revoke-hub confirm") => self.request_host_action(HostAction::RevokeHub),
             ("cloud", "host" | "status") => self.show_side_tab(SidePanelTab::Host),
             (_, other) => self.notify(
                 &format!(
-                    "Unknown /cloud option `{other}`: use setup, pull, sleep, wake, destroy, replace or stop-runner"
+                    "Unknown /cloud option `{other}`: use setup, pull, sleep, wake, destroy, replace, stop-runner or revoke-hub"
                 ),
                 NotificationType::Warning,
             ),

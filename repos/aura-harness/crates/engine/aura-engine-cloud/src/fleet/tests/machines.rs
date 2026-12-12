@@ -240,12 +240,11 @@ async fn forks_copy_the_parent_and_seal_its_agents() {
         .calls()
         .iter()
         .any(|c| c.starts_with("Create(aura-re36-bb, Fork(")));
-    // Each node gets its own token; the project shares one mesh token.
+    // Each node gets its own token.
     assert_ne!(
         fleet.node_token("aa").map(|t| t.expose().to_string()),
         fleet.node_token("bb").map(|t| t.expose().to_string())
     );
-    assert!(fleet.project_mesh_token(ALICE, "p1").is_some());
 }
 
 #[tokio::test]

@@ -39,7 +39,7 @@ async fn an_accepted_sign_in_is_remembered_for_the_ttl() {
     let start = Instant::now();
     for _ in 0..3 {
         assert_eq!(
-            auth.check_at("good", start).await.unwrap().as_str(),
+            auth.check_at("good", start).await.unwrap().user.as_str(),
             "user-1"
         );
     }
@@ -83,4 +83,25 @@ async fn refusals_and_failures_are_not_remembered() {
 fn a_blank_user_id_is_no_user() {
     assert!(ZosUserId::new(" ").is_none());
     assert_eq!(ZosUserId::new("u").unwrap().to_string(), "u");
+}
+
+#[test]
+fn a_sign_in_is_fresh_only_within_its_window() {
+    let at = |authenticated_at| SignIn {
+        authenticated_at,
+        ..SignIn::of(ZosUserId::new("u").unwrap())
+    };
+    let now = 1_800_000_000;
+    assert!(at(Some(now - 600)).is_fresh(600, now));
+    assert!(!at(Some(now - 601)).is_fresh(600, now));
+    assert!(at(Some(now + 60)).is_fresh(600, now), "clock skew");
+    assert!(!at(Some(now + 61)).is_fresh(600, now), "from the future");
+    assert!(!at(None).is_fresh(600, now), "no time is never fresh");
+}
+
+#[tokio::test]
+async fn an_identity_with_only_a_user_signs_in_without_a_session() {
+    let (auth, _) = authenticator(Duration::from_secs(60), Ok(()));
+    let sign_in = auth.check_sign_in("good").await.unwrap();
+    assert_eq!(sign_in, SignIn::of(ZosUserId::new("user-1").unwrap()));
 }

@@ -1,17 +1,20 @@
 //! Claiming a machine that runs no agent: the merge queue runner's
 //! (`crate::queue_runner`). It is keyed by its name, not by an agent, and
 //! gets no seals, plans or owner: only fresh tokens, the repository's git
-//! access and its public URL.
+//! access, its public URL and its role, which limits its node token to
+//! the queue and build routes it serves (`docs/cloud-isolation.md` I6).
+//! Its token has no expiry yet: the app's runner link holds it for as
+//! long as the runner runs, and a re-claim would cut that link.
 
 use aura_config::BoxdToken;
-use aura_core_protocol::cloud::{GitClaim, NodeClaim, NodeClaimed};
+use aura_core_protocol::cloud::{GitClaim, NodeClaim, NodeClaimed, NodeRole};
 
 use super::{random_token, VmFleet};
 use crate::error::CloudResult;
 use crate::provider::MachineInfo;
 
 impl VmFleet {
-    /// Claim `machine`'s node with fresh tokens and `git`, its domain
+    /// Claim `machine`'s node as `role` with fresh tokens and `git`, its domain
     /// pinned to the node first ([`Self::pin_domain`], only logged when it
     /// fails); returns what it answered and the token the hub calls it with
     /// from now on.
@@ -23,6 +26,7 @@ impl VmFleet {
         &self,
         machine: &MachineInfo,
         git: Option<GitClaim>,
+        role: NodeRole,
     ) -> CloudResult<(NodeClaimed, BoxdToken)> {
         if let Err(err) = self.pin_domain(&machine.name).await {
             tracing::warn!(machine = %machine.name, error = %err, "could not pin the queue runner's domain to its node");
@@ -38,6 +42,8 @@ impl VmFleet {
             plans: Vec::new(),
             git,
             public_url: Some(machine.url()),
+            role: Some(role),
+            expires_in_secs: None,
         };
         let claimed = self.send_claim(machine, &claim).await?;
         Ok((claimed, node_token))

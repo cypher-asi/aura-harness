@@ -56,12 +56,18 @@ pub(in crate::event_loop::factory) fn update_of(
 /// Stop the cloud runner of the repo kept by `key` (its instance's Stop
 /// in AGENTS); what to tell the user, or `None` when it has none.
 pub(crate) async fn stop_repo(key: &str) -> Option<String> {
+    if let Some(why) = crate::event_loop::factory::service::refuse_local_landing() {
+        return Some(why.to_string());
+    }
     let hook = live_hooks().into_iter().find(|hook| hook.key == key)?;
     Some(hook.stop().await)
 }
 
 /// Stop every runner (`/cloud stop-runner`); what to tell the user.
 pub(crate) async fn stop_all() -> String {
+    if let Some(why) = crate::event_loop::factory::service::refuse_local_landing() {
+        return why.to_string();
+    }
     let hooks = live_hooks();
     if hooks.is_empty() {
         return "No merge queue runner runs; merges land on this computer.".to_string();

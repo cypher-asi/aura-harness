@@ -17,7 +17,7 @@
 //! and composed by an input method, as a conversation's input is.
 
 use super::flow::take_marks;
-use super::{App, CopyKey, NotificationType, ToggleTarget};
+use super::{App, CopyKey, NotificationType, ToggleRow, ToggleTarget};
 use crate::renderer::DocBuilder;
 use crate::view::chat::{
     ChatAction, ChatAnchor, ChatDoc, ChatScrollRequest, Element, HostedChat, ThoughtRow, ToolRow,
@@ -188,6 +188,7 @@ impl App {
             ChatAction::CopyCode { block, element } => self.copy_chat_code(block, element),
             ChatAction::CopyRow { block, index } => self.copy_chat_row(block, index),
             ChatAction::ToggleGroup { block } => self.toggle_chat_block(block),
+            ChatAction::ToggleRow { block, row } => self.toggle_chat_row(block, row),
             ChatAction::OpenAttachment { block, index } => self.open_attachment(block, index),
             ChatAction::OpenPlan { block } => self.open_plan_card(block),
             ChatAction::TogglePlan { block } => self.toggle_plan_card(block),
@@ -283,6 +284,31 @@ impl App {
             self.chat.group_open.insert(id, !open);
             return true;
         }
+        self.toggle_message(id)
+    }
+
+    /// Do what row `row` of block `block`'s rows does when clicked, as
+    /// the terminal's row does, when the doc handed it over as one. A
+    /// step opens or closes in place, as its block's first row always
+    /// has in a hosted chat.
+    fn toggle_chat_row(&mut self, block: u64, row: usize) -> bool {
+        let handed = self
+            .hosted_block(block)
+            .is_some_and(|b| b.toggles.contains(&row));
+        let toggle = (self.chat.chat_lines.toggle_in(block, row)).filter(|_| handed);
+        match toggle {
+            Some(ToggleRow {
+                target: ToggleTarget::Step(id),
+                ..
+            }) => self.toggle_message(id),
+            Some(toggle) => self.apply_toggle(toggle, false),
+            None => false,
+        }
+    }
+
+    /// Open message `id` when it is closed, else close it. Returns
+    /// whether it changed.
+    fn toggle_message(&mut self, id: u64) -> bool {
         let Some(message) = self.messages.iter_mut().find(|m| m.version().0 == id) else {
             return false;
         };

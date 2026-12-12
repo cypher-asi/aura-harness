@@ -66,4 +66,5 @@ pub use violation::ModeViolation;
 // (cargo-hakari); no code names it. This crate has no other workspace
 // dependency that would resolve it, so without this import cargo's
 // `unused_dependencies` lint warns about it.
+#[cfg(not(target_arch = "wasm32"))]
 use workspace_hack as _;

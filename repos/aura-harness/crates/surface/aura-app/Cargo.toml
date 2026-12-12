@@ -29,6 +29,7 @@ aura-store-vault = { path = "../../store/aura-store-vault" }
 aura-db = { path = "../../../../aura-db/crates/aura-db" }
 # The zID token check aura-api uses, for the hub's door (docs/aura-in-the-cloud.md section 4).
 aura-zauth = { path = "../../../../aura-api/crates/aura-zauth" }
+aura-hub-client = { path = "../../../../aura-api/crates/aura-hub-client" }
 aura-ui-wire = { path = "../../ui/aura-ui-wire" }
 tokio-tungstenite = { workspace = true, features = ["rustls-tls-native-roots"] }
 aura-store-shadow = { path = "../../store/aura-store-shadow" }
@@ -62,6 +63,7 @@ rayon = { workspace = true }
 tracing-subscriber = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
+rand_core = { workspace = true }
 chrono = { workspace = true }
 hex = { workspace = true }
 serde = { workspace = true }

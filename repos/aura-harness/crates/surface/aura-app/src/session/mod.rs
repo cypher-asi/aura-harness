@@ -53,6 +53,8 @@ pub struct SessionOptions {
     /// The chat the UI was in when it last closed, opened first; `None`
     /// opens on the registry's active agent
     pub open_on: Option<OpenOn>,
+    /// Where this hub runs: a cloud hub runs no agent itself
+    pub mode: crate::hub_mode::HubMode,
 }
 
 impl Default for SessionOptions {
@@ -63,6 +65,7 @@ impl Default for SessionOptions {
             allow_unrestricted_full_access: false,
             approval: None,
             open_on: None,
+            mode: crate::hub_mode::HubMode::Local,
         }
     }
 }
@@ -148,6 +151,7 @@ async fn open_session(
     let (side, run, inbox) = agent_side(args, requested_mode, &cmd_tx, &workspace)?;
     let history = workspace.data_dir.join(PROCESS_HISTORY_FILE);
     let harness = build_hub(hub_setup(workspace, side, &run, &cmd_tx));
+    harness.hub.set_hub_mode(args.mode);
     launch(harness, run, opening, inbox, events, cmd_tx, history).await
 }
 

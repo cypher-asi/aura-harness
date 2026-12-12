@@ -1,0 +1,249 @@
+//! [`HubApi`]: the hub calling aura-api with its hub token.
+
+use crate::{answer, http, transport, trimmed, HubApiError, HubKey};
+use reqwest::Method;
+use serde_json::{json, Value};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::Mutex;
+
+/// The route assertions are exchanged at.
+pub const TOKEN_PATH: &str = "/v1/hub/token";
+
+/// How long an assertion lives: aura-api takes at most 60 s.
+const ASSERTION_SECS: u64 = 60;
+
+/// A token is exchanged again this long before it expires.
+const RENEW_BEFORE: Duration = Duration::from_secs(60);
+
+/// Who the hub is to aura-api: its id and its user, as the grant says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HubIdentity {
+    /// aura-api's origin, `https://host[:port]`.
+    pub origin: String,
+    /// The hub's id (the `hubs` row's `hub_id`).
+    pub hub_id: String,
+    /// Its user, a zID identity id (the grant's `user`).
+    pub user: String,
+}
+
+struct Held {
+    token: String,
+    renew_at: Instant,
+}
+
+/// The hub's client for aura-api.
+pub struct HubApi {
+    http: reqwest::Client,
+    identity: HubIdentity,
+    key: HubKey,
+    held: Mutex<Option<Held>>,
+    /// Makes every `jti` this process signs unique.
+    started: u128,
+    next: AtomicU64,
+}
+
+impl std::fmt::Debug for HubApi {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HubApi")
+            .field("identity", &self.identity)
+            .finish_non_exhaustive()
+    }
+}
+
+impl HubApi {
+    /// A client for `identity`, signing with `key`, each call bounded by
+    /// `timeout`.
+    ///
+    /// # Errors
+    /// [`HubApiError::Transport`] when the HTTP client can't be built.
+    pub fn new(identity: HubIdentity, key: HubKey, timeout: Duration) -> Result<Self, HubApiError> {
+        Ok(Self {
+            http: http(timeout)?,
+            identity: HubIdentity {
+                origin: trimmed(&identity.origin),
+                ..identity
+            },
+            key,
+            held: Mutex::new(None),
+            started: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |since| since.as_nanos()),
+            next: AtomicU64::new(0),
+        })
+    }
+
+    /// Who it calls as.
+    #[must_use]
+    pub const fn identity(&self) -> &HubIdentity {
+        &self.identity
+    }
+
+    /// Call `method path` with `body` (JSON) as the hub; the answer's
+    /// JSON. A token refused as expired or replaced is exchanged once
+    /// more and the call tried again.
+    ///
+    /// # Errors
+    /// [`HubApiError`]: the exchange or the call failed.
+    pub async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, HubApiError> {
+        match self.call_once(method.clone(), path, body).await {
+            Err(HubApiError::Refused {
+                status: 401, code, ..
+            }) if code == "HUB_UNAUTHORIZED" => {
+                *self.held.lock().await = None;
+                self.call_once(method, path, body).await
+            }
+            other => other,
+        }
+    }
+
+    /// Say the hub is up, and optionally that it now serves (`active`).
+    ///
+    /// # Errors
+    /// As [`Self::call`].
+    pub async fn heartbeat(&self, wire_version: u32, active: bool) -> Result<(), HubApiError> {
+        let mut beat = json!({ "hub_id": self.identity.hub_id, "wire_version": wire_version });
+        if active {
+            beat["state"] = json!("active");
+        }
+        self.call(Method::POST, "/v1/hub/heartbeat", Some(&beat))
+            .await
+            .map(|_| ())
+    }
+
+    /// A token `agent_id`'s machine calls the model gateway with for one
+    /// turn, instead of the user's zID token (`docs/cloud-isolation.md`
+    /// I7): it names the gateway as its only audience, the user and the
+    /// agent, and lasts 15 minutes.
+    ///
+    /// # Errors
+    /// As [`Self::call`]; [`HubApiError::Malformed`] without a token.
+    pub async fn gateway_token(&self, agent_id: &str) -> Result<String, HubApiError> {
+        let body = json!({ "agent_id": agent_id });
+        let answer = self
+            .call(Method::POST, "/v1/hub/gateway-token", Some(&body))
+            .await?;
+        answer["token"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| HubApiError::Malformed("no gateway token".to_string()))
+    }
+
+    /// One op of the hub's record copy (`docs/cloud-isolation.md` I4).
+    ///
+    /// # Errors
+    /// As [`Self::call`]; [`HubApiError::Malformed`] for an answer that
+    /// isn't one.
+    pub async fn records(
+        &self,
+        op: &str,
+        ask: &crate::records::Ask,
+    ) -> Result<crate::records::Answer, HubApiError> {
+        let body = serde_json::to_value(ask)
+            .map_err(|e| HubApiError::Malformed(format!("the ask: {e}")))?;
+        let answer = self
+            .call(Method::POST, &crate::records::path(op), Some(&body))
+            .await?;
+        if answer.is_null() {
+            return Ok(crate::records::Answer::default());
+        }
+        serde_json::from_value(answer).map_err(|e| HubApiError::Malformed(format!("{op}: {e}")))
+    }
+
+    async fn call_once(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, HubApiError> {
+        let token = self.token().await?;
+        let url = format!("{}{path}", self.identity.origin);
+        let proof = self.proof(method.as_str(), &url, &token);
+        let mut request = self
+            .http
+            .request(method, &url)
+            .header("authorization", format!("DPoP {token}"))
+            .header("dpop", proof);
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        let response = request.send().await.map_err(|e| transport(path, &e))?;
+        answer(response).await
+    }
+
+    /// The hub token, exchanged when none is held or it is near its end.
+    ///
+    /// # Errors
+    /// [`HubApiError`]: the exchange failed; [`HubApiError::is_not_live`]
+    /// when the grant is gone.
+    pub async fn token(&self) -> Result<String, HubApiError> {
+        let mut held = self.held.lock().await;
+        if let Some(held) = held.as_ref().filter(|h| Instant::now() < h.renew_at) {
+            return Ok(held.token.clone());
+        }
+        let exchanged = self.exchange().await?;
+        let token = exchanged.token.clone();
+        *held = Some(exchanged);
+        Ok(token)
+    }
+
+    async fn exchange(&self) -> Result<Held, HubApiError> {
+        let url = format!("{}{TOKEN_PATH}", self.identity.origin);
+        let body = json!({ "assertion": self.assertion(&url) });
+        let response = self
+            .http
+            .post(&url)
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| transport("exchanging the hub's assertion", &e))?;
+        let answer = answer(response).await?;
+        let token = answer["access_token"]
+            .as_str()
+            .ok_or_else(|| HubApiError::Malformed("no access_token".to_string()))?;
+        let lasts = Duration::from_secs(answer["expires_in"].as_u64().unwrap_or(0));
+        Ok(Held {
+            token: token.to_string(),
+            renew_at: Instant::now() + lasts.saturating_sub(RENEW_BEFORE),
+        })
+    }
+
+    /// An assertion for the token route at `audience`.
+    fn assertion(&self, audience: &str) -> String {
+        let now = unix_now();
+        let claims = json!({
+            "iss": self.identity.hub_id, "sub": self.identity.user, "aud": audience,
+            "jti": self.jti(), "iat": now, "exp": now + ASSERTION_SECS,
+        });
+        self.key
+            .sign(&json!({ "alg": "EdDSA", "typ": "JWT" }), &claims)
+    }
+
+    /// A DPoP proof for `method url`, carrying `token`.
+    fn proof(&self, method: &str, url: &str, token: &str) -> String {
+        let header = json!({ "typ": "dpop+jwt", "alg": "EdDSA", "jwk": self.key.jwk() });
+        let claims = json!({
+            "htm": method, "htu": url, "iat": unix_now(), "jti": self.jti(),
+            "ath": crate::sha256_b64(token),
+        });
+        self.key.sign(&header, &claims)
+    }
+
+    /// A `jti` no other proof or assertion of this key has: the hub, the
+    /// process's start and a counter, hashed.
+    fn jti(&self) -> String {
+        let n = self.next.fetch_add(1, Ordering::Relaxed);
+        crate::sha256_b64(&format!("{}:{}:{n}", self.identity.hub_id, self.started))
+    }
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
+}

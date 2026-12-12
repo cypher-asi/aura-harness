@@ -28,7 +28,11 @@ pub(super) async fn live() -> Json<Value> {
 /// [`PROBE_TIMEOUT`]; 200 when both do, 503 otherwise. `accounts` names
 /// the step that failed (like `find the user`), never the database's
 /// message. `uploads` says whether a Blob store is configured, without
-/// calling it, and never changes the status. zauth is not probed: its
+/// calling it, and never changes the status. `role` says whether the
+/// database role obeys row-level security (`obeys_rls`, `bypasses_rls`,
+/// or `unknown` when it couldn't be read); a role that bypasses it fails
+/// `accounts` too once aura-api refuses it
+/// ([`crate::accounts::RlsPolicy`]). zauth is not probed: its
 /// keys are cached, and an outage already answers 503 per request.
 pub(super) async fn ready(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     let database = probe("database", state.accounts.ping()).await;
@@ -36,6 +40,11 @@ pub(super) async fn ready(State(state): State<AppState>) -> (StatusCode, Json<Va
         probe("accounts", state.accounts.check_sign_in()).await
     } else {
         Err("not checked")
+    };
+    let role = if database.is_ok() {
+        role(&state).await
+    } else {
+        "unknown"
     };
     let all = database.is_ok() && accounts.is_ok();
     let status = if all {
@@ -54,8 +63,18 @@ pub(super) async fn ready(State(state): State<AppState>) -> (StatusCode, Json<Va
         "database": word(database.is_ok()),
         "accounts": accounts.err().unwrap_or("ok"),
         "uploads": uploads,
+        "role": role,
     });
     (status, Json(body))
+}
+
+/// Whether the database role obeys row-level security, in a word.
+async fn role(state: &AppState) -> &'static str {
+    match tokio::time::timeout(PROBE_TIMEOUT, state.accounts.bypasses_rls()).await {
+        Ok(Ok(Some(false))) => "obeys_rls",
+        Ok(Ok(Some(true))) => "bypasses_rls",
+        Ok(Ok(None)) | Ok(Err(_)) | Err(_) => "unknown",
+    }
 }
 
 /// Whether `check` succeeds in time, else the step that failed; a

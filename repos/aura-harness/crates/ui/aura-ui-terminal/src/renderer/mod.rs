@@ -96,7 +96,7 @@ mod tests;
 pub(crate) use crate::components::format_ago;
 pub(crate) use chat_lines::doc::DocBuilder;
 pub(crate) use chat_lines::senders::{Names, YOU};
-pub(crate) use chat_lines::{post_block_key, ChatLineCache, GroupState};
+pub(crate) use chat_lines::{post_block_key, ChatLineCache, GroupState, RecordsState};
 pub(crate) use chat_panel::format_elapsed;
 pub(crate) use chrome::pad_sides;
 use column_rows::chat_column_rows;

@@ -134,7 +134,7 @@ fn the_rest_of_the_header_still_folds_the_console() {
     let (id, revision) = console_block(&stage);
     let toggle = spot(
         &stage,
-        |hit| matches!(hit, ChatHit::Toggle { block } if *block == id),
+        |hit| matches!(hit, ChatHit::RowToggle { block, row: 0 } if *block == id),
     );
     click(&mut stage, toggle);
     stage.draw();
@@ -147,7 +147,7 @@ fn a_button_on_a_row_that_folds_takes_the_click_before_the_row() {
     let spots = [
         Spot {
             rect: [0.0, 0.0, 100.0, 10.0],
-            kind: SpotKind::Toggle,
+            kind: SpotKind::RowToggle { row: 0 },
         },
         Spot {
             rect: [80.0, 0.0, 100.0, 10.0],
@@ -156,7 +156,7 @@ fn a_button_on_a_row_that_folds_takes_the_click_before_the_row() {
     ];
     let at = |x| hit_in(7, &spots, 20.0, Point::new(x, 25.0));
     assert_eq!(at(90.0), Some(ChatHit::RowCopy { block: 7, index: 0 }));
-    assert_eq!(at(40.0), Some(ChatHit::Toggle { block: 7 }));
+    assert_eq!(at(40.0), Some(ChatHit::RowToggle { block: 7, row: 0 }));
     assert_eq!(
         at(90.0).and_then(ChatHit::action),
         Some(aura_ui_terminal::view::chat::ChatAction::CopyRow { block: 7, index: 0 })

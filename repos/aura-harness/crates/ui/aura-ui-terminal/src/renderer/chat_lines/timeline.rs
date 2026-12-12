@@ -94,6 +94,7 @@ pub(super) fn turn_places<'a>(shown: &[&'a Message], runs: &[Range<usize>]) -> V
                 meta: None,
                 first_step: steps + 1,
                 started_ms,
+                ended_ms: None,
             });
             continue;
         }
@@ -110,6 +111,7 @@ pub(super) fn turn_places<'a>(shown: &[&'a Message], runs: &[Range<usize>]) -> V
             meta: None,
             first_step: steps + 1,
             started_ms,
+            ended_ms: None,
         });
         steps += shown[run.clone()]
             .iter()
@@ -120,7 +122,22 @@ pub(super) fn turn_places<'a>(shown: &[&'a Message], runs: &[Range<usize>]) -> V
         }
     }
     close_turn(&mut places, last_agent, meta);
+    end_turns(&mut places);
     places
+}
+
+/// Set where each of `places`' turns ends: when the next turn's prompt
+/// was sent, none for the last turn.
+fn end_turns(places: &mut [TurnPlace<'_>]) {
+    let mut ended = None;
+    let mut later: Option<u64> = None;
+    for place in places.iter_mut().rev() {
+        if later.is_some_and(|start| start != place.started_ms) {
+            ended = later;
+        }
+        place.ended_ms = ended;
+        later = Some(place.started_ms);
+    }
 }
 
 /// Set on the id of a channel post's message, so it never meets the ids

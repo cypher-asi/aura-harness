@@ -48,6 +48,32 @@ async fn a_machine_lists_one_repo_secret_and_its_claim_names_the_branch() {
     assert_eq!(git.env.as_deref(), Some(repo.as_str()));
 }
 
+/// Two machines of one owner's project share no mesh token: nodes take
+/// mail only from the hub (`docs/cloud-isolation.md` I5).
+#[tokio::test]
+async fn machines_of_one_project_share_no_mesh_token() {
+    let (fleet, fake, _) = fleet(Duration::from_secs(300));
+    let claims = Arc::new(Mutex::new(Vec::<NodeClaim>::new()));
+    let seen = Arc::clone(&claims);
+    fake.on_exec(Arc::new(move |_, _, stdin| {
+        let Some(claim) = stdin.and_then(|s| serde_json::from_slice::<NodeClaim>(s).ok()) else {
+            return crate::provider::ExecOutput::default();
+        };
+        let answer = claimed(&claim, NODE_PROTOCOL);
+        seen.lock().push(claim);
+        answer
+    }));
+    for agent in ["aa", "bb"] {
+        fleet
+            .provision(request(agent, MachineOrigin::Fresh))
+            .await
+            .expect("provision");
+    }
+    let claims = claims.lock();
+    assert_eq!(claims.len(), 2);
+    assert_ne!(claims[0].mesh_token, claims[1].mesh_token);
+}
+
 #[tokio::test]
 async fn a_plan_secret_passed_as_the_repository_secret_is_refused() {
     let (fleet, _, _) = fleet(Duration::from_secs(300));
@@ -109,11 +135,50 @@ async fn machines_carry_their_owner_and_only_their_owners_secrets() {
 
     assert_eq!(fleet.views_of(ALICE).len(), 2);
     assert!(fleet.views_of(BOB).is_empty());
-    assert!(fleet.project_mesh_token(ALICE, "p1").is_some());
+}
+
+/// An agent's claim names its role and a day's life, and the fleet
+/// claims an idle, awake machine again before that day is up
+/// (`docs/cloud-isolation.md` I6).
+#[tokio::test]
+async fn an_agents_claim_lasts_a_day_and_is_renewed_before() {
+    let (fleet, fake, _) = fleet(Duration::from_secs(300));
+    let claims = Arc::new(Mutex::new(Vec::<NodeClaim>::new()));
+    let seen = Arc::clone(&claims);
+    fake.on_exec(Arc::new(move |_, _, stdin| {
+        let Some(claim) = stdin.and_then(|s| serde_json::from_slice::<NodeClaim>(s).ok()) else {
+            return crate::provider::ExecOutput::default();
+        };
+        let answer = claimed(&claim, NODE_PROTOCOL);
+        seen.lock().push(claim);
+        answer
+    }));
+    fleet
+        .provision(request("aa", MachineOrigin::Fresh))
+        .await
+        .expect("provision");
+    {
+        let claims = claims.lock();
+        assert_eq!(
+            claims[0].role,
+            Some(aura_core_protocol::cloud::NodeRole::Agent)
+        );
+        assert_eq!(claims[0].expires_in_secs, Some(NODE_TOKEN_LIFE.as_secs()));
+    }
+    let first = fleet.node_token("aa").expect("token");
     assert!(
-        fleet.project_mesh_token(BOB, "p1").is_none(),
-        "mesh tokens are per owner"
+        fleet.reclaim_stale().await.is_empty(),
+        "a fresh claim stays"
     );
+
+    if let Some(entry) = fleet.machines.lock().get_mut("aa") {
+        entry.claimed_at = Instant::now().checked_sub(RECLAIM_AFTER);
+    }
+    assert_eq!(fleet.reclaim_stale().await, vec!["aa".to_string()]);
+    assert_eq!(claims.lock().len(), 2);
+    let second = fleet.node_token("aa").expect("token");
+    assert_ne!(first.expose(), second.expose(), "a new token");
+    assert!(fleet.reclaim_stale().await.is_empty());
 }
 
 /// An agent's machine never lists the merge queue runner's token, the

@@ -4,6 +4,8 @@ use crate::accounts::Accounts;
 use crate::auth::Authenticator;
 use crate::blob::BlobStore;
 use crate::devices::Devices;
+use crate::hub_auth::{HubAuth, HubGrants};
+use crate::hub_records::HubRecords;
 use crate::hubs::Hubs;
 use crate::notes::Notes;
 use axum::extract::FromRef;
@@ -20,6 +22,14 @@ pub struct AppState {
     pub devices: Arc<dyn Devices>,
     /// Where each user's hub is (`crate::hubs`).
     pub hubs: Arc<dyn Hubs>,
+    /// Hub grants, spent assertions and their audit rows
+    /// (`crate::hub_auth::grants`).
+    pub grants: Arc<dyn HubGrants>,
+    /// aura-api's hub-token key and what hub checks share
+    /// (`crate::hub_auth`).
+    pub hub_auth: Arc<HubAuth>,
+    /// Cloud hubs' record copies (`crate::hub_records`).
+    pub records: Arc<dyn HubRecords>,
     /// Each user's synced Notes (`crate::notes`); their contents go to
     /// [`Self::uploads`]' store.
     pub notes: Arc<dyn Notes>,

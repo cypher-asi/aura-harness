@@ -204,6 +204,7 @@ fn run_on(
             allow_unrestricted_full_access: args.allow_unrestricted_full_access,
             approval: args.approval,
             open_on: None,
+            mode: aura_app::hub_mode::HubMode::Local,
         };
         let file = open_on_last(&mut options);
         let session = runtime.block_on(open_session(&options, args.hub.as_deref(), mode))?;

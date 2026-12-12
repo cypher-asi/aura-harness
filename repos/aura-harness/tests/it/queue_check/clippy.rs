@@ -5,6 +5,7 @@
 //! warning fails the entry with the fix as its last line; without clippy
 //! the check exits 127, the runner's trouble.
 
+use super::wasm::WASM_LINT;
 use super::*;
 
 const RECORD: (&str, &str) = ("QUEUE_CHECK_RECORD_CLIPPY", "1");
@@ -99,7 +100,14 @@ fn the_toolchain_pin_lints_every_project_first() {
         project_lint("aura-api"),
     ];
     assert_eq!(calls[..6], lints, "{calls:?}");
-    assert!(calls[6..].iter().all(|call| call.starts_with("build ")));
+    // The harness's whole workspace includes the web client's crates:
+    // their wasm32 lint follows the harness's build, before the others'.
+    assert!(calls[6].starts_with("build "), "{calls:?}");
+    assert_eq!(calls[7], WASM_LINT, "{calls:?}");
+    assert!(
+        calls[8..].iter().all(|call| call.starts_with("build ")),
+        "{calls:?}"
+    );
 }
 
 #[test]

@@ -11,6 +11,8 @@
 
 use std::future::Future;
 
+use aura_core_protocol::cloud::NodeRole;
+
 use super::super::CloudHub;
 use super::build::RunnerClaim;
 use crate::boot::BootReporter;
@@ -67,7 +69,7 @@ impl CloudHub {
         let claim = move |secret: String| {
             let canonical = Some(&binding.canonical);
             let git = Self::git_claim(Some(target), canonical, Some(secret), identity);
-            hub.claim_runner(machine, git, quiet, boot)
+            hub.claim_runner(machine, git, NodeRole::Runner, quiet, boot)
         };
         claim_with_fallback(secrets, claim).await
     }

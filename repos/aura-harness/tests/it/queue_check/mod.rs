@@ -25,6 +25,7 @@
 //! hakari` pass unrecorded, are recorded under
 //! `QUEUE_CHECK_RECORD_POLICY`; the one `QUEUE_CHECK_POLICY_FAILS` names
 //! fails, the one `QUEUE_CHECK_NO_POLICY_TOOL` names is missing.
+//! A stub `rustup` sits beside it ([`stubs`] says how it answers).
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -32,10 +33,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use inherited::INHERITED;
+pub(crate) use stubs::make_executable;
+use stubs::{install, INHERITED};
 
-/// The stub `cargo`, `stub_cargo.sh` beside this file.
-const STUB_CARGO: &str = include_str!("stub_cargo.sh");
 const HARNESS_TEST: &str = "test --workspace";
 
 /// Where the harness is, from the top.
@@ -213,11 +213,7 @@ impl Repo {
         check: &str,
         env: &[(&str, &str)],
     ) -> (Option<i32>, Vec<String>, String) {
-        let bin = self.path().join(".stub-bin");
-        fs::create_dir_all(&bin).unwrap();
-        let cargo = bin.join("cargo");
-        fs::write(&cargo, STUB_CARGO).unwrap();
-        make_executable(&cargo);
+        let bin = install(self.path());
         let calls: PathBuf = self.path().join(".cargo-calls");
         let _ = fs::remove_file(&calls);
         let path = format!(
@@ -253,15 +249,6 @@ impl Repo {
         )
     }
 }
-
-#[cfg(unix)]
-pub(crate) fn make_executable(path: &Path) {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
-}
-
-#[cfg(not(unix))]
-pub(crate) fn make_executable(_: &Path) {}
 
 #[test]
 fn an_entry_runs_the_checks_of_the_projects_it_changes() {
@@ -468,9 +455,10 @@ mod build;
 mod clippy;
 mod format;
 mod fragments;
-mod inherited;
 mod policy;
 mod projects;
 mod scripts;
+mod stubs;
+mod wasm;
 mod website;
 mod zui;

@@ -28,6 +28,21 @@ pub enum CloudSubcommand {
         #[arg(long)]
         repo: Option<String>,
     },
+    /// Grant your cloud hub's key, so it calls aura-api as itself with no
+    /// zID session (`docs/cloud-isolation.md` I3). Prints the grant.
+    GrantHub {
+        /// The hub's public key, as `aura hub key` prints it (the whole
+        /// JSON, or just its `jwk`).
+        #[arg(long)]
+        key: String,
+    },
+    /// Revoke your cloud hub's access to aura-api, stop its machine, and
+    /// list what to rotate by hand (`docs/cloud-isolation.md` I9).
+    RevokeHub {
+        /// Do it; without this, only say what it does.
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 /// `aura node` parent command.
@@ -95,5 +110,31 @@ pub enum HubSubcommand {
         /// hub is signed in with gets in.
         #[arg(long)]
         listen: Option<std::net::SocketAddr>,
+        /// Run as a cloud hub (`docs/aura-in-the-cloud.md` P6a): run no
+        /// agent here and place every one on a machine of its own.
+        /// Refused by a build with `local-shell`.
+        #[arg(long)]
+        cloud: bool,
+    },
+    /// Print this build's cargo features, one per line (`none` when it
+    /// has none): what a desktop checks before trusting a cloud hub.
+    BuildFeatures,
+    /// Make the hub's own Ed25519 key (`AURA_HOME/hub/hub.key`, `0600`)
+    /// if it has none, and print its public half as JSON for the device
+    /// that grants it (`docs/cloud-isolation.md` I3).
+    Key,
+    /// Keep what the hub calls aura-api as, once a device granted its
+    /// key: its id, its user and aura-api's origin.
+    Granted {
+        /// The hub's id (the `hubs` row's `hub_id`).
+        #[arg(long)]
+        hub_id: String,
+        /// Its user, a zID identity id: the only account its door lets in.
+        #[arg(long)]
+        user: String,
+        /// aura-api's origin (default `AURA_API_URL`, else
+        /// `https://api.aura.ai`).
+        #[arg(long)]
+        api: Option<String>,
     },
 }

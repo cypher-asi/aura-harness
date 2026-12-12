@@ -17,16 +17,18 @@
 //!   [`VERCEL_FILE_LIMIT`] as a Vercel Function, whose request bodies stop
 //!   at 4.5 MB. Images are [`crate::uploads::IMAGE_LIMIT`] on both.
 
-use crate::accounts::PgAccounts;
+use crate::accounts::{PgAccounts, RLS_POLICY};
 use crate::auth::{Authenticator, ZauthIdentity};
 use crate::blob::{BlobError, BlobStore};
 use crate::config::Config;
 use crate::devices::PgDevices;
+use crate::hub_auth::{HubAuth, HubSigner, PgHubGrants};
 use crate::notes::PgNotes;
 use crate::routes::{router, RouterOptions};
 use crate::schema::Schema;
 use crate::state::AppState;
 use crate::uploads::{FILE_LIMIT, VERCEL_FILE_LIMIT};
+use aura_db::PgPool;
 use axum::Router;
 use std::sync::Arc;
 
@@ -73,15 +75,7 @@ pub enum StartError {
 /// or whose schema can't be applied;
 /// on either, an HTTP client that can't be built.
 pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
-    let schema = Arc::new(Schema::new(config.migrations.clone()));
-    let pool = match host {
-        Host::Server => {
-            let pool = aura_db::connect(&config.database).await?;
-            schema.ensure().await?;
-            pool
-        }
-        Host::Vercel => aura_db::connect_lazy(&config.database),
-    };
+    let (pool, accounts) = database(config, host).await?;
     let identity = ZauthIdentity::new(&config.zauth).map_err(StartError::Zauth)?;
     let uploads = config
         .blob
@@ -94,13 +88,12 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
             Box::new(identity),
             config.auth.cache_ttl,
         )),
-        accounts: Arc::new(PgAccounts::new(
-            pool.clone(),
-            config.database.clone(),
-            schema,
-        )),
+        accounts,
         devices: Arc::new(PgDevices::new(pool.clone())),
         hubs: Arc::new(crate::hubs::PgHubs::new(pool.clone())),
+        grants: Arc::new(PgHubGrants::new(pool.clone())),
+        hub_auth: Arc::new(hub_auth(config)),
+        records: Arc::new(crate::hub_records::PgHubRecords::new(pool.clone())),
         notes: Arc::new(PgNotes::new(pool)),
         uploads,
         file_limit: host.file_limit(),
@@ -118,6 +111,39 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
         "aura-api ready"
     );
     Ok(router(state, &options))
+}
+
+/// The pool and the accounts over it. The server connects, applies the
+/// schema and judges the role before it serves, so it refuses to start on
+/// a role that bypasses RLS (under [`crate::accounts::RlsPolicy::Refuse`]);
+/// a Vercel Function does all three on its first database use.
+async fn database(config: &Config, host: Host) -> Result<(PgPool, Arc<PgAccounts>), StartError> {
+    let schema = Arc::new(Schema::new(config.migrations.clone()));
+    let pool = match host {
+        Host::Server => aura_db::connect(&config.database).await?,
+        Host::Vercel => aura_db::connect_lazy(&config.database),
+    };
+    let accounts = Arc::new(PgAccounts::new(
+        pool.clone(),
+        config.database.clone(),
+        schema,
+        RLS_POLICY,
+    ));
+    if host == Host::Server {
+        accounts.ready().await?;
+    }
+    Ok((pool, accounts))
+}
+
+/// Hub authentication as `config` sets it. The key was checked when the
+/// config was read; one that doesn't read here leaves hub tokens off.
+fn hub_auth(config: &Config) -> HubAuth {
+    let signer = config
+        .hub_tokens
+        .signing_key
+        .as_ref()
+        .and_then(|key| HubSigner::from_base64(key.expose()).ok());
+    HubAuth::new(signer, config.hub_tokens.origin.clone())
 }
 
 #[cfg(test)]

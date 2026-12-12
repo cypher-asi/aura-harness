@@ -13,6 +13,12 @@
 //! (`branch --move`, never `-M`) and checks out the new repo's default
 //! branch on a clean tree (`checkout -b`). It never pushes, forces,
 //! resets or deletes anything: every commit and remote stays reachable.
+//!
+//! It runs no program a repository names: hooks, fsmonitor, submodule
+//! recursion and the `ext::` transport are off for every command
+//! ([`NO_REPO_PROGRAMS`]). On a cloud hub (`docs/aura-in-the-cloud.md`
+//! P6a) the clone it makes sits next to the user's keys, and a repo's
+//! code must never run there.
 
 use std::path::Path;
 use std::process::Stdio;
@@ -31,6 +37,19 @@ pub(super) const INITIAL_COMMIT: &str = "Initial commit";
 
 /// The branch a repo it starts is on.
 pub(super) const INITIAL_BRANCH: &str = "main";
+
+/// `-c` settings given before every command, so no hook, fsmonitor,
+/// submodule or `ext::` helper a repository's config names ever runs.
+const NO_REPO_PROGRAMS: [&str; 8] = [
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "submodule.recurse=false",
+    "-c",
+    "protocol.ext.allow=never",
+];
 
 /// Why a git command didn't give its output.
 #[derive(Debug, thiserror::Error)]
@@ -136,6 +155,7 @@ pub(super) async fn run_with(
     #[cfg(test)]
     crate::test_git::isolate_async(&mut command);
     command
+        .args(NO_REPO_PROGRAMS)
         .args(args)
         .current_dir(dir)
         .envs(env.iter().copied())
@@ -287,5 +307,28 @@ mod tests {
         for args in REFUSED {
             assert!(!is_allowed(args), "{args:?}");
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_hook_in_the_repo_never_runs() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let repo = dir.path();
+        super::ok(repo, &["init", "--quiet", "--initial-branch=main"])
+            .await
+            .unwrap();
+        let ran = repo.join("hook-ran");
+        let hook = repo.join(".git/hooks/pre-commit");
+        let script = format!("#!/bin/sh\ntouch '{}'\n", ran.display());
+        std::fs::write(&hook, script).unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        super::ok(
+            repo,
+            &["commit", "--quiet", "--allow-empty", "-m", "Initial commit"],
+        )
+        .await
+        .unwrap();
+        assert!(!ran.exists(), "the repo's pre-commit hook ran");
     }
 }

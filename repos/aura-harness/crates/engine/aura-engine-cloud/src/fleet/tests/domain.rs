@@ -110,6 +110,9 @@ async fn the_queue_runner_keeps_its_domain_on_its_node() {
         .await
         .expect("created");
     fake.listen(&machine.name, 3000);
-    fleet.claim_machine(&machine, None).await.expect("claimed");
+    fleet
+        .claim_machine(&machine, None, aura_core_protocol::cloud::NodeRole::Runner)
+        .await
+        .expect("claimed");
     assert_eq!(fake.proxy_port(&machine.name), ProxyPort::on_node());
 }

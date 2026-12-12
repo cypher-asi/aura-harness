@@ -150,7 +150,9 @@ impl Directory {
                 agent_id: agent.clone(),
                 name: holder.name.clone(),
                 node_id: holder.node.clone(),
-                url: holder.url.clone(),
+                // Never a peer's domain: nodes reach each other only
+                // through the hub (`docs/cloud-isolation.md` I5).
+                url: None,
             })
             .collect()
     }
@@ -314,13 +316,9 @@ mod tests {
             vec!["aa", "cc"],
             "own agents and other projects left out"
         );
-        assert_eq!(
-            peers[0].url, None,
-            "local agents are reached through the hub"
-        );
-        assert_eq!(
-            peers[1].url.as_deref(),
-            Some("https://aura-ex2-1111.boxd.sh")
+        assert!(
+            peers.iter().all(|peer| peer.url.is_none()),
+            "every peer is reached through the hub"
         );
     }
 

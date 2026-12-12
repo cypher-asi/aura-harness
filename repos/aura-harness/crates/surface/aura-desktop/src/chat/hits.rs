@@ -59,8 +59,13 @@ pub enum SpotKind {
     /// Copy button `index` of the block's rows (`ChatBlock::copies`),
     /// such as a boot console's on its header
     RowCopy { index: usize },
-    /// A row that opens or closes the block's steps
+    /// A row that opens or closes the whole block: an inbox message's
+    /// headline
     Toggle,
+    /// Row `row` of the block's rows that does something when clicked
+    /// (`ChatBlock::toggles`): a group's header, one of its steps, a
+    /// `records for this turn` fold or a record it lists
+    RowToggle { row: usize },
     /// Attachment `index` of the block
     Attachment { index: usize },
     /// The plan card the block is, which opens its plan
@@ -98,6 +103,12 @@ pub enum ChatHit {
     },
     Toggle {
         block: u64,
+    },
+    /// Row `row` of block `block`'s rows, which folds or opens what it
+    /// heads, or shows a record
+    RowToggle {
+        block: u64,
+        row: usize,
     },
     Attachment {
         block: u64,
@@ -145,6 +156,7 @@ impl ChatHit {
             Self::Copy { block, element } => Some(ChatAction::CopyCode { block, element }),
             Self::RowCopy { block, index } => Some(ChatAction::CopyRow { block, index }),
             Self::Toggle { block } => Some(ChatAction::ToggleGroup { block }),
+            Self::RowToggle { block, row } => Some(ChatAction::ToggleRow { block, row }),
             Self::Attachment { block, index } => Some(ChatAction::OpenAttachment { block, index }),
             Self::Plan { block } | Self::PlanTodo { block, .. } => {
                 Some(ChatAction::OpenPlan { block })
@@ -178,16 +190,15 @@ pub fn hit_in(block: u64, spots: &[Spot], top: f32, at: Point) -> Option<ChatHit
     // A code block's box only takes the wheel: the text in it is hit.
     let buttons = (spots.iter())
         .filter(|spot| !spot.kind.is_text() && !matches!(spot.kind, SpotKind::CodeArea { .. }));
-    let toggles = buttons
-        .clone()
-        .filter(|spot| matches!(spot.kind, SpotKind::Toggle));
-    let others = buttons.filter(|spot| !matches!(spot.kind, SpotKind::Toggle));
+    let toggles = buttons.clone().filter(|spot| spot.kind.is_toggle());
+    let others = buttons.filter(|spot| !spot.kind.is_toggle());
     if let Some(spot) = others.chain(toggles).find(inside) {
         return match spot.kind {
             SpotKind::Copy { element } => Some(ChatHit::Copy { block, element }),
             SpotKind::CodeThumb { element } => Some(ChatHit::CodeThumb { block, element }),
             SpotKind::RowCopy { index } => Some(ChatHit::RowCopy { block, index }),
             SpotKind::Toggle => Some(ChatHit::Toggle { block }),
+            SpotKind::RowToggle { row } => Some(ChatHit::RowToggle { block, row }),
             SpotKind::Attachment { index } => Some(ChatHit::Attachment { block, index }),
             SpotKind::Plan => Some(ChatHit::Plan { block }),
             SpotKind::PlanFold => Some(ChatHit::PlanFold { block }),
@@ -271,6 +282,12 @@ impl Spot {
 }
 
 impl SpotKind {
+    /// Whether it is a row that folds or acts on a click, which the
+    /// buttons drawn on it take the click before.
+    pub const fn is_toggle(&self) -> bool {
+        matches!(self, Self::Toggle | Self::RowToggle { .. })
+    }
+
     /// Whether a selection can reach it.
     pub const fn is_text(&self) -> bool {
         matches!(self, Self::Text { .. } | Self::Cells { .. })

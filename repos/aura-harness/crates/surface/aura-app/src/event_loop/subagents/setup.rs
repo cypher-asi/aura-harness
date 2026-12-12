@@ -8,16 +8,6 @@ pub(super) const MACHINE_PEERS: &str = "\n\nYou run on a cloud machine: to reach
 your channel, give `send_to_agent` the `agent_id` that `list_agents` shows for each, not \
 its code.";
 
-/// The channel posts' summaries, kept in the data directory of `parts`.
-fn post_summaries(
-    parts: &AgentHubParts,
-) -> Arc<crate::event_loop::channels::summaries::PostSummaries> {
-    Arc::new(crate::event_loop::channels::summaries::PostSummaries::new(
-        parts.channels.clone(),
-        Some(parts.registry.data_dir()),
-    ))
-}
-
 impl AgentHub {
     /// Build the hub. `factory` receives the dispatcher that kernels must
     /// install so their `task` calls spawn permanent agents.
@@ -66,7 +56,7 @@ impl AgentHub {
     ) -> Self {
         Self {
             // First: it reads `parts` before the fields below move out of it.
-            post_summaries: post_summaries(&parts),
+            post_summaries: parts.post_summaries(),
             registry: Mutex::new(parts.registry),
             definitions: Mutex::new(parts.definitions),
             skills: Mutex::new(parts.skills),
@@ -116,6 +106,7 @@ impl AgentHub {
             restart_pace: crate::event_loop::restart_pace::RestartPace::paced(),
             coordinated: crate::event_loop::coordinator_view::Coordinated::default(),
             shown: Shown::default(),
+            hub_mode: std::sync::OnceLock::new(),
         }
     }
 
