@@ -198,11 +198,11 @@ Pull (the HOST tab's Pull button or `/cloud pull`) and `/local` bring the work b
 
 Pushing needs a GitHub App:
 
-1. Create a GitHub App in the organization (Settings → Developer settings → GitHub Apps → New GitHub App) with no webhook and these repository permissions: **Contents** read and write, **Pull requests** read and write, and **Workflows** read and write if agents may change `.github/workflows/` (a workflow change can read the repository's Actions secrets, so leave it out to keep them from it).
+1. Create a GitHub App in the organization (Settings → Developer settings → GitHub Apps → New GitHub App) with no webhook and these repository permissions: **Contents** read and write and **Pull requests** read and write. Agents' tokens never ask for **Workflows** (a workflow change can read the repository's Actions secrets); only the merge queue runner's do, below.
 2. Generate a private key and save the `.pem` on this machine, for example as `~/.aura/github-app.pem` with mode `600`.
 3. Install the App on the repositories cloud agents may push to.
 4. Set the variables below.
-5. Protect `main` with a ruleset that requires a pull request and blocks force pushes and deletion, so the App's bot can only propose changes to it.
+5. Give the merge queue runner an App of its own (below) and protect `main` with a ruleset that restricts updates to it and blocks force pushes and deletion, so the agents' bot can only propose changes.
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -213,9 +213,26 @@ A machine never holds the key or a token. The app signs a short-lived App JWT wi
 
 Without the App, or when it isn't installed on the repository, the secret holds `unlinked`. The agent still commits on its branch and pulls still bring the commits back, but a push fails with a message saying the App lacks access, and the boot console shows "GitHub App not installed on owner/repo" with the install link. A project with no `origin`, or one not on GitHub, gets no secret and no remote on the machine. The HOST tab's GIT section shows the agent's branch, the tip last fetched here, the repository and the state of its token.
 
+### The merge queue runner's own App
+
+The cloud merge queue runner lands entries by pushing the target branch. Minted from the agents' App it is the same bot to GitHub, and a ruleset that lets it update `main` lets every agent through too. With an App of its own, the runner's token (`AURA_GHQ_<install>_<repo>`, with Workflows) comes only from that App, and agents' machines never get it:
+
+1. Create a second GitHub App (Settings → Developer settings → GitHub Apps → New GitHub App), for example `aura-merge-queue`, with no webhook, installable only on this account, and these repository permissions: **Contents** read and write, **Pull requests** read and write, **Workflows** read and write.
+2. Generate its private key and save the `.pem` on the hub's machine, for example `~/.aura/github-runner-app.pem`, mode `600`.
+3. Install it on the repositories the queue lands in.
+4. Set the variables below and restart Aura; the runner's next start uses it.
+5. In the repository's ruleset for `main` (Settings → Rules → Rulesets), turn on **Restrict updates**, **Restrict deletions** and **Block force pushes**, and add the runner's App to the bypass list as **Always allow**. Leave the agents' App and people off it.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AURA_GITHUB_RUNNER_APP_ID` | unset | The runner App's client ID or numeric App ID. Unset, the runner mints with the agents' App. |
+| `AURA_GITHUB_RUNNER_APP_PRIVATE_KEY_PATH` | unset | Its private key (PEM), read on the hub's machine only; `~` expands. |
+
+With the variables set but the App not installed on the repository, the runner doesn't start, and the hub's log names the App's install link; it never lands as the agents' App instead. A runner whose node is older than this build is claimed with the agents' secret until its upgrade, and its pushes to a restricted `main` are refused until then.
+
 ### Where a token's permissions come from
 
-The App's installation decides them, not a user's sign-in or scopes: no one signs in to GitHub for cloud pushes, and the user's own GitHub login (`gh auth login`, the Integrations panel's token) is used only by the merge queue and the REPO tab on this machine. Each mint asks for contents, pull requests and workflows write. When the installation hasn't granted Workflows write, GitHub refuses the request (422, "The permissions requested are not granted to this installation"), and the hub mints again without it, so every other push keeps working and only a change to `.github/workflows/` is refused.
+The App's installation decides them, not a user's sign-in or scopes: no one signs in to GitHub for cloud pushes, and the user's own GitHub login (`gh auth login`, the Integrations panel's token) is used only by the merge queue and the REPO tab on this machine. An agent's mint asks for contents and pull requests write; the merge queue runner's also asks workflows write. When the runner's installation hasn't granted Workflows write, GitHub refuses the request (422, "The permissions requested are not granted to this installation"), and the hub mints again without it, so every other push keeps working and only a change to `.github/workflows/` is refused.
 
 Giving agents a newly approved permission:
 

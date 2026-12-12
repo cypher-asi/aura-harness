@@ -7,11 +7,13 @@
 //! step on a GitHub check, a read of the remote, the landing push) says
 //! what and for how long: waiting, not quiet.
 //!
-//! Without any heartbeat (a runner from before it beat, or a step that
-//! runs no check) a run reads quiet after [`QUIET_AFTER`] and stuck after
-//! [`STUCK_AFTER`] of silence, as it always did. With one, stuck follows
-//! the state: never while working, after [`IDLE_STUCK_AFTER`] idle, at
-//! once when dead.
+//! Without any heartbeat (a runner from before it beat, a step that runs
+//! no check, or a feed that doesn't reach the hub) a run reads quiet
+//! after [`QUIET_AFTER`] and stuck after [`STUCK_AFTER`] of silence, but
+//! not while its step is within half again its usual time
+//! (`MergeLiveView::on_time_at`). With one, stuck follows the state:
+//! never while working, after [`IDLE_STUCK_AFTER`] idle, at once when
+//! dead.
 
 use serde::{Deserialize, Serialize};
 

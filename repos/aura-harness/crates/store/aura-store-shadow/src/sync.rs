@@ -1,10 +1,9 @@
 //! [`ShadowSync`]: copy each agent's record to Postgres.
 
+use crate::remote::{PgRemote, Remote};
 use crate::{kind, CheckedHeads, Domain, ShadowError, SyncStatus};
 use aura_core_types::{AgentId, RecordEntry};
-use aura_db::{
-    acquire_writer, append, head, AgentKey, Lease, PgPool, RecordRow, Tenant, TenantTx, Uuid,
-};
+use aura_db::{AgentKey, Lease, PgPool, RecordRow, Tenant, Uuid};
 use aura_store_db::{RocksStore, SealCipher};
 use aura_store_record::ReadStore;
 use std::sync::Arc;
@@ -45,8 +44,8 @@ pub struct AgentReport {
 /// Copies one local store's records to Postgres for one tenant.
 pub struct ShadowSync {
     pub(crate) local: Arc<RocksStore>,
-    pub(crate) pool: PgPool,
-    pub(crate) tenant: Tenant,
+    /// Where the copy goes: Postgres, or aura-api for a cloud hub
+    pub(crate) remote: Arc<dyn Remote>,
     pub(crate) cipher: Arc<SealCipher>,
     pub(crate) writer: Uuid,
     lease: Duration,
@@ -64,11 +63,18 @@ impl ShadowSync {
     /// # Errors
     /// [`ShadowError::NotSealed`] when `local` has no cipher.
     pub fn new(local: Arc<RocksStore>, pool: PgPool, tenant: Tenant) -> Result<Self, ShadowError> {
+        Self::over(local, Arc::new(PgRemote::new(pool, tenant)))
+    }
+
+    /// A sync of `local` to `remote`, which knows its tenant.
+    ///
+    /// # Errors
+    /// [`ShadowError::NotSealed`] when `local` has no cipher.
+    pub fn over(local: Arc<RocksStore>, remote: Arc<dyn Remote>) -> Result<Self, ShadowError> {
         let cipher = local.cipher().cloned().ok_or(ShadowError::NotSealed)?;
         Ok(Self {
             local,
-            pool,
-            tenant,
+            remote,
             cipher,
             writer: Uuid::now_v7(),
             lease: LEASE,
@@ -125,13 +131,13 @@ impl ShadowSync {
             .blocking(move |store| store.get_head_seq(agent))
             .await?;
         let key = AgentKey(*agent.as_bytes());
-        let mut tx = TenantTx::begin(&self.pool, self.tenant).await?;
-        let lease = acquire_writer(&mut tx, key, self.writer, self.lease).await?;
-        tx.commit().await?;
+        let lease = self
+            .remote
+            .acquire_writer(key, self.writer, self.lease)
+            .await?;
         let mut sent = 0;
         loop {
-            let mut tx = TenantTx::begin(&self.pool, self.tenant).await?;
-            let remote = head(&mut tx, key).await?;
+            let remote = self.remote.head(key).await?;
             if remote.seq > local_head {
                 return Err(ShadowError::Ahead {
                     agent,
@@ -150,8 +156,7 @@ impl ShadowSync {
             let rows = self
                 .next_rows(agent, remote.seq, remote.hash.as_deref())
                 .await?;
-            sent += self.send(agent, &mut tx, lease, &rows).await?;
-            tx.commit().await?;
+            sent += self.send(agent, lease, &rows).await?;
         }
     }
 
@@ -304,11 +309,10 @@ impl ShadowSync {
     async fn send(
         &self,
         agent: AgentId,
-        tx: &mut TenantTx,
         lease: Lease,
         rows: &[RecordRow],
     ) -> Result<u64, ShadowError> {
-        match append(tx, lease, rows).await {
+        match self.remote.append(lease, rows).await {
             Ok(_) => Ok(u64::try_from(rows.len()).unwrap_or(u64::MAX)),
             Err(aura_db::DbError::SplitBrain { seq, .. }) => {
                 Err(ShadowError::Diverged { agent, seq })

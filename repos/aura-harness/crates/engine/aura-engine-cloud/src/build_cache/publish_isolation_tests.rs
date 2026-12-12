@@ -257,6 +257,7 @@ fn provider_of(
         work: queue.join("work"),
         remote: "origin".into(),
         owner: "runner:test".into(),
+        checks: aura_exec_merge_queue::runner::CheckConfinement::Jail,
     }
 }
 

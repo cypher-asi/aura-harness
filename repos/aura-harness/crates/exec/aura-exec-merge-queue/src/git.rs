@@ -32,7 +32,8 @@ use tokio::process::Command;
 /// merge to warn of a conflict early ([`crate::conflict_probe`]).
 /// `config`, `symbolic-ref` and `check-ref-format` read and write the
 /// channel's target setting and read the remote's default branch
-/// ([`crate::target`]); `remote set-head` learns it.
+/// ([`crate::target`]); `remote set-head` learns it. `clone` makes the
+/// check jail's source copy of the repository (`checks::jail`).
 pub const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "fetch",
     "worktree",
@@ -64,6 +65,7 @@ pub const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "config",
     "symbolic-ref",
     "check-ref-format",
+    "clone",
 ];
 
 /// What every queue `fetch` passes first. `--refmap=` stops git from also

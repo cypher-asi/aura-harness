@@ -22,7 +22,9 @@
 //!   and a later install reaches running machines on a later tick.
 //! - One repository's failing mint backs off alone; others keep syncing.
 //! - A [`RepoSync::reader`] keeps read-only tokens
-//!   ([`names::repo_read_secret`]) apart from these, under the same pins.
+//!   ([`names::repo_read_secret`]) apart from these, under the same pins,
+//!   and a [`RepoSync::lander`] the merge queue runner's, the only ones
+//!   with `workflows` write ([`names::repo_land_secret`]).
 
 mod binding;
 mod read;
@@ -97,11 +99,16 @@ pub struct RepoSync {
     provider: Arc<dyn VmProvider>,
     /// `None` when no App is configured: every secret holds [`UNLINKED`].
     tokens: Option<Arc<dyn RepoTokens>>,
+    /// The merge queue runner's own App, which its lander mints with
+    /// ([`Self::with_land_tokens`]); `None` mints with [`Self::tokens`].
+    land_tokens: Option<Arc<dyn RepoTokens>>,
     install: String,
     /// What its tokens may do, and so which secrets it keeps.
     access: RepoAccess,
     /// Its read-only twin, made on first use ([`Self::reader`]).
     reader: Mutex<Option<Arc<RepoSync>>>,
+    /// The merge queue runner's twin, made on first use ([`Self::lander`]).
+    lander: Mutex<Option<Arc<RepoSync>>>,
     repos: Mutex<HashMap<RepoRef, RepoState>>,
     /// One sync per repository at a time.
     gates: Mutex<HashMap<RepoRef, Arc<tokio::sync::Mutex<()>>>>,
@@ -153,9 +160,11 @@ impl RepoSync {
         Self {
             provider,
             tokens,
+            land_tokens: None,
             install: install.into(),
             access: RepoAccess::Write,
             reader: Mutex::new(None),
+            lander: Mutex::new(None),
             bindings: Bindings::default(),
             repos: Mutex::new(HashMap::new()),
             gates: Mutex::new(HashMap::new()),
@@ -186,13 +195,15 @@ impl RepoSync {
         self.tokens.is_some()
     }
 
-    /// The secret name of `repo`: [`names::repo_secret`], or
-    /// [`names::repo_read_secret`] for a reader.
+    /// The secret name of `repo`: [`names::repo_secret`],
+    /// [`names::repo_read_secret`] for a reader, or
+    /// [`names::repo_land_secret`] for a lander.
     #[must_use]
     pub fn secret_name(&self, repo: &RepoRef) -> String {
         match self.access {
             RepoAccess::Write => names::repo_secret(&self.install, &repo.full_name()),
             RepoAccess::Read => names::repo_read_secret(&self.install, &repo.full_name()),
+            RepoAccess::Land => names::repo_land_secret(&self.install, &repo.full_name()),
         }
     }
 

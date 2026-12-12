@@ -195,12 +195,23 @@ fn test_a_running_merges_detail_streams_its_steps_and_lines() {
     );
 }
 
+/// `live_queue` with `q3` last heard `ago` seconds back, its test step
+/// usually a minute when `overrun`, so the two minutes it has run are
+/// past half again that.
+fn silent_queue(ago: i64, overrun: bool) -> MergeQueueView {
+    let mut queue = live_queue();
+    queue.live[0].heard = Some(now() - ago);
+    if overrun {
+        queue.live[0].stages[2].usual = Some(60);
+    }
+    queue
+}
+
 #[test]
-fn test_a_silent_merge_reads_quiet_then_stuck() {
+fn test_a_silent_merge_reads_quiet_then_stuck_once_its_step_overruns() {
     let theme = test_theme();
-    let rows_heard = |ago: i64| -> Vec<String> {
-        let mut queue = live_queue();
-        queue.live[0].heard = Some(now() - ago);
+    let rows_heard = |ago: i64, overrun: bool| -> Vec<String> {
+        let queue = silent_queue(ago, overrun);
         crate::renderer::channel_queue::in_flight::section_lines(
             &queue,
             70,
@@ -212,7 +223,7 @@ fn test_a_silent_merge_reads_quiet_then_stuck() {
         .map(ToString::to_string)
         .collect()
     };
-    let quiet = rows_heard(4 * 60);
+    let quiet = rows_heard(4 * 60, true);
     let lexer = line_with(&quiet, "lexer");
     assert!(
         quiet[lexer].contains("8 min · quiet 4 min"),
@@ -220,7 +231,14 @@ fn test_a_silent_merge_reads_quiet_then_stuck() {
         quiet[lexer]
     );
     assert!(quiet[lexer].contains('◐'), "still busy");
-    let stuck = rows_heard(12 * 60 + 5);
+    let on_time = rows_heard(12 * 60 + 5, false);
+    let lexer = line_with(&on_time, "lexer");
+    assert!(
+        on_time[lexer].contains("quiet 12 min") && on_time[lexer].contains('◐'),
+        "the step is within its usual time: {}",
+        on_time[lexer]
+    );
+    let stuck = rows_heard(12 * 60 + 5, true);
     let lexer = line_with(&stuck, "lexer");
     assert!(
         stuck[lexer].contains("no word for 12 min"),
@@ -230,9 +248,7 @@ fn test_a_silent_merge_reads_quiet_then_stuck() {
     assert!(!stuck[lexer].contains('◐'), "no longer drawn busy");
 
     let mut app = queue_app();
-    let mut queue = live_queue();
-    queue.live[0].heard = Some(now() - 12 * 60 - 5);
-    send_queue(&mut app, queue);
+    send_queue(&mut app, silent_queue(12 * 60 + 5, true));
     open_entry(&mut app, "lexer");
     let rows = render_rows_sized(&mut app, 140, TALL);
     let warning = line_with(&rows, "No word for 12 min");

@@ -166,6 +166,7 @@ mod tool_view;
 pub mod trace_feed;
 mod trace_json;
 mod turn;
+pub(crate) use turn::turn_records;
 mod view_state;
 pub mod vim;
 pub(crate) mod wheel_gesture;
@@ -212,6 +213,8 @@ pub(crate) use apps::{EntryPanel, OutputRows, RosterRow, RowsKey, RunnerPanel};
 pub(crate) use chat_links::is_openable_url;
 pub use chat_tabs::ChatTab;
 use chat_view::ChatView;
+#[cfg(test)]
+pub(crate) use context_menu::MenuItem;
 pub(crate) use context_menu::{ContextMenu, MenuTarget, SubmenuEntry};
 pub use context_menu::{WorkspaceMove, WorkspaceTarget};
 pub use context_panel::ContextIndicator;

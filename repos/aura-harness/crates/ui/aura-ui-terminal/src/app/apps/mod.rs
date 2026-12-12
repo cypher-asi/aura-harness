@@ -48,7 +48,7 @@ mod channel_member_chat;
 mod channels;
 mod empty;
 pub(crate) mod integrations;
-mod programmed;
+pub(crate) mod programmed;
 pub(crate) use programmed::RosterRow;
 mod projects;
 mod remembered;
@@ -331,6 +331,7 @@ impl App {
         self.pending.archive_channel = None;
         self.pending.agent_action = None;
         self.pending.clear_queue_history = None;
+        self.pending.runner_move = None;
     }
 
     /// Note what `app`, being left, has on screen, to show it again.

@@ -55,6 +55,12 @@ pub struct ChatBlock {
     /// [`BlockRole::Rows`]. A click on one asks [`ChatAction::CopyRow`]
     /// by its index here, never the row's fold.
     pub copies: Vec<RowCopy>,
+    /// The rows of its [`Element::Mono`], from the first, that do
+    /// something when clicked, as the terminal's do: a group's header,
+    /// each of its steps, a `records for this turn` fold and the records
+    /// it lists, a `… more lines` row. Empty unless it is
+    /// [`BlockRole::Rows`]. A click on one asks [`ChatAction::ToggleRow`].
+    pub toggles: Vec<usize>,
 }
 
 /// A copy button drawn in a block's [`Element::Mono`] rows.
@@ -401,6 +407,11 @@ pub enum ChatAction {
     /// Open or close the steps of block `block`, or the inbox message
     /// it is ([`Element::Inbox`])
     ToggleGroup { block: u64 },
+    /// Do what row `row` of block `block`'s rows does when clicked, one
+    /// of its [`ChatBlock::toggles`]: open or close the group or the step
+    /// it heads, or the records listed under a thought, show a listed
+    /// record in the Kernel view, or show more of a part cut short
+    ToggleRow { block: u64, row: usize },
     /// Open attachment `index` of block `block`: an image in the app's
     /// viewer, a file shown in the system's file manager, never run
     OpenAttachment { block: u64, index: usize },

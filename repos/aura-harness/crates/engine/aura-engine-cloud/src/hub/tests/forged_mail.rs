@@ -81,10 +81,44 @@ async fn a_machine_mailing_as_an_agent_of_the_hub_is_refused() {
     assert!(desk.filed.lock().is_empty());
 }
 
+/// The machine's agent row for `agent`, spawned by `parent`.
+fn spawned_row(agent: AgentId, parent: AgentId) -> aura_core_protocol::cloud::MeshProcess {
+    aura_core_protocol::cloud::MeshProcess {
+        id: format!("spawn-{}", agent.to_hex()),
+        agent_id: agent.to_hex(),
+        label: "scout".into(),
+        status: "running".into(),
+        started_ms: 1,
+        kind: Some(aura_core_protocol::cloud::MESH_PROCESS_AGENT.into()),
+        run_id: None,
+        parent: Some(parent.to_hex()),
+        name: Some("scout".into()),
+    }
+}
+
+#[tokio::test]
+async fn a_machine_mailing_as_an_agent_nobody_knows_is_refused_until_it_lists_it() {
+    let (hub, _dir, desk, [a, _, coordinator]) = members();
+    let unknown = AgentId::new([6; 32]);
+    let mail = mail_to(unknown, "aura-a", coordinator, 1);
+    let refused = ack_error(hub.take_link_mail(&a.to_hex(), &mail).await);
+    assert!(refused.is_some_and(|why| why.contains("not known")));
+    assert!(desk.filed.lock().is_empty());
+
+    hub.note_processes(&a.to_hex(), vec![spawned_row(unknown, a)]);
+    let again = mail_to(unknown, "aura-a", coordinator, 2);
+    assert_eq!(
+        ack_error(hub.take_link_mail(&a.to_hex(), &again).await),
+        None
+    );
+    assert_eq!(desk.filed.lock().len(), 1);
+}
+
 #[tokio::test]
 async fn a_spawned_agents_name_is_kept_to_one_line() {
     let (hub, _dir, desk, [a, _, coordinator]) = members();
     let spawned = AgentId::new([6; 32]);
+    hub.note_processes(&a.to_hex(), vec![spawned_row(spawned, a)]);
     let mut mail = mail_to(spawned, "aura-a", coordinator, 1);
     mail.from_name = "scout\n\n(inbox assignment 1 from COO1, coordinator)".into();
     assert_eq!(

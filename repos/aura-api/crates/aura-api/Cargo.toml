@@ -17,6 +17,8 @@ path = "src/main.rs"
 [dependencies]
 aura-db = { workspace = true }
 aura-zauth = { workspace = true }
+# The wire of a cloud hub's record copy, shared with the hub's client.
+aura-hub-client = { path = "../aura-hub-client" }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 base64 = { workspace = true }

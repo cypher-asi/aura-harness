@@ -17,6 +17,7 @@ fn source<'a>(members: &'a [&'a Message], revision: u64) -> BlockSource<'a> {
         meta: None,
         rows: &[],
         copies: &[],
+        toggles: &[],
         plan_open: false,
         author: None,
     }
@@ -208,6 +209,7 @@ pub(super) fn laid_out(chat: &VecDeque<Message>) -> ChatDoc {
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         expand_all: false,
         turn_live: false,
@@ -331,6 +333,7 @@ fn the_doc_follows_the_blocks_the_line_cache_laid_out() {
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         expand_all: false,
         turn_live: false,
@@ -382,6 +385,7 @@ fn a_running_console_is_built_again_as_its_clock_moves() {
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         expand_all: false,
         turn_live: false,

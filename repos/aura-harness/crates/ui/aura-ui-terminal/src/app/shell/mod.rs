@@ -267,5 +267,6 @@ impl App {
         self.pending.archive_channel = None;
         self.pending.agent_action = None;
         self.pending.clear_queue_history = None;
+        self.pending.runner_move = None;
     }
 }

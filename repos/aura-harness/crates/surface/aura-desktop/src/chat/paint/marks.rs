@@ -7,7 +7,7 @@ use crate::chat::attach::light_image;
 use crate::chat::hits::SpotKind;
 use crate::chat::hover::underline_link;
 use crate::chat::plan_card::light_card;
-use crate::chat::select::{ink_selected, ink_toward, light};
+use crate::chat::select::{ink_selected, ink_toward, lift_selected, light};
 use crate::scene::Layers;
 use crate::zui_paint;
 use aura_ui_terminal::view::chat::{AttachmentItem, HostedChat};
@@ -187,7 +187,12 @@ impl ChatPainter {
                 );
             }
         }
-        let shades = drawn.under.get(shaded..).unwrap_or_default();
-        ink_selected(&mut drawn.over, shades, canvas.colors.selected_text);
+        let (before, shades) = drawn.under.split_at(shaded.min(drawn.under.len()));
+        let ink = canvas.colors.selected_text;
+        ink_selected(&mut drawn.over, shades, ink);
+        // Icons and shapes are drawn with the fills, under the shades:
+        // their inked copies go over them, with the glyphs.
+        let lifted = lift_selected(before, shades, ink);
+        drawn.over.extend(lifted);
     }
 }

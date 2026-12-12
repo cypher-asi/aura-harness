@@ -18,6 +18,7 @@ mod rows;
 pub(crate) mod senders;
 mod stream;
 mod timeline;
+mod turn_records;
 
 use super::activity::{
     activity_lines, running_tool_lines, Marks, Shown, StepNumber, StepTally, ToolParts,
@@ -40,6 +41,7 @@ use std::ops::Range;
 use stream::Settled;
 pub(crate) use timeline::post_block_key;
 use timeline::{block_runs, interleave_posts, post_message, turn_places};
+pub(crate) use turn_records::RecordsState;
 
 /// How the groups of agent steps in the chat are shown.
 #[derive(Debug, Clone, Copy)]
@@ -53,6 +55,9 @@ pub(crate) struct GroupState<'a> {
     /// Plan cards the user opened (`true`) or folded, by the id of their
     /// `create_plan` message; the rest follow [`plan_card_open`]
     pub plans: &'a HashMap<u64, bool>,
+    /// The kernel records the open `records for this turn` rows list, and
+    /// which of those rows are open; `None` lists none
+    pub records: Option<turn_records::RecordsState<'a>>,
 }
 
 /// Where a block falls in its turn: everything from one prompt to the next.
@@ -66,6 +71,9 @@ struct TurnPlace<'a> {
     first_step: usize,
     /// When the turn's prompt was sent, in Unix milliseconds
     started_ms: u64,
+    /// When the next turn's prompt was sent, if one was: where the
+    /// turn's records end
+    ended_ms: Option<u64>,
 }
 
 impl TurnPlace<'_> {
@@ -75,6 +83,7 @@ impl TurnPlace<'_> {
             meta: None,
             first_step: 1,
             started_ms: 0,
+            ended_ms: None,
         }
     }
 }
@@ -86,6 +95,9 @@ impl Hash for TurnPlace<'_> {
         self.meta.map(Message::version).hash(state);
         self.first_step.hash(state);
         self.started_ms.hash(state);
+        // `ended_ms` is left out: a new prompt would lay the whole last
+        // turn out again. It only picks the records a block lists, which
+        // its revision covers ([`turn_records::StepRecords`]).
     }
 }
 

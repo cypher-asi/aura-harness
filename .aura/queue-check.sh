@@ -87,6 +87,15 @@
 # output ends with the fix. Without clippy the step exits 127, the
 # runner's trouble. The queue's diagnosis reruns skip it.
 #
+# The web client's crates come after the harness's build: the build check
+# lints the UI and wire types for `wasm32-unknown-unknown` (`cargo clippy
+# --target wasm32-unknown-unknown -p aura-ui -p aura-ui-wire -- -D
+# warnings`, libraries only) whenever the harness crates picked include
+# either, so nothing native-only creeps back into them (P12, the web
+# client of repos/aura-harness/docs/aura-in-the-cloud.md §6). It adds the
+# target with rustup when it is missing; without it, exit 127, the
+# runner's trouble.
+#
 # The 500-line file limit comes next, for every entry and both checks:
 # `repos/aura-harness/scripts/check_file_size.sh`, which covers every
 # project and takes a second. Like the format check, it fails on the
@@ -130,6 +139,16 @@
 # `AURA_QUEUE_POLICY=0` skips the dependency policy;
 # `AURA_QUEUE_INSTALL=0` installs none of its missing tools;
 # `AURA_QUEUE_CLIPPY=0` skips the lints.
+#
+# On a cloud runner the queue runs this script in its jail
+# (repos/aura-harness/docs/merge-queue-runner.md, "Checks in the jail"):
+# as the build user, on a clone of its own, with no network. The jail
+# sets `AURA_QUEUE_OFFLINE=1` (and `AURA_QUEUE_INSTALL=0`,
+# `AURA_QUEUE_CONTAINER=none`): nothing is installed or downloaded, the
+# website's npm check and the live Postgres suites are skipped with a
+# note (CI runs them), and the toolchain, its components and targets
+# (rust-toolchain.toml) and every workspace's crates are there already,
+# fetched by the jail before the script starts.
 #
 # The queue's diagnosis of a failing test (integrate/diagnose.rs) runs the
 # failing tests again on the plain target, over the crates the entry's
@@ -950,6 +969,43 @@ check_lints() {
     fi
 }
 
+# The harness crates the web client builds for wasm32 (P12).
+WASM_TARGET=wasm32-unknown-unknown
+WASM_CRATES=(aura-ui aura-ui-wire)
+
+# Whether the build check lints the web client's crates for wasm32: the
+# harness crates picked (`--workspace` or `-p` lines) include one.
+needs_wasm_check() {
+    [[ "$check" == build ]] && $harness && [[ -n "$selection" ]] || return 1
+    [[ "$selection" == --workspace ]] && return 0
+    local name
+    for name in "${WASM_CRATES[@]}"; do
+        grep -qFx -- "$name" <<<"$selection" && return 0
+    done
+    return 1
+}
+
+# Lint the web client's crates for wasm32 in the harness, adding the
+# target first when it is missing. Without it: exit 127, the runner's
+# trouble.
+check_wasm() {
+    if ! rustup target list --installed 2>/dev/null | grep -qx "$WASM_TARGET"; then
+        echo "queue-check: harness: rustup target add $WASM_TARGET"
+        if ! rustup target add "$WASM_TARGET"; then
+            echo "queue-check: harness: the $WASM_TARGET target is missing and rustup couldn't add it"
+            return 127
+        fi
+    fi
+    local picked=() name status=0
+    for name in "${WASM_CRATES[@]}"; do
+        picked+=(-p "$name")
+    done
+    clippy_gate harness "$HARNESS_DIR" cargo clippy --target "$WASM_TARGET" "${picked[@]}" || status=$?
+    ((status != 0)) || return 0
+    echo "queue-check: harness: ${WASM_CRATES[*]} must build for $WASM_TARGET (the web client): keep native-only code and dependencies behind \`cfg(not(target_arch = \"wasm32\"))\`"
+    return "$status"
+}
+
 # Whether this check runs tests that use a live Postgres: aura-db's, its
 # harness users', or z-billing's store tests.
 needs_postgres() {
@@ -972,6 +1028,10 @@ check_website() {
     fi
     if [[ ! -f "$WEBSITE_DIR/package.json" ]]; then
         echo "queue-check: website: no ${WEBSITE_DIR}/package.json yet; skipped"
+        return 0
+    fi
+    if [[ "${AURA_QUEUE_OFFLINE:-}" == 1 ]]; then
+        echo "queue-check: note: website: the queue's checks run without network, so npm ci can't; skipped, CI's website.yml checks it"
         return 0
     fi
     if ! command -v "$npm" >/dev/null 2>&1; then
@@ -1123,6 +1183,9 @@ if $harness; then
     if [[ -n "$selection" ]]; then
         mapfile -t picked <<<"$selection"
         (cd "$HARNESS_DIR" && check_harness "${picked[@]}")
+    fi
+    if needs_wasm_check; then
+        (cd "$HARNESS_DIR" && check_wasm)
     fi
     if needs_fragment_check; then
         (cd "$HARNESS_DIR" && check_fragments)

@@ -24,6 +24,7 @@ fn timed(name: &str, cache: &mut ChatLineCache, chat: &VecDeque<Message>, width:
     let open = HashMap::new();
     let groups = GroupState {
         plans: &std::collections::HashMap::new(),
+        records: None,
         open: &open,
         expand_all: false,
         turn_live: true,

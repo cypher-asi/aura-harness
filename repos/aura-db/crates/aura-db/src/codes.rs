@@ -52,6 +52,9 @@ pub const ASSIGNED: &[(i16, &str)] = &[
     (50, "device_states"),
     (51, "device_commands"),
     (52, "hubs"),
+    (53, "hub_grants"),
+    (54, "hub_jtis"),
+    (55, "hub_audit"),
 ];
 
 #[cfg(test)]

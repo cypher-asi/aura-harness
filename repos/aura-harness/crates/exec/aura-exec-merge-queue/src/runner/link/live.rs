@@ -38,13 +38,21 @@ impl RunnerLink {
     pub async fn follow_live(&self, cancel: &CancellationToken) {
         let mut wait = RETRY_FIRST;
         let mut seen = Seen::default();
+        let mut failing = false;
         while !cancel.is_cancelled() && !self.is_stopped() {
             match self.api.live().await {
                 Ok(events) => {
                     tracing::debug!("Following the merge queue runner's live feed");
+                    failing = false;
                     if self.follow(events, &mut seen, cancel).await {
                         wait = RETRY_FIRST;
                     }
+                }
+                // Without its feed, runs read as silent: said once a
+                // streak, so a dark feed shows in the log.
+                Err(error) if !failing => {
+                    failing = true;
+                    tracing::warn!(%error, "The runner's live feed can't be opened; runs show no progress until it is");
                 }
                 Err(error) => {
                     tracing::debug!(%error, "The runner's live feed can't be opened");

@@ -53,6 +53,8 @@ pub const ENV_VARS: &[&str] = &[
     "RESEND_FROM",
     "BLOB_READ_WRITE_TOKEN",
     "AURA_API_BLOB_TIMEOUT_SECS",
+    "AURA_API_ORIGIN",
+    "AURA_API_HUB_SIGNING_KEY",
     "RUST_LOG",
 ];
 
@@ -100,6 +102,24 @@ pub struct Config {
     pub resend: Option<ResendConfig>,
     /// Vercel Blob, for uploads; `None` until its token is set.
     pub blob: Option<BlobConfig>,
+    /// Hub tokens (`crate::hub_auth`).
+    pub hub_tokens: HubTokenConfig,
+}
+
+/// The public origin aura-api serves at, when `AURA_API_ORIGIN` isn't set.
+pub const DEFAULT_ORIGIN: &str = "https://api.aura.ai";
+
+/// Hub tokens: what aura-api signs them with and the origin they name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HubTokenConfig {
+    /// aura-api's public origin (`AURA_API_ORIGIN`, [`DEFAULT_ORIGIN`]):
+    /// hub tokens' issuer and audience, and the origin of the URLs hubs
+    /// sign proofs and assertions for.
+    pub origin: String,
+    /// The Ed25519 seed hub tokens are signed with, 32 bytes of base64
+    /// (`AURA_API_HUB_SIGNING_KEY`, from `openssl rand -base64 32`);
+    /// without it `POST /v1/hub/token` answers 503.
+    pub signing_key: Option<Secret>,
 }
 
 pub use aura_zauth::ZauthConfig;
@@ -170,6 +190,7 @@ impl Config {
             auth: auth(&env)?,
             resend: resend(&env)?,
             blob: blob::blob(&env)?,
+            hub_tokens: hub_tokens(&env)?,
         })
     }
 }
@@ -240,6 +261,25 @@ fn cors_origins(raw: &str) -> Result<Vec<String>, ConfigError> {
                 })
         })
         .collect()
+}
+
+fn hub_tokens<F: Fn(&str) -> Option<String>>(env: &Env<F>) -> Result<HubTokenConfig, ConfigError> {
+    let raw = env
+        .text("AURA_API_ORIGIN")
+        .unwrap_or_else(|| DEFAULT_ORIGIN.to_string());
+    let signing_key = env.text("AURA_API_HUB_SIGNING_KEY").map(Secret::new);
+    if let Some(key) = &signing_key {
+        crate::hub_auth::HubSigner::from_base64(key.expose()).map_err(|why| {
+            ConfigError::Invalid {
+                var: "AURA_API_HUB_SIGNING_KEY",
+                why: why.to_string(),
+            }
+        })?;
+    }
+    Ok(HubTokenConfig {
+        origin: origin("AURA_API_ORIGIN", &raw)?,
+        signing_key,
+    })
 }
 
 fn resend<F: Fn(&str) -> Option<String>>(

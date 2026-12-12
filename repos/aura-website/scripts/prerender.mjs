@@ -4,7 +4,7 @@
 // /<section>: vercel.json's cleanUrls, and vite preview), each with its own
 // title, description, canonical address and preview tags. dist/404.html is
 // HOME too: the app shows HOME for a path it does not know. Also writes
-// dist/sitemap.xml, then removes the server bundle.
+// dist/sitemap.xml and dist/robots.txt, then removes the server bundle.
 import { readFile, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -38,5 +38,6 @@ await writeFile(
   join(dist, 'sitemap.xml'),
   `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`,
 )
+await writeFile(join(dist, 'robots.txt'), server.robots())
 
 await rm(ssr, { recursive: true, force: true })

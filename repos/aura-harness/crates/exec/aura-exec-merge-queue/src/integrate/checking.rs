@@ -179,7 +179,9 @@ impl GitIntegrator {
         let tail = LogTail::follow(log.to_path_buf(), self.feed.clone(), watch.clone());
         self.feed.watch(Some(watch.clone()));
         let limits = config.check_limits();
-        let checked = run_check_watched(worktree, command, limits, (log, env), Some(&watch)).await;
+        let jail = self.check_jail.as_ref();
+        let checked =
+            run_check_watched(worktree, (command, limits), (log, env), Some(&watch), jail).await;
         self.feed.watch(None);
         tail.finish().await;
         checked

@@ -238,7 +238,18 @@ pub enum HostAction {
     /// as [`Self::Destroy`]; refused while the machine holds uncommitted
     /// or unpushed work, or can't be read.
     Replace,
+    /// `/cloud revoke-hub confirm`: revoke the user's cloud hub's access
+    /// to aura-api and stop its machine (`docs/cloud-isolation.md` I9).
+    /// Not about the agent on screen; the first `/cloud revoke-hub` only
+    /// says what it does.
+    RevokeHub,
 }
+
+/// What the first `/cloud revoke-hub` says before anything is done.
+pub const REVOKE_HUB_WARNING: &str =
+    "This revokes your cloud hub's access to aura-api and stops its machine; \
+     agents on member machines keep their work, but the hub stops placing and copying. \
+     Run `/cloud revoke-hub confirm` to do it.";
 
 impl HostAction {
     /// Button label.
@@ -254,6 +265,7 @@ impl HostAction {
             Self::LocalAll => "run all locally",
             Self::Destroy => "destroy machine",
             Self::Replace => "replace machine",
+            Self::RevokeHub => "revoke cloud hub",
         }
     }
 }

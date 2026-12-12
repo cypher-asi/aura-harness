@@ -3,7 +3,8 @@
 //! whose trouble it is.
 
 use super::{check_symptom, runner_hold};
-use crate::checks::{run_check_on, CheckFailure, TIP_ENV};
+use crate::checks::jail::FRESH_ENV;
+use crate::checks::{run_check_in, CheckFailure, TIP_ENV};
 use crate::config::QueueConfig;
 use crate::entry::short_sha;
 use crate::git;
@@ -61,12 +62,18 @@ impl GitIntegrator {
         self.clear_incremental(check.target).await;
         let worktree = self.repo.worktree();
         let log = self.repo.check_log();
-        let again = run_check_on(
+        let mut env = self.check_env(check.target);
+        if self.check_jail.is_some() {
+            // The jail's cache is the build user's: its prepare step
+            // clears it, as the node can't.
+            env.push((FRESH_ENV.to_string(), "1".to_string()));
+        }
+        let again = run_check_in(
+            self.check_jail.as_ref(),
             &worktree,
-            check.command,
-            check.config.check_limits(),
+            (check.command, check.config.check_limits()),
             &log,
-            &self.check_env(check.target),
+            &env,
         )
         .await;
         let again = match again {
@@ -109,10 +116,10 @@ impl GitIntegrator {
         let target_name = &self.config.target;
         let at = short_sha(check.target);
         let name = check.name;
-        let on_target = run_check_on(
+        let on_target = run_check_in(
+            self.check_jail.as_ref(),
             &worktree,
-            check.command,
-            check.config.check_limits(),
+            (check.command, check.config.check_limits()),
             &log,
             &env,
         )

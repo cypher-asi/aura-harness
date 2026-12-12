@@ -340,6 +340,30 @@ fn channel_posts_render_between_history_messages_by_time() {
 }
 
 #[test]
+fn a_runner_answer_for_the_coordinator_shows_in_the_channel_chat() {
+    use crate::components::MessageRole;
+    use crate::events::{MessageData, UiCommand};
+    let mut app = channel_chat_app("co");
+    let for_co = |command| UiCommand::ForAgent {
+        agent_id: "co".into(),
+        command: Box::new(command),
+    };
+    app.process_command(for_co(UiCommand::ShowMessage(MessageData::new(
+        MessageRole::System,
+        "Merge runner of #zode: Requested: local; effective: local; handoff: confirmed",
+    ))));
+    app.process_command(for_co(UiCommand::ShowWarning(
+        "Merge runner of #zode: Requested: cloud; effective: local; handoff: not completed".into(),
+    )));
+    let screen = render_rows(&mut app, 140).join("\n");
+    assert!(screen.contains("handoff: confirmed"), "status:\n{screen}");
+    assert!(
+        screen.contains("warning: Merge runner"),
+        "warning:\n{screen}"
+    );
+}
+
+#[test]
 fn channel_chat_header_shows_its_tabs_without_a_channel_tag() {
     use crate::app::ChatTab;
     use crossterm::event::MouseButton;

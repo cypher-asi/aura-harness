@@ -6,6 +6,7 @@ use super::message::message_lines;
 use super::plan_card::card_lines;
 use super::senders::Heading;
 use super::stream::{self, Laid, Settled};
+use super::turn_records::StepRecords;
 use super::{content_lines, noting_plain, BlockLines, GroupState, TurnPlace};
 use crate::app::{ImageHit, ToggleRow};
 use crate::components::{syntax, Message, MessageRole};
@@ -57,6 +58,8 @@ pub(super) struct Stale<'a> {
     view: Option<GroupView>,
     pub(super) live: bool,
     place: TurnPlace<'a>,
+    /// The records it lists under its thinking steps
+    records: StepRecords,
     /// Whether it is open, when it is a plan card
     plan_open: Option<bool>,
     /// Who wrote it, by agent id, when one agent did
@@ -82,6 +85,7 @@ impl<'a> Stale<'a> {
         let view = is_group.then(|| group_view(groups.open.get(&key).copied(), groups.expand_all));
         let plan_open = (members.len() == 1 && super::is_plan_card(members[0]))
             .then(|| super::plan_card_open(groups.plans, newest_plan, key));
+        let records = StepRecords::of(members, &place, groups);
 
         let mut hasher = std::hash::DefaultHasher::new();
         for member in members {
@@ -89,7 +93,7 @@ impl<'a> Stale<'a> {
         }
         // A header that comes, goes or changes lays the block out again,
         // as does a plan card folding or opening.
-        (view, live, &place, &heading, plan_open).hash(&mut hasher);
+        (view, live, &place, &heading, plan_open, &records).hash(&mut hasher);
         let revision = hasher.finish();
         Self {
             key,
@@ -99,6 +103,7 @@ impl<'a> Stale<'a> {
             view,
             live,
             place,
+            records,
             plan_open,
             author: None,
         }
@@ -283,7 +288,7 @@ impl Layout<'_> {
         let (lines, toggles, steps) = group_lines(
             block.members,
             (view, block.live),
-            &block.place,
+            (&block.place, &block.records),
             (self.width, self.theme, self.marks()),
             kept,
         );
@@ -365,7 +370,7 @@ impl Layout<'_> {
             .then(|| before.map(|block| block.steps).unwrap_or_default());
         let (laid, toggles) = single_lines(
             members[0],
-            &block.place,
+            (&block.place, &block.records),
             (self.width, self.measure),
             self.theme,
             self.spinner,

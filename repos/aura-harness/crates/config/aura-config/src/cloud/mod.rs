@@ -29,7 +29,8 @@ use crate::env::{
     AURA_CLOUD_IDLE_HIBERNATE_SECS, AURA_CLOUD_IDLE_STANDBY_SECS, AURA_CLOUD_ISOLATED,
     AURA_CLOUD_PRICE_DISK_GIB_HOUR, AURA_CLOUD_PRICE_MEM_GIB_HOUR, AURA_CLOUD_PRICE_VCPU_HOUR,
     AURA_CLOUD_REQUIRE_ZID, AURA_CLOUD_SIZE, AURA_GITHUB_APP_ID, AURA_GITHUB_APP_PRIVATE_KEY_PATH,
-    BOXD_API_KEY, BOXD_API_URL, BOXD_BASE_URL, BOXD_ORG, BOXD_REGION, BOXD_TOKEN,
+    AURA_GITHUB_RUNNER_APP_ID, AURA_GITHUB_RUNNER_APP_PRIVATE_KEY_PATH, BOXD_API_KEY, BOXD_API_URL,
+    BOXD_BASE_URL, BOXD_ORG, BOXD_REGION, BOXD_TOKEN,
 };
 
 /// Shown when cloud mode is asked for without a credential.
@@ -112,6 +113,11 @@ pub struct CloudConfig {
     /// unset) keeps cloud agents' commits on their machines until a
     /// pull brings them back.
     pub github_app: Option<GithubAppConfig>,
+    /// The merge queue runner's own GitHub App
+    /// (`AURA_GITHUB_RUNNER_APP_ID`, `AURA_GITHUB_RUNNER_APP_PRIVATE_KEY_PATH`):
+    /// the only identity a target branch's ruleset lets through. `None`
+    /// (either unset) has the runner push as [`Self::github_app`].
+    pub runner_app: Option<GithubAppConfig>,
     /// Where machines get the hub's aura build (`AURA_BUILD_SOURCE`).
     pub build_source: BuildSource,
     /// Whether new cloud work needs a zID sign-in
@@ -142,6 +148,7 @@ impl CloudConfig {
             price_disk_gib_hour: None,
             binary: None,
             github_app: None,
+            runner_app: None,
             build_source: BuildSource::Cloud,
             require_zid: true,
             shared_machines: false,
@@ -193,7 +200,9 @@ impl CloudConfig {
         let defaults = Self::defaults();
         let credential = parse_credential(&get);
         let size = parse_size(&get, defaults.size)?;
-        let github_app = parse_github_app(&get);
+        let github_app = parse_app(&get, MEMBERS_APP);
+        let runner_app = parse_app(&get, RUNNER_APP);
+        warn_if_one_app(github_app.as_ref(), runner_app.as_ref());
         Ok(Self {
             credential,
             base_url: get(BOXD_BASE_URL).or_else(|| get(BOXD_API_URL)),
@@ -211,6 +220,7 @@ impl CloudConfig {
             price_disk_gib_hour: parse_price(&get, AURA_CLOUD_PRICE_DISK_GIB_HOUR)?,
             binary: get(AURA_CLOUD_BINARY).map(PathBuf::from),
             github_app,
+            runner_app,
             build_source: parse_build_source(&get)?,
             require_zid: parse_switch(&get, AURA_CLOUD_REQUIRE_ZID, defaults.require_zid)?,
             shared_machines: defaults.shared_machines,
@@ -280,23 +290,54 @@ fn parse_size(
     }
 }
 
-/// The GitHub App when both its variables are set; a warning and `None`
-/// when only one is.
-fn parse_github_app(get: &impl Fn(&str) -> Option<String>) -> Option<GithubAppConfig> {
-    match (
-        get(AURA_GITHUB_APP_ID),
-        get(AURA_GITHUB_APP_PRIVATE_KEY_PATH),
-    ) {
+/// A GitHub App's two variables, and what goes without it.
+#[derive(Clone, Copy)]
+struct AppVars {
+    id: &'static str,
+    key: &'static str,
+    without: &'static str,
+}
+
+/// The members' App: cloud agents push as it.
+const MEMBERS_APP: AppVars = AppVars {
+    id: AURA_GITHUB_APP_ID,
+    key: AURA_GITHUB_APP_PRIVATE_KEY_PATH,
+    without: "cloud agents won't push",
+};
+
+/// The merge queue runner's App.
+const RUNNER_APP: AppVars = AppVars {
+    id: AURA_GITHUB_RUNNER_APP_ID,
+    key: AURA_GITHUB_RUNNER_APP_PRIVATE_KEY_PATH,
+    without: "the merge queue runner pushes as the members' App",
+};
+
+/// The App `vars` name when both its variables are set; a warning and
+/// `None` when only one is.
+fn parse_app(get: &impl Fn(&str) -> Option<String>, vars: AppVars) -> Option<GithubAppConfig> {
+    match (get(vars.id), get(vars.key)) {
         (Some(app_id), Some(path)) => Some(GithubAppConfig {
             app_id,
             private_key_path: expand_home(&path, dirs::home_dir()),
         }),
         (None, None) => None,
         (Some(_), None) | (None, Some(_)) => {
-            tracing::warn!(
-                "the GitHub App needs both {AURA_GITHUB_APP_ID} and {AURA_GITHUB_APP_PRIVATE_KEY_PATH}; cloud agents won't push"
-            );
+            let (id, key, without) = (vars.id, vars.key, vars.without);
+            tracing::warn!("a GitHub App needs both {id} and {key}; {without}");
             None
+        }
+    }
+}
+
+/// Warn when the runner's App is the members' own: GitHub then sees one
+/// bot, and a ruleset that lets the runner update the target lets every
+/// member through too.
+fn warn_if_one_app(members: Option<&GithubAppConfig>, runner: Option<&GithubAppConfig>) {
+    if let (Some(members), Some(runner)) = (members, runner) {
+        if members.app_id == runner.app_id {
+            tracing::warn!(
+                "{AURA_GITHUB_RUNNER_APP_ID} names the members' App ({AURA_GITHUB_APP_ID}); make the merge queue runner an App of its own, or a ruleset on the target can't tell it from the members"
+            );
         }
     }
 }

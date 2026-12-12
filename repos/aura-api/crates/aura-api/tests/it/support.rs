@@ -6,6 +6,7 @@ use aura_api::auth::{Authenticator, ZauthIdentity, ZosUserId};
 use aura_api::blob::BlobStore;
 use aura_api::config::{ZauthConfig, DEFAULT_ZAUTH_AUDIENCE, DEFAULT_ZAUTH_ISSUER};
 use aura_api::devices::MemoryDevices;
+use aura_api::hub_auth::{HubAuth, HubSigner, MemoryHubGrants};
 use aura_api::notes::MemoryNotes;
 use aura_api::routes::{router, RouterOptions};
 use aura_api::state::AppState;
@@ -76,6 +77,17 @@ pub fn claims_for(sub: &str) -> Value {
         "jti": Uuid::now_v7().to_string(),
         "session_id": Uuid::now_v7().to_string(),
     })
+}
+
+/// A token the stub zauth signs for `sub` in zID session `session`,
+/// issued `age_secs` ago.
+pub fn token_for(sub: &str, session: &str, age_secs: u64) -> String {
+    let mut claims = claims_for(sub);
+    let issued = claims["iat"].as_u64().unwrap() - age_secs;
+    claims["iat"] = json!(issued);
+    claims["nbf"] = json!(issued);
+    claims["session_id"] = json!(session);
+    sign(ZAUTH_SEED, KID, &claims)
 }
 
 /// What the stub zauth publishes and answers, and how often it was asked.
@@ -195,6 +207,8 @@ pub struct FakeAccounts {
     pub down: bool,
     /// The database answers, but a sign-in's queries fail (no schema).
     pub no_schema: bool,
+    /// What the database role says about row-level security.
+    pub bypasses_rls: Option<bool>,
 }
 
 impl FakeAccounts {
@@ -240,6 +254,11 @@ impl Accounts for FakeAccounts {
         }
         self.fail()
     }
+
+    async fn bypasses_rls(&self) -> Result<Option<bool>, DbError> {
+        self.fail()?;
+        Ok(self.bypasses_rls)
+    }
 }
 
 /// The app over `identity` and `accounts`, trusting a sign-in for a minute.
@@ -263,6 +282,37 @@ pub fn app_on(
     uploads: Option<Arc<BlobStore>>,
     file_limit: usize,
 ) -> Router {
+    let hubs = HubParts {
+        grants: Arc::default(),
+        signs: true,
+        origin: None,
+    };
+    app_with_hubs(identity, accounts, uploads, file_limit, &hubs)
+}
+
+/// The origin the test app's hub tokens name.
+pub const HUB_ORIGIN: &str = "https://api.aura.test";
+/// The seed of the test app's hub-token key.
+pub const HUB_SIGNING_SEED: [u8; 32] = [42; 32];
+
+/// The hub-token parts of a test app: its grants, kept for the test to
+/// look at, and whether it has a hub-token key.
+pub struct HubParts {
+    pub grants: Arc<MemoryHubGrants>,
+    pub signs: bool,
+    /// The origin hub tokens name; [`HUB_ORIGIN`] when `None`.
+    pub origin: Option<String>,
+}
+
+/// [`app_on`] with `hubs`' grants and key.
+pub fn app_with_hubs(
+    identity: ZauthIdentity,
+    accounts: Arc<FakeAccounts>,
+    uploads: Option<Arc<BlobStore>>,
+    file_limit: usize,
+    hubs: &HubParts,
+) -> Router {
+    let signer = hubs.signs.then(|| HubSigner::from_seed(&HUB_SIGNING_SEED));
     let state = AppState {
         authenticator: Arc::new(Authenticator::new(
             Box::new(identity),
@@ -271,6 +321,12 @@ pub fn app_on(
         accounts,
         devices: Arc::new(MemoryDevices::default()),
         hubs: Arc::new(aura_api::hubs::MemoryHubs::default()),
+        grants: hubs.grants.clone(),
+        records: Arc::new(aura_api::hub_records::MemoryHubRecords::default()),
+        hub_auth: Arc::new(HubAuth::new(
+            signer,
+            hubs.origin.as_deref().unwrap_or(HUB_ORIGIN),
+        )),
         notes: Arc::new(MemoryNotes::default()),
         uploads,
         file_limit,

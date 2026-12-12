@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use super::claim::Accept;
-use super::{Entry, MachineView, VmFleet, VmState};
+use super::{Entry, MachineView, VmFleet, VmState, RECLAIM_AFTER};
 
 /// What waking needs from an agent's machine entry.
 struct WakeTarget {
@@ -144,7 +144,10 @@ impl VmFleet {
             machine: entry.machine.clone(),
             state: entry.state.clone(),
             ledger: entry.ledger.clone(),
-            claimed: entry.node_token.is_some(),
+            claimed: entry.node_token.is_some()
+                && entry
+                    .claimed_at
+                    .is_some_and(|at| at.elapsed() < RECLAIM_AFTER),
             plans_sent: entry.plans_sent,
         })
     }
@@ -227,6 +230,38 @@ impl VmFleet {
                 }
             }
         }
+    }
+
+    /// Claim again every awake, idle machine whose claim is older than
+    /// [`RECLAIM_AFTER`], before its node token runs out; returns the
+    /// agents claimed. A busy machine is claimed at its next wake instead,
+    /// so no call under way loses its token.
+    pub async fn reclaim_stale(&self) -> Vec<String> {
+        let stale: Vec<String> = {
+            let machines = self.machines.lock();
+            machines
+                .iter()
+                .filter(|(_, entry)| {
+                    entry.busy == 0
+                        && entry.state == VmState::Ready
+                        && entry.node_token.is_some()
+                        && entry
+                            .claimed_at
+                            .is_none_or(|at| at.elapsed() >= RECLAIM_AFTER)
+                })
+                .map(|(agent, _)| agent.clone())
+                .collect()
+        };
+        let mut claimed = Vec::new();
+        for agent in stale {
+            match self.reconnect_reported(&agent, &BootReporter::none()).await {
+                Ok(_) => claimed.push(agent),
+                Err(error) => {
+                    tracing::warn!(%agent, %error, "could not renew a node's claim; it is claimed at its next wake");
+                }
+            }
+        }
+        claimed
     }
 
     /// Reset `agent`'s idle clock (mail arrived, the user looked at it).

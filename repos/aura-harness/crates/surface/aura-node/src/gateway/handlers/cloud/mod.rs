@@ -343,9 +343,9 @@ fn remote_mail(mail: &MeshMail) -> Result<RemoteMail, String> {
     })
 }
 
-/// [`RemoteRouter`] for a cloud node: direct to a peer's domain when the
-/// directory has one, through the hub otherwise. The hub always gets a
-/// copy for its Inbox and its mirror.
+/// [`RemoteRouter`] for a cloud node: every message goes to the hub,
+/// which checks its sender and passes it on (`docs/cloud-isolation.md`
+/// I5). A node never sends to another node.
 pub struct MeshRouter(pub Arc<MeshNode>);
 
 impl RemoteRouter for MeshRouter {
@@ -359,40 +359,17 @@ impl RemoteRouter for MeshRouter {
     }
 
     fn route(&self, mail: RemoteMail) -> Result<(), String> {
-        let peer = self
+        if !self
             .0
             .directory
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(&mail.to)
-            .cloned()
-            .ok_or_else(|| format!("unknown agent {}", mail.to))?;
-        let frame = self.0.mail_frame(&mail);
-        let token = self.0.node.mesh_token();
-        match (peer.url, token) {
-            (Some(url), Some(token)) if peer.node_id != aura_engine_cloud::mesh::HUB_NODE => {
-                let mesh = Arc::clone(&self.0);
-                tokio::spawn(async move {
-                    let sent = mesh
-                        .http
-                        .post(format!("{}/v1/mesh/mail", url.trim_end_matches('/')))
-                        .bearer_auth(token.as_str())
-                        .json(&frame)
-                        .send()
-                        .await
-                        .and_then(reqwest::Response::error_for_status);
-                    match sent {
-                        // The hub still gets a copy, marked delivered.
-                        Ok(_) => mesh.to_hub(MeshFrame::Mail(frame)),
-                        Err(err) => {
-                            tracing::info!(peer = %url, error = %err, "direct mesh send failed; relaying through the hub");
-                            mesh.to_hub(MeshFrame::Mail(frame));
-                        }
-                    }
-                });
-            }
-            _ => self.0.to_hub(MeshFrame::Mail(frame)),
+            .contains_key(&mail.to)
+        {
+            return Err(format!("unknown agent {}", mail.to));
         }
+        let frame = self.0.mail_frame(&mail);
+        self.0.to_hub(MeshFrame::Mail(frame));
         Ok(())
     }
 

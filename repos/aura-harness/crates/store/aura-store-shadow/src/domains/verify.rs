@@ -4,7 +4,7 @@
 use super::sync::Digested;
 use super::Domain;
 use crate::{ShadowError, ShadowSync};
-use aura_db::{keyed_rows, KeyedRow, Table, TenantTx};
+use aura_db::{KeyedRow, Table};
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -87,13 +87,12 @@ impl ShadowSync {
             bad: 0,
             first_bad: None,
         };
-        let mut tx = TenantTx::begin(&self.pool, self.tenant).await?;
         for &table in tables {
-            let remote = keyed_rows(&mut tx, self.writer, table).await?;
+            let remote = self.remote.keyed_rows(self.writer, table).await?;
             let rows = local.get(&table).map_or(&[][..], Vec::as_slice);
             self.compare(&mut check, table, rows, remote);
         }
-        self.verify_blobs(&mut check, domain.as_ref(), &local, &mut tx)
+        self.verify_blobs(&mut check, domain.as_ref(), &local)
             .await?;
         Ok(check)
     }

@@ -1,6 +1,24 @@
 use super::placement::turned_down;
 use super::*;
 
+/// Work `action` if it isn't about the agent's machine: `true` when it
+/// was.
+async fn handled_without_a_machine(
+    state: &mut LoopState<'_>,
+    agent: AgentId,
+    action: HostAction,
+) -> bool {
+    match action {
+        HostAction::MoveAnyway | HostAction::LocalAll => {
+            super::local_fallback::handle(state, agent, action == HostAction::LocalAll).await;
+        }
+        HostAction::StopRunner => stop_runner(state, agent),
+        HostAction::RevokeHub => super::revoke_hub::handle(state, agent).await,
+        _ => return false,
+    }
+    true
+}
+
 /// A HOST button or `/cloud pull|sleep|wake`.
 pub(in crate::event_loop) async fn handle_host_action(
     state: &mut LoopState<'_>,
@@ -8,12 +26,7 @@ pub(in crate::event_loop) async fn handle_host_action(
     action: HostAction,
 ) {
     let agent = state.agent_or_active(agent_hex);
-    if matches!(action, HostAction::MoveAnyway | HostAction::LocalAll) {
-        super::local_fallback::handle(state, agent, action == HostAction::LocalAll).await;
-        return;
-    }
-    if action == HostAction::StopRunner {
-        stop_runner(state, agent);
+    if handled_without_a_machine(state, agent, action).await {
         return;
     }
     let (Some(hub), Some(placed)) = (state.cloud.hub(), state.cloud.machine_of(agent)) else {
@@ -113,7 +126,8 @@ async fn host_action_note(
         | HostAction::StopRunner
         | HostAction::MoveAnyway
         | HostAction::Destroy
-        | HostAction::Replace => return None,
+        | HostAction::Replace
+        | HostAction::RevokeHub => return None,
     };
     Some(note)
 }

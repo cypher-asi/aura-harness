@@ -6,7 +6,7 @@
 use crate::sync::{ShadowSync, BATCH, BATCH_ROWS};
 use crate::{DomainCheck, DomainFinding, ShadowError};
 use aura_core_types::{AgentId, RecordEntry};
-use aura_db::{head, heads, scan, AgentKey, TenantTx};
+use aura_db::AgentKey;
 use aura_store_record::ReadStore;
 use std::collections::HashSet;
 
@@ -137,8 +137,7 @@ impl ShadowSync {
 
     /// Every agent Postgres has a head for in this tenant, with its seq.
     pub(crate) async fn remote_heads(&self) -> Result<Vec<(AgentId, u64)>, ShadowError> {
-        let mut tx = TenantTx::begin(&self.pool, self.tenant).await?;
-        let found = heads(&mut tx).await?;
+        let found = self.remote.heads().await?;
         Ok(found
             .into_iter()
             .map(|(key, head)| (AgentId::new(key.0), head.seq))
@@ -156,8 +155,7 @@ impl ShadowSync {
             .blocking(move |store| store.get_head_seq(agent))
             .await?;
         let key = AgentKey(*agent.as_bytes());
-        let mut tx = TenantTx::begin(&self.pool, self.tenant).await?;
-        let remote_head = head(&mut tx, key).await?.seq;
+        let remote_head = self.remote.head(key).await?.seq;
         let mut found = Verification {
             agent,
             local_head,
@@ -167,7 +165,7 @@ impl ShadowSync {
         };
         let mut next = 1;
         while next <= local_head.min(remote_head) {
-            let remote = scan(&mut tx, key, next, BATCH_ROWS).await?;
+            let remote = self.remote.scan(key, next, BATCH_ROWS).await?;
             let from = next;
             let local = self
                 .blocking(move |store| store.scan_record(agent, from, BATCH))

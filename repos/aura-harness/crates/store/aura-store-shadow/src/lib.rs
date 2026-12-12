@@ -47,6 +47,7 @@ mod domains;
 mod kind;
 mod primary;
 mod reads;
+mod remote;
 mod status;
 mod sync;
 mod verify;
@@ -56,6 +57,7 @@ pub use checked::CheckedHeads;
 // module, so adding a store changes no line here.
 pub use domains::*;
 pub use reads::{PgReads, PAUSE};
+pub use remote::{PgRemote, Remote, TableChange};
 pub use status::{ReadOnly, SyncStatus, BUFFER_CAP};
 pub use sync::{AgentReport, ShadowSync, DOMAIN_EVERY, PRIMARY_LEASE};
 pub use verify::{Finding, Verification, VerifyReport};

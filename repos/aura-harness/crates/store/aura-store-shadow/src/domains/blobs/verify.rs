@@ -5,7 +5,7 @@ use super::{chunk_name, count, opens_to, referenced};
 use crate::domains::sync::Digested;
 use crate::domains::Domain;
 use crate::{DomainCheck, ShadowError, ShadowSync};
-use aura_db::{blob_chunk_body, blob_chunk_ids, BlobChunkId, Table, TenantTx};
+use aura_db::{BlobChunkId, Table};
 use std::collections::{BTreeMap, HashMap};
 
 impl ShadowSync {
@@ -22,14 +22,13 @@ impl ShadowSync {
         check: &mut DomainCheck,
         domain: &dyn Domain,
         local: &BTreeMap<Table, Vec<Digested>>,
-        tx: &mut TenantTx,
     ) -> Result<(), ShadowError> {
         let Some(source) = domain.blobs() else {
             return Ok(());
         };
         let wanted = referenced(source, local);
         for &table in domain.tables() {
-            let ids = blob_chunk_ids(tx, self.writer, table).await?;
+            let ids = self.remote.blob_chunk_ids(self.writer, table).await?;
             check.remote_rows += count(ids.len());
             let mut theirs: HashMap<(Vec<u8>, u32), BlobChunkId> = ids
                 .into_iter()
@@ -44,10 +43,10 @@ impl ShadowSync {
                     match theirs.remove(&(blob.hash.to_vec(), chunk)) {
                         None => check.to_sync += 1,
                         Some(id) if id.digest.as_slice() != piece => {
-                            self.stale_or_bad_chunk(check, tx, table, &id).await?;
+                            self.stale_or_bad_chunk(check, table, &id).await?;
                         }
                         Some(id) => {
-                            if self.chunk_opens_to(tx, table, &id, *piece).await? {
+                            if self.chunk_opens_to(table, &id, *piece).await? {
                                 check.matching += 1;
                             } else {
                                 note_bad(check, &id);
@@ -57,7 +56,7 @@ impl ShadowSync {
                 }
             }
             for id in theirs.into_values() {
-                self.stale_or_bad_chunk(check, tx, table, &id).await?;
+                self.stale_or_bad_chunk(check, table, &id).await?;
             }
         }
         Ok(())
@@ -68,12 +67,11 @@ impl ShadowSync {
     async fn stale_or_bad_chunk(
         &self,
         check: &mut DomainCheck,
-        tx: &mut TenantTx,
         table: Table,
         id: &BlobChunkId,
     ) -> Result<(), ShadowError> {
         let consistent = match <[u8; 32]>::try_from(id.digest.as_slice()) {
-            Ok(digest) => self.chunk_opens_to(tx, table, id, digest).await?,
+            Ok(digest) => self.chunk_opens_to(table, id, digest).await?,
             Err(_) => false,
         };
         if consistent {
@@ -86,12 +84,14 @@ impl ShadowSync {
 
     async fn chunk_opens_to(
         &self,
-        tx: &mut TenantTx,
         table: Table,
         id: &BlobChunkId,
         digest: [u8; 32],
     ) -> Result<bool, ShadowError> {
-        let body = blob_chunk_body(tx, self.writer, table, &id.hash, id.chunk).await?;
+        let body = self
+            .remote
+            .blob_chunk_body(self.writer, table, &id.hash, id.chunk)
+            .await?;
         Ok(match body {
             Some(body) => opens_to(&self.cipher, body, digest).await,
             None => false,

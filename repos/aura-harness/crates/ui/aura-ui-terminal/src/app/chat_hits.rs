@@ -115,13 +115,21 @@ impl App {
         }
     }
 
-    /// Open or close the group of steps, the step or the to-do checklist
-    /// at screen `row`, or open a turn's records. Returns whether anything
-    /// was toggled.
+    /// Open or close the group of steps, the step, the records under a
+    /// thought or the to-do checklist at screen `row`, or show a record.
+    /// Returns whether anything was toggled.
     pub(super) fn toggle_activity_at(&mut self, column: u16, row: u16) -> bool {
         let Some(toggle) = self.toggle_row_at(column, row) else {
             return false;
         };
+        let plan_fold = matches!(toggle.target, ToggleTarget::Plan(_)) && self.on_plan_fold(column);
+        self.apply_toggle(toggle, plan_fold)
+    }
+
+    /// Do what a click on the row of `toggle` does; on a plan card's row,
+    /// fold it when `plan_fold` (the click is on its chevron), else open
+    /// its plan. Returns whether anything was toggled.
+    pub(super) fn apply_toggle(&mut self, toggle: ToggleRow, plan_fold: bool) -> bool {
         match toggle.target {
             ToggleTarget::Group(id) => {
                 self.chat.group_open.insert(id, !toggle.open);
@@ -137,6 +145,10 @@ impl App {
                 message.set_expanded(expanded);
             }
             ToggleTarget::TurnRecords(started_ms) => self.show_turn_records(started_ms),
+            ToggleTarget::StepRecords(id) => {
+                self.chat.records_open.insert(id, !toggle.open);
+            }
+            ToggleTarget::Record(seq) => self.show_record_seq(seq),
             ToggleTarget::Thought(block) => return self.toggle_running_thought(block),
             ToggleTarget::RunningTool(block) => return self.toggle_running_tool(block),
             ToggleTarget::More(id, section) => {
@@ -145,9 +157,7 @@ impl App {
                 };
                 message.show_more(section);
             }
-            ToggleTarget::Plan(id) if self.on_plan_fold(column) => {
-                return self.toggle_plan_card(id)
-            }
+            ToggleTarget::Plan(id) if plan_fold => return self.toggle_plan_card(id),
             ToggleTarget::Plan(id) => return self.open_plan_card(id),
         }
         true

@@ -270,6 +270,10 @@ struct Entry {
     busy: u32,
     idle_since: Instant,
     node_token: Option<BoxdToken>,
+    /// When its node took [`Self::node_token`]: the token opens nothing
+    /// after [`NODE_TOKEN_LIFE`], so it is claimed again after
+    /// [`RECLAIM_AFTER`].
+    claimed_at: Option<Instant>,
     /// What the node answered its last claim with; 0 until claimed.
     node_protocol: u32,
     /// The git tools its node offered at its last claim; empty until
@@ -295,10 +299,12 @@ struct Entry {
     domain_pinned: bool,
 }
 
-/// Key of a mesh token: one per owner and project.
-fn mesh_key(owner: &str, project: &str) -> String {
-    format!("{owner}/{project}")
-}
+/// How long a node token opens its node (`docs/cloud-isolation.md` I6).
+pub const NODE_TOKEN_LIFE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// A claim this old is renewed: at the next wake, or by
+/// [`VmFleet::reclaim_stale`] while its machine is awake and idle.
+pub const RECLAIM_AFTER: Duration = Duration::from_secs(20 * 60 * 60);
 
 /// Every cloud agent's machine.
 pub struct VmFleet {
@@ -306,7 +312,6 @@ pub struct VmFleet {
     ledger: Arc<dyn VmLedger>,
     settings: FleetSettings,
     machines: Mutex<HashMap<String, Entry>>,
-    mesh_tokens: Mutex<HashMap<String, BoxdToken>>,
     usage_denied: Mutex<bool>,
     /// One wake and claim per agent at a time: two claims at once would
     /// leave the node holding a token other than the one kept here.
@@ -341,7 +346,6 @@ impl VmFleet {
             ledger,
             settings,
             machines: Mutex::new(HashMap::new()),
-            mesh_tokens: Mutex::new(HashMap::new()),
             usage_denied: Mutex::new(false),
             wakes: Mutex::new(HashMap::new()),
             build_uploads: tokio::sync::Semaphore::new(build_upload::BUILD_UPLOADS_AT_ONCE),
@@ -382,16 +386,6 @@ impl VmFleet {
         }
     }
 
-    /// The mesh token of `owner`'s agents in `project`, minted on first
-    /// use. Owners never share one: their nodes can't reach each other.
-    fn mesh_token(&self, owner: &str, project: &str) -> BoxdToken {
-        self.mesh_tokens
-            .lock()
-            .entry(mesh_key(owner, project))
-            .or_insert_with(random_token)
-            .clone()
-    }
-
     /// The gate `agent`'s wakes and claims go through, one at a time.
     fn claim_gate(&self, agent: &str) -> Arc<tokio::sync::Mutex<()>> {
         Arc::clone(self.wakes.lock().entry(agent.to_string()).or_default())
@@ -404,15 +398,6 @@ impl VmFleet {
             .lock()
             .get(agent)
             .and_then(|e| e.node_token.clone())
-    }
-
-    /// The project's mesh token, if one was minted.
-    #[must_use]
-    pub fn project_mesh_token(&self, owner: &str, project: &str) -> Option<BoxdToken> {
-        self.mesh_tokens
-            .lock()
-            .get(&mesh_key(owner, project))
-            .cloned()
     }
 
     /// Every machine of `owner`, sorted by agent.

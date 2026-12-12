@@ -36,9 +36,9 @@ and the 500-line Rust file limit
 (`repos/aura-harness/scripts/check_file_size.sh`) first, then
 `cargo clippy -- -D warnings`, then the build and tests.
 
-The CI workflows are kept in `.github/ci-workflows/`. Agents install
-them by copying them into `.github/workflows/` and shipping through the
-merge queue: the hub's GitHub App tokens carry the `workflows`
-permission once the App's installation grants it. A person
-can do the same with `bash scripts/install-ci-workflows.sh`, which opens
-a PR ([monorepo.md, 10.10](docs/monorepo.md)).
+The CI workflows are kept in `.github/ci-workflows/`. Agents edit them
+there but can't install them: their GitHub App tokens have no `workflows`
+permission (repos/aura-harness/docs/cloud-isolation.md, step I8). A
+person installs them with `bash scripts/install-ci-workflows.sh`, which
+opens a PR ([monorepo.md, 10.10](docs/monorepo.md)), and the merge
+queue, whose own token keeps `workflows`, lands it.

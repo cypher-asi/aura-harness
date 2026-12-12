@@ -5,6 +5,7 @@ use std::io::Read;
 use crate::cli::{CloudCommand, CloudSubcommand, NodeCommand, NodeSubcommand};
 use anyhow::Context;
 
+mod hub_grant;
 mod queue_bench;
 
 fn aura_home() -> anyhow::Result<std::path::PathBuf> {
@@ -23,7 +24,31 @@ pub(crate) async fn cmd_cloud(args: CloudCommand) -> anyhow::Result<()> {
         CloudSubcommand::Setup => cloud_setup().await,
         CloudSubcommand::Status => cloud_status().await,
         CloudSubcommand::QueueBench { sizes, repo } => queue_bench::queue_bench(sizes, repo).await,
+        CloudSubcommand::GrantHub { key } => hub_grant::grant_hub(&key).await,
+        CloudSubcommand::RevokeHub { yes } => revoke_hub(yes).await,
     }
+}
+
+/// `aura cloud revoke-hub`: with `yes`, revoke the user's cloud hub and
+/// stop its machine; else say what that does.
+async fn revoke_hub(yes: bool) -> anyhow::Result<()> {
+    if !yes {
+        println!(
+            "{}",
+            aura_app::hub_revoke::warning("aura cloud revoke-hub --yes")
+        );
+        return Ok(());
+    }
+    let auth = aura_auth::AuthManager::new().context("loading sign-in state")?;
+    let zid = auth
+        .zid_access_token(60)
+        .await
+        .context("renewing the zID sign-in")?
+        .context("sign in with zID first (aura login)")?;
+    let (config, _) = resolved_config().await?;
+    let revoked = aura_app::hub_revoke::revoke_with(&config, &zid).await?;
+    println!("{}", aura_app::hub_revoke::describe(&revoked));
+    Ok(())
 }
 
 /// The data directory a session here would use, whose Integrations

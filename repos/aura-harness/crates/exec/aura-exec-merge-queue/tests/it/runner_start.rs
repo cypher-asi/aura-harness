@@ -40,8 +40,9 @@ async fn resumed_runner_refuses_an_unverifiable_push_destination_before_intake()
     let error = QueueRunner::start(saved, None, LeaseTimes::default())
         .await
         .unwrap_err();
+    // Refused as an unverified destination, naming the URL that failed.
     assert!(
-        error.to_string().contains("verify runner push destination"),
+        matches!(&error, QueueError::UnverifiedDestination(why) if why.contains("push URL")),
         "{error}"
     );
     assert!(run(&["--git-dir", wrong, "for-each-ref"]).is_empty());
@@ -73,6 +74,7 @@ async fn a_start_that_hangs_on_its_queue_file_gives_up_in_time() {
         work: world.root.path().join("runner-work"),
         remote: "origin".to_string(),
         owner: "runner:test".to_string(),
+        checks: aura_exec_merge_queue::runner::CheckConfinement::Unconfined,
     };
     let queue_dir = RepoPaths::of(&spec.repo)
         .await

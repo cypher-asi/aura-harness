@@ -66,10 +66,38 @@ fn open_thinking_without_text_says_so() {
             "        │ the model shared no reasoning text"
         ]
     );
+}
+
+#[test]
+fn records_row_under_a_thought_folds_with_a_chevron() {
+    let theme = Theme::default();
+    let one = Some(StepNumber::new(1, 1));
+    let marks = drawn("⠋");
     assert_eq!(
-        text(&records_link(one, 80, &theme)),
-        "        │ → records for this turn"
+        text(&records_link(false, one, marks, 80, &theme)),
+        "        │ ▸  records for this turn"
     );
+    assert_eq!(
+        text(&records_link(true, one, marks, 80, &theme)),
+        "        │ ▾  records for this turn"
+    );
+    assert_eq!(
+        text(&records_link(false, None, marks, 80, &theme)),
+        "   │ ▸  records for this turn"
+    );
+}
+
+#[test]
+fn listed_records_sit_under_the_records_label_cut_to_the_width() {
+    let theme = Theme::default();
+    let one = Some(StepNumber::new(1, 1));
+    assert_eq!(
+        text(&records_row("12:00:00  #7  UserPrompt", one, 80, &theme)),
+        "        │    12:00:00  #7  UserPrompt"
+    );
+    let cut = text(&records_row(&"x".repeat(200), one, 40, &theme));
+    assert!(display_width(&cut) <= 40, "{cut}");
+    assert!(cut.starts_with("        │    xxx"), "{cut}");
 }
 
 /// Where `label` starts in `row`, in columns, and the cell before it.

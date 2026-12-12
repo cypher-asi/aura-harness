@@ -26,6 +26,11 @@ export function pageUrl(section: SectionId): string {
   return `${SITE_URL}${sectionPath(section)}`
 }
 
+/** robots.txt: every crawler may read every page, and the sitemap's address. */
+export function robots(): string {
+  return `User-agent: *\nAllow: /\n\nSitemap: ${SITE_URL}/sitemap.xml\n`
+}
+
 function escapeHtml(text: string): string {
   return text
     .replaceAll('&', '&amp;')

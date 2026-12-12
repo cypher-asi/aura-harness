@@ -80,11 +80,14 @@ impl Shell {
             self.clear_chat_selection();
             let done = self.tabs.front_mut().tui.chat_action(action);
             // A block that opened or closed folds with the motion: a group
-            // of steps, an inbox message, a plan card, or the block of the
-            // running thought or tool call.
+            // of steps or a step from its first row, an inbox message, a
+            // plan card, or the block of the running thought or tool call.
+            // A row further down switches at once: the motion grows and
+            // cuts a block from its first row's arrow.
             if let (
                 true,
                 ChatAction::ToggleGroup { block }
+                | ChatAction::ToggleRow { block, row: 0 }
                 | ChatAction::TogglePlan { block }
                 | ChatAction::ToggleThought { block }
                 | ChatAction::ToggleRunningTool { block },
