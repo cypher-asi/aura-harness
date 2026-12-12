@@ -28,7 +28,15 @@
 //!   keychain to unlock. A move from the laptop (P9) writes the laptop's
 //!   key there first; P13 wraps it.
 //! - Before trusting the hub, the desktop runs [`hub_checks_script`] and
-//!   refuses a hub whose [`HubCheck::refusal`] gives a reason.
+//!   refuses a hub whose [`HubCheck::refusal`] gives a reason; [`activate`]
+//!   makes the machine, runs those checks and hands the hub its key.
+
+pub mod activate;
+
+pub use activate::{
+    check_fence, check_hub, create_hub_machine, hand_over_fleet_key, hub_key_file_script,
+    install_hub_unit, ActivationError, HubActivation, HUB_BOXD_KEY_FILE,
+};
 
 /// The unit's name.
 pub const HUB_UNIT_NAME: &str = "aura-hub.service";

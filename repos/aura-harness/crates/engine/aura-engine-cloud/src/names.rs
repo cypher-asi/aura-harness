@@ -29,6 +29,9 @@ pub const LABEL_KEPT_UNTIL: &str = "aura.kept-until";
 pub const LABEL_KEPT_FROM: &str = "aura.kept-from";
 /// [`LABEL_ROLE`] of snapshot builders.
 pub const ROLE_BUILDER: &str = "builder";
+/// [`LABEL_ROLE`] of a cloud hub's own machine (`HUB1`): the fleet never
+/// acts on it, and no orphan sweep takes it.
+pub const ROLE_HUB: &str = "hub";
 
 /// The owner as it may appear outside this machine: 8 hex characters of
 /// `blake3("aura-owner:" + owner)`. Machine labels, secret names, ledger

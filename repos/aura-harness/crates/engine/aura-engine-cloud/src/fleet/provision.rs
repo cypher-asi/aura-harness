@@ -275,6 +275,7 @@ impl VmFleet {
             name: request.name.clone(),
             size: self.settings.size,
             isolated: self.settings.isolated,
+            shared: self.settings.shared,
             labels,
             env: MachineEnv::for_agent(self.settings.size.vcpu()).into_map(),
             packages: Vec::new(),

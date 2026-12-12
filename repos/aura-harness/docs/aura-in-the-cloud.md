@@ -1138,6 +1138,21 @@ queue processor starts. `local/*` models are already refused for cloud
 agents (`cloud/submit/model.rs`). `AURA_COORDINATOR_HOST` doesn't exist
 yet (P7 adds it, and a cloud hub ignores it).
 
+Built in P6a-3's first entry (`aura-engine-cloud` `hub_host::activate`):
+machines carry `shared` (`NewMachine`, `MachineInfo`, boxd's
+`CreateVmRequest.shared` and `VmInfo.org`); a cloud hub's placements are
+shared (`CloudConfig.shared_machines`, set only by a cloud hub); the
+fake provider models an `org`-kind key (`reach_only_shared`); the orphan
+sweep never takes an `aura.role=hub` machine; and activation's steps,
+each failing closed: `create_hub_machine` (private, isolated, labelled,
+one per install, never a fork), `install_hub_unit`, `check_hub` (the
+unit, sudo, the build's features, and boxd's view of the machine),
+`check_fence` (the hub's key must not get, list or `Exec` on `HUB1`) and
+`hand_over_fleet_key` (on `Exec` stdin into `boxd.key`, `0600`, owned by
+`aura-hub`). Still to come: `aura cloud activate` wiring them to the
+device's key, the provider build on `HUB1`, minting the `org`-kind key,
+and the hub's zID session, then the live run (§13).
+
 - **Afterwards the user can** make a channel on their cloud hub, with its
   coordinator and members each on a machine of their own, close the
   laptop, and find it carried on when they open it on another computer

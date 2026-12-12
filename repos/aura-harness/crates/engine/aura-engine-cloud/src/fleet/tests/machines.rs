@@ -217,6 +217,25 @@ async fn orphans_are_swept_and_kept_agents_are_not() {
 }
 
 #[tokio::test]
+async fn the_orphan_sweep_never_takes_the_hubs_own_machine() {
+    use crate::names::{LABEL_ROLE, ROLE_HUB};
+    let (fleet, fake, _) = fleet(Duration::from_secs(300));
+    let mut hub = crate::provider::NewMachine::named("aura-hub-1");
+    hub.labels
+        .insert(LABEL_INSTALL.into(), fleet.install().into());
+    hub.labels.insert(LABEL_ROLE.into(), ROLE_HUB.into());
+    fake.create(&hub, &MachineOrigin::Fresh).await.expect("hub");
+    fleet
+        .provision(request("bb", MachineOrigin::Fresh))
+        .await
+        .expect("bb");
+    let destroyed = fleet.sweep_orphans(&HashSet::new()).await.expect("sweep");
+    assert_eq!(destroyed, vec!["aura-re36-bb".to_string()]);
+    assert!(fake.machine("aura-hub-1").is_some());
+    assert!(fake.calls_matching("Destroy(aura-hub-1").is_empty());
+}
+
+#[tokio::test]
 async fn forks_copy_the_parent_and_seal_its_agents() {
     let (fleet, fake, ledger) = fleet(Duration::from_secs(300));
     fleet

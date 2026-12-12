@@ -140,6 +140,35 @@ fn machine_answers_map() {
 }
 
 #[test]
+fn a_shared_spec_makes_a_shared_machine_and_a_private_one_does_not() {
+    let private = NewMachine::named("aura-hub-1");
+    assert!(!private.shared, "machines are private by default");
+    assert!(!create_vm_request(&private, MachineSize::S2x8, "acme").shared);
+    assert!(!fork_request("aura-base", &private).shared);
+    let shared = NewMachine {
+        shared: true,
+        ..NewMachine::named("aura-re36-aa")
+    };
+    assert!(create_vm_request(&shared, MachineSize::S2x8, "acme").shared);
+    assert!(fork_request("aura-base", &shared).shared);
+}
+
+#[test]
+fn a_machine_is_shared_when_boxd_names_the_org_it_is_shared_with() {
+    let private = proto::GetVmResponse {
+        name: "aura-hub-1".into(),
+        billing_org: "acme".into(),
+        ..Default::default()
+    };
+    assert!(!machine_info(private.clone()).shared);
+    let shared = proto::GetVmResponse {
+        org: "acme".into(),
+        ..private
+    };
+    assert!(machine_info(shared).shared);
+}
+
+#[test]
 fn usage_maps() {
     let usage = proto::VmUsage {
         vcpu_hours: 0.5,

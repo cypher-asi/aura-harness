@@ -54,6 +54,7 @@ fn return_old_vm(fake: &FakeProvider, saved: &Saved) {
         public_ip: String::new(),
         ssh_port: 0,
         isolated: false,
+        shared: false,
         labels: Default::default(),
         source: None,
         created_ms: 0,

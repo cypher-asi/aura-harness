@@ -62,6 +62,7 @@ fn machine(base: &str) -> MachineInfo {
         public_ip: String::new(),
         ssh_port: 0,
         isolated: false,
+        shared: false,
         labels: BTreeMap::new(),
         source: None,
         created_ms: 0,

@@ -117,6 +117,10 @@ pub struct CloudConfig {
     /// Whether new cloud work needs a zID sign-in
     /// (`AURA_CLOUD_REQUIRE_ZID`, default on; `0` only for development)
     pub require_zid: bool,
+    /// Whether new machines are shared with the org, so an `org`-kind
+    /// boxd key reaches them. Set by a cloud hub, whose own key is one
+    /// (`docs/aura-in-the-cloud.md` §5); never read from the environment.
+    pub shared_machines: bool,
 }
 
 impl CloudConfig {
@@ -140,6 +144,7 @@ impl CloudConfig {
             github_app: None,
             build_source: BuildSource::Cloud,
             require_zid: true,
+            shared_machines: false,
         }
     }
 
@@ -208,6 +213,7 @@ impl CloudConfig {
             github_app,
             build_source: parse_build_source(&get)?,
             require_zid: parse_switch(&get, AURA_CLOUD_REQUIRE_ZID, defaults.require_zid)?,
+            shared_machines: defaults.shared_machines,
         })
     }
 
