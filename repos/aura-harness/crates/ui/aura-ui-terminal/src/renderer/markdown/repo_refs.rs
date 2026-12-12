@@ -109,7 +109,7 @@ mod tests {
                 "cypher-asi/aura-billing",
                 "aura-repo:cypher-asi/aura-billing",
             ),
-            ("cypher-asi/z-billing", "aura-repo:cypher-asi/z-billing"),
+            ("cypher-asi/old-billing", "aura-repo:cypher-asi/old-billing"),
             ("rust-lang/rust", "aura-repo:rust-lang/rust"),
             ("tokio-rs/tokio_util", "aura-repo:tokio-rs/tokio_util"),
             (

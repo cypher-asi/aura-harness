@@ -13,4 +13,4 @@
   buttons take Left and Right, Enter or Space, and the pointer; while
   cancelling asks, `y` cancels and `n` or Esc keep the plan. When no
   browser can be opened the page shows the link. Failures say why, in
-  z-billing's own words where it gave them. See `docs/billing.md`.
+  zpay's own words where it gave them. See `docs/billing.md`.

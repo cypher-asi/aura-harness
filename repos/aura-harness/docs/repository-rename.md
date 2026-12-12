@@ -1,7 +1,7 @@
 # A renamed GitHub repository
 
 A project's repository can be renamed or moved on GitHub (for example
-`cypher-asi/z-billing` to `cypher-asi/zpay`). Aura then has to send its
+`cypher-asi/old-name` to `cypher-asi/new-name`). Aura then has to send its
 cloud agents' checkpoints and its merge queue runner's pushes to the new
 name. It must not send them to whatever now answers at the old name. This
 doc says how one verified update reaches all of them.

@@ -191,7 +191,7 @@ async fn without_an_app_every_repo_holds_unlinked() {
 async fn an_unpinned_rename_pins_the_id_github_reports() {
     for claimed in [None, Some(1_147_726_526)] {
         let (sync, fake, tokens) = sync();
-        let (original, renamed) = (repo("z-billing"), repo("zpay"));
+        let (original, renamed) = (repo("old-billing"), repo("zpay"));
         tokens.install_id(&original, 1_147_726_526, "old", in_minutes(60));
         tokens.install_id(&renamed, 1_147_726_526, "renamed", in_minutes(60));
         tokens.rename(&original, &renamed);
@@ -213,7 +213,7 @@ async fn an_unpinned_rename_pins_the_id_github_reports() {
 #[tokio::test]
 async fn an_unpinned_rename_to_another_repository_is_refused() {
     let (sync, fake, tokens) = sync();
-    let (original, renamed) = (repo("z-billing"), repo("zpay"));
+    let (original, renamed) = (repo("old-billing"), repo("zpay"));
     tokens.install_id(&original, 1_147_726_526, "old", in_minutes(60));
     tokens.install_id(&renamed, 1_147_726_526, "renamed", in_minutes(60));
     tokens.install_id(&repo("other"), 8, "other", in_minutes(60));
