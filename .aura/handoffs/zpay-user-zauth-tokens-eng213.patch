@@ -1,0 +1,1471 @@
+From 22001c4e4a4bdfe33284b331d3abed2b20b1298c Mon Sep 17 00:00:00 2001
+From: "cypher-asi-aura[bot]" <cypher-asi-aura[bot]@users.noreply.github.com>
+Date: Sat, 12 Dec 2026 20:51:26 +0000
+Subject: [PATCH] Accept users' own zauth tokens on usage and user routes
+
+/v1/usage/check and POST /v1/usage take a user's own zauth token
+(audience zero-vault) for that user's account only: a body user_id other
+than the token sub is 403. POST /v1/usage takes the token until 900 s past
+exp without introspection (late debits; idempotent on event_id). The user
+routes take the same tokens. Service and operator tokens are unchanged;
+batch, quote and the credit grants stay service-only. aura-api gateway
+tokens are not accepted (decision in docs/configuration.md).
+---
+ README.md                                     |   4 +-
+ crates/z-billing-service/src/auth.rs          |  24 +-
+ crates/z-billing-service/src/config.rs        |  10 +
+ .../z-billing-service/src/handlers/usage.rs   |  32 +-
+ crates/z-billing-service/src/lib.rs           |   1 +
+ .../z-billing-service/src/service_access.rs   |   2 +-
+ crates/z-billing-service/src/settings.rs      |  10 +
+ crates/z-billing-service/src/user_access.rs   | 209 ++++++++++
+ crates/z-billing-service/src/zero_sign_in.rs  | 181 ++++++++-
+ crates/z-billing-service/tests/common.rs      |   1 +
+ .../z-billing-service/tests/service_auth.rs   |  28 +-
+ .../tests/stripe_integration.rs               |   1 +
+ .../z-billing-service/tests/support/zauth.rs  |  34 +-
+ crates/z-billing-service/tests/user_tokens.rs | 382 ++++++++++++++++++
+ docs/configuration.md                         | 140 ++++++-
+ 15 files changed, 1026 insertions(+), 33 deletions(-)
+ create mode 100644 crates/z-billing-service/src/user_access.rs
+ create mode 100644 crates/z-billing-service/tests/user_tokens.rs
+
+diff --git a/README.md b/README.md
+index c6a55cb..e4b0f03 100644
+--- a/README.md
++++ b/README.md
+@@ -74,7 +74,9 @@ lists them.
+ 
+ ## Authentication
+ 
+-**User endpoints** (balance, purchases) accept a JWT in the `Authorization: Bearer <token>` header. Both RS256 (Auth0 JWKS) and HS256 (shared secret) tokens are accepted — same token format as aura-network and aura-storage.
++**User endpoints** (`/v1/accounts`, `/v1/credits/*`, `/v1/subscriptions/*`, `/v1/payments`) accept a JWT in the `Authorization: Bearer <token>` header: a user's own zauth token (EdDSA, audience `zero-vault`, issuer zauth's), or the legacy RS256 (Auth0 JWKS) and HS256 (shared secret) tokens. The account is always the token's own.
++
++**Users' own tokens on usage.** `POST /v1/usage/check` and `POST /v1/usage` also accept a user's own zauth token, so aura-gateway bills with the user's token and no key of its own. The body's `user_id` must be the token's `sub` (403 otherwise). A debit is accepted up to 900 s after the token expires, because aura-gateway reports usage after long requests; debits are idempotent on `event_id`. Batch, quote and the credit grants stay service-only. See [docs/configuration.md](docs/configuration.md#users-own-tokens) ("Users' own tokens" and "Late debits").
+ 
+ **Service endpoints** (`POST /v1/usage`, `/v1/usage/batch`, `/v1/usage/quote`, `/v1/usage/check`, and `POST /v1/credits/signup-grant`, `/v1/credits/daily-grant`, `/v1/credits/referral-grant`) accept only `Authorization: Bearer <token>`, where the token is a zero sign in ([zauth](https://zauth.zero.tech)) access token for zpay's audience `z-billing`. It is verified like an operator console token (EdDSA via the zauth JWKS, issuer, audience, at most 900 s lifetime, introspection; a positive introspection answer for a service caller is reused for at most 60 s, so a revocation reaches zpay within 60 s), and its identity (`sub`) must be an allowed service caller in [`settings.rs`](crates/z-billing-service/src/settings.rs). The only caller is aura-gateway (`AURA_GATEWAY`); its identity is a placeholder until filled in, so no service gets in yet. A missing, invalid, expired, wrong-audience or revoked token gets 401, a valid token from another identity gets 403, and 503 means zauth could not be reached. There is no shared secret: `X-API-Key` and `X-Service-Name` grant nothing. See [docs/configuration.md](docs/configuration.md#aura-gateway-calling-zpay) ("aura-gateway: calling zpay" and its [Decisions](docs/configuration.md#decisions)).
+ 
+diff --git a/crates/z-billing-service/src/auth.rs b/crates/z-billing-service/src/auth.rs
+index ef84168..23598c0 100644
+--- a/crates/z-billing-service/src/auth.rs
++++ b/crates/z-billing-service/src/auth.rs
+@@ -1,7 +1,9 @@
+ //! Authentication middleware and extractors.
+ //!
+ //! This module provides extractors for:
+-//! - `AuthUser` - End-user authentication via ZID JWT
++//! - `AuthUser` - End-user authentication: a user's own zauth token (`EdDSA`,
++//!   audience `zero-vault`, see [`crate::zero_sign_in::ZeroSignIn::verify_user`]),
++//!   or the legacy RS256 / zOS HS256 JWTs
+ //! - `AdminAuth` - Admin authentication for privileged endpoints
+ 
+ use std::collections::HashMap;
+@@ -84,6 +86,20 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
+                 });
+             }
+ 
++            // A user's own zauth token (EdDSA, audience zero-vault): the
++            // account is the token's `sub`, nothing else.
++            if is_eddsa(token) {
++                let signed_in = state
++                    .zero_sign_in
++                    .verify_user(token, crate::operator_access::unix_now())
++                    .await
++                    .map_err(crate::user_access::verify_error)?;
++                return Ok(AuthUser {
++                    user_id: UserId::from_uuid(signed_in.identity_id),
++                    subject: signed_in.identity_id.to_string(),
++                });
++            }
++
+             // Validate JWT (RS256 or HS256)
+             let claims = validate_jwt(token, state).await?;
+ 
+@@ -100,6 +116,12 @@ impl FromRequestParts<Arc<AppState>> for AuthUser {
+     }
+ }
+ 
++/// Whether the token's header names `EdDSA`, the algorithm zauth signs with.
++/// RS256 and HS256 tokens keep their own checks in [`validate_jwt`].
++fn is_eddsa(token: &str) -> bool {
++    decode_header(token).is_ok_and(|header| header.alg == Algorithm::EdDSA)
++}
++
+ /// Admin authentication via API key with admin scope.
+ ///
+ /// Used for admin-only endpoints like adding credits manually.
+diff --git a/crates/z-billing-service/src/config.rs b/crates/z-billing-service/src/config.rs
+index 62dcae1..92c4699 100644
+--- a/crates/z-billing-service/src/config.rs
++++ b/crates/z-billing-service/src/config.rs
+@@ -38,6 +38,10 @@ pub struct ServiceConfig {
+     /// Expected zero sign in token issuer, from `AUTH_ISSUER` (default: `auth_base_url`).
+     pub auth_issuer: Option<String>,
+ 
++    /// Further `iss` values a user's own zauth token may carry, besides
++    /// the issuer above (the `user_token_issuers` setting).
++    pub user_token_issuers: Vec<String>,
++
+     /// zero sign in identities granted operator access, from the
+     /// `OPERATOR_IDENTITY_IDS` environment variable.
+     pub operator_grants: OperatorGrants,
+@@ -190,6 +194,11 @@ impl ServiceConfig {
+             auth_base_url: settings.auth_base_url.to_owned(),
+             auth_audience: settings.auth_audience.to_owned(),
+             auth_issuer: settings.auth_issuer.map(str::to_owned),
++            user_token_issuers: settings
++                .user_token_issuers
++                .iter()
++                .map(|issuer| (*issuer).to_owned())
++                .collect(),
+             service_callers: ServiceCallers::from_settings(settings.service_callers),
+             zero_sign_in_redirect: RedirectSignInConfig::configured(
+                 &settings.zero_sign_in_redirect,
+@@ -396,6 +405,7 @@ impl Default for ServiceConfig {
+             auth_base_url: "https://zid.zero.tech".into(),
+             auth_audience: "z-billing".into(),
+             auth_issuer: None,
++            user_token_issuers: Vec::new(),
+             operator_grants: OperatorGrants::default(),
+             zero_sign_in_redirect: None,
+             auth_cookie_secret: None,
+diff --git a/crates/z-billing-service/src/handlers/usage.rs b/crates/z-billing-service/src/handlers/usage.rs
+index d467ad6..fe6641e 100644
+--- a/crates/z-billing-service/src/handlers/usage.rs
++++ b/crates/z-billing-service/src/handlers/usage.rs
+@@ -17,6 +17,7 @@ use crate::error::ApiError;
+ use crate::service_access::ServiceAuth;
+ use crate::state::AppState;
+ use crate::stripe::StripeClient;
++use crate::user_access::{CheckCaller, DebitCaller};
+ 
+ /// Get an account by user ID, creating it with zero balance if it doesn't exist.
+ ///
+@@ -172,13 +173,18 @@ pub async fn quote_usage(
+ }
+ 
+ /// Report a single usage event.
++///
++/// A service may bill any user; a user's own zauth token bills only that
++/// user (403 for another `user_id`), and is taken until
++/// [`crate::zero_sign_in::LATE_DEBIT_GRACE_SECS`] past its expiry.
+ pub async fn report_usage(
+     State(state): State<Arc<AppState>>,
+-    auth: ServiceAuth,
++    DebitCaller(caller): DebitCaller,
+     Json(body): Json<UsageRequest>,
+ ) -> Result<Json<UsageResponse>, ApiError> {
++    let source = caller.source_name().to_owned();
+     tracing::debug!(
+-        service = %auth.service_name,
++        service = %source,
+         event_id = %body.event_id,
+         user_id = %body.user_id,
+         "Processing usage event"
+@@ -188,6 +194,7 @@ pub async fn report_usage(
+         .user_id
+         .parse()
+         .map_err(|_| ApiError::BadRequest("Invalid user ID".into()))?;
++    caller.authorize(&user_id)?;
+ 
+     // Clone agent_id string before consuming it for parsing
+     let agent_id_str = body.agent_id.clone();
+@@ -218,7 +225,7 @@ pub async fn report_usage(
+         event_id: body.event_id.clone(),
+         user_id,
+         agent_id,
+-        source: UsageSource::Custom(auth.service_name.clone()),
++        source: UsageSource::Custom(source.clone()),
+         metric,
+         quantity,
+         cost_cents,
+@@ -229,7 +236,7 @@ pub async fn report_usage(
+     let new_balance = account.balance_cents - cost_cents;
+ 
+     // Create transaction
+-    let description = format_usage_description(&body.metric, &auth.service_name);
++    let description = format_usage_description(&body.metric, &source);
+     let tx = CreditTransaction::usage(
+         user_id,
+         cost_cents,
+@@ -242,7 +249,7 @@ pub async fn report_usage(
+     let balance = state.store.process_usage(&event, &tx)?;
+ 
+     tracing::info!(
+-        service = %auth.service_name,
++        service = %source,
+         event_id = %body.event_id,
+         user_id = %user_id,
+         cost_cents = %cost_cents,
+@@ -255,7 +262,7 @@ pub async fn report_usage(
+             "cost_cents": cost_cents,
+             "billed_cost_cents": cost_cents,
+             "balance_after": balance,
+-            "service": auth.service_name.clone(),
++            "service": source.clone(),
+         });
+         if let UsageMetricRequest::LlmTokens {
+             ref provider,
+@@ -269,12 +276,7 @@ pub async fn report_usage(
+             props["input_tokens"] = serde_json::json!(input_tokens);
+             props["output_tokens"] = serde_json::json!(output_tokens);
+         }
+-        append_cost_observability_properties(
+-            &mut props,
+-            &body.metadata,
+-            cost_cents,
+-            &auth.service_name,
+-        );
++        append_cost_observability_properties(&mut props, &body.metadata, cost_cents, &source);
+         crate::mixpanel::track(
+             state.config.mixpanel_token.as_deref(),
+             "tokens_consumed",
+@@ -440,15 +442,19 @@ fn effective_required_cents(
+ ///
+ /// Also triggers a lazy daily credit grant if the user hasn't received
+ /// one today — credits appear on first use of the day.
++///
++/// A service may check any user; a user's own zauth token checks only that
++/// user (403 for another `user_id`).
+ pub async fn check_balance(
+     State(state): State<Arc<AppState>>,
+-    _auth: ServiceAuth,
++    CheckCaller(caller): CheckCaller,
+     Json(body): Json<CheckBalanceRequest>,
+ ) -> Result<Json<CheckBalanceResponse>, ApiError> {
+     let user_id = body
+         .user_id
+         .parse()
+         .map_err(|_| ApiError::BadRequest("Invalid user ID".into()))?;
++    caller.authorize(&user_id)?;
+ 
+     let mut account = get_or_create_account(state.store.as_ref(), &user_id)?;
+ 
+diff --git a/crates/z-billing-service/src/lib.rs b/crates/z-billing-service/src/lib.rs
+index c612a8c..cdf7ea3 100644
+--- a/crates/z-billing-service/src/lib.rs
++++ b/crates/z-billing-service/src/lib.rs
+@@ -42,6 +42,7 @@ pub mod settings;
+ pub mod state;
+ pub mod sign_in_redirect;
+ pub mod stripe;
++pub mod user_access;
+ pub mod zero_sign_in;
+ 
+ pub use config::ServiceConfig;
+diff --git a/crates/z-billing-service/src/service_access.rs b/crates/z-billing-service/src/service_access.rs
+index 7de0031..e6608dd 100644
+--- a/crates/z-billing-service/src/service_access.rs
++++ b/crates/z-billing-service/src/service_access.rs
+@@ -133,7 +133,7 @@ impl FromRequestParts<Arc<AppState>> for ServiceAuth {
+ 
+ /// The token from exactly one `Authorization: Bearer` header. Services never
+ /// authenticate with a cookie.
+-fn bearer_token(headers: &HeaderMap) -> Option<&str> {
++pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+     let mut values = headers.get_all(header::AUTHORIZATION).iter();
+     let value = values.next()?;
+     if values.next().is_some() {
+diff --git a/crates/z-billing-service/src/settings.rs b/crates/z-billing-service/src/settings.rs
+index b56b452..6e3d223 100644
+--- a/crates/z-billing-service/src/settings.rs
++++ b/crates/z-billing-service/src/settings.rs
+@@ -52,6 +52,11 @@ pub struct Settings {
+     pub auth_issuer: Option<&'static str>,
+     /// `AUTH_AUDIENCE`: expected `aud` of zero sign in tokens.
+     pub auth_audience: &'static str,
++    /// Further `iss` values a user's own zauth token (audience
++    /// `zero-vault`) may carry, besides `auth_issuer`. Every one is still
++    /// checked against zauth's keys at `auth_base_url`, so only zauth can
++    /// sign such a token (docs/configuration.md, "Users' own tokens").
++    pub user_token_issuers: &'static [&'static str],
+     /// The services allowed to call the service endpoints (`/v1/usage/*`,
+     /// `/v1/credits/*-grant`) with a zauth token for `auth_audience`. Empty
+     /// means no service. Replaces the `ZPAY_API_KEY` shared secret.
+@@ -148,6 +153,11 @@ pub const PRODUCTION: Settings = Settings {
+     auth_base_url: "https://zauth.zero.tech",
+     auth_issuer: None,
+     auth_audience: "z-billing",
++    // zauth's default `JWT_ISSUER`, which aura-gateway expects on users'
++    // tokens. zpay's docs record production's as `https://zauth.zero.tech`
++    // (= `auth_base_url`, already accepted); taking both keeps users'
++    // billing working whichever is live.
++    user_token_issuers: &["https://zid.zero.tech"],
+     // The operators are not a setting: the user keeps them in the
+     // `OPERATOR_IDENTITY_IDS` environment variable (`crate::operator_access`).
+     service_callers: &[AURA_GATEWAY],
+diff --git a/crates/z-billing-service/src/user_access.rs b/crates/z-billing-service/src/user_access.rs
+new file mode 100644
+index 0000000..3d094a2
+--- /dev/null
++++ b/crates/z-billing-service/src/user_access.rs
+@@ -0,0 +1,209 @@
++//! Users' own zauth tokens on the usage routes.
++//!
++//! aura-gateway bills a user by passing on the zauth token that user signed
++//! in to the gateway with, so it holds no key of its own for zpay. Such a
++//! token (audience [`ZERO_VAULT_AUDIENCE`]) acts only on its own account:
++//! the request body's `user_id` must be the token's `sub`, or zpay answers
++//! 403. Only `POST /v1/usage/check` ([`CheckCaller`]) and `POST /v1/usage`
++//! ([`DebitCaller`]) take user tokens; batch, quote and the credit grants
++//! stay service-only ([`ServiceAuth`]).
++//!
++//! A token is routed by its unverified `aud`: one naming
++//! [`ZERO_VAULT_AUDIENCE`] is checked as a user token, anything else as a
++//! service token. Either way the full verification of that path follows, so
++//! a forged `aud` only picks which checks refuse it.
++//!
++//! See docs/configuration.md, "Users' own tokens" and "Late debits".
++
++use std::sync::Arc;
++
++use async_trait::async_trait;
++use axum::extract::FromRequestParts;
++use axum::http::request::Parts;
++use base64::engine::general_purpose::URL_SAFE_NO_PAD;
++use base64::Engine;
++use z_billing_core::UserId;
++
++use crate::error::ApiError;
++use crate::operator_access::unix_now;
++use crate::service_access::{bearer_token, ServiceAuth};
++use crate::state::AppState;
++use crate::zero_sign_in::{VerifyError, ZERO_VAULT_AUDIENCE};
++
++/// The usage source and transaction wording for debits a user's own token
++/// pays (a service caller's are its name, such as `aura-gateway`).
++pub const USER_TOKEN_SOURCE: &str = "user-token";
++
++/// Who called a usage route that users may call with their own token.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum UsageCaller {
++    /// An allowed service, acting for any user it names.
++    Service(ServiceAuth),
++    /// A user with their own zauth token, acting for that account only.
++    User(UserId),
++}
++
++impl UsageCaller {
++    /// The name recorded as the usage source.
++    #[must_use]
++    pub fn source_name(&self) -> &str {
++        match self {
++            Self::Service(service) => &service.service_name,
++            Self::User(_) => USER_TOKEN_SOURCE,
++        }
++    }
++
++    /// Whether this caller may act on `user_id`'s account: a service may act
++    /// on any; a user only on their own (403 otherwise).
++    pub fn authorize(&self, user_id: &UserId) -> Result<(), ApiError> {
++        match self {
++            Self::Service(_) => Ok(()),
++            Self::User(own) if own == user_id => Ok(()),
++            Self::User(own) => {
++                tracing::warn!(
++                    token_user_id = %own,
++                    body_user_id = %user_id,
++                    "user token used for another user's account"
++                );
++                Err(ApiError::Forbidden)
++            }
++        }
++    }
++}
++
++/// The caller of `POST /v1/usage/check`: a service, or a user whose token is
++/// current and whose session zauth reports active.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct CheckCaller(pub UsageCaller);
++
++/// The caller of `POST /v1/usage`: a service, or a user whose token is
++/// current or expired at most
++/// [`crate::zero_sign_in::LATE_DEBIT_GRACE_SECS`] ago.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct DebitCaller(pub UsageCaller);
++
++#[async_trait]
++impl FromRequestParts<Arc<AppState>> for CheckCaller {
++    type Rejection = ApiError;
++
++    async fn from_request_parts(
++        parts: &mut Parts,
++        state: &Arc<AppState>,
++    ) -> Result<Self, ApiError> {
++        usage_caller(parts, state, Late::Refused).await.map(Self)
++    }
++}
++
++#[async_trait]
++impl FromRequestParts<Arc<AppState>> for DebitCaller {
++    type Rejection = ApiError;
++
++    async fn from_request_parts(
++        parts: &mut Parts,
++        state: &Arc<AppState>,
++    ) -> Result<Self, ApiError> {
++        usage_caller(parts, state, Late::Allowed).await.map(Self)
++    }
++}
++
++/// Whether a user's recently expired token is still taken.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++enum Late {
++    Refused,
++    Allowed,
++}
++
++async fn usage_caller(
++    parts: &mut Parts,
++    state: &Arc<AppState>,
++    late: Late,
++) -> Result<UsageCaller, ApiError> {
++    let token = bearer_token(&parts.headers).ok_or(ApiError::Unauthorized)?;
++    if !names_user_audience(token) {
++        return ServiceAuth::from_request_parts(parts, state)
++            .await
++            .map(UsageCaller::Service);
++    }
++    let verifier = &state.zero_sign_in;
++    let now = unix_now();
++    let signed_in = match late {
++        Late::Refused => verifier.verify_user(token, now).await,
++        Late::Allowed => verifier.verify_user_for_debit(token, now).await,
++    }
++    .map_err(verify_error)?;
++    Ok(UsageCaller::User(UserId::from_uuid(signed_in.identity_id)))
++}
++
++/// The API error for a failed zero sign in check.
++pub(crate) fn verify_error(error: VerifyError) -> ApiError {
++    match error {
++        VerifyError::NotSignedIn => ApiError::Unauthorized,
++        VerifyError::Unavailable => {
++            ApiError::Unavailable("zero sign in could not be checked".into())
++        }
++    }
++}
++
++/// Whether the token's unverified payload names the user audience. Used
++/// only to pick which verification runs.
++pub(crate) fn names_user_audience(token: &str) -> bool {
++    let Some(payload) = token.split('.').nth(1) else {
++        return false;
++    };
++    let Ok(bytes) = URL_SAFE_NO_PAD.decode(payload) else {
++        return false;
++    };
++    let Ok(claims) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
++        return false;
++    };
++    match claims.get("aud") {
++        Some(serde_json::Value::String(aud)) => aud == ZERO_VAULT_AUDIENCE,
++        Some(serde_json::Value::Array(auds)) => auds
++            .iter()
++            .any(|aud| aud.as_str() == Some(ZERO_VAULT_AUDIENCE)),
++        _ => false,
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn token_with_payload(payload: &serde_json::Value) -> String {
++        let body = URL_SAFE_NO_PAD.encode(payload.to_string());
++        format!("e30.{body}.sig")
++    }
++
++    #[test]
++    fn routes_by_the_user_audience_only() {
++        let user = token_with_payload(&serde_json::json!({"aud": ["zero-vault"]}));
++        let single = token_with_payload(&serde_json::json!({"aud": "zero-vault"}));
++        let both = token_with_payload(&serde_json::json!({"aud": ["z-billing", "zero-vault"]}));
++        let service = token_with_payload(&serde_json::json!({"aud": ["z-billing"]}));
++        let none = token_with_payload(&serde_json::json!({"sub": "x"}));
++        assert!(names_user_audience(&user));
++        assert!(names_user_audience(&single));
++        assert!(names_user_audience(&both));
++        assert!(!names_user_audience(&service));
++        assert!(!names_user_audience(&none));
++        assert!(!names_user_audience("not-a-jwt"));
++        assert!(!names_user_audience("a.!!!.c"));
++    }
++
++    #[test]
++    fn a_user_may_act_only_on_their_own_account() {
++        let own = UserId::generate();
++        let other = UserId::generate();
++        let user = UsageCaller::User(own);
++        assert!(user.authorize(&own).is_ok());
++        assert!(matches!(user.authorize(&other), Err(ApiError::Forbidden)));
++        assert_eq!(user.source_name(), USER_TOKEN_SOURCE);
++
++        let service = UsageCaller::Service(ServiceAuth {
++            service_name: "aura-gateway".into(),
++            identity_id: uuid::Uuid::nil(),
++        });
++        assert!(service.authorize(&other).is_ok());
++        assert_eq!(service.source_name(), "aura-gateway");
++    }
++}
+diff --git a/crates/z-billing-service/src/zero_sign_in.rs b/crates/z-billing-service/src/zero_sign_in.rs
+index dc315c5..58c3d44 100644
+--- a/crates/z-billing-service/src/zero_sign_in.rs
++++ b/crates/z-billing-service/src/zero_sign_in.rs
+@@ -30,9 +30,19 @@ pub const MAX_TOKEN_LIFETIME_SECS: u64 = 900;
+ /// Allowed clock skew between zauth and zpay, applied to `nbf` only.
+ const NOT_BEFORE_SKEW_SECS: u64 = 30;
+ 
+-/// zauth's default audience. Tokens for it are never accepted for billing.
++/// zauth's default audience: the one a user's own zauth token carries.
++/// Service and operator console tokens never carry it; user tokens must
++/// (see [`ZeroSignIn::verify_user`]).
+ pub const ZERO_VAULT_AUDIENCE: &str = "zero-vault";
+ 
++/// How long past its `exp` a user's token may still pay for usage it
++/// already used, in seconds (`POST /v1/usage` only; see
++/// [`ZeroSignIn::verify_user_for_debit`] and docs/configuration.md,
++/// "Late debits"). aura-gateway reports usage after the response, and a
++/// gateway request may run up to 800 seconds on a token issued up to 900
++/// seconds earlier.
++pub const LATE_DEBIT_GRACE_SECS: u64 = 900;
++
+ const KEY_CACHE_TTL: Duration = Duration::from_secs(3600);
+ const KEY_FETCH_WINDOW: Duration = Duration::from_secs(60);
+ const KEY_FETCHES_PER_WINDOW: usize = 5;
+@@ -117,9 +127,15 @@ pub struct ZeroSignIn {
+     base_url: String,
+     issuer: String,
+     audience: String,
++    /// The `iss` values a user's token may carry: `issuer` first, then the
++    /// `user_token_issuers` setting. All are checked against zauth's keys.
++    user_issuers: Vec<String>,
+     client: reqwest::Client,
+     keys: Mutex<KeyCache>,
+     introspections: IntrospectionCache,
++    /// Kept apart from `introspections`, so many users' tokens never push
++    /// a service caller's answer out.
++    user_introspections: IntrospectionCache,
+ }
+ 
+ impl ZeroSignIn {
+@@ -134,13 +150,22 @@ impl ZeroSignIn {
+         if config.auth_audience == ZERO_VAULT_AUDIENCE {
+             tracing::error!("AUTH_AUDIENCE is zero-vault; zero sign in tokens will be refused");
+         }
++        let mut user_issuers = vec![issuer.clone()];
++        for extra in &config.user_token_issuers {
++            let extra = extra.trim_end_matches('/');
++            if !extra.is_empty() && !user_issuers.iter().any(|known| known == extra) {
++                user_issuers.push(extra.to_owned());
++            }
++        }
+         Self {
+             base_url,
+             issuer,
+             audience: config.auth_audience.clone(),
++            user_issuers,
+             client: reqwest::Client::new(),
+             keys: Mutex::default(),
+             introspections: IntrospectionCache::default(),
++            user_introspections: IntrospectionCache::default(),
+         }
+     }
+ 
+@@ -179,11 +204,73 @@ impl ZeroSignIn {
+         Ok(signed_in)
+     }
+ 
++    /// Verify a user's own zauth token at unix time `now` and confirm its
++    /// session is active. The token must carry the [`ZERO_VAULT_AUDIENCE`]
++    /// audience and one of the user issuers; it proves who the user is and
++    /// grants nothing beyond that user's own account. zauth's positive
++    /// introspection answer is remembered for up to 60 seconds and never
++    /// past `exp`, as for service callers.
++    pub async fn verify_user(&self, token: &str, now: u64) -> Result<SignedIn, VerifyError> {
++        let signed_in = self.verify_user_offline(token, now, 0).await?;
++        let identity_id = signed_in.identity_id;
++        if self.user_introspections.is_active(token, identity_id, now) {
++            return Ok(signed_in);
++        }
++        self.confirm_active(token, identity_id).await?;
++        self.user_introspections
++            .remember_active(token, identity_id, now, signed_in.expires_at);
++        Ok(signed_in)
++    }
++
++    /// A user's own zauth token paying for usage it already used
++    /// (`POST /v1/usage`). Every offline check of [`Self::verify_user`]
++    /// runs, but the token is taken until [`LATE_DEBIT_GRACE_SECS`] past
++    /// its `exp`, and zauth is not asked whether the session is still
++    /// active: zauth reports an expired token inactive, and a debit for
++    /// work already done must not be dodged by signing out mid-request.
++    /// A debit only ever lowers the token owner's own balance, once per
++    /// `event_id`. See docs/configuration.md, "Late debits".
++    pub async fn verify_user_for_debit(
++        &self,
++        token: &str,
++        now: u64,
++    ) -> Result<SignedIn, VerifyError> {
++        let signed_in = self
++            .verify_user_offline(token, now, LATE_DEBIT_GRACE_SECS)
++            .await?;
++        if now >= signed_in.expires_at {
++            tracing::info!(
++                identity_id = %signed_in.identity_id,
++                expired_secs_ago = now - signed_in.expires_at,
++                "late debit with an expired user token, within the grace window"
++            );
++        }
++        Ok(signed_in)
++    }
++
+     /// Every check that does not need zauth's introspection endpoint.
+     async fn verify_offline(&self, token: &str, now: u64) -> Result<SignedIn, VerifyError> {
+         if self.audience == ZERO_VAULT_AUDIENCE {
+             return Err(VerifyError::NotSignedIn);
+         }
++        let claims = self.signed_claims(token).await?;
++        check_claims(&claims, &self.issuer, &self.audience, now)
++    }
++
++    /// The offline checks for a user's token, taking it until `grace`
++    /// seconds past its `exp`.
++    async fn verify_user_offline(
++        &self,
++        token: &str,
++        now: u64,
++        grace: u64,
++    ) -> Result<SignedIn, VerifyError> {
++        let claims = self.signed_claims(token).await?;
++        check_user_claims(&claims, &self.user_issuers, now, grace)
++    }
++
++    /// The claims of a token signed by one of zauth's Ed25519 keys.
++    async fn signed_claims(&self, token: &str) -> Result<TokenClaims, VerifyError> {
+         let header = decode_header(token).map_err(|_| VerifyError::NotSignedIn)?;
+         if header.alg != Algorithm::EdDSA {
+             return Err(VerifyError::NotSignedIn);
+@@ -193,8 +280,7 @@ impl ZeroSignIn {
+             .filter(|kid| !kid.is_empty())
+             .ok_or(VerifyError::NotSignedIn)?;
+         let key = self.key(&kid).await?;
+-        let claims = decode_claims(token, &key)?;
+-        check_claims(&claims, &self.issuer, &self.audience, now)
++        decode_claims(token, &key)
+     }
+ 
+     /// The key for `kid`, refreshing the cached key set on a miss.
+@@ -341,7 +427,30 @@ fn check_claims(
+     {
+         return deny;
+     }
+-    if !is_within_window(claims, now) {
++    check_window_and_shape(claims, now, 0)
++}
++
++/// A user's token: one of `issuers`, the [`ZERO_VAULT_AUDIENCE`] audience,
++/// and current or at most `grace` seconds past `exp`.
++fn check_user_claims(
++    claims: &TokenClaims,
++    issuers: &[String],
++    now: u64,
++    grace: u64,
++) -> Result<SignedIn, VerifyError> {
++    if !issuers.contains(&claims.iss) || !claims.aud.iter().any(|aud| aud == ZERO_VAULT_AUDIENCE) {
++        return Err(VerifyError::NotSignedIn);
++    }
++    check_window_and_shape(claims, now, grace)
++}
++
++fn check_window_and_shape(
++    claims: &TokenClaims,
++    now: u64,
++    grace: u64,
++) -> Result<SignedIn, VerifyError> {
++    let deny = Err(VerifyError::NotSignedIn);
++    if !is_within_window(claims, now, grace) {
+         return deny;
+     }
+     if claims.jti.is_empty() {
+@@ -359,12 +468,13 @@ fn check_claims(
+     })
+ }
+ 
+-fn is_within_window(claims: &TokenClaims, now: u64) -> bool {
++/// `grace` extends the window past `exp` (late debits only; 0 elsewhere).
++fn is_within_window(claims: &TokenClaims, now: u64, grace: u64) -> bool {
+     claims.iat <= claims.nbf
+         && claims.nbf < claims.exp
+         && claims.exp - claims.iat <= MAX_TOKEN_LIFETIME_SECS
+         && claims.nbf <= now.saturating_add(NOT_BEFORE_SKEW_SECS)
+-        && now < claims.exp
++        && now < claims.exp.saturating_add(grace)
+ }
+ 
+ #[cfg(test)]
+@@ -547,6 +657,65 @@ mod tests {
+         );
+     }
+ 
++    #[tokio::test]
++    async fn user_tokens_need_the_user_audience_and_a_user_issuer() {
++        let config = ServiceConfig {
++            user_token_issuers: vec!["https://zid.zero.tech/".into()],
++            ..config()
++        };
++        let verifier = verifier_for(&config);
++        let user = |iss: &str, aud: Value| {
++            let mut claims = with("aud", aud);
++            claims["iss"] = json!(iss);
++            sign(&claims)
++        };
++        for iss in [ISSUER, "https://zid.zero.tech"] {
++            let token = user(iss, json!([ZERO_VAULT_AUDIENCE]));
++            assert!(
++                verifier.verify_user_offline(&token, NOW, 0).await.is_ok(),
++                "{iss}"
++            );
++            // Never a service or operator token.
++            assert_eq!(
++                verifier.verify_offline(&token, NOW).await,
++                Err(VerifyError::NotSignedIn)
++            );
++        }
++        for token in [
++            user("https://issuer.example.test", json!([ZERO_VAULT_AUDIENCE])),
++            user(ISSUER, json!([AUDIENCE])),
++        ] {
++            assert_eq!(
++                verifier.verify_user_offline(&token, NOW, 0).await,
++                Err(VerifyError::NotSignedIn)
++            );
++        }
++    }
++
++    #[tokio::test]
++    async fn late_debit_grace_ends_exactly_at_exp_plus_grace() {
++        let token = sign(&with("aud", json!([ZERO_VAULT_AUDIENCE])));
++        let exp = NOW - 60 + MAX_TOKEN_LIFETIME_SECS;
++        let verifier = verifier();
++        let at = |now| verifier.verify_user_for_debit(&token, now);
++        assert!(at(exp - 1).await.is_ok());
++        assert!(at(exp).await.is_ok());
++        assert!(at(exp + LATE_DEBIT_GRACE_SECS - 1).await.is_ok());
++        assert_eq!(
++            at(exp + LATE_DEBIT_GRACE_SECS).await,
++            Err(VerifyError::NotSignedIn)
++        );
++        // Without the grace, the token ends at `exp`.
++        assert!(verifier
++            .verify_user_offline(&token, exp - 1, 0)
++            .await
++            .is_ok());
++        assert_eq!(
++            verifier.verify_user_offline(&token, exp, 0).await,
++            Err(VerifyError::NotSignedIn)
++        );
++    }
++
+     #[tokio::test]
+     async fn token_times_are_enforced() {
+         let skew = NOT_BEFORE_SKEW_SECS;
+diff --git a/crates/z-billing-service/tests/common.rs b/crates/z-billing-service/tests/common.rs
+index 799de6a..dad5863 100644
+--- a/crates/z-billing-service/tests/common.rs
++++ b/crates/z-billing-service/tests/common.rs
+@@ -86,6 +86,7 @@ impl TestHarness {
+             auth_base_url: auth_base_url.into(),
+             auth_audience: "z-billing".into(),
+             auth_issuer: None,
++            user_token_issuers: Vec::new(),
+             operator_grants: Default::default(),
+             zero_sign_in_redirect: None,
+             auth_cookie_secret: Some(TEST_SECRET.into()),
+diff --git a/crates/z-billing-service/tests/service_auth.rs b/crates/z-billing-service/tests/service_auth.rs
+index 9456f17..9d21c46 100644
+--- a/crates/z-billing-service/tests/service_auth.rs
++++ b/crates/z-billing-service/tests/service_auth.rs
+@@ -3,7 +3,9 @@
+ //! zpay's service endpoints (`/v1/usage/*` and the credit grants) take a
+ //! zauth access token for the `z-billing` audience from an identity listed as
+ //! a service caller, verified like every zero sign in token. Nothing else
+-//! gets in: no shared secret, no other identity, no cookie.
++//! gets in as a service: no shared secret, no other identity, no cookie.
++//! (`/v1/usage/check` and `POST /v1/usage` also take a user's own token for
++//! that user's account; see `tests/user_tokens.rs`.)
+ 
+ use std::sync::Arc;
+ 
+@@ -131,14 +133,6 @@ async fn missing_or_invalid_tokens_are_refused_with_401() {
+                 &json!({"iat": long_ago, "nbf": long_ago, "exp": long_ago + 900}),
+             )),
+         ),
+-        (
+-            "zauth's default audience",
+-            bearer(&zauth::token_with(
+-                &issuer,
+-                zauth::GATEWAY,
+-                &json!({"aud": ["zero-vault"]}),
+-            )),
+-        ),
+         (
+             "another audience",
+             bearer(&zauth::token_with(
+@@ -160,6 +154,22 @@ async fn missing_or_invalid_tokens_are_refused_with_401() {
+         let status = check(&app, authorization).await.status_code();
+         assert_eq!(status, StatusCode::UNAUTHORIZED, "{case}");
+     }
++
++    // zauth's default audience is a user's own token, which
++    // `/v1/usage/check` and `POST /v1/usage` take for that user's account
++    // (tests/user_tokens.rs). It is never a service token, even from a
++    // service caller's identity: the service-only routes refuse it.
++    let zero_vault = zauth::token_with(&issuer, zauth::GATEWAY, &json!({"aud": ["zero-vault"]}));
++    for (path, body) in service_endpoints() {
++        if matches!(path, "/v1/usage" | "/v1/usage/check") {
++            continue;
++        }
++        app.post(path)
++            .add_header("authorization", format!("Bearer {zero_vault}"))
++            .json(&body)
++            .await
++            .assert_status(StatusCode::UNAUTHORIZED);
++    }
+ }
+ 
+ #[tokio::test]
+diff --git a/crates/z-billing-service/tests/stripe_integration.rs b/crates/z-billing-service/tests/stripe_integration.rs
+index 95c3456..06bf78d 100644
+--- a/crates/z-billing-service/tests/stripe_integration.rs
++++ b/crates/z-billing-service/tests/stripe_integration.rs
+@@ -82,6 +82,7 @@ fn create_stripe_test_harness() -> Option<(TestServer, UserId)> {
+         auth_base_url: "http://localhost".into(),
+         auth_audience: "z-billing".into(),
+         auth_issuer: None,
++        user_token_issuers: Vec::new(),
+         operator_grants: Default::default(),
+         zero_sign_in_redirect: None,
+         auth_cookie_secret: None,
+diff --git a/crates/z-billing-service/tests/support/zauth.rs b/crates/z-billing-service/tests/support/zauth.rs
+index 7088a84..1191532 100644
+--- a/crates/z-billing-service/tests/support/zauth.rs
++++ b/crates/z-billing-service/tests/support/zauth.rs
+@@ -17,6 +17,8 @@ pub const TEST1_SECRET: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919
+ pub const TEST1_X: &str = "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo";
+ pub const KID: &str = "rfc8032-test-1";
+ pub const AUDIENCE: &str = "z-billing";
++/// The audience of a user's own zauth token (zauth's `JWT_AUDIENCE`).
++pub const USER_AUDIENCE: &str = "zero-vault";
+ /// Signed in and listed as an operator by the tests that grant it.
+ pub const OPERATOR: &str = "33333333-3333-4333-8333-333333333333";
+ /// Signed in, never granted.
+@@ -77,7 +79,24 @@ pub fn token_with(issuer: &str, identity: &str, overrides: &serde_json::Value) -
+     encode(&header, &claims, &EncodingKey::from_ed_der(&der)).unwrap()
+ }
+ 
+-/// A stand-in zauth that knows four identities; `REVOKED`'s session is inactive.
++/// A user's own zauth token (audience `zero-vault`) for `identity`.
++pub fn user_token(issuer: &str, identity: &str) -> String {
++    user_token_with(issuer, identity, &json!({}))
++}
++
++/// [`user_token`] with some claims replaced. zauth's introspection does not
++/// know these tokens.
++pub fn user_token_with(issuer: &str, identity: &str, overrides: &serde_json::Value) -> String {
++    let mut claims = json!({"aud": [USER_AUDIENCE], "scope": [], "capabilities": []});
++    if let (Some(claims), Some(overrides)) = (claims.as_object_mut(), overrides.as_object()) {
++        claims.extend(overrides.clone());
++    }
++    token_with(issuer, identity, &claims)
++}
++
++/// A stand-in zauth that knows four identities; `REVOKED`'s session is
++/// inactive. It also introspects the [`user_token`]s of `MEMBER` (active)
++/// and `REVOKED` (inactive).
+ pub async fn zauth() -> MockServer {
+     let server = MockServer::start().await;
+     Mock::given(method("GET"))
+@@ -105,5 +124,18 @@ pub async fn zauth() -> MockServer {
+             .mount(&server)
+             .await;
+     }
++    for (identity, active) in [(MEMBER, true), (REVOKED, false)] {
++        Mock::given(method("POST"))
++            .and(path("/v1/auth/introspect"))
++            .and(body_partial_json(
++                json!({"token": user_token(&server.uri(), identity)}),
++            ))
++            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
++                "active": active,
++                "identity_id": active.then_some(identity),
++            })))
++            .mount(&server)
++            .await;
++    }
+     server
+ }
+diff --git a/crates/z-billing-service/tests/user_tokens.rs b/crates/z-billing-service/tests/user_tokens.rs
+new file mode 100644
+index 0000000..d640da4
+--- /dev/null
++++ b/crates/z-billing-service/tests/user_tokens.rs
+@@ -0,0 +1,382 @@
++//! Users' own zauth tokens: aura-gateway bills a user with the token that
++//! user signed in with, and Profile > Billing reads the user's account with
++//! it. Such a token (audience `zero-vault`) acts on its own account only;
++//! service-only routes and the operator console still refuse it.
++
++use std::sync::Arc;
++use std::time::{SystemTime, UNIX_EPOCH};
++
++use axum::http::StatusCode;
++use axum_test::{TestResponse, TestServer};
++use serde_json::{json, Value};
++use z_billing_service::service_access::{ServiceCaller, ServiceCallers};
++use z_billing_service::zero_sign_in::LATE_DEBIT_GRACE_SECS;
++use z_billing_service::{create_router, AppState, ServiceConfig};
++use z_billing_store::{MemoryStore, Store};
++
++#[path = "support/zauth.rs"]
++mod zauth;
++
++/// The signed-in user of these tests.
++const USER: &str = zauth::MEMBER;
++/// Somebody else.
++const OTHER: &str = "00000000-0000-4000-8000-000000000002";
++
++struct App {
++    server: TestServer,
++    store: Arc<MemoryStore>,
++    zauth: wiremock::MockServer,
++}
++
++async fn app_with(user_token_issuers: &[&str]) -> App {
++    let zauth = zauth::zauth().await;
++    let store = Arc::new(MemoryStore::new());
++    let config = ServiceConfig {
++        auth_base_url: zauth.uri(),
++        user_token_issuers: user_token_issuers.iter().map(|i| (*i).to_owned()).collect(),
++        service_callers: ServiceCallers::parse(&[ServiceCaller {
++            name: "aura-gateway",
++            identity_id: Some(zauth::GATEWAY),
++        }])
++        .unwrap(),
++        admin_api_key: Some("admin".into()),
++        ..ServiceConfig::default()
++    };
++    let server = TestServer::new(create_router(AppState::new(store.clone(), config))).unwrap();
++    App {
++        server,
++        store,
++        zauth,
++    }
++}
++
++async fn app() -> App {
++    app_with(&[]).await
++}
++
++fn bearer(token: &str) -> String {
++    format!("Bearer {token}")
++}
++
++fn now() -> u64 {
++    SystemTime::now()
++        .duration_since(UNIX_EPOCH)
++        .unwrap()
++        .as_secs()
++}
++
++impl App {
++    fn user_token(&self) -> String {
++        zauth::user_token(&self.zauth.uri(), USER)
++    }
++
++    /// `USER`'s token, issued 900 seconds before it expired `ago` seconds ago.
++    fn expired_user_token(&self, ago: u64) -> String {
++        let exp = now() - ago;
++        zauth::user_token_with(
++            &self.zauth.uri(),
++            USER,
++            &json!({"iat": exp - 900, "nbf": exp - 900, "exp": exp}),
++        )
++    }
++
++    async fn fund(&self, user: &str, cents: i64) {
++        let account = z_billing_core::Account::new(user.parse().unwrap());
++        self.store.create_account(&account).unwrap();
++        self.server
++            .post("/v1/credits/add")
++            .add_header("x-admin-key", "admin")
++            .json(&json!({"user_id": user, "amount_cents": cents, "reason": "test"}))
++            .await
++            .assert_status_ok();
++    }
++
++    async fn check(&self, token: &str, user: &str) -> TestResponse {
++        self.server
++            .post("/v1/usage/check")
++            .add_header("authorization", bearer(token))
++            .json(&json!({"user_id": user, "required_cents": 1}))
++            .await
++    }
++
++    async fn debit(&self, token: &str, user: &str, event_id: &str) -> TestResponse {
++        self.server
++            .post("/v1/usage")
++            .add_header("authorization", bearer(token))
++            .json(&debit_body(user, event_id))
++            .await
++    }
++
++    fn balance(&self, user: &str) -> i64 {
++        self.store
++            .get_account(&user.parse().unwrap())
++            .unwrap()
++            .map_or(0, |account| account.balance_cents)
++    }
++
++    async fn introspections(&self) -> usize {
++        self.zauth
++            .received_requests()
++            .await
++            .unwrap_or_default()
++            .iter()
++            .filter(|request| request.url.path() == "/v1/auth/introspect")
++            .count()
++    }
++}
++
++fn debit_body(user: &str, event_id: &str) -> Value {
++    json!({
++        "event_id": event_id,
++        "user_id": user,
++        "cost_cents": 7,
++        "metric": {"type": "llm_tokens", "provider": "anthropic", "model": "claude", "input_tokens": 10, "output_tokens": 20}
++    })
++}
++
++#[tokio::test]
++async fn a_user_token_checks_and_debits_its_own_account() {
++    let app = app().await;
++    app.fund(USER, 1000).await;
++    let token = app.user_token();
++
++    let check = app.check(&token, USER).await;
++    check.assert_status_ok();
++    assert_eq!(check.json::<Value>()["sufficient"], true);
++    let before = app.balance(USER);
++
++    let debit = app.debit(&token, USER, "evt-own").await;
++    debit.assert_status_ok();
++    assert_eq!(debit.json::<Value>()["balance_cents"], before - 7);
++    assert_eq!(app.balance(USER), before - 7);
++    assert!(app.store.has_usage_event("evt-own").unwrap());
++}
++
++#[tokio::test]
++async fn a_user_token_naming_another_user_is_refused() {
++    let app = app().await;
++    app.fund(OTHER, 1000).await;
++    let other_before = app.balance(OTHER);
++    let token = app.user_token();
++
++    app.check(&token, OTHER)
++        .await
++        .assert_status(StatusCode::FORBIDDEN);
++    app.debit(&token, OTHER, "evt-other")
++        .await
++        .assert_status(StatusCode::FORBIDDEN);
++
++    assert_eq!(app.balance(OTHER), other_before);
++    assert!(!app.store.has_usage_event("evt-other").unwrap());
++    // Nothing was used on the other account.
++    assert!(app
++        .store
++        .get_account(&OTHER.parse().unwrap())
++        .unwrap()
++        .is_some_and(|account| account.lifetime_used_cents == 0));
++}
++
++#[tokio::test]
++async fn service_callers_still_act_for_any_user() {
++    let app = app().await;
++    app.fund(OTHER, 1000).await;
++    let gateway = zauth::token(&app.zauth.uri(), zauth::GATEWAY);
++    app.check(&gateway, OTHER).await.assert_status_ok();
++    app.debit(&gateway, OTHER, "evt-service")
++        .await
++        .assert_status_ok();
++}
++
++/// The user path takes only the `zero-vault` audience; the service and
++/// operator paths still refuse it.
++#[tokio::test]
++async fn audiences_keep_their_paths() {
++    let app = app().await;
++    let uri = app.zauth.uri();
++    let user_token = app.user_token();
++
++    // A `z-billing` token from a user who is not a service caller is a
++    // service token from the wrong identity, never a user token.
++    let z_billing_member = zauth::token(&uri, USER);
++    app.check(&z_billing_member, USER)
++        .await
++        .assert_status(StatusCode::FORBIDDEN);
++
++    // A token for some other audience is nobody's.
++    let other_audience = zauth::user_token_with(&uri, USER, &json!({"aud": ["elsewhere"]}));
++    app.check(&other_audience, USER)
++        .await
++        .assert_status(StatusCode::UNAUTHORIZED);
++
++    // Service-only routes refuse a user token.
++    let metric = json!({"type": "api_calls", "endpoint": "chat", "count": 1});
++    for (path, body) in [
++        ("/v1/usage/batch", json!({"events": []})),
++        ("/v1/usage/quote", json!({"metric": metric})),
++        ("/v1/credits/signup-grant", json!({"user_id": USER})),
++        ("/v1/credits/daily-grant", json!({"user_id": USER})),
++        (
++            "/v1/credits/referral-grant",
++            json!({"inviter_user_id": USER, "invitee_user_id": OTHER}),
++        ),
++    ] {
++        let response = app
++            .server
++            .post(path)
++            .add_header("authorization", bearer(&user_token))
++            .json(&body)
++            .await;
++        response.assert_status(StatusCode::UNAUTHORIZED);
++    }
++
++    // So does the operator console.
++    app.server
++        .get("/operator/api/session")
++        .add_header("authorization", bearer(&user_token))
++        .await
++        .assert_status(StatusCode::UNAUTHORIZED);
++}
++
++#[tokio::test]
++async fn user_tokens_from_unknown_issuers_or_signers_are_refused() {
++    let app = app_with(&["https://zid.zero.tech"]).await;
++    app.fund(USER, 1000).await;
++
++    // zauth's default issuer, signed with zauth's key: taken (offline
++    // checks only on the debit path, so no introspection is needed).
++    let zid = zauth::user_token("https://zid.zero.tech", USER);
++    app.debit(&zid, USER, "evt-zid").await.assert_status_ok();
++
++    let unknown = zauth::user_token("https://issuer.example.test", USER);
++    app.check(&unknown, USER)
++        .await
++        .assert_status(StatusCode::UNAUTHORIZED);
++    app.debit(&unknown, USER, "evt-unknown")
++        .await
++        .assert_status(StatusCode::UNAUTHORIZED);
++
++    // One character of the signature changed (well inside it, so it is not
++    // just padding bits).
++    let mut forged: Vec<char> = app.user_token().chars().collect();
++    let at = forged.len() - 20;
++    forged[at] = if forged[at] == 'A' { 'B' } else { 'A' };
++    let forged: String = forged.into_iter().collect();
++    app.debit(&forged, USER, "evt-forged")
++        .await
++        .assert_status(StatusCode::UNAUTHORIZED);
++}
++
++/// aura-gateway reports usage after the response, possibly after the
++/// user's 15-minute token has expired.
++#[tokio::test]
++async fn a_late_debit_bills_within_the_grace_window_only() {
++    let app = app().await;
++    app.fund(USER, 1000).await;
++    let before = app.balance(USER);
++
++    let late = app.expired_user_token(60);
++    app.debit(&late, USER, "evt-late").await.assert_status_ok();
++    assert_eq!(app.balance(USER), before - 7);
++
++    // The same event again is not billed twice.
++    app.debit(&late, USER, "evt-late")
++        .await
++        .assert_status(StatusCode::CONFLICT);
++    assert_eq!(app.balance(USER), before - 7);
++
++    // Only the debit takes an expired token, and only for its own account.
++    app.check(&late, USER)
++        .await
++        .assert_status(StatusCode::UNAUTHORIZED);
++    app.debit(&late, OTHER, "evt-late-other")
++        .await
++        .assert_status(StatusCode::FORBIDDEN);
++
++    let too_late = app.expired_user_token(LATE_DEBIT_GRACE_SECS + 1);
++    app.debit(&too_late, USER, "evt-too-late")
++        .await
++        .assert_status(StatusCode::UNAUTHORIZED);
++    assert_eq!(app.balance(USER), before - 7);
++    assert_eq!(app.introspections().await, 0);
++}
++
++/// The pre-check asks zauth; a debit for work already done does not, so
++/// signing out mid-request does not dodge the bill.
++#[tokio::test]
++async fn a_revoked_session_fails_the_check_but_still_pays_its_debit() {
++    let app = app().await;
++    app.fund(zauth::REVOKED, 1000).await;
++    let revoked = zauth::user_token(&app.zauth.uri(), zauth::REVOKED);
++    app.check(&revoked, zauth::REVOKED)
++        .await
++        .assert_status(StatusCode::UNAUTHORIZED);
++    app.debit(&revoked, zauth::REVOKED, "evt-revoked")
++        .await
++        .assert_status_ok();
++}
++
++#[tokio::test]
++async fn a_user_tokens_introspection_is_reused_briefly() {
++    let app = app().await;
++    let token = app.user_token();
++    for _ in 0..3 {
++        app.check(&token, USER).await.assert_status_ok();
++    }
++    assert_eq!(app.introspections().await, 1);
++}
++
++/// Profile > Billing: the user routes read the token owner's own account.
++#[tokio::test]
++async fn user_routes_take_a_user_token_for_its_own_account() {
++    let app = app().await;
++    let token = app.user_token();
++
++    let created = app
++        .server
++        .post("/v1/accounts")
++        .add_header("authorization", bearer(&token))
++        .json(&json!({}))
++        .await;
++    created.assert_status_ok();
++    assert_eq!(created.json::<Value>()["user_id"], USER);
++
++    let me = app
++        .server
++        .get("/v1/accounts/me")
++        .add_header("authorization", bearer(&token))
++        .await;
++    me.assert_status_ok();
++    assert_eq!(me.json::<Value>()["user_id"], USER);
++
++    for path in ["/v1/credits/balance", "/v1/credits/transactions"] {
++        app.server
++            .get(path)
++            .add_header("authorization", bearer(&token))
++            .await
++            .assert_status_ok();
++    }
++    for path in ["/v1/subscriptions/me", "/v1/payments"] {
++        let status = app
++            .server
++            .get(path)
++            .add_header("authorization", bearer(&token))
++            .await
++            .status_code();
++        assert!(
++            status != StatusCode::UNAUTHORIZED && status != StatusCode::FORBIDDEN,
++            "{path}: {status}"
++        );
++    }
++
++    // A revoked session, an expired token and a service token get nothing.
++    let revoked = zauth::user_token(&app.zauth.uri(), zauth::REVOKED);
++    let expired = app.expired_user_token(1);
++    let service = zauth::token(&app.zauth.uri(), zauth::GATEWAY);
++    for token in [revoked, expired, service] {
++        app.server
++            .get("/v1/accounts/me")
++            .add_header("authorization", bearer(&token))
++            .await
++            .assert_status(StatusCode::UNAUTHORIZED);
++    }
++}
+diff --git a/docs/configuration.md b/docs/configuration.md
+index 7dcbd95..0865e2f 100644
+--- a/docs/configuration.md
++++ b/docs/configuration.md
+@@ -33,6 +33,7 @@ operator console's readiness check still use them.
+ | `AUTH_BASE_URL` | `auth_base_url` | `https://zauth.zero.tech` | zauth serves its API on the sign-in origin (`vercel.json` routes everything to `zid-server`); `GET https://zauth.zero.tech/.well-known/jwks.json` answers with zauth's Ed25519 key. |
+ | `AUTH_ISSUER` | `auth_issuer` | `None` (= `AUTH_BASE_URL`) | zauth's production `JWT_ISSUER` is not in any repo; see "Still unknown". |
+ | `AUTH_AUDIENCE` | `auth_audience` | `z-billing` | zpay's token audience (docs/operator-identity.md). |
++| User-token issuers | `user_token_issuers` | `["https://zid.zero.tech"]` | Further `iss` values a user's own zauth token may carry, besides `AUTH_ISSUER`; still verified against zauth's keys at `AUTH_BASE_URL`. zauth's default `JWT_ISSUER`, which aura-gateway expects (see [Users' own tokens](#users-own-tokens)). |
+ | Service callers (replaces the `ZPAY_API_KEY` secret) | `service_callers` | `[AURA_GATEWAY]`, with `AURA_GATEWAY.identity_id` **PLACEHOLDER** `None`: no service gets in | aura-gateway is the only service that calls zpay; its zauth identity does not exist yet (see [aura-gateway: calling zpay](#aura-gateway-calling-zpay)). |
+ | `ZERO_SIGN_IN_*` | `zero_sign_in_redirect` | Off | zauth does not serve `/oauth/authorize` yet. The agreed values are ready in `ZAUTH_REDIRECT_SIGN_IN` (`https://zauth.zero.tech/oauth/authorize`, `zpay-operator`, `https://zpay.zero.tech/operator/api/sign-in/callback`); switch it on when zauth ships the flow. |
+ | `FRONTEND_URL` | `frontend_url` | `https://zpay.zero.tech` | zpay's public URL; zpay serves the Checkout return pages `/checkout/success` and `/checkout/cancelled` and the Customer Portal return page `/portal/returned` itself. |
+@@ -190,7 +191,9 @@ tokens (next section). Remove both variables from the Vercel project.
+ 
+ aura-gateway ([cypher-asi/aura-gateway](https://github.com/cypher-asi/aura-gateway))
+ is the only service that calls zpay. It authenticates with a **zauth access
+-token**, never a shared secret. This section is the contract for its side.
++token**, never a shared secret. This section is the contract for a service
++identity; aura-gateway can instead pass on each user's own zauth token,
++which needs no identity of its own (see [Users' own tokens](#users-own-tokens)).
+ 
+ ### What aura-gateway sends
+ 
+@@ -339,6 +342,99 @@ It prints a token.
+ Until step 2 every service endpoint refuses aura-gateway with 403, which is
+ no worse than today's 401.
+ 
++## Users' own tokens
++
++aura-gateway bills each user with the zauth token that user signed in to the
++gateway with, and holds no key of its own for zpay (the user's rule: no
++service keys for billing; zauth is the access mechanism). Profile > Billing
++reads the user's account with the same token. zpay takes such a token on:
++
++| Route | With a user's token |
++|---|---|
++| `POST /v1/usage/check` | That user's account only |
++| `POST /v1/usage` | That user's account only, until 900 s past `exp` ("Late debits" below) |
++| `/v1/accounts`, `/v1/accounts/me`, `/v1/credits/*` (balance, transactions, purchase, auto-refill), `/v1/subscriptions/*`, `/v1/payments` | The token's own account, as with every user token |
++| `/v1/usage/batch`, `/v1/usage/quote`, `/v1/credits/*-grant`, the operator console | Refused (401): service or operator tokens only |
++
++What a user's token must be (`zero_sign_in.rs`, `verify_user`):
++
++| | |
++|---|---|
++| Signature | EdDSA, a key from zauth's `/.well-known/jwks.json` at `AUTH_BASE_URL` (the same keys as service tokens) |
++| Issuer | `AUTH_ISSUER` (default `AUTH_BASE_URL`, `https://zauth.zero.tech`) or one of the `user_token_issuers` setting (`https://zid.zero.tech`, zauth's default `JWT_ISSUER` and what aura-gateway expects) |
++| Audience | `aud` contains `zero-vault` (zauth's `JWT_AUDIENCE`) |
++| Lifetime | At most 900 s, current; every zauth claim present; `sub` a UUID |
++| Session | Active at zauth's `POST /v1/auth/introspect`; a positive answer is reused for up to 60 s and never past `exp` (a cache of its own, so users' tokens never push aura-gateway's out). Not asked for a debit ("Late debits") |
++
++A token is routed by its `aud` before it is verified: one naming
++`zero-vault` is checked as a user token, anything else as a service token,
++and each path then runs all of its checks. A service token still must name
++`z-billing` and never `zero-vault`, so a user's token can never pass as a
++service or an operator.
++
++**Own account only.** On the two usage routes the body's `user_id` must be
++the token's `sub`; otherwise zpay answers 403 and touches nothing. On the
++user routes the account is always the token's `sub`. The account a zauth
++identity reaches is the one keyed by its zauth UUID, which is what
++aura-gateway sends as `user_id` for zauth sign-ins. The usage source and
++transaction wording of a debit paid with a user's token is `user-token`
++(an allowed service's name otherwise). Its `metadata.cost_observability`
++is not copied into Mixpanel: a user can send `POST /v1/usage` directly, so
++that telemetry is trusted only from a verified `aura-gateway` service token
++(`append_cost_observability_properties`). Provider-cost and margin metrics
++therefore stop for debits aura-gateway sends with users' tokens; the debit,
++its ledger entry and the plain usage event are unaffected.
++
++What a user can do with their own token that they couldn't before: check
++their own balance, which may hand out their own lazy daily or monthly grant
++as aura-gateway's check always did, and debit their own account, at most down
++to zero (`process_usage` refuses an overdraft, with 402). Neither moves
++credits to anyone. A stolen token can burn its owner's credits until it
++expires (plus the debit grace), which is no more than spending them through
++aura-gateway with it.
++
++| zpay answers (user token) | Meaning |
++|---|---|
++| `401` | Malformed, forged, wrong issuer or audience, expired (past the grace, for a debit), or on a revoked session (not for a debit) |
++| `403` | A valid user token naming another `user_id` |
++| `409` | `POST /v1/usage` with an `event_id` already billed: nothing is debited again |
++| `503` | zauth could not be reached to check the token or fetch its keys |
++
++### Late debits
++
++aura-gateway sends `POST /v1/usage` after the response is done. A zauth
++access token lives 15 minutes, and a gateway request may run up to 800
++seconds, so a token that was current when the request started (and passed
++`/v1/usage/check`) may have expired by the time the debit arrives.
++
++zpay takes a user's token on `POST /v1/usage`, and only there, until
++**900 seconds past its `exp`** (`LATE_DEBIT_GRACE_SECS`), with every offline
++check (signature, issuer, `zero-vault` audience, 900 s lifetime, claim
++shape) and the own-account rule. It does not introspect a debit's token.
++
++Why this design:
++
++- **The grace covers the longest request.** A token can be seconds from
++  expiry when the check passes; 800 s of request plus aura-gateway's
++  background send fits in 900 s. A token is therefore usable for a debit at
++  most 30 minutes after zauth issued it.
++- **A debit is not a privilege.** It only lowers the token owner's own
++  balance, never below zero, once per `event_id` (`process_usage` records
++  the event in the same transaction and refuses a repeat with 409), so a
++  retried or replayed debit never bills twice. Every route that grants,
++  reads or changes anything else refuses an expired token.
++- **No introspection on the debit, on purpose.** zauth reports an expired
++  token inactive, so introspecting would refuse every late debit. Even
++  before `exp`, a debit pays for work already done: if signing out
++  mid-request made zauth refuse it, signing out would dodge the bill. The
++  pre-check (`/v1/usage/check`) is where a revoked session is refused, so
++  no new request starts on one.
++- **Rejected: an idempotent pre-authorization keyed by a request id.**
++  zpay would issue a debit grant at the check and accept it later. That
++  needs new storage and a change to aura-gateway's protocol, for no more
++  safety than the grace above: the grant would also outlive the token, and
++  `event_id` already makes debits idempotent.
++
+ ## Not moved yet
+ 
+ The zOS and Wilder compatibility routes (docs/payments-compatibility.md) still
+@@ -359,6 +455,48 @@ or change what customers are charged or granted:
+ 
+ ## Decisions
+ 
++- **Users' own zauth tokens bill their own account (supersedes "never
++  `zero-vault`" for these routes).** zpay used to refuse every `zero-vault`
++  token, so only a service identity could bill. The user ruled out service
++  keys for billing, so aura-gateway passes on the user's own token instead.
++  zpay takes it on `/v1/usage/check`, `POST /v1/usage` and the user routes,
++  for the token's own account only (403 for another `user_id`). Service
++  tokens and operator console tokens still must be `z-billing` and never
++  `zero-vault`, and the service-only routes still refuse user tokens, so
++  the separation of audiences holds where it grants something. Existing
++  service callers keep working unchanged. See "Users' own tokens".
++- **Two user-token issuers.** These docs record production's zauth
++  `JWT_ISSUER` as `https://zauth.zero.tech`, while zauth's default, and what
++  aura-gateway checks users' tokens against, is `https://zid.zero.tech`.
++  Nobody here can read production's value, so a user's token may carry
++  either (`AUTH_ISSUER` plus the `user_token_issuers` setting). This widens
++  nothing: both are verified against the one zauth key set at
++  `AUTH_BASE_URL`, so only zauth can sign them. Once the live value is
++  confirmed, the other can be dropped.
++- **Late debits: a 900 s grace on `POST /v1/usage` only, not a
++  pre-authorization.** See "Late debits" for the reasoning.
++- **aura-api gateway tokens are not accepted by zpay; aura-gateway must not
++  forward them.** Cloud members call aura-gateway with a token aura-api
++  issues (`iss` `https://api.aura.ai`, `aud` `aura-gateway`, `sub` the user,
++  15 minutes; `docs/cloud-isolation.md` I7 in aura-harness). zpay accepting
++  it would (1) take a token issued for another audience, the confused-deputy
++  pattern audience checks exist to stop (RFC 8725 section 3.9, RFC 9068
++  section 4), (2) make aura-api's hub-token signing key a second root that
++  can bill any user, outside zauth's session revocation, and (3) break the
++  user's rule that zauth is the access mechanism. The conventional
++  alternative is a token exchange (RFC 8693) by the party the token was
++  issued to: aura-gateway trades the aura-api token, at aura-api, for a
++  token addressed to zpay. That still makes aura-api a billing root, so it
++  needs the user's decision; until then aura-gateway keeps zID-billed models
++  off for aura-api-token callers, which is I7's stated fallback (cloud
++  members run on plan tokens). The follow-ups, if the user chooses the
++  exchange: aura-api adds `POST /v1/hub/gateway-token/exchange` returning a
++  token with `aud` `z-billing-user` (never `aura-gateway` or `z-billing`),
++  the same `sub` and an `exp` no later than the subject token's;
++  aura-gateway calls it once per aura-api token (cached until `exp`) and
++  sends the result to zpay; zpay adds aura-api's JWKS as a verifier for that
++  audience on `/v1/usage/check` and `POST /v1/usage` only, own account
++  only, with the same late-debit grace.
+ - **The operators are an environment variable, an exception to settings in
+   code.** The user chose to keep `OPERATOR_IDENTITY_IDS` in the zpay Vercel
+   project's environment rather than as a constant in `settings.rs`, so who
+-- 
+2.43.0
+
