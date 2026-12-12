@@ -1,8 +1,6 @@
 use std::sync::Arc;
 
-use aura_gateway_auth::{
-    InternalToken, PublicRateLimiter, TokenValidator, TrustedProxies, UserToken,
-};
+use aura_gateway_auth::{PublicRateLimiter, TokenValidator, TrustedProxies, UserToken};
 use aura_gateway_proxy::billing::Zpay;
 use aura_gateway_proxy::rate_limit::RateLimiter;
 
@@ -10,14 +8,14 @@ use aura_gateway_proxy::rate_limit::RateLimiter;
 #[derive(Clone)]
 pub struct AppState {
     pub validator: TokenValidator,
-    pub internal_token: InternalToken,
     pub public_rate_limiter: Arc<PublicRateLimiter>,
     pub trusted_proxies: TrustedProxies,
     pub http_client: reqwest::Client,
     pub rate_limiter: Arc<RateLimiter>,
 
-    // Provider API keys
-    pub anthropic_api_key: String,
+    // Provider API keys, each optional: a provider without one answers
+    // "not configured" for its models.
+    pub anthropic_api_key: Option<String>,
     pub openai_api_key: Option<String>,
     pub xai_api_key: Option<String>,
     pub moonshot_api_key: Option<String>,
@@ -51,12 +49,6 @@ impl AppState {
 impl AsRef<TokenValidator> for AppState {
     fn as_ref(&self) -> &TokenValidator {
         &self.validator
-    }
-}
-
-impl AsRef<InternalToken> for AppState {
-    fn as_ref(&self) -> &InternalToken {
-        &self.internal_token
     }
 }
 

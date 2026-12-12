@@ -1,21 +1,17 @@
 use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde_json::json;
 
-use super::{TokenValidator, SELF_SIGNED_KID};
+use super::TokenValidator;
 use crate::test_support::{
     gateway_claims, zauth_claims, JwksStub, KEY_A, KEY_B, ZAUTH_TEST_AUDIENCE, ZAUTH_TEST_ISSUER,
 };
 use crate::zauth::ZauthConfig;
 
-const COOKIE_SECRET: &str = "cookie-secret";
+/// The key id zOS put on its self-signed HS256 tokens.
+const SELF_SIGNED_KID: &str = "jFNXMnFjGrSoDafnLQBohoCNalWcFcTjnKEbkRzWFBHyYJFikdLMHP";
 
 fn validator(aura_api_origin: &str) -> TokenValidator {
-    TokenValidator::new(
-        "example.auth0.test".to_string(),
-        "aura-gateway-tests".to_string(),
-        COOKIE_SECRET.to_string(),
-    )
-    .with_aura_api_origin(aura_api_origin)
+    TokenValidator::new().with_aura_api_origin(aura_api_origin)
 }
 
 /// A validator taking aura-api tokens from `aura_api_origin` and zauth
@@ -31,12 +27,7 @@ fn with_zauth(aura_api_origin: &str, zauth_url: &str) -> TokenValidator {
 fn self_signed(claims: &serde_json::Value) -> String {
     let mut header = Header::new(Algorithm::HS256);
     header.kid = Some(SELF_SIGNED_KID.to_string());
-    encode(
-        &header,
-        claims,
-        &EncodingKey::from_secret(COOKIE_SECRET.as_bytes()),
-    )
-    .expect("test token signs")
+    encode(&header, claims, &EncodingKey::from_secret(b"cookie-secret")).expect("test token signs")
 }
 
 #[tokio::test]
@@ -60,14 +51,25 @@ async fn aura_api_tokens_for_another_audience_are_refused() {
 }
 
 #[tokio::test]
-async fn self_signed_zid_tokens_are_still_taken() {
+async fn self_signed_hs256_tokens_are_refused_without_a_fetch() {
     let stub = JwksStub::serve(&[&KEY_A]).await;
     let token = self_signed(&json!({ "id": "zid-user" }));
-    let claims = validator(&stub.origin)
+    let error = validator(&stub.origin)
         .validate(&token)
         .await
-        .expect("self-signed token taken");
-    assert_eq!(claims.user_id(), Some("zid-user"));
+        .expect_err("self-signed token refused");
+    assert!(error.contains("zauth"), "{error}");
+    assert_eq!(stub.fetches(), 0);
+}
+
+#[tokio::test]
+async fn an_rs256_token_is_refused() {
+    let stub = JwksStub::serve(&[&KEY_A]).await;
+    // Only the header is read before refusing, so any signature will do:
+    // {"alg":"RS256","typ":"JWT","kid":"auth0-key"}.{"sub":"auth0|user"}.
+    let token = "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCIsImtpZCI6ImF1dGgwLWtleSJ9\
+                 .eyJzdWIiOiJhdXRoMHx1c2VyIn0.c2ln";
+    assert!(validator(&stub.origin).validate(token).await.is_err());
     assert_eq!(stub.fetches(), 0);
 }
 

@@ -20,8 +20,11 @@ These tokens are accepted:
 |-----------|--------|
 | EdDSA | zauth access tokens (a zID sign-in, what the harness sends), checked against `<ZAUTH_URL>/.well-known/jwks.json` |
 | EdDSA | aura-api's gateway tokens, checked against `<AURA_API_ORIGIN>/.well-known/jwks.json` |
-| RS256 | Auth0 JWKS (same tokens issued by aura-network) |
-| HS256 | Shared secret (`AUTH_COOKIE_SECRET`) |
+
+No other token is: Auth0 RS256 tokens and self-signed HS256 tokens (the
+old `AUTH_COOKIE_SECRET`) are refused with `401 UNAUTHORIZED`. The
+gateway holds no auth secret and has no service-to-service sign-in
+(`INTERNAL_SERVICE_TOKEN` is gone).
 
 An EdDSA token whose `iss` is zauth's issuer is checked as a zauth
 token, any other as an aura-api token; each check verifies the issuer
@@ -617,18 +620,21 @@ No additional charge on status check.
 
 ## Environment Variables
 
+No variable is required: the gateway starts with an empty environment.
+A model whose provider key is unset answers `400 BAD_REQUEST`
+"<provider> provider not configured", before any credit check. The
+deprecated `AUTH0_DOMAIN`, `AUTH0_AUDIENCE`, `AUTH_COOKIE_SECRET` and
+`INTERNAL_SERVICE_TOKEN` are no longer read, and `ZPAY_API_KEY` is
+ignored with a warning.
+
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `PORT` | No | `3000` | Server listen port (the server only; not on Vercel) |
-| `AUTH0_DOMAIN` | Yes | — | Auth0 tenant domain for JWKS endpoint |
-| `AUTH0_AUDIENCE` | Yes | — | Auth0 audience identifier for token validation |
-| `AUTH_COOKIE_SECRET` | Yes | — | Shared secret for HS256 token validation |
 | `AURA_API_ORIGIN` | No | `https://api.aura.ai` | aura-api, whose key set signs gateway tokens |
 | `ZAUTH_URL` | No | `https://zauth.zero.tech` | zauth, whose key set signs zID access tokens |
 | `ZAUTH_ISSUER` | No | `https://zid.zero.tech` | The `iss` a zauth token must carry |
 | `ZAUTH_AUDIENCE` | No | `zero-vault` | An audience a zauth token's `aud` must name |
-| `INTERNAL_SERVICE_TOKEN` | Yes | — | Token for service-to-service authentication |
-| `ANTHROPIC_API_KEY` | Yes | — | Platform Anthropic API key (used for all `claude-*` requests) |
+| `ANTHROPIC_API_KEY` | No | — | Platform Anthropic API key (required for `claude-*` requests) |
 | `OPENAI_API_KEY` | No | — | Platform OpenAI API key (required for `gpt-*`/`o1-*`/`o3-*`/`o4-*`/`codex-*` models) |
 | `XAI_API_KEY` | No | — | Platform xAI API key (required for `grok-*`, `aura-grok-*`, and xAI Remote MCP tool requests) |
 | `MOONSHOT_API_KEY` | No | — | Platform Moonshot API key (required for `kimi-k3` and `aura-kimi-k3`) |

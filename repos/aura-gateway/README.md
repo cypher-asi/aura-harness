@@ -20,7 +20,10 @@ The platform API key never reaches the client — it lives only on the server.
 - Nothing for billing: credit checks and debits go to zpay at
   `https://zpay.zero.tech` with each user's own token (see
   [Billing with the user's token](#billing-with-the-users-token))
-- Anthropic API key (and optionally OpenAI/xAI)
+- Nothing else is required: the gateway starts with no environment at
+  all. Provider keys (Anthropic, OpenAI, xAI, ...) are optional; a model
+  whose provider has no key answers `400` "<provider> provider not
+  configured"
 
 ### Setup
 
@@ -41,18 +44,21 @@ curl http://localhost:3000/health
 
 ### Environment Variables
 
+No variable is required. Sign-in is zauth (zID) and aura-api tokens,
+checked against their published keys, so the gateway holds no auth
+secret, and zpay is called with each user's own token. Auth0
+(`AUTH0_DOMAIN`, `AUTH0_AUDIENCE`), the cookie secret
+(`AUTH_COOKIE_SECRET`) and `INTERNAL_SERVICE_TOKEN` are deprecated and
+no longer read: delete them from a deployment.
+
 | Variable | Required | Description |
 |---|---|---|
 | `PORT` | No | Server port (default: 3000). The server only; Vercel ignores it |
-| `AUTH0_DOMAIN` | Yes | Auth0 domain for JWKS |
-| `AUTH0_AUDIENCE` | Yes | Auth0 audience identifier |
-| `AUTH_COOKIE_SECRET` | Yes | Shared secret for HS256 token validation (same as aura-network) |
 | `AURA_API_ORIGIN` | No | aura-api's origin, whose `/.well-known/jwks.json` signs gateway tokens (default: `https://api.aura.ai`) |
 | `ZAUTH_URL` | No | zauth's origin, whose `/.well-known/jwks.json` signs zID access tokens (default: `https://zauth.zero.tech`) |
 | `ZAUTH_ISSUER` | No | The `iss` a zauth token must carry (default: `https://zid.zero.tech`) |
 | `ZAUTH_AUDIENCE` | No | An audience a zauth token's `aud` must name (default: `zero-vault`) |
-| `INTERNAL_SERVICE_TOKEN` | Yes | Token for service-to-service auth |
-| `ANTHROPIC_API_KEY` | Yes | Platform Anthropic API key |
+| `ANTHROPIC_API_KEY` | No | Platform Anthropic API key (required for Claude models) |
 | `OPENAI_API_KEY` | No | Platform OpenAI API key (required for GPT models) |
 | `XAI_API_KEY` | No | Platform xAI API key (required for Grok models and xAI Remote MCP tools) |
 | `MOONSHOT_API_KEY` | No | Platform Moonshot API key (required for Kimi K3) |
@@ -93,7 +99,7 @@ The gateway is served at **https://gateway.aura.ai** by the Vercel
 project **aura-gateway**, as one Vercel Function on Vercel's Rust runtime
 (beta, on Fluid compute), the way aura-api is. `vercel.json` rewrites
 every path to `api/aura-gateway-vercel.rs`, which serves every route with
-the same router as the server binary (`crates/server/src/app.rs`). Vercel
+the same router as the server binary (`crates/server/src/app/`). Vercel
 builds it from source with `cargo build --release --bin
 aura-gateway-vercel`, with the toolchain the repo's `rust-toolchain.toml`
 pins.
@@ -117,9 +123,13 @@ pins.
 4. **Settings, Functions:** Fluid compute on (the default; the Rust
    runtime needs it). `maxDuration` 800 s needs the Pro plan; on Hobby
    lower it to 300 in `vercel.json`.
-5. **Environment variables**, for Production and Preview: every variable
-   in the table above that the old service had, except `PORT`,
-   `TRUSTED_PROXY_HOPS` and the `AWS_*` ones. The bucket's AWS keys go in
+5. **Environment variables**, for Production and Preview: none is
+   required; the gateway starts and `/health` answers without any. Add
+   the provider keys for the models it should serve (a provider without
+   one answers "not configured"), and from the table above whatever else
+   the old service had, except `PORT`, `TRUSTED_PROXY_HOPS`, the `AWS_*`
+   ones and the deprecated `AUTH0_*`, `AUTH_COOKIE_SECRET` and
+   `INTERNAL_SERVICE_TOKEN`. The bucket's AWS keys go in
    as `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`, and its region as
    `S3_REGION`: Vercel reserves the `AWS_*` names and sets its own.
    Billing is zpay, reached with each user's own token: set no zpay
@@ -146,7 +156,7 @@ pins.
 
 ```
 cargo build --bin aura-gateway-vercel
-VERCEL_DEV=1 VERCEL_DEV_PORT=3000 AUTH0_DOMAIN=... ./target/debug/aura-gateway-vercel
+VERCEL_DEV=1 VERCEL_DEV_PORT=3000 ANTHROPIC_API_KEY=... ./target/debug/aura-gateway-vercel
 ```
 
 ---
@@ -155,7 +165,23 @@ VERCEL_DEV=1 VERCEL_DEV_PORT=3000 AUTH0_DOMAIN=... ./target/debug/aura-gateway-v
 
 All proxy endpoints require a JWT in the `Authorization: Bearer <token>` header. The harness sends its zID access token: a sign-in through zauth (`https://zauth.zero.tech`), EdDSA, `iss` `https://zid.zero.tech`, `aud` `zero-vault`, `sub` the zID identity billed.
 
-RS256 (Auth0 JWKS) and HS256 (shared secret) tokens are still accepted — same token format as aura-network and aura-storage. So are aura-api's EdDSA gateway tokens (`aud` `aura-gateway`, `sub` the user billed), which a cloud hub's members use instead of a zID token; see [docs/api.md](docs/api.md#authentication).
+aura-api's EdDSA gateway tokens are accepted too (`aud` `aura-gateway`, `sub` the user billed), which a cloud hub's members use instead of a zID token; see [docs/api.md](docs/api.md#authentication). Nothing else is: Auth0 RS256 tokens and self-signed HS256 tokens (the old cookie secret) are refused, and there is no `X-Internal-Token` service sign-in.
+
+### Decisions: no auth secrets, nothing required (COO2, for the user)
+
+- Auth0 sign-in, the cookie secret (self-signed HS256 tokens) and
+  `INTERNAL_SERVICE_TOKEN` are removed from the gateway entirely: code,
+  config and docs. zauth is the access mechanism; aura-api's gateway
+  tokens stay for a cloud hub's members.
+- No environment variable is required to start. Provider keys are
+  optional: a model whose provider has no key answers `400` "<provider>
+  provider not configured", before any credit check, never a crash.
+- `ZPAY_API_KEY` stays ignored, with its warning.
+- The gateway uses no database.
+- `AURA_NETWORK_TOKEN`, `AURA_STORAGE_TOKEN` and the `S3_*` credentials
+  remain, optional: they are service credentials for the optional usage
+  stats, message storage and image uploads, kept until the user decides
+  their fate.
 
 ### Billing with the user's token
 
