@@ -4,9 +4,7 @@
 use std::io::{IsTerminal, Read};
 
 use anyhow::Context;
-use aura_app::hub_activate::{
-    activate_with, describe, ActivationStep, KeySource, TerminalConfirm,
-};
+use aura_app::hub_activate::{activate_with, describe, ActivationStep, KeySource, TerminalConfirm};
 use aura_config::BoxdApiKey;
 
 /// Most bytes a key read from stdin may have.

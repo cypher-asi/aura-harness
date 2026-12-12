@@ -75,7 +75,10 @@ async fn a_key_that_reaches_the_hub_keeps_it_from_running() {
     let hub = Hub::new().await;
     hub.holds(ApiKeyKind::Member, Some(HUB1));
     let why = hub.check().await.expect_err("breach");
-    assert!(why.contains("reaches its own machine aura-hub-inst-1"), "{why}");
+    assert!(
+        why.contains("reaches its own machine aura-hub-inst-1"),
+        "{why}"
+    );
     assert!(why.contains("won't run"), "{why}");
     assert!(why.contains("aura cloud activate"), "{why}");
 }

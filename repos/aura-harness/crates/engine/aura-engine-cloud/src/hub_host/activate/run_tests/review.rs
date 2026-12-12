@@ -71,10 +71,7 @@ async fn a_decline_stops_the_run_before_anything_changes() {
     harness.fake.add_member("user-ada", "Ada", "member");
     *harness.confirmer.declines.lock() = Some("you said no".into());
     let err = harness.run_minting().await.expect_err("declined");
-    assert!(
-        matches!(err, ActivationError::NotConfirmed { .. }),
-        "{err}"
-    );
+    assert!(matches!(err, ActivationError::NotConfirmed { .. }), "{err}");
     let text = err.to_string();
     assert!(text.contains("before anything changed"), "{text}");
     assert!(text.contains("you said no"), "{text}");
