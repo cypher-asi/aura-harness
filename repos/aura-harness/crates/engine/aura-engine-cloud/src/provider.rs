@@ -118,6 +118,9 @@ pub struct MachineInfo {
     pub ssh_port: u32,
     /// Whether it was created isolated.
     pub isolated: bool,
+    /// Whether it is shared with its org (else private to its creator).
+    #[serde(default)]
+    pub shared: bool,
     /// Its labels.
     pub labels: BTreeMap<String, String>,
     /// What it was made from.
@@ -169,6 +172,8 @@ pub struct NewMachine {
     pub size: MachineSize,
     /// Create isolated: no in-machine boxd CLI, no shared network.
     pub isolated: bool,
+    /// Share it with the org; else private to the key's user.
+    pub shared: bool,
     /// Labels (`aura.install`, `aura.agent`, `aura.project`).
     pub labels: BTreeMap<String, String>,
     /// Environment for the machine (an allowlist; never `BOXD_*`).
@@ -193,6 +198,7 @@ impl NewMachine {
             name: name.into(),
             size: MachineSize::default(),
             isolated: true,
+            shared: false,
             labels: BTreeMap::new(),
             env: BTreeMap::new(),
             packages: Vec::new(),

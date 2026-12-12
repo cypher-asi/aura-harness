@@ -64,6 +64,7 @@ pub fn create_vm_request(
     proto::CreateVmRequest {
         name: spec.name.clone(),
         org: org.to_string(),
+        shared: spec.shared,
         spec: Some(machine_spec),
         delete_after_secs: spec.delete_after_secs,
         ..Default::default()
@@ -72,7 +73,8 @@ pub fn create_vm_request(
 
 /// The `CreateVmFromSnapshot` request. Secrets go in a spec merged over
 /// the snapshot's, which then also carries the labels and isolation
-/// (boxd refuses them beside a spec).
+/// (boxd refuses them beside a spec). boxd's restore has no `shared`, so
+/// `spec.shared` is not sent: what the key's kind gives a new machine holds.
 #[must_use]
 pub fn restore_request(
     snapshot: &str,
@@ -107,6 +109,7 @@ pub(super) fn fork_request(parent: &str, spec: &NewMachine) -> proto::ForkVmRequ
         source_vm_id: parent.to_string(),
         name: spec.name.clone(),
         isolated: spec.isolated,
+        shared: spec.shared,
         labels: spec.labels.clone().into_iter().collect(),
         networks: spec.networks.clone(),
         delete_after_secs: spec.delete_after_secs,
@@ -198,6 +201,8 @@ pub fn machine_info(vm: proto::GetVmResponse) -> MachineInfo {
         public_ip: vm.public_ip,
         ssh_port: vm.ssh_port,
         isolated: vm.isolated,
+        // `org` names the org the machine is shared with; empty, private.
+        shared: !vm.org.is_empty(),
         labels: vm.labels.into_iter().collect::<BTreeMap<_, _>>(),
         source,
         created_ms: millis_from(vm.created_at),

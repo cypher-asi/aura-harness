@@ -162,6 +162,7 @@ async fn a_machine_taken_back_after_a_restart_is_given_the_secrets_its_routes_na
         public_ip: String::new(),
         ssh_port: 0,
         isolated: true,
+        shared: false,
         labels: [(LABEL_OWNER.to_string(), ALICE.to_string())].into(),
         source: None,
         created_ms: 0,

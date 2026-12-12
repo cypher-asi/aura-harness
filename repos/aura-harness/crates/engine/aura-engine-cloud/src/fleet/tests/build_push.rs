@@ -38,6 +38,7 @@ fn runner(fake: &FakeProvider) {
         public_ip: String::new(),
         ssh_port: 0,
         isolated: false,
+        shared: false,
         labels,
         source: None,
         created_ms: 0,

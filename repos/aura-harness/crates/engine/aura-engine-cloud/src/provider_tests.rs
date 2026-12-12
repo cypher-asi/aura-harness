@@ -30,6 +30,7 @@ fn urls_get_a_scheme() {
         public_ip: String::new(),
         ssh_port: 0,
         isolated: true,
+        shared: false,
         labels: BTreeMap::new(),
         source: None,
         created_ms: 0,

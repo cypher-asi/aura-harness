@@ -99,6 +99,9 @@ pub struct RepoSync {
     provider: Arc<dyn VmProvider>,
     /// `None` when no App is configured: every secret holds [`UNLINKED`].
     tokens: Option<Arc<dyn RepoTokens>>,
+    /// The merge queue runner's own App, which its lander mints with
+    /// ([`Self::with_land_tokens`]); `None` mints with [`Self::tokens`].
+    land_tokens: Option<Arc<dyn RepoTokens>>,
     install: String,
     /// What its tokens may do, and so which secrets it keeps.
     access: RepoAccess,
@@ -157,6 +160,7 @@ impl RepoSync {
         Self {
             provider,
             tokens,
+            land_tokens: None,
             install: install.into(),
             access: RepoAccess::Write,
             reader: Mutex::new(None),

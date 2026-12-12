@@ -59,6 +59,7 @@ pub(super) fn runner(fake: &FakeProvider, status: MachineStatus) {
         public_ip: String::new(),
         ssh_port: 0,
         isolated: false,
+        shared: false,
         labels: [
             (LABEL_ROLE.to_string(), ROLE_QUEUE_RUNNER.to_string()),
             (LABEL_REPO.to_string(), repo_tag(REPO)),

@@ -64,6 +64,7 @@ pub(super) async fn place_on(
         public_ip: String::new(),
         ssh_port: 0,
         isolated: true,
+        shared: false,
         labels: std::collections::BTreeMap::new(),
         source: None,
         created_ms: 0,

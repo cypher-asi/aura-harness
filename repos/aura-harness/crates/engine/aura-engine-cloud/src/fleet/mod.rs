@@ -48,6 +48,7 @@ mod machine_claim;
 mod provision;
 mod revive;
 mod routes;
+mod settings;
 mod teardown;
 mod unkept;
 mod update;
@@ -57,6 +58,7 @@ mod wake;
 pub use self::build_fetch::BUILD_SOURCE_FACT;
 pub use self::keep::{Ended, KeptMachine, MachineEnd};
 pub use self::revive::Revival;
+pub use self::settings::FleetSettings;
 pub use self::update::{
     build_digest, NodeUpdate, INSTALL_BINARY, PREVIOUS_BINARY, RESTORE_PREVIOUS, ROLL_BACK_BINARY,
 };
@@ -66,7 +68,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use aura_config::{BoxdToken, BuildSource, CloudConfig, MachineSize};
+use aura_config::BoxdToken;
 use aura_core_protocol::cloud::{GitClaim, PlanTemplate, VaultEnv};
 use aura_core_types::{VmEvent, VmPayload, VmResources};
 use parking_lot::Mutex;
@@ -303,38 +305,6 @@ pub const NODE_TOKEN_LIFE: Duration = Duration::from_secs(24 * 60 * 60);
 /// A claim this old is renewed: at the next wake, or by
 /// [`VmFleet::reclaim_stale`] while its machine is awake and idle.
 pub const RECLAIM_AFTER: Duration = Duration::from_secs(20 * 60 * 60);
-
-/// Settings of the fleet.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FleetSettings {
-    /// This install's id, on every machine's [`LABEL_INSTALL`].
-    pub install: String,
-    /// Size of fresh machines.
-    pub size: MachineSize,
-    /// Create machines isolated.
-    pub isolated: bool,
-    /// Hibernate after this long idle; zero never.
-    pub idle_hibernate: Duration,
-    /// Go to standby after this long idle first; zero skips standby.
-    pub idle_standby: Duration,
-    /// Where machines get the hub's build (`AURA_BUILD_SOURCE`)
-    pub build_source: BuildSource,
-}
-
-impl FleetSettings {
-    /// Settings from `config` for `install`.
-    #[must_use]
-    pub fn from_config(config: &CloudConfig, install: impl Into<String>) -> Self {
-        Self {
-            install: install.into(),
-            size: config.size,
-            isolated: config.isolated,
-            idle_hibernate: Duration::from_secs(config.idle_hibernate_secs),
-            idle_standby: Duration::from_secs(config.idle_standby_secs),
-            build_source: config.build_source,
-        }
-    }
-}
 
 /// Every cloud agent's machine.
 pub struct VmFleet {

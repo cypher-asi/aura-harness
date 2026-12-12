@@ -133,7 +133,7 @@ pub(super) async fn prepare_hub(
     state: &LoopState<'_>,
     boot: &BootReporter,
 ) -> Result<Arc<CloudHub>, String> {
-    let config = boot
+    let mut config = boot
         .wait(
             BootStage::Connect,
             "reading the cloud settings",
@@ -149,6 +149,8 @@ pub(super) async fn prepare_hub(
     if !config.is_configured() {
         return Err(aura_config::MISSING_CREDENTIAL_NOTICE.to_string());
     }
+    // A cloud hub's own boxd key reaches only the org's shared machines.
+    config.shared_machines = state.hub.is_cloud_hub();
     let store = state
         .cloud
         .store

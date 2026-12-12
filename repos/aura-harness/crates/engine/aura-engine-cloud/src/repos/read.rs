@@ -9,9 +9,13 @@
 //!
 //! - A reader mints only with [`RepoTokens::mint_read`], a lander only
 //!   with [`RepoTokens::mint_land`].
-//! - A twin shares its writer's provider, App, install and pins (the same
+//! - A twin shares its writer's provider, install and pins (the same
 //!   [`super::Bindings`]), so it reaches the repository the writer pushes
-//!   to, renamed or not; its tokens, secrets and backoff are its own.
+//!   to, renamed or not; its tokens, secrets and backoff are its own. A
+//!   reader mints with the members' App. A lander mints with the runner's
+//!   own App when one is set ([`RepoSync::with_land_tokens`]), so GitHub
+//!   tells the runner from the members and a ruleset can let only it
+//!   update the target; without one, with the members' App.
 //!
 //! [`names::repo_read_secret`]: crate::names::repo_read_secret
 //! [`names::repo_land_secret`]: crate::names::repo_land_secret
@@ -53,7 +57,8 @@ impl RepoSync {
 
     /// The merge queue runner's twin of this sync
     /// ([`names::repo_land_secret`]), made on first use and kept: same
-    /// provider, App, install and pins, its own secrets and tokens.
+    /// provider, install and pins, its own secrets and tokens, minted with
+    /// the runner's own App when there is one.
     ///
     /// [`names::repo_land_secret`]: crate::names::repo_land_secret
     #[must_use]
@@ -61,14 +66,45 @@ impl RepoSync {
         self.twin(&self.lander, RepoAccess::Land)
     }
 
+    /// This sync, its lander minting with `tokens`, the merge queue
+    /// runner's own GitHub App (`None`: the members' App). Set it before
+    /// the lander is first made.
+    #[must_use]
+    pub fn with_land_tokens(mut self, tokens: Option<Arc<dyn RepoTokens>>) -> Self {
+        self.land_tokens = tokens;
+        self
+    }
+
+    /// The members' App's tokens, when one is configured.
+    pub(crate) fn tokens(&self) -> Option<Arc<dyn RepoTokens>> {
+        self.tokens.clone()
+    }
+
+    /// The runner's own App's tokens, when it has one.
+    pub(crate) fn land_tokens(&self) -> Option<Arc<dyn RepoTokens>> {
+        self.land_tokens.clone()
+    }
+
+    /// Whether the merge queue runner has a GitHub App of its own, apart
+    /// from the members'.
+    #[must_use]
+    pub fn runner_has_own_app(&self) -> bool {
+        self.land_tokens.is_some()
+    }
+
     /// The twin kept in `slot`, with `access`, made on first use.
     fn twin(&self, slot: &Mutex<Option<Arc<RepoSync>>>, access: RepoAccess) -> Arc<RepoSync> {
+        let tokens = match (access, &self.land_tokens) {
+            (RepoAccess::Land, Some(own)) => Some(Arc::clone(own)),
+            _ => self.tokens.clone(),
+        };
         let mut twin = slot.lock();
         let twin = twin.get_or_insert_with(|| {
             Arc::new(RepoSync {
                 bindings: self.bindings.clone(),
                 provider: Arc::clone(&self.provider),
-                tokens: self.tokens.clone(),
+                tokens,
+                land_tokens: None,
                 install: self.install.clone(),
                 access,
                 reader: Mutex::new(None),

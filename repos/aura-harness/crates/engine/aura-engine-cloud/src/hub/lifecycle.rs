@@ -265,9 +265,13 @@ impl MachineParts {
         let repos = Arc::new(
             RepoSync::new(
                 Arc::clone(&provider),
-                github_tokens(config),
+                github_tokens(
+                    config.github_app.as_ref(),
+                    "cloud agents get no GitHub access",
+                ),
                 placements.install.clone(),
             )
+            .with_land_tokens(runner_tokens(config))
             .with_binding_home(home),
         );
         let snapshots = Arc::new(SnapshotBuilder::new(
@@ -306,15 +310,31 @@ fn open_placements(home: &Path) -> CloudResult<PlacementFile> {
     Ok(placements)
 }
 
-/// The GitHub App's tokens, when one is configured and usable.
-fn github_tokens(config: &CloudConfig) -> Option<Arc<dyn RepoTokens>> {
-    config.github_app.clone().and_then(|app| match GithubApp::new(app) {
+/// The tokens of GitHub App `app`, when one is configured and usable;
+/// `without` says what goes without it.
+fn github_tokens(
+    app: Option<&aura_config::GithubAppConfig>,
+    without: &str,
+) -> Option<Arc<dyn RepoTokens>> {
+    app.cloned().and_then(|app| match GithubApp::new(app) {
         Ok(app) => Some(Arc::new(app) as Arc<dyn RepoTokens>),
         Err(err) => {
-            tracing::warn!(error = %err, "the GitHub App can't be used; cloud agents get no GitHub access");
+            tracing::warn!(error = %err, "a GitHub App can't be used; {without}");
             None
         }
     })
+}
+
+/// The merge queue runner's own App's tokens (I8,
+/// `docs/cloud-isolation.md`); `None` has it mint with the members' App,
+/// which a ruleset on the target can't tell from the members.
+fn runner_tokens(config: &CloudConfig) -> Option<Arc<dyn RepoTokens>> {
+    let without = "the merge queue runner pushes as the members' App";
+    let tokens = github_tokens(config.runner_app.as_ref(), without);
+    if tokens.is_none() && config.github_app.is_some() {
+        tracing::info!("no GitHub App of the merge queue runner's own (AURA_GITHUB_RUNNER_APP_ID): it pushes as the members' App, so a ruleset on the target can't let only it through");
+    }
+    tokens
 }
 
 /// The fleet's timers.

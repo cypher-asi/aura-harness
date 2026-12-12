@@ -169,6 +169,7 @@ async fn adopt_machine_at(
         public_ip: String::new(),
         ssh_port: 0,
         isolated: true,
+        shared: false,
         labels: local_owner_label(),
         source: None,
         created_ms: 0,

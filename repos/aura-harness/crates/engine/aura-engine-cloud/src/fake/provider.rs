@@ -92,6 +92,7 @@ impl VmProvider for FakeProvider {
         Ok(state
             .machines
             .values()
+            .filter(|info| state.reaches(info))
             .filter(|info| {
                 label_selector
                     .iter()

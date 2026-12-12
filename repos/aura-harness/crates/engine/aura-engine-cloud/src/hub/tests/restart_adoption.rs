@@ -58,6 +58,7 @@ fn insert_machine_in(hub: &CloudHub, fake: &FakeProvider, agent: AgentId, region
         public_ip: String::new(),
         ssh_port: 0,
         isolated: true,
+        shared: false,
         labels,
         source: None,
         created_ms: 0,
