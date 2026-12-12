@@ -1,13 +1,17 @@
 //! Reading a placement's owner from `placements.json` files written
 //! before zID.
 //!
-//! Machines placed under a zOS user id are not migrated (zID is the only
-//! sign-in). Such an owner, or any other this build can't read, reads as
-//! the one zID owner no identity has ([`retired`]), so the placement
-//! still loads with the rest of the file and its machine stays listed,
-//! but nobody signed in now manages it. The old user id isn't kept: the
-//! cloud engine reads no raw user identity. Failing the whole file
-//! instead would drop every other placement with it.
+//! Machines placed under a zOS user id belong to this computer's local
+//! profile, as a machine placed while signed out does: the person signed
+//! in here manages them, and they spend that profile's plans. The old
+//! user id isn't kept. An earlier build rewrote those owners to the zID
+//! sentinel [`retired_zos`], which no identity has, and a claim then
+//! named that sentinel's plan secrets on a machine still labelled for
+//! the old identity; the node refused it and every such agent stalled.
+//! That sentinel reads as the local profile too, so a file already
+//! rewritten comes back. Any other owner this build can't read does the
+//! same. Failing the whole file instead would drop every other placement
+//! with it.
 
 use aura_core_auth::Owner;
 use serde::{Deserialize, Deserializer};
@@ -22,16 +26,20 @@ pub(super) fn deserialize<'de, D: Deserializer<'de>>(
     Ok(Some(owner_of(&raw)))
 }
 
-/// The owner of every placement from before zID: no zID identity id
-/// looks like it (they are UUIDs).
-fn retired() -> Owner {
+/// What an earlier build wrote in place of a zOS owner. No zID identity
+/// id looks like it (they are UUIDs), and it is not an owner anyone can
+/// sign in as.
+fn retired_zos() -> Owner {
     Owner::Zid {
         user_id: "retired-zos-owner".to_string(),
     }
 }
 
 fn owner_of(raw: &serde_json::Value) -> Owner {
-    Owner::deserialize(raw).unwrap_or_else(|_| retired())
+    Owner::deserialize(raw)
+        .ok()
+        .filter(|owner| *owner != retired_zos())
+        .unwrap_or(Owner::Local)
 }
 
 #[cfg(test)]
@@ -49,12 +57,21 @@ mod tests {
     }
 
     #[test]
-    fn a_zos_owner_reads_as_a_zid_owner_nobody_has() {
+    fn a_zos_owner_reads_as_this_computers_local_profile() {
         let owner = owner_of(&json!({ "kind": "zos", "user_id": "alice" }));
-        assert_eq!(owner, retired());
+        assert_eq!(owner, Owner::Local);
         let someone = Owner::Zid {
-            user_id: "alice".into(),
+            user_id: "4f1c".into(),
         };
-        assert!(!someone.manages(&owner));
+        assert!(
+            someone.manages(&owner),
+            "a zID sign-in manages this computer"
+        );
+        assert!(Owner::Local.manages(&owner));
+        assert_eq!(
+            owner_of(&serde_json::to_value(retired_zos()).unwrap()),
+            Owner::Local,
+            "a file an earlier build already rewrote"
+        );
     }
 }

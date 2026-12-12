@@ -378,7 +378,7 @@ mod tests {
             reason: aura_model::plan_fallback::REASON_FALLBACK.to_string(),
             attempt: 1,
             wait_ms: 0,
-            provider: "aura-router".to_string(),
+            provider: "aura-gateway".to_string(),
             model: notice.twin.clone(),
             status: None,
             message: None,

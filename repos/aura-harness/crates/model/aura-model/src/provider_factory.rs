@@ -1,6 +1,6 @@
 //! Provider factory for Aura.
 //!
-//! The main wire client is Anthropic-shaped. It talks to `aura-router`
+//! The main wire client is Anthropic-shaped. It talks to `aura-gateway`
 //! (the Aura proxy) with a per-request JWT and, for the terminal UI only
 //! via [`routed_provider`], to a local Anthropic-compatible server
 //! (Ollama), to the Anthropic API with a Claude plan, to OpenRouter's
@@ -38,7 +38,7 @@ pub struct ProviderSelection {
 /// Per-session overrides extracted from `SessionModelOverrides` on the wire.
 ///
 /// These three values are the only knobs that still mean anything once
-/// the LLM path is collapsed to "always proxy through aura-router with
+/// the LLM path is collapsed to "always proxy through aura-gateway with
 /// JWT". Everything else is server-side env config or a per-request
 /// header.
 #[derive(Debug, Clone, Default)]
@@ -115,7 +115,7 @@ pub fn with_session_overrides(
 /// Anthropic-compatible server (Ollama), `claude/*` and `chatgpt/*` to
 /// the user's linked plan and `openrouter/*` to OpenRouter's
 /// Anthropic-compatible Messages API with the user's OpenRouter key, all
-/// via `subscriptions`; everything else goes to aura-router. Without a
+/// via `subscriptions`; everything else goes to aura-gateway. Without a
 /// resolver, plan and OpenRouter models fail with an auth error. What the
 /// plans' calls tell of their accounts is kept in memory only; see
 /// [`routed_provider_with`].
@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn default_provider_returns_anthropic_or_error() {
-        std::env::set_var("AURA_ROUTER_URL", "http://127.0.0.1:3999");
+        std::env::set_var("AURA_GATEWAY_URL", "http://127.0.0.1:3999");
         let selection = default_provider().expect("default_provider");
         assert_eq!(selection.name, "anthropic");
         assert_eq!(selection.provider.name(), "anthropic");
@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn with_session_overrides_applies_default_model() {
-        std::env::set_var("AURA_ROUTER_URL", "http://127.0.0.1:3999");
+        std::env::set_var("AURA_GATEWAY_URL", "http://127.0.0.1:3999");
         let selection = with_session_overrides(SessionOverrides {
             default_model: Some("aura-claude-sonnet-4-6".to_string()),
             fallback_model: None,
@@ -230,7 +230,7 @@ mod tests {
 
     #[test]
     fn with_session_overrides_ignores_blank_strings() {
-        std::env::set_var("AURA_ROUTER_URL", "http://127.0.0.1:3999");
+        std::env::set_var("AURA_GATEWAY_URL", "http://127.0.0.1:3999");
         let selection = with_session_overrides(SessionOverrides {
             default_model: Some("   ".to_string()),
             fallback_model: Some("".to_string()),

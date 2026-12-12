@@ -1204,7 +1204,8 @@ A cloud hub (`hub serve --cloud`) takes its boxd credential only from
 panel is ignored, because any of them could be a `member` key that
 reaches `HUB1`. Without the file the hub places nothing and says why.
 
-The user's steps:
+The user's steps by hand, for a script (the app's switch, below, needs
+none of them):
 
 1. On a desktop with `aura cloud setup` done, move one agent to the
    cloud, so Aura adopts the build provider's build and writes this
@@ -1279,6 +1280,74 @@ Choices made in the third entry (each can be changed):
   an answer from boxd that isn't a refusal (an outage), also keeps the
   hub from running. The unit restarts it every 5 s
   (`Restart=on-failure`), so an outage only delays it.
+
+**The switch** (built after P6a-3, `aura-app` `hub_switch` and
+`event_loop/cloud/hub_switch.rs`). No build, variable or flag picks
+local or cloud: a channel coordinator's footer switch, flipped from "Run
+on this machine" to "Run in the cloud" on a desktop's own hub, takes the
+user to the cloud, making their cloud hub when they have none, with the
+steps and guarantees of `aura cloud activate` above.
+
+1. **The first flip** asks aura-api whether the user's cloud hub runs
+   (`GET /v1/hub`: a row `active` on a machine; at most 10 s, on the
+   loop). If it does, the coordinator moves to a machine of its own at
+   once, as any agent does. If not, nothing moves: the switch goes back,
+   and off the loop the device runs the review's survey (`Whoami`,
+   `GetOrgMembers`, `ListVms`, reads only) and the coordinator's chat
+   shows the offer: one private, isolated machine, always on, its
+   monthly cost, the hub's own boxd key that can't reach it, a grant
+   made with the user's zID sign-in and no service key, then what the
+   survey named (or that it named nobody).
+2. **Flipping to the cloud again within 10 minutes** confirms it. The
+   coordinator moves first, because activation needs this install's id
+   and the adopted cloud build, which that placement writes. Once the
+   move succeeded, a console "Making your cloud hub" in the
+   coordinator's chat runs the activation, a line per step, and ends
+   with what was made or the step that stopped and why. The coordinator
+   isn't held as moving meanwhile. A move that fails makes no hub.
+3. **Flipping back** brings the coordinator home as before, and drops an
+   offer still waiting ("No cloud hub was made"). A hub already made
+   keeps running: it is the user's, not the channel's;
+   `/cloud revoke-hub` ends it.
+
+What stays as `aura cloud activate` has it: the device's own boxd key
+mints the hub's `org`-kind key and never goes to `HUB1`; the fence is
+checked before the hand-over; `HUB1` gets no zID session, no service key
+and no `DATABASE_URL` (`docs/cloud-isolation.md` D1, D3, D4, I1 to I9).
+Members' switches, `/cloud` for any other agent and a coordinator's
+`manage_members` move as before.
+
+Choices made (each can be changed):
+
+- *The in-app confirmation is a second flip within 10 minutes*, as
+  `/local force`, `/cloud destroy` and Replace confirm, not a new dialog
+  type in both front ends. Anything else, waiting included, makes
+  nothing.
+- *The offer is always shown on a first activation*, even when the
+  review names nobody (the CLI doesn't ask then): the switch makes an
+  always-on paid machine, and a stray click mustn't.
+- *The confirming run checks what the user saw.* Its review must name
+  no one and no machine the offer didn't; otherwise it stops with
+  `NotConfirmed` before anything is made, and the next flip shows the
+  new list.
+- *A fresh zID token per aura-api call* (`hub_switch::FreshDevice`): the
+  run takes minutes before its grant, and aura-api takes a grant only
+  from a sign-in under 10 minutes old.
+- *A hub row `activating`* (a run that stopped part way, or a hub that
+  hasn't beaten yet) is offered again, and the run finishes it.
+- *aura-api unreachable at the first flip keeps the coordinator here*,
+  saying so, rather than moving it without knowing about the hub.
+- *Signed out with `AURA_CLOUD_REQUIRE_ZID=0`* (development only), the
+  coordinator moves without the hub step, as before.
+- *To retry a hub that wasn't made* while the coordinator already runs
+  in the cloud, flip it back and to the cloud again, or run
+  `aura cloud activate`.
+- *Not built yet.* The channel's own state (history, todos, inbox, the
+  queue) is still coordinated by the desktop's hub: carrying it to the
+  cloud hub is P9's `aura cloud move`, and a desktop attaching to the
+  cloud hub needs its door on `HUB1` and the desktop's discovery. Until
+  then the coordinator's turns run on its cloud machine and the laptop's
+  hub relays them, as for any cloud agent.
 
 - **Afterwards the user can** make a channel on their cloud hub, with its
   coordinator and members each on a machine of their own, close the
@@ -1700,7 +1769,7 @@ Each taken as the safe, conventional option; each can be changed.
 | C14 | The local git agent becomes an optional desktop follower, off by default with a cloud hub |
 | C15 | Local data is kept after the move; `--back` reverses it |
 | C16 | The web client is the phone app on wasm, at `app.aura.ai`, with a TypeScript client as the fallback |
-| C17 | Machines run in the user's own boxd account; an Aura-run hub billed through z-billing comes later |
+| C17 | Machines run in the user's own boxd account; an Aura-run hub billed through zpay comes later |
 | C18 | Clients send zauth access tokens straight to the hub: no device tokens of our own |
 | C19 | Projects without a GitHub remote, `local/*` (Ollama) models and the local git agent stay on a device |
 | C20 | The phone reads the hub directly; aura-api's relay stays for local hubs |
@@ -1737,8 +1806,10 @@ Each taken as the safe, conventional option; each can be changed.
   machines of yours in it that activation names: the members reach the
   shared fleet, and a non-isolated machine's in-machine token reaches
   `HUB1`.
-- For P6a-3's live activation, run `aura cloud activate` from a desktop
-  yourself (the steps are in P6a), or give an agent a boxd key for the
+- For P6a-3's live activation, flip a channel coordinator's switch to
+  the cloud twice from a desktop signed in with zID and with boxd set
+  up (or run `aura cloud activate`; the steps are in P6a), or give an
+  agent a boxd key for the
   org and a zID sign-in (agents' machines hold neither,
   `machine_env.rs`). The live run is what shows whether boxd lets an API
   key mint an `org`-kind key, and whether `HUB1`, which is isolated,

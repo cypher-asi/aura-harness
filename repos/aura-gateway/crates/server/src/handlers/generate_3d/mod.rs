@@ -48,8 +48,8 @@ pub async fn generate_3d(
     // Pre-check credits using the current Tripo V2 image-to-3D price.
     let balance = billing::check_credits(
         &state.http_client,
-        &state.z_billing_url,
-        &state.z_billing_api_key,
+        &state.zpay_url,
+        &state.zpay_api_key,
         &auth.user_id,
         tripo::IMAGE_TO_3D_COST_CENTS,
         None,
@@ -87,10 +87,10 @@ pub async fn generate_3d(
     // Debit credits (fire-and-forget)
     {
         let client = state.http_client.clone();
-        let billing_url = state.z_billing_url.clone();
-        let billing_key = state.z_billing_api_key.clone();
+        let billing_url = state.zpay_url.clone();
+        let billing_key = state.zpay_api_key.clone();
         let user_id = auth.user_id.clone();
-        tokio::spawn(async move {
+        crate::background::spawn(async move {
             if let Err(e) = billing::report_image_usage(
                 &client,
                 &billing_url,
@@ -127,7 +127,7 @@ pub async fn generate_3d(
             let parent = input.parent_id.clone();
             let s3 = state.s3_config.clone();
             let thumb = image_url.clone();
-            tokio::spawn(async move {
+            crate::background::spawn(async move {
                 match tripo::poll_task(&client, &api_key, &tid).await {
                     Ok(status) if status.status == "success" => {
                         if let Some(ref raw_glb_url) = status.glb_url {

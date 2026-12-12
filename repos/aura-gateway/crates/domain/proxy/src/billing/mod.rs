@@ -1,4 +1,4 @@
-//! z-billing client for credit checks and usage reporting.
+//! zpay client for credit checks and usage reporting.
 
 use serde::{Deserialize, Serialize};
 
@@ -36,7 +36,7 @@ pub struct ImageUsage<'a> {
     pub cost_cents: i64,
 }
 
-/// LLM token usage to debit. `cost_cents`, when set, overrides z-billing's
+/// LLM token usage to debit. `cost_cents`, when set, overrides zpay's
 /// own pricing; `metadata` is passed through as is.
 #[derive(Debug, Clone)]
 pub struct LlmUsage<'a> {
@@ -71,7 +71,7 @@ const XAI_LONG_CONTEXT_THRESHOLD: u64 = 200_000;
 const GOOGLE_LONG_CONTEXT_THRESHOLD: u64 = 200_000;
 
 /// Versioned source identifier emitted with provider-cost estimates.
-pub const PRICING_SOURCE: &str = "aura-router-static-2026-09-02";
+pub const PRICING_SOURCE: &str = "aura-gateway-static-2026-09-02";
 
 /// Detailed provider usage used for cost estimation and billing overrides.
 #[derive(Debug, Clone, Default)]

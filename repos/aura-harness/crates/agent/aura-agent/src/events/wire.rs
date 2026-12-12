@@ -45,7 +45,7 @@ pub enum DebugEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         agent_instance_id: Option<String>,
         /// HTTP `x-request-id` captured from the provider response. This
-        /// is the correlation key against aura-router / provider logs.
+        /// is the correlation key against aura-gateway / provider logs.
         /// Populated from `ProviderTrace.provider_request_id`.
         #[serde(default, alias = "request_id", skip_serializing_if = "Option::is_none")]
         provider_request_id: Option<String>,

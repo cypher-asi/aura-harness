@@ -251,7 +251,7 @@ pub(super) async fn connect(
 /// (`aura_engine_cloud::zid_gate`, where it is tested). Taking machines
 /// back and bringing agents home don't come here. Unit tests run signed
 /// out with fake hubs, so the rule is off in them.
-fn zid_refusal(state: &LoopState<'_>) -> Option<&'static str> {
+pub(super) fn zid_refusal(state: &LoopState<'_>) -> Option<&'static str> {
     let mut config = state
         .cloud
         .hub()

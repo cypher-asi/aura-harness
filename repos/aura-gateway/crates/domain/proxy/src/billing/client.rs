@@ -1,8 +1,15 @@
-//! z-billing HTTP client: credit pre-checks and usage reporting.
+//! zpay HTTP client: credit pre-checks and usage reporting.
 
 use aura_gateway_core::AppError;
 
 use super::{CheckBalanceResponse, ImageUsage, LlmUsage, UsageResponse};
+
+/// The service name the gateway sends zpay (`X-Service-Name`). zpay
+/// labels usage events with it and, as z-billing did, may key cost
+/// telemetry and per-service keys on it, so the value stays what zpay
+/// was set up with. Renaming it belongs to the zpay switch, in step with
+/// zpay's configuration.
+pub const SERVICE_NAME: &str = "aura-router";
 
 /// Pre-check whether a user has sufficient credits.
 pub async fn check_credits(
@@ -29,23 +36,23 @@ pub async fn check_credits(
     let resp = client
         .post(&url)
         .header("x-api-key", api_key)
-        .header("x-service-name", "aura-router")
+        .header("x-service-name", SERVICE_NAME)
         .json(&request_body)
         .send()
         .await
-        .map_err(|e| AppError::BillingError(format!("z-billing unreachable: {e}")))?;
+        .map_err(|e| AppError::BillingError(format!("zpay unreachable: {e}")))?;
 
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
         return Err(AppError::BillingError(format!(
-            "z-billing check failed ({status}): {body}"
+            "zpay check failed ({status}): {body}"
         )));
     }
 
     resp.json::<CheckBalanceResponse>()
         .await
-        .map_err(|e| AppError::BillingError(format!("z-billing response parse error: {e}")))
+        .map_err(|e| AppError::BillingError(format!("zpay response parse error: {e}")))
 }
 
 /// Report image generation usage and debit a flat cost.
@@ -60,7 +67,7 @@ pub async fn report_image_usage(
     let resp = client
         .post(&url)
         .header("x-api-key", api_key)
-        .header("x-service-name", "aura-router")
+        .header("x-service-name", SERVICE_NAME)
         .json(&serde_json::json!({
             "event_id": usage.event_id,
             "user_id": usage.user_id,
@@ -75,20 +82,20 @@ pub async fn report_image_usage(
         }))
         .send()
         .await
-        .map_err(|e| AppError::BillingError(format!("z-billing unreachable: {e}")))?;
+        .map_err(|e| AppError::BillingError(format!("zpay unreachable: {e}")))?;
 
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
-        tracing::warn!(status = %status, body = %body, "z-billing image usage report failed");
+        tracing::warn!(status = %status, body = %body, "zpay image usage report failed");
         return Err(AppError::BillingError(format!(
-            "z-billing usage report failed ({status})"
+            "zpay usage report failed ({status})"
         )));
     }
 
     resp.json::<UsageResponse>()
         .await
-        .map_err(|e| AppError::BillingError(format!("z-billing response parse error: {e}")))
+        .map_err(|e| AppError::BillingError(format!("zpay response parse error: {e}")))
 }
 
 /// Report LLM usage and debit credits.
@@ -130,22 +137,22 @@ pub async fn report_usage(
     let resp = client
         .post(&url)
         .header("x-api-key", api_key)
-        .header("x-service-name", "aura-router")
+        .header("x-service-name", SERVICE_NAME)
         .json(&body)
         .send()
         .await
-        .map_err(|e| AppError::BillingError(format!("z-billing unreachable: {e}")))?;
+        .map_err(|e| AppError::BillingError(format!("zpay unreachable: {e}")))?;
 
     if !resp.status().is_success() {
         let status = resp.status();
         let body = resp.text().await.unwrap_or_default();
-        tracing::warn!(status = %status, body = %body, "z-billing usage report failed");
+        tracing::warn!(status = %status, body = %body, "zpay usage report failed");
         return Err(AppError::BillingError(format!(
-            "z-billing usage report failed ({status})"
+            "zpay usage report failed ({status})"
         )));
     }
 
     resp.json::<UsageResponse>()
         .await
-        .map_err(|e| AppError::BillingError(format!("z-billing response parse error: {e}")))
+        .map_err(|e| AppError::BillingError(format!("zpay response parse error: {e}")))
 }

@@ -81,7 +81,7 @@ impl Usage {
 /// - [`provider_request_id`](Self::provider_request_id): the HTTP-level
 ///   `x-request-id` header returned by the upstream. This is the
 ///   correct key for correlating a single failed stream with provider
-///   / `aura-router` logs.
+///   / `aura-gateway` logs.
 ///
 /// Persisted run bundles (`llm_calls.jsonl`) that were written before
 /// the split stored this field as `request_id`; the serde alias on

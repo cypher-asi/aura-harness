@@ -111,7 +111,7 @@ goes in `repos/aura-harness/changelog.d/` for now (`docs/monorepo.md`,
 ## Still to fill
 
 - **Copy**: the PRICING, FAQ and PHILOSOPHY wording is waiting for the
-  final text. The plan names and prices are z-billing's plan table.
+  final text. The plan names and prices are zpay's plan table.
 - **Download**: HOME points to the GitHub releases page
   (`https://github.com/cypher-asi/aura-harness/releases`), which has no
   release yet, and gives the build-from-source steps meanwhile. No

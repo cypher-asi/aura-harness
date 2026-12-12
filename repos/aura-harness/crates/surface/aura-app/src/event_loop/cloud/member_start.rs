@@ -74,7 +74,7 @@ pub(in crate::event_loop) async fn start_in_cloud(
         Ok(hub) => match place_request(state, &hub, agent, true) {
             Some(request) => {
                 let mark = MoveMark::take(&state.cloud.shared, agent);
-                place(state, hub, request, console, (mark, Start::Member));
+                place(state, hub, request, console, (mark, Start::Member, None));
                 return true;
             }
             None => NO_PROJECT_FOLDER.to_string(),

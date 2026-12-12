@@ -18,13 +18,13 @@ pub struct AgentRunnerConfig {
     /// JWT auth token for proxy-mode LLM routing.
     pub auth_token: Option<String>,
     /// Org UUID forwarded as the `X-Aura-Org-Id` header on outbound
-    /// `/v1/messages` calls so `aura-router` can bucket per-org rate
+    /// `/v1/messages` calls so `aura-gateway` can bucket per-org rate
     /// limits / billing on automaton runs the same way it does for
     /// interactive chat (where `SessionState::aura_org_id` already
     /// flows through `AgentLoopConfig::aura_org_id`). Without this
-    /// header `aura-router` falls back to per-IP buckets, which is
+    /// header `aura-gateway` falls back to per-IP buckets, which is
     /// what makes burst-y eval automation traffic trip Cloudflare on
-    /// `aura-router.onrender.com` even when chat from the same
+    /// `gateway.aura.ai` even when chat from the same
     /// account does not.
     pub aura_org_id: Option<String>,
     /// Storage session UUID forwarded as the `X-Aura-Session-Id`
@@ -37,7 +37,7 @@ pub struct AgentRunnerConfig {
     /// on outbound `/v1/messages` calls. Mirrors the chat path's
     /// `SessionState::aura_agent_id` (populated from
     /// `RuntimeRequest.project.aura_agent_id`). Without this, automaton runs
-    /// hit `aura-router` without an agent identity and Cloudflare's
+    /// hit `aura-gateway` without an agent identity and Cloudflare's
     /// WAF treats them as unsanctioned API traffic, returning the
     /// HTML challenge page (status 403) that's been stalling SWE-bench.
     pub aura_agent_id: Option<String>,

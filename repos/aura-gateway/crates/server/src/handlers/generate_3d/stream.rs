@@ -46,8 +46,8 @@ pub async fn generate_3d_stream(
     if !auth.is_public_guest() {
         let balance = billing::check_credits(
             &state.http_client,
-            &state.z_billing_url,
-            &state.z_billing_api_key,
+            &state.zpay_url,
+            &state.zpay_api_key,
             &auth.user_id,
             tripo::IMAGE_TO_3D_COST_CENTS,
             None,
@@ -86,7 +86,7 @@ pub async fn generate_3d_stream(
     let gen_name = input.name.clone();
     let gen_prompt = input.prompt.clone();
 
-    tokio::spawn(async move {
+    crate::background::spawn(async move {
         // Submit task
         let _ = event_tx
             .send(serde_json::json!({"type": "start", "ts": chrono::Utc::now().to_rfc3339()}))
@@ -113,8 +113,8 @@ pub async fn generate_3d_stream(
         // Debit credits
         let _ = billing::report_image_usage(
             &gen_state.http_client,
-            &gen_state.z_billing_url,
-            &gen_state.z_billing_api_key,
+            &gen_state.zpay_url,
+            &gen_state.zpay_api_key,
             &billing::ImageUsage {
                 event_id: &uuid::Uuid::new_v4().to_string(),
                 user_id: &gen_user_id,

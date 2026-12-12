@@ -44,9 +44,9 @@ pub(crate) enum ActionStage {
         url: String,
         opened: bool,
     },
-    /// z-billing shows the change
+    /// zpay shows the change
     Done(BillingAction),
-    /// Stripe took it but z-billing did not show it in time
+    /// Stripe took it but zpay did not show it in time
     NotYet(BillingAction),
     /// It failed: why
     Failed(String),

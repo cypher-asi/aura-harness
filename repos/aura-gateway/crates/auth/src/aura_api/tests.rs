@@ -62,7 +62,7 @@ async fn bad_claims_are_refused() {
     let cases: [(&str, &str, serde_json::Value); 8] = [
         // A hub token: same key, aura-api's own origin as the audience.
         ("hub token audience", "aud", json!(origin)),
-        ("another audience", "aud", json!("aura-router")),
+        ("another audience", "aud", json!("zid-audience")),
         ("another issuer", "iss", json!("https://evil.example")),
         ("expired", "exp", json!(now() - 3600)),
         ("empty subject", "sub", json!("")),

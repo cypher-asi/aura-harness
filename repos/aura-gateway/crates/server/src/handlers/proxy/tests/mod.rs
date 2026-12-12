@@ -162,7 +162,7 @@ pub(crate) fn test_state(
     AppState {
         validator: TokenValidator::new(
             "example.auth0.test".to_string(),
-            "aura-router-tests".to_string(),
+            "aura-gateway-tests".to_string(),
             cookie_secret.to_string(),
         ),
         internal_token: InternalToken("internal-test-token".to_string()),
@@ -181,8 +181,8 @@ pub(crate) fn test_state(
         google_api_key: None,
         tripo_api_key: None,
         ark_api_key: None,
-        z_billing_url: billing_url,
-        z_billing_api_key: "billing-test-key".to_string(),
+        zpay_url: billing_url,
+        zpay_api_key: "billing-test-key".to_string(),
         aura_network_url: None,
         aura_network_token: None,
         aura_storage_url: None,

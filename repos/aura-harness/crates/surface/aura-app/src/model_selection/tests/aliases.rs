@@ -94,7 +94,7 @@ fn a_short_name_that_matches_no_model_is_refused() {
     let err = selection.select(&mut config, "zzz-unknown").unwrap_err();
     assert!(err.starts_with("No model matches \"zzz-unknown\""), "{err}");
     assert!(err.contains("/model") && err.contains("chatgpt/"), "{err}");
-    assert_eq!(selection.current(), LOCAL, "not sent to aura-router");
+    assert_eq!(selection.current(), LOCAL, "not sent to aura-gateway");
     assert_eq!(config.model, LOCAL);
 }
 

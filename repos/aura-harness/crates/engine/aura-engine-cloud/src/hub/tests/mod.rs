@@ -147,20 +147,12 @@ fn local_owner_label() -> std::collections::BTreeMap<String, String> {
     [(names::LABEL_OWNER.to_string(), tag)].into()
 }
 
-/// [`adopt_machine`] on a machine whose node answers at `domain` (a
-/// `http://` one for a node a test serves).
-async fn adopt_machine_at(
-    hub: &CloudHub,
-    fake: &FakeProvider,
-    (agent, project, branch): (AgentId, &Path, Option<&str>),
-    domain: &str,
-) -> PlacedAgent {
-    use crate::{MachineInfo, MachineStatus};
-    let name = "aura-sc01-0101";
-    fake.insert_machine(MachineInfo {
+/// A running machine `name` of the local profile, its node at `domain`.
+fn local_machine(name: &str, domain: &str) -> crate::MachineInfo {
+    crate::MachineInfo {
         id: "vm-1".into(),
         name: name.into(),
-        status: MachineStatus::Running,
+        status: crate::MachineStatus::Running,
         region: String::new(),
         vcpu: 4,
         memory_bytes: 0,
@@ -175,9 +167,28 @@ async fn adopt_machine_at(
         created_ms: 0,
         boot_ms: 0,
         last_connected_ms: 0,
-    });
+    }
+}
+
+/// [`adopt_machine`] on a machine whose node answers at `domain` (a
+/// `http://` one for a node a test serves).
+async fn adopt_machine_at(
+    hub: &CloudHub,
+    fake: &FakeProvider,
+    (agent, project, branch): (AgentId, &Path, Option<&str>),
+    domain: &str,
+) -> PlacedAgent {
+    let name = "aura-sc01-0101";
+    fake.insert_machine(local_machine(name, domain));
     hub.fleet
-        .adopt(&agent.to_hex(), "0://scout", "p1", name, Vec::new(), None)
+        .adopt(
+            &agent.to_hex(),
+            "0://scout",
+            "p1",
+            name,
+            ("", Vec::new()),
+            None,
+        )
         .await
         .expect("adopt");
     let placed = PlacedAgent {

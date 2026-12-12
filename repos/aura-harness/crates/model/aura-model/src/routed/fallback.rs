@@ -148,7 +148,7 @@ fn notify(reason: &str, notice: PlanFallbackNotice) {
         reason: reason.to_string(),
         attempt: 1,
         wait_ms: 0,
-        provider: "aura-router".to_string(),
+        provider: "aura-gateway".to_string(),
         model: notice.twin.clone(),
         status: None,
         message: None,

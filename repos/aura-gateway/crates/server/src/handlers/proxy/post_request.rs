@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Fire-and-forget tasks: debit z-billing + record to aura-network.
+/// Fire-and-forget tasks: debit zpay + record to aura-network.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn spawn_post_request_tasks(
     state: &AppState,
@@ -76,16 +76,16 @@ pub(super) fn spawn_post_request_tasks(
     let input_tokens = usage.input_tokens;
     let output_tokens = usage.output_tokens;
 
-    // Debit z-billing (skip for public-guest — no billing account)
+    // Debit zpay (skip for public-guest — no billing account)
     if !is_public_guest(user_id) {
         let client = state.http_client.clone();
-        let billing_url = state.z_billing_url.clone();
-        let billing_key = state.z_billing_api_key.clone();
+        let billing_url = state.zpay_url.clone();
+        let billing_key = state.zpay_api_key.clone();
         let user_id = user_id_owned.clone();
         let model = model_owned.clone();
         let provider = provider_owned.clone();
         let metadata = metadata.clone();
-        tokio::spawn(async move {
+        crate::background::spawn(async move {
             if let Err(e) = billing::report_usage(
                 &client,
                 &billing_url,
@@ -103,7 +103,7 @@ pub(super) fn spawn_post_request_tasks(
             )
             .await
             {
-                tracing::warn!(error = %e, "Failed to debit credits via z-billing");
+                tracing::warn!(error = %e, "Failed to debit credits via zpay");
             }
         });
     }
@@ -123,7 +123,7 @@ pub(super) fn spawn_post_request_tasks(
         let token = network_token.clone();
         let user_id = user_id_owned;
         let model = model_owned;
-        tokio::spawn(async move {
+        crate::background::spawn(async move {
             stats::record_usage(
                 &client,
                 &url,
@@ -137,7 +137,7 @@ pub(super) fn spawn_post_request_tasks(
                 output_tokens,
                 // Prefer the cache-aware cost (model-specific rate
                 // accounting for cache create/read tokens) computed
-                // above for z-billing. Fall back to the legacy flat
+                // above for zpay. Fall back to the legacy flat
                 // estimate so the cost field stays populated for
                 // providers/models that lack a price entry.
                 cost_cents
