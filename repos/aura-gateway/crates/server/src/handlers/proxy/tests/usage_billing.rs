@@ -15,7 +15,7 @@ async fn reports_deepseek_cache_aware_usage_cost_to_billing() {
 
     super::spawn_post_request_tasks(
         &state,
-        "user-deepseek-billing",
+        &test_auth("user-deepseek-billing"),
         None,
         None,
         None,
@@ -67,7 +67,7 @@ async fn reports_fireworks_kimi_cache_aware_usage_cost_to_billing() {
 
     super::spawn_post_request_tasks(
         &state,
-        "user-fireworks-kimi-billing",
+        &test_auth("user-fireworks-kimi-billing"),
         None,
         None,
         None,
@@ -114,7 +114,7 @@ async fn reports_openai_cache_aware_usage_cost_to_billing() {
 
     super::spawn_post_request_tasks(
         &state,
-        "user-openai-billing",
+        &test_auth("user-openai-billing"),
         Some("org-openai"),
         Some("project-openai"),
         None,
@@ -163,7 +163,7 @@ async fn reports_anthropic_provider_cost_details_to_billing() {
 
     super::spawn_post_request_tasks(
         &state,
-        "user-anthropic-billing",
+        &test_auth("user-anthropic-billing"),
         Some("org-anthropic"),
         Some("project-anthropic"),
         None,
@@ -250,7 +250,7 @@ async fn reports_provider_reported_usage_cost_to_billing() {
 
     super::spawn_post_request_tasks(
         &state,
-        "user-xai-billing",
+        &test_auth("user-xai-billing"),
         None,
         None,
         None,

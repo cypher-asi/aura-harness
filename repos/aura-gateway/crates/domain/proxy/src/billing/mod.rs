@@ -6,7 +6,7 @@ mod client;
 mod estimate;
 mod rates;
 
-pub use self::client::{check_credits, report_image_usage, report_usage};
+pub use self::client::{check_credits, report_image_usage, report_usage, Zpay};
 pub use self::estimate::{cache_aware_cost_cents, estimate_usage_cost};
 
 /// Response from POST /v1/usage/check.

@@ -82,9 +82,7 @@ pub async fn generate_video_stream(
     let is_public_guest = auth.is_public_guest();
     if !is_public_guest {
         let balance = billing::check_credits(
-            &state.http_client,
-            &state.zpay_url,
-            &state.zpay_api_key,
+            &state.zpay_for(&auth.token),
             &auth.user_id,
             cost_cents,
             None,
@@ -110,6 +108,8 @@ pub async fn generate_video_stream(
     let (event_tx, mut event_rx) = tokio::sync::mpsc::channel::<VideoStreamEvent>(32);
 
     let gen_state = state.clone();
+
+    let gen_zpay = state.zpay_for(&auth.token);
     let gen_user_id = auth.user_id.clone();
     let gen_project_id = input.project_id.clone();
     let gen_name = input.name.clone();
@@ -224,9 +224,7 @@ pub async fn generate_video_stream(
 
             // Debit credits (skip for public-guest — silently fails, no billing account)
             let _ = billing::report_image_usage(
-                &gen_state.http_client,
-                &gen_state.zpay_url,
-                &gen_state.zpay_api_key,
+                &gen_zpay,
                 &billing::ImageUsage {
                     event_id: &uuid::Uuid::new_v4().to_string(),
                     user_id: &gen_user_id,
@@ -393,9 +391,7 @@ pub async fn generate_video_stream(
 
             // Debit credits (skip for public-guest — silently fails, no billing account)
             let _ = billing::report_image_usage(
-                &gen_state.http_client,
-                &gen_state.zpay_url,
-                &gen_state.zpay_api_key,
+                &gen_zpay,
                 &billing::ImageUsage {
                     event_id: &uuid::Uuid::new_v4().to_string(),
                     user_id: &gen_user_id,

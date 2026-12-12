@@ -10,6 +10,36 @@ use crate::client_ip::TrustedProxies;
 use crate::public_rate_limit::PublicRateLimiter;
 use crate::validate::{TokenClaims, TokenValidator};
 
+/// The bearer token a request was signed in with, kept so the gateway
+/// can act for the user with the user's own credential (zpay bills with
+/// it). Never printed: `Debug` shows only whether there is one.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct UserToken(String);
+
+impl UserToken {
+    /// `token`, as the caller sent it after `Bearer `.
+    pub fn new(token: impl Into<String>) -> Self {
+        Self(token.into())
+    }
+
+    /// The token itself, to put in an `Authorization` header.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Whether there is no token (a public guest).
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl std::fmt::Debug for UserToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let shown = if self.is_empty() { "none" } else { "redacted" };
+        f.debug_tuple("UserToken").field(&shown).finish()
+    }
+}
+
 /// Authenticated user extracted from JWT in Authorization header.
 /// Returns 401 if no valid token is present. Used by all endpoints
 /// that require a real authenticated user (upload, billing, etc.).
@@ -17,6 +47,8 @@ use crate::validate::{TokenClaims, TokenValidator};
 pub struct AuthUser {
     pub user_id: String,
     pub claims: TokenClaims,
+    /// The token the request carried, which zpay bills with.
+    pub token: UserToken,
 }
 
 /// The synthetic user ID assigned to unauthenticated public requests.
@@ -48,7 +80,11 @@ where
             .ok_or_else(|| AppError::Unauthorized("Token missing user ID".into()))?
             .to_string();
 
-        Ok(AuthUser { user_id, claims })
+        Ok(AuthUser {
+            user_id,
+            claims,
+            token: UserToken::new(token),
+        })
     }
 }
 
@@ -65,6 +101,8 @@ where
 pub struct AuthUserOrGuest {
     pub user_id: String,
     pub claims: TokenClaims,
+    /// The token the request carried; empty for a public guest.
+    pub token: UserToken,
 }
 
 impl AuthUserOrGuest {
@@ -78,6 +116,7 @@ impl AuthUserOrGuest {
         AuthUser {
             user_id: self.user_id,
             claims: self.claims,
+            token: self.token,
         }
     }
 }
@@ -112,6 +151,7 @@ where
                     id: Some(PUBLIC_GUEST_USER_ID.to_string()),
                     sub: None,
                 },
+                token: UserToken::default(),
             });
         };
 
@@ -126,7 +166,11 @@ where
             .ok_or_else(|| AppError::Unauthorized("Token missing user ID".into()))?
             .to_string();
 
-        Ok(AuthUserOrGuest { user_id, claims })
+        Ok(AuthUserOrGuest {
+            user_id,
+            claims,
+            token: UserToken::new(token),
+        })
     }
 }
 
@@ -173,5 +217,19 @@ where
         }
 
         Ok(InternalAuth)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::UserToken;
+
+    #[test]
+    fn a_user_token_is_never_printed() {
+        let token = UserToken::new("eyJ.secret.sig");
+        let shown = format!("{token:?}");
+        assert!(!shown.contains("secret"), "{shown}");
+        assert_eq!(shown, "UserToken(\"redacted\")");
+        assert_eq!(format!("{:?}", UserToken::default()), "UserToken(\"none\")");
     }
 }

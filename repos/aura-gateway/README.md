@@ -17,7 +17,9 @@ The platform API key never reaches the client — it lives only on the server.
 ### Prerequisites
 
 - Rust toolchain
-- A zpay API key (credit checks go to zpay at `https://zpay.zero.tech`)
+- Nothing for billing: credit checks and debits go to zpay at
+  `https://zpay.zero.tech` with each user's own token (see
+  [Billing with the user's token](#billing-with-the-users-token))
 - Anthropic API key (and optionally OpenAI/xAI)
 
 ### Setup
@@ -46,13 +48,15 @@ curl http://localhost:3000/health
 | `AUTH0_AUDIENCE` | Yes | Auth0 audience identifier |
 | `AUTH_COOKIE_SECRET` | Yes | Shared secret for HS256 token validation (same as aura-network) |
 | `AURA_API_ORIGIN` | No | aura-api's origin, whose `/.well-known/jwks.json` signs gateway tokens (default: `https://api.aura.ai`) |
+| `ZAUTH_URL` | No | zauth's origin, whose `/.well-known/jwks.json` signs zID access tokens (default: `https://zauth.zero.tech`) |
+| `ZAUTH_ISSUER` | No | The `iss` a zauth token must carry (default: `https://zid.zero.tech`) |
+| `ZAUTH_AUDIENCE` | No | An audience a zauth token's `aud` must name (default: `zero-vault`) |
 | `INTERNAL_SERVICE_TOKEN` | Yes | Token for service-to-service auth |
 | `ANTHROPIC_API_KEY` | Yes | Platform Anthropic API key |
 | `OPENAI_API_KEY` | No | Platform OpenAI API key (required for GPT models) |
 | `XAI_API_KEY` | No | Platform xAI API key (required for Grok models and xAI Remote MCP tools) |
 | `MOONSHOT_API_KEY` | No | Platform Moonshot API key (required for Kimi K3) |
-| `ZPAY_URL` | No | zpay, the billing service (default: `https://zpay.zero.tech`) |
-| `ZPAY_API_KEY` | Yes | zpay's service API key (zpay's own `ZPAY_API_KEY`) |
+| `ZPAY_URL` | No | zpay, the billing service (default: `https://zpay.zero.tech`). There is no zpay key: zpay is called with each user's own token |
 | `AURA_NETWORK_URL` | No | aura-network URL for usage recording |
 | `AURA_NETWORK_TOKEN` | No | aura-network internal service token |
 | `AURA_STORAGE_URL` | No | aura-storage URL for message storage |
@@ -118,9 +122,10 @@ pins.
    `TRUSTED_PROXY_HOPS` and the `AWS_*` ones. The bucket's AWS keys go in
    as `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`, and its region as
    `S3_REGION`: Vercel reserves the `AWS_*` names and sets its own.
-   Billing is zpay: set `ZPAY_API_KEY` (and `ZPAY_URL` only for another
-   deployment), never the old `Z_BILLING_*`. The zpay switch, a task of
-   its own, may change these.
+   Billing is zpay, reached with each user's own token: set no zpay
+   key (a left-over `ZPAY_API_KEY` is ignored with a warning; delete
+   it), and `ZPAY_URL` only for another deployment. zauth needs nothing
+   set either; `ZAUTH_*` only for another zauth.
 6. **Settings, Domains:** add `gateway.aura.ai`.
 7. **Check:** `curl https://gateway.aura.ai/health` answers 200 with
    `"status":"ok"`; then one model call through the harness, whose
@@ -148,9 +153,21 @@ VERCEL_DEV=1 VERCEL_DEV_PORT=3000 AUTH0_DOMAIN=... ./target/debug/aura-gateway-v
 
 ## Authentication
 
-All proxy endpoints require a JWT in the `Authorization: Bearer <token>` header. Tokens are obtained by logging in via zOS API (`POST https://zosapi.zero.tech/api/v2/accounts/login`).
+All proxy endpoints require a JWT in the `Authorization: Bearer <token>` header. The harness sends its zID access token: a sign-in through zauth (`https://zauth.zero.tech`), EdDSA, `iss` `https://zid.zero.tech`, `aud` `zero-vault`, `sub` the zID identity billed.
 
-Both RS256 (Auth0 JWKS) and HS256 (shared secret) tokens are accepted — same token format as aura-network and aura-storage. So are aura-api's EdDSA gateway tokens (`aud` `aura-gateway`, `sub` the user billed), which a cloud hub's members use instead of a zID token; see [docs/api.md](docs/api.md#authentication).
+RS256 (Auth0 JWKS) and HS256 (shared secret) tokens are still accepted — same token format as aura-network and aura-storage. So are aura-api's EdDSA gateway tokens (`aud` `aura-gateway`, `sub` the user billed), which a cloud hub's members use instead of a zID token; see [docs/api.md](docs/api.md#authentication).
+
+### Billing with the user's token
+
+The gateway holds no zpay key. Its credit check (`POST /v1/usage/check`)
+and its debits (`POST /v1/usage`) go to zpay with the caller's own
+`Authorization: Bearer` token, the one the request came with, and no
+`X-API-Key` or `X-Service-Name`. zpay decides from that token whose
+account it checks or debits. zpay refusing the token on the check is
+`403 FORBIDDEN`; zpay down is `503 BILLING_UNAVAILABLE`. A debit runs
+after the answer, with the same token: a zauth token lives 15 minutes, so
+the debit of a very long request can meet an expired token, which zpay
+refuses; it is logged with its `event_id`.
 
 ---
 
