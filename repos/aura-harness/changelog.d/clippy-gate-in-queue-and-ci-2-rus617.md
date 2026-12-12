@@ -5,8 +5,8 @@
 - The merge queue's check (`.aura/queue-check.sh`) runs `cargo clippy
   --all-targets ... -- -D warnings` for each project an entry changes,
   after rustfmt and before the build, so lint errors no longer land on
-  `main`. The harness lints the crates it checks; the gateway, aura-db,
-  zui and z-billing lint their workspace with their build's flags. A
+  `main`. The harness lints the crates it checks; the gateway, aura-db
+  and zui lint their workspace with their build's flags. A
   warning fails the entry with the fix as its last line;
   `AURA_QUEUE_CLIPPY=0` skips it. See `docs/merge-queue-runner.md`,
   "Lints next".

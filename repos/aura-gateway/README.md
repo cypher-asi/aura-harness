@@ -119,8 +119,8 @@ pins.
    as `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`, and its region as
    `S3_REGION`: Vercel reserves the `AWS_*` names and sets its own.
    Billing is zpay: set `ZPAY_API_KEY` (and `ZPAY_URL` only for another
-   deployment), never the old `Z_BILLING_*`. The zpay switch, a task of
-   its own, may change these.
+   deployment), never the old billing service's settings. The zpay
+   switch, a task of its own, may change these.
 6. **Settings, Domains:** add `gateway.aura.ai`.
 7. **Check:** `curl https://gateway.aura.ai/health` answers 200 with
    `"status":"ok"`; then one model call through the harness, whose

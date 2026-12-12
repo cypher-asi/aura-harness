@@ -6,7 +6,7 @@
 
 /// A plan zpay sells through Stripe Checkout.
 ///
-/// Prices and credits copy zpay's `z-billing-core` constants for display only:
+/// Prices and credits copy zpay's plan constants for display only:
 /// Stripe Checkout shows the price that is charged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum PaidPlan {

@@ -5,10 +5,10 @@ use aura_gateway_core::AppError;
 use super::{CheckBalanceResponse, ImageUsage, LlmUsage, UsageResponse};
 
 /// The service name the gateway sends zpay (`X-Service-Name`). zpay
-/// labels usage events with it and, as z-billing did, may key cost
-/// telemetry and per-service keys on it, so the value stays what zpay
-/// was set up with. Renaming it belongs to the zpay switch, in step with
-/// zpay's configuration.
+/// labels usage events with it and may key cost telemetry and
+/// per-service keys on it, so the value stays what zpay was set up
+/// with. Renaming it belongs to the zpay switch, in step with zpay's
+/// configuration.
 pub const SERVICE_NAME: &str = "aura-router";
 
 /// Pre-check whether a user has sufficient credits.
