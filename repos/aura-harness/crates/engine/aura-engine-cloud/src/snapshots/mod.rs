@@ -15,11 +15,24 @@
 //! lockfiles or the build command. boxd keeps only the latest version of
 //! a name, so one name per project is enough.
 //!
-//! When only a project's lockfiles changed, starts don't wait for its new
-//! snapshot: they start from the last one while the new one builds in the
-//! background on it, so cargo rebuilds only what changed (`reuse.rs`). A
-//! build on the last snapshot that fails is made again on the base, as is
-//! the one after ten in a row.
+//! A start never waits for a full precompile
+//! (`docs/cloud-snapshot-builds.md` has the choices and the numbers):
+//!
+//! - When the project's last snapshot can still host a member (built on
+//!   the current base, at a commit this checkout has, ready on boxd), the
+//!   start uses it whatever changed since, and the next snapshot builds in
+//!   the background (`reuse.rs`): on the last one, keeping its build
+//!   output and uploading only the new commits (`thin.rs`), while the
+//!   toolchain files hold; on the base otherwise. A build on the last
+//!   snapshot that fails is made again on the base, as is the one after
+//!   ten in a row.
+//! - When none can (a first build, a new base, a snapshot boxd lost), the
+//!   start waits only for a light snapshot, the project cloned and its
+//!   crates fetched, and the full build follows in the background on it
+//!   (`light.rs`). Only the default Cargo build is split so.
+//! - While a build runs, its progress (workspace, crates compiled,
+//!   elapsed time, time since cargo last printed) goes to aura.log at
+//!   least every minute (`build/progress.rs`).
 //!
 //! ## Failure modes
 //!
@@ -46,12 +59,14 @@ mod ensure;
 mod feed;
 mod fingerprint;
 mod index;
+mod light;
 mod project;
 mod refused;
 mod resume;
 mod reuse;
 mod save;
 mod source;
+mod thin;
 mod why;
 
 pub use self::binary::{binary_digest, cloud_binary_path, CHECK_BINARY, CHECK_PROTOCOL};
@@ -173,6 +188,11 @@ pub struct SnapshotSettings {
     /// (`adopt_provider.rs`). The app always asks; only tests that model
     /// no provider turn it off. It is no user setting.
     pub request_builds: bool,
+    /// Whether a start that no snapshot can host waits only for a light
+    /// one (the project fetched, not built) while the full build follows
+    /// in the background (`light.rs`). The app always does; tests that
+    /// model the full build alone turn it off. It is no user setting.
+    pub light_first: bool,
 }
 
 /// Builds and reuses snapshots.
@@ -184,6 +204,8 @@ pub struct SnapshotBuilder {
     isolated: bool,
     aura_version: String,
     binary: AuraBinary,
+    /// [`SnapshotSettings::light_first`].
+    light_first: bool,
     /// The cloud home (`AURA_HOME/cloud`).
     home: PathBuf,
     index_path: PathBuf,
@@ -228,6 +250,7 @@ impl SnapshotBuilder {
             aura_version,
             binary,
             request_builds,
+            light_first,
         } = settings;
         // Tests never run the real script: a stand-in binary older than
         // the test executable would start a cargo build.
@@ -246,6 +269,7 @@ impl SnapshotBuilder {
             isolated,
             aura_version,
             binary,
+            light_first,
             index_path: home.join("snapshots.json"),
             home,
             index: Mutex::new(None),
@@ -295,6 +319,10 @@ mod build_once_tests;
 #[cfg(test)]
 mod choice_tests;
 #[cfg(test)]
+mod last_tests;
+#[cfg(test)]
+mod light_tests;
+#[cfg(test)]
 mod pending_tests;
 #[cfg(test)]
 mod refused_tests;
@@ -308,5 +336,7 @@ mod reuse_tests;
 mod test_git;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod thin_tests;
 #[cfg(test)]
 mod watch_tests;
