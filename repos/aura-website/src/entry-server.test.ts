@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { head, render } from './entry-server'
+import { head, render, robots } from './entry-server'
 import { SECTIONS, sectionInfo } from './sections'
 import { useSiteStore } from './store'
 
@@ -32,5 +32,9 @@ describe('prerender', () => {
     expect(tags).toContain('<meta name="twitter:card" content="summary_large_image" />')
     expect(tags).toContain('<meta name="twitter:site" content="@aura_asi" />')
     expect(head('home')).toContain('<meta property="og:url" content="https://aura.ai/" />')
+  })
+
+  it('lets every crawler in and points it to the sitemap', () => {
+    expect(robots()).toBe('User-agent: *\nAllow: /\n\nSitemap: https://aura.ai/sitemap.xml\n')
   })
 })
