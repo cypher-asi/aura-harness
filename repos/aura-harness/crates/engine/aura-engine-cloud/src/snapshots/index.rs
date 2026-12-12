@@ -41,10 +41,19 @@ pub struct SnapshotRecord {
     /// on records saved before they were kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parts: Option<std::collections::BTreeMap<String, String>>,
+    /// Whether it holds the project fetched but not built (a light
+    /// snapshot, `light.rs`): its full build follows in the background.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub light: bool,
 }
 
 const fn is_zero(n: &u32) -> bool {
     *n == 0
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)] // serde's skip_serializing_if passes a reference
+const fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 /// The snapshots built, by key

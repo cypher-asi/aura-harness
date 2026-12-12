@@ -12,6 +12,7 @@ use aura_core_types::time::now_ms;
 
 use super::build::{Build, Step};
 use super::build_watch::BuildWatch;
+use super::thin::{Shipped, Thin};
 use super::why::KeyParts;
 use super::{SnapshotBuilder, SnapshotRecord, SHORT_STEP_TIMEOUT, STEP_TIMEOUT};
 use crate::boot::{human_bytes, BootReporter, BootStage};
@@ -57,6 +58,28 @@ pub(super) struct ProjectSource {
     watch: BuildWatch,
     /// About how many crates a build on the base compiles.
     crates: Option<u64>,
+    /// Whether `command` only fetches: a light snapshot (`light.rs`).
+    light: bool,
+    /// The commits a build on the last snapshot needs, when bundled
+    /// (`thin.rs`); a build on it uploads `history` without.
+    thin: Option<Thin>,
+}
+
+impl ProjectSource {
+    /// This source as a light build: `fetch` instead of its command.
+    pub(super) fn light(self, fetch: String) -> Self {
+        Self {
+            watch: BuildWatch::new(Path::new(""), &fetch, false),
+            command: fetch,
+            light: true,
+            ..self
+        }
+    }
+
+    /// This source with `thin`, for a build on the last snapshot.
+    pub(super) fn with_thin(self, thin: Option<Thin>) -> Self {
+        Self { thin, ..self }
+    }
 }
 
 /// What a project build's builder is made from.
@@ -72,24 +95,57 @@ enum BuildOn<'a> {
 }
 
 impl BuildOn<'_> {
-    /// The builder's origin and the script that puts `history` in its
-    /// workspace, `base` being the base snapshot.
-    fn start(self, base: String, history: &HistoryBundle) -> CloudResult<(MachineOrigin, String)> {
+    /// The builder's origin, the script that puts `history` in its
+    /// workspace and what it uploads for it, `base` being the base
+    /// snapshot. A build on the last snapshot ships only `thin`'s
+    /// commits when it has them.
+    fn start(
+        self,
+        base: String,
+        history: &HistoryBundle,
+        thin: Option<&Thin>,
+    ) -> CloudResult<(MachineOrigin, String, Shipped)> {
         let (commit, upstream) = (history.commit.as_str(), history.upstream.as_deref());
         Ok(match self {
             Self::Base => (
                 MachineOrigin::Snapshot(base),
                 crate::workspace::clone_snapshot(commit, upstream)?,
+                Shipped::Full,
             ),
-            Self::Last(last) => (
-                MachineOrigin::Snapshot(last.name.clone()),
-                crate::workspace::update_snapshot(commit, upstream)?,
-            ),
+            Self::Last(last) => {
+                let origin = MachineOrigin::Snapshot(last.name.clone());
+                let thin = match thin {
+                    Some(thin) => thin.update(last.commit.as_deref(), history)?,
+                    None => None,
+                };
+                match thin {
+                    Some((script, shipped)) => (origin, script, shipped),
+                    None => (
+                        origin,
+                        crate::workspace::update_snapshot(commit, upstream)?,
+                        Shipped::Full,
+                    ),
+                }
+            }
             Self::Left(_) => (
                 MachineOrigin::Snapshot(base),
                 crate::workspace::update_snapshot(commit, upstream)?,
+                Shipped::Full,
             ),
         })
+    }
+
+    /// `watch` of a build on a builder from this, expecting `crates` when
+    /// it compiles everything, and the builder it resumes, if any. A warm
+    /// or resumed build compiles what is left, nothing like a full build;
+    /// one on a light snapshot compiles it all.
+    fn watched(self, watch: BuildWatch, crates: Option<u64>) -> (BuildWatch, Option<MachineInfo>) {
+        match self {
+            Self::Base => (watch.expecting(crates), None),
+            Self::Last(last) if last.light => (watch.expecting(crates), None),
+            Self::Last(_) => (watch, None),
+            Self::Left(left) => (watch, Some(left.clone())),
+        }
     }
 
     /// The new record's aura build, warm builds in a row and crate
@@ -105,6 +161,13 @@ impl BuildOn<'_> {
         match self {
             // A project snapshot is built on its base: its aura.
             Self::Base => (base_build, 0, Some(compiled).filter(|n| *n > 0)),
+            // A light snapshot compiled nothing: this build compiled it
+            // all, about what the next build on the base does.
+            Self::Last(last) if last.light => (
+                last.aura_build.clone(),
+                last.warm + 1,
+                Some(compiled).filter(|n| *n > 0).or(last.crates),
+            ),
             Self::Last(last) => (last.aura_build.clone(), last.warm + 1, last.crates),
             // It compiled only what the closed hub's build hadn't.
             Self::Left(_) => (base_build, 0, expected),
@@ -130,6 +193,8 @@ impl SnapshotBuilder {
             command: wanted.command.clone(),
             watch: BuildWatch::new(&wanted.project_dir, &wanted.command, wanted.default),
             crates,
+            light: false,
+            thin: None,
         })
     }
 
@@ -230,15 +295,11 @@ impl SnapshotBuilder {
             command,
             watch,
             crates,
+            light,
+            thin,
         } = source;
-        let (origin, script) = on.start(base.name, &history)?;
-        // A warm or resumed build compiles what is left, nothing like a
-        // full build.
-        let (watch, resume) = match on {
-            BuildOn::Base => (watch.expecting(crates), None),
-            BuildOn::Last(_) => (watch, None),
-            BuildOn::Left(left) => (watch, Some(left.clone())),
-        };
+        let (origin, script, shipped) = on.start(base.name, &history, thin.as_ref())?;
+        let (watch, resume) = on.watched(watch, crates);
         let commit = history.commit.clone();
         let name = names::project_snapshot(project_id);
         let manifest = SnapshotOrigin {
@@ -253,14 +314,16 @@ impl SnapshotBuilder {
             origin,
             resume,
             packages: Vec::new(),
-            steps: project_steps(history.bytes, script, &command, watch),
+            steps: project_steps(shipped.bytes(history.bytes), script, &command, watch),
             manifest: &manifest,
             project: Some(project_id),
             ledger: &ledger,
         };
         let built = self.build(build, boot).await?;
         boot.fact("snapshot", format!("{name} v{} (built)", built.version));
-        let (aura_build, warm, crates) = on.carried(base.aura_build, built.crates, crates);
+        let (aura_build, warm, carried) = on.carried(base.aura_build, built.crates, crates);
+        // A light build compiles nothing: keep the estimate it was given.
+        let crates = if light { crates } else { carried };
         Ok(SnapshotRecord {
             name,
             fingerprint,
@@ -271,6 +334,7 @@ impl SnapshotBuilder {
             warm,
             crates,
             parts: Some(parts),
+            light,
         })
     }
 }
@@ -304,14 +368,20 @@ async fn bundle_history(
     Ok(history)
 }
 
-/// The steps of a project build: the history `bundle` uploaded and put
-/// in the workspace by `script`, then `command` there, `watch`ed.
-fn project_steps(bundle: Vec<u8>, script: String, command: &str, watch: BuildWatch) -> Vec<Step> {
-    vec![
-        Step::Upload {
-            path: crate::workspace::SNAPSHOT_BUNDLE.into(),
-            bytes: bundle,
-        },
+/// The steps of a project build: the history `bundle` uploaded (when
+/// there is one) and put in the workspace by `script`, then `command`
+/// there, `watch`ed.
+fn project_steps(
+    bundle: Option<Vec<u8>>,
+    script: String,
+    command: &str,
+    watch: BuildWatch,
+) -> Vec<Step> {
+    let upload = bundle.map(|bytes| Step::Upload {
+        path: crate::workspace::SNAPSHOT_BUNDLE.into(),
+        bytes,
+    });
+    let rest = [
         Step::Run {
             command: script,
             timeout: SHORT_STEP_TIMEOUT,
@@ -321,5 +391,6 @@ fn project_steps(bundle: Vec<u8>, script: String, command: &str, watch: BuildWat
             timeout: STEP_TIMEOUT,
             watch,
         },
-    ]
+    ];
+    upload.into_iter().chain(rest).collect()
 }

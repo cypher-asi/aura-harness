@@ -284,6 +284,7 @@ impl MachineParts {
                 aura_version: env!("CARGO_PKG_VERSION").to_string(),
                 binary,
                 request_builds: true,
+                light_first: true,
             },
             home.to_path_buf(),
         ));
