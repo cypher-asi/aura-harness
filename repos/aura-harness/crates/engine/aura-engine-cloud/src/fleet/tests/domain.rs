@@ -27,7 +27,6 @@ async fn restarted_with_aa(fake: &FakeProvider) -> Arc<VmFleet> {
             "0://terminal/aa",
             "p1",
             "aura-re36-aa",
-            "",
             Vec::new(),
             None,
         )

@@ -35,14 +35,12 @@ impl CloudHub {
         if let Some(region) = &agent.region {
             provider.locate(&agent.machine, region);
         }
-        let owner = crate::names::owner_tag(&agent.owner());
         let adopt = |templates, git| {
             self.fleet.adopt_if_present(
                 hex,
                 &agent.zns,
                 &agent.project,
                 &agent.machine,
-                &owner,
                 templates,
                 git,
             )

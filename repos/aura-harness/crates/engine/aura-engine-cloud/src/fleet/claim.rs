@@ -11,7 +11,6 @@ use aura_core_protocol::cloud::{
 };
 use aura_core_types::time::now_ms;
 use aura_core_types::{VmEvent, VmPayload};
-use std::collections::BTreeMap;
 use std::time::Instant;
 
 use super::{
@@ -312,11 +311,6 @@ impl VmFleet {
     /// restart). It is claimed again with fresh tokens when it next
     /// runs ([`Self::ensure_awake`]).
     ///
-    /// `owner` is the placement's owner tag, the one `plans` are named
-    /// for. A machine labelled for someone else keeps that tag on its
-    /// claim, and is relabelled: the node refuses a plan secret that is
-    /// not its claim's owner's. An empty `owner` keeps the label.
-    ///
     /// # Errors
     ///
     /// [`CloudError::NotFound`] when the machine is gone.
@@ -326,11 +320,10 @@ impl VmFleet {
         agent_zns: &str,
         project: &str,
         machine: &str,
-        owner: &str,
         plans: Vec<PlanTemplate>,
         git: Option<GitClaim>,
     ) -> CloudResult<MachineView> {
-        self.adopt_if_present(agent, agent_zns, project, machine, owner, plans, git)
+        self.adopt_if_present(agent, agent_zns, project, machine, plans, git)
             .await?
             .ok_or_else(|| CloudError::NotFound {
                 what: "machine",
@@ -347,7 +340,6 @@ impl VmFleet {
         agent_zns: &str,
         project: &str,
         machine: &str,
-        owner: &str,
         plans: Vec<PlanTemplate>,
         git: Option<GitClaim>,
     ) -> CloudResult<Option<MachineView>> {
@@ -356,7 +348,7 @@ impl VmFleet {
         if let Some(view) = self.view(agent) {
             return Ok(Some(view));
         }
-        let Some(mut info) = self.provider.get(machine).await? else {
+        let Some(info) = self.provider.get(machine).await? else {
             return Ok(None);
         };
         let state = match info.status {
@@ -365,7 +357,7 @@ impl VmFleet {
             MachineStatus::Error => VmState::Error("boxd reports an error".into()),
             _ => VmState::Claiming,
         };
-        let owner = self.owner_on_adopt(&mut info, owner).await;
+        let owner = info.labels.get(LABEL_OWNER).cloned().unwrap_or_default();
         self.machines.lock().insert(
             agent.to_string(),
             Entry {
@@ -398,36 +390,6 @@ impl VmFleet {
             what: "machine",
             name: machine.to_string(),
         })
-    }
-
-    /// The owner tag a claim uses. `placement` wins over a stale label,
-    /// and the machine is relabelled to match; a label boxd will not
-    /// change still loses, because the claim and its plan secrets have
-    /// to name one owner. An empty `placement` keeps the label.
-    async fn owner_on_adopt(&self, info: &mut MachineInfo, placement: &str) -> String {
-        let labeled = info.labels.get(LABEL_OWNER).cloned().unwrap_or_default();
-        if placement.is_empty() {
-            return labeled;
-        }
-        if placement != labeled {
-            let set = BTreeMap::from([(LABEL_OWNER.to_string(), placement.to_string())]);
-            match self.provider.set_labels(&info.name, &set).await {
-                Ok(()) => {
-                    info.labels
-                        .insert(LABEL_OWNER.to_string(), placement.to_string());
-                }
-                Err(err) => {
-                    tracing::warn!(
-                        machine = %info.name,
-                        from = %labeled,
-                        to = %placement,
-                        error = %err,
-                        "could not record the machine's owner; its claim still uses the placement's"
-                    );
-                }
-            }
-        }
-        placement.to_string()
     }
 }
 

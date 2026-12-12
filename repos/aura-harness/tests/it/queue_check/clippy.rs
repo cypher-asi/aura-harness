@@ -94,13 +94,13 @@ fn the_toolchain_pin_lints_every_project_first() {
         project_lint("zui"),
         project_lint("aura-api"),
     ];
-    assert_eq!(calls[..6], lints, "{calls:?}");
+    assert_eq!(calls[..5], lints, "{calls:?}");
     // The harness's whole workspace includes the web client's crates:
     // their wasm32 lint follows the harness's build, before the others'.
-    assert!(calls[6].starts_with("build "), "{calls:?}");
-    assert_eq!(calls[7], WASM_LINT, "{calls:?}");
+    assert!(calls[5].starts_with("build "), "{calls:?}");
+    assert_eq!(calls[6], WASM_LINT, "{calls:?}");
     assert!(
-        calls[8..].iter().all(|call| call.starts_with("build ")),
+        calls[7..].iter().all(|call| call.starts_with("build ")),
         "{calls:?}"
     );
 }
