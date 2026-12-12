@@ -49,6 +49,7 @@ pub(super) async fn fixture_with(file_limit: usize, with_blob: bool) -> Fixture 
         devices: Arc::new(MemoryDevices::default()),
         hubs: Arc::new(aura_api::hubs::MemoryHubs::default()),
         grants: Arc::new(aura_api::hub_auth::MemoryHubGrants::default()),
+        records: Arc::new(aura_api::hub_records::MemoryHubRecords::default()),
         hub_auth: Arc::new(aura_api::hub_auth::HubAuth::new(
             None,
             "https://api.aura.test",

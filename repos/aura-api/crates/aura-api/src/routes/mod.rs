@@ -10,6 +10,7 @@
 //! | `/v1/hub/grants...` | bearer | Hub grants (`hub_grants`). |
 //! | `POST /v1/hub/token` | hub assertion | A hub token for a granted hub (`hub_grants`). |
 //! | `POST /v1/hub/gateway-token` | hub token (`hub:gateway`) | A model-gateway token for one of the hub's agents ([`hub_gateway`]). |
+//! | `POST /v1/hub/records/{op}` | hub token (`hub:records`) | A cloud hub's record copy (`hub_records`). |
 //! | `GET /.well-known/jwks.json` | none | aura-api's hub-token key. |
 //! | `/v1/devices...` | bearer | The device relay: desktops' states and commands for them ([`devices`]). |
 //! | `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep an upload in the private Blob store. |
@@ -31,6 +32,7 @@ mod health;
 pub mod hub;
 pub mod hub_gateway;
 mod hub_grants;
+mod hub_records;
 pub mod notes;
 mod uploads;
 
@@ -88,7 +90,8 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
         .route(
             "/v1/notes/objects/{sha256}",
             put(notes::put_object).get(notes::get_object),
-        );
+        )
+        .route("/v1/hub/records/{op}", post(hub_records::op));
     let routes = small
         .merge(upload_routes)
         .with_state(state)

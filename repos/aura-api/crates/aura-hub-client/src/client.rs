@@ -134,6 +134,27 @@ impl HubApi {
             .ok_or_else(|| HubApiError::Malformed("no gateway token".to_string()))
     }
 
+    /// One op of the hub's record copy (`docs/cloud-isolation.md` I4).
+    ///
+    /// # Errors
+    /// As [`Self::call`]; [`HubApiError::Malformed`] for an answer that
+    /// isn't one.
+    pub async fn records(
+        &self,
+        op: &str,
+        ask: &crate::records::Ask,
+    ) -> Result<crate::records::Answer, HubApiError> {
+        let body = serde_json::to_value(ask)
+            .map_err(|e| HubApiError::Malformed(format!("the ask: {e}")))?;
+        let answer = self
+            .call(Method::POST, &crate::records::path(op), Some(&body))
+            .await?;
+        if answer.is_null() {
+            return Ok(crate::records::Answer::default());
+        }
+        serde_json::from_value(answer).map_err(|e| HubApiError::Malformed(format!("{op}: {e}")))
+    }
+
     async fn call_once(
         &self,
         method: Method,

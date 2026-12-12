@@ -13,6 +13,8 @@
 //! The sync retries setup every [`RETRY`] until it connects; until then
 //! read and primary modes read locally, and primary doesn't gate writes.
 
+mod api_remote;
+pub(crate) mod hub;
 mod primary;
 mod writer;
 
@@ -75,12 +77,17 @@ struct Run {
 /// Start shadow, read or primary mode for `store` as `owner`. Shadow is
 /// the default; `AURA_DB_MODE=off` starts nothing. In read and primary modes,
 /// returns the store the app should read agents' records with; it reads
-/// locally until the sync is set up.
+/// locally until the sync is set up. A cloud hub copies through aura-api
+/// instead ([`hub`]).
 pub(crate) fn start(
     store: &Arc<RocksStore>,
     owner: &Owner,
     around: &Surroundings<'_>,
 ) -> Option<Arc<dyn ReadStore>> {
+    if let Some(api) = crate::hub_access::client() {
+        hub::start(store, around, api);
+        return None;
+    }
     let mode = DbMode::from_env();
     if matches!(mode, Ok(DbMode::Off)) {
         return None;
