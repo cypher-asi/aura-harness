@@ -49,7 +49,7 @@ goes in `repos/aura-harness/changelog.d/` for now (`docs/monorepo.md`,
 | `src/components/` | The banner, the panels, tabs and link rows |
 | `src/content/` | One file per section |
 | `src/entry-server.ts` | The prerender's side of the app: a page's HTML and its head tags |
-| `scripts/prerender.mjs` | Writes the prerendered pages and `sitemap.xml` into `dist/` |
+| `scripts/prerender.mjs` | Writes the prerendered pages, `sitemap.xml` and `robots.txt` into `dist/` |
 | `scripts/og.html` | The link preview image's source; `public/og.png` is its render |
 | `src/fonts/` | The app's Geist Mono and Inter, as woff2, with their licences |
 | `src/styles/tokens.css` | The style guide's `--aura-*` tokens, copied as-is, then the site's overrides |
