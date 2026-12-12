@@ -11,7 +11,7 @@
 //!
 //! ## Invariants
 //!
-//! - Only with `AURA_BUILD_SOURCE=cloud`; the app calls it then.
+//! - Started by the app once it has its cloud hub, never in tests.
 //! - The repository's token reaches the machine only as its boxd secret,
 //!   and that is its own read-only (`contents: read`) token
 //!   ([`crate::repos::RepoSync::reader`]), never the agents' write one,
@@ -65,8 +65,7 @@ impl CloudHub {
     ///
     /// # Errors
     ///
-    /// Builds come from this computer (`AURA_BUILD_SOURCE=local`), or a
-    /// step fails: boxd, the claim or the clone. Machines then get the
+    /// A step fails: boxd, the claim or the clone. Machines then get the
     /// pushed build, as before.
     pub async fn start_build_provider(
         &self,
@@ -74,12 +73,6 @@ impl CloudHub {
         target: &str,
         boot: &BootReporter,
     ) -> CloudResult<StartedProvider> {
-        if self.config().build_source != aura_config::BuildSource::Cloud {
-            return Err(CloudError::InvalidResponse {
-                op: "build provider",
-                message: "AURA_BUILD_SOURCE is local".to_string(),
-            });
-        }
         let start = self.start_provider(repo, target, boot);
         super::within(super::START_TIMEOUT, "build provider start", start).await
     }
@@ -193,10 +186,9 @@ impl CloudHub {
 
 impl CloudHub {
     /// Start the build provider of the source tree this hub was built
-    /// from (`scripts/build-cloud-binary.sh`'s repository), when builds
-    /// come from the cloud. `None` when they don't, or the hub has no
-    /// source tree on GitHub (an installed hub): machines then get the
-    /// pushed build.
+    /// from (`scripts/build-cloud-binary.sh`'s repository). `None` when
+    /// the hub has no source tree on GitHub (an installed hub), or no zID
+    /// sign-in: machines then get the pushed build.
     ///
     /// # Errors
     /// As [`Self::start_build_provider`].
@@ -204,9 +196,6 @@ impl CloudHub {
         &self,
         boot: &BootReporter,
     ) -> CloudResult<Option<StartedProvider>> {
-        if self.config().build_source != aura_config::BuildSource::Cloud {
-            return Ok(None);
-        }
         if let Some(why) = crate::zid_gate::zid_refusal(self.config(), &self.current_owner()) {
             tracing::info!(%why, "The build provider isn't started");
             return Ok(None);

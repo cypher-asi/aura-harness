@@ -11,7 +11,7 @@
 //! bytes.
 //!
 //! Without an adopted build, the hub pushes its build once into an awake
-//! runner's cache (`AURA_BUILD_SOURCE=cloud`, `build_push.rs`) and the
+//! runner's cache (`build_push.rs`) and the
 //! machine fetches that, with the same checks; the boot fact then says
 //! `runner cache (pushed)`.
 //!

@@ -162,7 +162,6 @@ Settings are read from the environment, which `.env` files can set: the `.env` f
 | `AURA_CLOUD_IDLE_STANDBY_SECS` | `0` | Idle seconds before standby (memory kept, sub-ms wake); `0` = off. |
 | `AURA_CLOUD_ISOLATED` | `1` | Create machines isolated (no in-machine boxd CLI signed in as you). |
 | `AURA_CLOUD_FORK_ON_SPAWN` | `1` | Give an agent spawned by a cloud agent a fork of its parent's machine. |
-| `AURA_BUILD_SOURCE` | `cloud` | Where machines get this hub's aura build. `cloud`: fetched from the merge queue runner's build cache inside boxd's network; a build the cache lacks is pushed there **once** from this computer and every machine fetches that copy (`docs/aura-in-the-cloud.md` P1). `local`: uploaded to each machine from this computer, as before. Either way a machine that can't fetch gets the upload; the boot fact `build source` says which (`runner cache`, `runner cache (pushed)` or `upload`). |
 | `AURA_CLOUD_REQUIRE_ZID` | `1` | New cloud work (placing an agent or a member on a machine, starting the build provider) needs a zID sign-in (`aura login`); signed out, `/cloud` says so. Machines already placed keep running and come home with `/local` either way. `0` lifts the rule, for development only (`docs/aura-in-the-cloud.md` P3). |
 | `AURA_CLOUD_PRICE_VCPU_HOUR`, `AURA_CLOUD_PRICE_MEM_GIB_HOUR`, `AURA_CLOUD_PRICE_DISK_GIB_HOUR` | boxd list prices (€0.039, €0.012, €0.00008) | Rates for the live estimate between boxd's meter readings. |
 
