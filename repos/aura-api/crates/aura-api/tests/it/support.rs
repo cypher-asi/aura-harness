@@ -6,6 +6,7 @@ use aura_api::auth::{Authenticator, ZauthIdentity, ZosUserId};
 use aura_api::blob::BlobStore;
 use aura_api::config::{ZauthConfig, DEFAULT_ZAUTH_AUDIENCE, DEFAULT_ZAUTH_ISSUER};
 use aura_api::devices::MemoryDevices;
+use aura_api::hub_auth::{HubAuth, HubSigner, MemoryHubGrants};
 use aura_api::notes::MemoryNotes;
 use aura_api::routes::{router, RouterOptions};
 use aura_api::state::AppState;
@@ -281,6 +282,34 @@ pub fn app_on(
     uploads: Option<Arc<BlobStore>>,
     file_limit: usize,
 ) -> Router {
+    let hubs = HubParts {
+        grants: Arc::default(),
+        signs: true,
+    };
+    app_with_hubs(identity, accounts, uploads, file_limit, &hubs)
+}
+
+/// The origin the test app's hub tokens name.
+pub const HUB_ORIGIN: &str = "https://api.aura.test";
+/// The seed of the test app's hub-token key.
+pub const HUB_SIGNING_SEED: [u8; 32] = [42; 32];
+
+/// The hub-token parts of a test app: its grants, kept for the test to
+/// look at, and whether it has a hub-token key.
+pub struct HubParts {
+    pub grants: Arc<MemoryHubGrants>,
+    pub signs: bool,
+}
+
+/// [`app_on`] with `hubs`' grants and key.
+pub fn app_with_hubs(
+    identity: ZauthIdentity,
+    accounts: Arc<FakeAccounts>,
+    uploads: Option<Arc<BlobStore>>,
+    file_limit: usize,
+    hubs: &HubParts,
+) -> Router {
+    let signer = hubs.signs.then(|| HubSigner::from_seed(&HUB_SIGNING_SEED));
     let state = AppState {
         authenticator: Arc::new(Authenticator::new(
             Box::new(identity),
@@ -289,6 +318,8 @@ pub fn app_on(
         accounts,
         devices: Arc::new(MemoryDevices::default()),
         hubs: Arc::new(aura_api::hubs::MemoryHubs::default()),
+        grants: hubs.grants.clone(),
+        hub_auth: Arc::new(HubAuth::new(signer, HUB_ORIGIN)),
         notes: Arc::new(MemoryNotes::default()),
         uploads,
         file_limit,
