@@ -60,6 +60,7 @@
 //!   take it ([`proxy_port`]).
 //! - Every external call has a timeout (rules.md §6.2).
 
+pub mod api_keys;
 pub mod boot;
 pub mod boxd;
 pub mod build_cache;

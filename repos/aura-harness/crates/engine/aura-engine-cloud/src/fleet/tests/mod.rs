@@ -150,6 +150,7 @@ mod cancelled_create;
 mod claims;
 mod domain;
 mod install_first;
+mod machine_claims;
 mod machines;
 mod provisioning;
 mod revive;

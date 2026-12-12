@@ -277,8 +277,8 @@ fn without_a_merge_to_compare_both_checks_run() {
     assert_eq!(
         calls,
         [
-            "build --lib --bins --tests --examples --workspace",
-            "build --lib --bins --tests --examples --manifest-path repos/aura-gateway/Cargo.toml --workspace"
+            "build --all-targets --workspace",
+            "build --all-targets --manifest-path repos/aura-gateway/Cargo.toml --workspace"
         ]
     );
 }
@@ -407,7 +407,7 @@ fn a_crate_change_tests_that_crate_and_what_depends_on_it() {
     repo.merge_entry_changing(&["crates/app/src/lib.rs"]);
     assert_eq!(
         repo.check("build").1,
-        ["build --lib --bins --tests --examples -p app -p aura"]
+        ["build --all-targets -p app -p aura"]
     );
 }
 
@@ -455,6 +455,7 @@ mod build;
 mod clippy;
 mod format;
 mod fragments;
+mod lints_in_build;
 mod policy;
 mod projects;
 mod scripts;

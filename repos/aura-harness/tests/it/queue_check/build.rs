@@ -3,32 +3,20 @@
 
 use super::*;
 
-/// The build check builds the tests too, as `cargo test` will, in the
-/// same cargo run: their compile overlaps the libraries' and binaries'.
-/// `--lib` only goes with a picked crate that has a library.
+/// The build check builds every target, the tests too, as `cargo test`
+/// will, in the same cargo run: their compile overlaps the libraries' and
+/// binaries'. `--all-targets` is the target set clippy lints, and needs
+/// no library in the picked crates, as `--lib` would.
 #[test]
-fn the_build_check_builds_the_tests_too_and_a_library_only_where_there_is_one() {
+fn the_build_check_builds_every_target_with_or_without_a_library() {
     let repo = harness();
     repo.merge_entry_changing(&["src/main.rs"]);
-    assert_eq!(
-        repo.check("build").1,
-        ["build --lib --bins --tests --examples -p aura"]
-    );
+    assert_eq!(repo.check("build").1, ["build --all-targets -p aura"]);
 
-    // A root package of binaries alone: no `--lib`, or cargo fails.
+    // A root package of binaries alone.
     let repo = binaries_at_the_root();
     repo.merge_entry_changing(&["src/main.rs"]);
-    assert_eq!(
-        repo.check("build").1,
-        ["build --bins --tests --examples -p aura"]
-    );
-    // With a crate of a library picked too, `--lib` again.
-    let repo = binaries_at_the_root();
-    repo.merge_entry_changing(&["crates/app/src/lib.rs"]);
-    assert_eq!(
-        repo.check("build").1,
-        ["build --lib --bins --tests --examples -p app -p aura"]
-    );
+    assert_eq!(repo.check("build").1, ["build --all-targets -p aura"]);
 }
 
 /// [`harness`] whose root package, as the real one, has binaries and no
@@ -43,7 +31,7 @@ fn binaries_at_the_root() -> Repo {
 }
 
 /// What the build check runs for a change to `app`.
-const APP_BUILD: &str = "build --lib --bins --tests --examples -p app -p aura";
+const APP_BUILD: &str = "build --all-targets -p app -p aura";
 
 /// A build failing as stale incremental state in the build cache makes it
 /// fail is built once more without that state; any other failure isn't.
@@ -136,8 +124,5 @@ fn nextest_runs_the_tests_then_cargo_test_the_doctests() {
     );
     assert_eq!(calls, ["test -p app -p aura"]);
     let (_, calls) = repo.check_with("build", &[("QUEUE_CHECK_STUB_NEXTEST", "1")]);
-    assert_eq!(
-        calls,
-        ["build --lib --bins --tests --examples -p app -p aura"]
-    );
+    assert_eq!(calls, ["build --all-targets -p app -p aura"]);
 }

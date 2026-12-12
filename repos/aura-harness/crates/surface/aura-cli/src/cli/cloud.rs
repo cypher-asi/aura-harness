@@ -28,6 +28,22 @@ pub enum CloudSubcommand {
         #[arg(long)]
         repo: Option<String>,
     },
+    /// Make your cloud hub on boxd, or finish or refresh it
+    /// (`docs/aura-in-the-cloud.md` P6a): its private, isolated machine,
+    /// the cloud build, its service and checks, its own `org`-kind boxd
+    /// key and its aura-api grant. Safe to run again; each run gives the
+    /// hub a new key and deletes the one before.
+    Activate {
+        /// Mint the hub's key with an org admin's boxd key read from stdin
+        /// (default: this computer's own key). It is used on this computer
+        /// only: never sent to the hub, stored or logged.
+        #[arg(long, conflicts_with = "hub_key_stdin")]
+        admin_key_stdin: bool,
+        /// Give the hub an `org`-kind boxd key you minted by hand, read
+        /// from stdin, when boxd won't let an API key mint one.
+        #[arg(long)]
+        hub_key_stdin: bool,
+    },
     /// Grant your cloud hub's key, so it calls aura-api as itself with no
     /// zID session (`docs/cloud-isolation.md` I3). Prints the grant.
     GrantHub {

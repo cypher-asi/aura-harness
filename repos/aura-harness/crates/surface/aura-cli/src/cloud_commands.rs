@@ -1,10 +1,11 @@
-//! `aura cloud setup|status|queue-bench` and the hidden `aura node claim --stdin|protocol`.
+//! `aura cloud setup|status|queue-bench|activate|grant-hub|revoke-hub` and the hidden `aura node claim --stdin|protocol`.
 
 use std::io::Read;
 
 use crate::cli::{CloudCommand, CloudSubcommand, NodeCommand, NodeSubcommand};
 use anyhow::Context;
 
+mod activate;
 mod hub_grant;
 mod queue_bench;
 
@@ -24,6 +25,10 @@ pub(crate) async fn cmd_cloud(args: CloudCommand) -> anyhow::Result<()> {
         CloudSubcommand::Setup => cloud_setup().await,
         CloudSubcommand::Status => cloud_status().await,
         CloudSubcommand::QueueBench { sizes, repo } => queue_bench::queue_bench(sizes, repo).await,
+        CloudSubcommand::Activate {
+            admin_key_stdin,
+            hub_key_stdin,
+        } => activate::activate(admin_key_stdin, hub_key_stdin).await,
         CloudSubcommand::GrantHub { key } => hub_grant::grant_hub(&key).await,
         CloudSubcommand::RevokeHub { yes } => revoke_hub(yes).await,
     }

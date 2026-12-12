@@ -149,7 +149,9 @@ impl CloudHub {
         spec.checks = checks_for(config, &machine.name);
         self.clone_on(&machine.name, (repo, &binding, target), &spec)
             .await?;
-        let client = NodeClient::new(machine.name.clone(), machine.url(), claim.token);
+        // The fleet renews the claim's token in this cell before it runs
+        // out, and on every re-claim: the link holding it isn't cut.
+        let client = NodeClient::renewable(machine.name.clone(), machine.url(), claim.token);
         // An unbound runner (a build from before the ID check) is linked
         // all the same: it lands either way, and a linked one is upgraded
         // onto the hub's build between entries (`bound.rs`).
