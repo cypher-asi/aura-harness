@@ -37,6 +37,8 @@ mod paint;
 mod pixels;
 mod plan_card;
 mod rims;
+#[cfg(test)]
+mod row_toggle_tests;
 mod scroll;
 pub mod select;
 mod table;

@@ -31,6 +31,7 @@ fn built(message: &Message) -> Arc<ChatBlock> {
         meta: None,
         rows: &[],
         copies: &[],
+        toggles: &[],
         plan_open: false,
         author: None,
     };

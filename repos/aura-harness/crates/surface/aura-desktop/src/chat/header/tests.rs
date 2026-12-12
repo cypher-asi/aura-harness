@@ -253,7 +253,7 @@ fn an_agents_name_and_avatar_link_to_its_chat_and_the_users_do_not() {
 fn first_toggle(spots: &[Spot]) -> Option<&Spot> {
     spots
         .iter()
-        .find(|spot| matches!(spot.kind, SpotKind::Toggle))
+        .find(|spot| matches!(spot.kind, SpotKind::RowToggle { .. }))
 }
 
 #[test]

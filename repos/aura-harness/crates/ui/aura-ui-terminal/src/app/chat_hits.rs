@@ -122,6 +122,14 @@ impl App {
         let Some(toggle) = self.toggle_row_at(column, row) else {
             return false;
         };
+        let plan_fold = matches!(toggle.target, ToggleTarget::Plan(_)) && self.on_plan_fold(column);
+        self.apply_toggle(toggle, plan_fold)
+    }
+
+    /// Do what a click on the row of `toggle` does; on a plan card's row,
+    /// fold it when `plan_fold` (the click is on its chevron), else open
+    /// its plan. Returns whether anything was toggled.
+    pub(super) fn apply_toggle(&mut self, toggle: ToggleRow, plan_fold: bool) -> bool {
         match toggle.target {
             ToggleTarget::Group(id) => {
                 self.chat.group_open.insert(id, !toggle.open);
@@ -149,9 +157,7 @@ impl App {
                 };
                 message.show_more(section);
             }
-            ToggleTarget::Plan(id) if self.on_plan_fold(column) => {
-                return self.toggle_plan_card(id)
-            }
+            ToggleTarget::Plan(id) if plan_fold => return self.toggle_plan_card(id),
             ToggleTarget::Plan(id) => return self.open_plan_card(id),
         }
         true
