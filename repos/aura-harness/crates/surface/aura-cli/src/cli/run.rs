@@ -56,6 +56,7 @@ impl RunArgs {
             allow_unrestricted_full_access: self.allow_unrestricted_full_access,
             approval: None,
             open_on: None,
+            mode: aura_app::hub_mode::HubMode::Local,
         }
     }
 }
