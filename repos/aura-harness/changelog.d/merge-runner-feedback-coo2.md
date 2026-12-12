@@ -16,8 +16,9 @@
 - The merge runner's row says how long the step under way has run of its
   usual time, and the tests finished of all (`batch of 4 · test 11 of ~12
   min · 340/900 tests`). A run with no heartbeat is no longer called stuck
-  while its step is within half again its usual time; past it, the row
-  says the step is past its usual time.
+  while its step is within half again its usual time, in the row, QUEUE,
+  the stall notices and `queue_status` alike; past it, the row says the
+  step is past its usual time.
 
 ##### Fixed
 

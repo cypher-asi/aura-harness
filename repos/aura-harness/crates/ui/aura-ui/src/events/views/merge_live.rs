@@ -167,13 +167,31 @@ impl MergeLiveView {
     /// How long a running merge has said nothing at `now` and what it is
     /// doing, once that is past [`QUIET_AFTER`] or its runner or check is
     /// gone; counted from its start when it said nothing yet. `None` for
-    /// one waiting or speaking up.
+    /// one waiting or speaking up. Silence that no heartbeat explains
+    /// isn't stuck while its step is [`Self::on_time_at`]: it only says
+    /// nothing was heard, and a long build or test says little.
     #[must_use]
     pub fn quiet_at(&self, now: i64) -> Option<Quiet> {
         let state = self.state_at(now)?;
         let since = self.heard.or(self.started)?;
         let secs = (now - since).max(0);
-        (secs >= QUIET_AFTER || matches!(state, RunState::Dead(_))).then(|| Quiet::new(secs, state))
+        if secs < QUIET_AFTER && !matches!(state, RunState::Dead(_)) {
+            return None;
+        }
+        let mut quiet = Quiet::new(secs, state);
+        if state == RunState::Quiet && self.on_time_at(now) {
+            quiet.stuck = false;
+        }
+        Some(quiet)
+    }
+
+    /// Whether the step under way at `now` has run no longer than half
+    /// again its usual time; `false` when either is unknown.
+    #[must_use]
+    pub fn on_time_at(&self, now: i64) -> bool {
+        self.open_stage()
+            .and_then(|stage| Some(((now - stage.started?).max(0), stage.usual?)))
+            .is_some_and(|(ran, usual)| ran * 2 <= usual * 3)
     }
 
     /// Take in `update`.

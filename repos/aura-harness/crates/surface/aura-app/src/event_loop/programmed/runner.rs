@@ -258,19 +258,15 @@ fn step_said(live: Option<&MergeLiveView>, now: i64) -> String {
     }
 }
 
-/// `q830: no word from the run for 12 min` (or what its heartbeat says:
-/// `q830: idle 6 min, likely hung`), for the first merge under test that
-/// is stuck at `now`. Silence with no heartbeat to say why only tells
-/// that nothing was heard, not that the run hangs: a step still within
-/// half again its usual time is left to run, and one past it is said
-/// to be.
+/// `q830: no word from the run for 19 min; test is past its usual 12
+/// min` (or what its heartbeat says: `q830: idle 6 min, likely hung`),
+/// for the first merge under test that is stuck at `now`. Silence with
+/// no heartbeat is stuck only past half again its step's usual time
+/// ([`MergeLiveView::quiet_at`]).
 fn stuck_line(view: &MergeQueueView, running: &[&MergeEntryView], now: i64) -> Option<String> {
     running.iter().find_map(|entry| {
         let live = view.live_of(&entry.id)?;
-        let quiet = live.quiet_at(now)?;
-        if !quiet.stuck {
-            return None;
-        }
+        let quiet = live.quiet_at(now).filter(|quiet| quiet.stuck)?;
         if !matches!(quiet.state, RunState::Talking | RunState::Quiet) {
             return Some(format!("{}: {}", entry.id, quiet.label()));
         }
@@ -279,13 +275,14 @@ fn stuck_line(view: &MergeQueueView, running: &[&MergeEntryView], now: i64) -> O
             entry.id,
             quiet.secs / 60
         );
-        match open_step(live, now) {
-            Some((_, ran, Some(usual))) if ran * 2 <= usual * 3 => None,
-            Some((stage, _, Some(usual))) => Some(format!(
-                "{silent}; {stage} is past its usual {} min",
-                (usual + 59) / 60
-            )),
-            _ => Some(silent),
-        }
+        Some(match open_step(live, now) {
+            Some((stage, _, Some(usual))) => {
+                format!(
+                    "{silent}; {stage} is past its usual {} min",
+                    (usual + 59) / 60
+                )
+            }
+            _ => silent,
+        })
     })
 }
