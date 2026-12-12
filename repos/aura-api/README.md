@@ -214,9 +214,10 @@ keys or tokens.
 
 - **`POST /v1/hub`** takes the registration as JSON: `kind`, `state`
   (`activating`, `active`, `moving` or `retired`), and the fields above
-  plus `region` and `session_id` (the zID session the hub signs in
-  with). A cloud hub names its machine and domain, a local one its
-  device; names are 1 to 253 of letters, digits and `-._:`.
+  plus `region`. Its `session_id` is the zID session of the caller's
+  token, never the body's. A cloud hub names its machine and domain, a
+  local one its device; names are 1 to 253 of letters, digits and
+  `-._:`.
 - **Replacing.** A hub may replace itself: the same `session_id`, or for
   a local hub the same `device_id`, keeps its `hub_id`. Any other
   registration replaces it only when it is `activating` or `retired`, or

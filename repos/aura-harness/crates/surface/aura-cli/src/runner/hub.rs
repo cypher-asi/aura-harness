@@ -76,14 +76,13 @@ async fn serve(
         ..session::SessionOptions::default()
     };
     let auth = aura_auth::AuthManager::new().context("loading sign-in state")?;
-    let owner = if mode.is_cloud() {
-        let owner = cloud_access(&auth)?;
-        Some(owner)
+    let grant_user = if mode.is_cloud() {
+        Some(cloud_access(&auth)?)
     } else {
         None
     };
     let listen = match listen {
-        Some(addr) => Some(hub_door(addr, &auth, owner)?),
+        Some(addr) => Some(hub_door(addr, &auth, mode, grant_user)?),
         None => None,
     };
     aura_app::hub_serve::serve(&options, listen).await
@@ -107,24 +106,38 @@ fn cloud_access(auth: &aura_auth::AuthManager) -> anyhow::Result<String> {
     Ok(grant.user)
 }
 
-/// The door at `addr`, letting in only the hub's owner: `owner` (a cloud
-/// hub's grant's user) or else the zID account this hub is signed in with.
+/// The door at `addr`, letting in only the hub's owner (see
+/// [`door_owner`]).
 fn hub_door(
     addr: std::net::SocketAddr,
     auth: &aura_auth::AuthManager,
-    owner: Option<String>,
+    mode: HubMode,
+    grant_user: Option<String>,
 ) -> anyhow::Result<aura_app::hub_serve::Listen> {
-    let owner = match owner {
-        Some(owner) => owner,
-        None => auth.vault().zid_session().map(|s| s.identity_id).context(
-            "the hub's door lets in only its owner: sign in with zID on the hub first (aura login)",
-        )?,
-    };
+    let zid_identity = auth.vault().zid_session().map(|s| s.identity_id);
+    let owner = door_owner(mode, grant_user, zid_identity)?;
     let doorman = aura_app::hub_serve::ZidDoorman::new(&aura_zauth::ZauthConfig::default(), owner)?;
     Ok(aura_app::hub_serve::Listen {
         addr,
         doorman: std::sync::Arc::new(doorman),
     })
+}
+
+/// Who alone gets in at the hub's door. A cloud hub's is its grant's user
+/// (`docs/cloud-isolation.md` I3), never a zID session; a desktop hub's
+/// is the zID account it is signed in with.
+fn door_owner(
+    mode: HubMode,
+    grant_user: Option<String>,
+    zid_identity: Option<String>,
+) -> anyhow::Result<String> {
+    if mode.is_cloud() {
+        grant_user.context("a cloud hub's door lets in only its grant's user, and it has no grant")
+    } else {
+        zid_identity.context(
+            "the hub's door lets in only its owner: sign in with zID on the hub first (aura login)",
+        )
+    }
 }
 
 #[cfg(test)]
@@ -141,5 +154,41 @@ mod tests {
     #[test]
     fn a_cloud_hub_from_this_build_is_refused_only_with_local_shell() {
         assert_eq!(HubMode::Cloud.refusal(LOCAL_SHELL).is_some(), LOCAL_SHELL);
+    }
+
+    const GRANT_USER: &str = "grant-user";
+    const ZID_USER: &str = "zid-user";
+
+    /// The door owner of a hub in `mode` with these sign-ins, if any.
+    fn owner(mode: HubMode, grant: Option<&str>, zid: Option<&str>) -> Option<String> {
+        door_owner(mode, grant.map(str::to_string), zid.map(str::to_string)).ok()
+    }
+
+    #[test]
+    fn a_cloud_hub_lets_in_its_grants_user_not_a_zid_session() {
+        let both = owner(HubMode::Cloud, Some(GRANT_USER), Some(ZID_USER));
+        assert_eq!(both.as_deref(), Some(GRANT_USER));
+        let grant_only = owner(HubMode::Cloud, Some(GRANT_USER), None);
+        assert_eq!(grant_only.as_deref(), Some(GRANT_USER));
+    }
+
+    #[test]
+    fn a_cloud_hub_without_a_grant_has_no_door_even_with_a_zid_session() {
+        assert_eq!(owner(HubMode::Cloud, None, Some(ZID_USER)), None);
+    }
+
+    #[test]
+    fn a_desktop_hub_lets_in_its_zid_session() {
+        let zid_only = owner(HubMode::Local, None, Some(ZID_USER));
+        assert_eq!(zid_only.as_deref(), Some(ZID_USER));
+        let both = owner(HubMode::Local, Some(GRANT_USER), Some(ZID_USER));
+        assert_eq!(both.as_deref(), Some(ZID_USER));
+    }
+
+    #[test]
+    fn a_desktop_hub_without_a_zid_session_has_no_door() {
+        let refused = door_owner(HubMode::Local, Some(GRANT_USER.to_string()), None);
+        let message = refused.err().map(|e| e.to_string()).unwrap_or_default();
+        assert!(message.contains("aura login"), "{message}");
     }
 }
