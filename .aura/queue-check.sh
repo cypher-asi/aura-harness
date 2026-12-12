@@ -87,14 +87,14 @@
 # output ends with the fix. Without clippy the step exits 127, the
 # runner's trouble. The queue's diagnosis reruns skip it.
 #
-# The web client's crates come after the harness's build: the build check
-# lints the UI and wire types for `wasm32-unknown-unknown` (`cargo clippy
-# --target wasm32-unknown-unknown -p aura-ui -p aura-ui-wire -- -D
-# warnings`, libraries only) whenever the harness crates picked include
-# either, so nothing native-only creeps back into them (P12, the web
-# client of repos/aura-harness/docs/aura-in-the-cloud.md §6). It adds the
-# target with rustup when it is missing; without it, exit 127, the
-# runner's trouble.
+# The web client's crates are linted for `wasm32-unknown-unknown` in the
+# same lint step, right after the harness's own lints and in both checks:
+# `cargo clippy --target wasm32-unknown-unknown -p aura-ui -p aura-ui-wire
+# -- -D warnings` (libraries only) whenever the harness crates picked
+# include either, so nothing native-only creeps back into them (P12, the
+# web client of repos/aura-harness/docs/aura-in-the-cloud.md §6). It adds
+# the target with rustup (`AURA_QUEUE_RUSTUP` names another) when it is
+# missing; when it can't, exit 127, the runner's trouble.
 #
 # The 500-line file limit comes next, for every entry and both checks:
 # `repos/aura-harness/scripts/check_file_size.sh`, which covers every
@@ -935,12 +935,53 @@ clippy_gate() {
     return "$status"
 }
 
+# The harness crates the web client builds for wasm32 (P12).
+WASM_TARGET=wasm32-unknown-unknown
+WASM_CRATES=(aura-ui aura-ui-wire)
+
+# Whether the lints cover the web client's crates for wasm32: the harness
+# crates picked (`--workspace` or `-p` lines) include one.
+needs_wasm_check() {
+    $harness && [[ -n "$selection" ]] || return 1
+    [[ "$selection" == --workspace ]] && return 0
+    local name
+    for name in "${WASM_CRATES[@]}"; do
+        grep -qFx -- "$name" <<<"$selection" && return 0
+    done
+    return 1
+}
+
+# Lint the web client's crates for wasm32 in the harness, adding the
+# target first when it is missing. Without it: exit 127, the runner's
+# trouble.
+check_wasm() {
+    local rustup=${AURA_QUEUE_RUSTUP:-rustup}
+    if ! "$rustup" target list --installed 2>/dev/null | grep -qx "$WASM_TARGET"; then
+        echo "queue-check: harness: rustup target add $WASM_TARGET"
+        if ! "$rustup" target add "$WASM_TARGET"; then
+            echo "queue-check: harness: the $WASM_TARGET target is missing and rustup couldn't add it"
+            return 127
+        fi
+    fi
+    local picked=() name status=0
+    for name in "${WASM_CRATES[@]}"; do
+        picked+=(-p "$name")
+    done
+    clippy_gate harness "$HARNESS_DIR" cargo clippy --target "$WASM_TARGET" "${picked[@]}" || status=$?
+    ((status != 0)) || return 0
+    echo "queue-check: harness: ${WASM_CRATES[*]} must build for $WASM_TARGET (the web client): keep native-only code and dependencies behind \`cfg(not(target_arch = \"wasm32\"))\`"
+    return "$status"
+}
+
 # The lints of every project this check covers, before Postgres or a build.
 check_lints() {
     if $harness && [[ -n "$selection" ]]; then
         local picked
         mapfile -t picked <<<"$selection"
         (cd "$HARNESS_DIR" && clippy_gate harness "$HARNESS_DIR" cargo clippy --all-targets "${picked[@]}")
+    fi
+    if needs_wasm_check; then
+        (cd "$HARNESS_DIR" && check_wasm)
     fi
     if $gateway && [[ -f "$GATEWAY_DIR/Cargo.toml" ]]; then
         clippy_gate gateway "$GATEWAY_DIR" cargo clippy --all-targets --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace
@@ -957,43 +998,6 @@ check_lints() {
     if $api && [[ -f "$API_DIR/Cargo.toml" ]]; then
         clippy_gate aura-api "$API_DIR" env SQLX_OFFLINE=true cargo clippy --all-targets --manifest-path "$API_DIR/Cargo.toml" --workspace
     fi
-}
-
-# The harness crates the web client builds for wasm32 (P12).
-WASM_TARGET=wasm32-unknown-unknown
-WASM_CRATES=(aura-ui aura-ui-wire)
-
-# Whether the build check lints the web client's crates for wasm32: the
-# harness crates picked (`--workspace` or `-p` lines) include one.
-needs_wasm_check() {
-    [[ "$check" == build ]] && $harness && [[ -n "$selection" ]] || return 1
-    [[ "$selection" == --workspace ]] && return 0
-    local name
-    for name in "${WASM_CRATES[@]}"; do
-        grep -qFx -- "$name" <<<"$selection" && return 0
-    done
-    return 1
-}
-
-# Lint the web client's crates for wasm32 in the harness, adding the
-# target first when it is missing. Without it: exit 127, the runner's
-# trouble.
-check_wasm() {
-    if ! rustup target list --installed 2>/dev/null | grep -qx "$WASM_TARGET"; then
-        echo "queue-check: harness: rustup target add $WASM_TARGET"
-        if ! rustup target add "$WASM_TARGET"; then
-            echo "queue-check: harness: the $WASM_TARGET target is missing and rustup couldn't add it"
-            return 127
-        fi
-    fi
-    local picked=() name status=0
-    for name in "${WASM_CRATES[@]}"; do
-        picked+=(-p "$name")
-    done
-    clippy_gate harness "$HARNESS_DIR" cargo clippy --target "$WASM_TARGET" "${picked[@]}" || status=$?
-    ((status != 0)) || return 0
-    echo "queue-check: harness: ${WASM_CRATES[*]} must build for $WASM_TARGET (the web client): keep native-only code and dependencies behind \`cfg(not(target_arch = \"wasm32\"))\`"
-    return "$status"
 }
 
 # Whether this check runs tests that use a live Postgres: aura-db's, its
@@ -1169,9 +1173,6 @@ if $harness; then
     if [[ -n "$selection" ]]; then
         mapfile -t picked <<<"$selection"
         (cd "$HARNESS_DIR" && check_harness "${picked[@]}")
-    fi
-    if needs_wasm_check; then
-        (cd "$HARNESS_DIR" && check_wasm)
     fi
     if needs_fragment_check; then
         (cd "$HARNESS_DIR" && check_fragments)
