@@ -20,7 +20,7 @@ time, and a key that isn't configured lets nobody in. No test bypass
 exists: `Bearer test-token:<id>` is just an invalid token.
 
 `SERVICE_API_KEYS` is a comma-separated list of `service:scopes=key`
-entries, such as `aura-router:usage=k1,aura-network:grants=k2`. The scopes
+entries, such as `aura-gateway:usage=k1,aura-network:grants=k2`. The scopes
 are `usage` (`/v1/usage`, `/batch`, `/quote`, `/check`), `grants`
 (`/v1/credits/signup-grant`, `/daily-grant`, `/referral-grant`) or both
 joined with `+`. An entry that doesn't parse, or repeats another's key, is

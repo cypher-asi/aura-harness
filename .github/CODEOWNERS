@@ -8,7 +8,7 @@
 # below.
 *                     @real-n3o
 
-# The gateway (formerly aura-router).
+# The gateway (served at gateway.aura.ai).
 /repos/aura-gateway/   @real-n3o
 
 # aura-db, the Postgres data layer.

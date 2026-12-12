@@ -7,7 +7,7 @@ pub(super) const RATES: &[RateGroup] = &[
     // DeepSeek direct API models at cache-miss/base input rates. Callers
     // can send cost_cents when DeepSeek returns cache hit/miss token
     // details. The direct Pro input rate is $0.435/M; the integer Z-credit
-    // fallback rounds that to 44 cents. aura-router reports exact
+    // fallback rounds that to 44 cents. aura-gateway reports exact
     // cache-aware cost.
     group(
         "deepseek",

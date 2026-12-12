@@ -162,7 +162,7 @@ pub(crate) fn test_state(
     AppState {
         validator: TokenValidator::new(
             "example.auth0.test".to_string(),
-            "aura-router-tests".to_string(),
+            "aura-gateway-tests".to_string(),
             cookie_secret.to_string(),
         ),
         internal_token: InternalToken("internal-test-token".to_string()),

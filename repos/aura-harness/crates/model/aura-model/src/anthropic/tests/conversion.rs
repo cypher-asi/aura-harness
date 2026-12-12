@@ -14,7 +14,7 @@ use crate::{ContentBlock, Message, ModelRequest, ThinkingEffort, ToolChoice, Too
 fn test_config_new() {
     let config = AnthropicConfig::new("claude-3-haiku");
     assert_eq!(config.default_model, "claude-3-haiku");
-    assert_eq!(config.base_url, "https://aura-router.onrender.com");
+    assert_eq!(config.base_url, "https://gateway.aura.ai");
     assert!(config.prompt_caching_enabled);
 }
 

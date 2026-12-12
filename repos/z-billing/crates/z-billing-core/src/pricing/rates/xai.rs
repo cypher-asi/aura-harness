@@ -3,7 +3,7 @@
 use super::{group, rate, RateGroup};
 
 /// xAI Grok chat models at vendor/base rates. Cache-aware usage can be
-/// reported with precomputed `cost_cents` by aura-router; these base rates
+/// reported with precomputed `cost_cents` by aura-gateway; these base rates
 /// cover quotes, reserves, and fallback usage calculation.
 pub(super) const RATES: &[RateGroup] = &[
     group(

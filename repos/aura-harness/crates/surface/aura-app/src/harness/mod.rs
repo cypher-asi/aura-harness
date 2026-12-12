@@ -70,7 +70,7 @@ pub(crate) fn post_edit_check_from_env() -> aura_agent::PostEditCheckConfig {
 /// The model provider named by `--provider`: `mock` for tests and offline
 /// use; anything else routes `local/*` models to the local server
 /// (Ollama), `claude/*` and `chatgpt/*` to the linked plan's accounts
-/// ([`plan_book`]), and everything else to aura-router.
+/// ([`plan_book`]), and everything else to aura-gateway.
 pub(crate) fn build_provider(
     name: &str,
     auth: &Arc<aura_auth::AuthManager>,

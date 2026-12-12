@@ -220,7 +220,7 @@ pub enum AutomatonEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         agent_instance_id: Option<String>,
         /// HTTP `x-request-id` from the provider response. Correlation
-        /// key against aura-router / provider logs. Accepts the legacy
+        /// key against aura-gateway / provider logs. Accepts the legacy
         /// `request_id` field on the wire for backwards compatibility
         /// with bundles emitted before the split.
         #[serde(default, alias = "request_id", skip_serializing_if = "Option::is_none")]

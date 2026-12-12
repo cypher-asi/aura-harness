@@ -35,7 +35,7 @@ pub fn require_llm_token() -> String {
     load_auth_token().unwrap_or_else(|| {
         panic!(
             "LLM credentials required: no auth token available. \
-             Set AURA_GATEWAY_JWT (or AURA_ROUTER_JWT) or run `aura login`."
+             Set AURA_GATEWAY_JWT or run `aura login`."
         )
     })
 }

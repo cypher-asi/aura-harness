@@ -272,7 +272,7 @@ fn test_on_one_model_the_ring_measures_context_against_its_window() {
             label: "Claude Haiku 4.5".to_string(),
             local: false,
             installed: true,
-            group: "Cloud (aura-router)".to_string(),
+            group: "Cloud (aura-gateway)".to_string(),
             provider: Some("zid".to_string()),
             available: true,
             context_window: Some(200_000),

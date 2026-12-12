@@ -195,7 +195,7 @@ async fn report_xai_llm_usage_uses_grok_rates_and_provider() {
         .server
         .post("/v1/usage")
         .add_header("x-api-key", &harness.service_api_key)
-        .add_header("x-service-name", "aura-router")
+        .add_header("x-service-name", "aura-gateway")
         .json(&json!({
             "event_id": "evt_test_xai_grok",
             "user_id": harness.test_user_id.to_string(),
@@ -243,7 +243,7 @@ async fn report_moonshot_llm_usage_uses_kimi_k3_rates_and_provider() {
         .server
         .post("/v1/usage")
         .add_header("x-api-key", &harness.service_api_key)
-        .add_header("x-service-name", "aura-router")
+        .add_header("x-service-name", "aura-gateway")
         .json(&json!({
             "event_id": "evt_test_moonshot_kimi_k3",
             "user_id": harness.test_user_id.to_string(),

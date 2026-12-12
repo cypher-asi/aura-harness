@@ -216,8 +216,8 @@ mod tests {
     #[test]
     fn destination_tag_renders_host_when_present() {
         colored::control::set_override(false);
-        let tag = destination_tag("aura-network", Some("aura-router.onrender.com"));
-        assert_eq!(tag, "[aura-network · aura-router.onrender.com]");
+        let tag = destination_tag("aura-network", Some("gateway.aura.ai"));
+        assert_eq!(tag, "[aura-network · gateway.aura.ai]");
         let tag = destination_tag("aura-network", None);
         assert_eq!(tag, "[aura-network]");
         colored::control::unset_override();
