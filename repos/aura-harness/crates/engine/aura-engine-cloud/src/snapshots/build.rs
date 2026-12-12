@@ -2,7 +2,6 @@
 //! left mid-build is resumed), set up step by step, saved as the snapshot
 //! once its node runs, and destroyed.
 
-use crate::exec_errors::is_not_up_yet;
 use crate::machine_up::await_up;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -25,6 +24,8 @@ use crate::machine_env::MachineEnv;
 use crate::names::{self, LABEL_INSTALL, LABEL_PROJECT, LABEL_ROLE, ROLE_BUILDER};
 use crate::provider::{MachineInfo, MachineOrigin, NewMachine};
 
+mod command;
+mod progress;
 mod shown;
 pub use shown::uploading;
 pub(super) use shown::{shown_command, step_waits_on};
@@ -342,64 +343,6 @@ impl SnapshotBuilder {
         )
         .await?;
         Ok(())
-    }
-
-    /// Run `command` on `builder` with the machine env, its output on
-    /// `boot` and, with a `watch`, its waiting line following cargo.
-    /// Returns the crates the watch saw compiled.
-    async fn run_command(
-        &self,
-        builder: &str,
-        (command, timeout): (String, Duration),
-        mut watch: Option<BuildWatch>,
-        boot: &BootReporter,
-    ) -> CloudResult<u64> {
-        boot.log(BootStage::Snapshot, false, format!("$ {command}"));
-        let wrapped = format!(
-            "set -a; [ -f /etc/aura/machine.env ] && . /etc/aura/machine.env; set +a; {command}"
-        );
-        let mut lines = boot.output(BootStage::Snapshot);
-        let mut seen = |line: &str| {
-            if let Some(what) = watch.as_mut().and_then(|watch| watch.see(line, builder)) {
-                boot.waiting(BootStage::Snapshot, what, Some(timeout));
-            }
-        };
-        let mut tries = 0;
-        let output = loop {
-            let ran = boot
-                .wait(
-                    BootStage::Snapshot,
-                    step_waits_on(&command, builder),
-                    Some(timeout),
-                    self.provider.exec_streaming(
-                        builder,
-                        &wrapped,
-                        None,
-                        timeout,
-                        &mut |stderr, bytes| lines.chunk_seen(stderr, bytes, &mut seen),
-                    ),
-                )
-                .await;
-            // boxd turned it away as the builder not up yet: wait for it.
-            match ran {
-                Err(err) if tries < 2 && is_not_up_yet(&err) => {
-                    tries += 1;
-                    await_up(self.provider.as_ref(), builder, BootStage::Snapshot, boot).await?;
-                }
-                ran => break ran?,
-            }
-        };
-        lines.finish();
-        if output.success() {
-            Ok(watch.map_or(0, |watch| watch.compiled()))
-        } else {
-            Err(CloudError::ExecFailed {
-                machine: builder.to_string(),
-                command,
-                exit_code: output.exit_code,
-                stderr: output.stderr_summary(800),
-            })
-        }
     }
 
     async fn check_binary(

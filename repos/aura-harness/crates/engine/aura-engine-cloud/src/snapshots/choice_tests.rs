@@ -64,6 +64,7 @@ fn builder_for(fake: &FakeProvider, home: &Path, version: &str) -> Arc<SnapshotB
             aura_version: version.to_string(),
             binary: AuraBinary::Installed,
             request_builds: false,
+            light_first: false,
         },
         home.join("cloud"),
     ))
@@ -170,6 +171,7 @@ fn a_changed_key_names_what_changed() {
         warm: 0,
         crates: None,
         parts: Some(before.parts.clone()),
+        light: false,
     };
     write(dir.path(), "repos/a/Cargo.lock", "v2");
     write(dir.path(), "repos/b/Cargo.toml", "[workspace]\n");
