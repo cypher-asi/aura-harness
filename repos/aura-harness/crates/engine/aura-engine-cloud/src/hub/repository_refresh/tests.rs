@@ -77,9 +77,9 @@ fn queued(
 #[cfg(target_os = "linux")]
 fn a_refresh_preserves_checkout_and_queue_and_refuses_a_push_override() {
     let temp = tempfile::tempdir().unwrap();
-    let dir = temp.path().join("z-billing");
+    let dir = temp.path().join("old-billing");
     std::fs::create_dir(&dir).unwrap();
-    let old = RepoRef::from_full_name("example/z-billing").unwrap();
+    let old = RepoRef::from_full_name("example/old-billing").unwrap();
     let new = RepoRef::from_full_name("example/zpay").unwrap();
     unpushed_commit(&dir, &old);
     let head = git(&dir, &["rev-parse", "HEAD"]);

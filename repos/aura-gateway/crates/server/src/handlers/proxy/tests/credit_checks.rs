@@ -4,8 +4,7 @@ use super::*;
 
 #[tokio::test]
 async fn uses_requested_aura_model_for_model_aware_credit_check() {
-    let cookie_secret = "test-cookie-secret";
-    let jwt = test_jwt(cookie_secret, "user-credit-check");
+    let jwt = test_jwt("user-credit-check");
     let (billing_url, recorded_requests, _billing_handle) = start_recording_billing(json!({
         "sufficient": false,
         "balance_cents": 1,
@@ -14,7 +13,6 @@ async fn uses_requested_aura_model_for_model_aware_credit_check() {
     .await;
 
     let app = router::create_router().with_state(test_state(
-        cookie_secret,
         billing_url,
         "unused".to_string(),
         Some("unused".to_string()),
@@ -64,8 +62,7 @@ async fn uses_requested_aura_model_for_model_aware_credit_check() {
 
 #[tokio::test]
 async fn uses_fireworks_provider_for_deepseek_v4_credit_check() {
-    let cookie_secret = "test-cookie-secret";
-    let jwt = test_jwt(cookie_secret, "user-deepseek-credit-check");
+    let jwt = test_jwt("user-deepseek-credit-check");
     let (billing_url, recorded_requests, _billing_handle) = start_recording_billing(json!({
         "sufficient": false,
         "balance_cents": 1,
@@ -74,11 +71,10 @@ async fn uses_fireworks_provider_for_deepseek_v4_credit_check() {
     .await;
 
     let app = router::create_router().with_state(test_state(
-        cookie_secret,
         billing_url,
         "unused".to_string(),
         None,
-        None,
+        Some("fireworks-key".to_string()),
     ));
     let req = Request::builder()
         .method("POST")
@@ -111,8 +107,7 @@ async fn uses_fireworks_provider_for_deepseek_v4_credit_check() {
 
 #[tokio::test]
 async fn uses_xai_provider_for_grok_credit_check() {
-    let cookie_secret = "test-cookie-secret";
-    let jwt = test_jwt(cookie_secret, "user-xai-credit-check");
+    let jwt = test_jwt("user-xai-credit-check");
     let (billing_url, recorded_requests, _billing_handle) = start_recording_billing(json!({
         "sufficient": false,
         "balance_cents": 1,
@@ -120,13 +115,9 @@ async fn uses_xai_provider_for_grok_credit_check() {
     }))
     .await;
 
-    let app = router::create_router().with_state(test_state(
-        cookie_secret,
-        billing_url,
-        "unused".to_string(),
-        None,
-        None,
-    ));
+    let mut state = test_state(billing_url, "unused".to_string(), None, None);
+    state.xai_api_key = Some("xai-key".to_string());
+    let app = router::create_router().with_state(state);
     let req = Request::builder()
         .method("POST")
         .uri("/v1/messages")
@@ -158,8 +149,7 @@ async fn uses_xai_provider_for_grok_credit_check() {
 
 #[tokio::test]
 async fn uses_fireworks_provider_for_kimi_k3_credit_check() {
-    let cookie_secret = "test-cookie-secret";
-    let jwt = test_jwt(cookie_secret, "user-fireworks-kimi-credit-check");
+    let jwt = test_jwt("user-fireworks-kimi-credit-check");
     let (billing_url, recorded_requests, _billing_handle) = start_recording_billing(json!({
         "sufficient": false,
         "balance_cents": 1,
@@ -168,11 +158,10 @@ async fn uses_fireworks_provider_for_kimi_k3_credit_check() {
     .await;
 
     let app = router::create_router().with_state(test_state(
-        cookie_secret,
         billing_url,
         "unused".to_string(),
         None,
-        None,
+        Some("fireworks-key".to_string()),
     ));
     let req = Request::builder()
         .method("POST")

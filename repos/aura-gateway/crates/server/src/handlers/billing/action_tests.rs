@@ -16,8 +16,6 @@ use tower::ServiceExt;
 use crate::handlers::proxy::tests::{test_jwt, test_state};
 use crate::router;
 
-const SECRET: &str = "billing-actions-secret";
-
 /// What the stub saw: each request's path, authorization and JSON body.
 type Seen = Arc<Mutex<Vec<(String, String, Value)>>>;
 
@@ -71,13 +69,7 @@ async fn start_stub() -> (String, Seen) {
 }
 
 fn gateway(billing_url: String) -> Router {
-    router::create_router().with_state(test_state(
-        SECRET,
-        billing_url,
-        "unused".to_string(),
-        None,
-        None,
-    ))
+    router::create_router().with_state(test_state(billing_url, "unused".to_string(), None, None))
 }
 
 async fn post_as(
@@ -111,7 +103,7 @@ async fn post_as(
 #[tokio::test]
 async fn checkout_forwards_only_the_plan_with_the_callers_token() {
     let (url, seen) = start_stub().await;
-    let jwt = test_jwt(SECRET, "user-billing");
+    let jwt = test_jwt("user-billing");
     let (status, body) = post_as(
         gateway(url),
         "/v1/billing/subscription/checkout",
@@ -135,7 +127,7 @@ async fn checkout_forwards_only_the_plan_with_the_callers_token() {
 #[tokio::test]
 async fn zpays_refusal_of_a_checkout_is_passed_through() {
     let (url, _seen) = start_stub().await;
-    let jwt = test_jwt(SECRET, "user-billing");
+    let jwt = test_jwt("user-billing");
     let (status, body) = post_as(
         gateway(url),
         "/v1/billing/subscription/checkout",
@@ -150,7 +142,7 @@ async fn zpays_refusal_of_a_checkout_is_passed_through() {
 #[tokio::test]
 async fn a_plan_that_is_not_sold_is_refused_before_zpay() {
     let (url, seen) = start_stub().await;
-    let jwt = test_jwt(SECRET, "user-billing");
+    let jwt = test_jwt("user-billing");
     let app = gateway(url);
     for plan in ["mortal", "enterprise", "", "PRO"] {
         let (status, body) = post_as(
@@ -178,7 +170,7 @@ async fn a_plan_that_is_not_sold_is_refused_before_zpay() {
 #[tokio::test]
 async fn portal_and_cancel_forward_to_their_endpoints_without_a_body() {
     let (url, seen) = start_stub().await;
-    let jwt = test_jwt(SECRET, "user-billing");
+    let jwt = test_jwt("user-billing");
     let app = gateway(url);
     let (status, body) = post_as(
         app.clone(),
@@ -232,7 +224,7 @@ async fn zpay_down_is_billing_unavailable_for_an_action() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     drop(listener);
-    let jwt = test_jwt(SECRET, "user-billing");
+    let jwt = test_jwt("user-billing");
     let (status, body) = post_as(
         gateway(url),
         "/v1/billing/subscription/cancel",

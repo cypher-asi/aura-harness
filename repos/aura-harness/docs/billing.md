@@ -119,7 +119,7 @@ bottom.
 
 ## Subscribing and cancelling
 
-The plans are zpay's (`z-billing-core/src/account.rs` in the zpay repo):
+The plans are zpay's (its plan table, in the zpay repo):
 
 | Plan | Price | Credits a month | How |
 |------|-------|-----------------|-----|
@@ -207,7 +207,7 @@ is signed in forgets the stage with the page.
   the subscription until it shows the change, for both actions.
 - **The page updates on its own** after a change: the watch's `Done`
   reloads it.
-- **Prices in the app are a display copy** of zpay's `z-billing-core`
+- **Prices in the app are a display copy** of zpay's plan
   constants (`PaidPlan`); Stripe Checkout shows the price that is
   charged.
 - **Only plain `https` links are opened** (no blank, quote, angle
@@ -221,8 +221,7 @@ is signed in forgets the stage with the page.
 
 ## Where it lives
 
-- zpay (`cypher-asi/zpay`): `crates/z-billing-service/src/handlers/`
-  `subscriptions.rs` (`status`).
+- zpay (`cypher-asi/zpay`): its subscriptions handler (`status`).
 - `aura-gateway`: `crates/server/src/handlers/billing/` (`actions.rs`
   for the `POST` routes).
 - `aura-ui`: `events/views/billing.rs` and `billing_actions.rs`,

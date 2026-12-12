@@ -98,12 +98,13 @@ pub async fn messages(
     // aura-os-server (3 turns/guest, 30/IP/day, global daily ceiling).
     let is_public_guest = is_public_guest(&auth.user_id);
 
+    // A provider without a key is refused before zpay is asked anything.
+    let api_key = resolve_provider_api_key(&state, resolved_model.provider)?;
+
     if !is_public_guest {
         // Pre-check credits using the zpay pricing table when possible.
         let balance = billing::check_credits(
-            &state.http_client,
-            &state.zpay_url,
-            &state.zpay_api_key,
+            &state.zpay_for(&auth.token),
             &auth.user_id,
             0,
             Some(provider.name()),
@@ -126,9 +127,6 @@ pub async fn messages(
     let user_content = anthropic_compat::extract_last_user_text(&request_value);
 
     // [ENRICHMENT HOOK — v1: pass-through, future: RAG/memory/prompt modification]
-
-    // Resolve API key for the provider
-    let api_key = resolve_provider_api_key(&state, resolved_model.provider)?;
 
     // Forward to provider. Google encodes the model + streaming mode in the
     // URL path, so it is built separately from the static per-provider URLs.
@@ -237,7 +235,10 @@ fn resolve_provider_api_key(
     provider: providers::Provider,
 ) -> Result<String, AppError> {
     match provider {
-        providers::Provider::Anthropic => Ok(state.anthropic_api_key.clone()),
+        providers::Provider::Anthropic => state
+            .anthropic_api_key
+            .clone()
+            .ok_or_else(|| AppError::BadRequest("Anthropic provider not configured".into())),
         providers::Provider::OpenAi => state
             .openai_api_key
             .clone()

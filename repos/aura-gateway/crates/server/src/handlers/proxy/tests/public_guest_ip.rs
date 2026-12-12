@@ -10,7 +10,6 @@ use std::net::SocketAddr;
 
 async fn serve_gateway(trusted_proxies: TrustedProxies) -> String {
     let mut state = test_state(
-        "guest-ip-secret",
         "http://127.0.0.1:9".to_string(),
         "unused".to_string(),
         None,
@@ -78,7 +77,6 @@ async fn trusted_hops_limit_the_client_they_point_at() {
 #[tokio::test]
 async fn a_guest_without_connect_info_is_refused() {
     let app = router::create_router().with_state(test_state(
-        "guest-ip-secret",
         "http://127.0.0.1:9".to_string(),
         "unused".to_string(),
         None,

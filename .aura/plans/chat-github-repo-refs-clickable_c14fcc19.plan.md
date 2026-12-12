@@ -76,7 +76,7 @@ These decisions go in the module doc of `app/file_links/repo.rs`, and short poin
 ## Tests
 
 - `renderer/markdown/repo_refs.rs` unit tests, table-driven: repo ref, issue ref and `github.com` token to URL; look-alikes left alone (`aura/x-rus1`, `feature/queue_ids`, `and/or`, `TCP/IP`, `RUS386/RUS387`, `-a/b-c`, `a/b/c-d`, `vercel/next.js` as a file, `my-app/Makefile` as a file).
-- `renderer/markdown/tests/links.rs`: `linked(...)` shows `cypher-asi/aura-billing` in a code span and `cypher-asi/z-billing` in prose linking to `aura-repo:`, the `#12` and `github.com` forms linking to https, `src/lib.rs` still `aura-file:`, and nothing linked in a table cell.
+- `renderer/markdown/tests/links.rs`: `linked(...)` shows `cypher-asi/aura-billing` in a code span and `cypher-asi/old-billing` in prose linking to `aura-repo:`, the `#12` and `github.com` forms linking to https, `src/lib.rs` still `aura-file:`, and nothing linked in a table cell.
 - `app/file_links/tests/repos.rs` (new module in `tests/mod.rs`): `aura-repo:` round trip and rejection of bad slugs, copy text; with links held, a repo ref with no workspace match opens `https://github.com/cypher-asi/aura-billing` and shows no notice; a two-segment workspace file (`tools/run-all`, and under `repos/p/`) opens the file and opens no URL; a folder says so; an owner that is a folder says "No file"; no workspace opens GitHub.
 - `renderer/tests/chat_links.rs`: clicking `cypher-asi/aura-billing` in a rendered assistant reply opens the GitHub URL.
 - Desktop: a new `crates/surface/aura-desktop/src/shell/pointer/tests/repo_links.rs` (added to its `mod.rs`): the repo ref in a reply is a hand under the pointer and a click opens the GitHub URL.

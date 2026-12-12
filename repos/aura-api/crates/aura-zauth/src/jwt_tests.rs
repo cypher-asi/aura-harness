@@ -106,7 +106,7 @@ fn the_session_and_the_sign_in_time_are_read() {
 fn wrong_claims_are_refused() {
     for (why, claims) in [
         ("another issuer", with("iss", json!("https://evil.example"))),
-        ("another audience", with("aud", json!(["z-billing"]))),
+        ("another audience", with("aud", json!(["another-service"]))),
         ("expired", with("exp", json!(NOW - 61))),
         ("not yet valid", with("nbf", json!(NOW + 61))),
         ("blank subject", with("sub", json!(" "))),

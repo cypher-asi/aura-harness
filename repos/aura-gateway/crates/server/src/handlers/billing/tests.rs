@@ -16,8 +16,6 @@ use tower::ServiceExt;
 use crate::handlers::proxy::tests::{test_jwt, test_state};
 use crate::router;
 
-const SECRET: &str = "billing-test-secret";
-
 /// What the stub saw: each request's path and query, and its
 /// authorization header.
 type Seen = Arc<Mutex<Vec<(String, String)>>>;
@@ -76,13 +74,7 @@ async fn start_stub() -> (String, Seen) {
 }
 
 fn gateway(billing_url: String) -> Router {
-    router::create_router().with_state(test_state(
-        SECRET,
-        billing_url,
-        "unused".to_string(),
-        None,
-        None,
-    ))
+    router::create_router().with_state(test_state(billing_url, "unused".to_string(), None, None))
 }
 
 async fn get_as(app: Router, uri: &str, token: Option<&str>) -> (StatusCode, Value) {
@@ -107,7 +99,7 @@ async fn get_as(app: Router, uri: &str, token: Option<&str>) -> (StatusCode, Val
 #[tokio::test]
 async fn the_account_is_passed_through_with_the_callers_token() {
     let (url, seen) = start_stub().await;
-    let jwt = test_jwt(SECRET, "user-billing");
+    let jwt = test_jwt("user-billing");
     let (status, body) = get_as(gateway(url), "/v1/billing/account", Some(&jwt)).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["balance_cents"], 1234);
@@ -130,7 +122,7 @@ async fn a_request_without_a_token_is_refused_before_zpay() {
 #[tokio::test]
 async fn zpays_not_found_is_passed_through() {
     let (url, _seen) = start_stub().await;
-    let jwt = test_jwt(SECRET, "user-billing");
+    let jwt = test_jwt("user-billing");
     let (status, body) = get_as(gateway(url), "/v1/billing/subscription", Some(&jwt)).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(body["error"]["code"], "NOT_FOUND");
@@ -139,7 +131,7 @@ async fn zpays_not_found_is_passed_through() {
 #[tokio::test]
 async fn paging_is_capped_and_nothing_else_is_forwarded() {
     let (url, seen) = start_stub().await;
-    let jwt = test_jwt(SECRET, "user-billing");
+    let jwt = test_jwt("user-billing");
     let app = gateway(url);
     let (status, _) = get_as(
         app.clone(),
@@ -163,7 +155,7 @@ async fn paging_is_capped_and_nothing_else_is_forwarded() {
 #[tokio::test]
 async fn a_page_that_is_not_a_number_is_a_bad_request() {
     let (url, seen) = start_stub().await;
-    let jwt = test_jwt(SECRET, "user-billing");
+    let jwt = test_jwt("user-billing");
     let (status, _) = get_as(
         gateway(url),
         "/v1/billing/transactions?limit=lots",
@@ -180,7 +172,7 @@ async fn zpay_down_is_billing_unavailable() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     drop(listener);
-    let jwt = test_jwt(SECRET, "user-billing");
+    let jwt = test_jwt("user-billing");
     let (status, body) = get_as(gateway(url), "/v1/billing/account", Some(&jwt)).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(body["error"]["code"], "BILLING_UNAVAILABLE");

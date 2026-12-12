@@ -13,17 +13,11 @@ async fn anthropic_live_smoke_for_aura_managed_model() {
         return;
     };
 
-    let cookie_secret = "test-cookie-secret";
-    let jwt = test_jwt(cookie_secret, "user-anthropic-smoke");
+    let jwt = test_jwt("user-anthropic-smoke");
     let (billing_url, _billing_handle) = start_mock_billing().await;
 
-    let app = router::create_router().with_state(test_state(
-        cookie_secret,
-        billing_url,
-        anthropic_api_key,
-        None,
-        None,
-    ));
+    let app =
+        router::create_router().with_state(test_state(billing_url, anthropic_api_key, None, None));
     let req = Request::builder()
         .method("POST")
         .uri("/v1/messages")
@@ -100,12 +94,10 @@ async fn openai_live_smoke_for_aura_managed_model() {
         return;
     };
 
-    let cookie_secret = "test-cookie-secret";
-    let jwt = test_jwt(cookie_secret, "user-openai-smoke");
+    let jwt = test_jwt("user-openai-smoke");
     let (billing_url, _billing_handle) = start_mock_billing().await;
 
     let app = router::create_router().with_state(test_state(
-        cookie_secret,
         billing_url,
         "unused".to_string(),
         Some(openai_api_key),
@@ -187,11 +179,10 @@ async fn google_live_smoke_for_aura_managed_model() {
         return;
     };
 
-    let cookie_secret = "test-cookie-secret";
-    let jwt = test_jwt(cookie_secret, "user-google-smoke");
+    let jwt = test_jwt("user-google-smoke");
     let (billing_url, _billing_handle) = start_mock_billing().await;
 
-    let mut state = test_state(cookie_secret, billing_url, "unused".to_string(), None, None);
+    let mut state = test_state(billing_url, "unused".to_string(), None, None);
     state.google_api_key = Some(google_api_key);
     let app = router::create_router().with_state(state);
     let req = Request::builder()

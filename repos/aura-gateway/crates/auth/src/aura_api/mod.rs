@@ -14,10 +14,8 @@
 //! - `exp` hasn't passed (the library's 60 s leeway applies);
 //! - `sub`, the user the gateway bills, is not empty.
 
-use jsonwebtoken::{decode, Algorithm, Validation};
-use serde::Deserialize;
-
-use crate::jwks::{JwksClient, JwksTiming, KeyKind};
+use crate::eddsa::{EdDsaIssuer, IssuerSpec};
+use crate::jwks::JwksTiming;
 use crate::validate::TokenClaims;
 
 /// The environment variable naming aura-api's origin.
@@ -29,31 +27,26 @@ pub const DEFAULT_AURA_API_ORIGIN: &str = "https://api.aura.ai";
 /// The audience aura-api's gateway tokens name.
 pub const GATEWAY_AUDIENCE: &str = "aura-gateway";
 
-/// The claims read from a gateway token; the rest are checked by the
-/// validation (`iss`, `aud`, `exp`) or not needed.
-#[derive(Debug, Deserialize)]
-struct GatewayClaims {
-    sub: String,
-}
-
 /// Checks tokens aura-api issued for the gateway.
 #[derive(Clone)]
 pub(crate) struct AuraApiTokens {
-    issuer: String,
-    jwks: JwksClient,
+    issuer: EdDsaIssuer,
 }
 
 impl AuraApiTokens {
     /// Tokens issued by aura-api at `origin` (such as
     /// `https://api.aura.ai`), checked against its key set.
     pub(crate) fn new(origin: &str, timing: JwksTiming) -> Self {
-        let issuer = origin.trim_end_matches('/').to_string();
-        let jwks = JwksClient::new(
-            format!("{issuer}/.well-known/jwks.json"),
-            KeyKind::Ed25519,
-            timing,
-        );
-        Self { issuer, jwks }
+        let origin = origin.trim_end_matches('/');
+        let spec = IssuerSpec {
+            name: "aura-api",
+            issuer: origin,
+            audience: GATEWAY_AUDIENCE,
+            jwks_url: format!("{origin}/.well-known/jwks.json"),
+        };
+        Self {
+            issuer: EdDsaIssuer::new(spec, timing),
+        }
     }
 
     /// The claims of `token`, whose header names key id `kid`, when it is
@@ -63,24 +56,11 @@ impl AuraApiTokens {
         token: &str,
         kid: Option<&str>,
     ) -> Result<TokenClaims, String> {
-        let kid = kid.ok_or("EdDSA token has no key id")?;
-        let key = self.jwks.get_key(kid).await?;
-
-        let mut validation = Validation::new(Algorithm::EdDSA);
-        validation.set_audience(&[GATEWAY_AUDIENCE]);
-        validation.set_issuer(&[&self.issuer]);
-        validation.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
-
-        let claims = decode::<GatewayClaims>(token, &key, &validation)
-            .map_err(|e| format!("aura-api token validation failed: {e}"))?
-            .claims;
-        if claims.sub.trim().is_empty() {
-            return Err("aura-api token has an empty subject".to_string());
-        }
+        let sub = self.issuer.subject(token, kid).await?;
         // `id` stays empty so the billed user can only be `sub`.
         Ok(TokenClaims {
             id: None,
-            sub: Some(claims.sub),
+            sub: Some(sub),
         })
     }
 }

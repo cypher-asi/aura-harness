@@ -32,6 +32,7 @@ pub(super) async fn handle_streaming(
     // Spawn task to handle billing + storage after stream completes
     let billing_state = state.clone();
     let user_id = auth.user_id.clone();
+    let billed_auth = auth.clone();
     let stream_org_id = session_ctx.as_ref().and_then(|c| c.org_id.clone());
     let stream_project_id = session_ctx.as_ref().and_then(|c| c.project_id.clone());
     let stream_agent_id = session_ctx
@@ -44,7 +45,7 @@ pub(super) async fn handle_streaming(
             let model = usage.model.as_deref().unwrap_or(&model_owned);
             spawn_post_request_tasks(
                 &billing_state,
-                &user_id,
+                &billed_auth,
                 stream_org_id.as_deref(),
                 stream_project_id.as_deref(),
                 stream_agent_id.as_deref(),
