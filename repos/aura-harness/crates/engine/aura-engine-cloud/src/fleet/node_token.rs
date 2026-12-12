@@ -59,7 +59,7 @@ impl NodeToken {
     }
 
     /// Start a renewal: held while the claim runs, then
-    /// [`Renewal::complete`]d with the token the node took. Dropping it
+    /// ended by [`Renewal::took`] with the token the node took. Dropping it
     /// leaves the token as it was.
     pub(crate) async fn renewal(&self) -> Renewal<'_> {
         Renewal {
@@ -86,7 +86,7 @@ pub(crate) struct Renewal<'a> {
 
 impl Renewal<'_> {
     /// The node took `token`: every client calls with it from now on.
-    pub(crate) fn complete(self, token: BoxdToken) {
+    pub(crate) fn took(self, token: BoxdToken) {
         *self.token.0.current.write() = token;
     }
 }
@@ -110,7 +110,7 @@ mod tests {
         };
         tokio::task::yield_now().await;
         assert!(!waiting.is_finished(), "waits for the renewal under way");
-        renewal.complete(BoxdToken::new("new"));
+        renewal.took(BoxdToken::new("new"));
 
         let renewed = waiting.await.expect("joined");
         assert_eq!(renewed, Some(BoxdToken::new("new")));

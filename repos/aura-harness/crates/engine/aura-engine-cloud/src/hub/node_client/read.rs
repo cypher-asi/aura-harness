@@ -106,7 +106,7 @@ mod tests {
         while calls.load(Ordering::SeqCst) == 0 {
             tokio::task::yield_now().await;
         }
-        renewal.complete(BoxdToken::new("new"));
+        renewal.took(BoxdToken::new("new"));
         let answer = call.await.expect("joined");
         assert!(answer.is_ok(), "{answer:?}");
         assert_eq!(

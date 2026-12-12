@@ -71,7 +71,7 @@ impl VmFleet {
         let token = self.machine_token(&machine.name, &node_token);
         let renewal = token.renewal().await;
         let claimed = self.send_claim(machine, &claim).await?;
-        renewal.complete(node_token);
+        renewal.took(node_token);
         self.machine_claims.lock().insert(
             machine.name.clone(),
             MachineClaim {
