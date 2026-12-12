@@ -101,8 +101,7 @@ pub fn build_executor_router() -> (ExecutorRouter, Vec<ToolDefinition>) {
 }
 
 /// Phase 9: returns the JWT obtained from the `AURA_GATEWAY_JWT`
-/// environment variable, or the older `AURA_ROUTER_JWT`, or `None` when
-/// neither is set.
+/// environment variable, or `None` when it is not set.
 ///
 /// The signed-in zID session's token is the surface layer's to add
 /// (`aura-auth` / `aura-app`), because credential storage is a surface

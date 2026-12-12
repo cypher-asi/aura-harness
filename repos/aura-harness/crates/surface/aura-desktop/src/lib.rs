@@ -52,7 +52,7 @@ pub struct DesktopOptions {
     /// Data directory for agents and records (default: `AURA_DATA_DIR` or
     /// `./aura_data`)
     pub dir: Option<PathBuf>,
-    /// Model provider: `anthropic` (local Ollama models + aura-router) or
+    /// Model provider: `anthropic` (local Ollama models + aura-gateway) or
     /// `mock`
     pub provider: String,
     /// Theme for this run: `day` or `night`, or a palette (`matrix`,

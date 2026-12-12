@@ -220,7 +220,7 @@ impl Demo {
                 option(
                     "router/sonnet",
                     "Claude Sonnet",
-                    "Cloud (aura-router)",
+                    "Cloud (aura-gateway)",
                     Some("zid"),
                     true,
                 ),

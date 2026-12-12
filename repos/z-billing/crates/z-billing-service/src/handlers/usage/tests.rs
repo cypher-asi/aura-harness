@@ -74,7 +74,7 @@ fn cost_observability_metadata_becomes_financial_mixpanel_properties() {
     });
     let mut props = serde_json::json!({ "billed_cost_cents": 10 });
 
-    append_cost_observability_properties(&mut props, &metadata, 10, "aura-router");
+    append_cost_observability_properties(&mut props, &metadata, 10, "aura-gateway");
 
     assert_eq!(props["estimated_provider_cost_cents"], 8.0);
     assert_eq!(props["estimated_gross_margin_cents"], 2.0);

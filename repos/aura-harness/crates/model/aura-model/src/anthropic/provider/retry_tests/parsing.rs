@@ -37,7 +37,7 @@ fn retry_after_header_absent_is_none() {
 }
 
 #[test]
-fn retry_after_body_parses_aura_router_shape() {
+fn retry_after_body_parses_aura_gateway_shape() {
     let body = r#"{"error":{"code":"RATE_LIMITED","message":"Too many requests. Retry after 7 seconds."}}"#;
     assert_eq!(
         parse_retry_after_from_body(body),

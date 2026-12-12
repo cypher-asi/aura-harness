@@ -3,7 +3,7 @@
 //!
 //! The default is `gate`: each turn goes to a model Gate picks from what
 //! the user can run right now, a local model served by Ollama when
-//! nothing is signed in. `/login` unlocks the aura-router cloud models and
+//! nothing is signed in. `/login` unlocks the aura-gateway cloud models and
 //! `/login claude` / `/login chatgpt` unlock models billed to a linked
 //! plan. `/login openrouter` unlocks the `openrouter/<vendor>/<model>`
 //! models, billed to the user's OpenRouter credits. Every other model id
@@ -340,7 +340,7 @@ impl ModelSelection {
         self.dropped.insert(id.to_string());
     }
 
-    /// Whether the user is signed in with zID (whose token aura-router is sent).
+    /// Whether the user is signed in with zID (whose token aura-gateway is sent).
     pub const fn logged_in(&self) -> bool {
         self.auth.zid_user.is_some()
     }
@@ -443,7 +443,7 @@ fn unusable_reason(id: &str) -> String {
 fn group_heading(backend: ModelBackend, id: &str) -> String {
     match backend {
         ModelBackend::Local => "Local (no login)".to_string(),
-        ModelBackend::Router => "Cloud (aura-router)".to_string(),
+        ModelBackend::Router => "Cloud (aura-gateway)".to_string(),
         ModelBackend::Claude => "Claude plan (direct)".to_string(),
         ModelBackend::Chatgpt => "ChatGPT plan (direct)".to_string(),
         ModelBackend::OpenRouter => {

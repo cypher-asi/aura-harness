@@ -12,7 +12,7 @@ use std::sync::Arc;
 ///
 /// This is the seam that fixes the worker-path regression where `/v1/messages`
 /// went out with `claude-opus-4-6` (the pre-rename default) and a stripped
-/// `X-Aura-*` envelope, causing `aura-router` to bucket the request as anonymous
+/// `X-Aura-*` envelope, causing `aura-gateway` to bucket the request as anonymous
 /// public traffic and return `429 RATE_LIMITED`.
 #[derive(Debug, Clone)]
 pub struct AgentIdentity {

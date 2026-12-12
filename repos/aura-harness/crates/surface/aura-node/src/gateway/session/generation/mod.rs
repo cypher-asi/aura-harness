@@ -1,5 +1,5 @@
 //! Generation request handler — proxies image, video, and 3D generation
-//! through the harness session to aura-router, translating router SSE events
+//! through the harness session to aura-gateway, translating router SSE events
 //! into typed `OutboundMessage::Generation*` variants.
 
 mod proxy;

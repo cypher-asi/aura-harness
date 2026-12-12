@@ -1,6 +1,6 @@
 /// Anthropic-shaped LLM provider configuration.
 ///
-/// All requests are routed through `aura-router` (the Aura proxy). Auth is
+/// All requests are routed through `aura-gateway` (the Aura proxy). Auth is
 /// per-request JWT via `ModelRequest.auth_token`; there is no API key on
 /// this struct and no provider-direct path.
 #[derive(Debug, Clone)]
@@ -33,10 +33,10 @@ pub struct AnthropicConfig {
     /// This is process-wide in the provider implementation. It is primarily
     /// for local/eval automation that routes through the public managed
     /// router edge, where dense agent-loop request bursts can be blocked by
-    /// the WAF before aura-router can return a canonical 429/400.
+    /// the WAF before aura-gateway can return a canonical 429/400.
     pub min_request_interval_ms: u64,
-    /// The Aura gateway's base URL. Read from `AURA_GATEWAY_URL`, or the
-    /// older `AURA_ROUTER_URL`; defaults to `https://aura-router.onrender.com`.
+    /// The Aura gateway's base URL. Read from `AURA_GATEWAY_URL`; defaults
+    /// to `https://gateway.aura.ai`.
     pub base_url: String,
     /// Optional fallback model when the primary is overloaded (429/529).
     pub fallback_model: Option<String>,
@@ -99,8 +99,7 @@ impl AnthropicConfig {
     /// Build a config from environment variables.
     ///
     /// Reads:
-    /// - `AURA_GATEWAY_URL`, or the older `AURA_ROUTER_URL` (default
-    ///   `https://aura-router.onrender.com`)
+    /// - `AURA_GATEWAY_URL` (default `https://gateway.aura.ai`)
     /// - `AURA_DEFAULT_MODEL` (default [`ENV_FALLBACK_MODEL`] = `claude-opus-4-6`)
     /// - `AURA_MODEL_TIMEOUT_MS` (default `300000`)
     /// - `AURA_LLM_MAX_RETRIES` (default `8`)
@@ -244,7 +243,7 @@ impl AnthropicConfig {
             backoff_cap_ms: 30_000,
             max_retry_wait_secs: 300,
             min_request_interval_ms: 0,
-            base_url: "https://aura-router.onrender.com".to_string(),
+            base_url: "https://gateway.aura.ai".to_string(),
             fallback_model: None,
             prompt_caching_enabled: true,
             emergency_body_cap_bytes: 524_288,
@@ -395,34 +394,23 @@ mod env_backoff_tests {
     }
 
     #[test]
-    fn the_gateway_url_wins_over_the_router_url_it_replaces() {
-        let both = with_env(|| {
+    fn the_gateway_url_is_read() {
+        let cfg = with_env(|| {
             let _g0 = EnvGuard::set("AURA_GATEWAY_URL", "http://gateway.test");
-            let _g1 = EnvGuard::set("AURA_ROUTER_URL", "http://router.test");
             AnthropicConfig::from_env()
         });
-        assert_eq!(both.base_url, "http://gateway.test");
-        let old = with_env(|| {
-            let _g0 = EnvGuard::unset("AURA_GATEWAY_URL");
-            let _g1 = EnvGuard::set("AURA_ROUTER_URL", "http://router.test");
-            AnthropicConfig::from_env()
-        });
-        assert_eq!(
-            old.base_url, "http://router.test",
-            "the old name still works"
-        );
+        assert_eq!(cfg.base_url, "http://gateway.test");
     }
 
     #[test]
     fn from_env_uses_router_defaults_with_no_env() {
         let cfg = with_env(|| {
             let _g0 = EnvGuard::unset("AURA_GATEWAY_URL");
-            let _g1 = EnvGuard::unset("AURA_ROUTER_URL");
             let _g2 = EnvGuard::unset("AURA_DEFAULT_MODEL");
             let _g3 = EnvGuard::unset("AURA_ANTHROPIC_MODEL");
             AnthropicConfig::from_env()
         });
-        assert_eq!(cfg.base_url, "https://aura-router.onrender.com");
+        assert_eq!(cfg.base_url, "https://gateway.aura.ai");
         assert_eq!(cfg.default_model, "claude-opus-4-6");
     }
 

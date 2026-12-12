@@ -83,7 +83,7 @@ fn test_parse_error_event() {
 
 #[test]
 fn test_parse_sseerror_with_request_id_field_in_body() {
-    // Some proxies (notably `aura-router`) embed the originating
+    // Some proxies (notably `aura-gateway`) embed the originating
     // request id inside the SSE error body. Forward it on
     // `StreamEvent::Error.request_id` so the accumulator can adopt
     // it when the response-header `x-request-id` was unavailable.

@@ -1,0 +1,30 @@
+[package]
+name = "aura-gateway-vercel"
+description = "aura-gateway as a Vercel Function, on Vercel's Rust runtime"
+version = "0.1.0"
+edition = "2021"
+publish = false
+# As the server crate: the patched AWS SDK needs it.
+rust-version = "1.94.1"
+
+[lib]
+doctest = false
+
+# The function. Vercel's Rust runtime builds each `api/*.rs` that is a
+# `[[bin]]` with `cargo build --bin <its file stem>`, so the name and the
+# file must match, and the file must sit in the project's `api/` folder.
+[[bin]]
+name = "aura-gateway-vercel"
+path = "../../api/aura-gateway-vercel.rs"
+
+[dependencies]
+aura-gateway-server = { workspace = true }
+axum = { workspace = true }
+bytes = { workspace = true }
+http-body-util = { workspace = true }
+tokio = { workspace = true }
+tokio-stream = { workspace = true }
+tower = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+vercel_runtime = { workspace = true }

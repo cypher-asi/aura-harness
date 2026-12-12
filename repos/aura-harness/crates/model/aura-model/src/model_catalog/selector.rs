@@ -6,7 +6,7 @@ use super::{
     DEFAULT_LOCAL_MODEL,
 };
 
-/// Curated aura-router aliases offered in the selector.
+/// Curated aura-gateway aliases offered in the selector.
 const ROUTER_MODELS: &[(&str, &str, ModelTier)] = &[
     (
         "aura-claude-opus-4-7",

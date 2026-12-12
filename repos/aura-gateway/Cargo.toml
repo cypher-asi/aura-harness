@@ -5,6 +5,7 @@ members = [
     "crates/auth",
     "crates/server",
     "crates/domain/proxy",
+    "crates/vercel",
 ]
 
 [workspace.dependencies]
@@ -33,8 +34,14 @@ aws-config = "1.13.4"
 aws-sdk-s3 = { version = "1.163.0", default-features = false, features = ["default-https-client", "http-1x", "rt-tokio", "sigv4a"] }
 image = "0.25"
 async-stream = "0.3"
+http-body-util = "0.1"
+tokio-stream = "0.1"
+# Vercel's Rust runtime (beta): the bridge between a Vercel Function and
+# the gateway's router, as aura-api uses it (crates/vercel).
+vercel_runtime = "2.4"
 
 # Internal crates
 aura-gateway-core = { path = "crates/core" }
 aura-gateway-auth = { path = "crates/auth" }
 aura-gateway-proxy = { path = "crates/domain/proxy" }
+aura-gateway-server = { path = "crates/server" }

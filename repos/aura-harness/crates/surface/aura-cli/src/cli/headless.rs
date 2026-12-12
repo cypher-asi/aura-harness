@@ -84,7 +84,7 @@ pub struct HeadlessArgs {
     #[arg(long, value_name = "MODEL", requires = "print")]
     pub model: Option<String>,
 
-    /// Model provider: `anthropic` (default; local, plan and aura-router
+    /// Model provider: `anthropic` (default; local, plan and aura-gateway
     /// models) or `mock`.
     #[arg(long, value_name = "PROVIDER", requires = "print")]
     pub provider: Option<String>,

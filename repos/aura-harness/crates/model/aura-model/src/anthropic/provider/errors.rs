@@ -356,7 +356,7 @@ pub(super) fn parse_retry_after_header(headers: &reqwest::header::HeaderMap) -> 
             return Some(Duration::from_secs_f64(secs_f));
         }
     }
-    // HTTP-date form is not used by the aura-router proxy; skip it to
+    // HTTP-date form is not used by the aura-gateway proxy; skip it to
     // avoid pulling in an extra date-parsing dep.
     None
 }

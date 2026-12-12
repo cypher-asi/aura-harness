@@ -38,7 +38,7 @@ provider_overrides: SessionModelOverrides | null,
 title_model: string | null, 
 /**
  * Where a `claude/*` call goes once its plan's limit is reached:
- * `"zos"` retries it on its aura-router twin, billed to the zOS
+ * `"zos"` retries it on its aura-gateway twin, billed to the zOS
  * account of `auth_jwt`, until the plan resets; `"off"` fails it.
  * Absent leaves it to the harness's `AURA_PLAN_LIMIT_FALLBACK`.
  */

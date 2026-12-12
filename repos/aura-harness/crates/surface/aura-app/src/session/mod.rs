@@ -42,7 +42,7 @@ pub struct SessionOptions {
     /// Data directory for agents and records (default: `AURA_DATA_DIR` or
     /// `./aura_data`)
     pub dir: Option<PathBuf>,
-    /// Model provider: `anthropic` (local Ollama models + aura-router) or
+    /// Model provider: `anthropic` (local Ollama models + aura-gateway) or
     /// `mock`
     pub provider: String,
     /// Permit FullAccess sessions to bypass command allowlists
@@ -273,7 +273,7 @@ fn agent_side(
     // `mock` for explicit test / offline mode; otherwise the routed
     // provider sends `local/*` models to the local server (Ollama),
     // `claude/*` and `chatgpt/*` to the linked plan, and everything else
-    // to aura-router.
+    // to aura-gateway.
     let selection = build_provider(&args.provider, &auth)?;
     if selection.name == "mock" {
         let _ = cmd_tx.try_send(UiCommand::SetStatus("Mock Mode".to_string()));

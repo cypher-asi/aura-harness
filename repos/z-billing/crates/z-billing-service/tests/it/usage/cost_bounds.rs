@@ -25,7 +25,7 @@ async fn charge(
         .server
         .post("/v1/usage")
         .add_header("x-api-key", &harness.service_api_key)
-        .add_header("x-service-name", "aura-router")
+        .add_header("x-service-name", "aura-gateway")
         .json(&body)
         .await
 }

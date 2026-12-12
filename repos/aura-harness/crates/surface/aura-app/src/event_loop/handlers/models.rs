@@ -227,7 +227,7 @@ pub(in crate::event_loop) async fn handle_set_plan_fallback(
 /// choice.
 const FOLLOW_DEFAULT: &str = "default";
 
-/// Whether zID is signed in, so a plan-limit fallback to aura-router's
+/// Whether zID is signed in, so a plan-limit fallback to aura-gateway's
 /// credits can run.
 pub(in crate::event_loop) fn zid_signed_in(state: &LoopState<'_>) -> bool {
     state.auth.vault().zid_session().is_some() || state.agent_loop.config().auth_token.is_some()
@@ -288,7 +288,7 @@ fn plan_fallback_status(state: &LoopState<'_>) -> String {
     };
     format!(
         "Plan-limit fallback: {} ({whose}). `/model fallback zos` continues a claude/* model \
-         on its aura-router twin, billed to zOS, once the Claude plan's limit is reached; \
+         on its aura-gateway twin, billed to zOS, once the Claude plan's limit is reached; \
          `/model fallback off` stops there.",
         fallbacks.of(agent).as_str()
     )

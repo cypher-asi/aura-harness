@@ -53,10 +53,10 @@ pub(super) fn metadata_bool(metadata: &serde_json::Value, key: &str) -> Option<b
         .and_then(serde_json::Value::as_bool)
 }
 
-/// Copy aura-router's cost telemetry from the usage metadata into the
+/// Copy aura-gateway's cost telemetry from the usage metadata into the
 /// analytics properties, with the gross margin it implies.
 ///
-/// Cost telemetry is a trusted contract with aura-router. Do not flatten
+/// Cost telemetry is a trusted contract with aura-gateway. Do not flatten
 /// arbitrary service metadata into Mixpanel, where it could create an
 /// unbounded property schema or spoof financial metrics.
 pub(super) fn append_cost_observability_properties(
@@ -65,7 +65,7 @@ pub(super) fn append_cost_observability_properties(
     billed_cost_cents: i64,
     service_name: &str,
 ) {
-    if service_name != "aura-router" {
+    if service_name != "aura-gateway" {
         return;
     }
     let Some(target) = props.as_object_mut() else {

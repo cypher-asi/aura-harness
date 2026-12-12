@@ -11,16 +11,54 @@ pub struct S3Config {
     pub region: String,
 }
 
+/// The bucket's region, read before `AWS_REGION`.
+pub const S3_REGION_ENV: &str = "S3_REGION";
+/// The access key id for the bucket, read before the AWS default chain.
+pub const S3_ACCESS_KEY_ID_ENV: &str = "S3_ACCESS_KEY_ID";
+/// The secret access key that goes with [`S3_ACCESS_KEY_ID_ENV`].
+pub const S3_SECRET_ACCESS_KEY_ENV: &str = "S3_SECRET_ACCESS_KEY";
+
+/// The bucket's region: `S3_REGION`, else `AWS_REGION`, else `us-east-1`.
+///
+/// `S3_REGION` comes first because Vercel reserves the `AWS_*` names and
+/// sets `AWS_REGION` to the function's own region, not the bucket's.
+fn region_from(lookup: impl Fn(&str) -> Option<String>) -> String {
+    [S3_REGION_ENV, "AWS_REGION"]
+        .into_iter()
+        .find_map(|name| lookup(name).filter(|value| !value.trim().is_empty()))
+        .unwrap_or_else(|| "us-east-1".to_string())
+}
+
+/// Static credentials from `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`,
+/// when both are set. Without them the AWS default chain is used, which
+/// on Vercel finds the platform's own credentials, not the bucket's.
+fn static_credentials(
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Option<aws_sdk_s3::config::Credentials> {
+    let id = lookup(S3_ACCESS_KEY_ID_ENV).filter(|value| !value.is_empty())?;
+    let secret = lookup(S3_SECRET_ACCESS_KEY_ENV).filter(|value| !value.is_empty())?;
+    Some(aws_sdk_s3::config::Credentials::new(
+        id,
+        secret,
+        None,
+        None,
+        "aura-gateway-s3-env",
+    ))
+}
+
 impl S3Config {
     /// Create S3 config from environment.
     pub async fn from_env() -> Option<Self> {
         let bucket = std::env::var("S3_BUCKET_NAME").ok()?;
-        let region = std::env::var("AWS_REGION").unwrap_or_else(|_| "us-east-1".to_string());
+        let lookup = |name: &str| std::env::var(name).ok();
+        let region = region_from(lookup);
 
-        let config = aws_config::defaults(aws_config::BehaviorVersion::latest())
-            .region(aws_config::Region::new(region.clone()))
-            .load()
-            .await;
+        let mut loader = aws_config::defaults(aws_config::BehaviorVersion::latest())
+            .region(aws_config::Region::new(region.clone()));
+        if let Some(credentials) = static_credentials(lookup) {
+            loader = loader.credentials_provider(credentials);
+        }
+        let config = loader.load().await;
 
         let client = S3Client::new(&config);
 
@@ -254,4 +292,47 @@ pub fn apply_watermark(image_bytes: &[u8], watermark_bytes: &[u8]) -> Result<Vec
         .map_err(|e| format!("Failed to encode watermarked image: {e}"))?;
 
     Ok(buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
+        move |name| map.get(name).cloned()
+    }
+
+    #[test]
+    fn the_bucket_region_comes_before_the_platform_region() {
+        let cases: [(&[(&str, &str)], &str); 4] = [
+            (&[], "us-east-1"),
+            (&[("AWS_REGION", "us-west-2")], "us-west-2"),
+            (
+                &[("AWS_REGION", "us-east-1"), ("S3_REGION", "eu-west-1")],
+                "eu-west-1",
+            ),
+            (&[("S3_REGION", " "), ("AWS_REGION", "us-west-2")], "us-west-2"),
+        ];
+        for (pairs, expected) in cases {
+            assert_eq!(region_from(env(pairs)), expected, "{pairs:?}");
+        }
+    }
+
+    #[test]
+    fn static_credentials_need_both_halves() {
+        assert!(static_credentials(env(&[])).is_none());
+        assert!(static_credentials(env(&[("S3_ACCESS_KEY_ID", "id")])).is_none());
+        let credentials = static_credentials(env(&[
+            ("S3_ACCESS_KEY_ID", "id"),
+            ("S3_SECRET_ACCESS_KEY", "secret"),
+        ]))
+        .unwrap();
+        assert_eq!(credentials.access_key_id(), "id");
+        assert_eq!(credentials.secret_access_key(), "secret");
+    }
 }

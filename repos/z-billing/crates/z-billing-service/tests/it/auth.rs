@@ -121,13 +121,13 @@ async fn without_a_configured_service_key_nobody_gets_in() {
     assert_eq!(quote_status(&harness, Some("anything")).await, 401);
 }
 
-const ROUTER_KEY: &str = "router-key-0123456789";
+const GATEWAY_KEY: &str = "gateway-key-0123456789";
 const NETWORK_KEY: &str = "network-key-0123456789";
 
-/// A harness with a usage-only key for aura-router and a grants-only key
+/// A harness with a usage-only key for aura-gateway and a grants-only key
 /// for aura-network, beside the shared key.
 fn scoped_harness(shared_key: Option<&str>) -> TestHarness {
-    let setting = format!("aura-router:usage={ROUTER_KEY}, aura-network:grants={NETWORK_KEY}");
+    let setting = format!("aura-gateway:usage={GATEWAY_KEY}, aura-network:grants={NETWORK_KEY}");
     let config = z_billing_service::ServiceConfig {
         service_api_key: shared_key.map(str::to_string),
         service_keys: ServiceKeys::parse(Some(&setting)),
@@ -151,10 +151,10 @@ async fn signup_status(harness: &TestHarness, key: &str) -> u16 {
 #[tokio::test]
 async fn a_service_key_opens_only_its_scopes() {
     let harness = scoped_harness(Some(TEST_SERVICE_KEY));
-    assert_eq!(quote_status(&harness, Some(ROUTER_KEY)).await, 200);
+    assert_eq!(quote_status(&harness, Some(GATEWAY_KEY)).await, 200);
     assert_eq!(quote_status(&harness, Some(NETWORK_KEY)).await, 403);
     assert_eq!(signup_status(&harness, NETWORK_KEY).await, 200);
-    assert_eq!(signup_status(&harness, ROUTER_KEY).await, 403);
+    assert_eq!(signup_status(&harness, GATEWAY_KEY).await, 403);
     // The shared key still opens every service route.
     assert_eq!(quote_status(&harness, Some(TEST_SERVICE_KEY)).await, 200);
     assert_eq!(signup_status(&harness, TEST_SERVICE_KEY).await, 200);
@@ -163,7 +163,7 @@ async fn a_service_key_opens_only_its_scopes() {
 #[tokio::test]
 async fn service_keys_work_without_the_shared_key() {
     let harness = scoped_harness(None);
-    assert_eq!(quote_status(&harness, Some(ROUTER_KEY)).await, 200);
+    assert_eq!(quote_status(&harness, Some(GATEWAY_KEY)).await, 200);
     assert_eq!(quote_status(&harness, Some(TEST_SERVICE_KEY)).await, 401);
     assert_eq!(quote_status(&harness, Some("")).await, 401);
 }
@@ -193,14 +193,14 @@ async fn a_service_key_acts_as_its_own_service() {
             }))
     };
     usage(NETWORK_KEY).await.assert_status_forbidden();
-    usage(ROUTER_KEY).await.assert_status_ok();
+    usage(GATEWAY_KEY).await.assert_status_ok();
     let event = harness
         .store
         .get_usage_event("evt-scoped")
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(event.source, UsageSource::Custom("aura-router".into()));
+    assert_eq!(event.source, UsageSource::Custom("aura-gateway".into()));
     assert_eq!(harness.balance(&user_id).await, 90);
 }
 

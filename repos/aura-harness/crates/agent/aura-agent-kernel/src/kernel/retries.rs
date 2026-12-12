@@ -51,7 +51,7 @@ impl Retries {
     /// twin when the plan-limit fallback served it there, else `asked`,
     /// the id the request named. The route decides who paid for the
     /// call and how it is priced, so a twin's tokens are counted as
-    /// aura-router (zOS) usage rather than the Claude plan's.
+    /// aura-gateway (zOS) usage rather than the Claude plan's.
     pub(super) fn route(&self, asked: &str) -> String {
         self.seen()
             .twin

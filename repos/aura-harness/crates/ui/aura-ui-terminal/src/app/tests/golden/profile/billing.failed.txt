@@ -3,7 +3,7 @@
  │ PROFILE                  │ │ BILLING                                                                               │ 
  └──────────────────────────┘ └───────────────────────────────────────────────────────────────────────────────────────┘ 
  ┌──────────────────────────┐ ┌───────────────────────────────────────────────────────────────────────────────────────┐ 
- │    Overview              │ │ The gateway at https://aura-router.onrender.com does not serve billing yet.           │ 
+ │    Overview              │ │ The gateway at https://gateway.aura.ai does not serve billing yet.                    │ 
  │    Plans                 │ │                                                                                       │ 
  │    Billing               │ │ Press r to try again.                                                                 │ 
  │    Activity              │ │                                                                                       │ 

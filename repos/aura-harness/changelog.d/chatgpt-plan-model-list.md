@@ -22,7 +22,7 @@
   prices, so Gate no longer routes work to the GPT-6 and 6.1 versions
   they replace; you can still pick those yourself.
 - A short name in `/model` or `--model` that matches no model is
-  refused, instead of being sent to aura-router as a model id.
+  refused, instead of being sent to the gateway as a model id.
 
 ##### Fixed
 

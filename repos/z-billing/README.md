@@ -6,7 +6,7 @@
 
 ## Overview
 
-z-billing is the billing service for AURA. It handles credit accounts, usage-based billing, and payment processing. Users purchase Z Credits which are spent on LLM inference, compute resources, and API calls. aura-router calls z-billing to check balances and debit credits on every LLM request.
+z-billing is the billing service for AURA. It handles credit accounts, usage-based billing, and payment processing. Users purchase Z Credits which are spent on LLM inference, compute resources, and API calls. aura-gateway calls z-billing to check balances and debit credits on every LLM request.
 
 ---
 
@@ -104,7 +104,7 @@ curl http://localhost:8080/health
 
 **User endpoints** (balance, purchases) accept a JWT in the `Authorization: Bearer <token>` header. Both RS256 (Auth0 JWKS) and HS256 (shared secret) tokens are accepted — same token format as aura-network and aura-storage.
 
-**Service endpoints** (usage reporting, grants) use the `X-API-Key` header. A key from `SERVICE_API_KEYS` belongs to one service and opens only its scopes (`usage`, `grants`); the shared `SERVICE_API_KEY` opens both and takes its name from `X-Service-Name`. aura-router uses this to check balances and report usage.
+**Service endpoints** (usage reporting, grants) use the `X-API-Key` header. A key from `SERVICE_API_KEYS` belongs to one service and opens only its scopes (`usage`, `grants`); the shared `SERVICE_API_KEY` opens both and takes its name from `X-Service-Name`. aura-gateway uses this to check balances and report usage.
 
 **Admin endpoints** (manual credit operations) use `X-Admin-Key` header.
 

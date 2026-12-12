@@ -12,7 +12,7 @@ use crate::env::{
 
 /// Default cap on `spec.markdown_contents` bytes injected into the
 /// dev-loop bootstrap user message. Tuned for the upstream Cloudflare
-/// WAF in front of `aura-router`; see the field docstring on
+/// WAF in front of `aura-gateway`; see the field docstring on
 /// [`PromptsConfig::bootstrap_spec_bytes`] for the full rationale.
 pub const BOOTSTRAP_SPEC_DEFAULT_BYTES: usize = 1500;
 

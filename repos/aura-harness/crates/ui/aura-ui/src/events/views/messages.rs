@@ -27,7 +27,7 @@ pub struct ModelOptionView {
     pub local: bool,
     /// For local models: whether it is installed on the local server
     pub installed: bool,
-    /// Selector group heading (e.g. "Cloud (aura-router)")
+    /// Selector group heading (e.g. "Cloud (aura-gateway)")
     pub group: String,
     /// Provider that must be signed in (`zid`, `claude`, `chatgpt`), if any
     pub provider: Option<String>,

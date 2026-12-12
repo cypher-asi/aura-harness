@@ -57,7 +57,7 @@ pub struct AnthropicRequestView<'a> {
     /// `"aura-network"` for any call routed through the LLM proxy).
     pub destination: &'a str,
     /// Host portion of the target URL (e.g.
-    /// `"aura-router.onrender.com"`).
+    /// `"gateway.aura.ai"`).
     pub destination_host: &'a str,
 }
 
@@ -304,7 +304,7 @@ pub fn anthropic_retry_decision_line(decision: &RetryDecisionView<'_>) {
 }
 
 /// Derive a short host label from a base URL (e.g.
-/// `"https://aura-router.onrender.com"` → `"aura-router.onrender.com"`).
+/// `"https://gateway.aura.ai"` → `"gateway.aura.ai"`).
 /// Returns the input unchanged when no scheme prefix is found.
 #[must_use]
 pub fn extract_host(base_url: &str) -> &str {

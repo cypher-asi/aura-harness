@@ -378,7 +378,7 @@ fn a_failed_call_shares_the_row_of_its_model_s_answers() {
     assert_eq!((rows[0].input_tokens, rows[0].output_tokens), (3_000, 300));
 }
 
-/// The zOS fallback's calls, recorded under the plan model's aura-router
+/// The zOS fallback's calls, recorded under the plan model's aura-gateway
 /// twin, get a priced row of their own beside the plan's.
 #[test]
 fn calls_on_the_plans_zos_twin_get_their_own_priced_row() {

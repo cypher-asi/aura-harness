@@ -184,7 +184,7 @@ impl AutomatonBridge {
     /// below, plus any tool-permission update fan-out) builds the
     /// per-turn `AgentLoopConfig` with the correct model and
     /// `X-Aura-*` envelope. Without this registration the worker
-    /// path strips identity and `aura-router` returns
+    /// path strips identity and `aura-gateway` returns
     /// `429 RATE_LIMITED`.
     pub(super) fn register_automaton_identity(
         &self,
@@ -349,7 +349,7 @@ impl AutomatonBridge {
         // `X-Aura-Agent-Id` / `X-Aura-Project-Id` — matching the
         // headers that interactive chat already sends. Missing
         // `X-Aura-Agent-Id` / `X-Aura-Project-Id` on the dev-loop /
-        // task-run path was the WAF trigger: `aura-router`'s
+        // task-run path was the WAF trigger: `aura-gateway`'s
         // Cloudflare rules score requests partly on whether they
         // carry a full aura-os identity envelope, and a stripped
         // envelope made eval bursts read as unsanctioned API

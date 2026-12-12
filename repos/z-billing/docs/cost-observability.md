@@ -14,7 +14,7 @@ the same metric:
 ### `tokens_consumed`
 
 The existing event continues to represent one successfully debited usage
-event. For requests reported by `aura-router`, it now includes:
+event. For requests reported by `aura-gateway`, it now includes:
 
 | Property | Unit | Meaning |
 |---|---:|---|
@@ -39,7 +39,7 @@ event. For requests reported by `aura-router`, it now includes:
 | `org_id`, `project_id`, `agent_id` | string | Available AURA workload dimensions |
 
 All cost metadata is allowlisted by z-billing and is accepted only from the
-trusted `aura-router` service identity.
+trusted `aura-gateway` service identity.
 
 ### `anthropic_provider_cost`
 

@@ -120,7 +120,7 @@ Filesystem and command tools with sandbox.
 ### Phase 5: Reasoner Client (`aura-reasoner`)
 **Status:** 🟢 Complete
 
-HTTP client abstraction. The early TypeScript sidecar target was removed; production model calls now use the Rust `reqwest` provider through the JWT-authenticated `aura-router` proxy.
+HTTP client abstraction. The early TypeScript sidecar target was removed; production model calls now use the Rust `reqwest` provider through the JWT-authenticated `aura-gateway` proxy.
 
 - [x] `Reasoner` trait definition
 - [x] `ProposeRequest` struct
@@ -177,7 +177,7 @@ HTTP/WS gateway, scheduler, and worker management. The original scheduler/worker
 
 ### Phase 8: TypeScript Gateway (`aura-gateway-ts`) — REMOVED
 
-The TypeScript sidecar that originally wrapped the Claude Code SDK has been removed. `aura-reasoner` now calls Anthropic-shaped LLMs in Rust (`reqwest`) through `aura-router` (the AURA proxy) using a per-request JWT. The legacy direct-Anthropic path was deleted in the proxy-only collapse — prompt caching, tool schemas, and the propose-only contract are all implemented in-tree. See Phase 16 for the deprecation/removal record.
+The TypeScript sidecar that originally wrapped the Claude Code SDK has been removed. `aura-reasoner` now calls Anthropic-shaped LLMs in Rust (`reqwest`) through `aura-gateway` (the AURA proxy) using a per-request JWT. The legacy direct-Anthropic path was deleted in the proxy-only collapse — prompt caching, tool schemas, and the propose-only contract are all implemented in-tree. See Phase 16 for the deprecation/removal record.
 
 ---
 
@@ -207,7 +207,7 @@ Provider-agnostic model interface.
 - [x] Define `ModelRequest` / `ModelResponse` structs
 - [x] Define `ModelProvider` trait
 - [x] Update mock provider to implement `ModelProvider`
-- [x] Collapse production provider selection to the JWT-authenticated `aura-router` path
+- [x] Collapse production provider selection to the JWT-authenticated `aura-gateway` path
 
 ---
 
@@ -298,7 +298,7 @@ point.
 
 TypeScript gateway dependency removed.
 
-- [x] Provider selection config — collapsed in 2026: only the `aura-router` proxy path remains; LLM auth is JWT-only.
+- [x] Provider selection config — collapsed in 2026: only the `aura-gateway` proxy path remains; LLM auth is JWT-only.
 - [x] Rust provider tested end-to-end (`AnthropicProvider` + mock)
 - [x] Rust provider is the only path (Node sidecar deleted)
 - [x] `aura-gateway-ts` directory removed from the workspace

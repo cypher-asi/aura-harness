@@ -105,7 +105,7 @@ pub enum SchedulerError {
     /// transactions and no per-call `agent_loop_config` override. The
     /// failing tx stays in the queue / moves to `failed_txs` so the
     /// operator sees the regression instead of receiving a `429
-    /// RATE_LIMITED` from `aura-router`.
+    /// RATE_LIMITED` from `aura-gateway`.
     #[error(
         "scheduler: no AgentIdentity registered for agent {agent_id} — \
          the WS session, automaton bridge, or `/tx` caller must register \

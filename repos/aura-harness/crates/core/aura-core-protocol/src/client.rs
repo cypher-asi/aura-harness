@@ -83,7 +83,7 @@ pub struct IntentClassifierRule {
 /// Per-session model overrides applied on top of the harness's
 /// env-default router config.
 ///
-/// All LLM traffic flows through aura-router (the AURA proxy) using
+/// All LLM traffic flows through aura-gateway (the AURA proxy) using
 /// a per-request JWT; there is no direct-provider path, so this
 /// struct only carries knobs that still mean something for proxy
 /// routing: model name, fallback model, prompt-caching toggle.
@@ -101,7 +101,7 @@ pub struct SessionModelOverrides {
     /// directives should be attached.
     #[serde(default)]
     pub prompt_caching_enabled: Option<bool>,
-    /// Optional stable cache key forwarded to aura-router for
+    /// Optional stable cache key forwarded to aura-gateway for
     /// OpenAI-family prompt caching (`prompt_cache_key` in the
     /// OpenAI API).
     #[serde(default, skip_serializing_if = "Option::is_none")]

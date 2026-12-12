@@ -90,7 +90,7 @@ pub async fn generate_3d(
         let billing_url = state.z_billing_url.clone();
         let billing_key = state.z_billing_api_key.clone();
         let user_id = auth.user_id.clone();
-        tokio::spawn(async move {
+        crate::background::spawn(async move {
             if let Err(e) = billing::report_image_usage(
                 &client,
                 &billing_url,
@@ -127,7 +127,7 @@ pub async fn generate_3d(
             let parent = input.parent_id.clone();
             let s3 = state.s3_config.clone();
             let thumb = image_url.clone();
-            tokio::spawn(async move {
+            crate::background::spawn(async move {
                 match tripo::poll_task(&client, &api_key, &tid).await {
                     Ok(status) if status.status == "success" => {
                         if let Some(ref raw_glb_url) = status.glb_url {

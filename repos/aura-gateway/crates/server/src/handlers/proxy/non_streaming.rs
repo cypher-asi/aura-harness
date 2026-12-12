@@ -145,7 +145,7 @@ pub(super) async fn handle_non_streaming(
             let url = storage_url.clone();
             let token = storage_token.clone();
             let user_id = auth.user_id.clone();
-            tokio::spawn(async move {
+            crate::background::spawn(async move {
                 storage::store_events(
                     &client,
                     &url,

@@ -77,7 +77,7 @@ impl FailedAttempt<'_> {
 /// For 429/529 we honour the upstream `Retry-After` hint (header or body) by
 /// sleeping `max(retry_after, exponential_backoff)` plus a small jitter.
 /// Previously this function used exponential backoff only (1s, 2s, 4s),
-/// which — when the aura-router proxy reported `Retry after 7 seconds` —
+/// which — when the aura-gateway proxy reported `Retry after 7 seconds` —
 /// burned every retry inside the rate-limit window and surfaced the 429 to
 /// the user even though a single longer sleep would have unblocked the turn.
 pub(super) fn classify_retry_action(

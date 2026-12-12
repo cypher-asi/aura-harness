@@ -12,7 +12,7 @@
 //! - [`OPENROUTER_PREFIX`] (`openrouter/anthropic/claude-sonnet-4.6`):
 //!   OpenRouter, billed to the user's OpenRouter key. The rest of the id
 //!   is OpenRouter's own `vendor/model[:variant]` slug.
-//! - anything else: an aura-router alias that needs a zOS JWT from `/login`.
+//! - anything else: an aura-gateway alias that needs a zOS JWT from `/login`.
 //!
 //! [`GATE_MODEL_ID`] is not a model: the surface resolves it to one of
 //! these before a request is built.
@@ -108,7 +108,7 @@ pub const DEFAULT_LOCAL_MAX_OUTPUT_TOKENS: u32 = 4_096;
 pub enum ModelBackend {
     /// Local Anthropic-compatible server; no login required.
     Local,
-    /// aura-router proxy; requires a zOS JWT.
+    /// aura-gateway proxy; requires a zOS JWT.
     Router,
     /// Anthropic API with the user's Claude subscription.
     Claude,
@@ -136,7 +136,7 @@ impl ModelBackend {
     pub const fn source_label(self) -> &'static str {
         match self {
             Self::Local => "local",
-            Self::Router => "aura-router",
+            Self::Router => "aura-gateway",
             Self::Claude => "Claude plan",
             Self::Chatgpt => "ChatGPT plan",
             Self::OpenRouter => "OpenRouter",
@@ -242,7 +242,7 @@ pub struct ModelOption {
 }
 
 impl ModelOption {
-    /// Whether selecting this model requires an aura-router login.
+    /// Whether selecting this model requires an aura-gateway login.
     #[must_use]
     pub fn requires_login(&self) -> bool {
         self.backend == ModelBackend::Router

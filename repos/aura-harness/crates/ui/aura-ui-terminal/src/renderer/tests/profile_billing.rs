@@ -70,8 +70,7 @@ fn each_state_matches_its_golden() {
     answer(
         &mut app,
         BillingUpdate::Failed {
-            message: "The gateway at https://aura-router.onrender.com does not serve billing yet."
-                .into(),
+            message: "The gateway at https://gateway.aura.ai does not serve billing yet.".into(),
         },
     );
     golden(

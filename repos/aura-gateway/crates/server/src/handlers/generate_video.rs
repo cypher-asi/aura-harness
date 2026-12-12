@@ -115,7 +115,7 @@ pub async fn generate_video_stream(
     let gen_name = input.name.clone();
 
     if is_seedance {
-        tokio::spawn(async move {
+        crate::background::spawn(async move {
             let provider = "byteplus";
 
             let _ = event_tx
@@ -282,7 +282,7 @@ pub async fn generate_video_stream(
         });
     } else {
         // Veo path — unchanged from original implementation
-        tokio::spawn(async move {
+        crate::background::spawn(async move {
             let _ = event_tx
                 .send(VideoStreamEvent::Start {
                     ts: chrono::Utc::now().to_rfc3339(),

@@ -37,7 +37,7 @@ const VARIANT_WORDS: &[&str] = &[
     "reasoning",
 ];
 
-/// Paths Fireworks serves models under, as aura-router's answers name
+/// Paths Fireworks serves models under, as aura-gateway's answers name
 /// them (`accounts/fireworks/models/kimi-k2p5`).
 const FIREWORKS_PATHS: &[&str] = &["accounts/fireworks/models/", "accounts/fireworks/routers/"];
 

@@ -14,7 +14,7 @@
   "Claude plan a@example.com reached its weekly limit (it resets in
   3d 4h); continuing on b@example.com." The same happens when an
   account's sign-in is refused. Only when every account is at its limit
-  does the turn end, or go to aura-router with the plan-limit fallback
+  does the turn end, or go to the gateway with the plan-limit fallback
   on.
 - What aura learns of each account's usage is kept in
   `AURA_HOME/plan_status.json`, so every aura process on the machine

@@ -80,7 +80,7 @@ pub async fn generate_image_stream(
     let gen_is_iteration = input.is_iteration;
     let event_tx_clone = event_tx.clone();
 
-    tokio::spawn(async move {
+    crate::background::spawn(async move {
         // Generate
         let generated = if gen_provider == "google" {
             let api_key = match gen_state.google_api_key.as_ref() {

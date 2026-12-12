@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Tokens of a turn that one sign-in paid for: `Claude plan`,
-/// `OpenRouter`, `aura-router`, `ChatGPT plan` or `local`.
+/// `OpenRouter`, `aura-gateway`, `ChatGPT plan` or `local`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SourceUsage {
     /// Who paid, as the footer names it

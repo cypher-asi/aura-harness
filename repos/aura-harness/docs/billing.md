@@ -29,7 +29,7 @@ sequenceDiagram
 
 - The app reads billing where it already sends authenticated calls: the
   gateway at `AURA_GATEWAY_URL` (`aura_config::gateway_env::gateway_url`,
-  default `https://aura-router.onrender.com`), signed in with the
+  default `https://gateway.aura.ai`), signed in with the
   session's zID token (the agent loop's `auth_token`, which also carries
   an `AURA_GATEWAY_JWT`). It opens no connection to z-billing.
 - The gateway's four routes (`repos/aura-gateway/docs/api.md`, Billing)

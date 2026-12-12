@@ -43,7 +43,7 @@
 //! Among the matches the best one wins, comparing in this order:
 //! available to the user now; served by a linked plan (Claude or
 //! ChatGPT), so with a Claude Max plan linked `opus` names the plan's
-//! Opus rather than OpenRouter's or aura-router's, even when another
+//! Opus rather than OpenRouter's or aura-gateway's, even when another
 //! route lists a newer version or the current model is on another
 //! route; a release rather than a preview, experimental, distilled or
 //! free variant; higher [`ModelTier`] of its line (its key without the
@@ -51,13 +51,13 @@
 //! matches, so `sol` names GPT-6.2 Sol rather than GPT-5.6 Sol, the
 //! strongest model of its generation; higher version (the numbers in its
 //! key, a dated snapshot's date left out); served on the route of the
-//! current model (so switching from Sonnet to Haiku on aura-router stays
+//! current model (so switching from Sonnet to Haiku on aura-gateway stays
 //! there, even when OpenRouter lists the same model); shorter key, a
 //! trailing date left out (the base model before its `-mini` or `-pro`
 //! siblings); then the route order. For an
-//! available model that order is Claude plan, ChatGPT plan, aura-router,
+//! available model that order is Claude plan, ChatGPT plan, aura-gateway,
 //! OpenRouter, local: subscriptions the user already pays for come
-//! first. For an unavailable one aura-router comes first (then Claude
+//! first. For an unavailable one aura-gateway comes first (then Claude
 //! plan, ChatGPT plan, OpenRouter, local), since its one `/login`
 //! unlocks most models. The earlier candidate in the list wins any
 //! remaining tie, so the result is deterministic. Naming the route
@@ -261,7 +261,7 @@ impl Rank {
 
 /// Fixed route order for a model off the current route; greater is
 /// preferred. An available model prefers the subscriptions the user
-/// already pays for; an unavailable one prefers aura-router, whose one
+/// already pays for; an unavailable one prefers aura-gateway, whose one
 /// `/login` unlocks most models, so the sign-in hint names that.
 const fn route_preference(backend: ModelBackend, available: bool) -> u8 {
     match (backend, available) {

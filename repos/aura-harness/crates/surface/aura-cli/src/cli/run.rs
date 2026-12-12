@@ -20,7 +20,7 @@ pub struct RunArgs {
     #[arg(short, long)]
     pub dir: Option<PathBuf>,
 
-    /// Model provider: `anthropic` (local Ollama models + aura-router) or `mock`
+    /// Model provider: `anthropic` (local Ollama models + aura-gateway) or `mock`
     #[arg(long, default_value = "anthropic")]
     pub provider: String,
 
@@ -72,7 +72,7 @@ pub struct DesktopArgs {
     #[arg(short, long)]
     pub dir: Option<PathBuf>,
 
-    /// Model provider: `anthropic` (local Ollama models + aura-router) or `mock`
+    /// Model provider: `anthropic` (local Ollama models + aura-gateway) or `mock`
     #[arg(long, default_value = "anthropic")]
     pub provider: String,
 
