@@ -136,9 +136,6 @@ pub const AURA_CLOUD_ISOLATED: &str = "AURA_CLOUD_ISOLATED";
 /// Whether a spawned child of a cloud agent gets a fork of its parent's
 /// machine. Consumed by [`crate::CloudConfig::fork_on_spawn`].
 pub const AURA_CLOUD_FORK_ON_SPAWN: &str = "AURA_CLOUD_FORK_ON_SPAWN";
-/// Where cloud machines get the hub's aura build: `cloud` (default) or
-/// `local`. Consumed by [`crate::CloudConfig::build_source`].
-pub const AURA_BUILD_SOURCE: &str = "AURA_BUILD_SOURCE";
 /// Whether new cloud work needs a zID sign-in (default on; `0` only for
 /// development). Consumed by [`crate::CloudConfig::require_zid`].
 pub const AURA_CLOUD_REQUIRE_ZID: &str = "AURA_CLOUD_REQUIRE_ZID";
@@ -221,7 +218,6 @@ pub const ENV_VAR_NAMES: &[&str] = &[
     AURA_CLOUD_IDLE_STANDBY_SECS,
     AURA_CLOUD_ISOLATED,
     AURA_CLOUD_FORK_ON_SPAWN,
-    AURA_BUILD_SOURCE,
     AURA_CLOUD_REQUIRE_ZID,
     AURA_CLOUD_PRICE_VCPU_HOUR,
     AURA_CLOUD_PRICE_MEM_GIB_HOUR,

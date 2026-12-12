@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use aura_config::{BuildSource, CloudConfig, MachineSize};
+use aura_config::{CloudConfig, MachineSize};
 
 /// Settings of the fleet.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,8 +21,6 @@ pub struct FleetSettings {
     pub idle_hibernate: Duration,
     /// Go to standby after this long idle first; zero skips standby.
     pub idle_standby: Duration,
-    /// Where machines get the hub's build (`AURA_BUILD_SOURCE`)
-    pub build_source: BuildSource,
 }
 
 impl FleetSettings {
@@ -38,7 +36,6 @@ impl FleetSettings {
             shared: config.shared_machines,
             idle_hibernate: Duration::from_secs(config.idle_hibernate_secs),
             idle_standby: Duration::from_secs(config.idle_standby_secs),
-            build_source: config.build_source,
         }
     }
 

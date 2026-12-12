@@ -1,5 +1,5 @@
 //! Pushing the hub's build once into the merge queue runner's build cache
-//! (`AURA_BUILD_SOURCE=cloud`, `docs/aura-in-the-cloud.md` P1), so every
+//! (`docs/aura-in-the-cloud.md` P1), so every
 //! machine fetches it inside boxd's network instead of getting its own
 //! upload from this computer.
 //!
@@ -12,7 +12,7 @@
 //!
 //! - One push per build at a time across the hub: placements that miss
 //!   together wait for the one push and fetch what it pushed.
-//! - Never with `AURA_BUILD_SOURCE=local`, never to the machine being
+//! - Never to the machine being
 //!   given the build (a runner getting the hub's build fetches nothing
 //!   from itself), and never to a runner asleep: a push wakes nothing.
 //! - Only to a runner whose cache has the incoming folder, which only a
@@ -26,7 +26,6 @@
 
 use std::time::Duration;
 
-use aura_config::BuildSource;
 use parking_lot::Mutex;
 
 use super::VmFleet;
@@ -86,9 +85,6 @@ impl VmFleet {
         stage: BootStage,
         boot: &BootReporter,
     ) -> Result<CachedBuild, String> {
-        if self.settings.build_source == BuildSource::Local {
-            return Err("AURA_BUILD_SOURCE is local".into());
-        }
         if self.pushed_builds.failed.lock().as_deref() == Some(digest) {
             return Err(format!("a push of aura {digest} didn't reach machines"));
         }

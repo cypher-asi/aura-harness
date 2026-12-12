@@ -58,7 +58,7 @@ pub(super) fn builder_with(
             isolated: true,
             aura_version: "0.1.0".to_string(),
             binary,
-            build_source: aura_config::BuildSource::Local,
+            request_builds: false,
         },
         home.join("cloud"),
     ));

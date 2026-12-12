@@ -56,8 +56,7 @@ pub(super) struct Adopter {
     install: String,
     wait: Duration,
     poll: Duration,
-    /// Whether builds come from the cloud (`AURA_BUILD_SOURCE=cloud`):
-    /// the build provider is asked first, woken and sent requests
+    /// Whether the build provider is asked first, woken and sent requests
     /// (`adopt_provider.rs`)
     requests: bool,
     /// Longest a request to the provider is waited for
