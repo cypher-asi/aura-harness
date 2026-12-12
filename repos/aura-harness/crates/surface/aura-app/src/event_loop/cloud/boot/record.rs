@@ -69,6 +69,9 @@ pub(in crate::event_loop::cloud) enum BootKind {
     MoveAnyway,
     /// A machine destroyed at the user's word
     Destroy,
+    /// The user's cloud hub made or finished, after a coordinator's
+    /// switch moved it to the cloud
+    CloudHub,
 }
 
 impl BootKind {
@@ -84,6 +87,7 @@ impl BootKind {
             Self::Replace => "replace",
             Self::MoveAnyway => "move_anyway",
             Self::Destroy => "destroy",
+            Self::CloudHub => "cloud_hub",
         }
     }
 
@@ -99,6 +103,7 @@ impl BootKind {
             Self::Replace => "Replacing the cloud machine",
             Self::MoveAnyway => "Moving the agent back anyway",
             Self::Destroy => "Destroying the cloud machine",
+            Self::CloudHub => "Making your cloud hub",
         }
     }
 }

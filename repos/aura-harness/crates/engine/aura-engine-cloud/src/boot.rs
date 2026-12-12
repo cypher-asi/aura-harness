@@ -77,6 +77,9 @@ pub enum BootStage {
     /// Attach to the turn its machine runs, or collect the reply of one
     /// that ended meanwhile.
     Reattach,
+    /// Make, finish or check the user's cloud hub (`hub_host::activate`),
+    /// when a coordinator's switch is flipped to the cloud.
+    CloudHub,
 }
 
 impl BootStage {
@@ -106,6 +109,7 @@ impl BootStage {
             Self::RestartNode => "restart_node",
             Self::Reclaim => "reclaim",
             Self::Reattach => "reattach",
+            Self::CloudHub => "cloud_hub",
         }
     }
 
@@ -135,6 +139,7 @@ impl BootStage {
             Self::RestartNode => "Restarting node",
             Self::Reclaim => "Claiming node again",
             Self::Reattach => "Reattaching to its turn",
+            Self::CloudHub => "Making your cloud hub",
         }
     }
 }
