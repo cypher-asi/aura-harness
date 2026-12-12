@@ -25,8 +25,8 @@ pub struct AppState {
     pub ark_api_key: Option<String>,
 
     // Service URLs
-    pub z_billing_url: String,
-    pub z_billing_api_key: String,
+    pub zpay_url: String,
+    pub zpay_api_key: String,
     pub aura_network_url: Option<String>,
     pub aura_network_token: Option<String>,
     pub aura_storage_url: Option<String>,

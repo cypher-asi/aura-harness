@@ -211,7 +211,7 @@ data: {"contextUsage":0.4532,"inputTokens":90640,"outputTokens":1500,"maxTokens"
 #### Request Flow
 
 ```
-Client                    aura-gateway              z-billing         Provider        Background
+Client                    aura-gateway              zpay              Provider        Background
   |                            |                       |                 |                |
   |-- POST /v1/messages ------>|                       |                 |                |
   |                            |-- 1. Validate JWT     |                 |                |
@@ -223,7 +223,7 @@ Client                    aura-gateway              z-billing         Provider  
   |                            |<-- credits ok --------|                 |                |
   |                            |-- 6. Forward request ------------------>|                |
   |<-- 7. Return response -----|<------------------------------------- --|                |
-  |                            |-- 8. Debit actual cost --------------->z-billing         |
+  |                            |-- 8. Debit actual cost --------------->zpay              |
   |                            |-- 9. Record usage ------------------->aura-network       |
   |                            |-- 10. Store events ------------------>aura-storage       |
 ```
@@ -232,10 +232,10 @@ Client                    aura-gateway              z-billing         Provider  
 2. **Rate limit check** — Enforce per-user sliding window. Reject with `429` if exceeded.
 3. **Parse request** — Extract `model` and `stream` from the request body. Reject with `400` if the body is invalid or `model` is missing.
 4. **Resolve provider** — Map the model prefix to a provider. Reject with `400` if the model is unsupported or the provider is not configured.
-5. **Pre-check credits** — Call z-billing to confirm the user has at least 1 credit. Reject with `402` if insufficient, `503` if z-billing is unreachable.
+5. **Pre-check credits** — Call zpay to confirm the user has at least 1 credit. Reject with `402` if insufficient, `503` if zpay is unreachable.
 6. **Forward to provider** — Send the request to the upstream provider using the platform API key. Return `502` if the provider is unreachable.
 7. **Return response** — Stream or return the provider response to the client.
-8. **Debit credits** _(background)_ — Post actual token usage cost to z-billing. Fire-and-forget.
+8. **Debit credits** _(background)_ — Post actual token usage cost to zpay. Fire-and-forget.
 9. **Record usage** _(background)_ — Post usage stats to aura-network. Fire-and-forget.
 10. **Store events** _(background)_ — If session headers were present, post conversation events to aura-storage. Fire-and-forget.
 
@@ -273,7 +273,7 @@ All errors follow a consistent format:
 | 402 | `INSUFFICIENT_CREDITS` | User does not have enough credits. Balance and required amount included in the message string. |
 | 429 | `RATE_LIMITED` | Per-user rate limit exceeded. Response includes `Retry-After` header. |
 | 502 | `PROVIDER_ERROR` | Upstream LLM provider is unreachable or returned an unexpected error |
-| 503 | `BILLING_UNAVAILABLE` | z-billing service is unreachable |
+| 503 | `BILLING_UNAVAILABLE` | zpay service is unreachable |
 
 ##### 402 Example
 
@@ -307,7 +307,7 @@ Content-Type: application/json
 
 aura-gateway communicates with three backend services. The pre-check call is synchronous and blocks the request; all other calls are fire-and-forget in the background after the client receives its response.
 
-### z-billing
+### zpay
 
 | Operation | Method | Endpoint | Timing |
 |-----------|--------|----------|--------|
@@ -332,17 +332,17 @@ aura-gateway communicates with three backend services. The pre-check call is syn
 
 ## Billing
 
-A signed-in user's own billing, read from z-billing. The Aura Profile
+A signed-in user's own billing, read from zpay. The Aura Profile
 app's Billing section reads it here (`repos/aura-harness/docs/billing.md`).
 
 Each route requires a valid JWT (`Authorization: Bearer <token>`, `401`
 without one). The gateway then forwards **the caller's own token** to
-the matching z-billing user endpoint and passes z-billing's status and
-JSON body back unchanged, so z-billing decides what the user may read
-and the gateway's service key is never used. z-billing gets 10 s to
+the matching zpay user endpoint and passes zpay's status and
+JSON body back unchanged, so zpay decides what the user may read
+and the gateway's service key is never used. zpay gets 10 s to
 answer; unreachable or slower is `503 BILLING_UNAVAILABLE`.
 
-| Route | z-billing endpoint | Answer |
+| Route | zpay endpoint | Answer |
 |-------|--------------------|--------|
 | `GET /v1/billing/account` | `GET /v1/accounts/me` | Balance and lifetime purchased, granted and used credits, plan, auto-refill. Creates the billing account on first read. |
 | `GET /v1/billing/subscription` | `GET /v1/subscriptions/me` | Plan, `is_subscribed`, `status`, monthly credits and price, current period start and end. |
@@ -356,21 +356,21 @@ and any other query parameter is dropped.
 ### Changing the subscription
 
 Three `POST` routes change the caller's subscription the same way: the
-JWT is checked, the caller's own token is forwarded and z-billing's
+JWT is checked, the caller's own token is forwarded and zpay's
 status and body come back unchanged. None of them charges money:
 checkout and the portal answer a Stripe URL the user opens and confirms
 in, and cancelling ends the subscription with its period.
 
-| Route | Body | z-billing endpoint | Answer |
+| Route | Body | zpay endpoint | Answer |
 |-------|------|--------------------|--------|
-| `POST /v1/billing/subscription/checkout` | `{"plan": "pro" \| "crusader" \| "sage"}` | `POST /v1/subscriptions/checkout` | `{"url"}`: a Stripe Checkout session for the plan. z-billing's `400` when the user already has a subscription. |
+| `POST /v1/billing/subscription/checkout` | `{"plan": "pro" \| "crusader" \| "sage"}` | `POST /v1/subscriptions/checkout` | `{"url"}`: a Stripe Checkout session for the plan. zpay's `400` when the user already has a subscription. |
 | `POST /v1/billing/subscription/portal` | none | `POST /v1/subscriptions/portal` | `{"url"}`: the Stripe Customer Portal, to change plans or the card. `400` without a Stripe customer. |
 | `POST /v1/billing/subscription/cancel` | none | `POST /api/subscriptions/cancel` | `{"cancelled": true}`: the subscription ends with its period. `400` without one. |
 
 Checkout's body is built by the gateway from the plan alone: any other
-plan is `400 BAD_REQUEST` without a call to z-billing, and any other
+plan is `400 BAD_REQUEST` without a call to zpay, and any other
 field is dropped. The status a cancel sets shows in `GET
-/v1/billing/subscription` once Stripe's webhook has reached z-billing,
+/v1/billing/subscription` once Stripe's webhook has reached zpay,
 usually within seconds.
 
 ---
@@ -608,8 +608,8 @@ No additional charge on status check.
 | `OPENAI_API_KEY` | No | — | Platform OpenAI API key (required for `gpt-*`/`o1-*`/`o3-*`/`o4-*`/`codex-*` models) |
 | `XAI_API_KEY` | No | — | Platform xAI API key (required for `grok-*`, `aura-grok-*`, and xAI Remote MCP tool requests) |
 | `MOONSHOT_API_KEY` | No | — | Platform Moonshot API key (required for `kimi-k3` and `aura-kimi-k3`) |
-| `Z_BILLING_URL` | Yes | — | z-billing service base URL |
-| `Z_BILLING_API_KEY` | Yes | — | API key for z-billing requests |
+| `ZPAY_URL` | No | `https://zpay.zero.tech` | zpay, the billing service, base URL |
+| `ZPAY_API_KEY` | Yes | — | zpay's service API key (`X-API-Key`), for credit checks and usage |
 | `AURA_NETWORK_URL` | No | — | aura-network base URL for usage recording |
 | `AURA_NETWORK_TOKEN` | No | — | Internal service token for aura-network |
 | `AURA_STORAGE_URL` | No | — | aura-storage base URL for event recording |

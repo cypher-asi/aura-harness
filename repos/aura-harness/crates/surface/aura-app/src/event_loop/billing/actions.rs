@@ -1,6 +1,6 @@
 //! The session's side of changing the subscription
 //! (`BillingRequest::Act`): open a Stripe page or cancel, then watch the
-//! subscription until z-billing shows the change, answering with
+//! subscription until zpay shows the change, answering with
 //! `BillingUpdate::Action` (`docs/billing.md`, Subscribing and
 //! cancelling).
 //!
@@ -11,7 +11,7 @@
 //!   its period, and the page asked the user to confirm it first.
 //! * Only an `https` link with no blanks, quotes or control characters is
 //!   handed to the browser opener.
-//! * A watch ends: when z-billing shows the change (`Done`), when its time
+//! * A watch ends: when zpay shows the change (`Done`), when its time
 //!   is up (`NotYet`), when the token is refused or the gateway lacks the
 //!   route (`Failed`), or when a newer action aborts it (`super::handle`).
 //!   Other read failures are taken as passing and the watch goes on.
@@ -41,7 +41,7 @@ pub(crate) const SUBSCRIBE_WATCH: Watch = Watch {
     for_at_most: Duration::from_secs(30 * 60),
 };
 
-/// After a cancel: Stripe's webhook usually reaches z-billing in seconds.
+/// After a cancel: Stripe's webhook usually reaches zpay in seconds.
 pub(crate) const CANCEL_WATCH: Watch = Watch {
     every: Duration::from_secs(2),
     for_at_most: Duration::from_secs(2 * 60),

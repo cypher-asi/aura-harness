@@ -1,4 +1,4 @@
-//! z-billing's JSON ([`super::wire`]) mapped to what the page shows
+//! zpay's JSON ([`super::wire`]) mapped to what the page shows
 //! ([`BillingSnapshot`]): RFC 3339 times to Unix milliseconds, type and
 //! status names to enums (unknown ones kept by name), and the credits
 //! used in the current window.
@@ -47,7 +47,7 @@ pub(crate) fn time_ms(text: &str) -> Option<i64> {
         .map(|at| at.timestamp_millis())
 }
 
-/// z-billing's transaction type, written `subscriptiongrant` (its
+/// zpay's transaction type, written `subscriptiongrant` (its
 /// `Debug` lower-cased) or `subscription_grant`.
 pub(crate) fn credit_kind(name: &str) -> CreditKind {
     let squashed: String = name
@@ -70,8 +70,8 @@ pub(crate) fn credit_kind(name: &str) -> CreditKind {
     }
 }
 
-/// The subscription's state: z-billing's `status` when it sends one,
-/// else `Active` for a subscriber (an older z-billing) and `None` for
+/// The subscription's state: zpay's `status` when it sends one,
+/// else `Active` for a subscriber (an older zpay) and `None` for
 /// the free plan.
 pub(crate) fn subscription_state(
     status: Option<&str>,
@@ -118,7 +118,7 @@ fn transaction(wire: &TransactionWire) -> CreditTransactionView {
     }
 }
 
-/// The payments z-billing listed.
+/// The payments zpay listed.
 pub(crate) fn payments(wire: &PaymentsWire) -> PaymentsView {
     PaymentsView::Listed {
         payments: wire
