@@ -39,6 +39,7 @@ pub mod hub_fence;
 pub mod hub_mode;
 pub mod hub_revoke;
 pub mod hub_serve;
+pub mod hub_setup;
 pub mod hub_switch;
 pub mod integrations;
 pub mod isolation;

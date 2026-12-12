@@ -7,6 +7,7 @@
 //! | `POST /v1/sign-in` | bearer | The caller's tenant, made on first sign-in. |
 //! | `GET /v1/me` | bearer | The caller's tenant, if they have signed in. |
 //! | `/v1/hub...` | bearer | Where the caller's hub is ([`hub`]); the heartbeat takes a hub token too. |
+//! | `/v1/hub/cloud` | bearer | The caller's cloud hub, made in Aura's boxd account ([`cloud_hub`]). |
 //! | `/v1/hub/grants...` | bearer | Hub grants (`hub_grants`). |
 //! | `POST /v1/hub/token` | hub assertion | A hub token for a granted hub (`hub_grants`). |
 //! | `POST /v1/hub/gateway-token` | hub token (`hub:gateway`) | A model-gateway token for one of the hub's agents ([`hub_gateway`]). |
@@ -27,6 +28,7 @@
 //! [`crate::app::Host`]); every other route takes at most [`BODY_LIMIT`].
 
 mod account;
+pub mod cloud_hub;
 pub mod devices;
 mod health;
 pub mod hub;
@@ -129,6 +131,12 @@ fn hub_routes() -> Router<AppState> {
             get(hub::get).post(hub::register).delete(hub::retire),
         )
         .route("/v1/hub/heartbeat", post(hub::heartbeat))
+        .route(
+            "/v1/hub/cloud",
+            get(cloud_hub::status)
+                .post(cloud_hub::make)
+                .delete(cloud_hub::destroy),
+        )
         .route("/v1/hub/grants", post(hub_grants::create))
         .route(
             "/v1/hub/grants/{hub_id}",

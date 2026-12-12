@@ -45,6 +45,9 @@ cargo test                  # needs no Postgres and no zauth
 | `POST /v1/hub` | bearer | Register or replace it; 409 `HUB_TAKEN` while another live hub holds it. |
 | `POST /v1/hub/heartbeat` | bearer | The hub says it is up: `{"hub_id","wire_version"}`. |
 | `DELETE /v1/hub` | bearer | Retire it. |
+| `POST /v1/hub/cloud` | bearer, fresh | Make the caller's cloud hub in Aura's boxd account, or carry on making it; poll until `ready` or `failed` (Cloud hubs, below). |
+| `GET /v1/hub/cloud` | bearer | Where making it stands, running no step; 404 when never asked for. |
+| `DELETE /v1/hub/cloud` | bearer, fresh | Destroy it: its machine, keys, grant and `hubs` row. |
 | `GET /v1/devices` | bearer | Every published device state: `{"devices":[{"device_id","state"}]}`. |
 | `PUT /v1/devices/{device_id}` | bearer | Publish this device's state (a JSON object, at most 512 KiB). |
 | `DELETE /v1/devices/{device_id}` | bearer | Forget the device and the commands waiting for it. |
@@ -230,6 +233,56 @@ keys or tokens.
   code 52, `hubs`, key = the user's id), so one hub per user per org
   holds by construction.
 
+## Cloud hubs
+
+Every user's cloud hub is made here, in **one central boxd account**,
+with aura-api's own `BOXD_API_KEY` (`src/cloud_hubs/`;
+`repos/aura-harness/docs/aura-in-the-cloud.md` section 4,
+"Activation"). The desktop's coordinator switch and
+`aura cloud activate` call `POST /v1/hub/cloud` with the user's own
+zauth token; neither holds a boxd key, and the central key never leaves
+this service.
+
+- **Polled.** A Vercel Function does no work after it answers, so each
+  `POST` runs steps for about 18 s (under the 30 s request limit) and
+  keeps where it got to in a `keyed_rows` row per user (table code 56,
+  `cloud_hub_makes`). The desktop calls again every few seconds. A
+  lease in the row keeps two requests from running steps at once; a
+  request cut off mid-step leaves the lease to lapse after 35 s.
+- **Steps**, each safe to run again: the machine `aura-hub-<user>`
+  (private, isolated, `S2x8`, labelled `aura.role=hub` and
+  `aura.user=<user id>`); wait until it runs and check boxd's view of it;
+  a detached setup job (`systemd-run`) downloads the hub build, checks
+  its sha256, installs it and runs `aura hub cloud-setup unit`; the
+  hub's own checks (`aura hub cloud-setup check`: `--cloud`, user
+  `aura-hub`, no sudo, no `local-shell`); in one request, an `org`-kind
+  key named after the machine (90 days), the fence check with it
+  (`GetVm`, `ListVms` and `Exec` on the machine must all be refused) and
+  the hand-over on `Exec` stdin with the machine's name; the `hubs` row
+  (`cloud`, `activating`) and a grant for the key the hub made
+  (`aura hub key`), written for the caller; `aura hub granted`; a
+  restart.
+- **One hub per user**: one row per user, one machine name per user, and
+  a machine of that name not labelled as the user's hub is refused. A
+  live cloud hub already in the user's `hubs` row is returned as it is.
+- **Limits.** At most 3 new attempts per user a day (429
+  `TOO_MANY_HUBS`); an attempt is given up after 20 minutes; a transient
+  boxd error is retried on the next poll, ten times in a row at most.
+- **Clean-up.** An attempt that fails for good (a broken fence, failed
+  checks or install, a refusal, the deadline) destroys the machine,
+  deletes every key of its name, revokes its grant and retires its row.
+  What can't be cleaned up is said in `reason` and retried by the next
+  request. `DELETE /v1/hub/cloud` does the same for a made hub.
+- **The build** is chosen here, never by the caller: `AURA_HUB_BUILD_URL`
+  (default: the repository's `hub-build` release, published by
+  `.github/ci-workflows/hub-build.yml`) with its sha256 from
+  `AURA_HUB_BUILD_SHA256` or `<url>.sha256`. A build a user chose could
+  read the hub's key, which reaches the shared machines of everyone in
+  the one org (`docs/cloud-isolation.md`, the single-org limit).
+- **Never held or returned:** the minted key's secret (it goes to the hub
+  on stdin and nowhere else), any zID session for the hub, a service key
+  or `DATABASE_URL`.
+
 ## The device relay
 
 How the phone app sees and drives the coordinator a desktop runs
@@ -323,6 +376,11 @@ password.
 | `RESEND_API_KEY`, `RESEND_FROM` | no | | Resend, for email. Both or neither. No route sends email yet. |
 | `BLOB_READ_WRITE_TOKEN` | no | | The private Vercel Blob store's read-write token, `vercel_blob_rw_<store id>_<secret>` (any other form is refused at start). Without it the uploads routes answer 503. |
 | `AURA_API_BLOB_TIMEOUT_SECS` | no | `30` | Longest one call to Blob takes (1 to 300); 504 `BLOB_TIMEOUT` past it. |
+| `BOXD_API_KEY` | no | | The central boxd account's key (`bxd_...`), a `member` key of an org admin: every user's cloud hub is made with it. Without it `/v1/hub/cloud` answers 503 `CLOUD_HUBS_UNAVAILABLE`. |
+| `BOXD_ORG` | no | the key's own org | The org hubs are made in. |
+| `BOXD_BASE_URL` | no | `https://boxd.sh:9443` | boxd's gRPC endpoint. |
+| `AURA_HUB_BUILD_URL` | no | the `hub-build` release's `aura` | The linux `aura` build every hub runs (https). |
+| `AURA_HUB_BUILD_SHA256` | no | read from `<url>.sha256` | Pins that build's sha256. |
 | `RUST_LOG` | no | `info` | Log filter. |
 
 ## Deploying on Vercel

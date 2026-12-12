@@ -34,6 +34,14 @@ serde_json = "1.0"
 sha2 = "0.10"
 thiserror = "1.0"
 tokio = { version = "1.35", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+# boxd's gRPC API (`aura-api::cloud_hubs::grpc`): the client transport
+# only (`channel`), no server. Versions as the harness's lockfile
+# resolves them (tonic 0.13.1, prost 0.13.5; protox 0.7.2 and
+# tonic-build 0.13.1 to build), so both lockfiles agree.
+tonic = { version = "0.13", default-features = false, features = ["channel", "codegen", "prost", "tls-ring", "tls-native-roots"] }
+prost = "0.13"
+protox = "0.7"
+tonic-build = { version = "0.13", default-features = false, features = ["prost", "transport"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["trace", "cors", "timeout", "limit"] }
 tracing = "0.1"

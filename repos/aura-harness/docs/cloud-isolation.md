@@ -68,9 +68,9 @@ Inputs taken as given:
 
 | Zone | What runs there | What it holds | Trusted by |
 |---|---|---|---|
-| **Z0 aura-api and aura-db** | aura-api on Vercel, Neon Postgres | `DATABASE_URL` (one shared role), the Resend and Blob keys; from I2, the hub-token signing key and the P13 wrapping secret | Everyone, as the source of truth for who owns which rows |
+| **Z0 aura-api and aura-db** | aura-api on Vercel, Neon Postgres | `DATABASE_URL` (one shared role), the Resend and Blob keys, the central boxd account's `BOXD_API_KEY` (every cloud hub is made with it, C17); from I2, the hub-token signing key and the P13 wrapping secret | Everyone, as the source of truth for who owns which rows |
 | **Z1 zauth** (external) | zID sign-in | The users' identities and sessions | Everyone, as the root of identity |
-| **Z2 a user's devices** | Desktop, phone, web | Their own zID session; the desktop also holds `BOXD_API_KEY` and, until P6b, the plan sign-ins, the GitHub App key, the vault key and the store key | The user |
+| **Z2 a user's devices** | Desktop, phone, web | Their own zID session; the desktop also holds `BOXD_API_KEY` (only for placing agents from its own hub; never needed to make the cloud hub) and, until P6b, the plan sign-ins, the GitHub App key, the vault key and the store key | The user |
 | **Z3 a hub** (one per user per org) | `aura hub serve` on `HUB1`: channels, mesh, placements, vault, schedules, C2 calls, the hub's RocksDB | From P6b: the vault (integration secrets), plan refresh tokens, the GitHub App key, a boxd key for the org, the store key; from I3: its hub key pair and grant | Its user's devices, over the zID-checked door |
 | **Z4 a member** (one per agent, coordinators included) | `aura-node` running one agent's turns and tools, as the login user, who has sudo | A node token (inbound), host-bound boxd secret *placeholders* for plan tokens and the repository's GitHub token, its clone | The hub, for that agent only |
 | **Z5 the build provider** (`BLD1`) | Cloud builds in the `aura-build` jail | A read-only GitHub token (placeholder), the attest key, the build cache | The hub (attested records only), members (only through the sha256 the hub sends) |
@@ -124,7 +124,8 @@ anything to another user's hub.
 |---|---|---|---|---|---|
 | Device → aura-api | device | zID access token | Every route, the caller's rows | 15 min; introspected, cached 60 s | As designed |
 | Device → hub door | device | zID access token, sent on the socket | Owner only (`sub` = the hub's user) | Rechecked every 60 s | As designed (`surface/aura-app/src/hub_serve/zid_door.rs:55-67`, `door.rs:145-180`) |
-| Device → `HUB1` | device | The device's boxd key, through `Exec` | Activation, handoff, updates | Key until revoked; one-hour JWTs (`engine/aura-engine-cloud/src/token.rs`) | Planned (P6a) |
+| Device → aura-api `/v1/hub/cloud` | device | zID access token, fresh sign-in | Making and destroying the caller's own hub | 15 min | Built: the switch and `aura cloud activate` |
+| aura-api → `HUB1` | aura-api | The central account's `BOXD_API_KEY` (a Vercel production variable), through `Exec` | Making the hub: build, unit, checks, key and machine name on stdin, grant | Key until revoked; one-hour JWTs | Built (`repos/aura-api` `cloud_hubs`). No device reaches `HUB1` any more |
 | **Hub → aura-api** | hub | **Hub token + DPoP proof** (I2) | Its own `hubs` row, heartbeat, the record copy, the P13 key release | 15 min; grant 90 days; revoked within 60 s | No client yet (`/v1/hub` calls: not found). The plan has the hub use its own zID session |
 | **Hub → Neon** | never | none | none | none | **Direct, with the shared `DATABASE_URL`** (`surface/aura-app/src/db_shadow/mod.rs:48-52`, `:168`) |
 | Hub → zauth | hub | none | `GET /.well-known/jwks.json`, to check clients | n/a | As designed |
@@ -137,7 +138,7 @@ anything to another user's hub.
 | Member → `BLD1` | member | Per-build capability on stdin | `GET /v1/builds/<id>/packed` | That build | As designed (`engine/aura-engine-cloud/src/build_cache/mod.rs:320-324`, `build_cache/fetch.rs`) |
 | Hub → `BLD1` | hub | Its boxd key, through file calls | Request and outcome files | The key | As designed (`engine/aura-engine-cloud/src/build_cache/request.rs:4-16`) |
 | Hub → `MRU1` | hub | Node token | `/v1/queue/*` | No expiry | As designed, but the token also opens the runner's other routes |
-| Hub → boxd API | hub | An `org`-kind key for the user's org, minted for it (C28) | The org's **shared** machines: members, `BLD1`, `MRU1`; not `HUB1`, which is private | 90 days, revocable | Planned (P6b) |
+| Hub → boxd API | hub | An `org`-kind key of the central account's org, minted for it by aura-api (C28) | The org's **shared** machines: today every user's members, `BLD1`s and `MRU1`s there (the single-org limit, §4); not `HUB1` or any other hub, which are private | 90 days, revocable | Handed over at making; used from P6b |
 | aura-api → hub | never | none | none | none | As designed: aura-api calls no hub |
 
 ## 4. The unit: one hub per user per org
@@ -163,13 +164,32 @@ anything to another user's hub.
   boundary: `keyed_rows` RLS is `org_id = aura_current_org()`
   (`repos/aura-db/crates/aura-db/migrations/0003_keyed_rows.sql:40-42`). One hub serving two
   orgs would mix their rows in one store.
-- **Other users' hubs.** Each user's machines live in their own boxd
-  account (C17), and boxd keys never cross orgs. So no key on one hub
-  reaches another user's hub, and the mesh refuses mail that crosses
-  users (`one_user`).
-  - If Aura ever hosts many users' hubs in one boxd account (C17's
-    "later"), each user must get an org of their own. One shared org
-    would put every user's hub in reach of every hub's boxd key.
+- **Other users' hubs.** Every user's hub is made by aura-api in one
+  central boxd account (`docs/aura-in-the-cloud.md` C17, superseded
+  2026-12-12), in **one org** of that account for now. Every hub is
+  private (made by the central account's `member` key), so no hub's
+  `org`-kind key reaches another hub (each hub's fence check proves it
+  for its own machine, and an `org`-kind key reaches only shared
+  machines). The mesh refuses mail that crosses users (`one_user`).
+  - **Known limit: users sharing the one org are not isolated from each
+    other's agents.** Every machine a hub places is shared (so its own
+    key reaches it), and an `org`-kind key reaches every shared machine
+    of the org. So one user's hub key reaches every other user's
+    members, runners and providers in the org: create, destroy and
+    `Exec` as root. What keeps it from being used today is only that
+    the key stays on its hub (`0600`, user `aura-hub`, no sudo) and the
+    hub runs a build aura-api chose, never one the user picked. Before a
+    second user's agents run in that account, one of these must land,
+    and nothing built so far closes either off:
+    1. **An org per user** in the central account, made at the user's
+       first hub (boxd's `CreateOrg` needs an interactive session, so
+       this waits on boxd too, or on a pool of orgs made ahead).
+    2. **Label-scoped keys** (I10): a hub key limited to machines
+       labelled `aura.user=<its user>`, which aura-api already puts on
+       the hub and can put on everything a hub places.
+  - Multi-user isn't built: the route makes one hub per user and labels
+    it with the user's id, but nothing yet checks that only one user's
+    agents run in the org.
 
 ## 5. The user's rule: hubs call aura-api only with their user's token
 
@@ -577,12 +597,14 @@ is the conventional choice; change it here if it should be otherwise.
   device grants it with `aura cloud grant-hub --key ...` (renewing its
   zID token so the sign-in is fresh), and `aura hub granted --hub-id
   --user` keeps what the hub needs in `AURA_HOME/hub/hub_grant.json`.
-  P6a's activation runs the three over boxd `Exec`, whether `aura cloud
-  activate` or a coordinator's switch flipped to the cloud starts it
-  (`docs/aura-in-the-cloud.md` P6a, "The switch"). The switch's device
-  renews its zID token before each aura-api call, so the grant's
-  sign-in is fresh after the run's longer steps, and makes nothing
-  before the user confirmed, in the app, what the review named.
+  Since hubs are made by aura-api (`POST /v1/hub/cloud`, whether
+  `aura cloud activate` or a coordinator's switch flipped to the cloud
+  calls it; `docs/aura-in-the-cloud.md` P6a, "The switch"), aura-api
+  runs `aura hub key` and `aura hub granted` over boxd `Exec` with the
+  central account's key and writes the grant itself, for the caller and
+  only within their fresh sign-in (under 10 minutes; the desktop renews
+  its token before each poll). The hub still gets no zID token: only
+  its id, its user's id and aura-api's origin.
 - `aura hub serve --cloud` refuses to start with a zID session on disk
   or a `DATABASE_URL`, lets in only the grant's user at its door, and
   beats every minute (the first beat marks it `active`). A grant that

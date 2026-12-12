@@ -28,24 +28,12 @@ pub enum CloudSubcommand {
         #[arg(long)]
         repo: Option<String>,
     },
-    /// Make your cloud hub on boxd, or finish or refresh it
-    /// (`docs/aura-in-the-cloud.md` P6a): its private, isolated machine,
-    /// the cloud build, its service and checks, its own `org`-kind boxd
-    /// key and its aura-api grant. Safe to run again; each run gives the
-    /// hub a new key and deletes the one before.
+    /// Make your cloud hub, or finish making it: aura-api makes it in
+    /// Aura's boxd account (`docs/aura-in-the-cloud.md` section 4,
+    /// "Activation") with your zID sign-in, and this prints each step. No
+    /// boxd key of yours is used. Safe to run again.
     Activate {
-        /// Mint the hub's key with an org admin's boxd key read from stdin
-        /// (default: this computer's own key). It is used on this computer
-        /// only: never sent to the hub, stored or logged.
-        #[arg(long, conflicts_with = "hub_key_stdin")]
-        admin_key_stdin: bool,
-        /// Give the hub an `org`-kind boxd key you minted by hand, read
-        /// from stdin, when boxd won't let an API key mint one.
-        #[arg(long)]
-        hub_key_stdin: bool,
-        /// Confirm without a prompt, for scripts: before anything is made,
-        /// the run lists the org's other members and your machines that
-        /// aren't isolated, and asks.
+        /// Accepted for scripts; nothing is asked any more.
         #[arg(long)]
         yes: bool,
     },
@@ -158,4 +146,27 @@ pub enum HubSubcommand {
         #[arg(long)]
         api: Option<String>,
     },
+    /// What aura-api runs on a new cloud hub's machine, as its login user:
+    /// install the hub's unit, check it, or write its key or its
+    /// machine's name from stdin.
+    #[command(hide = true)]
+    CloudSetup {
+        /// The step.
+        #[arg(value_enum)]
+        step: CloudSetupStep,
+    },
+}
+
+/// A step of `aura hub cloud-setup`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub enum CloudSetupStep {
+    /// Install and start the hub's unit.
+    Unit,
+    /// Check the hub runs `--cloud` as `aura-hub`, without sudo or
+    /// `local-shell`: prints `ok` or why not.
+    Check,
+    /// Write the hub's boxd key, read from stdin.
+    KeyFile,
+    /// Write the hub's machine name, read from stdin.
+    MachineFile,
 }

@@ -57,6 +57,7 @@ pub(super) async fn fixture_with(file_limit: usize, with_blob: bool) -> Fixture 
         notes: Arc::clone(&notes) as Arc<dyn Notes>,
         uploads,
         file_limit,
+        cloud_hubs: None,
     };
     let options = RouterOptions {
         request_timeout: Duration::from_secs(10),

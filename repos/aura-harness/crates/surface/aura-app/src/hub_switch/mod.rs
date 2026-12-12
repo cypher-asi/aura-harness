@@ -1,90 +1,105 @@
-//! The coordinator's switch flipped to the cloud makes the user's cloud
-//! hub when they have none (`docs/aura-in-the-cloud.md` P6a, "The
-//! switch"): the same steps and guarantees as `aura cloud activate`
-//! ([`crate::hub_activate`]), asked and shown in the app.
+//! The user's cloud hub, made by aura-api in Aura's own boxd account
+//! (`POST /v1/hub/cloud`): what the coordinator's switch and `aura cloud
+//! activate` run.
 //!
-//! Two calls, one per flip:
-//!
-//! 1. [`HubSwitch::check`] reads only: the user's hub as aura-api has it,
-//!    and when none runs, the review's survey of who else reaches their
-//!    machines, for the app to show as an offer.
-//! 2. [`HubSwitch::make`], once the user flipped again, runs the
-//!    activation with [`ShownConfirm`]: what the review names must be
-//!    what the user was shown, or the run stops before anything is made.
+//! - [`HubSwitch::running`] reads only: the user's running cloud hub as
+//!   aura-api's `hubs` row has it.
+//! - [`HubSwitch::make`] asks aura-api to make the hub, or carry on making
+//!   it, every [`Poll::every`] until it is ready or failed, at most
+//!   [`Poll::limit`] in all, saying each new step and each new transient
+//!   reason as a line.
 //!
 //! ## Invariants
 //!
-//! - Nothing is made, minted or granted before the user confirmed an
-//!   offer: `check` only reads, and `make` stops at the review on
-//!   anything the offer didn't name.
-//! - The device's own boxd key mints the hub's key and never goes to the
-//!   hub's machine; the hub holds its own `org`-kind key and a grant for
-//!   its own key, no service key and no zID session
-//!   (`docs/cloud-isolation.md` D1, D3, D4, I1 to I9 unchanged).
-//! - A hub that already runs is left as it is: neither call touches its
-//!   machine.
+//! - No boxd key on this computer is used or needed: aura-api makes the
+//!   hub with its own key, and the desktop never runs anything on the
+//!   hub's machine.
+//! - Every call to aura-api carries a zID token renewed for it, so a
+//!   make that runs for minutes still has a sign-in under 10 minutes old.
+//! - A refusal, a failed make or the overall limit ends the make; only a
+//!   call that didn't reach aura-api is tried again, a few times at most.
 
-mod confirm;
 mod fresh;
+mod poll;
 #[cfg(test)]
 pub(crate) mod tests;
 
-use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
-use aura_engine_cloud::hub_host::activate::{survey, Activated, Exposure, HubGrants, HubKey};
+use async_trait::async_trait;
 
-use crate::hub_activate::{
-    hub_plan, prepare, run_on, saved_install, ActivateError, ActivationStep, Asking, DeviceBoxd,
-    HubAccount, HubRow,
-};
+pub use crate::hub_activate::HubRow;
+pub use aura_hub_client::CloudHubView;
+pub use fresh::AuraApiHubs;
+pub use poll::{make_hub, Made, MAX_UNREACHABLE};
 
-pub use confirm::{ShownConfirm, NEW_SINCE_SHOWN};
-pub use fresh::FreshDevice;
-
-/// What the user is told a cloud hub costs.
-pub const HUB_COST: &str = "about €30 to €60 a month";
-
-/// The machine named while this install has no id yet.
-const UNNAMED_HUB: &str = "your cloud hub's machine";
-
-/// Where the user's cloud hub stands, as the first flip finds it.
+/// Why a call to aura-api about the cloud hub failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum HubCheck {
-    /// It runs: the coordinator moves at once.
-    Running(HubRow),
-    /// None runs: the user is offered one, naming what the review found.
-    Offer(Exposure),
+pub enum StepError {
+    /// aura-api refused, or answered something unreadable: asking again
+    /// won't help.
+    Refused(String),
+    /// aura-api couldn't be reached or didn't answer in time.
+    Unreachable(String),
 }
 
-/// What [`HubSwitch::make`] came to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Made {
-    /// A hub was running already; nothing was touched.
-    Running(HubRow),
-    /// The activation ran to its end.
-    Activated(Activated),
+impl std::fmt::Display for StepError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Refused(why) | Self::Unreachable(why) => f.write_str(why),
+        }
+    }
 }
 
-/// Everything the switch reaches: the user's account at aura-api, the
-/// device's boxd, and the cloud folder with this install's id and build.
+/// aura-api's cloud hub routes, as the user calls them.
+#[async_trait]
+pub trait CloudHubs: Send + Sync {
+    /// The user's live hub as aura-api has it (`GET /v1/hub`), if any.
+    ///
+    /// # Errors
+    /// aura-api's answer, as a sentence.
+    async fn running(&self) -> Result<Option<HubRow>, String>;
+
+    /// Run aura-api's next steps of making the user's cloud hub
+    /// (`POST /v1/hub/cloud`), and say where it stands.
+    ///
+    /// # Errors
+    /// [`StepError`]: refused, or unreachable.
+    async fn make_step(&self) -> Result<CloudHubView, StepError>;
+}
+
+/// How often and how long [`HubSwitch::make`] asks aura-api.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Poll {
+    /// The pause between two calls.
+    pub every: Duration,
+    /// The longest the whole make may take.
+    pub limit: Duration,
+}
+
+impl Default for Poll {
+    fn default() -> Self {
+        Self {
+            every: Duration::from_secs(3),
+            limit: Duration::from_secs(20 * 60),
+        }
+    }
+}
+
+/// The user's cloud hub at aura-api, and how it is polled.
 #[derive(Clone)]
 pub struct HubSwitch {
-    /// The user's hub, as aura-api has it.
-    pub account: Arc<dyn HubAccount>,
-    /// aura-api's hub routes, with the user's own sign-in.
-    pub grants: Arc<dyn HubGrants>,
-    /// The device's own boxd.
-    pub device: DeviceBoxd,
-    /// `AURA_HOME/cloud`.
-    pub cloud_home: PathBuf,
+    /// aura-api's cloud hub routes.
+    pub hubs: Arc<dyn CloudHubs>,
+    /// How the make is polled.
+    pub poll: Poll,
 }
 
 impl std::fmt::Debug for HubSwitch {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("HubSwitch")
-            .field("device", &self.device)
-            .field("cloud_home", &self.cloud_home)
+            .field("poll", &self.poll)
             .finish_non_exhaustive()
     }
 }
@@ -93,103 +108,18 @@ impl HubSwitch {
     /// The user's cloud hub when one runs.
     ///
     /// # Errors
-    /// [`ActivateError::Account`] when aura-api can't say.
-    pub async fn running(&self) -> Result<Option<HubRow>, ActivateError> {
-        let row = self
-            .account
-            .current_hub()
-            .await
-            .map_err(ActivateError::Account)?;
+    /// aura-api's answer, as a sentence, when it can't say.
+    pub async fn running(&self) -> Result<Option<HubRow>, String> {
+        let row = self.hubs.running().await?;
         Ok(row.filter(HubRow::is_running_cloud_hub))
     }
 
-    /// The review's survey, read with the device's own key: who else
-    /// reaches the user's machines. Reads only.
+    /// Make the user's cloud hub through aura-api, or carry on making it,
+    /// telling `on_line` each new step and transient reason.
     ///
     /// # Errors
-    /// [`ActivateError::Step`] when boxd can't answer.
-    pub async fn survey(&self) -> Result<Exposure, ActivateError> {
-        let machine = saved_install(&self.cloud_home).map_or_else(
-            || UNNAMED_HUB.to_string(),
-            |install| hub_plan(&install).machine,
-        );
-        Ok(survey(
-            self.device.vms.as_ref(),
-            self.device.roster.as_ref(),
-            &machine,
-        )
-        .await?)
-    }
-
-    /// The first flip: a running hub, else the offer to make one.
-    ///
-    /// # Errors
-    /// As [`Self::running`] and [`Self::survey`].
-    pub async fn check(&self) -> Result<HubCheck, ActivateError> {
-        if let Some(row) = self.running().await? {
-            return Ok(HubCheck::Running(row));
-        }
-        Ok(HubCheck::Offer(self.survey().await?))
-    }
-
-    /// The flip that confirmed the offer `shown`: make, or finish, the
-    /// user's cloud hub, its key minted with the device's own key, telling
-    /// `on_step` each step. A hub running by now is left alone.
-    ///
-    /// # Errors
-    /// What was missing, or the step that stopped and why; a review that
-    /// names more than `shown` stops before anything is made.
-    pub async fn make(
-        &self,
-        shown: &Exposure,
-        on_step: &(dyn Fn(ActivationStep) + Send + Sync),
-    ) -> Result<Made, ActivateError> {
-        if let Some(row) = self.running().await? {
-            return Ok(Made::Running(row));
-        }
-        let prepared = prepare(&self.cloud_home)?;
-        let key = HubKey::Mint {
-            keys: self.device.keys.as_ref(),
-            org: self.device.org.clone(),
-        };
-        let confirm = ShownConfirm::new(shown.clone());
-        let asking = Asking {
-            confirm: &confirm,
-            on_step,
-        };
-        let done = run_on(&self.device, prepared, key, self.grants.as_ref(), asking).await?;
-        Ok(Made::Activated(done))
-    }
-}
-
-/// The offer the first flip shows in the coordinator's chat.
-#[must_use]
-pub fn offer_text(exposure: &Exposure) -> String {
-    let found = if exposure.is_empty() {
-        "Nobody else in your boxd org reaches your machines, and every machine of yours there \
-         is isolated."
-            .to_string()
-    } else {
-        exposure.describe()
-    };
-    format!(
-        "You have no cloud hub yet, so this coordinator stays here for now. Moving it to the \
-         cloud also makes your cloud hub: one private, isolated machine in your boxd org \
-         (aura-hub, always on, {HUB_COST}). It gets a boxd key of its own that can't reach that \
-         machine, and a grant made with your zID sign-in; it holds no service key.\n\n{found}\n\n\
-         Flip the switch to the cloud again within 10 minutes to make it and move this \
-         coordinator. Anything else makes nothing."
-    )
-}
-
-/// What to say once [`HubSwitch::make`] ran.
-#[must_use]
-pub fn made_text(made: &Made) -> String {
-    match made {
-        Made::Running(row) => format!(
-            "Your cloud hub was already running on {}; nothing was changed.",
-            row.machine.as_deref().unwrap_or("its machine")
-        ),
-        Made::Activated(done) => crate::hub_activate::describe(done),
+    /// Why it wasn't made, as a sentence.
+    pub async fn make(&self, on_line: &(dyn Fn(String) + Send + Sync)) -> Result<Made, String> {
+        make_hub(self.hubs.as_ref(), self.poll, on_line).await
     }
 }
