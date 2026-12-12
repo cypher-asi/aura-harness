@@ -134,7 +134,7 @@ impl CloudHub {
         let repos = self.repo_sync();
         let secrets = self.runner_secrets(repo).await?;
         let binding = required_binding(&repos, repo).await?;
-        let identity = repos.identity().await;
+        let identity = self.runner_identity().await;
         let plan = self
             .runner_plan(repo, config, &base.name, secrets.both())
             .await;

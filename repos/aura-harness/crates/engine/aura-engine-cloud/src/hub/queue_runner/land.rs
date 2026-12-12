@@ -8,6 +8,13 @@
 //! is not a repository secret"), and is then claimed once more with the
 //! members' secret, logged, so an older runner keeps landing until it gets
 //! the hub's build.
+//!
+//! With `AURA_GITHUB_RUNNER_APP_ID` set, the runner's token comes from an
+//! App of its own ([`crate::repos::RepoSync::with_land_tokens`]), so GitHub
+//! sees it apart from the members and a ruleset can let only it update
+//! the target. That App not installed on the repository stops the start
+//! with its install link: the runner never falls back to the members' App
+//! for its own secret.
 
 use std::future::Future;
 
@@ -16,7 +23,7 @@ use aura_core_protocol::cloud::NodeRole;
 use super::super::CloudHub;
 use super::build::RunnerClaim;
 use crate::boot::BootReporter;
-use crate::error::CloudResult;
+use crate::error::{CloudError, CloudResult};
 use crate::github::{BotIdentity, RepoRef};
 use crate::provider::MachineInfo;
 use crate::repos::RepoBinding;
@@ -51,8 +58,20 @@ impl CloudHub {
     pub(super) async fn runner_secrets(&self, repo: &RepoRef) -> CloudResult<RunnerSecrets> {
         let writer = self.repo_sync();
         let members = writer.ensure(repo).await?.secret;
-        let land = writer.lander().ensure(repo).await?.secret;
-        Ok(RunnerSecrets { land, members })
+        let lander = writer.lander();
+        let land = lander.ensure(repo).await?;
+        if writer.runner_has_own_app() && !land.linked {
+            return Err(own_app_unlinked(repo, &land));
+        }
+        Ok(RunnerSecrets {
+            land: land.secret,
+            members,
+        })
+    }
+
+    /// The bot the runner's git commits as: its own App's when it has one.
+    pub(super) async fn runner_identity(&self) -> Option<BotIdentity> {
+        self.repo_sync().lander().identity().await
     }
 
     /// Claim the runner's `machine` ([`Self::claim_runner`]) with its own
@@ -72,6 +91,22 @@ impl CloudHub {
             hub.claim_runner(machine, git, NodeRole::Runner, quiet, boot)
         };
         claim_with_fallback(secrets, claim).await
+    }
+}
+
+/// Why the runner can't start: its own App gave no token for `repo`.
+fn own_app_unlinked(repo: &RepoRef, land: &crate::repos::RepoStatus) -> CloudError {
+    let why = land.error.as_deref().unwrap_or("no token");
+    let install = land
+        .install_url
+        .as_deref()
+        .map(|url| format!("; install it on {repo} at {url}"))
+        .unwrap_or_default();
+    CloudError::Repo {
+        project: repo.full_name().into(),
+        message: format!(
+            "the merge queue runner's GitHub App (AURA_GITHUB_RUNNER_APP_ID) gave no token: {why}{install}"
+        ),
     }
 }
 
