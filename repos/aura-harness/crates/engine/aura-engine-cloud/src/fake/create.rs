@@ -169,6 +169,8 @@ impl State {
             public_ip: "203.0.113.7".into(),
             ssh_port: 22_000,
             isolated: spec.isolated,
+            // An `org`-kind key makes only shared machines.
+            shared: spec.shared || self.reach_only_shared,
             labels: spec.labels.clone(),
             source: Some(basis.source),
             created_ms: 1,

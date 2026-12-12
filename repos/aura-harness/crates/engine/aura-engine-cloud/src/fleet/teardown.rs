@@ -83,7 +83,8 @@ impl VmFleet {
         let mut destroyed = Vec::new();
         for machine in machines {
             if machine.labels.get(LABEL_ROLE).map(String::as_str) != Some(ROLE_AGENT) {
-                // Builders delete themselves (delete-after).
+                // Builders delete themselves (delete-after); the hub's own
+                // machine (`aura.role=hub`) and kept ones are never swept.
                 continue;
             }
             let agent = machine.labels.get(LABEL_AGENT).cloned().unwrap_or_default();

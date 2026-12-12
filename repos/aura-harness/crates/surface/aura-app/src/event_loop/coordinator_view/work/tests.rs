@@ -236,6 +236,7 @@ fn kept_info(member: AgentId, install: &str) -> aura_engine_cloud::MachineInfo {
         public_ip: String::new(),
         ssh_port: 0,
         isolated: false,
+        shared: false,
         labels: labels
             .iter()
             .map(|(k, v)| ((*k).to_string(), (*v).to_string()))

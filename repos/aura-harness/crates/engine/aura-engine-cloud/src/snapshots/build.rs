@@ -163,6 +163,7 @@ impl SnapshotBuilder {
             name: names::builder_name(snapshot, nonce),
             size: self.size,
             isolated: self.isolated,
+            shared: false,
             labels,
             env: MachineEnv::for_agent(self.size.vcpu()).into_map(),
             // boxd runs first-boot packages as root in the background;

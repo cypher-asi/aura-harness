@@ -46,6 +46,7 @@ fn machine_view(state: VmState) -> MachineView {
             public_ip: String::new(),
             ssh_port: 0,
             isolated: true,
+            shared: false,
             labels: BTreeMap::new(),
             source: Some(aura_core_types::VmSource::Snapshot {
                 name: "aura-proj-p1".into(),

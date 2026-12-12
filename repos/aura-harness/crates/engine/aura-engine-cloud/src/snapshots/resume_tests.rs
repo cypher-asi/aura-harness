@@ -28,6 +28,7 @@ async fn left_by_a_closed_hub(fake: &FakeProvider, project: &str) {
         name: LEFT.to_string(),
         size: MachineSize::S4x16,
         isolated: true,
+        shared: false,
         labels,
         env: BTreeMap::new(),
         packages: Vec::new(),

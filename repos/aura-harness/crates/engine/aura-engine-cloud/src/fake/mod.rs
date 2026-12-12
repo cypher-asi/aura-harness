@@ -5,6 +5,8 @@
 mod create;
 mod provider;
 mod proxy;
+#[cfg(test)]
+mod tests;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -70,9 +72,17 @@ struct State {
     /// Where the client asks for each machine, by name or id: where it
     /// was made, seen or located.
     located: HashMap<String, String>,
+    /// Whether the key reaches only the org's shared machines, as an
+    /// `org`-kind key does ([`FakeProvider::reach_only_shared`]).
+    reach_only_shared: bool,
 }
 
 impl State {
+    /// Whether the key reaches `info`.
+    const fn reaches(&self, info: &MachineInfo) -> bool {
+        !self.reach_only_shared || info.shared
+    }
+
     /// Ask for `info` where it lives from now on, as boxd's client does
     /// once it has seen a machine.
     fn locate_seen(&mut self, info: &MachineInfo) {
@@ -251,6 +261,14 @@ impl FakeProvider {
         self.state.lock().located.clear();
     }
 
+    /// Answer as an `org`-kind key (`on`) or a `member` key: an `org`-kind
+    /// key reaches only the org's shared machines, so a private one is
+    /// not found by any call (not listed, `get` gives `None`, the rest
+    /// fail as for an unknown machine), and what it creates is shared.
+    pub fn reach_only_shared(&self, on: bool) {
+        self.state.lock().reach_only_shared = on;
+    }
+
     /// Add a machine as if made elsewhere (for orphan sweeps).
     pub fn insert_machine(&self, info: MachineInfo) {
         self.state.lock().machines.insert(info.name.clone(), info);
@@ -305,15 +323,13 @@ impl FakeProvider {
         self.state.lock().calls.push(call);
     }
 
+    /// The name of `machine` (a name or id), when the key reaches it.
     fn find(state: &State, machine: &str) -> Option<String> {
-        if state.machines.contains_key(machine) {
-            return Some(machine.to_string());
-        }
-        state
+        let info = state
             .machines
-            .values()
-            .find(|info| info.id == machine)
-            .map(|info| info.name.clone())
+            .get(machine)
+            .or_else(|| state.machines.values().find(|info| info.id == machine))?;
+        state.reaches(info).then(|| info.name.clone())
     }
 
     fn with_machine<T>(

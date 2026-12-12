@@ -24,6 +24,7 @@ fn settings(idle: Duration) -> FleetSettings {
         install: "inst-1".into(),
         size: MachineSize::S4x16,
         isolated: true,
+        shared: false,
         idle_hibernate: idle,
         idle_standby: Duration::ZERO,
         build_source: aura_config::BuildSource::Cloud,

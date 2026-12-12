@@ -184,6 +184,7 @@ async fn an_agent_with_a_machine_this_hub_lost_track_of_gets_no_second_one() {
         public_ip: String::new(),
         ssh_port: 0,
         isolated: true,
+        shared: false,
         labels,
         source: None,
         created_ms: 0,
