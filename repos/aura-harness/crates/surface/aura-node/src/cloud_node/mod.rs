@@ -64,19 +64,18 @@ pub const SNAPSHOT_MANIFEST: &str = "/etc/aura/snapshot.json";
 /// Largest claim accepted on the socket.
 const MAX_CLAIM_BYTES: usize = 64 * 1024;
 
-/// Who called a cloud node.
+/// Who called a cloud node: only ever its hub, with the node token. A
+/// cloud node takes nothing from another node (`docs/cloud-isolation.md`
+/// I5): peer mail comes through the hub, which checks who sent it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Caller {
     /// The hub, with the node token.
     Hub,
-    /// A peer node of the project, with the mesh token.
-    Peer,
 }
 
 struct Claim {
     node_id: String,
     node_token: Zeroizing<String>,
-    mesh_token: Zeroizing<String>,
     public_url: Option<String>,
 }
 
@@ -249,16 +248,6 @@ impl CloudNode {
             .map(|claim| claim.node_id.clone())
     }
 
-    /// The project's mesh token, once claimed, for direct sends to peers.
-    #[must_use]
-    pub fn mesh_token(&self) -> Option<Zeroizing<String>> {
-        self.claim
-            .read()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_ref()
-            .map(|claim| claim.mesh_token.clone())
-    }
-
     /// The machine's public base URL, from a hub that sends it.
     #[must_use]
     pub fn public_url(&self) -> Option<String> {
@@ -303,7 +292,6 @@ impl CloudNode {
         *self.claim.write().unwrap_or_else(PoisonError::into_inner) = Some(Claim {
             node_id: claim.node_id,
             node_token: Zeroizing::new(claim.node_token),
-            mesh_token: Zeroizing::new(claim.mesh_token),
             public_url: claim.public_url,
         });
         tracing::info!(node = %node_id, sealed, "cloud node claimed");
@@ -327,18 +315,13 @@ impl CloudNode {
     /// # Errors
     ///
     /// `503` while unclaimed, `401` for a missing or wrong token.
-    pub fn authorize(&self, headers: &HeaderMap, path: &str) -> Result<Caller, StatusCode> {
+    pub fn authorize(&self, headers: &HeaderMap, _path: &str) -> Result<Caller, StatusCode> {
         let guard = self.claim.read().unwrap_or_else(PoisonError::into_inner);
         let Some(claim) = guard.as_ref() else {
             return Err(StatusCode::SERVICE_UNAVAILABLE);
         };
         if aura_auth_kit::bearer::check_bearer(headers, &claim.node_token).is_ok() {
             return Ok(Caller::Hub);
-        }
-        if path == "/v1/mesh/mail"
-            && aura_auth_kit::bearer::check_bearer(headers, &claim.mesh_token).is_ok()
-        {
-            return Ok(Caller::Peer);
         }
         Err(StatusCode::UNAUTHORIZED)
     }

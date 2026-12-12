@@ -293,11 +293,6 @@ struct Entry {
     domain_pinned: bool,
 }
 
-/// Key of a mesh token: one per owner and project.
-fn mesh_key(owner: &str, project: &str) -> String {
-    format!("{owner}/{project}")
-}
-
 /// Settings of the fleet.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FleetSettings {
@@ -336,7 +331,6 @@ pub struct VmFleet {
     ledger: Arc<dyn VmLedger>,
     settings: FleetSettings,
     machines: Mutex<HashMap<String, Entry>>,
-    mesh_tokens: Mutex<HashMap<String, BoxdToken>>,
     usage_denied: Mutex<bool>,
     /// One wake and claim per agent at a time: two claims at once would
     /// leave the node holding a token other than the one kept here.
@@ -371,7 +365,6 @@ impl VmFleet {
             ledger,
             settings,
             machines: Mutex::new(HashMap::new()),
-            mesh_tokens: Mutex::new(HashMap::new()),
             usage_denied: Mutex::new(false),
             wakes: Mutex::new(HashMap::new()),
             build_uploads: tokio::sync::Semaphore::new(build_upload::BUILD_UPLOADS_AT_ONCE),
@@ -412,16 +405,6 @@ impl VmFleet {
         }
     }
 
-    /// The mesh token of `owner`'s agents in `project`, minted on first
-    /// use. Owners never share one: their nodes can't reach each other.
-    fn mesh_token(&self, owner: &str, project: &str) -> BoxdToken {
-        self.mesh_tokens
-            .lock()
-            .entry(mesh_key(owner, project))
-            .or_insert_with(random_token)
-            .clone()
-    }
-
     /// The gate `agent`'s wakes and claims go through, one at a time.
     fn claim_gate(&self, agent: &str) -> Arc<tokio::sync::Mutex<()>> {
         Arc::clone(self.wakes.lock().entry(agent.to_string()).or_default())
@@ -434,15 +417,6 @@ impl VmFleet {
             .lock()
             .get(agent)
             .and_then(|e| e.node_token.clone())
-    }
-
-    /// The project's mesh token, if one was minted.
-    #[must_use]
-    pub fn project_mesh_token(&self, owner: &str, project: &str) -> Option<BoxdToken> {
-        self.mesh_tokens
-            .lock()
-            .get(&mesh_key(owner, project))
-            .cloned()
     }
 
     /// Every machine of `owner`, sorted by agent.

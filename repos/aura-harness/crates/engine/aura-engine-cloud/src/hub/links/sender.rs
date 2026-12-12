@@ -4,10 +4,11 @@
 //!
 //! - Mail that comes over a machine's link is from that machine: its
 //!   `from_node` is the node holding the link's agent, and its sender is
-//!   an agent that node holds, or one the directory holds nowhere (spawned
-//!   on that machine, and filed as its placed agent). Mail naming another
-//!   machine's agent, or one of the hub's own, as its sender is refused
-//!   and never delivered or filed.
+//!   an agent that node holds, or one spawned on that machine (named in
+//!   its record or its process list, and filed as its placed agent). Mail
+//!   naming anyone else as its sender, another machine's agent, one of
+//!   the hub's own or an id the hub doesn't know, is refused and never
+//!   delivered or filed (`docs/cloud-isolation.md` I5).
 //! - The sender's display name is the directory's for an agent it holds;
 //!   a name the node gives for any other is flattened to one short line,
 //!   so it can't add lines to the prompt it is shown in.
@@ -42,7 +43,13 @@ impl CloudHub {
                 names::short_hex(&mail.from),
                 machine.node
             )),
-            _ => None,
+            Some(_) => None,
+            None if self.spawned_on(link, &mail.from) => None,
+            None => Some(format!(
+                "agent {} is not known on {}, which sent mail as it",
+                names::short_hex(&mail.from),
+                machine.node
+            )),
         }
     }
 
