@@ -286,7 +286,6 @@ async fn an_adopted_machine_is_claimed_again_on_first_use() {
             "0://terminal/aa",
             "p1",
             "aura-re36-aa",
-            "",
             Vec::new(),
             None,
         )
@@ -328,7 +327,6 @@ async fn an_adopted_node_older_than_the_hub_is_claimed_but_flagged() {
             "0://terminal/aa",
             "p1",
             "aura-re36-aa",
-            "",
             Vec::new(),
             None,
         )

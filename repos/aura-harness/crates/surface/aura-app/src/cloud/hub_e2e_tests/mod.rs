@@ -138,7 +138,7 @@ async fn placed_on(
     let agent = AgentId::new([6; 32]);
     let hex = agent.to_hex();
     hub.fleet()
-        .adopt(&hex, ZNS, "p1", MACHINE, "", Vec::new(), None)
+        .adopt(&hex, ZNS, "p1", MACHINE, Vec::new(), None)
         .await
         .expect("adopted");
     hub.fleet().ensure_awake(&hex).await.expect("claimed");
