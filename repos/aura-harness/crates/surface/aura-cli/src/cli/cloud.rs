@@ -36,6 +36,13 @@ pub enum CloudSubcommand {
         #[arg(long)]
         key: String,
     },
+    /// Revoke your cloud hub's access to aura-api, stop its machine, and
+    /// list what to rotate by hand (`docs/cloud-isolation.md` I9).
+    RevokeHub {
+        /// Do it; without this, only say what it does.
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 /// `aura node` parent command.

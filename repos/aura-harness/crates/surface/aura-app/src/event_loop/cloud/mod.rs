@@ -89,6 +89,7 @@ mod recall_home;
 mod replace;
 #[cfg(test)]
 mod replace_tests;
+mod revoke_hub;
 #[cfg(test)]
 mod saved_tests;
 pub(in crate::event_loop) mod spawns;
