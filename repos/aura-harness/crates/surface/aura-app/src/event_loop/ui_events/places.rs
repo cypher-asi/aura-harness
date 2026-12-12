@@ -4,6 +4,7 @@
 use crate::event_loop::{channels, cloud, factory, LoopState};
 use aura_ui::events::ChannelProjectEvent;
 use aura_ui::UiEvent;
+use std::sync::Arc;
 
 /// Channels and cloud placement.
 pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
@@ -36,8 +37,9 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
         UiEvent::SwitchMergeRunner {
             channel_id,
             requested,
+            stop_running,
         } => {
-            request_runner(state, channel_id, requested);
+            request_runner(state, channel_id, requested, stop_running);
         }
         UiEvent::WatchMergeRunner {
             channel_id,
@@ -54,18 +56,60 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
     }
 }
 
-fn request_runner(state: &LoopState<'_>, channel_id: String, requested: Option<bool>) {
+/// `/runner` or the merge runner's menu: what the move waits on and its
+/// answer go to the channel's coordinator, whose chat is the channel's.
+/// Unaddressed, the desktop gives them to the tab of the session's active
+/// agent, which need not be the one showing the channel.
+fn request_runner(
+    state: &LoopState<'_>,
+    channel_id: String,
+    requested: Option<bool>,
+    stop_running: bool,
+) {
     let commands = state.commands.clone();
+    let hub = Arc::clone(&state.hub);
     tokio::spawn(async move {
-        let result = factory::service::switch_runner(&channel_id, requested).await;
-        let reply = match result {
-            Ok(note) => aura_ui::UiCommand::ShowMessage(aura_ui::events::MessageData::new(
-                aura_ui::events::MessageRole::System,
-                format!("Channel {channel_id}: {note}"),
-            )),
-            Err(why) => aura_ui::UiCommand::ShowWarning(format!("Channel {channel_id}: {why}")),
+        let channels = channels::channel_summaries(&hub).await.unwrap_or_default();
+        let channel = channels.iter().find(|channel| channel.id == channel_id);
+        let name = channel.map_or(channel_id.clone(), |channel| channel.slug.clone());
+        let coordinator = channel
+            .map(|channel| channel.coordinator_id.clone())
+            .filter(|id| !id.is_empty());
+        let address = move |command: aura_ui::UiCommand| match &coordinator {
+            Some(agent_id) => aura_ui::UiCommand::ForAgent {
+                agent_id: agent_id.clone(),
+                command: Box::new(command),
+            },
+            None => command,
         };
-        let _ = commands.send(reply).await;
+        let note = {
+            let name = name.clone();
+            move |text: String| {
+                aura_ui::UiCommand::ShowMessage(aura_ui::events::MessageData::new(
+                    aura_ui::events::MessageRole::System,
+                    format!("Merge runner of #{name}: {text}"),
+                ))
+            }
+        };
+        let handover = factory::service::Handover {
+            stop_running,
+            say: Box::new({
+                let (commands, address, note) = (commands.clone(), address.clone(), note.clone());
+                move |text| {
+                    if commands.try_send(address(note(text))).is_err() {
+                        tracing::warn!("A merge runner move's progress went unshown");
+                    }
+                }
+            }),
+        };
+        let result = factory::service::switch_runner(&channel_id, requested, Some(handover)).await;
+        let reply = match result {
+            Ok(text) => note(text),
+            Err(why) => aura_ui::UiCommand::ShowWarning(format!("Merge runner of #{name}: {why}")),
+        };
+        if commands.send(address(reply)).await.is_err() {
+            tracing::warn!(%channel_id, "The UI is gone; a merge runner answer went unshown");
+        }
     });
 }
 

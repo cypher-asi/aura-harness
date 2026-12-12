@@ -8,7 +8,8 @@ use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 const PREFERENCE: &str = "merge-queue.placement";
-const DRAIN: Duration = Duration::from_secs(600);
+/// Longest a move to the cloud holds the local queue for its run to end.
+pub(in crate::event_loop::factory) const DRAIN: Duration = Duration::from_secs(600);
 
 /// The saved choice: local while main's `merge-queue.local` marker
 /// exists (it wins, as the HOST tab's Stop writes it too), cloud when an

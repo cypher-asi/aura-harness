@@ -71,6 +71,7 @@ mod update;
 pub(super) use host::update_of;
 pub(crate) use host::{rows, stop_all, stop_repo};
 pub(crate) use preship::RunnerPreship;
+pub(super) use switch::DRAIN;
 
 /// How often the runner is polled while entries wait or run.
 pub(super) const BUSY_POLL: Duration = Duration::from_secs(15);

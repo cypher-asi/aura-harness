@@ -1,7 +1,9 @@
 //! Following the cloud runner's live feed into the hub's
 //! ([`RunnerLink::follow_live`]) while the hub's queue has entries
 //! waiting or running: an idle runner may hibernate, so nothing keeps a
-//! socket to it open then. A step that begins or a run that ends on the
+//! socket to it open then. The feed followed is always the current
+//! link's: a runner linked anew is followed within [`BUSY_POLL`]. A step
+//! that begins or a run that ends on the
 //! runner wakes the poll at once ([`RunnerLink::poll_now`]). And the
 //! runs' whole logs, which stay on the runner, read on demand.
 
@@ -48,11 +50,14 @@ impl RunnerHook {
         }
     }
 
-    /// Follow `link`'s feed until `queue` is idle or `quit`, passing on
-    /// each wake it asks for to the poll.
+    /// Follow `link`'s feed until `queue` is idle, the runner is linked
+    /// anew (a recycle, a replacement, a move) or `quit`, passing on each
+    /// wake it asks for to the poll. A link taken out isn't stopped, so
+    /// its feed would otherwise be followed, dark, for as long as merges
+    /// keep the queue busy.
     async fn follow_while_busy(
         &self,
-        link: &RunnerLink,
+        link: &Arc<RunnerLink>,
         queue: &MergeQueue,
         quit: &CancellationToken,
     ) {
@@ -63,7 +68,7 @@ impl RunnerHook {
                     () = quit.cancelled() => break,
                     () = link.poll_now().notified() => self.wake.notify_one(),
                     () = tokio::time::sleep(BUSY_POLL) => {
-                        if !queue_busy(queue).await {
+                        if !self.links(link).await || !queue_busy(queue).await {
                             break;
                         }
                     }
@@ -72,5 +77,10 @@ impl RunnerHook {
             session.cancel();
         };
         tokio::join!(link.follow_live(&session), watching);
+    }
+
+    /// Whether the hub still follows the runner through `link`.
+    async fn links(&self, link: &Arc<RunnerLink>) -> bool {
+        (self.link.read().await.as_ref()).is_some_and(|now| Arc::ptr_eq(now, link))
     }
 }

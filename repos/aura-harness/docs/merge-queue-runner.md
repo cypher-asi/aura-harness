@@ -739,11 +739,13 @@ Who is under test, where, and whether the run still talks, without
 opening anything; and the run's whole output when that isn't enough.
 
 - **The MERGE RUNNER row.** Its title names the merge under test, its
-  owner, PR and step: `q830 · RUS271 #424 · test · since 19:23 · 2
-  queued` (`batch of 3 · test · since …` for a batch); otherwise where
-  merges land, or why they're held, and what waits. The row shows the
-  step only, not the test count, so the channel list isn't sent again
-  for every test.
+  owner, PR and step, with how long the step ran of its usual time:
+  `q830 · RUS271 #424 · test 4 of ~12 min · since 19:23 · 2 queued`
+  (`batch of 3 · test 4 of ~12 min · since …` for a batch; `test 14
+  min, usual 12` once it runs long); otherwise where merges land, or
+  why they're held, and what waits. The test count joins the step
+  (`340/900 tests`) as of the queue's last publish, not every test, so
+  the channel list isn't sent again for each one.
 - **Where and when last heard.** Each entry says where it is tested
   (`tested_on`: the runner's machine, or `this computer`). A running
   entry's live view keeps when its run last said anything (`heard`, the
@@ -759,12 +761,24 @@ opening anything; and the run's whole output when that isn't enough.
   when it is dead. Idle past 5 minutes and dead read as stuck: red, the
   dot drawn failed, and the MERGE RUNNER row turns red with `q830: idle 6
   min, likely hung`. Working never does, however long it is silent.
-  Without a heartbeat (a runner from before it beat, or a step that runs
-  no check) silence alone decides, as before: past 10 minutes the run
-  reads `no word for 12 min` and the row `q830: no word from the run for
-  12 min`. A queue with a merge under test is published again every
-  30 s while nothing changes, so a run that went silent still turns
-  stuck on screen.
+  Without a heartbeat (a runner from before it beat, a step that runs
+  no check, or a feed that doesn't reach the hub) silence says only
+  that nothing was heard: past 10 minutes the run reads stuck once its
+  step has also run half again its usual time
+  (`MergeLiveView::on_time_at`; at once when no usual time is known),
+  `no word for 21 min` and on the row `q830: no word from the run for
+  21 min; test is past its usual 12 min`. Before, a 12-minute test
+  read stuck at 10 minutes whenever the feed was dark (2026-12-11). A
+  queue with a merge under test is published again every 30 s while
+  nothing changes, so a run that went silent still turns stuck on
+  screen.
+- **A recycled runner's feed.** The hub follows the feed of the link
+  it polls: a recycle, replacement or move links the runner anew, and
+  the feed is followed on the new link within 15 s, even while merges
+  keep the queue busy (`RunnerHook::follow_while_busy`). A feed that
+  can't be opened is logged as a warning once per streak. Before, the
+  old link's dark feed was followed until the queue went idle, and a
+  busy evening's runs all read silent (2026-12-11).
 - **Each run's whole log.** The queue's own feed writes each run's
   output to `<work>/logs/<entry>-<attempt>.log` as it goes
   (`live::RunLogs`, the newest 30 kept): a header naming every entry of

@@ -1,5 +1,6 @@
 use super::*;
 
+mod relink;
 mod upgrade;
 
 fn hook_in(dir: &std::path::Path) -> (RunnerHook, RepoPaths) {

@@ -33,6 +33,7 @@ impl App {
             || self.handle_pending_archive_channel(key)
             || self.handle_pending_agent_action(key)
             || self.handle_pending_clear_queue_history(key)
+            || self.handle_pending_runner_move(key)
             || self.handle_pending_kill(key)
             || self.handle_pending_queue_delete(key)
         {

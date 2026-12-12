@@ -54,7 +54,7 @@ impl QueueRunnerTool {
             .await
             .map_err(|error| error.to_string())?;
         let channel_id = channel_id(channels, &caller.to_hex())?;
-        switch_runner(&channel_id, args.cloud).await
+        switch_runner(&channel_id, args.cloud, None).await
     }
 }
 

@@ -24,9 +24,14 @@ fn runner_command_requests_only_the_open_channels_runner() {
     ] {
         app.handle_command(command);
         assert!(
-            matches!(rx.try_recv(), Ok(UiEvent::SwitchMergeRunner { channel_id, requested }) if channel_id == id && requested == expected)
+            matches!(rx.try_recv(), Ok(UiEvent::SwitchMergeRunner { channel_id, requested, stop_running: false }) if channel_id == id && requested == expected)
         );
     }
+    let toast = app.notifications.current().map(|(text, _)| text.clone());
+    assert!(
+        toast.is_some_and(|text| text.contains("Asking to land merges on the cloud runner")),
+        "/runner says at once it asked"
+    );
     app.handle_command("/runner elsewhere");
     assert!(rx.try_recv().is_err());
 }
