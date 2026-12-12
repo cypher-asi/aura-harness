@@ -27,7 +27,6 @@ fn settings(idle: Duration) -> FleetSettings {
         shared: false,
         idle_hibernate: idle,
         idle_standby: Duration::ZERO,
-        build_source: aura_config::BuildSource::Cloud,
     }
 }
 

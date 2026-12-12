@@ -60,7 +60,7 @@
 //!
 //! ## Pushed builds
 //!
-//! With `AURA_BUILD_SOURCE=cloud` (the default), a hub whose build the
+//! A hub whose build the
 //! cache lacks pushes it **once** instead of uploading it to each machine
 //! (`fleet/build_push.rs`): it uploads the packed build and a small
 //! manifest into [`intake::INCOMING_FOLDER`], and the runner's node takes

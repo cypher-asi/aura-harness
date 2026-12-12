@@ -496,8 +496,7 @@ inside boxd's network, and new machines fetch theirs from it
 - **Pruning.** After each publish, the least recently used builds
   beyond 40, or beyond 3 GiB packed, are deleted; the newest stays.
   Serving a build marks it used.
-- **Pushed builds** (`AURA_BUILD_SOURCE=cloud`, the default;
-  `docs/aura-in-the-cloud.md` P1). When the hub's build wasn't adopted
+- **Pushed builds** (`docs/aura-in-the-cloud.md` P1). When the hub's build wasn't adopted
   from the cache, the hub pushes it **once** into an awake runner of this
   install instead of uploading it to each machine (`fleet/build_push.rs`):
   the packed build, then a manifest (id, sha256, packed size), into the

@@ -209,29 +209,6 @@ fn the_github_app_needs_its_id_and_key() {
 }
 
 #[test]
-fn builds_come_from_the_cloud_unless_set_local() {
-    for (raw, want) in [
-        (None, BuildSource::Cloud),
-        (Some("cloud"), BuildSource::Cloud),
-        (Some(" Local "), BuildSource::Local),
-        (Some(""), BuildSource::Cloud),
-    ] {
-        let pairs: Vec<(&str, &str)> = raw
-            .map(|raw| (AURA_BUILD_SOURCE, raw))
-            .into_iter()
-            .collect();
-        let cfg = config(&pairs).expect("parse");
-        assert_eq!(cfg.build_source, want, "{raw:?}");
-    }
-}
-
-#[test]
-fn an_unknown_build_source_names_the_variable() {
-    let err = config(&[(AURA_BUILD_SOURCE, "laptop")]).expect_err("refused");
-    assert!(err.to_string().contains(AURA_BUILD_SOURCE), "{err}");
-}
-
-#[test]
 fn new_cloud_work_needs_zid_unless_turned_off() {
     assert!(config(&[]).expect("parse").require_zid);
     assert!(
