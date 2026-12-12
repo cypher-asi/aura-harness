@@ -15,7 +15,6 @@
 //!   boxd calls `expose()` at that single point.
 //! - An empty or blank variable counts as unset.
 
-mod build_source;
 mod credential;
 mod machine_size;
 mod queue_runner;
@@ -25,10 +24,10 @@ mod tests;
 use std::path::PathBuf;
 
 use crate::env::{
-    ConfigError, AURA_BUILD_SOURCE, AURA_CLOUD_BINARY, AURA_CLOUD_FORK_ON_SPAWN,
-    AURA_CLOUD_IDLE_HIBERNATE_SECS, AURA_CLOUD_IDLE_STANDBY_SECS, AURA_CLOUD_ISOLATED,
-    AURA_CLOUD_PRICE_DISK_GIB_HOUR, AURA_CLOUD_PRICE_MEM_GIB_HOUR, AURA_CLOUD_PRICE_VCPU_HOUR,
-    AURA_CLOUD_REQUIRE_ZID, AURA_CLOUD_SIZE, AURA_GITHUB_APP_ID, AURA_GITHUB_APP_PRIVATE_KEY_PATH,
+    ConfigError, AURA_CLOUD_BINARY, AURA_CLOUD_FORK_ON_SPAWN, AURA_CLOUD_IDLE_HIBERNATE_SECS,
+    AURA_CLOUD_IDLE_STANDBY_SECS, AURA_CLOUD_ISOLATED, AURA_CLOUD_PRICE_DISK_GIB_HOUR,
+    AURA_CLOUD_PRICE_MEM_GIB_HOUR, AURA_CLOUD_PRICE_VCPU_HOUR, AURA_CLOUD_REQUIRE_ZID,
+    AURA_CLOUD_SIZE, AURA_GITHUB_APP_ID, AURA_GITHUB_APP_PRIVATE_KEY_PATH,
     AURA_GITHUB_RUNNER_APP_ID, AURA_GITHUB_RUNNER_APP_PRIVATE_KEY_PATH, BOXD_API_KEY, BOXD_API_URL,
     BOXD_BASE_URL, BOXD_ORG, BOXD_REGION, BOXD_TOKEN,
 };
@@ -53,7 +52,6 @@ pub const DEFAULT_IDLE_HIBERNATE_SECS: u64 = 300;
 const TRUTHY: &[&str] = &["1", "true", "yes", "on"];
 const FALSY: &[&str] = &["0", "false", "no", "off"];
 
-pub use build_source::BuildSource;
 pub use credential::{BoxdApiKey, BoxdCredential, BoxdToken};
 pub use machine_size::{MachineSize, MachineSizeError};
 pub use queue_runner::{
@@ -118,8 +116,6 @@ pub struct CloudConfig {
     /// the only identity a target branch's ruleset lets through. `None`
     /// (either unset) has the runner push as [`Self::github_app`].
     pub runner_app: Option<GithubAppConfig>,
-    /// Where machines get the hub's aura build (`AURA_BUILD_SOURCE`).
-    pub build_source: BuildSource,
     /// Whether new cloud work needs a zID sign-in
     /// (`AURA_CLOUD_REQUIRE_ZID`, default on; `0` only for development)
     pub require_zid: bool,
@@ -149,7 +145,6 @@ impl CloudConfig {
             binary: None,
             github_app: None,
             runner_app: None,
-            build_source: BuildSource::Cloud,
             require_zid: true,
             shared_machines: false,
         }
@@ -221,7 +216,6 @@ impl CloudConfig {
             binary: get(AURA_CLOUD_BINARY).map(PathBuf::from),
             github_app,
             runner_app,
-            build_source: parse_build_source(&get)?,
             require_zid: parse_switch(&get, AURA_CLOUD_REQUIRE_ZID, defaults.require_zid)?,
             shared_machines: defaults.shared_machines,
         })
@@ -262,16 +256,6 @@ fn parse_credential(get: &impl Fn(&str) -> Option<String>) -> Option<BoxdCredent
     } else {
         None
     }
-}
-
-fn parse_build_source(get: &impl Fn(&str) -> Option<String>) -> Result<BuildSource, ConfigError> {
-    get(AURA_BUILD_SOURCE).map_or(Ok(BuildSource::Cloud), |raw| {
-        raw.parse().map_err(|message| ConfigError::InvalidValue {
-            name: AURA_BUILD_SOURCE,
-            raw,
-            message,
-        })
-    })
 }
 
 fn parse_size(
