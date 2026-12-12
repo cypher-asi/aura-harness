@@ -201,7 +201,7 @@ impl From<QueueError> for Stop {
         }
         let trouble = match &error {
             QueueError::Git { command, reason } => trouble::git_trouble(command, reason),
-            QueueError::UnverifiedDestination
+            QueueError::UnverifiedDestination(_)
             | QueueError::Io { .. }
             | QueueError::TimedOut { .. } => Some(trouble::Trouble::Runner),
             _ => None,
