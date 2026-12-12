@@ -48,11 +48,12 @@
 # title fails every entry tested after it. (The gateway's checks carry
 # their own fragment test.)
 #
-# The build check builds each picked crate's libraries, binaries and
-# examples and, in the same cargo run, its tests as `cargo test` builds
-# them (`--tests`): the tests' compile overlaps the rest instead of
-# following it, and the test check finds everything built and only runs
-# it. A test that doesn't compile fails the build check.
+# The build check builds every target of each picked crate
+# (`--all-targets`: libraries, binaries, examples, benches and its tests
+# as `cargo test` builds them) in one cargo run: the tests' compile
+# overlaps the rest instead of following it, and the test check finds
+# everything built and only runs it. A test that doesn't compile fails
+# the build check.
 #
 # Tests run with cargo-nextest when it is installed, doctests after them
 # with `cargo test --doc`; else with `cargo test`. They stop at the first
@@ -74,18 +75,31 @@
 # trouble and holds on. The queue's diagnosis reruns of named tests skip
 # it.
 #
-# Lints come after the format, size and invariant checks, before Postgres or any
-# build: `cargo clippy --all-targets ... -- -D warnings` for each project
-# the entry gets checked, in both checks (the test check finds it cached
-# from the build check's run, so it costs seconds there). The harness
-# lints the crates it picks (`-p` flags or `--workspace`); the gateway,
-# aura-db, zui, z-billing and aura-api lint their whole workspace with the
-# flags their build uses (`SQLX_OFFLINE` for aura-db and aura-api). `-D warnings` goes to
-# clippy, not `RUSTFLAGS`, so the build cache is kept. Any warning fails the entry, the target's own included:
+# Lints are compiled with the build: clippy's driver compiles each
+# project's own crates (cargo's `build.rustc-workspace-wrapper`, given
+# with `--config`, as `cargo clippy` makes it the wrapper, with `-D
+# warnings` in `CLIPPY_ARGS`, as `cargo clippy -- -D warnings` hands it
+# over), so every build and test here lints what it compiles, in the one
+# compile that builds it, with the build's target set (`--all-targets`,
+# as clippy's). Before, `cargo clippy --all-targets` ran first, a
+# check-mode compile of the same crates: 96 s more for a change every
+# harness crate builds on, against 7 s of lints in the build
+# (repos/aura-harness/docs/merge-queue-runner.md, "Lints next").
+# Dependencies are built by plain rustc, as under `cargo clippy`. Any
+# warning fails the entry, the target's own included:
 # with the toolchain pinned (rust-toolchain.toml), a new warning comes
 # from code or from a bump of the pin, and a bump runs every check. The
-# output ends with the fix. Without clippy the step exits 127, the
-# runner's trouble. The queue's diagnosis reruns skip it.
+# output ends with the fix. Before anything is built the script proves
+# the driver denies a warning: a one-line crate with a `clippy::ptr_arg`
+# finding must fail to compile. When that fails (the toolchain has no
+# clippy, or a new clippy reads its arguments differently), the lints
+# run as their own pass, `cargo clippy --all-targets ... -- -D
+# warnings` for each project the entry gets checked, before Postgres or
+# any build, which without clippy exits 127, the runner's trouble.
+# The driver also compiles the queue's diagnosis reruns, which then
+# find the build's artifacts (a crate built through another wrapper is
+# a separate artifact to cargo); only `AURA_QUEUE_CLIPPY=0` builds
+# without it.
 #
 # The web client's crates come after the harness's build: the build check
 # lints the UI and wire types for `wasm32-unknown-unknown` (`cargo clippy
@@ -409,32 +423,13 @@ has_lib() {
     [[ -f "$dir/src/lib.rs" ]] || grep -q '^\[lib\]' "$dir/Cargo.toml" 2>/dev/null
 }
 
-# The target flags the build check passes for the crates `$@` picks, one
-# per line: their libraries, binaries and examples, and their tests as
-# `cargo test` builds them, all in one cargo run. The tests' compile then
-# overlaps the libraries' and binaries' instead of following it, and the
-# test check finds them built. `--lib` only when a picked crate has a
-# library: `cargo build --lib` fails when none does.
-build_targets() {
-    if [[ "$1" != --workspace ]]; then
-        local list picked name dir found=false
-        list=$(members) || list=''
-        picked=$(printf '%s\n' "$@" | grep -vx -- -p || true)
-        while IFS=$'\t' read -r name dir; do
-            [[ -n "$name" ]] || continue
-            grep -qFx -- "$name" <<<"$picked" || continue
-            if has_lib "$dir"; then
-                found=true
-                break
-            fi
-        done <<<"$list"
-        if ! $found; then
-            printf '%s\n' --bins --tests --examples
-            return
-        fi
-    fi
-    printf '%s\n' --lib --bins --tests --examples
-}
+# The target flags the build check passes: every target, as `cargo
+# clippy --all-targets` lints them, the tests as `cargo test` builds them,
+# all in one cargo run. The tests' compile then overlaps the libraries'
+# and binaries' instead of following it, and the test check finds them
+# built. Unlike `--lib`, `--all-targets` doesn't fail on a crate without
+# a library.
+BUILD_TARGETS=--all-targets
 
 # Of the crates `$@` picks, `-p` flags for those with doctests: a library
 # whose manifest doesn't turn them off. Most crates set `doctest = false`,
@@ -486,7 +481,10 @@ cargo_build() {
         echo "queue-check: note: the build cache's incremental state was stale; built again without it"
         rm -rf "${CARGO_TARGET_DIR:-target}"/*/incremental
         status=0
-        "$@" || status=$?
+        "$@" 2>&1 | tee "$log" || status=$?
+    fi
+    if ((status != 0)) && $lints_built && [[ "$*" != *"cargo clippy"* ]] && grep -qF "$DENIED" "$log"; then
+        echo "queue-check: lints: a warning failed the build (clippy's lints and rustc's warnings are denied as \`cargo clippy -- -D warnings\` denies them): fix the warnings above (\`cargo clippy --workspace --all-targets -- -D warnings\` in the project's folder), commit and ship again"
     fi
     rm -f "$log"
     return "$status"
@@ -530,27 +528,25 @@ check_harness() {
     local all=() only=()
     mapfile -t all < <(fail_fast)
     if [[ "$check" == build ]]; then
-        local targets
-        mapfile -t targets < <(build_targets "$@")
-        run cargo_build cargo build "${targets[@]}" "$@"
+        run cargo_build cargo build "${LINTED[@]}" "$BUILD_TARGETS" "$@"
     elif [[ -n "${AURA_QUEUE_TESTS:-}" ]]; then
         # Only the named tests, as the queue's diagnosis asks.
         if uses_nextest; then
             mapfile -t only < <(nextest_only)
-            run cargo nextest run --no-tests=pass "$@" "${only[@]}"
+            run cargo nextest run "${LINTED[@]}" --no-tests=pass "$@" "${only[@]}"
         else
             read -ra only <<<"$AURA_QUEUE_TESTS"
-            run cargo test "$@" -- --exact "${only[@]}"
+            run cargo test "${LINTED[@]}" "$@" -- --exact "${only[@]}"
         fi
     elif uses_nextest; then
-        run cargo nextest run --no-tests=pass "${all[@]}" "$@"
+        run cargo nextest run "${LINTED[@]}" --no-tests=pass "${all[@]}" "$@"
         local docs
         mapfile -t docs < <(doctest_selection "$@")
         if [[ ${#docs[@]} -gt 0 ]]; then
-            run cargo test --doc "${all[@]}" "${docs[@]}"
+            run cargo test "${LINTED[@]}" --doc "${all[@]}" "${docs[@]}"
         fi
     else
-        run cargo test "${all[@]}" "$@"
+        run cargo test "${LINTED[@]}" "${all[@]}" "$@"
     fi
 }
 
@@ -650,9 +646,9 @@ needs_fragment_check() {
 # package's `it` tests, or run its `changelog_fragments` tests.
 check_fragments() {
     if [[ "$check" == build ]]; then
-        run cargo_build cargo build -p "$ROOT_CRATE" --test it
+        run cargo_build cargo build "${LINTED[@]}" -p "$ROOT_CRATE" --test it
     else
-        run cargo test -p "$ROOT_CRATE" --test it changelog_fragments::
+        run cargo test "${LINTED[@]}" -p "$ROOT_CRATE" --test it changelog_fragments::
     fi
 }
 
@@ -945,7 +941,8 @@ clippy_gate() {
     return "$status"
 }
 
-# The lints of every project this check covers, before Postgres or a build.
+# The lints of every project this check covers, as a pass of their own,
+# before Postgres or a build: when they can't be compiled with the build.
 check_lints() {
     if $harness && [[ -n "$selection" ]]; then
         local picked
@@ -967,6 +964,56 @@ check_lints() {
     if $api && [[ -f "$API_DIR/Cargo.toml" ]]; then
         clippy_gate aura-api "$API_DIR" env SQLX_OFFLINE=true cargo clippy --all-targets --manifest-path "$API_DIR/Cargo.toml" --workspace
     fi
+}
+
+# `-D warnings` as `cargo clippy -- -D warnings` hands it to clippy's
+# driver: its arguments, each ended by this separator, in `CLIPPY_ARGS`.
+LINT_ARGS='-D__CLIPPY_HACKERY__warnings__CLIPPY_HACKERY__'
+# What rustc says of a warning `-D warnings` turned into an error.
+DENIED='implied by `-D warnings`'
+
+# Clippy's driver of the toolchain cargo builds with from here (every
+# project builds with the top's rust-toolchain.toml); fails when the
+# toolchain has none.
+clippy_driver() {
+    local sysroot
+    sysroot=$(rustc --print sysroot 2>/dev/null) || return 1
+    [[ -x "$sysroot/bin/clippy-driver" ]] || return 1
+    printf '%s\n' "$sysroot/bin/clippy-driver"
+}
+
+# Whether the driver `$1`, given `LINT_ARGS`, denies a warning: a
+# one-line crate with a `clippy::ptr_arg` finding must fail to compile,
+# naming the lint. A clippy that read its arguments some other way would
+# otherwise let every warning through without a word.
+denies_warnings() {
+    local dir out status=0
+    dir=$(mktemp -d) || return 1
+    printf 'pub fn probe(v: &Vec<u8>) -> usize { v.len() }\n' >"$dir/probe.rs"
+    out=$(CLIPPY_ARGS=$LINT_ARGS "$1" --edition 2021 --crate-type lib --emit metadata \
+        --out-dir "$dir" "$dir/probe.rs" 2>&1) || status=$?
+    rm -rf "$dir"
+    ((status != 0)) && grep -qF 'clippy::ptr_arg' <<<"$out"
+}
+
+# Compile the lints with the build: `LINTED` becomes the cargo flag that
+# makes clippy's driver each project's `rustc-workspace-wrapper`, as
+# `cargo clippy` makes it, and `CLIPPY_ARGS` is exported as `cargo
+# clippy -- -D warnings` sets it, so every cargo build and test given
+# `LINTED` compiles each project's own crates through clippy with `-D
+# warnings`. A flag, not `RUSTC_WORKSPACE_WRAPPER`: the tests would
+# inherit that variable, and a test's own cargo would lint its scratch
+# crates (`CLIPPY_ARGS` reaches only clippy's driver). Fails, setting
+# nothing, while the lints are switched off or the driver is missing or
+# lets the probe's warning through; the lints then run as a pass of
+# their own.
+lint_in_build() {
+    [[ "${AURA_QUEUE_CLIPPY:-1}" != 0 ]] || return 1
+    local driver
+    driver=$(clippy_driver) || return 1
+    denies_warnings "$driver" || return 1
+    LINTED=(--config "build.rustc-workspace-wrapper=\"$driver\"")
+    export CLIPPY_ARGS=$LINT_ARGS
 }
 
 # The harness crates the web client builds for wasm32 (P12).
@@ -1058,6 +1105,10 @@ billing=false
 api=false
 website=false
 fragments=false
+# Whether clippy's driver compiles the lints with the build (`lint_in_build`),
+# and the cargo flags that make it.
+lints_built=false
+LINTED=()
 # Whether the change brings a file the dependency policy reads.
 policy=true
 # The harness files the change brings, for the format check; `all` when
@@ -1168,8 +1219,14 @@ fi
 # Room on the disk before the first compile.
 make_room
 
-# Lints next: a check-mode compile, before Postgres or any build.
-if needs_clippy; then
+# Lints next: compiled with the build when clippy's driver can be, else
+# a check-mode compile of their own, before Postgres or any build.
+if lint_in_build; then
+    lints_built=true
+    if needs_clippy; then
+        echo "queue-check: lints: compiled with the build: clippy's driver builds each project's own crates with -D warnings (${LINTED[*]})"
+    fi
+elif needs_clippy; then
     check_lints
 fi
 
@@ -1198,7 +1255,8 @@ if $gateway; then
     if [[ -f "$GATEWAY_DIR/Cargo.toml" ]]; then
         all=()
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
-        [[ "$check" == build ]] && all=(--lib --bins --tests --examples)
+        [[ "$check" == build ]] && all=("$BUILD_TARGETS")
+        all+=("${LINTED[@]}")
         echo "queue-check: gateway: cargo $check ${all[*]:+${all[*]} }--manifest-path $GATEWAY_DIR/Cargo.toml --workspace"
         if [[ "$check" == build ]]; then
             cargo_build cargo build "${all[@]}" --manifest-path "$GATEWAY_DIR/Cargo.toml" --workspace
@@ -1214,7 +1272,8 @@ if $db; then
     if [[ -f "$DB_DIR/Cargo.toml" ]]; then
         all=()
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
-        [[ "$check" == build ]] && all=(--lib --bins --tests --examples)
+        [[ "$check" == build ]] && all=("$BUILD_TARGETS")
+        all+=("${LINTED[@]}")
         echo "queue-check: aura-db: cargo $check ${all[*]:+${all[*]} }--manifest-path $DB_DIR/Cargo.toml --workspace"
         if [[ "$check" == build ]]; then
             cargo_build env SQLX_OFFLINE=true cargo build "${all[@]}" --manifest-path "$DB_DIR/Cargo.toml" --workspace
@@ -1234,7 +1293,8 @@ if $zui; then
         fi
         all=()
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
-        [[ "$check" == build ]] && all=(--lib --bins --tests --examples)
+        [[ "$check" == build ]] && all=("$BUILD_TARGETS")
+        all+=("${LINTED[@]}")
         echo "queue-check: zui: cargo $check ${all[*]:+${all[*]} }--manifest-path $ZUI_DIR/Cargo.toml --workspace"
         if [[ "$check" == build ]]; then
             cargo_build cargo build "${all[@]}" --manifest-path "$ZUI_DIR/Cargo.toml" --workspace
@@ -1254,7 +1314,8 @@ if $billing; then
         fi
         all=()
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
-        [[ "$check" == build ]] && all=(--lib --bins --tests --examples)
+        [[ "$check" == build ]] && all=("$BUILD_TARGETS")
+        all+=("${LINTED[@]}")
         echo "queue-check: z-billing: cargo $check ${all[*]:+${all[*]} }--manifest-path $BILLING_DIR/Cargo.toml --workspace"
         if [[ "$check" == build ]]; then
             cargo_build cargo build "${all[@]}" --manifest-path "$BILLING_DIR/Cargo.toml" --workspace
@@ -1274,7 +1335,8 @@ if $api; then
         fi
         all=()
         [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
-        [[ "$check" == build ]] && all=(--lib --bins --tests --examples)
+        [[ "$check" == build ]] && all=("$BUILD_TARGETS")
+        all+=("${LINTED[@]}")
         echo "queue-check: aura-api: cargo $check ${all[*]:+${all[*]} }--manifest-path $API_DIR/Cargo.toml --workspace"
         if [[ "$check" == build ]]; then
             cargo_build env SQLX_OFFLINE=true cargo build "${all[@]}" --manifest-path "$API_DIR/Cargo.toml" --workspace
