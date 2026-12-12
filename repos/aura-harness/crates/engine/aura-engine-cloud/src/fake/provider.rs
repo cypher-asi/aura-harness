@@ -34,7 +34,7 @@ impl VmProvider for FakeProvider {
         let mut state = self.state.lock();
         state.check_create(spec)?;
         let basis = state.basis(spec, origin)?;
-        Ok(state.add_machine(spec, basis))
+        Ok(state.add_machine(spec, basis, self.org_key))
     }
 
     async fn get(&self, machine: &str) -> CloudResult<Option<MachineInfo>> {
@@ -46,7 +46,7 @@ impl VmProvider for FakeProvider {
             });
         }
         let mut state = self.state.lock();
-        let Some(name) = Self::find(&state, machine) else {
+        let Some(name) = self.find_in(&state, machine) else {
             return Ok(None);
         };
         // boxd's regions keep their own machines: one asked for in
@@ -92,7 +92,7 @@ impl VmProvider for FakeProvider {
         Ok(state
             .machines
             .values()
-            .filter(|info| state.reaches(info))
+            .filter(|info| state.reaches(info, self.org_key))
             .filter(|info| {
                 label_selector
                     .iter()
@@ -108,7 +108,7 @@ impl VmProvider for FakeProvider {
     async fn destroy(&self, machine: &str) -> CloudResult<()> {
         self.log(format!("Destroy({machine})"));
         let mut state = self.state.lock();
-        if let Some(name) = Self::find(&state, machine) {
+        if let Some(name) = self.find_in(&state, machine) {
             if let Some(info) = state.machines.remove(&name) {
                 state.retired.insert(info.id, name.clone());
             }
@@ -124,7 +124,9 @@ impl VmProvider for FakeProvider {
             return Err(status_error("RenameVm", "refused"));
         }
         let mut state = self.state.lock();
-        let found = Self::find(&state, machine).and_then(|name| state.machines.remove(&name));
+        let found = self
+            .find_in(&state, machine)
+            .and_then(|name| state.machines.remove(&name));
         let Some(mut info) = found else {
             return Err(CloudError::NotFound {
                 what: "machine",
@@ -254,7 +256,8 @@ impl VmProvider for FakeProvider {
         self.log(format!("Exec({machine}, {command})"));
         let pending = {
             let state = self.state.lock();
-            Self::find(&state, machine).filter(|name| state.booting.contains_key(name))
+            self.find_in(&state, machine)
+                .filter(|name| state.booting.contains_key(name))
         };
         if let Some(name) = pending {
             return Err(status_error(
@@ -378,7 +381,8 @@ impl VmProvider for FakeProvider {
                 message: "org owners and admins only".into(),
             });
         }
-        let name = Self::find(&state, machine)
+        let name = self
+            .find_in(&state, machine)
             .or_else(|| state.retired.get(machine).cloned())
             .unwrap_or_else(|| machine.to_string());
         let mut usage = state.usage.get(&name).copied().unwrap_or_default();
@@ -436,7 +440,7 @@ impl VmProvider for FakeProvider {
     async fn attach_secrets(&self, machine: &str, names: &[String]) -> CloudResult<Vec<String>> {
         self.log(format!("AttachSecrets({machine}, {})", names.join(",")));
         let mut state = self.state.lock();
-        let Some(name) = Self::find(&state, machine) else {
+        let Some(name) = self.find_in(&state, machine) else {
             return Err(CloudError::NotFound {
                 what: "machine",
                 name: machine.to_string(),
@@ -454,7 +458,7 @@ impl VmProvider for FakeProvider {
     async fn detach_secrets(&self, machine: &str, names: &[String]) -> CloudResult<Vec<String>> {
         self.log(format!("DetachSecrets({machine}, {})", names.join(",")));
         let mut state = self.state.lock();
-        let Some(name) = Self::find(&state, machine) else {
+        let Some(name) = self.find_in(&state, machine) else {
             return Err(CloudError::NotFound {
                 what: "machine",
                 name: machine.to_string(),

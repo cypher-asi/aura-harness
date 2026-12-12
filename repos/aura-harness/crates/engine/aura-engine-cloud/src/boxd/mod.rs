@@ -16,6 +16,7 @@
 //!   closing its side is end-of-input. Dropping the call (a timeout)
 //!   makes boxd kill the remote command.
 
+mod api_keys;
 mod delete_after;
 mod end;
 mod named_proxy;
@@ -25,6 +26,7 @@ mod spec;
 mod streams;
 mod wire;
 
+pub use self::api_keys::BoxdKeyReach;
 pub use self::wire::{
     create_vm_request, machine_info, pick_org, restore_request, set_secret_request, vm_usage,
 };

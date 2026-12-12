@@ -14,6 +14,8 @@
 //! - Anything that asks to run an agent, a terminal or a merge here is
 //!   answered with [`RUNS_NO_AGENTS`].
 
+pub(crate) mod boxd_key;
+
 use super::subagents::{lock, AgentHub};
 use super::LoopState;
 use crate::hub_mode::{HubMode, RUNS_NO_AGENTS};

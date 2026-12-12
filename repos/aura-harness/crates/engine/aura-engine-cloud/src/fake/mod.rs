@@ -2,6 +2,7 @@
 //! and the hub. It keeps machines and snapshots in maps, logs every call,
 //! and answers `exec` through a handler the test sets.
 
+mod api_keys;
 mod create;
 mod provider;
 mod proxy;
@@ -75,12 +76,28 @@ struct State {
     /// Whether the key reaches only the org's shared machines, as an
     /// `org`-kind key does ([`FakeProvider::reach_only_shared`]).
     reach_only_shared: bool,
+    /// boxd API keys, by id ([`FakeProvider::add_api_key`]).
+    api_keys: BTreeMap<String, api_keys::FakeKey>,
+    /// Whether minting makes `member` keys whatever kind is asked for
+    /// ([`FakeProvider::mint_member_keys`]).
+    mint_member_keys: bool,
 }
 
 impl State {
-    /// Whether the key reaches `info`.
-    const fn reaches(&self, info: &MachineInfo) -> bool {
-        !self.reach_only_shared || info.shared
+    /// Whether a key reaches `info`: an `org`-kind one (`org_key`, or the
+    /// whole fake answering as one) reaches only shared machines.
+    const fn reaches(&self, info: &MachineInfo, org_key: bool) -> bool {
+        !(self.reach_only_shared || org_key) || info.shared
+    }
+
+    /// The name of `machine` (a name or id), when a key of that kind
+    /// reaches it.
+    fn find_reached(&self, machine: &str, org_key: bool) -> Option<String> {
+        let info = self
+            .machines
+            .get(machine)
+            .or_else(|| self.machines.values().find(|info| info.id == machine))?;
+        self.reaches(info, org_key).then(|| info.name.clone())
     }
 
     /// Ask for `info` where it lives from now on, as boxd's client does
@@ -101,6 +118,9 @@ impl State {
 pub struct FakeProvider {
     state: Arc<Mutex<State>>,
     exec: Arc<Mutex<Option<ExecHandler>>>,
+    /// Whether this handle acts with an `org`-kind key
+    /// ([`FakeProvider::with_key`]).
+    org_key: bool,
 }
 
 impl Default for FakeProvider {
@@ -147,6 +167,7 @@ impl FakeProvider {
         Self {
             state: Arc::new(Mutex::new(state)),
             exec: Arc::new(Mutex::new(None)),
+            org_key: false,
         }
     }
 
@@ -323,13 +344,10 @@ impl FakeProvider {
         self.state.lock().calls.push(call);
     }
 
-    /// The name of `machine` (a name or id), when the key reaches it.
-    fn find(state: &State, machine: &str) -> Option<String> {
-        let info = state
-            .machines
-            .get(machine)
-            .or_else(|| state.machines.values().find(|info| info.id == machine))?;
-        state.reaches(info).then(|| info.name.clone())
+    /// The name of `machine` (a name or id), when this handle's key
+    /// reaches it.
+    fn find_in(&self, state: &State, machine: &str) -> Option<String> {
+        state.find_reached(machine, self.org_key)
     }
 
     fn with_machine<T>(
@@ -338,10 +356,12 @@ impl FakeProvider {
         f: impl FnOnce(&mut MachineInfo) -> CloudResult<T>,
     ) -> CloudResult<T> {
         let mut state = self.state.lock();
-        let name = Self::find(&state, machine).ok_or_else(|| CloudError::NotFound {
-            what: "machine",
-            name: machine.to_string(),
-        })?;
+        let name = self
+            .find_in(&state, machine)
+            .ok_or_else(|| CloudError::NotFound {
+                what: "machine",
+                name: machine.to_string(),
+            })?;
         let info = state
             .machines
             .get_mut(&name)
