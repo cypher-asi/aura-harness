@@ -209,9 +209,8 @@ struct Shared {
     confirms: move_anyway::Confirms,
     /// Member starts under way, each cancellable ([`cancel_start`])
     starts: Starts,
-    /// Cloud hub offers a coordinator's switch showed, until flipped
-    /// again ([`hub_switch`])
-    hub_offers: hub_switch::HubOffers,
+    /// The coordinator's switch's hooks for tests ([`hub_switch`])
+    hub_switch: hub_switch::SwitchHooks,
 }
 
 impl Shared {

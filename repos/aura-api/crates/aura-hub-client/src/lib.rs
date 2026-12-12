@@ -29,7 +29,7 @@ mod key;
 pub mod records;
 
 pub use client::{HubApi, HubIdentity};
-pub use device::{DeviceApi, GrantView, HubView};
+pub use device::{CloudHubView, DeviceApi, GrantView, HubView};
 pub use jose::{sha256_b64, thumbprint, Jwk};
 pub use key::HubKey;
 

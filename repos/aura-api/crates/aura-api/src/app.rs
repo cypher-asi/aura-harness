@@ -97,6 +97,7 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
         notes: Arc::new(PgNotes::new(pool)),
         uploads,
         file_limit: host.file_limit(),
+        cloud_hubs: None,
     };
     let options = RouterOptions {
         request_timeout: config.request_timeout,
