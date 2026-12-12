@@ -6,9 +6,7 @@ use crate::domains::stores::sessions::stored::read_piece;
 use crate::domains::sync::Digested;
 use crate::domains::Domain;
 use crate::{ShadowError, ShadowSync};
-use aura_db::{
-    blob_chunk_body, blob_chunk_ids, delete_blobs, put_blob_chunk, BlobChunk, Table, TenantTx,
-};
+use aura_db::{BlobChunk, Table};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::ErrorKind;
 use std::sync::Arc;
@@ -53,8 +51,8 @@ impl ShadowSync {
     /// `local` names, in one transaction. The chunks deleted.
     ///
     /// # Errors
-    /// [`ShadowError::Db`] when Postgres fails, and then nothing is
-    /// deleted.
+    /// [`ShadowError::Db`] when Postgres fails, and then the table it
+    /// failed on keeps its blobs until the next pass.
     pub(crate) async fn prune_blobs(
         &self,
         domain: &dyn Domain,
@@ -64,11 +62,10 @@ impl ShadowSync {
             return Ok(0);
         };
         let wanted = referenced(source, local);
-        let mut tx = TenantTx::begin(&self.pool, self.tenant).await?;
         let mut deleted = 0;
         for &table in domain.tables() {
             let named = wanted.get(&table);
-            let ids = blob_chunk_ids(&mut tx, self.writer, table).await?;
+            let ids = self.remote.blob_chunk_ids(self.writer, table).await?;
             let unnamed: Vec<_> = ids
                 .iter()
                 .filter(|id| {
@@ -79,15 +76,17 @@ impl ShadowSync {
             deleted += count(unnamed.len());
             let hashes: BTreeSet<Vec<u8>> = unnamed.into_iter().map(|id| id.hash.clone()).collect();
             let hashes: Vec<Vec<u8>> = hashes.into_iter().collect();
-            delete_blobs(&mut tx, self.writer, table, &hashes).await?;
+            self.remote
+                .delete_blobs(self.writer, table, &hashes)
+                .await?;
         }
-        tx.commit().await?;
         Ok(deleted)
     }
 
     async fn chunk_ids(&self, table: Table) -> Result<Have, ShadowError> {
-        let mut tx = TenantTx::begin(&self.pool, self.tenant).await?;
-        Ok(blob_chunk_ids(&mut tx, self.writer, table)
+        Ok(self
+            .remote
+            .blob_chunk_ids(self.writer, table)
             .await?
             .into_iter()
             .map(|id| ((id.hash, id.chunk), id.digest))
@@ -124,9 +123,9 @@ impl ShadowSync {
                 );
                 break;
             };
-            let mut tx = TenantTx::begin(&self.pool, self.tenant).await?;
-            put_blob_chunk(&mut tx, self.writer, table, &sealed).await?;
-            tx.commit().await?;
+            self.remote
+                .put_blob_chunk(self.writer, table, &sealed)
+                .await?;
             sent += 1;
         }
         Ok(sent)
@@ -140,8 +139,10 @@ impl ShadowSync {
         chunk: u32,
         piece: [u8; 32],
     ) -> Result<bool, ShadowError> {
-        let mut tx = TenantTx::begin(&self.pool, self.tenant).await?;
-        let body = blob_chunk_body(&mut tx, self.writer, table, &blob.hash, chunk).await?;
+        let body = self
+            .remote
+            .blob_chunk_body(self.writer, table, &blob.hash, chunk)
+            .await?;
         Ok(match body {
             Some(body) => opens_to(&self.cipher, body, piece).await,
             None => false,

@@ -1629,6 +1629,7 @@ dependencies = [
 name = "aura-store-shadow"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "aura-core-notes",
  "aura-core-types",
  "aura-core-workflows",

@@ -93,7 +93,11 @@ async fn serve(
 /// else its grant loaded and its heartbeat started; the grant's user,
 /// who alone gets in at its door.
 fn cloud_access(auth: &aura_auth::AuthManager) -> anyhow::Result<String> {
-    if let Some(refusal) = hub_access::refusal(auth.vault().zid_session().is_some()) {
+    let database_url = aura_config::env_file::var("DATABASE_URL").is_some()
+        || aura_config::env_file::var("DATABASE_URL_UNPOOLED").is_some();
+    let refusal = hub_access::refusal(auth.vault().zid_session().is_some())
+        .or_else(|| hub_access::database_url_refusal(database_url));
+    if let Some(refusal) = refusal {
         tracing::error!(refusal, "The hub won't start");
         anyhow::bail!(refusal);
     }

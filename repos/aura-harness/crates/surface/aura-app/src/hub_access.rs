@@ -165,6 +165,13 @@ pub fn refusal(has_zid_session: bool) -> Option<&'static str> {
     )
 }
 
+/// Why a cloud hub won't start with a `DATABASE_URL` set, or `None`: it
+/// copies its record through aura-api (`docs/cloud-isolation.md` I4).
+#[must_use]
+pub fn database_url_refusal(database_url_set: bool) -> Option<&'static str> {
+    crate::db_shadow::hub::refusal(database_url_set)
+}
+
 /// Beat for the hub every [`HEARTBEAT_EVERY`] until the task is aborted
 /// or the process ends: the first beat says it is active. Failures are
 /// logged and the next beat tries again; a grant that is no longer live

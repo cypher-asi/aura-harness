@@ -54,6 +54,7 @@ pub async fn revoke(
         status: 404,
         code: "NOT_FOUND".to_string(),
         message: "you have no live hub".to_string(),
+        detail: serde_json::Value::Null,
     })?;
     device.revoke(zid, &hub.hub_id).await?;
     tracing::warn!(hub_id = %hub.hub_id, "The hub's grant is revoked");

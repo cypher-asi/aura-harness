@@ -17,6 +17,8 @@ path = "src/main.rs"
 [dependencies]
 aura-db = { workspace = true }
 aura-zauth = { workspace = true }
+# The wire of a cloud hub's record copy, shared with the hub's client.
+aura-hub-client = { path = "../aura-hub-client" }
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 base64 = { workspace = true }
@@ -35,7 +37,6 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
-aura-hub-client = { path = "../aura-hub-client" }
 tower = { workspace = true }
 # aura-db's own Postgres-only SQLx, for the live schema test's setup (a
 # schema to migrate into); no crate the lockfile doesn't already hold.

@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// aura-api on `127.0.0.1:0`, naming its own address as its origin.
-async fn serve() -> String {
+pub(crate) async fn serve() -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let zauth = StubZauth::start().await;
@@ -144,4 +144,25 @@ async fn a_hub_gets_a_gateway_token_for_its_agent_signed_with_the_published_key(
         api.gateway_token("a b").await.is_err(),
         "a plain agent id only"
     );
+}
+
+/// aura-api serving, a cloud hub of [`USER`] registered and granted, and
+/// the hub's client.
+pub(crate) async fn granted_hub() -> HubApi {
+    let origin = serve().await;
+    let device = DeviceApi::new(&origin, Duration::from_secs(5)).unwrap();
+    let zid = token_for(USER, "s1", 0);
+    let registration = json!({
+        "kind": "cloud", "state": "active", "machine": "aura-hub-1",
+        "domain": "aura-hub-1.boxd.sh",
+    });
+    let hub = device.register(&zid, &registration).await.unwrap();
+    let key = HubKey::from_seed(&[11; 32]);
+    device.grant(&zid, &hub.hub_id, &key.jwk()).await.unwrap();
+    let identity = HubIdentity {
+        origin,
+        hub_id: hub.hub_id,
+        user: USER.to_string(),
+    };
+    HubApi::new(identity, key, Duration::from_secs(5)).unwrap()
 }

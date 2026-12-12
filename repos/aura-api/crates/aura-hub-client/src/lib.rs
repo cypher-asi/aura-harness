@@ -26,6 +26,7 @@ mod client;
 mod device;
 mod jose;
 mod key;
+pub mod records;
 
 pub use client::{HubApi, HubIdentity};
 pub use device::{DeviceApi, GrantView, HubView};
@@ -38,7 +39,7 @@ use std::time::Duration;
 pub const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// A call to aura-api that failed.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum HubApiError {
     /// aura-api couldn't be reached or didn't answer in time.
     #[error("aura-api could not be reached: {0}")]
@@ -50,6 +51,9 @@ pub enum HubApiError {
         /// The stable code, like `HUB_GRANT_NOT_LIVE`.
         code: String,
         message: String,
+        /// The whole error object, with what else the refusal names (a
+        /// record op's seq and head).
+        detail: serde_json::Value,
     },
     /// aura-api's answer wasn't what was expected.
     #[error("aura-api's answer was malformed: {0}")]
@@ -103,6 +107,7 @@ async fn answer(response: reqwest::Response) -> Result<serde_json::Value, HubApi
         status: status.as_u16(),
         code: field("code"),
         message: field("message"),
+        detail: body["error"].clone(),
     })
 }
 

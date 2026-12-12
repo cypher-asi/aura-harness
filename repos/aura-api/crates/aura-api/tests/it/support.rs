@@ -322,6 +322,7 @@ pub fn app_with_hubs(
         devices: Arc::new(MemoryDevices::default()),
         hubs: Arc::new(aura_api::hubs::MemoryHubs::default()),
         grants: hubs.grants.clone(),
+        records: Arc::new(aura_api::hub_records::MemoryHubRecords::default()),
         hub_auth: Arc::new(HubAuth::new(
             signer,
             hubs.origin.as_deref().unwrap_or(HUB_ORIGIN),

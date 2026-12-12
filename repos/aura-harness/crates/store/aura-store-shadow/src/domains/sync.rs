@@ -1,8 +1,9 @@
 //! [`ShadowSync::sync_domains`]: send each domain's changed rows.
 
 use super::{Domain, LocalRow};
+use crate::remote::TableChange;
 use crate::{ShadowError, ShadowSync};
-use aura_db::{delete_keyed, keyed_digests, keyed_rows, put_keyed, KeyedRow, Table, TenantTx};
+use aura_db::{KeyedRow, Table};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
@@ -68,33 +69,33 @@ impl ShadowSync {
         };
         let repair = matches!(pass, Pass::Bodies);
         report.sent += self.send_blobs(domain.as_ref(), &local, repair).await?;
-        let mut tx = TenantTx::begin(&self.pool, self.tenant).await?;
+        let mut changes = Vec::with_capacity(tables.len());
         for &table in tables {
             let rows = local.get(&table).map_or(&[][..], Vec::as_slice);
-            let (sent, deleted) = self.sync_table(&mut tx, name, table, rows, pass).await?;
-            report.sent += sent;
-            report.deleted += deleted;
+            let change = self.table_change(name, table, rows, pass).await?;
+            report.sent += count(change.put.len());
+            report.deleted += count(change.delete.len());
+            changes.push(change);
         }
-        tx.commit().await?;
+        self.remote.sync_keyed(self.writer, &changes).await?;
         report.deleted += self.prune_blobs(domain.as_ref(), &local).await?;
         Ok(report)
     }
 
-    /// One table's pass in `tx`: what was sent and deleted.
-    async fn sync_table(
+    /// What one table's pass sends and deletes.
+    async fn table_change(
         &self,
-        tx: &mut TenantTx,
         domain: &'static str,
         table: Table,
         rows: &[Digested],
         pass: Pass,
-    ) -> Result<(u64, u64), ShadowError> {
-        let remote = self.remote_state(tx, table, pass).await?;
+    ) -> Result<TableChange, ShadowError> {
+        let remote = self.remote_state(table, pass).await?;
         let mut changed = Vec::new();
         for row in rows {
             let current = remote.get(&row.key).is_some_and(|theirs| match theirs {
-                Remote::Digest(digest) => *digest == row.digest,
-                Remote::Row(theirs) => {
+                Copied::Digest(digest) => *digest == row.digest,
+                Copied::Row(theirs) => {
                     theirs.digest == row.digest
                         && self.cipher.open(&theirs.body).is_ok_and(|p| p == row.plain)
                 }
@@ -111,28 +112,33 @@ impl ShadowSync {
                 .filter(|key| !here.contains(key.as_slice()))
                 .collect()
         };
-        put_keyed(tx, self.writer, table, &changed).await?;
-        delete_keyed(tx, self.writer, table, &gone).await?;
-        Ok((count(changed.len()), count(gone.len())))
+        Ok(TableChange {
+            table,
+            put: changed,
+            delete: gone,
+        })
     }
 
     /// What Postgres has of `table`: digests, or whole rows to open.
     async fn remote_state(
         &self,
-        tx: &mut TenantTx,
         table: Table,
         pass: Pass,
-    ) -> Result<HashMap<Vec<u8>, Remote>, ShadowError> {
+    ) -> Result<HashMap<Vec<u8>, Copied>, ShadowError> {
         Ok(match pass {
-            Pass::Digests => keyed_digests(tx, self.writer, table)
+            Pass::Digests => self
+                .remote
+                .keyed_digests(self.writer, table)
                 .await?
                 .into_iter()
-                .map(|(key, digest)| (key, Remote::Digest(digest)))
+                .map(|(key, digest)| (key, Copied::Digest(digest)))
                 .collect(),
-            Pass::Bodies => keyed_rows(tx, self.writer, table)
+            Pass::Bodies => self
+                .remote
+                .keyed_rows(self.writer, table)
                 .await?
                 .into_iter()
-                .map(|row| (row.key.clone(), Remote::Row(row)))
+                .map(|row| (row.key.clone(), Copied::Row(row)))
                 .collect(),
         })
     }
@@ -181,7 +187,7 @@ enum Pass {
 }
 
 /// A copied row as a pass reads it.
-enum Remote {
+enum Copied {
     Digest(Vec<u8>),
     Row(KeyedRow),
 }
