@@ -22,7 +22,7 @@ use aura_hub_client::{DeviceApi, HubApiError};
 
 /// What the user rotates by hand after a hub is revoked, in order.
 pub const ROTATE: &[&str] = &[
-    "boxd: delete the hub's own key (aura-hub-<hub id>) in boxd's console, if one was made for it",
+    "boxd: delete the hub's own key (aura-hub-<install>) in boxd's console, if one was made for it",
     "GitHub: generate a new private key for the GitHub App and delete the old one in the App's settings",
     "Plans: sign out the Claude and ChatGPT sessions in their own account pages",
     "Integrations: rotate each integration's secret at its provider (the vault's audit lists them)",

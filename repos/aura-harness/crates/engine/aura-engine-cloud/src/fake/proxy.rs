@@ -59,10 +59,12 @@ impl FakeProvider {
     /// [`crate::VmProvider::pin_proxy_port`].
     pub(super) fn pin(&self, machine: &str, port: u16) -> CloudResult<Option<ProxyPort>> {
         let mut state = self.state.lock();
-        let name = Self::find(&state, machine).ok_or_else(|| CloudError::NotFound {
-            what: "machine",
-            name: machine.to_string(),
-        })?;
+        let name = self
+            .find_in(&state, machine)
+            .ok_or_else(|| CloudError::NotFound {
+                what: "machine",
+                name: machine.to_string(),
+            })?;
         if state.refuse_pins {
             return Err(CloudError::Rpc {
                 op: "SetProxyPort",
@@ -79,17 +81,18 @@ impl FakeProvider {
         Ok(Some(before))
     }
 
-    fn machine_named(state: &State, machine: &str) -> CloudResult<String> {
-        Self::find(state, machine).ok_or_else(|| CloudError::NotFound {
-            what: "machine",
-            name: machine.to_string(),
-        })
+    fn machine_named(&self, state: &State, machine: &str) -> CloudResult<String> {
+        self.find_in(state, machine)
+            .ok_or_else(|| CloudError::NotFound {
+                what: "machine",
+                name: machine.to_string(),
+            })
     }
 
     /// [`crate::VmProvider::named_proxies`]: `<name>-<machine>.boxd.test`.
     pub(super) fn list_named(&self, machine: &str) -> CloudResult<Vec<NamedProxy>> {
         let state = self.state.lock();
-        let machine = Self::machine_named(&state, machine)?;
+        let machine = self.machine_named(&state, machine)?;
         let proxies = state.named_proxies.get(&machine);
         Ok(proxies
             .into_iter()
@@ -105,7 +108,7 @@ impl FakeProvider {
     /// [`crate::VmProvider::open_proxy`].
     pub(super) fn open_named(&self, machine: &str, name: &str, port: u16) -> CloudResult<String> {
         let mut state = self.state.lock();
-        let machine = Self::machine_named(&state, machine)?;
+        let machine = self.machine_named(&state, machine)?;
         state
             .named_proxies
             .entry(machine.clone())
@@ -117,7 +120,7 @@ impl FakeProvider {
     /// [`crate::VmProvider::close_proxy`].
     pub(super) fn close_named(&self, machine: &str, name: &str) -> CloudResult<()> {
         let mut state = self.state.lock();
-        let machine = Self::machine_named(&state, machine)?;
+        let machine = self.machine_named(&state, machine)?;
         if let Some(proxies) = state.named_proxies.get_mut(&machine) {
             proxies.remove(name);
         }

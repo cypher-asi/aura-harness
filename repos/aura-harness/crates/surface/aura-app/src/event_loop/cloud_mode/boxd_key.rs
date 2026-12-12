@@ -1,0 +1,84 @@
+//! A cloud hub's own boxd key (`docs/aura-in-the-cloud.md` P6a, C28):
+//! the `org`-kind key a desktop's `aura cloud activate` wrote to
+//! [`HUB_BOXD_KEY_FILE`], and nothing else.
+//!
+//! ## Invariants
+//!
+//! - A cloud hub's boxd credential comes only from that file. A key in
+//!   its environment, a `.env` or the Integrations panel is ignored: on
+//!   `HUB1` any of them could be a `member` key, which reaches the hub's
+//!   own machine.
+//! - Without the file (or with an empty one) the hub places nothing and
+//!   says why.
+
+use std::path::Path;
+
+use aura_config::{BoxdApiKey, BoxdCredential, CloudConfig};
+pub(crate) use aura_engine_cloud::hub_host::HUB_BOXD_KEY_FILE;
+
+/// Why a cloud hub without its own key places nothing.
+pub(crate) const NO_HUB_KEY: &str = "This cloud hub has no boxd key of its own yet \
+     (boxd.key in its data folder). Run `aura cloud activate` from a desktop.";
+
+/// `config` with the key in `key_file` as its only credential.
+///
+/// # Errors
+///
+/// [`NO_HUB_KEY`] when the file is missing or empty; the read error
+/// otherwise.
+pub(crate) async fn with_hub_key(
+    mut config: CloudConfig,
+    key_file: &Path,
+) -> Result<CloudConfig, String> {
+    let raw = match tokio::fs::read_to_string(key_file).await {
+        Ok(raw) => zeroize::Zeroizing::new(raw),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+            return Err(NO_HUB_KEY.to_string());
+        }
+        Err(err) => return Err(format!("reading {}: {err}", key_file.display())),
+    };
+    let key = raw.trim();
+    if key.is_empty() {
+        return Err(NO_HUB_KEY.to_string());
+    }
+    config.credential = Some(BoxdCredential::ApiKey(BoxdApiKey::new(key)));
+    Ok(config)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn with_env_key() -> CloudConfig {
+        CloudConfig {
+            credential: Some(BoxdCredential::ApiKey(BoxdApiKey::new("bxd_device_member"))),
+            ..CloudConfig::defaults()
+        }
+    }
+
+    #[tokio::test]
+    async fn the_hub_key_file_is_the_only_credential() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("boxd.key");
+        std::fs::write(&file, "bxd_org_hub_key\n").expect("write");
+        let config = with_hub_key(with_env_key(), &file).await.expect("read");
+        let Some(BoxdCredential::ApiKey(key)) = config.credential else {
+            panic!("an API key");
+        };
+        assert_eq!(key.expose(), "bxd_org_hub_key");
+    }
+
+    #[tokio::test]
+    async fn no_key_file_means_no_cloud_not_the_environments_key() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("boxd.key");
+        let err = with_hub_key(with_env_key(), &file).await.expect_err("none");
+        assert_eq!(err, NO_HUB_KEY);
+        std::fs::write(&file, "  \n").expect("write");
+        let err = with_hub_key(with_env_key(), &file)
+            .await
+            .expect_err("empty");
+        assert_eq!(err, NO_HUB_KEY);
+        assert!(HUB_BOXD_KEY_FILE.ends_with("/boxd.key"));
+    }
+}

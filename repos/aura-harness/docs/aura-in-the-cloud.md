@@ -443,7 +443,7 @@ of an org:
   `BOXD_HUB_API_KEY`: in one org, a second desktop key would reach
   exactly what `BOXD_API_KEY` reaches.
 - **The hub's fleet key is an `org`-kind key**, named
-  `aura-hub-<hub_id>`, fenced to that org, expiring after 90 days. boxd
+  `aura-hub-<install>`, fenced to that org, expiring after 90 days. boxd
   lets it reach only shared machines, so it never reaches private
   `HUB1`. Every machine the hub places is shared. It is minted for the
   hub, not copied: the device's own key never leaves the device, so
@@ -1064,7 +1064,7 @@ key reaches what"). There is no boxd org of the hub's own (C27), so no
   private `HUB1`).
 - The hub's boxd key is the one credential P6a gives it, because a
   cloud hub can place nothing without one: an `org`-kind key named
-  `aura-hub-<hub_id>`, 90-day expiry, written by the device over `Exec`
+  `aura-hub-<install>`, 90-day expiry, written by the device over `Exec`
   stdin into a `0600` file owned by `aura-hub` in the hub's data
   folder, never into the unit or the environment. P6b moves it into the
   vault with the other credentials. Every machine the hub places is
@@ -1146,9 +1146,83 @@ one per install, never a fork), `install_hub_unit`, `check_hub` (the
 unit, sudo, the build's features, and boxd's view of the machine),
 `check_fence` (the hub's key must not get, list or `Exec` on `HUB1`) and
 `hand_over_fleet_key` (on `Exec` stdin into `boxd.key`, `0600`, owned by
-`aura-hub`). Still to come: `aura cloud activate` wiring them to the
-device's key, the provider build on `HUB1`, minting the `org`-kind key,
-and the hub's grant (I3), then the live run (§13).
+`aura-hub`).
+
+Built in P6a-3's second entry: **`aura cloud activate`** runs those steps
+in order from a desktop (`aura-engine-cloud` `hub_host::activate::run`,
+with the device's side in `aura-app` `hub_activate`). Each step stops
+the run with its reason, and nothing after it runs:
+
+1. **The hub's machine.** This install's `aura.role=hub` machine if boxd
+   lists one (woken if it sleeps), else a new one, `aura-hub-<install>`,
+   `S2x8`, private and isolated. Never a second one for the install.
+2. **The cloud build.** The device reads the sidecar of the build it
+   adopted (`AURA_HOME/cloud/bin/aura.cache.json`: build id, sha256,
+   holder, capability). `HUB1` fetches that build from the build
+   provider, or from the runner's cache, with the capability on stdin.
+   The fetch checks the sha256, and `INSTALL_BINARY` installs the build
+   once it starts. A build already installed with that sha256 is kept.
+   Without a sidecar the run stops: nothing is ever uploaded from the
+   user's computer.
+3. **The unit** (`install_hub_unit`) and 4. **the checks** (`check_hub`).
+5. **The hub's own key.** By default the device mints an `org`-kind key
+   named `aura-hub-<install>`, with a 90-day expiry, using its own
+   `BOXD_API_KEY`. With `--admin-key-stdin` it mints with an org admin's
+   key read from stdin instead. That key stays in the minting client on
+   the desktop: it is never sent to `HUB1`, stored or logged. If boxd
+   refuses to mint, the run stops and says how to mint one by hand, and
+   `--hub-key-stdin` then takes that key. Either key goes through
+   `check_fence` before `hand_over_fleet_key`. A minted key that fails
+   the fence is deleted. Once the new key is on `HUB1`, older keys the
+   user made under the same name are deleted. A hand-minted key is never
+   deleted.
+6. **The grant** (`docs/cloud-isolation.md` I3). The device registers
+   the `hubs` row (`kind: cloud`, `state: activating`, the machine, its
+   region and domain), or keeps the row that already names `HUB1`. It
+   runs `aura hub key` as `aura-hub` on `HUB1`, grants that public key
+   with the user's fresh zID token, and runs `aura hub granted` there.
+   `HUB1` gets no zID session and no `DATABASE_URL`, only its id, user
+   and aura-api's origin.
+7. **A restart** of `aura-hub.service`, so the hub starts with its key
+   and grant.
+
+A cloud hub (`hub serve --cloud`) takes its boxd credential only from
+`boxd.key`. A key in its environment, a `.env` or the Integrations
+panel is ignored, because any of them could be a `member` key that
+reaches `HUB1`. Without the file the hub places nothing and says why.
+
+The user's steps:
+
+1. On a desktop with `aura cloud setup` done, start Aura once with cloud
+   on (`AURA_BUILD_SOURCE=cloud`, the default) from a clean checkout of
+   the repo, so it adopts the build provider's build. Placing one agent
+   on a machine also writes this install's id.
+2. Sign in with zID (`aura login`).
+3. Run `aura cloud activate`. If the desktop's boxd key isn't an org
+   admin's, use `aura cloud activate --admin-key-stdin < admin.key`. If
+   boxd won't let an API key mint, mint an `org`-kind key named
+   `aura-hub-<install>`, expiring in 90 days, in boxd's console, then run
+   `aura cloud activate --hub-key-stdin < hub.key`. At a terminal, both
+   flags ask for the key without showing it.
+4. Run `aura cloud activate` again at any time to finish a run that
+   stopped part way, or to rotate the hub's key. Each run restarts the
+   hub.
+
+Choices made in this entry (each can be changed):
+
+- The hub's key is named after the install (`aura-hub-<install>`), not
+  the hub id. The name has to stay the same across runs so a re-run
+  finds the key it replaces, and a `hubs` row that is replaced gets a
+  new id.
+- Every run hands over a new key, so the fence is checked live with the
+  key the hub actually holds, and a re-run doubles as a rotation.
+- Every run ends with a restart of the hub's unit, so a new build, key
+  or grant takes effect.
+- Builds from the runner's cache count as cloud builds, like the
+  provider's: both are made in the cloud and attested.
+- Not built yet: listing the org's other members and the user's
+  non-isolated machines for the user to confirm, a hub that checks at
+  start that its own key can't reach `HUB1`, and the live run (§13).
 
 - **Afterwards the user can** make a channel on their cloud hub, with its
   coordinator and members each on a machine of their own, close the
@@ -1250,7 +1324,7 @@ item 4).
   - `/cloud deactivate` deletes the fleet key.
 - **End to end**: hand over, turn the laptop off for 6 hours, the members'
   plan turns still run and their pushes land. In boxd's console the hub's
-  key shows as `aura-hub-<hub_id>`, of kind `org`, with its expiry, and
+  key shows as `aura-hub-<install>`, of kind `org`, with its expiry, and
   deleting it stops new placements at once.
 
 ### P7. The local git follower, and coordinators placed from a local hub
@@ -1606,9 +1680,12 @@ Each taken as the safe, conventional option; each can be changed.
   machines of yours in it that activation names: the members reach the
   shared fleet, and a non-isolated machine's in-machine token reaches
   `HUB1`.
-- For an agent to run P6a-3's live activation: give it a boxd key for
-  the org (agents' machines hold none, `machine_env.rs`), or run
-  `aura cloud activate` from a desktop yourself.
+- For P6a-3's live activation, run `aura cloud activate` from a desktop
+  yourself (the steps are in P6a), or give an agent a boxd key for the
+  org and a zID sign-in (agents' machines hold neither,
+  `machine_env.rs`). The live run is what shows whether boxd lets an API
+  key mint an `org`-kind key, and whether `HUB1`, which is isolated,
+  can fetch from the build provider's address.
 - Open Aura on a desktop now and then: it renews the hub's fleet key
   (at least once in each key's last 30 days) and applies hub updates.
 - Ask boxd for keys limited by machine label, keys bound to a source
