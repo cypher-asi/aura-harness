@@ -57,6 +57,20 @@ pub(super) struct ProjectSource {
     watch: BuildWatch,
     /// About how many crates a build on the base compiles.
     crates: Option<u64>,
+    /// Whether `command` only fetches: a light snapshot (`light.rs`).
+    light: bool,
+}
+
+impl ProjectSource {
+    /// This source as a light build: `fetch` instead of its command.
+    pub(super) fn light(self, fetch: String) -> Self {
+        Self {
+            watch: BuildWatch::new(Path::new(""), &fetch, false),
+            command: fetch,
+            light: true,
+            ..self
+        }
+    }
 }
 
 /// What a project build's builder is made from.
@@ -92,6 +106,19 @@ impl BuildOn<'_> {
         })
     }
 
+    /// `watch` of a build on a builder from this, expecting `crates` when
+    /// it compiles everything, and the builder it resumes, if any. A warm
+    /// or resumed build compiles what is left, nothing like a full build;
+    /// one on a light snapshot compiles it all.
+    fn watched(self, watch: BuildWatch, crates: Option<u64>) -> (BuildWatch, Option<MachineInfo>) {
+        match self {
+            Self::Base => (watch.expecting(crates), None),
+            Self::Last(last) if last.light => (watch.expecting(crates), None),
+            Self::Last(_) => (watch, None),
+            Self::Left(left) => (watch, Some(left.clone())),
+        }
+    }
+
     /// The new record's aura build, warm builds in a row and crate
     /// estimate, after a build that compiled `compiled` crates on a
     /// builder from this; `base_build` is the base's aura build and
@@ -105,6 +132,13 @@ impl BuildOn<'_> {
         match self {
             // A project snapshot is built on its base: its aura.
             Self::Base => (base_build, 0, Some(compiled).filter(|n| *n > 0)),
+            // A light snapshot compiled nothing: this build compiled it
+            // all, about what the next build on the base does.
+            Self::Last(last) if last.light => (
+                last.aura_build.clone(),
+                last.warm + 1,
+                Some(compiled).filter(|n| *n > 0).or(last.crates),
+            ),
             Self::Last(last) => (last.aura_build.clone(), last.warm + 1, last.crates),
             // It compiled only what the closed hub's build hadn't.
             Self::Left(_) => (base_build, 0, expected),
@@ -130,6 +164,7 @@ impl SnapshotBuilder {
             command: wanted.command.clone(),
             watch: BuildWatch::new(&wanted.project_dir, &wanted.command, wanted.default),
             crates,
+            light: false,
         })
     }
 
@@ -230,15 +265,10 @@ impl SnapshotBuilder {
             command,
             watch,
             crates,
+            light,
         } = source;
         let (origin, script) = on.start(base.name, &history)?;
-        // A warm or resumed build compiles what is left, nothing like a
-        // full build.
-        let (watch, resume) = match on {
-            BuildOn::Base => (watch.expecting(crates), None),
-            BuildOn::Last(_) => (watch, None),
-            BuildOn::Left(left) => (watch, Some(left.clone())),
-        };
+        let (watch, resume) = on.watched(watch, crates);
         let commit = history.commit.clone();
         let name = names::project_snapshot(project_id);
         let manifest = SnapshotOrigin {
@@ -260,7 +290,10 @@ impl SnapshotBuilder {
         };
         let built = self.build(build, boot).await?;
         boot.fact("snapshot", format!("{name} v{} (built)", built.version));
+        let expected = crates;
         let (aura_build, warm, crates) = on.carried(base.aura_build, built.crates, crates);
+        // A light build compiles nothing: keep the estimate it was given.
+        let crates = if light { expected } else { crates };
         Ok(SnapshotRecord {
             name,
             fingerprint,
@@ -271,6 +304,7 @@ impl SnapshotBuilder {
             warm,
             crates,
             parts: Some(parts),
+            light,
         })
     }
 }

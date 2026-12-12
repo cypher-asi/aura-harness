@@ -194,27 +194,57 @@ pub fn default_build_command(project: &Path) -> String {
 /// builds from (blocking).
 #[must_use]
 pub fn default_build_command_at(project: &Path, commit: &str) -> String {
-    let has = |file: &str| crate::delta::file_at(project, commit, file).is_some();
-    let workspaces: Vec<String> = if has("Cargo.toml") {
-        Vec::new()
-    } else {
-        sub_projects_at(project, commit)
-            .into_iter()
-            .filter(|folder| has(&format!("{folder}/Cargo.toml")))
-            .collect()
-    };
-    if !workspaces.is_empty() {
-        return cargo_in_each(&workspaces);
+    match cargo_at(project, commit) {
+        Some(CargoAt::Each(workspaces)) => return cargo_in_each(&workspaces),
+        Some(CargoAt::Top) => return "cargo fetch && cargo test --workspace --no-run".into(),
+        None => {}
     }
-    if has("Cargo.toml") {
-        "cargo fetch && cargo test --workspace --no-run".into()
-    } else if has("package-lock.json") {
+    let has = |file: &str| crate::delta::file_at(project, commit, file).is_some();
+    if has("package-lock.json") {
         "npm ci".into()
     } else if has("package.json") {
         "npm install".into()
     } else {
         "true".into()
     }
+}
+
+/// What a light snapshot of `project` at `commit` runs instead of its
+/// default build: `cargo fetch` where that build runs cargo, which also
+/// installs the pinned toolchain. `None` when the default build is no
+/// Cargo build (blocking).
+pub(super) fn fetch_command_at(project: &Path, commit: &str) -> Option<String> {
+    Some(match cargo_at(project, commit)? {
+        CargoAt::Top => "cargo fetch".into(),
+        CargoAt::Each(workspaces) => workspaces
+            .iter()
+            .map(|folder| format!("(cd {folder} && cargo fetch)"))
+            .collect::<Vec<_>>()
+            .join(" && "),
+    })
+}
+
+/// Where the default build runs cargo.
+enum CargoAt {
+    /// In the Cargo workspace at the top.
+    Top,
+    /// In each of these folders' Cargo workspaces, a repo of projects
+    /// with none at its top.
+    Each(Vec<String>),
+}
+
+/// Where the default build of `project` at `commit` runs cargo; `None`
+/// when it has no Cargo workspace there (blocking).
+fn cargo_at(project: &Path, commit: &str) -> Option<CargoAt> {
+    let has = |file: &str| crate::delta::file_at(project, commit, file).is_some();
+    if has("Cargo.toml") {
+        return Some(CargoAt::Top);
+    }
+    let workspaces: Vec<String> = sub_projects_at(project, commit)
+        .into_iter()
+        .filter(|folder| has(&format!("{folder}/Cargo.toml")))
+        .collect();
+    (!workspaces.is_empty()).then_some(CargoAt::Each(workspaces))
 }
 
 /// The default build of a repo of projects whose Cargo workspaces are in

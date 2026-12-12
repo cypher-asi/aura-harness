@@ -46,6 +46,7 @@ mod ensure;
 mod feed;
 mod fingerprint;
 mod index;
+mod light;
 mod project;
 mod refused;
 mod resume;
@@ -173,6 +174,11 @@ pub struct SnapshotSettings {
     /// (`adopt_provider.rs`). The app always asks; only tests that model
     /// no provider turn it off. It is no user setting.
     pub request_builds: bool,
+    /// Whether a start that no snapshot can host waits only for a light
+    /// one (the project fetched, not built) while the full build follows
+    /// in the background (`light.rs`). The app always does; tests that
+    /// model the full build alone turn it off. It is no user setting.
+    pub light_first: bool,
 }
 
 /// Builds and reuses snapshots.
@@ -184,6 +190,8 @@ pub struct SnapshotBuilder {
     isolated: bool,
     aura_version: String,
     binary: AuraBinary,
+    /// [`SnapshotSettings::light_first`].
+    light_first: bool,
     /// The cloud home (`AURA_HOME/cloud`).
     home: PathBuf,
     index_path: PathBuf,
@@ -228,6 +236,7 @@ impl SnapshotBuilder {
             aura_version,
             binary,
             request_builds,
+            light_first,
         } = settings;
         // Tests never run the real script: a stand-in binary older than
         // the test executable would start a cargo build.
@@ -246,6 +255,7 @@ impl SnapshotBuilder {
             isolated,
             aura_version,
             binary,
+            light_first,
             index_path: home.join("snapshots.json"),
             home,
             index: Mutex::new(None),
@@ -294,6 +304,10 @@ mod base_key_tests;
 mod build_once_tests;
 #[cfg(test)]
 mod choice_tests;
+#[cfg(test)]
+mod last_tests;
+#[cfg(test)]
+mod light_tests;
 #[cfg(test)]
 mod pending_tests;
 #[cfg(test)]
