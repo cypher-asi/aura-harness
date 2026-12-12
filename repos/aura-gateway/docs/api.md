@@ -14,12 +14,20 @@ All authenticated endpoints require a JWT in the `Authorization` header:
 Authorization: Bearer <token>
 ```
 
-Two signing algorithms are accepted:
+Three kinds of token are accepted:
 
 | Algorithm | Source |
 |-----------|--------|
 | RS256 | Auth0 JWKS (same tokens issued by aura-network) |
 | HS256 | Shared secret (`AUTH_COOKIE_SECRET`) |
+| EdDSA | aura-api's gateway tokens, checked against `<AURA_API_ORIGIN>/.well-known/jwks.json` |
+
+An aura-api gateway token is what a cloud hub's member machines call
+with instead of a zID token (`POST /v1/hub/gateway-token` on aura-api).
+It is taken only with `iss` aura-api's origin (`https://api.aura.ai`),
+`aud` `aura-gateway`, an unexpired `exp` and a non-empty `sub`, the user
+billed. aura-api's key set is cached for five minutes and fetched again
+when a token names a key id it doesn't hold (at most every ten seconds).
 
 ---
 

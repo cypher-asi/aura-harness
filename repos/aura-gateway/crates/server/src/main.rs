@@ -8,7 +8,10 @@ use tower_http::cors::{Any, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::trace::TraceLayer;
 
-use aura_gateway_auth::{InternalToken, PublicRateLimiter, TokenValidator, TrustedProxies};
+use aura_gateway_auth::{
+    InternalToken, PublicRateLimiter, TokenValidator, TrustedProxies, AURA_API_ORIGIN_ENV,
+    DEFAULT_AURA_API_ORIGIN,
+};
 
 use crate::state::AppState;
 
@@ -40,7 +43,13 @@ async fn main() -> anyhow::Result<()> {
         .parse()
         .expect("PORT must be a valid number");
 
-    let validator = TokenValidator::new(auth0_domain, auth0_audience, cookie_secret);
+    let aura_api_origin = std::env::var(AURA_API_ORIGIN_ENV)
+        .ok()
+        .filter(|s| !s.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_AURA_API_ORIGIN.to_string());
+    tracing::info!(aura_api_origin = %aura_api_origin, "Taking aura-api gateway tokens");
+    let validator = TokenValidator::new(auth0_domain, auth0_audience, cookie_secret)
+        .with_aura_api_origin(&aura_api_origin);
 
     let cors = match std::env::var("CORS_ORIGINS") {
         Ok(origins) => {
