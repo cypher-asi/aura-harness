@@ -1,10 +1,42 @@
-//! [`HubGrants`] over aura-api's hub routes with the user's own zID
-//! token (`aura-hub-client`'s [`DeviceApi`]).
+//! [`HubGrants`] and [`HubAccount`] over aura-api's hub routes with the
+//! user's own zID token (`aura-hub-client`'s [`DeviceApi`]).
 
 use async_trait::async_trait;
 use aura_engine_cloud::hub_host::activate::{HubGrant, HubGrants, HubRegistration};
 use aura_hub_client::{DeviceApi, HubApiError, Jwk};
 use serde_json::json;
+
+/// The user's hub as aura-api's `hubs` row has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HubRow {
+    /// Its id.
+    pub hub_id: String,
+    /// `activating`, `active`, `moving` or `retired`.
+    pub state: String,
+    /// The boxd machine a cloud hub runs on; `None` for a local hub.
+    pub machine: Option<String>,
+}
+
+impl HubRow {
+    /// Whether it is a cloud hub that runs: active, on a machine. An
+    /// `activating` row is a run that stopped part way, or a hub that
+    /// hasn't said it is up yet; activating again finishes it.
+    #[must_use]
+    pub fn is_running_cloud_hub(&self) -> bool {
+        self.state == "active" && self.machine.as_deref().is_some_and(|m| !m.is_empty())
+    }
+}
+
+/// The user's hub as aura-api has it (`GET /v1/hub`), with their own zID
+/// sign-in.
+#[async_trait]
+pub trait HubAccount: Send + Sync {
+    /// The user's live hub, if any.
+    ///
+    /// # Errors
+    /// aura-api's answer, as a sentence.
+    async fn current_hub(&self) -> Result<Option<HubRow>, String>;
+}
 
 /// A device registering and granting the user's cloud hub.
 #[derive(Debug, Clone)]
@@ -40,6 +72,18 @@ fn explain(err: &HubApiError) -> String {
             format!("{err}. Sign in again (aura login) and run this again")
         }
         _ => err.to_string(),
+    }
+}
+
+#[async_trait]
+impl HubAccount for DeviceGrants {
+    async fn current_hub(&self) -> Result<Option<HubRow>, String> {
+        let row = self.api.hub(&self.zid).await.map_err(|e| explain(&e))?;
+        Ok(row.map(|row| HubRow {
+            hub_id: row.hub_id,
+            state: row.state,
+            machine: row.machine,
+        }))
     }
 }
 

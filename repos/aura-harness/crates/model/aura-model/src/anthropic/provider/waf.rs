@@ -92,7 +92,7 @@ pub(super) fn serialize_request_body<T: Serialize>(
 ///   requires whitespace, or by changing the literal token entirely.
 ///
 /// The mapping was *empirically determined* by replaying the saved
-/// failing dump (a3880244309b6a56) against `aura-router.onrender.com`
+/// failing dump (a3880244309b6a56) against `gateway.aura.ai`
 /// with `infra/evals/local-stack/.runtime/replay-403.sh` while
 /// progressively shrinking the system prompt until the WAF verdict
 /// flipped. The trigger landed exactly on the byte sequence

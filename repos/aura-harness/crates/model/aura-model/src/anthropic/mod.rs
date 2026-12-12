@@ -139,7 +139,7 @@ pub const OPENROUTER_REASONING_PREFIX: &str = "openrouter:";
 /// so each origin keeps only the thinking blocks it can accept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ReasoningOrigin {
-    /// aura-router or the public Anthropic API. Only Anthropic-signed
+    /// aura-gateway or the public Anthropic API. Only Anthropic-signed
     /// thinking is sent; unsigned thinking is rejected by the API and is
     /// dropped along with OpenAI and OpenRouter reasoning.
     #[default]
@@ -170,7 +170,7 @@ pub struct AnthropicProvider {
     // Non-Claude models are normally buffered because the router only
     // speaks Anthropic SSE for Claude upstreams.
     sse_for_all_models: bool,
-    // aura-router accepts body fields the public Anthropic API rejects.
+    // aura-gateway accepts body fields the public Anthropic API rejects.
     router_body_extensions: bool,
     // Decides which thinking blocks may be replayed to this backend.
     reasoning_origin: ReasoningOrigin,

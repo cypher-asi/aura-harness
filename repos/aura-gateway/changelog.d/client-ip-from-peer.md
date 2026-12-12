@@ -11,5 +11,6 @@
 
 ##### Changed
 
-- Deploys behind proxies must set `TRUSTED_PROXY_HOPS` (Render: `3`),
-  or every guest shares the proxy's address and one limit.
+- Deploys behind proxies must set `TRUSTED_PROXY_HOPS`, or every guest
+  shares the proxy's address and one limit (on Vercel the bridge takes
+  the address Vercel's edge sets instead).

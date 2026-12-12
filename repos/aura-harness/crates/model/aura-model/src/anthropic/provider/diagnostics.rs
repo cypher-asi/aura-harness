@@ -77,7 +77,7 @@ pub(super) struct RequestDiagnosticsSummary {
 /// Build a redacted, content-free summary of the serialized router
 /// request. This is intentionally derived from the final outbound JSON
 /// bytes rather than the typed Rust request, so it reflects every
-/// serialization detail that Cloudflare / aura-router actually sees.
+/// serialization detail that Cloudflare / aura-gateway actually sees.
 pub(super) fn summarize_anthropic_request(body_bytes: &[u8]) -> RequestDiagnosticsSummary {
     let body_hash = stable_hash_hex(body_bytes);
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(body_bytes) else {

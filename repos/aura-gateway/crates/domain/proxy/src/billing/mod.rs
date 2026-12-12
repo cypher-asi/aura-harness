@@ -71,7 +71,7 @@ const XAI_LONG_CONTEXT_THRESHOLD: u64 = 200_000;
 const GOOGLE_LONG_CONTEXT_THRESHOLD: u64 = 200_000;
 
 /// Versioned source identifier emitted with provider-cost estimates.
-pub const PRICING_SOURCE: &str = "aura-router-static-2026-09-02";
+pub const PRICING_SOURCE: &str = "aura-gateway-static-2026-09-02";
 
 /// Detailed provider usage used for cost estimation and billing overrides.
 #[derive(Debug, Clone, Default)]

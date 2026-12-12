@@ -1,6 +1,6 @@
 //! A `claude/*` call the plan-limit fallback served on its zOS twin is
 //! recorded under the twin, so its tokens are priced and counted as
-//! aura-router (zOS) usage rather than the Claude plan's.
+//! aura-gateway (zOS) usage rather than the Claude plan's.
 
 use super::*;
 use aura_model::{

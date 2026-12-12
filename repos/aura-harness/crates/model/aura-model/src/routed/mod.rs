@@ -2,9 +2,9 @@
 //! [`crate::model_catalog`]): `local/*` to the local model server,
 //! `claude/*` and `chatgpt/*` to the user's linked plan, `openrouter/*`
 //! to OpenRouter with the user's OpenRouter key, everything else to
-//! aura-router. Routes never fall back to one another, so the billing
+//! aura-gateway. Routes never fall back to one another, so the billing
 //! target is always the one the user picked, with one opt-in exception:
-//! a `claude/*` call whose plan hit its limit may run on its aura-router
+//! a `claude/*` call whose plan hit its limit may run on its aura-gateway
 //! twin, billed to zOS ([`crate::plan_fallback`], see [`fallback`]).
 
 use std::sync::{Arc, Mutex};

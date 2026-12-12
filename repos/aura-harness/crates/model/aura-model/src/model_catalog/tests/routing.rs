@@ -88,7 +88,7 @@ fn openrouter_ids_route_to_openrouter_with_their_vendor_slug() {
 fn source_label_names_who_pays() {
     for (backend, source) in [
         (ModelBackend::Local, "local"),
-        (ModelBackend::Router, "aura-router"),
+        (ModelBackend::Router, "aura-gateway"),
         (ModelBackend::Claude, "Claude plan"),
         (ModelBackend::Chatgpt, "ChatGPT plan"),
         (ModelBackend::OpenRouter, "OpenRouter"),
