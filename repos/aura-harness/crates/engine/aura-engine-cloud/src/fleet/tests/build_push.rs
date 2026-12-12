@@ -1,4 +1,4 @@
-//! With `AURA_BUILD_SOURCE=cloud`, a hub build no runner cache holds is
+//! A hub build no runner cache holds is
 //! pushed once into an awake runner's cache and every new machine
 //! fetches it there: N machines, one upload. Anything that stops the
 //! push or the fetch gives the machine today's upload.
@@ -9,7 +9,6 @@ use crate::build_cache::{capability, sha256_hex, BuildRecord, CacheIndex};
 use crate::fleet::build_upload::{unpack, STAGED_PACKED};
 use crate::provider::MachineInfo;
 use crate::queue_runner::{LABEL_REPO, ROLE_QUEUE_RUNNER};
-use aura_config::BuildSource;
 
 const BUILD: &[u8] = b"the hub's aura, built on a dirty tree";
 const RUNNER: &str = "aura-queue-r1";
@@ -69,9 +68,9 @@ const WORKING: Runner = Runner {
 /// The stdin of each fetch a machine ran.
 type Fetches = Arc<Mutex<Vec<Vec<u8>>>>;
 
-/// A fleet with `source` whose provider answers as `runner` says; the
+/// A fleet whose provider answers as `runner` says; the
 /// fetches' stdin, one per fetch.
-fn fleet_with(source: BuildSource, runner: Runner) -> (Arc<VmFleet>, FakeProvider, Fetches) {
+fn fleet_with(runner: Runner) -> (Arc<VmFleet>, FakeProvider, Fetches) {
     let fake = FakeProvider::new();
     let fetches = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&fetches);
@@ -101,8 +100,7 @@ fn fleet_with(source: BuildSource, runner: Runner) -> (Arc<VmFleet>, FakeProvide
             stderr: Vec::new(),
         }
     }));
-    let mut settings = settings(Duration::from_secs(300));
-    settings.build_source = source;
+    let settings = settings(Duration::from_secs(300));
     let fleet = Arc::new(VmFleet::new(
         Arc::new(fake.clone()),
         Arc::new(MemoryLedger::default()),
@@ -137,7 +135,7 @@ fn digest() -> String {
 
 #[tokio::test]
 async fn three_machines_cost_one_push_and_fetch_it_from_the_runner() {
-    let (fleet, fake, fetches) = fleet_with(BuildSource::Cloud, WORKING);
+    let (fleet, fake, fetches) = fleet_with(WORKING);
     runner(&fake);
     for agent in ["aa", "bb", "cc"] {
         let (machine, events) = boot(&fleet, agent).await;
@@ -171,33 +169,11 @@ async fn three_machines_cost_one_push_and_fetch_it_from_the_runner() {
 }
 
 #[tokio::test]
-async fn local_builds_upload_to_each_machine_and_push_nothing() {
-    let (fleet, fake, fetches) = fleet_with(BuildSource::Local, WORKING);
-    runner(&fake);
-    for agent in ["aa", "bb"] {
-        let (machine, events) = boot(&fleet, agent).await;
-        assert_eq!(
-            unpack(&fake.file(&machine, STAGED_PACKED).expect("uploaded")),
-            BUILD
-        );
-        assert_eq!(
-            fact(&events, crate::fleet::build_fetch::BUILD_SOURCE_FACT),
-            Some("upload")
-        );
-    }
-    assert_eq!(pushes(&fake), 0);
-    assert!(fetches.lock().is_empty());
-}
-
-#[tokio::test]
 async fn a_runner_whose_aura_takes_no_pushes_gets_no_upload() {
-    let (fleet, fake, _) = fleet_with(
-        BuildSource::Cloud,
-        Runner {
-            takes_pushes: false,
-            ..WORKING
-        },
-    );
+    let (fleet, fake, _) = fleet_with(Runner {
+        takes_pushes: false,
+        ..WORKING
+    });
     runner(&fake);
     let (machine, events) = boot(&fleet, "aa").await;
     assert!(
@@ -213,13 +189,10 @@ async fn a_runner_whose_aura_takes_no_pushes_gets_no_upload() {
 
 #[tokio::test]
 async fn a_push_machines_cannot_fetch_is_not_pushed_again() {
-    let (fleet, fake, _) = fleet_with(
-        BuildSource::Cloud,
-        Runner {
-            fetch_exit: 3,
-            ..WORKING
-        },
-    );
+    let (fleet, fake, _) = fleet_with(Runner {
+        fetch_exit: 3,
+        ..WORKING
+    });
     runner(&fake);
     for agent in ["aa", "bb"] {
         let (machine, events) = boot(&fleet, agent).await;
@@ -237,7 +210,7 @@ async fn a_push_machines_cannot_fetch_is_not_pushed_again() {
 
 #[tokio::test]
 async fn without_an_awake_runner_each_machine_gets_its_upload() {
-    let (fleet, fake, fetches) = fleet_with(BuildSource::Cloud, WORKING);
+    let (fleet, fake, fetches) = fleet_with(WORKING);
     let (machine, events) = boot(&fleet, "aa").await;
     assert!(fake.file(&machine, STAGED_PACKED).is_some());
     assert!(fetches.lock().is_empty());
@@ -249,7 +222,7 @@ async fn without_an_awake_runner_each_machine_gets_its_upload() {
 
 #[tokio::test]
 async fn a_build_the_runner_already_holds_is_not_pushed_again() {
-    let (fleet, fake, fetches) = fleet_with(BuildSource::Cloud, WORKING);
+    let (fleet, fake, fetches) = fleet_with(WORKING);
     runner(&fake);
     let index = CacheIndex {
         builds: vec![BuildRecord {

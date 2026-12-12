@@ -169,9 +169,10 @@ pub struct SnapshotSettings {
     pub aura_version: String,
     /// The aura binary the base snapshot gets.
     pub binary: AuraBinary,
-    /// Where machines get the hub's build (`AURA_BUILD_SOURCE`): with
-    /// `cloud`, the build provider is asked first (`adopt_provider.rs`)
-    pub build_source: aura_config::BuildSource,
+    /// Whether the build provider is asked for the cloud build first
+    /// (`adopt_provider.rs`). The app always asks; only tests that model
+    /// no provider turn it off. It is no user setting.
+    pub request_builds: bool,
 }
 
 /// Builds and reuses snapshots.
@@ -226,7 +227,7 @@ impl SnapshotBuilder {
             isolated,
             aura_version,
             binary,
-            build_source,
+            request_builds,
         } = settings;
         // Tests never run the real script: a stand-in binary older than
         // the test executable would start a cargo build.
@@ -235,8 +236,8 @@ impl SnapshotBuilder {
         } else {
             cloud_build::source_script()
         };
-        let adopter = adopt::Adopter::new(Arc::clone(&provider), install.clone())
-            .requesting(build_source == aura_config::BuildSource::Cloud);
+        let adopter =
+            adopt::Adopter::new(Arc::clone(&provider), install.clone()).requesting(request_builds);
         Self {
             provider,
             ledger,

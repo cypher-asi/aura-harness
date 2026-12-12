@@ -1,5 +1,4 @@
-//! Taking in a build a hub pushed (`AURA_BUILD_SOURCE=cloud`,
-//! `docs/aura-in-the-cloud.md` P1).
+//! Taking in a build a hub pushed (`docs/aura-in-the-cloud.md` P1).
 //!
 //! A hub whose build the cache lacks uploads it once, through boxd's file
 //! calls, as two files in [`INCOMING_FOLDER`]: the packed build, then a

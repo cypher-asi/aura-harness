@@ -140,11 +140,15 @@ lost hub.
 
 ### The setting
 
-**`AURA_BUILD_SOURCE`**: `cloud` (the default) or `local`. Shown and
-changed in the HOST tab's Builds row and with `/cloud builds cloud|local`;
-once the hub runs in the cloud it is an account setting.
+**No setting.** Every install gets its machines' builds from the cloud;
+there is one build for everyone and no variable or flag picks another
+way. `AURA_BUILD_SOURCE` existed until the one-switch change and is gone:
+its `local` value only turned off the one-time push and the provider,
+and the per-machine upload it fell back to is still the last fallback
+below, so no one needed it (and a mistyped value broke the whole cloud
+configuration).
 
-- **`cloud`.** Builds live in the cloud. The hub works out the build's key
+- **From the cloud.** Builds live in the cloud. The hub works out the build's key
   from its source tree (a clean tree at a commit on origin: that commit;
   otherwise the commit plus the source delta; an installed hub without
   its source tree: its stamped `AURA_GIT_SHA`), asks the cloud store for
@@ -153,11 +157,11 @@ once the hub runs in the cloud it is an account setting.
   machine fetches that one copy. Only when the cloud store can't be
   reached at all does a machine get the per-machine upload, and the boot
   says so.
-- **`local`.** Today's behaviour: a local build (or adoption), then one
-  upload per machine, with RUS810's reliable upload on a slow link
-  (resumable, with limits from the measured rate). For offline work, a
-  boxd account without a provider, or debugging. RUS810's upload is also
-  the last fallback in `cloud`.
+- **The upload, as the fallback.** A local build (or adoption), then
+  one upload per machine, with RUS810's reliable upload on a slow link
+  (resumable, with limits from the measured rate). It serves offline
+  work and a boxd account without a provider or runner on its own,
+  because every miss above ends here.
 
 The boot fact `build source` says `runner cache`, `runner cache (pushed)`,
 `provider`, `provider (delta)`, `provider (pushed)` or `upload`. A boot
@@ -228,7 +232,7 @@ Keys, storage and checks:
 - **Pull**: machines `curl` `GET /v1/builds/<id>/packed` inside boxd's
   network with a per-build capability on stdin (`build_cache/fetch.rs`):
   a second or two instead of minutes.
-- **Wake**: in `cloud` the hub wakes the provider before a placement.
+- **Wake**: the hub wakes the provider before a placement.
   Today's adoption never wakes the runner.
 
 | Option | Speed for machines | Cost | Verdict |
@@ -654,8 +658,7 @@ phase keeps these rules, and its tests say so where it touches them.
 
 ### P1. One build push serves every machine
 
-`AURA_BUILD_SOURCE` with `cloud` as the default. On a cache miss in
-`cloud`, the hub pushes its build **once** into an awake runner's build
+On a cache miss, the hub pushes its build **once** into an awake runner's build
 cache instead of uploading it to each machine: the packed build, then a
 manifest (id, sha256, packed size), into the cache's `incoming/` folder.
 The runner's node takes it in on the first fetch, after checking its
@@ -678,9 +681,9 @@ changeable:
 - *The upload is today's upload* (the same limits, two at a time). It
   gets RUS810's resumable upload when that lands; until then a push that
   times out on a slow link is a miss like any other.
-- *`AURA_BUILD_SOURCE` is read from the environment* and shown by
-  `aura cloud status`; the HOST tab's Builds row and `/cloud builds`
-  come with P2, when there is a provider to show.
+- *No setting.* `AURA_BUILD_SOURCE` was read from the environment here
+  and is removed since (§3): builds always come from the cloud, with the
+  upload as the fallback.
 
 - **Afterwards the user can** start a channel of N cloud members after
   main moves, on a slow uplink, with one 59 MiB upload instead of N.
@@ -688,7 +691,7 @@ changeable:
   sha256 isn't its manifest's, leaves a push still arriving and keeps the
   index whole; index version 2 round-trips and version 1 reads; the fake
   provider shows one push and three fetches for three placements, and the
-  fallbacks (`local`, no awake runner, an older runner, a push machines
+  fallbacks (no awake runner, an older runner, a push machines
   can't fetch) each upload per machine; the node serves a pushed build on
   its first fetch and 404s one that fails its checks.
 - **End to end** (user-run, recorded as a follow-up): with a dirty tree,
@@ -739,7 +742,7 @@ no machine of its own yet:
   source tree the hub was built from, and marks this install's awake
   runners `provider-up`, after which they build no tips for 24 hours.
   The app calls it once per run, in the background, when it makes its
-  cloud hub with `AURA_BUILD_SOURCE=cloud`.
+  cloud hub.
 - `snapshots/adopt_provider.rs`: when the cloud build is stale, the hub
   asks the provider first (`delta::request_source`: the commit, a bundle
   of commits origin lacks, the uncommitted changes from the repository's
@@ -1203,10 +1206,9 @@ reaches `HUB1`. Without the file the hub places nothing and says why.
 
 The user's steps:
 
-1. On a desktop with `aura cloud setup` done, start Aura once with cloud
-   on (`AURA_BUILD_SOURCE=cloud`, the default) from a clean checkout of
-   the repo, so it adopts the build provider's build. Placing one agent
-   on a machine also writes this install's id.
+1. On a desktop with `aura cloud setup` done, move one agent to the
+   cloud, so Aura adopts the build provider's build and writes this
+   install's id.
 2. Sign in with zID (`aura login`).
 3. Run `aura cloud activate`. If the desktop's boxd key isn't an org
    admin's, use `aura cloud activate --admin-key-stdin < admin.key`. If
@@ -1662,7 +1664,8 @@ boxd list rates (`PriceRates::boxd_list`: €0.039 per active vCPU-hour,
 
 ## 11. Rollback
 
-- `AURA_BUILD_SOURCE=local` brings back per-machine uploads.
+- Builds have no rollback setting: a machine that can't fetch the
+  cloud build gets the per-machine upload on its own.
 - `AURA_COORDINATOR_HOST=local` places new coordinators on the laptop,
   from a local hub only. A cloud hub has no such rollback: it places
   every agent, and `aura cloud move --back` is the way back.
@@ -1681,7 +1684,7 @@ Each taken as the safe, conventional option; each can be changed.
 
 | # | Decision |
 |---|---|
-| C1 | Builds: `cloud` by default, through a build provider machine of its own; RUS810's upload stays as `local` and the last fallback |
+| C1 | Builds come from the cloud, through a build provider machine of its own; RUS810's upload stays as the last fallback, with no setting to pick it |
 | C2 | Smallest first step: one push into the runner's existing cache (P1), before the provider exists |
 | C3 | The cloud hub keeps its own RocksDB store; Postgres is the copy and the restore path, not the live truth, for now |
 | C4 | The hub runs no agent tools and no typed commands: in cloud-hub mode (P6a) it places every agent, coordinators included, on a machine of its own, runs no terminal and lands nothing itself. This lands before any key moves to the hub (P6b) |
@@ -1702,7 +1705,7 @@ Each taken as the safe, conventional option; each can be changed.
 | C19 | Projects without a GitHub remote, `local/*` (Ollama) models and the local git agent stay on a device |
 | C20 | The phone reads the hub directly; aura-api's relay stays for local hubs |
 | C21 | The hub is `S2x8` with a 50 GiB disk |
-| C22 | `AURA_BUILD_SOURCE` and `AURA_COORDINATOR_HOST` default to `cloud`; `local` is the rollback |
+| C22 | Builds always come from the cloud, with the per-machine upload as the fallback; `AURA_BUILD_SOURCE` is removed. `AURA_COORDINATOR_HOST` (P7) defaults to `cloud`, `local` its rollback |
 | C23 | Requests to the build provider, like pushes, are files written into its cache through boxd's file calls; its node is the only writer, so no route or credential exists for asking (P2a) |
 | C24 | The cloud hub runs as the system user `aura-hub`, with no sudo, no capabilities and systemd's sandboxing; the login user keeps sudo for boxd `Exec` only, which only the user's own `member` keys reach, the desktops' (P6a, C27) |
 | C25 | Cloud hub builds never have `local-shell`: `hub serve --cloud` refuses such a build, and activation and updates check for it (P6a) |

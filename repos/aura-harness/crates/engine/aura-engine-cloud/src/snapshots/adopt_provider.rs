@@ -1,5 +1,5 @@
 //! Adopting the cloud build from the build provider
-//! (`AURA_BUILD_SOURCE=cloud`, `docs/aura-in-the-cloud.md` P2): the hub's
+//! (`docs/aura-in-the-cloud.md` P2): the hub's
 //! source tree as the provider gets it (`crate::delta::request_source`),
 //! its build looked up by [`BuildKey`], and requested when the provider
 //! lacks it.
