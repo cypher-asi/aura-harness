@@ -18,6 +18,7 @@ pub mod accounts;
 pub mod app;
 pub mod auth;
 pub mod blob;
+pub mod cloud_hubs;
 pub mod config;
 pub mod devices;
 pub mod error;
