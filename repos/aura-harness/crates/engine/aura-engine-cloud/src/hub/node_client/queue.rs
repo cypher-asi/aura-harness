@@ -80,7 +80,7 @@ impl RunnerApi for NodeClient {
         }
         let url = crate::hub::turn::ws_url(&self.base, "/v1/queue/live");
         let request =
-            crate::hub::turn::ws_request(&url, &self.token).map_err(|e| runner_error(&e))?;
+            crate::hub::turn::ws_request(&url, &self.token()).map_err(|e| runner_error(&e))?;
         let connect = tokio_tungstenite::connect_async(request);
         let socket = match tokio::time::timeout(super::NODE_TIMEOUT, connect).await {
             Ok(Ok((socket, _))) => socket,

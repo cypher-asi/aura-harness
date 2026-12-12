@@ -371,6 +371,7 @@ async fn maintain(hub: Weak<CloudHub>, stop: CancellationToken) {
                 let Some(hub) = hub.upgrade() else { return };
                 // Node tokens run out after a day (`docs/cloud-isolation.md` I6).
                 hub.fleet.reclaim_stale().await;
+                hub.fleet.renew_machine_claims().await;
                 hub.sync_all_plans().await;
                 hub.sync_vault().await;
                 tick_repos(&hub).await;

@@ -1,10 +1,13 @@
 //! The hub's HTTP client for one cloud node.
 //!
 //! Every call carries the node token from the fleet's claim and its own
-//! timeout. The node's address is its boxd HTTPS domain.
+//! timeout. The node's address is its boxd HTTPS domain. A client made
+//! with [`NodeClient::renewable`] follows the fleet's renewals of its
+//! token (`docs/cloud-isolation.md` I6).
 
 use std::time::Duration;
 
+use crate::fleet::NodeToken;
 use crate::{CloudError, CloudResult};
 use aura_agent::checkpoint::SessionCheckpoint;
 use aura_config::BoxdToken;
@@ -13,7 +16,6 @@ use aura_core_protocol::cloud::{
     TracePage, WorkspacePatch,
 };
 use aura_core_types::{AgentId, ErrorChain, RecordEntry};
-use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
 /// Limit on ordinary node calls.
@@ -26,7 +28,7 @@ pub const PAGE: usize = 500;
 pub struct NodeClient {
     node: String,
     base: String,
-    token: BoxdToken,
+    token: NodeToken,
     http: reqwest::Client,
     /// Set when calls go over boxd's exec API ([`Self::over_exec`])
     exec: Option<over_exec::ExecRoute>,
@@ -69,6 +71,13 @@ impl NodeClient {
     /// A client for node `node` at `base` (`https://<name>.boxd.sh`).
     #[must_use]
     pub fn new(node: impl Into<String>, base: impl Into<String>, token: BoxdToken) -> Self {
+        Self::renewable(node, base, NodeToken::new(token))
+    }
+
+    /// A client for node `node` at `base` calling with `token`, whichever
+    /// token the fleet's latest claim swapped into it.
+    #[must_use]
+    pub fn renewable(node: impl Into<String>, base: impl Into<String>, token: NodeToken) -> Self {
         Self {
             node: node.into(),
             base: base.into().trim_end_matches('/').to_string(),
@@ -93,10 +102,10 @@ impl NodeClient {
         &self.base
     }
 
-    /// The node token, for the run stream.
+    /// The node token now, for the run stream.
     #[must_use]
-    pub const fn token(&self) -> &BoxdToken {
-        &self.token
+    pub fn token(&self) -> BoxdToken {
+        self.token.current()
     }
 
     pub(super) fn fail(&self, op: &'static str, message: impl std::fmt::Display) -> CloudError {
@@ -107,31 +116,10 @@ impl NodeClient {
         }
     }
 
-    async fn read<T: DeserializeOwned>(
-        &self,
-        op: &'static str,
-        request: reqwest::RequestBuilder,
-    ) -> CloudResult<T> {
-        if let Some(route) = &self.exec {
-            return self.read_over_exec(route, op, request).await;
-        }
-        let response = self
-            .send_through(op, request.bearer_auth(self.token.expose()))
-            .await?;
-        let status = response.status();
-        if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            return Err(self.fail(op, failure_text(&self.node, status, &body)));
-        }
-        response
-            .json::<T>()
-            .await
-            .map_err(|err| self.fail(op, ErrorChain(&err)))
-    }
-
     /// A `method` call to `path` on the node, with its token.
     pub(super) fn authed(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
-        (self.http.request(method, format!("{}{path}", self.base))).bearer_auth(self.token.expose())
+        (self.http.request(method, format!("{}{path}", self.base)))
+            .bearer_auth(self.token.current().expose())
     }
 
     /// Whether the node answers `/health`.
@@ -297,7 +285,7 @@ impl NodeClient {
             .http
             .get(format!("{}/api/files", self.base))
             .query(&[("path", dir), ("depth", "1")])
-            .bearer_auth(self.token.expose());
+            .bearer_auth(self.token.current().expose());
         let response = self.send_through("list files", request).await?;
         if response.status() == reqwest::StatusCode::NOT_FOUND {
             return Ok(Vec::new());
@@ -374,7 +362,7 @@ impl NodeClient {
         let response = self
             .http
             .get(format!("{}/v1/cloud/processes", self.base))
-            .bearer_auth(self.token.expose())
+            .bearer_auth(self.token.current().expose())
             .timeout(Duration::from_secs(15))
             .send()
             .await
@@ -403,7 +391,7 @@ impl NodeClient {
         let response = self
             .http
             .get(format!("{}/v1/run/{run_id}/status", self.base))
-            .bearer_auth(self.token.expose())
+            .bearer_auth(self.token.current().expose())
             .send()
             .await
             .map_err(|err| self.fail("run status", ErrorChain(&err)))?;
@@ -460,7 +448,7 @@ impl NodeClient {
             .http
             .post(format!("{}/v1/run", self.base))
             .json(request)
-            .bearer_auth(self.token.expose());
+            .bearer_auth(self.token.current().expose());
         let response = self.send_through("run", post).await?;
         let status = response.status();
         if status.is_success() {
@@ -492,6 +480,7 @@ pub enum RunStart {
 mod health;
 mod over_exec;
 mod queue;
+mod read;
 mod unreachable;
 pub use health::NodeHealth;
 pub(crate) use unreachable::failure_text;
