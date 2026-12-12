@@ -142,6 +142,22 @@ fn a_run_that_says_nothing_reads_quiet_then_stuck() {
 }
 
 #[test]
+fn silence_no_heartbeat_explains_is_stuck_only_past_half_again_the_steps_usual_time() {
+    // Merge and build done by 360; test (usually 600) under way since.
+    let live = running(stages(USUAL, 2, Some(360)));
+    let on_time = live.quiet_at(360 + 900).unwrap();
+    assert!(on_time.secs >= STUCK_AFTER);
+    assert!(!on_time.stuck, "21 min silent, 15 of a usual 10 min test");
+    assert_eq!(on_time.label(), "quiet 21 min");
+    let late = live.quiet_at(360 + 901).unwrap();
+    assert!(late.stuck);
+    assert_eq!(late.label(), "no word for 21 min");
+
+    let unknown = running(stages([None; 4], 2, Some(360)));
+    assert!(!unknown.on_time_at(361), "no usual time: nothing to go by");
+}
+
+#[test]
 fn a_waiting_merge_or_one_with_no_start_is_never_quiet() {
     let mut waiting = running(Vec::new());
     waiting.running = false;

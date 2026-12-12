@@ -124,6 +124,12 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         description: "Bring this agent back to run on this machine",
         needs_args: false,
     },
+    SlashCommand {
+        name: "runner",
+        args: "[status|cloud|local]",
+        description: "In a channel: where its merges land, or move them to the cloud or here",
+        needs_args: false,
+    },
     command("host", "Show the host this agent runs on, with its resources and cost"),
     command("links", "Show the preview links this agent's host serves, to open them"),
     command(

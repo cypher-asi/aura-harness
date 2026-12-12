@@ -3,10 +3,11 @@
 Status: **the `repos/` layout is in place** (section 10): the harness is
 in `repos/aura-harness/`, the gateway in `repos/aura-gateway/`, aura-db in
 `repos/aura-db/`, zui (the UI component framework, 10.7a) in `repos/zui/`,
-z-billing (the billing service, imported under its own name, 10.7b) in
-`repos/z-billing/`, aura-api (the backend Aura API, 10.7c) in
+aura-api (the backend Aura API, 10.7c) in
 `repos/aura-api/`, the aura.ai website (10.7d) in `repos/aura-website/`,
-and the company docs in `docs/`. Sections 1 to 9 tell
+and the company docs in `docs/`. Billing is not here: it is zpay
+(`cypher-asi/zpay`) at `https://zpay.zero.tech`, and the imported
+z-billing copy is gone (10.7b). Sections 1 to 9 tell
 how the gateway came in and still name it `gateway/`; read that as
 `repos/aura-gateway/`. What is left waits for the user (Progress, and
 10.9 to 10.11).
@@ -352,9 +353,8 @@ Left, each waiting for the user or for someone with the access:
   drifting from `gateway/`; re-sync any fix that lands there meanwhile.
   Archive it once Render deploys from here.
 - **The repo rename (D2).** Not now; ask later.
-- **z-billing (10.7b).** Imported; left for the user: freezing and
-  archiving `cypher-asi/z-billing`, and its Render service's switch to
-  `repos/z-billing`. A full review is its own task.
+- **z-billing (10.7b).** Removed: billing is zpay (`cypher-asi/zpay`)
+  at `https://zpay.zero.tech`, its own repo.
 - **The CI workflows.** `paths-ignore: ['gateway/**']` on the harness's
   `ci.yml`, `invariants.yml`, `security.yml` and `publish-ghcr.yml`, a
   `gateway.yml` of the gateway's own, and `eval-live.yml` passing its
@@ -383,7 +383,6 @@ hold, with `gateway/` read as `repos/aura-gateway/`.
 │   ├── aura-gateway/   today's gateway/
 │   ├── aura-db/        new: the Postgres data layer (10.7)
 │   ├── zui/            new: the UI component framework (10.7a)
-│   ├── z-billing/      imported: the billing service (10.7b)
 │   ├── aura-api/       new: the backend Aura API (10.7c)
 │   └── aura-website/   new: the aura.ai website, npm (10.7d)
 ├── docs/               company-wide docs
@@ -761,6 +760,12 @@ display list and the standard components (`zui::kit`).
 
 ### 10.7b `z-billing`
 
+**Removed 2026-12-11.** `repos/z-billing`, its CI workflow, its
+merge-queue check and its CODEOWNERS line are gone. Billing is zpay,
+the successor kept in its own repo (`cypher-asi/zpay`) and served at
+`https://zpay.zero.tech`; the gateway calls it there (`ZPAY_URL`,
+`ZPAY_API_KEY`). What follows is how it was imported.
+
 `z-billing` is `cypher-asi/z-billing`, AURA's credit billing service,
 imported with its history and its name (the user's decision: no rename
 of the folder, the crates or anything else). The gateway calls it on
@@ -1052,7 +1057,6 @@ as a whole can't be ignored):
 | `eval-live.yml` | the harness, `AURA_GATEWAY_JWT` from the `AURA_ROUTER_JWT` secret | run by hand only |
 | `gateway.yml` (new) | `repos/aura-gateway`; fmt, clippy with `-D warnings`, and tests | the gateway, the toolchain |
 | `aura-db.yml` (new) | `repos/aura-db`, `SQLX_OFFLINE=true`; live tests skip without `AURA_DB_TEST_URL` | aura-db, the toolchain |
-| `z-billing.yml` (new) | `repos/z-billing`; fmt, clippy with `-D warnings` and tests, with a `postgres:17` service for the store's live tests | z-billing, the toolchain |
 | `zui.yml` (new) | `repos/zui`; fmt, clippy with `-D warnings`, and tests | zui, the toolchain |
 | `aura-api.yml` (new) | `repos/aura-api`, `SQLX_OFFLINE=true`; fmt, clippy with `-D warnings`, and tests | aura-api, aura-db (used by path), the toolchain |
 | `website.yml` (new) | `repos/aura-website`; `npm ci`, typecheck, lint, build and test on Node 24 | the website |

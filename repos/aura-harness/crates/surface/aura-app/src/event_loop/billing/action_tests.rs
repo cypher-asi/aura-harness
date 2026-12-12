@@ -1,7 +1,7 @@
 //! Changing the subscription against a stub gateway on `127.0.0.1:0`:
 //! the Stripe link opened (through a recording opener, never a real
 //! browser), the watch ending `Done`, `NotYet` or `Failed`, a link that
-//! is not plain `https` refused, and z-billing's refusal shown as it is.
+//! is not plain `https` refused, and zpay's refusal shown as it is.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -210,7 +210,7 @@ async fn a_link_that_is_not_plain_https_is_never_opened() {
 }
 
 #[tokio::test]
-async fn z_billings_refusal_is_shown_in_its_own_words() {
+async fn zpays_refusal_is_shown_in_its_own_words() {
     let refusal = (
         StatusCode::BAD_REQUEST,
         json!({"error": {"code": "bad_request", "message": "You already have a subscription."}}),

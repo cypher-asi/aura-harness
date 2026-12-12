@@ -419,14 +419,12 @@ pub enum UiEvent {
         /// What was asked
         action: crate::events::IntegrationAction,
     },
-
     /// The user asked something of the vault on the VAULT screen
     Vault(crate::events::VaultAction),
 
     /// The QUEUE tab of a channel reached its end with older merges not
     /// shown: send it another page of them
     LoadOlderMerges { channel_id: String },
-
     /// Channel `channel_id`'s runner panel, or its merge `entry` in full,
     /// opened (`on`) or closed: send the shown runs' output while open
     WatchMergeRunner {
@@ -434,7 +432,6 @@ pub enum UiEvent {
         on: bool,
         entry: Option<String>,
     },
-
     /// Resolve a recorded GitHub object for an explicit external click.
     ResolveQueuePage(String),
     /// Query or change where this channel's repository lands merges.
@@ -443,6 +440,9 @@ pub enum UiEvent {
         channel_id: String,
         /// Cloud (`true`), local (`false`), or status only (`None`)
         requested: Option<bool>,
+        /// Stop the merge landing here now (it waits again, uncharged)
+        #[serde(default)]
+        stop_running: bool,
     },
     /// A queue action on an entry (requeue, cancel, prioritize or unpark)
     /// or the queue itself (hold, resume or clear history).

@@ -17,7 +17,7 @@ The platform API key never reaches the client — it lives only on the server.
 ### Prerequisites
 
 - Rust toolchain
-- z-billing service running (for credit checks)
+- A zpay API key (credit checks go to zpay at `https://zpay.zero.tech`)
 - Anthropic API key (and optionally OpenAI/xAI)
 
 ### Setup
@@ -50,8 +50,8 @@ curl http://localhost:3000/health
 | `OPENAI_API_KEY` | No | Platform OpenAI API key (required for GPT models) |
 | `XAI_API_KEY` | No | Platform xAI API key (required for Grok models and xAI Remote MCP tools) |
 | `MOONSHOT_API_KEY` | No | Platform Moonshot API key (required for Kimi K3) |
-| `Z_BILLING_URL` | Yes | z-billing service URL |
-| `Z_BILLING_API_KEY` | Yes | z-billing service API key |
+| `ZPAY_URL` | No | zpay, the billing service (default: `https://zpay.zero.tech`) |
+| `ZPAY_API_KEY` | Yes | zpay's service API key (zpay's own `ZPAY_API_KEY`) |
 | `AURA_NETWORK_URL` | No | aura-network URL for usage recording |
 | `AURA_NETWORK_TOKEN` | No | aura-network internal service token |
 | `AURA_STORAGE_URL` | No | aura-storage URL for message storage |
@@ -101,11 +101,11 @@ Client (aura-code / mobile / web)
 aura-gateway
     |
     |-- 1. Validate JWT
-    |-- 2. Check credits (z-billing)
+    |-- 2. Check credits (zpay)
     |-- 3. [Enrichment hook - future]
     |-- 4. Forward to provider (Anthropic / OpenAI / xAI / Moonshot)
     |-- 5. Stream response back to client
-    |-- 6. Debit credits (z-billing)
+    |-- 6. Debit credits (zpay)
     |-- 7. Record usage (aura-network)
     |-- 8. Store messages (aura-storage)
     |

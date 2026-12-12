@@ -33,7 +33,7 @@ fn is_public_guest(user_id: &str) -> bool {
 /// 1. Auth (JWT)
 /// 2. Extract model from request body
 /// 3. Resolve provider
-/// 4. Pre-check credits via z-billing
+/// 4. Pre-check credits via zpay
 /// 5. [ENRICHMENT HOOK — future: RAG, memory, prompt modification]
 /// 6. Forward to provider with platform API key
 /// 7. Debit credits + record usage (fire-and-forget)
@@ -99,11 +99,11 @@ pub async fn messages(
     let is_public_guest = is_public_guest(&auth.user_id);
 
     if !is_public_guest {
-        // Pre-check credits using the z-billing pricing table when possible.
+        // Pre-check credits using the zpay pricing table when possible.
         let balance = billing::check_credits(
             &state.http_client,
-            &state.z_billing_url,
-            &state.z_billing_api_key,
+            &state.zpay_url,
+            &state.zpay_api_key,
             &auth.user_id,
             0,
             Some(provider.name()),

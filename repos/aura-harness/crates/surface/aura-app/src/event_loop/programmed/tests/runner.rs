@@ -54,7 +54,7 @@ fn a_merge_under_test_is_named_with_its_owner_pr_step_and_start() {
     let status = runner_status(&testing(started, started), None, started + 60);
     assert_eq!(
         status.title,
-        format!("q830 · RUS271 #424 · test · since {since} · 1 queued")
+        format!("q830 · RUS271 #424 · test 1 min · since {since} · 1 queued")
     );
     assert!(status.busy);
     assert_eq!(status.error, None);
@@ -68,7 +68,44 @@ fn a_merge_under_test_is_named_with_its_owner_pr_step_and_start() {
     let status = runner_status(&batch, None, started + 60);
     assert_eq!(
         status.title,
-        format!("batch of 2 · test · since {since} · 1 queued")
+        format!("batch of 2 · test 1 min · since {since} · 1 queued")
+    );
+}
+
+/// [`testing`], its test step usually taking `usual` seconds.
+fn testing_usually(started: i64, usual: i64) -> MergeQueueView {
+    let mut queue = testing(started, started);
+    queue.live[0].stages[0].usual = Some(usual);
+    queue
+}
+
+#[test]
+fn a_step_says_how_long_it_ran_of_its_usual_time_and_its_tests() {
+    let started = 1_700_000_000;
+    let usual = 12 * 60;
+    let status = runner_status(&testing_usually(started, usual), None, started + 11 * 60);
+    assert!(
+        status.title.contains("· test 11 of ~12 min ·"),
+        "{}",
+        status.title
+    );
+
+    let mut counting = testing_usually(started, usual);
+    counting.live[0].tests = Some((340, 900));
+    let status = runner_status(&counting, None, started + 4 * 60);
+    assert!(
+        status
+            .title
+            .contains("· test 4 of ~12 min · 340/900 tests ·"),
+        "{}",
+        status.title
+    );
+
+    let status = runner_status(&testing_usually(started, usual), None, started + 14 * 60);
+    assert!(
+        status.title.contains("· test 14 min, usual 12 ·"),
+        "{}",
+        status.title
     );
 }
 
@@ -81,6 +118,26 @@ fn a_merge_silent_past_the_stuck_time_shows_in_red() {
     assert_eq!(
         stuck.error.as_deref(),
         Some("q830: no word from the run for 12 min")
+    );
+}
+
+#[test]
+fn silence_with_no_heartbeat_is_not_stuck_while_the_step_is_within_its_usual_time() {
+    let started = 1_700_000_000;
+    let usual = 12 * 60;
+    let within = runner_status(&testing_usually(started, usual), None, started + 17 * 60);
+    assert_eq!(
+        within.error, None,
+        "17 min of a usual 12: not yet half again"
+    );
+    assert_eq!(
+        runner_state(None, &testing_usually(started, usual), started + 17 * 60).0,
+        InstanceState::Running
+    );
+    let past = runner_status(&testing_usually(started, usual), None, started + 19 * 60);
+    assert_eq!(
+        past.error.as_deref(),
+        Some("q830: no word from the run for 19 min; test is past its usual 12 min")
     );
 }
 
@@ -220,7 +277,7 @@ fn an_instance_leaves_out_a_runner_that_is_only_up_or_starting() {
     for (name, says, queued, title) in cases {
         let queue = view(&vec![MergeStateView::Queued; queued]);
         let facts = says.map(|(state, says)| saying(state, says));
-        assert_eq!(instance_title(&queue, facts.as_ref()), title, "{name}");
+        assert_eq!(instance_title(&queue, facts.as_ref(), 0), title, "{name}");
     }
 }
 
@@ -231,13 +288,13 @@ fn an_instance_still_says_trouble_a_hold_and_merges_under_test() {
         trouble: true,
         ..saying(RunnerState::Idle, "Starting aura-queue-1 afresh")
     };
-    let title = instance_title(&view(&[]), Some(&troubled));
+    let title = instance_title(&view(&[]), Some(&troubled), 0);
     assert_eq!(title, "Starting aura-queue-1 afresh");
     let mut held = view(&[MergeStateView::Queued]);
     held.paused = Some("by you".to_string());
-    let title = instance_title(&held, Some(&idle));
+    let title = instance_title(&held, Some(&idle), 0);
     assert_eq!(title, "Held: by you · 1 queued");
     let started = 1_700_000_000;
-    let title = instance_title(&testing(started, started), Some(&idle));
+    let title = instance_title(&testing(started, started), Some(&idle), started);
     assert!(title.starts_with("q830 · RUS271 #424 · test"), "{title}");
 }

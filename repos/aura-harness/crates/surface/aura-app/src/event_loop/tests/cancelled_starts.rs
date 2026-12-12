@@ -376,7 +376,7 @@ async fn hub_placing(agent: AgentId, dir: &std::path::Path) -> (Arc<CloudHub>, F
     let project = dir.join("project");
     std::fs::create_dir_all(&project).unwrap();
     hub.fleet()
-        .adopt(&hex, "0://member", "p1", MACHINE, Vec::new(), None)
+        .adopt(&hex, "0://member", "p1", MACHINE, "", Vec::new(), None)
         .await
         .unwrap();
     hooks::insert_placement(&hub, hex, placement(project));

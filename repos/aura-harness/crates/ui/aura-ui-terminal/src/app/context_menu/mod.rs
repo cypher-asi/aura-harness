@@ -319,6 +319,8 @@ pub(crate) enum MenuItem {
     RunLocal,
     /// Moves the agent to a cloud machine
     RunCloud,
+    /// Asks where a channel's merges land now
+    RunnerStatus,
     /// Copies the selected text, then deletes it
     Cut,
     /// Copies the selected text

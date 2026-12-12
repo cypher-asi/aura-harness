@@ -1,4 +1,4 @@
-//! z-billing client for credit checks and usage reporting.
+//! zpay client for credit checks and usage reporting.
 
 use serde::{Deserialize, Serialize};
 
@@ -36,7 +36,7 @@ pub struct ImageUsage<'a> {
     pub cost_cents: i64,
 }
 
-/// LLM token usage to debit. `cost_cents`, when set, overrides z-billing's
+/// LLM token usage to debit. `cost_cents`, when set, overrides zpay's
 /// own pricing; `metadata` is passed through as is.
 #[derive(Debug, Clone)]
 pub struct LlmUsage<'a> {

@@ -1,10 +1,10 @@
 //! `.aura/queue-check.sh`: the merge queue runs the build and test of
-//! each project an entry changes, the harness, the gateway, aura-db, zui,
-//! z-billing and aura-api, each in its folder under `repos/`, and all of
+//! each project an entry changes, the harness, the gateway, aura-db, zui
+//! and aura-api, each in its folder under `repos/`, and all of
 //! them when it can't tell (docs/monorepo.md).
 //!
 //! A case names files as before the `repos/` move, `gateway/...`,
-//! `aura-db/...`, `zui/...`, `z-billing/...` and `aura-api/...` for those
+//! `aura-db/...`, `zui/...` and `aura-api/...` for those
 //! projects and the rest for the harness, and [`at`] puts them where they are now; `top:` names a file at the top.
 //!
 //! Within the harness, only the crates an entry changes and those that
@@ -40,7 +40,7 @@ const HARNESS_TEST: &str = "test --workspace";
 const HARNESS: &str = "repos/aura-harness";
 
 /// Where `file`, named as before the `repos/` move, is now: `gateway/`,
-/// `aura-db/`, `zui/`, `z-billing/` and `aura-api/` under `repos/`, `top:`
+/// `aura-db/`, `zui/` and `aura-api/` under `repos/`, `top:`
 /// and `.aura/` at the top, the rest in the harness.
 fn at(file: &str) -> String {
     if let Some(rest) = file.strip_prefix("top:") {
@@ -53,7 +53,7 @@ fn at(file: &str) -> String {
         format!("repos/aura-db/{rest}")
     } else if let Some(rest) = file.strip_prefix("zui/") {
         format!("repos/zui/{rest}")
-    } else if file.starts_with("z-billing/") || file.starts_with("aura-api/") {
+    } else if file.starts_with("aura-api/") {
         format!("repos/{file}")
     } else {
         format!("{HARNESS}/{file}")
@@ -488,7 +488,6 @@ fn without_a_workspace_to_read_or_with_selection_off_everything_is_tested() {
 }
 
 mod api;
-mod billing;
 mod build;
 mod clippy;
 mod format;

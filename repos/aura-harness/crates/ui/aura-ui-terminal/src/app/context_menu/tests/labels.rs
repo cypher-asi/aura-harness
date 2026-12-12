@@ -58,6 +58,7 @@ const ITEMS: &[MenuItem] = &[
     MenuItem::VaultBack,
     MenuItem::RunLocal,
     MenuItem::RunCloud,
+    MenuItem::RunnerStatus,
     MenuItem::Cut,
     MenuItem::Copy,
     MenuItem::Paste,

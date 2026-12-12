@@ -183,7 +183,7 @@ async fn cloud_hub(agent: AgentId, dir: &Path, fake: &FakeProvider) -> Arc<Cloud
     .unwrap();
     let hex = agent.to_hex();
     hub.fleet()
-        .adopt(&hex, "0://member", "p1", MACHINE, Vec::new(), None)
+        .adopt(&hex, "0://member", "p1", MACHINE, "", Vec::new(), None)
         .await
         .unwrap();
     hub.fleet().ensure_awake(&hex).await.expect("claimed");

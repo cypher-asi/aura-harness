@@ -8,7 +8,9 @@
 //!
 //! - Each processor runs on a token of its own, a child of the app's
 //!   quit token: cancelling it at shutdown or quit stops every processor
-//!   and nothing else.
+//!   and nothing else. A user moving merges to the cloud can stop one
+//!   repo's processor the same planned way and start it again
+//!   ([`Processors::restart`]), so its run waits for the cloud runner.
 //! - Shutdown waits for them only until its own deadline; one still
 //!   ending then is left, and its run is charged at the next start as
 //!   before.
@@ -17,15 +19,29 @@ use super::{QueueService, RepoQueue, SERVICE};
 use crate::event_loop::subagents::lock;
 use aura_exec_merge_queue::MergeQueue;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
+/// Longest [`Processors::restart`] waits for a processor's planned stop:
+/// past the grace its git work gets (`aura_exec_merge_queue`'s
+/// `STOP_GRACE`, 20 s).
+const RESTART_WAIT: Duration = Duration::from_secs(45);
+
+/// A queue's processor while it runs.
+struct Running {
+    queue: MergeQueue,
+    /// A child of [`Processors::stopping`], stopping this one alone
+    cancel: CancellationToken,
+    task: JoinHandle<()>,
+}
+
 /// The processors of the app's queues, and the token that stops them.
 pub(super) struct Processors {
     stopping: CancellationToken,
-    running: Mutex<Vec<JoinHandle<()>>>,
+    running: Mutex<Vec<Running>>,
 }
 
 impl Processors {
@@ -39,9 +55,46 @@ impl Processors {
 
     /// Run `queue`'s processor until the processors stop.
     pub(super) fn spawn(&self, queue: MergeQueue) {
-        let cancel = self.stopping.clone();
-        let task = tokio::spawn(async move { queue.run(cancel).await });
-        lock(&self.running).push(task);
+        let cancel = self.stopping.child_token();
+        let task = tokio::spawn({
+            let (queue, cancel) = (queue.clone(), cancel.clone());
+            async move { queue.run(cancel).await }
+        });
+        lock(&self.running).push(Running {
+            queue,
+            cancel,
+            task,
+        });
+    }
+
+    /// Stop `queue`'s processor as a planned stop, so the run under way
+    /// goes back uncharged, and start it again. Returns whether one ran
+    /// and had stopped within [`RESTART_WAIT`]; one still stopping then
+    /// is left to end, and none is started beside it.
+    pub(super) async fn restart(&self, queue: &MergeQueue) -> bool {
+        let common = &queue.repo().common;
+        let found = {
+            let mut running = lock(&self.running);
+            let at = (running.iter()).position(|r| &r.queue.repo().common == common);
+            at.map(|at| running.remove(at))
+        };
+        let Some(Running {
+            queue,
+            cancel,
+            task,
+        }) = found
+        else {
+            return false;
+        };
+        cancel.cancel();
+        if tokio::time::timeout(RESTART_WAIT, task).await.is_err() {
+            warn!(repo = %common.display(), "A merge queue processor didn't stop in time");
+            return false;
+        }
+        if !self.stopping.is_cancelled() {
+            self.spawn(queue);
+        }
+        true
     }
 
     /// Stop every processor and wait for them until `deadline`. Returns
@@ -50,7 +103,7 @@ impl Processors {
         self.stopping.cancel();
         let tasks = std::mem::take(&mut *lock(&self.running));
         let mut left = 0;
-        for task in tasks {
+        for Running { task, .. } in tasks {
             if tokio::time::timeout_at(deadline, task).await.is_err() {
                 left += 1;
             }
@@ -147,5 +200,52 @@ mod tests {
         assert_eq!(left, 0);
         let entry = &queue.entries().await[0];
         assert_eq!((entry.status, entry.attempts), (MergeStatus::Queued, 0));
+    }
+
+    #[tokio::test]
+    async fn a_restart_puts_the_run_back_and_a_held_queue_stays_still() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().to_path_buf();
+        let repo = RepoPaths::new(top.clone(), top.join(".git"), &top.join("work"));
+        let queue = MergeQueue::open(repo, Arc::new(Hangs), Limits::default())
+            .await
+            .unwrap();
+        let request = MergeRequest {
+            push: QueuedPush {
+                branch: "aura/a".to_string(),
+                head: "h-a".to_string(),
+                remote: None,
+            },
+            origin: Origin::default(),
+        };
+        queue.enqueue(request).await.unwrap();
+        let processors = Processors::new(&CancellationToken::new());
+        processors.spawn(queue.clone());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while queue.entries().await[0].status != MergeStatus::Running {
+            assert!(Instant::now() < deadline, "the run never started");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        assert!(
+            !queue.drain_for(Duration::from_secs(60)),
+            "a run is under way"
+        );
+        assert!(processors.restart(&queue).await);
+
+        assert!(queue.drained(), "the processor started again holds still");
+        let entry = &queue.entries().await[0];
+        assert_eq!((entry.status, entry.attempts), (MergeStatus::Queued, 0));
+        assert_eq!(
+            lock(&processors.running).len(),
+            1,
+            "one processor runs again"
+        );
+        assert_eq!(
+            processors
+                .stop(Instant::now() + Duration::from_secs(5))
+                .await,
+            0
+        );
     }
 }

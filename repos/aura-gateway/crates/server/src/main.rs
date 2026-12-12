@@ -12,6 +12,9 @@ use aura_gateway_auth::{InternalToken, PublicRateLimiter, TokenValidator, Truste
 
 use crate::state::AppState;
 
+/// zpay, the billing service, unless `ZPAY_URL` names another deployment.
+const ZPAY_DEFAULT_URL: &str = "https://zpay.zero.tech";
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv().ok();
@@ -31,9 +34,11 @@ async fn main() -> anyhow::Result<()> {
         std::env::var("INTERNAL_SERVICE_TOKEN").expect("INTERNAL_SERVICE_TOKEN must be set");
     let anthropic_api_key =
         std::env::var("ANTHROPIC_API_KEY").expect("ANTHROPIC_API_KEY must be set");
-    let z_billing_url = std::env::var("Z_BILLING_URL").expect("Z_BILLING_URL must be set");
-    let z_billing_api_key =
-        std::env::var("Z_BILLING_API_KEY").expect("Z_BILLING_API_KEY must be set");
+    let zpay_url = std::env::var("ZPAY_URL")
+        .ok()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| ZPAY_DEFAULT_URL.to_string());
+    let zpay_api_key = std::env::var("ZPAY_API_KEY").expect("ZPAY_API_KEY must be set");
 
     let port: u16 = std::env::var("PORT")
         .unwrap_or_else(|_| "3000".to_string())
@@ -120,8 +125,8 @@ async fn main() -> anyhow::Result<()> {
             .ok()
             .filter(|s| !s.is_empty()),
         ark_api_key: std::env::var("ARK_API_KEY").ok().filter(|s| !s.is_empty()),
-        z_billing_url,
-        z_billing_api_key,
+        zpay_url,
+        zpay_api_key,
         aura_network_url: std::env::var("AURA_NETWORK_URL")
             .ok()
             .filter(|s| !s.is_empty()),

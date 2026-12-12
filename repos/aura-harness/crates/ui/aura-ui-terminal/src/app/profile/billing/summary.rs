@@ -1,7 +1,7 @@
 //! The session's [`BillingSnapshot`] as the page's texts
 //! ([`BillingSummary`]): credits with thousands separators and their
 //! dollars beside them (one credit is one cent), dates as `Jun 15, 2025`,
-//! plan names as z-billing's tiers read, and a tone for each state.
+//! plan names as zpay's tiers read, and a tone for each state.
 
 use crate::components::billing::{
     BillingSummary, Fact, HistoryRow, PaymentRow, PaymentsBody, PlanActions, PlanCard, Tone,
@@ -11,7 +11,7 @@ use crate::events::{
     SubscriptionState, SubscriptionView, UsageView, UsageWindow,
 };
 
-/// What a date reads when z-billing's time did not.
+/// What a date reads when zpay's time did not.
 const NO_DATE: &str = "—";
 
 /// The page's texts for `snapshot`.
@@ -70,7 +70,7 @@ pub(crate) fn day(ms: Option<i64>) -> String {
         )
 }
 
-/// z-billing's plan id as its name.
+/// zpay's plan id as its name.
 pub(crate) fn plan_name(plan: &str) -> String {
     match plan {
         "mortal" | "free" | "" => "Mortal (free)".to_string(),

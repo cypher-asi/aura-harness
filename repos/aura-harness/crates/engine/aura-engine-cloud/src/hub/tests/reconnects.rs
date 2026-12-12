@@ -71,7 +71,7 @@ pub(super) async fn place_on(
         last_connected_ms: now_ms(),
     });
     hub.fleet
-        .adopt(&agent.to_hex(), "0://scout", "p1", name, Vec::new(), None)
+        .adopt(&agent.to_hex(), "0://scout", "p1", name, "", Vec::new(), None)
         .await
         .expect("adopt");
     let placed = PlacedAgent {

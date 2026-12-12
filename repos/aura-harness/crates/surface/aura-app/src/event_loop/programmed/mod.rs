@@ -243,7 +243,7 @@ fn next_instance(
         }
         instance.state = state;
         instance.place = place;
-        instance.title = runner::instance_title(view, facts);
+        instance.title = runner::instance_title(view, facts, now);
         instance.error = status.error;
     }
     if let Some(started) = facts.and_then(|facts| facts.started_ms) {
