@@ -5,7 +5,7 @@ use super::{group, rate, RateGroup};
 /// Google Gemini chat models at vendor/base rates (credits = USD/1M tokens
 /// x 100; 1 Z = $0.01). Pro tiers use the flat (<=200k prompt) rate. Each
 /// model is registered under both its branded `aura-gemini-*` alias (what
-/// aura-router sends) and the raw upstream model name (what the streaming
+/// aura-gateway sends) and the raw upstream model name (what the streaming
 /// path may report).
 pub(super) const RATES: &[RateGroup] = &[
     group(

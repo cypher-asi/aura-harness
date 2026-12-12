@@ -4,6 +4,12 @@ use aura_gateway_core::AppError;
 
 use super::{CheckBalanceResponse, ImageUsage, LlmUsage, UsageResponse};
 
+/// The name the gateway reports itself by to z-billing (`X-Service-Name`):
+/// z-billing labels its usage events with it and takes cost telemetry
+/// only from this service. A per-service key in z-billing's
+/// `SERVICE_API_KEYS` must carry the same name.
+pub const SERVICE_NAME: &str = "aura-gateway";
+
 /// Pre-check whether a user has sufficient credits.
 pub async fn check_credits(
     client: &reqwest::Client,
@@ -29,7 +35,7 @@ pub async fn check_credits(
     let resp = client
         .post(&url)
         .header("x-api-key", api_key)
-        .header("x-service-name", "aura-router")
+        .header("x-service-name", SERVICE_NAME)
         .json(&request_body)
         .send()
         .await
@@ -60,7 +66,7 @@ pub async fn report_image_usage(
     let resp = client
         .post(&url)
         .header("x-api-key", api_key)
-        .header("x-service-name", "aura-router")
+        .header("x-service-name", SERVICE_NAME)
         .json(&serde_json::json!({
             "event_id": usage.event_id,
             "user_id": usage.user_id,
@@ -130,7 +136,7 @@ pub async fn report_usage(
     let resp = client
         .post(&url)
         .header("x-api-key", api_key)
-        .header("x-service-name", "aura-router")
+        .header("x-service-name", SERVICE_NAME)
         .json(&body)
         .send()
         .await

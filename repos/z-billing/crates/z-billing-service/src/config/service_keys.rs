@@ -2,7 +2,7 @@
 //! routes that service needs.
 //!
 //! The setting is a comma-separated list of `service:scopes=key` entries,
-//! such as `aura-router:usage=k1,aura-network:grants=k2`. `scopes` is
+//! such as `aura-gateway:usage=k1,aura-network:grants=k2`. `scopes` is
 //! `usage` (the `/v1/usage*` routes), `grants` (the signup, daily and
 //! referral grants) or both joined with `+`. A request with one of these
 //! keys acts as its service, whatever `X-Service-Name` says, and gets 403
@@ -186,13 +186,13 @@ mod tests {
     #[test]
     fn parses_the_setting() {
         let keys = ServiceKeys::parse(Some(
-            " aura-router:usage=k1== , aura-network:grants+usage=k2,,",
+            " aura-gateway:usage=k1== , aura-network:grants+usage=k2,,",
         ));
         assert!(keys.ignored.is_empty(), "{:?}", keys.ignored);
         assert_eq!(keys.keys.len(), 2);
-        let router = keys.find("k1==").unwrap();
-        assert_eq!(router.service, "aura-router");
-        assert_eq!(router.scopes, USAGE);
+        let gateway = keys.find("k1==").unwrap();
+        assert_eq!(gateway.service, "aura-gateway");
+        assert_eq!(gateway.scopes, USAGE);
         let network = keys.find("k2").unwrap();
         assert_eq!(network.service, "aura-network");
         assert_eq!(network.scopes, ServiceScopes::ALL);

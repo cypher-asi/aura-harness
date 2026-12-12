@@ -86,7 +86,7 @@ pub async fn generate_3d_stream(
     let gen_name = input.name.clone();
     let gen_prompt = input.prompt.clone();
 
-    tokio::spawn(async move {
+    crate::background::spawn(async move {
         // Submit task
         let _ = event_tx
             .send(serde_json::json!({"type": "start", "ts": chrono::Utc::now().to_rfc3339()}))

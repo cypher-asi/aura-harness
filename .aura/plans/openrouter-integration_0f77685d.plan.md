@@ -124,14 +124,14 @@ OpenRouter fits the existing **subscription provider** pattern (Claude and ChatG
 - `model_key` removes the vendor segment on OpenRouter ids: `openrouter/anthropic/claude-sonnet-4.6` becomes `claude-sonnet-4-6`. Prices, tiers, effort rules and Gate's de-duplication then apply unchanged.
 - Add a small curated `OPENROUTER_MODELS` list. It is shown in the "Sign in" tab before the account is linked.
 - Add `LiveModelInfo { context_window, max_output, price }`, kept in a documented process-wide table that the OpenRouter listing fills in. `max_output_tokens`, `estimate_cost_usd` and `aura_engine::model_context::context_window_for_model` read it as a fallback, so a 32k-context model is never assumed to have 200k.
-- Add `ModelBackend::source_label()`: `local`, `aura-router`, `Claude plan`, `ChatGPT plan`, `OpenRouter`.
+- Add `ModelBackend::source_label()`: `local`, `aura-gateway`, `Claude plan`, `ChatGPT plan`, `OpenRouter`.
 
 ### Reasoning-origin tagging
 
 - Thinking signatures that OpenRouter returns get the prefix `openrouter:`. Signatures already carry a provenance prefix for OpenAI reasoning (`openai-responses:`); this follows the same pattern.
 - Each Anthropic-shaped provider is configured with the origin it accepts:
   - OpenRouter: keeps only `openrouter:` blocks and removes the prefix before sending.
-  - Claude direct and aura-router: drop `openrouter:` blocks and unsigned blocks.
+  - Claude direct and aura-gateway: drop `openrouter:` blocks and unsigned blocks.
   - Local: keeps unsigned blocks.
 - The ChatGPT converter already ignores signatures it doesn't recognise.
 - Tool-use ids are cleaned to `^[a-zA-Z0-9_-]+$`, the same way for `tool_use` and `tool_result`.
@@ -160,7 +160,7 @@ OpenRouter fits the existing **subscription provider** pattern (Claude and ChatG
 
 ### Gate
 
-Gate does not route across the full OpenRouter catalog. It only considers OpenRouter models whose `model_key` is in the curated `PRICES` table, so their tier and price are known. When the same model is reachable more than one way, it prefers the linked plan, then aura-router, then OpenRouter. The change goes in `aura-agent-gate/src/router.rs` (`candidates`, `is_plan`).
+Gate does not route across the full OpenRouter catalog. It only considers OpenRouter models whose `model_key` is in the curated `PRICES` table, so their tier and price are known. When the same model is reachable more than one way, it prefers the linked plan, then aura-gateway, then OpenRouter. The change goes in `aura-agent-gate/src/router.rs` (`candidates`, `is_plan`).
 
 ## Footer example
 

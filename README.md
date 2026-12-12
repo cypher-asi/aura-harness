@@ -6,7 +6,7 @@ Cargo workspace of its own but the website, an npm project:
 | Project | What it is |
 |---|---|
 | [`repos/aura-harness`](repos/aura-harness/README.md) | The agent harness: the `aura` CLI, the desktop and terminal UI, the node, the swarm and its tools |
-| [`repos/aura-gateway`](repos/aura-gateway/README.md) | The model proxy and billing service the Aura network calls (formerly aura-router) |
+| [`repos/aura-gateway`](repos/aura-gateway/README.md) | The model proxy and billing service the Aura network calls, served at https://gateway.aura.ai |
 | [`repos/aura-db`](repos/aura-db/README.md) | The Postgres data layer: its crates, schema, migrations and local dev setup |
 | [`repos/z-billing`](repos/z-billing/README.md) | The billing service: credit accounts, plans and subscriptions through Stripe, usage pricing |
 | [`repos/aura-api`](repos/aura-api/README.md) | The backend Aura API: a hosted service that checks zOS sign-ins through the gateway, serves database requests through aura-db, and keeps chat uploads in the private Blob store (the app holds no Blob token) |

@@ -17,7 +17,7 @@ async fn parallel_posts(base_url: &str, path: &str, bodies: Vec<serde_json::Valu
             let request = client
                 .post(format!("{base_url}{path}"))
                 .header("x-api-key", TEST_SERVICE_KEY)
-                .header("x-service-name", "aura-router")
+                .header("x-service-name", "aura-gateway")
                 .json(&body);
             tokio::spawn(async move { request.send().await.unwrap().status().as_u16() })
         })

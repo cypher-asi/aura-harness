@@ -12,7 +12,6 @@ aura-api deploys as one Vercel Function on Vercel's Rust runtime, serving every 
 
 - As a Vercel Function, a file upload may be at most 4 MiB (images stay at 3.75 MiB): Vercel refuses request bodies over 4.5 MB before the function runs. The server still takes 10 MiB.
 - As a Vercel Function, the database pool opens no connection at start: `/health` and the uploads routes answer while the database is down, and a database out of reach is 503 `DATABASE_UNAVAILABLE`, not 500.
-- `AURA_GATEWAY_URL` defaults to `https://aura-router.onrender.com`, the desktop app's gateway, instead of `https://router.aura.ai`, which doesn't resolve.
 
 ##### Removed
 

@@ -41,7 +41,7 @@ curl http://localhost:3000/health
 
 | Variable | Required | Description |
 |---|---|---|
-| `PORT` | No | Server port (default: 3000, Render uses 10000) |
+| `PORT` | No | Server port (default: 3000). The server only; Vercel ignores it |
 | `AUTH0_DOMAIN` | Yes | Auth0 domain for JWKS |
 | `AUTH0_AUDIENCE` | Yes | Auth0 audience identifier |
 | `AUTH_COOKIE_SECRET` | Yes | Shared secret for HS256 token validation (same as aura-network) |
@@ -59,6 +59,10 @@ curl http://localhost:3000/health
 | `AURA_STORAGE_TOKEN` | No | aura-storage internal service token |
 | `CORS_ORIGINS` | No | Comma-separated allowed origins. Omit for permissive (dev mode) |
 | `RATE_LIMIT_RPM` | No | Max requests per minute per user (default: 60) |
+| `S3_BUCKET_NAME` | No | Bucket for generated images; unset, images aren't uploaded |
+| `S3_REGION` | No | The bucket's region, read before `AWS_REGION` (default: `us-east-1`) |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | No | The bucket's credentials, read before the AWS default chain. Required on Vercel, which reserves the `AWS_*` names |
+| `WATERMARK_PATH` | No | PNG laid over generated images (default: the built-in `assets/watermark.png`) |
 | `TRUSTED_PROXY_HOPS` | No | Reverse proxies in front of the gateway that append to `X-Forwarded-For`, counting the one that connects to it (default: 0). See [Client IP](#client-ip) |
 
 ### Client IP
@@ -69,12 +73,73 @@ can send one. Behind reverse proxies, set `TRUSTED_PROXY_HOPS` to how
 many of them append to `X-Forwarded-For`: the client is then the entry
 that many places from the right, and anything left of it is ignored.
 
-On Render (`*.onrender.com`) a request passes Cloudflare, Render's load
-balancer and the proxy that connects to the service, and the header
-arrives as `<client-sent entries>, <client>, <Cloudflare>, <load
-balancer>`, so set `TRUSTED_PROXY_HOPS=3`. Without it every guest shares
-the proxy's address and one limit. A custom domain or another proxy in
-front changes the count: check the header the service receives first.
+Behind a proxy that appends to `X-Forwarded-For`, count it in
+`TRUSTED_PROXY_HOPS`; without it every guest shares the proxy's address
+and one limit. Check the header the service receives first.
+
+On Vercel, leave `TRUSTED_PROXY_HOPS` unset: the function's bridge
+(`crates/vercel`) takes the client's address from `x-real-ip`, which
+Vercel's edge sets, and hands it to the gateway as the socket peer.
+
+---
+
+## Deploying on Vercel
+
+The gateway is served at **https://gateway.aura.ai** by the Vercel
+project **aura-gateway**, as one Vercel Function on Vercel's Rust runtime
+(beta, on Fluid compute), the way aura-api is. `vercel.json` rewrites
+every path to `api/aura-gateway-vercel.rs`, which serves every route with
+the same router as the server binary (`crates/server/src/app.rs`). Vercel
+builds it from source with `cargo build --release --bin
+aura-gateway-vercel`, with the toolchain the repo's `rust-toolchain.toml`
+pins.
+
+| File | What |
+|---|---|
+| `crates/vercel` | The bridge to Vercel's Rust runtime (`vercel_runtime`): streams each answer, keeps the invocation open until it and the billing it started are done, and takes the client's address from `x-real-ip`. |
+| `api/aura-gateway-vercel.rs` | The Vercel Function itself: where Vercel looks for it. |
+| `vercel.json` | Every path rewritten to that function; at most 800 s per request; a push that changes nothing here (or the toolchain) isn't built. |
+| `public/` | The only static files Vercel serves (a `robots.txt`), so the sources are never published. |
+
+### Set up the project
+
+1. **New project** from `cypher-asi/aura-harness`, named `aura-gateway`.
+2. **Settings, Build and Deployment:** Root Directory `repos/aura-gateway`;
+   "Include files outside the root directory in the Build Step" on (the
+   top's `rust-toolchain.toml`); Framework Preset Other, with the Build,
+   Output and Install commands left at their defaults.
+3. **Settings, Git:** production branch `main`. Each push to `main` that
+   changes `repos/aura-gateway/` deploys it.
+4. **Settings, Functions:** Fluid compute on (the default; the Rust
+   runtime needs it). `maxDuration` 800 s needs the Pro plan; on Hobby
+   lower it to 300 in `vercel.json`.
+5. **Environment variables**, for Production and Preview: every variable
+   in the table above that the old service had, except `PORT`,
+   `TRUSTED_PROXY_HOPS` and the `AWS_*` ones. The bucket's AWS keys go in
+   as `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`, and its region as
+   `S3_REGION`: Vercel reserves the `AWS_*` names and sets its own.
+6. **Settings, Domains:** add `gateway.aura.ai`.
+7. **Check:** `curl https://gateway.aura.ai/health` answers 200 with
+   `"status":"ok"`; then one model call through the harness, whose
+   default gateway is this address.
+
+### Limits on Vercel
+
+- **Request bodies:** at most 4.5 MB; Vercel refuses a bigger one (413
+  `FUNCTION_PAYLOAD_TOO_LARGE`) before the gateway runs. A long
+  conversation with several images can pass that.
+- **Time:** 800 s per request on Pro (300 s on Hobby). A streamed answer
+  still running then is cut off.
+- **Per-instance memory:** the per-user and guest rate limits and the
+  key caches live in each instance, so with several instances the limits
+  are looser.
+
+### Running it as Vercel does, locally
+
+```
+cargo build --bin aura-gateway-vercel
+VERCEL_DEV=1 VERCEL_DEV_PORT=3000 AUTH0_DOMAIN=... ./target/debug/aura-gateway-vercel
+```
 
 ---
 

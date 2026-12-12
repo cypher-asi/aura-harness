@@ -15,7 +15,7 @@
 //! - OpenAI: <https://openai.com/api/pricing>
 //! - Google: <https://ai.google.dev/gemini-api/docs/pricing>
 //! - xAI: <https://docs.x.ai/docs/models>
-//! - Fireworks (Kimi, DeepSeek, GLM, MiniMax, Qwen, gpt-oss as aura-router
+//! - Fireworks (Kimi, DeepSeek, GLM, MiniMax, Qwen, gpt-oss as aura-gateway
 //!   serves them): <https://fireworks.ai/pricing>
 //! - Moonshot: <https://platform.moonshot.ai/docs/pricing/chat>
 //! - DeepSeek: <https://api-docs.deepseek.com/quick_start/pricing>

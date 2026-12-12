@@ -137,7 +137,7 @@ async fn quote_usage_calculates_cheaper_xai_grok_build_cost() {
         .server
         .post("/v1/usage/quote")
         .add_header("x-api-key", &harness.service_api_key)
-        .add_header("x-service-name", "aura-router")
+        .add_header("x-service-name", "aura-gateway")
         .json(&json!({
             "metric": {
                 "type": "llm_tokens",

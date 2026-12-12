@@ -26,7 +26,7 @@ struct Args {
     #[arg(short, long)]
     dir: Option<PathBuf>,
 
-    /// Model provider: `anthropic` (local Ollama models + aura-router) or `mock`
+    /// Model provider: `anthropic` (local Ollama models + aura-gateway) or `mock`
     #[arg(long, default_value = "anthropic")]
     provider: String,
 

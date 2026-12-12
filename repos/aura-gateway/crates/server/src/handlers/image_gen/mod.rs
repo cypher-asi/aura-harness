@@ -231,7 +231,7 @@ pub async fn generate_image(
         let user_id = auth.user_id.clone();
         let model_owned = model.to_string();
         let provider_owned = provider.to_string();
-        tokio::spawn(async move {
+        crate::background::spawn(async move {
             if let Err(e) = billing::report_image_usage(
                 &client,
                 &billing_url,
@@ -270,7 +270,7 @@ pub async fn generate_image(
             let p = provider.to_string();
             let is_iter = input.is_iteration;
             let parent = input.parent_id.clone();
-            tokio::spawn(async move {
+            crate::background::spawn(async move {
                 storage::store_artifact(
                     &client,
                     &url,

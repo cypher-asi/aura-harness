@@ -8,7 +8,7 @@
 //!    from `/tx`, the post-permission-update fan-out, and the
 //!    automaton lifecycle nudge) shipped without `X-Aura-Org-Id`,
 //!    `X-Aura-Session-Id`, `X-Aura-Agent-Id`, or `X-Aura-Project-Id`.
-//!    `aura-router` bucketed the requests as anonymous public traffic
+//!    `aura-gateway` bucketed the requests as anonymous public traffic
 //!    and returned `429 RATE_LIMITED`.
 //!
 //! 2. **Model selection silent fallback.** The session model

@@ -5,7 +5,7 @@ name: Live coding evals
 
 # Opt-in: runs the evals/coding suite against a live model and fails when
 # it regresses against repos/aura-harness/evals/coding/baseline.json.
-# Needs the AURA_ROUTER_JWT secret, passed on as AURA_GATEWAY_JWT.
+# Needs the AURA_GATEWAY_JWT secret.
 on:
   workflow_dispatch:
     inputs:
@@ -30,7 +30,7 @@ jobs:
     env:
       AURA_EVAL_MODEL: ${{ inputs.model }}
       AURA_EVAL_REPEAT: ${{ inputs.repeat }}
-      AURA_GATEWAY_JWT: ${{ secrets.AURA_ROUTER_JWT }}
+      AURA_GATEWAY_JWT: ${{ secrets.AURA_GATEWAY_JWT }}
       AURA_HOME: ${{ github.workspace }}/.aura-eval
     defaults:
       run:

@@ -94,7 +94,7 @@ pub fn billed_tokens(model: &str, usage: &Usage) -> BilledTokens {
     let cache_write = usage.cache_creation_input_tokens.unwrap_or(0);
     // OpenAI counts cached tokens inside `input_tokens`; Anthropic-format
     // responses report them on top of it. Only the ChatGPT route and
-    // aura-router's GPT aliases answer in OpenAI shape: OpenRouter's
+    // aura-gateway's GPT aliases answer in OpenAI shape: OpenRouter's
     // `/v1/messages` (and the local server's) reports Anthropic-format
     // usage whatever model is upstream. Pass the id the call asked for:
     // the name an answer comes back with does not say which endpoint

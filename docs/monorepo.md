@@ -6,375 +6,82 @@ in `repos/aura-harness/`, the gateway in `repos/aura-gateway/`, aura-db in
 z-billing (the billing service, imported under its own name, 10.7b) in
 `repos/z-billing/`, aura-api (the backend Aura API, 10.7c) in
 `repos/aura-api/`, the aura.ai website (10.7d) in `repos/aura-website/`,
-and the company docs in `docs/`. Sections 1 to 9 tell
-how the gateway came in and still name it `gateway/`; read that as
-`repos/aura-gateway/`. What is left waits for the user (Progress, and
-10.9 to 10.11).
+and the company docs in `docs/`. Section 1 tells how the gateway came
+in. The gateway is served by the Vercel project `aura-gateway` at
+`https://gateway.aura.ai` (10.9). What is left waits for the user
+(Progress, and 10.9 to 10.11).
 
-This repo becomes the mono-repo for all of Aura. The harness, which is
-everything here today, stays one project in it. `cypher-asi/aura-router`
-comes in as the second project, renamed **aura-gateway**, because "Gate"
-already names the harness's own model router (`aura-gate*`).
+This repo is the mono-repo for all of Aura. The harness is one project
+in it. The gateway came in as the second, named **aura-gateway**, because
+"Gate" already names the harness's own model router (`aura-gate*`).
 
-## 1. What aura-router is
+## 1. How the gateway came in (done)
 
-Facts are from a clone of `https://github.com/cypher-asi/aura-router`,
-`main` at `ebf0f18`, taken 2026-11-28.
+Sections 1 to 9 held the plan for bringing the gateway in. That work is
+done, so this summary replaces them.
 
-| | |
+- **What it is.** The LLM proxy and billing service for Aura. Clients
+  send model calls to it. It checks the caller's token and credit
+  (z-billing), calls the provider with the platform key, and records
+  usage. It also proxies image, video and 3D generation and S3 uploads.
+  It is Rust only and has no database (section 10.9).
+- **History.** Its separate repository's `main` was brought
+  in with `git filter-repo --to-subdirectory-filter` and a merge with
+  `--allow-unrelated-histories` (#183). So `git log`, `blame` and
+  `log --follow` work across its whole history here. That repository and
+  its Render service are retired: the gateway deploys from here, to
+  Vercel (10.9).
+- **Names (D8).** Crates `aura-gateway-{core,auth,proxy,server}` and the
+  binary `aura-gateway`, plus `aura-gateway-vercel`, the Vercel Function
+  (10.9). Don't confuse it with **Gate** (`aura-gate`, `aura-gate-route`,
+  and so on), the harness's in-process model router, or with
+  `aura-node`'s `gateway` module, the node's HTTP/WS API. As a glob or a
+  grep, `aura-gate*` also matches `aura-gateway-*`: match `aura-gate-*`
+  or `aura-gate` exactly.
+- **The harness is a client.** It reads `AURA_GATEWAY_URL` (default
+  `https://gateway.aura.ai`) and `AURA_GATEWAY_JWT`, through
+  `aura_config::gateway_env` (D5).
+- **Its own workspace (D9).** The gateway keeps its own Cargo workspace
+  and lockfile. That keeps it off hakari's unified features and on axum
+  0.7 until it moves to 0.8.
+
+### Decided (2026-11-29, updated 2026-12-12)
+
+| | Decision |
 |---|---|
-| What it does | The LLM proxy and billing router for AURA. Clients send model calls to it. It checks the user's JWT and credit (z-billing), calls the provider with the platform key, and records usage (aura-network, aura-storage). It also proxies image, video and 3D generation and S3 uploads. |
-| Language and build | Rust 2021 only: one Cargo workspace with its own `Cargo.lock`, about 15.5k lines. `cargo test --workspace` passes 154 tests with 5 warnings. |
-| Crates | `aura-router-core` (`crates/core`), `aura-router-auth` (`crates/auth`), `aura-router-proxy` (`crates/domain/proxy`), and `aura-router-server` (`crates/server`), which builds the binary `aura-router-server`. |
-| Main dependencies | axum **0.7** (the harness is on 0.8), tokio, reqwest 0.12, jsonwebtoken 9, aws-sdk-s3, image. |
-| Deploy | Render, at `https://aura-router.onrender.com`. The repo has no `render.yaml`, Dockerfile or CI, so the service is set up in the Render dashboard; the README says "Render uses PORT 10000". I can't see the dashboard: its build and start commands, branch and auto-deploy setting need checking there. |
-| CI | None: there is no `.github/` folder. |
-| Secrets and config | Environment only. `.env` is gitignored, and a scan of the history for key patterns found nothing committed. The variables, from `.env.example`, the README and the code: `PORT`, `AUTH0_DOMAIN`, `AUTH0_AUDIENCE` (value `aura-router`), `AUTH_COOKIE_SECRET`, `INTERNAL_SERVICE_TOKEN`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `XAI_API_KEY`, `MOONSHOT_API_KEY`, `DEEPSEEK_API_KEY`, `FIREWORKS_API_KEY`, `GOOGLE_API_KEY`, `ARK_API_KEY`, `TRIPO_API_KEY`, `Z_BILLING_URL`, `Z_BILLING_API_KEY`, `AURA_NETWORK_URL`/`_TOKEN`, `AURA_STORAGE_URL`/`_TOKEN`, `AWS_REGION`, `S3_BUCKET_NAME`, `WATERMARK_PATH`, `CORS_ORIGINS`, `RATE_LIMIT_RPM`, `RUST_LOG`. |
-| History | 135 commits on `main` (143 across all branches), by shahroz-wilder, dominic, n3o and two others. Last push 2026-10-16. |
-| Open work | PR #23 (`codex/fix-kimi-thinking-replay`, "preserve managed Kimi reasoning replay"), and 18 `codex/*` branches, most of them already merged. |
-
-How the harness uses it today: 74 files refer to it as a client. They use
-the URL `https://aura-router.onrender.com` and the env vars
-`AURA_ROUTER_URL` (the node's generation proxy) and `AURA_ROUTER_JWT`
-(e2e auth), plus names in the UI, docs and protocol bindings.
-
-## 2. Target layout
-
-```
-/                      the harness, unchanged: Cargo.toml (root workspace), crates/, src/, tests/, workspace-hack/, scripts/, docs/, changelog.d/
-gateway/               aura-gateway: its own Cargo workspace and Cargo.lock
-  Cargo.toml
-  crates/{core,auth,server,domain/proxy}
-  docs/  assets/  changelog.d/  CHANGELOG.md  .env.example  README.md
-docs/monorepo.md       this file; the map of the repo's projects
-```
-
-**The harness stays at the root.** Moving it into `harness/` would change
-every path:
-- the open PRs (#163, #164, #165);
-- the merge queue config;
-- the invariant patterns (`crates/...`);
-- cloud snapshot fingerprints;
-- `.cursor/rules.md`, the docs and the agents' instructions.
-
-That breaks in-flight work for an unchanged result. If a top-level
-`harness/` is wanted anyway, it is decision D1 and its own late PR, made
-when the queue is quiet.
-
-**The gateway is its own Cargo workspace in `gateway/`**, not more groups
-under `crates/`:
-- It is a production service with its own deploy. One workspace would put
-  it under hakari's unified features (`workspace-hack`), so its server
-  would build the harness's feature set, tokio `test-util` included.
-- It would also force an axum 0.7 to 0.8 move as the price of the import.
-- Kept apart, its `Cargo.lock`, build and Render deploy stay exactly as
-  they are, and only the root directory changes.
-- It can join the root workspace later, as its own step, once it has moved
-  to axum 0.8.
-
-The root workspace lists its members explicitly. It gets
-`exclude = ["gateway"]` so cargo never takes the gateway's crates as its
-own.
-
-## 3. The rename: aura-router to aura-gateway
-
-| Today | After | Where |
-|---|---|---|
-| crates `aura-router-core`, `-auth`, `-proxy`, `-server` | `aura-gateway-core`, `-auth`, `-proxy`, `-server` | `gateway/**/Cargo.toml` |
-| `aura_router_*` paths in the code | `aura_gateway_*` | `gateway/crates/**/*.rs` |
-| binary `aura-router-server` | `aura-gateway` | `gateway/crates/server/Cargo.toml` `[[bin]]` |
-| `RUST_LOG` default `aura_router=debug` and the log lines "aura-router starting/listening" | `aura_gateway=debug`, "aura-gateway …" | `server/src/main.rs`, `.env.example` |
-| README and `docs/api.md` titles and prose | aura-gateway | `gateway/README.md`, `gateway/docs/api.md` |
-| `AUTH0_AUDIENCE=aura-router` | **unchanged**: it is the Auth0 API identifier, and changing it breaks every token | `.env.example` |
-| `aura-router.onrender.com` | unchanged until D4: it is the live URL every client calls | Render, harness defaults |
-| harness `AURA_ROUTER_URL`, `AURA_ROUTER_JWT` | done: `AURA_GATEWAY_URL`/`AURA_GATEWAY_JWT`, the old names kept as aliases (D5); every reader goes through `aura_config::gateway_env`, and the new name wins when both are set | `aura-node`, `aura-config`, the tests |
-| harness UI, doc and comment mentions of "aura-router" | "aura-gateway" | the 74 files of section 1, in their own PR |
-
-The gateway reads no `AURA_ROUTER_*` variables itself, so its own env
-names don't change.
-
-### Is "aura-gateway" unambiguous here?
-
-There are no package collisions: no crate in either workspace is named
-`aura-gateway*`. Three nearby names need keeping apart:
-
-| Name | What it is |
-|---|---|
-| **Gate**, crates `aura-gate`, `aura-gate-route`, `-judge`, `-lead`, ... | The harness's in-process model router: it picks the model for each call. |
-| **aura-gateway**, `gateway/` | The hosted LLM proxy and billing service the clients call. |
-| `aura-node`'s `gateway` module (`crates/surface/aura-node/src/gateway/`) | The node's HTTP/WS API. |
-
-Two sharp edges come with these names:
-- **The prefix.** `aura-gate*` matches `aura-gateway-*` as a glob or a
-  grep. Separate workspaces keep `cargo -p` apart, but scripts and people
-  should match `aura-gate-*` or `aura-gate` exactly. I'll add this to
-  `docs/development.md`.
-- **The word "gateway".** `aura-node`'s module now shares it. Renaming
-  that module (for example to `api`) is a large harness move; it is
-  optional decision D6, and the default is not now.
-
-## 4. Bringing in the history
-
-The method is **`git filter-repo --to-subdirectory-filter gateway`** on a
-fresh clone of aura-router, renaming nothing else. That clone is then
-merged into a harness branch with `git merge --allow-unrelated-histories`,
-as a normal merge commit with no squash.
-
-Why this, and not `git subtree add`:
-- After `subtree add`, the gateway's old commits still have their files at
-  the root (`crates/...`). `git log -- gateway/...` and `git blame` then
-  stop at the subtree merge.
-- With filter-repo, every old commit already has its files under
-  `gateway/`. `git log`, `blame` and `log --follow` work across the whole
-  history with no extra flags.
-- The only cost is that the imported commits get new hashes. aura-router
-  itself is left untouched, so its hashes, tags and PR links keep working
-  there.
-
-The import brings only `main`. PR #23 and the `codex/*` branches stay in
-aura-router (D3).
-
-## 5. What has to change so nothing breaks
-
-**Merge queue.**
-- Today `.aura/merge-queue.toml` is absent and the checks are inferred:
-  `cargo build --workspace` / `cargo test --workspace`.
-- Add the file, with `test = "bash scripts/test-changed.sh"`. The queue's
-  trial merge is `--no-ff`, so `HEAD^1` is the target. The script diffs
-  `HEAD^1..HEAD`:
-  - harness paths changed (anything outside `gateway/`): run
-    `cargo test --workspace`;
-  - `gateway/**` changed: run
-    `cargo test --manifest-path gateway/Cargo.toml --workspace`;
-  - both, or no merge commit to compare: run both.
-- `build` follows the same split. This way a gateway-only change never
-  runs the harness's roughly 7,400 tests.
-- Within the harness, only the crates the change can break are checked:
-  the members whose folders it touches, and every member that depends on
-  them (`cargo tree --invert`, normal, build and dev edges). A script in
-  the harness's `scripts/` is checked with the crates whose Rust files
-  name it (a file under `scripts/<folder>/` by its folder), and checks
-  nothing when none does. A change to what every crate builds with
-  (root `Cargo.toml`, `Cargo.lock`, the toolchain, lint or cargo config,
-  `workspace-hack/`, the queue config, or a file outside every crate)
-  checks the whole workspace, and so does a `cargo tree` or `git grep`
-  that fails. Docs, changelog fragments and plans alone check nothing in
-  the harness.
-  `AURA_QUEUE_SELECT=0` turns this off.
-- Tests run with cargo-nextest when it is installed, then `cargo test
-  --doc` for the picked crates that keep doctests; else `cargo test`.
-  `AURA_QUEUE_NEXTEST=0` forces `cargo test`. A failed test check is read the same
-  under either runner: the queue names the failing tests and shows their
-  output from libtest's or nextest's lines (`failure.rs`), and reruns a
-  plain `cargo test` or `cargo nextest run` check by name, a script such as
-  `queue-check.sh` whole.
-- Checks build into the queue's own cache, `<work folder>/cargo-target`
-  next to its worktree (`RepoPaths::check_cache`), local queue and cloud
-  runner alike, unless the caller sets another `CARGO_TARGET_DIR`.
-
-**Cloud snapshot builds.** The project build is
-`cargo fetch && cargo test --workspace --no-run` at the root, which doesn't
-reach `gateway/`. That is unchanged and correct: harness snapshots don't
-build the gateway, and the only cost is a slightly larger bundle (the
-gateway's whole history packs to about 0.5 MB).
-
-**Hakari and workspace-hack.** Untouched, because the gateway is a
-separate workspace. I'll check that `cargo hakari generate &&
-cargo hakari manage-deps` leaves no diff in every PR.
-
-**`scripts/check_file_size.sh`.**
-- It counts every tracked `.rs` file, and the gateway has 8 files over 500
-  lines, up to 2,660 (`server/src/handlers/proxy.rs`).
-- Default: exempt `gateway/` at import, the way `evals/` is exempt, then
-  split those 8 files in follow-up PRs and drop the exemption.
-- Done (step 6): the gateway's 9 files over 500 lines are module folders
-  now, moved without changing code, and the size check covers `gateway/`.
-
-**`scripts/check_invariants.sh`.** It scans the whole repo
-(`rg ... --type rust .`) for harness rules: who may write the store, who
-may run git, and so on. It gets `--glob '!gateway/**'`. The harness's
-invariants are about the harness.
-
-**Changelog fragments.**
-- Per project: `changelog.d/` stays the harness's, and the gateway gets
-  `gateway/changelog.d/` and `gateway/CHANGELOG.md`.
-- Done (step 4): the fragment rules know both projects
-  (`aura-exec-merge-queue` `changelog::Project`). `git_ship` refuses a
-  branch that edits either changelog without deleting that project's
-  fragments, naming the folder its fragment goes in. `aura changelog
-  --project gateway` previews and writes the gateway's; `--check` without
-  `--project` checks both. The harness's repo test checks both projects,
-  and a gateway test (`aura-gateway-core`, `tests/it/changelog.rs`) checks
-  the gateway's alone, for changes that only run the gateway's checks.
-
-**CODEOWNERS.** `.github/CODEOWNERS` names `@real-n3o` (D7) for the
-harness (`*`) and for `/gateway/`, one line each, so either can change
-on its own.
-
-**CI workflows** (billing-locked, but kept correct).
-- Harness workflows (`ci.yml`, `invariants.yml`, `security.yml`) get
-  `paths-ignore: ['gateway/**']`.
-- A new `gateway.yml`, filtered on `paths: ['gateway/**']`, runs fmt,
-  clippy, test and `cargo deny`/`audit` with
-  `--manifest-path gateway/Cargo.toml`.
-- `publish-ghcr.yml` and the Dockerfiles stay the harness's.
-
-**Gateway deploy.**
-- Render keeps deploying from `cypher-asi/aura-router` until D4.
-- Then it is pointed at this repo, with Root Directory `gateway`, build
-  `cargo build --release -p aura-gateway-server` and start
-  `./target/release/aura-gateway`, using the same env vars.
-- Until that switch, aura-router stays the source of truth for what is
-  deployed, so its fixes must be re-synced (D3).
-
-## 6. The PRs, in order
-
-Each one lands through the queue and keeps main green. None touches the
-files of the open PRs (#163 FEN6, #164 RUS207, #165 RUS197; RUS207's #159
-is merged). Their files are under `crates/`, `changelog.d/` and
-`docs/software-factory.md`.
-
-1. **This plan** (`docs/monorepo.md`).
-2. **Make room.**
-   - Root `Cargo.toml` gets `exclude = ["gateway"]`.
-   - The invariant and size checks skip `gateway/`.
-   - Add `scripts/test-changed.sh` and `.aura/merge-queue.toml`.
-   - Harness workflows get `paths-ignore`.
-   - No gateway yet, so the harness is provably unchanged.
-3. **Import aura-router with its history**, then **rename** it in a
-   second commit of the same PR. The import commit stays a pure move, so
-   `blame` shows the rename separately. This PR also brings
-   `gateway/changelog.d/`, `gateway.yml` and CODEOWNERS (after D7).
-4. **Per-project changelog fragments**, in `aura-exec-tools` and the
-   `aura changelog` command.
-5. **Harness client names**: `AURA_GATEWAY_*` with aliases, and the docs
-   and UI. Only after D5.
-6. **Split the gateway's 8 large files** and drop the size exemption,
-   then fix its 5 warnings.
-7. **Later, each after its decision:**
-   - the Render switch (D4);
-   - the axum 0.8 move and an optional join of the root workspace;
-   - `harness/` (D1);
-   - the repo rename (D2).
-
-## 7. Safe defaults I'm taking
-
-- The harness stays at the root, and the gateway is a separate workspace
-  in `gateway/`.
-- The import uses filter-repo plus an unrelated-histories merge. aura-router
-  itself is not touched.
-- `AUTH0_AUDIENCE` and the Render URL keep their values.
-- The gateway is exempt from the size check until its files are split, and
-  excluded from the harness invariants.
-- No force-push, no repo rename, no archiving and no deploy change without
-  you.
-
-## 8. Risks
-
-- **A drifting copy.** Commits to aura-router after the import don't reach
-  `gateway/` by themselves. Freeze aura-router at the import (D3), or
-  re-import the delta with the same filter-repo method until the Render
-  switch.
-- **Two lockfiles.** The harness and the gateway can drift on shared
-  dependencies (axum is 0.7 against 0.8 today). That's acceptable while
-  they are separate services; step 7 closes it.
-- **Queue scope.** The test script relies on the queue's `--no-ff` trial
-  merge. When there is no merge commit to diff against, it runs both test
-  suites, so it fails safe.
-
-## 9. Decisions needed
-
-| | Question | Default if you just say "go" |
-|---|---|---|
-| D1 | Move the harness into `harness/`? | No; it stays at the root. **Changed:** it moves into `repos/aura-harness/` (section 10) |
-| D2 | Rename the GitHub repo (`cypher-asi/aura-harness` to, for example, `cypher-asi/aura`)? | Not now; ask later |
-| D3 | aura-router after the import: freeze it (no more commits there), land or close PR #23 first, and archive it after the Render switch? | Land #23 there first, then freeze; don't archive until D4 |
-| D4 | Point Render at this repo (`gateway/`), and when? | After step 3 lands; you or the Render owner do it |
-| D5 | Harness env vars: `AURA_GATEWAY_URL`/`_JWT` with the old names as aliases, and the default URL left as is? | Yes; keep the aliases for at least one release |
-| D6 | Rename `aura-node`'s `gateway` module (for example to `api`)? | No |
-| D7 | Owners for CODEOWNERS (GitHub handles for `/gateway/` and for the harness)? | Needed; there is no default |
-| D8 | Binary name `aura-gateway`, and crates `aura-gateway-{core,auth,proxy,server}`? | Yes |
-
-### Decided (2026-11-29)
-
-The user said "go" and took every default above. Two notes:
-
-- **D3:** PR #23 stays open in aura-router. The import brings its branch
-  (`codex/fix-kimi-thinking-replay`, commit `c1015b34`) into the gateway's
-  history with a normal merge commit, keeping its author. The user closes
-  #23. If it is merged in aura-router before the import, the import just
-  brings `main`.
-- **D7** had no default. The user named `@real-n3o` as owner of both the
-  harness and `/gateway/`.
-
-The Render switch, archiving aura-router and renaming the repo wait for
-the user.
-
-The workflow edits (`paths-ignore: ['gateway/**']` on the harness's
-`ci.yml`, `invariants.yml`, `security.yml` and `publish-ghcr.yml`, and the
-gateway's own `gateway.yml`) are in `.github/ci-workflows/`, waiting to
-be installed (10.10). Agents' GitHub App tokens have no `workflows`
-permission (repos/aura-harness/docs/cloud-isolation.md, step I8): a
-person installs them with `scripts/install-ci-workflows.sh`, and the
-merge queue, whose own token keeps it, lands the PR.
+| D1 | The harness stays at the root. **Changed:** it moved into `repos/aura-harness/` (section 10) |
+| D2 | Rename the GitHub repo: not now; ask later |
+| D3 | The gateway's old repository was frozen at the import, to be archived by the user |
+| D4 | The gateway deploys from this repo, as the Vercel project `aura-gateway` (10.9) |
+| D5 | The harness reads `AURA_GATEWAY_URL` and `AURA_GATEWAY_JWT`, default `https://gateway.aura.ai`. The older alias names were dropped when the old service was retired |
+| D6 | `aura-node`'s `gateway` module keeps its name |
+| D7 | `@real-n3o` owns the harness and the gateway in CODEOWNERS |
+| D8 | Binary `aura-gateway`, crates `aura-gateway-{core,auth,proxy,server}` |
 
 ### Progress
 
-Done, each through the merge queue:
-
-- Steps 1 and 2: this plan and making room (#184), with
-  `.aura/merge-queue.toml`, `scripts/queue-check.sh` and the exclusions.
-- Step 3: the import (#183). aura-router `main` (`ebf0f18`) under
-  `gateway/` by filter-repo, merged with `--allow-unrelated-histories`;
-  the gateway's history merges #23's branch first. Then the rename (D8)
-  and a rustfmt pass, each in a commit of its own, and
-  `gateway/CHANGELOG.md` with `gateway/changelog.d/`.
-- Step 4: changelog fragments per project (#226). `git_ship`, `aura
-  changelog --project harness|gateway` and both projects' tests know each
-  project's fragments and changelog.
-- Step 5: the harness's `AURA_GATEWAY_URL` and `AURA_GATEWAY_JWT`, the
-  `AURA_ROUTER_*` names kept as aliases (#231).
-- Step 6: the gateway's files over 500 lines split into modules, moving
-  code only, and the size check covering `gateway/` (#232).
-- CODEOWNERS (D7): `@real-n3o` for the harness and `/gateway/`.
+Done, each through the merge queue: the plan and making room (#184),
+the import (#183), changelog fragments per project (#226), the harness's
+env names (#231), the gateway's files split under 500 lines (#232),
+CODEOWNERS (D7), the `repos/` layout (section 10), the `aws_config`
+replacement, and the gateway's Vercel deploy (10.9).
 
 Left, each waiting for the user or for someone with the access:
 
-- **The `repos/` layout** (section 10): moved, in one PR of three
-  commits (the `git mv`s by `.aura/move-to-repos.sh`, the fixes, the
-  docs). Left from it: the CI workflows (10.10, one command) and the
-  Render switch (10.9), for the user; then the shims go (10.12).
-
-- **The Render switch (D4).** Point the gateway's Render service at this
-  repo (Root Directory `gateway`, build `cargo build --release -p
-  aura-gateway-server`, start `./target/release/aura-gateway`, the same
-  env vars). Until then Render deploys from aura-router.
-- **Freeze and archive aura-router (D3).** Freeze it now, so it stops
-  drifting from `gateway/`; re-sync any fix that lands there meanwhile.
-  Archive it once Render deploys from here.
+- **The Vercel project and its domain (10.9)**, for the user.
 - **The repo rename (D2).** Not now; ask later.
-- **z-billing (10.7b).** Imported; left for the user: freezing and
-  archiving `cypher-asi/z-billing`, and its Render service's switch to
+- **z-billing (10.7b).** Imported. Left for the user: freezing and
+  archiving `cypher-asi/z-billing`, and switching its Render service to
   `repos/z-billing`. A full review is its own task.
-- **The CI workflows.** `paths-ignore: ['gateway/**']` on the harness's
-  `ci.yml`, `invariants.yml`, `security.yml` and `publish-ghcr.yml`, a
-  `gateway.yml` of the gateway's own, and `eval-live.yml` passing its
-  secret as `AURA_GATEWAY_JWT` (it still works as `AURA_ROUTER_JWT`).
-  They wait in `.github/ci-workflows/` to be installed (10.10) by a
-  person: agents' tokens have no `workflows` permission (I8).
 - **The axum 0.8 move.** The gateway is on axum 0.7 and the harness on
-  0.8. Moving the gateway to 0.8 comes first; then joining it to the root
-  workspace is optional.
-- **The gateway's deprecated `aws_config::from_env`** in `s3.rs`. Its
-  replacement changes the AWS config's defaults, so it needs a decision
-  of its own, not a pure move.
+  0.8.
 
 ## 10. The `repos/` layout (D1 changed)
 
 Status: **moved.** The user changed D1: the harness
 leaves the root too, and the top level holds the projects side by side.
-This section replaces section 2's target layout. Sections 3 to 9 still
-hold, with `gateway/` read as `repos/aura-gateway/`.
+This section replaces the first plan's `gateway/` folder: the gateway is
+`repos/aura-gateway/`.
 
 ```
 /
@@ -570,10 +277,9 @@ cargo hakari manage-deps`. Only the docs and `.cursor/rules.md` change.
 - `Dockerfile` and `Dockerfile.render` copy root paths (`Cargo.toml`,
   `src/`, `crates/`, `workspace-hack/`). Moved into the harness and built
   with `repos/aura-harness` as the context, those lines stay as they are.
-- **User:** the gateway's Render switch (D4) points at
-  `repos/aura-gateway` instead of `gateway`, so it is best done after
-  the move, once. (The harness's Render service was retired on
-  2026-12-10; see D18.)
+- The gateway deploys from `repos/aura-gateway` as a Vercel project
+  (D4, 10.9), not from Render. (The harness's Render service was retired
+  on 2026-12-10; see D18.)
 
 **CI workflows** (installed from `.github/ci-workflows/`, 10.10).
 
@@ -779,7 +485,7 @@ section and its subscribe and cancel actions build on it.
 | Config | Environment only; see `repos/z-billing/README.md`. Running it needs `DATABASE_URL` (or the RocksDB `DATA_DIR`) and `SERVICE_API_KEY`; Stripe, Lago, Mixpanel, zos and the Anthropic admin key are optional |
 | Deploy | Render (`LISTEN_ADDR=0.0.0.0:10000`), from `cypher-asi/z-billing`, until the user switches it |
 
-**How it came in**, as the gateway did (section 4): a fresh clone of
+**How it came in**, as the gateway did (section 1): a fresh clone of
 `master`, `git filter-repo --to-subdirectory-filter repos/z-billing`,
 merged with `--allow-unrelated-histories` as a normal merge commit. (The
 first rewrite put it under `repos/aura-billing`; a commit of `git mv`s
@@ -942,12 +648,12 @@ The user handed the open decisions to COO2, who settled them:
 |---|---|
 | D1 | Move to `repos/{aura-harness,aura-gateway,aura-db}` plus a top-level `docs/` |
 | D2 | No repo rename for now. Revisit once the move settles; `cypher-asi/aura` fits the layout |
-| D3 | Freeze aura-router now (no new work there); archive it once Render deploys from here |
-| D4 | Switch Render to `repos/aura-gateway/` in this repo after the move lands (10.9). The user does the dashboard step |
+| D3 | Freeze the gateway's old repository now (no new work there); archive it once the gateway deploys from here |
+| D4 | Deploy the gateway from `repos/aura-gateway/` in this repo: since 2026-12-12 as the Vercel project `aura-gateway` at `https://gateway.aura.ai` (10.9). The user does the dashboard steps |
 | D9 | Each project keeps its own Cargo workspace; no root workspace. `aura-db` is a library the harness depends on by path |
 | D10 | Top-level `docs/` keeps `monorepo.md`, `software-factory.md` and an index; the rest moves with the harness (10.1) |
 | D11 | COO2 holds the queue for the move PR when it is ready (10.6) |
-| D12 | The CI workflows are installed from `.github/ci-workflows/` (10.10), by a person with `scripts/install-ci-workflows.sh` and landed by the merge queue (agents' tokens lost `workflows` with I8 of repos/aura-harness/docs/cloud-isolation.md), and the user makes the Render switch (10.9) after the move |
+| D12 | The CI workflows are installed from `.github/ci-workflows/` (10.10), by a person with `scripts/install-ci-workflows.sh` and landed by the merge queue (agents' tokens lost `workflows` with I8 of repos/aura-harness/docs/cloud-isolation.md), and the user sets up the gateway's Vercel project (10.9) after the move |
 | D13 | BENCH's `aura_data/` moves into `repos/aura-harness/` at the cut-over |
 | D14 | `rust-toolchain.toml` stays at the top; the gateway gets a copy of `clippy.toml` |
 | D15 | `aura-db` is a new project. Until the move it is the harness member `crates/store/aura-db` (#245); the move makes it `repos/aura-db/`, a workspace of its own the harness depends on by path (10.7) |
@@ -970,35 +676,66 @@ The user handed the open decisions to COO2, who settled them:
   are billing-locked, so nobody sees it, but they must be in before CI
   is turned back on.
 
-### 10.9 The Render switch (user, after the move)
+### 10.9 The gateway on Vercel (user, once)
 
-In the Render dashboard, on the gateway's service (the one serving
-`https://aura-router.onrender.com`), **Settings**:
+The gateway is served at **`https://gateway.aura.ai`** by the Vercel
+project **`aura-gateway`**, as one Vercel Function on Vercel's Rust
+runtime, the way aura-api is (10.7c). Every default gateway URL in the
+repo is `https://gateway.aura.ai`. The old repository and its Render
+service are retired: the service already answered 503 "Service
+Suspended" on 2026-12-12.
 
-| Setting | Value |
-|---|---|
-| Repository | `cypher-asi/aura-harness` (was `cypher-asi/aura-router`) |
-| Branch | `main` |
-| Root Directory | `repos/aura-gateway` |
-| Runtime | Rust, as now |
-| Build Command | `cargo build --release -p aura-gateway-server` |
-| Start Command | `./target/release/aura-gateway` |
-| Auto-Deploy | On commit |
-| Build Filters, included paths | `repos/aura-gateway/**` and `rust-toolchain.toml` |
-| Environment | unchanged: every variable stays as it is (`PORT` comes from Render) |
+- **Code:** `repos/aura-gateway/crates/vercel` (the bridge),
+  `api/aura-gateway-vercel.rs` (the function), and `vercel.json` (every
+  path rewritten to it, 800 s per request, and no build for a push that
+  leaves the gateway and `rust-toolchain.toml` unchanged). The server
+  binary stays, so leaving Vercel is a build command, not a rewrite.
+- **Deploys:** Vercel's Git integration builds and deploys each push to
+  `main` that changes the gateway, as for aura-api. It needs no GitHub
+  secret and no workflow.
+- **No database.** The gateway keeps no data of its own. Credits and
+  usage are z-billing's, over HTTP. Stats and stored messages go to
+  aura-network and aura-storage (optional), and generated images to S3.
+  Rate limits and key caches are in memory, per instance.
 
-The Root Directory is also the working folder, so the default
-`assets/watermark.png` is found as before. Then:
+In the Vercel dashboard, in this order:
 
-1. **Manual Deploy → Deploy latest commit**, and watch the build log
-   (the first build is cold, several minutes).
-2. Check `https://aura-router.onrender.com/health` and one generation
-   through the harness.
-3. If it fails: set Repository back to `cypher-asi/aura-router`, Root
-   Directory empty, and deploy; aura-router's frozen `main` is the same
-   code.
-4. Once it has served for a day: archive `cypher-asi/aura-router`
-   (Settings → Archive) with a README line pointing here.
+1. **Add New, Project**: import `cypher-asi/aura-harness` and name the
+   project `aura-gateway`.
+2. **Settings, Build and Deployment**: Root Directory
+   `repos/aura-gateway`; "Include files outside the root directory in the
+   Build Step" on; Framework Preset Other, with Build, Output and Install
+   left at their defaults.
+3. **Settings, Git**: production branch `main`.
+4. **Settings, Functions**: Fluid compute on (the default). `maxDuration`
+   800 needs the Pro plan; on Hobby, set it to 300 in `vercel.json`.
+5. **Settings, Environment Variables** (Production and Preview): copy
+   every variable of the old Render service except `PORT`,
+   `TRUSTED_PROXY_HOPS` and the `AWS_*` ones. That is `AUTH0_DOMAIN`,
+   `AUTH0_AUDIENCE` (the Auth0 API identifier, as it was), and
+   `AUTH_COOKIE_SECRET`, `INTERNAL_SERVICE_TOKEN`, the provider keys,
+   `Z_BILLING_URL`, `Z_BILLING_API_KEY`, `AURA_NETWORK_*`,
+   `AURA_STORAGE_*`, `S3_BUCKET_NAME`, `CORS_ORIGINS`, `RATE_LIMIT_RPM`
+   and `RUST_LOG`. The bucket's keys go in as `S3_ACCESS_KEY_ID` and
+   `S3_SECRET_ACCESS_KEY` and its region as `S3_REGION`, because Vercel
+   reserves the `AWS_*` names.
+6. **Deployments**: deploy `main` (or push a change to the gateway).
+7. **Settings, Domains**: add `gateway.aura.ai`. Its DNS already points at
+   Vercel (a CNAME to `aura.ai`); if Vercel asks for a different record,
+   set the one it shows.
+8. **z-billing**: if its `SERVICE_API_KEYS` holds an entry for the
+   gateway, rename that entry's service to `aura-gateway`. The gateway
+   now reports itself under that name (`X-Service-Name`), and z-billing
+   takes cost telemetry only from it.
+9. **Check**: `curl https://gateway.aura.ai/health` answers 200 with
+   `"status":"ok"`. Then run one model call through the harness, signed
+   in (`aura login`), whose default gateway is now this address.
+10. **Retire the old one**: delete the old Render service and archive the
+    gateway's old GitHub repository, with a README line pointing here.
+
+**Limits on Vercel** (`repos/aura-gateway/README.md`): request bodies
+are capped at 4.5 MB, a request at 800 s (Pro), and rate limits are per
+instance.
 
 ### 10.10 CI workflows: one command
 
@@ -1049,7 +786,7 @@ as a whole can't be ignored):
 | `ci.yml` | `repos/aura-harness`; its MSRV job runs `cargo +1.91.0` | the harness, `repos/aura-db` and `repos/zui` (used by path), `rust-toolchain.toml` |
 | `invariants.yml` | the harness; the file-size job from the top, as it covers every project | `repos/**` |
 | `security.yml` | the harness's manifest, lockfile and `deny.toml` | those files and aura-db's manifests; plus weekly |
-| `eval-live.yml` | the harness, `AURA_GATEWAY_JWT` from the `AURA_ROUTER_JWT` secret | run by hand only |
+| `eval-live.yml` | the harness, with the `AURA_GATEWAY_JWT` secret | run by hand only |
 | `gateway.yml` (new) | `repos/aura-gateway`; fmt, clippy with `-D warnings`, and tests | the gateway, the toolchain |
 | `aura-db.yml` (new) | `repos/aura-db`, `SQLX_OFFLINE=true`; live tests skip without `AURA_DB_TEST_URL` | aura-db, the toolchain |
 | `z-billing.yml` (new) | `repos/z-billing`; fmt, clippy with `-D warnings` and tests, with a `postgres:17` service for the store's live tests | z-billing, the toolchain |
@@ -1087,8 +824,9 @@ Once the workflows are on `main`, the root shims (10.4a) can go: see
 2. **The move** (10.5), with the queue held (10.6). Its three commits:
    the `git mv`s, the fixes, the docs and CODEOWNERS.
 3. **Right after:** the workflows (10.10, an agent through the queue or
-   the user with `bash scripts/install-ci-workflows.sh`), then the user's
-   Render switch (10.9); then aura-router is archived.
+   the user with `bash scripts/install-ci-workflows.sh`), then the
+   gateway's Vercel project (10.9); then the gateway's old repository is
+   archived.
 4. **`aura-db` as a project** (10.7), if RUS205's crate was not yet one.
 5. **axum 0.8 in the gateway**, a PR of its own.
 6. **The root shims removed** (10.12), once the workflows are on `main`.

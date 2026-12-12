@@ -2,7 +2,7 @@
 
 LLM proxy service for the Aura platform. Authenticates users, enforces rate limits and credit billing, then forwards requests to the appropriate LLM provider using platform-managed API keys.
 
-Base URL: `https://<deployment>/`
+Base URL: `https://gateway.aura.ai/` (the Vercel project `aura-gateway`)
 
 ---
 
@@ -599,7 +599,7 @@ No additional charge on status check.
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `PORT` | No | `3000` | Server listen port |
+| `PORT` | No | `3000` | Server listen port (the server only; not on Vercel) |
 | `AUTH0_DOMAIN` | Yes | — | Auth0 tenant domain for JWKS endpoint |
 | `AUTH0_AUDIENCE` | Yes | — | Auth0 audience identifier for token validation |
 | `AUTH_COOKIE_SECRET` | Yes | — | Shared secret for HS256 token validation |
@@ -617,9 +617,9 @@ No additional charge on status check.
 | `GOOGLE_API_KEY` | No | — | Google API key (required for Gemini image generation) |
 | `TRIPO_API_KEY` | No | — | Tripo API key (required for 3D generation) |
 | `S3_BUCKET_NAME` | No | — | S3 bucket for image uploads (required for image generation) |
-| `AWS_REGION` | No | `us-east-1` | AWS region for S3 |
-| `AWS_ACCESS_KEY_ID` | No | — | AWS credentials for S3 (required for image generation) |
-| `AWS_SECRET_ACCESS_KEY` | No | — | AWS credentials for S3 (required for image generation) |
-| `WATERMARK_PATH` | No | `assets/watermark.png` | Path to watermark image file |
+| `S3_REGION` | No | `AWS_REGION`, else `us-east-1` | The bucket's region |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | No | the AWS default chain | The bucket's credentials. Required on Vercel, which reserves the `AWS_*` names |
+| `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | No | — | Read by the AWS default chain when the `S3_*` ones are unset (a server of its own) |
+| `WATERMARK_PATH` | No | built in (`assets/watermark.png`) | Path to watermark image file |
 | `CORS_ORIGINS` | No | — | Comma-separated list of allowed CORS origins |
 | `RATE_LIMIT_RPM` | No | `60` | Maximum requests per minute per user |

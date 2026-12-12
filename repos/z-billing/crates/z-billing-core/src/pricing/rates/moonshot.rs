@@ -3,7 +3,7 @@
 use super::{group, rate, RateGroup};
 
 /// Moonshot Kimi K3 direct API pricing. Cache-aware requests carry an
-/// explicit cost override from aura-router; these base rates cover balance
+/// explicit cost override from aura-gateway; these base rates cover balance
 /// checks, reserves, and non-cached fallback calculation.
 pub(super) const RATES: &[RateGroup] = &[group(
     "moonshot",
