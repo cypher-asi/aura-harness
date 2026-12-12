@@ -110,7 +110,7 @@ pub async fn survey(
         .await
         .map_err(provider(hub_machine, "GetOrgMembers"))?
         .into_iter()
-        .filter(|member| member.user_id != me)
+        .filter(|member| member.id != me)
         .collect();
     let machines = device
         .list(&[])

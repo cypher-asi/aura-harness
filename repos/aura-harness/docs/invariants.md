@@ -1167,7 +1167,7 @@ These hold for every cloud agent (`aura-engine-cloud` and its hub, the app's clo
 3. **A fork never crosses owners**: it would inherit the parent owner's secrets.
 4. **Mail never crosses owners.** Directories list only the node owner's agents, and the hub refuses mail between agents of different owners.
 5. **Only an agent's owner manages it**: moving, pulling, sleeping, waking, archiving and sending it work.
-6. **Raw user identities never reach boxd or logs**; only the owner tag (`names::owner_tag`) does. This is pinned by the `§cloud` band in `scripts/check_invariants.sh`.
+6. **Raw user identities never reach boxd or logs**; only the owner tag (`names::owner_tag`) does. This is pinned by the `§cloud` band in `scripts/check_invariants.sh`. The one allowed read is `aura-engine-cloud` `boxd/roster.rs`: it reads boxd's own roster (boxd's user ids and display names) to name the org's members to the user at `aura cloud activate`'s review, and nothing it reads is sent to boxd, labelled or logged.
 
 The two-owner tests in `aura-engine-cloud` (`fleet`, `plans`, `mesh`, `hub`), `aura-app` (`event_loop::cloud`) and `aura-node` (`cloud_node`) cover these.
 

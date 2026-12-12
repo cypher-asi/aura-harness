@@ -11,8 +11,8 @@ use crate::error::CloudResult;
 /// One member of the org, as boxd lists them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OrgMember {
-    /// boxd's user id.
-    pub user_id: String,
+    /// boxd's id for them.
+    pub id: String,
     /// `owner`, `admin` or `member`.
     pub role: String,
     /// A name to show: their display name, else their GitHub username;
@@ -26,7 +26,7 @@ impl OrgMember {
     #[must_use]
     pub fn describe(&self) -> String {
         let who = if self.name.is_empty() {
-            &self.user_id
+            &self.id
         } else {
             &self.name
         };
@@ -58,7 +58,7 @@ mod tests {
     #[test]
     fn a_member_reads_as_their_name_else_their_id() {
         let named = OrgMember {
-            user_id: "u-1".into(),
+            id: "u-1".into(),
             role: "admin".into(),
             name: "Ada".into(),
         };

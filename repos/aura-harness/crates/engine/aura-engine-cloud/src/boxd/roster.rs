@@ -1,5 +1,11 @@
 //! [`OrgRoster`] for [`BoxdProvider`] on boxd's home endpoint, in the
 //! org it places machines in (`BOXD_ORG`, else the key's own).
+//!
+//! The one place the cloud engine reads boxd's own user ids and display
+//! names (allowlisted in the `§cloud` band of
+//! `scripts/check_invariants.sh`). They are boxd's roster, shown to the
+//! user at activation's review: never sent back to boxd, put in a label
+//! or a secret's name, or logged.
 
 use async_trait::async_trait;
 
@@ -49,7 +55,7 @@ fn member(info: proto::OrgMemberInfo) -> OrgMember {
         info.display_name
     };
     OrgMember {
-        user_id: info.user_id,
+        id: info.user_id,
         role: info.role,
         name,
     }

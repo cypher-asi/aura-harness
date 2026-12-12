@@ -11,10 +11,10 @@ use crate::roster::{OrgMember, OrgRoster};
 pub const FAKE_CALLER: &str = "user-me";
 
 impl FakeProvider {
-    /// Add `user_id` to the org as `role`, shown as `name`.
-    pub fn add_member(&self, user_id: &str, name: &str, role: &str) {
+    /// Add member `id` to the org as `role`, shown as `name`.
+    pub fn add_member(&self, id: &str, name: &str, role: &str) {
         self.state.lock().members.push(OrgMember {
-            user_id: user_id.to_string(),
+            id: id.to_string(),
             role: role.to_string(),
             name: name.to_string(),
         });

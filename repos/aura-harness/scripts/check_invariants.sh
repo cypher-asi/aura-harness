@@ -427,8 +427,12 @@ fi
 # cloud engine sees users only as owner tags (`names::owner_tag`); a
 # `user_id`, `primary_zid` or `display_name` read there could end up in a
 # machine label, secret name, ledger row or log. Literal test values
-# (`user_id: "..."`) and quoted JSON keys are not reads.
+# (`user_id: "..."`) and quoted JSON keys are not reads. Allowed:
+# `boxd/roster.rs`, which reads boxd's own roster (boxd's user ids and
+# display names) only to name the org's members to the user at
+# activation's review.
 owner_hits=$(rg -n -P --glob '!target/**' --type rust \
+    --glob '!crates/engine/aura-engine-cloud/src/boxd/roster.rs' \
     '(?<!")\b(user_id|primary_zid|display_name)\b(?!: ")' \
     crates/engine/aura-engine-cloud/src || true)
 if [[ -n "$owner_hits" ]]; then
