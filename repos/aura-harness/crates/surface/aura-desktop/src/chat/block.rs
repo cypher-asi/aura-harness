@@ -269,7 +269,7 @@ impl Cursor<'_, '_> {
 
     /// Rows laid out in cells, through the grid's brush.
     fn mono_rows(&mut self, lines: &[Line<'static>]) {
-        self.toggle_spot(lines);
+        self.toggle_spots(lines);
         self.row_copy_spots();
         self.cells_spots(lines);
         let mut out = std::mem::take(&mut self.out);
@@ -277,13 +277,20 @@ impl Cursor<'_, '_> {
         self.out = out;
     }
 
-    /// The first of a block of steps' `lines` opens or closes them.
-    fn toggle_spot(&mut self, lines: &[Line<'static>]) {
-        if self.block.role == BlockRole::Rows && !lines.is_empty() {
-            let (left, y) = (self.pen.left, self.y);
+    /// Each of `lines` that does something when clicked, as the
+    /// terminal's row does: a group's header and each of its steps, the
+    /// records fold under a thought and the records it lists.
+    fn toggle_spots(&mut self, lines: &[Line<'static>]) {
+        if self.block.role != BlockRole::Rows {
+            return;
+        }
+        let (left, width, cell_h) = (self.pen.left, self.pen.width, self.pen.space.cell_h);
+        for &row in self.block.toggles.iter().filter(|&&row| row < lines.len()) {
+            #[allow(clippy::cast_precision_loss)]
+            let y = self.y + cell_h * row as f32;
             self.spots.push(Spot {
-                rect: [left, y, left + self.pen.width, y + self.pen.space.cell_h],
-                kind: SpotKind::Toggle,
+                rect: [left, y, left + width, y + cell_h],
+                kind: SpotKind::RowToggle { row },
             });
         }
     }
@@ -416,7 +423,9 @@ fn kept_part(
     mut painted: Painted,
     block: &ChatBlock,
 ) -> Option<(usize, f32, Painted)> {
-    if painted.starts.len() != old.elements.len() + 1 {
+    // A row's spots are painted with its element, from the block's
+    // toggles: other toggles paint the elements anew.
+    if painted.starts.len() != old.elements.len() + 1 || old.toggles != block.toggles {
         return None;
     }
     let same = (old.elements.iter())

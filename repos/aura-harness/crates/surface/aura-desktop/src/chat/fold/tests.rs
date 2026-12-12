@@ -33,6 +33,7 @@ fn steps(id: u64, row: &str) -> ChatBlock {
         elements: vec![Element::Mono(vec![Line::from(row.to_string())])],
         links: Vec::new(),
         copies: Vec::new(),
+        toggles: vec![0],
     }
 }
 
@@ -312,6 +313,7 @@ fn drawn_block(id: u64, element: Element) -> ChatBlock {
         elements: vec![header, element],
         links: Vec::new(),
         copies: Vec::new(),
+        toggles: Vec::new(),
     }
 }
 

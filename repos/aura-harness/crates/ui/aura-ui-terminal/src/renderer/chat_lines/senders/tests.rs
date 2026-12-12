@@ -187,6 +187,7 @@ fn a_headed_reply_starts_with_its_sender_and_ends_with_the_turns_meta() {
         meta: Some("claude \u{b7} 2k tok".to_string()),
         rows: &[],
         copies: &[],
+        toggles: &[],
         plan_open: false,
         author: None,
     };
@@ -220,6 +221,7 @@ fn linked_header(message: &Message, sender: &str, user: bool) -> (Option<usize>,
         meta: None,
         rows: &[],
         copies: &[],
+        toggles: &[],
         plan_open: false,
         author: None,
     };

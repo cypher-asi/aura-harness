@@ -164,7 +164,7 @@ fn a_group_of_steps_opens_and_closes_from_its_row() {
         (block.id, block.revision)
     };
     let before = rows(&stage);
-    let toggle = spot(&stage, |hit| matches!(hit, ChatHit::Toggle { .. }));
+    let toggle = spot(&stage, |hit| matches!(hit, ChatHit::RowToggle { .. }));
     click(&mut stage, toggle);
     stage.draw();
     let after = rows(&stage);
@@ -225,7 +225,7 @@ fn fold_tops(stage: &mut Stage, id: u64) -> [f32; 3] {
     let top = |stage: &Stage| stage.shell.painter.chat().top_of(id).expect("on screen");
     let toggle = spot(
         stage,
-        |hit| matches!(hit, ChatHit::Toggle { block } if *block == id),
+        |hit| matches!(hit, ChatHit::RowToggle { block, row: 0 } if *block == id),
     );
     click(stage, toggle);
     stage.draw();
@@ -313,4 +313,38 @@ fn a_thumbnail_landing_with_the_click_leaves_the_fold_running() {
         assert!((top - closed).abs() < 0.5, "{top} from {closed}");
     }
     assert!(!stage.shell.painter.chat().waiting(), "it landed");
+}
+
+/// A click on a step's row inside an open group, as the window gets it,
+/// opens that step and leaves the group open; it switches at once, as
+/// the fold motion runs from a block's first row.
+#[test]
+fn a_click_on_a_step_inside_an_open_group_opens_that_step() {
+    let mut stage = native();
+    let (id, _) = add_steps(&mut stage);
+    let header = spot(
+        &stage,
+        |hit| matches!(hit, ChatHit::RowToggle { block, row: 0 } if *block == id),
+    );
+    click(&mut stage, header);
+    stage.draw();
+    assert!(
+        stage.shell.painter.chat().folding(stage.now),
+        "the group folds open"
+    );
+    stage.pass(aura_ui::design::FOLD * 2);
+    stage.draw();
+    let tall = |stage: &Stage| {
+        let chat = stage.shell.painter.chat();
+        chat.bottom_of(id).unwrap() - chat.top_of(id).unwrap()
+    };
+    let open = tall(&stage);
+    let step = spot(
+        &stage,
+        |hit| matches!(hit, ChatHit::RowToggle { block, row: 1 } if *block == id),
+    );
+    click(&mut stage, step);
+    stage.draw();
+    assert!(!stage.shell.painter.chat().folding(stage.now), "at once");
+    assert!(tall(&stage) > open, "the first read opened in place");
 }
