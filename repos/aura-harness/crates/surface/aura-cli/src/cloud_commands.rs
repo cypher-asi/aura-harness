@@ -5,6 +5,7 @@ use std::io::Read;
 use crate::cli::{CloudCommand, CloudSubcommand, NodeCommand, NodeSubcommand};
 use anyhow::Context;
 
+mod hub_grant;
 mod queue_bench;
 
 fn aura_home() -> anyhow::Result<std::path::PathBuf> {
@@ -23,6 +24,7 @@ pub(crate) async fn cmd_cloud(args: CloudCommand) -> anyhow::Result<()> {
         CloudSubcommand::Setup => cloud_setup().await,
         CloudSubcommand::Status => cloud_status().await,
         CloudSubcommand::QueueBench { sizes, repo } => queue_bench::queue_bench(sizes, repo).await,
+        CloudSubcommand::GrantHub { key } => hub_grant::grant_hub(&key).await,
     }
 }
 

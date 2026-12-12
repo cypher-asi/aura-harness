@@ -285,6 +285,7 @@ pub fn app_on(
     let hubs = HubParts {
         grants: Arc::default(),
         signs: true,
+        origin: None,
     };
     app_with_hubs(identity, accounts, uploads, file_limit, &hubs)
 }
@@ -299,6 +300,8 @@ pub const HUB_SIGNING_SEED: [u8; 32] = [42; 32];
 pub struct HubParts {
     pub grants: Arc<MemoryHubGrants>,
     pub signs: bool,
+    /// The origin hub tokens name; [`HUB_ORIGIN`] when `None`.
+    pub origin: Option<String>,
 }
 
 /// [`app_on`] with `hubs`' grants and key.
@@ -319,7 +322,10 @@ pub fn app_with_hubs(
         devices: Arc::new(MemoryDevices::default()),
         hubs: Arc::new(aura_api::hubs::MemoryHubs::default()),
         grants: hubs.grants.clone(),
-        hub_auth: Arc::new(HubAuth::new(signer, HUB_ORIGIN)),
+        hub_auth: Arc::new(HubAuth::new(
+            signer,
+            hubs.origin.as_deref().unwrap_or(HUB_ORIGIN),
+        )),
         notes: Arc::new(MemoryNotes::default()),
         uploads,
         file_limit,
