@@ -45,6 +45,7 @@ mod configure;
 mod domain;
 mod keep;
 mod machine_claim;
+mod node_token;
 mod provision;
 mod revive;
 mod routes;
@@ -57,6 +58,7 @@ mod wake;
 
 pub use self::build_fetch::BUILD_SOURCE_FACT;
 pub use self::keep::{Ended, KeptMachine, MachineEnd};
+pub use self::node_token::NodeToken;
 pub use self::revive::Revival;
 pub use self::settings::FleetSettings;
 pub use self::update::{
@@ -303,7 +305,8 @@ struct Entry {
 pub const NODE_TOKEN_LIFE: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// A claim this old is renewed: at the next wake, or by
-/// [`VmFleet::reclaim_stale`] while its machine is awake and idle.
+/// [`VmFleet::reclaim_stale`] while its machine is awake and idle; a
+/// runner's or provider's by [`VmFleet::renew_machine_claims`].
 pub const RECLAIM_AFTER: Duration = Duration::from_secs(20 * 60 * 60);
 
 /// Every cloud agent's machine.
@@ -324,6 +327,9 @@ pub struct VmFleet {
     cached_builds: build_fetch::CachedBuilds,
     /// The hub's build pushed once into a runner's cache.
     pushed_builds: build_push::PushedBuilds,
+    /// The claims of machines that run no agent (the merge queue runner,
+    /// the build provider), by machine name, renewed before they expire.
+    machine_claims: Mutex<HashMap<String, machine_claim::MachineClaim>>,
 }
 
 fn random_token() -> BoxdToken {
@@ -352,6 +358,7 @@ impl VmFleet {
             packed_build: tokio::sync::Mutex::new(None),
             cached_builds: build_fetch::CachedBuilds::default(),
             pushed_builds: build_push::PushedBuilds::default(),
+            machine_claims: Mutex::new(HashMap::new()),
         }
     }
 
