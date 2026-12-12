@@ -41,20 +41,20 @@ impl App {
 
     /// `/runner [status|local|cloud]` controls the channel's merge queue, not its agents.
     fn runner_command(&mut self, arg: &str) {
-        let event = match (self.open_channel(), arg) {
+        let asked = match (self.open_channel(), arg) {
             (None, _) => Err("Open a channel to use /runner."),
-            (Some(channel), "" | "status" | "local" | "cloud") => Ok(UiEvent::SwitchMergeRunner {
-                channel_id: channel.id.clone(),
-                requested: match arg {
+            (Some(channel), "" | "status" | "local" | "cloud") => Ok((
+                channel.id.clone(),
+                match arg {
                     "local" => Some(false),
                     "cloud" => Some(true),
                     _ => None,
                 },
-            }),
+            )),
             _ => Err("Usage: /runner [status|local|cloud]"),
         };
-        match event {
-            Ok(event) => self.send_command_event(event),
+        match asked {
+            Ok((channel_id, requested)) => self.request_merge_runner(channel_id, requested),
             Err(why) => self
                 .notifications
                 .show(Some((why.to_string(), super::NotificationType::Warning))),

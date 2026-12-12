@@ -139,6 +139,82 @@ fn each_rows_panel_opens_over_the_chat_and_neither_opens_a_chat() {
     assert_eq!(watches(&mut rx), [false]);
 }
 
+/// The merge runner's menu, in the order it lists its items.
+const RUNNER_MENU: [crate::app::MenuItem; 5] = [
+    crate::app::MenuItem::Open,
+    crate::app::MenuItem::RunnerStatus,
+    crate::app::MenuItem::RunCloud,
+    crate::app::MenuItem::RunLocal,
+    crate::app::MenuItem::Stop,
+];
+
+/// Right-click the merge runner's MEMBERS row, under its name.
+fn right_click_runner(app: &mut crate::App) {
+    use crate::app::{PaneTab, SidePanelTab};
+    use crossterm::event::{MouseButton, MouseEventKind};
+    app.select_pane_tab(PaneTab::Side(SidePanelTab::ChannelMembers));
+    let rows = render_rows(app, 140);
+    let side = usize::from(app.areas.sandbox.expect("the side panel").x);
+    let y = row_of(&rows, "merge-runner");
+    let tail: String = rows[y].chars().skip(side).collect();
+    let x = side + char_column(&tail, "merge-runner");
+    let at = (u16::try_from(x).unwrap(), u16::try_from(y + 1).unwrap());
+    mouse_at(app, MouseEventKind::Down(MouseButton::Right), at);
+}
+
+/// Pick `item` of the runner's open menu with the keys.
+fn pick_runner_item(app: &mut crate::App, item: crate::app::MenuItem) {
+    use crossterm::event::{KeyCode, KeyEvent};
+    let at = RUNNER_MENU.iter().position(|&i| i == item).unwrap();
+    for _ in 0..at {
+        let _ = app.handle_key(KeyEvent::from(KeyCode::Down));
+    }
+    let _ = app.handle_key(KeyEvent::from(KeyCode::Enter));
+}
+
+#[test]
+fn the_runners_menu_asks_its_status_and_moves_it_marking_where_it_lands() {
+    use crate::app::MenuItem;
+    use crate::events::{InstancePlace, UiEvent};
+    let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+    let mut app = system_app().with_event_sender(tx);
+    let mut runner = ProgrammedInstance::new(ProgrammedAgent::MergeRunner, "MRU1", "/r", "zode");
+    runner.channels = vec!["c1".to_string()];
+    runner.stoppable = true;
+    runner.place = InstancePlace::Cloud {
+        machine: "aura-queue-1".to_string(),
+    };
+    app.process_command(UiCommand::SetProgrammedInstances(vec![runner]));
+    right_click_runner(&mut app);
+    let menu = app.context_menu().expect("the runner's menu").clone();
+    assert_eq!(menu.items, RUNNER_MENU);
+    assert_eq!(app.menu_detail(&menu, MenuItem::RunCloud), "  current");
+    assert_eq!(app.menu_detail(&menu, MenuItem::RunLocal), "");
+
+    for (item, expected) in [
+        (MenuItem::RunnerStatus, None),
+        (MenuItem::RunLocal, Some(false)),
+        (MenuItem::RunCloud, Some(true)),
+    ] {
+        right_click_runner(&mut app);
+        pick_runner_item(&mut app, item);
+        assert!(app.context_menu().is_none(), "picking closes the menu");
+        assert!(
+            matches!(
+                rx.try_recv(),
+                Ok(UiEvent::SwitchMergeRunner { channel_id, requested, .. })
+                    if channel_id == "c1" && requested == expected
+            ),
+            "{item:?}"
+        );
+    }
+    let toast = app.notifications.current().map(|(text, _)| text.clone());
+    assert!(
+        toast.is_some_and(|text| text.contains("channel's chat")),
+        "the ask is acknowledged at once"
+    );
+}
+
 /// Click the MEMBERS row named `name`, the side panel drawn by the
 /// terminal: its second row, under the name, which opens it as the rest
 /// of the row does; a click on an agent's name opens its card instead.

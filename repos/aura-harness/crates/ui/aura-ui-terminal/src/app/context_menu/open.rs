@@ -97,6 +97,7 @@ impl App {
             MenuItem::OpenChat => "Open chat",
             MenuItem::RunLocal => "Run on this machine",
             MenuItem::RunCloud => "Run in the cloud",
+            MenuItem::RunnerStatus => "Runner status",
             MenuItem::QueueAction(action) => action.label,
             MenuItem::AgentAction(action) => action.label(),
             item => vault_or_text_label(item),
@@ -104,17 +105,24 @@ impl App {
     }
 
     /// What an item says beside its label: `current` on the placement
-    /// menu's item for where the agent runs now, else nothing.
+    /// item for where the agent, or the merge runner, runs now, else
+    /// nothing.
     pub(crate) fn menu_detail(&self, menu: &ContextMenu, item: MenuItem) -> &'static str {
-        let MenuTarget::Placement(id) = &menu.target else {
-            return self.move_detail(menu, item);
-        };
         let here = match item {
             MenuItem::RunLocal => PlacementView::Local,
             MenuItem::RunCloud => PlacementView::Cloud,
-            _ => return "",
+            _ if matches!(menu.target, MenuTarget::Placement(_)) => return "",
+            _ => return self.move_detail(menu, item),
         };
-        if self.placement_of(id) == here {
+        let now = match &menu.target {
+            MenuTarget::Placement(id) => self.placement_of(id),
+            MenuTarget::Instance(code) => match self.programmed_instance(code) {
+                Some(instance) => crate::app::apps::programmed::placement_of(instance),
+                None => return "",
+            },
+            _ => return self.move_detail(menu, item),
+        };
+        if now == here {
             "  current"
         } else {
             ""

@@ -41,6 +41,9 @@ pub(crate) struct Pending {
     /// Id of the channel whose merge queue history waits for `y` to be
     /// cleared
     pub(crate) clear_queue_history: Option<String>,
+    /// Id of the channel whose move of its merges to the cloud waits for
+    /// `y` to stop the merge landing here, or another key to let it end
+    pub(crate) runner_move: Option<String>,
     /// A move to another workspace the menu asked for, until the host
     /// takes it
     pub(crate) workspace_move: Option<WorkspaceMove>,

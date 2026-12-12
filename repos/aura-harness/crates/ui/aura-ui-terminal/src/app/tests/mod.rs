@@ -84,6 +84,7 @@ mod programmed_roster;
 mod projects_and_agent_buttons;
 mod reply_interrupted;
 mod roster;
+mod runner_move;
 mod scrolling;
 mod session_modes_and_plans;
 mod slash_commands;

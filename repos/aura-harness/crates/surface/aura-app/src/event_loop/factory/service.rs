@@ -26,11 +26,13 @@ mod open;
 mod reports;
 pub(crate) mod retarget;
 mod stop;
-pub(crate) use stop::refuse_local_landing;
+mod switch;
 mod watch;
 pub(crate) use coordinators::{channel_act, channel_queue, user_act, ChannelQueue};
 pub(crate) use journal::queues_now;
+pub(crate) use stop::refuse_local_landing;
 pub(crate) use stop::stop_processors;
+pub(crate) use switch::{switch_runner, Handover};
 pub(crate) use watch::{watch_runner, Watch};
 
 use super::notes::queued_note;
@@ -468,27 +470,4 @@ fn linked_todos(hub: &AgentHub, agent: AgentId) -> Vec<LinkedTodo> {
             text,
         })
         .collect()
-}
-
-/// Run a channel placement request against the same queue its pushes use.
-pub(crate) async fn switch_runner(
-    channel_id: &str,
-    requested: Option<bool>,
-) -> Result<String, String> {
-    if requested == Some(false) {
-        if let Some(why) = refuse_local_landing() {
-            return Err(why.to_string());
-        }
-    }
-    let (service, queue) = coordinators::repo_queue_of(channel_id)
-        .await
-        .ok_or("This channel has no open merge queue")?;
-    let Some(hook) = &queue.runner else {
-        return if requested == Some(true) {
-            Err("Requested cloud; effective local. A cloud runner requires a GitHub queue".into())
-        } else {
-            Ok("Requested local; effective local (local-only repository); no handoff".into())
-        };
-    };
-    hook.switch(&service.poll_job(&queue), requested).await
 }

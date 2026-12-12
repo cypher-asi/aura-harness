@@ -7,8 +7,8 @@
 
 use aura_engine_cloud::queue_runner::status::RunnerState;
 use aura_ui::events::{
-    pr_number, InstancePlace, InstanceState, MergeEntryView, MergeQueueView, MergeStateView,
-    RunState,
+    pr_number, InstancePlace, InstanceState, MergeEntryView, MergeLiveView, MergeQueueView,
+    MergeStateView, RunState,
 };
 
 /// What a repo's cloud runner says of itself, for its member row.
@@ -50,8 +50,9 @@ pub(crate) struct RunnerStatus {
 
 /// The runner's status for its queue's `view` and, when a cloud runner
 /// lands its merges, what that `says`, at `now` (Unix seconds). While
-/// merges run it names them (`q830 · RUS271 #424 · test · since 18:51`,
-/// or `batch of 3 · build · since 18:51`); else it says where merges land
+/// merges run it names them (`q830 · RUS271 #424 · test 4 of ~12 min ·
+/// since 18:51`, or `batch of 3 · build 2 of ~9 min · since 18:51`);
+/// else it says where merges land
 /// and what waits. A run silent past [`aura_ui::events::STUCK_AFTER`] is
 /// its error.
 pub(crate) fn runner_status(
@@ -66,7 +67,7 @@ pub(crate) fn runner_status(
         .count();
     let running = view.running();
     let place = says.map_or(LOCAL_PLACE, |says| says.title.as_str());
-    let title = title_with(view, &running, place);
+    let title = title_with(view, &running, place, now);
     let error = view
         .broken
         .as_ref()
@@ -88,8 +89,13 @@ const LOCAL_PLACE: &str = "On this computer";
 /// without the routine words of a cloud runner that is only up or
 /// starting (`Ready on aura-queue-1`, `Starting its cloud runner`).
 /// Merges under test, a hold, what waits, landing, sleep, this computer
-/// and trouble are still said; empty when nothing is.
-pub(crate) fn instance_title(view: &MergeQueueView, facts: Option<&RunnerFacts>) -> String {
+/// and trouble are still said, at `now` (Unix seconds); empty when
+/// nothing is.
+pub(crate) fn instance_title(
+    view: &MergeQueueView,
+    facts: Option<&RunnerFacts>,
+    now: i64,
+) -> String {
     let routine = facts.is_some_and(|facts| {
         !facts.trouble && matches!(facts.state, RunnerState::Idle | RunnerState::Starting)
     });
@@ -98,13 +104,13 @@ pub(crate) fn instance_title(view: &MergeQueueView, facts: Option<&RunnerFacts>)
         Some(facts) => facts.says.title.as_str(),
         None => LOCAL_PLACE,
     };
-    title_with(view, &view.running(), place)
+    title_with(view, &view.running(), place, now)
 }
 
-/// The title of a queue's runner: the merges under test, else a hold or
-/// `place`, then how many wait, the parts joined with ` · ` and empty
-/// ones left out.
-fn title_with(view: &MergeQueueView, running: &[&MergeEntryView], place: &str) -> String {
+/// The title of a queue's runner at `now`: the merges under test, else a
+/// hold or `place`, then how many wait, the parts joined with ` · ` and
+/// empty ones left out.
+fn title_with(view: &MergeQueueView, running: &[&MergeEntryView], place: &str, now: i64) -> String {
     let queued = view
         .entries
         .iter()
@@ -120,7 +126,7 @@ fn title_with(view: &MergeQueueView, running: &[&MergeEntryView], place: &str) -
             None => place.to_string(),
         }
     } else {
-        running_title(view, running)
+        running_title(view, running, now)
     };
     [what, queued]
         .into_iter()
@@ -184,15 +190,15 @@ pub(crate) fn runner_state(
 }
 
 /// What the merges under test do: the one's id, owner, PR, step and
-/// start, or a batch's size, step and start.
-fn running_title(view: &MergeQueueView, running: &[&MergeEntryView]) -> String {
+/// start, or a batch's size, step and start. The step says how long it
+/// has run of its usual time (`test 11 of ~12 min`, `test 14 min, usual
+/// 12`) and the tests finished of all once it counts them, so a long
+/// step reads as under way.
+fn running_title(view: &MergeQueueView, running: &[&MergeEntryView], now: i64) -> String {
     let Some(first) = running.first() else {
         return String::new();
     };
-    let step = view
-        .live_of(&first.id)
-        .and_then(|live| live.open_stage())
-        .map_or("starting", |stage| stage.stage.as_str());
+    let step = step_said(view.live_of(&first.id), now);
     let since = first
         .started_at
         .as_deref()
@@ -221,19 +227,65 @@ fn running_title(view: &MergeQueueView, running: &[&MergeEntryView]) -> String {
     format!("{}{owned} · {step}{since}", first.id)
 }
 
+/// The step `live` runs at `now`: its name, how long it has run, and
+/// how long it usually takes, in seconds.
+fn open_step(live: &MergeLiveView, now: i64) -> Option<(&str, i64, Option<i64>)> {
+    let stage = live.open_stage()?;
+    let ran = (now - stage.started?).max(0);
+    Some((stage.stage.as_str(), ran, stage.usual))
+}
+
+/// `test 11 of ~12 min · 340/900 tests`, `test 14 min, usual 12`,
+/// `build 3 min`, or `starting` before a step is marked.
+fn step_said(live: Option<&MergeLiveView>, now: i64) -> String {
+    let Some(live) = live else {
+        return "starting".to_string();
+    };
+    let Some((stage, ran, usual)) = open_step(live, now) else {
+        return "starting".to_string();
+    };
+    let ran_min = ran / 60;
+    let time = match usual.map(|usual| (usual + 59) / 60) {
+        Some(usual) if ran_min <= usual => format!("{stage} {ran_min} of ~{usual} min"),
+        Some(usual) => format!("{stage} {ran_min} min, usual {usual}"),
+        None => format!("{stage} {ran_min} min"),
+    };
+    match live.tests {
+        Some((done, total)) if stage == "test" && total > 0 => {
+            format!("{time} · {done}/{total} tests")
+        }
+        _ => time,
+    }
+}
+
 /// `q830: no word from the run for 12 min` (or what its heartbeat says:
 /// `q830: idle 6 min, likely hung`), for the first merge under test that
-/// is stuck at `now`.
+/// is stuck at `now`. Silence with no heartbeat to say why only tells
+/// that nothing was heard, not that the run hangs: a step still within
+/// half again its usual time is left to run, and one past it is said
+/// to be.
 fn stuck_line(view: &MergeQueueView, running: &[&MergeEntryView], now: i64) -> Option<String> {
     running.iter().find_map(|entry| {
-        let quiet = view.live_of(&entry.id)?.quiet_at(now)?;
-        quiet.stuck.then(|| match quiet.state {
-            RunState::Talking | RunState::Quiet => format!(
-                "{}: no word from the run for {} min",
-                entry.id,
-                quiet.secs / 60
-            ),
-            _ => format!("{}: {}", entry.id, quiet.label()),
-        })
+        let live = view.live_of(&entry.id)?;
+        let quiet = live.quiet_at(now)?;
+        if !quiet.stuck {
+            return None;
+        }
+        if !matches!(quiet.state, RunState::Talking | RunState::Quiet) {
+            return Some(format!("{}: {}", entry.id, quiet.label()));
+        }
+        let silent = format!(
+            "{}: no word from the run for {} min",
+            entry.id,
+            quiet.secs / 60
+        );
+        match open_step(live, now) {
+            Some((_, ran, Some(usual))) if ran * 2 <= usual * 3 => None,
+            Some((stage, _, Some(usual))) => Some(format!(
+                "{silent}; {stage} is past its usual {} min",
+                (usual + 59) / 60
+            )),
+            _ => Some(silent),
+        }
     })
 }
