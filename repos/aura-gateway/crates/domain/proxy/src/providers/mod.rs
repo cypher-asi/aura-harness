@@ -49,7 +49,7 @@ impl Provider {
 /// The display strings returned by [`Maker::display_name`] are the
 /// canonical company labels and MUST stay in sync with aura-os
 /// `MODEL_VENDOR_LABELS` (`interface/src/constants/models.ts`) and the
-/// z-billing `Maker` enum. These three repos share no code, so the set is
+/// zpay `Maker` enum. These three repos share no code, so the set is
 /// duplicated and kept aligned by hand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Maker {

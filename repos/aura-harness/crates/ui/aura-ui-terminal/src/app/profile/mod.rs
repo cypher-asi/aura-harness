@@ -1,7 +1,7 @@
 //! The Profile app: who is signed in, and what the UI knows about their
 //! account and their work. Overview, Plans and Activity come from state
 //! the UI holds (`Account` and the lists); Billing is the one area read
-//! from a service, z-billing through the gateway (see [`billing`]).
+//! from a service, zpay through the gateway (see [`billing`]).
 //!
 //! - **Overview:** the display name or Guest, whether they are signed in
 //!   to zID, the email, identity id and sign-in date of their session, and Sign

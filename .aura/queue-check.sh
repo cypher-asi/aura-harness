@@ -7,8 +7,7 @@
 # The repo holds one Cargo workspace per project under `repos/`
 # (docs/monorepo.md): the harness in `repos/aura-harness`, the gateway in
 # `repos/aura-gateway`, aura-db in `repos/aura-db`, zui in `repos/zui`,
-# z-billing in `repos/z-billing`, aura-api in `repos/aura-api`, the
-# website in `repos/aura-website`. The queue checks an
+# aura-api in `repos/aura-api`, the website in `repos/aura-website`. The queue checks an
 # entry on its trial merge, made with `--no-ff`, so `HEAD^1` is the target
 # and `HEAD^1..HEAD` is what the entry brings:
 #
@@ -40,7 +39,7 @@
 # docs or plans checks nothing in the harness.
 #
 # An entry that changes a changelog fragment (`changelog.d/`) or
-# `CHANGELOG.md` of the harness, of aura-db, of zui, of z-billing or of
+# `CHANGELOG.md` of the harness, of aura-db, of zui or of
 # aura-api runs the fragment check, the
 # root package's `changelog_fragments` tests (`aura changelog --check` in
 # a test, which reads every project's changelog), unless the crates
@@ -182,14 +181,6 @@
 # check for the crates that depend on zui, directly or not. zui's
 # `changelog.d/` and `CHANGELOG.md` run the fragment check alone.
 #
-# `repos/z-billing/`, the billing service (imported,
-# docs/monorepo.md section 10.7b), is a project of its own too, which no
-# other project builds with: a change there runs `cargo fmt --check` and
-# its own build or test (plain: it has no features), skipped while
-# `repos/z-billing/Cargo.toml` doesn't exist. Its test check gets the
-# throwaway Postgres too, for its store's live tests. Its `changelog.d/`
-# and `CHANGELOG.md` run the fragment check alone.
-#
 # `repos/aura-api/`, the backend Aura API (docs/monorepo.md section
 # 10.7c), is a project of its own too, which no other project builds
 # with. It depends on aura-db by path, so a change there or to aura-db's
@@ -219,7 +210,7 @@
 # check alone.
 #
 # A test check of aura-db, of a harness crate that is it or depends on it
-# directly, or of z-billing, gets a throwaway Postgres of its own for the
+# directly, gets a throwaway Postgres of its own for the
 # live suites
 # (queue-postgres.sh, next to this script): `AURA_DB_TEST_URL` names it. Without Docker
 # or podman they skip, with a note in the queue's result; a build needs
@@ -245,7 +236,6 @@ HARNESS_DIR=repos/aura-harness
 GATEWAY_DIR=repos/aura-gateway
 DB_DIR=repos/aura-db
 ZUI_DIR=repos/zui
-BILLING_DIR=repos/z-billing
 API_DIR=repos/aura-api
 WEBSITE_DIR=repos/aura-website
 # Files at the top every project builds or is checked with.
@@ -269,8 +259,6 @@ FRAGMENT_FILES='^(changelog\.d/|CHANGELOG\.md$)'
 DB_FRAGMENT_FILES="^${DB_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
 # zui's, likewise.
 ZUI_FRAGMENT_FILES="^${ZUI_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
-# z-billing's, likewise.
-BILLING_FRAGMENT_FILES="^${BILLING_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
 # aura-api's, likewise.
 API_FRAGMENT_FILES="^${API_DIR}/(changelog\\.d/|CHANGELOG\\.md\$)"
 # Files that change how rustfmt formats the harness: a change to one makes
@@ -958,9 +946,6 @@ check_lints() {
     if $zui && [[ -f "$ZUI_DIR/Cargo.toml" ]]; then
         clippy_gate zui "$ZUI_DIR" cargo clippy --all-targets --manifest-path "$ZUI_DIR/Cargo.toml" --workspace
     fi
-    if $billing && [[ -f "$BILLING_DIR/Cargo.toml" ]]; then
-        clippy_gate z-billing "$BILLING_DIR" cargo clippy --all-targets --manifest-path "$BILLING_DIR/Cargo.toml" --workspace
-    fi
     if $api && [[ -f "$API_DIR/Cargo.toml" ]]; then
         clippy_gate aura-api "$API_DIR" env SQLX_OFFLINE=true cargo clippy --all-targets --manifest-path "$API_DIR/Cargo.toml" --workspace
     fi
@@ -1054,13 +1039,10 @@ check_wasm() {
 }
 
 # Whether this check runs tests that use a live Postgres: aura-db's, its
-# harness users', or z-billing's store tests.
+# harness users'.
 needs_postgres() {
     [[ "$check" == test ]] || return 1
     if $db && [[ -f "$DB_DIR/Cargo.toml" ]]; then
-        return 0
-    fi
-    if $billing && [[ -f "$BILLING_DIR/Cargo.toml" ]]; then
         return 0
     fi
     $harness && [[ -n "$selection" ]] && (cd "$HARNESS_DIR" && selection_uses_db "$selection")
@@ -1101,7 +1083,6 @@ harness=false
 gateway=false
 db=false
 zui=false
-billing=false
 api=false
 website=false
 fragments=false
@@ -1134,10 +1115,6 @@ if files=$(changed_files); then
     zui_code=$(grep "^${ZUI_DIR}/" <<<"$files" | grep -vE "$ZUI_FRAGMENT_FILES" || true)
     [[ -n "$zui_code" ]] && zui=true
     grep -qE "$ZUI_FRAGMENT_FILES" <<<"$files" && fragments=true
-    # z-billing's, likewise.
-    billing_code=$(grep "^${BILLING_DIR}/" <<<"$files" | grep -vE "$BILLING_FRAGMENT_FILES" || true)
-    [[ -n "$billing_code" ]] && billing=true
-    grep -qE "$BILLING_FRAGMENT_FILES" <<<"$files" && fragments=true
     # aura-api's, likewise.
     api_code=$(grep "^${API_DIR}/" <<<"$files" | grep -vE "$API_FRAGMENT_FILES" || true)
     [[ -n "$api_code" ]] && api=true
@@ -1159,7 +1136,6 @@ if files=$(changed_files); then
         gateway=true
         db=true
         zui=true
-        billing=true
         api=true
         website=true
         selection=--workspace
@@ -1190,7 +1166,6 @@ else
     gateway=true
     db=true
     zui=true
-    billing=true
     api=true
     website=true
     selection=--workspace
@@ -1303,27 +1278,6 @@ if $zui; then
         fi
     else
         echo "queue-check: zui: no ${ZUI_DIR}/Cargo.toml yet; skipped"
-    fi
-fi
-
-if $billing; then
-    if [[ -f "$BILLING_DIR/Cargo.toml" ]]; then
-        if [[ "${AURA_QUEUE_FMT:-1}" != 0 && -z "${AURA_QUEUE_TESTS:-}" ]]; then
-            echo "queue-check: z-billing: cargo fmt --all --manifest-path $BILLING_DIR/Cargo.toml -- --check"
-            cargo fmt --all --manifest-path "$BILLING_DIR/Cargo.toml" -- --check
-        fi
-        all=()
-        [[ "$check" == test ]] && mapfile -t all < <(fail_fast)
-        [[ "$check" == build ]] && all=("$BUILD_TARGETS")
-        all+=("${LINTED[@]}")
-        echo "queue-check: z-billing: cargo $check ${all[*]:+${all[*]} }--manifest-path $BILLING_DIR/Cargo.toml --workspace"
-        if [[ "$check" == build ]]; then
-            cargo_build cargo build "${all[@]}" --manifest-path "$BILLING_DIR/Cargo.toml" --workspace
-        else
-            cargo test "${all[@]}" --manifest-path "$BILLING_DIR/Cargo.toml" --workspace
-        fi
-    else
-        echo "queue-check: z-billing: no ${BILLING_DIR}/Cargo.toml yet; skipped"
     fi
 fi
 

@@ -1,7 +1,8 @@
 # Profile › Billing
 
 Profile's third area, between Plans and Activity, shows the signed-in
-user's billing from z-billing (`repos/z-billing`): their credits
+user's billing from zpay, the billing service at
+`https://zpay.zero.tech` (repo `cypher-asi/zpay`): their credits
 (balance and usage), their plan and current billing period, their
 credit history and their card payments. From the plan they subscribe to
 a paid plan, manage it in Stripe or cancel it. It shows in the terminal
@@ -14,7 +15,7 @@ sequenceDiagram
     participant UI as Profile › Billing (aura-ui-terminal)
     participant S as Session (aura-app event_loop/billing)
     participant G as aura-gateway /v1/billing/*
-    participant Z as z-billing (user endpoints)
+    participant Z as zpay (user endpoints)
     UI->>S: UiEvent::Billing(Load)
     S->>G: GET account (zID token)
     G->>Z: GET /v1/accounts/me (same token)
@@ -23,7 +24,7 @@ sequenceDiagram
         S->>G: GET transactions?limit=50
         S->>G: GET payments?limit=10
     end
-    G-->>S: z-billing's status and JSON, unchanged
+    G-->>S: zpay's status and JSON, unchanged
     S-->>UI: UiCommand::Billing(Loaded | SignedOut | Failed)
 ```
 
@@ -31,16 +32,16 @@ sequenceDiagram
   gateway at `AURA_GATEWAY_URL` (`aura_config::gateway_env::gateway_url`,
   default `https://aura-router.onrender.com`), signed in with the
   session's zID token (the agent loop's `auth_token`, which also carries
-  an `AURA_GATEWAY_JWT`). It opens no connection to z-billing.
+  an `AURA_GATEWAY_JWT`). It opens no connection to zpay.
 - The gateway's four routes (`repos/aura-gateway/docs/api.md`, Billing)
-  check the token, forward the **caller's own** token to z-billing's
-  user endpoint and pass the answer back unchanged, so z-billing decides
+  check the token, forward the **caller's own** token to zpay's
+  user endpoint and pass the answer back unchanged, so zpay decides
   what a user may read. They take only `limit` and `offset`, capped.
 - The account is read first, because that read creates a billing
   account that does not exist yet; the other three are read together.
-  Each read has a 15 s timeout (the gateway gives z-billing 10 s).
-- `event_loop/billing/wire.rs` mirrors z-billing's JSON, fields added
-  later defaulting so an older z-billing still reads, and `map.rs` maps
+  Each read has a 15 s timeout (the gateway gives zpay 10 s).
+- `event_loop/billing/wire.rs` mirrors zpay's JSON, fields added
+  later defaulting so an older zpay still reads, and `map.rs` maps
   it to `aura_ui::events::BillingSnapshot`: RFC 3339 times to
   milliseconds, transaction types and subscription statuses to enums
   (unknown ones kept by name).
@@ -57,13 +58,13 @@ sequenceDiagram
 Failures say what to do: a refused token says sign out and in again, a
 gateway without the routes (a `404` with no error body) says that
 gateway does not serve billing yet, and an unreachable gateway or
-z-billing (`502`, `503`, `504`, no connection) says billing is
+zpay (`502`, `503`, `504`, no connection) says billing is
 unavailable right now.
 
 Inside a loaded page, each empty part says so on its own: a free account
 reads `No subscription: free plan, N credits each month.`, no history
 `No credit activity yet.` and no payments `No payments yet.` Payments
-fail on their own: z-billing's `404` there means the user has no Stripe
+fail on their own: zpay's `404` there means the user has no Stripe
 customer, so none; any other failure (Stripe not configured, Stripe
 down) is a muted line in Payments and the rest of the page shows.
 
@@ -94,15 +95,15 @@ bottom.
 ## Decisions
 
 - **Through the gateway, as pass-through reads.** The gateway already
-  holds z-billing's address (`Z_BILLING_URL`) and is where the app's
-  authenticated calls go; forwarding the user's own token keeps
-  authorization in z-billing and keeps the gateway's service key out of
+  holds zpay's address (`ZPAY_URL`, `https://zpay.zero.tech` by
+  default) and is where the app's authenticated calls go; forwarding the user's own token keeps
+  authorization in zpay and keeps the gateway's service key out of
   user reads.
-- **One small z-billing change.** `GET /v1/subscriptions/me` also
+- **One small zpay change.** `GET /v1/subscriptions/me` also
   reports `status`, `current_period_start` and `monthly_price_cents`
   (additive). Without them the page could not show when the period
   began, a subscription cancelled at period end, or a past-due one.
-  Against an older z-billing the page shows a subscriber as active, the
+  Against an older zpay the page shows a subscriber as active, the
   period without its start and no price.
 - **Usage.** `Used this period` sums the loaded `usage` transactions
   since the subscription's period start; a free account, which has no
@@ -118,7 +119,7 @@ bottom.
 
 ## Subscribing and cancelling
 
-The plans are z-billing's (`z-billing-core/src/account.rs`):
+The plans are zpay's (`z-billing-core/src/account.rs` in the zpay repo):
 
 | Plan | Price | Credits a month | How |
 |------|-------|-----------------|-----|
@@ -132,7 +133,7 @@ sequenceDiagram
     participant UI as Profile › Billing
     participant S as Session (event_loop/billing/actions.rs)
     participant G as aura-gateway
-    participant Z as z-billing
+    participant Z as zpay
     participant B as Browser (Stripe)
     UI->>S: Act(Subscribe(Pro))
     S->>G: POST /v1/billing/subscription/checkout {"plan":"pro"}
@@ -183,7 +184,7 @@ sequenceDiagram
 | Opened | as the plan gets them | `Finish subscribing to Pro in Stripe Checkout in your browser. …`, or the link when no browser started; the portal's says press r after changes |
 | Done | the reloaded plan's | `You are subscribed to Pro.` or `Your plan is cancelled. It stays on until …`, in the success colour |
 | NotYet | as the plan gets them | Stripe has not reported it yet; press r to reload, in the warning colour |
-| Failed | as the plan gets them | why, in the failure colour: z-billing's own words (`You already have a subscription. …`), a refused token, billing unavailable |
+| Failed | as the plan gets them | why, in the failure colour: zpay's own words (`You already have a subscription. …`), a refused token, billing unavailable |
 
 An answer is taken only while the page waits for that same action; any
 other is dropped. `r` clears an outcome already shown. A change of who
@@ -198,15 +199,15 @@ is signed in forgets the stage with the page.
   Stripe page, is not used; it sells the same Pro price.
 - **Cancelling asks first, in the page,** with Keep plan picked, so a
   stray Enter never cancels. It ends the plan with its period, which
-  charges nothing, through z-billing's existing
+  charges nothing, through zpay's existing
   `/api/subscriptions/cancel`.
-- **No z-billing change.** z-billing marks a subscription cancelled when
+- **No zpay change.** zpay marks a subscription cancelled when
   Stripe's webhook arrives. Writing the status itself would race that
-  webhook (and RUS612's review of z-billing), so the session watches
+  webhook (and RUS612's review of zpay), so the session watches
   the subscription until it shows the change, for both actions.
 - **The page updates on its own** after a change: the watch's `Done`
   reloads it.
-- **Prices in the app are a display copy** of z-billing-core's
+- **Prices in the app are a display copy** of zpay's `z-billing-core`
   constants (`PaidPlan`); Stripe Checkout shows the price that is
   charged.
 - **Only plain `https` links are opened** (no blank, quote, angle
@@ -215,12 +216,13 @@ is signed in forgets the stage with the page.
 - **A missing token fails the action** (`Sign in with zID first`) rather
   than answering `SignedOut`, so the page keeps what it shows.
 - **The gateway builds checkout's body** from a plan it knows, so a plan
-  z-billing does not sell is `400` there and nothing else the app sends
-  reaches z-billing.
+  zpay does not sell is `400` there and nothing else the app sends
+  reaches zpay.
 
 ## Where it lives
 
-- `z-billing`: `handlers/subscriptions.rs` (`status`).
+- zpay (`cypher-asi/zpay`): `crates/z-billing-service/src/handlers/`
+  `subscriptions.rs` (`status`).
 - `aura-gateway`: `crates/server/src/handlers/billing/` (`actions.rs`
   for the `POST` routes).
 - `aura-ui`: `events/views/billing.rs` and `billing_actions.rs`,

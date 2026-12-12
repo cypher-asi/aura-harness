@@ -7,7 +7,7 @@ use super::rates::{
 use super::*;
 
 /// Calculate a cache-aware cost override for providers whose raw usage has
-/// more detail than z-billing's generic input/output metric.
+/// more detail than zpay's generic input/output metric.
 pub fn cache_aware_cost_cents(
     provider: &str,
     model: &str,
@@ -35,7 +35,7 @@ pub fn cache_aware_cost_cents(
 
 /// Estimate provider list-price cost with micro-USD precision.
 ///
-/// Anthropic's response includes details that the generic z-billing token
+/// Anthropic's response includes details that the generic zpay token
 /// metric cannot represent: 5-minute vs 1-hour cache writes, cache reads,
 /// server-side web searches, service tier, and inference geography. Keeping
 /// this estimate separate from the rounded user debit makes margin analysis

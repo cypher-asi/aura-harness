@@ -47,7 +47,7 @@ The app's only sign-in is **zID**, through zauth (`https://zauth.zero.tech`): `a
 **What refuses the zID token until it accepts zauth tokens:**
 
 - aura-router and aura-gateway: the `aura-*` cloud models, Aura credits, the plan-limit fallback to aura-router (`AURA_PLAN_LIMIT_FALLBACK=zos`), and cloud machines' calls to aura-router models. Models on a linked Claude, ChatGPT or OpenRouter plan and local models keep working.
-- Billing (Profile › Billing), which goes to z-billing through aura-gateway.
+- Billing (Profile › Billing), which goes through aura-gateway to zpay at `https://zpay.zero.tech`. zpay's user routes, like the gateway, still check RS256 or zOS tokens, not zauth's EdDSA ones.
 
 What works with zID now: attachment uploads to aura-api, Notes sync and the phone link, both sides: the phone app signs in with the same zID account through zauth (`docs/native-app.md`). All three reach aura-api at `https://api.aura.ai` unless `AURA_API_URL` names another deployment, so a zID sign-in is all they need.
 

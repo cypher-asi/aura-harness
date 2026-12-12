@@ -239,7 +239,7 @@ fn anthropic_treats_input_tokens_as_new_only() {
 
 #[test]
 fn anthropic_cost_override_is_absent_without_cache_tokens() {
-    // No cache fields → fall back to z-billing's token-only math.
+    // No cache fields → fall back to zpay's token-only math.
     assert_eq!(
         cache_aware_cost_cents("anthropic", "claude-opus-4-7", 100, 100, 0, 0),
         None
@@ -272,7 +272,7 @@ fn anthropic_mixed_cache_creation_and_read() {
 
 #[test]
 fn anthropic_unknown_model_returns_none() {
-    // Models not in the rates table fall through so z-billing's
+    // Models not in the rates table fall through so zpay's
     // per-model pricing applies (or default fallback).
     assert_eq!(
         cache_aware_cost_cents("anthropic", "claude-3-5-sonnet", 100, 100, 0, 1_000),

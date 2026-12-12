@@ -1,7 +1,7 @@
-//! The subscription actions against a stub z-billing on `127.0.0.1:0`:
-//! the caller's token and the body built here forwarded, z-billing's
-//! answer passed back, a plan not sold refused before z-billing, a
-//! missing token refused and z-billing down a 503.
+//! The subscription actions against a stub zpay on `127.0.0.1:0`:
+//! the caller's token and the body built here forwarded, zpay's
+//! answer passed back, a plan not sold refused before zpay, a
+//! missing token refused and zpay down a 503.
 
 use std::sync::{Arc, Mutex};
 
@@ -21,8 +21,8 @@ const SECRET: &str = "billing-actions-secret";
 /// What the stub saw: each request's path, authorization and JSON body.
 type Seen = Arc<Mutex<Vec<(String, String, Value)>>>;
 
-/// A stub z-billing: checkout and the portal answer a URL, unless the
-/// plan is `crusader`, which it refuses as z-billing does a subscriber;
+/// A stub zpay: checkout and the portal answer a URL, unless the
+/// plan is `crusader`, which it refuses as zpay does a subscriber;
 /// cancel answers `{"cancelled": true}`.
 async fn start_stub() -> (String, Seen) {
     let seen: Seen = Arc::default();
@@ -133,7 +133,7 @@ async fn checkout_forwards_only_the_plan_with_the_callers_token() {
 }
 
 #[tokio::test]
-async fn z_billings_refusal_of_a_checkout_is_passed_through() {
+async fn zpays_refusal_of_a_checkout_is_passed_through() {
     let (url, _seen) = start_stub().await;
     let jwt = test_jwt(SECRET, "user-billing");
     let (status, body) = post_as(
@@ -148,7 +148,7 @@ async fn z_billings_refusal_of_a_checkout_is_passed_through() {
 }
 
 #[tokio::test]
-async fn a_plan_that_is_not_sold_is_refused_before_z_billing() {
+async fn a_plan_that_is_not_sold_is_refused_before_zpay() {
     let (url, seen) = start_stub().await;
     let jwt = test_jwt(SECRET, "user-billing");
     let app = gateway(url);
@@ -163,7 +163,7 @@ async fn a_plan_that_is_not_sold_is_refused_before_z_billing() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{plan}");
         assert_eq!(body["error"]["code"], "BAD_REQUEST", "{plan}");
     }
-    // No plan at all is axum's rejection, also before z-billing.
+    // No plan at all is axum's rejection, also before zpay.
     let (status, _) = post_as(
         app,
         "/v1/billing/subscription/checkout",
@@ -208,7 +208,7 @@ async fn portal_and_cancel_forward_to_their_endpoints_without_a_body() {
 }
 
 #[tokio::test]
-async fn an_action_without_a_token_is_refused_before_z_billing() {
+async fn an_action_without_a_token_is_refused_before_zpay() {
     let (url, seen) = start_stub().await;
     let app = gateway(url);
     for (path, body) in [
@@ -227,7 +227,7 @@ async fn an_action_without_a_token_is_refused_before_z_billing() {
 }
 
 #[tokio::test]
-async fn z_billing_down_is_billing_unavailable_for_an_action() {
+async fn zpay_down_is_billing_unavailable_for_an_action() {
     // Bind a port and drop it, so nothing listens there.
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());

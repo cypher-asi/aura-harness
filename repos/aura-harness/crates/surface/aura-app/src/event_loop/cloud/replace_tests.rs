@@ -124,7 +124,7 @@ async fn placed_hub(
     std::fs::create_dir_all(&project).unwrap();
     cloud
         .fleet()
-        .adopt(&hex, "0://member", "p1", MACHINE, Vec::new(), None)
+        .adopt(&hex, "0://member", "p1", MACHINE, "", Vec::new(), None)
         .await
         .unwrap();
     hooks::insert_placement(&cloud, hex, placement(project));

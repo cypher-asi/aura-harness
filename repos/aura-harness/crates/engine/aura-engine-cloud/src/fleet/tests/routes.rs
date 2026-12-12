@@ -175,6 +175,7 @@ async fn a_machine_taken_back_after_a_restart_is_given_the_secrets_its_routes_na
         "0://terminal/aa",
         "p1",
         "aura-re36-aa",
+        ALICE,
         routes.clone(),
         None,
     ))
@@ -188,6 +189,56 @@ async fn a_machine_taken_back_after_a_restart_is_given_the_secrets_its_routes_na
         [routes[0].env.clone(), routes[1].env.clone()]
     );
     assert_eq!(claims.lock()[0].plans, routes);
+}
+
+#[tokio::test]
+async fn a_machine_labelled_for_someone_else_is_claimed_as_its_placement() {
+    let (fleet, fake, claims) = fleet_keeping_claims();
+    fake.insert_machine(MachineInfo {
+        id: "vm-9".into(),
+        name: "aura-re36-aa".into(),
+        status: MachineStatus::Running,
+        region: String::new(),
+        vcpu: 4,
+        memory_bytes: 0,
+        disk_bytes: 0,
+        domain: "aura-re36-aa.boxd.sh".into(),
+        public_ip: String::new(),
+        ssh_port: 0,
+        isolated: true,
+        labels: [(LABEL_OWNER.to_string(), BOB.to_string())].into(),
+        source: None,
+        created_ms: 0,
+        boot_ms: 0,
+        last_connected_ms: 0,
+    });
+    let routes = vec![claude(ALICE, 0, "full")];
+    fleet
+        .adopt(
+            "aa",
+            "0://terminal/aa",
+            "p1",
+            "aura-re36-aa",
+            ALICE,
+            routes.clone(),
+            None,
+        )
+        .await
+        .expect("adopt");
+    fleet.ensure_awake("aa").await.expect("awake");
+
+    let claim = claims.lock()[0].clone();
+    assert_eq!(claim.owner.as_deref(), Some(ALICE));
+    assert_eq!(claim.plans, routes);
+    assert!(
+        crate::names::is_plan_secret_of(&claim.plans[0].env, claim.owner.as_deref().unwrap_or("")),
+        "the node accepts a secret named for the claim's owner"
+    );
+    assert_eq!(
+        fake.machine("aura-re36-aa")
+            .and_then(|machine| machine.labels.get(LABEL_OWNER).cloned()),
+        Some(ALICE.to_string())
+    );
 }
 
 #[tokio::test]

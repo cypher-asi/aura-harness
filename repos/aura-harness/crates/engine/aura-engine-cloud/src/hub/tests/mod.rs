@@ -177,7 +177,7 @@ async fn adopt_machine_at(
         last_connected_ms: 0,
     });
     hub.fleet
-        .adopt(&agent.to_hex(), "0://scout", "p1", name, Vec::new(), None)
+        .adopt(&agent.to_hex(), "0://scout", "p1", name, "", Vec::new(), None)
         .await
         .expect("adopt");
     let placed = PlacedAgent {

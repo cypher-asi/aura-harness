@@ -83,8 +83,8 @@ pub async fn generate_video_stream(
     if !is_public_guest {
         let balance = billing::check_credits(
             &state.http_client,
-            &state.z_billing_url,
-            &state.z_billing_api_key,
+            &state.zpay_url,
+            &state.zpay_api_key,
             &auth.user_id,
             cost_cents,
             None,
@@ -225,8 +225,8 @@ pub async fn generate_video_stream(
             // Debit credits (skip for public-guest — silently fails, no billing account)
             let _ = billing::report_image_usage(
                 &gen_state.http_client,
-                &gen_state.z_billing_url,
-                &gen_state.z_billing_api_key,
+                &gen_state.zpay_url,
+                &gen_state.zpay_api_key,
                 &billing::ImageUsage {
                     event_id: &uuid::Uuid::new_v4().to_string(),
                     user_id: &gen_user_id,
@@ -394,8 +394,8 @@ pub async fn generate_video_stream(
             // Debit credits (skip for public-guest — silently fails, no billing account)
             let _ = billing::report_image_usage(
                 &gen_state.http_client,
-                &gen_state.z_billing_url,
-                &gen_state.z_billing_api_key,
+                &gen_state.zpay_url,
+                &gen_state.zpay_api_key,
                 &billing::ImageUsage {
                     event_id: &uuid::Uuid::new_v4().to_string(),
                     user_id: &gen_user_id,
