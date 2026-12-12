@@ -1,8 +1,8 @@
 # Cloud isolation: hubs, members and aura-api/db
 
 Status: **I1 to I9 built**; section 10 says how, and what is
-left (I1's RLS refusal, the runner's token expiry, the gateway's side of
-I7). It answers one question: how aura-api and
+left (I1's RLS refusal, the runner's token expiry, deploying the
+gateway's side of I7). It answers one question: how aura-api and
 its database are kept apart from each hub (the coordinator that connects
 a user's agents), and how each hub and each member is kept apart from
 the others, when each runs on an isolated boxd machine.
@@ -640,10 +640,15 @@ is the conventional choice; change it here if it should be otherwise.
 - A cloud hub sends members that token, never a zID token; a hub with
   a zID session (the desktop's) still sends its zID token until the
   gateway takes the new ones.
-- Blocked: the model gateway must accept aura-api's tokens (EdDSA,
-  aura-api's JWKS, `iss` `https://api.aura.ai`, `aud` `aura-gateway`,
-  billing `sub`). Until it does, zID-billed models fail on a cloud
-  hub's members, which run on plan tokens; the desktop's members are
+- The model gateway accepts them (`repos/aura-gateway/crates/auth/src/aura_api/`):
+  EdDSA, aura-api's JWKS (cached five minutes, fetched again for an
+  unknown key id), `iss` `AURA_API_ORIGIN` (default
+  `https://api.aura.ai`), `aud` `aura-gateway`, billing `sub`. Wrong
+  audiences (aura-api's hub tokens included), expired tokens and bad
+  signatures are refused; zID tokens still work. Until the live gateway
+  runs that code (the top-level `docs/monorepo.md`, 10.9: Render deploys it from this
+  repo only after the switch), zID-billed models fail on a cloud hub's
+  members, which run on plan tokens; the desktop's members are
   unchanged.
 
 ### I9: revoking a hub

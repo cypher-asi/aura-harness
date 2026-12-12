@@ -45,6 +45,7 @@ curl http://localhost:3000/health
 | `AUTH0_DOMAIN` | Yes | Auth0 domain for JWKS |
 | `AUTH0_AUDIENCE` | Yes | Auth0 audience identifier |
 | `AUTH_COOKIE_SECRET` | Yes | Shared secret for HS256 token validation (same as aura-network) |
+| `AURA_API_ORIGIN` | No | aura-api's origin, whose `/.well-known/jwks.json` signs gateway tokens (default: `https://api.aura.ai`) |
 | `INTERNAL_SERVICE_TOKEN` | Yes | Token for service-to-service auth |
 | `ANTHROPIC_API_KEY` | Yes | Platform Anthropic API key |
 | `OPENAI_API_KEY` | No | Platform OpenAI API key (required for GPT models) |
@@ -81,7 +82,7 @@ front changes the count: check the header the service receives first.
 
 All proxy endpoints require a JWT in the `Authorization: Bearer <token>` header. Tokens are obtained by logging in via zOS API (`POST https://zosapi.zero.tech/api/v2/accounts/login`).
 
-Both RS256 (Auth0 JWKS) and HS256 (shared secret) tokens are accepted — same token format as aura-network and aura-storage.
+Both RS256 (Auth0 JWKS) and HS256 (shared secret) tokens are accepted — same token format as aura-network and aura-storage. So are aura-api's EdDSA gateway tokens (`aud` `aura-gateway`, `sub` the user billed), which a cloud hub's members use instead of a zID token; see [docs/api.md](docs/api.md#authentication).
 
 ---
 
