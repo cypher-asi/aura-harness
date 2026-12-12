@@ -63,7 +63,6 @@ fn claim_waits_on(machine: &str) -> String {
 /// What a claim needs from an agent's machine entry.
 pub(super) struct ClaimTarget {
     pub(super) machine: MachineInfo,
-    pub(super) project: String,
     pub(super) ledger: String,
     pub(super) owner: String,
     pub(super) plans: Vec<PlanTemplate>,
@@ -171,10 +170,11 @@ impl VmFleet {
         NodeClaim {
             node_id: target.machine.name.clone(),
             node_token: node_token.expose().to_string(),
-            mesh_token: self
-                .mesh_token(&target.owner, &target.project)
-                .expose()
-                .to_string(),
+            // A token for this claim alone, which no other node holds:
+            // nodes take mail only from the hub (`docs/cloud-isolation.md`
+            // I5), and an older node, which would still take a peer's
+            // mail with it, gets one no peer has.
+            mesh_token: random_token().expose().to_string(),
             seal: seal.to_vec(),
             owner: (!target.owner.is_empty()).then(|| target.owner.clone()),
             plans: target.plans.clone(),
@@ -192,7 +192,6 @@ impl VmFleet {
         })?;
         Ok(ClaimTarget {
             machine: entry.machine.clone(),
-            project: entry.project.clone(),
             ledger: entry.ledger.clone(),
             owner: entry.owner.clone(),
             plans: entry.plans.clone(),

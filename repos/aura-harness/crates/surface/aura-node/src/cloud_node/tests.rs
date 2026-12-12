@@ -56,20 +56,13 @@ fn a_claimed_node_takes_its_tokens_only() {
         node.authorize(&bearer("node-token-0123456789"), "/v1/host"),
         Ok(Caller::Hub)
     );
-    assert_eq!(
-        node.authorize(&bearer("mesh-token-0123456789"), "/v1/mesh/mail"),
-        Ok(Caller::Peer)
-    );
-    assert_eq!(
-        node.authorize(&bearer("mesh-token-0123456789"), "/v1/mesh"),
-        Err(StatusCode::UNAUTHORIZED),
-        "the hub's own socket takes the hub's token only"
-    );
-    assert_eq!(
-        node.authorize(&bearer("mesh-token-0123456789"), "/v1/host"),
-        Err(StatusCode::UNAUTHORIZED),
-        "peers only reach the mesh"
-    );
+    for path in ["/v1/mesh/mail", "/v1/mesh", "/v1/host"] {
+        assert_eq!(
+            node.authorize(&bearer("mesh-token-0123456789"), path),
+            Err(StatusCode::UNAUTHORIZED),
+            "a peer's mesh token opens nothing, {path} included"
+        );
+    }
     assert_eq!(
         node.authorize(&HeaderMap::new(), "/v1/host"),
         Err(StatusCode::UNAUTHORIZED)
