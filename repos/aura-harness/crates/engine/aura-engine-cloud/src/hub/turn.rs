@@ -474,7 +474,7 @@ async fn start_run(
 pub(super) async fn connect_run(node: &NodeClient, run_id: &str) -> CloudResult<NodeSocket> {
     let marker = aura_core_protocol::MARK_REPLAY_QUERY;
     let url = ws_url(node.base(), &format!("/stream/{run_id}?{marker}=true"));
-    let connect = tokio_tungstenite::connect_async(ws_request(&url, node.token())?);
+    let connect = tokio_tungstenite::connect_async(ws_request(&url, &node.token())?);
     match tokio::time::timeout(NODE_TIMEOUT, connect).await {
         Ok(Ok((socket, _))) => Ok(socket),
         Ok(Err(err)) => Err(CloudError::Transport {

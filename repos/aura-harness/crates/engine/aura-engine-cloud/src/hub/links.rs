@@ -356,7 +356,7 @@ fn link_target(hub: &Weak<CloudHub>, hex: &str) -> Option<(NodeClient, Option<St
 
 async fn connect_link(node: &NodeClient) -> Option<NodeSocket> {
     let url = ws_url(node.base(), "/v1/mesh");
-    let connected = match ws_request(&url, node.token()) {
+    let connected = match ws_request(&url, &node.token()) {
         Ok(request) => tokio_tungstenite::connect_async(request).await.ok(),
         Err(_) => None,
     };

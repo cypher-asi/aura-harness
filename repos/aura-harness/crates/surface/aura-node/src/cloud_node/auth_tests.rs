@@ -53,3 +53,34 @@ fn a_node_token_opens_nothing_past_its_time() {
         "a claim with no time lasts until the next"
     );
 }
+
+/// The hub renews a runner's claim before its day is up: the new token
+/// opens for a day of its own, and the old one opens nothing from then.
+#[test]
+fn a_renewed_claim_opens_with_its_new_token_only() {
+    let node = node();
+    let day = std::time::Duration::from_secs(24 * 60 * 60);
+    let mut first = claim(Vec::new());
+    first.role = Some(NodeRole::Runner);
+    first.expires_in_secs = Some(day.as_secs());
+    node.apply_claim(first, 8080);
+    let mut renewed = claim(Vec::new());
+    renewed.role = Some(NodeRole::Runner);
+    renewed.expires_in_secs = Some(day.as_secs());
+    renewed.node_token = "node-token-renewed-0123".into();
+    node.apply_claim(renewed, 8080);
+    let now = std::time::Instant::now();
+    assert_eq!(
+        node.authorize_at(&bearer("node-token-0123456789"), "/v1/queue/page", now),
+        Err(StatusCode::UNAUTHORIZED)
+    );
+    let fresh = bearer("node-token-renewed-0123");
+    assert_eq!(
+        node.authorize_at(&fresh, "/v1/queue/page", now + day / 2),
+        Ok(Caller::Hub)
+    );
+    assert_eq!(
+        node.authorize_at(&fresh, "/v1/queue/page", now + day * 2),
+        Err(StatusCode::UNAUTHORIZED)
+    );
+}
