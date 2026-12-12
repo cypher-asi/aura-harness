@@ -48,7 +48,7 @@ async fn a_missing_forged_or_foreign_token_is_401_and_reaches_no_database() {
     let mut expired = claims_for(USER);
     expired["exp"] = json!(1_700_000_000);
     let mut other_audience = claims_for(USER);
-    other_audience["aud"] = json!(["z-billing"]);
+    other_audience["aud"] = json!(["another-service"]);
     let tokens = [
         None,
         Some("not-a-jwt".to_string()),

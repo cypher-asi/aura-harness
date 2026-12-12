@@ -6,7 +6,7 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn spawn_post_request_tasks(
     state: &AppState,
-    user_id: &str,
+    auth: &AuthUser,
     org_id: Option<&str>,
     project_id: Option<&str>,
     agent_id: Option<&str>,
@@ -18,6 +18,7 @@ pub(super) fn spawn_post_request_tasks(
     duration_ms: u64,
     event_id: String,
 ) {
+    let user_id = auth.user_id.as_str();
     let model_owned = model.to_string();
     let user_id_owned = user_id.to_string();
     let provider_owned = provider_name.to_string();
@@ -78,18 +79,14 @@ pub(super) fn spawn_post_request_tasks(
 
     // Debit zpay (skip for public-guest — no billing account)
     if !is_public_guest(user_id) {
-        let client = state.http_client.clone();
-        let billing_url = state.zpay_url.clone();
-        let billing_key = state.zpay_api_key.clone();
+        let zpay = state.zpay_for(&auth.token);
         let user_id = user_id_owned.clone();
         let model = model_owned.clone();
         let provider = provider_owned.clone();
         let metadata = metadata.clone();
         crate::background::spawn(async move {
             if let Err(e) = billing::report_usage(
-                &client,
-                &billing_url,
-                &billing_key,
+                &zpay,
                 billing::LlmUsage {
                     event_id: &event_id,
                     user_id: &user_id,

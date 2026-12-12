@@ -122,3 +122,22 @@ pub(crate) fn gateway_claims(origin: &str) -> Value {
         "jti": "jti-1",
     })
 }
+
+/// The issuer and audience the zauth tests' tokens carry.
+pub(crate) const ZAUTH_TEST_ISSUER: &str = "https://zid.example.test";
+pub(crate) const ZAUTH_TEST_AUDIENCE: &str = "zero-vault";
+
+/// The claims of a zauth access token issued now, as zauth writes them
+/// (`aud` a list).
+pub(crate) fn zauth_claims() -> Value {
+    let now = now();
+    json!({
+        "iss": ZAUTH_TEST_ISSUER,
+        "aud": [ZAUTH_TEST_AUDIENCE],
+        "sub": "0190a0a0-0000-7000-8000-00000000000a",
+        "session_id": "0190a0a0-0000-7000-8000-00000000000b",
+        "iat": now,
+        "nbf": now,
+        "exp": now + 900,
+    })
+}

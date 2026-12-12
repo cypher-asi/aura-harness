@@ -13,11 +13,10 @@ async fn xai_live_smoke_for_aura_managed_model() {
         return;
     };
 
-    let cookie_secret = "test-cookie-secret";
-    let jwt = test_jwt(cookie_secret, "user-xai-smoke");
+    let jwt = test_jwt("user-xai-smoke");
     let (billing_url, _billing_handle) = start_mock_billing().await;
 
-    let mut state = test_state(cookie_secret, billing_url, "unused".to_string(), None, None);
+    let mut state = test_state(billing_url, "unused".to_string(), None, None);
     state.xai_api_key = Some(xai_api_key);
     let app = router::create_router().with_state(state);
     let req = Request::builder()
@@ -97,11 +96,10 @@ async fn xai_live_smoke_drops_reasoning_for_grok_build() {
         return;
     };
 
-    let cookie_secret = "test-cookie-secret";
-    let jwt = test_jwt(cookie_secret, "user-xai-build-smoke");
+    let jwt = test_jwt("user-xai-build-smoke");
     let (billing_url, _billing_handle) = start_mock_billing().await;
 
-    let mut state = test_state(cookie_secret, billing_url, "unused".to_string(), None, None);
+    let mut state = test_state(billing_url, "unused".to_string(), None, None);
     state.xai_api_key = Some(xai_api_key);
     let app = router::create_router().with_state(state);
     let req = Request::builder()
@@ -181,12 +179,10 @@ async fn fireworks_live_smoke_for_kimi_k3() {
         return;
     };
 
-    let cookie_secret = "test-cookie-secret";
-    let jwt = test_jwt(cookie_secret, "user-fireworks-kimi-smoke");
+    let jwt = test_jwt("user-fireworks-kimi-smoke");
     let (billing_url, _billing_handle) = start_mock_billing().await;
 
     let app = router::create_router().with_state(test_state(
-        cookie_secret,
         billing_url,
         "unused".to_string(),
         None,
@@ -262,12 +258,10 @@ async fn fireworks_live_smoke_for_aura_managed_model() {
         return;
     };
 
-    let cookie_secret = "test-cookie-secret";
-    let jwt = test_jwt(cookie_secret, "user-fireworks-smoke");
+    let jwt = test_jwt("user-fireworks-smoke");
     let (billing_url, _billing_handle) = start_mock_billing().await;
 
     let app = router::create_router().with_state(test_state(
-        cookie_secret,
         billing_url,
         "unused".to_string(),
         None,

@@ -49,13 +49,18 @@ fn static_credentials(
 impl S3Config {
     /// Create S3 config from environment.
     pub async fn from_env() -> Option<Self> {
-        let bucket = std::env::var("S3_BUCKET_NAME").ok()?;
-        let lookup = |name: &str| std::env::var(name).ok();
-        let region = region_from(lookup);
+        Self::from_lookup(|name: &str| std::env::var(name).ok()).await
+    }
+
+    /// S3 config from the settings `lookup` finds: `None` without
+    /// `S3_BUCKET_NAME`, in which case nothing else is read.
+    pub async fn from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Option<Self> {
+        let bucket = lookup("S3_BUCKET_NAME").filter(|value| !value.trim().is_empty())?;
+        let region = region_from(&lookup);
 
         let mut loader = aws_config::defaults(aws_config::BehaviorVersion::latest())
             .region(aws_config::Region::new(region.clone()));
-        if let Some(credentials) = static_credentials(lookup) {
+        if let Some(credentials) = static_credentials(&lookup) {
             loader = loader.credentials_provider(credentials);
         }
         let config = loader.load().await;

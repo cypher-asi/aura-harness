@@ -8,3 +8,5 @@ pub mod background;
 mod handlers;
 mod router;
 mod state;
+#[cfg(test)]
+mod test_zauth;

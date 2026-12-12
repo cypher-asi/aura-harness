@@ -1,12 +1,9 @@
 use crate::{router, state::AppState};
-use aura_gateway_auth::{InternalToken, TokenValidator};
 use aura_gateway_proxy::billing;
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
 use axum::routing::post;
 use axum::{Json, Router};
-use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
-use serde::Serialize;
 use serde_json::json;
 use std::sync::{Arc, Mutex};
 use tokio::net::TcpListener;
@@ -19,19 +16,13 @@ mod provider_controls;
 mod public_guest_ip;
 mod upstream_errors;
 mod usage_billing;
+mod zpay_token;
 
 // Submodules call these as `super::name`, as they did before the split.
 use super::{
     apply_provider_request_controls, is_provider_account_error, normalize_upstream_error,
     resolve_provider_api_key, spawn_post_request_tasks,
 };
-
-const SELF_SIGNED_KID: &str = "jFNXMnFjGrSoDafnLQBohoCNalWcFcTjnKEbkRzWFBHyYJFikdLMHP";
-
-#[derive(Debug, Serialize)]
-struct TestClaims {
-    id: String,
-}
 
 #[test]
 fn public_guest_is_excluded_from_persisted_usage() {
@@ -139,40 +130,38 @@ async fn start_recording_billing(
     (url, recorded_requests, handle)
 }
 
-pub(crate) fn test_jwt(secret: &str, user_id: &str) -> String {
-    let mut header = Header::new(Algorithm::HS256);
-    header.kid = Some(SELF_SIGNED_KID.to_string());
-    encode(
-        &header,
-        &TestClaims {
-            id: user_id.to_string(),
-        },
-        &EncodingKey::from_secret(secret.as_bytes()),
-    )
-    .expect("test jwt")
+/// A current zauth access token for `user_id`, taken by every
+/// [`test_state`]'s validator.
+pub(crate) fn test_jwt(user_id: &str) -> String {
+    crate::test_zauth::token(user_id)
 }
 
+/// A signed-in user `user_id`, with a token of its own for zpay.
+pub(crate) fn test_auth(user_id: &str) -> aura_gateway_auth::AuthUser {
+    aura_gateway_auth::AuthUser {
+        user_id: user_id.to_string(),
+        claims: serde_json::from_value(json!({ "id": user_id })).expect("claims"),
+        token: aura_gateway_auth::UserToken::new(format!("token-of-{user_id}")),
+    }
+}
+
+/// A gateway billing at `billing_url`, taking [`test_jwt`] tokens from a
+/// zauth stub of its own (so it must be built inside a Tokio runtime).
 pub(crate) fn test_state(
-    cookie_secret: &str,
     billing_url: String,
     anthropic_api_key: String,
     openai_api_key: Option<String>,
     fireworks_api_key: Option<String>,
 ) -> AppState {
     AppState {
-        validator: TokenValidator::new(
-            "example.auth0.test".to_string(),
-            "aura-gateway-tests".to_string(),
-            cookie_secret.to_string(),
-        ),
-        internal_token: InternalToken("internal-test-token".to_string()),
+        validator: crate::test_zauth::validator(),
         public_rate_limiter: std::sync::Arc::new(aura_gateway_auth::PublicRateLimiter::new()),
         trusted_proxies: aura_gateway_auth::TrustedProxies::default(),
         http_client: reqwest::Client::new(),
         rate_limiter: std::sync::Arc::new(aura_gateway_proxy::rate_limit::RateLimiter::new(
             120, 60,
         )),
-        anthropic_api_key,
+        anthropic_api_key: Some(anthropic_api_key),
         openai_api_key,
         xai_api_key: None,
         moonshot_api_key: None,
@@ -182,7 +171,6 @@ pub(crate) fn test_state(
         tripo_api_key: None,
         ark_api_key: None,
         zpay_url: billing_url,
-        zpay_api_key: "billing-test-key".to_string(),
         aura_network_url: None,
         aura_network_token: None,
         aura_storage_url: None,

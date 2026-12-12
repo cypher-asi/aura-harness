@@ -104,7 +104,7 @@ mod tests {
     fn connection_strings_are_secrets_and_settings_are_not() {
         let cases = [
             ("DATABASE_URL", true),
-            ("Z_BILLING_TEST_DATABASE_URL", true),
+            ("BILLING_TEST_DATABASE_URL", true),
             ("AURA_DB_TEST_URL", true),
             ("AURA_DB_TEST_ADMIN_URL", true),
             ("AURA_DB_MODE", false),

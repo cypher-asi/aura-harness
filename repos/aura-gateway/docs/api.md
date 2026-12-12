@@ -14,13 +14,26 @@ All authenticated endpoints require a JWT in the `Authorization` header:
 Authorization: Bearer <token>
 ```
 
-Three kinds of token are accepted:
+These tokens are accepted:
 
 | Algorithm | Source |
 |-----------|--------|
-| RS256 | Auth0 JWKS (same tokens issued by aura-network) |
-| HS256 | Shared secret (`AUTH_COOKIE_SECRET`) |
+| EdDSA | zauth access tokens (a zID sign-in, what the harness sends), checked against `<ZAUTH_URL>/.well-known/jwks.json` |
 | EdDSA | aura-api's gateway tokens, checked against `<AURA_API_ORIGIN>/.well-known/jwks.json` |
+
+No other token is: Auth0 RS256 tokens and self-signed HS256 tokens (the
+old `AUTH_COOKIE_SECRET`) are refused with `401 UNAUTHORIZED`. The
+gateway holds no auth secret and has no service-to-service sign-in
+(`INTERNAL_SERVICE_TOKEN` is gone).
+
+An EdDSA token whose `iss` is zauth's issuer is checked as a zauth
+token, any other as an aura-api token; each check verifies the issuer
+itself. A zauth token is taken only with `iss` `ZAUTH_ISSUER`
+(`https://zid.zero.tech`), an `aud` naming `ZAUTH_AUDIENCE`
+(`zero-vault`), an unexpired `exp`, an `nbf` (when present) that has
+passed and a non-empty `sub`, the zID identity billed. The gateway does
+not introspect it; zpay does when it bills. The same token is what the
+gateway sends zpay (see [zpay](#zpay)).
 
 An aura-api gateway token is what a cloud hub's member machines call
 with instead of a zID token (`POST /v1/hub/gateway-token` on aura-api).
@@ -228,11 +241,11 @@ Client                    aura-gateway              zpay              Provider  
   |                            |-- 10. Store events ------------------>aura-storage       |
 ```
 
-1. **Validate JWT** — Verify the bearer token (RS256 via JWKS or HS256 via shared secret). Reject with `401` on failure.
+1. **Validate JWT** — Verify the bearer token (see [Authentication](#authentication)). Reject with `401` on failure.
 2. **Rate limit check** — Enforce per-user sliding window. Reject with `429` if exceeded.
 3. **Parse request** — Extract `model` and `stream` from the request body. Reject with `400` if the body is invalid or `model` is missing.
 4. **Resolve provider** — Map the model prefix to a provider. Reject with `400` if the model is unsupported or the provider is not configured.
-5. **Pre-check credits** — Call zpay to confirm the user has at least 1 credit. Reject with `402` if insufficient, `503` if zpay is unreachable.
+5. **Pre-check credits** — Call zpay to confirm the user has at least 1 credit. Reject with `402` if insufficient, `403` if zpay refuses the caller's token, `503` if zpay is unreachable.
 6. **Forward to provider** — Send the request to the upstream provider using the platform API key. Return `502` if the provider is unreachable.
 7. **Return response** — Stream or return the provider response to the client.
 8. **Debit credits** _(background)_ — Post actual token usage cost to zpay. Fire-and-forget.
@@ -270,6 +283,7 @@ All errors follow a consistent format:
 |-------------|------|-------------|
 | 400 | `BAD_REQUEST` | Invalid JSON, missing `model` field, unsupported model prefix, or OpenAI provider not configured |
 | 401 | `UNAUTHORIZED` | Missing or invalid JWT |
+| 403 | `FORBIDDEN` | zpay refused the caller's token for billing (it answered the credit check with `401` or `403`) |
 | 402 | `INSUFFICIENT_CREDITS` | User does not have enough credits. Balance and required amount included in the message string. |
 | 429 | `RATE_LIMITED` | Per-user rate limit exceeded. Response includes `Retry-After` header. |
 | 502 | `PROVIDER_ERROR` | Upstream LLM provider is unreachable or returned an unexpected error |
@@ -309,10 +323,19 @@ aura-gateway communicates with three backend services. The pre-check call is syn
 
 ### zpay
 
+Every zpay call carries the caller's own `Authorization: Bearer` token,
+the one the request came with. The gateway holds no zpay key and sends
+no `X-API-Key` or `X-Service-Name`; zpay decides from the token whose
+account it checks or debits. The check and debit bodies still name
+`user_id` (the token's subject, as the gateway read it) for zpay to
+match. Each check or debit has 10 s. A debit runs after the answer with
+the same token, so a request that outlives its 15-minute zauth token
+has its debit refused; that is logged with the usage `event_id`.
+
 | Operation | Method | Endpoint | Timing |
 |-----------|--------|----------|--------|
-| Credit pre-check | POST | `/v1/usage/check` | Synchronous (blocks request if insufficient) |
-| Debit actual cost | POST | `/v1/usage` | Background (fire-and-forget) |
+| Credit pre-check | POST | `/v1/usage/check` | Synchronous, with the caller's JWT (blocks the request if insufficient) |
+| Debit actual cost | POST | `/v1/usage` | Background (fire-and-forget), with the caller's JWT |
 | A user's own billing | GET | `/v1/accounts/me`, `/v1/subscriptions/me`, `/v1/credits/transactions`, `/v1/payments` | Synchronous, with the caller's JWT (see [Billing](#billing)) |
 | A user's subscription changed | POST | `/v1/subscriptions/checkout`, `/v1/subscriptions/portal`, `/api/subscriptions/cancel` | Synchronous, with the caller's JWT (see [Billing](#billing)) |
 
@@ -338,8 +361,8 @@ app's Billing section reads it here (`repos/aura-harness/docs/billing.md`).
 Each route requires a valid JWT (`Authorization: Bearer <token>`, `401`
 without one). The gateway then forwards **the caller's own token** to
 the matching zpay user endpoint and passes zpay's status and
-JSON body back unchanged, so zpay decides what the user may read
-and the gateway's service key is never used. zpay gets 10 s to
+JSON body back unchanged, so zpay decides what the user may read;
+the gateway has no key of its own for zpay. zpay gets 10 s to
 answer; unreachable or slower is `503 BILLING_UNAVAILABLE`.
 
 | Route | zpay endpoint | Answer |
@@ -597,19 +620,25 @@ No additional charge on status check.
 
 ## Environment Variables
 
+No variable is required: the gateway starts with an empty environment.
+A model whose provider key is unset answers `400 BAD_REQUEST`
+"<provider> provider not configured", before any credit check. The
+deprecated `AUTH0_DOMAIN`, `AUTH0_AUDIENCE`, `AUTH_COOKIE_SECRET` and
+`INTERNAL_SERVICE_TOKEN` are no longer read, and `ZPAY_API_KEY` is
+ignored with a warning.
+
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
 | `PORT` | No | `3000` | Server listen port (the server only; not on Vercel) |
-| `AUTH0_DOMAIN` | Yes | — | Auth0 tenant domain for JWKS endpoint |
-| `AUTH0_AUDIENCE` | Yes | — | Auth0 audience identifier for token validation |
-| `AUTH_COOKIE_SECRET` | Yes | — | Shared secret for HS256 token validation |
-| `INTERNAL_SERVICE_TOKEN` | Yes | — | Token for service-to-service authentication |
-| `ANTHROPIC_API_KEY` | Yes | — | Platform Anthropic API key (used for all `claude-*` requests) |
+| `AURA_API_ORIGIN` | No | `https://api.aura.ai` | aura-api, whose key set signs gateway tokens |
+| `ZAUTH_URL` | No | `https://zauth.zero.tech` | zauth, whose key set signs zID access tokens |
+| `ZAUTH_ISSUER` | No | `https://zid.zero.tech` | The `iss` a zauth token must carry |
+| `ZAUTH_AUDIENCE` | No | `zero-vault` | An audience a zauth token's `aud` must name |
+| `ANTHROPIC_API_KEY` | No | — | Platform Anthropic API key (required for `claude-*` requests) |
 | `OPENAI_API_KEY` | No | — | Platform OpenAI API key (required for `gpt-*`/`o1-*`/`o3-*`/`o4-*`/`codex-*` models) |
 | `XAI_API_KEY` | No | — | Platform xAI API key (required for `grok-*`, `aura-grok-*`, and xAI Remote MCP tool requests) |
 | `MOONSHOT_API_KEY` | No | — | Platform Moonshot API key (required for `kimi-k3` and `aura-kimi-k3`) |
-| `ZPAY_URL` | No | `https://zpay.zero.tech` | zpay, the billing service, base URL |
-| `ZPAY_API_KEY` | Yes | — | zpay's service API key (`X-API-Key`), for credit checks and usage |
+| `ZPAY_URL` | No | `https://zpay.zero.tech` | zpay, the billing service, base URL. No zpay key: every call carries the user's own token |
 | `AURA_NETWORK_URL` | No | — | aura-network base URL for usage recording |
 | `AURA_NETWORK_TOKEN` | No | — | Internal service token for aura-network |
 | `AURA_STORAGE_URL` | No | — | aura-storage base URL for event recording |

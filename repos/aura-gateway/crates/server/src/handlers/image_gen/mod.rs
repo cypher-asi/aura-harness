@@ -135,9 +135,7 @@ pub async fn generate_image(
 
     // Pre-check credits
     let balance = billing::check_credits(
-        &state.http_client,
-        &state.zpay_url,
-        &state.zpay_api_key,
+        &state.zpay_for(&auth.token),
         &auth.user_id,
         cost_cents,
         None,
@@ -225,17 +223,13 @@ pub async fn generate_image(
 
     // Debit credits (fire-and-forget)
     {
-        let client = state.http_client.clone();
-        let billing_url = state.zpay_url.clone();
-        let billing_key = state.zpay_api_key.clone();
+        let zpay = state.zpay_for(&auth.token);
         let user_id = auth.user_id.clone();
         let model_owned = model.to_string();
         let provider_owned = provider.to_string();
         crate::background::spawn(async move {
             if let Err(e) = billing::report_image_usage(
-                &client,
-                &billing_url,
-                &billing_key,
+                &zpay,
                 &billing::ImageUsage {
                     event_id: &uuid::Uuid::new_v4().to_string(),
                     user_id: &user_id,

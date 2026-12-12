@@ -30,7 +30,7 @@ Preserve existing behavior where verified and keep the ZERO Payments cutover blo
 <!-- end of generated header: edit below -->
 
 ## Provider evidence
-The supplied repository is not readable with this runner's GitHub access. Do not equate z-billing routes, credentials or plan prices with ZERO Payments. Seek authoritative source access.
+The supplied repository is not readable with this runner's GitHub access. Do not equate the old billing service routes, credentials or plan prices with ZERO Payments. Seek authoritative source access.
 
 ## Safe changes
 Review gateway error and credential boundaries, limit hosted navigation to verified Stripe destinations, and exercise the real app client through a local gateway and synthetic provider. Keep existing deployment settings unchanged.
