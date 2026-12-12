@@ -256,6 +256,27 @@ repository's `.aura/queue-check.sh` in it (`AURA_JAIL_CHECK_DIR`,
 `AURA_JAIL_CHECK`). `AURA_QUEUE_JAIL=0` on the hub (§9) is the switch
 off.
 
+Choices made building it (I8 in `docs/cloud-isolation.md`):
+
+- **Its own clone, not the node's worktree.** A writable bind of the
+  worktree would let a check plant a git hook the node then runs.
+- **No network at all while a check runs**, rather than a block of
+  GitHub's addresses: they move, and boxd's egress is a transparent
+  proxy. The cost: the website's `npm ci` and the live Postgres suites
+  (aura-db, z-billing's store) no longer run in the queue; CI's
+  workflows still do. A Postgres the node starts itself and hands the
+  jail over a socket would bring them back.
+- **No unconfined fallback.** A jail that can't run holds the queue; the
+  upgrade probation (§3) rolls back a build whose jail fails three runs
+  in a row, and `AURA_QUEUE_JAIL=0` is the user's switch off.
+- **One GitHub App.** The runner's token and the agents' come from the
+  same App, so GitHub sees one bot: a branch ruleset can't let only the
+  queue push the target. Fencing the target to the queue needs a second
+  App for the runner (a follow-up); until then the agents' token can
+  still push it, as before.
+- **Per-owner secret names are left out**: every owner's agents get the
+  same token, so separate names would change no one's reach.
+
 **API** (node routes, node token required, every call with a timeout):
 
 | Route | What it does |

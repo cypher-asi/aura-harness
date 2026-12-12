@@ -32,6 +32,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use inherited::INHERITED;
+
 /// The stub `cargo`, `stub_cargo.sh` beside this file.
 const STUB_CARGO: &str = include_str!("stub_cargo.sh");
 const HARNESS_TEST: &str = "test --workspace";
@@ -60,33 +62,6 @@ fn at(file: &str) -> String {
     }
 }
 const GATEWAY_TEST: &str = "test --manifest-path repos/aura-gateway/Cargo.toml --workspace";
-
-/// Run under the queue, these tests inherit its variables: the case
-/// decides them, so each is cleared first.
-const INHERITED: [&str; 22] = [
-    "AURA_QUEUE_BASE",
-    "AURA_QUEUE_SELECT",
-    "AURA_QUEUE_BATCH",
-    "AURA_QUEUE_NEXTEST",
-    "AURA_QUEUE_FMT",
-    "AURA_QUEUE_TESTS",
-    "AURA_QUEUE_TIP",
-    "QUEUE_CHECK_STUB_NEXTEST",
-    "QUEUE_CHECK_NO_RUSTFMT",
-    "QUEUE_CHECK_REAL_FMT",
-    "AURA_QUEUE_CLIPPY",
-    "QUEUE_CHECK_NO_CLIPPY",
-    "QUEUE_CHECK_CLIPPY_WARNS",
-    "QUEUE_CHECK_RECORD_CLIPPY",
-    "AURA_QUEUE_POLICY",
-    "QUEUE_CHECK_RECORD_POLICY",
-    "QUEUE_CHECK_POLICY_FAILS",
-    "QUEUE_CHECK_NO_POLICY_TOOL",
-    "QUEUE_CHECK_FAIL_ONCE",
-    "CARGO_DB_URLS",
-    "AURA_DB_TEST_URL",
-    "DATABASE_URL",
-];
 
 /// A repo with `scripts/queue-check.sh`, a harness file and a gateway
 /// manifest when `with_gateway`, on `main`.
@@ -493,6 +468,7 @@ mod build;
 mod clippy;
 mod format;
 mod fragments;
+mod inherited;
 mod policy;
 mod projects;
 mod scripts;

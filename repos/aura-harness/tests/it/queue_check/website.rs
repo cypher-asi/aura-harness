@@ -94,3 +94,18 @@ fn the_toolchain_pin_runs_the_website_check_too() {
     );
     assert_eq!(calls[0], HARNESS_TEST, "{calls:?}");
 }
+
+/// In the queue's jail the checks have no network, so `npm ci` can't run:
+/// the website's check is skipped with a note, not failed.
+#[test]
+fn offline_the_website_check_is_skipped_with_a_note() {
+    let repo = harness_beside_website();
+    repo.merge_entry_changing(&["top:repos/aura-website/src/App.tsx"]);
+    let (ok, calls, out) = repo.check_output("build", &[("AURA_QUEUE_OFFLINE", "1")]);
+    assert!(ok, "{out}");
+    assert!(calls.is_empty(), "{calls:?}");
+    assert!(
+        out.contains("queue-check: note: website: the queue's checks run without network"),
+        "{out}"
+    );
+}
