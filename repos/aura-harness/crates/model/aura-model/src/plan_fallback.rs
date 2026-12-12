@@ -1,5 +1,5 @@
 //! The opt-in fallback for a Claude plan that hit its limit: retry the
-//! call once on the model's aura-router twin (`claude/X` → `aura-X`),
+//! call once on the model's aura-gateway twin (`claude/X` → `aura-X`),
 //! billed to the zOS account, and keep using the twin until the plan's
 //! limit resets.
 //!
@@ -11,7 +11,7 @@
 //! [`crate::emit_retry`].
 //!
 //! A call the twin served is recorded under the twin's id as its route,
-//! so it is priced at the model's list price like any aura-router call
+//! so it is priced at the model's list price like any aura-gateway call
 //! and counted as zOS usage, not the Claude plan's.
 
 use crate::model_catalog::CLAUDE_PREFIX;
@@ -41,7 +41,7 @@ pub enum PlanLimitFallback {
     /// Nowhere: the call fails with the limit, as without this setting.
     #[default]
     Off,
-    /// The model's aura-router twin, billed to the zOS account.
+    /// The model's aura-gateway twin, billed to the zOS account.
     Zos,
 }
 
@@ -87,7 +87,7 @@ impl PlanLimitFallback {
     }
 }
 
-/// The aura-router twin of `model`: `aura-X` for `claude/X`; `None` for
+/// The aura-gateway twin of `model`: `aura-X` for `claude/X`; `None` for
 /// any other route.
 #[must_use]
 pub fn router_twin(model: &str) -> Option<String> {

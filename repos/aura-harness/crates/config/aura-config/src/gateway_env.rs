@@ -1,27 +1,23 @@
-//! The environment variables that point the harness at the Aura gateway
-//! (formerly aura-router), under their new names with the old ones kept.
+//! The environment variables that point the harness at the Aura gateway.
 //!
-//! The gateway moved into this repo as `aura-gateway` (`docs/monorepo.md`,
-//! decision D5), so the harness reads `AURA_GATEWAY_URL` and
-//! `AURA_GATEWAY_JWT`. The old `AURA_ROUTER_URL` and `AURA_ROUTER_JWT`
-//! still work, as aliases, for at least one release: a name earlier in
-//! the list wins, so when both are set the new one is used. A variable
-//! set to blanks counts as unset.
+//! The gateway lives in this repo as `aura-gateway` (`docs/monorepo.md`,
+//! decision D5) and is served at [`DEFAULT_GATEWAY_URL`]. The harness
+//! reads its URL from `AURA_GATEWAY_URL` and the session's JWT from
+//! `AURA_GATEWAY_JWT`. A variable set to blanks counts as unset.
 //!
 //! These stay outside [`crate::ENV_VAR_NAMES`]: their readers own them
 //! (the model provider, the node's generation proxy, the session JWT),
 //! and read them through [`gateway_var`] so every reader takes the same
-//! names in the same order.
+//! names.
 
-/// The gateway's base URL: the new name, then the old.
-pub const GATEWAY_URL: [&str; 2] = ["AURA_GATEWAY_URL", "AURA_ROUTER_URL"];
+/// The gateway's base URL.
+pub const GATEWAY_URL: [&str; 1] = ["AURA_GATEWAY_URL"];
 
-/// The gateway's base URL when neither [`GATEWAY_URL`] name is set.
-pub const DEFAULT_GATEWAY_URL: &str = "https://aura-router.onrender.com";
+/// The gateway's base URL when [`GATEWAY_URL`] is not set.
+pub const DEFAULT_GATEWAY_URL: &str = "https://gateway.aura.ai";
 
-/// The JWT a terminal or CLI session signs in to the gateway with: the
-/// new name, then the old.
-pub const GATEWAY_JWT: [&str; 2] = ["AURA_GATEWAY_JWT", "AURA_ROUTER_JWT"];
+/// The JWT a terminal or CLI session signs in to the gateway with.
+pub const GATEWAY_JWT: [&str; 1] = ["AURA_GATEWAY_JWT"];
 
 /// The value of the first of `names` set in the process environment to
 /// something other than blanks, trimmed.
@@ -62,50 +58,37 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    fn read(set: &[(&str, &str)]) -> Option<String> {
+    fn read(names: &[&str], set: &[(&str, &str)]) -> Option<String> {
         let env: HashMap<&str, &str> = set.iter().copied().collect();
-        first_set(&GATEWAY_URL, |name| env.get(name).map(|v| (*v).to_string()))
+        first_set(names, |name| env.get(name).map(|v| (*v).to_string()))
     }
 
     #[test]
-    fn the_new_name_wins_and_the_old_one_still_works() {
-        assert_eq!(read(&[]), None);
+    fn the_gateway_names_are_read() {
+        assert_eq!(GATEWAY_URL, ["AURA_GATEWAY_URL"]);
+        assert_eq!(GATEWAY_JWT, ["AURA_GATEWAY_JWT"]);
+        assert_eq!(read(&GATEWAY_URL, &[]), None);
         assert_eq!(
-            read(&[("AURA_ROUTER_URL", "http://old")]).as_deref(),
-            Some("http://old")
+            read(&GATEWAY_URL, &[("AURA_GATEWAY_URL", "http://gw")]).as_deref(),
+            Some("http://gw")
         );
         assert_eq!(
-            read(&[("AURA_GATEWAY_URL", "http://new")]).as_deref(),
-            Some("http://new")
-        );
-        assert_eq!(
-            read(&[
-                ("AURA_GATEWAY_URL", "http://new"),
-                ("AURA_ROUTER_URL", "http://old")
-            ])
-            .as_deref(),
-            Some("http://new")
+            read(&GATEWAY_JWT, &[("AURA_GATEWAY_JWT", "token")]).as_deref(),
+            Some("token")
         );
     }
 
     #[test]
     fn a_blank_value_counts_as_unset() {
+        assert_eq!(read(&GATEWAY_URL, &[("AURA_GATEWAY_URL", "  ")]), None);
         assert_eq!(
-            read(&[
-                ("AURA_GATEWAY_URL", "  "),
-                ("AURA_ROUTER_URL", "http://old")
-            ])
-            .as_deref(),
-            Some("http://old")
-        );
-        assert_eq!(
-            read(&[("AURA_ROUTER_URL", " http://x ")]).as_deref(),
+            read(&GATEWAY_URL, &[("AURA_GATEWAY_URL", " http://x ")]).as_deref(),
             Some("http://x")
         );
     }
 
     #[test]
-    fn the_jwt_names_follow_the_same_order() {
-        assert_eq!(GATEWAY_JWT, ["AURA_GATEWAY_JWT", "AURA_ROUTER_JWT"]);
+    fn the_default_is_gateway_aura_ai() {
+        assert_eq!(DEFAULT_GATEWAY_URL, "https://gateway.aura.ai");
     }
 }

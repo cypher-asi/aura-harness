@@ -38,7 +38,7 @@ pub(super) async fn handle_streaming(
         .as_ref()
         .and_then(|c| c.project_agent_id.clone());
     let billing_provider_request_id = provider_request_id.clone();
-    tokio::spawn(async move {
+    crate::background::spawn(async move {
         if let Ok(usage) = usage_rx.await {
             let duration_ms = request_start.elapsed().as_millis() as u64;
             let model = usage.model.as_deref().unwrap_or(&model_owned);

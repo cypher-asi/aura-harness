@@ -4,7 +4,7 @@
 use super::support::usage;
 use crate::model_catalog::*;
 
-/// Every alias aura-router resolves (aura-gateway's
+/// Every alias aura-gateway resolves (its
 /// `providers/aliases.rs`), and the upstream names it answers with.
 const ROUTER_MODELS: &[&str] = &[
     "aura-claude-fable-5-1",
@@ -126,7 +126,7 @@ fn every_cloud_model_in_the_selector_has_a_price() {
 }
 
 #[test]
-fn every_model_aura_router_routes_to_has_a_price() {
+fn every_model_aura_gateway_routes_to_has_a_price() {
     for model in ROUTER_MODELS {
         assert_priced(model);
     }

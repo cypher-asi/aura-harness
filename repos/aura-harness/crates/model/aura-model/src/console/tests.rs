@@ -2,18 +2,12 @@ use super::*;
 
 #[test]
 fn extract_host_strips_scheme_and_path() {
-    assert_eq!(
-        extract_host("https://aura-router.onrender.com"),
-        "aura-router.onrender.com"
-    );
+    assert_eq!(extract_host("https://gateway.aura.ai"), "gateway.aura.ai");
     assert_eq!(
         extract_host("http://localhost:8080/v1/messages"),
         "localhost:8080"
     );
-    assert_eq!(
-        extract_host("aura-router.onrender.com"),
-        "aura-router.onrender.com"
-    );
+    assert_eq!(extract_host("gateway.aura.ai"), "gateway.aura.ai");
 }
 
 #[test]
@@ -33,7 +27,7 @@ fn request_block_renders_without_panic() {
         headers_present: "ver auth ct beta proj agent sess org",
         request_hash: "1e62bdae",
         destination: "aura-network",
-        destination_host: "aura-router.onrender.com",
+        destination_host: "gateway.aura.ai",
     });
 }
 
@@ -60,7 +54,7 @@ fn request_block_skips_tool_names_when_empty() {
         headers_present: "ver auth ct beta proj agent sess org",
         request_hash: "d5d47e97",
         destination: "aura-network",
-        destination_host: "aura-router.onrender.com",
+        destination_host: "gateway.aura.ai",
     });
 }
 

@@ -152,7 +152,6 @@ mod tests {
         assert!(env.insert("BOXD_API_KEY", "bxd_x").is_err());
         assert!(env.insert("BOXD_REGION", "nyc").is_err());
         assert!(env.insert("OPENAI_API_KEY", "sk").is_err());
-        assert!(env.insert("AURA_ROUTER_JWT", "x").is_err());
         assert!(env.insert("AURA_GATEWAY_JWT", "x").is_err());
         assert!(env.insert("AURA_LOCAL_MODEL", "qwen").is_ok());
     }

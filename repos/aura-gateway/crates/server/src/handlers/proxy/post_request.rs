@@ -85,7 +85,7 @@ pub(super) fn spawn_post_request_tasks(
         let model = model_owned.clone();
         let provider = provider_owned.clone();
         let metadata = metadata.clone();
-        tokio::spawn(async move {
+        crate::background::spawn(async move {
             if let Err(e) = billing::report_usage(
                 &client,
                 &billing_url,
@@ -123,7 +123,7 @@ pub(super) fn spawn_post_request_tasks(
         let token = network_token.clone();
         let user_id = user_id_owned;
         let model = model_owned;
-        tokio::spawn(async move {
+        crate::background::spawn(async move {
             stats::record_usage(
                 &client,
                 &url,

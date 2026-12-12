@@ -4,6 +4,13 @@ use aura_gateway_core::AppError;
 
 use super::{CheckBalanceResponse, ImageUsage, LlmUsage, UsageResponse};
 
+/// The service name the gateway sends zpay (`X-Service-Name`). zpay
+/// labels usage events with it and, as z-billing did, may key cost
+/// telemetry and per-service keys on it, so the value stays what zpay
+/// was set up with. Renaming it belongs to the zpay switch, in step with
+/// zpay's configuration.
+pub const SERVICE_NAME: &str = "aura-router";
+
 /// Pre-check whether a user has sufficient credits.
 pub async fn check_credits(
     client: &reqwest::Client,
@@ -29,7 +36,7 @@ pub async fn check_credits(
     let resp = client
         .post(&url)
         .header("x-api-key", api_key)
-        .header("x-service-name", "aura-router")
+        .header("x-service-name", SERVICE_NAME)
         .json(&request_body)
         .send()
         .await
@@ -60,7 +67,7 @@ pub async fn report_image_usage(
     let resp = client
         .post(&url)
         .header("x-api-key", api_key)
-        .header("x-service-name", "aura-router")
+        .header("x-service-name", SERVICE_NAME)
         .json(&serde_json::json!({
             "event_id": usage.event_id,
             "user_id": usage.user_id,
@@ -130,7 +137,7 @@ pub async fn report_usage(
     let resp = client
         .post(&url)
         .header("x-api-key", api_key)
-        .header("x-service-name", "aura-router")
+        .header("x-service-name", SERVICE_NAME)
         .json(&body)
         .send()
         .await

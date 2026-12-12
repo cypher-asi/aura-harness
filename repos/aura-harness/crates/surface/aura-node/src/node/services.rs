@@ -118,7 +118,7 @@ impl Node {
     fn model_provider(&self, plans: &Arc<PlanResolver>) -> anyhow::Result<Provider> {
         // A cloud node calls its owner's plans (Claude, ChatGPT,
         // OpenRouter) directly, with boxd placeholders its claim brings;
-        // everything else still goes to aura-router.
+        // everything else still goes to aura-gateway.
         let provider = if self.config.cloud_node {
             let resolver: Arc<dyn aura_core_auth::CredentialResolver> = plans.clone();
             let book = aura_model::PlanBook::at(

@@ -9,7 +9,7 @@ const COOKIE_SECRET: &str = "cookie-secret";
 fn validator(aura_api_origin: &str) -> TokenValidator {
     TokenValidator::new(
         "example.auth0.test".to_string(),
-        "aura-router-tests".to_string(),
+        "aura-gateway-tests".to_string(),
         COOKIE_SECRET.to_string(),
     )
     .with_aura_api_origin(aura_api_origin)
