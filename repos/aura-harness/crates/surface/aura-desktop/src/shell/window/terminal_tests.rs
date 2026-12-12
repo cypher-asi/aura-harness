@@ -236,6 +236,13 @@ fn a_shells_output_reaches_the_window_past_a_stuck_inbox() {
 /// A shell's change asks for a frame the moment it is heard, as a key
 /// does, not on a timer: once the pace since the last frame has passed,
 /// the next turn of the loop draws it.
+///
+/// A wake from before the write may still be waiting: one whose change a
+/// frame drew before the wake was heard, as the window's first frame
+/// does when the prompt comes before it. Hearing that one finds nothing
+/// to draw and asks for nothing, as it should; the write's own wake
+/// follows it, since the frame that drew the old change cleared the
+/// session's flag.
 #[test]
 fn a_shells_change_asks_for_a_frame_at_once() {
     let mut window = Window::open(Path::Waker, false);
@@ -250,9 +257,16 @@ fn a_shells_change_asks_for_a_frame_at_once() {
         .expect("the shell shows")
         .write(b"echo hi\r")
         .unwrap();
-    let wake = window.wakes.recv_timeout(PATIENCE).expect("a wake");
-    assert!(matches!(wake, Wake::Terminal), "the shell's own");
-    window.heard(&wake);
+    let deadline = Instant::now() + PATIENCE;
+    while !window.stage.shell.dirty {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let wake = window
+            .wakes
+            .recv_timeout(left)
+            .expect("a wake that asks for the frame");
+        assert!(matches!(wake, Wake::Terminal), "the shell's own");
+        window.heard(&wake);
+    }
     assert!(window.stage.shell.dirty(), "the frame is asked for");
     let later = Instant::now() + PACE;
     let (_, frame) = window.pacer.next(&window.stage.shell, later, true);
