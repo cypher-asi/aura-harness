@@ -174,12 +174,12 @@ mod tests {
     async fn a_verified_rename_shows_the_new_name_and_keeps_the_real_folder() {
         use aura_engine_cloud::github::FakeRepoTokens;
         let root = tempfile::tempdir().unwrap();
-        let git = root.path().join("z-billing/.git");
+        let git = root.path().join("old-billing/.git");
         fs::create_dir_all(&git).unwrap();
         fs::write(git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
-        let config = "[remote \"origin\"]\n\turl = https://github.com/cypher-asi/z-billing.git\n";
+        let config = "[remote \"origin\"]\n\turl = https://github.com/cypher-asi/old-billing.git\n";
         fs::write(git.join("config"), config).unwrap();
-        let folder = root.path().join("z-billing").display().to_string();
+        let folder = root.path().join("old-billing").display().to_string();
         let store = std::sync::Arc::new(
             aura_store_db::RocksStore::open(root.path().join("db"), false).unwrap(),
         );
@@ -192,7 +192,7 @@ mod tests {
         )
         .unwrap();
         let tokens = std::sync::Arc::new(FakeRepoTokens::new("aura-agents"));
-        let old = RepoRef::from_full_name("cypher-asi/z-billing").unwrap();
+        let old = RepoRef::from_full_name("cypher-asi/old-billing").unwrap();
         let new = RepoRef::from_full_name("cypher-asi/zpay").unwrap();
         tokens.install_id(&old, 1_147_726_526, "ghs_old", u64::MAX);
         tokens.install_id(&new, 1_147_726_526, "ghs_new", u64::MAX);

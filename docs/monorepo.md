@@ -6,8 +6,8 @@ in `repos/aura-harness/`, the gateway in `repos/aura-gateway/`, aura-db in
 aura-api (the backend Aura API, 10.7c) in
 `repos/aura-api/`, the aura.ai website (10.7d) in `repos/aura-website/`,
 and the company docs in `docs/`. Billing is not here: it is zpay
-(`cypher-asi/zpay`) at `https://zpay.zero.tech`, and the imported
-z-billing copy is gone (10.7b). Section 1 tells how the gateway came
+(`cypher-asi/zpay`) at `https://zpay.zero.tech`, in its own repo
+(10.7b). Section 1 tells how the gateway came
 in. The gateway is served by the Vercel project `aura-gateway` at
 `https://gateway.aura.ai` (10.9). What is left waits for the user
 (Progress, and 10.9 to 10.11).
@@ -71,7 +71,7 @@ Left, each waiting for the user or for someone with the access:
 
 - **The Vercel project and its domain (10.9)**, for the user.
 - **The repo rename (D2).** Not now; ask later.
-- **z-billing (10.7b).** Removed: billing is zpay (`cypher-asi/zpay`)
+- **Billing (10.7b).** It is zpay (`cypher-asi/zpay`)
   at `https://zpay.zero.tech`, its own repo.
 - **The axum 0.8 move.** The gateway is on axum 0.7 and the harness on
   0.8.
@@ -464,132 +464,16 @@ display list and the standard components (`zui::kit`).
   changelog is `repos/zui/changelog.d/` (`aura changelog --project zui`),
   and CODEOWNERS names `/repos/zui/`.
 
-### 10.7b `z-billing`
+### 10.7b Billing (zpay)
 
-**Removed 2026-12-11.** `repos/z-billing`, its CI workflow, its
-merge-queue check and its CODEOWNERS line are gone. Billing is zpay,
-the successor kept in its own repo (`cypher-asi/zpay`) and served at
-`https://zpay.zero.tech`; the gateway calls it there (`ZPAY_URL`) with
-each user's own token, holding no zpay key. What follows is how it was
-imported.
-
-`z-billing` is `cypher-asi/z-billing`, AURA's credit billing service,
-imported with its history and its name (the user's decision: no rename
-of the folder, the crates or anything else). The gateway calls it on
-every model call to check a balance and debit credits
-(`Z_BILLING_URL`, `Z_BILLING_API_KEY`); the Profile app's Billing
-section and its subscribe and cancel actions build on it.
-
-| | |
-|---|---|
-| Source | `cypher-asi/z-billing`, `master` at `6015af2` (93 commits), imported 2026-12-06. Upstream's default branch is `master`; its `codex/*` branches and open PRs stay there |
-| Language and build | Rust 2021 only: one Cargo workspace with its own `Cargo.lock`, about 17k lines. axum **0.7**, sqlx 0.8 (Postgres, no `query!` macros), rocksdb 0.22, reqwest 0.12, jsonwebtoken 9 |
-| Crates | `z-billing-core` (accounts, plans, subscriptions, credits, usage events, the LLM rate cards), `z-billing-store` (the `Store` trait; Postgres and RocksDB backends, sqlx migrations), `z-billing-service` (the HTTP API, binary `z-billing-service`; Stripe, Lago, Mixpanel, the Anthropic cost sync), `z-billing-client` (the client other services use), `z-billing-lago` (Lago deployment through Docker Compose) |
-| Plans | Mortal (free), Pro ($20/month), Crusader ($60), Sage ($200), plus legacy aliases; 1 Z credit = $0.01 |
-| APIs | `/v1/accounts`, `/v1/credits/*` (balance, transactions, purchase, auto-refill, grants), `/v1/subscriptions/{checkout,portal,me}`, `/v1/payments`, `/v1/usage{,/batch,/quote,/check}` (services), `/api/subscriptions/{zero-pro,status,cancel}`, `/webhooks/{stripe,lago}`, `/ws/balance`, `/health` |
-| Auth | User JWTs (RS256 through JWKS, or HS256 with `AUTH_COOKIE_SECRET`); services with `X-API-Key` (`SERVICE_API_KEY`); admin with `X-Admin-Key` |
-| Config | Environment only; see `repos/z-billing/README.md`. Running it needs `DATABASE_URL` (or the RocksDB `DATA_DIR`) and `SERVICE_API_KEY`; Stripe, Lago, Mixpanel, zos and the Anthropic admin key are optional |
-| Deploy | Render (`LISTEN_ADDR=0.0.0.0:10000`), from `cypher-asi/z-billing`, until the user switches it |
-
-**How it came in**, as the gateway did (section 1): a fresh clone of
-`master`, `git filter-repo --to-subdirectory-filter repos/z-billing`,
-merged with `--allow-unrelated-histories` as a normal merge commit. (The
-first rewrite put it under `repos/aura-billing`; a commit of `git mv`s
-alone, every file a 100% rename, moved it to `repos/z-billing`, so
-`git log --follow` reaches z-billing's commits.) Then,
-each in a commit of its own: `cargo fmt`, `cargo clippy --fix`, and the
-changes that get the gates passing:
-
-- **Names kept.** The crates stay `z-billing-*` and the binary
-  `z-billing-service`: the Render service and the gateway's `Z_BILLING_*`
-  settings name them, and the user decided against a rename like the
-  gateway's (D8).
-- **`--all-features` everywhere** (the queue, CI, by hand). Its HTTP
-  tests sign in through a bypass compiled only with the `test-auth`
-  feature, and its integration tests need the `rocksdb-backend` feature
-  (they don't build without it). `.cursor/rules.md` 1.6 would compile
-  test helpers in always, which for an auth bypass is wrong. The review
-  decides.
-- **No `clippy.toml` yet.** The workspace turns on `clippy::pedantic`; the
-  repo's 50-line limit on top would fail dozens of functions, so it keeps
-  clippy's default of 100 until the review. The few functions over 100
-  lines carry an `allow` with a reason.
-- **MSRV** `rust-version = "1.91.0"`, inherited by every crate (it was an
-  unused `1.75`; `Duration::from_hours` needs 1.91), and the unused
-  dependencies dropped (the client's `z-billing-core` and `chrono`, the
-  service's `futures`).
-- Files over 500 lines split into modules, moving code only; the
-  remaining clippy warnings fixed (docs, `#[ignore]` reasons, the rest as
-  clippy suggests); three usage tests expect the long-context price their
-  1M-token requests now get.
-
-**What needs secrets or services.** Stripe's tests (`#[ignore]`, they
-need keys) and `live_api` (`#[ignore]`, against a running service) don't
-run in the queue; nothing tests `PgStore` against a live Postgres yet.
-RocksDB builds from source and needs clang, which the queue's machines
-have. The README names a `.env.example` and a `docs/api.md` that
-z-billing never had.
-
-**The queue** checks a change there with `cargo fmt --check` and its own
-build or test (`.aura/queue-check.sh`), plain since the review (no
-features are left), and gives its test check the throwaway Postgres for
-the store's live tests; no other project builds with it. Its changelog is `repos/z-billing/changelog.d/`
-(`aura changelog --project z-billing`), CODEOWNERS names
-`/repos/z-billing/`, and `.github/ci-workflows/z-billing.yml` is its
-CI (10.10).
-
-**Decided** (the user and COO2, 2026-12-06):
-
-- The folder is `repos/z-billing`: the user kept the project's name.
-- The crates and the binary keep their `z-billing-*` names; the Render
-  service and the gateway's `Z_BILLING_*` settings use them.
-- Left to the review that follows the import, not done here: the
-  repo's 50-line function limit (`clippy.toml`), the `test-auth` login
-  bypass, the missing `.env.example` and `docs/api.md`, and tests of
-  `PgStore` against a live Postgres.
-
-**The review** (RUS612, 2026-12-06) settled what the import left open:
-
-- **The `test-auth` bypass is deleted**, not hidden behind a feature: the
-  tests sign real HS256 tokens with a test `AUTH_COOKIE_SECRET`, so no
-  build can reach a bypass.
-- **The RocksDB backend is removed.** Production runs on Postgres; the
-  tests use an in-memory `MemoryStore`. Plain `cargo test` builds and runs
-  every test, and nothing needs clang.
-- **The credit paths are race-free.** The `Store` trait is async, and each
-  balance change is one Postgres transaction under the account's row lock
-  (grants through guards). Webhooks are claimed before they're handled.
-  `docs/api.md`, "Changes in this review", lists the behaviour changes.
-- **`clippy.toml` sets the 50-line limit**, with `unwrap_used`,
-  `expect_used` and `too_many_lines` on for the workspace and no
-  `too_many_lines` allow left. Each crate's integration tests are one
-  `tests/it/` binary.
-- **`PgStore` is tested against a real Postgres**:
-  `crates/z-billing-store/tests/it` runs on `Z_BILLING_TEST_DATABASE_URL`,
-  else `AURA_DB_TEST_URL` (the queue's throwaway Postgres), and skips
-  without one. The queue (`.aura/queue-check.sh`) and CI
-  (`.github/ci-workflows/z-billing.yml`, a `postgres:17` service) give it
-  a Postgres, and neither passes `--all-features` any more.
-- `.env.example` and `docs/api.md` now exist.
-
-The three items the review left open were closed by RUS621 (2026-12-06;
-`repos/z-billing/docs/api.md`, "Changes after the review"):
-
-- **Auto-refill charges once per refill across instances.** The refill
-  is claimed under the account's row lock before the card is charged
-  (migration `0006_auto_refill_claims.sql`), and the charge carries a
-  Stripe `Idempotency-Key` per refill. An unknown outcome keeps its key
-  for the retry, and a paid refill is credited once.
-- **`CORS_ORIGINS` is validated.** Unset, it still allows any origin but
-  warns at startup; the user sets the real list when Render moves here.
-- **Settings edits are row-locked.** Handlers change an account through
-  `Store::edit_account`, which applies the edit to the locked row and
-  writes only the profile fields, never the balance, so a webhook and a
-  user change at once keep each other.
-
-Still open: Render builds from `cypher-asi/z-billing`; if its build
-passes `--features rocksdb-backend`, that flag has to go when it moves
-here.
+**Billing is not in this repo.** It is zpay, kept in its own repo
+(`cypher-asi/zpay`) and served at `https://zpay.zero.tech`. The gateway
+calls it on every model call to check a balance and debit credits
+(`ZPAY_URL`) with the user's own token, holding no zpay key, and the
+Profile app's Billing section and its subscribe and cancel actions go
+through the gateway to it. An
+earlier in-repo copy of the billing service, with its CI workflow,
+merge-queue check and CODEOWNERS line, was removed on 2026-12-11.
 
 ### 10.7c `aura-api`
 
@@ -729,7 +613,7 @@ In the Vercel dashboard, in this order:
    and `RUST_LOG`. The bucket's keys go in as `S3_ACCESS_KEY_ID` and
    `S3_SECRET_ACCESS_KEY` and its region as `S3_REGION`, because Vercel
    reserves the `AWS_*` names. Billing is zpay, reached with each
-   user's own token: set no zpay key and no `Z_BILLING_*`, and delete
+   user's own token: set no zpay key, and delete
    `ZPAY_API_KEY` if it was set (it is ignored, with a warning).
    `ZPAY_URL` (default `https://zpay.zero.tech`) and `ZAUTH_URL`,
    `ZAUTH_ISSUER` and `ZAUTH_AUDIENCE` (defaults `https://zauth.zero.tech`,

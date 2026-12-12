@@ -4,7 +4,7 @@ interface Plan {
   text: string
 }
 
-// The plan names and prices are zpay's plan table (cypher-asi/zpay, z-billing-core).
+// The plan names and prices are zpay's plan table (cypher-asi/zpay).
 const PLANS: readonly Plan[] = [
   { name: 'Mortal', price: 'Free', text: 'Local models and your own sign-ins.' },
   { name: 'Pro', price: '$20/mo', text: 'Cloud models billed in Z credits.' },

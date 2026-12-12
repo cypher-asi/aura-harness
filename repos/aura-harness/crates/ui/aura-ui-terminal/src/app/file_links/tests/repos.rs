@@ -60,10 +60,10 @@ fn a_repo_the_workspace_holds_nothing_of_opens_on_github() {
 fn with_no_workspace_a_repo_opens_on_github_at_once() {
     let mut app = App::new();
     app.hold_opened_links();
-    app.open_repo_link("cypher-asi/z-billing");
+    app.open_repo_link("cypher-asi/old-billing");
     assert_eq!(
         app.opened_links(),
-        ["https://github.com/cypher-asi/z-billing"]
+        ["https://github.com/cypher-asi/old-billing"]
     );
 }
 
@@ -111,13 +111,13 @@ fn a_path_in_a_workspace_folder_named_as_its_owner_is_no_file() {
 #[test]
 fn a_click_on_a_repo_in_a_reply_opens_it_on_github() {
     let (_dir, mut app) = holding(&["src/a.rs"]);
-    let reply = "Billing lives in `cypher-asi/aura-billing`, and cypher-asi/z-billing too.";
+    let reply = "Billing lives in `cypher-asi/aura-billing`, and cypher-asi/old-billing too.";
     app.add_message(Message::new(MessageRole::Assistant, reply));
     for (needle, page) in [
         (BILLING, BILLING_PAGE),
         (
-            "cypher-asi/z-billing",
-            "https://github.com/cypher-asi/z-billing",
+            "cypher-asi/old-billing",
+            "https://github.com/cypher-asi/old-billing",
         ),
     ] {
         let buffer = draw(&mut app);

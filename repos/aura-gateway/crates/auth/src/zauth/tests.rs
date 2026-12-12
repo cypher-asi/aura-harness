@@ -63,8 +63,8 @@ async fn bad_claims_are_refused() {
     let stub = JwksStub::serve(&[&KEY_A]).await;
     let tokens = ZauthTokens::new(&config(&stub.origin), EAGER);
     let cases: [(&str, &str, serde_json::Value); 8] = [
-        // zpay's audience: a token for zpay is not a gateway sign-in.
-        ("another audience", "aud", json!(["z-billing"])),
+        // A token zauth issued for another service is not a sign-in here.
+        ("another audience", "aud", json!(["another-service"])),
         ("another issuer", "iss", json!("https://evil.example")),
         ("expired", "exp", json!(now() - 3600)),
         ("not yet valid", "nbf", json!(now() + 3600)),
