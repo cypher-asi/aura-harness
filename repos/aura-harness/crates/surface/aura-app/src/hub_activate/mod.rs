@@ -68,9 +68,9 @@ pub enum ActivateError {
     NoInstall(String),
     /// No cloud build was adopted here.
     #[error(
-        "no cloud build to put on the hub ({path}: {why}). Start Aura here with cloud builds on \
-         (AURA_BUILD_SOURCE=cloud, the default) and a clean checkout, so it adopts the build \
-         provider's build, then run this again. A build from this computer is never uploaded"
+        "no cloud build to put on the hub ({path}: {why}). Move an agent to the cloud first, \
+         so Aura adopts the build provider's build, then run this again. A build from this \
+         computer is never uploaded"
     )]
     NoBuild {
         /// The sidecar looked for.
