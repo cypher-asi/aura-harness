@@ -2,6 +2,7 @@
 //! accounted for, saved cloud work stays queued and local chats remain usable.
 
 use super::*;
+use crate::event_loop::cloud_mode::boxd_key;
 use crate::event_loop::restart_pace::Entry;
 
 /// Own the unfinished connection so closing Aura stops it, too.
@@ -146,6 +147,10 @@ pub(super) async fn prepare_hub(
         .await
         .map_err(|err| err.to_string())?
         .map_err(|err| err.to_string())?;
+    if state.hub.is_cloud_hub() {
+        let key_file = std::path::Path::new(boxd_key::HUB_BOXD_KEY_FILE);
+        config = boxd_key::with_hub_key(config, key_file).await?;
+    }
     if !config.is_configured() {
         return Err(aura_config::MISSING_CREDENTIAL_NOTICE.to_string());
     }
