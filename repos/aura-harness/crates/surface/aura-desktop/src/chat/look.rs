@@ -33,6 +33,9 @@ pub struct ChatColors {
     pub error: [u8; 4],
     /// A list item's words, its first tier, as TASKS sets them
     pub list_primary: [u8; 4],
+    /// What a list says about an item, its second tier: its status, who
+    /// and when, as TASKS and the plan row set them
+    pub list_secondary: [u8; 4],
     /// The color of each to-do mark, in [`TaskMark::ALL`]'s order
     pub marks: [[u8; 4]; 7],
 }
@@ -52,6 +55,7 @@ impl ChatColors {
             selected_text: rgba(palette.on_text_selection),
             error: term(theme.colors.error, palette.accent),
             list_primary: term(theme.colors.list_primary, palette.text),
+            list_secondary: term(theme.colors.list_secondary, palette.muted),
             marks: TaskMark::ALL.map(|mark| term(mark.icon(theme).color(), palette.muted)),
         }
     }

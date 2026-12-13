@@ -255,6 +255,99 @@ async fn a_cloud_members_plan_row_counts_its_steps_through_build_and_ship() {
     assert_drawn(shown);
 }
 
+/// The events of a cloud turn that writes the plan of `task` and goes
+/// straight on to build it: it edits a file, then closes two steps.
+fn written_then_built(task: &str) -> Vec<RemoteEvent> {
+    let turn = planned(task);
+    let [ContentBlock::ToolUse { input, .. }] = &turn[1].content[..] else {
+        unreachable!("one call");
+    };
+    let saved = format!("Plan saved: {PLAN}\nCreated plan '{NAME}' with 3 todos:");
+    let start = |id: &str, name: &str| RemoteEvent::ToolStart {
+        id: id.to_string(),
+        name: name.to_string(),
+    };
+    let ended = |id: &str, result: &str| RemoteEvent::ToolResult {
+        id: id.to_string(),
+        result: result.to_string(),
+        is_error: false,
+    };
+    vec![
+        start("p", CREATE_PLAN_TOOL_NAME),
+        RemoteEvent::ToolInput {
+            id: "p".to_string(),
+            input: input.to_string(),
+        },
+        ended("p", &saved),
+        start("w", "write_file"),
+        ended("w", "ok"),
+        RemoteEvent::Todos(list(1)),
+        RemoteEvent::Todos(list(2)),
+    ]
+}
+
+/// Stream `events` as a cloud turn of `member`.
+async fn stream(
+    fixture: &Fixture,
+    state: &LoopState<'_>,
+    member: AgentId,
+    events: Vec<RemoteEvent>,
+) {
+    let (tx, mut rx) = mpsc::channel(events.len().max(1));
+    for event in events {
+        tx.send(event).await.unwrap();
+    }
+    drop(tx);
+    let ui = AgentUi::new(fixture.commands_tx.clone(), member);
+    let hub = Arc::clone(&state.hub);
+    crate::event_loop::cloud::forward::forward_marking_waits(hub, member, &ui, &mut rx).await;
+}
+
+/// The bug: a member that wrote its plan and went straight on to build it
+/// in the same turn never had the plan's progress started (only a
+/// planning turn's end started it), so its row kept the machine's file at
+/// 0/N, or followed the plan of its last task, the whole build.
+#[tokio::test]
+async fn a_plan_written_and_built_in_one_turn_moves_its_row_as_it_goes() {
+    let (fixture, mut commands) = fixture();
+    let member = fixture.second;
+    channel_with_member(&fixture).await;
+    let mut b = borrowed(&fixture);
+    let state = loop_state(&fixture, &mut b);
+    let old = aura_exec_tools::plan_tools::PlanMeta {
+        name: "Old task".to_string(),
+        ..Default::default()
+    };
+    let old = aura_exec_tools::plan_tools::PlanFile {
+        meta: old,
+        body: String::new(),
+    };
+    let progress = &state.hub.factory_flows.progress;
+    progress.start(member, ".aura/plans/old.plan.md", old);
+    let task = "Re-run the native chat streaming benchmark";
+    let typed = Prompt::typed(task.to_string(), Vec::new());
+    hooks::plan_first_in_cloud(&state, member, &typed).await;
+    state.hub.factory_flows.note_prompt(member, task);
+    let _ = sent_to(&mut commands, member);
+
+    stream(&fixture, &state, member, written_then_built(task)).await;
+    assert_eq!(state.hub.factory_flows.stage(member), Some(Stage::Building));
+    let sent = sent_to(&mut commands, member);
+    let names: Vec<&str> = (sent.iter())
+        .filter_map(|command| match command {
+            UiCommand::SetPlan(Some(plan)) => Some(plan.name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(names.iter().all(|name| *name == NAME), "{names:?}");
+    let rows = [
+        staged(0, "Planning"),
+        staged(1, "Building"),
+        staged(2, "Building"),
+    ];
+    assert_eq!(rows_sent(&sent), rows.map(Some));
+}
+
 /// The plans `sent` shows in a TASKS tab, as `(closed, total)`.
 fn plans_upserted(sent: &[UiCommand]) -> Vec<(usize, usize)> {
     sent.iter()
