@@ -21,6 +21,7 @@ pub(crate) async fn serve() -> String {
         signs: true,
         origin: Some(origin.clone()),
         cloud: None,
+        github: None,
     };
     let app = app_with_hubs(
         zauth.identity(),

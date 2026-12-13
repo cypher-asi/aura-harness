@@ -137,6 +137,7 @@ async fn world(signs: bool) -> World {
         signs,
         origin: None,
         cloud: None,
+        github: None,
     };
     let app = app_with_hubs(
         zauth.identity(),

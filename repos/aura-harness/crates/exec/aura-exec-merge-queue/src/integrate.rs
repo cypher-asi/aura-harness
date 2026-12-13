@@ -71,6 +71,7 @@ mod pull_request;
 mod remote;
 mod revision_checks;
 mod run;
+mod stage;
 mod stamp;
 mod tree;
 mod trouble;

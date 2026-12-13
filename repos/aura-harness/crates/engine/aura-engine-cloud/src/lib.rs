@@ -116,6 +116,10 @@ pub use boot::{BootEvent, BootReporter, BootStage, StageState};
 pub use boxd::BoxdProvider;
 pub use error::{CloudError, CloudResult};
 pub use fake::FakeProvider;
+pub use github::{
+    ApiRepoTokens, BrokerAccess, BrokerApp, BrokerAsk, BrokerError, BrokerToken, GithubApp,
+    TokenBroker,
+};
 pub use provider::{
     Balance, ExecOutput, HostSecret, MachineInfo, MachineLimit, MachineOrigin, MachineStatus,
     NamedProxy, NewMachine, OrgUsage, SnapshotInfo, UsageReading, VmProvider,

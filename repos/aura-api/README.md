@@ -64,13 +64,21 @@ cargo test                  # needs no Postgres and no zauth
 | `POST /v1/notes/objects/missing` | bearer | Which contents aren't kept yet. |
 | `PUT /v1/notes/objects/{sha256}` | bearer | Keep note contents, named by their SHA-256. |
 | `GET /v1/notes/objects/{sha256}` | bearer | Note contents the caller keeps, as bytes. |
+| `GET /v1/github/app` | none | Aura's GitHub App: `{slug, bot_id, app_id}` (GitHub, below). |
+| `POST /v1/github/connect` | bearer | Links to connect the caller's GitHub account: `{install_url, authorize_url, expires_at_ms}`. |
+| `GET /v1/github/callback` | browser, signed `state` | Where GitHub sends the browser back: the confirm page. |
+| `POST /v1/github/confirm` | browser, signed `pending` form | Keeps the link: the done page. |
+| `GET /v1/github/connections` | bearer or hub token (`hub:github`) | The caller's GitHub account and the repositories it reached: `{app, account, repos}`. |
+| `DELETE /v1/github/connections` | bearer | Forget the link (204). |
+| `POST /v1/github/token` | bearer or hub token (`hub:github`) | `{repo, repository_id?, access}` gives a one-repository installation token, checked live: `{token, expires_at_ms, repository_id, full_name, workflows, statuses}`. |
+| `POST /v1/github/protect` | bearer | `{repo, branch}` gives the merge queue's ruleset on the branch: `{ruleset_id, url, created}`, or 409 `GITHUB_MANUAL_STEP`. |
 
 Errors have aura-gateway's shape, `{"error":{"code","message"}}`:
 `UNAUTHORIZED` (401), `AUTH_UNAVAILABLE` (503, zauth couldn't be asked
 about the token), `NOT_FOUND` (404), `DATABASE_UNAVAILABLE` (503),
 `DATABASE_ERROR` (500), the uploads codes below, the device
 relay's `INVALID_REQUEST` (400), `TOO_LARGE` (413) and
-`TOO_MANY_COMMANDS` (429), and the notes codes below. Every request is bounded by
+`TOO_MANY_COMMANDS` (429), the notes codes below, and the GitHub codes below. Every request is bounded by
 `AURA_API_REQUEST_TIMEOUT_SECS` (408 past it), and every body but an
 upload's or note contents' by 1 MiB. On Vercel, a request body over 4.5 MB is refused by
 Vercel itself before aura-api runs: 413 with Vercel's
@@ -292,6 +300,77 @@ this service.
   on stdin and nowhere else), any zID session for the hub, a service key
   or `DATABASE_URL`.
 
+## GitHub
+
+Aura has **one GitHub App**, the one members' agents push as
+(`src/github/`, `src/routes/github/`; the wire is
+`aura-hub-client::github`). aura-api holds its private key and its
+OAuth client secret; a hub or a device never does. A hub (local, with
+the user's zID; cloud, with its hub token and `hub:github`) asks
+aura-api for a one-repository installation token, and aura-api mints it
+only for a linked GitHub account that can push to the repository **right
+now**.
+
+- **Connecting.** `POST /v1/github/connect` gives the App's install page
+  and its authorize page, both carrying a `state` HMAC-signed with the
+  client secret (the user, the tenant, 15 minutes). GitHub sends the
+  browser to `GET /v1/github/callback`: aura-api checks the state,
+  exchanges the `code` for a user token, reads `/user`, the App's
+  installations the user sees (an `installation_id` GitHub sent must be
+  one of them, else 403) and their repositories, and shows a confirm
+  page: "Connect GitHub @login to Aura account …?". Its Connect button
+  posts a signed `pending` (10 minutes, at most 200 repositories) to
+  `POST /v1/github/confirm`, and only then is the link kept. The confirm
+  step stops a link-CSRF. An install waiting for an owner's approval
+  says so. The pages load nothing, can't be framed and post only here
+  (`Content-Security-Policy: default-src 'none'; style-src
+  'unsafe-inline'; form-action 'self'`, `X-Frame-Options: DENY`,
+  `Cache-Control: no-store`).
+- **What is kept.** One `keyed_rows` row per user (table code 57,
+  `github_links`, key = the user's id): the GitHub user id and login,
+  when linked, and the repositories reached then (for display). The user
+  token isn't kept.
+- **Tokens.** `member` is contents and pull requests write; `land` (the
+  merge queue runner's) adds workflows and commit statuses write, each
+  dropped when the installation wasn't granted it (GitHub's 422, then one
+  retry; the answer says which were kept); `read` is contents read. With
+  the minted token, aura-api reads the linked login's permission on the
+  repository: the user id must be the linked one and the role admin,
+  maintain or write (any for `read`), else the token is revoked and the
+  answer is 403 `GITHUB_NO_ACCESS`. Logs name the repository, the kind
+  and the kept permissions, never a token.
+- **Protecting a branch.** `POST /v1/github/protect` needs the linked
+  user to be the repository's admin (checked live, with a contents-read
+  token then revoked) and the installation to grant Administration and
+  Commit statuses write. Then a one-off Administration token creates or
+  updates the ruleset "Aura merge queue": require the status
+  `aura/merge-queue` from this App (`integration_id`), block force
+  pushes, restrict deletions, nobody on the bypass list; the token is
+  revoked after. Without those permissions it answers 409
+  `GITHUB_MANUAL_STEP`, whose message is the one step and whose `url`
+  is the repository's rules settings.
+- **Errors**, `{"error":{"code","message",...}}`: 503
+  `GITHUB_UNAVAILABLE` (no App configured), 404 `GITHUB_NOT_CONNECTED`,
+  404 `GITHUB_NOT_INSTALLED` (with `install_url`), 403
+  `GITHUB_NO_ACCESS`, 409 `GITHUB_MANUAL_STEP` (with `url`), 502
+  `GITHUB_ERROR` (GitHub's own message only), 400 `INVALID_GITHUB_ASK`;
+  a hub token without `hub:github` is 403 `INSUFFICIENT_SCOPE`. Calls to
+  GitHub take at most 20 s (10 s to connect).
+
+**The App's settings on GitHub:**
+
+1. Callback URL `<AURA_API_ORIGIN>/v1/github/callback`
+   (`https://api.aura.ai/v1/github/callback`), and **Request user
+   authorization (OAuth) during installation** on. Generate a client
+   secret.
+2. Permissions: Contents read and write, Pull requests read and write,
+   Workflows read and write, Commit statuses read and write,
+   Administration read and write, Metadata read.
+3. Set `AURA_API_GITHUB_APP_ID`, `AURA_API_GITHUB_APP_PRIVATE_KEY` (the
+   PEM text; one line with `\n` escapes works),
+   `AURA_API_GITHUB_CLIENT_ID` and `AURA_API_GITHUB_CLIENT_SECRET`, all
+   four or none.
+
 ## The device relay
 
 How the phone app sees and drives the coordinator a desktop runs
@@ -390,6 +469,10 @@ password.
 | `BOXD_BASE_URL` | no | `https://boxd.sh:9443` | boxd's gRPC endpoint. |
 | `AURA_HUB_BUILD_URL` | no | the `hub-build` release's `aura` | The linux `aura` build every hub runs (https). |
 | `AURA_HUB_BUILD_SHA256` | no | read from `<url>.sha256` | Pins that build's sha256. |
+| `AURA_API_GITHUB_APP_ID` | no | | Aura's GitHub App's numeric id (GitHub, above). All four `AURA_API_GITHUB_*` or none; without them the `/v1/github/*` routes answer 503 `GITHUB_UNAVAILABLE`. |
+| `AURA_API_GITHUB_APP_PRIVATE_KEY` | no | | The App's private key, the PEM text itself (PKCS#1 as GitHub gives it, or PKCS#8); literal `\n` escapes read as newlines. |
+| `AURA_API_GITHUB_CLIENT_ID` | no | | The App's OAuth client id. |
+| `AURA_API_GITHUB_CLIENT_SECRET` | no | | The App's OAuth client secret; it also keys the connect flow's signed state. |
 | `RUST_LOG` | no | `info` | Log filter. |
 
 ## Deploying on Vercel

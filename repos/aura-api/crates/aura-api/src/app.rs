@@ -23,6 +23,7 @@ use crate::blob::{BlobError, BlobStore};
 use crate::cloud_hubs::CloudHubs;
 use crate::config::Config;
 use crate::devices::PgDevices;
+use crate::github::{GithubService, PgGithubLinks};
 use crate::hub_auth::{HubAuth, HubSigner, PgHubGrants};
 use crate::notes::PgNotes;
 use crate::routes::{router, RouterOptions};
@@ -69,6 +70,9 @@ pub enum StartError {
     /// The boxd client for cloud hubs couldn't be built.
     #[error("building the boxd client: {0}")]
     Boxd(#[from] crate::cloud_hubs::BoxdError),
+    /// The GitHub App's client couldn't be built.
+    #[error("building the GitHub client: {0}")]
+    Github(#[from] crate::github::GithubError),
 }
 
 /// Every route over `config`'s database, zauth and Blob store, set up
@@ -104,10 +108,12 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
         grants: Arc::new(PgHubGrants::new(pool.clone())),
         hub_auth: Arc::new(hub_auth(config)),
         records: Arc::new(crate::hub_records::PgHubRecords::new(pool.clone())),
+        github_links: Arc::new(PgGithubLinks::new(pool.clone())),
         notes: Arc::new(PgNotes::new(pool)),
         uploads,
         file_limit: host.file_limit(),
         cloud_hubs,
+        github: github(config)?,
     };
     let options = RouterOptions {
         request_timeout: config.request_timeout,
@@ -118,6 +124,7 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
         zauth = %config.zauth.url,
         resend = config.resend.is_some(),
         blob = config.blob.is_some(),
+        github = config.github.is_some(),
         file_limit = host.file_limit(),
         "aura-api ready"
     );
@@ -144,6 +151,17 @@ async fn database(config: &Config, host: Host) -> Result<(PgPool, Arc<PgAccounts
         accounts.ready().await?;
     }
     Ok((pool, accounts))
+}
+
+/// Aura's GitHub App as `config` sets it, called back at aura-api's
+/// origin; `None` without it.
+fn github(config: &Config) -> Result<Option<Arc<GithubService>>, StartError> {
+    Ok(config
+        .github
+        .as_ref()
+        .map(|github| GithubService::live(github, &config.hub_tokens.origin))
+        .transpose()?
+        .map(Arc::new))
 }
 
 /// Hub authentication as `config` sets it. The key was checked when the

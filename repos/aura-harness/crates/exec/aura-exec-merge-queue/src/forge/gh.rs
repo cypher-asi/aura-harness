@@ -12,7 +12,9 @@
 //!   were flaky.
 //! - `gh pr close`: closes a PR whose head is on the target already.
 //! - `gh api --method POST .../statuses/<sha>`: the `aura/merge-queue`
-//!   commit status.
+//!   commit status. GitHub takes it only on a commit it has, so when the
+//!   target requires it the queue's own git first stages the tested merge
+//!   on `aura-merge-queue/<target>` (`integrate/stage.rs`).
 //! - `gh pr merge` ([`Forge::merge`]) exists for the trait, but the
 //!   landing path doesn't call it: the queue pushes its tested merge
 //!   commit to the target itself, so the target is only ever a tested

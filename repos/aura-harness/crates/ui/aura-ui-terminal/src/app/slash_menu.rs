@@ -130,6 +130,12 @@ pub const SLASH_COMMANDS: &[SlashCommand] = &[
         description: "In a channel: where its merges land, or move them to the cloud or here",
         needs_args: false,
     },
+    SlashCommand {
+        name: "github",
+        args: "[status|connect|protect [branch]|disconnect]",
+        description: "Connect GitHub to Aura, or protect the repo so it lands only through the queue",
+        needs_args: false,
+    },
     command("host", "Show the host this agent runs on, with its resources and cost"),
     command("links", "Show the preview links this agent's host serves, to open them"),
     command(

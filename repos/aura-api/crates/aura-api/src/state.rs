@@ -5,6 +5,7 @@ use crate::auth::Authenticator;
 use crate::blob::BlobStore;
 use crate::cloud_hubs::CloudHubs;
 use crate::devices::Devices;
+use crate::github::{GithubLinks, GithubService};
 use crate::hub_auth::{HubAuth, HubGrants};
 use crate::hub_records::HubRecords;
 use crate::hubs::Hubs;
@@ -44,6 +45,12 @@ pub struct AppState {
     /// Making users' cloud hubs in Aura's boxd account; `None` without
     /// `BOXD_API_KEY`, and `/v1/hub/cloud` answers 503.
     pub cloud_hubs: Option<Arc<CloudHubs>>,
+    /// Each user's linked GitHub account (`crate::github::links`).
+    pub github_links: Arc<dyn GithubLinks>,
+    /// Aura's GitHub App; `None` without the `AURA_API_GITHUB_*`
+    /// variables, and the `/v1/github/*` routes answer 503
+    /// `GITHUB_UNAVAILABLE`.
+    pub github: Option<Arc<GithubService>>,
 }
 
 impl FromRef<AppState> for Arc<Authenticator> {

@@ -9,8 +9,11 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-const PEM: &[u8] = include_bytes!("../fixtures/test_rsa.pem");
-const JWKS: &str = include_str!("../fixtures/test_jwks.json");
+const PEM: &[u8] = include_bytes!("../../fixtures/test_rsa.pem");
+const JWKS: &str = include_str!("../../fixtures/test_jwks.json");
+
+/// What each kind of token asks GitHub for.
+mod permissions;
 
 #[test]
 fn remotes_on_github_parse_and_others_do_not() {
@@ -91,8 +94,8 @@ struct Mock {
     jwts: Vec<String>,
     token_requests: Vec<Value>,
     token_response: Option<Value>,
-    /// Whether the installation hasn't approved Workflows write.
-    workflows_refused: bool,
+    /// The permissions the installation hasn't approved.
+    refused: Vec<&'static str>,
 }
 
 type Shared = Arc<parking_lot::Mutex<Mock>>;
@@ -137,7 +140,7 @@ async fn access_token(
             Json(json!({ "message": "Not Found" })),
         );
     }
-    if body_asks_for_workflows(mock.token_requests.last()) && mock.workflows_refused {
+    if asks_refused(&mock.refused, mock.token_requests.last()) {
         return (
             StatusCode::UNPROCESSABLE_ENTITY,
             Json(json!({
@@ -158,8 +161,12 @@ async fn access_token(
     )
 }
 
-fn body_asks_for_workflows(body: Option<&Value>) -> bool {
-    body.is_some_and(|body| !body["permissions"]["workflows"].is_null())
+fn asks_refused(refused: &[&str], body: Option<&Value>) -> bool {
+    body.is_some_and(|body| {
+        refused
+            .iter()
+            .any(|name| !body["permissions"][*name].is_null())
+    })
 }
 
 async fn app(State(mock): State<Shared>, headers: HeaderMap) -> Json<Value> {
@@ -293,36 +300,6 @@ async fn a_token_is_minted_for_one_repo_with_narrowed_permissions() {
     assert!(exp - now <= 600, "GitHub refuses JWTs over ten minutes");
 }
 
-/// A read-only token asks for `contents: read` alone, with no workflows
-/// retry, by name or by pinned id.
-#[tokio::test]
-async fn a_read_token_asks_for_contents_read_only() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let mock: Shared = Arc::default();
-    mock.lock().installed.insert("acme/app".into(), 99);
-    mock.lock().workflows_refused = true;
-    let base = serve(Arc::clone(&mock)).await;
-    let github = GithubApp::with_api(app_config(dir.path()), base).expect("app");
-    let repo = RepoRef::from_full_name("acme/app").expect("repo");
-
-    let token = github.mint_read(&repo, None).await.expect("read mint");
-    assert_eq!(token.token.as_str(), "ghs_minted_99");
-    assert_eq!(token.repository_id, 17);
-    github
-        .mint_read(&repo, Some(17))
-        .await
-        .expect("pinned read mint");
-
-    let mock = mock.lock();
-    assert_eq!(
-        mock.token_requests,
-        [
-            json!({"repositories": ["app"], "permissions": {"contents": "read"}}),
-            json!({"repository_ids": [17], "permissions": {"contents": "read"}}),
-        ]
-    );
-}
-
 #[tokio::test]
 async fn unverified_token_grants_are_rejected() {
     let dir = tempfile::tempdir().expect("tempdir");
@@ -374,49 +351,6 @@ async fn app_ids_may_be_numbers() {
     let repo = RepoRef::from_remote("https://github.com/acme/app").expect("repo");
     github.mint(&repo).await.expect("mint");
     assert_eq!(verify(&mock.lock().jwts[0])["iss"], json!(12345));
-}
-
-/// The merge queue runner's token asks for Workflows write. An
-/// installation that hasn't approved it still gets a token for everything
-/// else, and the first mint after its approval has Workflows write, with
-/// no setting and no restart. A member's mint never asks for it, so it
-/// needs no retry.
-#[tokio::test]
-async fn workflows_are_dropped_only_while_the_installation_refuses_them() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let mock: Shared = Arc::default();
-    mock.lock().installed.insert("acme/app".into(), 5);
-    mock.lock().workflows_refused = true;
-    let base = serve(Arc::clone(&mock)).await;
-    let github = GithubApp::with_api(app_config(dir.path()), base).expect("app");
-    let repo = RepoRef::from_remote("https://github.com/acme/app").expect("repo");
-    let with = json!({"contents": "write", "pull_requests": "write", "workflows": "write"});
-    let without = json!({"contents": "write", "pull_requests": "write"});
-    let asked = |mock: &Shared| -> Vec<Value> {
-        let mut mock = mock.lock();
-        let asked = mock.token_requests.iter().map(|b| b["permissions"].clone());
-        let asked = asked.collect();
-        mock.token_requests.clear();
-        asked
-    };
-
-    github.mint(&repo).await.expect("member mint");
-    assert_eq!(
-        asked(&mock),
-        std::slice::from_ref(&without),
-        "no workflows, no retry"
-    );
-    let token = github.mint_land(&repo, None).await.expect("land mint");
-    assert_eq!(token.token.as_str(), "ghs_minted_5");
-    assert_eq!(asked(&mock), [with.clone(), without]);
-
-    mock.lock().workflows_refused = false;
-    let token = github.mint_land(&repo, Some(17)).await;
-    assert_eq!(token.expect("pinned land mint").repository_id, 17);
-    let mock = mock.lock();
-    assert_eq!(mock.token_requests.len(), 1);
-    assert_eq!(mock.token_requests[0]["permissions"], with);
-    assert_eq!(mock.token_requests[0]["repository_ids"], json!([17]));
 }
 
 #[tokio::test]
