@@ -196,20 +196,21 @@ impl CloudHub {
         &self,
         boot: &BootReporter,
     ) -> CloudResult<Option<StartedProvider>> {
-        let owner = self.current_owner();
-        let refused = crate::zid_gate::zid_refusal(self.config(), &owner).is_some();
-        tracing::info!(
-            pid = std::process::id(),
-            require_zid = self.config().require_zid,
-            zid_owner = matches!(owner, aura_core_auth::Owner::Zid { .. }),
-            refused,
-            "zid_startup provider_check"
-        );
-        if refused {
-            tracing::info!(
-                pid = std::process::id(),
-                "zid_startup provider_skip reason=identity_required"
-            );
+        self.start_own_build_provider_once(boot, &crate::zid_gate::ProviderStart::new())
+            .await
+    }
+
+    /// Like [`Self::start_own_build_provider`], but share one authorized
+    /// attempt across startup and subsequent identity notifications.
+    ///
+    /// # Errors
+    /// As [`Self::start_build_provider`].
+    pub async fn start_own_build_provider_once(
+        &self,
+        boot: &BootReporter,
+        start: &crate::zid_gate::ProviderStart,
+    ) -> CloudResult<Option<StartedProvider>> {
+        if !start.claim(self.config(), &self.current_owner()) {
             return Ok(None);
         }
         let Some(root) = crate::snapshots::source_script()

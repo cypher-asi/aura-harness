@@ -61,6 +61,7 @@ mod monitor;
 mod preship;
 mod probation;
 mod provider;
+pub(in crate::event_loop) use provider::retry_provider;
 mod rollback;
 mod start;
 mod status;
