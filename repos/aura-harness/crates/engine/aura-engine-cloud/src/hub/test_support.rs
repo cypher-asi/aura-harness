@@ -102,3 +102,22 @@ pub fn forget_processes(hub: &CloudHub, hex: &str) {
 pub fn catch_up_due(hub: &CloudHub) -> Vec<String> {
     hub.catch_up_due()
 }
+
+/// Cache a project snapshot before changing the fixture's binary.
+///
+/// # Errors
+/// Returns the snapshot build failure.
+pub async fn cache_snapshot(hub: &CloudHub, request: &PlaceRequest) -> CloudResult<()> {
+    hub.project_snapshot(request, &BootReporter::none()).await?;
+    Ok(())
+}
+
+/// Hold a simulated remote refresh across placement and the first turn.
+pub fn hold_refresh(hub: &CloudHub) {
+    hub.snapshots.pretend_rebuilding(true);
+}
+
+/// Whether the simulated refresh is still pending.
+pub fn refreshing(hub: &CloudHub) -> bool {
+    hub.snapshots.binary_refreshing()
+}

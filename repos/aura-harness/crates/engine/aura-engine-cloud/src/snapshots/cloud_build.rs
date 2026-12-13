@@ -15,9 +15,8 @@
 //!   machines never get a half-written build; the hub's next read of the
 //!   build (`CloudHub::hub_build`) sees the new file by its size and
 //!   time, and outdated machines are updated before their next turn.
-//! - A rebuild's end can be waited for ([`CloudBuild::finished`]): a new
-//!   machine that would get the build being replaced waits for the new
-//!   one instead (`CloudHub::await_rebuilt_build`).
+//! - Refresh does not block provisioning. Only a local script writes
+//!   a log; adoption must not direct users to a previous attempt's log.
 //! - Without the script (a hub installed without its source tree, or a
 //!   test) nothing runs and the old warning stays.
 //! - The script runs with a time limit, killed with its process when it
@@ -86,13 +85,21 @@ fn is_hub_executable(path: &Path) -> bool {
         .is_none_or(|exe| canonical(&exe) == canonical(path))
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Refresh {
+    #[default]
+    Idle,
+    Adopting,
+    Local,
+}
+
 /// The hub's rebuilds of its cloud build.
 #[derive(Debug, Default)]
 pub(super) struct CloudBuild {
     /// The rebuild script; `None` without the source tree, and in tests
     script: Option<PathBuf>,
     /// Whether a rebuild runs
-    running: Arc<watch::Sender<bool>>,
+    running: Arc<watch::Sender<Refresh>>,
     /// The hub executable's time a rebuild was last tried for
     tried_for: Arc<Mutex<Option<SystemTime>>>,
     /// Adopts a build the merge queue runner published; `None` in tests
@@ -118,18 +125,30 @@ impl CloudBuild {
 
     /// Whether a rebuild runs.
     pub(super) fn running(&self) -> bool {
-        *self.running.borrow()
+        *self.running.borrow() != Refresh::Idle
+    }
+
+    pub(super) fn building_locally(&self) -> bool {
+        *self.running.borrow() == Refresh::Local
     }
 
     /// Wait until no rebuild runs: at once when none does.
+    #[cfg(test)]
     pub(super) async fn finished(&self) {
-        let _ = self.running.subscribe().wait_for(|running| !running).await;
+        let _ = self
+            .running
+            .subscribe()
+            .wait_for(|state| *state == Refresh::Idle)
+            .await;
     }
 
     /// Say a rebuild runs, or no longer does, as one would.
-    #[cfg(test)]
     pub(super) fn set_running(&self, running: bool) {
-        self.running.send_replace(running);
+        self.running.send_replace(if running {
+            Refresh::Adopting
+        } else {
+            Refresh::Idle
+        });
     }
 
     /// Rebuild the cloud build at `path`, last changed at `modified`, in
@@ -172,7 +191,17 @@ impl CloudBuild {
         if self.tried_for.lock().replace(hub) == Some(hub) {
             return false;
         }
-        if self.running.send_replace(true) {
+        if !self.running.send_if_modified(|state| {
+            if *state != Refresh::Idle {
+                return false;
+            }
+            *state = if adopter.is_some() {
+                Refresh::Adopting
+            } else {
+                Refresh::Local
+            };
+            true
+        }) {
             return false;
         }
         let running = Arc::clone(&self.running);
@@ -180,9 +209,10 @@ impl CloudBuild {
         tokio::spawn(async move {
             if let Some(adopter) = adopter {
                 if adopted(&adopter, &script, &out).await {
-                    running.send_replace(false);
+                    running.send_replace(Refresh::Idle);
                     return;
                 }
+                running.send_replace(Refresh::Local);
             }
             match run_script(&script, &out, REBUILD_TIMEOUT).await {
                 Ok(()) => {
@@ -198,7 +228,7 @@ impl CloudBuild {
                     "could not rebuild the cloud build; rebuild it with {SCRIPT}"
                 ),
             }
-            running.send_replace(false);
+            running.send_replace(Refresh::Idle);
         });
         true
     }

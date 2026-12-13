@@ -79,12 +79,16 @@ impl SnapshotBuilder {
         };
         let started = self.cloud_build.rebuild(&path);
         if started || self.cloud_build.running() {
+            let source = if self.cloud_build.building_locally() {
+                format!("with {SCRIPT} (log: {})", log_path(&path).display())
+            } else {
+                "from the runner cache".to_string()
+            };
             boot.fact(
                 "cloud binary",
                 format!(
-                    "rebuilding it with {SCRIPT} (log: {}); starts waiting for it try again \
-                     once it is installed",
-                    log_path(&path).display()
+                    "rebuilding it {source}; starts waiting for it try again \
+                     once it is installed"
                 ),
             );
         }
@@ -103,17 +107,15 @@ impl SnapshotBuilder {
     /// while one runs.
     pub(crate) fn binary_rebuild_log(&self) -> Option<std::path::PathBuf> {
         let path = self.binary_path()?;
-        self.cloud_build.running().then(|| log_path(&path))
+        self.cloud_build.building_locally().then(|| log_path(&path))
     }
 
-    /// Wait until no rebuild of the cloud build runs: at once when none
-    /// does.
-    pub(crate) async fn binary_rebuilt(&self) {
-        self.cloud_build.finished().await;
+    /// Both adoption and local compilation make runner freshness unknown.
+    pub(crate) fn binary_refreshing(&self) -> bool {
+        self.cloud_build.running()
     }
 
     /// Say a rebuild of the cloud build runs, or no longer does.
-    #[cfg(test)]
     pub(crate) fn pretend_rebuilding(&self, running: bool) {
         self.cloud_build.set_running(running);
     }

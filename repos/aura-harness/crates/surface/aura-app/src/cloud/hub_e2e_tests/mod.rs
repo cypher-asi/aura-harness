@@ -29,6 +29,7 @@ use super::{CloudHub, PatchOutcome, PlaceRequest, RemoteEvent};
 
 mod machine;
 mod memories;
+mod pending_refresh;
 mod record;
 mod restart;
 mod restart_live;

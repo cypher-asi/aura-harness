@@ -150,9 +150,7 @@ impl CloudHub {
         }
         let read = self.hub_build().await;
         match read {
-            Some(digest) if self.snapshots.binary_rebuild_log().is_none() => {
-                HubBuild::Known(digest)
-            }
+            Some(digest) if !self.snapshots.binary_refreshing() => HubBuild::Known(digest),
             _ => HubBuild::Unknown,
         }
     }

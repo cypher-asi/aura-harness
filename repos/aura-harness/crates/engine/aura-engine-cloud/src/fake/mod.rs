@@ -27,6 +27,7 @@ pub type ExecHandler = Arc<dyn Fn(&str, &str, Option<&[u8]>) -> ExecOutput + Sen
 
 #[derive(Default)]
 struct State {
+    node_domain: Option<String>,
     machines: BTreeMap<String, MachineInfo>,
     snapshots: HashMap<String, SnapshotInfo>,
     files: HashMap<(String, String), Vec<u8>>,
@@ -293,6 +294,11 @@ impl FakeProvider {
     /// fail as for an unknown machine), and what it creates is shared.
     pub fn reach_only_shared(&self, on: bool) {
         self.state.lock().reach_only_shared = on;
+    }
+
+    /// Route newly created machines to an in-process test node.
+    pub fn set_node_domain(&self, domain: String) {
+        self.state.lock().node_domain = Some(domain);
     }
 
     /// Add a machine as if made elsewhere (for orphan sweeps).

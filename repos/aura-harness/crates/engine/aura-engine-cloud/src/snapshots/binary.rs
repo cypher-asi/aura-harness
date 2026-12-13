@@ -81,7 +81,7 @@ async fn protocol_here(path: &Path) -> Option<u32> {
 pub(crate) struct LocalBinary {
     pub(super) path: PathBuf,
     pub(crate) bytes: Vec<u8>,
-    pub(super) digest: String,
+    pub(crate) digest: String,
     glibc: Option<GlibcVersion>,
 }
 
@@ -103,7 +103,7 @@ impl LocalBinary {
     /// [`CloudError::StaleBinary`] when it runs here and says it speaks
     /// an older node protocol than the hub. One that can't run here is
     /// left to the builder's check.
-    pub(super) async fn ensure_speaks_protocol(&self, home: &Path) -> CloudResult<()> {
+    pub(crate) async fn ensure_speaks_protocol(&self, home: &Path) -> CloudResult<()> {
         match protocol_here(&self.path).await {
             Some(has) if has < NODE_PROTOCOL => Err(CloudError::StaleBinary {
                 path: self.path.clone(),

@@ -23,10 +23,9 @@
 //!   ([`CloudHub::run_turn`]), when the turn mark is gone and the run is
 //!   known over, so an update a rebuild made due needs no idle moment
 //!   to be caught before a turn.
-//! - A new machine that would get the hub's build while the cloud build
-//!   rebuilds waits for the rebuild, up to [`rebuilt::REBUILD_WAIT`]
-//!   ([`CloudHub::await_rebuilt_build`]): it gets the build once, not
-//!   the one being replaced now and the rebuilt one before a later turn.
+//! - Freshness alone never gates VM creation. A second install on an
+//!   idle node is cheaper than delaying every start for a rebuild. Base
+//!   compatibility, staging checks and claim protocol remain mandatory.
 
 use std::sync::Arc;
 
@@ -35,8 +34,6 @@ use super::{CloudHub, TurnAsk};
 use crate::boot::{BootReporter, BootStage};
 
 mod rebuilt;
-#[cfg(test)]
-pub(super) use rebuilt::REBUILD_WAIT;
 
 /// What a turn on a node left old goes without, said with each stage the
 /// update skips ([`CloudHub::hold_back_commit_tools`]).
