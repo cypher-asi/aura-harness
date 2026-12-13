@@ -37,6 +37,9 @@ pub(in crate::event_loop) async fn handle_set_placement(
         return;
     }
     let coordinator = hub_switch::applies(state, agent);
+    if placement == PlacementView::Local && coordinator {
+        hub_switch::to_local(state, agent);
+    }
     // A known-local member needs no cloud credentials to stay local. Check
     // before taking the mark: runs_here deliberately excludes moving agents.
     if matches!(placement, PlacementView::Local) && state.cloud.runs_here(agent).await {

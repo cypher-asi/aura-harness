@@ -1,13 +1,15 @@
-//! A coordinator's footer switch flipped to the cloud on this computer's
-//! hub (`event_loop/cloud/hub_switch.rs`), over a scripted aura-api: with
-//! no hub the coordinator moves and the hub is made, with a running hub
-//! it only moves, flipping back makes nothing, aura-api's failures and
-//! refusals are said, a member's flip is as before, and signed out the
-//! flip is refused.
+//! A coordinator's footer switch flipped on this computer's hub
+//! (`event_loop/cloud/hub_switch.rs`), over a scripted aura-api: a flip to
+//! the cloud moves the coordinator and has the hub run the members' build
+//! (made, refreshed or woken), flipping back puts the hub to sleep once no
+//! coordinator is in the cloud, aura-api's failures and refusals are said,
+//! a member's flip is as before, and signed out the flip is refused.
 
 use super::*;
-use crate::event_loop::cloud::hub_switch::{after_move_ended, require_zid, use_switch};
-use crate::hub_switch::tests::{failed, ready, running_row, view, Scripted};
+use crate::event_loop::cloud::hub_switch::{
+    after_move_ended, require_zid, use_build, use_switch, HUB_SLEEPS,
+};
+use crate::hub_switch::tests::{failed, ready, running_row, sample_build, view, Scripted};
 use crate::hub_switch::StepError;
 use aura_store_db::NewChannel;
 use aura_ui::events::BootUpdate;
@@ -29,8 +31,10 @@ async fn coordinator(fixture: &Fixture, dir: &std::path::Path) -> AgentId {
         .coordinator
 }
 
-/// Use `hubs`'s switch, counting how often it is made.
+/// Use `hubs`'s switch, counting how often it is made, with the members'
+/// cloud build [`sample_build`].
 fn with_hubs(state: &LoopState<'_>, hubs: &Arc<Scripted>) -> Arc<AtomicUsize> {
+    use_build(state, Ok(sample_build()));
     let made = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&made);
     let switch = hubs.switch();
@@ -133,7 +137,14 @@ async fn with_no_hub_the_coordinator_moves_and_its_chat_shows_the_hub_made() {
     ] {
         assert!(lines.iter().any(|l| l == line), "{line:?} in {lines:?}");
     }
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("aura 0123456789abcdef, the build your members run")),
+        "{lines:?}"
+    );
     assert_eq!(hubs.makes(), 3);
+    assert!(hubs.builds.lock().iter().all(|b| *b == sample_build()));
     assert_eq!(hubs.calls.lock().0, 1, "asked once whether a hub runs");
 }
 
@@ -145,6 +156,7 @@ async fn once_the_coordinator_moved_the_console_says_it_runs_in_the_cloud() {
     let hubs = making();
     let mut b = borrowed(&fixture);
     let state = loop_state(&fixture, &mut b);
+    use_build(&state, Ok(sample_build()));
 
     after_move_ended(&state, coordinator, hubs.switch(), true).await;
     let done = said(&mut commands, coordinator, "Your cloud hub is ready").await;
@@ -155,8 +167,8 @@ async fn once_the_coordinator_moved_the_console_says_it_runs_in_the_cloud() {
 }
 
 #[tokio::test]
-async fn with_a_running_hub_the_coordinator_only_moves() {
-    let (fixture, _commands) = fixture();
+async fn with_a_running_hub_the_flip_has_it_run_the_members_build_on_the_console() {
+    let (fixture, mut commands) = fixture();
     let dir = TempDir::new().unwrap();
     let coordinator = coordinator(&fixture, dir.path()).await;
     let hubs = Scripted::answering(vec![Ok(ready("aura-hub-u1"))]);
@@ -167,22 +179,37 @@ async fn with_a_running_hub_the_coordinator_only_moves() {
 
     flip(&mut state, coordinator, PlacementView::Cloud).await;
     assert_eq!(made.load(Ordering::SeqCst), 1);
-    // Once the move ended, aura-api is asked once to refresh the hub,
-    // which answers it is ready; nothing more is asked.
-    let asked = async {
-        while hubs.makes() == 0 {
-            tokio::task::yield_now().await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(10), asked)
-        .await
-        .unwrap();
-    assert_eq!(*hubs.calls.lock(), (1, 1), "one quiet refresh");
+    said(
+        &mut commands,
+        coordinator,
+        "Your cloud hub is ready on aura-hub-u1",
+    )
+    .await;
+    assert_eq!(*hubs.calls.lock(), (1, 1), "one make, answered ready");
+    assert_eq!(hubs.builds.lock().as_slice(), &[sample_build()]);
 }
 
 #[tokio::test]
-async fn flipping_back_brings_the_coordinator_home_and_makes_nothing() {
-    let (fixture, _commands) = fixture();
+async fn without_a_cloud_build_the_hub_isnt_made_and_the_chat_says_why() {
+    let (fixture, mut commands) = fixture();
+    let dir = TempDir::new().unwrap();
+    let coordinator = coordinator(&fixture, dir.path()).await;
+    let hubs = making();
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    with_hubs(&state, &hubs);
+    use_build(&state, Err("no build provider holds it".into()));
+
+    flip(&mut state, coordinator, PlacementView::Cloud).await;
+    let done = said(&mut commands, coordinator, "wasn't made").await;
+    assert!(done.contains("no cloud build for it to run"), "{done}");
+    assert!(done.contains("no build provider holds it"), "{done}");
+    assert_eq!(hubs.makes(), 0);
+}
+
+#[tokio::test]
+async fn flipping_back_brings_the_coordinator_home_and_puts_the_hub_to_sleep() {
+    let (fixture, mut commands) = fixture();
     let dir = TempDir::new().unwrap();
     let coordinator = coordinator(&fixture, dir.path()).await;
     let hubs = making();
@@ -191,8 +218,10 @@ async fn flipping_back_brings_the_coordinator_home_and_makes_nothing() {
     let made = with_hubs(&state, &hubs);
 
     flip(&mut state, coordinator, PlacementView::Local).await;
-    assert_eq!(made.load(Ordering::SeqCst), 0);
-    assert_eq!(*hubs.calls.lock(), (0, 0));
+    said(&mut commands, coordinator, HUB_SLEEPS).await;
+    assert_eq!(made.load(Ordering::SeqCst), 1);
+    assert_eq!(*hubs.calls.lock(), (0, 0), "nothing is made");
+    assert_eq!(*hubs.sleeps.lock(), 1);
     assert!(!state.cloud.is_moving(coordinator) && !state.cloud.is_cloud(coordinator));
 }
 
@@ -264,8 +293,10 @@ async fn a_members_flip_never_reaches_aura_api() {
     let made = with_hubs(&state, &hubs);
 
     flip(&mut state, member, PlacementView::Cloud).await;
+    flip(&mut state, member, PlacementView::Local).await;
     assert_eq!(made.load(Ordering::SeqCst), 0);
     assert_eq!(*hubs.calls.lock(), (0, 0));
+    assert_eq!(*hubs.sleeps.lock(), 0);
 }
 
 #[tokio::test]

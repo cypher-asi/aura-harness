@@ -2,24 +2,30 @@
 //! reading where it stands ([`CloudHubs::status`]), and ending it
 //! ([`CloudHubs::destroy`]), with the clean-up a failed attempt needs.
 
-use super::making::{key_name, machine_name, MakeState, Making, Step, MAX_RETRIES};
-use super::steps::{first_sha256, Flow, StepError};
-use super::{CloudHubs, MakeError, Owner, LEASE_MS};
+use super::making::{key_name, machine_name, BuildNamed, MakeState, Making, Step, MAX_RETRIES};
+use super::steps::{Flow, StepError};
+use super::{CloudBuildSource, CloudHubs, MakeError, Owner, LEASE_MS};
 use crate::hubs::{HubKind, HubRecord, HubState};
 use aura_db::{DbError, Tenant};
-use std::time::{Duration, Instant};
-
-/// Longest reading the build's sha256 may take.
-const SHA_TIMEOUT: Duration = Duration::from_secs(10);
+use std::time::Instant;
 
 impl CloudHubs {
-    /// Make the caller's hub, or carry on making it, for up to
-    /// [`Self::budget`]; where it stands then.
+    /// Make the caller's hub run `build` (the cloud build their machines
+    /// run), or carry on making it, for up to [`Self::budget`]; where it
+    /// stands then. A made hub on another build is refreshed onto it, and
+    /// an asleep one is woken.
     ///
     /// # Errors
     /// [`MakeError::TooMany`] when a new attempt would pass the day's
-    /// limit; [`MakeError::Db`].
-    pub async fn make(&self, owner: &Owner<'_>) -> Result<Making, MakeError> {
+    /// limit; [`MakeError::BuildRefused`], [`MakeError::OrgShared`] or
+    /// [`MakeError::Boxd`] from [`Self::admit`], before anything is made
+    /// or counted; [`MakeError::Db`].
+    pub async fn make(
+        &self,
+        owner: &Owner<'_>,
+        build: &CloudBuildSource,
+    ) -> Result<Making, MakeError> {
+        let named = BuildNamed::of(build);
         let now = self.now();
         let current = self.makings.get(owner.tenant).await?;
         let hub = owner.hubs.get(owner.tenant).await?;
@@ -28,13 +34,19 @@ impl CloudHubs {
         }
         let mut making = match current {
             Some(m) if m.state == MakeState::Making && m.is_leased(now) => return Ok(m),
-            Some(m) if m.state == MakeState::Making => m,
+            Some(mut m) if m.state == MakeState::Making => {
+                self.follow_build(owner, &mut m, &named, build).await?;
+                m
+            }
             Some(mut m)
                 if m.state == MakeState::Ready && names_machine(hub.as_ref(), &m.machine) =>
             {
-                if !self.refresh(&mut m, now).await {
+                let Some(step) = m.refresh_from(&named.sha256, now) else {
                     return Ok(m);
-                }
+                };
+                self.admit(owner, build).await?;
+                tracing::info!(machine = %m.machine, step = step.as_str(), "refreshing a cloud hub");
+                m.begin_refresh(step, &named, now);
                 m
             }
             Some(m) if m.state == MakeState::Failed && m.cleanup_pending => {
@@ -44,37 +56,39 @@ impl CloudHubs {
                 if earlier.as_ref().is_some_and(|m| !m.may_start(now)) {
                     return Err(MakeError::TooMany);
                 }
-                let sha256 = self.build_sha256().await.map_err(|error| {
-                    MakeError::NoBuild(match error {
-                        StepError::Transient(why) | StepError::Fatal(why) => why,
-                    })
-                })?;
+                self.admit(owner, build).await?;
                 let machine = machine_name(owner.tenant.user_id);
                 let mut making = Making::start(machine, earlier.as_ref(), now);
-                making.sha256 = Some(sha256);
+                making.take_build(&named);
                 making
             }
         };
         making.lease_until_ms = now + LEASE_MS;
         self.makings.put(owner.tenant, &making).await?;
-        self.run_steps(owner, &mut making).await?;
+        self.run_steps(owner, &mut making, build).await?;
         making.lease_until_ms = 0;
         making.updated_at_ms = self.now();
         self.makings.put(owner.tenant, &making).await?;
         Ok(making)
     }
 
-    /// Set the made hub `ready` to refresh when its build or key is due;
-    /// whether it was. The published build is read at most once a
-    /// request; when it can't be, only the key is judged.
-    async fn refresh(&self, ready: &mut Making, now: i64) -> bool {
-        let published = self.build_sha256().await.ok();
-        let Some(step) = ready.refresh_from(published.as_deref(), now) else {
-            return false;
-        };
-        tracing::info!(machine = %ready.machine, step = step.as_str(), "refreshing a cloud hub");
-        ready.begin_refresh(step, published, now);
-        true
+    /// An attempt under way installs the caller's build when it hasn't
+    /// started installing one yet and the caller now names another.
+    async fn follow_build(
+        &self,
+        owner: &Owner<'_>,
+        making: &mut Making,
+        named: &BuildNamed,
+        build: &CloudBuildSource,
+    ) -> Result<(), MakeError> {
+        let early = matches!(making.step, Step::Machine | Step::Running | Step::Build);
+        let changed = making.sha256.as_deref() != Some(named.sha256.as_str())
+            || making.holder.as_deref() != Some(named.holder.as_str());
+        if early && changed {
+            self.admit(owner, build).await?;
+            making.take_build(named);
+        }
+        Ok(())
     }
 
     /// Where making the caller's hub stands, without running a step.
@@ -110,7 +124,12 @@ impl CloudHubs {
         cleaned.map_err(MakeError::Cleanup)
     }
 
-    async fn run_steps(&self, owner: &Owner<'_>, making: &mut Making) -> Result<(), MakeError> {
+    async fn run_steps(
+        &self,
+        owner: &Owner<'_>,
+        making: &mut Making,
+        build: &CloudBuildSource,
+    ) -> Result<(), MakeError> {
         let started = Instant::now();
         while making.state == MakeState::Making && started.elapsed() < self.budget {
             if making.is_overdue(self.now()) {
@@ -126,7 +145,7 @@ impl CloudHubs {
                 *making = stopped;
                 break;
             }
-            let go_on = self.one_step(owner, making).await;
+            let go_on = self.one_step(owner, making, build).await;
             making.updated_at_ms = self.now();
             self.makings.put(owner.tenant, making).await?;
             if !go_on {
@@ -138,9 +157,14 @@ impl CloudHubs {
 
     /// Run the current step and record what it came to; whether to run
     /// the next one in this request.
-    async fn one_step(&self, owner: &Owner<'_>, making: &mut Making) -> bool {
+    async fn one_step(
+        &self,
+        owner: &Owner<'_>,
+        making: &mut Making,
+        build: &CloudBuildSource,
+    ) -> bool {
         let step = making.step;
-        match self.step(making, owner).await {
+        match self.step(making, owner, build).await {
             Ok(Flow::Next) => {
                 making.step = step.next();
                 making.retries = 0;
@@ -187,9 +211,12 @@ impl CloudHubs {
             making.state = MakeState::Ready;
             making.step = Step::Done;
             making.refreshing = false;
-            making.reason = Some(format!(
-                "refreshing the hub stopped; it runs as before: {why}"
-            ));
+            making.after_wake = None;
+            making.reason = Some(if making.asleep {
+                format!("waking the hub stopped; it stays asleep: {why}")
+            } else {
+                format!("refreshing the hub stopped; it runs as before: {why}")
+            });
             return;
         }
         making.state = MakeState::Failed;
@@ -295,29 +322,4 @@ fn names_machine(hub: Option<&HubRecord>, machine: &str) -> bool {
             && hub.registration.state != HubState::Retired
             && hub.registration.machine.as_deref() == Some(machine)
     })
-}
-
-/// The build's sha256, from `<url>.sha256` (`sha256sum`'s format).
-pub(super) async fn fetch_sha256(url: &str) -> Result<String, StepError> {
-    let client = reqwest::Client::builder()
-        .timeout(SHA_TIMEOUT)
-        .build()
-        .map_err(|e| StepError::Transient(format!("reading the hub build's sha256: {e}")))?;
-    let answer = client
-        .get(format!("{url}.sha256"))
-        .send()
-        .await
-        .map_err(|e| StepError::Transient(format!("reading the hub build's sha256: {e}")))?;
-    if !answer.status().is_success() {
-        return Err(StepError::Fatal(format!(
-            "the hub build's sha256 isn't published ({} at {url}.sha256)",
-            answer.status()
-        )));
-    }
-    let text = answer
-        .text()
-        .await
-        .map_err(|e| StepError::Transient(format!("reading the hub build's sha256: {e}")))?;
-    first_sha256(&text)
-        .ok_or_else(|| StepError::Fatal(format!("{url}.sha256 doesn't start with a sha256")))
 }
