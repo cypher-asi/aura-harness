@@ -1,7 +1,6 @@
 //! [`Boxd`] for [`GrpcBoxd`]: one boxd call per method (two for
 //! `start`), as the harness's boxd client makes them.
 
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
@@ -9,9 +8,8 @@ use async_trait::async_trait;
 use super::wire::{self, StartCall};
 use super::{proto, GrpcBoxd};
 use crate::cloud_hubs::boxd::{
-    Boxd, BoxdError, ExecOut, KeyInfo, MintedKey, NewHubVm, Vm, CALL_TIMEOUT, CREATE_TIMEOUT,
+    Boxd, BoxdError, ExecOut, NewHubVm, Vm, CALL_TIMEOUT, CREATE_TIMEOUT,
 };
-use crate::config::Secret;
 
 impl GrpcBoxd {
     /// `GetVm` within `timeout`: boxd's answer, `None` when it has no
@@ -182,70 +180,5 @@ impl Boxd for GrpcBoxd {
     ) -> Result<ExecOut, BoxdError> {
         self.exec_command(name, command, stdin.as_deref(), timeout)
             .await
-    }
-
-    async fn mint_key(&self, name: &str, lifetime: Duration) -> Result<MintedKey, BoxdError> {
-        let request = proto::CreateApiKeyRequest {
-            name: name.to_string(),
-            // At least a second: 0 would be a key that never expires.
-            expires_in_secs: lifetime.as_secs().max(1),
-            org: self.org().await?,
-            kind: wire::ORG_KEY_KIND.to_string(),
-        };
-        let answer = self
-            .unary(
-                "CreateApiKey",
-                &self.home(),
-                request,
-                CALL_TIMEOUT,
-                |mut c, r| async move { c.create_api_key(r).await },
-            )
-            .await?;
-        Ok(MintedKey {
-            id: answer.id,
-            secret: Secret::new(answer.api_key),
-        })
-    }
-
-    async fn keys_named(&self, name: &str) -> Result<Vec<KeyInfo>, BoxdError> {
-        let answer = self
-            .unary(
-                "ListApiKeys",
-                &self.home(),
-                proto::ListApiKeysRequest {},
-                CALL_TIMEOUT,
-                |mut c, r| async move { c.list_api_keys(r).await },
-            )
-            .await?;
-        Ok(answer
-            .keys
-            .into_iter()
-            .filter(|key| key.name == name)
-            .map(|key| KeyInfo {
-                id: key.id,
-                name: key.name,
-            })
-            .collect())
-    }
-
-    async fn delete_key(&self, id: &str) -> Result<(), BoxdError> {
-        let request = proto::DeleteApiKeyRequest { id: id.to_string() };
-        let answer = self
-            .unary(
-                "DeleteApiKey",
-                &self.home(),
-                request,
-                CALL_TIMEOUT,
-                |mut c, r| async move { c.delete_api_key(r).await },
-            )
-            .await;
-        match answer {
-            Ok(_) | Err(BoxdError::NotFound { .. }) => Ok(()),
-            Err(err) => Err(err),
-        }
-    }
-
-    fn as_key(&self, key: &Secret) -> Arc<dyn Boxd> {
-        Arc::new(self.with_key(key))
     }
 }

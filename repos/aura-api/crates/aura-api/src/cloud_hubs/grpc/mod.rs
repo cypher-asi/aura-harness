@@ -6,8 +6,7 @@
 //!
 //! # Behaviour
 //!
-//! - Account and key calls (`ListOrgs`, `CreateApiKey`, ...) and the
-//!   fleet calls (`CreateVm`, `ListVms`) go to the home endpoint
+//! - Account calls (`ListOrgs`) and the fleet calls (`CreateVm`, `ListVms`) go to the home endpoint
 //!   (`BOXD_BASE_URL`). Calls about one machine go to its region's
 //!   endpoint (`nyc.boxd.sh:9443` for `nyc`), remembered per machine.
 //! - Every call carries `authorization: Bearer <jwt>` from the key's
@@ -36,31 +35,26 @@ use tonic::transport::Channel;
 
 use self::token::TokenSource;
 use super::boxd::{BoxdError, CALL_TIMEOUT};
-use crate::config::{CloudHubConfig, Secret};
+use crate::config::CloudHubConfig;
 
 /// Limit on connecting to an endpoint.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// boxd over gRPC, acting with one key.
 pub struct GrpcBoxd {
-    /// This client's key's tokens.
+    /// The key's tokens.
     tokens: Arc<TokenSource>,
-    /// What every client made from one config shares.
+    /// The endpoint, the org and the connections.
     shared: Arc<Shared>,
 }
 
-/// The endpoint, the org and the connections, the same whichever key
-/// acts ([`GrpcBoxd::with_key`]).
+/// The endpoint, the org and the connections.
 struct Shared {
     base_url: String,
-    exchange_url: String,
-    http: reqwest::Client,
     /// `BOXD_ORG`, if set.
     configured_org: Option<String>,
     /// The org in use, once known.
     org: OnceCell<String>,
-    /// The central key's tokens, which resolve the org.
-    org_tokens: Arc<TokenSource>,
     channels: Mutex<HashMap<String, Channel>>,
     /// Region endpoint of each machine seen, by name.
     endpoints: Mutex<HashMap<String, String>>,
@@ -93,16 +87,13 @@ impl GrpcBoxd {
         let http = token::http_client()?;
         let tokens = Arc::new(TokenSource::new(
             config.boxd_api_key.clone(),
-            exchange_url.clone(),
-            http.clone(),
+            exchange_url,
+            http,
         ));
         let shared = Shared {
             base_url,
-            exchange_url,
-            http,
             configured_org: config.org.clone().filter(|org| !org.trim().is_empty()),
             org: OnceCell::new(),
-            org_tokens: Arc::clone(&tokens),
             channels: Mutex::new(HashMap::new()),
             endpoints: Mutex::new(HashMap::new()),
         };
@@ -112,21 +103,7 @@ impl GrpcBoxd {
         })
     }
 
-    /// The same boxd, endpoint and org, acting as `key`.
-    #[must_use]
-    pub fn with_key(&self, key: &Secret) -> Self {
-        let tokens = TokenSource::new(
-            key.clone(),
-            self.shared.exchange_url.clone(),
-            self.shared.http.clone(),
-        );
-        Self {
-            tokens: Arc::new(tokens),
-            shared: Arc::clone(&self.shared),
-        }
-    }
-
-    /// The org calls act in: `BOXD_ORG`, or the central key's default.
+    /// The org calls act in: `BOXD_ORG`, or the key's default.
     async fn org(&self) -> Result<String, BoxdError> {
         let shared = &self.shared;
         shared
@@ -135,11 +112,7 @@ impl GrpcBoxd {
                 if let Some(org) = &shared.configured_org {
                     return Ok(org.clone());
                 }
-                let central = Self {
-                    tokens: Arc::clone(&shared.org_tokens),
-                    shared: Arc::clone(shared),
-                };
-                let answer = central
+                let answer = self
                     .unary(
                         "ListOrgs",
                         &shared.base_url,

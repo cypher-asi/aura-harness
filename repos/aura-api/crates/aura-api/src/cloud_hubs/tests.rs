@@ -1,4 +1,3 @@
-use super::boxd::BoxdError;
 use super::fake::FakeBoxd;
 use super::making::{machine_name, MakeState, Making, Step, DAY_MS, STARTS_PER_DAY};
 use super::{CloudBuildSource, CloudHubs, MakeError, Makings, MemoryMakings, Owner, LEASE_MS};
@@ -152,9 +151,23 @@ fn rows_go_in_an_assigned_table() {
 }
 
 #[tokio::test]
-async fn a_holder_out_of_the_central_keys_reach_is_refused_saying_it_must_be_shared() {
+async fn a_private_build_provider_of_aura_apis_account_is_accepted() {
+    // As a desktop makes it: private to its boxd account, which is the
+    // account aura-api's key belongs to.
     let boxd = boxd_with_holder();
-    boxd.fail_next("GetVm", BoxdError::PermissionDenied { op: "GetVm" });
+    assert!(!boxd.state().machines[HOLDER].shared);
+    let rows = Rows::new();
+    let made = hubs(&boxd, Arc::new(MemoryMakings::default()))
+        .make(&rows.owner(), &build('a'))
+        .await
+        .unwrap();
+    assert_eq!(made.state, MakeState::Ready, "{made:?}");
+}
+
+#[tokio::test]
+async fn a_holder_private_to_another_account_is_refused_naming_whose_it_must_be() {
+    let boxd = FakeBoxd::new();
+    boxd.put_foreign_machine(FakeBoxd::holder(HOLDER));
     let rows = Rows::new();
     let refused = hubs(&boxd, Arc::new(MemoryMakings::default()))
         .make(&rows.owner(), &build('a'))
@@ -163,22 +176,47 @@ async fn a_holder_out_of_the_central_keys_reach_is_refused_saying_it_must_be_sha
         panic!("expected a refused build, got {refused:?}");
     };
     assert!(why.contains(HOLDER), "{why}");
-    assert!(why.contains("shared with Aura's boxd org"), "{why}");
+    assert!(why.contains("BOXD_API_KEY belongs to"), "{why}");
     assert!(!boxd.calls().iter().any(|call| call.starts_with("CreateVm")));
 }
 
 #[tokio::test]
-async fn a_key_boxd_wont_mint_fails_the_make_naming_why() {
+async fn a_shared_holder_is_refused_as_it_may_be_another_members() {
+    let boxd = FakeBoxd::new();
+    let mut shared = FakeBoxd::holder(HOLDER);
+    shared.shared = true;
+    boxd.put_machine(shared);
+    let rows = Rows::new();
+    let refused = hubs(&boxd, Arc::new(MemoryMakings::default()))
+        .make(&rows.owner(), &build('a'))
+        .await;
+    let Err(MakeError::BuildRefused(why)) = refused else {
+        panic!("expected a refused build, got {refused:?}");
+    };
+    assert!(why.contains("another member's"), "{why}");
+    assert!(!boxd.calls().iter().any(|call| call.starts_with("CreateVm")));
+}
+
+#[tokio::test]
+async fn a_hub_is_made_without_a_boxd_key_of_its_own_and_told_its_machine() {
     let boxd = boxd_with_holder();
-    boxd.fail_next(
-        "CreateApiKey",
-        BoxdError::PermissionDenied { op: "CreateApiKey" },
-    );
     let rows = Rows::new();
     let made = hubs(&boxd, Arc::new(MemoryMakings::default()))
         .make(&rows.owner(), &build('a'))
         .await
         .unwrap();
-    assert_eq!(made.state, MakeState::Failed);
-    assert_eq!(made.reason.as_deref(), Some(super::steps::MINT_REFUSED));
+    assert_eq!(made.state, MakeState::Ready, "{made:?}");
+    let state = boxd.state();
+    let key_calls: Vec<_> = state
+        .calls
+        .iter()
+        .filter(|call| call.contains("ApiKey") || call.contains("key-file"))
+        .collect();
+    assert!(key_calls.is_empty(), "{key_calls:?}");
+    let told = state
+        .stdins
+        .iter()
+        .find(|(command, _)| command.ends_with("cloud-setup machine-file"))
+        .map(|(_, stdin)| String::from_utf8_lossy(stdin).into_owned());
+    assert_eq!(told, Some(format!("{}\n", made.machine)));
 }

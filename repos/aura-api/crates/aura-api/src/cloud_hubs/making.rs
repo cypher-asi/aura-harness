@@ -14,9 +14,6 @@ pub const STARTS_PER_DAY: usize = 3;
 pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// How many transient boxd errors in a row one step may meet.
 pub const MAX_RETRIES: u32 = 10;
-/// A hub key this old is rotated at the next `POST`: 60 days, so 30 of
-/// its 90 are left (C28).
-pub const KEY_REFRESH_AFTER_MS: i64 = 60 * DAY_MS;
 
 /// Making, made, or given up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,7 +55,9 @@ pub enum Step {
     /// The hub's own checks: `--cloud`, `aura-hub`, no sudo, no
     /// `local-shell`.
     Checks,
-    /// Mint the hub's `org`-kind key, check the fence, hand it over.
+    /// Tell the hub its machine's name. Kept as `key` on the wire: it
+    /// gave the hub a boxd key of its own until hubs were made without
+    /// one (`aura-in-the-cloud.md` C34).
     Key,
     /// Register the `hubs` row and grant the hub's own key.
     Grant,
@@ -98,7 +97,10 @@ impl Step {
             Self::Checks => {
                 "checking the hub runs --cloud as aura-hub, without sudo or local-shell"
             }
-            Self::Key => "giving the hub a boxd key of its own that can't reach its machine",
+            Self::Key => {
+                "telling the hub its machine (it gets no boxd key of its own yet, so it places no \
+                 machines)"
+            }
             Self::Grant => "granting the hub's own key with your zID sign-in",
             Self::Start => "starting the hub",
             Self::Done => "your cloud hub runs",
@@ -153,8 +155,7 @@ pub struct Making {
     #[serde(default)]
     pub asleep: bool,
     /// Where a wake goes once the machine runs again: [`Step::Build`]
-    /// for a new build, [`Step::Key`] for an old key, else
-    /// [`Step::Done`].
+    /// for a new build, else [`Step::Done`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after_wake: Option<Step>,
     /// A failure whose clean-up didn't finish; the next request retries it.
@@ -164,9 +165,6 @@ pub struct Making {
     /// rotation): a failure leaves the hub as it was, never destroys it.
     #[serde(default)]
     pub refreshing: bool,
-    /// When the hub's current key was handed over, in ms.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub key_minted_at_ms: Option<i64>,
     /// When this attempt started, and when it last changed, in ms.
     pub started_at_ms: i64,
     pub updated_at_ms: i64,
@@ -204,7 +202,6 @@ impl Making {
             after_wake: None,
             cleanup_pending: false,
             refreshing: false,
-            key_minted_at_ms: None,
             started_at_ms: now_ms,
             updated_at_ms: now_ms,
             lease_until_ms: 0,
@@ -234,34 +231,26 @@ impl Making {
         now_ms.saturating_sub(self.started_at_ms) > DEADLINE_MS
     }
 
-    /// What a made hub needs refreshed at `now_ms` to run the build whose
+    /// What a made hub needs refreshed to run the build whose
     /// sha256 is `wanted` (the one the caller's machines run): the step to
     /// start again from, or `None`. A new build is installed from
-    /// [`Step::Build`] (and the key rotated on the way); an old key alone
-    /// is rotated from [`Step::Key`]. An asleep hub always has something
-    /// to do: it is woken from [`Step::Running`] ([`Self::after_wake`]
-    /// then says where it goes).
+    /// [`Step::Build`]. A hub has no key to rotate (C34). An asleep hub
+    /// always has something to do: it is woken from [`Step::Running`]
+    /// ([`Self::after_wake`] then says where it goes).
     #[must_use]
-    pub fn refresh_from(&self, wanted: &str, now_ms: i64) -> Option<Step> {
+    pub fn refresh_from(&self, wanted: &str) -> Option<Step> {
         if self.state != MakeState::Ready {
             return None;
         }
-        let due = self.due(wanted, now_ms);
         if self.asleep {
             return Some(Step::Running);
         }
-        due
+        self.due(wanted)
     }
 
     /// [`Self::refresh_from`] for a hub that is awake.
-    fn due(&self, wanted: &str, now_ms: i64) -> Option<Step> {
-        if self.sha256.as_deref() != Some(wanted) {
-            return Some(Step::Build);
-        }
-        let key_old = self
-            .key_minted_at_ms
-            .is_none_or(|at| now_ms.saturating_sub(at) >= KEY_REFRESH_AFTER_MS);
-        key_old.then_some(Step::Key)
+    fn due(&self, wanted: &str) -> Option<Step> {
+        (self.sha256.as_deref() != Some(wanted)).then_some(Step::Build)
     }
 
     /// Start refreshing this made hub from `step` at `now_ms`, onto
@@ -270,7 +259,7 @@ impl Making {
     /// else is due.
     pub fn begin_refresh(&mut self, step: Step, build: &BuildNamed, now_ms: i64) {
         if step == Step::Running {
-            self.after_wake = Some(self.due(&build.sha256, now_ms).unwrap_or(Step::Done));
+            self.after_wake = Some(self.due(&build.sha256).unwrap_or(Step::Done));
         }
         self.state = MakeState::Making;
         self.step = step;
@@ -336,10 +325,4 @@ impl BuildNamed {
 #[must_use]
 pub fn machine_name(user_id: Uuid) -> String {
     format!("aura-hub-{}", user_id.simple())
-}
-
-/// The name of the hub's own boxd key: the machine's.
-#[must_use]
-pub fn key_name(machine: &str) -> String {
-    machine.to_string()
 }

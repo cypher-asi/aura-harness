@@ -1,8 +1,8 @@
-//! `/v1/hub/cloud`: aura-api makes the caller's cloud hub in Aura's
-//! central boxd account (a fake boxd here), one per user, with the hub's
-//! own key fenced off its machine, and cleans up what a failed attempt
-//! made. The hub runs the cloud build the caller's machines run, named on
-//! each make and fetched from its build provider.
+//! `/v1/hub/cloud`: aura-api makes the caller's cloud hub in the boxd
+//! account its key belongs to (a fake boxd here), one per user, without
+//! a boxd key of its own, and cleans up what a failed attempt made. The
+//! hub runs the cloud build the caller's machines run, named on each make
+//! and fetched from that account's private build provider.
 
 mod failures;
 mod sleep;
@@ -22,7 +22,8 @@ use std::time::Duration;
 use tower::ServiceExt;
 
 pub const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-/// Aura's build provider holding the build.
+/// The desktop's build provider holding the build: private to the boxd
+/// account aura-api's key belongs to.
 pub const HOLDER: &str = "aura-builds-test";
 
 /// The cloud build a desktop names: the one its machines run.
@@ -141,10 +142,6 @@ impl World {
             .collect()
     }
 
-    pub fn key_count(&self) -> usize {
-        self.boxd.state().keys.len()
-    }
-
     pub fn count(&self, prefix: &str) -> usize {
         self.boxd
             .calls()
@@ -187,7 +184,7 @@ async fn without_a_central_key_the_routes_say_so() {
 }
 
 #[tokio::test]
-async fn the_first_call_makes_a_private_isolated_hub_with_a_fenced_key_and_a_grant() {
+async fn the_first_call_makes_a_private_isolated_hub_with_a_grant_and_no_boxd_key() {
     let world = World::new().await;
     let hub = world.make(USER, 5).await;
     assert_eq!(hub["state"], "ready", "{hub}");
@@ -199,10 +196,6 @@ async fn the_first_call_makes_a_private_isolated_hub_with_a_fenced_key_and_a_gra
         assert!(vm.isolated && !vm.shared);
         assert_eq!(vm.labels["aura.role"], "hub");
         assert!(vm.labels.contains_key("aura.user"));
-        let (key_id, (key_name, secret)) = state.keys.iter().next().unwrap();
-        assert_eq!(key_name, &machine);
-        assert!(!hub.to_string().contains(secret.as_str()));
-        assert!(!hub.to_string().contains(key_id.as_str()));
         let stdin_of = |cmd: &str| {
             state
                 .stdins
@@ -210,23 +203,16 @@ async fn the_first_call_makes_a_private_isolated_hub_with_a_fenced_key_and_a_gra
                 .find(|(c, _)| c.ends_with(cmd))
                 .map(|(_, s)| String::from_utf8_lossy(s).into_owned())
         };
-        assert_eq!(
-            stdin_of("cloud-setup key-file").as_deref(),
-            Some(secret.as_str())
-        );
+        assert_eq!(stdin_of("cloud-setup key-file"), None, "no boxd key");
         assert_eq!(
             stdin_of("cloud-setup machine-file").as_deref(),
             Some(format!("{machine}\n").as_str())
         );
-        assert!(state.calls.iter().all(|c| !c.contains(secret.as_str())));
-    }
-    for fence in ["GetVm", "ListVms", "Exec"] {
-        let checked = world
-            .boxd
-            .calls()
-            .iter()
-            .any(|c| c.starts_with(fence) && c.ends_with("(org key)"));
-        assert!(checked, "the fence didn't try {fence} with the hub's key");
+        assert!(
+            state.calls.iter().all(|c| !c.contains("ApiKey")),
+            "{:?}",
+            state.calls
+        );
     }
     row_and_grant_name(&world, &hub, &machine).await;
 }
@@ -254,7 +240,6 @@ async fn one_hub_per_user_however_often_they_ask() {
     assert_eq!(first["machine"], again["machine"]);
     assert_eq!(first["hub_id"], again["hub_id"]);
     assert_eq!(world.count("CreateVm"), 1);
-    assert_eq!(world.count("CreateApiKey"), 1);
 }
 
 #[tokio::test]
@@ -324,14 +309,13 @@ async fn status_is_404_before_anything_was_asked_for() {
 }
 
 #[tokio::test]
-async fn destroying_takes_the_machine_its_keys_its_grant_and_its_row() {
+async fn destroying_takes_the_machine_its_grant_and_its_row() {
     let world = World::new().await;
     let hub = world.make(USER, 5).await;
     let hub_id = hub["hub_id"].as_str().unwrap().to_string();
     let (status, body) = world.send(USER, "DELETE", "/v1/hub/cloud").await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     assert!(world.machines().is_empty());
-    assert_eq!(world.key_count(), 0);
     let (status, _) = world.send(USER, "GET", "/v1/hub").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (_, grant) = world

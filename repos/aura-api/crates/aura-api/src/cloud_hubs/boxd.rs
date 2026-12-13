@@ -1,23 +1,19 @@
 //! [`Boxd`]: the few boxd calls making a cloud hub needs, as aura-api
-//! makes them with the central account's key (`BOXD_API_KEY`), or, for
-//! the fence check, with the hub's own `org`-kind key
-//! ([`Boxd::as_key`]).
+//! makes them with its key (`BOXD_API_KEY`), a `member` key of the boxd
+//! account whose desktop holds the builds (C33). No key calls: boxd lets
+//! no API key mint or manage keys, so a hub gets none (C34).
 //!
 //! The live client is [`super::grpc::GrpcBoxd`]; tests use
 //! [`super::fake::FakeBoxd`].
 //!
 //! # Invariants
 //!
-//! - No key or token is ever logged, put in an error or returned except
-//!   a freshly minted key's secret ([`MintedKey::secret`]), which the
-//!   caller hands to the hub on `Exec` stdin and never stores.
+//! - No key or token is ever logged, put in an error or returned.
 //! - Every call has a bound: [`CALL_TIMEOUT`], [`CREATE_TIMEOUT`] or the
 //!   `Exec`'s own.
 
-use crate::config::Secret;
 use async_trait::async_trait;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 /// Limit on ordinary calls.
@@ -125,20 +121,6 @@ impl ExecOut {
     }
 }
 
-/// A key just minted: its id, and its secret for the hand-over only.
-#[derive(Debug, Clone)]
-pub struct MintedKey {
-    pub id: String,
-    pub secret: Secret,
-}
-
-/// A key boxd lists: never its secret.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KeyInfo {
-    pub id: String,
-    pub name: String,
-}
-
 /// A boxd call that failed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BoxdError {
@@ -161,8 +143,8 @@ pub enum BoxdError {
 }
 
 impl BoxdError {
-    /// Whether the call was refused as out of the key's reach: what the
-    /// fence check wants from the hub's own key.
+    /// Whether the call was refused as out of the key's reach: a machine
+    /// private to another account, or none at all.
     #[must_use]
     pub const fn is_out_of_reach(&self) -> bool {
         matches!(self, Self::NotFound { .. } | Self::PermissionDenied { .. })
@@ -207,17 +189,4 @@ pub trait Boxd: Send + Sync {
         stdin: Option<Vec<u8>>,
         timeout: Duration,
     ) -> Result<ExecOut, BoxdError>;
-
-    /// Mint an `org`-kind key called `name` in this org, expiring in
-    /// `lifetime`.
-    async fn mint_key(&self, name: &str, lifetime: Duration) -> Result<MintedKey, BoxdError>;
-
-    /// The keys of this org called `name`.
-    async fn keys_named(&self, name: &str) -> Result<Vec<KeyInfo>, BoxdError>;
-
-    /// Delete the key `id`; one already gone is fine.
-    async fn delete_key(&self, id: &str) -> Result<(), BoxdError>;
-
-    /// The same boxd, acting as `key` instead (the fence check).
-    fn as_key(&self, key: &Secret) -> Arc<dyn Boxd>;
 }

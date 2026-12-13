@@ -2,7 +2,7 @@
 //! reading where it stands ([`CloudHubs::status`]), and ending it
 //! ([`CloudHubs::destroy`]), with the clean-up a failed attempt needs.
 
-use super::making::{key_name, machine_name, BuildNamed, MakeState, Making, Step, MAX_RETRIES};
+use super::making::{machine_name, BuildNamed, MakeState, Making, Step, MAX_RETRIES};
 use super::steps::{Flow, StepError};
 use super::{CloudBuildSource, CloudHubs, MakeError, Owner, LEASE_MS};
 use crate::hubs::{HubKind, HubRecord, HubState};
@@ -41,7 +41,7 @@ impl CloudHubs {
             Some(mut m)
                 if m.state == MakeState::Ready && names_machine(hub.as_ref(), &m.machine) =>
             {
-                let Some(step) = m.refresh_from(&named.sha256, now) else {
+                let Some(step) = m.refresh_from(&named.sha256) else {
                     return Ok(m);
                 };
                 self.admit(owner, build).await?;
@@ -99,8 +99,8 @@ impl CloudHubs {
         self.makings.get(tenant).await
     }
 
-    /// Destroy the caller's cloud hub: its machine, its keys, its grant
-    /// and its `hubs` row. One that is still being made stops first.
+    /// Destroy the caller's cloud hub: its machine, its grant and its
+    /// `hubs` row. One that is still being made stops first.
     ///
     /// # Errors
     /// [`MakeError::Cleanup`] naming what is left; [`MakeError::Db`].
@@ -242,22 +242,13 @@ impl CloudHubs {
         Ok(making)
     }
 
-    /// Undo what an attempt made: the machine, every key of its name, its
-    /// grant and its `hubs` row. Each part is tried; what fails is said.
+    /// Undo what an attempt made: the machine, its grant and its `hubs`
+    /// row. Each part is tried; what fails is said. A hub has no boxd key
+    /// of its own to delete (C34).
     async fn clean_up(&self, owner: &Owner<'_>, making: &mut Making) -> Result<(), String> {
         let mut left = Vec::new();
         if let Err(error) = self.boxd.destroy(&making.machine).await {
             left.push(format!("the machine {}: {error}", making.machine));
-        }
-        match self.boxd.keys_named(&key_name(&making.machine)).await {
-            Ok(keys) => {
-                for key in keys {
-                    if let Err(error) = self.boxd.delete_key(&key.id).await {
-                        left.push(format!("a hub key: {error}"));
-                    }
-                }
-            }
-            Err(error) => left.push(format!("the hub's keys: {error}")),
         }
         if let Err(error) = self.retire(owner, making).await {
             left.push(format!("the hub's row and grant: {error}"));
