@@ -328,9 +328,7 @@ pub(crate) async fn refresh_reach(hub: &Arc<AgentHub>, cloud: &crate::cloud::Clo
     if placed.is_empty() {
         return;
     }
-    for (member, peers) in reach_of_each(hub, placed).await {
-        cloud.set_reach(member, peers);
-    }
+    cloud.set_reaches(reach_of_each(hub, placed).await);
 }
 
 /// The requests a channel member sends from its cloud machine to the

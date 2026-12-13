@@ -120,9 +120,19 @@ fn an_open_channel_keeps_a_coordinator_whose_project_is_on_another_tab() {
         "the front tab's own agent is not asked for as well: {asked}"
     );
 
+    assert_eq!(tabs.front_index(), 1);
     // The session followed. Later frames, and a list that names the
     // coordinator again, must not ask for `a3`.
     switch(&mut tabs, TWO, "a1");
+    tabs.apply(UiCommand::ForAgent {
+        agent_id: "a1".into(),
+        command: Box::new(UiCommand::LoadConversation(vec![MessageData::new(
+            MessageRole::Assistant,
+            "channel reply",
+        )])),
+    });
+    assert_eq!(tabs.front().tui.messages().len(), 1);
+    assert!(!tabs.front().tui.chat_loading());
     tabs.forward_events();
     tabs.forward_events();
     let again = sent(&mut events);

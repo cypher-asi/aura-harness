@@ -120,16 +120,29 @@ impl CloudHub {
     /// Have placed `agent` reach `peers` through the hub from now on. Its
     /// machine gets its new directory when they changed.
     pub fn set_reach(&self, agent: AgentId, peers: Vec<Reach>) {
-        let hex = agent.to_hex();
-        {
-            let mut reach = self.reach.lock();
-            if reach.get(&hex) == Some(&peers) {
-                return;
+        self.set_reaches([(agent, peers)]);
+    }
+
+    /// Apply a refresh before broadcasting each affected project's
+    /// directory once. Sending every intermediate snapshot rebuilds every
+    /// node's directory for every changed member during a single sweep.
+    pub fn set_reaches(&self, updates: impl IntoIterator<Item = (AgentId, Vec<Reach>)>) {
+        let mut projects = std::collections::BTreeSet::new();
+        for (agent, peers) in updates {
+            let hex = agent.to_hex();
+            {
+                let mut reach = self.reach.lock();
+                if reach.get(&hex) == Some(&peers) {
+                    continue;
+                }
+                reach.insert(hex.clone(), peers);
             }
-            reach.insert(hex.clone(), peers);
+            if let Some(holder) = self.directory.holder(&hex) {
+                projects.insert(holder.project);
+            }
         }
-        if let Some(holder) = self.directory.holder(&hex) {
-            self.send_directories(&holder.project);
+        for project in projects {
+            self.send_directories(&project);
         }
     }
 

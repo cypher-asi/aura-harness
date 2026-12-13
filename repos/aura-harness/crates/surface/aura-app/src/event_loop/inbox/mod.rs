@@ -123,6 +123,8 @@ pub use assignments::AssignTool;
 pub(crate) use assignments::{assign, AssignArgs};
 pub(crate) use cancelled::tell_cancelled;
 pub(super) use dropped::{settle_dropped, REMOVED_BY_USER};
+#[cfg(test)]
+pub(super) use hooks::reach_of_each;
 pub use hooks::PeerHooks;
 pub(super) use hooks::{reach_of, refresh_reach, MachineMail};
 pub(super) use messages::deliver;

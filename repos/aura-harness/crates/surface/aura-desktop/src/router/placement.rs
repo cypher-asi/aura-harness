@@ -185,19 +185,22 @@ impl Tabs {
     /// would take turns on screen for good.
     pub(super) fn session_switched(&mut self, agent: String) {
         self.session_active.clone_from(&agent);
-        if self.focus_sent.as_deref() == Some(agent.as_str()) {
-            self.focus_sent = None;
+        if self.answered(&agent) {
+            return;
         }
         // An agent no tab holds, such as an archived one, stays in the tab
         // showing it rather than following the tab in front.
-        let index = self
-            .owner(&agent)
-            .or_else(|| self.tabs.iter().position(|tab| tab.agent() == agent))
-            .unwrap_or(self.front);
+        let index = if self.front().agent() == agent && self.on_its_channel(self.front(), &agent) {
+            self.front
+        } else {
+            self.owner(&agent)
+                .or_else(|| self.tabs.iter().position(|tab| tab.agent() == agent))
+                .unwrap_or(self.front)
+        };
         if self.awaits_other_than(index, &agent) {
             return;
         }
-        if self.focus_sent.is_none() && self.front().agent().is_empty() {
+        if self.focus_sent.is_empty() && self.front().agent().is_empty() {
             self.front = index;
         }
         self.give_first_shown(index);

@@ -66,8 +66,11 @@ pub struct Tabs {
     lists: [Option<UiCommand>; 8],
     /// The session's active agent, as it last reported.
     session_active: String,
-    /// Agent the session was asked to make active and hasn't confirmed.
-    focus_sent: Option<String>,
+    /// Outstanding switches in send order. A match for the newest ID
+    /// can still be an answer to an older visit to the same agent.
+    focus_sent: std::collections::VecDeque<String>,
+    /// Events that did not fit in the session pipe yet, in input order.
+    outbox: std::collections::VecDeque<UiEvent>,
     /// `+` asked for a project and it is yet to be listed.
     opening: bool,
     /// Tab, by id, whose folder browser `+` opened: the project picked
@@ -104,7 +107,8 @@ impl Tabs {
             processes: Vec::new(),
             lists: Default::default(),
             session_active: String::new(),
-            focus_sent: None,
+            focus_sent: Default::default(),
+            outbox: Default::default(),
             opening: false,
             picking: None,
             asker: None,
@@ -220,6 +224,9 @@ impl Tabs {
     /// agent's chat rather than another's.
     fn active_index(&self) -> usize {
         let agent = self.session_active.as_str();
+        if self.front().agent() == agent && self.on_its_channel(self.front(), agent) {
+            return self.front;
+        }
         let owner = self.owner(agent);
         let shows = |index: &usize| {
             self.tabs
