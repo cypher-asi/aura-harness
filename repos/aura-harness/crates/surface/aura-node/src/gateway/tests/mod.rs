@@ -2,6 +2,7 @@
 
 mod auth;
 mod console;
+mod file_parts;
 mod files;
 mod health_and_tx;
 mod limits;
