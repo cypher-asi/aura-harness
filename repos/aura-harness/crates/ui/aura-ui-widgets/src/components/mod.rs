@@ -80,8 +80,8 @@ pub use notice::{
     fits as notice_fits, layout as notice_layout, render_notice_box, NoticeBox, NoticeLayout,
 };
 pub use plan_card::{
-    with_phases, PlanCard, PlanCardState, PlanCardTodo, TodoGroup, CREATED_LABEL, CREATING_LABEL,
-    FOLD_COLUMNS, PLAN_CARD_ROWS, PLAN_TOOL,
+    saved_plan_path, with_phases, PlanCard, PlanCardState, PlanCardTodo, TodoGroup, CREATED_LABEL,
+    CREATING_LABEL, FOLD_COLUMNS, PLAN_CARD_ROWS, PLAN_TOOL,
 };
 pub use popup::{render_popup, render_popup_scrolled, POPUP_FRAME_COLUMNS, POPUP_FRAME_ROWS};
 pub use progress::ProgressBar;

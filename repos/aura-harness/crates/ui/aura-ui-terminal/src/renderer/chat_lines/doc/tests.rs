@@ -19,6 +19,7 @@ fn source<'a>(members: &'a [&'a Message], revision: u64) -> BlockSource<'a> {
         copies: &[],
         toggles: &[],
         plan_open: false,
+        plan_steps: None,
         author: None,
     }
 }
