@@ -1,12 +1,16 @@
 //! A plan card in the native chat ([`Element::PlanCard`]): a rounded
-//! card across the chat's column, a shade lighter than the chat, with its
-//! label small and muted on top, the plan's title under it in larger
-//! regular text, and Carbon's chevron centred on its right. While the plan
-//! is written the label's glyphs carry the working line's shimmer
+//! card across the chat's column, on the chat's own background inside
+//! its border in the rules' color, set as the app's plan lists are (the
+//! plan row under the chat, the to-do drawer, TASKS): every line in the
+//! list's face at the grid's font size, a cell tall. Its label is the
+//! list's second tier, the plan's title under it in the first, bold, as a
+//! phase header is, and Carbon's chevron centred on its right. While the
+//! plan is written the label's glyphs carry the working line's shimmer
 //! ([`Motion::Shimmer`]), which `paint/motion.rs` sweeps each frame. An
-//! open card shows the plan's overview and its to-dos under the title,
-//! as TASKS lists them and grouped by phase (`body.rs`), the card grown
-//! to hold them, and its chevron points down. The chevron
+//! open card shows the plan's overview, in the second tier, and its
+//! to-dos under the title, as TASKS lists them and grouped by phase
+//! (`body.rs`), their marks where the plan's steps stand now, the card
+//! grown to hold them, and its chevron points down. The chevron
 //! (`chat/chevron.rs`) turns as the card folds or opens, with the one
 //! fold motion (`chat/fold.rs`). It
 //! is a spot of its own ([`SpotKind::PlanFold`]) a click folds or opens
@@ -22,10 +26,9 @@ use super::look::{plain, ChatColors, SANS};
 use crate::geom::Point;
 use crate::scene::{Motion, Quad};
 use crate::shapes;
-use crate::text::RichMetrics;
 use crate::zui_paint;
 use aura_ui_terminal::components::PlanCard;
-use body::PlanBody;
+use body::{PlanBody, HEADER};
 
 #[cfg(test)]
 mod tests;
@@ -36,10 +39,6 @@ mod body_tests;
 
 /// Cells from the card's sides to its text and its chevron.
 const INSET: f32 = 2.0;
-
-/// The label's and the title's sizes against prose's.
-const LABEL_SCALE: f32 = 0.85;
-const TITLE_SCALE: f32 = 1.2;
 
 /// The corner radius of the card's border, and of its fill a pixel in.
 pub(super) const CARD_RADIUS: u8 = 8;
@@ -55,12 +54,12 @@ impl Cursor<'_, '_> {
         self.y += space.line / 2.0;
         let top = self.y;
         let text_width = (width - 3.0 * pad - side).max(space.cell_w);
-        let label = [plain(card.label(), SANS, colors.muted)];
-        let label = self.lay(0, &label, metrics(space.prose * LABEL_SCALE, text_width));
-        let title = [plain(&card.title, SANS, colors.text)];
-        let title = self.lay(1, &title, metrics(space.prose * TITLE_SCALE, text_width));
+        let label = [plain(card.label(), SANS, colors.list_secondary)];
+        let label = self.lay(0, &label, self.list_metrics(text_width));
+        let title = [plain(&card.title, HEADER, colors.list_primary)];
+        let title = self.lay(1, &title, self.list_metrics(text_width));
         let pad_y = space.line * 0.6;
-        let head = top + pad_y + label.height + space.line * 0.2 + title.height + pad_y;
+        let head = top + pad_y + label.height + title.height + pad_y;
         let body_width = (width - 2.0 * pad).max(space.cell_w);
         let body = if card.open {
             self.plan_body(card, Point::new(left + pad, head), body_width)
@@ -75,7 +74,7 @@ impl Cursor<'_, '_> {
         self.out.under.extend(card_quads(
             [left, top, right, bottom],
             colors.faint,
-            colors.surface,
+            colors.background,
         ));
         let first = self.out.over.len();
         let at = Point::new(left + pad, top + pad_y);
@@ -83,7 +82,7 @@ impl Cursor<'_, '_> {
         if card.is_creating() {
             shimmer(&mut self.out.over[first..], card.label(), colors);
         }
-        let at = Point::new(left + pad, at.y + label.height + space.line * 0.2);
+        let at = Point::new(left + pad, at.y + label.height);
         self.pen.text.write_rich(&mut self.out.over, &title, at);
         for (layout, at) in &body.texts {
             self.pen.text.write_rich(&mut self.out.over, layout, *at);
@@ -129,15 +128,6 @@ impl Cursor<'_, '_> {
             rect: [left, top, right, bottom],
             kind: SpotKind::Plan,
         });
-    }
-}
-
-/// Text of `size` pixels wrapped to `width`.
-fn metrics(size: f32, width: f32) -> RichMetrics {
-    RichMetrics {
-        size: size.round(),
-        line_height: (size * 1.4).round(),
-        width,
     }
 }
 

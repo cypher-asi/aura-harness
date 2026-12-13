@@ -132,6 +132,35 @@ fn a_plan_a_turn_shows_keeps_the_factorys_stage() {
 }
 
 #[test]
+fn a_plan_written_and_built_in_one_turn_moves_its_row() {
+    let flows = Flows::default();
+    let agent = AgentId::generate();
+    flows.progress.start(
+        agent,
+        ".aura/plans/old.plan.md",
+        plan(&[TodoStatus::Pending]),
+    );
+    flows.assign(agent);
+    flows.begin(agent);
+    let input = r#"{"name":"Fresh","todos":[{"id":"t0","content":"Step 0"},
+        {"id":"t1","content":"Step 1"}]}"#;
+    let calls = &flows.progress.calls;
+    calls.started(agent, "c1", "create_plan");
+    calls.input(agent, "c1", input);
+    let saved = format!("Plan saved: {PATH}");
+    let (path, written) = calls.ended(agent, "c1", (&saved, true)).expect("a plan");
+    flows.progress.start(agent, &path, written);
+    // The turn goes on to edit files: it builds, with no turn ending.
+    flows.build_unplanned(agent);
+    let list = todo_items(&plan(&[TodoStatus::Completed, TodoStatus::InProgress]));
+    assert!(flows.progress.follow(agent, &list));
+    let row = tracked_view(&flows, agent).expect("the plan it builds");
+    assert_eq!(row.name, "Fresh", "not the last task's plan");
+    assert_eq!(row.path, PATH);
+    assert_eq!(row.progress_label(), "1/2");
+}
+
+#[test]
 fn the_cloud_row_carries_the_share_of_the_step_under_way() {
     let flows = Flows::default();
     let agent = AgentId::generate();

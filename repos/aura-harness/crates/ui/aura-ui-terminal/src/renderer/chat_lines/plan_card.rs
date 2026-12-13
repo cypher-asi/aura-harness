@@ -7,11 +7,90 @@
 //! starts folded, so a new plan folds the one before it. A card the user
 //! folded or opened stays as they left it ([`plan_card_open`]).
 
+use super::layout::Stale;
 use super::stream::Laid;
 use crate::app::{ToggleRow, ToggleTarget};
-use crate::components::{Activity, Message, PlanCard};
+use crate::components::{saved_plan_path, Activity, Message, PlanCard};
+use crate::events::{PlanView, TodoView};
 use crate::Theme;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
+
+/// The steps of the plans the app knows, by path, as they stand now: the
+/// plan the agent on screen works to, then those its TASKS panel lists.
+/// A plan card lays itself over its plan's steps, so its marks move as
+/// the plan's count does ([`PlanCard::follow`]); a card's block hashes
+/// those steps into its revision, so it is laid out again when they move
+/// and only then.
+#[derive(Debug, Default)]
+pub(crate) struct LivePlans {
+    /// What they were made from, to make them again only on a change
+    print: u64,
+    steps: HashMap<String, Vec<TodoView>>,
+}
+
+impl LivePlans {
+    /// The fingerprint of `plans`: each one's path, and its steps' words
+    /// and states.
+    pub(crate) fn print_of<'p>(plans: impl Iterator<Item = &'p PlanView>) -> u64 {
+        let mut hasher = std::hash::DefaultHasher::new();
+        for plan in plans {
+            plan.path.hash(&mut hasher);
+            for step in &plan.todos {
+                (&step.content, step.state).hash(&mut hasher);
+            }
+        }
+        hasher.finish()
+    }
+
+    /// The steps of `plans`, the first listed of each path kept;
+    /// `print` their [`Self::print_of`].
+    pub(crate) fn of<'p>(plans: impl Iterator<Item = &'p PlanView>, print: u64) -> Self {
+        let mut steps = HashMap::new();
+        for plan in plans {
+            (steps.entry(plan.path.clone())).or_insert_with(|| plan.todos.clone());
+        }
+        Self { print, steps }
+    }
+
+    /// The fingerprint they were made with.
+    pub(crate) const fn print(&self) -> u64 {
+        self.print
+    }
+
+    /// The steps of the plan the plan card `message` saved, if it is one
+    /// and the plan is known.
+    pub(crate) fn card_steps(&self, message: &Message) -> Option<&[TodoView]> {
+        let Some(Activity::Tool(step)) = message.activity_step() else {
+            return None;
+        };
+        self.steps.get(saved_plan_path(step)?).map(Vec::as_slice)
+    }
+}
+
+impl<'a> Stale<'a> {
+    /// The block, when it is a plan card, laid over its plan's steps in
+    /// `plans`, which its revision then covers.
+    pub(super) fn following(mut self, plans: &'a LivePlans) -> Self {
+        let [member] = self.members else {
+            return self;
+        };
+        if self.plan_open.is_none() {
+            return self;
+        }
+        let Some(steps) = plans.card_steps(member) else {
+            return self;
+        };
+        let mut hasher = std::hash::DefaultHasher::new();
+        self.revision.hash(&mut hasher);
+        for step in steps {
+            (&step.content, step.state).hash(&mut hasher);
+        }
+        self.revision = hasher.finish();
+        self.plan_steps = Some(steps);
+        self
+    }
+}
 
 /// The plan card `message` shows as, when it is a `create_plan` call
 /// still running or done.

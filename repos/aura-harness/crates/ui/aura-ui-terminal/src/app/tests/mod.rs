@@ -78,6 +78,7 @@ mod notices;
 mod pasted_images;
 mod plan_card;
 mod plan_folds;
+mod plan_progress;
 mod plan_review;
 mod plan_step;
 mod primitive_goldens;

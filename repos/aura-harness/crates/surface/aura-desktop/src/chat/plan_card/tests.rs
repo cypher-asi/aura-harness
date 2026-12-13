@@ -73,7 +73,11 @@ fn a_plan_card_is_a_rounded_card_in_the_body_that_a_click_opens() {
         .collect();
     assert_eq!(rounded.len(), 2, "its border and its fill");
     assert_eq!(rounded[0].color, colors().faint);
-    assert_eq!(rounded[1].color, colors().surface);
+    assert_eq!(
+        rounded[1].color,
+        colors().background,
+        "on the chat's own background, as the plan row is"
+    );
     #[allow(clippy::cast_precision_loss)]
     let body = [left as f32, top as f32, right as f32, bottom as f32];
     assert!(rect[0] >= body[0] && rect[2] <= body[2] && rect[1] >= body[1] && rect[3] <= body[3]);

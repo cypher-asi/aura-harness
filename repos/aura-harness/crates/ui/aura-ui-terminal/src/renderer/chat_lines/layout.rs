@@ -52,7 +52,7 @@ pub(super) struct Stale<'a> {
     /// The id of its first message
     pub(super) key: u64,
     pub(super) revision: u64,
-    members: &'a [&'a Message],
+    pub(super) members: &'a [&'a Message],
     /// The header it opens a group of one author's messages with
     heading: Option<Heading>,
     view: Option<GroupView>,
@@ -61,7 +61,10 @@ pub(super) struct Stale<'a> {
     /// The records it lists under its thinking steps
     records: StepRecords,
     /// Whether it is open, when it is a plan card
-    plan_open: Option<bool>,
+    pub(super) plan_open: Option<bool>,
+    /// Its plan's steps as they stand, when it is a plan card of a known
+    /// plan (`plan_card::LivePlans`)
+    pub(super) plan_steps: Option<&'a [crate::events::TodoView]>,
     /// Who wrote it, by agent id, when one agent did
     author: Option<String>,
 }
@@ -105,6 +108,7 @@ impl<'a> Stale<'a> {
             place,
             records,
             plan_open,
+            plan_steps: None,
             author: None,
         }
     }
@@ -259,6 +263,7 @@ impl Layout<'_> {
         let members = block.members;
         if let (1, Some(mut card)) = (members.len(), super::plan_card(members[0])) {
             card.open = block.plan_open.unwrap_or(false);
+            card.follow(block.plan_steps.unwrap_or_default());
             let marks = (self.frame, self.measure.icons());
             let card = card_lines((members[0], &card), self.width, self.theme, marks);
             return Body::of(card);

@@ -5,8 +5,9 @@
 //! A local member's plan file follows its todo list as its turn runs
 //! (`agent_events`), so its row is read from the file. A cloud member's
 //! plan is on its machine, whose file nothing updates as it works, so the
-//! hub keeps the plan it builds ([`PlanProgress`]): taken from the
-//! planning turn's `create_plan` call, or from the machine's text, then
+//! hub keeps the plan it builds ([`PlanProgress`]): taken from its
+//! `create_plan` call the moment the call saves it (`written`), or from
+//! the planning turn's call as it ends, or from the machine's text, then
 //! following each todo list the machine streams and each turn's
 //! `todo_write` calls. That copy is the cloud row's truth; it is laid
 //! over what is read from the machine ([`with_progress`]), so a stale
@@ -54,6 +55,8 @@ pub(crate) struct BuiltPlan {
 #[derive(Debug, Default)]
 pub(crate) struct PlanProgress {
     plans: Mutex<HashMap<AgentId, BuiltPlan>>,
+    /// The `create_plan` calls of cloud turns under way ([`written`])
+    pub(crate) calls: written::PlanCalls,
 }
 
 impl PlanProgress {
@@ -182,6 +185,24 @@ pub(crate) async fn sub_work_moved(hub: &AgentHub, agent: AgentId) {
     let ui = AgentUi::new(hub.commands().clone(), agent);
     ui.send(UiCommand::SetPlan(Some(view))).await;
     crate::event_loop::channels::send_channels(hub).await;
+}
+
+/// A `create_plan` call of cloud member `agent`'s turn saved `plan` at
+/// `path` ([`written`]): while the member is in the flow, that is the plan
+/// its row tracks from now on, whether the turn goes on to build it or
+/// ends to have it built; its row shows it at once.
+pub(crate) async fn plan_written(hub: &AgentHub, agent: AgentId, path: &str, plan: PlanFile) {
+    let flows = &hub.factory_flows;
+    if flows.stage(agent).is_none() {
+        return;
+    }
+    flows.progress.start(agent, path, plan);
+    let Some(view) = tracked_view(flows, agent) else {
+        return;
+    };
+    show_on_board(hub, agent, &view).await;
+    let ui = AgentUi::new(hub.commands().clone(), agent);
+    ui.send(UiCommand::SetPlan(Some(view))).await;
 }
 
 /// Show `view`, the plan cloud member `agent` builds, in the TASKS tab of
@@ -343,3 +364,4 @@ pub(crate) fn staged_strip(
 
 #[cfg(test)]
 mod tests;
+mod written;

@@ -38,6 +38,7 @@ impl WaitingMark {
         self.note(says_waiting(event), says_reconnecting(event))
             .await;
         self.follow_helpers(event).await;
+        self.follow_plan_calls(event).await;
         if let RemoteEvent::ToolStart { name, .. } = event {
             // The turn did something: it is a task now.
             super::board::touch(&self.hub, self.agent).await;
@@ -72,6 +73,33 @@ impl WaitingMark {
                 if work.call_ended(self.agent, id, !is_error) =>
             {
                 plan_row::sub_work_moved(&self.hub, self.agent).await;
+            }
+            _ => {}
+        }
+    }
+    /// Follow the `create_plan` calls of the turn while its agent is in the
+    /// factory's flow: the plan one saves is the one its plan row tracks
+    /// at once, also when the turn goes straight on to build it
+    /// ([`plan_row::plan_written`]).
+    ///
+    /// [`plan_row::plan_written`]: crate::event_loop::factory::plan_row::plan_written
+    async fn follow_plan_calls(&self, event: &RemoteEvent) {
+        use crate::event_loop::factory::plan_row;
+        let flows = &self.hub.factory_flows;
+        let calls = &flows.progress.calls;
+        match event {
+            RemoteEvent::ToolStart { id, name } if flows.stage(self.agent).is_some() => {
+                calls.started(self.agent, id, name);
+            }
+            RemoteEvent::ToolInput { id, input } => calls.input(self.agent, id, input),
+            RemoteEvent::ToolResult {
+                id,
+                result,
+                is_error,
+            } => {
+                if let Some((path, plan)) = calls.ended(self.agent, id, (result, !is_error)) {
+                    plan_row::plan_written(&self.hub, self.agent, &path, plan).await;
+                }
             }
             _ => {}
         }
