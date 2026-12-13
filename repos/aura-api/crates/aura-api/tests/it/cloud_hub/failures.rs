@@ -1,6 +1,6 @@
-//! What a failed attempt leaves: nothing. A broken fence, failed checks,
-//! a failed install or an attempt past its deadline destroy the machine
-//! and the hub's keys and retire its row; a transient boxd error is
+//! What a failed attempt leaves: nothing. Failed checks, a failed install
+//! or an attempt past its deadline destroy the machine and retire its
+//! row; a transient boxd error is
 //! retried; a user can start only so many hubs a day.
 
 use super::World;
@@ -12,29 +12,8 @@ use std::collections::BTreeMap;
 /// Nothing of the hub is left in boxd or aura-api.
 async fn nothing_left(world: &World) {
     assert!(world.machines().is_empty(), "{:?}", world.machines());
-    assert_eq!(world.key_count(), 0);
     let (status, row) = world.send(USER, "GET", "/v1/hub").await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{row}");
-}
-
-#[tokio::test]
-async fn a_key_that_reaches_the_hub_is_never_handed_over_and_the_attempt_is_undone() {
-    let world = World::new().await;
-    world.boxd.state().fence_broken = true;
-    let hub = world.make(USER, 5).await;
-    assert_eq!(hub["state"], "failed", "{hub}");
-    assert!(hub["reason"]
-        .as_str()
-        .unwrap()
-        .contains("reaches its machine"));
-    let handed = world
-        .boxd
-        .state()
-        .stdins
-        .iter()
-        .any(|(c, _)| c.ends_with("key-file"));
-    assert!(!handed, "a key that reaches the hub was handed over");
-    nothing_left(&world).await;
 }
 
 #[tokio::test]
@@ -44,7 +23,6 @@ async fn failed_checks_undo_the_attempt() {
     let hub = world.make(USER, 5).await;
     assert_eq!(hub["state"], "failed");
     assert!(hub["reason"].as_str().unwrap().contains("root"));
-    assert_eq!(world.count("CreateApiKey"), 0);
     nothing_left(&world).await;
 }
 

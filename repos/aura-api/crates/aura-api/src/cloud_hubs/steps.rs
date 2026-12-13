@@ -2,12 +2,9 @@
 //! [`super::run`]. Every step is safe to run again: it finds what an
 //! earlier run of it made.
 
-use super::boxd::{
-    Boxd, BoxdError, ExecOut, NewHubVm, Vm, VmStatus, LABEL_ROLE, LABEL_USER, ROLE_HUB,
-};
-use super::making::{key_name, Making, Step};
-use super::{scripts, CloudBuildSource, CloudHubs, Owner, HUB_KEY_LIFETIME, HUB_SIZE};
-use crate::config::Secret;
+use super::boxd::{BoxdError, ExecOut, NewHubVm, Vm, VmStatus, LABEL_ROLE, LABEL_USER, ROLE_HUB};
+use super::making::{Making, Step};
+use super::{scripts, CloudBuildSource, CloudHubs, Owner, HUB_SIZE};
 use crate::hub_auth::{AuditEvent, Grant, Jwk};
 use crate::hubs::{HubKind, HubRecord, HubState, Registration};
 use std::collections::BTreeMap;
@@ -69,7 +66,7 @@ impl CloudHubs {
             Step::Build => self.start_build(making, build).await,
             Step::BuildWait => self.await_build(making).await,
             Step::Checks => self.check(making, owner).await,
-            Step::Key => self.give_key(making).await,
+            Step::Key => self.tell_machine(making).await,
             Step::Grant => self.grant(making, owner).await,
             Step::Start => {
                 self.run_ok(
@@ -147,44 +144,11 @@ impl CloudHubs {
         Ok(Flow::Next)
     }
 
-    /// Mint the hub's own key, check the fence with it, hand it over, then
-    /// delete every other key of its name. All in one call: the key's
-    /// secret is never stored, so a later call starts this step again.
-    /// The key before stays until the new one is handed over, so a
-    /// rotation that stops leaves the hub with a working key.
-    async fn give_key(&self, making: &mut Making) -> StepResult {
-        let name = key_name(&making.machine);
-        let minted = self
-            .boxd
-            .mint_key(&name, HUB_KEY_LIFETIME)
-            .await
-            .map_err(mint_refusal)?;
-        let handed = self.fence_and_hand_over(making, &minted.secret).await;
-        if handed.is_err() {
-            if let Err(error) = self.boxd.delete_key(&minted.id).await {
-                tracing::warn!(%error, machine = %making.machine, "deleting a hub key not handed over");
-            }
-            return handed;
-        }
-        making.key_minted_at_ms = Some(self.now());
-        for old in self.boxd.keys_named(&name).await? {
-            if old.id != minted.id {
-                self.boxd.delete_key(&old.id).await?;
-            }
-        }
-        handed
-    }
-
-    async fn fence_and_hand_over(&self, making: &Making, key: &Secret) -> StepResult {
-        check_fence(self.boxd.as_key(key).as_ref(), &making.machine).await?;
-        let stdin = Some(key.expose().as_bytes().to_vec());
-        self.run_ok(
-            &making.machine,
-            &scripts::key_file(),
-            stdin,
-            "writing the hub's key",
-        )
-        .await?;
+    /// Tell the hub its machine's name. The hub gets no boxd key of its
+    /// own (`aura-in-the-cloud.md` C34): boxd lets no API key mint one,
+    /// and aura-api holds only its `BOXD_API_KEY`. A hub without one
+    /// places no machines and says why where it would need one.
+    async fn tell_machine(&self, making: &Making) -> StepResult {
         let name = Some(format!("{}\n", making.machine).into_bytes());
         self.run_ok(
             &making.machine,
@@ -342,7 +306,7 @@ fn hub_refusal(vm: &Vm, user: &str) -> Result<(), StepError> {
     let refusal = if !vm.isolated {
         "the hub's machine is not isolated, so it carries a boxd credential"
     } else if vm.shared {
-        "the hub's machine is shared with the org, so the hub's own key would reach it"
+        "the hub's machine is shared with the org, so every org-kind key of the org would reach it"
     } else if vm.domain.is_empty() {
         return Err(StepError::Transient(
             "the hub's machine has no domain yet".to_string(),
@@ -353,33 +317,6 @@ fn hub_refusal(vm: &Vm, user: &str) -> Result<(), StepError> {
     Err(StepError::Fatal(refusal.to_string()))
 }
 
-/// The fence: with the hub's own key, `GetVm` finds nothing or is
-/// refused, `ListVms` doesn't list the machine, and `Exec` is refused.
-/// Anything that reaches it is a breach; an answer that is neither is an
-/// error, never a pass.
-pub(super) async fn check_fence(key: &dyn Boxd, machine: &str) -> Result<(), StepError> {
-    let breach = |how: &str| {
-        StepError::Fatal(format!(
-            "the hub's own boxd key reaches its machine ({how}); it would be root on the hub. \
-             Not handed over"
-        ))
-    };
-    match key.get(machine).await {
-        Ok(None) => {}
-        Ok(Some(_)) => return Err(breach("GetVm finds it")),
-        Err(error) if error.is_out_of_reach() => {}
-        Err(error) => return Err(error.into()),
-    }
-    if key.list(&[]).await?.iter().any(|vm| vm.name == machine) {
-        return Err(breach("ListVms lists it"));
-    }
-    match key.exec(machine, "true", None, QUICK).await {
-        Ok(_) => Err(breach("Exec runs on it")),
-        Err(error) if error.is_out_of_reach() => Ok(()),
-        Err(error) => Err(error.into()),
-    }
-}
-
 /// The JWK `aura hub key` prints (`{"jwk":..,"jkt":..}`, or the JWK).
 fn parse_jwk(raw: &str) -> Result<Jwk, StepError> {
     let bad = || StepError::Fatal("the hub's public key isn't an Ed25519 JWK".to_string());
@@ -387,20 +324,3 @@ fn parse_jwk(raw: &str) -> Result<Jwk, StepError> {
     let jwk = value.get("jwk").cloned().unwrap_or(value);
     serde_json::from_value(jwk).map_err(|_| bad())
 }
-
-/// A failed `CreateApiKey` as a step error. boxd refuses it to every API
-/// key ("requires an interactive session"), and aura-api holds only its
-/// `BOXD_API_KEY`, so that refusal is named rather than passed on as a
-/// bare "permission denied".
-fn mint_refusal(error: BoxdError) -> StepError {
-    match error {
-        BoxdError::PermissionDenied { .. } => StepError::Fatal(MINT_REFUSED.to_string()),
-        other => other.into(),
-    }
-}
-
-/// Why the hub got no key of its own when boxd won't let aura-api mint one.
-pub(super) const MINT_REFUSED: &str =
-    "boxd refused to mint the hub's own key: boxd lets no API key create keys (CreateApiKey \
-     needs an interactive `boxd login`), so aura-api's BOXD_API_KEY can't give the hub a key \
-     of its own";

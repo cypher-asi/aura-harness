@@ -1,16 +1,21 @@
 //! Whether a hub may run the build a caller named: its holder is a
-//! shared build provider or merge queue runner of the org, and no other
-//! user's hub runs there ([`CloudHubs::admit`]).
+//! private build provider or merge queue runner of the boxd account
+//! aura-api's key belongs to, and no other user's hub runs there
+//! ([`CloudHubs::admit`]).
 //!
 //! # Invariants
 //!
 //! - The holder's address is read from boxd, never taken from the
-//!   caller: a hub's machine fetches only from a build holder of Aura's
-//!   org.
+//!   caller: a hub's machine fetches only from a build holder aura-api's
+//!   boxd account owns.
+//! - Ownership is boxd's private/shared line (`aura-in-the-cloud.md`
+//!   C33): boxd shows a private machine only to its owner (an org admin
+//!   sees a billing line, never the machine), so a private holder aura-api's
+//!   key sees is that account's own. A shared machine may be any org
+//!   member's, and `GetVm` names no owner, so a shared holder is refused.
 //! - A hub runs a build its user chose only while it is the org's only
-//!   user's hub. Its `org`-kind key reaches every shared machine of the
-//!   org (`docs/cloud-isolation.md` §4), so a second user's hub is
-//!   refused until an org per user or label-scoped keys.
+//!   user's hub, until an org per user or label-scoped keys
+//!   (`docs/cloud-isolation.md` §4).
 
 use super::boxd::{Vm, LABEL_ROLE, LABEL_USER, ROLE_BUILD_PROVIDER, ROLE_HUB, ROLE_QUEUE_RUNNER};
 use super::steps::StepError;
@@ -21,9 +26,9 @@ impl CloudHubs {
     ///
     /// # Errors
     /// [`MakeError::BuildRefused`] when a value isn't plain or the holder
-    /// isn't a build holder of the org, [`MakeError::OrgShared`] when
-    /// another user's hub runs there, [`MakeError::Boxd`] when boxd
-    /// can't say.
+    /// isn't a build holder of aura-api's boxd account,
+    /// [`MakeError::OrgShared`] when another user's hub runs there,
+    /// [`MakeError::Boxd`] when boxd can't say.
     pub(super) async fn admit(
         &self,
         owner: &Owner<'_>,
@@ -47,7 +52,8 @@ impl CloudHubs {
         }
     }
 
-    /// The build holder called `name`, checked to be one.
+    /// The build holder called `name`, checked to be one of aura-api's
+    /// boxd account.
     pub(super) async fn holder_vm(&self, name: &str) -> Result<Vm, StepError> {
         let vm = match self.boxd.get(name).await {
             Ok(vm) => vm,
@@ -58,34 +64,41 @@ impl CloudHubs {
         };
         let vm = vm.ok_or_else(|| {
             StepError::Fatal(format!(
-                "boxd has no machine {name} in Aura's org to fetch the build from"
+                "boxd has no machine {name} that aura-api's boxd account can see to fetch the \
+                 build from"
             ))
         })?;
-        holder_refusal(&vm).map_err(|why| StepError::Fatal(why.to_string()))?;
+        holder_refusal(&vm).map_err(StepError::Fatal)?;
         Ok(vm)
     }
 }
 
 /// Why a holder boxd keeps from aura-api's key can't serve a hub: a
-/// machine private to the desktop's boxd user, as a desktop makes its
-/// build provider and runners, is out of the central key's reach.
+/// machine private to another boxd account is out of its reach.
 fn out_of_reach(name: &str) -> String {
     format!(
         "aura-api's boxd key can't see {name}: the build's holder must be a build provider or \
-         merge queue runner shared with Aura's boxd org, and {name} is private to its maker or \
-         in another org"
+         merge queue runner of the boxd account aura-api's BOXD_API_KEY belongs to (the account \
+         whose desktop holds the builds), and {name} belongs to another account"
     )
 }
 
 /// Why `vm` can't serve a hub its build, if it can't.
-fn holder_refusal(vm: &Vm) -> Result<(), &'static str> {
-    if !vm.shared {
-        return Err("the build's holder isn't shared with Aura's org");
+fn holder_refusal(vm: &Vm) -> Result<(), String> {
+    if vm.shared {
+        return Err(format!(
+            "the build's holder {} is shared with the org, so it may be another member's \
+             machine; aura-api takes a build only from a private holder of its own boxd account",
+            vm.name
+        ));
     }
     let holds_builds = vm.has_label(LABEL_ROLE, ROLE_BUILD_PROVIDER)
         || vm.has_label(LABEL_ROLE, ROLE_QUEUE_RUNNER);
     if !holds_builds {
-        return Err("the build's holder isn't a build provider or merge queue runner");
+        return Err(format!(
+            "the build's holder {} isn't a build provider or merge queue runner",
+            vm.name
+        ));
     }
     Ok(())
 }

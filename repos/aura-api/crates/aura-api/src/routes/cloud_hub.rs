@@ -1,18 +1,19 @@
-//! The caller's cloud hub, made by aura-api in Aura's central boxd
-//! account (see [`crate::cloud_hubs`]).
+//! The caller's cloud hub, made by aura-api in the boxd account its
+//! `BOXD_API_KEY` belongs to (see [`crate::cloud_hubs`]).
 //!
 //! | Route | What |
 //! |---|---|
 //! | `POST /v1/hub/cloud` | Body `{"build": {build, sha256, commit, holder, capability}}`: the cloud build the caller's machines run, which the hub runs too. Make it, refresh it onto that build, wake it, or carry on, for up to about 18 s: `{"cloud_hub": {state, step, step_text, machine, hub_id, reason, asleep, ..}}`. Poll until `state` is `ready` or `failed`. Needs a sign-in under 10 minutes old. |
 //! | `GET /v1/hub/cloud` | Where it stands, running no step; 404 when never asked for. |
 //! | `POST /v1/hub/cloud/sleep` | Hibernate the made hub until the next make; one being made is left as it is. 404 when never asked for. Needs a fresh sign-in. |
-//! | `DELETE /v1/hub/cloud` | Destroy it: machine, keys, grant and `hubs` row (204). Needs a fresh sign-in. |
+//! | `DELETE /v1/hub/cloud` | Destroy it: machine, grant and `hubs` row (204). Needs a fresh sign-in. |
 //!
 //! Errors: 503 `CLOUD_HUBS_UNAVAILABLE` without `BOXD_API_KEY`, 401
 //! `FRESH_SIGN_IN_REQUIRED`, 400 `HUB_BUILD_REQUIRED` without a build (an
 //! older Aura) or with one that isn't plain, 422 `HUB_BUILD_REFUSED` when
-//! its holder isn't a shared build provider or runner of the org, 409
-//! `CLOUD_ORG_SHARED` while another user's hub runs in the org (none of
+//! its holder isn't a private build provider or runner of aura-api's boxd
+//! account, 409 `CLOUD_ORG_SHARED` while another user's hub runs there
+//! (none of
 //! these make or count anything), 429 `TOO_MANY_HUBS`, 502/503
 //! `CLOUD_HUB_BOXD` when boxd fails, 502 `CLOUD_HUB_CLEANUP` when a
 //! destroy left something behind. Every answer is `Cache-Control:

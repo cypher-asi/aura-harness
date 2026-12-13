@@ -116,7 +116,11 @@ async fn own_fence() -> anyhow::Result<()> {
             tracing::info!(%machine, "The hub's own boxd key can't reach its machine");
             Ok(())
         }
-        Ok(OwnFence::NoKey) => Ok(()),
+        Ok(OwnFence::NoKey) => {
+            // aura-api makes hubs without a boxd key for now (C34).
+            tracing::warn!("This cloud hub has no boxd key of its own, so it places no machines");
+            Ok(())
+        }
         Err(refusal) => {
             tracing::error!(refusal, "The hub won't start");
             anyhow::bail!(refusal)

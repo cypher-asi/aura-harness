@@ -1,14 +1,14 @@
-//! [`FakeBoxd`]: boxd in memory, for tests. It keeps machines and keys,
-//! models an `org`-kind key reaching only shared machines (unless told
-//! the fence is broken), answers the hub's commands as a healthy hub's
-//! build would, and records every call.
+//! [`FakeBoxd`]: boxd in memory, for tests, as aura-api's `member` key
+//! sees it: its account's own machines (private or shared) and the org's
+//! shared ones, never another account's private machines
+//! ([`FakeBoxd::put_foreign_machine`]). It answers the hub's commands as
+//! a healthy hub's build would and records every call.
 
-use super::boxd::{Boxd, BoxdError, ExecOut, KeyInfo, MintedKey, NewHubVm, Vm, VmStatus};
-use crate::config::Secret;
+use super::boxd::{Boxd, BoxdError, ExecOut, NewHubVm, Vm, VmStatus};
 use crate::hub_auth::Jwk;
 use async_trait::async_trait;
 use ed25519_dalek::SigningKey;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -16,8 +16,9 @@ use std::time::Duration;
 #[derive(Default)]
 pub struct FakeState {
     pub machines: BTreeMap<String, Vm>,
-    /// Keys by id: (name, secret).
-    pub keys: BTreeMap<String, (String, String)>,
+    /// Machines private to another boxd account: boxd refuses them to
+    /// this key.
+    pub foreign: BTreeSet<String>,
     /// Every call, as `op name` (`exec <machine> <command>` for `Exec`).
     pub calls: Vec<String>,
     /// What each `Exec` got on stdin, by command.
@@ -30,20 +31,14 @@ pub struct FakeState {
     pub setup_exit: i32,
     /// The hub's checks fail with this reason.
     pub checks_fail: Option<String>,
-    /// The `org`-kind key reaches private machines too (a broken fence).
-    pub fence_broken: bool,
     /// A new machine starts in this status (else running).
     pub boots: Option<VmStatus>,
-    next_key: u32,
 }
 
-/// boxd in memory, as one key.
+/// boxd in memory, as aura-api's key.
 #[derive(Clone)]
 pub struct FakeBoxd {
     state: Arc<Mutex<FakeState>>,
-    /// `None`: the central account's member key; `Some`: an `org`-kind
-    /// key's secret.
-    org_key: Option<String>,
 }
 
 impl Default for FakeBoxd {
@@ -53,12 +48,11 @@ impl Default for FakeBoxd {
 }
 
 impl FakeBoxd {
-    /// An empty boxd, as the central account's key.
+    /// An empty boxd, as aura-api's key.
     #[must_use]
     pub fn new() -> Self {
         Self {
             state: Arc::new(Mutex::new(FakeState::default())),
-            org_key: None,
         }
     }
 
@@ -67,19 +61,29 @@ impl FakeBoxd {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Put `vm` in boxd as it is (a build holder, another user's hub).
+    /// Put `vm` in boxd as it is (a build holder, another user's hub),
+    /// as a machine of aura-api's account or a shared one of the org.
     pub fn put_machine(&self, vm: Vm) {
         self.state().machines.insert(vm.name.clone(), vm);
     }
 
-    /// A build provider of Aura's org, shared and running, called `name`.
+    /// Put `vm` in boxd as a machine private to another boxd account,
+    /// which boxd refuses to aura-api's key.
+    pub fn put_foreign_machine(&self, vm: Vm) {
+        let mut state = self.state();
+        state.foreign.insert(vm.name.clone());
+        state.machines.insert(vm.name.clone(), vm);
+    }
+
+    /// A build provider of aura-api's account, private (as a desktop
+    /// makes it) and running, called `name`.
     #[must_use]
     pub fn holder(name: &str) -> Vm {
         Vm {
             name: name.to_string(),
             status: VmStatus::Running,
             isolated: true,
-            shared: true,
+            shared: false,
             labels: BTreeMap::from([(
                 super::boxd::LABEL_ROLE.to_string(),
                 super::boxd::ROLE_BUILD_PROVIDER.to_string(),
@@ -106,22 +110,17 @@ impl FakeBoxd {
 
     fn call(&self, op: &'static str, what: &str) -> Result<(), BoxdError> {
         let mut state = self.state();
-        let who = if self.org_key.is_some() {
-            " (org key)"
-        } else {
-            ""
-        };
-        state.calls.push(format!("{op} {what}{who}"));
+        state.calls.push(format!("{op} {what}"));
         match state.failures.get_mut(op).and_then(VecDeque::pop_front) {
             Some(error) => Err(error),
             None => Ok(()),
         }
     }
 
-    /// Whether this key reaches `vm`: the member key reaches all; an
-    /// `org`-kind key only shared ones, unless the fence is broken.
-    fn reaches(&self, state: &FakeState, vm: &Vm) -> bool {
-        self.org_key.is_none() || vm.shared || state.fence_broken
+    /// Whether this key reaches `vm`: all but another account's private
+    /// machines.
+    fn reaches(state: &FakeState, vm: &Vm) -> bool {
+        vm.shared || !state.foreign.contains(&vm.name)
     }
 
     fn answer(&self, machine: &str, command: &str, stdin: Option<Vec<u8>>) -> ExecOut {
@@ -170,7 +169,7 @@ impl Boxd for FakeBoxd {
         self.call("GetVm", name)?;
         let state = self.state();
         match state.machines.get(name) {
-            Some(vm) if self.reaches(&state, vm) => Ok(Some(vm.clone())),
+            Some(vm) if Self::reaches(&state, vm) => Ok(Some(vm.clone())),
             Some(_) => Err(BoxdError::PermissionDenied { op: "GetVm" }),
             None => Ok(None),
         }
@@ -182,7 +181,7 @@ impl Boxd for FakeBoxd {
         Ok(state
             .machines
             .values()
-            .filter(|vm| self.reaches(&state, vm))
+            .filter(|vm| Self::reaches(&state, vm))
             .filter(|vm| labels.iter().all(|(k, v)| vm.has_label(k, v)))
             .cloned()
             .collect())
@@ -198,7 +197,7 @@ impl Boxd for FakeBoxd {
             name: vm.name.clone(),
             status: state.boots.clone().unwrap_or(VmStatus::Running),
             isolated: true,
-            shared: self.org_key.is_some(),
+            shared: false,
             labels: vm.labels.clone(),
             region: "nyc".to_string(),
             domain: format!("{}.boxd.sh", vm.name),
@@ -243,53 +242,11 @@ impl Boxd for FakeBoxd {
         {
             let state = self.state();
             match state.machines.get(name) {
-                Some(vm) if self.reaches(&state, vm) => {}
+                Some(vm) if Self::reaches(&state, vm) => {}
                 Some(_) => return Err(BoxdError::PermissionDenied { op: "Exec" }),
                 None => return Err(BoxdError::NotFound { op: "Exec" }),
             }
         }
         Ok(self.answer(name, command, stdin))
-    }
-
-    async fn mint_key(&self, name: &str, _lifetime: Duration) -> Result<MintedKey, BoxdError> {
-        self.call("CreateApiKey", name)?;
-        let mut state = self.state();
-        state.next_key += 1;
-        let id = format!("key-{}", state.next_key);
-        let secret = format!("bxd_fake_{}", state.next_key);
-        state
-            .keys
-            .insert(id.clone(), (name.to_string(), secret.clone()));
-        Ok(MintedKey {
-            id,
-            secret: Secret::new(secret),
-        })
-    }
-
-    async fn keys_named(&self, name: &str) -> Result<Vec<KeyInfo>, BoxdError> {
-        self.call("ListApiKeys", name)?;
-        Ok(self
-            .state()
-            .keys
-            .iter()
-            .filter(|(_, (n, _))| n == name)
-            .map(|(id, (n, _))| KeyInfo {
-                id: id.clone(),
-                name: n.clone(),
-            })
-            .collect())
-    }
-
-    async fn delete_key(&self, id: &str) -> Result<(), BoxdError> {
-        self.call("DeleteApiKey", id)?;
-        self.state().keys.remove(id);
-        Ok(())
-    }
-
-    fn as_key(&self, key: &Secret) -> Arc<dyn Boxd> {
-        Arc::new(Self {
-            state: Arc::clone(&self.state),
-            org_key: Some(key.expose().to_string()),
-        })
     }
 }
