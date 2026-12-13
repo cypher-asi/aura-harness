@@ -245,6 +245,25 @@ Keys, storage and checks:
 | Object storage plus GitHub Actions | Slower: egress into boxd | a new credential, Actions minutes | Only as a cross-region backup later |
 | Builds baked into snapshots | Instant boot | snapshot storage | A later optimization on top of `BLD1` |
 
+### Project history for snapshots and fresh placements
+
+The hub selects the commit before transfer. For a snapshot this is the
+resolved origin target, not local edits. For a clean working tree a new
+agent uses the published HEAD, or the origin target for a channel member.
+The destination reuses an existing commit or fetches its full object ID
+from the canonical GitHub HTTPS URL, then verifies its type. It does not
+follow a moving branch for a new checkout. Previously pushed agent branches
+still resume. A cold builder stages the fetch separately and retains no
+remote. Only access already available on that machine is used: no token,
+credential helper or additional grant is sent to a builder.
+
+Success skips both bundle creation and history upload. If the origin is
+unsupported or inaccessible, or the fetch times out, the hub uses the
+existing bundle path (incremental on warm snapshots when possible).
+Unpublished local HEADs and dirty placements also use that path; uncommitted
+work stays on the hub. A snapshot rejects a fallback bundle advertising a
+different revision rather than labeling it with the original pin.
+
 ## 4. zID turns the cloud on
 
 ### The rule

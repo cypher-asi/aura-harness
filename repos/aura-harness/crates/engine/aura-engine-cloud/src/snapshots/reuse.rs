@@ -19,7 +19,6 @@ use std::sync::Arc;
 
 use super::fingerprint::toolchain_files;
 use super::project::{Wanted, MAX_WARM_BUILDS};
-use super::thin::thin_history;
 use super::why::not_on_boxd;
 use super::why::BASE;
 use super::{project_fingerprint_at, SnapshotBuilder, SnapshotRecord};
@@ -165,14 +164,9 @@ impl SnapshotBuilder {
     ) -> CloudResult<SnapshotRecord> {
         let boot = BootReporter::none();
         let project = wanted.project_id.as_str();
-        let source = self.project_source(wanted, last.crates, &boot).await?;
+        let source = self.project_source(wanted, last.crates).await?;
         match next {
-            Next::Warm => {
-                let since = last.commit.as_deref();
-                let thin = thin_history(&wanted.project_dir, &wanted.from, since, &boot).await;
-                let source = source.with_thin(thin);
-                self.build_project_on(project, source, last, &boot).await
-            }
+            Next::Warm => self.build_project_on(project, source, last, &boot).await,
             Next::Base => self.build_project_retried(project, source, &boot).await,
         }
     }

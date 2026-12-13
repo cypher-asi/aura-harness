@@ -47,6 +47,7 @@
 use crate::error::{CloudError, CloudResult};
 use crate::names;
 
+pub(crate) mod pinned;
 mod pull;
 mod snapshot;
 pub use pull::{
@@ -203,6 +204,16 @@ pub struct BranchStart<'a> {
 ///
 /// When a value is not safe to run.
 pub fn start_branch(start: &BranchStart<'_>) -> CloudResult<String> {
+    branch_script(start, false)
+}
+
+/// The exact objects are already here. Only a resumed agent should pull
+/// the moving target; a new branch stays at the selected commit.
+pub(crate) fn start_pinned_branch(start: &BranchStart<'_>) -> CloudResult<String> {
+    branch_script(start, true)
+}
+
+fn branch_script(start: &BranchStart<'_>, pinned: bool) -> CloudResult<String> {
     let head = object_id(start.head)?;
     let name = branch(start.branch)?;
     // The bundle's tip is HEAD, or origin's target for a clean start; only
@@ -230,6 +241,7 @@ pub fn start_branch(start: &BranchStart<'_>) -> CloudResult<String> {
         String::new()
     };
     let pull = match (start.remote_url.is_some(), start.clean) {
+        (true, _) if pinned => resume_or(name, start.target, "")?,
         (true, true) => resume_or(name, start.target, &start_from_latest(start.target, name)?)?,
         (true, false) => resume_or(name, start.target, &pull_latest(start.target)?)?,
         (false, _) => String::new(),
