@@ -174,3 +174,57 @@ async fn a_force_sent_message_reaches_a_thinking_model_within_a_second() {
         "one answer, to both; the stopped call left nothing"
     );
 }
+
+#[tokio::test]
+async fn a_question_during_a_command_gets_a_receipt_then_one_answer() {
+    use super::inbox::{channel_with_member, code};
+    use crate::event_loop::inbox::{HubLink, PeerHooks};
+    use aura_exec_tools::{AgentControlHook, AgentMessage};
+    let (fixture, mut commands) = fixture();
+    let coordinator = channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut notices = fixture.hub.take_notices();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let mut done = std::mem::replace(&mut b.done, mpsc::channel(1).1);
+    let mut state = loop_state(&fixture, &mut b);
+    handle_ui_event(
+        &mut state,
+        message(member, "block for inbox test", true),
+        &links,
+    )
+    .await;
+    approve(&mut state, &links, &mut commands, member).await;
+    command_runs(member).await;
+    let link = HubLink::default();
+    link.set(&fixture.hub);
+    let hooks = PeerHooks::new(link, coordinator, None);
+    let start = Instant::now();
+    let worker = code(&fixture, member);
+    let receipt = hooks
+        .deliver_with_receipt(
+            AgentMessage::new(&worker, "SSH check result?"),
+            Some("Connection"),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    eprintln!("receipt {:?}: {receipt}", start.elapsed());
+    assert!(receipt.contains("blocked"));
+    let id = receipt.split_whitespace().nth(1).unwrap();
+    notices::handle_notice(&mut state, notices.try_recv().unwrap()).await;
+    assert!(aura_exec_tools::has_running_command(&member.to_hex()));
+    let finished = next_done(&mut done).await; eprintln!("{:?}",super::inbox_mid_turn::texts_of(&finished));
+    let reply = tokio::time::timeout(Duration::from_secs(8), notices.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    eprintln!("reply {:?}: {}", start.elapsed(), reply.prompt);
+    assert_eq!(reply.to, coordinator);
+    assert!(reply.prompt.contains(id) && reply.prompt.contains("SSH check passed"));
+    assert!(super::inbox_mid_turn::texts_of(&finished)
+        .iter()
+        .any(|text| text.contains("safe-step")));
+    handle_work_done(&mut state, finished).await;
+    assert!(notices.try_recv().is_err());
+}

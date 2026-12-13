@@ -350,6 +350,9 @@ pub(super) fn reply(
     );
     let posted = posted.map(|posted| posted_line(from.short(), posted));
     let mut prompt = format!("{header}\n\n{}", reply_body(posted, said));
+    if owed.kind == InboxKind::Request && !to.answers() {
+        prompt.push_str(&format!("\nAnswer to request {}", owed.id));
+    }
     if let Some(todo) = &owed.todo {
         prompt.push('\n');
         let line = match outcome {
