@@ -34,6 +34,8 @@ pub mod scopes {
     pub const RECORDS: &str = "hub:records";
     /// Model-gateway tokens for its agents.
     pub const GATEWAY: &str = "hub:gateway";
+    /// Reserve a single coordinator machine (not a default scope).
+    pub const COORDINATOR: &str = "hub:coordinator";
     /// One-repository GitHub installation tokens and the user's GitHub
     /// link (`/v1/github/token`, `/v1/github/connections`).
     pub const GITHUB: &str = "hub:github";

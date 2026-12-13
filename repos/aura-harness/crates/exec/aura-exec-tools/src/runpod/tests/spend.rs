@@ -39,6 +39,11 @@ async fn create_pod_within_the_limits_sends_the_pod() {
 
     let seen = server.requests();
     assert_bearer(&seen);
+    let catalog = sent(&seen, "GET", "/v2/catalog/gpus");
+    let query = &catalog[0].path_and_query;
+    for part in ["include=AVAILABILITY", "cloud=SECURE", "count=1"] {
+        assert!(query.contains(part), "{query}");
+    }
     let posts = sent(&seen, "POST", "/v2/pods");
     assert_eq!(posts.len(), 1);
     let body: Value = serde_json::from_str(&posts[0].body).unwrap();
