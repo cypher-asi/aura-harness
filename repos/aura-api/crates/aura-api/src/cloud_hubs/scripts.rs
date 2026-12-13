@@ -1,13 +1,13 @@
 //! The commands aura-api runs on a hub's machine over boxd `Exec`, as
 //! its login user (who has sudo). Everything about the hub itself (its
-//! unit, its checks, where its key and machine name go) is run by the
+//! unit, its checks, where its machine name goes) is run by the
 //! hub's own build, `aura hub cloud-setup`, so it is written once, in the
 //! harness (`aura-engine-cloud` `hub_host`).
 //!
 //! # Invariants
 //!
-//! - No secret is ever on a command line: the hub's key and its machine's
-//!   name go on stdin.
+//! - No secret is ever on a command line: the build's capability and the
+//!   machine's name go on stdin. The hub gets no boxd key (C34).
 //! - The build is the cloud build the user's desktop gives its machines,
 //!   fetched from the build provider or runner holding it and checked by
 //!   sha256 before it is installed; its URL, id and sha256 are checked to
@@ -158,15 +158,8 @@ pub fn checks() -> String {
     format!("{AURA} hub cloud-setup check")
 }
 
-/// Writes the key on stdin to the hub's `boxd.key`, `0600`, owned by
-/// [`HUB_USER`].
-#[must_use]
-pub fn key_file() -> String {
-    format!("{AURA} hub cloud-setup key-file")
-}
-
 /// Writes the machine name on stdin to the hub's `machine` file, which
-/// its fence check at start reads.
+/// its fence check at start reads once it has a boxd key of its own.
 #[must_use]
 pub fn machine_file() -> String {
     format!("{AURA} hub cloud-setup machine-file")
@@ -195,7 +188,7 @@ pub fn hub_granted(hub_id: &str, user: &str, api: &str) -> Option<String> {
     })
 }
 
-/// Restarts the hub, so it starts with its key and grant.
+/// Restarts the hub, so it starts with its grant.
 #[must_use]
 pub fn restart() -> String {
     "sudo -n systemctl restart aura-hub.service".to_string()

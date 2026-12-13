@@ -1,10 +1,10 @@
-//! Refreshing a made hub onto the caller's build: a key rotation or a new
-//! build, never a new attempt and never a destroy; and a build a hub
-//! mustn't run makes nothing.
+//! Refreshing a made hub onto the caller's build: a new build, never a
+//! new attempt and never a destroy; and a build a hub mustn't run makes
+//! nothing.
 
 use super::boxd::{Vm, VmStatus, LABEL_ROLE, LABEL_USER, ROLE_HUB};
 use super::fake::FakeBoxd;
-use super::making::{MakeState, KEY_REFRESH_AFTER_MS};
+use super::making::MakeState;
 use super::tests::{boxd_with_holder, build, Rows, HOLDER};
 use super::{Clock, CloudBuildSource, CloudHubs, MakeError, Makings, MemoryMakings};
 use std::collections::BTreeMap;
@@ -56,10 +56,6 @@ impl World {
             .count()
     }
 
-    fn key_ids(&self) -> Vec<String> {
-        self.boxd.state().keys.keys().cloned().collect()
-    }
-
     /// Make the hub run `build` until it is ready, polling as a desktop
     /// does (a woken machine takes a poll to come up).
     pub(super) async fn made(&self, build: &CloudBuildSource) {
@@ -75,11 +71,13 @@ impl World {
 }
 
 #[tokio::test]
-async fn a_hub_whose_key_and_build_are_current_is_left_alone() {
+async fn a_hub_on_the_current_build_is_left_alone_even_months_later() {
+    // It has no key to rotate (C34), so nothing is due: a flip doesn't
+    // restart it.
     let world = World::new();
     world.made(&build('a')).await;
     let before = world.boxd.calls().len();
-    world.later(DAY_MS);
+    world.later(120 * DAY_MS);
     world.made(&build('a')).await;
     assert_eq!(world.boxd.calls().len(), before, "{:?}", world.boxd.calls());
 }
@@ -115,23 +113,6 @@ async fn the_hub_fetches_the_callers_build_from_its_holder_with_the_capability_o
 }
 
 #[tokio::test]
-async fn an_old_key_is_rotated_on_the_running_hub_and_the_old_one_deleted() {
-    let world = World::new();
-    world.made(&build('a')).await;
-    let first = world.key_ids();
-    world.later(KEY_REFRESH_AFTER_MS + DAY_MS);
-    world.made(&build('a')).await;
-    let second = world.key_ids();
-    assert_eq!(second.len(), 1, "{second:?}");
-    assert_ne!(first, second, "a new key");
-    assert_eq!(world.count("CreateVm"), 1, "no new machine");
-    assert_eq!(world.count("DestroyVm"), 0);
-    let kept = world.makings.get(world.rows.tenant).await.unwrap().unwrap();
-    assert!(!kept.refreshing);
-    assert_eq!(kept.starts_ms.len(), 1, "a refresh isn't an attempt");
-}
-
-#[tokio::test]
 async fn a_new_build_is_installed_on_the_running_hub() {
     let world = World::new();
     world.made(&build('a')).await;
@@ -148,20 +129,17 @@ async fn a_new_build_is_installed_on_the_running_hub() {
 }
 
 #[tokio::test]
-async fn a_refresh_that_fails_leaves_the_hub_running_with_its_key() {
+async fn a_refresh_that_fails_leaves_the_hub_running() {
     let world = World::new();
     world.made(&build('a')).await;
-    let first = world.key_ids();
-    world.boxd.state().fence_broken = true;
-    world.later(KEY_REFRESH_AFTER_MS + DAY_MS);
+    world.boxd.state().setup_exit = 3;
     let after = world
         .hubs()
-        .make(&world.rows.owner(), &build('a'))
+        .make(&world.rows.owner(), &build('b'))
         .await
         .unwrap();
     assert_eq!(after.state, MakeState::Ready);
     assert!(after.reason.unwrap().contains("runs as before"));
-    assert_eq!(world.key_ids(), first, "the key before is kept");
     assert_eq!(world.count("DestroyVm"), 0);
 }
 
@@ -173,10 +151,18 @@ async fn a_holder_that_isnt_a_build_holder_makes_nothing_and_counts_nothing() {
         .labels
         .insert(LABEL_ROLE.to_string(), "agent".to_string());
     world.boxd.put_machine(member);
-    let mut private = FakeBoxd::holder("aura-builds-private");
-    private.shared = false;
-    world.boxd.put_machine(private);
-    for holder in ["aura-member-x", "aura-builds-private", "aura-builds-gone"] {
+    let mut shared = FakeBoxd::holder("aura-builds-shared");
+    shared.shared = true;
+    world.boxd.put_machine(shared);
+    world
+        .boxd
+        .put_foreign_machine(FakeBoxd::holder("aura-builds-elsewhere"));
+    for holder in [
+        "aura-member-x",
+        "aura-builds-shared",
+        "aura-builds-elsewhere",
+        "aura-builds-gone",
+    ] {
         let named = CloudBuildSource {
             holder: holder.to_string(),
             ..build('a')

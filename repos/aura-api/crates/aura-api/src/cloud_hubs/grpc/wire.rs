@@ -8,10 +8,6 @@ use std::collections::BTreeMap;
 use super::proto;
 use crate::cloud_hubs::boxd::{BoxdError, NewHubVm, Vm, VmStatus};
 
-/// The kind of key a hub is given: a userless service key that reaches
-/// the org's shared machines only.
-pub(super) const ORG_KEY_KIND: &str = "org";
-
 /// The longest server message kept in an error.
 const MAX_WHY: usize = 300;
 

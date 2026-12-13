@@ -1,4 +1,5 @@
-//! Making each user's cloud hub in Aura's one central boxd account
+//! Making each user's cloud hub in the one boxd account aura-api's key
+//! belongs to: the account whose desktop holds the builds (C33)
 //! (`repos/aura-harness/docs/aura-in-the-cloud.md` section 4,
 //! "Activation", and `docs/cloud-isolation.md`).
 //!
@@ -9,32 +10,34 @@
 //!
 //! # Invariants
 //!
-//! - The central account's key (`BOXD_API_KEY`) is used only here; it
-//!   never goes to a device or a hub, and nothing logs it.
+//! - aura-api's boxd key (`BOXD_API_KEY`, a `member` key of the account
+//!   whose desktop holds the builds) is used only here; it never goes to
+//!   a hub, and nothing logs it.
 //! - One hub per user: one [`Making`] row per user, one machine name per
 //!   user ([`machine_name`]), labelled `aura.role=hub` and
 //!   `aura.user=<id>`, and a machine of that name that isn't so labelled
 //!   is refused, never taken.
-//! - The hub's machine is private and isolated; its own key is an
-//!   `org`-kind key, handed over on `Exec` stdin only after the fence
-//!   check shows it can't get, list or `Exec` on that machine. The key's
-//!   secret is never stored.
-//! - The hub gets no zID session, no service key and no `DATABASE_URL`:
-//!   only a grant for its own key, written for the caller with their own
-//!   fresh sign-in (`docs/cloud-isolation.md` D1, D3, D4, I3).
+//! - The hub's machine is private and isolated. It gets no boxd key of
+//!   its own (C34): boxd lets no API key mint one, so it places no
+//!   machines and says so where it would need one.
+//! - The hub gets no zID session, no boxd key, no service key and no
+//!   `DATABASE_URL`: only a grant for its own Ed25519 key, written for
+//!   the caller with their own fresh sign-in, so everything it sends
+//!   aura-api carries its owner's token (`docs/cloud-isolation.md` D1,
+//!   D3, D4, I3).
 //! - The build is the cloud build the caller's desktop gives its machines
 //!   (a [`CloudBuildSource`] on each make): the hub runs the same build
-//!   as the user's members. It is fetched only from a shared build
-//!   provider or merge queue runner of the central org, whose domain
-//!   aura-api reads from boxd itself, and checked by sha256 on the
+//!   as the user's members. It is fetched only from a private build
+//!   provider or merge queue runner of aura-api's boxd account, whose
+//!   domain aura-api reads from boxd itself, and checked by sha256 on the
 //!   machine. Its capability is never stored.
 //! - A hub runs a build its user chose only while it is the only user's
-//!   hub in the org: its `org`-kind key reaches every shared machine
-//!   there, so a second user's hub is refused ([`MakeError::OrgShared`])
-//!   until an org per user or label-scoped keys
+//!   hub there: every hub is private to the one account, whose desktop
+//!   keys reach them all, so a second user's hub is refused
+//!   ([`MakeError::OrgShared`]) until an account or org per user
 //!   (`docs/cloud-isolation.md` §4).
 //! - A step that fails for good cleans up what the attempt made: the
-//!   machine, the hub's keys, its `hubs` row and its grant. A clean-up
+//!   machine, its `hubs` row and its grant. A clean-up
 //!   that can't finish is retried by the next request.
 //! - At most [`STARTS_PER_DAY`] new attempts per user a day.
 
@@ -52,10 +55,8 @@ mod steps;
 pub mod store;
 
 pub use aura_hub_client::CloudBuildSource;
-pub use boxd::{Boxd, BoxdError, ExecOut, KeyInfo, MintedKey, NewHubVm, Vm, VmStatus};
-pub use making::{
-    key_name, machine_name, BuildNamed, MakeState, Making, Step, DEADLINE_MS, STARTS_PER_DAY,
-};
+pub use boxd::{Boxd, BoxdError, ExecOut, NewHubVm, Vm, VmStatus};
+pub use making::{machine_name, BuildNamed, MakeState, Making, Step, DEADLINE_MS, STARTS_PER_DAY};
 pub use store::{Makings, MemoryMakings, PgMakings, CLOUD_HUB_MAKES};
 
 use crate::auth::Caller;
@@ -73,8 +74,6 @@ pub const BUDGET: Duration = Duration::from_secs(18);
 pub const LEASE_MS: i64 = 35_000;
 /// The hub machine's size: 2 vCPUs, 8 GiB (C5).
 pub const HUB_SIZE: &str = "2x8";
-/// How long the hub's own boxd key lasts: 90 days.
-pub const HUB_KEY_LIFETIME: Duration = Duration::from_secs(90 * 24 * 60 * 60);
 
 /// The clock, in ms since the epoch; tests move it.
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
@@ -120,15 +119,15 @@ pub enum MakeError {
     #[error("{0}")]
     Cleanup(String),
     /// The build the caller named can't be fetched by a hub: its holder
-    /// isn't a shared build provider or runner of the org. Nothing was
-    /// made and no attempt was counted.
+    /// isn't a private build provider or runner of aura-api's boxd
+    /// account. Nothing was made and no attempt was counted.
     #[error("the cloud build you named can't be used for your hub: {0}")]
     BuildRefused(String),
-    /// Another user's hub runs in the org, so this hub's key would reach
-    /// their machines. Nothing was made and no attempt was counted.
+    /// Another user's hub runs in the same boxd account, whose keys reach
+    /// every hub there. Nothing was made and no attempt was counted.
     #[error(
-        "another user's cloud hub ({0}) runs in Aura's boxd org, and a hub's key reaches every \
-         shared machine there; a second user's hub waits for an org per user"
+        "another user's cloud hub ({0}) runs in aura-api's boxd account, whose keys reach every \
+         hub machine there; a second user's hub waits for an account or org per user"
     )]
     OrgShared(String),
     /// boxd couldn't be reached (`transient`: try again later), or

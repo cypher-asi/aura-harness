@@ -11,9 +11,10 @@ pub const DEFAULT_BOXD_BASE_URL: &str = "https://boxd.sh:9443";
 /// Making users' cloud hubs in the central boxd account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloudHubConfig {
-    /// The central account's key (`BOXD_API_KEY`): a `member` key of an
-    /// org admin, so it makes private machines and may mint `org`-kind
-    /// keys. It never leaves aura-api.
+    /// aura-api's boxd key (`BOXD_API_KEY`): a `member` key of the boxd
+    /// account whose desktop holds the builds (the key in Aura's
+    /// integrations), so it sees that account's private build holders and
+    /// makes private hub machines. It never leaves aura-api.
     pub boxd_api_key: Secret,
     /// The org hubs are made in (`BOXD_ORG`), else the key's own.
     pub org: Option<String>,
