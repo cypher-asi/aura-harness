@@ -1,5 +1,9 @@
 [workspace]
-resolver = "2"
+# Resolver 3 picks dependency versions the crates' rust-version supports, so
+# `cargo update` never takes a release that needs a newer compiler. (Not a
+# `.cargo/config.toml`: Vercel's Rust builder reads that file and crashes
+# on one without a `[build]` table.)
+resolver = "3"
 members = [
     "crates/core",
     "crates/auth",

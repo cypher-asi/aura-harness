@@ -86,13 +86,20 @@ fn a_wrapped_to_do_starts_every_line_where_its_words_do_right_of_its_mark() {
     assert_ne!(colors.list_primary, colors.text);
     let long = "todo ".repeat(40);
     let args = format!(r#"{{"name":"P","todos":[{{"id":"a","content":"{long}"}}]}}"#);
-    let words = inked(&args, 60, colors.list_primary);
+    let mark = inked(&args, 60, colors.mark(TaskMark::NotStarted));
+    // The title, `P`, is in the first tier too: the to-do's words are
+    // the rest of it, right of the title's edge.
+    let first = inked(&args, 60, colors.list_primary);
+    let edge = first.iter().map(|quad| quad.x).min().unwrap_or_default();
+    let words: Vec<Quad> = (first.into_iter()).filter(|quad| quad.x > edge).collect();
     let starts = line_starts(&words);
     assert!(starts.len() >= 3, "it wraps: {starts:?}");
     assert!(starts.iter().all(|x| *x == starts[0]), "{starts:?}");
-    let mark = inked(&args, 60, colors.mark(TaskMark::NotStarted));
-    let right = mark
-        .iter()
+    // The label and the chevron share the mark's gray: the mark is the
+    // one on the to-do's rows.
+    let rows_top = words.iter().map(|quad| quad.y).min().unwrap_or_default();
+    let right = (mark.iter())
+        .filter(|quad| quad.y + i32::try_from(quad.h).unwrap() > rows_top)
         .map(|quad| quad.x + i32::try_from(quad.w).unwrap())
         .max();
     assert!(
@@ -105,13 +112,21 @@ fn a_wrapped_to_do_starts_every_line_where_its_words_do_right_of_its_mark() {
 fn the_to_do_list_starts_a_line_under_the_overview() {
     let colors = colors();
     let args = r#"{"name":"P","overview":"Why it is worth doing.","todos":[{"id":"a","content":"Shard the store"}]}"#;
-    let overview = inked(args, 120, colors.text);
-    let todos = inked(args, 120, colors.list_primary);
-    let overview_end = (overview.iter())
+    // The title, `P`, is in the first tier too: the to-do's words are
+    // the rest of it, right of the title's edge.
+    let first = inked(args, 120, colors.list_primary);
+    let edge = first.iter().map(|quad| quad.x).min().unwrap();
+    let list_top = (first.iter())
+        .filter(|quad| quad.x > edge)
+        .map(|quad| quad.y)
+        .min()
+        .unwrap();
+    // The label, the overview and the chevron share the second tier.
+    let overview_end = (inked(args, 120, colors.list_secondary).iter())
+        .filter(|quad| quad.y < list_top)
         .map(|quad| quad.y + i32::try_from(quad.h).unwrap())
         .max()
         .unwrap();
-    let list_top = todos.iter().map(|quad| quad.y).min().unwrap();
     #[allow(clippy::cast_possible_truncation)]
     let line = Metrics::new(14.0).cell.height as i32;
     assert!(
@@ -141,4 +156,43 @@ fn each_mark_is_drawn_in_the_tasks_panels_color() {
     let args = r#"{"name":"P","todos":[{"id":"a","content":"New"},{"id":"b","content":"Done","status":"completed"}]}"#;
     assert!(!inked(args, 120, pending).is_empty(), "the pending box");
     assert!(!inked(args, 120, done).is_empty(), "the done dot");
+}
+
+/// The bug: the card's marks stayed as the call wrote them, unchecked,
+/// while the plan row under the chat counted its steps done.
+#[test]
+fn the_marks_follow_the_plans_steps_as_they_move() {
+    use aura_ui::events::{PlanView, TodoState, TodoView};
+    let colors = colors();
+    let done = colors.mark(TaskMark::Dot(StatusDot::Ok));
+    let args =
+        r#"{"name":"P","todos":[{"id":"a","content":"Shard"},{"id":"b","content":"Split"}]}"#;
+    let (mut app, id) = planned(args, 120);
+    let painted_done = |app: &App| {
+        let mut painter = ChatPainter::default();
+        let (out, _) = paint(app, &mut painter);
+        let [x0, y0, x1, y1] = card_rect(&painter, id);
+        #[allow(clippy::cast_precision_loss)]
+        (out.over.iter())
+            .filter(|quad| quad.color == done)
+            .filter(|quad| {
+                (x0..x1).contains(&(quad.x as f32)) && (y0..y1).contains(&(quad.y as f32))
+            })
+            .count()
+    };
+    assert_eq!(painted_done(&app), 0, "as written: nothing done");
+    let step = |content: &str, state: TodoState| -> TodoView {
+        serde_json::from_value(serde_json::json!({ "content": content, "state": state })).unwrap()
+    };
+    app.process_command(UiCommand::SetPlan(Some(PlanView {
+        path: ".aura/plans/p1.plan.md".into(),
+        name: "P".into(),
+        todos: vec![
+            step("Shard", TodoState::Completed),
+            step("Split", TodoState::InProgress),
+        ],
+        ..PlanView::default()
+    })));
+    hosted_at(&mut app, (120, 40));
+    assert!(painted_done(&app) > 0, "the first step is ticked off");
 }

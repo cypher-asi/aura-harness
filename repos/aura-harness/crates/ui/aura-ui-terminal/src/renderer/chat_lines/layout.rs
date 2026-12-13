@@ -3,7 +3,7 @@
 use super::group::{group_lines, group_view, more_toggles, single_lines, KeptSteps};
 use super::header::{self, Header};
 use super::message::message_lines;
-use super::plan_card::card_lines;
+use super::plan_card::{card_lines, LivePlans};
 use super::senders::Heading;
 use super::stream::{self, Laid, Settled};
 use super::turn_records::StepRecords;
@@ -52,7 +52,7 @@ pub(super) struct Stale<'a> {
     /// The id of its first message
     pub(super) key: u64,
     pub(super) revision: u64,
-    members: &'a [&'a Message],
+    pub(super) members: &'a [&'a Message],
     /// The header it opens a group of one author's messages with
     heading: Option<Heading>,
     view: Option<GroupView>,
@@ -61,19 +61,22 @@ pub(super) struct Stale<'a> {
     /// The records it lists under its thinking steps
     records: StepRecords,
     /// Whether it is open, when it is a plan card
-    plan_open: Option<bool>,
+    pub(super) plan_open: Option<bool>,
+    /// Its plan's steps as they stand, when it is a plan card of a known
+    /// plan (`plan_card::LivePlans`)
+    pub(super) plan_steps: Option<&'a [crate::events::TodoView]>,
     /// Who wrote it, by agent id, when one agent did
     author: Option<String>,
 }
 
 impl<'a> Stale<'a> {
     /// The block of `members`, at `place` in its turn, and what it is drawn
-    /// from; `last` when it is the chat's last block, and `newest_plan`
-    /// the chat's newest plan card.
+    /// from; `last` when it is the chat's last block, `newest_plan` the
+    /// chat's newest plan card, and `plans` the steps plan cards follow.
     pub(super) fn of(
         (members, heading): (&'a [&'a Message], Option<Heading>),
         place: TurnPlace<'a>,
-        (groups, newest_plan): (&GroupState<'_>, Option<u64>),
+        (groups, newest_plan, plans): (&GroupState<'_>, Option<u64>, &'a LivePlans),
         last: bool,
     ) -> Self {
         let key = members[0].version().0;
@@ -105,8 +108,10 @@ impl<'a> Stale<'a> {
             place,
             records,
             plan_open,
+            plan_steps: None,
             author: None,
         }
+        .following(plans)
     }
 
     /// The block, written by the agent with id `author`, whose file links
@@ -259,6 +264,7 @@ impl Layout<'_> {
         let members = block.members;
         if let (1, Some(mut card)) = (members.len(), super::plan_card(members[0])) {
             card.open = block.plan_open.unwrap_or(false);
+            card.follow(block.plan_steps.unwrap_or_default());
             let marks = (self.frame, self.measure.icons());
             let card = card_lines((members[0], &card), self.width, self.theme, marks);
             return Body::of(card);

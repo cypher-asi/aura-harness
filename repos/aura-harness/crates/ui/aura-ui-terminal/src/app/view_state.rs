@@ -48,6 +48,10 @@ impl App {
         } else {
             let names = self.chat_names();
             self.chat.chat_lines.set_names(names);
+            // Plan cards follow their plans' steps: the plan the agent
+            // works to first, then the plans its TASKS panel lists.
+            let plans = (self.account.active_plan.iter()).chain(self.task_list.plans());
+            self.chat.chat_lines.follow_plans(plans);
             &mut self.chat.chat_lines
         };
         let posts = self.channels.coordinator_posts(&self.active_agent_id);

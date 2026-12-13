@@ -155,6 +155,19 @@ pins.
    `"status":"ok"`; then one model call through the harness, whose
    default gateway is this address.
 
+### Build pitfalls (seen 2026-12-12)
+
+- **`"framework": null` in `vercel.json`.** Without it the project's
+  framework preset applies and every deploy failed in about 4 s, before
+  building. `null` is "Other", as aura-api's project is set.
+- **No `.cargo/config.toml`.** Vercel's Rust builder (`@vercel/rust`)
+  reads it after compiling and fails with "Cannot read properties of
+  undefined (reading 'target')" when it has no `[build]` table. The
+  workspace's `resolver = "3"` does what that file did.
+- **Check a change locally** with the Vercel CLI from the repo's top
+  (linked with Root Directory `repos/aura-gateway`), `cargo-zigbuild` and
+  `zig` on the `PATH`: `vercel build` must end "Build Completed".
+
 ### Limits on Vercel
 
 - **Request bodies:** at most 4.5 MB; Vercel refuses a bigger one (413

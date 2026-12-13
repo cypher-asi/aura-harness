@@ -15,7 +15,6 @@
 //!
 //! [`RunKind::CentredIcon`]: aura_ui_terminal::RunKind::CentredIcon
 
-use super::metrics;
 use crate::chat::block::Cursor;
 use crate::chat::look::{plain, SANS};
 use crate::geom::{Point, Rectangle, Size};
@@ -26,8 +25,8 @@ use aura_ui_terminal::design::{ICON_COLUMNS, ICON_GAP};
 use ratatui::style::Color;
 use std::sync::Arc;
 
-/// A phase's header: the list's face, in bold.
-const HEADER: Face = Face {
+/// A phase's header, and the card's title: the list's face, in bold.
+pub(super) const HEADER: Face = Face {
     family: Family::Sans,
     bold: true,
     italic: false,
@@ -52,8 +51,8 @@ impl Cursor<'_, '_> {
         let mut body = PlanBody::default();
         let mut y = at.y;
         if !card.overview.is_empty() {
-            let spans = [plain(&card.overview, SANS, colors.text)];
-            let overview = self.lay(2, &spans, metrics(space.prose, width));
+            let spans = [plain(&card.overview, SANS, colors.list_secondary)];
+            let overview = self.lay(2, &spans, self.list_metrics(width));
             let height = overview.height;
             body.texts.push((overview, Point::new(at.x, y)));
             y += height + space.line;
@@ -119,7 +118,7 @@ impl Cursor<'_, '_> {
 
     /// A list's words wrapped to `width`: the grid's font size, a cell
     /// tall a line, as TASKS sets them.
-    fn list_metrics(&self, width: f32) -> RichMetrics {
+    pub(super) fn list_metrics(&self, width: f32) -> RichMetrics {
         let space = self.pen.space;
         RichMetrics {
             size: space.mono.round(),
