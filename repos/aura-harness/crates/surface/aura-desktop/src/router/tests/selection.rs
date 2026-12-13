@@ -260,6 +260,63 @@ fn an_answer_to_an_earlier_ask_does_not_take_the_screen() {
 }
 
 #[test]
+fn a_full_session_pipe_keeps_switches_and_input_in_order() {
+    let (mut tabs, mut events) = tabs();
+    start(&mut tabs, ONE, "a1");
+    for _ in 0..events.max_capacity() {
+        tabs.send_unrouted(UiEvent::RefreshAgents);
+    }
+    tabs.forward(0, UiEvent::FocusAgent("p2".into()));
+    tabs.forward(0, UiEvent::FocusAgent("a1".into()));
+    tabs.forward(0, UiEvent::RefreshAgents);
+    for _ in 0..events.max_capacity() {
+        assert!(matches!(events.try_recv(), Ok(UiEvent::RefreshAgents)));
+    }
+    tabs.forward_events();
+    assert_eq!(
+        sent(&mut events),
+        [
+            r#"FocusAgent("p2")"#,
+            r#"FocusAgent("a1")"#,
+            "RefreshAgents"
+        ]
+    );
+    tabs.forward_events();
+    assert!(sent(&mut events).is_empty());
+}
+
+#[test]
+fn revisiting_an_agent_keeps_input_there_until_the_last_answer() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+
+    let (mut tabs, mut events) = tabs();
+    start(&mut tabs, ONE, "a1");
+    // The tab has already switched locally, ending back on a1.
+    let picks = ["p2", "a1", "p2", "a1"];
+    for agent in picks {
+        tabs.forward(0, UiEvent::FocusAgent(agent.into()));
+    }
+    assert_eq!(asked(&mut events), picks);
+    for agent in picks {
+        tabs.apply(UiCommand::SetActiveAgent(agent.into()));
+        tabs.forward_events();
+        assert_eq!(tabs.front().agent(), "a1");
+        assert!(asked(&mut events).is_empty());
+        let tui = &mut tabs.front_mut().tui;
+        for key in [KeyCode::Char('x'), KeyCode::Enter] {
+            tui.handle_key(KeyEvent::new(key, KeyModifiers::NONE));
+        }
+        tabs.forward_events();
+        assert!(
+            matches!(events.try_recv(), Ok(UiEvent::UserMessage { agent_id, .. }) if agent_id == "a1")
+        );
+    }
+    // The next navigation is the session's own.
+    tabs.apply(UiCommand::SetActiveAgent("p2".into()));
+    assert_eq!(tabs.front().agent(), "p2");
+}
+
+#[test]
 fn a_group_made_in_one_tab_shows_in_every_tab_and_is_saved() {
     let (mut tabs, _events) = tabs_with(&[&["a1"], &["p2"]]);
     start(&mut tabs, ONE, "p2");

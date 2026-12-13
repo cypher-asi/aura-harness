@@ -88,8 +88,6 @@ pub(crate) struct ListRows {
     /// `listed`, and copied out of `archived`, by
     /// [`ListRows::split_members`] for the channels list
     pub(crate) members: Vec<(AgentId, AgentSummary)>,
-    /// The agent the rows mark active
-    pub(crate) active: AgentId,
 }
 
 impl ListRows {
@@ -132,7 +130,6 @@ impl ListRows {
             listed,
             archived,
             members: Vec::new(),
-            active,
         }
     }
 

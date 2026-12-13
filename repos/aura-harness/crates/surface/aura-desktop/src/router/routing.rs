@@ -88,7 +88,19 @@ impl Tabs {
             }
         }
         match self.owner(agent_id) {
-            Some(index) => self.tabs[index].tui.process_command(command),
+            Some(index) => {
+                // A channel can show an agent whose project is elsewhere.
+                // Its chat must reach both views, including the loading one.
+                for (other, tab) in self.tabs.iter_mut().enumerate() {
+                    if other != index
+                        && tab.agent() == agent_id
+                        && tab.tui.open_channel_id().is_some()
+                    {
+                        tab.tui.process_command(command.clone());
+                    }
+                }
+                self.tabs[index].tui.process_command(command);
+            }
             // Not listed yet: a tab's UI keeps it until it is.
             None => self.broadcast(command),
         }
@@ -98,8 +110,7 @@ impl Tabs {
     fn active_reported(&mut self, agent: String) {
         // An archived agent opened from the Archive, or a channel's
         // coordinator, is never in a list of `SetAgents`: waiting
-        // for one would hold back its chat for good, as the session
-        // follows each list with this agent again.
+        // for one would hold back its chat for good.
         if self.owner(&agent).is_some()
             || self.is_archived(&agent)
             || self.is_channel_member(&agent)
@@ -114,8 +125,8 @@ impl Tabs {
     fn switch_failed(&mut self, agent: String) {
         // The tab that switched to `agent` goes back; the session
         // still has the agent it had.
-        if self.focus_sent.as_deref() == Some(agent.as_str()) {
-            self.focus_sent = None;
+        if self.answered(&agent) {
+            return;
         }
         let index = self.owner(&agent).unwrap_or_else(|| self.active_index());
         self.tabs[index]

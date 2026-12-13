@@ -125,6 +125,7 @@ impl Tabs {
     /// same call may close a tab and shift the rest, so each is looked up
     /// by id rather than taken as an index of the tabs as they are.
     pub fn forward_events(&mut self) {
+        self.flush_outbox();
         let told: Vec<u64> = self.tabs.iter().map(|tab| tab.id).collect();
         let mut index = 0;
         while index < self.tabs.len() {
