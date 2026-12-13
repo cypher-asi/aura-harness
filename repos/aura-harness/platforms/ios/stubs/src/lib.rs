@@ -125,8 +125,7 @@ mod tests {
         // SAFETY: a NUL-terminated string that lives as long as the process.
         #[allow(unsafe_code)]
         let described = unsafe { CStr::from_ptr(aura_stubs_start()) };
-        let stubs: serde_json::Value =
-            serde_json::from_str(described.to_str().unwrap()).unwrap();
+        let stubs: serde_json::Value = serde_json::from_str(described.to_str().unwrap()).unwrap();
         assert_eq!(stubs["email"], EMAIL);
         assert_eq!(started().as_ptr(), aura_stubs_start(), "started once");
 
