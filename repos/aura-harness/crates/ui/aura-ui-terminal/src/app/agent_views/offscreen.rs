@@ -51,6 +51,7 @@ impl App {
     /// when it changes something on screen.
     pub(in crate::app) fn process_agent_command(&mut self, agent_id: &str, command: UiCommand) {
         self.now.heard(agent_id, &command);
+        self.observe_runpod(agent_id, &command);
         self.queue_alert(agent_id, &command);
         if let UiCommand::SetMode(mode) = &command {
             // The Agents panel marks every agent in plan mode, on screen
