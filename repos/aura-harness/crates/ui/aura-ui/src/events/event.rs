@@ -69,16 +69,12 @@ pub enum UiEvent {
 
     /// User requested status display
     ShowStatus,
-
     /// User asked what Gate has learned and how it routed lately (`/gate`)
     ShowGate,
-
     /// User requested help
     ShowHelp,
-
     /// User requested history (with optional count)
     ShowHistory(Option<usize>),
-
     /// User requested to clear the screen
     Clear,
 
@@ -256,6 +252,10 @@ pub enum UiEvent {
     /// `default` to follow `AURA_PLAN_LIMIT_FALLBACK` again); `None`
     /// asks what it is
     SetPlanFallback(Option<String>),
+
+    /// User turned the phone link (Settings › Account) on or off; kept
+    /// across restarts, answered with [`UiCommand::SetPhoneLink`]
+    SetPhoneLink(bool),
 
     /// User confirmed killing the process with this [`ProcessSummary::id`]
     KillProcess(String),

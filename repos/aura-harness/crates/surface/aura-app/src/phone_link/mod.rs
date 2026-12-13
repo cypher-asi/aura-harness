@@ -12,11 +12,15 @@
 //!
 //! # Invariants
 //!
-//! - Off unless `AURA_PHONE_LINK` is on ([`enabled`]): the state goes to
-//!   aura-api in the clear until the per-org data key exists
-//!   (postgres-migration.md, section 6).
+//! - Off unless switched on ([`switch`]): by the user in Settings ›
+//!   Account, kept across restarts, or by [`PHONE_LINK_ENV`] for dev and
+//!   CI. The state goes to aura-api in the clear until the per-org data
+//!   key exists (postgres-migration.md, section 6). The tees and the
+//!   projection run either way, so a link switched on mid-session
+//!   publishes the channels at once; only the link's task waits on it.
 //! - The UI sees every command in the order the session sent it, and the
-//!   session every event in the order the UI sent it.
+//!   session every event in the order the UI sent it, but for the
+//!   switch's: the tee takes `UiEvent::SetPhoneLink` itself.
 //! - The link holds the session's and the UI's senders only weakly, so a
 //!   UI that closes, or a session that ends, ends the link too: it never
 //!   keeps either side open.
@@ -25,14 +29,18 @@
 mod chat;
 mod link;
 mod projection;
+mod switch;
 
 use crate::session::UiSession;
 use aura_ui::{UiCommand, UiEvent};
 pub use projection::{Applied, Projection};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use switch::Switch;
 use tokio::sync::mpsc;
 
-/// Turns the phone link on: `1`, `true`, `on` or `yes`.
+/// Decides whether the phone link starts on, over the saved setting:
+/// `1`, `true`, `on` or `yes` turn it on, any other word off. For dev and
+/// CI; users have Settings › Account › Share with my phone.
 pub const PHONE_LINK_ENV: &str = "AURA_PHONE_LINK";
 
 /// Events the UI may send ahead of the session, as `session::start` has.
@@ -46,12 +54,6 @@ fn lock(shared: &Shared) -> MutexGuard<'_, Projection> {
     shared.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Whether [`PHONE_LINK_ENV`] turns the link on.
-#[must_use]
-pub fn enabled() -> bool {
-    std::env::var(PHONE_LINK_ENV).is_ok_and(|value| is_on(&value))
-}
-
 fn is_on(value: &str) -> bool {
     matches!(
         value.trim().to_ascii_lowercase().as_str(),
@@ -59,13 +61,10 @@ fn is_on(value: &str) -> bool {
     )
 }
 
-/// `session` with the phone link between it and its UI when [`enabled`],
-/// else `session` as it is. Must run inside the Tokio runtime.
+/// `session` with the phone link between it and its UI, on or off as
+/// its switch says. Must run inside the Tokio runtime.
 #[must_use]
 pub fn attach(session: UiSession) -> UiSession {
-    if !enabled() {
-        return session;
-    }
     let UiSession {
         events,
         commands,
@@ -75,6 +74,8 @@ pub fn attach(session: UiSession) -> UiSession {
     let shared = Shared::default();
     let (to_ui, ui_commands) = mpsc::channel(crate::session::UI_COMMANDS);
     let (ui_events, from_ui) = mpsc::channel(UI_EVENTS);
+    let env = std::env::var(PHONE_LINK_ENV).ok();
+    let (switch, switched) = Switch::new(&data_dir, env, to_ui.downgrade());
     let link = link::Link {
         projection: Arc::clone(&shared),
         events: events.downgrade(),
@@ -82,8 +83,11 @@ pub fn attach(session: UiSession) -> UiSession {
         data_dir: data_dir.clone(),
     };
     tokio::spawn(tee_commands(commands, to_ui, Arc::clone(&shared)));
-    tokio::spawn(tee_events(from_ui, events, shared));
-    tokio::spawn(link::run(link));
+    tokio::spawn(async move {
+        switch.start().await;
+        tee_events(from_ui, events, shared, switch).await;
+    });
+    tokio::spawn(link::run(link, switched));
     UiSession {
         events: ui_events,
         commands: ui_commands,
@@ -108,13 +112,19 @@ async fn tee_commands(
 }
 
 /// Pass the UI's events to the session, letting the projection see
-/// each; ends when either side closes.
+/// each, but for the phone link's switch, which `switch` takes; ends
+/// when either side closes.
 async fn tee_events(
     mut from_ui: mpsc::Receiver<UiEvent>,
     to_session: mpsc::Sender<UiEvent>,
     shared: Shared,
+    switch: Switch,
 ) {
     while let Some(event) = from_ui.recv().await {
+        if let UiEvent::SetPhoneLink(on) = event {
+            switch.set(on).await;
+            continue;
+        }
         lock(&shared).observe(&event);
         if to_session.send(event).await.is_err() {
             break;
