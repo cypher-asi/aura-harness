@@ -86,6 +86,8 @@ pub fn system_clock() -> Clock {
 
 /// Making cloud hubs: the central account's boxd and the rows.
 pub struct CloudHubs {
+    /// Opt in only on disposable infrastructure.
+    pub coordinator_slots: bool,
     pub boxd: Arc<dyn Boxd>,
     pub makings: Arc<dyn Makings>,
     /// aura-api's public origin, which the hub's grant names.
@@ -157,6 +159,7 @@ impl CloudHubs {
         api_origin: &str,
     ) -> Result<Self, BoxdError> {
         Ok(Self {
+            coordinator_slots: false,
             boxd: Arc::new(grpc::GrpcBoxd::new(config)?),
             makings: Arc::new(PgMakings::new(pool)),
             api_origin: api_origin.to_string(),
