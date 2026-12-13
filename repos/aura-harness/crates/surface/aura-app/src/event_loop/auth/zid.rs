@@ -6,7 +6,6 @@ use crate::event_loop::LoopState;
 use aura_auth::{Owner, ProviderKind};
 use aura_core_types::SystemKind;
 use aura_ui::UiCommand;
-use tracing::warn;
 
 /// How close to its expiry the agents' zID token is renewed: more than
 /// a stall sweep (a minute) apart, so a turn never starts on one that
@@ -29,8 +28,7 @@ pub(in crate::event_loop) async fn sync_router_token(state: &mut LoopState<'_>) 
     }
     let token = match state.auth.zid_access_token(ROUTER_TOKEN_MARGIN_SECS).await {
         Ok(token) => token.map(|token| token.to_string()),
-        Err(error) if state.auth.vault().zid_session().is_none() => {
-            warn!(%error, "The zID session ended");
+        Err(_) if state.auth.vault().zid_session().is_none() => {
             state.agent_loop.set_auth_token(None);
             show_system_message(
                 state,
@@ -40,10 +38,7 @@ pub(in crate::event_loop) async fn sync_router_token(state: &mut LoopState<'_>) 
             publish_auth(state).await;
             return;
         }
-        Err(error) => {
-            warn!(%error, "The zID session could not be renewed yet");
-            return;
-        }
+        Err(_) => return,
     };
     if state.agent_loop.config().auth_token != token {
         state.agent_loop.set_auth_token(token);

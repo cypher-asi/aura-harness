@@ -214,7 +214,14 @@ fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
     if let Some(traces) = state.hub.traces.store() {
         hub.attach_traces(traces);
     }
-    hub.set_current_owner(state.auth.owner());
+    let owner = state.auth.owner();
+    let zid_owner = matches!(owner, aura_core_auth::Owner::Zid { .. });
+    hub.set_current_owner(owner);
+    tracing::info!(
+        pid = std::process::id(),
+        zid_owner,
+        "zid_startup owner_installed"
+    );
     hub.set_app_tools(Arc::new(
         crate::event_loop::channels::surface::ChannelHubTools::new(&state.hub, Arc::downgrade(hub)),
     ));

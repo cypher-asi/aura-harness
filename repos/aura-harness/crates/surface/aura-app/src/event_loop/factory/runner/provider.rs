@@ -22,15 +22,17 @@ pub(super) fn start(hub: &Arc<CloudHub>) {
     if STARTED.swap(true, Ordering::SeqCst) {
         return;
     }
+    let pid = std::process::id();
+    info!(pid, "zid_startup provider_claim retry=false");
     let hub = Arc::clone(hub);
     tokio::spawn(async move {
         match hub.start_own_build_provider(&BootReporter::none()).await {
-            Ok(Some(started)) => {
-                info!(machine = %started.machine.name, "The build provider is up");
+            Ok(Some(_)) => {
+                info!(pid, "zid_startup provider_up");
             }
-            Ok(None) => {}
-            Err(error) => {
-                warn!(%error, "Could not start the build provider; machines get the pushed build");
+            Ok(None) => info!(pid, "zid_startup provider_skipped retry_suppressed=true"),
+            Err(_) => {
+                warn!(pid, "zid_startup provider_failed retry_suppressed=true");
             }
         }
     });

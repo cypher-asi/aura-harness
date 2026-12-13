@@ -180,3 +180,107 @@ async fn signing_in_deletes_the_old_zos_session() {
         }
     );
 }
+
+/// Capture actual normal-level output on the test runtime, not Debug on
+/// the event inputs. No global subscriber shared with parallel tests.
+fn capture(dir: &std::path::Path) -> tracing::subscriber::DefaultGuard {
+    let log = std::fs::File::create(dir.join("events")).unwrap();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::INFO)
+        .without_time()
+        .with_ansi(false)
+        .with_writer(log)
+        .finish();
+    tracing::subscriber::set_default(subscriber)
+}
+
+#[test]
+fn zid_restore_distinguishes_unknown_absent_and_invalid_without_poll_noise() {
+    let dir = tempfile::tempdir().unwrap();
+    let _guard = capture(dir.path());
+    let vault = Vault::files_at(dir.path());
+    let path = dir.path().join("zid.json");
+    std::fs::create_dir(&path).unwrap();
+    for _ in 0..10 {
+        assert!(vault.zid_session().is_none());
+    }
+    std::fs::remove_dir(&path).unwrap();
+    assert!(vault.zid_session().is_none());
+    std::fs::write(&path, r#"{"email":"PRIVATE","expires_at":"PRIVATE"}"#).unwrap();
+    vault.forget_kept();
+    assert!(vault.zid_session().is_none());
+    let log = std::fs::read_to_string(dir.path().join("events")).unwrap();
+    assert_eq!(log.matches("restore_start").count(), 1);
+    assert_eq!(log.matches("restore_finish").count(), 4);
+    assert_eq!(log.matches("unknown_unreadable").count(), 2);
+    assert!(log.contains("retry=true"));
+    assert!(log.contains("elapsed_ms="));
+    assert!(log.find("restore_start").unwrap() < log.find("restore_finish").unwrap());
+    assert!(log.find("absent").unwrap() < log.find("unknown_malformed").unwrap());
+    assert!(!log.contains("PRIVATE"));
+    assert!(!log.contains(&*dir.path().to_string_lossy()));
+}
+
+#[tokio::test]
+async fn zid_refresh_logs_recovery_and_refusal_without_credentials_or_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let _guard = capture(dir.path());
+    let zid = Arc::new(FakeZid {
+        expires_in: -60,
+        ..FakeZid::default()
+    });
+    let manager = zid_manager(dir.path(), &zid);
+    manager
+        .login_zid("PRIVATE@example.invalid", "PRIVATE")
+        .await
+        .unwrap();
+    manager.vault().forget_kept();
+    for _ in 0..5 {
+        *zid.refresh_outcome.lock().unwrap() =
+            Some(ProviderError::Unavailable("PRIVATE error".into()));
+        assert!(manager.zid_access_token(60).await.is_err());
+    }
+    assert!(manager.zid_access_token(60).await.unwrap().is_some());
+    *zid.refresh_outcome.lock().unwrap() =
+        Some(ProviderError::ReauthRequired("PRIVATE rejection".into()));
+    assert!(manager.zid_access_token(1000).await.is_err());
+    let log = std::fs::read_to_string(dir.path().join("events")).unwrap();
+    assert_eq!(log.matches("transient").count(), 2);
+    assert!(log.find("expired").unwrap() < log.find("transient").unwrap());
+    assert!(log
+        .lines()
+        .any(|s| s.contains("renewed") && s.contains("retry=true")));
+    assert!(log
+        .lines()
+        .any(|s| s.contains("early") && s.contains("rejected")));
+    for secret in ["PRIVATE", "jwt-", "rt-0", "rt-1"] {
+        assert!(!log.contains(secret));
+    }
+}
+
+#[tokio::test]
+async fn zid_early_transient_keeps_token_and_restore_can_recover() {
+    let dir = tempfile::tempdir().unwrap();
+    let _guard = capture(dir.path());
+    let zid = Arc::new(FakeZid::default());
+    let manager = zid_manager(dir.path(), &zid);
+    let path = dir.path().join("zid.json");
+    std::fs::create_dir(&path).unwrap();
+    assert!(manager.vault().zid_session().is_none());
+    std::fs::remove_dir(path).unwrap();
+    let session = zid.login("PRIVATE", "PRIVATE").await.unwrap();
+    Vault::files_at(dir.path())
+        .save_zid_session(&session)
+        .unwrap();
+    *zid.refresh_outcome.lock().unwrap() = Some(ProviderError::Unavailable("PRIVATE".into()));
+    let token = manager.zid_access_token(1000).await.unwrap().unwrap();
+    assert_eq!(*token, session.access_token);
+    let log = std::fs::read_to_string(dir.path().join("events")).unwrap();
+    assert!(log
+        .lines()
+        .any(|line| line.contains("restored") && line.contains("retry=true")));
+    assert!(log
+        .lines()
+        .any(|line| line.contains("transient") && line.contains("fallback=true")));
+    assert!(!log.contains("PRIVATE"));
+}

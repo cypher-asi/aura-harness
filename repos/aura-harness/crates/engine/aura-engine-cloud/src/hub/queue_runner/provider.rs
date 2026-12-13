@@ -196,8 +196,20 @@ impl CloudHub {
         &self,
         boot: &BootReporter,
     ) -> CloudResult<Option<StartedProvider>> {
-        if let Some(why) = crate::zid_gate::zid_refusal(self.config(), &self.current_owner()) {
-            tracing::info!(%why, "The build provider isn't started");
+        let owner = self.current_owner();
+        let refused = crate::zid_gate::zid_refusal(self.config(), &owner).is_some();
+        tracing::info!(
+            pid = std::process::id(),
+            require_zid = self.config().require_zid,
+            zid_owner = matches!(owner, aura_core_auth::Owner::Zid { .. }),
+            refused,
+            "zid_startup provider_check"
+        );
+        if refused {
+            tracing::info!(
+                pid = std::process::id(),
+                "zid_startup provider_skip reason=identity_required"
+            );
             return Ok(None);
         }
         let Some(root) = crate::snapshots::source_script()
@@ -207,12 +219,16 @@ impl CloudHub {
             .map(std::path::Path::to_path_buf)
         else {
             tracing::info!(
-                "No source tree: the build provider isn't started; machines get the pushed build"
+                pid = std::process::id(),
+                "zid_startup provider_skip reason=no_source"
             );
             return Ok(None);
         };
         let Some(slug) = aura_exec_merge_queue::forge::origin_slug(&root).await else {
-            tracing::info!("The source tree isn't on GitHub: the build provider isn't started");
+            tracing::info!(
+                pid = std::process::id(),
+                "zid_startup provider_skip reason=no_origin"
+            );
             return Ok(None);
         };
         let repo = RepoRef {

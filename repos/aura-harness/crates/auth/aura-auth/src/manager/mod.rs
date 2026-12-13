@@ -137,7 +137,7 @@ pub struct AuthManager {
     vault: Vault,
     zid: Arc<dyn IdentityProvider>,
     /// Held by this process's zID refresh, inside the cross-process lock.
-    zid_refresh: tokio::sync::Mutex<()>,
+    zid_refresh: tokio::sync::Mutex<zid::RefreshTrace>,
     subscriptions: BTreeMap<ProviderKind, Arc<dyn SubscriptionProvider>>,
     refresh_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// When each link's last early refresh failed.
@@ -177,7 +177,7 @@ impl AuthManager {
         Self {
             vault,
             zid,
-            zid_refresh: tokio::sync::Mutex::new(()),
+            zid_refresh: tokio::sync::Mutex::default(),
             subscriptions: BTreeMap::new(),
             refresh_locks: Mutex::new(HashMap::new()),
             early_failed: Mutex::new(HashMap::new()),

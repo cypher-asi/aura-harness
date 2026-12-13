@@ -11,20 +11,69 @@ use super::{Read, Vault, ZID_SESSION_TTL};
 use crate::error::AuthError;
 use aura_core_auth::ZidSession;
 use std::time::Instant;
-use tracing::{debug, warn};
+use tracing::{debug, info, warn};
+
+/// Per vault, not per caller. Cache hits never advance this counter.
+#[derive(Default)]
+pub(super) struct Restore {
+    attempts: u64,
+    last: Option<&'static str>,
+}
+
+impl Restore {
+    fn begin(&mut self) -> u64 {
+        self.attempts += 1;
+        if self.attempts == 1 {
+            info!(pid = std::process::id(), "zid_startup restore_start");
+        }
+        self.attempts
+    }
+
+    fn finish(&mut self, attempt: u64, start: Instant, read: &Read, stale: bool) {
+        let outcome = if stale {
+            "superseded"
+        } else {
+            match read {
+                Read::Absent => "absent",
+                Read::Unanswered(_) => "unknown_unreadable",
+                Read::Found(raw) => match serde_json::from_str::<ZidSession>(raw) {
+                    Err(_) => "unknown_malformed",
+                    Ok(session) if session.expires_at <= chrono::Utc::now() => "expired",
+                    Ok(_) => "restored",
+                },
+            }
+        };
+        let retry = matches!(self.last, Some("unknown_unreadable" | "unknown_malformed"));
+        if self.last != Some(outcome) || (retry && attempt == 2) {
+            info!(
+                pid = std::process::id(),
+                attempt,
+                retry,
+                outcome,
+                elapsed_ms = start.elapsed().as_millis(),
+                "zid_startup restore_finish"
+            );
+        }
+        self.last = Some(outcome);
+    }
+}
 
 impl Vault {
     /// The stored zID session, if any.
     #[must_use]
     pub fn zid_session(&self) -> Option<ZidSession> {
         let raw = self.zid_raw()?;
-        match serde_json::from_str::<ZidSession>(&raw) {
-            Ok(session) => Some(session),
-            Err(e) => {
-                warn!(error = %e, "Stored zID credentials have invalid format");
-                None
-            }
-        }
+        serde_json::from_str(&raw).ok()
+    }
+
+    fn read_saved_zid(&self, generation: u64) -> Read {
+        let attempt = self.kept().restore.begin();
+        let start = Instant::now();
+        let read = self.zid_slot().read();
+        let mut kept = self.kept();
+        let stale = generation != kept.zid_generation;
+        kept.restore.finish(attempt, start, &read, stale);
+        read
     }
 
     fn zid_raw(&self) -> Option<String> {
@@ -43,17 +92,14 @@ impl Vault {
             previous => {
                 let generation = kept.zid_generation;
                 drop(kept);
-                let read = self.zid_slot().read();
+                let read = self.read_saved_zid(generation);
                 let mut kept = self.kept();
                 let raw = match read {
                     Read::Found(raw) => Some(raw),
                     Read::Absent => None,
                     // Unknown: keep what was read before; with nothing
                     // before, say signed out for now and ask again later.
-                    Read::Unanswered(reason) => {
-                        debug!(%reason, "zID session unanswered");
-                        previous?.1
-                    }
+                    Read::Unanswered(_) => previous?.1,
                 };
                 if kept.zid_generation == generation {
                     kept.zid = Some((Instant::now(), raw.clone()));
@@ -68,8 +114,8 @@ impl Vault {
         let started = std::thread::Builder::new()
             .name("aura-zid-session".into())
             .spawn(move || vault.finish_zid_refresh(generation));
-        if let Err(e) = started {
-            warn!(error = %e, "Could not start reading the zID session; trying again later");
+        if started.is_err() {
+            warn!("Could not start reading the zID session; trying again later");
             self.kept().zid_refreshing = false;
         }
     }
@@ -77,7 +123,7 @@ impl Vault {
     /// Keep what a background read found, unless a sign-in or sign-out
     /// since it began (`generation`) replaced it.
     pub(super) fn finish_zid_refresh(&self, generation: u64) {
-        let read = self.zid_slot().read();
+        let read = self.read_saved_zid(generation);
         let mut kept = self.kept();
         kept.zid_refreshing = false;
         if kept.zid_generation != generation {
@@ -87,8 +133,7 @@ impl Vault {
         match read {
             Read::Found(raw) => kept.zid = Some((now, Some(raw))),
             Read::Absent => kept.zid = Some((now, None)),
-            Read::Unanswered(reason) => {
-                debug!(%reason, "zID session unanswered; keeping the one read before");
+            Read::Unanswered(_) => {
                 if let Some((read_at, _)) = &mut kept.zid {
                     *read_at = now;
                 }
@@ -105,7 +150,7 @@ impl Vault {
     /// so whether a session is stored is unknown.
     pub fn read_zid_session_now(&self) -> Result<Option<ZidSession>, AuthError> {
         let generation = self.kept().zid_generation;
-        let raw = match self.zid_slot().read() {
+        let raw = match self.read_saved_zid(generation) {
             Read::Found(raw) => Some(raw),
             Read::Absent => None,
             Read::Unanswered(reason) => return Err(AuthError::CredentialKeyring(reason)),
