@@ -20,6 +20,8 @@
 //! as a link to its channel, and a link to stored media (`aura-media:`,
 //! `app::media_links`) its label alone.
 
+mod local;
+
 use super::identifiers::{file_path, identifier_ranges, owned_file_path};
 use super::repo_refs::repo_link;
 use super::urls::{address_target, bare_url};
@@ -162,6 +164,7 @@ impl Inline<'_> {
             let link = self.identifier_link(identifier);
             let style = terminal_text(self.theme, style);
             self.push_in(link, |parser| parser.push(identifier, style));
+            self.note_local(link, identifier, style);
             at = range.end;
         }
         self.push(&text[at..], style);
@@ -264,15 +267,20 @@ impl Inline<'_> {
                 let link = self.identifier_link(code);
                 let style = code_style(style, self.theme);
                 self.push_in(link, |parser| parser.push(code, style));
+                self.note_local(link, code, style);
             }
             Element::Emphasis(inner, modifier) => {
                 self.parse(inner, emphasis_style(style, modifier, self.theme));
             }
-            Element::Link(link) => self.push_link(&link, style),
+            Element::Link(link) => {
+                let target = self.push_link(&link, style);
+                self.note_local(target, link.url, style);
+            }
             Element::Url(url) => {
                 let link = self.new_link(url);
                 let style = link_style(style, self.theme);
                 self.push_in(link, |parser| parser.push(url, style));
+                self.note_local(link, url, style);
             }
         }
         Some(end)
@@ -282,7 +290,7 @@ impl Inline<'_> {
     /// is not the label and is one a reader wants to see: a channel
     /// mention shows its `#slug` alone. Both are the one link; the
     /// parentheses are not.
-    fn push_link(&mut self, link: &Link<'_>, style: Style) {
+    fn push_link(&mut self, link: &Link<'_>, style: Style) -> Option<usize> {
         let label_style = link_style(style, self.theme);
         if link.is_image {
             self.push("[image] ", style.fg(self.theme.colors.muted));
@@ -290,7 +298,7 @@ impl Inline<'_> {
         let target = self.new_link(link.url);
         if link.label.is_empty() {
             self.push_in(target, |parser| parser.push(link.url, label_style));
-            return;
+            return target;
         }
         self.push_in(target, |parser| parser.parse(link.label, label_style));
         // A channel mention and stored media show their label alone.
@@ -302,6 +310,7 @@ impl Inline<'_> {
             self.push_in(target, |parser| parser.push(link.url, muted));
             self.push(")", muted);
         }
+        target
     }
 }
 

@@ -129,6 +129,66 @@ async fn a_clip_goes_up_in_parts_and_comes_back_whole() {
 }
 
 #[tokio::test]
+async fn only_an_authorized_consumer_can_fetch_after_the_producer_is_gone() {
+    // A synthetic 1x1 grayscale PNG.
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\0\0\0\0:~\x9bU\
+                \0\0\0\nIDATx\x9cc`\0\0\0\x02\0\x01H\xaf\xa4q\0\0\0\0IEND\xaeB`\x82";
+    let (server, _kept) = fake().await;
+    let producer = tempfile::tempdir().unwrap();
+    let source = producer.path().join("render.png");
+    std::fs::write(&source, png).unwrap();
+    let published = api(&server, Some(TOKEN))
+        .publish_media(&source, 1_764_590_000_000)
+        .await
+        .unwrap();
+    assert_eq!(published.format, MediaFormat::Png);
+    assert_eq!(published.bytes, png.len() as u64);
+    producer.close().unwrap();
+    assert!(!source.parent().unwrap().exists());
+
+    // Only the serialized link crosses over. Production generates the id suffix.
+    let link = MediaLink::parse(&published.link.to_string()).unwrap();
+    assert!(link.media_id.as_str().starts_with("1764590000000-"));
+    assert_eq!(link.name, "render.png");
+    let consumer = tempfile::tempdir().unwrap();
+    let dest = consumer.path().join(&link.name);
+    let denied = api(&server, Some("wrong-token"));
+    assert!(matches!(
+        denied.fetch_media(&link, &dest).await,
+        Err(UploadError::ApiUnauthorized)
+    ));
+    assert!(!dest.exists() && partials(consumer.path()).is_empty());
+
+    let authorized = api(&server, Some(TOKEN));
+    let fetched = authorized.fetch_media(&link, &dest).await.unwrap();
+    assert_eq!(fetched, png.len() as u64);
+    assert_eq!(std::fs::read(&dest).unwrap(), png.as_slice());
+    assert!(partials(consumer.path()).is_empty());
+
+    let requests = server.requests();
+    let routes: Vec<_> = requests
+        .iter()
+        .map(|r| (r.method.as_str(), r.path_and_query.as_str()))
+        .collect();
+    let root = format!("/v1/media/{}/render.png", link.media_id.as_str());
+    let part = format!("{root}/parts/0");
+    assert_eq!(
+        routes,
+        [
+            ("PUT", part.as_str()),
+            ("PUT", root.as_str()),
+            ("GET", root.as_str()),
+            ("GET", root.as_str()),
+            ("GET", part.as_str()),
+        ]
+    );
+    assert_eq!(
+        requests[2].header("authorization"),
+        Some("Bearer wrong-token")
+    );
+}
+
+#[tokio::test]
 async fn what_isnt_media_is_never_sent() {
     let (server, _kept) = fake().await;
     let dir = tempfile::tempdir().unwrap();

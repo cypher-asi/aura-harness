@@ -242,3 +242,37 @@ fn malformed_and_nonlocal_file_links_have_no_click_target() {
         assert!(linked(&format!("[open]({url})")).is_empty(), "{url}");
     }
 }
+
+#[test]
+fn workspace_media_is_not_presented_as_portable_chat_media() {
+    for input in [
+        "[Preview](renders/render.png)",
+        "![Clip](/tmp/render.mp4)",
+        "`out/scene.glb`",
+        "renders/render.png",
+        "file:///tmp/render.png",
+        "[clip](aura-file:out/movie.mov)",
+    ] {
+        let (lines, links) = hits(input, 120);
+        assert_eq!(
+            lines.join(" ").matches("(local only)").count(),
+            1,
+            "{input}: {lines:?}"
+        );
+        assert!(links.iter().all(|hit| hit.url.starts_with("aura-file:")));
+        assert!(linked(input)
+            .iter()
+            .all(|(label, _)| !label.contains("local only")));
+    }
+    for input in [
+        "[render.png](aura-media:1764590000000-a1b2c3/render.png)",
+        "[renders/render.png](https://example.org/render.png)",
+        "`src/lib.rs`",
+        "[docs](docs/start.md)",
+    ] {
+        assert!(
+            !hits(input, 120).0.join(" ").contains("local only"),
+            "{input}"
+        );
+    }
+}
