@@ -8,7 +8,9 @@
 //! `ArchiveAgent` and `RestoreAgent`, `RetryAgent` for a held agent (a
 //! coordinator's `manage_members` retry, on the same once-per-10-minutes
 //! limit), a `HostAction` on the agent's own cloud machine, and
-//! `SetPlacement` to bring it back to this machine.
+//! `SetPlacement` to bring it back to this machine. A coordinator in the
+//! cloud also offers Renew cloud hub access (`HostAction::RenewHubAccess`),
+//! which renews the user's cloud hub's grant, not the agent's machine.
 //!
 //! Stop and Archive ask for `y` first, as archiving a channel does.
 //! Destroy machine and Replace machine ask twice in the agent's chat, the
@@ -64,6 +66,9 @@ pub(crate) enum AgentAction {
     ReplaceMachine,
     /// Destroy its cloud machine, after the app's own confirmation
     DestroyMachine,
+    /// A coordinator in the cloud: renew the user's cloud hub's access
+    /// (its grant's scopes, `hub:github`) with this device's sign-in
+    RenewHubAccess,
 }
 
 impl AgentAction {
@@ -82,6 +87,7 @@ impl AgentAction {
             Self::RunHere => "Run on this machine",
             Self::ReplaceMachine => "Replace machine",
             Self::DestroyMachine => "Destroy machine",
+            Self::RenewHubAccess => "Renew cloud hub access",
         }
     }
 
@@ -143,6 +149,11 @@ pub(crate) fn agent_actions(facts: &AgentFacts) -> Vec<AgentAction> {
     }
     if let Some(cloud) = facts.cloud.filter(|cloud| cloud.own) {
         actions.extend(machine_actions(facts, cloud));
+        // Flipping a coordinator to the cloud is what made the user's
+        // cloud hub, so its menu is where the hub's access is renewed.
+        if facts.coordinator {
+            actions.push(AgentAction::RenewHubAccess);
+        }
     }
     actions
 }

@@ -215,10 +215,50 @@ fn only_stop_and_archive_ask_first_and_no_label_trails_off() {
         A::RunHere,
         A::ReplaceMachine,
         A::DestroyMachine,
+        A::RenewHubAccess,
     ];
     for action in all {
         let asks = matches!(action, A::Stop | A::Archive);
         assert_eq!(action.asks_first(), asks, "{action:?}");
         assert!(!action.label().contains('…'), "{action:?}");
     }
+}
+
+#[test]
+fn only_a_coordinator_in_the_cloud_offers_to_renew_the_cloud_hubs_access() {
+    let coordinator_cloud = AgentFacts {
+        coordinator: true,
+        ..CLOUD
+    };
+    let coordinator_local = AgentFacts {
+        coordinator: true,
+        ..IDLE
+    };
+    let coordinator_foreign = AgentFacts {
+        coordinator: true,
+        cloud: Some(FOREIGN),
+        ..IDLE
+    };
+    check(&[
+        (
+            "a coordinator on its own cloud machine",
+            coordinator_cloud,
+            [&[A::OpenChat, A::Stop][..], &MACHINE, &[A::RenewHubAccess]].concat(),
+        ),
+        (
+            "a coordinator here",
+            coordinator_local,
+            vec![A::OpenChat, A::Stop],
+        ),
+        (
+            "another user's coordinator",
+            coordinator_foreign,
+            vec![A::OpenChat],
+        ),
+        (
+            "a member in the cloud",
+            CLOUD,
+            [&[A::OpenChat, A::Stop, A::Archive][..], &MACHINE].concat(),
+        ),
+    ]);
 }

@@ -45,12 +45,12 @@ fn githubs_own_refusals_map_by_code() {
 }
 
 #[test]
-fn a_cloud_hub_without_the_github_scope_is_told_it_needs_a_new_grant() {
+fn a_cloud_hub_without_the_github_scope_is_told_where_to_renew_it() {
     let error = refused(403, "INSUFFICIENT_SCOPE", json!({}));
     assert!(matches!(
         refusal(&error, Asker::CloudHub),
         BrokerError::Unavailable { message }
-            if message.contains("hub:github") && message.contains("new grant")
+            if message.contains("Renew cloud hub access") && message.contains("right-click")
     ));
     let not_live = refused(401, "HUB_GRANT_NOT_LIVE", json!({}));
     assert!(matches!(

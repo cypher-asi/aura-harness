@@ -14,6 +14,7 @@ async fn handled_without_a_machine(
         }
         HostAction::StopRunner => stop_runner(state, agent),
         HostAction::RevokeHub => super::revoke_hub::handle(state, agent).await,
+        HostAction::RenewHubAccess => super::renew_hub::handle(state, agent).await,
         _ => return false,
     }
     true
@@ -127,7 +128,8 @@ async fn host_action_note(
         | HostAction::MoveAnyway
         | HostAction::Destroy
         | HostAction::Replace
-        | HostAction::RevokeHub => return None,
+        | HostAction::RevokeHub
+        | HostAction::RenewHubAccess => return None,
     };
     Some(note)
 }

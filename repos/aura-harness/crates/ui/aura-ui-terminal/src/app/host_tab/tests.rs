@@ -333,3 +333,13 @@ fn a_click_on_a_preview_link_opens_it() {
     ));
     assert_eq!(app.opened_links(), [url.to_string()]);
 }
+
+#[test]
+fn renew_hub_asks_to_renew_the_cloud_hubs_access() {
+    let (mut app, mut rx) = app();
+    app.handle_command("/cloud renew-hub");
+    assert!(matches!(
+        rx.try_recv(),
+        Ok(UiEvent::HostAction { agent_id, action: HostAction::RenewHubAccess }) if agent_id == "aa"
+    ));
+}
