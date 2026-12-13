@@ -126,9 +126,14 @@ fn actions_open_only_safe_links_and_copy_code() {
         block: reply.id,
         link: link("https://docs.dev"),
     }));
+    assert!(app.chat_action(ChatAction::OpenLink {
+        block: reply.id,
+        link: link("aura-file:/etc/passwd"),
+    }));
+    assert!(app.detail_view().is_none());
     assert!(
         reply.links.iter().all(|url| !url.starts_with("file:")),
-        "a link that may not open is no link"
+        "file URIs must never reach the system opener"
     );
     assert!(!app.chat_action(ChatAction::OpenLink {
         block: reply.id,
