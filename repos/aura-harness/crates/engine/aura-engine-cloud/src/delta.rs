@@ -485,3 +485,15 @@ git -c user.name=aura -c user.email=aura@localhost commit -q --allow-empty -m 'a
 
 #[cfg(test)]
 mod tests;
+
+/// Whether an origin tracking branch includes this exact commit.
+pub(crate) fn on_origin(dir: &Path, head: &str) -> bool {
+    let args = [
+        "for-each-ref",
+        "--contains",
+        head,
+        "--count=1",
+        "refs/remotes/origin/",
+    ];
+    git(dir, &args).is_ok_and(|refs| !refs.trim().is_empty())
+}

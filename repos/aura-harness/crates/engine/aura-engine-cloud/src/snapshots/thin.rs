@@ -16,9 +16,7 @@
 use std::path::Path;
 
 use crate::boot::{human_bytes, BootReporter, BootStage};
-use crate::delta::{self, BuildSource, HistoryBundle};
-use crate::error::CloudResult;
-use crate::workspace;
+use crate::delta::{self, BuildSource};
 
 /// The commits a build on a snapshot at `since` needs.
 #[derive(Clone)]
@@ -48,8 +46,6 @@ pub(super) enum Full {
     /// The commits were bundled since another commit than the builder's
     /// snapshot has.
     OtherCommit,
-    /// No commits since the last snapshot were bundled for this build.
-    NotBundled,
 }
 
 impl Full {
@@ -63,55 +59,17 @@ impl Full {
             Self::StartCommit => "start_commit",
             Self::BundleFailed => "bundle_failed",
             Self::OtherCommit => "other_commit",
-            Self::NotBundled => "not_bundled",
-        }
-    }
-}
-
-/// What a builder gets of the project's history.
-pub(super) enum Shipped {
-    /// The whole history, for this reason.
-    Full(Full),
-    /// A bundle of the commits its snapshot lacks.
-    Thin(Vec<u8>),
-    /// Nothing: its snapshot has every commit.
-    Nothing,
-}
-
-impl Shipped {
-    /// The bundle uploaded, `full` being the whole history's.
-    pub(super) fn bytes(self, full: Vec<u8>) -> Option<Vec<u8>> {
-        match self {
-            Self::Full(_) => Some(full),
-            Self::Thin(bytes) => Some(bytes),
-            Self::Nothing => None,
         }
     }
 }
 
 impl Thin {
-    /// The script that moves the workspace of a builder made from a
-    /// snapshot at `commit` to `history`'s commit, and what it uploads;
-    /// [`Full::OtherCommit`] when this was made against another commit.
-    pub(super) fn update(
-        &self,
-        commit: Option<&str>,
-        history: &HistoryBundle,
-    ) -> CloudResult<Result<(String, Shipped), Full>> {
+    /// Only a builder at the prerequisite can use these bytes.
+    pub(super) fn into_bundle(self, commit: Option<&str>) -> Result<Option<Vec<u8>>, Full> {
         if commit != Some(self.since.as_str()) {
-            return Ok(Err(Full::OtherCommit));
+            return Err(Full::OtherCommit);
         }
-        let (to, upstream) = (history.commit.as_str(), history.upstream.as_deref());
-        Ok(Ok(match &self.bundle {
-            Some(bytes) => (
-                workspace::update_snapshot(to, upstream)?,
-                Shipped::Thin(bytes.clone()),
-            ),
-            None => (
-                workspace::update_snapshot_in_place(to, upstream)?,
-                Shipped::Nothing,
-            ),
-        }))
+        Ok(self.bundle)
     }
 }
 

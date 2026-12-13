@@ -31,7 +31,6 @@ impl SnapshotBuilder {
         &self,
         wanted: &Wanted,
         crates: Option<u64>,
-        boot: &BootReporter,
     ) -> CloudResult<Option<ProjectSource>> {
         if !self.light_first || !wanted.default {
             return Ok(None);
@@ -44,7 +43,7 @@ impl SnapshotBuilder {
         let Some(fetch) = fetch else {
             return Ok(None);
         };
-        let source = self.project_source(wanted, crates, boot).await?;
+        let source = self.project_source(wanted, crates).await?;
         Ok(Some(source.light(fetch)))
     }
 

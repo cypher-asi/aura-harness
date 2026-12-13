@@ -343,7 +343,7 @@ impl SnapshotBuilder {
         report_rebuild(boot, REBUILT_BECAUSE, &snapshot, reason);
         boot.fact("build command", wanted.command.clone());
         let crates = current.and_then(|record| record.crates);
-        let light = self.light_source(&wanted, crates, boot).await?;
+        let light = self.light_source(&wanted, crates).await?;
         let is_light = light.is_some();
         let source = match light {
             Some(source) => {
@@ -353,7 +353,7 @@ impl SnapshotBuilder {
                 );
                 source
             }
-            None => self.project_source(&wanted, crates, boot).await?,
+            None => self.project_source(&wanted, crates).await?,
         };
         let outcome = self.build_project_retried(project_id, source, boot).await;
         self.remember_build(project_id, (fingerprint, &from.commit), &outcome);
