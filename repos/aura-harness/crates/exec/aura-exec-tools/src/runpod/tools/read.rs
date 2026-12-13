@@ -79,6 +79,10 @@ pub(super) fn gpu_catalog_request(cloud: Option<&str>, count: Option<u64>) -> Re
         Api::Control,
         "/v2/catalog/gpus".to_string(),
     );
+    // RunPod rejects either filter unless availability is requested.
+    if cloud.is_some() || count.is_some() {
+        request = request.query("include", &"AVAILABILITY");
+    }
     if let Some(cloud) = cloud {
         request = request.query("cloud", &cloud);
     }
