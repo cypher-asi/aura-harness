@@ -192,7 +192,7 @@ impl App {
     /// Follow a link of the chat: an agent code opens its agent, a `#`
     /// mention its channel, a file
     /// path its file over the chat, a GitHub repo its file or folder of
-    /// the workspace or else its page, stored media its card once fetched,
+    /// the workspace or else its page, videos the player, other stored media its card,
     /// a web or mail link the system's opener.
     pub(in crate::app) fn follow_link(&mut self, url: &str) {
         if let Some(agent_id) = super::agent_links::agent_link_id(url) {

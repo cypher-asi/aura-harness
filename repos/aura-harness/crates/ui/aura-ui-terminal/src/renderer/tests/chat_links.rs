@@ -188,11 +188,12 @@ fn a_markdown_file_uri_opens_the_video_with_a_space_in_its_name() {
     let row = row_of(&buffer, "the clip");
     let (column, _) = find_cell(&buffer, row, "the clip").unwrap();
     click(&mut app, (column, row));
-    assert!(
-        matches!(app.detail_view(), Some(crate::app::DetailView::File(view)) if view.path == path && view.media().is_some())
-    );
+    assert!(app.detail_view().is_none());
     assert!(app.selection().is_none());
-    assert!(app.opened_links().is_empty());
+    assert_eq!(
+        app.opened_links(),
+        [path.canonicalize().unwrap().display().to_string()]
+    );
 }
 
 #[test]
