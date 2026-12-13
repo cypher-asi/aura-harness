@@ -33,6 +33,7 @@ pub(super) fn boxd_with_holder() -> FakeBoxd {
 
 fn hubs(boxd: &FakeBoxd, makings: Arc<MemoryMakings>) -> CloudHubs {
     CloudHubs {
+        coordinator_slots: false,
         boxd: Arc::new(boxd.clone()),
         makings,
         api_origin: "https://api.aura.test".to_string(),
