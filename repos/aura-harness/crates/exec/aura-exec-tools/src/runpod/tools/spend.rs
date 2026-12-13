@@ -103,7 +103,7 @@ async fn hourly_price(
     count: u32,
     cloud: &str,
 ) -> Result<Option<f64>, RunpodError> {
-    let request = gpu_catalog_request(Some(cloud), Some(u64::from(count)));
+    let request = gpu_catalog_request(Some(cloud), Some(u64::from(count)), None);
     let catalog = client.json(request).await?;
     let price_key = cloud.to_ascii_lowercase();
     let per_gpu = catalog

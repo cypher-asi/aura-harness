@@ -72,22 +72,31 @@ pub(super) fn job_row(job: &Value) -> Value {
 }
 
 /// `GET /v2/catalog/gpus` with the given filters.
-pub(super) fn gpu_catalog_request(cloud: Option<&str>, count: Option<u64>) -> Request {
+pub(super) fn gpu_catalog_request(
+    cloud: Option<&str>,
+    count: Option<u64>,
+    min_cuda_version: Option<&str>,
+) -> Request {
     let mut request = Request::new(
         "list GPU types",
         Method::GET,
         Api::Control,
         "/v2/catalog/gpus".to_string(),
     );
-    // RunPod rejects either filter unless availability is requested.
-    if cloud.is_some() || count.is_some() {
-        request = request.query("include", &"AVAILABILITY");
+    // Runpod scopes availability filters to a product because stock differs by product.
+    if cloud.is_some() || count.is_some() || min_cuda_version.is_some() {
+        request = request
+            .query("include", &"AVAILABILITY")
+            .query("product", &"POD");
     }
     if let Some(cloud) = cloud {
         request = request.query("cloud", &cloud);
     }
     if let Some(count) = count {
         request = request.query("count", &count);
+    }
+    if let Some(cuda) = min_cuda_version {
+        request = request.query("minCudaVersion", &cuda);
     }
     request
 }
@@ -99,10 +108,8 @@ pub(super) async fn list_gpu_types(
     let tool = RunpodOp::ListGpuTypes.name();
     let cloud = args::optional_choice(tool, args, "cloud", &CLOUDS)?;
     let count = args::optional_u64(tool, args, "gpu_count")?.map(|n| n.max(1));
-    let mut request = gpu_catalog_request(cloud.as_deref(), count);
-    if let Some(cuda) = args::optional_string(tool, args, "min_cuda_version")? {
-        request = request.query("minCudaVersion", &cuda);
-    }
+    let cuda = args::optional_string(tool, args, "min_cuda_version")?;
+    let request = gpu_catalog_request(cloud.as_deref(), count, cuda.as_deref());
     let limit = list_limit(args::optional_u64(tool, args, "limit")?);
     let response = client.json(request).await?;
     Ok(Value::Object(list(
