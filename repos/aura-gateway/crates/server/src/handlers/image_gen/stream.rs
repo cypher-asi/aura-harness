@@ -43,7 +43,7 @@ pub async fn generate_image_stream(
     // upstream rate limiter in aura-os-server.
     if !auth.is_public_guest() {
         let balance = billing::check_credits(
-            &state.zpay_for(&auth.token),
+            &state.zpay,
             &auth.user_id,
             cost_cents,
             None,
@@ -63,7 +63,7 @@ pub async fn generate_image_stream(
 
     // Spawn the generation task
     let gen_state = state.clone();
-    let gen_zpay = state.zpay_for(&auth.token);
+    let gen_zpay = state.zpay.clone();
     let gen_is_public_guest = auth.is_public_guest();
     let gen_user_id = auth.user_id.clone();
     let gen_prompt = input.prompt.clone();

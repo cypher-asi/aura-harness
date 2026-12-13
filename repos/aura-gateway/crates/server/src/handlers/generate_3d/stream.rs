@@ -45,7 +45,7 @@ pub async fn generate_3d_stream(
     // upstream rate limiter in aura-os-server.
     if !auth.is_public_guest() {
         let balance = billing::check_credits(
-            &state.zpay_for(&auth.token),
+            &state.zpay,
             &auth.user_id,
             tripo::IMAGE_TO_3D_COST_CENTS,
             None,
@@ -79,7 +79,7 @@ pub async fn generate_3d_stream(
 
     let gen_state = state.clone();
 
-    let gen_zpay = state.zpay_for(&auth.token);
+    let gen_zpay = state.zpay.clone();
     let gen_user_id = auth.user_id.clone();
     let gen_project_id = input.project_id.clone();
     let gen_parent_id = input.parent_id.clone();

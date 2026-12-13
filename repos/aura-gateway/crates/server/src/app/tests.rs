@@ -112,3 +112,12 @@ async fn a_malformed_setting_is_named_in_the_error() {
         "{error}"
     );
 }
+
+#[tokio::test]
+async fn a_partial_zauth_sign_in_for_zpay_stops_startup() {
+    let settings = Settings::from_pairs([("ZAUTH_IDENTITY_ID", "c6f4fde9-84f5-43c0-8080-d3ea50806d9c")]);
+    let error = router_from(&settings).await.unwrap_err();
+    let message = error.to_string();
+    assert!(message.contains("ZAUTH_MACHINE_ID"), "{message}");
+    assert!(message.contains("ZAUTH_MACHINE_KEY"), "{message}");
+}

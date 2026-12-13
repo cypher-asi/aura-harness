@@ -136,7 +136,7 @@ pub(crate) fn test_jwt(user_id: &str) -> String {
     crate::test_zauth::token(user_id)
 }
 
-/// A signed-in user `user_id`, with a token of its own for zpay.
+/// A signed-in user `user_id`, with a token of its own.
 pub(crate) fn test_auth(user_id: &str) -> aura_gateway_auth::AuthUser {
     aura_gateway_auth::AuthUser {
         user_id: user_id.to_string(),
@@ -145,8 +145,12 @@ pub(crate) fn test_auth(user_id: &str) -> aura_gateway_auth::AuthUser {
     }
 }
 
-/// A gateway billing at `billing_url`, taking [`test_jwt`] tokens from a
-/// zauth stub of its own (so it must be built inside a Tokio runtime).
+/// The fixed zauth service token every [`test_state`] bills zpay with.
+pub(crate) const TEST_SERVICE_TOKEN: &str = "gateway-service-token";
+
+/// A gateway billing at `billing_url` with [`TEST_SERVICE_TOKEN`], taking
+/// [`test_jwt`] tokens from a zauth stub of its own (so it must be built
+/// inside a Tokio runtime).
 pub(crate) fn test_state(
     billing_url: String,
     anthropic_api_key: String,
@@ -170,7 +174,11 @@ pub(crate) fn test_state(
         google_api_key: None,
         tripo_api_key: None,
         ark_api_key: None,
-        zpay_url: billing_url,
+        zpay: billing::Zpay::new(
+            reqwest::Client::new(),
+            &billing_url,
+            aura_gateway_proxy::zauth::ServiceToken::fixed_for_tests(TEST_SERVICE_TOKEN),
+        ),
         aura_network_url: None,
         aura_network_token: None,
         aura_storage_url: None,
