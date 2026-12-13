@@ -104,6 +104,32 @@ impl App {
         end.code_columns(width)?.contains(&offset).then_some(index)
     }
 
+    /// Only the hosted sidebar shows a chip, and never on a system row.
+    pub(crate) fn member_runpod_label(&self, member: &AgentSummary) -> Option<String> {
+        if !self.front_end_draws_icons() || member.system.is_some() {
+            return None;
+        }
+        self.runpod_label(&member.id)
+    }
+
+    /// The chip is the first glyph after the placement column's leading space.
+    pub(in crate::app) fn channel_member_chip_at(&self, column: u16, row: u16) -> Option<usize> {
+        let index = self.channel_member_row_at(column, row)?;
+        let rows = self.channels.member_rows_area?;
+        if self.member_line_within(row - rows.y) != Some(0) {
+            return None;
+        }
+        let member = self.card_member(index)?;
+        self.member_runpod_label(member)?;
+        let width = usize::from(rows.width);
+        let code = self.channel_member_code(member);
+        let column_width = self.channel_member_code_width(self.open_channel()?);
+        let end = AgentRowEnd::definition(width, (code, column_width)).with_cloud(true);
+        let start = width.checked_sub(display_width(&end.text(false)))?;
+        let chip = start + display_width(&end.code_pad()) + 1;
+        (usize::from(column.checked_sub(rows.x)?) == chip).then_some(index)
+    }
+
     /// The member whose card is open: the pointer is on its code, MEMBERS
     /// shows and its row is on screen.
     #[must_use]
@@ -111,6 +137,11 @@ impl App {
         let Some(HoverTarget::ChannelMemberCode(index)) = self.hover() else {
             return None;
         };
+        self.member_card_spot(index)
+    }
+
+    /// Anchor either hover popup to the visible member, never a folded row.
+    pub(crate) fn member_card_spot(&self, index: usize) -> Option<MemberCardSpot<'_>> {
         if self.side.tab != SidePanelTab::ChannelMembers {
             return None;
         }

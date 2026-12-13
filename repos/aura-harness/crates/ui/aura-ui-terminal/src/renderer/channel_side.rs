@@ -45,7 +45,7 @@ use crate::app::{HoverTarget, MemberLine, CHANNEL_MEMBER_ROWS};
 use crate::components::{fold_chevron, CellState, StatusDot, StatusIcon, ROW_INSET};
 use crate::events::AgentSummary;
 use crate::member_card::{shown_title, DONE_MARK};
-use crate::view::{ItemBadge, ItemCloud, ListItem, ListRow, ListView, RowEnd, SecondRow};
+use crate::view::{ItemBadge, ListItem, ListRow, ListView, RowEnd, SecondRow};
 use crate::{App, PaneTab, SidePanelTab, Theme};
 use ratatui::{layout::Rect, style::Color, Frame};
 /// What a member's second row says while it works with no title.
@@ -203,6 +203,7 @@ fn member_item(
     let guides = spawn_guides(members, index);
     let mark = super::agents::cloud_mark(app, member);
     let cloud = agent_cloud(theme, app.cloud_agent_active(member), mark.as_ref());
+    let cloud = super::member_tooltip::member_marks(app, member, cloud, theme);
     let (said, color) = member_status(app, member, theme);
     let detail = status_guides(&guides);
     let (lead, room) = status_room(&detail, width);
@@ -214,10 +215,7 @@ fn member_item(
             column: code_width,
         }),
         code_underlined: code_hovered,
-        cloud: cloud.map(|cloud| ItemCloud {
-            text: cloud.text.to_owned(),
-            color: cloud.color,
-        }),
+        cloud,
         second: Some(SecondRow {
             guides: detail,
             text: said.text.clone(),
@@ -244,7 +242,11 @@ fn member_item(
 fn member_hover(app: &App, index: usize) -> (bool, bool) {
     match app.hover() {
         Some(HoverTarget::ChannelMemberCode(at)) if at == index => (true, true),
-        Some(HoverTarget::ChannelMemberRow(at)) if at == index => (true, false),
+        Some(HoverTarget::ChannelMemberRow(at) | HoverTarget::ChannelMemberChip(at))
+            if at == index =>
+        {
+            (true, false)
+        }
         _ => (false, false),
     }
 }

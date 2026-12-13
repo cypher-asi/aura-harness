@@ -76,6 +76,10 @@ pub(super) fn render(frame: &mut Frame, app: &App, theme: &Theme) -> Option<Rect
     if app.modal().is_some() {
         return None;
     }
+    if let Some(crate::app::HoverTarget::ChannelMemberChip(index)) = app.hover() {
+        let spot = app.member_card_spot(index)?;
+        return super::member_tooltip::render(frame, app, spot, theme);
+    }
     let spot = app.hovered_channel_member_card()?;
     let card = card_of(app, spot.member);
     let screen = frame.area();
