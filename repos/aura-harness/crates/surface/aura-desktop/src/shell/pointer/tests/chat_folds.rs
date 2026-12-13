@@ -18,6 +18,7 @@ fn chat_lists() -> Stage {
         state,
         assignee: None,
         task: None,
+        blocked_by: None,
         ready: false,
         proof: None,
     };

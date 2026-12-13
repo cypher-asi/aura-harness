@@ -12,6 +12,7 @@ pub(super) fn channel_tasks_app() -> crate::App {
         state,
         assignee: None,
         task: None,
+        blocked_by: None,
         ready: false,
         proof: None,
     };

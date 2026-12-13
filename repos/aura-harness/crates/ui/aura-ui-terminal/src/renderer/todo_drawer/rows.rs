@@ -35,6 +35,9 @@
 //! [`MAX_NAME_ROWS`]: crate::components::MAX_NAME_ROWS
 
 mod fit;
+mod groups;
+use groups::Group;
+pub(super) use groups::Groups;
 mod item;
 mod merge;
 mod pick;
@@ -48,6 +51,7 @@ use crate::{App, Theme};
 #[cfg(test)]
 use fit::fit;
 pub(super) use fit::{fit_drawer, Fitted, Measure};
+#[cfg(test)]
 use item::item_lines;
 use item::item_text;
 use ratatui::style::Style;
@@ -95,11 +99,12 @@ impl Entry<'_> {
 /// branch, else the items of its part.
 pub(super) fn entries(app: &App) -> Vec<Entry<'_>> {
     let todos = &app.hud().todos;
-    let mut rows: Vec<Entry<'_>> = todos
+    let mut rows: Vec<_> = todos
         .iter()
         .filter(|todo| !todo.state.is_closed())
-        .map(Entry::Open)
         .collect();
+    rows.sort_by_key(|todo| Group::of(todo));
+    let mut rows: Vec<_> = rows.into_iter().map(Entry::Open).collect();
     // Those past the pages loaded are counted in the header instead.
     if let Some(loaded) = app.todo_loaded() {
         rows.truncate(loaded);
@@ -148,40 +153,16 @@ fn place_merges<'a>(rows: &mut Vec<Entry<'a>>, merges: Vec<&'a MergeEntryView>) 
     }
 }
 
-/// `2 active · 1 done · 3 closed · 1 dropped`, with `Working on` before it
-/// during a turn: `active` counts the items and merges still open, `done`
-/// the items proved done and the merges landed, `dropped` the items
-/// cancelled on purpose, `closed` the other finished ones and the merges
-/// that failed, each when there are any.
-pub(super) fn count_spans(
-    app: &App,
+fn summary_spans(
+    groups: &Groups,
     theme: &Theme,
     working: bool,
     frame: Option<usize>,
 ) -> Vec<Span<'static>> {
-    let todos = &app.hud().todos;
-    let merges = app.todo_merges();
-    let open_merges = merges.iter().filter(|entry| merge_is_open(entry)).count();
-    let landed_merges = merges
-        .iter()
-        .filter(|entry| entry.state == MergeStateView::Merged)
-        .count();
-    let active = todos.iter().filter(|t| !t.state.is_closed()).count() + open_merges;
-    let done = todos.iter().filter(|t| t.is_done()).count() + landed_merges;
-    let dropped = todos
-        .iter()
-        .filter(|t| t.state == TodoState::Cancelled)
-        .count();
-    let closed = todos
-        .iter()
-        .filter(|t| t.state.is_closed() && !t.is_done())
-        .count()
-        - dropped
-        + (merges.len() - open_merges - landed_merges);
     let lit = content_text(theme);
     let mut spans = Vec::new();
-    let count = format!("{active} active");
-    if working {
+    let count = groups.summary();
+    if working && groups.active() > 0 {
         match frame {
             Some(frame) => spans.extend(crate::animation::shimmer_spans(
                 "Working",
@@ -198,15 +179,50 @@ pub(super) fn count_spans(
     } else {
         spans.push(Span::styled(count, lit));
     }
+    spans
+}
+
+/// `2 active · 1 done · 3 closed · 1 dropped`, with `Working on` before it
+/// during a turn: `active` counts only running tasks, `done`
+/// the items proved done and the merges landed, `dropped` the items
+/// cancelled on purpose, `closed` the other finished ones and the merges
+/// that failed, each when there are any.
+pub(super) fn count_spans(
+    app: &App,
+    theme: &Theme,
+    working: bool,
+    frame: Option<usize>,
+) -> Vec<Span<'static>> {
+    let todos = &app.hud().todos;
+    let merges = app.todo_merges();
+    let open_merges = merges.iter().filter(|entry| merge_is_open(entry)).count();
+    let landed_merges = merges
+        .iter()
+        .filter(|entry| entry.state == MergeStateView::Merged)
+        .count();
+    let groups = Groups::new(todos);
+    let done = todos.iter().filter(|t| t.is_done()).count() + landed_merges;
+    let dropped = todos
+        .iter()
+        .filter(|t| t.state == TodoState::Cancelled)
+        .count();
+    let closed = todos
+        .iter()
+        .filter(|t| t.state.is_closed() && !t.is_done())
+        .count()
+        - dropped
+        + (merges.len() - open_merges - landed_merges);
+    let mut spans = summary_spans(&groups, theme, working, frame);
     let muted = as_content(theme, Style::default().fg(theme.colors.muted));
-    if done > 0 {
-        spans.push(Span::styled(format!(" · {done} done"), muted));
-    }
-    if closed > 0 {
-        spans.push(Span::styled(format!(" · {closed} closed"), muted));
-    }
-    if dropped > 0 {
-        spans.push(Span::styled(format!(" · {dropped} dropped"), muted));
+    for (number, label) in [
+        (open_merges, "in queue"),
+        (done, "done"),
+        (closed, "closed"),
+        (dropped, "dropped"),
+    ] {
+        if number > 0 {
+            spans.push(Span::styled(format!(" · {number} {label}"), muted));
+        }
     }
     spans
 }
@@ -215,13 +231,20 @@ pub(super) fn count_spans(
 pub(super) fn entry_lines(
     app: &App,
     entry: Entry<'_>,
+    groups: &mut Groups,
     room: usize,
     theme: &Theme,
 ) -> Vec<Line<'static>> {
     match entry {
         Entry::Open(todo) | Entry::Closed(todo) => {
             let at = (room, app.host_icons());
-            item_lines(todo, app.todo_agent(todo).as_ref(), at, theme)
+            item::grouped_lines(
+                todo,
+                app.todo_agent(todo).as_ref(),
+                at,
+                theme,
+                groups.heading(todo),
+            )
         }
         Entry::Merge(entry) => {
             let live = app.open_channel_queue().and_then(|q| q.live_of(&entry.id));

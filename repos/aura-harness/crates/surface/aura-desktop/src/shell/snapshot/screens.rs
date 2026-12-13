@@ -405,6 +405,7 @@ fn agent_working() {
         state,
         assignee: None,
         task: None,
+        blocked_by: None,
         ready: false,
         proof: None,
     };
@@ -422,7 +423,7 @@ fn agent_working() {
     let screen = h.screen();
     // Marked done by the agent itself, with no report or landing: closed.
     assert!(
-        screen.contains("Working on 2 active · 1 closed"),
+        screen.contains("Working on 1 active · 1 ready · 1 closed"),
         "{screen}"
     );
     snapshot("working", &mut h);

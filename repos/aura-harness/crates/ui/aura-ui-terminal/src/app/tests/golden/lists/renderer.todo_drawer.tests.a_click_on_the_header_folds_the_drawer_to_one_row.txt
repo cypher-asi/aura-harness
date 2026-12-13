@@ -17,11 +17,11 @@
  │                                   │ │                                                                                │ │FILES │ REPO │TRACE │TASKS│∿│🖥 │*│⤢│ 
  │                                   │ │                                                                                │ └──────┴──────┴──────┴─────┴─┴──┴─┴─┘ 
  │                                   │ ├────────────────────────────────────────────────────────────────────────────────┤ ┌───────────────────────────────────┐ 
- │                                   │ │ ▾  TO-DO  2 active · 1 done                                             ⤢   —  │ │  Loading files…                   │ 
+ │                                   │ │ ▾  TO-DO  1 active · 1 ready · 1 done                                   ⤢   —  │ │  Loading files…                   │ 
  │                                   │ │ ◐  Write the lexer                                                             │ │                                   │ 
- │                                   │ │    In progress                                                                 │ │                                   │ 
+ │                                   │ │    Active (1)                                                                  │ │                                   │ 
  │                                   │ │ ●  Run the tests                                                               │ │                                   │ 
- │                                   │ │    Pending                                                                     │ │                                   │ 
+ │                                   │ │    Ready (1)                                                                   │ │                                   │ 
  │                                   │ │                                                                                │ │                                   │ 
  │                                   │ │ ▸  Finished to-dos  1                                                          │ │                                   │ 
  │                                   │ ├────────────────────────────────────────────────────────────────────────────────┤ │                                   │ 
@@ -198,8 +198,8 @@
 19 39..40 Rgb(90, 90, 90) Reset NONE Reset
 19 41..42 Rgb(128, 128, 128) Reset NONE Reset
 19 44..49 Rgb(128, 128, 128) Reset NONE Reset
-19 51..59 Rgb(179, 179, 179) Reset NONE Reset
-19 59..68 Rgb(128, 128, 128) Reset NONE Reset
+19 51..69 Rgb(179, 179, 179) Reset NONE Reset
+19 69..78 Rgb(128, 128, 128) Reset NONE Reset
 19 112..115 Rgb(128, 128, 128) Reset NONE Reset
 19 116..119 Rgb(128, 128, 128) Reset NONE Reset
 19 120..121 Rgb(90, 90, 90) Reset NONE Reset
@@ -217,7 +217,7 @@
 21 1..2 Rgb(90, 90, 90) Reset NONE Reset
 21 37..38 Rgb(90, 90, 90) Reset NONE Reset
 21 39..44 Rgb(90, 90, 90) Reset NONE Reset
-21 44..55 Rgb(128, 128, 128) Reset NONE Reset
+21 44..54 Rgb(128, 128, 128) Reset NONE Reset
 21 120..121 Rgb(90, 90, 90) Reset NONE Reset
 21 122..123 Rgb(90, 90, 90) Reset NONE Reset
 21 158..159 Rgb(90, 90, 90) Reset NONE Reset
@@ -232,7 +232,7 @@
 23 1..2 Rgb(90, 90, 90) Reset NONE Reset
 23 37..38 Rgb(90, 90, 90) Reset NONE Reset
 23 39..44 Rgb(90, 90, 90) Reset NONE Reset
-23 44..51 Rgb(128, 128, 128) Reset NONE Reset
+23 44..53 Rgb(128, 128, 128) Reset NONE Reset
 23 120..121 Rgb(90, 90, 90) Reset NONE Reset
 23 122..123 Rgb(90, 90, 90) Reset NONE Reset
 23 158..159 Rgb(90, 90, 90) Reset NONE Reset

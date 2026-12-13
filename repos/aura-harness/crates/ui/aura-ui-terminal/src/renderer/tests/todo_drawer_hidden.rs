@@ -30,6 +30,7 @@ fn item(content: &str, state: TodoState) -> TodoView {
         state,
         assignee: None,
         task: None,
+        blocked_by: None,
         ready: false,
         proof: None,
     }
@@ -81,7 +82,7 @@ fn drawer_app(finished: usize) -> crate::App {
 
 /// The drawer's header row on `rows`, by its count.
 fn header_at(rows: &[String]) -> Option<usize> {
-    rows.iter().position(|row| row.contains("7 active"))
+    rows.iter().position(|row| row.contains("1 active"))
 }
 
 /// The `N` of the header's `+N more`, 0 without one.
@@ -134,7 +135,7 @@ fn click_on(app: &mut crate::App, rows: &[String], needle: &str) {
 }
 
 #[test]
-fn the_rows_on_screen_and_the_more_count_add_up_to_the_active_count() {
+fn the_rows_on_screen_and_the_more_count_add_up_to_the_open_count() {
     for finished in [0, 3] {
         let mut app = drawer_app(finished);
         for height in 16..=44 {

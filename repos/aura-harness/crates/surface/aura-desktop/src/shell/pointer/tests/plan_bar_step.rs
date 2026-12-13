@@ -15,6 +15,7 @@ fn planned(step: Option<StepShare>) -> Stage {
         state,
         assignee: None,
         task: None,
+        blocked_by: None,
         ready: false,
         proof: None,
     };

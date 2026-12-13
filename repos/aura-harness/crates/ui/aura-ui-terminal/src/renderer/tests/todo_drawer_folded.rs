@@ -43,7 +43,7 @@ fn app_with_list(agent: &str, front_end: FrontEnd) -> crate::App {
 /// The drawer's header row: its label with its count.
 fn header_at(rows: &[String]) -> Option<usize> {
     rows.iter()
-        .rposition(|row| row.contains("TO-DO") && row.contains("2 active"))
+        .rposition(|row| row.contains("TO-DO") && row.contains("1 active"))
 }
 
 /// The header row with its fold glyphs blanked, and the icons a front

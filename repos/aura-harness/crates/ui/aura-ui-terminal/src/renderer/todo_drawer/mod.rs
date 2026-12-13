@@ -261,10 +261,11 @@ fn draw_rows(
     let lines_bottom = bottom.min(header.y.saturating_add(1).saturating_add(fits));
     let hovered = app.todo_hovered_item();
     let mut drawn = Drawn::new(header);
+    let mut groups = rows::Groups::new(&app.hud().todos);
     for &index in &shown {
         let entry = entries[index];
         let lit = lit_from(app, entry, hovered == Some(drawn.hits.len()));
-        let mut lines = rows::entry_lines(app, entry, text_room, theme);
+        let mut lines = rows::entry_lines(app, entry, &mut groups, text_room, theme);
         lines.truncate(
             cut.filter(|(at, _)| *at == index)
                 .map_or(usize::MAX, |(_, n)| n),

@@ -276,6 +276,7 @@ pub(super) fn todo(content: &str, state: crate::events::TodoState) -> crate::eve
         state,
         assignee: None,
         task: None,
+        blocked_by: None,
         ready: false,
         // A completed item here is a proved one; a test of a closed one clears it.
         proof: (state == crate::events::TodoState::Completed).then(|| {

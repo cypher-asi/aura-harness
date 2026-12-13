@@ -27,11 +27,11 @@
  │ 🗁  AGENT … + │ │ ●  Auth                      0/0 │ │              │ 
  │    Agent 10  │ │    plan                          │ │              │ 
  │ 🗁  AGENT … + │ ├──────────────────────────────────┤ │              │ 
- │    Agent 11  │ │ ▾  TO-DO  2 active        ⤢   —  │ │              │ 
+ │    Agent 11  │ │ ▾  TO-DO  1 active · 1 …  ⤢   —  │ │              │ 
  │ 🗁  AGENT … + │ │ ◐  Write the lexer               │ │              │ 
- │    Agent 12  │ │    In progress                   │ │              │ 
+ │    Agent 12  │ │    Active (1)                    │ │              │ 
  │ 🗁  AGENT … + │ │ ●  Run the tests                 │ │              │ 
- │    Agent 13  │ │    Pending                       │ │              │ 
+ │    Agent 13  │ │    Ready (1)                     │ │              │ 
  │ 🗁  AGENT … + │ ├──────────────────────────────────┤ │              │ 
  │    Agent 14  │ │ ▾  QUEUE  2 queued            —  │ │              │ 
  │ 🗁  AGENT … + │ │ ●  first                         │ │              │ 
@@ -263,7 +263,7 @@
 29 18..19 Rgb(90, 90, 90) Reset NONE Reset
 29 20..21 Rgb(128, 128, 128) Reset NONE Reset
 29 23..28 Rgb(128, 128, 128) Reset NONE Reset
-29 30..38 Rgb(179, 179, 179) Reset NONE Reset
+29 30..44 Rgb(179, 179, 179) Reset NONE Reset
 29 45..48 Rgb(128, 128, 128) Reset NONE Reset
 29 49..52 Rgb(128, 128, 128) Reset NONE Reset
 29 53..54 Rgb(90, 90, 90) Reset NONE Reset
@@ -283,7 +283,7 @@
 31 6..14 Rgb(179, 179, 179) Reset NONE Reset
 31 16..17 Rgb(90, 90, 90) Reset NONE Reset
 31 18..23 Rgb(90, 90, 90) Reset NONE Reset
-31 23..34 Rgb(128, 128, 128) Reset NONE Reset
+31 23..33 Rgb(128, 128, 128) Reset NONE Reset
 31 53..54 Rgb(90, 90, 90) Reset NONE Reset
 31 55..56 Rgb(90, 90, 90) Reset NONE Reset
 31 70..71 Rgb(90, 90, 90) Reset NONE Reset
@@ -301,7 +301,7 @@
 33 6..14 Rgb(179, 179, 179) Reset NONE Reset
 33 16..17 Rgb(90, 90, 90) Reset NONE Reset
 33 18..23 Rgb(90, 90, 90) Reset NONE Reset
-33 23..30 Rgb(128, 128, 128) Reset NONE Reset
+33 23..32 Rgb(128, 128, 128) Reset NONE Reset
 33 53..54 Rgb(90, 90, 90) Reset NONE Reset
 33 55..56 Rgb(90, 90, 90) Reset NONE Reset
 33 70..71 Rgb(90, 90, 90) Reset NONE Reset

@@ -18,6 +18,7 @@ fn todo(content: &str, state: TodoState) -> TodoView {
         assignee: None,
         task: None,
         proof: None,
+        blocked_by: None,
         ready: false,
     }
 }
@@ -115,10 +116,10 @@ fn a_selection_held_below_the_todo_drawer_scrolls_it_and_copies_what_came_in() {
 
     let copied = release(&mut app, below);
     assert!(copied.starts_with("Item 05"), "{copied:?}");
-    for item in ["Item 06", "Item 09", "Item 11"] {
+    for item in ["Item 00", "Item 04", "Item 06"] {
         assert!(copied.contains(item), "{item} in {copied:?}");
     }
-    assert!(!copied.contains("needs you"), "{copied:?}");
+    assert!(copied.contains("needs you"), "{copied:?}");
     assert!(!copied.contains("Finished"), "{copied:?}");
 }
 
@@ -142,8 +143,8 @@ fn a_selection_held_above_the_todo_drawers_picked_view_keeps_its_end_on_its_item
     assert_eq!(top, 0, "the drawer scrolled to its first item");
 
     let copied = release(&mut app, above);
-    assert!(copied.contains("Item 00"), "{copied:?}");
-    assert!(copied.contains("Item 08"), "{copied:?}");
+    assert!(copied.contains("Item 05"), "{copied:?}");
+    assert!(!copied.contains("Item 00"), "{copied:?}");
     assert!(
         copied.ends_with(text),
         "the selection still ends on it: {copied:?}"
@@ -154,17 +155,17 @@ fn a_selection_held_above_the_todo_drawers_picked_view_keeps_its_end_on_its_item
 fn the_wheel_over_the_todo_drawer_keeps_its_selection_on_its_text() {
     let (_dir, mut app) = drawer_app();
     let buffer = draw(&mut app);
-    let start = find(&buffer, "Item 06");
+    let start = find(&buffer, "Item 01");
     let end = (start.0 + 6, start.1);
     pointer(&mut app, MouseEventKind::Down(MouseButton::Left), start);
     pointer(&mut app, MouseEventKind::Drag(MouseButton::Left), end);
     pointer(&mut app, MouseEventKind::Up(MouseButton::Left), end);
     let buffer = draw(&mut app);
-    assert_eq!(app.take_copy_text(&buffer).as_deref(), Some("Item 06"));
+    assert_eq!(app.take_copy_text(&buffer).as_deref(), Some("Item 01"));
 
-    pointer(&mut app, MouseEventKind::ScrollUp, start);
+    pointer(&mut app, MouseEventKind::ScrollDown, start);
     let buffer = draw(&mut app);
-    let moved = find(&buffer, "Item 06");
+    let moved = find(&buffer, "Item 01");
     assert_ne!(moved, start, "the drawer scrolled");
     assert!(app.selection().is_some(), "the wheel kept the selection");
     for x in moved.0..moved.0 + 7 {

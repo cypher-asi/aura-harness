@@ -144,7 +144,7 @@ pub(in crate::renderer::todo_drawer) fn left_out(
     shown: &[usize],
 ) -> Vec<usize> {
     (0..entries.len())
-        .filter(|at| entries[*at].is_active() && !shown.contains(at))
+        .filter(|at| entries[*at].is_open() && !shown.contains(at))
         .collect()
 }
 

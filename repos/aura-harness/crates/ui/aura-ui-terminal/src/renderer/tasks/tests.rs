@@ -82,6 +82,7 @@ fn coder_tasks() -> Vec<TaskView> {
                 state: TodoState::InProgress,
                 assignee: Some("coder".into()),
                 task: Some("part".into()),
+                blocked_by: None,
                 ready: false,
                 proof: None,
             }],
@@ -212,6 +213,7 @@ fn round_todo(content: &str, state: TodoState, task: Option<&str>) -> TodoView {
         state,
         assignee: None,
         task: task.map(Into::into),
+        blocked_by: None,
         ready: false,
         proof: None,
     }

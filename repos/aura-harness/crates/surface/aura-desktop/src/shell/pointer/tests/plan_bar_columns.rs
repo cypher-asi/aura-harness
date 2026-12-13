@@ -32,6 +32,7 @@ fn planned((width, height): (f32, f32)) -> Stage {
         state,
         assignee: None,
         task: None,
+        blocked_by: None,
         ready: false,
         proof: (state == TodoState::Completed).then(|| TodoProof::Reported {
             pushed: Some(Vec::new()),

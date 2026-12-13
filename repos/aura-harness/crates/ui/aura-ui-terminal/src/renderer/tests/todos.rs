@@ -39,7 +39,7 @@ fn the_todo_list_shows_in_the_drawer_and_never_in_the_chat() {
     let header = todo_drawer_header(&rows)
         .unwrap_or_else(|| panic!("no drawer while idle:\n{}", rows.join("\n")));
     assert!(
-        rows[header].contains('▾') && rows[header].contains("2 active · 1 done"),
+        rows[header].contains('▾') && rows[header].contains("1 active · 1 ready · 1 done"),
         "{:?}",
         rows[header]
     );
@@ -52,7 +52,8 @@ fn the_todo_list_shows_in_the_drawer_and_never_in_the_chat() {
     let screen = rows.join("\n");
     let header = todo_drawer_header(&rows).unwrap_or_else(|| panic!("no drawer:\n{screen}"));
     assert!(
-        rows[header].contains('▾') && rows[header].contains("Working on 2 active · 1 done"),
+        rows[header].contains('▾')
+            && rows[header].contains("Working on 1 active · 1 ready · 1 done"),
         "{:?}",
         rows[header]
     );
@@ -98,7 +99,7 @@ fn a_todo_list_with_every_item_closed_hides_the_drawer() {
     let header =
         todo_drawer_header(&rows).unwrap_or_else(|| panic!("no drawer:\n{}", rows.join("\n")));
     assert!(
-        rows[header].contains('▾') && rows[header].contains("Working on 1 active · 1 done"),
+        rows[header].contains('▾') && rows[header].contains("0 active · 1 ready · 1 done"),
         "{:?}",
         rows[header]
     );
@@ -281,9 +282,9 @@ fn test_each_assigned_todo_names_its_member_with_its_status() {
     let rows = render_rows(&mut app, 160);
     let screen = rows.join("\n");
     let fixing = row_below(&rows, "◐  Fix the redirect");
-    assert!(fixing.contains("│    WK7 · working 0s"), "{fixing}");
+    assert!(fixing.contains("Active (1) · WK7 · working 0s"), "{fixing}");
     assert!(
-        row_below(&rows, "●  Style the footer").contains("│    WK7 · working"),
+        row_below(&rows, "●  Style the footer").contains("Ready (1) · WK7 · working"),
         "{screen}"
     );
     assert!(screen.contains("▸  Finished to-dos  1"), "{screen}");

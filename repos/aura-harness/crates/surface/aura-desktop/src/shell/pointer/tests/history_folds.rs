@@ -29,6 +29,7 @@ fn todo(content: &str, state: TodoState, assignee: Option<&str>) -> TodoView {
         state,
         assignee: assignee.map(Into::into),
         task: None,
+        blocked_by: None,
         ready: false,
         proof: (state == TodoState::Completed).then(|| TodoProof::Reported {
             pushed: Some(Vec::new()),
