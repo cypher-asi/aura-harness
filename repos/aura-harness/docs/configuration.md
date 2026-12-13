@@ -45,7 +45,7 @@ Uploaded images and files are kept in the data dir, with a durable copy at aura-
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `AURA_API_URL` | `https://api.aura.ai` | aura-api's origin, where chat attachment uploads, the phone link's device relay and Notes sync go: `https://host[:port]`, or `http` for `localhost`, `127.0.0.1` or `[::1]`, to use another deployment. Unset or blank is the hosted aura-api at `https://api.aura.ai`, so attachments and the phone link need only a zID sign-in. A value that isn't an origin is logged and uploads stay on this computer. |
-| `AURA_PHONE_LINK` | off | `1`, `true`, `on` or `yes` shares this app's channels with the phone app through aura-api's device relay (`AURA_API_URL`, else `https://api.aura.ai`), and lets the phone send messages and answer approvals here (`docs/native-app.md`). Needs a zID sign-in. |
+| `AURA_PHONE_LINK` | unset | Overrides the app's phone link setting (Settings › Account › Share with my phone, off until the user turns it on) for how each start begins, for dev and CI: `1`, `true`, `on` or `yes` starts it on, any other word off; unset or blank uses the saved setting. The phone link shares this app's channels with the phone app through aura-api's device relay (`AURA_API_URL`, else `https://api.aura.ai`), and lets the phone send messages and answer approvals here (`docs/native-app.md`). Needs a zID sign-in. |
 
 The app no longer reads `BLOB_READ_WRITE_TOKEN`: set it on aura-api instead. One left in a `.env` is never exported to agent shells, and one in the environment the app starts with is taken out of it.
 

@@ -103,6 +103,7 @@ impl App {
             "linked plans and usage",
             RowAction::AccountDetails,
         ));
+        rows.extend(self.phone_link_rows());
         rows.extend(self.linked_plan_rows());
         rows.extend(self.link_plan_rows());
         rows

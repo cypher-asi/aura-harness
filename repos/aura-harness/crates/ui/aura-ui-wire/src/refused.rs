@@ -80,6 +80,7 @@ pub fn refused_on_hub(event: &UiEvent) -> Option<&'static str> {
         | UiEvent::SelectModel { .. }
         | UiEvent::SetThinking { .. }
         | UiEvent::SetPlanFallback { .. }
+        | UiEvent::SetPhoneLink { .. }
         | UiEvent::KillProcess { .. }
         | UiEvent::OpenGraph { .. }
         | UiEvent::OpenFlow { .. }

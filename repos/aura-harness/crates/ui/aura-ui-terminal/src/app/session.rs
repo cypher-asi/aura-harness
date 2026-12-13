@@ -34,6 +34,13 @@ impl App {
         self.account.db_sync.as_deref()
     }
 
+    /// Whether the phone link is on, as the session last said; `None`
+    /// where there is no phone link.
+    #[must_use]
+    pub const fn phone_link(&self) -> Option<bool> {
+        self.account.phone_link
+    }
+
     /// Models offered by the selector.
     #[must_use]
     pub fn models(&self) -> &[ModelOptionView] {

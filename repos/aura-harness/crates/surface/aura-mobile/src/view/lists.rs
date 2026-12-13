@@ -37,7 +37,7 @@ pub(super) fn desktops(app: &App, cx: &ViewCx<'_>, room: &Room<'_>) -> Vec<Node>
     }
     if app.desktops.is_empty() {
         let words = if app.loaded {
-            "No desktop is sharing yet. Start AURA on your computer with AURA_PHONE_LINK=1, signed in to this account."
+            "No desktop is sharing yet. In AURA on your computer, signed in to this account, open Settings › Account and turn on Share with my phone."
         } else {
             "Looking for your desktops…"
         };

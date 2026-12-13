@@ -384,15 +384,12 @@ pub enum UiCommand {
         agent_id: String,
         estimate: Result<String, String>,
     },
-
     /// What a BENCH tab action did (pick, apply, dismiss, ...), or why it
     /// could not
     BenchNotice(Result<String, String>),
-
     /// The LOG tab's content for `view.agent_id`. Ignored by a UI showing
     /// another agent.
     LogView(Box<LogView>),
-
     /// Why the LOG tab of `agent_id` has nothing to show (no run yet,
     /// tracing off, ...)
     LogNotice { agent_id: String, notice: String },
@@ -409,6 +406,9 @@ pub enum UiCommand {
     /// `Database offline, 3 changes waiting to sync`, or `None` to clear
     /// it.
     SetDbSync(Option<String>),
+    /// Whether the phone link (Settings › Account) is on now: sent at the
+    /// start and after each [`UiEvent::SetPhoneLink`]
+    SetPhoneLink(bool),
     /// A power stop moved on (`UiEvent::PowerStop`); every tab shows it
     PowerProgress(PowerProgress),
 
