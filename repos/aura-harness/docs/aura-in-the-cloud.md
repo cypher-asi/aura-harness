@@ -167,16 +167,19 @@ The boot fact `build source` says `runner cache`, `runner cache (pushed)`,
 `provider`, `provider (delta)`, `provider (pushed)` or `upload`. A boot
 never fails because of the provider: every miss is the upload.
 
-Once the hub runs in the cloud (P6a), its own build is a provider build
-too, always one without `local-shell` (P6a). The hub never installs one
-itself: its own boxd key can't reach `HUB1` (§5, "Which boxd key
-reaches what"), and its own system user has no sudo. When the provider holds a
-newer build, the hub says "Hub update ready" on every attached client,
-and a desktop applies it through boxd `Exec` with its own boxd key, as
-`fleet/update.rs` updates machines: when the hub is idle or at a set
-hour, never in the middle of a handoff or a move. Its nodes reconnect
-afterwards as they do after any hub restart (`hub/reconnect.rs`). Until a
-desktop attaches, the hub keeps its build and places machines with it.
+Once the hub runs in the cloud (P6a), its own build is **the same build
+the desktop gives its members**: there is no separate hub build. The
+desktop names that build's record (the build id, sha256, commit, the
+provider or runner holding it and its capability, the same record a
+member fetches its build by) each time it asks aura-api for the hub, and
+the hub's machine fetches it from the holder and checks its sha256, as a
+member does. Provider builds never have `local-shell` (P6a). The hub
+never installs a build itself: its own boxd key can't reach `HUB1` (§5,
+"Which boxd key reaches what"), and its own system user has no sudo.
+aura-api installs the desktop's build when a coordinator moves to the
+cloud (P6a, "The switch"); its nodes reconnect afterwards as they do
+after any hub restart (`hub/reconnect.rs`). Until then the hub keeps its
+build and places machines with it.
 
 ### The build provider
 
@@ -315,8 +318,12 @@ reaches a desktop or a hub (`repos/aura-api/README.md`, "Cloud hubs").
 3. aura-api, with the central key, makes the user's machine
    `aura-hub-<user id>`: private (not shared), isolated, labelled
    `aura.role=hub` and `aura.user=<user id>`, one per user. It installs
-   the hub build aura-api names (checked by sha256), whose own
-   `aura hub cloud-setup` installs the unit and runs the hub's checks.
+   the cloud build the desktop's members run, which the desktop names
+   in the request: `HUB1` fetches it from the org's build provider or
+   runner holding it (aura-api reads the holder from boxd and checks it
+   is a shared `build-provider` or `queue-runner`), checks its sha256,
+   and the build's own `aura hub cloud-setup` installs the unit and runs
+   the hub's checks.
    It mints the hub's `org`-kind key, checks the fence with it, and hands
    it over on `Exec` stdin (P6a). Each poll runs about 18 s of steps,
    since a Vercel Function does no work after it answers.
@@ -1319,8 +1326,17 @@ makes their cloud hub when they have none.
    renewed before each call, a line per step aura-api reports, until the
    hub is made or the step that stopped says why. The hub doesn't wait
    on the move: it no longer needs anything the placement writes.
-3. **Flipping back** brings the coordinator home as before. A hub
-   already made keeps running: it is the user's, not the channel's;
+3. **Every flip to the cloud** names the cloud build the desktop gives
+   its members (`CloudHub::hub_build_source`: the adopted provider or
+   runner build, else the build pushed once to a runner). aura-api makes
+   the hub run it: made when there is none, refreshed onto it when the
+   hub runs another build, woken when it sleeps, answered `ready` at once
+   when it runs that build already. The console says which build.
+4. **Flipping back** brings the coordinator home as before. Once no
+   other coordinator of the desktop's hub runs in the cloud, the desktop
+   asks aura-api to put the cloud hub to sleep (`POST
+   /v1/hub/cloud/sleep`: boxd hibernates `HUB1`, keeping its key, grant
+   and row) and the chat says so; the next flip to the cloud wakes it.
    `DELETE /v1/hub/cloud` (or `/cloud revoke-hub` for its grant) ends
    it.
 
@@ -1344,10 +1360,25 @@ Choices made (each can be changed):
   stops when it answers and is limited to 30 s a request here. Each step
   is safe to run again, and a lease keeps two requests from running
   steps at once.
-- *aura-api picks the hub's build* (`AURA_HUB_BUILD_URL`, by default the
-  `hub-build` release CI publishes, with its sha256). A build the user
-  chose could read the hub's key, which reaches every shared machine in
-  the one org (`docs/cloud-isolation.md`, the single-org limit).
+- *The hub runs the members' build* (C32), named by the desktop on each
+  make. **Why the hub was a separate build before:** when making hubs
+  moved to aura-api in one central account (C17), the hub's `org`-kind
+  key reached every shared machine of the one org, other users'
+  included, so aura-api ran only a build it chose itself. aura-api runs
+  on Vercel and reaches no build provider, so the only build it could
+  name was a GitHub release (`AURA_HUB_BUILD_URL`, the `hub-build`
+  release), filled by a workflow agents' tokens couldn't install (I8).
+  It was never published, so every make answered 503 "build isn't
+  published yet". Nothing in the program needed a different build:
+  the hub is `aura hub serve --cloud` from the same binary. What
+  remains different is kept small: aura-api fetches only from a shared
+  `build-provider` or `queue-runner` machine of the org whose domain it
+  reads itself (422 `HUB_BUILD_REFUSED` otherwise), and it refuses a
+  hub on a user's build while another user's hub runs in the org (409
+  `CLOUD_ORG_SHARED`), the single-org limit of
+  `docs/cloud-isolation.md` §4, until an org per user or label-scoped
+  keys. The capability that opens the build goes on `Exec` stdin into a
+  root-only file the setup job removes, and is never stored.
 - *The coordinator still moves through the desktop's own placement*,
   which places it with the desktop's boxd setup as for any member.
   Carrying the channel to the cloud hub, so the hub places it, is P9.
@@ -1365,15 +1396,20 @@ Choices made (each can be changed):
   no desktop key reaches a hub in Aura's account. Any `POST
   /v1/hub/cloud` for a made hub refreshes it when due: a key over
   60 days old is rotated (the new key minted, fenced and handed over
-  before the old one is deleted), and a newer published build is
-  installed (then its checks, a new key, the grant and a restart). A
+  before the old one is deleted), and a build other than the one the
+  hub runs is installed (then its checks, a new key, the grant and a
+  restart; an installed build of that sha256 isn't downloaded again). A
   refresh is no new attempt, and one that stops leaves the hub running
-  as it was, never destroyed. The desktop asks once, quietly, each time a
-  coordinator moves to the cloud while the hub runs, and
-  `aura cloud activate` asks too.
-- *A build that isn't published makes nothing*: aura-api reads the
-  build's sha256 before a new attempt and answers 503
-  `HUB_BUILD_UNAVAILABLE`, creating no machine and counting no attempt.
+  as it was, never destroyed. Every coordinator flip to the cloud asks,
+  on its console, and `aura cloud activate` asks too, naming the build
+  this computer adopted (its sidecar under `AURA_HOME/cloud`).
+- *The hub follows the desktop that last flipped*: with two desktops on
+  different builds, the hub runs the build of the last one to move a
+  coordinator to the cloud.
+- *Sleeping is a hibernation, never a destroy*, and only of a made hub
+  nothing is being done to; a wake goes through `Running` and then only
+  what is due (a new build, an old key), so a plain wake runs nothing
+  on `HUB1`.
 
 - **Afterwards the user can** make a channel on their cloud hub, with its
   coordinator and members each on a machine of their own, close the
@@ -1810,6 +1846,7 @@ Each taken as the safe, conventional option; each can be changed.
 | C29 | The hub never updates or repairs itself: a desktop does, through boxd `Exec` with its own key. Rejected: a root updater on `HUB1` the hub triggers (§3, P6a) |
 | C30 | boxd keys go no finer than an org plus the private/shared line, so that line, the expiry and revocation are the limit until boxd offers keys limited by machine, label, source or call; we ask boxd for those, and for a written promise that `org`-kind keys never reach private machines (§5, §13) |
 | C31 | A cloud hub never holds an internal or service key to aura-api or the database: everything it sends aura-api goes with a hub token issued for its owner, scoped to that user and bound to the hub's key (`docs/cloud-isolation.md` D1, D3). The `DATABASE_URL` hand-over planned before is dropped (§4, §5) |
+| C32 | The cloud hub runs the same build as the members: the desktop names its cloud build's record on each `POST /v1/hub/cloud`, and `HUB1` fetches it from the org's build provider or runner, as members do. No hub-build release, workflow or publish step. aura-api fetches only from a shared `build-provider` or `queue-runner` of the org and refuses a hub on a user's build while another user's hub runs there (409 `CLOUD_ORG_SHARED`), until an org per user or label-scoped keys. The last coordinator flipped home puts the hub to sleep; the next flip to the cloud wakes it. Rejected: CI or the merge queue publishing a separate hub build (a second artifact, and a workflow agents can't install) (P6a, "The switch") |
 
 ## 13. What only the user can do
 
@@ -1827,15 +1864,12 @@ Each taken as the safe, conventional option; each can be changed.
   account. Set `BOXD_API_KEY` (a `member` key of an org admin of that
   account, so it can mint `org`-kind keys) in the Vercel project "aura
   prod", Production. (Set, 2026-12-12.) Optional there: `BOXD_ORG`,
-  `BOXD_BASE_URL`, `AURA_HUB_BUILD_URL`, `AURA_HUB_BUILD_SHA256`.
-- Install `.github/ci-workflows/hub-build.yml` with
-  `bash scripts/install-ci-workflows.sh` (agents' tokens can't write
-  workflows, I8): it publishes the hub build and its sha256 to the
-  `hub-build` release that aura-api installs by default.
+  `BOXD_BASE_URL`. No hub build to publish: the hub runs the members'
+  build (C32).
 - For the live run, flip a channel coordinator's switch to the cloud from
   a desktop signed in with zID (or run `aura cloud activate`). It shows
   whether boxd lets the central key mint an `org`-kind key and whether
-  an isolated `HUB1` can download the build.
+  an isolated `HUB1` can fetch the members' build from the provider.
 - ~~Open Aura on a desktop now and then to renew the hub's key and apply
   updates.~~ aura-api rotates the key and installs newer builds when a
   desktop moves a coordinator to the cloud or `aura cloud activate`

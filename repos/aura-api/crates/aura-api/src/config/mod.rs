@@ -20,9 +20,7 @@ mod secret;
 #[cfg(test)]
 mod tests;
 
-pub use cloud_hubs::{
-    is_sha256, CloudHubConfig, HubBuild, DEFAULT_BOXD_BASE_URL, DEFAULT_HUB_BUILD_URL,
-};
+pub use cloud_hubs::{is_sha256, CloudHubConfig, DEFAULT_BOXD_BASE_URL};
 pub use migrations::DATABASE_URL_UNPOOLED_ENV;
 pub use secret::Secret;
 
@@ -62,8 +60,6 @@ pub const ENV_VARS: &[&str] = &[
     "BOXD_API_KEY",
     "BOXD_ORG",
     "BOXD_BASE_URL",
-    "AURA_HUB_BUILD_URL",
-    "AURA_HUB_BUILD_SHA256",
     "RUST_LOG",
 ];
 

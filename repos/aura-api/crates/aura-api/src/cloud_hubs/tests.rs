@@ -1,8 +1,7 @@
 use super::fake::FakeBoxd;
 use super::making::{machine_name, MakeState, Making, Step, DAY_MS, STARTS_PER_DAY};
-use super::{CloudHubs, Makings, MemoryMakings, Owner, LEASE_MS};
+use super::{CloudBuildSource, CloudHubs, Makings, MemoryMakings, Owner, LEASE_MS};
 use crate::auth::{Caller, ZosUserId};
-use crate::config::HubBuild;
 use crate::hub_auth::{HubAuth, MemoryHubGrants};
 use crate::hubs::MemoryHubs;
 use aura_db::{Tenant, Uuid};
@@ -11,14 +10,31 @@ use std::time::Duration;
 
 const NOW: i64 = 1_800_000_000_000;
 
+/// The build provider the tests' builds are held by.
+pub(super) const HOLDER: &str = "aura-builds-test";
+
+/// The cloud build whose sha256 is `sha` repeated, held by [`HOLDER`].
+pub(super) fn build(sha: char) -> CloudBuildSource {
+    CloudBuildSource {
+        build: "0123456789abcdef".to_string(),
+        sha256: sha.to_string().repeat(64),
+        commit: "c".repeat(40),
+        holder: HOLDER.to_string(),
+        capability: "d".repeat(64),
+    }
+}
+
+/// boxd with Aura's build provider [`HOLDER`] in it.
+pub(super) fn boxd_with_holder() -> FakeBoxd {
+    let boxd = FakeBoxd::new();
+    boxd.put_machine(FakeBoxd::holder(HOLDER));
+    boxd
+}
+
 fn hubs(boxd: &FakeBoxd, makings: Arc<MemoryMakings>) -> CloudHubs {
     CloudHubs {
         boxd: Arc::new(boxd.clone()),
         makings,
-        build: HubBuild {
-            url: "https://builds.aura.test/aura".to_string(),
-            sha256: Some("a".repeat(64)),
-        },
         api_origin: "https://api.aura.test".to_string(),
         clock: Arc::new(|| NOW),
         budget: Duration::from_secs(5),
@@ -64,27 +80,30 @@ impl Rows {
 
 #[tokio::test]
 async fn a_request_while_another_holds_the_lease_runs_no_step() {
-    let boxd = FakeBoxd::new();
+    let boxd = boxd_with_holder();
     let makings = Arc::new(MemoryMakings::default());
     let rows = Rows::new();
     let mut held = Making::start(machine_name(rows.tenant.user_id), None, NOW);
     held.lease_until_ms = NOW + LEASE_MS;
     makings.put(rows.tenant, &held).await.unwrap();
-    let seen = hubs(&boxd, makings).make(&rows.owner()).await.unwrap();
+    let seen = hubs(&boxd, makings)
+        .make(&rows.owner(), &build('a'))
+        .await
+        .unwrap();
     assert_eq!(seen.step, Step::Machine);
     assert!(boxd.calls().is_empty(), "{:?}", boxd.calls());
 }
 
 #[tokio::test]
 async fn a_lease_past_its_time_is_taken_over() {
-    let boxd = FakeBoxd::new();
+    let boxd = boxd_with_holder();
     let makings = Arc::new(MemoryMakings::default());
     let rows = Rows::new();
     let mut held = Making::start(machine_name(rows.tenant.user_id), None, NOW);
     held.lease_until_ms = NOW - 1;
     makings.put(rows.tenant, &held).await.unwrap();
     let made = hubs(&boxd, Arc::clone(&makings))
-        .make(&rows.owner())
+        .make(&rows.owner(), &build('a'))
         .await
         .unwrap();
     assert_eq!(made.state, MakeState::Ready);
