@@ -210,11 +210,14 @@ fn only_media_with_a_safe_path_reaches_the_opener() {
     let dir = tempfile::tempdir().unwrap();
     let clip = dir.path().join("a&b.mp4");
     write_clip(&clip, 16);
-    assert!(playable_path(&clip, false).is_ok());
-    assert!(playable_path(&clip, true).is_err(), "cmd reads &");
+    assert!(playable_path(&clip, false, MediaKind::Video).is_ok());
+    assert!(
+        playable_path(&clip, true, MediaKind::Video).is_err(),
+        "cmd reads &"
+    );
 
     let swapped = dir.path().join("swapped.mp4");
     fs::write(&swapped, "#!/bin/sh\n").unwrap();
-    assert!(playable_path(&swapped, false).is_err());
-    assert!(playable_path(&dir.path().join("gone.mp4"), false).is_err());
+    assert!(playable_path(&swapped, false, MediaKind::Video).is_err());
+    assert!(playable_path(&dir.path().join("gone.mp4"), false, MediaKind::Video).is_err());
 }

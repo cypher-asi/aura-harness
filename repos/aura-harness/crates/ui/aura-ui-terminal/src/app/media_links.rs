@@ -1,8 +1,7 @@
 //! `aura-media:` links in the chat: media kept in Aura's media store
 //! (aura-api), which an agent links to after `publish_media`. A click
-//! asks the app to fetch it ([`UiEvent::FetchMedia`]), shows the file
-//! view saying so, and once it is on this computer shows its media card,
-//! from which it plays in the system player.
+//! asks the app to fetch it ([`UiEvent::FetchMedia`]), opening videos
+//! directly in the system player and showing cards for other media.
 //!
 //! The link names the file by its media id and a sanitized name
 //! ([`MediaLink`]); the app keeps it in its cache, so a second click
@@ -11,7 +10,7 @@
 use super::file_view::FileBody;
 use super::{App, DetailView, FileView, NotificationType};
 use crate::events::{MediaFetched, UiEvent};
-use aura_core_types::media::MediaLink;
+use aura_core_types::media::{MediaKind, MediaLink};
 use std::path::{Path, PathBuf};
 
 /// What the file view shows while the media is fetched.
@@ -40,8 +39,12 @@ impl FileView {
 impl App {
     /// Fetch the media `link` names and show it once it is here.
     pub(in crate::app) fn open_media_link(&mut self, link: &MediaLink) {
+        let url = link.to_string();
+        if self.pending.videos.contains(&url) {
+            return;
+        }
         let asked = (self.link.event_tx.as_ref())
-            .is_some_and(|tx| tx.try_send(UiEvent::FetchMedia(link.to_string())).is_ok());
+            .is_some_and(|tx| tx.try_send(UiEvent::FetchMedia(url.clone())).is_ok());
         if !asked {
             self.notifications.show(Some((
                 "Media can't be fetched from here".to_string(),
@@ -49,19 +52,41 @@ impl App {
             )));
             return;
         }
-        self.open_detail(DetailView::File(Box::new(FileView::fetching(link))));
+        if link
+            .format()
+            .is_some_and(|format| format.kind() == MediaKind::Video)
+        {
+            self.pending.videos.insert(url);
+            self.notifications
+                .show(Some((FETCHING_NOTE.to_string(), NotificationType::Success)));
+        } else {
+            self.open_detail(DetailView::File(Box::new(FileView::fetching(link))));
+        }
     }
 
-    /// Show media the app fetched, when its view still waits for it: its
-    /// card, or why it couldn't be fetched.
+    /// Consume video requests before launching: duplicate or unsolicited
+    /// replies must never launch a player. Cards still require a waiting view.
     pub(in crate::app) fn show_fetched_media(&mut self, fetched: MediaFetched) {
+        let Some(link) = MediaLink::parse(&fetched.link) else {
+            return;
+        };
+        if self.pending.videos.remove(&fetched.link) {
+            match fetched.result {
+                Ok(path) => self.play_media(&path, &link.name, MediaKind::Video),
+                Err(why) => self.notifications.show(Some((
+                    format!("Cannot fetch {} from Aura's media store: {why}", link.name),
+                    NotificationType::Error,
+                ))),
+            }
+            return;
+        }
         let waiting = matches!(
             &self.detail.view,
             Some(DetailView::File(view)) if view.is_fetching(&fetched.link)
         );
-        let Some(link) = MediaLink::parse(&fetched.link).filter(|_| waiting) else {
+        if !waiting {
             return;
-        };
+        }
         let view = match fetched.result {
             Ok(path) => {
                 let mut view = FileView::load(&path, None);

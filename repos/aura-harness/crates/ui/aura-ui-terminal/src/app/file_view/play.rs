@@ -1,7 +1,7 @@
 //! Playing the media file the file view shows, in the system's player.
 //!
 //! Invariants:
-//! - Only a file that is media when Enter is pressed (its extension and
+//! - Only a file that is media at launch (its extension and
 //!   first bytes agree, `media::probe`) reaches the system's opener, so a
 //!   file swapped for something else since it was opened is not opened.
 //! - The opener gets an absolute path, so it never reads it as an option.
@@ -28,12 +28,16 @@ pub(crate) fn is_play_key(key: KeyEvent) -> bool {
 
 /// `path` as handed to the system's opener: absolute, still media, and
 /// with nothing `cmd` would read when `through_cmd`. `Err` says why not.
-pub(crate) fn playable_path(path: &Path, through_cmd: bool) -> Result<PathBuf, String> {
+pub(crate) fn playable_path(
+    path: &Path,
+    through_cmd: bool,
+    kind: MediaKind,
+) -> Result<PathBuf, String> {
     let absolute = std::fs::canonicalize(path).map_err(|e| format!("cannot read it: {e}"))?;
     let size = std::fs::metadata(&absolute)
         .map_err(|e| format!("cannot read it: {e}"))?
         .len();
-    if media::probe(&absolute, size).is_none() {
+    if media::probe(&absolute, size).is_none_or(|file| file.kind() != kind) {
         return Err("it is no longer a media file".to_string());
     }
     let text = absolute.to_string_lossy();
@@ -54,7 +58,13 @@ impl App {
             return false;
         };
         let (path, title) = (view.path.clone(), view.title.clone());
-        let opened = playable_path(&path, cfg!(windows)).and_then(|path| {
+        self.play_media(&path, &title, kind);
+        true
+    }
+
+    /// The same checked Open action for chat links and media cards.
+    pub(in crate::app) fn play_media(&mut self, path: &Path, title: &str, kind: MediaKind) {
+        let opened = playable_path(path, cfg!(windows), kind).and_then(|path| {
             if self.chat.hold_links {
                 self.chat.opened_links.push(path.display().to_string());
                 return Ok(());
@@ -62,14 +72,13 @@ impl App {
             crate::components::image_preview::open_with_system(&path).map_err(|e| e.to_string())
         });
         let notice = match opened {
-            Ok(()) => (opening(kind, &title), NotificationType::Success),
+            Ok(()) => (opening(kind, title), NotificationType::Success),
             Err(why) => (
                 format!("Could not open {title}: {why}"),
                 NotificationType::Error,
             ),
         };
         self.notifications.show(Some(notice));
-        true
     }
 }
 
