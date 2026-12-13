@@ -41,7 +41,12 @@ async fn create_pod_within_the_limits_sends_the_pod() {
     assert_bearer(&seen);
     let catalog = sent(&seen, "GET", "/v2/catalog/gpus");
     let query = &catalog[0].path_and_query;
-    for part in ["include=AVAILABILITY", "cloud=SECURE", "count=1"] {
+    for part in [
+        "include=AVAILABILITY",
+        "product=POD",
+        "cloud=SECURE",
+        "count=1",
+    ] {
         assert!(query.contains(part), "{query}");
     }
     let posts = sent(&seen, "POST", "/v2/pods");
