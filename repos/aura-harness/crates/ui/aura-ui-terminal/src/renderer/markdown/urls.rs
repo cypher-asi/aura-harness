@@ -1,7 +1,8 @@
-//! Web addresses written out in prose, without markdown around them.
+//! Web and local file addresses written out in prose, without markdown around them.
 
 use super::inline::Linked;
-use crate::app::chat_links::{is_openable_url, is_url_char, strip_prefix_ignore_case};
+use crate::app::chat_links::{is_url_char, strip_prefix_ignore_case};
+use crate::app::is_openable_url;
 use ratatui::{style::Style, text::Span};
 use std::sync::Arc;
 
@@ -11,7 +12,7 @@ const TRAILING: [char; 13] = [
     '.', ',', ';', ':', '!', '?', '\'', '"', '*', '_', '~', '\u{2019}', '\u{201d}',
 ];
 
-/// The `http://` or `https://` URL starting at `i` in `text`, and the
+/// The `file://`, `http://` or `https://` URL starting at `i` in `text`, and the
 /// index just past it. It starts a word, so `xhttp://` is not one, and
 /// runs to the next space or character a URL escapes, less what ends the
 /// sentence after it: `.`, `,`, `;`, `:`, `!`, `?`, quotes, and a `)` or
@@ -25,12 +26,62 @@ pub(super) fn bare_url(text: &str, i: usize) -> Option<(&str, usize)> {
         return None;
     }
     let rest = &text[i..];
-    let after = strip_prefix_ignore_case(rest, "https://")
+    let file = strip_prefix_ignore_case(rest, "file://");
+    let after = file
+        .or_else(|| strip_prefix_ignore_case(rest, "https://"))
         .or_else(|| strip_prefix_ignore_case(rest, "http://"))?;
     let scheme = rest.len() - after.len();
     let len = rest.find(|c: char| !is_url_char(c)).unwrap_or(rest.len());
     let url = trim_trailing(&rest[..len]);
-    (url.len() > scheme && !url[scheme..].starts_with(['/', '.'])).then(|| (url, i + url.len()))
+    (url.len() > scheme && (file.is_some() || !url[scheme..].starts_with(['/', '.'])))
+        .then(|| (url, i + url.len()))
+}
+
+/// Web addresses go to the opener. File URIs become ordinary workspace
+/// links, so the checkout and symlink checks still run at click time.
+pub(super) fn address_target(url: &str) -> Option<Arc<str>> {
+    if is_openable_url(url) {
+        return Some(Arc::from(url));
+    }
+    let rest = strip_prefix_ignore_case(url, "file://")?;
+    let path = strip_prefix_ignore_case(rest, "localhost").unwrap_or(rest);
+    if !path.starts_with('/') || path.contains(['?', '#']) {
+        return None;
+    }
+    let decoded = decode_path(path)?;
+    if decoded.starts_with("//")
+        || decoded.len() == 1
+        || decoded.contains('\\')
+        || decoded.contains(char::is_control)
+        || decoded.split('/').any(|part| part == "..")
+    {
+        return None;
+    }
+    // Windows drive paths are written as file:///C:/... .
+    let path = if cfg!(windows) && decoded.as_bytes().get(2..4) == Some(b":/") {
+        decoded.strip_prefix('/')?
+    } else {
+        &decoded
+    };
+    // A filename cannot introduce Aura's line number or checkout metadata.
+    let target = crate::app::file_links::file_link_url(path, None);
+    (crate::app::file_links::file_link_target(&target)?.path == path).then_some(target)
+}
+
+/// Decode once, rejecting malformed escapes rather than opening a different file.
+fn decode_path(path: &str) -> Option<String> {
+    let mut bytes = path.bytes();
+    let mut decoded = Vec::with_capacity(path.len());
+    while let Some(byte) = bytes.next() {
+        decoded.push(if byte == b'%' {
+            let high = char::from(bytes.next()?).to_digit(16)?;
+            let low = char::from(bytes.next()?).to_digit(16)?;
+            u8::try_from(high * 16 + low).ok()?
+        } else {
+            byte
+        });
+    }
+    String::from_utf8(decoded).ok()
 }
 
 /// `text`, one line of plain text, in `style` with each web address in it
@@ -41,11 +92,11 @@ pub(super) fn linked_plain(text: &str, style: Style, link_style: Style) -> Linke
     let (mut plain_from, mut i) = (0, 0);
     while i < text.len() {
         let found = text[i..]
-            .starts_with(['h', 'H'])
+            .starts_with(['h', 'H', 'f', 'F'])
             .then(|| bare_url(text, i))
             .flatten()
-            .filter(|(url, _)| is_openable_url(url));
-        let Some((url, end)) = found else {
+            .and_then(|(url, end)| Some((url, end, address_target(url)?)));
+        let Some((url, end, target)) = found else {
             i += text[i..].chars().next().map_or(1, char::len_utf8);
             continue;
         };
@@ -57,7 +108,7 @@ pub(super) fn linked_plain(text: &str, style: Style, link_style: Style) -> Linke
         }
         linked.spans.push(Span::styled(url.to_string(), link_style));
         linked.links.push(Some(linked.urls.len()));
-        linked.urls.push(Arc::from(url));
+        linked.urls.push(target);
         (plain_from, i) = (end, end);
     }
     if plain_from < text.len() {
