@@ -65,6 +65,7 @@ fn each_price_component_is_billed_at_its_rate() {
         ("aura-grok-4-7", [2.0, 6.0, 2.0, 0.5]),
         ("aura-kimi-k3", [3.0, 15.0, 3.0, 0.3]),
         ("aura-deepseek-v4-pro", [1.32, 3.96, 1.32, 0.044]),
+        ("chatgpt/gpt-6.3-astra", [8.0, 40.0, 10.0, 0.4]),
     ];
     let million = 1_000_000;
     for (model, [input, output, cache_write, cache_read]) in cases {
@@ -166,6 +167,16 @@ fn listed_price_and_supersedes_ignore_the_fallback() {
     // cheaper than a listed one.
     assert!(estimate_cost_usd("claude-opus-4-9", &usage(1, 0, 0, 1)).is_some());
     assert!(!supersedes("claude-opus-4-9", "claude-opus-4-8"));
+}
+
+#[test]
+fn gpt_6_3_astra_supersedes_gpt_6_2_astra_at_its_list_price() {
+    // Same price, later version: Gate sends frontier work to 6.3 Astra.
+    assert!(supersedes("chatgpt/gpt-6.3-astra", "chatgpt/gpt-6.2-astra"));
+    assert!(!supersedes(
+        "chatgpt/gpt-6.2-astra",
+        "chatgpt/gpt-6.3-astra"
+    ));
 }
 
 #[test]

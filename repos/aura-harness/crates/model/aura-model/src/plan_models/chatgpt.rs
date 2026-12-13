@@ -1,6 +1,6 @@
 //! The ChatGPT plan's model list, as Codex shows it in its model picker.
 
-use aura_core_auth::{CredentialResolver, ProviderKind, CODEX_CLIENT_VERSION};
+use aura_core_auth::{codex_client_version, CredentialResolver, ProviderKind};
 use serde::Deserialize;
 
 use super::{fetch_list, list_client, plan_credential, with_credential_headers};
@@ -64,7 +64,7 @@ pub(super) async fn fetch_chatgpt_models_from(
 
     let request = client
         .get(format!("{base}/models"))
-        .query(&[("client_version", CODEX_CLIENT_VERSION)])
+        .query(&[("client_version", codex_client_version())])
         .bearer_auth(&credential.bearer);
     let request = with_credential_headers(request, &credential);
     let list: CodexModels = fetch_list(request, "ChatGPT models list").await?;

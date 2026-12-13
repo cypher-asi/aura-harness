@@ -241,8 +241,8 @@ async fn exchange_verifies_identity_and_plan() {
         .headers
         .iter()
         .any(|(name, _)| name == "originator"));
-    let codex = format!("{ORIGINATOR}/{}", aura_core_auth::CODEX_CLIENT_VERSION);
-    assert_eq!(USER_AGENT, codex);
+    let codex = format!("{ORIGINATOR}/{}", aura_core_auth::codex_client_version());
+    assert_eq!(user_agent(), codex);
     assert!(credential
         .headers
         .iter()

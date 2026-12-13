@@ -9,7 +9,7 @@
 //! read discount, reads cost the input price too. Anthropic cache writes
 //! are the 5-minute rate.
 //!
-//! Table as of 2026-12-08. Sources, the providers' published prices:
+//! Table as of 2026-12-13. Sources, the providers' published prices:
 //!
 //! - Anthropic: <https://www.anthropic.com/pricing#api>
 //! - OpenAI: <https://openai.com/api/pricing>
@@ -80,6 +80,7 @@ pub(super) const PRICES: &[PriceRow] = &[
     row(&["claude-3-5-haiku"], usd(0.8, 4.0, 1.0, 0.08)),
     row(&["claude-3-haiku"], usd(0.25, 1.25, 0.3, 0.03)),
     // OpenAI
+    row(&["gpt-6-3-astra"], usd(8.0, 40.0, 10.0, 0.4)),
     row(&["gpt-6-2-astra"], usd(8.0, 40.0, 10.0, 0.4)),
     row(&["gpt-6-2-sol"], usd(2.0, 10.0, 2.5, 0.1)),
     row(&["gpt-6-astra"], usd(10.0, 50.0, 12.5, 1.0)),

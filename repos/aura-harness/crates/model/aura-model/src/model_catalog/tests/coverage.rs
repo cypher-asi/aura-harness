@@ -88,6 +88,7 @@ const PLAN_MODELS: &[&str] = &[
     "claude/claude-3-5-haiku-20241022",
     "claude/claude-3-haiku-20240307",
     "claude/claude-3-opus-20240229",
+    "chatgpt/gpt-6.3-astra",
     "chatgpt/gpt-6.2-astra",
     "chatgpt/gpt-6.2-sol",
     "chatgpt/gpt-6.1-terra",
