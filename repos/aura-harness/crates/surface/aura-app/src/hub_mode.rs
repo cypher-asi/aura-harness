@@ -10,6 +10,8 @@
 //!   coordinators included, is placed on a machine of its own, and
 //!   nothing a client sends starts a process on it.
 
+pub mod ownership;
+
 /// Where a hub runs.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum HubMode {
