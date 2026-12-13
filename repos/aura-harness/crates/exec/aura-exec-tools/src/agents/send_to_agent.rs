@@ -103,7 +103,7 @@ impl SendToAgentTool {
              use a new subject for a new topic. Delivery is asynchronous: \
              the call returns once the message is delivered, and the target \
              agent's reply is delivered back to you automatically as a new \
-             message in this conversation when it finishes. Do not poll the \
+             message, possibly during its work. Do not poll the \
              target or call get_agent_state to retrieve the reply — just end \
              your turn; you will be re-invoked with the reply when it is ready. \
              When the target is busy, `delivery` picks how the message reaches it: \
@@ -113,7 +113,7 @@ impl SendToAgentTool {
              direction is wrong and every further step is waste; `queue` waits \
              until its turn ends, for separate work that can wait. Left out, a \
              follow-up on the work it is doing for you (same subject) is \
-             injected and anything else queued. An idle target starts at once.",
+             injected. Coordinator questions containing ? also inject across subjects; for other time-sensitive questions use inject. Otherwise queued. An idle target starts at once.",
             serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -239,12 +239,12 @@ impl Tool for SendToAgentTool {
             delivery: input.delivery,
         };
         match hook
-            .deliver_message_in_thread(message, input.subject.as_deref())
+            .deliver_with_receipt(message, input.subject.as_deref())
             .await
         {
-            Ok(()) => {
+            Ok(receipt) => {
                 outcome.delivered = true;
-                outcome.note = Some(ASYNC_REPLY_NOTE.to_string());
+                outcome.note = receipt.or_else(|| Some(ASYNC_REPLY_NOTE.to_string()));
             }
             Err(err) => {
                 return Ok(ToolResult::failure(

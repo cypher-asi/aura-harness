@@ -318,6 +318,20 @@ fn scripted(last: &str, request: &ModelRequest) -> Option<MockResponse> {
     let call = |name: &str, input: serde_json::Value| {
         Some(MockResponse::tool_use(format!("toolu_{name}"), name, input))
     };
+    if last.contains("block for inbox test") {
+        return call(
+            "run_command",
+            serde_json::json!({"program":"sh","args":["-c","sleep 2; echo safe-step"]}),
+        );
+    }
+    if last.contains("SSH check result?") {
+        let (_, reply) = last.split_once("Use send_to_agent agent_id=")?;
+        let (target, subject) = reply.split_once(" subject=")?;
+        return call(
+            "send_to_agent",
+            serde_json::json!({"agent_id":target,"subject":subject.split_whitespace().next()?,"content":"SSH check passed"}),
+        );
+    }
     if let Some((name, input)) = planning(last) {
         return call(name, input);
     }
