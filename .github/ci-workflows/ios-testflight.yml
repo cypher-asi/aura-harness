@@ -1,0 +1,99 @@
+# Kept in `.github/ci-workflows/` and installed into `.github/workflows/`
+# by `scripts/install-ci-workflows.sh` (docs/monorepo.md, section 10.10):
+# edit it there and run the script again.
+name: iOS TestFlight
+
+# The phone app on a real iPhone (repos/aura-harness/docs/ios-device-testing.md).
+# Run by hand from the Actions tab (or `gh workflow run ios-testflight.yml`):
+# - testflight: signs the Release app with the team's App Store Connect API
+#   key (Xcode's cloud signing, no certificate needed) and uploads it to
+#   TestFlight. It stops at once, naming them, when the secrets are missing.
+# - unsigned-ipa: an unsigned Release .ipa as an artifact, for a sideloading
+#   tool to sign with your own Apple ID. Needs no secrets.
+on:
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: testflight (signed, uploaded) or unsigned-ipa (an artifact)
+        type: choice
+        options: [testflight, unsigned-ipa]
+        default: testflight
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: repos/aura-harness
+
+jobs:
+  testflight:
+    name: sign and upload to TestFlight
+    if: inputs.upload == 'testflight'
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      APP_STORE_CONNECT_KEY_P8: ${{ secrets.APP_STORE_CONNECT_KEY_P8 }}
+      IOS_DISTRIBUTION_P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
+      IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+      IOS_PROVISIONING_PROFILE: ${{ secrets.IOS_PROVISIONING_PROFILE }}
+      AURA_IOS_BUNDLE_ID: ${{ vars.AURA_IOS_BUNDLE_ID }}
+      # Unique per upload, and growing, as App Store Connect wants.
+      AURA_BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check the signing secrets
+        run: platforms/ios/distribute.sh check
+
+      - name: Install the pinned toolchain and the iOS target
+        working-directory: .
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/aura-harness
+          save-if: false
+
+      - name: Archive, sign and upload
+        run: platforms/ios/distribute.sh testflight
+
+  unsigned-ipa:
+    name: unsigned .ipa
+    if: inputs.upload == 'unsigned-ipa'
+    runs-on: macos-15
+    timeout-minutes: 120
+    env:
+      AURA_IOS_BUNDLE_ID: ${{ vars.AURA_IOS_BUNDLE_ID }}
+      AURA_BUILD_NUMBER: ${{ github.run_number }}.${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Install the pinned toolchain and the iOS target
+        working-directory: .
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-apple-ios
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: repos/aura-harness
+          save-if: false
+
+      - name: Build the unsigned .ipa
+        run: platforms/ios/distribute.sh unsigned-ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Aura-unsigned-ipa
+          path: ${{ runner.temp }}/aura-ios-dist/Aura-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
