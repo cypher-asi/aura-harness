@@ -24,7 +24,7 @@
 //! - A [`RepoSync::reader`] keeps read-only tokens
 //!   ([`names::repo_read_secret`]) apart from these, under the same pins,
 //!   and a [`RepoSync::lander`] the merge queue runner's, the only ones
-//!   with `workflows` write ([`names::repo_land_secret`]).
+//!   with `workflows` and `statuses` write ([`names::repo_land_secret`]).
 
 mod binding;
 mod read;
@@ -99,9 +99,6 @@ pub struct RepoSync {
     provider: Arc<dyn VmProvider>,
     /// `None` when no App is configured: every secret holds [`UNLINKED`].
     tokens: Option<Arc<dyn RepoTokens>>,
-    /// The merge queue runner's own App, which its lander mints with
-    /// ([`Self::with_land_tokens`]); `None` mints with [`Self::tokens`].
-    land_tokens: Option<Arc<dyn RepoTokens>>,
     install: String,
     /// What its tokens may do, and so which secrets it keeps.
     access: RepoAccess,
@@ -160,7 +157,6 @@ impl RepoSync {
         Self {
             provider,
             tokens,
-            land_tokens: None,
             install: install.into(),
             access: RepoAccess::Write,
             reader: Mutex::new(None),
@@ -341,7 +337,9 @@ impl RepoSync {
                     install_url: None,
                 })
             }
-            Err(err @ GithubError::NotInstalled { .. }) => {
+            // Neither reaches the repository until the user acts (installs
+            // the App, or runs `/github connect`, which the error says).
+            Err(err @ (GithubError::NotInstalled { .. } | GithubError::NotConnected { .. })) => {
                 let install_url = match &err {
                     GithubError::NotInstalled { install_url, .. } => install_url.clone(),
                     _ => None,

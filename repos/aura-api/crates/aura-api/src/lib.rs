@@ -22,6 +22,7 @@ pub mod cloud_hubs;
 pub mod config;
 pub mod devices;
 pub mod error;
+pub mod github;
 pub mod hub_auth;
 pub mod hub_records;
 pub mod hubs;

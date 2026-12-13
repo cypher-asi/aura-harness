@@ -195,32 +195,24 @@ impl CloudHub {
         self.plans.lock().clone()
     }
 
-    /// Mint members' GitHub tokens with `tokens` from now on (`None`: no
-    /// App); the runner's own App stays.
+    /// Mint GitHub tokens with `tokens` from now on (`None`: no App): the
+    /// members', and the merge queue runner's through the lander
+    /// ([`RepoSync::lander`]), which mints the land token into a secret
+    /// only the runner's machine lists.
     pub fn set_repo_tokens(&self, tokens: Option<Arc<dyn RepoTokens>>) {
-        let land = self.repo_sync().land_tokens();
-        self.replace_repo_sync(tokens, land);
-    }
-
-    /// Mint the merge queue runner's GitHub tokens with `tokens`, its own
-    /// App, from now on (`None`: the members' App); the members' App
-    /// stays.
-    pub fn set_runner_tokens(&self, tokens: Option<Arc<dyn RepoTokens>>) {
-        let members = self.repo_sync().tokens();
-        self.replace_repo_sync(members, tokens);
-    }
-
-    fn replace_repo_sync(
-        &self,
-        members: Option<Arc<dyn RepoTokens>>,
-        land: Option<Arc<dyn RepoTokens>>,
-    ) {
         let install = self.placements.lock().install.clone();
         *self.repos.lock() = Arc::new(
-            RepoSync::new(self.fleet.provider(), members, install)
-                .with_land_tokens(land)
-                .with_binding_home(&self.home),
+            RepoSync::new(self.fleet.provider(), tokens, install).with_binding_home(&self.home),
         );
+    }
+
+    /// Whether this hub mints with a GitHub App whose key it holds itself
+    /// (`AURA_GITHUB_APP_ID`, `AURA_GITHUB_APP_PRIVATE_KEY_PATH`), the
+    /// self-hosting override; otherwise tokens come from aura-api, set
+    /// with [`Self::set_repo_tokens`].
+    #[must_use]
+    pub fn has_env_github_app(&self) -> bool {
+        self.config.github_app.is_some()
     }
 
     pub(super) fn repo_sync(&self) -> Arc<RepoSync> {

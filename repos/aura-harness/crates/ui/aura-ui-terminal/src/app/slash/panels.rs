@@ -15,6 +15,7 @@ impl App {
             "kernel" | "record" | "k" | "r" => self.toggle_record_panel(),
             "cloud" | "local" | "host" | "links" => self.handle_cloud_command(cmd, arg),
             "runner" => self.runner_command(arg),
+            "github" => self.github_command(arg),
             "repo" => self.show_repo(arg),
             "members" | "team" => self.show_members(),
             "policies" | "policy" | "perms" | "permissions" => self.show_policies(),

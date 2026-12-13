@@ -287,6 +287,7 @@ pub fn app_on(
         signs: true,
         origin: None,
         cloud: None,
+        github: None,
     };
     app_with_hubs(identity, accounts, uploads, file_limit, &hubs)
 }
@@ -305,6 +306,8 @@ pub struct HubParts {
     pub origin: Option<String>,
     /// Cloud hubs over a fake boxd, when the test makes them.
     pub cloud: Option<Arc<aura_api::cloud_hubs::CloudHubs>>,
+    /// The GitHub App over a fake GitHub, when the test has one.
+    pub github: Option<Arc<aura_api::github::GithubService>>,
 }
 
 /// [`app_on`] with `hubs`' grants and key.
@@ -334,6 +337,8 @@ pub fn app_with_hubs(
         uploads,
         file_limit,
         cloud_hubs: hubs.cloud.clone(),
+        github_links: Arc::new(aura_api::github::MemoryGithubLinks::default()),
+        github: hubs.github.clone(),
     };
     let options = RouterOptions {
         request_timeout: Duration::from_secs(10),
