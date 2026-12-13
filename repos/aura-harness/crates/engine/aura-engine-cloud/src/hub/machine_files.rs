@@ -9,7 +9,7 @@ use crate::{CloudError, CloudResult};
 use aura_core_types::AgentId;
 use aura_exec_tools::plan_tools::{PLANS_DIR, PLAN_SUFFIX};
 
-use super::node_client::{FileEntry, NodeClient};
+use super::node_client::{FileEntry, FilePart, NodeClient};
 use super::CloudHub;
 
 /// Plans read from one machine at most.
@@ -42,6 +42,25 @@ impl CloudHub {
     pub async fn read_file(&self, agent: AgentId, path: &Path) -> CloudResult<String> {
         let path = workspace_relative(path)?;
         self.reading_node(agent)?.read_file(&path).await
+    }
+
+    /// At most `len` bytes of file `path`, under the machine's workspace,
+    /// on `agent`'s machine, from `offset`, with the file's whole size.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read_file`].
+    pub async fn read_file_part(
+        &self,
+        agent: AgentId,
+        path: &Path,
+        offset: u64,
+        len: u64,
+    ) -> CloudResult<FilePart> {
+        let path = workspace_relative(path)?;
+        self.reading_node(agent)?
+            .read_file_part(&path, offset, len)
+            .await
     }
 
     /// The plans on `agent`'s machine, each its workspace-relative path

@@ -278,9 +278,9 @@ impl ChannelHubTools {
 
 #[async_trait]
 impl HubIntegrations for ChannelHubTools {
-    /// The model picker's tools for every agent placed here, whose turns
-    /// this app dispatches; a channel member's post besides, and its
-    /// repository refresh when it has a repository.
+    /// The model picker's and the media tools for every agent placed
+    /// here, whose turns this app dispatches; a channel member's post
+    /// besides, and its repository refresh when it has a repository.
     fn tools_for(&self, agent: &str) -> Vec<HubTool> {
         let (Some(hub), Ok(agent)) = (self.agents.upgrade(), AgentId::from_hex(agent)) else {
             return Vec::new();
@@ -292,6 +292,7 @@ impl HubIntegrations for ChannelHubTools {
         let mut tools = Vec::new();
         if placed.is_some() {
             tools.extend(model_tools::hub_tools());
+            tools.extend(crate::event_loop::uploads::media::hub_tools(&hub));
         }
         tools.extend(note_hub_tools(&hub, agent));
         if may_post(&hub, agent) {
@@ -319,6 +320,11 @@ impl HubIntegrations for ChannelHubTools {
         }
         if tool == REFRESH {
             return self.refresh(&hub, member, args).await;
+        }
+        if crate::event_loop::uploads::media::is_media_hub_tool(tool) {
+            let cloud = self.cloud.upgrade().ok_or("the app is shutting down")?;
+            return crate::event_loop::uploads::media::hub_call(&hub, &cloud, member, tool, args)
+                .await;
         }
         if tool != POST_TO_CHANNEL_TOOL_NAME {
             return Err(format!("the app runs no tool {tool} for cloud agents"));

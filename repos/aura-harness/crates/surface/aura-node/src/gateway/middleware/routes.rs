@@ -15,7 +15,7 @@ use tower_governor::GovernorLayer;
 use super::super::handlers::cloud;
 use super::super::handlers::files::{
     delete_workspace_handler, import_workspace_handler, list_files_handler, read_file_handler,
-    resolve_workspace_handler, write_file_handler,
+    read_file_part_handler, resolve_workspace_handler, write_file_handler,
 };
 use super::super::handlers::memory;
 use super::super::handlers::processes::{
@@ -117,6 +117,10 @@ pub(super) fn file_routes() -> Router<RouterState> {
         .route(
             "/api/read-file",
             get(read_file_handler).route_layer(body_limit_16k()),
+        )
+        .route(
+            "/api/read-file-part",
+            get(read_file_part_handler).route_layer(body_limit_16k()),
         )
         .route(
             "/workspace/resolve",
