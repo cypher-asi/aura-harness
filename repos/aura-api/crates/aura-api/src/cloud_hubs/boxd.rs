@@ -29,6 +29,12 @@ pub const CREATE_TIMEOUT: Duration = Duration::from_secs(40);
 pub const LABEL_ROLE: &str = "aura.role";
 /// [`LABEL_ROLE`]'s value on a hub machine.
 pub const ROLE_HUB: &str = "hub";
+/// [`LABEL_ROLE`]'s value on a build provider (`BLD1`), which serves
+/// builds to machines.
+pub const ROLE_BUILD_PROVIDER: &str = "build-provider";
+/// [`LABEL_ROLE`]'s value on a merge queue runner (`MRU1`), whose build
+/// cache serves builds to machines.
+pub const ROLE_QUEUE_RUNNER: &str = "queue-runner";
 /// The label naming the aura-api user (their account's UUID) a hub is
 /// for.
 pub const LABEL_USER: &str = "aura.user";
@@ -184,6 +190,10 @@ pub trait Boxd: Send + Sync {
 
     /// Start (wake) the machine called `name`.
     async fn start(&self, name: &str) -> Result<(), BoxdError>;
+
+    /// Hibernate (put to sleep) the machine called `name`; [`Self::start`]
+    /// wakes it.
+    async fn hibernate(&self, name: &str) -> Result<(), BoxdError>;
 
     /// Destroy the machine called `name`; one already gone is fine.
     async fn destroy(&self, name: &str) -> Result<(), BoxdError>;

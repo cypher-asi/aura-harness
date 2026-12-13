@@ -1,32 +1,35 @@
-//! A channel coordinator's footer switch, flipped to the cloud on this
-//! computer's hub, makes the user's cloud hub when they have none
-//! (`docs/aura-in-the-cloud.md` P6a, "The switch"; the work is
-//! [`crate::hub_switch`]'s, the hub aura-api's).
+//! A channel coordinator's footer switch, flipped on this computer's hub,
+//! moves the user's cloud hub with it (`docs/aura-in-the-cloud.md` P6a,
+//! "The switch"; the work is [`crate::hub_switch`]'s, the hub aura-api's).
 //!
 //! - **A flip to the cloud.** Signed out, it is refused as any move to
 //!   the cloud is. Else aura-api is asked whether the user's cloud hub
-//!   runs (at most [`LOOKUP_WITHIN`]). When it does, the coordinator moves
-//!   as any agent does, and aura-api is asked once, quietly, to refresh
-//!   the hub (a key rotation or a newer build, when one is due). When it doesn't, the coordinator moves all the
-//!   same, and once the move ended, moved or not, a console in its chat
-//!   makes the hub through aura-api, a line per step, then says how it
-//!   went.
-//! - **Flipping back** brings the coordinator home as before; a hub made
-//!   keeps running for the user's other channels.
+//!   runs (at most [`LOOKUP_WITHIN`]), the coordinator moves as any
+//!   agent does, and once the move ended, moved or not, a console in its
+//!   chat has aura-api make the hub run the cloud build this computer's
+//!   hub gives its machines: made when there is none, refreshed onto that
+//!   build when it runs another, woken when it sleeps, at once when it
+//!   runs that build already. A line per step, then how it went.
+//! - **A flip home.** The coordinator comes home as before; once no other
+//!   coordinator of this hub runs in the cloud, aura-api puts the cloud
+//!   hub to sleep until a coordinator moves to the cloud again.
 //!
 //! ## Invariants
 //!
+//! - The cloud hub runs the members' build: the record they fetch it by
+//!   ([`CloudHub::hub_build_source`]), never a build of its own.
 //! - No boxd key on this computer is needed or used for the hub, and
 //!   nothing runs on the hub's machine from here.
 //! - Only a coordinator's flip, on a hub that isn't itself in the cloud,
 //!   comes here; every other move is as before.
 //! - The hub is made after the coordinator's move, off the loop, and the
-//!   coordinator isn't held as moving meanwhile.
+//!   coordinator isn't held as moving meanwhile. Putting it to sleep is
+//!   off the loop too, and a failure there only logs.
 
 use aura_core_auth::Owner;
 
 use super::*;
-use crate::hub_switch::HubSwitch;
+use crate::hub_switch::{build_source_of, CloudBuildSource, HubSwitch};
 
 /// Longest a flip waits for aura-api to say whether a hub runs.
 pub(super) const LOOKUP_WITHIN: Duration = Duration::from_secs(10);
@@ -48,6 +51,10 @@ pub(super) struct SwitchHooks {
     /// on, which unit tests otherwise turn off
     #[cfg(test)]
     require_zid: std::sync::atomic::AtomicBool,
+    /// The cloud build to name instead of the connected hub's (tests,
+    /// which connect none)
+    #[cfg(test)]
+    build: Mutex<Option<Result<CloudBuildSource, String>>>,
 }
 
 /// What a coordinator's flip to the cloud does.
@@ -56,7 +63,7 @@ pub(super) enum Go {
     Stay,
     /// The coordinator moves as any agent does.
     Move,
-    /// It moves, then this makes the hub.
+    /// It moves, then this makes (or refreshes, or wakes) the hub.
     MoveThenMake(AfterMove),
 }
 
@@ -75,8 +82,7 @@ pub(super) async fn to_cloud(state: &mut LoopState<'_>, agent: AgentId) -> Go {
         Err(note) => return stay(state, agent, note).await,
     };
     match tokio::time::timeout(LOOKUP_WITHIN, switch.running()).await {
-        Ok(Ok(Some(_))) => Go::MoveThenMake(refresh_after_move(switch)),
-        Ok(Ok(None)) => Go::MoveThenMake(after_move(state, agent, switch)),
+        Ok(Ok(_)) => Go::MoveThenMake(after_move(state, agent, switch)),
         Ok(Err(err)) => {
             let note = format!(
                 "aura-api couldn't say whether you have a cloud hub: {err}. The coordinator \
@@ -95,20 +101,74 @@ pub(super) async fn to_cloud(state: &mut LoopState<'_>, agent: AgentId) -> Go {
     }
 }
 
-/// What runs once a coordinator moved while the user's hub runs: one
-/// quiet `POST /v1/hub/cloud`, which rotates the hub's key or installs a
-/// newer build when one is due (aura-api decides) and otherwise changes
-/// nothing. Nothing is shown in the chat: a refresh that stops leaves the
-/// hub running as it was, and is logged.
-fn refresh_after_move(switch: HubSwitch) -> AfterMove {
-    Box::new(move |_moved| Box::pin(async move { refresh(&switch).await }))
+/// The coordinator `agent`'s flip home: once no other coordinator of
+/// this hub runs in the cloud, the user's cloud hub is put to sleep, off
+/// the loop, and the chat says so.
+pub(super) fn to_local(state: &LoopState<'_>, agent: AgentId) {
+    if other_cloud_coordinator(state, agent) {
+        return;
+    }
+    let Ok(Some(switch)) = switch_for(state) else {
+        return;
+    };
+    let ui = AgentUi::new(state.commands.clone(), agent);
+    tokio::spawn(async move {
+        match switch.sleep().await {
+            Ok(true) => {
+                info!("put the cloud hub to sleep: no coordinator runs in the cloud");
+                ui.send(UiCommand::ShowMessage(MessageData::new(
+                    MessageRole::System,
+                    HUB_SLEEPS,
+                )))
+                .await;
+            }
+            Ok(false) => info!("the cloud hub is being made or refreshed; it stays awake"),
+            Err(why) => warn!(%why, "putting the cloud hub to sleep failed; it stays awake"),
+        }
+    });
 }
 
-async fn refresh(switch: &HubSwitch) {
-    let on_line = |line: String| info!(%line, "refreshing your cloud hub");
-    if let Err(why) = switch.make(&on_line).await {
-        warn!(%why, "refreshing your cloud hub stopped; it runs as before");
+/// What the chat says once the cloud hub sleeps.
+pub(in crate::event_loop) const HUB_SLEEPS: &str =
+    "No coordinator runs in the cloud now, so your cloud hub \
+     sleeps until a coordinator moves to the cloud again.";
+
+/// Whether a coordinator other than `agent` runs on a cloud machine of
+/// this hub.
+fn other_cloud_coordinator(state: &LoopState<'_>, agent: AgentId) -> bool {
+    let Some(hub) = state.cloud.hub() else {
+        return false;
+    };
+    hub.placed().into_iter().any(|(placed, _)| {
+        AgentId::from_hex(&placed).is_ok_and(|other| {
+            other != agent && crate::event_loop::channels::is_coordinator_agent(&state.hub, other)
+        })
+    })
+}
+
+/// The cloud build this hub gives its machines, which the cloud hub runs
+/// too.
+async fn build_source(shared: &Shared) -> Result<CloudBuildSource, String> {
+    #[cfg(test)]
+    if let Some(build) = shared.hub_switch.build.lock().clone() {
+        return build;
     }
+    let hub = shared.hub.lock().clone().ok_or_else(|| {
+        "cloud isn't connected on this computer, so it gives its machines no cloud build"
+            .to_string()
+    })?;
+    hub.hub_build_source()
+        .await
+        .map(|cached| build_source_of(&cached))
+}
+
+/// Name `build` instead of the connected hub's cloud build.
+#[cfg(test)]
+pub(in crate::event_loop) fn use_build(
+    state: &LoopState<'_>,
+    build: Result<CloudBuildSource, String>,
+) {
+    *state.cloud.shared.hub_switch.build.lock() = Some(build);
 }
 
 /// Use `maker` instead of the signed-in user's switch.
@@ -190,12 +250,16 @@ fn after_move(state: &LoopState<'_>, agent: AgentId, switch: HubSwitch) -> After
     let console = BootConsoleUi::new(ui, BootKind::CloudHub)
         .about(&state.hub)
         .cause("user");
-    Box::new(move |moved| Box::pin(async move { make_hub(&switch, &console, moved).await }))
+    let shared = Arc::clone(&state.cloud.shared);
+    Box::new(move |moved| {
+        Box::pin(async move { make_hub(&switch, &shared, &console, moved).await })
+    })
 }
 
-/// Make the hub through aura-api, each new step a line on `console`;
-/// `moved` says whether the coordinator runs in the cloud now.
-async fn make_hub(switch: &HubSwitch, console: &BootConsoleUi, moved: bool) {
+/// Make the hub run this hub's cloud build through aura-api, each new
+/// step a line on `console`; `moved` says whether the coordinator runs in
+/// the cloud now.
+async fn make_hub(switch: &HubSwitch, shared: &Shared, console: &BootConsoleUi, moved: bool) {
     console.begin().await;
     let (boot, events) = BootReporter::channel();
     let pumped = console.pump(events);
@@ -204,8 +268,17 @@ async fn make_hub(switch: &HubSwitch, console: &BootConsoleUi, moved: bool) {
     }
     let made = {
         let on_line = |line: String| boot.log(BootStage::CloudHub, false, line);
-        let work = boot.run(BootStage::CloudHub, switch.make(&on_line));
-        console.within(work).await
+        let work = async {
+            let build = build_source(shared)
+                .await
+                .map_err(|why| format!("there is no cloud build for it to run ({why})"))?;
+            on_line(format!(
+                "Your cloud hub runs aura {}, the build your members run.",
+                build.build
+            ));
+            switch.make(&build, &on_line).await
+        };
+        console.within(boot.run(BootStage::CloudHub, work)).await
     };
     drop(boot);
     let _ = pumped.await;

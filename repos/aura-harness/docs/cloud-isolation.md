@@ -176,11 +176,16 @@ anything to another user's hub.
     key reaches it), and an `org`-kind key reaches every shared machine
     of the org. So one user's hub key reaches every other user's
     members, runners and providers in the org: create, destroy and
-    `Exec` as root. What keeps it from being used today is only that
-    the key stays on its hub (`0600`, user `aura-hub`, no sudo) and the
-    hub runs a build aura-api chose, never one the user picked. Before a
-    second user's agents run in that account, one of these must land,
-    and nothing built so far closes either off:
+    `Exec` as root. The hub runs the same build as its user's members,
+    named by their desktop (`aura-in-the-cloud.md` C32), so a user who
+    builds their own Aura chooses the code that holds that key. What
+    keeps it from reaching another user is that aura-api refuses a hub
+    on a user's build while another user's hub runs in the org (409
+    `CLOUD_ORG_SHARED`), and fetches builds only from the org's shared
+    build providers and runners; the key itself stays on its hub
+    (`0600`, user `aura-hub`, no sudo). Before a second user's agents
+    run in that account, one of these must land, and nothing built so
+    far closes either off:
     1. **An org per user** in the central account, made at the user's
        first hub (boxd's `CreateOrg` needs an interactive session, so
        this waits on boxd too, or on a pool of orgs made ahead).
