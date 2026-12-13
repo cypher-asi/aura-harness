@@ -69,6 +69,27 @@ use dhat as _;
 static MIMALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
 mod measure;
 mod screen;
+
+/// The reach refresh shared by incoming assignments and the minute sweep.
+/// Time only the batch, not building the disposable registry or checking it.
+#[tokio::test]
+#[ignore = "load measurement: run with --ignored --nocapture"]
+async fn placed_reach_batch() {
+    let (fixture, _commands) = fixture();
+    let cast = cast(&fixture, 200).await;
+    for _ in 0..5 {
+        let started = std::time::Instant::now();
+        let batch = owed::reach_of_each(&fixture.hub, cast.cloud.clone()).await;
+        let elapsed = started.elapsed();
+        assert_eq!(batch.len(), cast.cloud.len());
+        let edges: usize = batch.iter().map(|(_, peers)| peers.len()).sum();
+        eprintln!("100 placed, 200 members, 200 archived: {edges} edges in {elapsed:?}");
+        for ((agent, peers), expected) in batch.iter().zip(&cast.cloud) {
+            assert_eq!(agent, expected);
+            assert_eq!(peers.len(), 200);
+        }
+    }
+}
 mod summary;
 
 /// How long the run warms up before it measures.

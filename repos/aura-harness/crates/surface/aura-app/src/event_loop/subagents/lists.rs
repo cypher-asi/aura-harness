@@ -7,8 +7,6 @@ use crate::event_loop::titles;
 pub(in crate::event_loop) struct AgentLists {
     /// The projects, the Agents panel rows and the Archive
     pub(super) commands: [UiCommand; 3],
-    /// The agent the rows mark active
-    pub(super) active: AgentId,
     /// Rows of the channel members, left out of the Agents panel
     pub(super) members: HashMap<AgentId, AgentSummary>,
 }
@@ -228,8 +226,7 @@ impl AgentHub {
 
     /// The projects, the Agents panel rows and the Archive, in the order
     /// the UI takes them: the projects first, so one with every agent
-    /// archived is known when the rows arrive. Also returns the agent the
-    /// rows mark active.
+    /// archived is known when the rows arrive.
     ///
     /// The registry is held only while the rows are laid out; the store is
     /// read after it is released, so the event loop and the spawns don't
@@ -263,11 +260,9 @@ impl AgentHub {
         // sets are never locked together.
         let members = lock(&self.channel_members).clone();
         rows.split_members(&members, &lock(&self.hidden_members));
-        let active = rows.active;
         let members = std::mem::take(&mut rows.members).into_iter().collect();
         AgentLists {
             commands: rows.into_commands(),
-            active,
             members,
         }
     }
@@ -297,8 +292,7 @@ impl AgentHub {
         self.agent_lists_with_active().commands
     }
 
-    /// Send the projects, the Agents panel rows, the Archive and the
-    /// active agent to the UI, then the channels, whose member rows show
+    /// Send the projects, the Agents panel rows, and the Archive to the UI, then the channels, whose member rows show
     /// the same names and activity.
     ///
     /// Paced ([`super::super::pacing`]): asked again within the interval,
@@ -311,7 +305,7 @@ impl AgentHub {
 
     /// [`Self::send_agent_list`] at once.
     pub(crate) async fn send_agent_list_now(&self) {
-        self.send_lists(self.agent_lists_with_active(), true).await;
+        self.send_lists(self.agent_lists_with_active()).await;
     }
 
     /// The lists for a switch to `active`, which they mark open, built on
@@ -334,7 +328,7 @@ impl AgentHub {
     /// screen a second time, asking again for the LOG, GRAPH and BENCH it
     /// shows.
     pub(in crate::event_loop) async fn send_switch_lists(&self, lists: AgentLists) {
-        self.send_lists(lists, false).await;
+        self.send_lists(lists).await;
     }
 
     /// The lists again after records changed off the event loop (entries
@@ -344,20 +338,17 @@ impl AgentHub {
         let hub = Arc::clone(self);
         let lists = tokio::task::spawn_blocking(move || hub.agent_lists_with_active()).await;
         match lists {
-            Ok(lists) => self.send_lists(lists, false).await,
+            Ok(lists) => self.send_lists(lists).await,
             Err(e) => warn!(error = %e, "Could not build the agent lists"),
         }
     }
 
-    pub(super) async fn send_lists(&self, lists: AgentLists, with_active: bool) {
+    /// A snapshot can outlive a switch while waiting for the UI. Only
+    /// activation itself may send `SetActiveAgent`: replaying the old ID
+    /// here would navigate back and could acknowledge a later switch.
+    async fn send_lists(&self, lists: AgentLists) {
         for list in lists.commands {
             let _ = self.commands.send(list).await;
-        }
-        if with_active {
-            let _ = self
-                .commands
-                .send(UiCommand::SetActiveAgent(lists.active.to_hex()))
-                .await;
         }
         crate::event_loop::channels::send_channels_with(self, lists.members, false).await;
     }

@@ -223,3 +223,63 @@ async fn a_request_from_an_agent_spawned_on_a_members_machine_is_filed_as_the_me
     assert!(filed[0].text.contains("Sent by scout"), "{}", filed[0].text);
     assert!(filed[0].text.ends_with("hi"));
 }
+
+fn refresh_directories(count: u8, batch: bool) -> usize {
+    let (hub, _fake, _dir) = hub();
+    let ids: Vec<_> = (1..=count).map(|id| AgentId::new([id; 32])).collect();
+    let mut links = Vec::new();
+    let mut updates = Vec::new();
+    for (index, &id) in ids.iter().enumerate() {
+        place_cloud(&hub, id, &format!("aura-{index}"), &Owner::Local);
+        let (frames, rx) = mpsc::unbounded_channel();
+        hub.links.lock().insert(
+            id.to_hex(),
+            Link {
+                frames,
+                stop: CancellationToken::new(),
+            },
+        );
+        links.push(rx);
+        let peers = ids
+            .iter()
+            .filter(|&&other| other != id)
+            .map(|&other| reach(other, "peer"))
+            .collect();
+        updates.push((id, peers));
+    }
+    let repeat = updates.clone();
+    let start = std::time::Instant::now();
+    if batch {
+        hub.set_reaches(updates);
+    } else {
+        for (id, peers) in updates {
+            hub.set_reach(id, peers);
+        }
+    }
+    eprintln!("{count} members batch={batch}: {:?}", start.elapsed());
+    hub.set_reaches(repeat);
+    let mut frames = 0;
+    for mut rx in links {
+        frames += rx.len();
+        let mut last = rx.try_recv().unwrap();
+        while let Ok(next) = rx.try_recv() {
+            last = next;
+        }
+        let peers = peers_of(last);
+        assert_eq!(peers.len(), ids.len() - 1);
+        assert!(peers.iter().all(|peer| peer.node_id == HUB_NODE));
+    }
+    frames
+}
+
+#[test]
+fn a_refresh_sends_one_complete_directory_per_link() {
+    assert_eq!(refresh_directories(5, true), 5);
+}
+
+#[test]
+#[ignore = "compare a full refresh with per-member broadcasts"]
+fn busy_channel_directories() {
+    assert_eq!(refresh_directories(100, false), 10_000);
+    assert_eq!(refresh_directories(100, true), 100);
+}
