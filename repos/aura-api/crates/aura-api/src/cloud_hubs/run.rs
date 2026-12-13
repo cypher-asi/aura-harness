@@ -29,8 +29,13 @@ impl CloudHubs {
         let mut making = match current {
             Some(m) if m.state == MakeState::Making && m.is_leased(now) => return Ok(m),
             Some(m) if m.state == MakeState::Making => m,
-            Some(m) if m.state == MakeState::Ready && names_machine(hub.as_ref(), &m.machine) => {
-                return Ok(m)
+            Some(mut m)
+                if m.state == MakeState::Ready && names_machine(hub.as_ref(), &m.machine) =>
+            {
+                if !self.refresh(&mut m, now).await {
+                    return Ok(m);
+                }
+                m
             }
             Some(m) if m.state == MakeState::Failed && m.cleanup_pending => {
                 return self.clean_up_failed(owner, m).await;
@@ -39,8 +44,15 @@ impl CloudHubs {
                 if earlier.as_ref().is_some_and(|m| !m.may_start(now)) {
                     return Err(MakeError::TooMany);
                 }
+                let sha256 = self.build_sha256().await.map_err(|error| {
+                    MakeError::NoBuild(match error {
+                        StepError::Transient(why) | StepError::Fatal(why) => why,
+                    })
+                })?;
                 let machine = machine_name(owner.tenant.user_id);
-                Making::start(machine, earlier.as_ref(), now)
+                let mut making = Making::start(machine, earlier.as_ref(), now);
+                making.sha256 = Some(sha256);
+                making
             }
         };
         making.lease_until_ms = now + LEASE_MS;
@@ -50,6 +62,19 @@ impl CloudHubs {
         making.updated_at_ms = self.now();
         self.makings.put(owner.tenant, &making).await?;
         Ok(making)
+    }
+
+    /// Set the made hub `ready` to refresh when its build or key is due;
+    /// whether it was. The published build is read at most once a
+    /// request; when it can't be, only the key is judged.
+    async fn refresh(&self, ready: &mut Making, now: i64) -> bool {
+        let published = self.build_sha256().await.ok();
+        let Some(step) = ready.refresh_from(published.as_deref(), now) else {
+            return false;
+        };
+        tracing::info!(machine = %ready.machine, step = step.as_str(), "refreshing a cloud hub");
+        ready.begin_refresh(step, published, now);
+        true
     }
 
     /// Where making the caller's hub stands, without running a step.
@@ -122,6 +147,7 @@ impl CloudHubs {
                 making.reason = None;
                 if making.step == Step::Done {
                     making.state = MakeState::Ready;
+                    making.refreshing = false;
                 }
                 tracing::info!(step = step.as_str(), machine = %making.machine, "cloud hub step done");
                 true
@@ -156,6 +182,16 @@ impl CloudHubs {
 
     async fn fail(&self, owner: &Owner<'_>, making: &mut Making, why: String) {
         tracing::warn!(step = making.step.as_str(), machine = %making.machine, %why, "cloud hub failed");
+        if making.refreshing {
+            // A hub that ran before the refresh keeps running as it was.
+            making.state = MakeState::Ready;
+            making.step = Step::Done;
+            making.refreshing = false;
+            making.reason = Some(format!(
+                "refreshing the hub stopped; it runs as before: {why}"
+            ));
+            return;
+        }
         making.state = MakeState::Failed;
         match self.clean_up(owner, making).await {
             Ok(()) => making.reason = Some(why),

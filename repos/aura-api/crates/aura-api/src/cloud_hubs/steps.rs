@@ -170,19 +170,25 @@ impl CloudHubs {
         Ok(Flow::Next)
     }
 
-    /// Mint the hub's own key, check the fence with it, hand it over. All
-    /// in one call: the key's secret is never stored, so a later call
-    /// starts this step again, deleting what an earlier one minted.
-    async fn give_key(&self, making: &Making) -> StepResult {
+    /// Mint the hub's own key, check the fence with it, hand it over, then
+    /// delete every other key of its name. All in one call: the key's
+    /// secret is never stored, so a later call starts this step again.
+    /// The key before stays until the new one is handed over, so a
+    /// rotation that stops leaves the hub with a working key.
+    async fn give_key(&self, making: &mut Making) -> StepResult {
         let name = key_name(&making.machine);
-        for old in self.boxd.keys_named(&name).await? {
-            self.boxd.delete_key(&old.id).await?;
-        }
         let minted = self.boxd.mint_key(&name, HUB_KEY_LIFETIME).await?;
         let handed = self.fence_and_hand_over(making, &minted.secret).await;
         if handed.is_err() {
             if let Err(error) = self.boxd.delete_key(&minted.id).await {
                 tracing::warn!(%error, machine = %making.machine, "deleting a hub key not handed over");
+            }
+            return handed;
+        }
+        making.key_minted_at_ms = Some(self.now());
+        for old in self.boxd.keys_named(&name).await? {
+            if old.id != minted.id {
+                self.boxd.delete_key(&old.id).await?;
             }
         }
         handed
@@ -305,7 +311,7 @@ impl CloudHubs {
         })
     }
 
-    async fn build_sha256(&self) -> Result<String, StepError> {
+    pub(super) async fn build_sha256(&self) -> Result<String, StepError> {
         if let Some(sha) = &self.build.sha256 {
             return Ok(sha.clone());
         }

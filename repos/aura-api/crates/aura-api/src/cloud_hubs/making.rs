@@ -14,6 +14,9 @@ pub const STARTS_PER_DAY: usize = 3;
 pub const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// How many transient boxd errors in a row one step may meet.
 pub const MAX_RETRIES: u32 = 10;
+/// A hub key this old is rotated at the next `POST`: 60 days, so 30 of
+/// its 90 are left (C28).
+pub const KEY_REFRESH_AFTER_MS: i64 = 60 * DAY_MS;
 
 /// Making, made, or given up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,6 +143,13 @@ pub struct Making {
     /// A failure whose clean-up didn't finish; the next request retries it.
     #[serde(default)]
     pub cleanup_pending: bool,
+    /// This attempt refreshes a hub that runs (a new build or a key
+    /// rotation): a failure leaves the hub as it was, never destroys it.
+    #[serde(default)]
+    pub refreshing: bool,
+    /// When the hub's current key was handed over, in ms.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_minted_at_ms: Option<i64>,
     /// When this attempt started, and when it last changed, in ms.
     pub started_at_ms: i64,
     pub updated_at_ms: i64,
@@ -172,6 +182,8 @@ impl Making {
             hub_id: None,
             sha256: None,
             cleanup_pending: false,
+            refreshing: false,
+            key_minted_at_ms: None,
             started_at_ms: now_ms,
             updated_at_ms: now_ms,
             lease_until_ms: 0,
@@ -201,6 +213,40 @@ impl Making {
         now_ms.saturating_sub(self.started_at_ms) > DEADLINE_MS
     }
 
+    /// What a made hub needs refreshed at `now_ms`, given the build
+    /// published now (`published`, when it could be read): the step to
+    /// start again from, or `None`. A new build is installed from
+    /// [`Step::Build`] (and the key rotated on the way); an old key alone
+    /// is rotated from [`Step::Key`].
+    #[must_use]
+    pub fn refresh_from(&self, published: Option<&str>, now_ms: i64) -> Option<Step> {
+        if self.state != MakeState::Ready {
+            return None;
+        }
+        if published.is_some_and(|sha| self.sha256.as_deref() != Some(sha)) {
+            return Some(Step::Build);
+        }
+        let key_old = self
+            .key_minted_at_ms
+            .is_none_or(|at| now_ms.saturating_sub(at) >= KEY_REFRESH_AFTER_MS);
+        key_old.then_some(Step::Key)
+    }
+
+    /// Start refreshing this made hub from `step` at `now_ms`, with the
+    /// build `sha256`. Not a new attempt: the day's limit isn't touched.
+    pub fn begin_refresh(&mut self, step: Step, sha256: Option<String>, now_ms: i64) {
+        self.state = MakeState::Making;
+        self.step = step;
+        self.refreshing = true;
+        self.reason = None;
+        self.retries = 0;
+        if step == Step::Build {
+            self.sha256 = sha256;
+        }
+        self.started_at_ms = now_ms;
+        self.updated_at_ms = now_ms;
+    }
+
     /// What the routes answer.
     #[must_use]
     pub fn view(&self) -> Value {
@@ -211,6 +257,7 @@ impl Making {
             "machine": self.machine,
             "hub_id": self.hub_id,
             "reason": self.reason,
+            "refreshing": self.refreshing,
             "started_at_ms": self.started_at_ms,
             "updated_at_ms": self.updated_at_ms,
         })

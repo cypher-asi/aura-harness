@@ -1360,10 +1360,20 @@ Choices made (each can be changed):
 - *Not built yet.* The channel's own state (history, todos, inbox, the
   queue) is still coordinated by the desktop's hub: carrying it to the
   cloud hub is P9's `aura cloud move`, and a desktop attaching to the
-  cloud hub needs its door on `HUB1` and the desktop's discovery. Key
-  rotation (C28) and hub updates (C29) by a desktop no longer work for a
-  hub in Aura's account, since no desktop key reaches it; both move to
-  aura-api next.
+  cloud hub needs its door on `HUB1` and the desktop's discovery.
+- *Key rotation (C28) and hub updates (C29) are aura-api's now*, since
+  no desktop key reaches a hub in Aura's account. Any `POST
+  /v1/hub/cloud` for a made hub refreshes it when due: a key over
+  60 days old is rotated (the new key minted, fenced and handed over
+  before the old one is deleted), and a newer published build is
+  installed (then its checks, a new key, the grant and a restart). A
+  refresh is no new attempt, and one that stops leaves the hub running
+  as it was, never destroyed. The desktop asks once, quietly, each time a
+  coordinator moves to the cloud while the hub runs, and
+  `aura cloud activate` asks too.
+- *A build that isn't published makes nothing*: aura-api reads the
+  build's sha256 before a new attempt and answers 503
+  `HUB_BUILD_UNAVAILABLE`, creating no machine and counting no attempt.
 
 - **Afterwards the user can** make a channel on their cloud hub, with its
   coordinator and members each on a machine of their own, close the
@@ -1796,7 +1806,7 @@ Each taken as the safe, conventional option; each can be changed.
 | C25 | Cloud hub builds never have `local-shell`: `hub serve --cloud` refuses such a build, and activation and updates check for it (P6a) |
 | C26 | Preview links are dropped from the hub: they stay on agents' machines behind per-link tokens, and the hub only opens and closes their boxd proxies. Rejected: a preview route on the hub's domain with a per-link secret and a port allowlist, which would put an internet-facing proxy without zID next to the keys for no gain, since no app runs on the hub (P6a) |
 | C27 | (Under C17's change, "the org Aura already uses" is the central account's org and the desktop's key is aura-api's.) The user's decision: no boxd org of the hub's own. `HUB1` runs in the org Aura already uses, next to the fleet, private (not shared), isolated and labelled `aura.role=hub`, made with the desktop's own `BOXD_API_KEY`; there is no `BOXD_HUB_ORG` or `BOXD_HUB_API_KEY`. No key the hub holds reaches `HUB1`, through boxd's private/shared line (C28). Rejected: a hub org (the earlier design), one key for everything, a second boxd account (§5, P6a) |
-| C28 | The hub's boxd key is an `org`-kind key minted for it, which reaches only the org's shared machines; every machine the hub places is shared. 90-day expiry, rotated by a desktop at 30 days left, deleted by `/cloud deactivate`; the device's own key never leaves it. P6a hands it over as a `0600` key file; P6b moves it into the vault. A `member` fleet key, which would reach `HUB1`, only by the user's explicit choice (P6a, P6b) |
+| C28 | The hub's boxd key is an `org`-kind key minted for it, which reaches only the org's shared machines; every machine the hub places is shared. 90-day expiry, rotated at 30 days left (by aura-api since C17 changed; by a desktop before), deleted by `/cloud deactivate`; the device's own key never leaves it. P6a hands it over as a `0600` key file; P6b moves it into the vault. A `member` fleet key, which would reach `HUB1`, only by the user's explicit choice (P6a, P6b) |
 | C29 | The hub never updates or repairs itself: a desktop does, through boxd `Exec` with its own key. Rejected: a root updater on `HUB1` the hub triggers (§3, P6a) |
 | C30 | boxd keys go no finer than an org plus the private/shared line, so that line, the expiry and revocation are the limit until boxd offers keys limited by machine, label, source or call; we ask boxd for those, and for a written promise that `org`-kind keys never reach private machines (§5, §13) |
 | C31 | A cloud hub never holds an internal or service key to aura-api or the database: everything it sends aura-api goes with a hub token issued for its owner, scoped to that user and bound to the hub's key (`docs/cloud-isolation.md` D1, D3). The `DATABASE_URL` hand-over planned before is dropped (§4, §5) |
@@ -1827,8 +1837,10 @@ Each taken as the safe, conventional option; each can be changed.
   whether boxd lets the central key mint an `org`-kind key and whether
   an isolated `HUB1` can download the build.
 - ~~Open Aura on a desktop now and then to renew the hub's key and apply
-  updates.~~ A hub in Aura's account is out of every desktop's reach;
-  key rotation and updates move to aura-api (not built yet).
+  updates.~~ aura-api rotates the key and installs newer builds when a
+  desktop moves a coordinator to the cloud or `aura cloud activate`
+  runs; flipping a coordinator to the cloud once every two months is
+  enough to keep the key current.
 - Ask boxd for keys limited by machine label, keys bound to a source
   machine, keys limited in calls or `Exec` user, `CreateApiKey` from an
   API key, a per-key call log, and a written promise that an `org`-kind

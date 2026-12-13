@@ -91,6 +91,9 @@ pub(crate) fn explain(err: &HubApiError) -> String {
         "TOO_MANY_HUBS" => {
             format!("{err}. Too many cloud hubs were made today; try again tomorrow")
         }
+        "HUB_BUILD_UNAVAILABLE" => {
+            format!("{err}. Aura's cloud hub build isn't published yet; try again later")
+        }
         "CLOUD_HUBS_UNAVAILABLE" => {
             format!("{err}. aura-api can't make cloud hubs right now; try again later")
         }
