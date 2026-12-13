@@ -7,7 +7,7 @@
 //!   endpoint (Ollama >= 0.14); no login.
 //! - [`CLAUDE_PREFIX`] (`claude/claude-sonnet-4-6`): Anthropic API billed
 //!   to the user's linked Claude plan.
-//! - [`CHATGPT_PREFIX`] (`chatgpt/gpt-6.2-astra`): OpenAI Responses API
+//! - [`CHATGPT_PREFIX`] (`chatgpt/gpt-6.3-astra`): OpenAI Responses API
 //!   billed to the user's linked ChatGPT plan.
 //! - [`OPENROUTER_PREFIX`] (`openrouter/anthropic/claude-sonnet-4.6`):
 //!   OpenRouter, billed to the user's OpenRouter key. The rest of the id

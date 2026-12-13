@@ -1,8 +1,8 @@
 //! [`SubscriptionProvider`] implementation for ChatGPT plans via Codex.
 
 use crate::{
-    identity, AUTHORIZE_URL, AUTH_BASE, CLIENT_ID, ORIGINATOR, REDIRECT_PORTS, SCOPE, TOKEN_URL,
-    USER_AGENT,
+    identity, user_agent, AUTHORIZE_URL, AUTH_BASE, CLIENT_ID, ORIGINATOR, REDIRECT_PORTS, SCOPE,
+    TOKEN_URL,
 };
 use async_trait::async_trait;
 use aura_auth_kit::http;
@@ -223,7 +223,7 @@ impl ChatgptProvider {
 
 fn identified(builder: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
     builder
-        .header("user-agent", USER_AGENT)
+        .header("user-agent", user_agent())
         .header("originator", ORIGINATOR)
 }
 
@@ -267,7 +267,7 @@ fn flexible_i64<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<i64
 fn static_headers() -> Vec<(String, String)> {
     vec![
         ("originator".into(), ORIGINATOR.into()),
-        ("User-Agent".into(), USER_AGENT.into()),
+        ("User-Agent".into(), user_agent()),
     ]
 }
 

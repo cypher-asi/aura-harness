@@ -17,7 +17,7 @@ pub(crate) const LUNA: &str = "chatgpt/gpt-6-luna";
 /// The ChatGPT plan's standard model, which lists cheaper than [`SONNET`].
 pub(crate) const SOL: &str = "chatgpt/gpt-6.2-sol";
 /// The ChatGPT plan's frontier model.
-pub(crate) const ASTRA: &str = "chatgpt/gpt-6.2-astra";
+pub(crate) const ASTRA: &str = "chatgpt/gpt-6.3-astra";
 
 /// The newest Sonnet of [`versions`].
 pub(crate) const NEW_SONNET: &str = "claude/claude-sonnet-5-5";

@@ -213,7 +213,7 @@ fn plan_models_need_their_own_link() {
     let options = selection.options();
     let plan = options
         .iter()
-        .find(|o| o.id == "chatgpt/gpt-6.2-astra")
+        .find(|o| o.id == "chatgpt/gpt-6.3-astra")
         .expect("chatgpt models listed");
     assert!(!plan.available);
     assert_eq!(plan.provider.as_deref(), Some("chatgpt"));

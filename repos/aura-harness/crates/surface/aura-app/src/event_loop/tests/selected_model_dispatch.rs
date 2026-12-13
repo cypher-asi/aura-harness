@@ -7,7 +7,7 @@ use crate::event_loop::recover::{retry_now_for, Retrier};
 use aura_core_auth::ProviderKind;
 
 const CLAUDE: &str = "claude/claude-opus-4-7";
-const ASTRA: &str = "chatgpt/gpt-6.2-astra";
+const ASTRA: &str = "chatgpt/gpt-6.3-astra";
 
 const LIMITED_TASK: &str = "exercise the weekly limit fixing the footer";
 
