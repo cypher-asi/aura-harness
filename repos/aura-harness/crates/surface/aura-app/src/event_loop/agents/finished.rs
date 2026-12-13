@@ -91,6 +91,9 @@ fn eligible(state: &LoopState<'_>, agent: AgentId, subtree: &[AgentId]) -> bool 
             || cloud::start_under_way(state, id)
             || state.queued.len(id) > 0
             || hub.inbox.owed_by(id) > 0
+            || hub.inbox.awaits_delivery(id)
+            || hub.inbox.is_parked(id)
+            || hub.inbox.is_stopped(id)
             || hub.recovery.is_held(id)
             || hub.factory.tasks.has_current(id)
             || hub.factory_flows.stage_of(id).is_some()

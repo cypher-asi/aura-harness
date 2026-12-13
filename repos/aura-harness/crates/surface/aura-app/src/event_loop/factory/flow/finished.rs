@@ -16,6 +16,28 @@ pub(super) enum Completion {
 }
 
 impl Flows {
+    /// Save member intents, not sub-agent reports or process-local check tickets.
+    pub(crate) fn archive_intents(&self) -> Vec<String> {
+        let finished = locked(&self.finished);
+        let reported = locked(&self.reported);
+        let mut ids: Vec<_> = finished
+            .keys()
+            .filter(|id| !reported.contains(id))
+            .map(AgentId::to_hex)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// A check interrupted by shutdown must run again from scratch.
+    pub(crate) fn restore_finished(&self, agent: AgentId) {
+        if !self.stages().contains_key(&agent) {
+            locked(&self.finished)
+                .entry(agent)
+                .or_insert(Completion::Deferred);
+        }
+    }
+
     /// Observe the completion on the loop, retaining it until consumed or checked.
     pub(crate) fn defer_finished(&self, agent: AgentId) -> bool {
         let mut finished = locked(&self.finished);

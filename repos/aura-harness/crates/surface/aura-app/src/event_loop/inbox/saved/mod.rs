@@ -72,6 +72,17 @@ pub(crate) struct Keeper {
     in_turn: Mutex<Vec<(AgentId, String)>>,
 }
 
+impl Inbox {
+    /// Before delivery or restart pacing, this work isn't in the queue yet.
+    pub(crate) fn awaits_delivery(&self, agent: AgentId) -> bool {
+        let hex = agent.to_hex();
+        lock(&self.saved.outbox).iter().any(|mail| mail.to == hex)
+            || lock(&self.saved.pending_resume)
+                .iter()
+                .any(|run| run.agent == hex)
+    }
+}
+
 impl Keeper {
     /// The next write's number.
     fn next_write(&self) -> u64 {
@@ -160,6 +171,7 @@ pub(in crate::event_loop) async fn restore_saved(state: &mut LoopState<'_>) -> R
         queued: snapshot.queued.clone(),
         running: snapshot.running.clone(),
         flows: snapshot.flows.clone(),
+        archives: snapshot.archives.clone(),
     };
     let restored = snapshot::live_entries(&state.hub, snapshot);
     *lock(&keeper.pending_resume) = restored
@@ -306,6 +318,7 @@ fn loop_part(state: &LoopState<'_>) -> LoopPart {
         queued: queue_items::saved_items(&items),
         running,
         flows: crate::event_loop::factory::saved::saved_flows(state),
+        archives: Some(state.hub.factory_flows.archive_intents()),
     }
 }
 
