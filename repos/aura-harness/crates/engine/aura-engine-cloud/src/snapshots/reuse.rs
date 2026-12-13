@@ -168,12 +168,8 @@ impl SnapshotBuilder {
         let source = self.project_source(wanted, last.crates, &boot).await?;
         match next {
             Next::Warm => {
-                let thin = match last.commit.as_deref() {
-                    Some(since) => {
-                        thin_history(&wanted.project_dir, &wanted.from, since, &boot).await
-                    }
-                    None => None,
-                };
+                let since = last.commit.as_deref();
+                let thin = thin_history(&wanted.project_dir, &wanted.from, since, &boot).await;
                 let source = source.with_thin(thin);
                 self.build_project_on(project, source, last, &boot).await
             }

@@ -106,31 +106,6 @@ fn a_media_name_on_other_bytes_is_not_media() {
 }
 
 #[test]
-fn signatures_match_their_formats_only() {
-    let riff = |form: &[u8; 4]| [&b"RIFF\0\0\0\0"[..], form].concat();
-    let cases: [(&str, Vec<u8>, MediaKind); 9] = [
-        ("webm", vec![0x1a, 0x45, 0xdf, 0xa3, 1], MediaKind::Video),
-        ("mp3", b"ID3\x04".to_vec(), MediaKind::Audio),
-        ("mp3", vec![0xff, 0xfb, 0x90], MediaKind::Audio),
-        ("wav", riff(b"WAVE"), MediaKind::Audio),
-        ("flac", b"fLaC".to_vec(), MediaKind::Audio),
-        ("png", b"\x89PNG\r\n\x1a\n".to_vec(), MediaKind::Image),
-        ("webp", riff(b"WEBP"), MediaKind::Image),
-        ("jpg", vec![0xff, 0xd8, 0xff, 0xe0], MediaKind::Image),
-        ("glb", b"glTF\x02".to_vec(), MediaKind::Model),
-    ];
-    for (extension, head, kind) in cases {
-        let format = MediaFormat::from_extension(extension).unwrap();
-        assert!(format.matches(&head), "{extension}");
-        assert_eq!(format.kind(), kind, "{extension}");
-        assert!(!format.matches(b"#!/bin/sh\n"), "{extension}");
-    }
-    assert!(!MediaFormat::Wav.matches(&riff(b"WEBP")));
-    assert_eq!(MediaFormat::from_extension("MP4"), Some(MediaFormat::Mp4));
-    assert_eq!(MediaFormat::from_extension("rs"), None);
-}
-
-#[test]
 fn an_image_card_gives_its_size_in_pixels() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("shot.png");

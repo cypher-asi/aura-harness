@@ -333,7 +333,10 @@ async fn the_tees_pass_everything_in_order_and_end_with_the_ui() {
 
     let (ui_tx, ui_rx) = mpsc::channel(8);
     let (to_session, mut session) = mpsc::channel(8);
-    let events = tokio::spawn(tee_events(ui_rx, to_session, shared));
+    let dir = tempfile::tempdir().unwrap();
+    let (to_ui, _ui) = mpsc::channel(8);
+    let (switch, _switched) = Switch::new(dir.path(), None, to_ui.downgrade());
+    let events = tokio::spawn(tee_events(ui_rx, to_session, shared, switch));
     ui_tx.send(UiEvent::Approve("x".to_string())).await.unwrap();
     assert!(matches!(session.recv().await, Some(UiEvent::Approve(_))));
     drop(ui_tx);

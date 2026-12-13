@@ -8,9 +8,11 @@
 //!
 //! - No secret is ever on a command line: the hub's key and its machine's
 //!   name go on stdin.
-//! - The build is the one aura-api's config names, checked by sha256
-//!   before it is installed; both are checked to be plain before they
-//!   are put in a command ([`setup_job`]).
+//! - The build is the cloud build the user's desktop gives its machines,
+//!   fetched from the build provider or runner holding it and checked by
+//!   sha256 before it is installed; its URL, id and sha256 are checked to
+//!   be plain before they are put in a command ([`setup_job`]), and its
+//!   capability goes on stdin into a root-only file the job removes.
 
 use crate::config::is_sha256;
 
@@ -39,33 +41,71 @@ fn plain_url(url: &str) -> bool {
         })
 }
 
-/// The command that starts the setup job, detached in a transient
-/// systemd unit so it outlives the `Exec`: download the build at `url`,
-/// check it is `sha256`, check it starts, install it, then install the
-/// hub's unit with it (`aura hub cloud-setup unit`). It writes its exit
-/// status to `status` in [`SETUP_DIR`]. `None` when `url` or `sha256`
-/// isn't plain.
+/// Whether `id` is a build id: 16 lowercase hex.
+fn is_build_id(id: &str) -> bool {
+    id.len() == 16 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The URL of build `build` on the holder whose node answers at
+/// `domain` (`GET /v1/builds/<build>/packed`, as members fetch it).
 #[must_use]
-pub fn setup_job(url: &str, sha256: &str) -> Option<String> {
-    if !plain_url(url) || !is_sha256(sha256) {
+pub fn packed_url(domain: &str, build: &str) -> String {
+    let base = if domain.starts_with("https://") {
+        domain.to_string()
+    } else {
+        format!("https://{domain}")
+    };
+    format!("{}/v1/builds/{build}/packed", base.trim_end_matches('/'))
+}
+
+/// What the setup job is given on stdin: the build's capability as the
+/// header curl sends, written to a root-only file the job removes.
+#[must_use]
+pub fn capability_stdin(capability: &str) -> Vec<u8> {
+    format!("Authorization: Bearer {capability}\n").into_bytes()
+}
+
+/// The command that starts the setup job, detached in a transient
+/// systemd unit so it outlives the `Exec`. It first writes the build's
+/// capability from stdin ([`capability_stdin`]) to a `0600` root-only
+/// file. The job then keeps an installed aura that is already `sha256`;
+/// otherwise it downloads the packed build at `url` from its holder with
+/// that header (as a member's fetch does), unpacks it, checks it is
+/// `sha256`, checks it starts and installs it. Either way it then
+/// installs the hub's unit (`aura hub cloud-setup unit`), removes the
+/// capability and writes its exit status to `status` in [`SETUP_DIR`].
+/// `None` when a value isn't plain.
+#[must_use]
+pub fn setup_job(url: &str, build: &str, sha256: &str) -> Option<String> {
+    if !plain_url(url) || !is_build_id(build) || !is_sha256(sha256) {
         return None;
     }
+    let cap = format!("{SETUP_DIR}/capability");
     let inner = format!(
-        "set -u; d={SETUP_DIR}; mkdir -p $d; rm -f $d/status; \
-         ( set -e; t=$(mktemp /var/tmp/aura.XXXXXX); \
-           curl -fsSL --retry 3 --connect-timeout 10 --max-time 900 -o \"$t\" \"{url}\"; \
-           echo \"{sha256}  $t\" | sha256sum -c --status \
-             || {{ echo \"the build is not sha256 {sha256}\" >&2; exit 3; }}; \
-           chmod 0755 \"$t\"; \"$t\" --help >/dev/null; \
-           install -m 0755 \"$t\" {AURA}; rm -f \"$t\"; \
+        "set -u; d={SETUP_DIR}; rm -f $d/status; \
+         ( set -e; \
+           if echo \"{sha256}  {AURA}\" | sha256sum -c --status 2>/dev/null; then \
+             echo \"aura {build} is installed already\"; \
+           else \
+             t=$(mktemp /var/tmp/aura.XXXXXX); \
+             curl -fsS -H @{cap} --retry 3 --connect-timeout 10 --max-time 900 \
+               -o \"$t.gz\" \"{url}\"; \
+             gzip -dc \"$t.gz\" > \"$t\"; rm -f \"$t.gz\"; \
+             echo \"{sha256}  $t\" | sha256sum -c --status \
+               || {{ echo \"the build is not sha256 {sha256}\" >&2; rm -f \"$t\"; exit 3; }}; \
+             chmod 0755 \"$t\"; \"$t\" --help >/dev/null; \
+             install -m 0755 \"$t\" {AURA}; rm -f \"$t\"; \
+           fi; \
            {AURA} hub cloud-setup unit \
-         ) > $d/log 2>&1; echo $? > $d/status"
+         ) > $d/log 2>&1; echo $? > $d/status; rm -f {cap}"
     );
     Some(format!(
         "if systemctl is-active --quiet {SETUP_UNIT}; then echo running; exit 0; fi; \
+         {{ sudo -n install -d -m 0700 {SETUP_DIR} \
+           && sudo -n sh -c 'umask 077; cat > {cap}'; }} || exit 1; \
          sudo -n systemctl reset-failed {SETUP_UNIT} >/dev/null 2>&1; \
          sudo -n systemd-run --quiet --collect --unit={SETUP_UNIT} /bin/sh -c '{inner}' \
-         && echo started"
+         && echo started || {{ sudo -n rm -f {cap}; exit 1; }}"
     ))
 }
 
@@ -167,13 +207,24 @@ mod tests {
 
     const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
+    const BUILD: &str = "0123456789abcdef";
+
     #[test]
-    fn the_setup_job_takes_only_plain_urls_and_real_sha256s() {
-        let url = "https://github.com/o/r/releases/download/hub-build/aura";
-        let job = setup_job(url, SHA).expect("plain");
-        assert!(job.contains(url) && job.contains(SHA));
+    fn the_setup_job_fetches_from_the_holder_and_takes_only_plain_values() {
+        let url = packed_url("aura-builds-x.boxd.sh", BUILD);
+        assert_eq!(
+            url,
+            "https://aura-builds-x.boxd.sh/v1/builds/0123456789abcdef/packed"
+        );
+        let job = setup_job(&url, BUILD, SHA).expect("plain");
+        assert!(job.contains(&url) && job.contains(SHA));
         assert!(job.contains("hub cloud-setup unit"));
         assert!(job.contains("systemd-run"));
+        assert!(
+            job.contains("is installed already"),
+            "an installed build is kept"
+        );
+        assert!(job.contains("-H @/var/lib/aura-hub-setup/capability"));
         for bad in [
             "http://x/aura",
             "https://x/a'b",
@@ -181,9 +232,19 @@ mod tests {
             "https://x/a b",
             "https://x/a;b",
         ] {
-            assert!(setup_job(bad, SHA).is_none(), "{bad}");
+            assert!(setup_job(bad, BUILD, SHA).is_none(), "{bad}");
         }
-        assert!(setup_job(url, "abc").is_none());
+        assert!(setup_job(&url, BUILD, "abc").is_none());
+        assert!(setup_job(&url, "0123'; id", SHA).is_none());
+    }
+
+    #[test]
+    fn the_capability_goes_on_stdin_never_in_the_command() {
+        let capability = "c".repeat(64);
+        let job = setup_job(&packed_url("h.boxd.sh", BUILD), BUILD, SHA).expect("plain");
+        assert!(!job.contains(&capability));
+        let stdin = String::from_utf8(capability_stdin(&capability)).expect("utf8");
+        assert_eq!(stdin, format!("Authorization: Bearer {capability}\n"));
     }
 
     #[test]

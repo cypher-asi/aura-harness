@@ -192,6 +192,39 @@ impl VmFleet {
         Ok(runner.name)
     }
 
+    /// The record machines fetch `binary`, the hub's cloud build with
+    /// digest `digest`, by: the adopted build's when it names this build,
+    /// else the one pushed once, else pushed once now to an awake runner.
+    /// The cloud hub's own machine fetches its build by it too, so it
+    /// runs the same build as the members.
+    ///
+    /// # Errors
+    /// Why there is none: no adopted or pushed build, and the push
+    /// couldn't be made (machines then get the build by upload, which a
+    /// cloud hub can't).
+    pub async fn build_source(
+        &self,
+        (binary, digest): (&[u8], &str),
+    ) -> Result<CachedBuild, String> {
+        let sha256 = self.sha256_of(binary, digest).await?;
+        if let Some(adopted) = self
+            .cached_build()
+            .await
+            .filter(|cached| cached.build == digest && cached.sha256 == sha256)
+        {
+            return Ok(adopted);
+        }
+        if let Some(pushed) = self.pushed_build(digest) {
+            return Ok(pushed);
+        }
+        let boot = BootReporter::none();
+        self.push_build("", (binary, digest, &sha256), BootStage::UploadBuild, &boot)
+            .await
+            .map_err(|why| {
+                format!("aura {digest} isn't held by a build provider or runner ({why})")
+            })
+    }
+
     /// The adopted build's sidecar, when the hub has one that reads.
     async fn cached_build(&self) -> Option<CachedBuild> {
         let path = self.cached_builds.sidecar.lock().clone()?;

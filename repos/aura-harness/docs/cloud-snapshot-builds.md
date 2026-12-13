@@ -59,6 +59,14 @@ flowchart TD
 - **Warm builds upload only the new commits** (`thin.rs`): a bundle of
   the target since the last snapshot's commit, or nothing when there are
   none, instead of the whole 55 MiB history (about a minute).
+- **Every whole-history upload says why** (`project.rs`): an info line
+  `uploading the project's whole history to the snapshot builder` with
+  `project`, `bytes`, `size`, `commit` and `reason`: `on_base` (a build
+  on the base), `resumed` (a builder a closed hub left), and for a build
+  on the last snapshot `no_snapshot_commit`, `no_upstream` (built from
+  HEAD, not `origin`'s target), `start_commit` (the project's first
+  commit), `bundle_failed`, `other_commit` (bundled against another
+  snapshot) or `not_bundled`.
 - **Progress in aura.log** (`build/progress.rs`): an info line
   `snapshot build progress` with the builder, workspace, crates compiled
   (of about how many), `elapsed_s` and `quiet_s` (time since cargo last

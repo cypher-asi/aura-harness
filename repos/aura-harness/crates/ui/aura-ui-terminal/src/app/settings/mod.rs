@@ -8,18 +8,20 @@
 //! | Models        | The model defaults: the model, Gate's route, the thinking level, the plan fallback |
 //! | Permissions   | The work mode and approval level of the agent on screen, its policies |
 //! | Notifications | The bell, desktop notifications, how long a turn runs before it alerts |
-//! | Account       | Who is signed in, signing in and out, each linked plan's details, linking another |
+//! | Account       | Who is signed in, signing in and out, sharing with the phone app, each linked plan's details, linking another |
 //! | Keyboard      | The shortcuts and commands, as the help shows them |
 //!
 //! Every row works through what the matching command does (`/model`,
 //! `/thinking`, `/mode`, Shift+Tab, `/login`), so a setting changed here
 //! is the same as one typed. The notification settings last for the
 //! session; their defaults still come from the `AURA_TUI_*` variables.
-//! Appearance goes through the theming engine, which saves it.
+//! Appearance goes through the theming engine, which saves it; the phone
+//! link through the session, which saves it.
 
 mod appearance;
 mod areas;
 mod notifications;
+mod phone;
 
 #[cfg(test)]
 mod tests;
@@ -115,6 +117,7 @@ impl App {
             RowAction::Bell | RowAction::DesktopNotify | RowAction::NotifyAfter => {
                 self.step_alerts(action, step);
             }
+            RowAction::PhoneLink => self.flip_phone_link(),
             _ => self.step_agent_setting(action, step),
         }
     }

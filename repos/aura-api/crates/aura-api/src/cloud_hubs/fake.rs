@@ -67,6 +67,28 @@ impl FakeBoxd {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Put `vm` in boxd as it is (a build holder, another user's hub).
+    pub fn put_machine(&self, vm: Vm) {
+        self.state().machines.insert(vm.name.clone(), vm);
+    }
+
+    /// A build provider of Aura's org, shared and running, called `name`.
+    #[must_use]
+    pub fn holder(name: &str) -> Vm {
+        Vm {
+            name: name.to_string(),
+            status: VmStatus::Running,
+            isolated: true,
+            shared: true,
+            labels: BTreeMap::from([(
+                super::boxd::LABEL_ROLE.to_string(),
+                super::boxd::ROLE_BUILD_PROVIDER.to_string(),
+            )]),
+            region: "nyc".to_string(),
+            domain: format!("{name}.boxd.sh"),
+        }
+    }
+
     /// Make the next call of `op` fail with `error`.
     pub fn fail_next(&self, op: &'static str, error: BoxdError) {
         self.state()
@@ -191,6 +213,17 @@ impl Boxd for FakeBoxd {
             vm.status = VmStatus::Running;
         }
         Ok(())
+    }
+
+    async fn hibernate(&self, name: &str) -> Result<(), BoxdError> {
+        self.call("HibernateVm", name)?;
+        match self.state().machines.get_mut(name) {
+            Some(vm) => {
+                vm.status = VmStatus::Stopped;
+                Ok(())
+            }
+            None => Err(BoxdError::NotFound { op: "HibernateVm" }),
+        }
     }
 
     async fn destroy(&self, name: &str) -> Result<(), BoxdError> {

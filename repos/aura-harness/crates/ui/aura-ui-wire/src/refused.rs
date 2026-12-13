@@ -80,6 +80,7 @@ pub fn refused_on_hub(event: &UiEvent) -> Option<&'static str> {
         | UiEvent::SelectModel { .. }
         | UiEvent::SetThinking { .. }
         | UiEvent::SetPlanFallback { .. }
+        | UiEvent::SetPhoneLink { .. }
         | UiEvent::KillProcess { .. }
         | UiEvent::OpenGraph { .. }
         | UiEvent::OpenFlow { .. }
@@ -87,6 +88,7 @@ pub fn refused_on_hub(event: &UiEvent) -> Option<&'static str> {
         | UiEvent::ListSandbox { .. }
         | UiEvent::ReadSandboxFile { .. }
         | UiEvent::ReadAgentFile { .. }
+        | UiEvent::FetchMedia { .. }
         | UiEvent::LabelStep { .. }
         | UiEvent::ListRuns
         | UiEvent::BuildPlan { .. }

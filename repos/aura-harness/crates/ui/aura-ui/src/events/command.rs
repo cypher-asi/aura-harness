@@ -69,8 +69,7 @@ pub enum UiCommand {
         max_attempts: u32,
     },
 
-    /// What a running command call just printed, shown in the call's
-    /// block until its result arrives
+    /// What a running command call just printed, shown in its block until its result arrives
     ToolOutput {
         /// Tool use ID
         id: String,
@@ -78,8 +77,7 @@ pub enum UiCommand {
         chunk: String,
     },
 
-    /// What a file-changing tool call did to its file, as unified diff
-    /// hunks, shown in the call's block
+    /// What a file-changing tool call did to its file, as diff hunks shown in the call's block
     ToolDiff {
         /// Tool use ID
         id: String,
@@ -316,6 +314,8 @@ pub enum UiCommand {
     },
     /// A file of an agent's machine, asked for with [`UiEvent::ReadAgentFile`]
     AgentFile(AgentFileText),
+    /// Media fetched for [`UiEvent::FetchMedia`]
+    MediaFetched(MediaFetched),
 
     /// Replace the Processes tab: everything running, plus recently finished work
     SetProcesses(Vec<ProcessSummary>),
@@ -384,15 +384,12 @@ pub enum UiCommand {
         agent_id: String,
         estimate: Result<String, String>,
     },
-
     /// What a BENCH tab action did (pick, apply, dismiss, ...), or why it
     /// could not
     BenchNotice(Result<String, String>),
-
     /// The LOG tab's content for `view.agent_id`. Ignored by a UI showing
     /// another agent.
     LogView(Box<LogView>),
-
     /// Why the LOG tab of `agent_id` has nothing to show (no run yet,
     /// tracing off, ...)
     LogNotice { agent_id: String, notice: String },
@@ -409,6 +406,9 @@ pub enum UiCommand {
     /// `Database offline, 3 changes waiting to sync`, or `None` to clear
     /// it.
     SetDbSync(Option<String>),
+    /// Whether the phone link (Settings › Account) is on now: sent at the
+    /// start and after each [`UiEvent::SetPhoneLink`]
+    SetPhoneLink(bool),
     /// A power stop moved on (`UiEvent::PowerStop`); every tab shows it
     PowerProgress(PowerProgress),
 

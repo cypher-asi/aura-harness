@@ -22,29 +22,44 @@
 //! - The hub gets no zID session, no service key and no `DATABASE_URL`:
 //!   only a grant for its own key, written for the caller with their own
 //!   fresh sign-in (`docs/cloud-isolation.md` D1, D3, D4, I3).
-//! - The build is the one [`crate::config::HubBuild`] names, checked by
-//!   sha256 on the machine; a caller can't choose it.
+//! - The build is the cloud build the caller's desktop gives its machines
+//!   (a [`CloudBuildSource`] on each make): the hub runs the same build
+//!   as the user's members. It is fetched only from a shared build
+//!   provider or merge queue runner of the central org, whose domain
+//!   aura-api reads from boxd itself, and checked by sha256 on the
+//!   machine. Its capability is never stored.
+//! - A hub runs a build its user chose only while it is the only user's
+//!   hub in the org: its `org`-kind key reaches every shared machine
+//!   there, so a second user's hub is refused ([`MakeError::OrgShared`])
+//!   until an org per user or label-scoped keys
+//!   (`docs/cloud-isolation.md` §4).
 //! - A step that fails for good cleans up what the attempt made: the
 //!   machine, the hub's keys, its `hubs` row and its grant. A clean-up
 //!   that can't finish is retried by the next request.
 //! - At most [`STARTS_PER_DAY`] new attempts per user a day.
 
+mod admit;
 pub mod boxd;
+mod build_step;
 #[doc(hidden)]
 pub mod fake;
 pub mod grpc;
 pub mod making;
 mod run;
 pub mod scripts;
+mod sleep;
 mod steps;
 pub mod store;
 
+pub use aura_hub_client::CloudBuildSource;
 pub use boxd::{Boxd, BoxdError, ExecOut, KeyInfo, MintedKey, NewHubVm, Vm, VmStatus};
-pub use making::{key_name, machine_name, MakeState, Making, Step, DEADLINE_MS, STARTS_PER_DAY};
+pub use making::{
+    key_name, machine_name, BuildNamed, MakeState, Making, Step, DEADLINE_MS, STARTS_PER_DAY,
+};
 pub use store::{Makings, MemoryMakings, PgMakings, CLOUD_HUB_MAKES};
 
 use crate::auth::Caller;
-use crate::config::{CloudHubConfig, HubBuild};
+use crate::config::CloudHubConfig;
 use crate::hub_auth::{HubAuth, HubGrants};
 use crate::hubs::Hubs;
 use aura_db::{DbError, Tenant};
@@ -70,11 +85,10 @@ pub fn system_clock() -> Clock {
     Arc::new(crate::routes::hub::now_ms)
 }
 
-/// Making cloud hubs: the central account's boxd, the rows, the build.
+/// Making cloud hubs: the central account's boxd and the rows.
 pub struct CloudHubs {
     pub boxd: Arc<dyn Boxd>,
     pub makings: Arc<dyn Makings>,
-    pub build: HubBuild,
     /// aura-api's public origin, which the hub's grant names.
     pub api_origin: String,
     pub clock: Clock,
@@ -105,10 +119,31 @@ pub enum MakeError {
     /// The hub couldn't be cleaned up; it says what is left.
     #[error("{0}")]
     Cleanup(String),
-    /// The hub build isn't published (or can't be read): nothing was
+    /// The build the caller named can't be fetched by a hub: its holder
+    /// isn't a shared build provider or runner of the org. Nothing was
     /// made and no attempt was counted.
-    #[error("the cloud hub build isn't available: {0}")]
-    NoBuild(String),
+    #[error("the cloud build you named can't be used for your hub: {0}")]
+    BuildRefused(String),
+    /// Another user's hub runs in the org, so this hub's key would reach
+    /// their machines. Nothing was made and no attempt was counted.
+    #[error(
+        "another user's cloud hub ({0}) runs in Aura's boxd org, and a hub's key reaches every \
+         shared machine there; a second user's hub waits for an org per user"
+    )]
+    OrgShared(String),
+    /// boxd couldn't be reached (`transient`: try again later), or
+    /// failed.
+    #[error("{why}")]
+    Boxd { why: String, transient: bool },
+}
+
+impl From<BoxdError> for MakeError {
+    fn from(error: BoxdError) -> Self {
+        Self::Boxd {
+            transient: error.is_transient(),
+            why: error.to_string(),
+        }
+    }
 }
 
 impl CloudHubs {
@@ -125,7 +160,6 @@ impl CloudHubs {
         Ok(Self {
             boxd: Arc::new(grpc::GrpcBoxd::new(config)?),
             makings: Arc::new(PgMakings::new(pool)),
-            build: config.build.clone(),
             api_origin: api_origin.to_string(),
             clock: system_clock(),
             budget: BUDGET,
@@ -139,5 +173,7 @@ impl CloudHubs {
 
 #[cfg(test)]
 mod refresh_tests;
+#[cfg(test)]
+mod sleep_tests;
 #[cfg(test)]
 mod tests;

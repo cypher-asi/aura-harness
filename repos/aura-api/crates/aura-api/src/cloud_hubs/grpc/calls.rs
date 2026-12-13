@@ -139,6 +139,21 @@ impl Boxd for GrpcBoxd {
         self.wake_or_start(name, wire::start_call(&vm.status)).await
     }
 
+    async fn hibernate(&self, name: &str) -> Result<(), BoxdError> {
+        let request = proto::HibernateVmRequest {
+            vm_id: name.to_string(),
+        };
+        self.unary(
+            "HibernateVm",
+            &self.endpoint_of(name),
+            request,
+            CALL_TIMEOUT,
+            |mut c, r| async move { c.hibernate_vm(r).await },
+        )
+        .await
+        .map(|_| ())
+    }
+
     async fn destroy(&self, name: &str) -> Result<(), BoxdError> {
         let request = proto::DestroyVmRequest {
             vm_id: name.to_string(),

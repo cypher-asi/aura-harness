@@ -69,16 +69,12 @@ pub enum UiEvent {
 
     /// User requested status display
     ShowStatus,
-
     /// User asked what Gate has learned and how it routed lately (`/gate`)
     ShowGate,
-
     /// User requested help
     ShowHelp,
-
     /// User requested history (with optional count)
     ShowHistory(Option<usize>),
-
     /// User requested to clear the screen
     Clear,
 
@@ -167,8 +163,7 @@ pub enum UiEvent {
     /// User asked for a new agent in the project with this id
     AddAgentToProject(String),
 
-    /// User dragged projects into this order, by id. Projects it doesn't
-    /// name keep their places.
+    /// User dragged projects into this order, by id. Projects it doesn't name keep their places.
     ReorderProjects(Vec<String>),
 
     /// User dragged the top-level agents of a project into this order
@@ -258,6 +253,10 @@ pub enum UiEvent {
     /// asks what it is
     SetPlanFallback(Option<String>),
 
+    /// User turned the phone link (Settings › Account) on or off; kept
+    /// across restarts, answered with [`UiCommand::SetPhoneLink`]
+    SetPhoneLink(bool),
+
     /// User confirmed killing the process with this [`ProcessSummary::id`]
     KillProcess(String),
 
@@ -276,11 +275,12 @@ pub enum UiEvent {
     /// ([`UiCommand::SetSandboxRemote`]), needs this directory listed:
     /// answer with [`UiCommand::SandboxListing`]
     ListSandbox(PathBuf),
-    /// User opened this file of the active agent's machine: answer with
-    /// [`UiCommand::SandboxFile`]
+    /// User opened this file of the active agent's machine: answer with [`UiCommand::SandboxFile`]
     ReadSandboxFile(PathBuf),
     /// A chat link names a file of an agent's machine ([`AgentFileRequest`])
     ReadAgentFile(AgentFileRequest),
+    /// A chat link names stored media (`aura-media:`): answer with [`UiCommand::MediaFetched`]
+    FetchMedia(String),
 
     /// User labeled a recorded step (`seq`) or the whole run (`None`); positive is good
     LabelStep {

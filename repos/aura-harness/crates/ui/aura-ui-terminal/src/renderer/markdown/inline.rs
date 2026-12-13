@@ -17,7 +17,8 @@
 //! is `RUS765:path`, a file of that agent's checkout; one
 //! that names a GitHub repo links to it (see `repo_refs`). A `#` channel
 //! mention (`aura_ui::channel_mention`) shows its `#slug` label alone,
-//! as a link to its channel.
+//! as a link to its channel, and a link to stored media (`aura-media:`,
+//! `app::media_links`) its label alone.
 
 use super::identifiers::{file_path, identifier_ranges, owned_file_path};
 use super::repo_refs::repo_link;
@@ -168,14 +169,15 @@ impl Inline<'_> {
     }
 
     /// A new link to `url`, when a click may open it (a web or mail
-    /// address, a file's `aura-file:` link, a repo's `aura-repo:` or a
-    /// channel mention's `aura-channel:`) and it is not inside another
-    /// link.
+    /// address, a file's `aura-file:` link, a repo's `aura-repo:`, a
+    /// channel mention's `aura-channel:` or stored media's `aura-media:`)
+    /// and it is not inside another link.
     fn new_link(&mut self, url: &str) -> Option<usize> {
         let openable = is_openable_url(url)
             || file_link_target(url).is_some()
             || repo_link_target(url).is_some()
-            || channel_mention::channel_id(url).is_some();
+            || channel_mention::channel_id(url).is_some()
+            || aura_core_types::media::MediaLink::parse(url).is_some();
         if self.link.is_some() || !openable {
             return None;
         }
@@ -289,7 +291,9 @@ impl Inline<'_> {
             return;
         }
         self.push_in(target, |parser| parser.parse(link.label, label_style));
-        let shown = channel_mention::channel_id(link.url).is_none();
+        // A channel mention and stored media show their label alone.
+        let shown = channel_mention::channel_id(link.url).is_none()
+            && aura_core_types::media::MediaLink::parse(link.url).is_none();
         if shown && !link.url.is_empty() && link.url != link.label {
             let muted = style.fg(self.theme.colors.muted);
             self.push(" (", muted);
