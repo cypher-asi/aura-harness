@@ -65,6 +65,10 @@ struct State {
     refuse_pins: bool,
     /// Calls that fail, by op name ([`FakeProvider::refuse`]).
     refused: std::collections::HashSet<String>,
+    /// Machines `get` answers `PermissionDenied` for, as aura-api's
+    /// managed fleet does outside the user's roster
+    /// ([`FakeProvider::deny_machine`]).
+    denied: std::collections::HashSet<String>,
     /// How long each upload takes ([`FakeProvider::upload_slowly`]).
     upload_time: Option<std::time::Duration>,
     /// Uploads under way.
@@ -273,6 +277,16 @@ impl FakeProvider {
     /// Whether `op` calls fail.
     fn refuses(&self, op: &str) -> bool {
         self.state.lock().refused.contains(op)
+    }
+
+    /// Make every later `get` of `machine` answer `PermissionDenied`.
+    pub fn deny_machine(&self, machine: &str) {
+        self.state.lock().denied.insert(machine.to_string());
+    }
+
+    /// Whether `get` of `machine` is denied.
+    fn denies(&self, machine: &str) -> bool {
+        self.state.lock().denied.contains(machine)
     }
 
     /// Make machines in `region` from now on, and look up machines this

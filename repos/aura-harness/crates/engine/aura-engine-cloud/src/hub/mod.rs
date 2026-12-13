@@ -119,6 +119,7 @@ mod unsaved;
 mod update_outcome;
 mod vault;
 
+pub use self::adoption::BroughtHome;
 pub use self::busy::WAITING;
 pub use self::checkpoint::CheckpointResult;
 pub use self::integration_calls::{HubIntegrations, MAX_CALLS_IN_FLIGHT};
@@ -442,6 +443,9 @@ pub struct CloudHub {
     update_outcomes: update_outcome::UpdateOutcomes,
     /// Members checkpointed before their machines sleep ([`checkpoint`])
     sleep_checkpoints: checkpoint::SleepCheckpoints,
+    /// Placed agents let go of at start, until the app takes them
+    /// ([`Self::take_brought_home`])
+    brought_home: Mutex<Vec<adoption::BroughtHome>>,
     stop: CancellationToken,
 }
 

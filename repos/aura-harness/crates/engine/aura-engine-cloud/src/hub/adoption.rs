@@ -1,11 +1,58 @@
 //! Restore persisted placements without treating a provider outage as deletion.
+//!
+//! Only two answers let a placement go at start: the machine is gone, or
+//! the provider refuses it for good (`PermissionDenied`, `Unimplemented`:
+//! aura-api's managed fleet serves no machine outside the user's roster).
+//! Neither destroys anything; the agent runs here again and the app hears
+//! why ([`CloudHub::take_brought_home`]). Anything else is retried.
+
+use aura_core_types::AgentId;
 
 use super::{CloudHub, PlacedAgent};
 use crate::github::BotIdentity;
 use crate::repos::RepoSync;
-use crate::{boxd, BootReporter, BootStage, CloudResult};
+use crate::{boxd, BootReporter, BootStage, CloudError, CloudResult};
+
+/// A placed agent the hub let go of at start, with the agents spawned on
+/// its machine: it runs on this computer again, for `why`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BroughtHome {
+    pub agent: AgentId,
+    pub children: Vec<AgentId>,
+    pub why: String,
+}
+
+/// Whether the provider will never serve this machine to this hub, so
+/// retrying can't take it back.
+fn refused_for_good(err: &CloudError) -> bool {
+    err.is_permission_denied()
+        || matches!(err, CloudError::Rpc { code, .. } if code == "Unimplemented")
+}
 
 impl CloudHub {
+    /// The agents let go of at start since the last call.
+    pub fn take_brought_home(&self) -> Vec<BroughtHome> {
+        std::mem::take(&mut *self.brought_home.lock())
+    }
+
+    fn let_go(&self, hex: &str, agent: &PlacedAgent, why: String) {
+        self.placements.lock().agents.remove(hex);
+        self.forget_quiet(hex);
+        let Ok(root) = AgentId::from_hex(hex) else {
+            return;
+        };
+        let children = agent
+            .children
+            .iter()
+            .filter_map(|child| AgentId::from_hex(child).ok())
+            .collect();
+        self.brought_home.lock().push(BroughtHome {
+            agent: root,
+            children,
+            why,
+        });
+    }
+
     async fn restore_placement(
         &self,
         hex: &str,
@@ -22,8 +69,20 @@ impl CloudHub {
                     true,
                     format!("{} is gone; {} runs here again", agent.machine, agent.name),
                 );
-                self.placements.lock().agents.remove(hex);
-                self.forget_quiet(hex);
+                self.let_go(hex, agent, format!("its machine {} is gone", agent.machine));
+            }
+            Err(err) if refused_for_good(&err) => {
+                tracing::warn!(agent = %hex, machine = %agent.machine, error = %err, "the provider refuses this machine; the agent runs here again");
+                boot.log(
+                    BootStage::Connect,
+                    true,
+                    format!("{} is refused ({err}); {} runs here again", agent.machine, agent.name),
+                );
+                self.let_go(
+                    hex,
+                    agent,
+                    format!("its machine {} can't be reached: {err}", agent.machine),
+                );
             }
             Err(err) => {
                 tracing::warn!(agent = %hex, machine = %agent.machine, error = %err, "could not reclaim machine; keeping placement");

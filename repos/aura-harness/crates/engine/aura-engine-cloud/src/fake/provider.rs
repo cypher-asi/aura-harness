@@ -45,6 +45,13 @@ impl VmProvider for FakeProvider {
                 after: crate::boxd::CALL_TIMEOUT,
             });
         }
+        if self.denies(machine) {
+            return Err(CloudError::Rpc {
+                op: "GetVm",
+                code: "PermissionDenied".into(),
+                message: "managed fleet request failed: HTTP 403 Forbidden".into(),
+            });
+        }
         let mut state = self.state.lock();
         let Some(name) = self.find_in(&state, machine) else {
             return Ok(None);

@@ -73,7 +73,7 @@ pub(super) async fn begin_connection(state: &mut LoopState<'_>) -> Result<(), St
         return Ok(());
     }
     let hub = prepare_hub(state, &BootReporter::none()).await?;
-    let keep = kept_agents(state);
+    let keep = kept_agents(state, &hub);
     let connecting = Arc::clone(&hub);
     let task = tokio::spawn(async move { connecting.start(&keep).await });
     state.cloud.connecting = Some(Connection {
@@ -123,7 +123,7 @@ pub(super) async fn ensure_hub(
         return Err("Cloud reconnection is still in progress; try again shortly.".to_string());
     }
     let hub = prepare_hub(state, boot).await?;
-    hub.start_reported(&kept_agents(state), boot).await;
+    hub.start_reported(&kept_agents(state, &hub), boot).await;
     install_hub(state, &hub).await;
     Ok(hub)
 }
@@ -152,13 +152,28 @@ pub(super) async fn prepare_hub(
     Ok(hub)
 }
 
-fn kept_agents(state: &LoopState<'_>) -> HashSet<String> {
-    lock(&state.hub.registry)
-        .agents()
-        .iter()
-        .filter(|agent| !agent.archived && !agent.removed)
-        .map(|agent| agent.agent_id().to_hex())
-        .collect()
+/// The agents whose machines `hub` takes back and never sweeps: every
+/// live agent, and every placed one the registry doesn't say is archived
+/// or removed. A registry that doesn't list a placed agent yet must not
+/// cost it its machine.
+fn kept_agents(state: &LoopState<'_>, hub: &CloudHub) -> HashSet<String> {
+    let mut keep = HashSet::new();
+    let mut dropped = HashSet::new();
+    for agent in lock(&state.hub.registry).agents() {
+        let hex = agent.agent_id().to_hex();
+        if agent.archived || agent.removed {
+            dropped.insert(hex);
+        } else {
+            keep.insert(hex);
+        }
+    }
+    keep.extend(
+        hub.placed()
+            .into_iter()
+            .map(|(hex, _)| hex)
+            .filter(|hex| !dropped.contains(hex)),
+    );
+    keep
 }
 
 async fn install_hub(state: &mut LoopState<'_>, hub: &Arc<CloudHub>) {
@@ -171,6 +186,8 @@ async fn install_hub(state: &mut LoopState<'_>, hub: &Arc<CloudHub>) {
         .set_remote(Arc::new(MachineRows(Arc::downgrade(hub))));
     follow::follow_unfinished(state, hub).await;
     start_publisher(state);
+    // Boxed: making an agent local can deliver work, which can connect.
+    Box::pin(super::local_fallback::brought_home(state, hub)).await;
 }
 
 /// Give a new `hub` what it shares with the app: the agent host, the

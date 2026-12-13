@@ -1,8 +1,10 @@
 //! A hub that can't ask boxd about a placed agent's machine at start
 //! keeps the agent placed: it takes the same machine back once boxd
 //! answers, and never runs the agent here, makes it a new machine or
-//! destroys the old one in between. Only boxd saying the machine is gone
-//! brings the agent back here.
+//! destroys the old one in between. Only boxd saying the machine is gone,
+//! or the provider refusing it for good (aura-api's managed fleet outside
+//! the user's roster), brings the agent back here, and neither holds up
+//! the agents after it.
 
 use super::reconnects::answer_claims;
 use super::*;
@@ -181,6 +183,66 @@ async fn a_machine_boxd_reports_gone_at_start_brings_the_agent_back_here() {
         "kept a placement on a missing machine"
     );
     assert_eq!(fake.calls_matching(&format!("Get({MACHINE}")).len(), 1);
+    hub.shutdown();
+}
+
+#[tokio::test]
+async fn a_machine_the_provider_refuses_for_good_brings_the_agent_back_here_without_destroying_it()
+{
+    let (hub, fake, _dir) = hub();
+    let agent = AgentId::generate();
+    insert_machine(&hub, &fake, agent);
+    fake.deny_machine(MACHINE);
+
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        restart_placed(&hub, &fake, agent).await,
+    )
+    .await
+    .expect("a refusal for good doesn't hold up startup")
+    .unwrap();
+
+    assert!(!hub.is_placed(agent), "kept a placement no one serves");
+    assert!(fake.machine(MACHINE).is_some(), "the machine was destroyed");
+    assert!(fake.calls_matching("Destroy").is_empty());
+    let home = hub.take_brought_home();
+    assert_eq!(home.len(), 1);
+    assert_eq!(home[0].agent, agent);
+    assert!(home[0].why.contains("can't be reached"), "{}", home[0].why);
+    assert!(hub.take_brought_home().is_empty(), "told twice");
+    hub.shutdown();
+}
+
+#[tokio::test]
+async fn a_refused_machine_does_not_hold_up_the_agents_after_it() {
+    let (hub, fake, _dir) = hub();
+    let refused = AgentId::new([1; 32]);
+    let gone = AgentId::new([2; 32]);
+    insert_machine(&hub, &fake, refused);
+    fake.deny_machine(MACHINE);
+    for agent in [refused, gone] {
+        let placed = PlacedAgent {
+            machine: if agent == refused {
+                MACHINE.into()
+            } else {
+                "aura-gone-2".into()
+            },
+            ..placed()
+        };
+        hub.placements.lock().agents.insert(agent.to_hex(), placed);
+    }
+
+    let keep = HashSet::from([refused.to_hex(), gone.to_hex()]);
+    tokio::time::timeout(std::time::Duration::from_secs(5), hub.start(&keep))
+        .await
+        .expect("startup finished");
+
+    assert!(!hub.is_placed(refused));
+    assert!(!hub.is_placed(gone));
+    assert!(!fake.calls_matching("Get(aura-gone-2").is_empty());
+    let mut home: Vec<AgentId> = hub.take_brought_home().iter().map(|h| h.agent).collect();
+    home.sort_by_key(AgentId::to_hex);
+    assert_eq!(home, [refused, gone]);
     hub.shutdown();
 }
 
