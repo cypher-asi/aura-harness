@@ -9,6 +9,7 @@
 use crate::auth::AuthError;
 use crate::blob::BlobError;
 use crate::hub_auth::HubAuthError;
+use crate::media::MediaError;
 use crate::uploads::UploadError;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -30,6 +31,9 @@ pub enum ApiError {
     /// An upload that isn't accepted: its id, name, type, size or bytes.
     #[error(transparent)]
     Upload(#[from] UploadError),
+    /// Media, a part of it or its manifest that isn't accepted.
+    #[error(transparent)]
+    Media(#[from] MediaError),
     /// No Blob store is configured (`BLOB_READ_WRITE_TOKEN`).
     #[error("uploads are not configured")]
     UploadsUnavailable,
@@ -60,6 +64,7 @@ impl ApiError {
             Self::NotFound(what) => (StatusCode::NOT_FOUND, "NOT_FOUND", (*what).to_string()),
             Self::Database(error) => database_parts(error),
             Self::Upload(error) => upload_parts(error),
+            Self::Media(error) => media_parts(error),
             Self::UploadsUnavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "UPLOADS_UNAVAILABLE",
@@ -99,6 +104,22 @@ fn upload_parts(error: &UploadError) -> Parts {
             (StatusCode::UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE")
         }
         UploadError::TooLarge { .. } => (StatusCode::PAYLOAD_TOO_LARGE, "TOO_LARGE"),
+    };
+    (status, code, error.to_string())
+}
+
+/// As [`upload_parts`]: the message is the rule broken.
+fn media_parts(error: &MediaError) -> Parts {
+    let (status, code) = match error {
+        MediaError::BadPart
+        | MediaError::BadManifest(_)
+        | MediaError::Empty
+        | MediaError::Unreadable => (StatusCode::BAD_REQUEST, "INVALID_MEDIA"),
+        MediaError::UnsupportedType => {
+            (StatusCode::UNSUPPORTED_MEDIA_TYPE, "UNSUPPORTED_MEDIA_TYPE")
+        }
+        MediaError::TooLarge(_) => (StatusCode::PAYLOAD_TOO_LARGE, "TOO_LARGE"),
+        MediaError::Complete => (StatusCode::CONFLICT, "MEDIA_COMPLETE"),
     };
     (status, code, error.to_string())
 }
@@ -147,7 +168,11 @@ impl IntoResponse for ApiError {
             }
             Self::Blob(_) => tracing::warn!(error = %self, "Blob request failed"),
             Self::Hub(error) => tracing::info!(%error, "hub refused"),
-            Self::Auth(_) | Self::NotFound(_) | Self::Upload(_) | Self::UploadsUnavailable => {}
+            Self::Auth(_)
+            | Self::NotFound(_)
+            | Self::Upload(_)
+            | Self::Media(_)
+            | Self::UploadsUnavailable => {}
         }
         let body = json!({ "error": { "code": code, "message": message } });
         (status, Json(body)).into_response()
