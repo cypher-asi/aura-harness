@@ -138,7 +138,7 @@ use owners::foreign_owner;
 #[cfg(test)]
 use owners::refusal_for;
 pub(super) use placement::{handle_set_placement, on_archive, refresh_reach, remember_destination};
-pub(super) use plan_push::on_auth_change;
+pub(super) use plan_push::{on_auth_change, restore_owner};
 use publish::start_publisher;
 pub(super) use publish::{mark_saved_agents, start};
 pub(super) use replace::handle_machine_ask;

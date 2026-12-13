@@ -173,6 +173,7 @@ pub(super) async fn run_loop(
     let hub = Arc::clone(&state.hub);
     super::workflows::start_scheduler(state);
     super::auth::sync_router_token(state).await;
+    cloud::restore_owner(state);
     let mut waits = Waits::new(state);
     loop {
         let Some(arrived) = next_arrival(state, inbox, &mut waits, startup).await else {
@@ -214,6 +215,7 @@ pub(super) async fn run_loop(
 /// out, then stalls, retries and refreshes.
 async fn sweep(state: &mut LoopState<'_>) {
     super::auth::sync_router_token(state).await;
+    cloud::restore_owner(state);
     agents::retry_finished(state).await;
     stalls::sweep(state).await;
     keep_going::sweep(state).await;

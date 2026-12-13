@@ -46,23 +46,55 @@ where
     }
 }
 
+/// The runner may check identity immediately, before its first await.
+pub(super) fn install_owner(auth: &AuthManager, hub: &CloudHub) {
+    let owner = auth.owner();
+    let zid_owner = matches!(owner, aura_core_auth::Owner::Zid { .. });
+    hub.set_current_owner(owner);
+    tracing::info!(
+        pid = std::process::id(),
+        zid_owner,
+        "zid_startup owner_installed"
+    );
+}
+
+/// A background vault read can recover without a login event. Reconcile
+/// on the existing router sweep, including while the hub is connecting.
+pub(in crate::event_loop) fn restore_owner(state: &LoopState<'_>) {
+    if let Some(hub) = state.cloud.available_hub() {
+        if matches!(hub.current_owner(), aura_core_auth::Owner::Local) {
+            update_owner(&hub, state.auth.owner());
+        }
+    }
+}
+
+fn update_owner(hub: &Arc<CloudHub>, owner: aura_core_auth::Owner) {
+    if hub.current_owner() == owner {
+        return;
+    }
+    let zid_owner = matches!(owner, aura_core_auth::Owner::Zid { .. });
+    hub.set_current_owner(owner);
+    tracing::info!(
+        pid = std::process::id(),
+        zid_owner,
+        "zid_startup owner_changed"
+    );
+    if zid_owner {
+        crate::event_loop::factory::runner::retry_provider(hub);
+    }
+}
+
 /// The user signed in here or their plans changed: local agents act as
 /// them, and their plan tokens go to their machines now.
 pub(in crate::event_loop) fn on_auth_change(state: &LoopState<'_>) {
-    let Some(hub) = state.cloud.hub() else {
+    let Some(hub) = state.cloud.available_hub() else {
         return;
     };
     let owner = state.auth.owner();
-    let changed = hub.current_owner() != owner;
-    hub.set_current_owner(owner.clone());
-    if changed {
-        tracing::info!(
-            pid = std::process::id(),
-            zid_owner = matches!(owner, aura_core_auth::Owner::Zid { .. }),
-            "zid_startup owner_changed"
-        );
+    update_owner(&hub, owner.clone());
+    if state.cloud.hub().is_some() {
+        tokio::spawn(async move { hub.sync_plans(&owner).await });
     }
-    tokio::spawn(async move { hub.sync_plans(&owner).await });
 }
 
 #[cfg(test)]

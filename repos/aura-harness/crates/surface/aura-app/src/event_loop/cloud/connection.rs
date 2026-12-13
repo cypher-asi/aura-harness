@@ -197,6 +197,7 @@ async fn install_hub(state: &mut LoopState<'_>, hub: &Arc<CloudHub>) {
 /// checkpoints, the record observer, the trace store, the current owner
 /// and the users' plan credentials.
 fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
+    plan_push::install_owner(&state.auth, hub);
     crate::event_loop::factory::runner::attach_cloud(hub);
     crate::event_loop::checkpoints::attach_cloud(&state.hub, hub);
     if let Some(agents) = &state.hub.agents {
@@ -214,14 +215,6 @@ fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
     if let Some(traces) = state.hub.traces.store() {
         hub.attach_traces(traces);
     }
-    let owner = state.auth.owner();
-    let zid_owner = matches!(owner, aura_core_auth::Owner::Zid { .. });
-    hub.set_current_owner(owner);
-    tracing::info!(
-        pid = std::process::id(),
-        zid_owner,
-        "zid_startup owner_installed"
-    );
     hub.set_app_tools(Arc::new(
         crate::event_loop::channels::surface::ChannelHubTools::new(&state.hub, Arc::downgrade(hub)),
     ));
