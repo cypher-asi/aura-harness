@@ -118,6 +118,10 @@ impl App {
     /// when the Sandbox panel shows one.
     pub(super) fn open_file(&mut self, file: &Path) {
         if self.sandbox.is_remote() {
+            if let Some(view) = FileView::remote_media(file, self.sandbox.root()) {
+                self.open_detail(DetailView::File(Box::new(view)));
+                return;
+            }
             self.read_remote_file(file, None);
             return;
         }
