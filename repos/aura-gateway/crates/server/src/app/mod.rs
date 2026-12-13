@@ -4,12 +4,16 @@
 //!
 //! No setting is required. Sign-in is zauth (zID) and aura-api tokens,
 //! checked against their published keys, so the gateway holds no auth
-//! secret; zpay is called with each user's own token. A provider whose
-//! key isn't set answers "not configured" for its models; the rest of
-//! the gateway runs. The only startup error is a malformed value (a
-//! `TRUSTED_PROXY_HOPS` that isn't a number), named, never its value.
+//! secret. zpay is called with the gateway's own zauth service token
+//! (`zpay` module); without its sign-in settings paid requests answer
+//! billing unavailable. A provider whose key isn't set answers "not
+//! configured" for its models; the rest of the gateway runs. The only
+//! startup errors are malformed values (a `TRUSTED_PROXY_HOPS` that isn't
+//! a number, a partial or malformed zauth sign-in), named, never a
+//! secret's value.
 
 mod settings;
+mod zpay;
 
 #[cfg(test)]
 mod tests;
@@ -32,9 +36,6 @@ pub use settings::Settings;
 
 use crate::router;
 use crate::state::AppState;
-
-/// zpay, the billing service, unless `ZPAY_URL` names another deployment.
-const ZPAY_DEFAULT_URL: &str = "https://zpay.zero.tech";
 
 /// The watermark used when `WATERMARK_PATH` is unset or unreadable. It is
 /// compiled in: a Vercel function has no `assets/` folder beside it.
@@ -96,11 +97,14 @@ async fn state_from(settings: &Settings) -> anyhow::Result<AppState> {
         tracing::info!("S3 configured for image generation");
     }
     let provider = |name: &str| provider_key(settings, name);
+    let http_client = reqwest::Client::new();
+    let zpay = zpay::zpay_from(settings, http_client.clone(), &zauth_from(settings).url)
+        .map_err(anyhow::Error::msg)?;
     Ok(AppState {
         validator: validator_from(settings),
         public_rate_limiter: Arc::new(PublicRateLimiter::new()),
         trusted_proxies,
-        http_client: reqwest::Client::new(),
+        http_client,
         rate_limiter: Arc::new(RateLimiter::new(rate_limit_rpm(settings), 60)),
         anthropic_api_key: provider("ANTHROPIC_API_KEY"),
         openai_api_key: provider("OPENAI_API_KEY"),
@@ -111,7 +115,7 @@ async fn state_from(settings: &Settings) -> anyhow::Result<AppState> {
         google_api_key: provider("GOOGLE_API_KEY"),
         tripo_api_key: provider("TRIPO_API_KEY"),
         ark_api_key: provider("ARK_API_KEY"),
-        zpay_url: zpay_url_from(settings),
+        zpay,
         aura_network_url: settings.get("AURA_NETWORK_URL"),
         aura_network_token: settings.get("AURA_NETWORK_TOKEN"),
         aura_storage_url: settings.get("AURA_STORAGE_URL"),
@@ -132,20 +136,6 @@ fn provider_key(settings: &Settings, name: &str) -> Option<String> {
         );
     }
     key
-}
-
-/// zpay's origin: `ZPAY_URL`, else [`ZPAY_DEFAULT_URL`]. The gateway
-/// calls it with each user's own token, so a left-over `ZPAY_API_KEY` is
-/// ignored, with a warning so it gets deleted.
-fn zpay_url_from(settings: &Settings) -> String {
-    if settings.get("ZPAY_API_KEY").is_some() {
-        tracing::warn!(
-            "ZPAY_API_KEY is set but unused: zpay is called with each user's own token; delete it"
-        );
-    }
-    settings
-        .get("ZPAY_URL")
-        .unwrap_or_else(|| ZPAY_DEFAULT_URL.to_string())
 }
 
 /// Checks zauth access tokens and aura-api's gateway tokens, each

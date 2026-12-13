@@ -44,6 +44,10 @@ tokio-stream = "0.1"
 # Vercel's Rust runtime (beta): the bridge between a Vercel Function and
 # the gateway's router, as aura-api uses it (crates/vercel).
 vercel_runtime = "2.4"
+hex = "0.4"
+# zid machine keys (ML-DSA-87) sign the gateway's zauth sign-in challenge.
+# The rev zauth pins, so the signatures are what zauth verifies.
+zid = { git = "https://github.com/cypher-asi/zid", rev = "fb62b6e15b2b9c261845018cafe4b50914227a80", default-features = false }
 
 # Internal crates
 aura-gateway-core = { path = "crates/core" }

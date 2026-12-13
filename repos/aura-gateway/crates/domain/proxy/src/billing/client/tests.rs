@@ -1,6 +1,7 @@
-//! The zpay client against a stub zpay on `127.0.0.1:0`: the user's token
-//! sent as the bearer and no key of the gateway's, zpay's refusal of a
-//! token on a check a 403, and zpay down or failing a 503.
+//! The zpay client against a stub zpay on `127.0.0.1:0`, with a fixed
+//! service token: that token sent as the bearer and nothing else, the
+//! user named only in the body, and zpay refusing the gateway, down or
+//! failing a 503. The zauth sign-in itself is covered in `crate::zauth`.
 
 use std::sync::{Arc, Mutex};
 
@@ -12,9 +13,10 @@ use serde_json::{json, Value};
 
 use super::{check_credits, report_image_usage, report_usage, Zpay};
 use crate::billing::{ImageUsage, LlmUsage};
+use crate::zauth::ServiceToken;
 use aura_gateway_core::AppError;
 
-const TOKEN: &str = "eyJhbGciOiJFZERTQSJ9.user.sig";
+const TOKEN: &str = "eyJhbGciOiJFZERTQSJ9.service.sig";
 
 /// What the stub saw of one request.
 #[derive(Debug, Clone)]
@@ -91,7 +93,11 @@ async fn serve(status: StatusCode) -> (String, Arc<Mutex<Vec<Seen>>>) {
 }
 
 fn zpay(origin: &str) -> Zpay {
-    Zpay::new(reqwest::Client::new(), &format!("{origin}/"), TOKEN)
+    Zpay::new(
+        reqwest::Client::new(),
+        &format!("{origin}/"),
+        ServiceToken::fixed_for_tests(TOKEN),
+    )
 }
 
 fn image_usage() -> ImageUsage<'static> {
@@ -118,7 +124,7 @@ fn llm_usage() -> LlmUsage<'static> {
 }
 
 #[tokio::test]
-async fn every_call_carries_the_users_token_and_no_gateway_key() {
+async fn every_call_carries_the_service_token_and_names_the_user_in_the_body() {
     let (origin, seen) = serve(StatusCode::OK).await;
     let zpay = zpay(&origin);
 
@@ -150,13 +156,19 @@ async fn every_call_carries_the_users_token_and_no_gateway_key() {
 }
 
 #[tokio::test]
-async fn zpay_refusing_the_token_on_a_check_is_forbidden() {
+async fn zpay_refusing_the_gateway_is_billing_unavailable() {
     for status in [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN] {
         let (origin, _) = serve(status).await;
-        let refused = check_credits(&zpay(&origin), "user-1", 0, None, None).await;
+        let zpay = zpay(&origin);
+        let check = check_credits(&zpay, "user-1", 0, None, None).await;
         assert!(
-            matches!(refused, Err(AppError::Forbidden(_))),
-            "{status}: {refused:?}"
+            matches!(check, Err(AppError::BillingError(_))),
+            "{status}: {check:?}"
+        );
+        let debit = report_usage(&zpay, llm_usage()).await;
+        assert!(
+            matches!(debit, Err(AppError::BillingError(_))),
+            "{status}: {debit:?}"
         );
     }
 }
@@ -183,6 +195,6 @@ async fn zpay_unreachable_is_billing_unavailable() {
 #[test]
 fn the_token_is_never_printed() {
     let shown = format!("{:?}", zpay("http://zpay.example"));
-    assert!(!shown.contains("user.sig"), "{shown}");
+    assert!(!shown.contains("service.sig"), "{shown}");
     assert!(shown.contains("http://zpay.example"), "{shown}");
 }

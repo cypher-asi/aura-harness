@@ -1,13 +1,16 @@
-//! zpay is called with the caller's own token: the credit check of a
-//! model call carries the request's bearer and no gateway key, and zpay
-//! refusing that token is a 403, not a 401 or a 503.
+//! zpay is called with the gateway's own zauth service token: the credit
+//! check of a model call carries that token, never the caller's, and
+//! names the caller in its body; zpay refusing the gateway is billing
+//! unavailable (503), not the caller's fault.
 
 use axum::http::HeaderMap;
+use serde_json::Value;
 
 use super::*;
 
-/// What a stub zpay saw of a credit check: `Authorization` and `x-api-key`.
-type SeenHeaders = Arc<Mutex<Vec<(Option<String>, Option<String>)>>>;
+/// What a stub zpay saw of a credit check: `Authorization`, `x-api-key`
+/// and the body.
+type SeenHeaders = Arc<Mutex<Vec<(Option<String>, Option<String>, Value)>>>;
 
 /// A stub zpay whose credit check answers `status` (with enough credits
 /// when it is 200), recording the headers of each check.
@@ -16,7 +19,7 @@ async fn start_header_recording_zpay(status: StatusCode) -> (String, SeenHeaders
     let seen_by_route = Arc::clone(&seen);
     let app = Router::new().route(
         "/v1/usage/check",
-        post(move |headers: HeaderMap| {
+        post(move |headers: HeaderMap, Json(body): Json<Value>| {
             let seen = Arc::clone(&seen_by_route);
             async move {
                 let header = |name: &str| {
@@ -27,7 +30,7 @@ async fn start_header_recording_zpay(status: StatusCode) -> (String, SeenHeaders
                 };
                 seen.lock()
                     .unwrap()
-                    .push((header("authorization"), header("x-api-key")));
+                    .push((header("authorization"), header("x-api-key"), body));
                 let answer = json!({
                     "sufficient": false, "balance_cents": 0, "required_cents": 1,
                 });
@@ -65,7 +68,7 @@ async fn model_call(zpay_url: String, jwt: &str) -> StatusCode {
 }
 
 #[tokio::test]
-async fn the_credit_check_carries_the_callers_token_and_no_gateway_key() {
+async fn the_credit_check_carries_the_service_token_not_the_callers() {
     let jwt = test_jwt("user-own-token");
     let (zpay_url, seen) = start_header_recording_zpay(StatusCode::OK).await;
 
@@ -74,20 +77,25 @@ async fn the_credit_check_carries_the_callers_token_and_no_gateway_key() {
 
     let seen = seen.lock().unwrap();
     assert_eq!(seen.len(), 1);
-    let (authorization, api_key) = &seen[0];
+    let (authorization, api_key, body) = &seen[0];
     assert_eq!(
         authorization.as_deref(),
-        Some(format!("Bearer {jwt}").as_str())
+        Some(format!("Bearer {TEST_SERVICE_TOKEN}").as_str())
     );
     assert_eq!(api_key, &None);
+    assert_eq!(body["user_id"], "user-own-token");
 }
 
 #[tokio::test]
-async fn zpay_refusing_the_callers_token_is_forbidden() {
+async fn zpay_refusing_the_gateway_is_billing_unavailable() {
     let jwt = test_jwt("user-zpay-refuses");
     for zpay_status in [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN] {
         let (zpay_url, _) = start_header_recording_zpay(zpay_status).await;
         let status = model_call(zpay_url, &jwt).await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "zpay answered {zpay_status}");
+        assert_eq!(
+            status,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "zpay answered {zpay_status}"
+        );
     }
 }

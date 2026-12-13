@@ -47,7 +47,7 @@ pub async fn generate_3d(
 
     // Pre-check credits using the current Tripo V2 image-to-3D price.
     let balance = billing::check_credits(
-        &state.zpay_for(&auth.token),
+        &state.zpay,
         &auth.user_id,
         tripo::IMAGE_TO_3D_COST_CENTS,
         None,
@@ -84,7 +84,7 @@ pub async fn generate_3d(
 
     // Debit credits (fire-and-forget)
     {
-        let zpay = state.zpay_for(&auth.token);
+        let zpay = state.zpay.clone();
         let user_id = auth.user_id.clone();
         crate::background::spawn(async move {
             if let Err(e) = billing::report_image_usage(

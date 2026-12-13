@@ -17,9 +17,12 @@ The platform API key never reaches the client — it lives only on the server.
 ### Prerequisites
 
 - Rust toolchain
-- Nothing for billing: credit checks and debits go to zpay at
-  `https://zpay.zero.tech` with each user's own token (see
-  [Billing with the user's token](#billing-with-the-users-token))
+- For billing, the gateway's zauth service credential: credit checks
+  and debits go to zpay at `https://zpay.zero.tech` with the gateway's
+  own zauth token (see
+  [Billing with the gateway's zauth token](#billing-with-the-gateways-zauth-token)).
+  Without it the gateway runs, and paid requests answer
+  `503 BILLING_UNAVAILABLE`
 - Nothing else is required: the gateway starts with no environment at
   all. Provider keys (Anthropic, OpenAI, xAI, ...) are optional; a model
   whose provider has no key answers `400` "<provider> provider not
@@ -46,7 +49,10 @@ curl http://localhost:3000/health
 
 No variable is required. Sign-in is zauth (zID) and aura-api tokens,
 checked against their published keys, so the gateway holds no auth
-secret, and zpay is called with each user's own token. Auth0
+secret for them. zpay is called with the gateway's own zauth service
+token, from the `ZAUTH_IDENTITY_ID`, `ZAUTH_MACHINE_ID` and
+`ZAUTH_MACHINE_KEY` credential; without it paid requests answer
+`503 BILLING_UNAVAILABLE`. Auth0
 (`AUTH0_DOMAIN`, `AUTH0_AUDIENCE`), the cookie secret
 (`AUTH_COOKIE_SECRET`) and `INTERNAL_SERVICE_TOKEN` are deprecated and
 no longer read: delete them from a deployment.
@@ -55,14 +61,18 @@ no longer read: delete them from a deployment.
 |---|---|---|
 | `PORT` | No | Server port (default: 3000). The server only; Vercel ignores it |
 | `AURA_API_ORIGIN` | No | aura-api's origin, whose `/.well-known/jwks.json` signs gateway tokens (default: `https://api.aura.ai`) |
-| `ZAUTH_URL` | No | zauth's origin, whose `/.well-known/jwks.json` signs zID access tokens (default: `https://zauth.zero.tech`) |
+| `ZAUTH_URL` | No | zauth's origin, whose `/.well-known/jwks.json` signs zID access tokens and where the gateway signs in for zpay (default: `https://zauth.zero.tech`) |
 | `ZAUTH_ISSUER` | No | The `iss` a zauth token must carry (default: `https://zid.zero.tech`) |
-| `ZAUTH_AUDIENCE` | No | An audience a zauth token's `aud` must name (default: `zero-vault`) |
+| `ZAUTH_AUDIENCE` | No | An audience a user's zauth token's `aud` must name (default: `zero-vault`). Not zpay's audience: never set it to `zpay` |
+| `ZAUTH_IDENTITY_ID` | For billing | The gateway's zauth service identity, which zpay lets in (production: `c6f4fde9-84f5-43c0-8080-d3ea50806d9c`). From the credential file of `scripts/setup-aura-gateway-token.sh` |
+| `ZAUTH_MACHINE_ID` | For billing | The machine enrolled for that identity. From the credential file |
+| `ZAUTH_MACHINE_KEY` | For billing | **Secret.** The machine key seed, 64 hex digits, from the credential file. Never logged; a malformed one stops startup without being repeated |
+| `ZAUTH_MACHINE_KEY_EPOCH` | No | The machine key's epoch (default: 0) |
 | `ANTHROPIC_API_KEY` | No | Platform Anthropic API key (required for Claude models) |
 | `OPENAI_API_KEY` | No | Platform OpenAI API key (required for GPT models) |
 | `XAI_API_KEY` | No | Platform xAI API key (required for Grok models and xAI Remote MCP tools) |
 | `MOONSHOT_API_KEY` | No | Platform Moonshot API key (required for Kimi K3) |
-| `ZPAY_URL` | No | zpay, the billing service (default: `https://zpay.zero.tech`). There is no zpay key: zpay is called with each user's own token |
+| `ZPAY_URL` | No | zpay, the billing service (default: `https://zpay.zero.tech`). There is no zpay key: zpay is called with the gateway's zauth token |
 | `AURA_NETWORK_URL` | No | aura-network URL for usage recording |
 | `AURA_NETWORK_TOKEN` | No | aura-network internal service token |
 | `AURA_STORAGE_URL` | No | aura-storage URL for message storage |
@@ -132,10 +142,14 @@ pins.
    `INTERNAL_SERVICE_TOKEN`. The bucket's AWS keys go in
    as `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY`, and its region as
    `S3_REGION`: Vercel reserves the `AWS_*` names and sets its own.
-   Billing is zpay, reached with each user's own token: set no zpay
-   key (a left-over `ZPAY_API_KEY` is ignored with a warning; delete
-   it), and `ZPAY_URL` only for another deployment. zauth needs nothing
-   set either; `ZAUTH_*` only for another zauth.
+   Billing is zpay, reached with the gateway's own zauth token: set
+   `ZAUTH_IDENTITY_ID`, `ZAUTH_MACHINE_ID` and `ZAUTH_MACHINE_KEY`
+   (sensitive) from the credential file (see
+   [Billing with the gateway's zauth token](#billing-with-the-gateways-zauth-token)).
+   Set no zpay key (a left-over `ZPAY_API_KEY` is ignored with a
+   warning; delete it), `ZPAY_URL` only for another deployment, and
+   `ZAUTH_URL`, `ZAUTH_ISSUER` and `ZAUTH_AUDIENCE` only for another
+   zauth.
 6. **Settings, Domains:** add `gateway.aura.ai`.
 7. **Check:** `curl https://gateway.aura.ai/health` answers 200 with
    `"status":"ok"`; then one model call through the harness, whose
@@ -196,17 +210,47 @@ aura-api's EdDSA gateway tokens are accepted too (`aud` `aura-gateway`, `sub` th
   stats, message storage and image uploads, kept until the user decides
   their fate.
 
-### Billing with the user's token
+### Billing with the gateway's zauth token
 
-The gateway holds no zpay key. Its credit check (`POST /v1/usage/check`)
-and its debits (`POST /v1/usage`) go to zpay with the caller's own
-`Authorization: Bearer` token, the one the request came with, and no
-`X-API-Key` or `X-Service-Name`. zpay decides from that token whose
-account it checks or debits. zpay refusing the token on the check is
-`403 FORBIDDEN`; zpay down is `503 BILLING_UNAVAILABLE`. A debit runs
-after the answer, with the same token: a zauth token lives 15 minutes, so
-the debit of a very long request can meet an expired token, which zpay
-refuses; it is logged with its `event_id`.
+zpay's usage endpoints let in one service: a zauth access token for the
+audience `zpay` whose subject is the gateway's own zauth identity
+(`c6f4fde9-84f5-43c0-8080-d3ea50806d9c`, registered in zauth's
+`SERVICE_CLIENTS`). The credit check (`POST /v1/usage/check`) and the
+debits (`POST /v1/usage`) carry that token as `Authorization: Bearer`,
+never the user's token and no `X-API-Key` or `X-Service-Name`. The
+`user_id` in each body, the signed-in user's id, names whose account is
+checked or debited.
+
+zauth has no OAuth `client_credentials` grant for services: its machine
+keys are zid ML-DSA-87 keys. The gateway signs in with its machine key
+instead (`crates/domain/proxy/src/zauth/`):
+
+1. `GET {ZAUTH_URL}/v1/auth/challenge?machine_id=…` returns a challenge.
+2. The gateway signs it with the machine key derived from
+   `ZAUTH_MACHINE_KEY`, `ZAUTH_IDENTITY_ID` and `ZAUTH_MACHINE_ID`.
+3. `POST {ZAUTH_URL}/v1/auth/login/machine` with `audience: "zpay"`
+   returns a token of at most 15 minutes and a refresh token.
+
+One token is kept in memory per instance and renewed about 60 s before
+it expires (`POST /v1/auth/refresh`, a new sign-in if that fails). A
+token with 30 s or less left is never sent. zpay answering `401` drops
+the token, and the call is retried once with a new one. A second `401`,
+a `403` (zpay doesn't allow this identity), a `503`, zauth refusing or
+unreachable, or no credential set is `503 BILLING_UNAVAILABLE`: the
+credit check fails closed, and a failed debit is logged with its
+`event_id`.
+
+**Getting the credential.** `scripts/setup-aura-gateway-token.sh`
+checks (or, the first time, creates) the gateway's zauth identity. It
+keeps the secret in `~/aura-gateway.credential` (three lines:
+`ZAUTH_IDENTITY_ID`, `ZAUTH_MACHINE_ID`, `ZAUTH_MACHINE_KEY`), asks zauth
+for a `zpay` token and asks zpay whether it lets the gateway in, then
+prints the Vercel commands for the three settings. Production's identity
+exists already. Run the script on the trusted machine that holds that
+identity's credential file; without that file, the script would create
+a new identity, which zauth and zpay don't know yet. Never set the
+zauth script's `ZAUTH_AUDIENCE=zpay` here: in the gateway,
+`ZAUTH_AUDIENCE` is the audience of users' tokens.
 
 ---
 

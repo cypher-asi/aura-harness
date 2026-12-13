@@ -134,14 +134,8 @@ pub async fn generate_image(
     let cost_cents = image_cost_cents(model, &input.size, input.quality.as_deref());
 
     // Pre-check credits
-    let balance = billing::check_credits(
-        &state.zpay_for(&auth.token),
-        &auth.user_id,
-        cost_cents,
-        None,
-        None,
-    )
-    .await?;
+    let balance =
+        billing::check_credits(&state.zpay, &auth.user_id, cost_cents, None, None).await?;
 
     if !balance.sufficient {
         return Err(AppError::InsufficientCredits {
@@ -223,7 +217,7 @@ pub async fn generate_image(
 
     // Debit credits (fire-and-forget)
     {
-        let zpay = state.zpay_for(&auth.token);
+        let zpay = state.zpay.clone();
         let user_id = auth.user_id.clone();
         let model_owned = model.to_string();
         let provider_owned = provider.to_string();
