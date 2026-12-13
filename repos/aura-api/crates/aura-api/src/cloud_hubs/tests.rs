@@ -1,6 +1,7 @@
+use super::boxd::BoxdError;
 use super::fake::FakeBoxd;
 use super::making::{machine_name, MakeState, Making, Step, DAY_MS, STARTS_PER_DAY};
-use super::{CloudBuildSource, CloudHubs, Makings, MemoryMakings, Owner, LEASE_MS};
+use super::{CloudBuildSource, CloudHubs, MakeError, Makings, MemoryMakings, Owner, LEASE_MS};
 use crate::auth::{Caller, ZosUserId};
 use crate::hub_auth::{HubAuth, MemoryHubGrants};
 use crate::hubs::MemoryHubs;
@@ -148,4 +149,36 @@ fn the_view_names_the_step_in_words() {
 fn rows_go_in_an_assigned_table() {
     let table = super::CLOUD_HUB_MAKES;
     assert!(aura_db::ASSIGNED.contains(&(table.code(), table.name())));
+}
+
+#[tokio::test]
+async fn a_holder_out_of_the_central_keys_reach_is_refused_saying_it_must_be_shared() {
+    let boxd = boxd_with_holder();
+    boxd.fail_next("GetVm", BoxdError::PermissionDenied { op: "GetVm" });
+    let rows = Rows::new();
+    let refused = hubs(&boxd, Arc::new(MemoryMakings::default()))
+        .make(&rows.owner(), &build('a'))
+        .await;
+    let Err(MakeError::BuildRefused(why)) = refused else {
+        panic!("expected a refused build, got {refused:?}");
+    };
+    assert!(why.contains(HOLDER), "{why}");
+    assert!(why.contains("shared with Aura's boxd org"), "{why}");
+    assert!(!boxd.calls().iter().any(|call| call.starts_with("CreateVm")));
+}
+
+#[tokio::test]
+async fn a_key_boxd_wont_mint_fails_the_make_naming_why() {
+    let boxd = boxd_with_holder();
+    boxd.fail_next(
+        "CreateApiKey",
+        BoxdError::PermissionDenied { op: "CreateApiKey" },
+    );
+    let rows = Rows::new();
+    let made = hubs(&boxd, Arc::new(MemoryMakings::default()))
+        .make(&rows.owner(), &build('a'))
+        .await
+        .unwrap();
+    assert_eq!(made.state, MakeState::Failed);
+    assert_eq!(made.reason.as_deref(), Some(super::steps::MINT_REFUSED));
 }

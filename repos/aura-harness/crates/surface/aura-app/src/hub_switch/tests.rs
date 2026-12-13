@@ -23,6 +23,8 @@ pub(crate) struct Scripted {
     pub(crate) calls: Mutex<(usize, usize)>,
     /// How often the hub was put to sleep.
     pub(crate) sleeps: Mutex<usize>,
+    /// No cloud hub was ever asked for: sleeping answers 404.
+    pub(crate) never_made: Mutex<bool>,
     /// The builds each make named.
     pub(crate) builds: Mutex<Vec<CloudBuildSource>>,
 }
@@ -48,12 +50,15 @@ impl CloudHubs for Scripted {
         }
     }
 
-    async fn sleep(&self) -> Result<CloudHubView, StepError> {
+    async fn sleep(&self) -> Result<Option<CloudHubView>, StepError> {
         *self.sleeps.lock() += 1;
-        Ok(CloudHubView {
+        if *self.never_made.lock() {
+            return Ok(None);
+        }
+        Ok(Some(CloudHubView {
             asleep: true,
             ..ready("aura-hub-u1")
-        })
+        }))
     }
 }
 
@@ -282,7 +287,7 @@ fn refusals_say_what_to_do() {
     let said = super::fresh::explain(&refused("CLOUD_HUBS_UNAVAILABLE", 503));
     assert!(said.contains("right now"), "{said}");
     let said = super::fresh::explain(&refused("HUB_BUILD_REFUSED", 422));
-    assert!(said.contains("adopts a cloud build"), "{said}");
+    assert!(said.contains("shared in Aura's boxd org"), "{said}");
     let said = super::fresh::explain(&refused("CLOUD_ORG_SHARED", 409));
     assert!(said.contains("org of their own"), "{said}");
 }
@@ -303,6 +308,13 @@ fn the_hub_is_named_the_record_members_fetch_their_build_by() {
 #[tokio::test]
 async fn sleep_says_whether_the_hub_sleeps() {
     let hubs = Scripted::answering(Vec::new());
-    assert_eq!(hubs.switch().sleep().await, Ok(true));
+    assert_eq!(hubs.switch().sleep().await, Ok(Some(true)));
     assert_eq!(*hubs.sleeps.lock(), 1);
+}
+
+#[tokio::test]
+async fn sleep_with_no_hub_ever_made_says_there_is_none() {
+    let hubs = Scripted::answering(Vec::new());
+    *hubs.never_made.lock() = true;
+    assert_eq!(hubs.switch().sleep().await, Ok(None));
 }

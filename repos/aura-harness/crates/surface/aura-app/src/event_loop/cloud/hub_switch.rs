@@ -116,7 +116,7 @@ pub(super) fn to_local(state: &LoopState<'_>, agent: AgentId) {
     let ui = AgentUi::new(state.commands.clone(), agent);
     tokio::spawn(async move {
         match switch.sleep().await {
-            Ok(true) => {
+            Ok(Some(true)) => {
                 info!("put the cloud hub to sleep: no coordinator runs in the cloud");
                 ui.send(UiCommand::ShowMessage(MessageData::new(
                     MessageRole::System,
@@ -124,7 +124,8 @@ pub(super) fn to_local(state: &LoopState<'_>, agent: AgentId) {
                 )))
                 .await;
             }
-            Ok(false) => info!("the cloud hub is being made or refreshed; it stays awake"),
+            Ok(Some(false)) => info!("the cloud hub is being made or refreshed; it stays awake"),
+            Ok(None) => tracing::debug!("no cloud hub to put to sleep: none was ever made"),
             Err(why) => warn!(%why, "putting the cloud hub to sleep failed; it stays awake"),
         }
     });
