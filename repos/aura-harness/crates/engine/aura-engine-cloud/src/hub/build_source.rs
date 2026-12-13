@@ -5,11 +5,8 @@
 //!
 //! ## Invariants
 //!
-//! - It is the build members get, by the record they fetch it by: the
-//!   adopted provider or runner build, else the build pushed once to a
-//!   runner. There is no separate hub build.
-//! - A build machines get only by upload has no record a hub's machine
-//!   could fetch, so there is none, and why is said.
+//! - Only a matching adoption record from a provider or runner qualifies.
+//!   A local build, even one pushed to a runner for members, does not.
 
 use super::CloudHub;
 use crate::build_cache::CachedBuild;
@@ -20,8 +17,7 @@ impl CloudHub {
     /// the user's cloud hub fetches and runs too.
     ///
     /// # Errors
-    /// Why there is none: no cloud build, it doesn't read, or no build
-    /// provider or runner holds it.
+    /// The cloud build is missing, unreadable or has no matching adoption record.
     pub async fn hub_build_source(&self) -> Result<CachedBuild, String> {
         let path = self
             .snapshots

@@ -1,0 +1,139 @@
+//! Pre-activation fleet slots. A fresh device sign-in selects a finite server
+//! roster; it grants no access to the rest of the Boxd account. A slot never
+//! changes owners. Treat name/label mismatches as conflicts, not as permission
+//! to adopt or delete an existing machine. No host commands or secrets on wire.
+
+use super::cloud_hub::{configured, private, CloudHubError as Error};
+use crate::auth::Caller;
+use crate::cloud_hubs::boxd::{LABEL_ROLE, LABEL_USER, ROLE_BUILD_PROVIDER, ROLE_QUEUE_RUNNER};
+use crate::cloud_hubs::{CloudHubs, NewHubVm, Vm, VmStatus};
+use crate::state::AppState;
+use aura_hub_client::is_machine_name;
+use axum::{body::Bytes, extract::State, response::Response};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+type Labels = BTreeMap<String, String>;
+type Slots = BTreeMap<String, Labels>;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    action: Action,
+    name: String,
+}
+
+#[derive(Deserialize, PartialEq, Eq, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum Action {
+    List,
+    Get,
+    Ensure,
+    Wake,
+    Hibernate,
+    Destroy,
+}
+
+pub(super) async fn handle(
+    State(state): State<AppState>,
+    caller: Caller,
+    body: Bytes,
+) -> Result<Response, Error> {
+    if !caller.is_fresh() {
+        return Err(Error::NotFresh);
+    }
+    let hubs = configured(&state)?;
+    let Request { action, name } = serde_json::from_slice(&body).map_err(|_| Error::Fleet)?;
+    let catalog = hubs.slots.as_ref().ok_or(Error::Fleet)?;
+    let mut roster: BTreeMap<String, Slots> =
+        serde_json::from_str(catalog.expose()).map_err(|_| Error::Fleet)?;
+    let slots = roster.remove(caller.user.as_str()).ok_or(Error::Fleet)?;
+    let tenant = state.accounts.sign_in(&caller.user).await?;
+    let user = tenant.user_id.to_string();
+    let machines = if action == Action::List && name.is_empty() {
+        inventory(hubs, &slots, &user).await?
+    } else {
+        let labels = slots.get(&name).ok_or(Error::Fleet)?;
+        let slot = binding(&name, labels, &user)?;
+        apply(hubs, action, &slot).await?.into_iter().collect()
+    };
+    Ok(private(&json!({"machines": machines})))
+}
+
+fn binding(name: &str, labels: &Labels, user: &str) -> Result<NewHubVm, Error> {
+    if !is_machine_name(name)
+        || !matches!(
+            labels.get(LABEL_ROLE).map(String::as_str),
+            Some(ROLE_BUILD_PROVIDER | ROLE_QUEUE_RUNNER | "agent" | "coordinator")
+        )
+    {
+        return Err(Error::Fleet);
+    }
+    let mut labels = labels.clone();
+    labels.insert(LABEL_USER.into(), user.into());
+    labels.insert("aura.managed".into(), "fleet-v1".into());
+    Ok(NewHubVm {
+        name: name.into(),
+        size: "2x8".into(),
+        labels,
+    })
+}
+
+fn verify(vm: &Vm, slot: &NewHubVm) -> Result<(), Error> {
+    if vm.name == slot.name && vm.isolated && !vm.shared && vm.labels == slot.labels {
+        Ok(())
+    } else {
+        Err(Error::Fleet)
+    }
+}
+
+fn view(vm: &Vm) -> Value {
+    let status = match vm.status {
+        VmStatus::Running => "running",
+        VmStatus::Stopped => "hibernated",
+        VmStatus::Starting | VmStatus::Other(_) => "starting",
+    };
+    json!({"name":vm.name,"labels":vm.labels,"domain":vm.domain,"region":vm.region,"status":status})
+}
+
+async fn inventory(hubs: &CloudHubs, slots: &Slots, user: &str) -> Result<Vec<Value>, Error> {
+    let machines = hubs
+        .boxd
+        .list(&[(LABEL_USER, user), ("aura.managed", "fleet-v1")])
+        .await
+        .map_err(|_| Error::Fleet)?;
+    let mut visible = Vec::new();
+    for vm in machines {
+        if let Some(labels) = slots.get(&vm.name) {
+            verify(&vm, &binding(&vm.name, labels, user)?)?;
+            visible.push(view(&vm));
+        }
+    }
+    Ok(visible)
+}
+
+async fn apply(hubs: &CloudHubs, action: Action, slot: &NewHubVm) -> Result<Option<Value>, Error> {
+    let boxd = &hubs.boxd;
+    let existing = boxd.get(&slot.name).await.map_err(|_| Error::Fleet)?;
+    let vm = match (existing, action) {
+        (None, Action::Ensure) => boxd.create(slot).await.map_err(|_| Error::Fleet)?,
+        (None, Action::Get | Action::Destroy) => return Ok(None),
+        (None, _) => return Err(Error::Fleet),
+        (Some(vm), _) => vm,
+    };
+    verify(&vm, slot)?;
+    match action {
+        Action::List => Err(Error::Fleet),
+        Action::Get | Action::Ensure => Ok(Some(view(&vm))),
+        Action::Wake | Action::Hibernate | Action::Destroy => {
+            match action {
+                Action::Wake => boxd.start(&slot.name).await,
+                Action::Hibernate => boxd.hibernate(&slot.name).await,
+                _ => boxd.destroy(&slot.name).await,
+            }
+            .map_err(|_| Error::Fleet)?;
+            Ok(None)
+        }
+    }
+}

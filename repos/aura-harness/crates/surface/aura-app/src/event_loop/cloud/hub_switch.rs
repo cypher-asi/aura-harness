@@ -6,10 +6,8 @@
 //!   the cloud is. Else aura-api is asked whether the user's cloud hub
 //!   runs (at most [`LOOKUP_WITHIN`]), the coordinator moves as any
 //!   agent does, and once the move ended, moved or not, a console in its
-//!   chat has aura-api make the hub run the cloud build this computer's
-//!   hub gives its machines: made when there is none, refreshed onto that
-//!   build when it runs another, woken when it sleeps, at once when it
-//!   runs that build already. A line per step, then how it went. Then
+//!   chat asks aura-api to make, refresh or wake the hub using the
+//!   release it selects. A line per step, then how it went. Then
 //!   the hub's grant is renewed quietly with the user's sign-in (the
 //!   scopes it lacks, `hub:github`).
 //! - **A flip home.** The coordinator comes home as before; once no other
@@ -18,8 +16,7 @@
 //!
 //! ## Invariants
 //!
-//! - The cloud hub runs the members' build: the record they fetch it by
-//!   ([`CloudHub::hub_build_source`]), never a build of its own.
+//! - Making the hub needs neither a local cloud connection nor a cached build.
 //! - No boxd key on this computer is needed or used for the hub, and
 //!   nothing runs on the hub's machine from here.
 //! - Only a coordinator's flip, on a hub that isn't itself in the cloud,
@@ -31,7 +28,7 @@
 use aura_core_auth::Owner;
 
 use super::*;
-use crate::hub_switch::{build_source_of, CloudBuildSource, HubSwitch};
+use crate::hub_switch::HubSwitch;
 
 /// Longest a flip waits for aura-api to say whether a hub runs.
 pub(super) const LOOKUP_WITHIN: Duration = Duration::from_secs(10);
@@ -53,10 +50,6 @@ pub(super) struct SwitchHooks {
     /// on, which unit tests otherwise turn off
     #[cfg(test)]
     require_zid: std::sync::atomic::AtomicBool,
-    /// The cloud build to name instead of the connected hub's (tests,
-    /// which connect none)
-    #[cfg(test)]
-    build: Mutex<Option<Result<CloudBuildSource, String>>>,
 }
 
 /// What a coordinator's flip to the cloud does.
@@ -149,31 +142,6 @@ fn other_cloud_coordinator(state: &LoopState<'_>, agent: AgentId) -> bool {
     })
 }
 
-/// The cloud build this hub gives its machines, which the cloud hub runs
-/// too.
-async fn build_source(shared: &Shared) -> Result<CloudBuildSource, String> {
-    #[cfg(test)]
-    if let Some(build) = shared.hub_switch.build.lock().clone() {
-        return build;
-    }
-    let hub = shared.hub.lock().clone().ok_or_else(|| {
-        "cloud isn't connected on this computer, so it gives its machines no cloud build"
-            .to_string()
-    })?;
-    hub.hub_build_source()
-        .await
-        .map(|cached| build_source_of(&cached))
-}
-
-/// Name `build` instead of the connected hub's cloud build.
-#[cfg(test)]
-pub(in crate::event_loop) fn use_build(
-    state: &LoopState<'_>,
-    build: Result<CloudBuildSource, String>,
-) {
-    *state.cloud.shared.hub_switch.build.lock() = Some(build);
-}
-
 /// Use `maker` instead of the signed-in user's switch.
 #[cfg(test)]
 pub(in crate::event_loop) fn use_switch(state: &LoopState<'_>, maker: SwitchMaker) {
@@ -253,11 +221,10 @@ fn after_move(state: &LoopState<'_>, agent: AgentId, switch: HubSwitch) -> After
     let console = BootConsoleUi::new(ui, BootKind::CloudHub)
         .about(&state.hub)
         .cause("user");
-    let shared = Arc::clone(&state.cloud.shared);
     let auth = Arc::clone(&state.auth);
     Box::new(move |moved| {
         Box::pin(async move {
-            make_hub(&switch, &shared, &console, moved).await;
+            make_hub(&switch, &console, moved).await;
             // A hub granted before Aura's GitHub App moved to aura-api
             // gets its GitHub access (`hub:github`) with the user's
             // sign-in, quietly ([`super::renew_hub::quietly`]).
@@ -266,10 +233,9 @@ fn after_move(state: &LoopState<'_>, agent: AgentId, switch: HubSwitch) -> After
     })
 }
 
-/// Make the hub run this hub's cloud build through aura-api, each new
-/// step a line on `console`; `moved` says whether the coordinator runs in
-/// the cloud now.
-async fn make_hub(switch: &HubSwitch, shared: &Shared, console: &BootConsoleUi, moved: bool) {
+/// Ask aura-api to activate the hub, logging each new step on `console`.
+/// `moved` says whether the coordinator runs in the cloud now.
+async fn make_hub(switch: &HubSwitch, console: &BootConsoleUi, moved: bool) {
     console.begin().await;
     let (boot, events) = BootReporter::channel();
     let pumped = console.pump(events);
@@ -278,16 +244,7 @@ async fn make_hub(switch: &HubSwitch, shared: &Shared, console: &BootConsoleUi, 
     }
     let made = {
         let on_line = |line: String| boot.log(BootStage::CloudHub, false, line);
-        let work = async {
-            let build = build_source(shared)
-                .await
-                .map_err(|why| format!("there is no cloud build for it to run ({why})"))?;
-            on_line(format!(
-                "Your cloud hub runs aura {}, the build your members run.",
-                build.build
-            ));
-            switch.make(&build, &on_line).await
-        };
+        let work = switch.make(&on_line);
         console.within(boot.run(BootStage::CloudHub, work)).await
     };
     drop(boot);

@@ -1,15 +1,13 @@
 //! A coordinator's footer switch flipped on this computer's hub
 //! (`event_loop/cloud/hub_switch.rs`), over a scripted aura-api: a flip to
-//! the cloud moves the coordinator and has the hub run the members' build
-//! (made, refreshed or woken), flipping back puts the hub to sleep once no
+//! the cloud moves the coordinator and asks aura-api to make, refresh or
+//! wake the hub, flipping back puts the hub to sleep once no
 //! coordinator is in the cloud, aura-api's failures and refusals are said,
 //! a member's flip is as before, and signed out the flip is refused.
 
 use super::*;
-use crate::event_loop::cloud::hub_switch::{
-    after_move_ended, require_zid, use_build, use_switch, HUB_SLEEPS,
-};
-use crate::hub_switch::tests::{failed, ready, running_row, sample_build, view, Scripted};
+use crate::event_loop::cloud::hub_switch::{after_move_ended, require_zid, use_switch, HUB_SLEEPS};
+use crate::hub_switch::tests::{failed, ready, running_row, view, Scripted};
 use crate::hub_switch::StepError;
 use aura_store_db::NewChannel;
 use aura_ui::events::BootUpdate;
@@ -31,10 +29,8 @@ async fn coordinator(fixture: &Fixture, dir: &std::path::Path) -> AgentId {
         .coordinator
 }
 
-/// Use `hubs`'s switch, counting how often it is made, with the members'
-/// cloud build [`sample_build`].
+/// Use `hubs`'s switch, counting how often it is made.
 fn with_hubs(state: &LoopState<'_>, hubs: &Arc<Scripted>) -> Arc<AtomicUsize> {
-    use_build(state, Ok(sample_build()));
     let made = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&made);
     let switch = hubs.switch();
@@ -137,14 +133,7 @@ async fn with_no_hub_the_coordinator_moves_and_its_chat_shows_the_hub_made() {
     ] {
         assert!(lines.iter().any(|l| l == line), "{line:?} in {lines:?}");
     }
-    assert!(
-        lines
-            .iter()
-            .any(|l| l.contains("aura 0123456789abcdef, the build your members run")),
-        "{lines:?}"
-    );
     assert_eq!(hubs.makes(), 3);
-    assert!(hubs.builds.lock().iter().all(|b| *b == sample_build()));
     assert_eq!(hubs.calls.lock().0, 1, "asked once whether a hub runs");
 }
 
@@ -156,7 +145,6 @@ async fn once_the_coordinator_moved_the_console_says_it_runs_in_the_cloud() {
     let hubs = making();
     let mut b = borrowed(&fixture);
     let state = loop_state(&fixture, &mut b);
-    use_build(&state, Ok(sample_build()));
 
     after_move_ended(&state, coordinator, hubs.switch(), true).await;
     let done = said(&mut commands, coordinator, "Your cloud hub is ready").await;
@@ -167,7 +155,7 @@ async fn once_the_coordinator_moved_the_console_says_it_runs_in_the_cloud() {
 }
 
 #[tokio::test]
-async fn with_a_running_hub_the_flip_has_it_run_the_members_build_on_the_console() {
+async fn a_running_hub_still_gets_an_activation_request() {
     let (fixture, mut commands) = fixture();
     let dir = TempDir::new().unwrap();
     let coordinator = coordinator(&fixture, dir.path()).await;
@@ -186,25 +174,23 @@ async fn with_a_running_hub_the_flip_has_it_run_the_members_build_on_the_console
     )
     .await;
     assert_eq!(*hubs.calls.lock(), (1, 1), "one make, answered ready");
-    assert_eq!(hubs.builds.lock().as_slice(), &[sample_build()]);
 }
 
 #[tokio::test]
-async fn without_a_cloud_build_the_hub_isnt_made_and_the_chat_says_why() {
+async fn a_missing_release_is_reported_without_retrying() {
     let (fixture, mut commands) = fixture();
     let dir = TempDir::new().unwrap();
     let coordinator = coordinator(&fixture, dir.path()).await;
-    let hubs = making();
+    let why = "aura-api refused (503 HUB_RELEASE_UNAVAILABLE): no release";
+    let hubs = Scripted::answering(vec![Err(StepError::Refused(why.into()))]);
     let mut b = borrowed(&fixture);
     let mut state = loop_state(&fixture, &mut b);
     with_hubs(&state, &hubs);
-    use_build(&state, Err("no build provider holds it".into()));
 
     flip(&mut state, coordinator, PlacementView::Cloud).await;
     let done = said(&mut commands, coordinator, "wasn't made").await;
-    assert!(done.contains("no cloud build for it to run"), "{done}");
-    assert!(done.contains("no build provider holds it"), "{done}");
-    assert_eq!(hubs.makes(), 0);
+    assert!(done.contains(why), "{done}");
+    assert_eq!(hubs.makes(), 1);
 }
 
 #[tokio::test]

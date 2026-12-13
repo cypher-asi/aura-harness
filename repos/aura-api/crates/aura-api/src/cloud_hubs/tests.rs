@@ -33,6 +33,8 @@ pub(super) fn boxd_with_holder() -> FakeBoxd {
 
 fn hubs(boxd: &FakeBoxd, makings: Arc<MemoryMakings>) -> CloudHubs {
     CloudHubs {
+        releases: None,
+        slots: None,
         coordinator_slots: false,
         boxd: Arc::new(boxd.clone()),
         makings,
@@ -176,8 +178,8 @@ async fn a_holder_private_to_another_account_is_refused_naming_whose_it_must_be(
     let Err(MakeError::BuildRefused(why)) = refused else {
         panic!("expected a refused build, got {refused:?}");
     };
-    assert!(why.contains(HOLDER), "{why}");
-    assert!(why.contains("BOXD_API_KEY belongs to"), "{why}");
+    assert!(!why.contains(HOLDER));
+    assert!(!why.contains("another account"));
     assert!(!boxd.calls().iter().any(|call| call.starts_with("CreateVm")));
 }
 

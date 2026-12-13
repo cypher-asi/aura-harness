@@ -80,6 +80,7 @@ pub mod hub;
 pub mod hub_host;
 pub mod machine_env;
 pub mod machine_up;
+mod managed;
 pub mod mesh;
 pub mod names;
 pub mod plans;

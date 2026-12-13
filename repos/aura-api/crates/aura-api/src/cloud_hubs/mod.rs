@@ -1,5 +1,5 @@
 //! Making each user's cloud hub in the one boxd account aura-api's key
-//! belongs to: the account whose desktop holds the builds (C33)
+//! belongs to, irrespective of any local account.
 //! (`repos/aura-harness/docs/aura-in-the-cloud.md` section 4,
 //! "Activation", and `docs/cloud-isolation.md`).
 //!
@@ -10,9 +10,7 @@
 //!
 //! # Invariants
 //!
-//! - aura-api's boxd key (`BOXD_API_KEY`, a `member` key of the account
-//!   whose desktop holds the builds) is used only here; it never goes to
-//!   a hub, and nothing logs it.
+//! - The production Boxd key never leaves aura-api.
 //! - One hub per user: one [`Making`] row per user, one machine name per
 //!   user ([`machine_name`]), labelled `aura.role=hub` and
 //!   `aura.user=<id>`, and a machine of that name that isn't so labelled
@@ -25,17 +23,10 @@
 //!   the caller with their own fresh sign-in, so everything it sends
 //!   aura-api carries its owner's token (`docs/cloud-isolation.md` D1,
 //!   D3, D4, I3).
-//! - The build is the cloud build the caller's desktop gives its machines
-//!   (a [`CloudBuildSource`] on each make): the hub runs the same build
-//!   as the user's members. It is fetched only from a private build
-//!   provider or merge queue runner of aura-api's boxd account, whose
-//!   domain aura-api reads from boxd itself, and checked by sha256 on the
-//!   machine. Its capability is never stored.
-//! - A hub runs a build its user chose only while it is the only user's
-//!   hub there: every hub is private to the one account, whose desktop
-//!   keys reach them all, so a second user's hub is refused
-//!   ([`MakeError::OrgShared`]) until an account or org per user
-//!   (`docs/cloud-isolation.md` §4).
+//! - Only the API selects a release for the verified user. It looks up a
+//!   private build provider or queue runner and verifies the artifact hash.
+//!   No capability is stored in the make row or sent back to the device.
+//! - Keep the existing single-user guard until tenant isolation is proven.
 //! - A step that fails for good cleans up what the attempt made: the
 //!   machine, its `hubs` row and its grant. A clean-up
 //!   that can't finish is retried by the next request.
@@ -86,6 +77,10 @@ pub fn system_clock() -> Clock {
 
 /// Making cloud hubs: the central account's boxd and the rows.
 pub struct CloudHubs {
+    /// Private server release catalog. No default release across identities.
+    pub releases: Option<crate::config::Secret>,
+    /// Operator-approved tenant fleet slots.
+    pub slots: Option<crate::config::Secret>,
     /// Opt in only on disposable infrastructure.
     pub coordinator_slots: bool,
     pub boxd: Arc<dyn Boxd>,
@@ -159,6 +154,8 @@ impl CloudHubs {
         api_origin: &str,
     ) -> Result<Self, BoxdError> {
         Ok(Self {
+            releases: config.releases.clone(),
+            slots: config.slots.clone(),
             coordinator_slots: false,
             boxd: Arc::new(grpc::GrpcBoxd::new(config)?),
             makings: Arc::new(PgMakings::new(pool)),
