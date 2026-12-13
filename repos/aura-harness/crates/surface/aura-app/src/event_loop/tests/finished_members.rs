@@ -367,3 +367,57 @@ async fn finishing_a_parent_does_not_retire_a_nested_lead() {
     assert!(!crate::event_loop::agents::archive_finished(&mut state, parent).await);
     assert!(!lock(&state.hub.registry).find(parent).unwrap().archived);
 }
+
+#[tokio::test]
+async fn restart_rechecks_a_member_without_reusing_a_ticket_or_losing_work() {
+    use crate::event_loop::agents::retry_finished;
+    let (fixture, _commands) = fixture();
+    channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    owed::restore_saved(&mut state).await;
+    let hub = &fixture.hub;
+    finish_handed_out(hub, member);
+    assert!(hub.factory_flows.defer_finished(member));
+    let ticket = hub.factory_flows.begin_check(member, vec![member]).unwrap();
+    owed::save_now(&state).await;
+    settle_restore(&mut state, member).await;
+    assert_eq!(hub.factory_flows.end_check(member, ticket, true), None);
+    lock(&hub.machine_working).insert(member);
+    retry_finished(&mut state).await;
+    assert!(!lock(&hub.registry).find(member).unwrap().archived);
+    lock(&hub.machine_working).remove(&member);
+    retry_finished(&mut state).await;
+    assert!(lock(&hub.registry).find(member).unwrap().archived);
+}
+
+#[tokio::test]
+async fn older_desktop_recovers_only_a_finished_assignment_with_no_newer_work() {
+    use crate::event_loop::agents::retry_finished;
+    let (fixture, _commands) = fixture();
+    channel_with_member(&fixture).await;
+    let member = fixture.second;
+    let mut b = borrowed(&fixture);
+    let mut state = loop_state(&fixture, &mut b);
+    let hub = &fixture.hub;
+    let file = lock(&hub.registry).data_dir().join(owed::SAVED_FILE);
+    let mut saved = serde_json::json!({"version":2,"owed":[],"queued":[],"outbox":[],"running":[],
+        "threads":{"reports":[[member.to_hex(),true,"done"]],"finished":[[member.to_hex(),"job","brief"]]},
+        "archives":[]});
+    for key in ["archives", "parked", "failed", "legacy"] {
+        saved["threads"]["reports"][0][1] = serde_json::json!(key != "failed");
+        if key == "parked" {
+            saved["parked"] = serde_json::json!([member.to_hex()]);
+        }
+        tokio::fs::write(&file, saved.to_string()).await.unwrap();
+        settle_restore(&mut state, member).await;
+        retry_finished(&mut state).await;
+        assert_eq!(
+            lock(&hub.registry).find(member).unwrap().archived,
+            key == "legacy",
+            "{key}"
+        );
+        saved.as_object_mut().unwrap().remove(key);
+    }
+}

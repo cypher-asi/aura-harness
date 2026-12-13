@@ -233,6 +233,9 @@ pub(super) struct Snapshot {
     /// The software factory's stages ([`crate::event_loop::factory`])
     #[serde(default)]
     pub flows: Vec<SavedFlow>,
+    /// None only for older writers; an explicit empty list cancels recovery.
+    #[serde(default)]
+    pub archives: Option<Vec<String>>,
 }
 
 impl Default for Snapshot {
@@ -247,6 +250,7 @@ impl Default for Snapshot {
             parked: Vec::new(),
             stopped: Vec::new(),
             flows: Vec::new(),
+            archives: None,
         }
     }
 }
@@ -264,6 +268,9 @@ impl Snapshot {
         self.threads.reports.truncate(MAX_THREADS);
         self.threads.finished.truncate(MAX_THREADS);
         self.flows.truncate(MAX_FLOWS);
+        if let Some(ids) = &mut self.archives {
+            ids.truncate(MAX_FLOWS);
+        }
         if before != self.sizes() {
             warn!(
                 owed = before[0],
@@ -275,7 +282,7 @@ impl Snapshot {
         self
     }
 
-    fn sizes(&self) -> [usize; 8] {
+    fn sizes(&self) -> [usize; 9] {
         [
             self.owed.len(),
             self.queued.len(),
@@ -285,6 +292,7 @@ impl Snapshot {
             self.threads.reports.len(),
             self.threads.finished.len(),
             self.flows.len(),
+            self.archives.as_ref().map_or(0, Vec::len),
         ]
     }
 }

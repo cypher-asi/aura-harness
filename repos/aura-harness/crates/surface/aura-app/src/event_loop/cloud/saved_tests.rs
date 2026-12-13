@@ -60,6 +60,17 @@ fn badge(state: &PlacementState) -> (PlacementView, Option<String>) {
 }
 
 #[test]
+fn offline_placements_wait_for_ownership_and_workspace_checks() {
+    let s = saved();
+    let cloud = CloudState::default();
+    *cloud.shared.saved.lock() = aura_engine_cloud::hub::saved_placements(s.home.path());
+    for agent in [s.placed, s.member, s.spawn] {
+        assert!(cloud.placement_pending(agent));
+    }
+    assert!(!cloud.placement_pending(s.local));
+}
+
+#[test]
 fn with_the_hub_down_saved_cloud_agents_and_their_spawns_are_marked_cloud() {
     let s = saved();
     let shared = Shared::default();
