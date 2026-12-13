@@ -1865,7 +1865,11 @@ Each taken as the safe, conventional option; each can be changed.
   account, so it can mint `org`-kind keys) in the Vercel project "aura
   prod", Production. (Set, 2026-12-12.) Optional there: `BOXD_ORG`,
   `BOXD_BASE_URL`. No hub build to publish: the hub runs the members'
-  build (C32).
+  build (C32). Only `hub-build.yml` was removed from
+  `.github/ci-workflows/`; `scripts/install-ci-workflows.sh` stays for
+  the other workflows, `ios-testflight.yml` included
+  (`docs/ios-device-testing.md`), until installing workflows needs no
+  terminal.
 - For the live run, flip a channel coordinator's switch to the cloud from
   a desktop signed in with zID (or run `aura cloud activate`). It shows
   whether boxd lets the central key mint an `org`-kind key and whether
