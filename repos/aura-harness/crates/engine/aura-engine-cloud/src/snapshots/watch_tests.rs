@@ -101,7 +101,7 @@ async fn a_build_on_the_base_counts_against_the_last_one() {
     git(dir.path(), &["commit", "-qm", "toolchain"]);
     let (boot, mut rx) = BootReporter::channel();
     builder
-        .ensure_project_reported("p1", dir.path(), None, false, &boot)
+        .ensure_project_reported("p1", dir.path(), None, true, &boot)
         .await
         .expect("rebuild");
     let shown = waits(&mut rx);

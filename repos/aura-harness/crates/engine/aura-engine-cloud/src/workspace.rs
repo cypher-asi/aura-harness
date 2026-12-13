@@ -48,6 +48,8 @@ use crate::error::{CloudError, CloudResult};
 use crate::names;
 
 mod pull;
+mod snapshot;
+pub use snapshot::{clone_snapshot, update_snapshot, update_snapshot_in_place};
 pub use pull::{
     parse_pulled, parse_resumed, pull_latest, resume_or, set_target, start_from_latest, PULLED,
     PULL_BRANCH, RESUMED,
@@ -162,57 +164,6 @@ fn mark_base(message: &str) -> String {
          tree=$(GIT_INDEX_FILE=\"$idx\" git write-tree); rm -f \"$idx\"; \
          git update-ref {BASE_REF} \"$(git {BASE_IDENT} commit-tree \"$tree\" -p HEAD -m '{message}')\""
     )
-}
-
-/// Shell run in a snapshot builder: clone the bundle uploaded to
-/// [`SNAPSHOT_BUNDLE`] into the workspace and check `commit` out,
-/// detached. `upstream` (`refs/remotes/origin/<branch>`, when the bundle
-/// carries it) is kept, so pushes later know what `origin` has.
-///
-/// # Errors
-///
-/// When `commit` or `upstream` is not safe to run.
-pub fn clone_snapshot(commit: &str, upstream: Option<&str>) -> CloudResult<String> {
-    let commit = object_id(commit)?;
-    let upstream = fetch_upstream(upstream)?;
-    Ok(format!(
-        "set -e; mkdir -p \"$AURA_WORKSPACE\"; cd \"$AURA_WORKSPACE\"; \
-         git clone -q --no-checkout {SNAPSHOT_BUNDLE} .; git remote remove origin; \
-         {upstream}git checkout -q --detach {commit}; \
-         git update-ref {HUB_HEAD_REF} {commit}; rm -f {SNAPSHOT_BUNDLE}"
-    ))
-}
-
-/// [`clone_snapshot`] for a builder made from the project's last
-/// snapshot: the bundle's commits go into the workspace it already has,
-/// `commit` is checked out over it, and what the last build left is kept
-/// for the next (ignored files and `target`) while anything else
-/// untracked goes.
-///
-/// # Errors
-///
-/// When `commit` or `upstream` is not safe to run.
-pub fn update_snapshot(commit: &str, upstream: Option<&str>) -> CloudResult<String> {
-    let commit = object_id(commit)?;
-    let upstream = fetch_upstream(upstream)?;
-    Ok(format!(
-        "set -e; cd \"$AURA_WORKSPACE\"; git bundle unbundle {SNAPSHOT_BUNDLE} >/dev/null; \
-         {upstream}git checkout -q -f --detach {commit}; git clean -fdq -e /target; \
-         git update-ref {HUB_HEAD_REF} {commit}; rm -f {SNAPSHOT_BUNDLE}"
-    ))
-}
-
-/// Shell that takes `upstream` (`refs/remotes/origin/<branch>`) from the
-/// snapshot bundle as it is; none without one.
-fn fetch_upstream(upstream: Option<&str>) -> CloudResult<String> {
-    let Some(name) = upstream else {
-        return Ok(String::new());
-    };
-    let short = name
-        .strip_prefix("refs/remotes/origin/")
-        .ok_or_else(|| bad("upstream", name))?;
-    branch(short)?;
-    Ok(format!("git fetch -q {SNAPSHOT_BUNDLE} '+{name}:{name}'; "))
 }
 
 /// What a new agent's machine gets on top of its snapshot.
@@ -460,10 +411,6 @@ mod tests {
         }
         assert!(mark_pulled("HEAD").is_err());
         assert!(mark_pulled(&format!("{SHA}; id")).is_err());
-        assert!(clone_snapshot(SHA, Some("refs/heads/main")).is_err());
-        assert!(clone_snapshot(SHA, Some("refs/remotes/origin/a'b")).is_err());
-        assert!(update_snapshot(SHA, Some("refs/heads/main")).is_err());
-        assert!(update_snapshot("HEAD; id", None).is_err());
         let start = BranchStart {
             branch: "aura/a-b",
             head: SHA,
