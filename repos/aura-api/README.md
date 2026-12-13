@@ -352,7 +352,8 @@ entries deny the corresponding operation without attempting a local fallback.
   string labels. `aura.role` must be `build-provider`, `queue-runner`,
   `coordinator` or `agent`. Use globally distinct, permanent slot names;
   never recycle them across tenants or include secrets in labels. Enrollment
-  authorizes **all** listed lifecycle actions for those slots. The API adds
+  authorizes the listed lifecycle actions except that queue-runner slots
+  cannot be hibernated or destroyed during the handoff hold. The API adds
   `aura.user` from its account DB and `aura.managed=fleet-v1`.
 - `POST /v1/cloud/fleet` requires fresh device authentication and only
   accepts `action` and `name`. `list` takes the empty name. `get`, `ensure`,

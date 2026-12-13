@@ -114,6 +114,17 @@ async fn inventory(hubs: &CloudHubs, slots: &Slots, user: &str) -> Result<Vec<Va
 }
 
 async fn apply(hubs: &CloudHubs, action: Action, slot: &NewHubVm) -> Result<Option<Value>, Error> {
+    // A name-based request cannot prove the queue has a healthy, fenced
+    // successor. Never let a stale client implement replacement by deleting
+    // or sleeping the incumbent, even if it is enrolled to this owner.
+    if matches!(action, Action::Destroy | Action::Hibernate)
+        && slot
+            .labels
+            .get(LABEL_ROLE)
+            .is_some_and(|role| role == ROLE_QUEUE_RUNNER)
+    {
+        return Err(Error::Fleet);
+    }
     let boxd = &hubs.boxd;
     let existing = boxd.get(&slot.name).await.map_err(|_| Error::Fleet)?;
     let vm = match (existing, action) {
