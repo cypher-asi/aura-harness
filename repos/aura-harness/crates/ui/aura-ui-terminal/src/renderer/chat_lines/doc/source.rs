@@ -47,6 +47,8 @@ impl ChatLineCache {
                 copies: &laid.codes,
                 toggles: &laid.toggles,
                 plan_open: laid.plan_open.unwrap_or(false),
+                plan_steps: (laid.plan_open.and(members.first()))
+                    .and_then(|card| self.plans.card_steps(card)),
                 author: laid.author.as_deref(),
             })
         });

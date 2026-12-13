@@ -27,17 +27,18 @@ use super::text::Measure;
 use super::MoreRows;
 use crate::app::{CodeCopyHit, ImageHit, LinkHit, ToggleRow};
 use crate::components::{syntax, Activity, Message};
-use crate::events::ChannelPostView;
+use crate::events::{ChannelPostView, PlanView};
 use crate::Theme;
 use group::KeptSteps;
 use layout::{Layout, Stale, PARALLEL_BLOCKS};
 use message::content_lines;
-use plan_card::newest_plan_card;
+use plan_card::{newest_plan_card, LivePlans};
 pub(crate) use plan_card::{is_plan_card, plan_card, plan_card_open};
 use ratatui::text::Line;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
+use std::sync::Arc;
 use stream::Settled;
 pub(crate) use timeline::post_block_key;
 use timeline::{block_runs, interleave_posts, post_message, turn_places};
@@ -129,6 +130,8 @@ pub struct ChatLineCache {
     clock: Option<chrono::DateTime<chrono::FixedOffset>>,
     /// The animation frame a plan card being written shimmers at
     frame: usize,
+    /// The steps of the plans the app knows, which plan cards follow
+    plans: Arc<LivePlans>,
 }
 
 /// One block of the chat as drawn.
@@ -284,6 +287,17 @@ impl ChatLineCache {
         self.frame = frame;
     }
 
+    /// Lay plan cards over the steps of `plans` from the next
+    /// [`Self::update`] on: the plans the app knows, the one the agent on
+    /// screen works to first. Kept as they were while their steps stand
+    /// still; a card whose plan's steps moved is laid out again.
+    pub(crate) fn follow_plans<'p>(&mut self, plans: impl Iterator<Item = &'p PlanView> + Clone) {
+        let print = LivePlans::print_of(plans.clone());
+        if print != self.plans.print() {
+            self.plans = Arc::new(LivePlans::of(plans, print));
+        }
+    }
+
     /// Blank rows above every block, the first one included, and after the
     /// conversation's end: chat messages are spaced apart and from the
     /// body's edges, the terminal's commands follow each other like a
@@ -332,15 +346,17 @@ impl ChatLineCache {
             codes: &self.codes,
             now,
         };
-        let mut stale = Vec::new();
         self.order.clear();
         let mut senders = senders::Senders::new(&self.names);
         let groups = (groups, newest_plan_card(&shown));
+        let plans = Arc::clone(&self.plans);
+        let mut stale = Vec::new();
         for (i, (run, place)) in runs.iter().zip(&places).enumerate() {
             let members = &shown[run.clone()];
             let heading = senders.next(members).filter(|_| !self.terminal);
             let block = Stale::of((members, heading), *place, groups, i + 1 == runs.len())
-                .by(self.author_of(members));
+                .by(self.author_of(members))
+                .following(&plans);
             self.order.push(block.key);
             if !block.live && self.is_current(&block) {
                 continue;

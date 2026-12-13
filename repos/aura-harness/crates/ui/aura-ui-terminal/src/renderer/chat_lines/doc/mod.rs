@@ -70,6 +70,9 @@ pub(crate) struct BlockSource<'a> {
     pub(crate) toggles: &'a [ToggleRow],
     /// Whether it is open, when it is a plan card
     pub(crate) plan_open: bool,
+    /// Its plan's steps as they stand, when it is a plan card of a plan
+    /// the app knows: the card follows them ([`PlanCard::follow`])
+    pub(crate) plan_steps: Option<&'a [crate::events::TodoView]>,
     /// Who wrote it, by agent id, when one agent did
     pub(crate) author: Option<&'a str>,
 }
@@ -268,10 +271,11 @@ fn lone_text(source: &BlockSource<'_>, theme: &Theme, codes: &AgentCodes) -> Opt
         return None;
     };
     if let Some(card) = plan_card(message) {
-        let card = PlanCard {
+        let mut card = PlanCard {
             open: source.plan_open,
             ..card
         };
+        card.follow(source.plan_steps.unwrap_or_default());
         let mut elements = vec![Element::PlanCard(card)];
         push_meta(&mut elements, source.meta.clone());
         return Some(DocText {

@@ -31,7 +31,9 @@
 //!
 //! An open card lists its to-dos as the TASKS panel does: each is a
 //! TASKS row ([`wrapped_list_row`]) with the shared to-do mark
-//! ([`TaskMark`]) for the status the call gave it, its words wrapped
+//! ([`TaskMark`]) for where it stands: as the call wrote it, until the
+//! chat lays the card over its plan's steps as they move (`live`,
+//! [`PlanCard::follow`]). Its words are wrapped
 //! beside the mark, so every further line starts where the first line's
 //! words do, not under the mark. They are grouped under a bold header
 //! per phase ([`phases`] says how a plan carries its phases); a plan
@@ -50,11 +52,15 @@
 //! [`PlanCard`].
 
 #[cfg(test)]
+mod live_tests;
+mod live;
+#[cfg(test)]
 mod phase_tests;
 mod phases;
 #[cfg(test)]
 mod tests;
 
+pub use live::saved_plan_path;
 pub use phases::{with_phases, PlanCardTodo, TodoGroup};
 
 use super::info::wrap;

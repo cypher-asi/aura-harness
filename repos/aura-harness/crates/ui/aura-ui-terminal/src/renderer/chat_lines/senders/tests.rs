@@ -189,6 +189,7 @@ fn a_headed_reply_starts_with_its_sender_and_ends_with_the_turns_meta() {
         copies: &[],
         toggles: &[],
         plan_open: false,
+        plan_steps: None,
         author: None,
     };
     let doc = DocBuilder::default().build([source], &Theme::default(), &AgentCodes::default());
@@ -223,6 +224,7 @@ fn linked_header(message: &Message, sender: &str, user: bool) -> (Option<usize>,
         copies: &[],
         toggles: &[],
         plan_open: false,
+        plan_steps: None,
         author: None,
     };
     let codes = AgentCodes::of(&[crate::events::AgentSummary {
