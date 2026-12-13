@@ -174,3 +174,92 @@ async fn a_force_sent_message_reaches_a_thinking_model_within_a_second() {
         "one answer, to both; the stopped call left nothing"
     );
 }
+
+#[tokio::test]
+async fn a_question_during_a_command_gets_a_receipt_then_one_answer() {
+    use super::inbox::channel_with_member;
+
+    let (fixture, _commands) = fixture();
+    let member = fixture.second;
+    let mut notices = fixture.hub.take_notices();
+    let mut b = borrowed(&fixture);
+    let links = b.links.clone();
+    let mut done = std::mem::replace(&mut b.done, mpsc::channel(1).1);
+    let mut state = loop_state(&fixture, &mut b);
+    state.hub.set_permissions(
+        member,
+        Permissions::new(aura_ui::PermissionMode::Agent, aura_ui::ApprovalLevel::Yolo),
+    );
+    handle_ui_event(
+        &mut state,
+        message(member, "block for inbox test", true),
+        &links,
+    )
+    .await;
+
+    command_runs(member).await;
+    let coordinator = channel_with_member(&fixture).await;
+    let start = Instant::now();
+    let receipt = ask(&fixture, coordinator, member).await;
+    eprintln!("receipt {:?}: {receipt}", start.elapsed());
+    let id = receipt.split_whitespace().nth(1).unwrap();
+    notices::handle_notice(&mut state, notices.try_recv().unwrap()).await;
+    assert!(aura_exec_tools::has_running_command(&member.to_hex()));
+    let reply = tokio::time::timeout(Duration::from_secs(8), notices.recv())
+        .await
+        .unwrap()
+        .unwrap();
+    eprintln!("reply {:?}: {}", start.elapsed(), reply.prompt);
+    assert_eq!(reply.to, coordinator);
+    assert!(reply.prompt.contains(id) && reply.prompt.contains("SSH check passed"));
+
+    assert!(done.try_recv().is_err());
+    fixture.gate.add_permits(1);
+    let finished = next_done(&mut done).await;
+    let conversation = serde_json::to_string(&finished.session.as_ref().unwrap().messages).unwrap();
+    assert!(conversation.contains("Answer to "), "{conversation}");
+    assert!(conversation.contains("safe-step") && !conversation.contains("[INTERRUPTED]"));
+    handle_work_done(&mut state, finished).await;
+    assert!(notices.try_recv().is_err());
+}
+
+async fn ask(fixture: &Fixture, coordinator: AgentId, member: AgentId) -> String {
+    use crate::event_loop::inbox::{HubLink, PeerHooks};
+    use aura_exec_tools::{AgentControlHook, AgentMessage};
+    let link = HubLink::default();
+    link.set(&fixture.hub);
+    let hooks = PeerHooks::new(link, coordinator, None);
+
+    let worker = super::inbox::code(fixture, member);
+    let receipt = hooks
+        .deliver_with_receipt(
+            AgentMessage::new(&worker, "SSH check result?"),
+            Some("Connection"),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert!(receipt.contains("blocked"));
+    receipt
+}
+
+pub(super) fn question_tool(last: &str) -> Option<MockResponse> {
+    if last.contains("block for inbox test") {
+        return Some(MockResponse::tool_use(
+            "toolu_wait",
+            "run_command",
+            serde_json::json!({"program":"sh","args":["-c","sleep 2; echo safe-step"]}),
+        ));
+    }
+    if !last.contains("SSH check result?") {
+        return None;
+    }
+    let (_, reply) = last.split_once("Use send_to_agent agent_id=")?;
+    let (target, subject) = reply.split_once(" subject=")?;
+    Some(MockResponse::tool_use(
+        "toolu_reply",
+        "send_to_agent",
+        serde_json::json!({"agent_id":target,"subject":subject.split_whitespace().next()?,"content":"SSH check passed"}),
+    ))
+}

@@ -76,6 +76,17 @@ pub trait AgentControlHook: Send + Sync {
         self.deliver_message(message).await
     }
 
+    /// Deliver once, optionally returning a host-specific receipt for the sender.
+    async fn deliver_with_receipt(
+        &self,
+        message: AgentMessage<'_>,
+        subject: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        self.deliver_message_in_thread(message, subject)
+            .await
+            .map(|()| None)
+    }
+
     /// Apply a lifecycle transition to `target`.
     async fn lifecycle(
         &self,

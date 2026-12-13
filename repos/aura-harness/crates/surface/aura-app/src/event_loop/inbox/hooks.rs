@@ -133,7 +133,7 @@ impl PeerHooks {
         &self,
         message: &AgentMessage<'_>,
         subject: Option<&str>,
-    ) -> Option<Result<(), String>> {
+    ) -> Option<Result<Option<String>, String>> {
         let (hub, circle) = self.circle().await?;
         let peer = circle.find(message.target_agent_id)?;
         let refs = match crate::event_loop::uploads::forwarded(
@@ -153,7 +153,7 @@ impl PeerHooks {
             delivery: message.delivery,
             ..Letter::new(InboxKind::Request, message.content)
         };
-        let sent = send_letter(&hub, &circle, peer, letter).map(|_| ());
+        let sent = questions::send(&hub, &circle, peer, letter);
         // The sender is told it went once it is on disk.
         if sent.is_ok() {
             super::saved::persist(&hub).await;
@@ -164,6 +164,11 @@ impl PeerHooks {
     /// The error for a `target` neither the caller's peers nor its host
     /// know: the peers' codes when it has a circle, else `error` as it is.
     async fn unknown(&self, target: &str, error: String) -> String {
+        if let Some(hub) = self.link.hub() {
+            if let Some(reason) = questions::archived(&hub, self.caller, target).await {
+                return reason;
+            }
+        }
         match self.circle().await {
             Some((_, circle)) if !circle.peers.is_empty() => unknown_in(target, &circle),
             _ => error,
@@ -186,6 +191,16 @@ impl AgentControlHook for PeerHooks {
         message: AgentMessage<'_>,
         subject: Option<&str>,
     ) -> Result<(), String> {
+        self.deliver_with_receipt(message, subject)
+            .await
+            .map(|_| ())
+    }
+
+    async fn deliver_with_receipt(
+        &self,
+        message: AgentMessage<'_>,
+        subject: Option<&str>,
+    ) -> Result<Option<String>, String> {
         let target_agent_id = message.target_agent_id;
         if let Some(sent) = self.send_to_peer(&message, subject).await {
             return sent;
@@ -196,7 +211,7 @@ impl AgentControlHook for PeerHooks {
         };
         match sent {
             Err(error) if is_unknown(&error) => Err(self.unknown(target_agent_id, error).await),
-            other => other,
+            other => other.map(|()| None),
         }
     }
 
@@ -232,7 +247,7 @@ impl AgentControlHook for PeerHooks {
         };
         let message = AgentMessage::new(target_agent_id, &text);
         if let Some(sent) = self.send_to_peer(&message, None).await {
-            return sent;
+            return sent.map(|_| ());
         }
         self.host(target_agent_id)?
             .delegate_task(
@@ -351,7 +366,7 @@ impl MailDesk for MachineMail {
             refs: &refs,
             ..Letter::new(InboxKind::Request, &mail.text)
         };
-        let sent = send_letter(&hub, circle, peer, letter);
+        let sent = questions::send(&hub, circle, peer, letter);
         match &sent {
             Ok(_) => {
                 hub.inbox

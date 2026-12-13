@@ -63,6 +63,7 @@ impl<'a> Letter<'a> {
 /// What [`send_letter`] sent: its subject, and how it reaches its
 /// recipient if that is busy.
 pub(super) struct Sent {
+    pub id: String,
     pub subject: String,
     pub mode: DeliveryMode,
 }
@@ -87,6 +88,10 @@ pub(super) fn send_letter(
         id: new_id(),
         from: &circle.me,
         to: &to.agent,
+        question: letter.kind == InboxKind::Request
+            && circle.coordinates()
+            && to.relation == Relation::Member
+            && to.agent.answers(),
         urgent: letter.kind == InboxKind::Request && circle.coordinates(),
     };
     let filed = envelope.file(&mut lock(&hub.inbox.state), &letter);
@@ -106,6 +111,7 @@ struct Envelope<'a> {
     /// Whether it waits ahead of the recipient's other queued messages: a
     /// coordinator's request does
     urgent: bool,
+    question: bool,
 }
 
 impl Envelope<'_> {
@@ -142,13 +148,32 @@ impl Envelope<'_> {
             state.stopped.remove(&self.to.agent_id);
         }
         state.subjects.insert(pair, subject.clone());
-        let mode = super::follow_up::settle_mode(state, self.to.agent_id, &self.id, |owed| {
+        let mode = self.mode(state, letter, &thread);
+        if self.to.answers() {
+            let owed = self.owed(letter, (&thread, &subject), mode);
+            state.owed.entry(self.to.agent_id).or_default().push(owed);
+        }
+        Some((
+            Sent {
+                id: self.id.clone(),
+                subject,
+                mode,
+            },
+            thread,
+        ))
+    }
+
+    fn mode(&self, state: &mut State, letter: &Letter<'_>, thread: &str) -> DeliveryMode {
+        super::follow_up::settle_mode(state, self.to.agent_id, &self.id, |owed| {
             // Steering accepts only text; file-bearing mail needs a full prompt.
             if !letter.refs.is_empty() {
                 return DeliveryMode::Queue;
             }
             letter.delivery.unwrap_or_else(|| {
-                let about = (thread.as_str(), letter.todo);
+                if self.question && letter.text.contains(['?', '？']) {
+                    return DeliveryMode::Inject;
+                }
+                let about = (thread, letter.todo);
                 super::follow_up::default_mode(
                     owed,
                     self.from.agent_id,
@@ -157,12 +182,7 @@ impl Envelope<'_> {
                     letter.fresh,
                 )
             })
-        });
-        if self.to.answers() {
-            let owed = self.owed(letter, (&thread, &subject), mode);
-            state.owed.entry(self.to.agent_id).or_default().push(owed);
-        }
-        Some((Sent { subject, mode }, thread))
+        })
     }
 
     /// What the recipient owes for `letter`, sent in `thread` about
@@ -215,7 +235,9 @@ impl Envelope<'_> {
         // harness's framing is quoted, so it can't pass for another
         // sender, the harness or the user.
         let mut prompt = format!("{header}\n\n{}", inbox::quote_body(text.trim()));
-        if let Some(footer) = footer(kind, from, recipient.answers()) {
+        if self.question {
+            prompt.push_str(&format!("\n\nIf work is ongoing, answer now before the next long tool (or state what is pending/blocked). Use send_to_agent agent_id={} subject=inbox-answer:{} once, then continue your work. Otherwise end your turn with your answer; it goes back automatically.", from.agent_id.to_hex(), self.id));
+        } else if let Some(footer) = footer(kind, from, recipient.answers()) {
             prompt.push_str("\n\n");
             prompt.push_str(&footer);
         }
