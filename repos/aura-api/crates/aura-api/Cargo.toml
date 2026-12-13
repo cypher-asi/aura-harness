@@ -27,6 +27,8 @@ axum = { workspace = true }
 dotenvy = { workspace = true }
 hex = { workspace = true }
 reqwest = { workspace = true }
+# The GitHub App's RS256 JWT and HMAC-signed state (`github`).
+ring = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }

@@ -64,6 +64,7 @@ impl World {
             signs: true,
             origin: None,
             cloud: Some(Arc::new(hubs)),
+            github: None,
         };
         let app = app_with_hubs(
             zauth.identity(),

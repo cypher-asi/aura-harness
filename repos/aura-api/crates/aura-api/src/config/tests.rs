@@ -151,6 +151,50 @@ fn debug_output_shows_no_secret() {
     }
 }
 
+#[test]
+fn the_github_app_needs_all_four_variables() {
+    assert!(config(&[DB]).unwrap().github.is_none());
+    let pem = include_str!("../github/test_key.pem");
+    let one_line = pem.replace('\n', "\\n");
+    let all = [
+        ("AURA_API_GITHUB_APP_ID", "12345"),
+        ("AURA_API_GITHUB_APP_PRIVATE_KEY", one_line.as_str()),
+        ("AURA_API_GITHUB_CLIENT_ID", "Iv1.client"),
+        ("AURA_API_GITHUB_CLIENT_SECRET", "gh-client-hush"),
+    ];
+    let mut vars = vec![DB];
+    vars.extend(all);
+    let github = config(&vars).unwrap().github.unwrap();
+    assert_eq!(github.app_id, 12345);
+    assert_eq!(github.private_key.expose().trim(), pem.trim());
+    assert_eq!(github.client_id, "Iv1.client");
+    assert_eq!(github.client_secret.expose(), "gh-client-hush");
+    let shown = format!("{github:?}");
+    assert!(!shown.contains("gh-client-hush") && !shown.contains("PRIVATE KEY"));
+    for skip in 0..all.len() {
+        let mut vars = vec![DB];
+        vars.extend(
+            all.iter()
+                .enumerate()
+                .filter(|(i, _)| *i != skip)
+                .map(|(_, v)| *v),
+        );
+        let err = config(&vars).unwrap_err().to_string();
+        assert!(err.contains(all[skip].0), "{err}");
+        assert!(!err.contains("gh-client-hush"), "{err}");
+    }
+    for (var, bad) in [
+        ("AURA_API_GITHUB_APP_ID", "cypher"),
+        ("AURA_API_GITHUB_APP_PRIVATE_KEY", "not a key"),
+    ] {
+        let mut vars = vec![DB];
+        vars.extend(all.iter().filter(|(name, _)| *name != var).copied());
+        vars.push((var, bad));
+        let err = config(&vars).unwrap_err().to_string();
+        assert!(err.contains(var) && !err.contains(bad), "{err}");
+    }
+}
+
 /// `.env.example` lists every variable aura-api reads, and only names:
 /// no line gives a value.
 #[test]

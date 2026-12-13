@@ -89,8 +89,8 @@ flowchart LR
   `AgentHost`, channels, mesh, placements, the fleet, the vault, the
   workflow engine and the Postgres client.
 - **The hub runs no agent tools and no typed commands.** It holds every
-  credential the user has: a boxd key for the fleet, the GitHub App key,
-  plan tokens, the vault key and the store key. So it runs in **cloud-hub mode**
+  credential the user has: a boxd key for the fleet, GitHub token minting
+  through aura-api, plan tokens, the vault key and the store key. So it runs in **cloud-hub mode**
   (P6a): it has no local agent host and places every agent, coordinators
   included, on machines of their own through the existing placement path,
   as members are. A command a model chooses or a user types never runs
@@ -395,7 +395,7 @@ it replaces, so two refreshers would cut each other off.
 | zID session | keychain, `~/.aura/auth` | Each device keeps its own; the hub holds none, only its grant and its own key (§4, `docs/cloud-isolation.md` D4) |
 | Claude, ChatGPT, OpenRouter plans | keychain, `~/.aura/auth`, refreshed by the app | Handed over; the hub refreshes them (Claude about 4 h, ChatGPT about 1 h) and rotates the machines' host-bound secrets as the app does today. The device marks them "held by your cloud hub" and stops refreshing |
 | `BOXD_API_KEY` | `~/.aura/.env` | Stays on the device, only for what already uses it (placing agents from a desktop's own hub). Making the hub doesn't need it: aura-api makes `HUB1` with the central account's key, its own `BOXD_API_KEY`, which never leaves aura-api. Never handed over. The hub gets a key of its own instead, an `org`-kind key minted for it (below) |
-| GitHub App key | `~/.aura/github-app.pem` | The hub's vault; the hub mints installation tokens (30 to 60 min) for machines and the runner, as it does now |
+| GitHub App key | aura-api (Aura's one App; `~/.aura/github-app.pem` only for a self-hosted App) | Not on the hub: the hub asks aura-api for one-repository installation tokens (30 to 60 min) for machines and the runner with its hub token (`hub:github`), and aura-api mints only while the user's linked GitHub account can push (§5, "GitHub: one App") |
 | `gh` login | `gh auth` on the laptop | Not moved. The runner already has its own GitHub access; the REPO tab reads through the App's token |
 | Integration secrets | `vault` family, `integrations/secrets.sealed` | The hub's vault, unchanged format; C2 calls run there |
 | Vault key, store key | keychain or the `0600` key file (#93) | Handed over; on the hub, a `0600` key file on its persistent disk, wrapped in P13 |
@@ -589,6 +589,24 @@ revocation, and P13's narrower keys.
 
 Until then, boxd's private/shared line, the 90-day expiry and
 revocation are the limit (C30).
+
+### GitHub: one App
+
+Aura has one GitHub App, the one whose bot signs agents' commits. aura-api
+holds its private key and client secret; no hub, device or machine does.
+A user connects a repository from inside Aura (`/github connect`):
+GitHub's install or authorize page sends them back to aura-api, which
+shows the GitHub account and repositories it will link and links them on
+**Connect**. From then on the user's hub, local with the zID session or
+cloud with its hub token, asks aura-api for each installation token
+(`POST /v1/github/token`), and aura-api mints it only while that GitHub
+account can push to the repository, checked live. Members' tokens carry
+Contents and Pull requests; the runner's also Commit statuses and
+Workflows. A protected target (`/github protect`) requires the status
+`aura/merge-queue` from the App, which only the runner's token can post,
+so only the merge queue lands on it (configuration.md, "Only the merge
+queue lands on `main`"). Aura's own developers connect aura-harness the
+same way.
 
 ## 6. Clients
 

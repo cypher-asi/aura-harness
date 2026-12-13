@@ -10,6 +10,7 @@ mod account;
 mod cloud_hub;
 mod devices;
 mod fake_blob;
+mod github;
 mod health;
 mod hub;
 mod hub_client;

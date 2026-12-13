@@ -70,8 +70,8 @@ Inputs taken as given:
 |---|---|---|---|
 | **Z0 aura-api and aura-db** | aura-api on Vercel, Neon Postgres | `DATABASE_URL` (one shared role), the Resend and Blob keys, the central boxd account's `BOXD_API_KEY` (every cloud hub is made with it, C17); from I2, the hub-token signing key and the P13 wrapping secret | Everyone, as the source of truth for who owns which rows |
 | **Z1 zauth** (external) | zID sign-in | The users' identities and sessions | Everyone, as the root of identity |
-| **Z2 a user's devices** | Desktop, phone, web | Their own zID session; the desktop also holds `BOXD_API_KEY` (only for placing agents from its own hub; never needed to make the cloud hub) and, until P6b, the plan sign-ins, the GitHub App key, the vault key and the store key | The user |
-| **Z3 a hub** (one per user per org) | `aura hub serve` on `HUB1`: channels, mesh, placements, vault, schedules, C2 calls, the hub's RocksDB | From P6b: the vault (integration secrets), plan refresh tokens, the GitHub App key, a boxd key for the org, the store key; from I3: its hub key pair and grant | Its user's devices, over the zID-checked door |
+| **Z2 a user's devices** | Desktop, phone, web | Their own zID session; the desktop also holds `BOXD_API_KEY` (only for placing agents from its own hub; never needed to make the cloud hub) and, until P6b, the plan sign-ins, a self-hosted GitHub App's key (Aura's own App key stays in aura-api), the vault key and the store key | The user |
+| **Z3 a hub** (one per user per org) | `aura hub serve` on `HUB1`: channels, mesh, placements, vault, schedules, C2 calls, the hub's RocksDB | From P6b: the vault (integration secrets), plan refresh tokens, a self-hosted GitHub App's key if any (Aura's App mints through aura-api, `hub:github`), a boxd key for the org, the store key; from I3: its hub key pair and grant | Its user's devices, over the zID-checked door |
 | **Z4 a member** (one per agent, coordinators included) | `aura-node` running one agent's turns and tools, as the login user, who has sudo | A node token (inbound), host-bound boxd secret *placeholders* for plan tokens and the repository's GitHub token, its clone | The hub, for that agent only |
 | **Z5 the build provider** (`BLD1`) | Cloud builds in the `aura-build` jail | A read-only GitHub token (placeholder), the attest key, the build cache | The hub (attested records only), members (only through the sha256 the hub sends) |
 | **Z6 the merge queue runner** (`MRU1`) | The queue: intake, checks, landing | The repository's GitHub write token (placeholder) | The hub, over the node token |
@@ -519,11 +519,12 @@ plan's security order still holds: **no key moves onto a cloud hub
     secret there later.
   - Confirm in Neon that aura-api's role is neither superuser nor
     `BYPASSRLS`; I1 then enforces it.
-  - Create the merge queue runner's own GitHub App, set
-    `AURA_GITHUB_RUNNER_APP_ID` and its key, and protect each target
-    branch with a ruleset whose bypass list holds only that App (I8,
-    section 10; the steps are in configuration.md, "The merge queue
-    runner's own App").
+  - Give Aura's one GitHub App the Commit statuses and Administration
+    permissions, its callback URL and OAuth-during-install, put its key
+    and client secret in aura-api (configuration.md, "Where a token's
+    permissions come from"), then run `/github protect` on each target
+    (I8, section 10; configuration.md, "Only the merge queue lands on
+    `main`").
   - Rotate the GitHub App key, plan sessions and integration secrets
     after a hub compromise (I9 lists them).
   - Approve D5, the accepted risk of one org: the hub's key reaches
@@ -765,36 +766,41 @@ is the conventional choice; change it here if it should be otherwise.
     already covers set-id files.
   - Per-owner `AURA_GH_` names are deferred: every owner's members get
     the same token, so separate names would change no one's reach.
-- **The runner's own App.** With `AURA_GITHUB_RUNNER_APP_ID` and
-  `AURA_GITHUB_RUNNER_APP_PRIVATE_KEY_PATH` set, the hub mints the
-  runner's `AURA_GHQ_` token, and takes the runner's git identity, from
-  that App alone (`RepoSync::with_land_tokens`, `lifecycle.rs`
-  `runner_tokens`); members' and the build provider's tokens still come
-  from the members' App (`AURA_GITHUB_APP_*`) only. GitHub then sees two
-  bots, so a ruleset on the target with Restrict updates and only the
-  runner's App on its bypass list (Always allow) keeps every member's
-  token off it. An agent machine can't get the runner's credentials: the
-  App key stays on the hub, and a machine asking for an `AURA_GHQ_`
+- **One App, a status only the runner posts.** Members and the runner
+  mint from Aura's one App, held by aura-api (the key never reaches a
+  hub or a machine). The runner's `AURA_GHQ_` token is the only one
+  with Commit statuses write (`github/app.rs`, `land_permissions`;
+  `github/broker/` for tokens through aura-api); a member's has
+  Contents and Pull requests alone. Each target requires the status
+  `aura/merge-queue` from that App, blocks force pushes and deletions,
+  and has no bypass actor (`/github protect`, aura-api's
+  `POST /v1/github/protect`). A commit reaches the target only after the
+  queue tested it: the queue pushes the tested merge to
+  `aura-merge-queue/<target>`, posts the status, then fast-forwards the
+  target (`aura-exec-merge-queue` `integrate/stage.rs`). An agent machine
+  can't get the runner's credentials: a machine asking for an `AURA_GHQ_`
   secret is refused (`fleet/provision.rs`). Choices:
-  - The runner's App not installed on the repository stops the runner's
-    start with the App's install link (`hub/queue_runner/land.rs`); it
-    never mints its own secret from the members' App instead, which the
-    ruleset would refuse anyway and which would hide the misconfiguration.
-  - Without the variables the runner mints from the members' App, as
-    before, and the hub logs that a ruleset can't tell them apart: a
-    user who hasn't made the second App keeps a landing queue.
+  - A required status rather than a second App on a bypass list (the
+    earlier `AURA_GITHUB_RUNNER_APP_*`, removed): a bypass list names an
+    App, not a token, and a second App meant every user creating one and
+    keeping its key. With no bypass actor, no identity at all updates the
+    target around the queue.
+  - The status is required only where the user protected the target; the
+    queue stages and requires its own status only there, so an
+    unprotected repository lands as before.
+  - aura-api mints only while the linked GitHub account can push to the
+    repository, checked on every mint, so a hub of a user who lost access
+    gets nothing.
   - The runner's machine still lists the members' secret, only so a node
     older than this build (which refuses `AURA_GHQ_` names) is claimed
-    until its upgrade; under the ruleset such a node's pushes to the
-    target are refused until then.
-  - The repository pin (its numeric ID) is shared: the runner's App mints
-    for the same ID the members' App verified.
-  - Same permissions as the runner's tokens ask: Contents, Pull requests
-    and Workflows read and write. `hub/queue_runner/tests.rs` and
-    `repos/read_tests.rs` cover the split.
+    until its upgrade; its token can't post the status, so on a protected
+    target its landings hold until then.
+  - `hub/queue_runner/tests.rs`, `repos/read_tests.rs`,
+    `github/tests/permissions.rs` and the queue's `staged_status` tests
+    cover it.
 - **Left.** The local fallback queue (the runner off, the hub landing on
-  the user's machine) pushes with the user's own GitHub login, which the
-  ruleset refuses unless the user adds themselves to the bypass list: a
+  the user's machine) pushes with the user's own GitHub login, whose
+  commits lack the queue's status, so a protected target refuses them: a
   runner that is off holds merges until it is back. A Postgres the node
   starts and hands the jail over a socket would bring the live database
   suites back into the queue.

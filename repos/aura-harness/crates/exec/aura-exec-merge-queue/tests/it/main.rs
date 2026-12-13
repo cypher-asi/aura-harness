@@ -50,6 +50,7 @@ mod runner_trouble;
 mod runner_unsent;
 mod runner_view;
 mod scan;
+mod staged_status;
 mod support;
 mod target_and_worktree;
 mod tree;

@@ -28,6 +28,10 @@ http-body-util = "0.1"
 # needs aws-lc's C build on Vercel.
 base64 = "0.22"
 ed25519-dalek = "2.1"
+# The GitHub App's RS256 JWT and the HMAC of its signed state
+# (`aura-api::github`). Already in the lockfile through rustls, so it adds
+# no crate; not jsonwebtoken or `rsa`, for the reason above.
+ring = "0.17"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots", "charset"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

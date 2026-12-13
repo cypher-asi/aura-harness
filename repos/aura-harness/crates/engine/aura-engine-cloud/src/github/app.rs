@@ -7,20 +7,21 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use async_trait::async_trait;
 use aura_config::GithubAppConfig;
 use aura_core_types::time::now_ms;
-use aura_core_types::ErrorChain;
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use zeroize::Zeroizing;
 
-use super::workflows::Workflows;
+use super::rest::{self, Answer, Repository};
+use super::workflows::Granted;
 use super::{
-    BotIdentity, GithubError, RepoIdentity, RepoRef, RepoToken, RepoTokens, API_BASE, API_VERSION,
-    ASSUMED_TOKEN_LIFETIME_MS, CALL_TIMEOUT, CONNECT_TIMEOUT, JWT_BACKDATE_SECS, JWT_LIFETIME_SECS,
+    BotIdentity, GithubError, RepoIdentity, RepoRef, RepoToken, RepoTokens, API_BASE,
+    ASSUMED_TOKEN_LIFETIME_MS, JWT_BACKDATE_SECS, JWT_LIFETIME_SECS,
 };
 
-/// The workflows drop-and-retry of the merge queue runner's tokens.
+/// The workflows and statuses drop-and-retry of the merge queue runner's
+/// tokens.
 #[path = "land.rs"]
 mod land;
 /// Read-only tokens, over this module's lookups and grants.
@@ -51,7 +52,7 @@ impl std::fmt::Debug for GithubApp {
 struct Installation {
     id: u64,
     #[serde(default, rename = "permissions")]
-    workflows: Workflows,
+    granted: Granted,
 }
 
 #[derive(Deserialize)]
@@ -60,7 +61,7 @@ struct AccessToken {
     expires_at: Option<String>,
     repositories: [Repository; 1],
     #[serde(default, rename = "permissions")]
-    workflows: Workflows,
+    granted: Granted,
 }
 
 #[derive(Deserialize)]
@@ -89,19 +90,10 @@ impl GithubApp {
     ///
     /// When the HTTP client can't be built.
     pub fn with_api(config: GithubAppConfig, api: impl Into<String>) -> Result<Self, GithubError> {
-        let http = reqwest::Client::builder()
-            .timeout(CALL_TIMEOUT)
-            .connect_timeout(CONNECT_TIMEOUT)
-            .user_agent(concat!("aura/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|err| GithubError::Transport {
-                op: "client setup",
-                message: ErrorChain(&err).to_string(),
-            })?;
         Ok(Self {
             config,
             api: api.into().trim_end_matches('/').to_string(),
-            http,
+            http: rest::client()?,
             installations: Mutex::new(HashMap::new()),
             identity: Mutex::new(None),
             warned_key_mode: AtomicBool::new(false),
@@ -109,19 +101,27 @@ impl GithubApp {
     }
 
     /// The permissions a member's (an agent's) token asks for
-    /// ([`RepoTokens::mint`]): contents and pull requests, never workflows.
+    /// ([`RepoTokens::mint`]): contents and pull requests, never workflows,
+    /// statuses or checks.
     #[must_use]
     pub fn member_permissions() -> Value {
         json!({"contents": "write", "pull_requests": "write"})
     }
 
     /// The permissions the merge queue runner's token asks for
-    /// ([`RepoTokens::mint_land`]): a member's and workflows. `workflows` is
-    /// dropped from a mint whose installation hasn't granted it, and asked
-    /// for again on the next.
+    /// ([`RepoTokens::mint_land`]): a member's, workflows and commit
+    /// statuses (the `aura/merge-queue` status a protected target
+    /// requires). `workflows` and `statuses` are each dropped from a mint
+    /// whose installation hasn't granted them, and asked for again on the
+    /// next.
     #[must_use]
     pub fn land_permissions() -> Value {
-        json!({"contents": "write", "pull_requests": "write", "workflows": "write"})
+        json!({
+            "contents": "write",
+            "pull_requests": "write",
+            "workflows": "write",
+            "statuses": "write",
+        })
     }
 
     fn key_error(&self, message: impl Into<String>) -> GithubError {
@@ -176,55 +176,6 @@ impl GithubApp {
             .map_err(|err| self.key_error(format!("could not sign the App JWT ({err})")))
     }
 
-    /// One call: its status and body. The body may hold a token, so it is
-    /// zeroized on drop and never logged.
-    async fn call(
-        &self,
-        op: &'static str,
-        request: reqwest::RequestBuilder,
-    ) -> Result<(u16, Zeroizing<String>), GithubError> {
-        let response = request
-            .header("accept", "application/vnd.github+json")
-            .header("x-github-api-version", API_VERSION)
-            .send()
-            .await
-            .map_err(|err| GithubError::Transport {
-                op,
-                message: ErrorChain(&err).to_string(),
-            })?;
-        let status = response.status().as_u16();
-        let body = response
-            .text()
-            .await
-            .map_err(|err| GithubError::Transport {
-                op,
-                message: ErrorChain(&err).to_string(),
-            })?;
-        Ok((status, Zeroizing::new(body)))
-    }
-
-    fn api_error(op: &'static str, status: u16, body: &str) -> GithubError {
-        let message = serde_json::from_str::<Value>(body)
-            .ok()
-            .and_then(|value| value.get("message")?.as_str().map(str::to_string))
-            .unwrap_or_else(|| "no message".to_string());
-        GithubError::Api {
-            op,
-            status,
-            message: message.chars().take(300).collect(),
-        }
-    }
-
-    fn parse<T: serde::de::DeserializeOwned>(
-        op: &'static str,
-        body: &str,
-    ) -> Result<T, GithubError> {
-        serde_json::from_str(body).map_err(|err| GithubError::InvalidResponse {
-            op,
-            message: err.to_string(),
-        })
-    }
-
     async fn not_installed(&self, repo: &RepoRef) -> GithubError {
         GithubError::NotInstalled {
             repo: repo.full_name(),
@@ -245,15 +196,15 @@ impl GithubApp {
             "{}/repos/{}/{}/installation",
             self.api, repo.owner, repo.name
         );
-        let (status, body) = self.call(OP, self.http.get(url).bearer_auth(jwt)).await?;
+        let (status, body) = rest::call(OP, self.http.get(url).bearer_auth(jwt)).await?;
         match status {
             200 => {
-                let installation = Self::parse::<Installation>(OP, &body)?;
+                let installation = rest::parse::<Installation>(OP, &body)?;
                 self.installations.lock().insert(repo.clone(), installation);
                 Ok(Some(installation))
             }
             404 => Ok(None),
-            _ => Err(Self::api_error(OP, status, &body)),
+            _ => Err(rest::api_error(OP, status, &body)),
         }
     }
 }
@@ -266,23 +217,16 @@ impl RepoTokens for GithubApp {
         }
         const OP: &str = "app lookup";
         let jwt = self.app_jwt().await?;
-        let (status, body) = self
-            .call(
-                OP,
-                self.http
-                    .get(format!("{}/app", self.api))
-                    .bearer_auth(jwt.as_str()),
-            )
-            .await?;
+        let request = self
+            .http
+            .get(format!("{}/app", self.api))
+            .bearer_auth(jwt.as_str());
+        let (status, body) = rest::call(OP, request).await?;
         if status != 200 {
-            return Err(Self::api_error(OP, status, &body));
+            return Err(rest::api_error(OP, status, &body));
         }
-        let slug = Self::parse::<App>(OP, &body)?.slug;
-        if slug.is_empty()
-            || !slug
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        {
+        let slug = rest::parse::<App>(OP, &body)?.slug;
+        if !rest::is_slug(&slug) {
             return Err(GithubError::InvalidResponse {
                 op: OP,
                 message: format!("app slug {slug:?}"),
@@ -290,7 +234,7 @@ impl RepoTokens for GithubApp {
         }
         // The bot account is public; its id makes the commit email link.
         let account = format!("{}/users/{slug}%5Bbot%5D", self.api);
-        let account_id = match self.call("bot lookup", self.http.get(account)).await {
+        let account_id = match rest::call("bot lookup", self.http.get(account)).await {
             Ok((200, body)) => serde_json::from_str::<Account>(&body).ok().map(|a| a.id),
             _ => None,
         };
@@ -320,44 +264,14 @@ impl RepoTokens for GithubApp {
     }
 
     async fn identify(&self, repo: &RepoRef, via: &RepoToken) -> Result<RepoIdentity, GithubError> {
-        const OP: &str = "repository lookup";
-        let url = format!("{}/repos/{}/{}", self.api, repo.owner, repo.name);
-        // GitHub answers an old name with a redirect to the repository it
-        // became, on the same host, which the client follows with the token.
-        let request = self.http.get(url).bearer_auth(via.token.as_str());
-        let (status, body) = self.call(OP, request).await?;
-        if status != 200 {
-            return Err(Self::api_error(OP, status, &body));
-        }
-        let found = Self::parse::<Repository>(OP, &body)?;
-        let canonical =
-            RepoRef::from_full_name(&found.full_name).ok_or(GithubError::InvalidResponse {
-                op: OP,
-                message: "invalid repository full_name".into(),
-            })?;
-        if found.id == 0 {
-            return Err(GithubError::InvalidResponse {
-                op: OP,
-                message: "no repository id".into(),
-            });
-        }
-        Ok(RepoIdentity {
-            id: found.id,
-            canonical,
-        })
+        rest::identify(&self.http, &self.api, repo, via).await
     }
-}
-
-#[derive(Deserialize)]
-struct Repository {
-    id: u64,
-    full_name: String,
 }
 
 impl GithubApp {
     /// A token for `repo` (restricted to `id` when given) with
-    /// `permissions`; `workflows`, when asked for and not granted, is
-    /// dropped and the mint retried.
+    /// `permissions`; `workflows` and `statuses`, when asked for and not
+    /// granted, are dropped and the mint retried.
     async fn mint_scoped(
         &self,
         repo: &RepoRef,
@@ -379,9 +293,12 @@ impl GithubApp {
                     repo = %token.canonical,
                     repository_id = token.repository_id,
                     installation_id = installation.id,
-                    workflows_requested = permissions.get("workflows").map_or("none", |_| "write"),
-                    workflows_effective = effective.as_str(),
-                    workflows_installation_lookup = installation.workflows.as_str(),
+                    workflows_requested = asked(&permissions, "workflows"),
+                    workflows_effective = effective.workflows.as_str(),
+                    workflows_installation_lookup = installation.granted.workflows.as_str(),
+                    statuses_requested = asked(&permissions, "statuses"),
+                    statuses_effective = effective.statuses.as_str(),
+                    statuses_installation_lookup = installation.granted.statuses.as_str(),
                     "minted repository-scoped GitHub App token"
                 );
                 Ok(token)
@@ -391,7 +308,7 @@ impl GithubApp {
                 self.installations.lock().remove(repo);
                 Err(self.not_installed(repo).await)
             }
-            _ => Err(Self::api_error(OP, status, &body)),
+            _ => Err(rest::api_error(OP, status, &body)),
         }
     }
 
@@ -404,7 +321,7 @@ impl GithubApp {
         repo: &RepoRef,
         id: Option<u64>,
         permissions: &Value,
-    ) -> Result<(u16, Zeroizing<String>), GithubError> {
+    ) -> Result<Answer, GithubError> {
         let url = format!(
             "{}/app/installations/{installation}/access_tokens",
             self.api
@@ -415,7 +332,7 @@ impl GithubApp {
             None => grant["repositories"] = json!([repo.name]),
         }
         let request = self.http.post(url).bearer_auth(jwt).json(&grant);
-        self.call("token mint", request).await
+        rest::call("token mint", request).await
     }
 
     fn parse_grant(
@@ -423,14 +340,14 @@ impl GithubApp {
         body: &str,
         repo: &RepoRef,
         id: Option<u64>,
-    ) -> Result<(RepoToken, Workflows), GithubError> {
+    ) -> Result<(RepoToken, Granted), GithubError> {
         let invalid = |message: String| GithubError::InvalidResponse { op, message };
         let AccessToken {
             token,
             expires_at,
-            workflows,
+            granted,
             repositories: [repository],
-        } = Self::parse(op, body)?;
+        } = rest::parse(op, body)?;
         let token = Zeroizing::new(token);
         if token.is_empty() {
             return Err(invalid("no token".into()));
@@ -458,7 +375,12 @@ impl GithubApp {
                 token,
                 expires_at_ms,
             },
-            workflows,
+            granted,
         ))
     }
+}
+
+/// How `permissions` asks for `name`: `write`, or `none` when it doesn't.
+fn asked(permissions: &Value, name: &str) -> &'static str {
+    permissions.get(name).map_or("none", |_| "write")
 }
