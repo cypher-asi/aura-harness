@@ -11,6 +11,10 @@ pub const DEFAULT_BOXD_BASE_URL: &str = "https://boxd.sh:9443";
 /// Making users' cloud hubs in the central boxd account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloudHubConfig {
+    /// Server-published releases keyed by verified zID. Never sourced from a device.
+    pub releases: Option<Secret>,
+    /// Exact preauthorized fleet slots by zID.
+    pub slots: Option<Secret>,
     /// aura-api's boxd key (`BOXD_API_KEY`): a `member` key of the boxd
     /// account whose desktop holds the builds (the key in Aura's
     /// integrations), so it sees that account's private build holders and
@@ -46,7 +50,9 @@ pub(super) fn cloud_hubs<F: Fn(&str) -> Option<String>>(
         });
     }
     Ok(Some(CloudHubConfig {
+        releases: env.text("AURA_API_CLOUD_RELEASES").map(Secret::new),
         boxd_api_key: Secret::new(key),
+        slots: env.text("AURA_API_CLOUD_SLOTS").map(Secret::new),
         org: env.text("BOXD_ORG"),
         base_url,
     }))

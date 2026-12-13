@@ -86,6 +86,10 @@ pub fn system_clock() -> Clock {
 
 /// Making cloud hubs: the central account's boxd and the rows.
 pub struct CloudHubs {
+    /// Private server release catalog. No default release across identities.
+    pub releases: Option<crate::config::Secret>,
+    /// Operator-approved tenant fleet slots.
+    pub slots: Option<crate::config::Secret>,
     /// Opt in only on disposable infrastructure.
     pub coordinator_slots: bool,
     pub boxd: Arc<dyn Boxd>,
@@ -159,6 +163,8 @@ impl CloudHubs {
         api_origin: &str,
     ) -> Result<Self, BoxdError> {
         Ok(Self {
+            releases: config.releases.clone(),
+            slots: config.slots.clone(),
             coordinator_slots: false,
             boxd: Arc::new(grpc::GrpcBoxd::new(config)?),
             makings: Arc::new(PgMakings::new(pool)),

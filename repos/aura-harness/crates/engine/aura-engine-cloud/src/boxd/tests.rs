@@ -1,6 +1,37 @@
+use super::wire::fork_request;
 use super::*;
-use crate::provider::{HostSecret, MachineStatus, MACHINE_DISK_BYTES};
+use crate::provider::{
+    HostSecret, MachineOrigin, MachineStatus, NewMachine, VmProvider, MACHINE_DISK_BYTES,
+};
+use aura_config::MachineSize;
 use aura_core_types::VmSource;
+
+#[tokio::test]
+async fn conflicting_local_credentials_never_authorize_machine_starts() {
+    let config = CloudConfig::from_lookup(|key| match key {
+        "BOXD_API_KEY" => Some("bxd_test_key_0123456789".into()),
+        "BOXD_TOKEN" => Some("different-account-token".into()),
+        "BOXD_BASE_URL" => Some("http://127.0.0.1:1".into()),
+        _ => None,
+    })
+    .expect("config");
+    let provider = BoxdProvider::from_config(&config).expect("provider");
+    let spec = NewMachine::named("aura-test");
+    let assert_blocked = |err: CloudError, expected_op: &str| {
+        assert!(matches!(err, CloudError::BadState { machine, state, op }
+            if machine == spec.name && op == expected_op && state.contains("managed cloud provider")));
+        assert!(provider.channels.lock().is_empty(), "no RPC channel opened");
+    };
+    for (origin, op) in [
+        (MachineOrigin::Fresh, "create"),
+        (MachineOrigin::Fork("parent".into()), "fork"),
+        (MachineOrigin::Snapshot("snapshot".into()), "restore"),
+    ] {
+        let err = provider.create(&spec, &origin).await.expect_err(op);
+        assert_blocked(err, op);
+    }
+    assert_blocked(provider.wake(&spec.name).await.expect_err("wake"), "wake");
+}
 
 #[test]
 fn region_endpoints() {

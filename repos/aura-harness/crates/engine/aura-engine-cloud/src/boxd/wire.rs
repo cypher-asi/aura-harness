@@ -104,6 +104,7 @@ pub fn restore_request(
 }
 
 /// The `ForkVm` request copying `parent` as `spec`'s machine.
+#[cfg(test)]
 pub(super) fn fork_request(parent: &str, spec: &NewMachine) -> proto::ForkVmRequest {
     proto::ForkVmRequest {
         source_vm_id: parent.to_string(),

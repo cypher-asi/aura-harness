@@ -25,8 +25,6 @@ pub(crate) struct Scripted {
     pub(crate) sleeps: Mutex<usize>,
     /// No cloud hub was ever asked for: sleeping answers 404.
     pub(crate) never_made: Mutex<bool>,
-    /// The builds each make named.
-    pub(crate) builds: Mutex<Vec<CloudBuildSource>>,
 }
 
 #[async_trait]
@@ -39,9 +37,8 @@ impl CloudHubs for Scripted {
         Ok(self.row.lock().clone())
     }
 
-    async fn make_step(&self, build: &CloudBuildSource) -> Result<CloudHubView, StepError> {
+    async fn make_step(&self) -> Result<CloudHubView, StepError> {
         self.calls.lock().1 += 1;
-        self.builds.lock().push(build.clone());
         let mut steps = self.steps.lock();
         if steps.len() > 1 {
             steps.pop_front().unwrap_or_else(|| Err(no_script()))
@@ -85,17 +82,6 @@ impl Scripted {
     /// How often the make was asked for.
     pub(crate) fn makes(&self) -> usize {
         self.calls.lock().1
-    }
-}
-
-/// The cloud build a desktop's machines run in these tests.
-pub(crate) fn sample_build() -> CloudBuildSource {
-    CloudBuildSource {
-        build: "0123456789abcdef".into(),
-        sha256: "a".repeat(64),
-        commit: "b".repeat(40),
-        holder: "aura-builds-inst-r1".into(),
-        capability: "c".repeat(64),
     }
 }
 
@@ -150,7 +136,7 @@ pub(crate) fn running_row() -> HubRow {
 async fn made(hubs: &Scripted, poll: Poll) -> (Result<Made, String>, Vec<String>) {
     let lines = Mutex::new(Vec::new());
     let on_line = |line: String| lines.lock().push(line);
-    let made = make_hub(hubs, &sample_build(), poll, &on_line).await;
+    let made = make_hub(hubs, poll, &on_line).await;
     (made, lines.into_inner())
 }
 
@@ -175,10 +161,6 @@ async fn ready_after_a_few_steps_says_each_step_once() {
         ]
     );
     assert_eq!(hubs.makes(), 4);
-    assert!(
-        hubs.builds.lock().iter().all(|b| *b == sample_build()),
-        "every call names the members' build"
-    );
 }
 
 #[tokio::test]
@@ -286,23 +268,11 @@ fn refusals_say_what_to_do() {
     assert!(said.contains("aura login"), "{said}");
     let said = super::fresh::explain(&refused("CLOUD_HUBS_UNAVAILABLE", 503));
     assert!(said.contains("right now"), "{said}");
-    let said = super::fresh::explain(&refused("HUB_BUILD_REFUSED", 422));
-    assert!(said.contains("shared in Aura's boxd org"), "{said}");
+    let said = super::fresh::explain(&refused("HUB_RELEASE_UNAVAILABLE", 503));
+    assert!(said.contains("cloud hub release"), "{said}");
+    assert!(said.contains("try again later"), "{said}");
     let said = super::fresh::explain(&refused("CLOUD_ORG_SHARED", 409));
     assert!(said.contains("org of their own"), "{said}");
-}
-
-#[test]
-fn the_hub_is_named_the_record_members_fetch_their_build_by() {
-    let cached = aura_engine_cloud::build_cache::CachedBuild {
-        build: "0123456789abcdef".into(),
-        commit: "b".repeat(40),
-        sha256: "a".repeat(64),
-        runner: "aura-builds-inst-r1".into(),
-        capability: "c".repeat(64),
-        source: Some("provider".into()),
-    };
-    assert_eq!(build_source_of(&cached), sample_build());
 }
 
 #[tokio::test]
