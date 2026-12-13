@@ -65,7 +65,7 @@ fn a_bare_url_in_prose_is_a_link_without_the_punctuation_after_it() {
 #[test]
 fn urls_in_code_and_links_elsewhere_do_not_open() {
     assert!(linked("run `curl https://x.dev` now").is_empty());
-    assert!(linked("[notes](file:///etc/passwd) and [lib](src/lib.rs)").is_empty());
+    assert!(linked("[notes](file://other/etc/passwd) and [lib](src/lib.rs)").is_empty());
     assert!(linked("xhttps://x.dev").is_empty());
     // Inside a link's label a URL is the label, not a second link.
     assert_eq!(
@@ -198,4 +198,47 @@ fn a_link_to_stored_media_opens_only_when_it_names_one_file() {
         )),
         pairs(&[("my clip.mp4", url)])
     );
+}
+
+#[test]
+fn file_addresses_preserve_the_label_and_decode_only_the_workspace_target() {
+    let target = "aura-file:/tmp/a b(1).png";
+    let url = "file:///tmp/a%20b(1).png";
+    assert_eq!(
+        linked(&format!("Review ({url}), now.")),
+        pairs(&[(url, target)])
+    );
+    for dest in [
+        url,
+        "file:///tmp/a b(1).png",
+        "FILE://localhost/tmp/a b(1).png",
+    ] {
+        assert_eq!(
+            linked(&format!("[preview](<{dest}> \"Title\")")),
+            pairs(&[("preview", target), (dest, target)])
+        );
+    }
+    let url = "file:///tmp/%C3%A9%2520%23.txt";
+    assert_eq!(linked(url), pairs(&[(url, "aura-file:/tmp/é%20#.txt")]));
+}
+
+#[test]
+fn malformed_and_nonlocal_file_links_have_no_click_target() {
+    for path in [
+        "host/tmp/x",
+        "//host/share",
+        "/%2Fhost/share",
+        "/%2e%2e/x",
+        "/x%00",
+        "/%ff",
+        "/bad%",
+        "/%5Cx",
+        "/x%3Fin=COO1",
+        "/x?query",
+        "/a#b",
+    ] {
+        let url = format!("file://{path}");
+        assert!(linked(&url).is_empty(), "{url}");
+        assert!(linked(&format!("[open]({url})")).is_empty(), "{url}");
+    }
 }

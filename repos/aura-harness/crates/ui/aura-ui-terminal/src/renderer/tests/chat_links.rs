@@ -124,20 +124,97 @@ fn a_repo_named_in_a_reply_underlines_under_the_pointer_and_opens_on_github() {
     }
 }
 
+fn workspace_file(
+    relative: &str,
+    body: &[u8],
+) -> (tempfile::TempDir, crate::App, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(relative);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, body).unwrap();
+    let mut app = crate::App::new();
+    app.process_command(crate::events::UiCommand::SetSandboxRoot(
+        dir.path().to_owned(),
+    ));
+    (dir, app, path)
+}
+
 #[test]
-fn a_link_to_a_file_is_drawn_but_does_not_open() {
+fn a_wrapped_parenthesized_file_uri_opens_without_its_punctuation() {
+    let relative = format!("{}preview/accent.png", "artifacts/".repeat(10));
+    let (_dir, mut app, path) =
+        workspace_file(&relative, &crate::app::images::viewer_tests::png(40, 30));
+    let uri = format!("file://{}", path.display()).replace(' ', "%20");
+    app.add_message(Message::new(
+        MessageRole::Assistant,
+        &format!("See ({uri})."),
+    ));
+
+    // The temp directory's length varies. Pick a wrap that keeps the suffix together.
+    let (buffer, last, column) = (80..=100)
+        .find_map(|width| {
+            let buffer = render_buffer(&mut app, width);
+            let (last, column) = (0..buffer.area.height)
+                .find_map(|row| find_cell(&buffer, row, "accent.png).").map(|(x, _)| (row, x)))?;
+            Some((buffer, last, column))
+        })
+        .expect("the filename and punctuation fit on a row");
+    assert!(last > row_of(&buffer, "file:///"), "the URI wraps");
+    let (close, _) = find_cell(&buffer, last, ").").unwrap();
+    for x in [close, close + 1] {
+        mouse_at(&mut app, MouseEventKind::Moved, (x, last));
+        assert!(!app.hovers_link());
+        click(&mut app, (x, last));
+        assert!(app.detail_view().is_none());
+    }
+    click(&mut app, (column, last));
+    assert!(
+        matches!(app.detail_view(), Some(crate::app::DetailView::File(view)) if view.path == path)
+    );
+    assert!(app.selection().is_none());
+    assert!(app.opened_links().is_empty());
+}
+
+#[test]
+fn a_markdown_file_uri_opens_the_video_with_a_space_in_its_name() {
+    let (_dir, mut app, path) =
+        workspace_file("preview/demo clip.mp4", b"\0\0\0\x10ftypisom\0\0\0\0");
+    let uri = format!("file://{}", path.display()).replace(' ', "%20");
+    app.add_message(Message::new(
+        MessageRole::Assistant,
+        &format!("Watch [the clip]({uri})."),
+    ));
+    let buffer = render_buffer(&mut app, WIDTH);
+    let row = row_of(&buffer, "the clip");
+    let (column, _) = find_cell(&buffer, row, "the clip").unwrap();
+    click(&mut app, (column, row));
+    assert!(
+        matches!(app.detail_view(), Some(crate::app::DetailView::File(view)) if view.path == path && view.media().is_some())
+    );
+    assert!(app.selection().is_none());
+    assert!(app.opened_links().is_empty());
+}
+
+#[test]
+fn a_relative_markdown_link_is_inert_and_an_absolute_file_uri_is_scoped() {
+    let dir = tempfile::tempdir().unwrap();
     let mut app = chat_with(
         MessageRole::Assistant,
         "See [passwords](file:///etc/passwd) and [lib](src/lib.rs).",
     );
+    app.process_command(crate::events::UiCommand::SetSandboxRoot(
+        dir.path().to_owned(),
+    ));
     let buffer = render_buffer(&mut app, WIDTH);
     let row = row_of(&buffer, "passwords");
-    for label in ["passwords", "lib"] {
+    for (label, clickable) in [("lib", false), ("passwords", true)] {
         let (column, style) = find_cell(&buffer, row, label).unwrap();
         assert_eq!(style.fg, Some(test_theme().colors.muted));
         mouse_at(&mut app, MouseEventKind::Moved, (column, row));
-        assert!(!app.hovers_link(), "{label}");
+        assert_eq!(app.hovers_link(), clickable, "{label}");
         click(&mut app, (column, row));
+        app.settle_file_lookup();
+        assert!(app.detail_view().is_none());
     }
     assert!(app.opened_links().is_empty());
 }

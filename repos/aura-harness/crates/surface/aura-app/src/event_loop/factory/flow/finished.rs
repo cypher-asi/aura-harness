@@ -1,5 +1,5 @@
 //! A completion belongs to one handed-out task. Only a completion observed by
-//! the settling turn and deferred by its guards may be retried by the timer.
+//! the settling turn or recovered from the saved inbox may be retried.
 //!
 //! A `task` sub-agent's completion is its final report reaching its parent
 //! ([`Flows::report_delivered`]): its work has settled by then, so it starts
@@ -16,6 +16,28 @@ pub(super) enum Completion {
 }
 
 impl Flows {
+    /// Save member intents, not sub-agent reports or process-local check tickets.
+    pub(crate) fn archive_intents(&self) -> Vec<String> {
+        let finished = locked(&self.finished);
+        let reported = locked(&self.reported);
+        let mut ids: Vec<_> = finished
+            .keys()
+            .filter(|id| !reported.contains(id))
+            .map(AgentId::to_hex)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
+    /// A check interrupted by shutdown must run again from scratch.
+    pub(crate) fn restore_finished(&self, agent: AgentId) {
+        if !self.stages().contains_key(&agent) {
+            locked(&self.finished)
+                .entry(agent)
+                .or_insert(Completion::Deferred);
+        }
+    }
+
     /// Observe the completion on the loop, retaining it until consumed or checked.
     pub(crate) fn defer_finished(&self, agent: AgentId) -> bool {
         let mut finished = locked(&self.finished);
@@ -51,7 +73,7 @@ impl Flows {
         &self,
         agent: AgentId,
         ticket: u64,
-        clean: bool,
+        keep_pending: bool,
     ) -> Option<Vec<AgentId>> {
         let mut finished = locked(&self.finished);
         if !matches!(finished.get(&agent), Some(Completion::Checking {ticket: t, ..}) if *t == ticket)
@@ -61,7 +83,7 @@ impl Flows {
         let Some(Completion::Checking { members, .. }) = finished.remove(&agent) else {
             return None;
         };
-        if clean {
+        if keep_pending {
             finished.insert(agent, Completion::Deferred);
         } else {
             locked(&self.reported).remove(&agent);
