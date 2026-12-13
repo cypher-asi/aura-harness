@@ -19,7 +19,7 @@ async fn list_gpu_types_sends_the_filters_and_keeps_the_useful_fields() {
     assert_bearer(&seen);
     let query = &seen[0].path_and_query;
     for part in [
-        "include=AVAILABILITY",
+        "include=AVAILABILITY", "product=POD",
         "cloud=SECURE",
         "count=2",
         "minCudaVersion=12.4",
@@ -35,18 +35,28 @@ async fn list_gpu_types_sends_the_filters_and_keeps_the_useful_fields() {
 }
 
 #[tokio::test]
-async fn either_gpu_filter_requires_availability() {
+async fn each_gpu_filter_requests_pod_availability() {
     for (args, filter) in [
         (json!({"cloud": "COMMUNITY"}), "cloud=COMMUNITY"),
         (json!({"gpu_count": 2}), "count=2"),
+        (json!({"min_cuda_version": "12.4"}), "minCudaVersion=12.4"),
     ] {
         let server = TestServer::start(vec![("GET /v2/catalog/gpus", ok(&catalog()))]).await;
         call_ok(&client(&server), RunpodOp::ListGpuTypes, args).await;
         let seen = server.requests();
         let query = &seen[0].path_and_query;
-        assert!(query.contains(filter), "{query}");
-        assert!(query.contains("include=AVAILABILITY"), "{query}");
+        let (_, params) = query.split_once('?').unwrap();
+        for part in [filter, "include=AVAILABILITY", "product=POD"] {
+            assert!(params.split('&').any(|param| param == part), "{query}");
+        }
     }
+}
+
+#[tokio::test]
+async fn unfiltered_catalog_omits_availability_and_product() {
+    let server = TestServer::start(vec![("GET /v2/catalog/gpus", ok(&catalog()))]).await;
+    call_ok(&client(&server), RunpodOp::ListGpuTypes, json!({})).await;
+    assert_eq!(server.requests()[0].path_and_query, "/v2/catalog/gpus");
 }
 
 #[tokio::test]
