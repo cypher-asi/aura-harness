@@ -457,3 +457,14 @@ fn the_database_sync_line_reaches_every_tab_and_tabs_opened_later() {
     tabs.apply(UiCommand::SetDbSync(None));
     assert!(tabs.iter().all(|tab| tab.tui.db_sync().is_none()));
 }
+
+#[test]
+fn the_phone_link_state_reaches_every_tab_and_tabs_opened_later() {
+    let (mut tabs, _events) = two_tabs();
+    tabs.apply(UiCommand::SetPhoneLink(true));
+    tabs.open();
+    assert_eq!(tabs.len(), 3);
+    assert!(tabs.iter().all(|tab| tab.tui.phone_link() == Some(true)));
+    tabs.apply(UiCommand::SetPhoneLink(false));
+    assert!(tabs.iter().all(|tab| tab.tui.phone_link() == Some(false)));
+}
