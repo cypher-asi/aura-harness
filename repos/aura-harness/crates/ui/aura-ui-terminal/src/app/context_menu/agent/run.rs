@@ -62,6 +62,9 @@ impl App {
             AgentAction::WakeMachine => self.request_host_action_of(id, HostAction::Wake),
             AgentAction::ReplaceMachine => self.request_host_action_of(id, HostAction::Replace),
             AgentAction::DestroyMachine => self.request_host_action_of(id, HostAction::Destroy),
+            AgentAction::RenewHubAccess => {
+                self.request_host_action_of(id, HostAction::RenewHubAccess);
+            }
             AgentAction::MachineStatus => self.show_side_tab(SidePanelTab::Host),
             AgentAction::RunHere => self.run_menu_agent_here(id),
         }

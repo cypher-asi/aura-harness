@@ -226,8 +226,8 @@ pub(crate) fn refusal(error: &HubApiError, asker: Asker) -> BrokerError {
             unavailable(format!("aura-api has no GitHub App set up: {message}"))
         }
         ("INSUFFICIENT_SCOPE", 403) if asker == Asker::CloudHub => unavailable(
-            "the cloud hub's grant lacks hub:github: the cloud hub needs a new grant from a \
-             signed-in device"
+            "your cloud hub's access predates GitHub through Aura: in the Aura app on your \
+             computer, right-click a channel's coordinator and choose Renew cloud hub access"
                 .to_string(),
         ),
         ("HUB_GRANT_NOT_LIVE", _) => unavailable(

@@ -70,6 +70,9 @@ pub(super) fn handle(state: &mut LoopState<'_>, action: GithubAction) {
         GithubAction::Connect { repo } => {
             stop_waiting(state);
             info!("Connecting GitHub through aura-api");
+            if !state.hub.is_cloud_hub() {
+                tokio::spawn(renew_cloud_hub(Arc::clone(&state.auth), ui.clone()));
+            }
             let task = connect(user, ui, target(repo), now_ms());
             state.github_poll = Some(tokio::spawn(task).abort_handle());
         }
@@ -126,6 +129,20 @@ async fn connect(user: Arc<dyn GithubUser>, ui: AgentUi, target: Target, started
     );
     for line in notes::after_connect(&waited, repo.as_ref()) {
         say(&ui, line).await;
+    }
+}
+
+/// With `/github connect` on this computer, renew the user's cloud hub's
+/// access too, so a hub granted before GitHub went through aura-api pushes
+/// as well ([`crate::hub_renew`]). Said only when there is a cloud hub.
+async fn renew_cloud_hub(auth: Arc<aura_auth::AuthManager>, ui: AgentUi) {
+    use crate::hub_renew::{describe, renew_signed_in, RenewError};
+    let renewed = renew_signed_in(&auth).await;
+    match &renewed {
+        Ok(done) if done.github => say(&ui, notes::CLOUD_HUB_RENEWED.to_string()).await,
+        Err(RenewError::NotLive) => say(&ui, describe(&renewed)).await,
+        Err(RenewError::NoCloudHub | RenewError::SignedOut) => {}
+        Ok(_) | Err(_) => info!(said = %describe(&renewed), "Renewing the cloud hub with GitHub"),
     }
 }
 
