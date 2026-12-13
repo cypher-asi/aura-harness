@@ -34,15 +34,15 @@ pub const ZAUTH_SEED: u8 = 7;
 /// A token the stub zauth signed for [`USER`], valid until 2100, and its
 /// payload: Ed25519 signatures are deterministic, so
 /// `fixed_tokens_are_signed_by_the_stub_key` re-signs it to the same text.
-pub const GOOD_TOKEN: &str = "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImtleV9lcG9jaF8xIn0.eyJpc3MiOiJodHRwczovL3ppZC56ZXJvLnRlY2giLCJzdWIiOiI2ZjFjMGQ1ZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDEiLCJhdWQiOlsiemVyby12YXVsdCJdLCJleHAiOjQxMDI0NDQ4MDAsIm5iZiI6MTcwMDAwMDAwMCwiaWF0IjoxNzAwMDAwMDAwfQ.tz6VgHvS5r0KJ68_vgrU27E8qw4shBxr83Ncwr_cAM3LhZLAK3DDuAc_MeJkl3xIQ-_c4mwF6lNiLU3nJqb4AA";
+pub const GOOD_TOKEN: &str = "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImtleV9lcG9jaF8xIn0.eyJpc3MiOiJodHRwczovL3phdXRoLnplcm8udGVjaCIsInN1YiI6IjZmMWMwZDVlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMSIsImF1ZCI6WyJ6ZXJvLXZhdWx0Il0sImV4cCI6NDEwMjQ0NDgwMCwibmJmIjoxNzAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.yZjO92I2Sm61kWDs-_LHIqEv0CBzS9D__OTDkeMxpPxlWrjL86AEsaxK7g9T0JDgiU7zXjfYHqg7OBaCN95IAA";
 pub const USER: &str = "6f1c0d5e-0000-4000-8000-000000000001";
 /// A second token, for [`OTHER_USER`].
-pub const OTHER_TOKEN: &str = "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImtleV9lcG9jaF8xIn0.eyJpc3MiOiJodHRwczovL3ppZC56ZXJvLnRlY2giLCJzdWIiOiI2ZjFjMGQ1ZS0wMDAwLTQwMDAtODAwMC0wMDAwMDAwMDAwMDIiLCJhdWQiOlsiemVyby12YXVsdCJdLCJleHAiOjQxMDI0NDQ4MDAsIm5iZiI6MTcwMDAwMDAwMCwiaWF0IjoxNzAwMDAwMDAwfQ.VCJVIWQGUOBdjk-JUjhRTRTvnEOLBJGQlD65xY7sBVFY1-2MrMpb_6XqMeeVLhqdt9CaYlSvPzqy7J43GP8sAg";
+pub const OTHER_TOKEN: &str = "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCIsImtpZCI6ImtleV9lcG9jaF8xIn0.eyJpc3MiOiJodHRwczovL3phdXRoLnplcm8udGVjaCIsInN1YiI6IjZmMWMwZDVlLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiIsImF1ZCI6WyJ6ZXJvLXZhdWx0Il0sImV4cCI6NDEwMjQ0NDgwMCwibmJmIjoxNzAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDB9.OBIGzVcGCEfNLnkQvfFuZkNKTBr0jn2HwFoDaQuv_339RhRI488ePmw1RSRyE-D2yIVVkvN31ocrimXH1typDw";
 pub const OTHER_USER: &str = "6f1c0d5e-0000-4000-8000-000000000002";
 
 /// The header and payload [`GOOD_TOKEN`] signs.
 pub const GOOD_HEADER: &str = r#"{"alg":"EdDSA","typ":"JWT","kid":"key_epoch_1"}"#;
-pub const GOOD_CLAIMS: &str = r#"{"iss":"https://zid.zero.tech","sub":"6f1c0d5e-0000-4000-8000-000000000001","aud":["zero-vault"],"exp":4102444800,"nbf":1700000000,"iat":1700000000}"#;
+pub const GOOD_CLAIMS: &str = r#"{"iss":"https://zauth.zero.tech","sub":"6f1c0d5e-0000-4000-8000-000000000001","aud":["zero-vault"],"exp":4102444800,"nbf":1700000000,"iat":1700000000}"#;
 
 /// `header.claims.signature`, signed with the key from `seed`.
 pub fn sign_raw(seed: u8, header: &str, claims: &str) -> String {

@@ -2,7 +2,10 @@
 //! manifest, against the stub zauth and a fake private Blob store.
 
 use crate::fake_blob::{FakeBlob, Mode};
-use crate::support::{app_with_uploads, StubZauth, GOOD_TOKEN, OTHER_TOKEN, USER};
+use crate::support::{
+    app_with_uploads, sign_raw, StubZauth, GOOD_CLAIMS, GOOD_HEADER, GOOD_TOKEN, OTHER_TOKEN, USER,
+    ZAUTH_SEED,
+};
 use aura_api::media::PART_BYTES;
 use axum::body::Body;
 use axum::http::{header, Request, StatusCode};
@@ -265,4 +268,21 @@ async fn delete_takes_the_manifest_and_every_part() {
     assert!(blob.kept.lock().unwrap().objects.is_empty());
     let (status, _) = send(&app, ("GET", MEDIA), Some(GOOD_TOKEN), None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+// The round trip above uses a signed fixture pinned to live zauth's issuer,
+// independent of the configured default. The previous issuer is not an alias.
+#[tokio::test]
+async fn previous_issuer_cannot_publish_or_fetch_even_with_the_same_key_and_subject() {
+    let (app, _) = working().await;
+    let claims = GOOD_CLAIMS.replace("https://zauth.zero.tech", "https://zid.zero.tech");
+    let token = sign_raw(ZAUTH_SEED, GOOD_HEADER, &claims);
+    let path = part(0);
+    let (status, _) = send(&app, ("PUT", &path), Some(&token), Some(vec![1])).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    upload(&app, &[1]).await;
+    for uri in [MEDIA, &path] {
+        let (status, _) = send(&app, ("GET", uri), Some(&token), None).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
 }

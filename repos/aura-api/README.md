@@ -525,7 +525,7 @@ password.
 | `AURA_DB_CONNECT_TIMEOUT_SECS`, `AURA_DB_ACQUIRE_TIMEOUT_SECS`, `AURA_DB_IDLE_TIMEOUT_SECS` | no | `10`, `10`, `600` | Pool timeouts. |
 | `AURA_DB_STATEMENT_TIMEOUT_MS` | no | `30000` | Longest one statement runs. |
 | `ZAUTH_URL` | no | `https://zauth.zero.tech` | zauth's origin: its keys and introspection. HTTPS, or `http` for localhost only. |
-| `ZAUTH_ISSUER` | no | `https://zid.zero.tech` | The `iss` a token must carry: zauth's `JWT_ISSUER`, as its live tokens show. |
+| `ZAUTH_ISSUER` | no | `https://zauth.zero.tech` | The `iss` a token must carry: zauth's `JWT_ISSUER`, as its live tokens show. |
 | `ZAUTH_AUDIENCE` | no | `zero-vault` | An audience a token must name: zauth's `JWT_AUDIENCE`, as its live tokens show. |
 | `ZAUTH_TIMEOUT_SECS` | no | `10` | Longest a call to zauth takes (1 to 120). |
 | `ZAUTH_JWKS_CACHE_SECS` | no | `600` | How long zauth's keys are kept before they are fetched again (60 to 3600). |
