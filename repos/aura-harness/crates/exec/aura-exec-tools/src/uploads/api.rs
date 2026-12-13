@@ -113,17 +113,56 @@ impl UploadApi {
             .0
             .client
             .put(self.object_url(reference)?)
-            .header(header::AUTHORIZATION, auth)
+            .header(header::AUTHORIZATION, auth.clone())
             .header(header::CONTENT_TYPE, content_type(reference))
             .body(bytes.to_vec())
             .send()
             .await
             .map_err(|e| self.unreachable(&e))?;
+        if response.status() == StatusCode::UNAUTHORIZED {
+            let upload_request_id = request_id(response.headers(), &auth);
+            drop(response);
+            let probe = self.session_probe(auth).await;
+            tracing::warn!(
+                upload_status = 401_u16,
+                upload_request_id = ?upload_request_id,
+                me_status = probe.status,
+                me_request_id = ?probe.request_id,
+                classification = probe.classification(),
+                "attachment upload session diagnostic"
+            );
+            return Err(UploadError::ApiUnauthorized);
+        }
         if !response.status().is_success() {
             return Err(rejected("upload", response).await);
         }
         check_receipt(reference, response).await?;
         Ok(Signed::Done(()))
+    }
+
+    // Never ask SignIn again: it may refresh or switch accounts between calls.
+    async fn session_probe(&self, auth: header::HeaderValue) -> SessionProbe {
+        let mut url = self.0.origin.clone();
+        url.set_path("/v1/me");
+        let response = self
+            .0
+            .client
+            .get(url)
+            .header(header::AUTHORIZATION, auth.clone())
+            .timeout(Duration::from_secs(2))
+            .send()
+            .await;
+        // Neither the account body nor transport errors belong in diagnostics.
+        match response {
+            Ok(response) => SessionProbe {
+                status: Some(response.status().as_u16()),
+                request_id: request_id(response.headers(), &auth),
+            },
+            Err(_) => SessionProbe {
+                status: None,
+                request_id: None,
+            },
+        }
     }
 
     /// `reference`'s durable copy, or `None` when aura-api has none.
@@ -190,6 +229,38 @@ impl UploadApi {
             UploadError::ApiUnreachable { origin }
         }
     }
+}
+
+#[derive(Debug)]
+struct SessionProbe {
+    status: Option<u16>,
+    request_id: Option<uuid::Uuid>,
+}
+
+impl SessionProbe {
+    fn classification(&self) -> &'static str {
+        match self.status {
+            Some(401) => "shared_session_rejection",
+            Some(200..=299) => "upload_specific",
+            _ => "inconclusive",
+        }
+    }
+}
+
+// Treat even correlation headers as untrusted. Only retain a single UUID,
+// never free text or an echoed bearer (including a UUID-shaped token).
+fn request_id(headers: &header::HeaderMap, auth: &header::HeaderValue) -> Option<uuid::Uuid> {
+    let mut ids = headers.get_all("x-request-id").iter();
+    let raw = ids.next()?.to_str().ok()?;
+    if ids.next().is_some() || raw.len() != 36 {
+        return None;
+    }
+    let id = uuid::Uuid::parse_str(raw).ok()?;
+    let token = auth.to_str().ok()?.strip_prefix("Bearer ")?;
+    if token.contains(raw) || uuid::Uuid::parse_str(token).ok() == Some(id) {
+        return None;
+    }
+    Some(id)
 }
 
 /// `raw` as an origin: `https`, or `http` on a loopback host, with no
