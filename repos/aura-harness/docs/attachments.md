@@ -280,6 +280,39 @@ means aura-api stored it; then remove that upload's folder from
 `<data dir>/uploads/` and reload the chat or forward the file: it is read
 back from aura-api.
 
+### Live check: desktop upload 401s
+
+On a signed-in desktop running this build, **before signing out**, send
+one small, non-sensitive attachment to reproduce the failure. If the upload
+`PUT` returns 401, confirm the message still goes with the local-only
+warning. Keep the local copy. Look for the matching warning in the app log:
+
+```sh
+rg -F 'attachment upload session diagnostic' "${AURA_HOME:-$HOME/.aura}/logs/aura.log"
+```
+
+Only an upload `PUT` that returns 401 triggers this check. `UploadApi`
+makes one `GET /v1/me` against the same aura-api origin with the same
+client and exact `Authorization` header, without asking for a fresh token.
+The check times out after two seconds. It never retries the upload or
+changes the original unauthorized error.
+
+For `upload_status=401`, compare `me_status` with `classification`:
+
+| `me_status` | `classification` | What it tells you |
+|---|---|---|
+| 401 | `shared_session_rejection` | Both routes rejected the same session. Sign out and back in, then send a new attachment. |
+| 2xx | `upload_specific` | The account route accepted the session. Investigate the upload route first. |
+| Any other status or none | `inconclusive` | An unexpected response, timeout or transport failure leaves the cause open. |
+
+Use `upload_request_id` and `me_request_id` to match the two requests
+in aura-api logs when available. Each must be a single UUID from
+`x-request-id`; missing, malformed, repeated or token-echoing values are
+omitted. Share only the statuses, classification and filtered IDs, not
+credentials, bodies, file details, transport errors or the full log.
+A successful upload does not exercise this diagnostic, and a separate
+`curl` or CLI sign-in cannot verify the rejected desktop session.
+
 ### Offline regression checks
 
 The checkout test exercises recipient authorization and delivery of a ZIP
