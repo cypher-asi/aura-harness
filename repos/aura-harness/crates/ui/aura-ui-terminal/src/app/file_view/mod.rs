@@ -13,7 +13,7 @@ mod play;
 
 pub(crate) use play::is_play_key;
 
-pub use media::{MediaFile, MediaFormat, MediaKind};
+pub use media::{action, MediaFile, MediaFormat, MediaKind};
 
 use super::vim::{Outcome, Screen, Vim};
 use crate::components::syntax::{syntax_for_path, syntax_for_token, HighlightCache};

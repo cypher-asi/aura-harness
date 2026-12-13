@@ -181,6 +181,7 @@ fn hub_routes() -> Router<AppState> {
                 .post(cloud_hub::make)
                 .delete(cloud_hub::destroy),
         )
+        .route("/v1/hub/cloud/sleep", post(cloud_hub::sleep))
         .route("/v1/hub/grants", post(hub_grants::create))
         .route(
             "/v1/hub/grants/{hub_id}",

@@ -9,8 +9,7 @@
   coordinator's chat says how it went; a revoked or expired grant is
   named as needing a new hub.
 - The app renews it quietly too when you run `/github connect` on your
-  computer, or flip a coordinator's switch to Cloud while your cloud hub
-  runs.
+  computer, or flip a coordinator's switch to Cloud.
 
 ##### Changed
 

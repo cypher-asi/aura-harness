@@ -40,6 +40,7 @@ pub mod commit_credit;
 mod error;
 pub mod hash;
 mod ids;
+pub mod media;
 pub mod preview;
 pub mod provenance;
 mod registry;

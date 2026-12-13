@@ -60,6 +60,7 @@
 //!   `AURA_HOME/.env`.
 
 mod adoption;
+mod build_source;
 mod busy;
 mod catch_up;
 mod checkpoint;

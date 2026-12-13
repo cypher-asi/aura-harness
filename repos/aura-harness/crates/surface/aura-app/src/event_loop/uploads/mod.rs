@@ -235,6 +235,7 @@ pub(crate) fn image_block(reference: &AttachmentRef, data: &[u8]) -> ContentBloc
 mod api;
 pub(crate) use api::connect as connect_api;
 mod grants;
+pub(crate) mod media;
 pub(crate) use grants::{authorize_delivery, forwarded};
 
 mod reload;

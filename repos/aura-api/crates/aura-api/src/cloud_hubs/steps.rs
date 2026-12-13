@@ -6,8 +6,8 @@ use super::boxd::{
     Boxd, BoxdError, ExecOut, NewHubVm, Vm, VmStatus, LABEL_ROLE, LABEL_USER, ROLE_HUB,
 };
 use super::making::{key_name, Making, Step};
-use super::{scripts, CloudHubs, Owner, HUB_KEY_LIFETIME, HUB_SIZE};
-use crate::config::{is_sha256, Secret};
+use super::{scripts, CloudBuildSource, CloudHubs, Owner, HUB_KEY_LIFETIME, HUB_SIZE};
+use crate::config::Secret;
 use crate::hub_auth::{AuditEvent, Grant, Jwk};
 use crate::hubs::{HubKind, HubRecord, HubState, Registration};
 use std::collections::BTreeMap;
@@ -55,12 +55,18 @@ impl From<aura_db::DbError> for StepError {
 type StepResult = Result<Flow, StepError>;
 
 impl CloudHubs {
-    /// Run `making`'s current step once.
-    pub(super) async fn step(&self, making: &mut Making, owner: &Owner<'_>) -> StepResult {
+    /// Run `making`'s current step once, for a caller whose machines run
+    /// `build`.
+    pub(super) async fn step(
+        &self,
+        making: &mut Making,
+        owner: &Owner<'_>,
+        build: &CloudBuildSource,
+    ) -> StepResult {
         match making.step {
             Step::Machine => self.find_or_create(making, owner).await,
             Step::Running => self.await_running(making, owner).await,
-            Step::Build => self.start_build(making).await,
+            Step::Build => self.start_build(making, build).await,
             Step::BuildWait => self.await_build(making).await,
             Step::Checks => self.check(making, owner).await,
             Step::Key => self.give_key(making).await,
@@ -107,50 +113,21 @@ impl CloudHubs {
         }
     }
 
-    async fn await_running(&self, making: &Making, owner: &Owner<'_>) -> StepResult {
+    /// Wait until the hub's machine runs, starting or waking it. A woken
+    /// hub then goes where [`Making::after_wake`] says.
+    async fn await_running(&self, making: &mut Making, owner: &Owner<'_>) -> StepResult {
         let vm = self.hub_vm(making).await?;
         match vm.status {
             VmStatus::Running => {
                 hub_refusal(&vm, &owner.tenant.user_id.to_string())?;
-                Ok(Flow::Next)
+                making.asleep = false;
+                Ok(making.after_wake.take().map_or(Flow::Next, Flow::Back))
             }
             VmStatus::Stopped => {
                 self.boxd.start(&making.machine).await?;
                 Ok(Flow::Wait)
             }
             VmStatus::Starting | VmStatus::Other(_) => Ok(Flow::Wait),
-        }
-    }
-
-    async fn start_build(&self, making: &mut Making) -> StepResult {
-        let sha256 = match &making.sha256 {
-            Some(sha) => sha.clone(),
-            None => self.build_sha256().await?,
-        };
-        making.sha256 = Some(sha256.clone());
-        let job = scripts::setup_job(&self.build.url, &sha256).ok_or_else(|| {
-            StepError::Fatal("the hub build's URL or sha256 isn't plain".to_string())
-        })?;
-        self.run_ok(&making.machine, &job, None, "starting the hub's setup")
-            .await
-    }
-
-    async fn await_build(&self, making: &Making) -> StepResult {
-        let status = self
-            .run(
-                &making.machine,
-                &scripts::setup_status(),
-                None,
-                "reading the setup",
-            )
-            .await?;
-        match scripts::JobStatus::parse(&status.stdout_text()) {
-            scripts::JobStatus::Running => Ok(Flow::Wait),
-            scripts::JobStatus::Ended { code: 0, .. } => Ok(Flow::Next),
-            scripts::JobStatus::Ended { code, log } => Err(StepError::Fatal(format!(
-                "installing the hub's build and service exited with {code}: {log}"
-            ))),
-            scripts::JobStatus::Lost => Ok(Flow::Back(Step::Build)),
         }
     }
 
@@ -311,14 +288,7 @@ impl CloudHubs {
         })
     }
 
-    pub(super) async fn build_sha256(&self) -> Result<String, StepError> {
-        if let Some(sha) = &self.build.sha256 {
-            return Ok(sha.clone());
-        }
-        super::run::fetch_sha256(&self.build.url).await
-    }
-
-    async fn run(
+    pub(super) async fn run(
         &self,
         machine: &str,
         command: &str,
@@ -337,7 +307,7 @@ impl CloudHubs {
         }
     }
 
-    async fn run_ok(
+    pub(super) async fn run_ok(
         &self,
         machine: &str,
         command: &str,
@@ -412,10 +382,4 @@ fn parse_jwk(raw: &str) -> Result<Jwk, StepError> {
     let value: serde_json::Value = serde_json::from_str(raw.trim()).map_err(|_| bad())?;
     let jwk = value.get("jwk").cloned().unwrap_or(value);
     serde_json::from_value(jwk).map_err(|_| bad())
-}
-
-/// Whether `text` holds a sha256 as its first word.
-pub(super) fn first_sha256(text: &str) -> Option<String> {
-    let word = text.split_whitespace().next()?.to_ascii_lowercase();
-    is_sha256(&word).then_some(word)
 }

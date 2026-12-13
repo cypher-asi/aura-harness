@@ -30,7 +30,7 @@ mod key;
 pub mod records;
 
 pub use client::{HubApi, HubIdentity, INSUFFICIENT_SCOPE};
-pub use device::{CloudHubView, DeviceApi, GrantView, HubView};
+pub use device::{is_machine_name, CloudBuildSource, CloudHubView, DeviceApi, GrantView, HubView};
 pub use jose::{sha256_b64, thumbprint, Jwk};
 pub use key::HubKey;
 

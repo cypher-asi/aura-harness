@@ -69,8 +69,7 @@ pub enum UiCommand {
         max_attempts: u32,
     },
 
-    /// What a running command call just printed, shown in the call's
-    /// block until its result arrives
+    /// What a running command call just printed, shown in its block until its result arrives
     ToolOutput {
         /// Tool use ID
         id: String,
@@ -78,8 +77,7 @@ pub enum UiCommand {
         chunk: String,
     },
 
-    /// What a file-changing tool call did to its file, as unified diff
-    /// hunks, shown in the call's block
+    /// What a file-changing tool call did to its file, as diff hunks shown in the call's block
     ToolDiff {
         /// Tool use ID
         id: String,
@@ -316,6 +314,8 @@ pub enum UiCommand {
     },
     /// A file of an agent's machine, asked for with [`UiEvent::ReadAgentFile`]
     AgentFile(AgentFileText),
+    /// Media fetched for [`UiEvent::FetchMedia`]
+    MediaFetched(MediaFetched),
 
     /// Replace the Processes tab: everything running, plus recently finished work
     SetProcesses(Vec<ProcessSummary>),

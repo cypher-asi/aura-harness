@@ -137,9 +137,26 @@ pub struct Making {
     /// The `hubs` row registered for it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hub_id: Option<Uuid>,
-    /// The sha256 of the build this attempt installs.
+    /// The sha256 of the build this attempt installs: the cloud build the
+    /// user's desktop gives its machines.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sha256: Option<String>,
+    /// That build's id (the first 16 hex of its blake3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub build: Option<String>,
+    /// The build provider or merge queue runner the hub's machine fetches
+    /// it from. Its capability is never kept: each request carries it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<String>,
+    /// The made hub's machine is hibernated (`POST /v1/hub/cloud/sleep`);
+    /// the next make wakes it.
+    #[serde(default)]
+    pub asleep: bool,
+    /// Where a wake goes once the machine runs again: [`Step::Build`]
+    /// for a new build, [`Step::Key`] for an old key, else
+    /// [`Step::Done`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_wake: Option<Step>,
     /// A failure whose clean-up didn't finish; the next request retries it.
     #[serde(default)]
     pub cleanup_pending: bool,
@@ -181,6 +198,10 @@ impl Making {
             retries: 0,
             hub_id: None,
             sha256: None,
+            build: None,
+            holder: None,
+            asleep: false,
+            after_wake: None,
             cleanup_pending: false,
             refreshing: false,
             key_minted_at_ms: None,
@@ -213,17 +234,28 @@ impl Making {
         now_ms.saturating_sub(self.started_at_ms) > DEADLINE_MS
     }
 
-    /// What a made hub needs refreshed at `now_ms`, given the build
-    /// published now (`published`, when it could be read): the step to
+    /// What a made hub needs refreshed at `now_ms` to run the build whose
+    /// sha256 is `wanted` (the one the caller's machines run): the step to
     /// start again from, or `None`. A new build is installed from
     /// [`Step::Build`] (and the key rotated on the way); an old key alone
-    /// is rotated from [`Step::Key`].
+    /// is rotated from [`Step::Key`]. An asleep hub always has something
+    /// to do: it is woken from [`Step::Running`] ([`Self::after_wake`]
+    /// then says where it goes).
     #[must_use]
-    pub fn refresh_from(&self, published: Option<&str>, now_ms: i64) -> Option<Step> {
+    pub fn refresh_from(&self, wanted: &str, now_ms: i64) -> Option<Step> {
         if self.state != MakeState::Ready {
             return None;
         }
-        if published.is_some_and(|sha| self.sha256.as_deref() != Some(sha)) {
+        let due = self.due(wanted, now_ms);
+        if self.asleep {
+            return Some(Step::Running);
+        }
+        due
+    }
+
+    /// [`Self::refresh_from`] for a hub that is awake.
+    fn due(&self, wanted: &str, now_ms: i64) -> Option<Step> {
+        if self.sha256.as_deref() != Some(wanted) {
             return Some(Step::Build);
         }
         let key_old = self
@@ -232,19 +264,31 @@ impl Making {
         key_old.then_some(Step::Key)
     }
 
-    /// Start refreshing this made hub from `step` at `now_ms`, with the
-    /// build `sha256`. Not a new attempt: the day's limit isn't touched.
-    pub fn begin_refresh(&mut self, step: Step, sha256: Option<String>, now_ms: i64) {
+    /// Start refreshing this made hub from `step` at `now_ms`, onto
+    /// `build` (its id, sha256 and holder). Not a new attempt: the day's
+    /// limit isn't touched. A wake ([`Step::Running`]) goes on to whatever
+    /// else is due.
+    pub fn begin_refresh(&mut self, step: Step, build: &BuildNamed, now_ms: i64) {
+        if step == Step::Running {
+            self.after_wake = Some(self.due(&build.sha256, now_ms).unwrap_or(Step::Done));
+        }
         self.state = MakeState::Making;
         self.step = step;
         self.refreshing = true;
         self.reason = None;
         self.retries = 0;
-        if step == Step::Build {
-            self.sha256 = sha256;
+        if matches!(step, Step::Build | Step::Running) {
+            self.take_build(build);
         }
         self.started_at_ms = now_ms;
         self.updated_at_ms = now_ms;
+    }
+
+    /// Install `build` from here on.
+    pub fn take_build(&mut self, build: &BuildNamed) {
+        self.sha256 = Some(build.sha256.clone());
+        self.build = Some(build.build.clone());
+        self.holder = Some(build.holder.clone());
     }
 
     /// What the routes answer.
@@ -258,9 +302,32 @@ impl Making {
             "hub_id": self.hub_id,
             "reason": self.reason,
             "refreshing": self.refreshing,
+            "asleep": self.asleep,
+            "build": self.build,
             "started_at_ms": self.started_at_ms,
             "updated_at_ms": self.updated_at_ms,
         })
+    }
+}
+
+/// A build a caller named, without its capability: what a [`Making`]
+/// keeps of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildNamed {
+    pub build: String,
+    pub sha256: String,
+    pub holder: String,
+}
+
+impl BuildNamed {
+    /// What is kept of `source`: all but its capability.
+    #[must_use]
+    pub fn of(source: &aura_hub_client::CloudBuildSource) -> Self {
+        Self {
+            build: source.build.clone(),
+            sha256: source.sha256.clone(),
+            holder: source.holder.clone(),
+        }
     }
 }
 

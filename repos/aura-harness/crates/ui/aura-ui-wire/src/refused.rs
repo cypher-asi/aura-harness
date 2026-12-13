@@ -87,6 +87,7 @@ pub fn refused_on_hub(event: &UiEvent) -> Option<&'static str> {
         | UiEvent::ListSandbox { .. }
         | UiEvent::ReadSandboxFile { .. }
         | UiEvent::ReadAgentFile { .. }
+        | UiEvent::FetchMedia { .. }
         | UiEvent::LabelStep { .. }
         | UiEvent::ListRuns
         | UiEvent::BuildPlan { .. }

@@ -1,18 +1,12 @@
-//! Cloud hubs (`crate::cloud_hubs`): the central boxd account's key and
-//! the build every hub runs.
+//! Cloud hubs (`crate::cloud_hubs`): the central boxd account's key. The
+//! build a hub runs isn't configured here: it is the cloud build the
+//! user's desktop gives its machines, named on each make.
 
 use super::env::Env;
 use super::{ConfigError, Secret};
 
 /// boxd's home endpoint, when `BOXD_BASE_URL` isn't set.
 pub const DEFAULT_BOXD_BASE_URL: &str = "https://boxd.sh:9443";
-
-/// The hub build, when `AURA_HUB_BUILD_URL` isn't set: the cloud build
-/// CI publishes to the repository's `hub-build` release
-/// (`.github/ci-workflows/hub-build.yml`), with its sha256 at the same
-/// URL plus `.sha256`.
-pub const DEFAULT_HUB_BUILD_URL: &str =
-    "https://github.com/cypher-asi/aura-harness/releases/download/hub-build/aura";
 
 /// Making users' cloud hubs in the central boxd account.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,19 +19,6 @@ pub struct CloudHubConfig {
     pub org: Option<String>,
     /// boxd's home endpoint (`BOXD_BASE_URL`).
     pub base_url: String,
-    /// The build every hub runs.
-    pub build: HubBuild,
-}
-
-/// Where the hub's build comes from: chosen here, never by a caller.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HubBuild {
-    /// An https URL of the linux `aura` binary built without
-    /// `local-shell` (`AURA_HUB_BUILD_URL`).
-    pub url: String,
-    /// Its sha256 (`AURA_HUB_BUILD_SHA256`); when unset, read from
-    /// `<url>.sha256` at each new hub.
-    pub sha256: Option<String>,
 }
 
 /// The cloud hub settings; `None` without `BOXD_API_KEY`, and the cloud
@@ -67,30 +48,7 @@ pub(super) fn cloud_hubs<F: Fn(&str) -> Option<String>>(
         boxd_api_key: Secret::new(key),
         org: env.text("BOXD_ORG"),
         base_url,
-        build: hub_build(env)?,
     }))
-}
-
-fn hub_build<F: Fn(&str) -> Option<String>>(env: &Env<F>) -> Result<HubBuild, ConfigError> {
-    let url = env
-        .text("AURA_HUB_BUILD_URL")
-        .unwrap_or_else(|| DEFAULT_HUB_BUILD_URL.to_string());
-    if !url.starts_with("https://") || url.contains(['\'', '"', ' ', '\\', '$', '`']) {
-        return Err(ConfigError::Invalid {
-            var: "AURA_HUB_BUILD_URL",
-            why: "must be a plain https URL".to_string(),
-        });
-    }
-    let sha256 = env.text("AURA_HUB_BUILD_SHA256");
-    if let Some(sha) = &sha256 {
-        if !is_sha256(sha) {
-            return Err(ConfigError::Invalid {
-                var: "AURA_HUB_BUILD_SHA256",
-                why: "must be 64 lowercase hex".to_string(),
-            });
-        }
-    }
-    Ok(HubBuild { url, sha256 })
 }
 
 /// Whether `value` is a sha256: 64 lowercase hex.
