@@ -188,3 +188,14 @@ fn a_channel_mention_shows_its_label_alone_and_links_to_its_channel() {
     );
     assert!(linked("[#x](aura-channel:) [#y](aura-channels:c1)").is_empty());
 }
+
+#[test]
+fn a_link_to_stored_media_opens_only_when_it_names_one_file() {
+    let url = "aura-media:1764590000000-a1b2c3/my%20clip.mp4";
+    assert_eq!(
+        linked(&format!(
+            "watch [my clip.mp4]({url}) or [bad](aura-media:x/../a.mp4)"
+        )),
+        pairs(&[("my clip.mp4", url)])
+    );
+}
