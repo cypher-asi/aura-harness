@@ -95,10 +95,7 @@ async fn when_both_claims_fail_the_first_error_is_returned() {
     assert_eq!(asked.lock().len(), 2, "claimed once more, then no more");
 }
 
-fn hub_with(
-    members: Arc<crate::github::FakeRepoTokens>,
-    runner: Option<Arc<crate::github::FakeRepoTokens>>,
-) -> (Arc<CloudHub>, tempfile::TempDir) {
+fn hub_with(tokens: Arc<crate::github::FakeRepoTokens>) -> (Arc<CloudHub>, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("tempdir");
     let store: Arc<dyn aura_store_db::Store> =
         Arc::new(aura_store_db::RocksStore::open(dir.path().join("db"), false).expect("open"));
@@ -110,52 +107,24 @@ fn hub_with(
         crate::snapshots::AuraBinary::Installed,
     )
     .expect("hub");
-    hub.set_repo_tokens(Some(members));
-    hub.set_runner_tokens(runner.map(|runner| runner as Arc<dyn crate::github::RepoTokens>));
+    assert!(!hub.has_env_github_app());
+    hub.set_repo_tokens(Some(tokens));
     (hub, dir)
 }
 
-/// The runner's secret and git identity come from its own App; the
-/// members' secret, which agents get, from theirs.
+/// One App: the runner's secret holds the land token (`mint_land`), the
+/// members' secret a member's, both minted with the tokens the hub was
+/// given.
 #[tokio::test]
-async fn the_runner_gets_its_own_apps_token_and_bot() {
+async fn the_runner_gets_the_land_token_in_its_own_secret() {
     use crate::github::FakeRepoTokens;
     let repo = RepoRef::from_full_name("acme/app").expect("repo");
-    let (members, runner) = (
-        Arc::new(FakeRepoTokens::new("aura-agents")),
-        Arc::new(FakeRepoTokens::new("aura-merge-queue")),
-    );
-    members.install_id(&repo, 7, "ghs_member", u64::MAX);
-    runner.install_id(&repo, 7, "ghs_runner", u64::MAX);
-    let (hub, _dir) = hub_with(members.clone(), Some(runner.clone()));
+    let tokens = Arc::new(FakeRepoTokens::new("cypher-asi-aura"));
+    tokens.install_id(&repo, 7, "ghs_one", u64::MAX);
+    let (hub, _dir) = hub_with(tokens.clone());
     let secrets = hub.runner_secrets(&repo).await.expect("secrets");
     assert!(secrets.land.starts_with("AURA_GHQ_"), "{secrets:?}");
-    assert_eq!(runner.land_mints(&repo), 1);
-    assert_eq!(members.land_mints(&repo), 0);
-    let bot = hub.runner_identity().await.expect("bot");
-    assert_eq!(bot.slug, "aura-merge-queue");
-}
-
-/// The runner's own App not installed on the repository stops its start
-/// with the App's install link; it never lands as the members' App.
-#[tokio::test]
-async fn a_runner_app_not_installed_stops_the_start_with_its_install_link() {
-    use crate::github::FakeRepoTokens;
-    let repo = RepoRef::from_full_name("acme/app").expect("repo");
-    let members = Arc::new(FakeRepoTokens::new("aura-agents"));
-    members.install_id(&repo, 7, "ghs_member", u64::MAX);
-    let runner = Arc::new(FakeRepoTokens::new("aura-merge-queue"));
-    let (hub, _dir) = hub_with(members.clone(), Some(runner));
-    let err = hub.runner_secrets(&repo).await.expect_err("not installed");
-    let said = err.to_string();
-    assert!(said.contains("AURA_GITHUB_RUNNER_APP_ID"), "{said}");
-    assert!(
-        said.contains("apps/aura-merge-queue/installations/new"),
-        "{said}"
-    );
-    assert_eq!(
-        members.land_mints(&repo),
-        0,
-        "no fallback to the members' App"
-    );
+    assert!(secrets.members.starts_with("AURA_GH_"), "{secrets:?}");
+    assert_eq!(tokens.land_mints(&repo), 1);
+    assert_eq!(tokens.mints(&repo), 1);
 }

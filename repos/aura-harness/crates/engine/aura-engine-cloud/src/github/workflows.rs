@@ -1,14 +1,20 @@
-//! The `workflows` permission: what GitHub reports about it, and its
-//! refusal when the installation hasn't approved it.
+//! The permissions only the merge queue runner's token asks for,
+//! `workflows` and `statuses` ([`OPTIONAL`]): what GitHub reports about
+//! them, and its refusal when the installation hasn't approved one.
 
 use serde::Deserialize;
 use serde_json::Value;
 
-// Keep only allowlisted evidence. Unexpected diagnostic fields must neither
-// prevent a mint nor put arbitrary response text in an operator log.
-#[derive(Clone, Copy, Default, Deserialize)]
-#[serde(from = "Value")]
-pub(super) enum Workflows {
+/// The land token's permissions an installation may not grant: each is
+/// dropped from a mint while it isn't granted ([`super::app`]'s land
+/// drop-and-retry), never the contents or pull requests a member has too.
+pub(super) const OPTIONAL: [&str; 2] = ["workflows", "statuses"];
+
+/// One permission's level as GitHub reported it. Keep only allowlisted
+/// evidence: unexpected diagnostic fields must neither prevent a mint nor
+/// put arbitrary response text in an operator log.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub(super) enum Level {
     #[default]
     Unknown,
     None,
@@ -16,7 +22,7 @@ pub(super) enum Workflows {
     Write,
 }
 
-impl Workflows {
+impl Level {
     pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Unknown => "unknown",
@@ -25,14 +31,13 @@ impl Workflows {
             Self::Write => "write",
         }
     }
-}
 
-impl From<Value> for Workflows {
-    fn from(permissions: Value) -> Self {
+    /// `name`'s level in a `permissions` object.
+    fn of(permissions: &Value, name: &str) -> Self {
         let Some(map) = permissions.as_object() else {
             return Self::Unknown;
         };
-        match map.get("workflows") {
+        match map.get(name) {
             None => Self::None,
             Some(value) => match value.as_str() {
                 Some("none") => Self::None,
@@ -40,6 +45,24 @@ impl From<Value> for Workflows {
                 Some("write") => Self::Write,
                 _ => Self::Unknown,
             },
+        }
+    }
+}
+
+/// What GitHub reported of the [`OPTIONAL`] permissions, for an
+/// installation or a token grant.
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(from = "Value")]
+pub(super) struct Granted {
+    pub(super) workflows: Level,
+    pub(super) statuses: Level,
+}
+
+impl From<Value> for Granted {
+    fn from(permissions: Value) -> Self {
+        Self {
+            workflows: Level::of(&permissions, "workflows"),
+            statuses: Level::of(&permissions, "statuses"),
         }
     }
 }
@@ -61,19 +84,29 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn only_known_workflows_permissions_are_reported() {
+    fn only_known_permission_levels_are_reported() {
         for (permissions, expected) in [
             (Value::Null, "unknown"),
             (json!("unexpected"), "unknown"),
             (json!({"contents": "write"}), "none"),
-            (json!({"workflows": "none"}), "none"),
-            (json!({"workflows": "read"}), "read"),
-            (json!({"workflows": "write"}), "write"),
-            (json!({"workflows": "ghs_not_for_logs"}), "unknown"),
-            (json!({"workflows": true}), "unknown"),
+            (json!({"workflows": "none", "statuses": "none"}), "none"),
+            (json!({"workflows": "read", "statuses": "read"}), "read"),
+            (json!({"workflows": "write", "statuses": "write"}), "write"),
+            (
+                json!({"workflows": "ghs_not_for_logs", "statuses": "ghs_x"}),
+                "unknown",
+            ),
+            (json!({"workflows": true, "statuses": 1}), "unknown"),
         ] {
-            assert_eq!(Workflows::from(permissions).as_str(), expected);
+            let granted = Granted::from(permissions);
+            assert_eq!(granted.workflows.as_str(), expected);
+            assert_eq!(granted.statuses.as_str(), expected);
         }
+        let mixed = Granted::from(json!({"workflows": "write"}));
+        assert_eq!(
+            (mixed.workflows, mixed.statuses),
+            (Level::Write, Level::None)
+        );
     }
 
     #[test]

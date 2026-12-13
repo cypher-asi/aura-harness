@@ -15,6 +15,7 @@
 mod blob;
 mod cloud_hubs;
 mod env;
+mod github;
 mod migrations;
 mod secret;
 #[cfg(test)]
@@ -23,6 +24,7 @@ mod tests;
 pub use cloud_hubs::{
     is_sha256, CloudHubConfig, HubBuild, DEFAULT_BOXD_BASE_URL, DEFAULT_HUB_BUILD_URL,
 };
+pub use github::{GithubAppConfig, GITHUB_VARS};
 pub use migrations::DATABASE_URL_UNPOOLED_ENV;
 pub use secret::Secret;
 
@@ -64,6 +66,10 @@ pub const ENV_VARS: &[&str] = &[
     "BOXD_BASE_URL",
     "AURA_HUB_BUILD_URL",
     "AURA_HUB_BUILD_SHA256",
+    "AURA_API_GITHUB_APP_ID",
+    "AURA_API_GITHUB_APP_PRIVATE_KEY",
+    "AURA_API_GITHUB_CLIENT_ID",
+    "AURA_API_GITHUB_CLIENT_SECRET",
     "RUST_LOG",
 ];
 
@@ -116,6 +122,10 @@ pub struct Config {
     /// Making cloud hubs in the central boxd account
     /// (`crate::cloud_hubs`); `None` until `BOXD_API_KEY` is set.
     pub cloud_hubs: Option<CloudHubConfig>,
+    /// Aura's GitHub App (`crate::github`); `None` until all four
+    /// `AURA_API_GITHUB_*` variables are set. Its OAuth callback is
+    /// `{AURA_API_ORIGIN}/v1/github/callback`.
+    pub github: Option<GithubAppConfig>,
 }
 
 /// The public origin aura-api serves at, when `AURA_API_ORIGIN` isn't set.
@@ -204,6 +214,7 @@ impl Config {
             blob: blob::blob(&env)?,
             hub_tokens: hub_tokens(&env)?,
             cloud_hubs: cloud_hubs::cloud_hubs(&env)?,
+            github: github::github(&env)?,
         })
     }
 }

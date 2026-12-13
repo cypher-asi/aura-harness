@@ -24,6 +24,7 @@
 
 mod client;
 mod device;
+pub mod github;
 mod jose;
 mod key;
 pub mod records;

@@ -95,6 +95,24 @@ async fn a_repo_without_the_app_holds_unlinked_with_the_install_link() {
     );
 }
 
+/// A user who hasn't connected GitHub gets no token, even over a valid
+/// one, and the status (boot console, HOST tab) says to run
+/// `/github connect`.
+#[tokio::test]
+async fn not_connected_unlinks_and_says_to_connect() {
+    let (sync, fake, tokens) = sync();
+    tokens.install(&repo("app"), "ghs_one", in_minutes(10));
+    let name = sync.ensure(&repo("app")).await.expect("ensure").secret;
+    let repo_name = repo("app").full_name();
+    tokens.fail(&repo("app"), GithubError::NotConnected { repo: repo_name });
+    sync.tick(&[repo("app")]).await;
+    let status = sync.status(&repo("app")).expect("status");
+    assert!(!status.linked);
+    assert_eq!(fake.secret_value(&name).as_deref(), Some(UNLINKED));
+    let error = status.error.unwrap_or_default();
+    assert!(error.contains("run /github connect"), "{error}");
+}
+
 #[tokio::test]
 async fn a_failing_mint_keeps_the_old_token_and_backs_off_alone() {
     let (sync, fake, tokens) = sync();

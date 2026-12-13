@@ -5,10 +5,10 @@
 
 use serde_json::{json, Value};
 
-use super::{GithubApp, GithubError, RepoRef, RepoToken};
+use super::{rest, GithubApp, GithubError, RepoRef, RepoToken};
 
 /// What a read-only token asks for; GitHub adds `metadata: read`.
-fn read_permissions() -> Value {
+pub(super) fn read_permissions() -> Value {
     json!({"contents": "read"})
 }
 
@@ -45,7 +45,7 @@ impl GithubApp {
                 self.installations.lock().remove(repo);
                 Err(self.not_installed(repo).await)
             }
-            _ => Err(Self::api_error(OP, status, &body)),
+            _ => Err(rest::api_error(OP, status, &body)),
         }
     }
 }
