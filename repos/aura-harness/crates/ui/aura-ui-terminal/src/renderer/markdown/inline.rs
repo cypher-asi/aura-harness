@@ -20,6 +20,8 @@
 //! as a link to its channel, and a link to stored media (`aura-media:`,
 //! `app::media_links`) its label alone.
 
+mod local;
+
 use super::identifiers::{file_path, identifier_ranges, owned_file_path};
 use super::repo_refs::repo_link;
 use super::urls::{address_target, bare_url};
@@ -161,6 +163,7 @@ impl Inline<'_> {
             let identifier = &text[range.clone()];
             let link = self.identifier_link(identifier);
             let style = terminal_text(self.theme, style);
+            self.note_local(link, identifier, style);
             self.push_in(link, |parser| parser.push(identifier, style));
             at = range.end;
         }
@@ -263,6 +266,9 @@ impl Inline<'_> {
             Element::Code(code) => {
                 let link = self.identifier_link(code);
                 let style = code_style(style, self.theme);
+                if link.is_some() || !code.contains(char::is_whitespace) {
+                    self.note_local(link, code, style);
+                }
                 self.push_in(link, |parser| parser.push(code, style));
             }
             Element::Emphasis(inner, modifier) => {
@@ -272,6 +278,7 @@ impl Inline<'_> {
             Element::Url(url) => {
                 let link = self.new_link(url);
                 let style = link_style(style, self.theme);
+                self.note_local(link, url, style);
                 self.push_in(link, |parser| parser.push(url, style));
             }
         }
@@ -288,6 +295,7 @@ impl Inline<'_> {
             self.push("[image] ", style.fg(self.theme.colors.muted));
         }
         let target = self.new_link(link.url);
+        self.note_local(target, link.url, style);
         if link.label.is_empty() {
             self.push_in(target, |parser| parser.push(link.url, label_style));
             return;
