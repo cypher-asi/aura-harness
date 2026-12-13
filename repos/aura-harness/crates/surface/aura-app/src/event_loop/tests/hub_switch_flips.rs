@@ -159,7 +159,7 @@ async fn with_a_running_hub_the_coordinator_only_moves() {
     let (fixture, _commands) = fixture();
     let dir = TempDir::new().unwrap();
     let coordinator = coordinator(&fixture, dir.path()).await;
-    let hubs = making();
+    let hubs = Scripted::answering(vec![Ok(ready("aura-hub-u1"))]);
     *hubs.row.lock() = Some(running_row());
     let mut b = borrowed(&fixture);
     let mut state = loop_state(&fixture, &mut b);
@@ -167,7 +167,17 @@ async fn with_a_running_hub_the_coordinator_only_moves() {
 
     flip(&mut state, coordinator, PlacementView::Cloud).await;
     assert_eq!(made.load(Ordering::SeqCst), 1);
-    assert_eq!(*hubs.calls.lock(), (1, 0), "nothing is made");
+    // Once the move ended, aura-api is asked once to refresh the hub,
+    // which answers it is ready; nothing more is asked.
+    let asked = async {
+        while hubs.makes() == 0 {
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), asked)
+        .await
+        .unwrap();
+    assert_eq!(*hubs.calls.lock(), (1, 1), "one quiet refresh");
 }
 
 #[tokio::test]

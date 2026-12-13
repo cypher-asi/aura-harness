@@ -105,6 +105,10 @@ pub enum MakeError {
     /// The hub couldn't be cleaned up; it says what is left.
     #[error("{0}")]
     Cleanup(String),
+    /// The hub build isn't published (or can't be read): nothing was
+    /// made and no attempt was counted.
+    #[error("the cloud hub build isn't available: {0}")]
+    NoBuild(String),
 }
 
 impl CloudHubs {
@@ -133,5 +137,7 @@ impl CloudHubs {
     }
 }
 
+#[cfg(test)]
+mod refresh_tests;
 #[cfg(test)]
 mod tests;

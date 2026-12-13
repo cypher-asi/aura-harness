@@ -252,4 +252,6 @@ fn refusals_say_what_to_do() {
     assert!(said.contains("aura login"), "{said}");
     let said = super::fresh::explain(&refused("CLOUD_HUBS_UNAVAILABLE", 503));
     assert!(said.contains("right now"), "{said}");
+    let said = super::fresh::explain(&refused("HUB_BUILD_UNAVAILABLE", 503));
+    assert!(said.contains("isn't published yet"), "{said}");
 }

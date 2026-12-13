@@ -265,6 +265,15 @@ this service.
 - **One hub per user**: one row per user, one machine name per user, and
   a machine of that name not labelled as the user's hub is refused. A
   live cloud hub already in the user's `hubs` row is returned as it is.
+- **Refresh.** A `POST` for a made hub refreshes it when due, as no
+  desktop's key reaches it: a key over 60 days old is rotated (the new
+  one minted, fenced and handed over before the old one is deleted), and
+  a newer published build is installed, then checked, re-keyed, granted
+  and restarted. A refresh counts as no attempt, and one that stops
+  leaves the hub running as it was (`reason` says why), never destroyed.
+- **No build, nothing made.** The build's sha256 is read before a new
+  attempt starts; when it isn't published, 503 `HUB_BUILD_UNAVAILABLE`,
+  with no machine made and no attempt counted.
 - **Limits.** At most 3 new attempts per user a day (429
   `TOO_MANY_HUBS`); an attempt is given up after 20 minutes; a transient
   boxd error is retried on the next poll, ten times in a row at most.
