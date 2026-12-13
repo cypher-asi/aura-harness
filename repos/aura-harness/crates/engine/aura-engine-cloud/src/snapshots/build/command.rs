@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
+use super::bar::PROGRESS_ENV;
 use super::progress::{with_heartbeat, Watching};
 use super::step_waits_on;
 use crate::boot::{BootReporter, BootStage};
@@ -27,8 +28,9 @@ impl SnapshotBuilder {
         boot: &BootReporter,
     ) -> CloudResult<u64> {
         boot.log(BootStage::Snapshot, false, format!("$ {command}"));
+        let bar = if watch.is_some() { PROGRESS_ENV } else { "" };
         let wrapped = format!(
-            "set -a; [ -f /etc/aura/machine.env ] && . /etc/aura/machine.env; set +a; {command}"
+            "set -a; [ -f /etc/aura/machine.env ] && . /etc/aura/machine.env; set +a; {bar}{command}"
         );
         let watching = watch.map(|watch| Mutex::new(Watching::new(watch, builder, Instant::now())));
         let mut lines = boot.output(BootStage::Snapshot);
@@ -43,8 +45,12 @@ impl SnapshotBuilder {
         };
         let mut tries = 0;
         let output = loop {
-            let mut on_chunk =
-                |stderr: bool, bytes: &[u8]| lines.chunk_seen(stderr, bytes, &mut seen);
+            let mut on_chunk = |stderr: bool, bytes: &[u8]| {
+                lines.chunk_seen(stderr, bytes, &mut seen);
+                if let (Some(watching), Some(drawn)) = (&watching, lines.drawn(stderr)) {
+                    watching.lock().drawn(&drawn);
+                }
+            };
             let exec =
                 self.provider
                     .exec_streaming(builder, &wrapped, None, timeout, &mut on_chunk);

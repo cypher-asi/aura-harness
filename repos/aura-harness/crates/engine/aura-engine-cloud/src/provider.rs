@@ -237,7 +237,7 @@ impl ExecOutput {
     #[must_use]
     pub fn stderr_tail(&self, max: usize) -> String {
         let start = self.stderr.len().saturating_sub(max);
-        String::from_utf8_lossy(&self.stderr[start..])
+        crate::exec_errors::as_drawn(&String::from_utf8_lossy(&self.stderr[start..]))
             .trim()
             .to_string()
     }

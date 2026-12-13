@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
+use super::bar::CargoBar;
 use crate::snapshots::build_watch::{BuildWatch, LineKind};
 
 /// Longest the log goes without a progress line while a build runs.
@@ -82,6 +83,8 @@ pub(in crate::snapshots) struct Watching<'a> {
     watch: BuildWatch,
     progress: Progress,
     builder: &'a str,
+    /// What cargo's progress bar last showed in this workspace.
+    bar: Option<CargoBar>,
 }
 
 impl<'a> Watching<'a> {
@@ -91,6 +94,7 @@ impl<'a> Watching<'a> {
             watch,
             progress: Progress::new(now),
             builder,
+            bar: None,
         }
     }
 
@@ -98,10 +102,22 @@ impl<'a> Watching<'a> {
     /// the boot's new waiting line, as [`BuildWatch::see`].
     pub(in crate::snapshots) fn see(&mut self, line: &str, now: Instant) -> Option<String> {
         let shown = self.watch.see(line, self.builder);
-        if self.progress.line(LineKind::of(line), now) {
+        let kind = LineKind::of(line);
+        if kind == LineKind::Finished {
+            self.bar = None;
+        }
+        if self.progress.line(kind, now) {
             self.log(now);
         }
         shown
+    }
+
+    /// Take what cargo draws over its unfinished line: its progress bar,
+    /// whose units building are logged with the next progress line.
+    pub(in crate::snapshots) fn drawn(&mut self, drawn: &str) {
+        if let Some(bar) = CargoBar::parse(drawn) {
+            self.bar = Some(bar);
+        }
     }
 
     /// Log progress at `now` when cargo has been silent long enough.
@@ -112,6 +128,10 @@ impl<'a> Watching<'a> {
     }
 
     fn log(&self, now: Instant) {
+        let (units, running) = self
+            .bar
+            .as_ref()
+            .map_or(("", ""), |bar| (bar.units.as_str(), bar.running.as_str()));
         tracing::info!(
             builder = self.builder,
             workspace = self.watch.part(),
@@ -119,6 +139,8 @@ impl<'a> Watching<'a> {
             expected = self.watch.expected(),
             elapsed_s = self.progress.elapsed(now).as_secs(),
             quiet_s = self.progress.quiet(now).as_secs(),
+            units,
+            running,
             "snapshot build progress"
         );
     }
@@ -156,6 +178,22 @@ mod tests {
 
     fn at(start: Instant, secs: u64) -> Instant {
         start + Duration::from_secs(secs)
+    }
+
+    #[test]
+    fn the_bar_cargo_drew_last_is_kept_until_its_workspace_finishes() {
+        let start = Instant::now();
+        let watch = BuildWatch::new(std::path::Path::new(""), "cargo test --no-run", false);
+        let mut watching = Watching::new(watch, "b1", start);
+        watching.drawn("    Building [=>  ] 9/12: librocksdb-sys(build)");
+        watching.drawn("   Compiling rocksdb v0.24.0");
+        let running =
+            |watching: &Watching<'_>| watching.bar.as_ref().map(|bar| bar.running.clone());
+        assert_eq!(running(&watching).as_deref(), Some("librocksdb-sys(build)"));
+        watching.see("   Compiling rocksdb v0.24.0", at(start, 5));
+        assert_eq!(running(&watching).as_deref(), Some("librocksdb-sys(build)"));
+        watching.see("    Finished `test` profile", at(start, 9));
+        assert_eq!(running(&watching), None, "the next workspace starts afresh");
     }
 
     #[test]

@@ -24,6 +24,7 @@ use crate::machine_env::MachineEnv;
 use crate::names::{self, LABEL_INSTALL, LABEL_PROJECT, LABEL_ROLE, ROLE_BUILDER};
 use crate::provider::{MachineInfo, MachineOrigin, NewMachine};
 
+mod bar;
 mod command;
 mod progress;
 mod shown;
