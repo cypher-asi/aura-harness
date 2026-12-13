@@ -352,6 +352,7 @@ mod tests {
             state,
             assignee: None,
             task: None,
+            blocked_by: None,
             ready: false,
             proof: None,
         };

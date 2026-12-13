@@ -25,9 +25,9 @@
  │                                   │ │                                                                                │ │                                   │ 
  │                                   │ │                                                                                │ │                                   │ 
  │                                   │ ├────────────────────────────────────────────────────────────────────────────────┤ │                                   │ 
- │                                   │ │ ▾  TO-DO  3 active · 3 done                                             ⤢   —  │ │                                   │ 
+ │                                   │ │ ▾  TO-DO  0 active · 1 ready · 2 in queue · 3 done                      ⤢   —  │ │                                   │ 
  │                                   │ │ ●  Wire the tokens                                                             │ │                                   │ 
- │                                   │ │    Pending                                                                     │ │                                   │ 
+ │                                   │ │    Ready (1)                                                                   │ │                                   │ 
  │                                   │ │ ⠋  Land lexer (q3)                                                             │ │                                   │ 
  │                                   │ │    MQ · test 812/2115 · 4m                                                     │ │                                   │ 
  │                                   │ │ ●  Land tokens (q9)                                                            │ │                                   │ 
@@ -263,8 +263,8 @@
 27 39..40 Rgb(90, 90, 90) Reset NONE Reset
 27 41..42 Rgb(128, 128, 128) Reset NONE Reset
 27 44..49 Rgb(128, 128, 128) Reset NONE Reset
-27 51..59 Rgb(179, 179, 179) Reset NONE Reset
-27 59..68 Rgb(128, 128, 128) Reset NONE Reset
+27 51..69 Rgb(179, 179, 179) Reset NONE Reset
+27 69..91 Rgb(128, 128, 128) Reset NONE Reset
 27 112..115 Rgb(128, 128, 128) Reset NONE Reset
 27 116..119 Rgb(128, 128, 128) Reset NONE Reset
 27 120..121 Rgb(90, 90, 90) Reset NONE Reset
@@ -281,7 +281,7 @@
 29 1..2 Rgb(90, 90, 90) Reset NONE Reset
 29 37..38 Rgb(90, 90, 90) Reset NONE Reset
 29 39..44 Rgb(90, 90, 90) Reset NONE Reset
-29 44..51 Rgb(128, 128, 128) Reset NONE Reset
+29 44..53 Rgb(128, 128, 128) Reset NONE Reset
 29 120..121 Rgb(90, 90, 90) Reset NONE Reset
 29 122..123 Rgb(90, 90, 90) Reset NONE Reset
 29 158..159 Rgb(90, 90, 90) Reset NONE Reset

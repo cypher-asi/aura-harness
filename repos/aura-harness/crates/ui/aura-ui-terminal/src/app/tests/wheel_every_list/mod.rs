@@ -243,6 +243,7 @@ fn plan_rows(app: &mut App) {
             state: TodoState::Pending,
             assignee: None,
             task: None,
+            blocked_by: None,
             ready: false,
             proof: None,
         })

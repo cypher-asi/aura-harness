@@ -41,6 +41,7 @@ fn todo(content: &str, state: TodoState, proof: Option<TodoProof>) -> TodoView {
         state,
         assignee: Some("RUS312".to_string()),
         task: None,
+        blocked_by: None,
         ready: false,
         proof,
     }

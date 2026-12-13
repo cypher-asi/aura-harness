@@ -28,6 +28,7 @@ fn item(content: &str, assignee: Option<&str>) -> TodoView {
         state: TodoState::InProgress,
         assignee: assignee.map(str::to_string),
         task: None,
+        blocked_by: None,
         ready: false,
         proof: None,
     }
@@ -164,7 +165,7 @@ fn test_the_drawers_controls_open_no_agent() {
     click_at(&mut app, (less.0 + 2, less.1));
     assert!(!drawn_text(&mut app).contains("Chore 7 "), "less collapses");
 
-    let header = cell_below(&mut app, "8 active", 0);
+    let header = cell_below(&mut app, "1 active", 0);
     click_at(&mut app, header);
     assert!(app.todo_drawer_folded(), "the header folds the drawer");
 

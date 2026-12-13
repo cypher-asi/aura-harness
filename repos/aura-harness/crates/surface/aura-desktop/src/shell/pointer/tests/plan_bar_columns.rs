@@ -32,6 +32,7 @@ fn planned((width, height): (f32, f32)) -> Stage {
         state,
         assignee: None,
         task: None,
+        blocked_by: None,
         ready: false,
         proof: (state == TodoState::Completed).then(|| TodoProof::Reported {
             pushed: Some(Vec::new()),
@@ -83,7 +84,7 @@ fn the_plans_text_starts_in_the_drawers_text_columns() {
         let stage = planned(window);
         let at = |needle: &str| cell_of(&stage, needle).expect(needle);
         let (title, item) = (at("Fix the footer links"), at("Write the lexer"));
-        let (detail, item_detail) = (at("plan · building"), at("In progress"));
+        let (detail, item_detail) = (at("plan · building"), at("Active (1)"));
         let x = |cell: ratatui::layout::Position| cell_point(&stage, cell.x, cell.y).x;
         assert_eq!(title.x, item.x, "{window:?}: the title's column");
         assert!((x(title) - x(item)).abs() < 0.5, "{window:?}: painted");

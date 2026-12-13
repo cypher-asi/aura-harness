@@ -219,3 +219,49 @@ fn hovering_a_header_button_lights_only_that_button() {
     );
     assert!(!app.todo_maximize_hovered());
 }
+
+#[test]
+fn mixed_tasks_group_before_paging_and_keep_their_reasons() {
+    let mut app = App::new();
+    let mut tasks = vec![todo("Done earlier", TodoState::Completed)];
+    for i in 0..8 {
+        if i < 4 {
+            tasks.push(TodoView {
+                blocked_by: Some("Build the app".into()),
+                ..todo(&format!("Deploy {i}"), TodoState::Pending)
+            });
+        }
+        tasks.push(todo(
+            &TodoView::needs_you_content(&format!("Review {i}"), "sign in"),
+            TodoState::Pending,
+        ));
+    }
+    tasks.push(todo("Build the app", TodoState::InProgress));
+    tasks.push(todo("Check types", TodoState::InProgress));
+    app.process_command(UiCommand::SetTodos(tasks));
+    app.toggle_todo_maximized();
+    let rows = rows_of(&mut app, 90);
+    let screen = rows.join("\n");
+    let mut rest = screen.as_str();
+    for label in [
+        "2 active · 8 waiting on you · 4 blocked · 1 done",
+        "Build the app",
+        "Active (2)",
+        "Check types",
+        "Review 0 (needs you: sign in)",
+        "Waiting on you (8)",
+        "Review 7",
+        "Deploy 0",
+        "Blocked (4)",
+        "Blocked by Build the app",
+        "Deploy 3",
+        "Finished to-dos",
+    ] {
+        rest = rest
+            .split_once(label)
+            .unwrap_or_else(|| panic!("missing {label} in {screen}"))
+            .1;
+    }
+    click_on(&mut app, &rows, "Finished to-dos");
+    assert!(rows_of(&mut app, 90).join("\n").contains("Done earlier"));
+}
