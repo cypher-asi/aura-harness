@@ -1,4 +1,19 @@
 //! Read-only preview of a sandbox file, shown over the chat panel.
+//!
+//! Text is read into memory and highlighted, so it is capped: a text
+//! file over [`MAX_PREVIEW_BYTES`] shows its first part, cut on a line,
+//! and says how much of it that is. Media (video, audio, images, 3D
+//! models; `media`) is never read whole: the view shows what it is and
+//! hands it to the system's player, which streams it from disk, so a
+//! media file of any size opens.
+
+mod media;
+mod mp4;
+mod play;
+
+pub(crate) use play::is_play_key;
+
+pub use media::{MediaFile, MediaFormat, MediaKind};
 
 use super::vim::{Outcome, Screen, Vim};
 use crate::components::syntax::{syntax_for_path, syntax_for_token, HighlightCache};
@@ -7,8 +22,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use syntect::parsing::SyntaxReference;
 
-/// Largest file shown in full; bigger files show only a note.
-const MAX_PREVIEW_BYTES: u64 = 1024 * 1024;
+/// Most text read into the view; a bigger text file shows its first part.
+pub(crate) const MAX_PREVIEW_BYTES: u64 = 1024 * 1024;
 
 /// Bytes checked for NUL when deciding whether a file is binary.
 const BINARY_SNIFF_BYTES: usize = 8 * 1024;
@@ -21,8 +36,10 @@ const READING_NOTE: &str = "Reading it from the machine…";
 pub enum FileBody {
     /// UTF-8 text.
     Text(String),
-    /// Why the content is not shown (binary, too large, unreadable).
+    /// Why the content is not shown (binary, unreadable).
     Note(String),
+    /// A video, sound, image or model: what it is, not its bytes.
+    Media(MediaFile),
 }
 
 /// A sandbox file opened for viewing.
@@ -44,13 +61,40 @@ pub struct FileView {
     /// Highlighted lines computed so far; resets itself when the body or
     /// syntax it was built for changes.
     pub(crate) highlight: HighlightCache,
+    /// The whole file's size when the body is only its first part.
+    pub cut_from: Option<u64>,
 }
 
 impl FileView {
     /// Read `path` for viewing, titling it relative to `root`.
     #[must_use]
     pub fn load(path: &Path, root: Option<&Path>) -> Self {
-        Self::titled(path, root, read_body(path))
+        let (body, cut_from) = read_body(path);
+        let mut view = Self::titled(path, root, body);
+        view.cut_from = cut_from.filter(|_| matches!(view.body, FileBody::Text(_)));
+        view
+    }
+
+    /// `path` on another machine, titled relative to `root` there, when
+    /// it is media: it is not asked of the machine as text, and the view
+    /// says it plays from where it is kept. `None` for any other file.
+    #[must_use]
+    pub fn remote_media(path: &Path, root: Option<&Path>) -> Option<Self> {
+        let kind = MediaFormat::of_path(path)?.kind();
+        let note = format!(
+            "{} on the agent's cloud machine. It plays here once it is kept in Aura's media store.",
+            kind.label()
+        );
+        Some(Self::titled(path, root, FileBody::Note(note)))
+    }
+
+    /// The media file the view shows, if it shows one.
+    #[must_use]
+    pub const fn media(&self) -> Option<&MediaFile> {
+        match &self.body {
+            FileBody::Media(media) => Some(media),
+            _ => None,
+        }
     }
 
     /// `path` on another machine, titled relative to `root` there, while
@@ -64,11 +108,18 @@ impl FileView {
     /// read: its `text`, or why it could not be read.
     #[must_use]
     pub fn read(path: &Path, root: Option<&Path>, text: Result<String, String>) -> Self {
+        let mut cut_from = None;
         let body = match text {
-            Ok(text) => body_of(text.into_bytes()),
+            Ok(text) => {
+                let size = text.len() as u64;
+                cut_from = (size > MAX_PREVIEW_BYTES).then_some(size);
+                body_of(text.into_bytes())
+            }
             Err(e) => FileBody::Note(format!("Cannot read file: {e}")),
         };
-        Self::titled(path, root, body)
+        let mut view = Self::titled(path, root, body);
+        view.cut_from = cut_from.filter(|_| matches!(view.body, FileBody::Text(_)));
+        view
     }
 
     /// Whether the view waits for its file to be read on another machine.
@@ -101,6 +152,7 @@ impl FileView {
             first_line: 1,
             language: None,
             highlight: HighlightCache::default(),
+            cut_from: None,
         }
     }
 
@@ -116,6 +168,7 @@ impl FileView {
             first_line: first_line.max(1),
             language: Some(language.to_string()),
             highlight: HighlightCache::default(),
+            cut_from: None,
         }
     }
 
@@ -152,115 +205,93 @@ impl FileView {
         }
         let first_line = match &self.body {
             FileBody::Text(text) => text.lines().next().unwrap_or_default(),
-            FileBody::Note(_) => "",
+            FileBody::Note(_) | FileBody::Media(_) => "",
         };
         syntax_for_path(&self.path, first_line)
     }
 }
 
 impl FileBody {
-    /// Lines the cursor moves over; a note has none.
+    /// Lines the cursor moves over; a note or media has none.
     #[must_use]
     pub fn lines(&self) -> Vec<&str> {
         match self {
             Self::Text(text) => text.lines().collect(),
-            Self::Note(_) => Vec::new(),
+            Self::Note(_) | Self::Media(_) => Vec::new(),
         }
     }
 }
 
-fn read_body(path: &Path) -> FileBody {
+/// What the preview shows of the file at `path`, and its whole size when
+/// that is only its first part: media by what it is, never read whole;
+/// text up to [`MAX_PREVIEW_BYTES`].
+fn read_body(path: &Path) -> (FileBody, Option<u64>) {
     let size = match std::fs::metadata(path) {
         Ok(meta) => meta.len(),
-        Err(e) => return FileBody::Note(format!("Cannot read file: {e}")),
+        Err(e) => return (FileBody::Note(format!("Cannot read file: {e}")), None),
     };
-    if size > MAX_PREVIEW_BYTES {
-        return FileBody::Note(format!("Too large to preview ({size} bytes)"));
+    if let Some(media) = media::probe(path, size) {
+        return (FileBody::Media(media), None);
     }
     let mut bytes = Vec::new();
-    if let Err(e) = std::fs::File::open(path).and_then(|mut f| f.read_to_end(&mut bytes)) {
-        return FileBody::Note(format!("Cannot read file: {e}"));
+    let read = std::fs::File::open(path)
+        .and_then(|file| file.take(MAX_PREVIEW_BYTES).read_to_end(&mut bytes));
+    if let Err(e) = read {
+        return (FileBody::Note(format!("Cannot read file: {e}")), None);
     }
-    body_of(bytes)
+    if size <= MAX_PREVIEW_BYTES {
+        return (body_of(bytes), None);
+    }
+    (first_part(bytes, size), Some(size))
 }
 
 /// What the preview shows of a file holding `bytes`.
 fn body_of(bytes: Vec<u8>) -> FileBody {
     let size = bytes.len();
     if u64::try_from(size).unwrap_or(u64::MAX) > MAX_PREVIEW_BYTES {
-        return FileBody::Note(format!("Too large to preview ({size} bytes)"));
+        return first_part(bytes, size as u64);
     }
-    if bytes[..size.min(BINARY_SNIFF_BYTES)].contains(&0) {
-        return FileBody::Note(format!("Binary file ({} bytes)", bytes.len()));
+    if is_binary(&bytes) {
+        return binary(size as u64);
     }
     match String::from_utf8(bytes) {
         Ok(text) => FileBody::Text(text),
-        Err(e) => FileBody::Note(format!("Binary file ({} bytes)", e.as_bytes().len())),
+        Err(e) => binary(e.as_bytes().len() as u64),
     }
+}
+
+/// The first part, `head`, of a text file `size` bytes long, cut after
+/// its last whole line; a note when it is binary.
+fn first_part(mut head: Vec<u8>, size: u64) -> FileBody {
+    head.truncate(usize::try_from(MAX_PREVIEW_BYTES).unwrap_or(usize::MAX));
+    if is_binary(&head) {
+        return binary(size);
+    }
+    // A character cut by the limit ends the part; one invalid before it
+    // makes it binary.
+    let valid = match std::str::from_utf8(&head) {
+        Ok(_) => head.len(),
+        Err(e) if e.error_len().is_none() => e.valid_up_to(),
+        Err(_) => return binary(size),
+    };
+    head.truncate(valid);
+    if let Some(newline) = head.iter().rposition(|b| *b == b'\n') {
+        head.truncate(newline + 1);
+    }
+    match String::from_utf8(head) {
+        Ok(text) => FileBody::Text(text),
+        Err(_) => binary(size),
+    }
+}
+
+/// Whether `bytes` holds a NUL near its start.
+fn is_binary(bytes: &[u8]) -> bool {
+    bytes[..bytes.len().min(BINARY_SNIFF_BYTES)].contains(&0)
+}
+
+fn binary(size: u64) -> FileBody {
+    FileBody::Note(format!("Binary file ({size} bytes)"))
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::fs;
-
-    #[test]
-    fn text_file_is_titled_relative_to_root() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::create_dir(dir.path().join("src")).unwrap();
-        let path = dir.path().join("src/main.rs");
-        fs::write(&path, "fn main() {}\n").unwrap();
-
-        let view = FileView::load(&path, Some(dir.path()));
-        assert_eq!(
-            view.title,
-            format!("src{}main.rs", std::path::MAIN_SEPARATOR)
-        );
-        assert_eq!(view.body, FileBody::Text("fn main() {}\n".to_string()));
-        assert_eq!(view.extension(), "rs");
-        assert_eq!(view.syntax().name, "Rust");
-    }
-
-    #[test]
-    fn syntax_prefers_the_language_then_the_path() {
-        assert_eq!(
-            FileView::snapshot("x.txt", "{}", "json", 1).syntax().name,
-            "JSON"
-        );
-        let read = FileView::snapshot("docker/Dockerfile", "FROM x", "", 1);
-        assert_eq!(read.syntax().name, "Dockerfile");
-        let script = FileView::snapshot("run", "#!/usr/bin/env python3", "", 1);
-        assert_eq!(script.syntax().name, "Python");
-    }
-
-    #[test]
-    fn binary_file_shows_note() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("blob.bin");
-        fs::write(&path, [0x7f, b'E', b'L', b'F', 0, 1, 2]).unwrap();
-
-        let view = FileView::load(&path, Some(dir.path()));
-        assert_eq!(
-            view.body,
-            FileBody::Note("Binary file (7 bytes)".to_string())
-        );
-    }
-
-    #[test]
-    fn oversized_file_shows_note() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("big.txt");
-        let file = fs::File::create(&path).unwrap();
-        file.set_len(MAX_PREVIEW_BYTES + 1).unwrap();
-
-        let view = FileView::load(&path, Some(dir.path()));
-        assert!(matches!(view.body, FileBody::Note(note) if note.starts_with("Too large")));
-    }
-
-    #[test]
-    fn missing_file_shows_note() {
-        let dir = tempfile::tempdir().unwrap();
-        let view = FileView::load(&dir.path().join("gone.txt"), Some(dir.path()));
-        assert!(matches!(view.body, FileBody::Note(note) if note.starts_with("Cannot read")));
-    }
-}
+mod tests;

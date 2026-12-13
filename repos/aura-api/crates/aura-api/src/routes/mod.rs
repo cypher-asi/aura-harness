@@ -17,14 +17,16 @@
 //! | `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep an upload in the private Blob store. |
 //! | `GET /v1/uploads/{upload_id}/{name}` | bearer | One of the caller's uploads. |
 //! | `DELETE /v1/uploads/{upload_id}/{name}` | bearer | Delete one of the caller's uploads (204, there or not). |
+//! | `/v1/media/{media_id}/{name}...` | bearer | The caller's generated media, as parts and a manifest (`media`). |
 //! | `/v1/notes/...` | bearer | The caller's synced Notes ([`notes`]). |
 //!
 //! "bearer" is a zID access token ([`crate::auth::Caller`]); a hub token
 //! (`Authorization: DPoP` and a proof, [`crate::hub_auth::HubCaller`]) is
 //! taken only where the table says so, and refused everywhere else.
 //!
-//! The uploads routes and `PUT /v1/notes/objects/{sha256}` take bodies up
-//! to the host's file limit and check them themselves ([`crate::uploads`],
+//! The uploads and media routes and `PUT /v1/notes/objects/{sha256}` take
+//! bodies up to the host's file limit (a media part: 4 MiB) and check them
+//! themselves ([`crate::uploads`],
 //! [`crate::app::Host`]); every other route takes at most [`BODY_LIMIT`].
 
 mod account;
@@ -35,6 +37,7 @@ pub mod hub;
 pub mod hub_gateway;
 mod hub_grants;
 mod hub_records;
+mod media;
 pub mod notes;
 mod uploads;
 
@@ -89,6 +92,7 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
             "/v1/uploads/{upload_id}/{name}",
             put(uploads::put).get(uploads::get).delete(uploads::delete),
         )
+        .merge(media_routes())
         .route(
             "/v1/notes/objects/{sha256}",
             put(notes::put_object).get(notes::get_object),
@@ -106,6 +110,21 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
         Some(cors) => routes.layer(cors),
         None => routes,
     }
+}
+
+/// Generated media, as parts and a manifest (`media`).
+fn media_routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/v1/media/{media_id}/{name}",
+            put(media::complete)
+                .get(media::manifest)
+                .delete(media::delete),
+        )
+        .route(
+            "/v1/media/{media_id}/{name}/parts/{part}",
+            put(media::put_part).get(media::get_part),
+        )
 }
 
 /// The device relay ([`devices`]).

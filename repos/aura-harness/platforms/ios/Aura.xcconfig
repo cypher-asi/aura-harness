@@ -10,6 +10,10 @@ PRODUCT_BUNDLE_IDENTIFIER = ai.aura.mobile
 PRODUCT_NAME = Aura
 MARKETING_VERSION = 0.1.0
 CURRENT_PROJECT_VERSION = 1
+// Aura/Assets.xcassets: a placeholder icon drawn from icon.svg, the
+// website's favicon (docs/ios-device-testing.md). App Store Connect refuses
+// an upload without one.
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
 CODE_SIGN_STYLE = Automatic
 ENABLE_USER_SCRIPT_SANDBOXING = NO
 // aura-api's origin (https://host), for another deployment. Empty is
