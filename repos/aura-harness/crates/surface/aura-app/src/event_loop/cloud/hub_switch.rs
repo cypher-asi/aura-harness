@@ -9,7 +9,9 @@
 //!   chat has aura-api make the hub run the cloud build this computer's
 //!   hub gives its machines: made when there is none, refreshed onto that
 //!   build when it runs another, woken when it sleeps, at once when it
-//!   runs that build already. A line per step, then how it went.
+//!   runs that build already. A line per step, then how it went. Then
+//!   the hub's grant is renewed quietly with the user's sign-in (the
+//!   scopes it lacks, `hub:github`).
 //! - **A flip home.** The coordinator comes home as before; once no other
 //!   coordinator of this hub runs in the cloud, aura-api puts the cloud
 //!   hub to sleep until a coordinator moves to the cloud again.
@@ -252,8 +254,15 @@ fn after_move(state: &LoopState<'_>, agent: AgentId, switch: HubSwitch) -> After
         .about(&state.hub)
         .cause("user");
     let shared = Arc::clone(&state.cloud.shared);
+    let auth = Arc::clone(&state.auth);
     Box::new(move |moved| {
-        Box::pin(async move { make_hub(&switch, &shared, &console, moved).await })
+        Box::pin(async move {
+            make_hub(&switch, &shared, &console, moved).await;
+            // A hub granted before Aura's GitHub App moved to aura-api
+            // gets its GitHub access (`hub:github`) with the user's
+            // sign-in, quietly ([`super::renew_hub::quietly`]).
+            super::renew_hub::quietly(&auth).await;
+        })
     })
 }
 

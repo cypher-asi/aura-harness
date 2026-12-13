@@ -11,6 +11,11 @@ use aura_hub_client::HubApiError;
 pub(super) const LISTED: usize = 20;
 
 /// Said when the action needs a repository and none was found.
+/// What `/github connect` adds once it renewed the user's cloud hub's
+/// access, so the hub pushes too.
+pub(super) const CLOUD_HUB_RENEWED: &str = "Renewed your cloud hub's access too: it gets \
+     GitHub tokens through Aura from its next push.";
+
 pub(super) const NO_REPO: &str = "No GitHub repository here: open a channel whose project's \
      origin is on github.com, or switch to an agent in such a project.";
 

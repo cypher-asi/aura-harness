@@ -8,6 +8,7 @@ use aura_exec_tools::plan_tools::{
 };
 use aura_exec_tools::todo::{apply_todo_write, TodoItem, TODO_WRITE_TOOL_NAME};
 use aura_model::{ContentBlock, Message, Role, ToolResultContent};
+use serde::Deserialize;
 use std::collections::HashMap;
 
 /// The text blocks of `message`.
@@ -114,7 +115,7 @@ fn tool_calls_from(messages: &[Message], start: usize) -> Vec<Call<'_>> {
 }
 
 /// What `create_plan` is called with that the plan row needs.
-#[derive(serde::Deserialize)]
+#[derive(Deserialize)]
 struct PlanArgs {
     name: String,
     #[serde(default)]
@@ -140,8 +141,15 @@ pub(crate) fn written_plan(
         .filter(|call| call.name == CREATE_PLAN_TOOL_NAME)
         .rfind(|call| plan_path_from_output(&call.result).is_some())?;
     let path = plan_path_from_output(&call.result)?.to_string();
-    let args: PlanArgs = serde_json::from_value(call.input.clone()).ok()?;
-    let plan = PlanFile {
+    Some((path, plan_of_call(call.input)?))
+}
+
+/// The plan a `create_plan` call with `input` writes: its name, overview,
+/// todos and body as the call gives them. `None` when `input` can't be
+/// read as its arguments.
+pub(crate) fn plan_of_call(input: &serde_json::Value) -> Option<PlanFile> {
+    let args = PlanArgs::deserialize(input).ok()?;
+    Some(PlanFile {
         meta: PlanMeta {
             name: args.name.trim().to_string(),
             overview: args.overview.trim().to_string(),
@@ -149,8 +157,7 @@ pub(crate) fn written_plan(
             ..PlanMeta::default()
         },
         body: args.plan.trim().to_string(),
-    };
-    Some((path, plan))
+    })
 }
 
 /// The todo list the last turn in `messages`, started with `prompt`, left

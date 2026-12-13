@@ -102,3 +102,31 @@ async fn a_hub_needs_the_github_scope() {
         );
     }
 }
+
+/// A hub granted before `hub:github` existed gets it when its user
+/// renews the grant from a device (`extend`), and the hub's very next
+/// call has it: its client exchanges its token again on the refusal.
+#[tokio::test]
+async fn a_renewed_older_grant_reaches_github_at_once() {
+    let (origin, hub_id, grants, accounts, _zauth) = served().await;
+    let tenant = *accounts.tenants.lock().unwrap().get(USER).unwrap();
+    let hub = aura_db::Uuid::parse_str(&hub_id).unwrap();
+    let mut grant = grants.get(tenant, hub).await.unwrap().unwrap();
+    grant.scopes.retain(|scope| scope != "hub:github");
+    grants.put(tenant, &grant).await.unwrap();
+    let older = hub_api(&origin, &hub_id);
+    let refused = older.github_connections().await.unwrap_err();
+    assert!(
+        refused.to_string().contains("INSUFFICIENT_SCOPE"),
+        "{refused}"
+    );
+
+    let device = DeviceApi::new(&origin, Duration::from_secs(5)).unwrap();
+    let renewed = device
+        .extend(&token_for(USER, "s1", 0), &hub_id)
+        .await
+        .unwrap();
+    assert!(renewed.scopes.iter().any(|scope| scope == "hub:github"));
+    let connections = older.github_connections().await.unwrap();
+    assert_eq!(connections.app.slug, "aura-test");
+}
