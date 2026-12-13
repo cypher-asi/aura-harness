@@ -1,4 +1,4 @@
-//! [`VmProvider`] over boxd's public gRPC API (`boxd.api.v1.BoxdApi`).
+//! [`crate::VmProvider`] over boxd's public gRPC API (`boxd.api.v1.BoxdApi`).
 //!
 //! ## Behaviour
 //!
@@ -9,8 +9,8 @@
 //! - Every call carries `authorization: Bearer <jwt>` from the shared
 //!   [`TokenSource`] and its own timeout. An `UNAUTHENTICATED` answer
 //!   drops the cached token and retries once.
-//! - A fresh machine whose size the org quota refuses is retried one
-//!   size down ([`MachineSize::smaller`]), with a warning.
+//! - Only the managed provider may create or wake machines. Local
+//!   credentials never authorize those operations.
 //! - `Exec` is a bidirectional stream: the first chunk names the
 //!   machine and command, later chunks carry stdin, and the client
 //!   closing its side is end-of-input. Dropping the call (a timeout)
@@ -36,15 +36,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use aura_config::{CloudConfig, MachineSize};
+use aura_config::CloudConfig;
 use parking_lot::Mutex;
 use tonic::metadata::MetadataValue;
 use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
 
-use self::wire::{fork_request, normalize_url};
+use self::wire::normalize_url;
 use crate::error::{CloudError, CloudResult};
 use crate::proto::{self, boxd_api_client::BoxdApiClient};
-use crate::provider::{MachineInfo, MachineOrigin, NewMachine, VmProvider};
+use crate::provider::MachineInfo;
 use crate::token::{exchange_url_for, TokenSource};
 
 /// Limit on ordinary calls.
@@ -292,80 +292,6 @@ impl BoxdProvider {
             }
         }
         Err(CloudError::Auth(format!("boxd refused the token for {op}")))
-    }
-
-    async fn create_once(
-        &self,
-        spec: &NewMachine,
-        origin: &MachineOrigin,
-        size: MachineSize,
-    ) -> CloudResult<MachineInfo> {
-        let machine = match self.create_call(spec, origin, size).await? {
-            Some(machine) => machine_info(machine),
-            // Older answers carry no machine; read it back.
-            None => self
-                .get(&spec.name)
-                .await?
-                .ok_or_else(|| CloudError::NotFound {
-                    what: "machine",
-                    name: spec.name.clone(),
-                })?,
-        };
-        self.remember(&machine);
-        Ok(machine)
-    }
-
-    /// The call that makes `spec`'s machine from `origin`: a fork on its
-    /// parent's endpoint, anything else where machines are created.
-    async fn create_call(
-        &self,
-        spec: &NewMachine,
-        origin: &MachineOrigin,
-        size: MachineSize,
-    ) -> CloudResult<Option<proto::GetVmResponse>> {
-        let endpoint = match origin {
-            MachineOrigin::Fork(parent) => self.endpoint_of(parent),
-            _ => self.create_endpoint(),
-        };
-        let machine = match origin {
-            MachineOrigin::Fresh => {
-                let request = create_vm_request(spec, size, &self.org);
-                self.unary(
-                    "CreateVm",
-                    &endpoint,
-                    request,
-                    CREATE_TIMEOUT,
-                    |mut c, r| async move { c.create_vm(r).await },
-                )
-                .await?
-                .machine
-            }
-            MachineOrigin::Snapshot(snapshot) => {
-                let request = restore_request(snapshot, spec, &self.org);
-                self.unary(
-                    "CreateVmFromSnapshot",
-                    &endpoint,
-                    request,
-                    CREATE_TIMEOUT,
-                    |mut c, r| async move { c.create_vm_from_snapshot(r).await },
-                )
-                .await?
-                .machine
-            }
-            MachineOrigin::Fork(parent) => {
-                let request = fork_request(parent, spec);
-                self.unary(
-                    "ForkVm",
-                    &endpoint,
-                    request,
-                    CREATE_TIMEOUT,
-                    |mut c, r| async move { c.fork_vm(r).await },
-                )
-                .await?
-                .machine
-            }
-        };
-        Ok(machine)
     }
 }
 
