@@ -120,3 +120,28 @@ async fn a_token_claiming_zauth_but_signed_by_aura_api_is_refused() {
         .await
         .is_err());
 }
+
+/// Live zauth signs `iss` `https://zauth.zero.tech`; with the default
+/// issuer such a token is checked as zauth's, not sent to aura-api.
+#[tokio::test]
+async fn a_token_with_live_zauths_issuer_is_taken_by_default() {
+    let aura_api = JwksStub::serve(&[&KEY_A]).await;
+    let zauth = JwksStub::serve(&[&KEY_B]).await;
+    let config = ZauthConfig {
+        url: zauth.origin.clone(),
+        ..ZauthConfig::default()
+    };
+    let mut claims = zauth_claims();
+    claims["iss"] = json!("https://zauth.zero.tech");
+    let token = KEY_B.sign(&claims);
+    let taken = validator(&aura_api.origin)
+        .with_zauth(&config)
+        .validate(&token)
+        .await
+        .expect("live zauth token taken");
+    assert_eq!(
+        taken.user_id(),
+        Some("0190a0a0-0000-7000-8000-00000000000a")
+    );
+    assert_eq!(aura_api.fetches(), 0);
+}
