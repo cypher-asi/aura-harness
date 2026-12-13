@@ -1,0 +1,349 @@
+//! Managed slots. Only the slot name crosses the API boundary; aura-api
+//! authorizes it against the current zID and owns the spec and labels.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use async_trait::async_trait;
+use aura_auth::AuthManager;
+use aura_config::{aura_api_env::DEFAULT_AURA_API_URL, MachineSize};
+use reqwest::{Client, StatusCode};
+use serde::Deserialize;
+
+use crate::error::{CloudError, CloudResult};
+use crate::provider::{
+    Balance, ExecOutput, HostSecret, MachineInfo, MachineLimit, MachineOrigin, MachineStatus,
+    NewMachine, OrgUsage, SnapshotInfo, UsageReading, VmProvider, MACHINE_DISK_BYTES,
+};
+use crate::proxy_port::ProxyPort;
+use crate::sizes::SizeOffer;
+
+const TIMEOUT: Duration = Duration::from_secs(120);
+
+pub(crate) struct ManagedProvider {
+    auth: Arc<AuthManager>,
+    client: Client,
+    endpoint: String,
+}
+
+#[derive(Deserialize)]
+struct Fleet {
+    machines: Vec<Slot>,
+}
+
+#[derive(Deserialize)]
+struct Slot {
+    name: String,
+    labels: BTreeMap<String, String>,
+    domain: String,
+    region: String,
+    status: Status,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Status {
+    Running,
+    Starting,
+    Hibernated,
+}
+
+impl From<Slot> for MachineInfo {
+    fn from(slot: Slot) -> Self {
+        Self {
+            id: slot.name.clone(),
+            name: slot.name,
+            labels: slot.labels,
+            domain: slot.domain,
+            region: slot.region,
+            status: match slot.status {
+                Status::Running => MachineStatus::Running,
+                Status::Starting => MachineStatus::Creating,
+                Status::Hibernated => MachineStatus::Hibernated,
+            },
+            isolated: true,
+            shared: false,
+            vcpu: MachineSize::S2x8.vcpu(),
+            memory_bytes: MachineSize::S2x8.memory_bytes(),
+            disk_bytes: MACHINE_DISK_BYTES,
+            public_ip: String::new(),
+            ssh_port: 0,
+            source: None,
+            created_ms: 0,
+            boot_ms: 0,
+            last_connected_ms: 0,
+        }
+    }
+}
+
+impl ManagedProvider {
+    pub(crate) fn new(auth: Arc<AuthManager>) -> CloudResult<Self> {
+        let endpoint = format!("{DEFAULT_AURA_API_URL}/v1/cloud/fleet");
+        let client = Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(TIMEOUT)
+            .build()
+            .map_err(|_| CloudError::Transport {
+                endpoint: endpoint.clone(),
+                message: "could not build managed fleet client".into(),
+            })?;
+        Ok(Self {
+            auth,
+            client,
+            endpoint,
+        })
+    }
+
+    async fn call(&self, action: &'static str, name: &str) -> CloudResult<Vec<Slot>> {
+        if action != "list" && name.trim().is_empty() {
+            return Err(CloudError::Rpc {
+                op: action,
+                code: "InvalidArgument".into(),
+                message: "a managed slot name is required".into(),
+            });
+        }
+        let token = self
+            .auth
+            .zid_access_token(330)
+            .await
+            .map_err(|_| CloudError::Auth("could not renew zID session".into()))?
+            .filter(|token| !token.trim().is_empty())
+            .ok_or_else(|| CloudError::Auth(aura_config::ZID_REQUIRED_NOTICE.into()))?;
+        let response = self
+            .client
+            .post(&self.endpoint)
+            .bearer_auth(token.as_str())
+            .json(&serde_json::json!({"action": action, "name": name}))
+            .send()
+            .await
+            .map_err(|err| self.request_error(action, &err))?;
+        self.decode(action, response).await
+    }
+
+    async fn decode(
+        &self,
+        action: &'static str,
+        response: reqwest::Response,
+    ) -> CloudResult<Vec<Slot>> {
+        let status = response.status();
+        // Never surface a response body or auth material in provider errors.
+        if status == StatusCode::UNAUTHORIZED {
+            return Err(CloudError::Auth(
+                "managed fleet rejected zID session".into(),
+            ));
+        }
+        if !status.is_success() {
+            let code = match status {
+                StatusCode::FORBIDDEN => "PermissionDenied".into(),
+                _ => status.as_u16().to_string(),
+            };
+            return Err(CloudError::Rpc {
+                op: action,
+                code,
+                message: format!("managed fleet request failed: HTTP {status}"),
+            });
+        }
+        let fleet = response
+            .json::<Fleet>()
+            .await
+            .map_err(|err| self.request_error(action, &err))?;
+        if fleet
+            .machines
+            .iter()
+            .any(|slot| slot.name.trim().is_empty())
+        {
+            return Err(invalid(action));
+        }
+        Ok(fleet.machines)
+    }
+
+    fn request_error(&self, op: &'static str, err: &reqwest::Error) -> CloudError {
+        if err.is_timeout() {
+            CloudError::Timeout { op, after: TIMEOUT }
+        } else if err.is_decode() {
+            invalid(op)
+        } else {
+            CloudError::Transport {
+                endpoint: self.endpoint.clone(),
+                message: format!("managed fleet {op} failed"),
+            }
+        }
+    }
+
+    async fn named(&self, action: &'static str, name: &str) -> CloudResult<Option<MachineInfo>> {
+        let mut slots = self.call(action, name).await?;
+        match slots.pop() {
+            None => Ok(None),
+            Some(slot) if slot.name == name && slots.is_empty() => Ok(Some(slot.into())),
+            Some(_) => Err(invalid(action)),
+        }
+    }
+}
+
+fn invalid(op: &'static str) -> CloudError {
+    CloudError::InvalidResponse {
+        op,
+        message: "invalid managed fleet response".into(),
+    }
+}
+
+fn unsupported(op: &'static str) -> CloudError {
+    CloudError::Rpc {
+        op,
+        code: "Unimplemented".into(),
+        message: "operation unavailable for managed slots".into(),
+    }
+}
+
+#[async_trait]
+impl VmProvider for ManagedProvider {
+    async fn create(&self, spec: &NewMachine, origin: &MachineOrigin) -> CloudResult<MachineInfo> {
+        if *origin != MachineOrigin::Fresh {
+            return Err(unsupported("create from snapshot or fork"));
+        }
+        if spec.shared || !spec.isolated || !spec.networks.is_empty() {
+            return Err(unsupported("create shared or networked machine"));
+        }
+        self.named("ensure", &spec.name)
+            .await?
+            .ok_or_else(|| invalid("ensure"))
+    }
+
+    async fn get(&self, machine: &str) -> CloudResult<Option<MachineInfo>> {
+        self.named("get", machine).await
+    }
+
+    async fn list(&self, label_selector: &[String]) -> CloudResult<Vec<MachineInfo>> {
+        Ok(self
+            .call("list", "")
+            .await?
+            .into_iter()
+            .filter(|slot| {
+                label_selector.iter().all(|selector| {
+                    selector.split_once('=').is_some_and(|(key, value)| {
+                        slot.labels.get(key).is_some_and(|actual| actual == value)
+                    })
+                })
+            })
+            .map(MachineInfo::from)
+            .collect())
+    }
+
+    async fn destroy(&self, machine: &str) -> CloudResult<()> {
+        self.named("destroy", machine).await.map(|_| ())
+    }
+
+    async fn wake(&self, machine: &str) -> CloudResult<()> {
+        self.named("wake", machine).await.map(|_| ())
+    }
+
+    async fn hibernate(&self, machine: &str) -> CloudResult<()> {
+        self.named("hibernate", machine).await.map(|_| ())
+    }
+
+    async fn rename(&self, _: &str, _: &str) -> CloudResult<()> {
+        Err(unsupported("rename"))
+    }
+
+    async fn set_labels(&self, _: &str, _: &BTreeMap<String, String>) -> CloudResult<()> {
+        Err(unsupported("set_labels"))
+    }
+
+    async fn standby(&self, _: &str) -> CloudResult<()> {
+        Err(unsupported("standby"))
+    }
+
+    async fn set_auto_hibernate(&self, _: &str, _: u32) -> CloudResult<()> {
+        Err(unsupported("set_auto_hibernate"))
+    }
+
+    async fn set_auto_suspend(&self, _: &str, _: u32) -> CloudResult<()> {
+        Err(unsupported("set_auto_suspend"))
+    }
+
+    async fn set_idle_ignore_outbound(&self, _: &str, _: bool) -> CloudResult<()> {
+        Err(unsupported("set_idle_ignore_outbound"))
+    }
+
+    async fn set_bot_protection(&self, _: &str, _: bool) -> CloudResult<()> {
+        Err(unsupported("set_bot_protection"))
+    }
+
+    async fn set_delete_after(&self, _: &str, _: u64) -> CloudResult<()> {
+        Err(unsupported("set_delete_after"))
+    }
+
+    async fn pin_proxy_port(&self, _: &str, _: u16) -> CloudResult<Option<ProxyPort>> {
+        Err(unsupported("pin_proxy_port"))
+    }
+
+    async fn exec(
+        &self,
+        _: &str,
+        _: &str,
+        _: Option<Vec<u8>>,
+        _: Duration,
+    ) -> CloudResult<ExecOutput> {
+        Err(unsupported("exec"))
+    }
+
+    async fn upload(&self, _: &str, _: &str, _: Vec<u8>) -> CloudResult<u64> {
+        Err(unsupported("upload"))
+    }
+
+    async fn download(&self, _: &str, _: &str, _: u64) -> CloudResult<Vec<u8>> {
+        Err(unsupported("download"))
+    }
+
+    async fn save_snapshot(&self, _: &str, _: &str) -> CloudResult<SnapshotInfo> {
+        Err(unsupported("save_snapshot"))
+    }
+
+    async fn snapshot(&self, _: &str) -> CloudResult<Option<SnapshotInfo>> {
+        Err(unsupported("snapshot"))
+    }
+
+    async fn delete_snapshot(&self, _: &str) -> CloudResult<()> {
+        Err(unsupported("delete_snapshot"))
+    }
+
+    async fn machine_limit(&self) -> CloudResult<MachineLimit> {
+        Err(unsupported("machine_limit"))
+    }
+
+    async fn machine_sizes(&self) -> CloudResult<SizeOffer> {
+        Err(unsupported("machine_sizes"))
+    }
+
+    async fn machine_usage(&self, _: &str) -> CloudResult<UsageReading> {
+        Err(unsupported("machine_usage"))
+    }
+
+    async fn org_usage(&self, _: u64) -> CloudResult<OrgUsage> {
+        Err(unsupported("org_usage"))
+    }
+
+    async fn set_secret(&self, _: &HostSecret) -> CloudResult<()> {
+        Err(unsupported("set_secret"))
+    }
+
+    async fn remove_secret(&self, _: &str) -> CloudResult<()> {
+        Err(unsupported("remove_secret"))
+    }
+
+    async fn attach_secrets(&self, _: &str, _: &[String]) -> CloudResult<Vec<String>> {
+        Err(unsupported("attach_secrets"))
+    }
+
+    async fn detach_secrets(&self, _: &str, _: &[String]) -> CloudResult<Vec<String>> {
+        Err(unsupported("detach_secrets"))
+    }
+
+    async fn balance(&self) -> CloudResult<Balance> {
+        Err(unsupported("balance"))
+    }
+}
+
+#[cfg(test)]
+mod tests;

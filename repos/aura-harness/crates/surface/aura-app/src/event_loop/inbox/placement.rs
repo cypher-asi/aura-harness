@@ -37,18 +37,10 @@ impl CloudCheck {
     }
 }
 
-/// Why the cloud can't be used here: no boxd key in the environment, the
-/// `.env` files or the Integrations panel, the test the cloud's start
-/// itself makes. `None` when one is set up. Blocking file IO.
+/// No local credential precondition. A fresh server-authorized identity
+/// and an enrolled slot are required at launch instead.
 fn configured_cloud_refusal() -> Option<String> {
-    if crate::integrations::cloud::cloud_configured() {
-        return None;
-    }
-    let config = match aura_config::CloudConfig::reload() {
-        Ok(config) => crate::integrations::cloud::cloud_config(config),
-        Err(error) => return Some(format!("the cloud settings can't be read: {error}")),
-    };
-    (!config.is_configured()).then(|| aura_config::MISSING_CREDENTIAL_NOTICE.to_string())
+    None
 }
 
 /// Why a new member can't run where `chosen` says, as the coordinator is

@@ -41,6 +41,7 @@ mod account;
 pub mod cloud_hub;
 mod coordinator;
 pub mod devices;
+mod fleet;
 pub mod github;
 mod health;
 pub mod hub;
@@ -183,6 +184,7 @@ fn hub_routes() -> Router<AppState> {
                 .delete(cloud_hub::destroy),
         )
         .route("/v1/hub/cloud/sleep", post(cloud_hub::sleep))
+        .route("/v1/cloud/fleet", post(fleet::handle))
         .route("/v1/hub/cloud/coordinator", post(coordinator::reserve))
         .route("/v1/hub/grants", post(hub_grants::create))
         .route(

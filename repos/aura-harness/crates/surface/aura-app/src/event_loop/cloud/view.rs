@@ -67,7 +67,7 @@ pub(super) fn placement_state(
             .map(|view| view.machine.name.clone())
             .filter(|name| in_cloud && !name.is_empty()),
         machine_state: machine.map(|view| view.state.label().to_string()),
-        cloud_ready: cloud.is_some() || crate::integrations::cloud::cloud_configured(),
+        cloud_ready: cloud.is_some() || matches!(current, aura_core_auth::Owner::Zid { .. }),
         owner: foreign_label(cloud, agent, current),
         runs_on: (agent != spawned).then(|| agent.to_hex()),
         machine_cost,
@@ -91,7 +91,7 @@ fn saved_state(
         moving: moving.then(|| placement.moving_label().to_string()),
         asleep: false,
         machine_state: None,
-        cloud_ready: crate::integrations::cloud::cloud_configured(),
+        cloud_ready: matches!(current, aura_core_auth::Owner::Zid { .. }),
         owner: (!current.manages(&saved.owner))
             .then(|| owner_text(Some(&saved.owner), saved.owner_name.clone())),
         machine: None,
@@ -115,7 +115,7 @@ pub(super) async fn build_view(
             agent_id: agent.to_hex(),
             ..cloud_agent_view(cloud, placed, &machine)
         },
-        None => local_agent_view(cloud, agent, folder, sampler).await?,
+        None => local_agent_view(cloud, agent, folder, sampler, current).await?,
     };
     add_links(hub, cloud, &mut view, (agent, placed));
     let (rows, costs) = project_rows(hub, cloud, shared, current, &project_agents);
@@ -249,6 +249,7 @@ async fn local_agent_view(
     agent: AgentId,
     folder: Option<PathBuf>,
     sampler: &mut Option<aura_engine_cloud::host::HostSampler>,
+    current: &aura_core_auth::Owner,
 ) -> Option<HostView> {
     let disk = folder.unwrap_or_else(|| PathBuf::from("."));
     let mut taken = sampler
@@ -261,7 +262,7 @@ async fn local_agent_view(
     .await
     .ok()?;
     *sampler = Some(back);
-    let ready = cloud.is_some() || crate::integrations::cloud::cloud_configured();
+    let ready = cloud.is_some() || matches!(current, aura_core_auth::Owner::Zid { .. });
     let key_file = aura_config::env_file::report()
         .and_then(|r| r.loaded_files().last().map(|p| p.display().to_string()));
     Some(host_info::local_view(

@@ -1,5 +1,14 @@
 # Aura in the cloud, activated by zID
 
+**Current launch policy (supersedes earlier account and activation notes):**
+Production aura-api's existing Boxd key is authoritative for every VM launch,
+including a desktop-hosted hub, before activation, provider, queue, agents,
+coordinator, cloud hub, wakes and replacements. A desktop key cannot launch
+anything. Only aura-api selects an eligible private release, never the desktop
+cache. See [server enrollment and rollout limits](../../aura-api/README.md#fleet-authorization-and-migration).
+Local restore and fork fail closed. Enrollment and node bootstrap remain
+migration requirements, not permission to fall back to another account.
+
 Status: **approved design; P1 to P5 and P8a built, the rest to
 come.** Phases P1 to P13 below land one at a time through the merge
 queue, smallest useful step first. Each phase leaves main working and
@@ -1928,45 +1937,10 @@ Each taken as the safe, conventional option; each can be changed.
   desktop's runner. Nothing was made. Flipping home then asked aura-api
   to sleep a hub that doesn't exist (404). Two things block every hub
   until they are decided:
-  1. **The build holder is out of aura-api's reach.** A desktop makes
-     its build provider and runners private (`shared=false`, as every
-     machine of the user's install is today), and aura-api takes a build
-     only from a holder it finds shared in the org (C32). Either the
-     desktop shares its build provider with the org (boxd `ShareVm`,
-     which also puts it in reach of every `org`-kind key there), or
-     aura-api's `BOXD_API_KEY` becomes a member key of the user whose
-     desktop holds the builds and aura-api accepts that user's private
-     holders.
-  2. **boxd refuses `CreateApiKey` from any API key** ("this operation
-     requires an interactive session (`boxd login`) — API keys are
-     fenced to one org and cannot manage the account"; checked live with
-     a `member` key). aura-api holds only an API key, so it can't mint
-     the hub's `org`-kind key (C28). The `give_key` step now names this
-     instead of a bare "permission denied". Either boxd allows it, or
-     the hub is made without a key of its own, which costs nothing while
-     P6a's hub places no machine.
-  Point 2 of the live check (an `org`-kind key can't reach `HUB1`) needs
-  such a key, and boxd mints one only from an interactive session, which
-  no agent has.
-  **Decided 2026-12-13:** point 1 by C33 (aura-api's key becomes the
-  build-holding account's `member` key and accepts that account's private
-  holders), point 2 by C34 (the hub is made without a boxd key of its
-  own). Both landed in aura-api; the flip then needs only the key swap
-  below.
-- **Swap aura-api's boxd key (C33).** Agents' machines hold no Vercel token. In the
-  Vercel dashboard, project "aura prod", Settings, Environment Variables:
-  edit `BOXD_API_KEY` for Production, paste the boxd key from Aura's
-  Integrations panel (the `member` key members are spawned with), keep it
-  Sensitive, save, then redeploy the latest Production deployment
-  (Deployments, the top one, Redeploy) so the function reads it. Leave
-  `BOXD_ORG` unset unless that key's default org isn't the one its
-  desktop uses. Then flip a coordinator to the cloud: the "Making your
-  cloud hub" console should pass the build check and make the machine.
-- ~~Open Aura on a desktop now and then to renew the hub's key and apply
-  updates.~~ aura-api rotates the key and installs newer builds when a
-  desktop moves a coordinator to the cloud or `aura cloud activate`
-  runs; flipping a coordinator to the cloud once every two months is
-  enough to keep the key current.
+  The former desktop-account recommendation is obsolete. The production
+  account is authoritative. Migrate the build and enroll server-owned slots;
+  do not replace the production credential or share machines. A hub receives
+  a scoped Aura grant, not a Boxd key.
 - Ask boxd for keys limited by machine label, keys bound to a source
   machine, keys limited in calls or `Exec` user, `CreateApiKey` from an
   API key, a per-key call log, and a written promise that an `org`-kind

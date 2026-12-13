@@ -2,7 +2,6 @@
 //! accounted for, saved cloud work stays queued and local chats remain usable.
 
 use super::*;
-use crate::event_loop::cloud_mode::boxd_key;
 use crate::event_loop::restart_pace::Entry;
 
 /// Own the unfinished connection so closing Aura stops it, too.
@@ -132,36 +131,18 @@ pub(super) async fn ensure_hub(
 /// Prepare locally; no machine lookup runs until the background task starts.
 pub(super) async fn prepare_hub(
     state: &LoopState<'_>,
-    boot: &BootReporter,
+    _boot: &BootReporter,
 ) -> Result<Arc<CloudHub>, String> {
-    let mut config = boot
-        .wait(
-            BootStage::Connect,
-            "reading the cloud settings",
-            None,
-            // The panel's stored key over the environment's (blocking IO).
-            tokio::task::spawn_blocking(|| {
-                aura_config::CloudConfig::reload().map(crate::integrations::cloud::cloud_config)
-            }),
-        )
-        .await
-        .map_err(|err| err.to_string())?
-        .map_err(|err| err.to_string())?;
     if state.hub.is_cloud_hub() {
-        let key_file = std::path::Path::new(boxd_key::HUB_BOXD_KEY_FILE);
-        config = boxd_key::with_hub_key(config, key_file).await?;
+        return Err("This operation needs a managed cloud-hub fleet grant; desktop credentials are not used.".into());
     }
-    if !config.is_configured() {
-        return Err(aura_config::MISSING_CREDENTIAL_NOTICE.to_string());
-    }
-    // A cloud hub's own boxd key reaches only the org's shared machines.
-    config.shared_machines = state.hub.is_cloud_hub();
     let store = state
         .cloud
         .store
         .clone()
         .ok_or_else(|| "cloud agents need the main store".to_string())?;
-    let hub = CloudHub::from_config(config, store, cloud_home()).map_err(|err| err.to_string())?;
+    let hub = CloudHub::managed(Arc::clone(&state.auth), store, cloud_home())
+        .map_err(|err| err.to_string())?;
     attach_app(state, &hub);
     // Machines' commits credit the user, once their account is known.
     if let Some(integrations) = crate::integrations::get() {
@@ -235,9 +216,6 @@ pub(super) async fn connect(
     if let Some(console) = console {
         if state.hub.is_cloud_hub()
             && crate::event_loop::channels::is_coordinator_agent(&state.hub, agent)
-            && boxd_key::read_hub_key(std::path::Path::new(boxd_key::HUB_BOXD_KEY_FILE))
-                .await?
-                .is_none()
         {
             console.begin().await;
             return console
