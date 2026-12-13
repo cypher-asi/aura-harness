@@ -32,6 +32,7 @@ pub use shown::uploading;
 pub(super) use shown::{shown_command, step_waits_on};
 
 pub(super) enum Step {
+    History(super::project::History),
     Upload {
         path: String,
         bytes: Vec<u8>,
@@ -59,6 +60,7 @@ impl Step {
     /// What the step does, for the log.
     fn what(&self) -> String {
         match self {
+            Self::History(_) => "prepare the project's history".into(),
             Self::Upload { path, bytes } => {
                 format!("upload {path} ({})", human_bytes(bytes.len() as u64))
             }
@@ -294,6 +296,7 @@ impl SnapshotBuilder {
     /// Run `step` on `builder`. Returns the crates it compiled.
     async fn run_step(&self, builder: &str, step: Step, boot: &BootReporter) -> CloudResult<u64> {
         match step {
+            Step::History(history) => self.prepare_history(builder, history, boot).await?,
             Step::Upload { path, bytes } => {
                 self.upload_step(builder, &path, bytes, boot).await?;
             }
@@ -315,7 +318,7 @@ impl SnapshotBuilder {
         Ok(0)
     }
 
-    async fn upload_step(
+    pub(super) async fn upload_step(
         &self,
         builder: &str,
         path: &str,

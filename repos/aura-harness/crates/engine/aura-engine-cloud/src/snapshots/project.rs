@@ -12,7 +12,7 @@ use aura_core_types::time::now_ms;
 
 use super::build::{Build, Step};
 use super::build_watch::BuildWatch;
-use super::thin::{Full, Shipped, Thin};
+use super::thin::{thin_history, Full};
 use super::why::KeyParts;
 use super::{SnapshotBuilder, SnapshotRecord, SHORT_STEP_TIMEOUT, STEP_TIMEOUT};
 use crate::boot::{human_bytes, BootReporter, BootStage};
@@ -51,8 +51,10 @@ pub(super) struct ProjectSource {
     /// The fingerprint it is built for, and what it was made of.
     fingerprint: String,
     parts: KeyParts,
-    /// The project's history at the build commit.
-    history: HistoryBundle,
+    /// Where to get the pinned history if the builder can't fetch it.
+    dir: PathBuf,
+    from: BuildSource,
+    origin: Option<String>,
     /// The build run on it, and what follows its output.
     command: String,
     watch: BuildWatch,
@@ -60,10 +62,6 @@ pub(super) struct ProjectSource {
     crates: Option<u64>,
     /// Whether `command` only fetches: a light snapshot (`light.rs`).
     light: bool,
-    /// The commits a build on the last snapshot needs, when bundled
-    /// (`thin.rs`); a build on it uploads `history` without, for the
-    /// reason given.
-    thin: Result<Thin, Full>,
 }
 
 impl ProjectSource {
@@ -76,11 +74,21 @@ impl ProjectSource {
             ..self
         }
     }
+}
 
-    /// This source with `thin`, for a build on the last snapshot.
-    pub(super) fn with_thin(self, thin: Result<Thin, Full>) -> Self {
-        Self { thin, ..self }
-    }
+/// The builder only needs the hub's bundles if it can't get the pin itself.
+pub(super) struct History {
+    project: String,
+    dir: PathBuf,
+    from: BuildSource,
+    origin: Option<String>,
+    on: Destination,
+}
+
+enum Destination {
+    Cold,
+    Warm(Option<String>),
+    Resumed,
 }
 
 /// What a project build's builder is made from.
@@ -96,62 +104,15 @@ enum BuildOn<'a> {
 }
 
 impl BuildOn<'_> {
-    /// The builder's origin, the script that puts `history` in its
-    /// workspace and what it uploads for it, `base` being the base
-    /// snapshot. A build on the last snapshot ships only `thin`'s
-    /// commits when it has them; every other build ships the whole
-    /// history, saying why.
-    fn start(
-        self,
-        base: String,
-        history: &HistoryBundle,
-        thin: &Result<Thin, Full>,
-    ) -> CloudResult<(MachineOrigin, String, Shipped)> {
-        let (commit, upstream) = (history.commit.as_str(), history.upstream.as_deref());
-        Ok(match self {
-            Self::Base => (
-                MachineOrigin::Snapshot(base),
-                crate::workspace::clone_snapshot(commit, upstream)?,
-                Shipped::Full(Full::OnBase),
+    fn start(self, base: String) -> (MachineOrigin, Destination) {
+        match self {
+            Self::Base => (MachineOrigin::Snapshot(base), Destination::Cold),
+            Self::Last(last) => (
+                MachineOrigin::Snapshot(last.name.clone()),
+                Destination::Warm(last.commit.clone()),
             ),
-            Self::Last(last) => {
-                let origin = MachineOrigin::Snapshot(last.name.clone());
-                let thin = match thin {
-                    Ok(thin) => thin.update(last.commit.as_deref(), history)?,
-                    Err(reason) => Err(*reason),
-                };
-                match thin {
-                    Ok((script, shipped)) => (origin, script, shipped),
-                    Err(reason) => (
-                        origin,
-                        crate::workspace::update_snapshot(commit, upstream)?,
-                        Shipped::Full(reason),
-                    ),
-                }
-            }
-            Self::Left(_) => (
-                MachineOrigin::Snapshot(base),
-                crate::workspace::update_snapshot(commit, upstream)?,
-                Shipped::Full(Full::Resumed),
-            ),
-        })
-    }
-
-    /// [`Self::start`] for `project_id`'s build, with the bundle uploaded
-    /// (`None` for none). A whole-history upload is logged with its
-    /// reason and size, so a large upload can be traced afterwards.
-    fn ship(
-        self,
-        project_id: &str,
-        base: String,
-        history: HistoryBundle,
-        thin: &Result<Thin, Full>,
-    ) -> CloudResult<(MachineOrigin, String, Option<Vec<u8>>)> {
-        let (origin, script, shipped) = self.start(base, &history, thin)?;
-        if let Shipped::Full(reason) = &shipped {
-            log_full_upload(project_id, *reason, &history);
+            Self::Left(_) => (MachineOrigin::Snapshot(base), Destination::Resumed),
         }
-        Ok((origin, script, shipped.bytes(history.bytes)))
     }
 
     /// `watch` of a build on a builder from this, expecting `crates` when
@@ -195,25 +156,31 @@ impl BuildOn<'_> {
 }
 
 impl SnapshotBuilder {
-    /// The source of `wanted`'s build: its history bundled, shown on
-    /// `boot`. A build on the base is expected to compile about `crates`.
+    /// Resolve only the URL here. The builder may not need a bundle at all.
     pub(super) async fn project_source(
         &self,
         wanted: &Wanted,
         crates: Option<u64>,
-        boot: &BootReporter,
     ) -> CloudResult<ProjectSource> {
-        let history = bundle_history(&wanted.project_dir, &wanted.from, boot).await?;
+        let origin = if wanted.from.upstream.is_some() && !wanted.from.start {
+            let dir = wanted.project_dir.clone();
+            tokio::task::spawn_blocking(move || delta::origin_url(&dir))
+                .await
+                .map_err(|err| CloudError::io("read project origin", std::io::Error::other(err)))?
+        } else {
+            None
+        };
         Ok(ProjectSource {
             base: wanted.base.clone(),
             fingerprint: wanted.fingerprint.clone(),
             parts: wanted.parts.clone(),
-            history,
+            dir: wanted.project_dir.clone(),
+            from: wanted.from.clone(),
+            origin,
             command: wanted.command.clone(),
             watch: BuildWatch::new(&wanted.project_dir, &wanted.command, wanted.default),
             crates,
             light: false,
-            thin: Err(Full::NotBundled),
         })
     }
 
@@ -306,24 +273,20 @@ impl SnapshotBuilder {
         on: BuildOn<'_>,
         boot: &BootReporter,
     ) -> CloudResult<SnapshotRecord> {
-        let ProjectSource {
-            base,
-            fingerprint,
-            parts,
-            history,
-            command,
-            watch,
-            crates,
-            light,
-            thin,
-        } = source;
-        let commit = history.commit.clone();
-        let (origin, script, bundle) = on.ship(project_id, base.name, history, &thin)?;
-        let (watch, resume) = on.watched(watch, crates);
+        let commit = source.from.commit.clone();
+        let (origin, destination) = on.start(source.base.name);
+        let history = History {
+            project: project_id.to_string(),
+            dir: source.dir,
+            from: source.from,
+            origin: source.origin,
+            on: destination,
+        };
+        let (watch, resume) = on.watched(source.watch, source.crates);
         let name = names::project_snapshot(project_id);
         let manifest = SnapshotOrigin {
             name: name.clone(),
-            fingerprint: fingerprint.clone(),
+            fingerprint: source.fingerprint.clone(),
             commit: Some(commit.clone()),
             built_ms: now_ms(),
         };
@@ -333,27 +296,28 @@ impl SnapshotBuilder {
             origin,
             resume,
             packages: Vec::new(),
-            steps: project_steps(bundle, script, &command, watch),
+            steps: project_steps(history, &source.command, watch),
             manifest: &manifest,
             project: Some(project_id),
             ledger: &ledger,
         };
         let built = self.build(build, boot).await?;
         boot.fact("snapshot", format!("{name} v{} (built)", built.version));
-        let (aura_build, warm, carried) = on.carried(base.aura_build, built.crates, crates);
+        let (aura_build, warm, carried) =
+            on.carried(source.base.aura_build, built.crates, source.crates);
         // A light build compiles nothing: keep the estimate it was given.
-        let crates = if light { crates } else { carried };
+        let crates = if source.light { source.crates } else { carried };
         Ok(SnapshotRecord {
             name,
-            fingerprint,
+            fingerprint: source.fingerprint,
             commit: Some(commit),
             version: built.version,
             built_ms: manifest.built_ms,
             aura_build,
             warm,
             crates,
-            parts: Some(parts),
-            light,
+            parts: Some(source.parts),
+            light: source.light,
         })
     }
 }
@@ -402,29 +366,118 @@ async fn bundle_history(
     Ok(history)
 }
 
-/// The steps of a project build: the history `bundle` uploaded (when
-/// there is one) and put in the workspace by `script`, then `command`
-/// there, `watch`ed.
-fn project_steps(
-    bundle: Option<Vec<u8>>,
-    script: String,
-    command: &str,
-    watch: BuildWatch,
-) -> Vec<Step> {
-    let upload = bundle.map(|bytes| Step::Upload {
-        path: crate::workspace::SNAPSHOT_BUNDLE.into(),
-        bytes,
-    });
-    let rest = [
-        Step::Run {
-            command: script,
-            timeout: SHORT_STEP_TIMEOUT,
-        },
+impl History {
+    /// A ref can move while the builder starts. Check the bundle's actual
+    /// advertisement, not another read of the ref before or after bundling.
+    fn check_pin(&self, bytes: &[u8]) -> CloudResult<()> {
+        if self.from.start {
+            // bundle_start verifies the scratch commit itself.
+            return Ok(());
+        }
+        let name = self.from.upstream.as_deref().unwrap_or("HEAD");
+        let pin = format!("{} {name}", self.from.commit);
+        if bytes
+            .split(|byte| *byte == b'\n')
+            .take_while(|line| !line.is_empty())
+            .any(|line| line == pin.as_bytes())
+        {
+            return Ok(());
+        }
+        Err(CloudError::Repo {
+            project: self.dir.clone(),
+            message: format!(
+                "{name} moved while bundling snapshot commit {}",
+                self.from.commit
+            ),
+        })
+    }
+
+    async fn fallback(&self, boot: &BootReporter) -> CloudResult<(String, Option<Vec<u8>>)> {
+        use crate::workspace::{clone_snapshot, update_snapshot, update_snapshot_in_place};
+
+        let commit = &self.from.commit;
+        let upstream = self.from.upstream.as_deref();
+        let reason = match &self.on {
+            Destination::Cold => Full::OnBase,
+            Destination::Resumed => Full::Resumed,
+            Destination::Warm(since) => {
+                let since = since.as_deref();
+                match thin_history(&self.dir, &self.from, since, boot)
+                    .await
+                    .and_then(|thin| thin.into_bundle(since))
+                {
+                    Ok(None) => return Ok((update_snapshot_in_place(commit, upstream)?, None)),
+                    Ok(Some(bytes)) => {
+                        self.check_pin(&bytes)?;
+                        return Ok((update_snapshot(commit, upstream)?, Some(bytes)));
+                    }
+                    Err(reason) => reason,
+                }
+            }
+        };
+        let history = bundle_history(&self.dir, &self.from, boot).await?;
+        self.check_pin(&history.bytes)?;
+        log_full_upload(&self.project, reason, &history);
+        let upstream = history.upstream.as_deref();
+        let script = match self.on {
+            Destination::Cold => clone_snapshot(commit, upstream)?,
+            _ => update_snapshot(commit, upstream)?,
+        };
+        Ok((script, Some(history.bytes)))
+    }
+}
+
+impl SnapshotBuilder {
+    pub(super) async fn prepare_history(
+        &self,
+        builder: &str,
+        history: History,
+        boot: &BootReporter,
+    ) -> CloudResult<()> {
+        use crate::workspace::{pinned, update_snapshot_in_place, SNAPSHOT_BUNDLE};
+
+        let from = &history.from;
+        let cold = matches!(history.on, Destination::Cold);
+        let direct = history
+            .origin
+            .as_deref()
+            .and_then(|url| pinned::fetch(url, &from.commit, cold));
+        let fetched = match direct {
+            Some(fetch) => match self
+                .run_command(builder, (fetch, SHORT_STEP_TIMEOUT), None, boot)
+                .await
+            {
+                Ok(_) => true,
+                Err(err) => {
+                    tracing::warn!(builder, error = %err, "direct snapshot fetch failed; using bundle fallback");
+                    false
+                }
+            },
+            None => false,
+        };
+        let script = if fetched {
+            update_snapshot_in_place(&from.commit, from.upstream.as_deref())?
+        } else {
+            let (script, bundle) = history.fallback(boot).await?;
+            if let Some(bytes) = bundle {
+                self.upload_step(builder, SNAPSHOT_BUNDLE, bytes, boot)
+                    .await?;
+            }
+            script
+        };
+        self.run_command(builder, (script, SHORT_STEP_TIMEOUT), None, boot)
+            .await?;
+        Ok(())
+    }
+}
+
+fn project_steps(history: History, command: &str, watch: BuildWatch) -> Vec<Step> {
+    vec![
+        Step::History(history),
         Step::Build {
             command: format!("set -e; cd \"$AURA_WORKSPACE\"; {command}"),
             timeout: STEP_TIMEOUT,
             watch,
         },
-    ];
-    upload.into_iter().chain(rest).collect()
+    ]
 }
