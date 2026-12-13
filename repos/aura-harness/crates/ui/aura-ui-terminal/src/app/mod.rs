@@ -64,6 +64,7 @@ pub use line_select::clicks::{ClickCounter, DOUBLE_CLICK};
 mod list_bands;
 pub(crate) mod list_search;
 mod list_state;
+mod media_links;
 mod members;
 mod memory;
 pub mod mentions;

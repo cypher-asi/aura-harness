@@ -12,7 +12,7 @@ pub(super) use run::{output_line_rows, RunBody, RunSource};
 use super::super::text::display_width;
 use super::highlight::{highlight_view_line, mark};
 use super::wrap::{hard_wrap, sanitize};
-use crate::app::file_view::{FileBody, MediaFile};
+use crate::app::file_view::{action, FileBody, MediaFile};
 use crate::app::vim::{Align, Vim};
 use crate::Theme;
 use ratatui::{
@@ -154,7 +154,7 @@ fn media_card(media: &MediaFile, theme: &Theme) -> Vec<Line<'static>> {
         )),
         Line::default(),
         Line::from(Span::styled(
-            format!("Enter, o or a click: {}", media.kind().action()),
+            format!("Enter, o or a click: {}", action(media.kind())),
             Style::default().fg(theme.colors.muted),
         )),
     ]

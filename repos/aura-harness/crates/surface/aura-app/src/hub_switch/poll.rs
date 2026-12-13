@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use super::{CloudHubView, CloudHubs, Poll, StepError};
+use super::{CloudBuildSource, CloudHubView, CloudHubs, Poll, StepError};
 
 /// Most calls in a row that may fail to reach aura-api before the make
 /// gives up.
@@ -67,7 +67,7 @@ impl Said {
     }
 }
 
-/// Ask `hubs` to make the user's cloud hub every `poll.every` until it is
+/// Ask `hubs` to make the user's cloud hub run `build` every `poll.every` until it is
 /// ready or failed, at most `poll.limit` in all, telling `on_line` each
 /// new step and transient reason.
 ///
@@ -76,6 +76,7 @@ impl Said {
 /// aura-api unreachable [`MAX_UNREACHABLE`] times in a row, or the limit.
 pub async fn make_hub(
     hubs: &dyn CloudHubs,
+    build: &CloudBuildSource,
     poll: Poll,
     on_line: &(dyn Fn(String) + Send + Sync),
 ) -> Result<Made, String> {
@@ -83,7 +84,7 @@ pub async fn make_hub(
     let mut said = Said::default();
     let mut unreachable = 0;
     loop {
-        match hubs.make_step().await {
+        match hubs.make_step(build).await {
             Ok(view) => {
                 unreachable = 0;
                 said.news(&view).into_iter().for_each(on_line);

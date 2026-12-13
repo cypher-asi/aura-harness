@@ -157,6 +157,39 @@ gone. A `BLOB_READ_WRITE_TOKEN` left in a `.env` is still never put in
 the environment agent shells inherit, and one the app is started with is
 taken out of it.
 
+## Generated media
+
+Video, sound, images and 3D models an agent makes are usually far over an
+attachment's limits: a generated clip is often 5 to 50 MB. They have a
+store of their own at aura-api, `/v1/media` (`repos/aura-api` README,
+Media), kept per user in the same private Blob store.
+
+- **Publishing.** A local agent calls `publish_media` with a workspace
+  path right after it makes a media file (MP4, MOV, WebM, MKV, MP3, M4A,
+  WAV, Ogg, FLAC, PNG, JPEG, GIF, WebP or GLB, at most 256 MiB). The file
+  goes up as parts of 4 MiB, because a Vercel Function takes no bigger
+  request, and a manifest with its size, type and SHA-256 is written last.
+  The tool answers with a Markdown link, `[clip.mp4](aura-media:<id>/
+  <name>)`, for the agent to put in its reply or channel post. Only a
+  file whose extension and first bytes agree is published
+  (`aura_core_types::media`). It needs the zID sign-in. A cloud agent's
+  machine has none, so the tool is offered to local agents only.
+- **Playing.** A click on an `aura-media:` link in the chat asks the app
+  to fetch it (`UiEvent::FetchMedia`). The app downloads it part by
+  part into `<data dir>/media-cache/<id>/<name>`, checks each part's
+  size and the whole file's SHA-256, and moves it into place only when
+  it is whole. Then the file view shows its card. Stored media never
+  changes, so a second click opens the cached copy at once.
+- **The file view** shows any media file, local or fetched, as a card:
+  kind, format, frame size and duration from its header, and size. Enter,
+  `o` or a click plays it in the system player, which reads it from
+  disk. The file is never loaded into the app, so size doesn't matter.
+  Text is still capped at 1 MiB in the view; a bigger text file shows
+  its first 1 MiB.
+
+`aura-exec-tools::uploads` does it: `UploadApi::publish_media` and
+`fetch_media`, with the uploads' sign-in, timeouts and error rules.
+
 ## What is saved
 
 The bytes are never in the record. The `UserPrompt` payload

@@ -77,6 +77,21 @@ pub enum UploadError {
         /// The file
         path: PathBuf,
     },
+    /// A file that isn't media Aura's media store keeps
+    #[error("{} is not a video, sound, image or glTF model Aura keeps", path.display())]
+    NotMedia {
+        /// The file
+        path: PathBuf,
+    },
+    /// A media file over [`super::MAX_MEDIA_BYTES`]
+    #[error("{} is larger than the 256 MiB Aura's media store keeps", path.display())]
+    MediaTooLarge {
+        /// The file
+        path: PathBuf,
+    },
+    /// Nobody is signed in, so the media store can't be reached
+    #[error("sign in to zID to keep or play media in Aura's media store")]
+    SignInNeeded,
     /// The file work took longer than [`super::IO_TIMEOUT`]
     #[error("{} took too long to write or read", path.display())]
     TimedOut {

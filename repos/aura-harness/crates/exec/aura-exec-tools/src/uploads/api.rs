@@ -354,5 +354,9 @@ fn validate(reference: &AttachmentRef) -> Result<(), UploadError> {
     Ok(())
 }
 
+mod media;
+
+pub use media::{PublishedMedia, MAX_MEDIA_BYTES, PART_BYTES};
+
 #[cfg(test)]
 mod tests;

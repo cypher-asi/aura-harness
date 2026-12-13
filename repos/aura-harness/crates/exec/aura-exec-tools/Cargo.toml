@@ -27,6 +27,8 @@ bytes = { workspace = true }
 tracing = { workspace = true }
 # The zOS token aura-api uploads are signed with, wiped on drop (`uploads::SignIn`)
 zeroize = { workspace = true }
+# The SHA-256 a media file is checked by in aura-api's media store (`uploads::api::media`)
+sha2 = { workspace = true }
 tokio = { workspace = true }
 async-trait = { workspace = true }
 glob = { workspace = true }

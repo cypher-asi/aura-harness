@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use aura_auth::AuthManager;
 use aura_hub_client::{DeviceApi, HubApiError};
 
-use super::{CloudHubView, CloudHubs, HubRow, HubSwitch, Poll, StepError};
+use super::{CloudBuildSource, CloudHubView, CloudHubs, HubRow, HubSwitch, Poll, StepError};
 
 /// How far ahead the token is renewed: a token renewed with under 5.5 of
 /// its 15 minutes left is at most 9.5 minutes old.
@@ -65,15 +65,29 @@ impl CloudHubs for AuraApiHubs {
         }))
     }
 
-    async fn make_step(&self) -> Result<CloudHubView, StepError> {
+    async fn make_step(&self, build: &CloudBuildSource) -> Result<CloudHubView, StepError> {
         let token = self.token().await?;
         self.api(MAKE_TIMEOUT)?
-            .make_cloud_hub(&token)
+            .make_cloud_hub(&token, build)
             .await
-            .map_err(|err| match err {
-                HubApiError::Transport(_) => StepError::Unreachable(err.to_string()),
-                _ => StepError::Refused(explain(&err)),
-            })
+            .map_err(|err| step_error(&err))
+    }
+
+    async fn sleep(&self) -> Result<CloudHubView, StepError> {
+        let token = self.token().await?;
+        self.api(aura_hub_client::TIMEOUT)?
+            .sleep_cloud_hub(&token)
+            .await
+            .map_err(|err| step_error(&err))
+    }
+}
+
+/// A failed call as a [`StepError`]: only one that didn't reach aura-api
+/// is worth another try.
+fn step_error(err: &HubApiError) -> StepError {
+    match err {
+        HubApiError::Transport(_) => StepError::Unreachable(err.to_string()),
+        _ => StepError::Refused(explain(err)),
     }
 }
 
@@ -91,9 +105,17 @@ pub(crate) fn explain(err: &HubApiError) -> String {
         "TOO_MANY_HUBS" => {
             format!("{err}. Too many cloud hubs were made today; try again tomorrow")
         }
-        "HUB_BUILD_UNAVAILABLE" => {
-            format!("{err}. Aura's cloud hub build isn't published yet; try again later")
+        "HUB_BUILD_REQUIRED" => {
+            format!("{err}. Update aura-api or this Aura so both know the cloud hub runs the members' build")
         }
+        "HUB_BUILD_REFUSED" => format!(
+            "{err}. Start Aura with cloud on so it adopts a cloud build from the build provider, \
+             then flip the switch again"
+        ),
+        "CLOUD_ORG_SHARED" => format!(
+            "{err}. Another user's hub runs in Aura's boxd org; a second user's hub waits until \
+             each user has an org of their own"
+        ),
         "CLOUD_HUBS_UNAVAILABLE" => {
             format!("{err}. aura-api can't make cloud hubs right now; try again later")
         }

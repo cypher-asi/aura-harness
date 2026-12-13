@@ -1,12 +1,13 @@
-//! Refreshing a made hub: a key rotation or a new build, never a new
-//! attempt and never a destroy; and a build that isn't published makes
-//! nothing.
+//! Refreshing a made hub onto the caller's build: a key rotation or a new
+//! build, never a new attempt and never a destroy; and a build a hub
+//! mustn't run makes nothing.
 
+use super::boxd::{Vm, VmStatus, LABEL_ROLE, LABEL_USER, ROLE_HUB};
 use super::fake::FakeBoxd;
 use super::making::{MakeState, KEY_REFRESH_AFTER_MS};
-use super::tests::Rows;
-use super::{Clock, CloudHubs, MakeError, Makings, MemoryMakings};
-use crate::config::HubBuild;
+use super::tests::{boxd_with_holder, build, Rows, HOLDER};
+use super::{Clock, CloudBuildSource, CloudHubs, MakeError, Makings, MemoryMakings};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,41 +15,40 @@ use std::time::Duration;
 const NOW: i64 = 1_800_000_000_000;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 
-struct World {
-    boxd: FakeBoxd,
-    makings: Arc<MemoryMakings>,
-    rows: Rows,
+pub(super) struct World {
+    pub(super) boxd: FakeBoxd,
+    pub(super) makings: Arc<MemoryMakings>,
+    pub(super) rows: Rows,
     now: Arc<AtomicI64>,
 }
 
 impl World {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
-            boxd: FakeBoxd::new(),
+            boxd: boxd_with_holder(),
             makings: Arc::new(MemoryMakings::default()),
             rows: Rows::new(),
             now: Arc::new(AtomicI64::new(NOW)),
         }
     }
 
-    fn hubs(&self, build: HubBuild) -> CloudHubs {
+    pub(super) fn hubs(&self) -> CloudHubs {
         let now = Arc::clone(&self.now);
         let clock: Clock = Arc::new(move || now.load(Ordering::SeqCst));
         CloudHubs {
             boxd: Arc::new(self.boxd.clone()),
             makings: Arc::clone(&self.makings) as Arc<dyn Makings>,
-            build,
             api_origin: "https://api.aura.test".to_string(),
             clock,
             budget: Duration::from_secs(5),
         }
     }
 
-    fn later(&self, ms: i64) {
+    pub(super) fn later(&self, ms: i64) {
         self.now.fetch_add(ms, Ordering::SeqCst);
     }
 
-    fn count(&self, op: &str) -> usize {
+    pub(super) fn count(&self, op: &str) -> usize {
         self.boxd
             .calls()
             .iter()
@@ -60,17 +60,17 @@ impl World {
         self.boxd.state().keys.keys().cloned().collect()
     }
 
-    /// Make the hub with `build` until it is ready.
-    async fn made(&self, build: &HubBuild) {
-        let made = self.hubs(build.clone()).make(&self.rows.owner()).await;
-        assert_eq!(made.unwrap().state, MakeState::Ready);
-    }
-}
-
-fn build(sha: char) -> HubBuild {
-    HubBuild {
-        url: "https://builds.aura.test/aura".to_string(),
-        sha256: Some(sha.to_string().repeat(64)),
+    /// Make the hub run `build` until it is ready, polling as a desktop
+    /// does (a woken machine takes a poll to come up).
+    pub(super) async fn made(&self, build: &CloudBuildSource) {
+        for _ in 0..5 {
+            let made = self.hubs().make(&self.rows.owner(), build).await.unwrap();
+            if made.state != MakeState::Making {
+                assert_eq!(made.state, MakeState::Ready, "{made:?}");
+                return;
+            }
+        }
+        panic!("the hub wasn't made in 5 polls");
     }
 }
 
@@ -82,6 +82,36 @@ async fn a_hub_whose_key_and_build_are_current_is_left_alone() {
     world.later(DAY_MS);
     world.made(&build('a')).await;
     assert_eq!(world.boxd.calls().len(), before, "{:?}", world.boxd.calls());
+}
+
+#[tokio::test]
+async fn the_hub_fetches_the_callers_build_from_its_holder_with_the_capability_on_stdin() {
+    let world = World::new();
+    world.made(&build('a')).await;
+    let capability = "d".repeat(64);
+    {
+        let state = world.boxd.state();
+        let (job, stdin) = state
+            .stdins
+            .iter()
+            .find(|(command, _)| command.contains("systemd-run"))
+            .expect("the setup job");
+        let url = format!("https://{HOLDER}.boxd.sh/v1/builds/0123456789abcdef/packed");
+        assert!(job.contains(&url), "{job}");
+        assert!(!job.contains(&capability));
+        assert_eq!(
+            String::from_utf8_lossy(stdin),
+            format!("Authorization: Bearer {capability}\n")
+        );
+        assert!(state.calls.iter().all(|call| !call.contains(&capability)));
+    }
+    let kept = world.makings.get(world.rows.tenant).await.unwrap().unwrap();
+    assert_eq!(kept.holder.as_deref(), Some(HOLDER));
+    let kept_text = serde_json::to_string(&kept).unwrap();
+    assert!(
+        !kept_text.contains(&capability),
+        "the capability is never kept"
+    );
 }
 
 #[tokio::test]
@@ -125,28 +155,65 @@ async fn a_refresh_that_fails_leaves_the_hub_running_with_its_key() {
     world.boxd.state().fence_broken = true;
     world.later(KEY_REFRESH_AFTER_MS + DAY_MS);
     let after = world
-        .hubs(build('a'))
-        .make(&world.rows.owner())
+        .hubs()
+        .make(&world.rows.owner(), &build('a'))
         .await
         .unwrap();
     assert_eq!(after.state, MakeState::Ready);
     assert!(after.reason.unwrap().contains("runs as before"));
     assert_eq!(world.key_ids(), first, "the key before is kept");
     assert_eq!(world.count("DestroyVm"), 0);
-    assert_eq!(world.boxd.state().machines.len(), 1);
 }
 
 #[tokio::test]
-async fn without_a_published_build_nothing_is_made_or_counted() {
+async fn a_holder_that_isnt_a_build_holder_makes_nothing_and_counts_nothing() {
     let world = World::new();
-    let missing = HubBuild {
-        // Nothing listens on port 1, so the sha256 can't be read.
-        url: "https://127.0.0.1:1/aura".to_string(),
-        sha256: None,
-    };
-    let made = world.hubs(missing).make(&world.rows.owner()).await;
-    assert!(matches!(made, Err(MakeError::NoBuild(_))), "{made:?}");
-    assert!(world.boxd.calls().is_empty(), "{:?}", world.boxd.calls());
+    let mut member = FakeBoxd::holder("aura-member-x");
+    member
+        .labels
+        .insert(LABEL_ROLE.to_string(), "agent".to_string());
+    world.boxd.put_machine(member);
+    let mut private = FakeBoxd::holder("aura-builds-private");
+    private.shared = false;
+    world.boxd.put_machine(private);
+    for holder in ["aura-member-x", "aura-builds-private", "aura-builds-gone"] {
+        let named = CloudBuildSource {
+            holder: holder.to_string(),
+            ..build('a')
+        };
+        let made = world.hubs().make(&world.rows.owner(), &named).await;
+        assert!(matches!(made, Err(MakeError::BuildRefused(_))), "{made:?}");
+    }
+    assert_eq!(world.count("CreateVm"), 0);
     let kept = world.makings.get(world.rows.tenant).await.unwrap();
     assert!(kept.is_none(), "no attempt is recorded");
+}
+
+#[tokio::test]
+async fn another_users_hub_in_the_org_refuses_a_hub_on_a_users_build() {
+    let world = World::new();
+    world.boxd.put_machine(Vm {
+        name: "aura-hub-someone".to_string(),
+        status: VmStatus::Running,
+        isolated: true,
+        shared: false,
+        labels: BTreeMap::from([
+            (LABEL_ROLE.to_string(), ROLE_HUB.to_string()),
+            (LABEL_USER.to_string(), "another-user".to_string()),
+        ]),
+        region: "nyc".to_string(),
+        domain: "aura-hub-someone.boxd.sh".to_string(),
+    });
+    let made = world.hubs().make(&world.rows.owner(), &build('a')).await;
+    match made {
+        Err(MakeError::OrgShared(machine)) => assert_eq!(machine, "aura-hub-someone"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(world.count("CreateVm"), 0);
+    assert!(world
+        .makings
+        .get(world.rows.tenant)
+        .await
+        .unwrap()
+        .is_none());
 }

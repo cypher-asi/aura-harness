@@ -268,3 +268,30 @@ async fn a_cached_build_whose_hash_differs_from_the_hubs_is_not_fetched() {
     assert!(!ran);
     assert!(logged(&events, "hash mismatch"));
 }
+
+#[tokio::test]
+async fn the_cloud_hub_is_named_the_adopted_build_members_fetch() {
+    let (fleet, _fake, _) = fleet(Duration::from_secs(300));
+    let _sidecar = sidecar(&fleet, BUILD, &sha256_hex(BUILD));
+    let digest = crate::fleet::build_digest(BUILD);
+    let source = fleet.build_source((BUILD, &digest)).await.expect("adopted");
+    assert_eq!(source.build, digest);
+    assert_eq!(source.sha256, sha256_hex(BUILD));
+    assert_eq!(source.runner, RUNNER);
+    assert_eq!(source.capability, CAPABILITY);
+}
+
+#[tokio::test]
+async fn a_build_no_provider_or_runner_holds_names_none_and_says_why() {
+    let (fleet, _fake, _) = fleet(Duration::from_secs(300));
+    let _sidecar = sidecar(&fleet, b"another build", &sha256_hex(b"another build"));
+    let digest = crate::fleet::build_digest(BUILD);
+    let why = fleet
+        .build_source((BUILD, &digest))
+        .await
+        .expect_err("nothing holds it");
+    assert!(
+        why.contains("isn't held by a build provider or runner"),
+        "{why}"
+    );
+}
