@@ -144,7 +144,7 @@ async fn send(
     body: Option<Value>,
 ) -> Result<Response, AppError> {
     let token = bearer(headers)?;
-    let url = format!("{}{path}", state.zpay_url.trim_end_matches('/'));
+    let url = format!("{}{path}", state.zpay.url());
     let mut request = state
         .http_client
         .request(method, &url)

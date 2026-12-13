@@ -1,23 +1,25 @@
-//! zpay HTTP client: credit pre-checks and usage reporting, as the user.
+//! zpay HTTP client: credit pre-checks and usage reporting, as the
+//! gateway's own zauth service.
 //!
-//! Every call carries the signed-in user's own bearer token (their zauth
-//! access token) and nothing of the gateway's: no API key, no service
-//! name. zpay decides from that token whose account is checked or
-//! debited; the `user_id` in each body is the gateway's view of the same
-//! user, for zpay to match against the token.
+//! Every call carries the gateway's zauth service token (audience `zpay`,
+//! from [`ServiceToken`]) as `Authorization: Bearer`, and nothing else
+//! authenticates it: no shared key, no service name, never the user's
+//! token. zpay lets that one service identity call its usage endpoints
+//! for any user; the `user_id` in each body names whose account is
+//! checked or debited.
 //!
-//! Failure modes:
-//! - zpay refusing the token on a credit check (401 or 403) is
-//!   [`AppError::Forbidden`]: the user is signed in to the gateway, but
-//!   zpay won't bill that sign-in. It is not a 401, so clients don't take
-//!   it for an expired sign-in.
+//! Failure modes, each [`AppError::BillingError`] (503
+//! `BILLING_UNAVAILABLE`), so a credit check fails closed and a debit
+//! after the answer is logged with its `event_id`:
+//! - No token: the sign-in isn't configured, or zauth refused it or was
+//!   unreachable. zpay isn't called.
+//! - zpay answering 401: the token is dropped, a new one is fetched and
+//!   the call is retried once; a second 401 is billing unavailable.
+//! - zpay answering 403: zpay doesn't allow the gateway's identity (its
+//!   aura-gateway `identity_id` setting is missing or different). Not
+//!   retried.
 //! - zpay unreachable, slower than [`ZPAY_TIMEOUT`], answering anything
-//!   else that isn't a success, or answering unreadably is
-//!   [`AppError::BillingError`] (503). Model calls fail closed on it.
-//! - A debit runs after the answer is done, with the same token. A zauth
-//!   token lives 15 minutes, so a long request's debit can meet an expired
-//!   token; it fails like any refused debit and is logged with its
-//!   `event_id`.
+//!   else that isn't a success, or answering unreadably.
 
 use std::time::Duration;
 
@@ -25,45 +27,90 @@ use aura_gateway_core::AppError;
 use reqwest::StatusCode;
 
 use super::{CheckBalanceResponse, ImageUsage, LlmUsage, UsageResponse};
+use crate::zauth::ServiceToken;
 
 /// How long zpay has to answer a check or a debit.
 pub const ZPAY_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// zpay as one signed-in user reaches it: the HTTP client, zpay's origin
-/// and that user's bearer token. `Debug` never shows the token.
-#[derive(Clone)]
+/// zpay as the gateway reaches it: the HTTP client, zpay's origin and the
+/// gateway's service token. Cheap to clone; clones share the cached
+/// token. `Debug` never shows a token.
+#[derive(Clone, Debug)]
 pub struct Zpay {
     client: reqwest::Client,
     url: String,
-    user_token: String,
+    token: ServiceToken,
 }
 
 impl Zpay {
-    /// zpay at `url` (such as `https://zpay.zero.tech`), called with
-    /// `user_token`, the token the user signed in to the gateway with.
-    pub fn new(client: reqwest::Client, url: &str, user_token: &str) -> Self {
+    /// zpay at `url` (such as `https://zpay.zero.tech`), called with the
+    /// service token `token`.
+    pub fn new(client: reqwest::Client, url: &str, token: ServiceToken) -> Self {
         Self {
             client,
             url: url.trim_end_matches('/').to_string(),
-            user_token: user_token.to_string(),
+            token,
         }
     }
 
-    fn post(&self, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .post(format!("{}{path}", self.url))
-            .bearer_auth(&self.user_token)
-            .timeout(ZPAY_TIMEOUT)
+    /// zpay's origin, without a trailing `/`.
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// POST `body` to `path` with the service token, fetching a new token
+    /// and retrying once on a 401. A 401 after the retry, a 403 and a 503
+    /// are billing unavailable; any other answer is the caller's.
+    async fn post(
+        &self,
+        path: &str,
+        body: &serde_json::Value,
+    ) -> Result<reqwest::Response, AppError> {
+        let mut retried = false;
+        loop {
+            let token = self.token.token().await.map_err(|e| {
+                tracing::error!(error = %e, "No zauth service token for zpay");
+                AppError::BillingError(format!("zauth sign-in for zpay failed: {e}"))
+            })?;
+            let resp = self
+                .client
+                .post(format!("{}{path}", self.url))
+                .bearer_auth(&token)
+                .timeout(ZPAY_TIMEOUT)
+                .json(body)
+                .send()
+                .await
+                .map_err(unreachable)?;
+            if resp.status() == StatusCode::UNAUTHORIZED && !retried {
+                tracing::warn!(
+                    path,
+                    "zpay refused the service token (401); retrying once with a new one"
+                );
+                self.token.invalidate(&token).await;
+                retried = true;
+                continue;
+            }
+            return refused(path, resp).await;
+        }
     }
 }
 
-impl std::fmt::Debug for Zpay {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Zpay")
-            .field("url", &self.url)
-            .field("user_token", &"redacted")
-            .finish_non_exhaustive()
-    }
+/// `resp` unless zpay refused the gateway itself (401, 403) or couldn't
+/// check its token (503).
+async fn refused(path: &str, resp: reqwest::Response) -> Result<reqwest::Response, AppError> {
+    let status = resp.status();
+    let reason = match status {
+        StatusCode::UNAUTHORIZED => "zpay refused a fresh service token too",
+        StatusCode::FORBIDDEN => {
+            "zpay does not allow the gateway's zauth identity: its aura-gateway identity_id \
+             is missing or another one"
+        }
+        StatusCode::SERVICE_UNAVAILABLE => "zpay is unavailable (it may not reach zauth)",
+        _ => return Ok(resp),
+    };
+    let detail = resp.text().await.unwrap_or_default();
+    tracing::error!(path, %status, detail = %detail, "{reason}");
+    Err(AppError::BillingError(format!("{reason} ({status})")))
 }
 
 /// Pre-check whether a user has sufficient credits.
@@ -85,20 +132,9 @@ pub async fn check_credits(
         request_body["model"] = serde_json::Value::String(model.to_string());
     }
 
-    let resp = zpay
-        .post("/v1/usage/check")
-        .json(&request_body)
-        .send()
-        .await
-        .map_err(unreachable)?;
+    let resp = zpay.post("/v1/usage/check", &request_body).await?;
 
     let status = resp.status();
-    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-        tracing::warn!(%status, user_id, "zpay refused the user's token for a credit check");
-        return Err(AppError::Forbidden(format!(
-            "zpay refused this sign-in for billing ({status})"
-        )));
-    }
     if !status.is_success() {
         let body = resp.text().await.unwrap_or_default();
         return Err(AppError::BillingError(format!(
@@ -169,12 +205,7 @@ async fn debit(
     event_id: &str,
     body: &serde_json::Value,
 ) -> Result<UsageResponse, AppError> {
-    let resp = zpay
-        .post("/v1/usage")
-        .json(body)
-        .send()
-        .await
-        .map_err(unreachable)?;
+    let resp = zpay.post("/v1/usage", body).await?;
 
     let status = resp.status();
     if !status.is_success() {

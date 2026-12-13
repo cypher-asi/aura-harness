@@ -81,14 +81,8 @@ pub async fn generate_video_stream(
     // upstream rate limiter in aura-os-server.
     let is_public_guest = auth.is_public_guest();
     if !is_public_guest {
-        let balance = billing::check_credits(
-            &state.zpay_for(&auth.token),
-            &auth.user_id,
-            cost_cents,
-            None,
-            None,
-        )
-        .await?;
+        let balance =
+            billing::check_credits(&state.zpay, &auth.user_id, cost_cents, None, None).await?;
 
         if !balance.sufficient {
             return Err(AppError::InsufficientCredits {
@@ -109,7 +103,7 @@ pub async fn generate_video_stream(
 
     let gen_state = state.clone();
 
-    let gen_zpay = state.zpay_for(&auth.token);
+    let gen_zpay = state.zpay.clone();
     let gen_user_id = auth.user_id.clone();
     let gen_project_id = input.project_id.clone();
     let gen_name = input.name.clone();

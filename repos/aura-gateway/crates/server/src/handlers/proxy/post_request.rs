@@ -79,7 +79,7 @@ pub(super) fn spawn_post_request_tasks(
 
     // Debit zpay (skip for public-guest — no billing account)
     if !is_public_guest(user_id) {
-        let zpay = state.zpay_for(&auth.token);
+        let zpay = state.zpay.clone();
         let user_id = user_id_owned.clone();
         let model = model_owned.clone();
         let provider = provider_owned.clone();
