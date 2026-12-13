@@ -49,7 +49,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// zauth's public origin.
 pub const DEFAULT_ZAUTH_URL: &str = "https://zauth.zero.tech";
 /// The issuer zauth's tokens carry.
-pub const DEFAULT_ZAUTH_ISSUER: &str = "https://zid.zero.tech";
+pub const DEFAULT_ZAUTH_ISSUER: &str = "https://zauth.zero.tech";
 /// The audience zauth's tokens name.
 pub const DEFAULT_ZAUTH_AUDIENCE: &str = "zero-vault";
 
