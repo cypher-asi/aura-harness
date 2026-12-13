@@ -12,12 +12,41 @@ use crate::error::AuthError;
 use crate::identity::Identity;
 use aura_core_auth::{AuthError as ProviderError, Owner, ZidSession};
 use chrono::Utc;
-use tracing::{info, warn};
+use tracing::info;
 use zeroize::Zeroizing;
 
 /// The lock file's name under `auth/locks`; link ids are UUIDs, so it
 /// names no link.
 const LOCK_NAME: &str = "zid";
+
+/// Count retries under the existing renewal lock. Only transitions and
+/// the first repeat are worth logging during a prolonged outage.
+#[derive(Default)]
+pub(super) struct RefreshTrace {
+    last: Option<(&'static str, &'static str)>,
+    failures: u64,
+}
+
+impl RefreshTrace {
+    fn record(&mut self, phase: &'static str, outcome: &'static str, fallback: bool) {
+        if self.last != Some((phase, outcome)) || self.failures == 1 {
+            info!(
+                pid = std::process::id(),
+                phase,
+                outcome,
+                fallback,
+                retry = self.failures > 0,
+                "zid_startup refresh"
+            );
+        }
+        self.last = Some((phase, outcome));
+        if matches!(outcome, "renewed" | "already_fresh" | "rejected") {
+            self.failures = 0;
+        } else {
+            self.failures += 1;
+        }
+    }
+}
 
 impl AuthManager {
     /// The active identity.
@@ -115,45 +144,77 @@ impl AuthManager {
 
     /// The stored session, renewed when it is still due under the locks.
     async fn renew_zid(&self, margin_secs: i64) -> Result<Option<ZidSession>, AuthError> {
-        let _guard = self.zid_refresh.lock().await;
+        let mut trace = self.zid_refresh.lock().await;
         let held = self.zid_file_lock().await;
         let vault = self.vault.clone();
-        let Some(session) = blocking(move || vault.read_zid_session_now()).await? else {
+        let Some(session) = blocking(move || vault.read_zid_session_now())
+            .await
+            .inspect_err(|_| trace.record("reread", "unknown_unreadable", false))?
+        else {
+            trace.record("reread", "no_usable_session", false);
             return Ok(None);
         };
         let now = Utc::now();
+        let phase = if session.expires_at > now {
+            "early"
+        } else {
+            "expired"
+        };
         // Without the lock another process may be spending the same
         // refresh token: use the token while it lasts, never refresh.
         if let Err(why) = held {
+            trace.record(phase, "lock_unavailable", session.expires_at > now);
             if session.expires_at > now {
-                warn!(error = %why, "Could not take the zID refresh lock; using the unexpired token");
                 return Ok(Some(session));
             }
             return Err(ProviderError::Unavailable(why).into());
         }
         if !session.expires_within(now, margin_secs) {
+            trace.record(phase, "already_fresh", false);
             return Ok(Some(session));
         }
+        self.refresh_stored(session, now, &mut trace).await
+    }
+
+    async fn refresh_stored(
+        &self,
+        session: ZidSession,
+        now: chrono::DateTime<Utc>,
+        trace: &mut RefreshTrace,
+    ) -> Result<Option<ZidSession>, AuthError> {
+        let fallback = session.expires_at > now;
+        let phase = if fallback { "early" } else { "expired" };
         match self.zid.refresh(&session).await {
             Ok(fresh) => {
                 let vault = self.vault.clone();
                 let saved = fresh.clone();
-                blocking(move || vault.save_zid_session(&saved)).await?;
+                blocking(move || vault.save_zid_session(&saved))
+                    .await
+                    .inspect_err(|_| trace.record(phase, "save_failed", false))?;
+                trace.record(phase, "renewed", false);
                 self.note_renewal();
                 Ok(Some(fresh))
             }
             Err(ProviderError::ReauthRequired(reason)) => {
-                info!("The zID session ended; signing out here");
+                trace.record(phase, "rejected", false);
                 let vault = self.vault.clone();
                 blocking(move || vault.clear_zid_session()).await?;
                 self.note_renewal();
                 Err(ProviderError::ReauthRequired(reason).into())
             }
-            Err(error) if session.expires_at > now => {
-                warn!(%error, "The zID session could not be renewed yet; using its token");
-                Ok(Some(session))
+            Err(error) => {
+                let outcome = match &error {
+                    ProviderError::Unavailable(_) => "transient",
+                    ProviderError::Rejected { .. } => "provider_refused",
+                    _ => "unknown_failure",
+                };
+                trace.record(phase, outcome, fallback);
+                if fallback {
+                    Ok(Some(session))
+                } else {
+                    Err(error.into())
+                }
             }
-            Err(error) => Err(error.into()),
         }
     }
 

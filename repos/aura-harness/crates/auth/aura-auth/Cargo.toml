@@ -41,6 +41,7 @@ keyring = { workspace = true }
 dbus-secret-service = { workspace = true }
 
 [dev-dependencies]
+tracing-subscriber = { workspace = true }
 axum = { workspace = true }
 reqwest = { workspace = true }
 tempfile = { workspace = true }

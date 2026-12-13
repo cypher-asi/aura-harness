@@ -53,7 +53,15 @@ pub(in crate::event_loop) fn on_auth_change(state: &LoopState<'_>) {
         return;
     };
     let owner = state.auth.owner();
+    let changed = hub.current_owner() != owner;
     hub.set_current_owner(owner.clone());
+    if changed {
+        tracing::info!(
+            pid = std::process::id(),
+            zid_owner = matches!(owner, aura_core_auth::Owner::Zid { .. }),
+            "zid_startup owner_changed"
+        );
+    }
     tokio::spawn(async move { hub.sync_plans(&owner).await });
 }
 

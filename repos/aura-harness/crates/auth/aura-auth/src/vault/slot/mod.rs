@@ -139,9 +139,7 @@ impl SecretSlot {
             Opened::Plain(plain) => {
                 match seal.migrate(&self.path, &plain, atomic_write_private) {
                     Ok(()) => debug!(path = %self.path.display(), "Credentials file sealed"),
-                    Err(e) => warn!(
-                        path = %self.path.display(),
-                        error = %e,
+                    Err(_) => warn!(
                         "Could not seal the plain credentials file; it is kept, and sealing is tried again next time"
                     ),
                 }
@@ -170,9 +168,6 @@ impl SecretSlot {
             }
             Err(e) if e.is_unavailable() => {
                 warn!(
-                    error = %e,
-                    slot = %user,
-                    path = %self.path.display(),
                     "OS keyring unavailable; saving to the on-disk credentials file. \
                      This is a DEGRADED MODE — the secret is sealed with a key file beside it."
                 );
@@ -189,9 +184,7 @@ impl SecretSlot {
         match std::fs::remove_file(&self.path) {
             Ok(()) => debug!(path = %self.path.display(), "Fallback credentials file removed"),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => warn!(
-                path = %self.path.display(),
-                error = %e,
+            Err(_) => warn!(
                 "Could not remove the fallback credentials file; it shadows the keyring entry"
             ),
         }
@@ -205,7 +198,7 @@ impl SecretSlot {
             Ok(Some(secret)) => return Read::Found(secret),
             Ok(None) => None,
             Err(e) => {
-                warn!(error = %e, "Could not read the credentials file");
+                debug!("Could not read the credentials file");
                 Some(e.to_string())
             }
         };
@@ -216,7 +209,7 @@ impl SecretSlot {
             Ok(Some(secret)) => Read::Found(secret),
             Ok(None) => file_error.map_or(Read::Absent, Read::Unanswered),
             Err(e) => {
-                warn!(error = %e, slot = %user, "Could not read the OS keyring");
+                debug!("Could not read the OS keyring");
                 Read::Unanswered(format!("reading {}: {e}", Self::entry_name(user)))
             }
         }
@@ -269,11 +262,7 @@ impl SecretSlot {
                 Err(e @ KeyringError::NoStorage(_)) => {
                     debug!(error = %e, "Keyring clear: no keyring");
                 }
-                Err(e) => warn!(
-                    error = %e,
-                    slot = %user,
-                    "Keyring clear failed; clearing the file fallback anyway"
-                ),
+                Err(_) => warn!("Keyring clear failed; clearing the file fallback anyway"),
             }
         }
         match std::fs::remove_file(&self.path) {

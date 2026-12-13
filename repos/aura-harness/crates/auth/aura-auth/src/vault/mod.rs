@@ -57,6 +57,7 @@ const ZID_SESSION_TTL: Duration = Duration::from_secs(30);
 /// Secrets this vault read or wrote.
 #[derive(Default)]
 struct Kept {
+    restore: zid::Restore,
     /// The raw zID session, `None` when signed out, and when it was read
     zid: Option<(Instant, Option<String>)>,
     /// A background read of the zID session is running
