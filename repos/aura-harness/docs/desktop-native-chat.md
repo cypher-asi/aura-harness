@@ -830,3 +830,23 @@ the reason is given.
 | Runway at the end | Landed: the bottom is full bleed again, the chat running down to the line over the input or the to-do drawer at every scroll position, and the fixed margin is gone (`text_area::above_margin`, the desktop's `floor` cut in `chat/paint/ride.rs::open_area`). The chat's end has a runway under it instead, part of what scrolls: half the body (`view::chat::RUNWAY_SHARE`), or as much as puts the user's latest message at the top (`aura-ui-terminal/src/app/runway.rs`). Sending scrolls to the end, so the runway brings the message to the top; the hold and its blank rows (`app/sent_top.rs`, `HostedChat::held`, `HostedChat::sent`) are gone. The desktop follows the end `Scroll::runway` over the bottom and lifts the blocks until the latest `BlockRole::User` block is a gap under the top (`chat/scroll/mod.rs::follow`). Tests: `app/runway/tests.rs`, `renderer/tests/chat_edge_gaps.rs`, `renderer/tests/sent_to_top.rs`, `chat/scroll/tests.rs`, `shell/pointer/tests/native_edges.rs`, `native_follow.rs`, `native_sent.rs`, `drawer_push.rs` |
 | Input in every state | Landed: the input box and the TERMINAL tab's prompt drawn natively, with input methods, in a chat with no messages, one loading, an empty channel's welcome and an app with nothing to show (decision 26) |
 | Message rows | Landed: Slack-style rows in both UIs, a placeholder avatar, the name and the time over each group of messages from one author, the body at the name's left edge (decision 27) |
+
+## Checking wrapped workspace links in a disposable desktop
+
+Run `aura-desktop --demo` from a temporary workspace with a private home and
+virtual display. The demo uses its working directory as the sandbox. Place a
+real PNG and MP4 in a nested `preview` folder, deep enough that each URI wraps.
+For this check only, substitute these two replies in the demo history, using
+absolute paths under that workspace:
+
+```text
+Review the first render (file:///…/preview/accent.png).
+[Watch the preview](file:///…/preview/demo%20clip.mp4).
+```
+
+In separate runs, left-click once on the final line of each address, before
+the closing parenthesis. Check that the native chat emits one `OpenLink` and
+that the resulting file view has the exact fixture path and media format,
+including the literal space in `demo clip.mp4`. The viewer should report the
+fixture dimensions and the clip duration. This checks opening a media card,
+not playback. Remove any temporary demo edits and fixtures after the check.
