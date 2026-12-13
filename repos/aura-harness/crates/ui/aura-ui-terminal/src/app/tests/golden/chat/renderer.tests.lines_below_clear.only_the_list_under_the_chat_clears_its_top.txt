@@ -16,9 +16,9 @@
  │                     │ │                                                ┃ │                     │ 
  │                     │ │                                                ┃ │                     │ 
  │                     │ ├────────────────────────────────────────────────┤ │                     │ 
- │                     │ │ ▾  TO-DO  12 active           +8 more   ⤢   —  │ │                     │ 
+ │                     │ │ ▾  TO-DO  0 active · 12 rea…  +8 more   ⤢   —  │ │                     │ 
  │                     │ │ ●  Item 00                                     │ └─────────────────────┘ 
- │                     │ │    Pending                                     │ ┌───┬───┬┬───┬────┬───┐ 
+ │                     │ │    Ready (12)                                  │ ┌───┬───┬┬───┬────┬───┐ 
  │                     │ │ ●  Item 01                                     │ │FLS│RPO││ ∿ │ 🖥  │ * │ 
  │                     │ │    Pending                                     │ └───┴───┴┴───┴────┴───┘ 
  │                     │ │ ●  Item 02                                     │ ┌─────────────────────┐ 
@@ -186,7 +186,7 @@
 18 25..26 Rgb(90, 90, 90) Reset NONE Reset
 18 27..28 Rgb(128, 128, 128) Reset NONE Reset
 18 30..35 Rgb(128, 128, 128) Reset NONE Reset
-18 37..46 Rgb(179, 179, 179) Reset NONE Reset
+18 37..55 Rgb(179, 179, 179) Reset NONE Reset
 18 56..65 Rgb(128, 128, 128) Reset NONE Reset
 18 66..69 Rgb(128, 128, 128) Reset NONE Reset
 18 70..73 Rgb(128, 128, 128) Reset NONE Reset
@@ -203,7 +203,7 @@
 20 1..2 Rgb(90, 90, 90) Reset NONE Reset
 20 23..24 Rgb(90, 90, 90) Reset NONE Reset
 20 25..30 Rgb(90, 90, 90) Reset NONE Reset
-20 30..37 Rgb(128, 128, 128) Reset NONE Reset
+20 30..40 Rgb(128, 128, 128) Reset NONE Reset
 20 74..75 Rgb(90, 90, 90) Reset NONE Reset
 20 76..81 Rgb(1, 244, 203) Reset NONE Reset
 20 81..99 Rgb(90, 90, 90) Reset NONE Reset

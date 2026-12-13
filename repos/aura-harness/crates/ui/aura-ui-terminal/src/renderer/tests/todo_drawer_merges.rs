@@ -108,7 +108,7 @@ fn test_the_channels_open_merges_follow_its_items_with_how_each_stands() {
     let mut app = drawer_app();
     let rows = render_rows_sized(&mut app, 160, 40);
     let screen = rows.join("\n");
-    let header = find(&rows, "3 active · 3 done");
+    let header = find(&rows, "0 active · 1 ready · 2 in queue · 3 done");
     let item = find(&rows, "Wire the tokens");
     let lexer = find(&rows, "Land lexer (q3)");
     let tokens = find(&rows, "Land tokens (q9)");
@@ -157,7 +157,7 @@ fn test_a_members_chat_lists_the_merges_it_pushed() {
     send_queue(&mut app, queue);
     let rows = render_rows_sized(&mut app, 160, 40);
     let screen = rows.join("\n");
-    find(&rows, "1 active");
+    find(&rows, "0 active · 1 in queue");
     find(&rows, "Land lexer (q3)");
     assert!(!screen.contains("(q9)"), "pushed by RE36: {screen}");
 }

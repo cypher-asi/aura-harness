@@ -19,6 +19,7 @@ fn docked() -> Stage {
             assignee: None,
             task: None,
             proof: None,
+            blocked_by: None,
             ready: false,
         }]),
         UiCommand::SetQueue(vec![QueuedItemView {

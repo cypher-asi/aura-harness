@@ -34,8 +34,8 @@
 //! the picked entries into a window from the first of them, in the same
 //! rows, so the drawer keeps its height (`App::scroll_todo_drawer`). A
 //! `+N more` in the header counts
-//! every active entry left out, open merges included, so the rows on
-//! screen and `N` always add up to the header's `N active`. A click on
+//! every open entry left out, open merges included, so the rows on
+//! screen and `N` always add up to the full open count. A click on
 //! it (or `Alt+M`) loads the next page of items still open
 //! (`App::load_more_todos`): the drawer then lists them in order from the
 //! first entry left out, a window of at most
@@ -46,7 +46,7 @@
 //! first view, `+N more` and all. A maximized drawer, which loads them
 //! itself, keeps `+N more`. An opened history starts them at its
 //! own row instead, and the wheel scrolls them from there; `+N more`
-//! still counts the active entries scrolled out of view. Only the
+//! still counts the open entries scrolled out of view. Only the
 //! entries on screen are laid out.
 //!
 //! The drawer is measured in the units of the list pitch
@@ -261,10 +261,11 @@ fn draw_rows(
     let lines_bottom = bottom.min(header.y.saturating_add(1).saturating_add(fits));
     let hovered = app.todo_hovered_item();
     let mut drawn = Drawn::new(header);
+    let mut groups = rows::Groups::new(&app.hud().todos);
     for &index in &shown {
         let entry = entries[index];
         let lit = lit_from(app, entry, hovered == Some(drawn.hits.len()));
-        let mut lines = rows::entry_lines(app, entry, text_room, theme);
+        let mut lines = rows::entry_lines(app, entry, &mut groups, text_room, theme);
         lines.truncate(
             cut.filter(|(at, _)| *at == index)
                 .map_or(usize::MAX, |(_, n)| n),
@@ -309,7 +310,7 @@ fn open_shown(entries: &[rows::Entry<'_>], shown: &[usize]) -> (usize, bool) {
 }
 
 /// Record the window `shown` drawn, the `open` items in it, the first
-/// active entry it left out, and the rows the wheel scrolls with where
+/// open entry it left out, and the rows the wheel scrolls with where
 /// the entries went in them (`None` when they all fit).
 fn note_window(
     app: &mut App,

@@ -3,9 +3,9 @@
 //! its taller list pitch, where an item's lines and the header's
 //! single-line rows differ in height.
 //!
-//! Invariant: in the default view, the active entries shown plus
-//! [`Fitted::hidden`] are the header's `N active`, whatever the room and
-//! whether the history is open; nothing active is left out uncounted.
+//! Invariant: in the default view, the open entries shown plus
+//! [`Fitted::hidden`] are the full open count, whatever the room and
+//! whether the history is open; nothing open is left out uncounted.
 
 use super::pick::pick;
 use super::{Entry, MAX_LOADED_ROWS};
@@ -50,11 +50,11 @@ impl Entry<'_> {
 pub(in crate::renderer::todo_drawer) struct Fitted {
     /// The entries on screen, by index
     pub(in crate::renderer::todo_drawer) shown: Vec<usize>,
-    /// Active entries left out (items still open and merges that wait or
+    /// Open entries left out (items still open and merges that wait or
     /// run), which the header's `+N more` counts: with those shown, the
-    /// header's `N active`
+    /// total open count
     pub(in crate::renderer::todo_drawer) hidden: usize,
-    /// The first active entry left out, by index, where `+N more` starts
+    /// The first open entry left out, by index, where `+N more` starts
     /// the drawer it expands; `None` once more were loaded
     pub(in crate::renderer::todo_drawer) first_hidden: Option<usize>,
     /// Whether they are a window the wheel and `Alt+PgUp`/`PgDn` scroll
@@ -75,7 +75,7 @@ pub(in crate::renderer::todo_drawer) struct Fitted {
 /// items not loaded yet are counted for the header. Else it is the
 /// default view ([`fit`]) in [`MAX_TODO_ROWS`] rows' height, a window
 /// from where the wheel left it once the history is open or the wheel
-/// scrolled it, and every active entry it leaves out is counted, so no
+/// scrolled it, and every open entry it leaves out is counted, so no
 /// row goes missing without the header saying so. Whatever it leaves
 /// out, it scrolls.
 ///
@@ -138,13 +138,13 @@ pub(in crate::renderer::todo_drawer) fn fill_room(
     Some((next, lines))
 }
 
-/// The active entries of `entries` not in `shown`, in list order.
+/// The open entries of `entries` not in `shown`, in list order.
 pub(in crate::renderer::todo_drawer) fn left_out(
     entries: &[Entry<'_>],
     shown: &[usize],
 ) -> Vec<usize> {
     (0..entries.len())
-        .filter(|at| entries[*at].is_active() && !shown.contains(at))
+        .filter(|at| entries[*at].is_open() && !shown.contains(at))
         .collect()
 }
 

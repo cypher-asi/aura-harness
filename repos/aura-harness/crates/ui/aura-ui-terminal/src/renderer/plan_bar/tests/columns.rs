@@ -116,7 +116,7 @@ fn the_plans_rows_share_the_drawers_text_and_right_columns() {
         let (stage, detail) = find(&buffer, "plan · building");
         assert_eq!(stage, plan + 1, "{width}: the stage under the title");
         assert_eq!(detail, title, "{width}: the stage under the title");
-        let (_, item) = find(&buffer, "In progress");
+        let (_, item) = find(&buffer, "Active (1)");
         assert_eq!(detail, item, "{width}: an item's detail column");
 
         let (_, right) = borders(&buffer, (plan, title));

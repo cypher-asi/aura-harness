@@ -13,6 +13,7 @@ fn todo(id: &str, content: &str) -> TodoView {
         assignee: None,
         task: None,
         proof: None,
+        blocked_by: None,
         ready: false,
     }
 }

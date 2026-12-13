@@ -121,6 +121,7 @@ fn tasks_paint_from_their_view() {
                 state: TodoState::InProgress,
                 assignee: Some("coder".into()),
                 task: None,
+                blocked_by: None,
                 ready: false,
                 proof: None,
             }],
