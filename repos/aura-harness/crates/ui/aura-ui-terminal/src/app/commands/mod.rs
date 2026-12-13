@@ -165,6 +165,7 @@ impl App {
                 self.account.api_active = Some(active);
             }
             UiCommand::SetDbSync(line) => self.account.db_sync = line,
+            UiCommand::SetPhoneLink(on) => self.account.phone_link = Some(on),
             UiCommand::PowerProgress(progress) => self.power_progress(progress),
             UiCommand::SetModels {
                 options,

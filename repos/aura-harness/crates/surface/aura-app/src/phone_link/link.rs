@@ -1,5 +1,5 @@
-//! The link's task: publish the projection to aura-api and apply the
-//! commands phones leave for this device.
+//! The link's task: while the switch is on, publish the projection to
+//! aura-api and apply the commands phones leave for this device.
 
 use super::{lock, Shared};
 use aura_ui::{UiCommand, UiEvent};
@@ -7,6 +7,7 @@ use aura_ui_relay::{Client, Command, RelayError};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc::WeakSender;
+use tokio::sync::watch;
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 use zeroize::Zeroizing;
@@ -39,41 +40,39 @@ pub(super) struct Link {
     pub(super) data_dir: PathBuf,
 }
 
-/// Publish and take commands every [`TICK`] until the session or the UI
-/// ends, then forget this device.
-pub(super) async fn run(link: Link) {
-    let origin = aura_config::aura_api_env::aura_api_origin();
-    let client = match Client::new(&origin) {
-        Ok(client) => client,
-        Err(error) => {
-            warn!(%error, "The phone link is off");
-            return;
+/// While the switch is on, publish and take commands every [`TICK`];
+/// when it turns off, forget this device until it is on again. Ends,
+/// forgetting this device, when the session or the UI ends.
+pub(super) async fn run(link: Link, mut switch: watch::Receiver<bool>) {
+    let mut relay = None;
+    while switched(&mut switch, true).await {
+        if relay.is_none() {
+            relay = Relay::open(&link.data_dir).await;
         }
-    };
-    let device = match device_id(&link.data_dir).await {
-        Ok(device) => device,
-        Err(error) => {
-            warn!(%error, "The phone link is off: no device id");
-            return;
+        let ended = match relay.as_mut() {
+            Some(relay) => relay.serve(&link, &mut switch).await == Served::Ended,
+            // Tried again once switched off and on.
+            None => !switched(&mut switch, false).await,
+        };
+        if ended {
+            break;
         }
-    };
-    let auth = match aura_auth::AuthManager::new() {
-        Ok(auth) => auth,
-        Err(error) => {
-            warn!(%error, "The phone link is off: no sign-in state");
-            return;
-        }
-    };
-    info!(origin = client.origin(), %device, "Phones can see and drive this app through aura-api");
-    let name = tokio::task::spawn_blocking(device_name)
-        .await
-        .unwrap_or_else(|_| UNNAMED.to_string());
-    let mut relay = Relay::new(client, auth, device, name);
-    while link.events.strong_count() > 0 && link.to_ui.strong_count() > 0 {
-        relay.tick(&link).await;
-        tokio::time::sleep(TICK).await;
     }
-    relay.forget().await;
+}
+
+/// Wait until the switch is `on`; `false` once it never will be, the
+/// events tee holding it having ended.
+async fn switched(switch: &mut watch::Receiver<bool>, on: bool) -> bool {
+    switch.wait_for(|&now| now == on).await.is_ok()
+}
+
+/// Why [`Relay::serve`] stopped.
+#[derive(Debug, PartialEq, Eq)]
+enum Served {
+    /// The user switched the link off
+    Off,
+    /// The session or the UI ended
+    Ended,
 }
 
 /// The relay as this device uses it.
@@ -94,6 +93,26 @@ struct Relay {
 }
 
 impl Relay {
+    /// The relay at aura-api's origin, as this device; `None` (logged)
+    /// when it can't be reached that way.
+    async fn open(data_dir: &Path) -> Option<Self> {
+        let origin = aura_config::aura_api_env::aura_api_origin();
+        let client = Client::new(&origin)
+            .inspect_err(|error| warn!(%error, "The phone link is off"))
+            .ok()?;
+        let device = device_id(data_dir)
+            .await
+            .inspect_err(|error| warn!(%error, "The phone link is off: no device id"))
+            .ok()?;
+        let auth = aura_auth::AuthManager::new()
+            .inspect_err(|error| warn!(%error, "The phone link is off: no sign-in state"))
+            .ok()?;
+        let name = tokio::task::spawn_blocking(device_name)
+            .await
+            .unwrap_or_else(|_| UNNAMED.to_string());
+        Some(Self::new(client, auth, device, name))
+    }
+
     fn new(client: Client, auth: aura_auth::AuthManager, device: Uuid, name: String) -> Self {
         Self {
             client,
@@ -105,6 +124,35 @@ impl Relay {
             published: None,
             failing: None,
         }
+    }
+
+    /// Publish and take commands until the switch turns off or the link
+    /// ends, then forget this device.
+    async fn serve(&mut self, link: &Link, switch: &mut watch::Receiver<bool>) -> Served {
+        info!(
+            origin = self.client.origin(),
+            device = %self.device,
+            "Phones can see and drive this app through aura-api"
+        );
+        let served = loop {
+            if link.events.strong_count() == 0 || link.to_ui.strong_count() == 0 {
+                break Served::Ended;
+            }
+            self.tick(link).await;
+            tokio::select! {
+                () = tokio::time::sleep(TICK) => {}
+                still = switched(switch, false) => {
+                    break if still { Served::Off } else { Served::Ended };
+                }
+            }
+        };
+        self.forget().await;
+        // Switched on again, it publishes at once.
+        self.published = None;
+        if served == Served::Off {
+            info!("The phone link is off");
+        }
+        served
     }
 
     async fn tick(&mut self, link: &Link) {

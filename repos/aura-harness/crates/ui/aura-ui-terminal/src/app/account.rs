@@ -11,6 +11,10 @@ pub(crate) struct Account {
     pub(crate) api_active: Option<bool>,
     /// The Postgres sync's line while its database is offline
     pub(crate) db_sync: Option<String>,
+    /// Whether the phone link shares this app with the user's phone, as
+    /// the session last said; `None` where there is no phone link (a
+    /// hub driven from elsewhere), which hides its setting
+    pub(crate) phone_link: Option<bool>,
     /// Stored email during login flow (between email and password steps)
     pub(crate) login_email: String,
     /// Models offered by the selector

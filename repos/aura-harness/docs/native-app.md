@@ -18,16 +18,24 @@ owner hub is gone, and aura-api took its place.
 ## The desktop's side: the phone link
 
 `aura_app::phone_link` sits between a session and its UI. It is the same
-for the desktop window and the terminal, and it runs only when
-`AURA_PHONE_LINK` is on and the app is signed in with zID (`aura login`;
-each call carries the zID access token, renewed before it expires). It
-reaches aura-api at `https://api.aura.ai`, or at `AURA_API_URL` for
-another deployment:
+for the desktop window and the terminal. It shares only while the user
+has it on, in **Settings › Account › Phone link › Share with my phone**,
+and only while the app is signed in with zID (Settings › Account › Sign
+in, or `aura login`; each call carries the zID access token, renewed
+before it expires). It reaches aura-api at `https://api.aura.ai`, or at
+`AURA_API_URL` for another deployment.
 
-```sh
-AURA_PHONE_LINK=1 aura
-```
-
+- **The switch.** Off by default: turning it on sends the channels'
+  recent chat to aura-api, in the clear until the per-org data key
+  exists. The switch takes effect at once: turned on, the app publishes
+  its channels within 2 s; turned off, it forgets this device on
+  aura-api, and the phone stops listing it. The choice is kept in the
+  data directory (`phone-link`, `on` or `off`) for the next start. The
+  projection runs whether it is on or off, so it has the channels ready
+  when it's turned on. `AURA_PHONE_LINK` (`1`/`true`/`on`/`yes`, or any
+  other word for off) decides how each start begins instead of the saved
+  choice, for dev and CI. A desktop driving a hub elsewhere (`--hub`)
+  has no phone link of its own and shows no switch.
 - **What it shares.** Every command the session sends its UI passes
   through a projection: the channels that aren't archived, and for each
   one the newest 40 entries of its coordinator's chat and posts (as the
