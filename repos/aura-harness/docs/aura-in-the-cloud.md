@@ -606,7 +606,10 @@ Workflows. A protected target (`/github protect`) requires the status
 `aura/merge-queue` from the App, which only the runner's token can post,
 so only the merge queue lands on it (configuration.md, "Only the merge
 queue lands on `main`"). Aura's own developers connect aura-harness the
-same way.
+same way. A cloud hub granted before then gets `hub:github` when the user
+chooses **Renew cloud hub access** on a cloud coordinator's right-click
+menu in the desktop app, which extends its grant (`aura-app`
+`hub_renew.rs`).
 
 ## 6. Clients
 

@@ -10,6 +10,9 @@ use tokio::sync::Mutex;
 /// The route assertions are exchanged at.
 pub const TOKEN_PATH: &str = "/v1/hub/token";
 
+/// aura-api's code for a hub token without the route's scope.
+pub const INSUFFICIENT_SCOPE: &str = "INSUFFICIENT_SCOPE";
+
 /// How long an assertion lives: aura-api takes at most 60 s.
 const ASSERTION_SECS: u64 = 60;
 
@@ -80,8 +83,10 @@ impl HubApi {
     }
 
     /// Call `method path` with `body` (JSON) as the hub; the answer's
-    /// JSON. A token refused as expired or replaced is exchanged once
-    /// more and the call tried again.
+    /// JSON. A token refused as expired or replaced, or as lacking the
+    /// route's scope, is exchanged once more and the call tried again: a
+    /// grant its user widened since (a scope added when they renewed it)
+    /// takes effect at once instead of when the held token runs out.
     ///
     /// # Errors
     /// [`HubApiError`]: the exchange or the call failed.
@@ -92,9 +97,10 @@ impl HubApi {
         body: Option<&Value>,
     ) -> Result<Value, HubApiError> {
         match self.call_once(method.clone(), path, body).await {
-            Err(HubApiError::Refused {
-                status: 401, code, ..
-            }) if code == "HUB_UNAUTHORIZED" => {
+            Err(HubApiError::Refused { status, code, .. })
+                if (status == 401 && code == "HUB_UNAUTHORIZED")
+                    || (status == 403 && code == INSUFFICIENT_SCOPE) =>
+            {
                 *self.held.lock().await = None;
                 self.call_once(method, path, body).await
             }

@@ -87,6 +87,7 @@ mod placement;
 mod plan_push;
 mod publish;
 mod recall_home;
+mod renew_hub;
 mod replace;
 #[cfg(test)]
 mod replace_tests;

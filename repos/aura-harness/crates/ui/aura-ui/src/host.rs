@@ -243,6 +243,11 @@ pub enum HostAction {
     /// Not about the agent on screen; the first `/cloud revoke-hub` only
     /// says what it does.
     RevokeHub,
+    /// "Renew cloud hub access" (a channel coordinator's menu,
+    /// `/cloud renew-hub`): renew the user's cloud hub's grant with their
+    /// sign-in, adding the scopes it lacks (`hub:github`). Not about the
+    /// agent on screen.
+    RenewHubAccess,
 }
 
 /// What the first `/cloud revoke-hub` says before anything is done.
@@ -266,6 +271,7 @@ impl HostAction {
             Self::Destroy => "destroy machine",
             Self::Replace => "replace machine",
             Self::RevokeHub => "revoke cloud hub",
+            Self::RenewHubAccess => "renew cloud hub access",
         }
     }
 }
