@@ -172,8 +172,33 @@ Media), kept per user in the same private Blob store.
   The tool answers with a Markdown link, `[clip.mp4](aura-media:<id>/
   <name>)`, for the agent to put in its reply or channel post. Only a
   file whose extension and first bytes agree is published
-  (`aura_core_types::media`). It needs the zID sign-in. A cloud agent's
-  machine has none, so the tool is offered to local agents only.
+  (`aura_core_types::media`). It needs the zID sign-in.
+- **Cloud members.** A cloud member's machine holds no zID token and no
+  service key, so its `publish_media` is a hub tool: the call goes over
+  its link to the hub that placed it (the desktop app, or the user's
+  cloud hub), which reads the file off the machine 4 MiB at a time
+  (aura-node's `GET /api/read-file-part`, workspace paths only), publishes
+  it signed in as the user and keeps it in its own media cache, so it
+  plays there at once.
+- **Generating.** `generate_image`, `generate_video` and
+  `generate_3d_model` call aura-gateway's streaming routes
+  (`/v1/generate-image/stream`, `/v1/generate-video/stream`,
+  `/v1/generate-3d/stream`) with the user's zID token, which the gateway
+  takes as it does for models, download the result from the URL it gives
+  and publish it, returning the link. A local member also gets the file in
+  its workspace under `generated/`; a cloud member's call runs on the hub,
+  and the file stays there. The providers are the gateway's own, chosen
+  there:
+
+  | Tool | Provider | Default |
+  |---|---|---|
+  | `generate_image` | OpenAI GPT Image, or Google Gemini for edits | `1024x1024` |
+  | `generate_video` | Google Veo 3.1 Fast, or ByteDance Seedance by `model` | 8 s, 16:9, 720p, with sound |
+  | `generate_3d_model` | Tripo, image to GLB (a workspace image or an https URL) | |
+
+  Generation takes up to 20 minutes and may go quiet for 5
+  (`aura-exec-tools::generation`). A failed publish leaves a local
+  member's file in its workspace and says why.
 - **Playing.** A click on an `aura-media:` link in the chat asks the app
   to fetch it (`UiEvent::FetchMedia`). The app downloads it part by
   part into `<data dir>/media-cache/<id>/<name>`, checks each part's
@@ -188,7 +213,9 @@ Media), kept per user in the same private Blob store.
   its first 1 MiB.
 
 `aura-exec-tools::uploads` does it: `UploadApi::publish_media` and
-`fetch_media`, with the uploads' sign-in, timeouts and error rules.
+`fetch_media`, with the uploads' sign-in, timeouts and error rules;
+`aura-exec-tools::generation::GenerationApi` generates; the tools are
+`aura-app`'s `event_loop::uploads::media`.
 
 ## What is saved
 

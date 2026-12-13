@@ -32,6 +32,7 @@ mod error;
 mod executor;
 pub mod files_api;
 pub(crate) mod fs_tools;
+pub mod generation;
 pub mod git_tool;
 pub mod http_tool;
 pub mod intent_classifier;
