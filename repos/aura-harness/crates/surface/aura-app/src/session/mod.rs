@@ -109,6 +109,9 @@ pub async fn start(
     let (cmd_tx, cmd_rx) = mpsc::channel::<UiCommand>(UI_COMMANDS);
     let data_dir = data_dir(args);
     tokio::fs::create_dir_all(&data_dir).await?;
+    crate::hub_mode::ownership::admit(data_dir.clone(), args.mode)
+        .await
+        .with_context(|| format!("checking hub ownership in {}", data_dir.display()))?;
     let store_path = session_helpers::resolve_store_path(&data_dir);
     let opening = crate::local_store::open_or_locked(&data_dir, &store_path)
         .await
