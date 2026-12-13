@@ -95,7 +95,8 @@ depends on no aura crate so the phone app can build on it for iOS.
 | `crates/ui/aura-ui-relay` | The relay's wire types and its aura-api client, shared with the desktop's link. |
 | `platforms/ios/bridge` (`aura-ios`) | The C ABI Swift calls (`Aura/Bridge.h`): create, attach the Metal layer, frame, controls, tap, activate, set a field, focus, scroll, foreground. Unsafe code is allowed only on those functions and the Metal surface, each with its invariant; the rest is the safe `Host`. |
 | `platforms/ios/Aura` | The UIKit host: a `CAMetalLayer` view the app draws into each display-link tick when a frame is due, the safe area and keyboard as insets, and real controls over the drawn ones (clear buttons, and text fields with the native keyboard), so VoiceOver, typing and UI tests work as in any app. |
-| `platforms/ios/AuraUITests` | The UI tests: the sign-in screen, and the demo's channel flow (open, Allow, send, Stop, Back). |
+| `platforms/ios/AuraUITests` | The UI tests: the sign-in screen; signing in with zID against a stub zauth and aura-api, kept in the Keychain across a relaunch and deleted on sign-out; and the demo's channel flow (open, Allow, send, Stop, Back). Queries are made in the app's window, so the keyboard's keys never match a control. |
+| `platforms/ios/stubs` (`aura-ios-stubs`) | What the UI tests sign in against: aura-mobile's stub zauth (real OPAQUE) and stub aura-api (`crates/surface/aura-mobile/tests/it/`, shared by path), started on `127.0.0.1` in the XCUITest runner's process and described to Swift as JSON (`AuraUITests/Stubs.h`). The UI-test target links it; the app never does. A Debug app takes the stubs' origins from its launch environment (`AURA_API_URL`, `AURA_ZAUTH_URL`); a Release app uses only Info.plist and the production origins. |
 
 ### Running it
 
@@ -121,10 +122,19 @@ xcodebuild -project platforms/ios/Aura.xcodeproj -scheme Aura \
 ```
 
 The Xcode project's "Build Rust" phase (`platforms/ios/build-rust.sh`)
-builds `aura-ios` for the platform and links it. A real iPhone needs your
+builds `aura-ios` for the platform and links it; the UI-test target's
+"Build Rust stubs" phase builds `aura-ios-stubs` the same way. On iOS,
+`aura-ios` adds Mozilla's TLS roots (`webpki-roots`) to reqwest, since
+`rustls-native-certs` has no iOS store. A real iPhone needs your
 team and bundle id under Signing & Capabilities. Launching with `--demo`
 shows the fixture with no network. `.github/workflows/native-ios.yml`
-builds the unsigned device app and runs the UI tests on macOS.
+builds the unsigned device app and runs the UI tests on macOS. To run
+the UI tests yourself:
+
+```sh
+xcodebuild -project platforms/ios/Aura.xcodeproj -scheme Aura \
+  -configuration Debug -destination 'platform=iOS Simulator,name=iPhone 16' test
+```
 
 ### What only a Mac checks
 
@@ -134,7 +144,10 @@ through taps and keys against a stub zauth (real OPAQUE, rotating
 refresh tokens, revocation) and a stub aura-api keyed by zID identity,
 and the bridge's tests call the C ABI as Swift does. The Swift host, the Xcode project, the Metal
 surface, the Keychain and the UI tests are checked only by the macOS
-workflow.
+workflow. It signs in through the real app against the stubs, so it
+proves OPAQUE and the Keychain's `zid-session` item on iOS; signing in
+at the real zauth (`https://zauth.zero.tech`) and api.aura.ai over TLS,
+a signed build and a real phone's Keychain and Metal take a device run.
 
 ## The phone view in the desktop window
 

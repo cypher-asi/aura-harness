@@ -11,7 +11,11 @@ pub mod host;
 #[cfg(target_os = "ios")]
 mod ios;
 
-pub use host::Host;
+pub use host::{Host, Origins};
+
+// Named only for the iPhone's TLS roots (Cargo.toml); no code calls it.
+#[cfg(target_os = "ios")]
+use reqwest as _;
 
 use std::ffi::{c_char, c_void, CStr, CString};
 use zui::{Edges, Point, Size};
@@ -43,21 +47,30 @@ unsafe fn string(text: *const c_char) -> String {
 }
 
 /// Start the app against the aura-api at `api` (null or empty is
-/// `https://api.aura.ai`), signed in with zID, or the demo. Free it with
-/// [`aura_destroy`].
+/// `https://api.aura.ai`), signed in with zID at the zauth at `zauth`
+/// (null or empty is `https://zauth.zero.tech`), or the demo. Free it
+/// with [`aura_destroy`].
 ///
 /// # Safety
-/// `api` is null or a NUL-terminated string.
+/// `api` and `zauth` are each null or a NUL-terminated string.
 #[no_mangle]
 #[allow(unsafe_code)]
-pub unsafe extern "C" fn aura_create(api: *const c_char, demo: bool) -> *mut c_void {
+pub unsafe extern "C" fn aura_create(
+    api: *const c_char,
+    zauth: *const c_char,
+    demo: bool,
+) -> *mut c_void {
     // SAFETY: the caller's contract.
-    let api = unsafe { string(api) };
+    let (api, zauth) = unsafe { (string(api), string(zauth)) };
     #[cfg(target_os = "ios")]
     let store: Box<dyn aura_mobile::SessionStore> = Box::new(ios::Keychain);
     #[cfg(not(target_os = "ios"))]
     let store: Box<dyn aura_mobile::SessionStore> = Box::new(aura_mobile::MemoryStore::default());
-    Box::into_raw(Box::new(Host::new(&api, demo, store))).cast()
+    let origins = Origins {
+        api: &api,
+        zauth: &zauth,
+    };
+    Box::into_raw(Box::new(Host::new(&origins, demo, store))).cast()
 }
 
 /// Draw into the `CAMetalLayer` `layer`, `width` by `height` pixels.

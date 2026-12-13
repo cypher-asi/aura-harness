@@ -77,9 +77,9 @@ final class AuraController: UIViewController, UITextFieldDelegate {
         canvas.frame = view.bounds
         canvas.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(canvas)
-        let api = Bundle.main.object(forInfoDictionaryKey: "AuraApiURL") as? String ?? ""
+        let (api, zauth) = origins()
         let demo = ProcessInfo.processInfo.arguments.contains("--demo")
-        handle = api.withCString { aura_create($0, demo) }
+        handle = api.withCString { api in zauth.withCString { aura_create(api, $0, demo) } }
         canvas.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(pan(_:))))
         canvas.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tap(_:))))
         let center = NotificationCenter.default
@@ -90,6 +90,19 @@ final class AuraController: UIViewController, UITextFieldDelegate {
         let clock = CADisplayLink(target: self, selector: #selector(tick))
         clock.add(to: .main, forMode: .common)
         self.clock = clock
+    }
+
+    /// aura-api's origin and zauth's; empty is the production one. A Debug
+    /// build also takes them from its launch environment, which only Xcode
+    /// and XCTest set: the UI tests point it at their stubs.
+    private func origins() -> (String, String) {
+        let api = Bundle.main.object(forInfoDictionaryKey: "AuraApiURL") as? String ?? ""
+        #if DEBUG
+        let environment = ProcessInfo.processInfo.environment
+        return (environment["AURA_API_URL"] ?? api, environment["AURA_ZAUTH_URL"] ?? "")
+        #else
+        return (api, "")
+        #endif
     }
 
     deinit {

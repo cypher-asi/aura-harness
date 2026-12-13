@@ -29,7 +29,7 @@ fn labels(handle: *mut c_void) -> Vec<String> {
 #[test]
 fn swift_drives_the_demo_through_the_abi() {
     let api = text("");
-    let handle = unsafe { aura_create(api.as_ptr(), true) };
+    let handle = unsafe { aura_create(api.as_ptr(), std::ptr::null(), true) };
     assert!(!handle.is_null());
     let frame = || unsafe { aura_frame(handle, 393.0, 852.0, 3.0, 59.0, 0.0, 34.0, 0.0) };
     assert!(frame());

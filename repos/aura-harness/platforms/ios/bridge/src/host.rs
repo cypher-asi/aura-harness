@@ -10,6 +10,14 @@ use aura_ui_wgpu::{Display, Fonts};
 use serde_json::{json, Value};
 use zui::{Edges, Point, Size};
 
+/// Where the app goes: aura-api's origin and zauth's, each empty for the
+/// production one.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Origins<'a> {
+    pub api: &'a str,
+    pub zauth: &'a str,
+}
+
 /// The phone app and what it is drawn into.
 pub struct Host {
     app: App,
@@ -22,13 +30,12 @@ pub struct Host {
 }
 
 impl Host {
-    /// The app against the aura-api at `api` (empty is
-    /// `https://api.aura.ai`), signed in with zID at zauth, or the demo,
+    /// The app against `origins`, signed in with zID, or the demo,
     /// keeping its sign-in in `store`.
     #[must_use]
-    pub fn new(api: &str, demo: bool, store: Box<dyn SessionStore>) -> Self {
+    pub fn new(origins: &Origins<'_>, demo: bool, store: Box<dyn SessionStore>) -> Self {
         Self {
-            app: App::new(&options(api, demo), store),
+            app: App::new(&options(origins, demo), store),
             fonts: Fonts::new(),
             display: None,
             dirty: true,
@@ -150,16 +157,16 @@ fn pixels(size: Size, scale: f32) -> (u32, u32) {
     )
 }
 
-/// How the iPhone starts the app: against `api`, else aura-api's
-/// production origin, and zauth's.
-fn options(api: &str, demo: bool) -> Options {
-    let api = match api.trim() {
-        "" => DEFAULT_API,
-        api => api,
+/// How the iPhone starts the app: against `origins`, each else its
+/// production one.
+fn options(origins: &Origins<'_>, demo: bool) -> Options {
+    let or = |origin: &str, production: &str| match origin.trim() {
+        "" => production.to_string(),
+        origin => origin.to_string(),
     };
     Options {
-        api: api.to_string(),
-        zauth: ZAUTH_URL.to_string(),
+        api: or(origins.api, DEFAULT_API),
+        zauth: or(origins.zauth, ZAUTH_URL),
         demo,
         native_fields: true,
     }
@@ -171,7 +178,7 @@ mod tests {
     use aura_mobile::MemoryStore;
 
     fn demo() -> Host {
-        Host::new("", true, Box::new(MemoryStore::default()))
+        Host::new(&Origins::default(), true, Box::new(MemoryStore::default()))
     }
 
     #[test]
@@ -219,12 +226,25 @@ mod tests {
     }
 
     #[test]
-    fn the_iphone_signs_in_with_zid_against_the_named_or_production_aura_api() {
-        let named = options(" https://api.example ", false);
+    fn the_iphone_signs_in_with_zid_against_the_named_or_production_origins() {
+        let api_only = Origins {
+            api: " https://api.example ",
+            zauth: "",
+        };
+        let named = options(&api_only, false);
         assert_eq!(named.api, "https://api.example");
         assert_eq!(named.zauth, "https://zauth.zero.tech");
         assert!(named.native_fields);
-        assert_eq!(options("", false).api, "https://api.aura.ai");
+        let production = options(&Origins::default(), false);
+        assert_eq!(
+            (production.api.as_str(), production.zauth.as_str()),
+            ("https://api.aura.ai", "https://zauth.zero.tech")
+        );
+        let stubs = Origins {
+            api: "http://127.0.0.1:1",
+            zauth: "http://127.0.0.1:2",
+        };
+        assert_eq!(options(&stubs, false).zauth, "http://127.0.0.1:2");
     }
 
     #[test]
