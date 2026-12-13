@@ -28,7 +28,7 @@ fn an_idle_window_wakes_once_a_second_and_looks_the_same() {
 }
 
 #[test]
-fn a_working_agent_steps_its_animation_twice_a_tick() {
+fn a_working_agent_retouches_between_ticks() {
     let mut stage = stage();
     stage.seed(true);
     stage.shell.focused(false, stage.now);
@@ -36,7 +36,7 @@ fn a_working_agent_steps_its_animation_twice_a_tick() {
     assert_eq!(
         stage.shell.deadline(stage.now),
         stage.now + ANIMATION,
-        "the loading animation steps halfway to the next tick"
+        "the loading animation steps before the next tick"
     );
     stage.pass(ANIMATION - Duration::from_millis(1));
     assert!(!stage.shell.dirty());
@@ -49,14 +49,15 @@ fn a_working_agent_steps_its_animation_twice_a_tick() {
     );
 
     // Held up for a while, it makes the steps up and is on time again.
-    stage.pass(Duration::from_millis(730));
+    stage.pass(ANIMATION * 44 + Duration::from_millis(5));
     assert_eq!(
         stage.shell.deadline(stage.now),
-        stage.now + Duration::from_millis(20)
+        stage.now + ANIMATION - Duration::from_millis(5)
     );
-    // After a night asleep it does not spin through the night.
+    // A long sleep leaves at most one interval to the next wake.
     stage.pass(Duration::from_secs(8 * 60 * 60));
-    assert_eq!(stage.shell.deadline(stage.now), stage.now + ANIMATION);
+    assert!(stage.shell.deadline(stage.now) > stage.now);
+    assert!(stage.shell.deadline(stage.now) <= stage.now + ANIMATION);
 }
 
 #[test]
@@ -222,4 +223,57 @@ fn the_cursor_blinks_only_while_the_window_has_the_keyboard() {
     );
     stage.pass(Duration::from_millis(400));
     assert!(!stage.shell.dirty());
+}
+
+#[test]
+fn a_spinner_moves_evenly_at_rest_and_on_wheel_frames() {
+    use winit::event::MouseScrollDelta;
+    for (wheel, pace) in [
+        (false, AnimationPace::Twice),
+        (true, AnimationPace::Twice),
+        (true, AnimationPace::EveryOther),
+    ] {
+        let mut stage = stage();
+        stage.shell.stats.load = Load::fixed(pace);
+        stage.seed(true);
+        stage.shell.frame(stage.now);
+        let start = stage.shell.animation_shown;
+        let mut phases = Vec::new();
+        for _ in 0..12 {
+            stage.pass(Duration::from_nanos(16_666_667));
+            if wheel {
+                stage
+                    .shell
+                    .wheel(MouseScrollDelta::LineDelta(0.0, 1.0), stage.now);
+            }
+            if wheel || stage.shell.dirty() {
+                stage.shell.frame(stage.now);
+            }
+            phases.push(stage.shell.animation_shown - start);
+        }
+        assert_eq!(
+            phases,
+            (1..=12).collect::<Vec<_>>(),
+            "wheel={wheel}, pace={pace:?}"
+        );
+    }
+}
+
+#[test]
+fn a_delayed_paint_does_not_leave_spinner_debt_on_wheel_frames() {
+    let mut stage = stage();
+    stage.seed(true);
+    stage.shell.frame(stage.now);
+    let start = stage.shell.animation_shown;
+    for _ in 0..10 {
+        stage.pass(ANIMATION);
+    }
+    stage.shell.frame(stage.now);
+    assert_eq!(stage.shell.animation_shown, start + MAX_SHOWN_STEPS);
+    stage.pass(ANIMATION / 2);
+    stage.shell.frame(stage.now);
+    assert_eq!(stage.shell.animation_shown, start + MAX_SHOWN_STEPS);
+    stage.pass(ANIMATION / 2);
+    stage.shell.frame(stage.now);
+    assert_eq!(stage.shell.animation_shown, start + MAX_SHOWN_STEPS + 1);
 }

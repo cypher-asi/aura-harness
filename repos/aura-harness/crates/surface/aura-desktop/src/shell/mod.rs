@@ -10,12 +10,9 @@
 //! happens, tells the shell, and draws at most one frame per frame of
 //! the display.
 //!
-//! Time is the terminal UI's. Housekeeping ticks every 50 ms. While an
-//! agent works, the loading animation also steps halfway between ticks.
-//! That step retouches the spinner, shimmer and aura quads already on
-//! screen, one instanced draw, instead of rendering the interface again.
-//! As the window's thread gets busier the animation slows, to a step a
-//! tick and then every other tick ([`Stats::pace`]).
+//! Housekeeping ticks every 50 ms. While an agent works, the desktop
+//! can retouch spinner, shimmer and aura quads between ticks. Load limits
+//! these extra wakes, not the motion on frames already being drawn.
 //! The shell redraws when the tab in front changes; otherwise it wakes
 //! once a second to catch the ticks up, and at the edges of the cursor's
 //! blink. A notice under the right panel draws every frame of the display
@@ -81,10 +78,8 @@ use winit::window::ResizeDirection;
 
 /// The terminal UI's tick. Housekeeping runs on this cadence.
 const TICK: Duration = Duration::from_millis(50);
-/// Halfway between ticks. While an agent works, the loading animation
-/// steps on this cadence as well as on the tick, so it is not stuck at
-/// 20 frames a second.
-const ANIMATION: Duration = Duration::from_millis(25);
+/// Three motion steps per housekeeping tick, about one per 60 Hz frame.
+const ANIMATION: Duration = Duration::from_nanos(16_666_666);
 /// While no agent works, ticks redraw only this often, for the few things
 /// that change with time alone (notices expiring).
 const IDLE_REDRAW_TICKS: u32 = 20;
@@ -212,6 +207,8 @@ pub struct Shell {
     ticked: Instant,
     /// The time the loading animation has been stepped up to
     animated: Instant,
+    /// Steps due on the next paint, capped even across multiple wakes.
+    pending_steps: usize,
     /// The loading animation's frame as last drawn
     animation_shown: usize,
     /// Whether the window looks different from the last frame
@@ -278,6 +275,7 @@ impl Shell {
             cursor_shown: true,
             ticked: now,
             animated: now,
+            pending_steps: 0,
             animation_shown: 0,
             dirty: true,
             motion: false,
@@ -397,7 +395,7 @@ impl Shell {
             || front.side_sliding();
         self.motion = false;
         self.glide.moved = self.easing();
-        let animation = self.shown_animation();
+        let animation = self.shown_animation(now);
         if retouch {
             self.painter.apply_motion(animation);
             self.stats.retouched(started.elapsed());
@@ -410,19 +408,6 @@ impl Shell {
         self.dirty |= self.input_slides.sliding(now)
             || self.strip_slides.sliding(now)
             || self.painter.lightbox_moving(now);
-    }
-
-    /// The loading animation's frame to draw: the tab in front's, but at
-    /// most [`MAX_SHOWN_STEPS`] on from the frame last drawn. Steps made
-    /// up after a late wake would otherwise come round to the glyph on
-    /// screen, and the spinner would look stuck while the machine is busy.
-    fn shown_animation(&mut self) -> usize {
-        let frame = self.tabs.front().tui.animation_frame();
-        let behind = frame.wrapping_sub(self.animation_shown);
-        self.animation_shown = self
-            .animation_shown
-            .wrapping_add(behind.min(MAX_SHOWN_STEPS));
-        self.animation_shown
     }
 
     /// After input was handled: pass on what the UIs asked of the
