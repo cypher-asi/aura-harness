@@ -1,14 +1,18 @@
 //! GitHub App tokens for cloud machines.
 //!
-//! The hub holds a GitHub App's private key ([`aura_config::GithubAppConfig`]).
-//! For each repository cloud agents work on, [`GithubApp`] signs a
-//! short-lived App JWT, looks up the App's installation on that
-//! repository and mints an installation token scoped to that one
-//! repository. A member's (an agent's) token has `contents` and
+//! Aura's one GitHub App's key is held by aura-api, which mints its
+//! installation tokens for the signed-in user ([`ApiRepoTokens`] over a
+//! [`TokenBroker`]). A self-hosted hub may hold an App's private key
+//! itself instead ([`aura_config::GithubAppConfig`]): for each repository
+//! cloud agents work on, [`GithubApp`] signs a short-lived App JWT, looks
+//! up the App's installation on that repository and mints an installation
+//! token scoped to that one repository. A member's (an agent's) token has `contents` and
 //! `pull_requests` write ([`GithubApp::member_permissions`]), never
-//! `workflows`; only the merge queue runner's ([`RepoTokens::mint_land`])
-//! also asks for `workflows` write, kept while the installation grants it
-//! ([`GithubApp::land_permissions`]). [`crate::repos::RepoSync`]
+//! `workflows` or `statuses`; only the merge queue runner's
+//! ([`RepoTokens::mint_land`]) also asks for `workflows` and commit
+//! `statuses` write, each kept while the installation grants it
+//! ([`GithubApp::land_permissions`]), so only the runner can post the
+//! `aura/merge-queue` status a protected target requires. [`crate::repos::RepoSync`]
 //! keeps the token in a boxd host-bound secret; machines hold only its
 //! placeholder. Commits, pushes and pull requests are then the App's bot,
 //! `<slug>[bot]` ([`BotIdentity`]).
@@ -25,10 +29,15 @@
 //! - Every call has a timeout ([`CALL_TIMEOUT`]).
 
 mod app;
+mod broker;
 mod fake;
+mod rest;
 mod workflows;
 
 pub use self::app::GithubApp;
+pub use self::broker::{
+    ApiRepoTokens, BrokerAccess, BrokerApp, BrokerAsk, BrokerError, BrokerToken, TokenBroker,
+};
 pub use self::fake::FakeRepoTokens;
 
 use std::time::Duration;
@@ -210,6 +219,13 @@ pub enum GithubError {
         /// Where to install it, when the App's slug is known.
         install_url: Option<String>,
     },
+    /// The signed-in user hasn't connected their GitHub account to Aura,
+    /// so aura-api mints no token for them.
+    #[error("your GitHub account isn't connected to Aura: run /github connect")]
+    NotConnected {
+        /// `owner/name` the token was for (empty when none was).
+        repo: String,
+    },
     /// The private key could not be read or used.
     #[error("GitHub App key {path}: {message}")]
     Key {
@@ -246,8 +262,9 @@ pub enum GithubError {
     },
 }
 
-/// Where the hub gets repository tokens. [`GithubApp`] implements it over
-/// GitHub; [`FakeRepoTokens`] in memory.
+/// Where the hub gets repository tokens. [`ApiRepoTokens`] implements it
+/// over aura-api, [`GithubApp`] over GitHub with a key of its own;
+/// [`FakeRepoTokens`] in memory.
 #[async_trait]
 pub trait RepoTokens: Send + Sync {
     /// The bot commits and pull requests are made as.
@@ -275,8 +292,8 @@ pub trait RepoTokens: Send + Sync {
 
     /// The merge queue runner's token for `repo` alone, restricted to
     /// repository `id` when given: a member's permissions and `workflows`
-    /// write, which is dropped (and logged) while the installation
-    /// doesn't grant it.
+    /// and `statuses` write, each dropped (and logged) while the
+    /// installation doesn't grant it.
     ///
     /// # Errors
     /// As [`Self::mint`], or [`Self::mint_id`] with an `id`.

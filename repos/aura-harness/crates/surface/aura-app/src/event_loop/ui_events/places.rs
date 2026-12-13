@@ -34,6 +34,7 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
         }
         UiEvent::ReleaseFeed(request) => crate::event_loop::release_feed::handle(state, request),
         UiEvent::Notes(request) => notes_request(state, request).await,
+        UiEvent::Github(action) => crate::event_loop::github::handle(state, action),
         UiEvent::SwitchMergeRunner {
             channel_id,
             requested,

@@ -35,6 +35,7 @@ pub struct FakePr {
 
 mod required;
 mod squash;
+pub mod statuses;
 
 type Hook = Box<dyn FnOnce() + Send>;
 
@@ -48,6 +49,8 @@ pub struct FakeForge {
     checks: Mutex<HashMap<(u64, String), VecDeque<RevisionChecks>>>,
     pub check_reads: Mutex<Vec<(u64, String)>>,
     pub required: required::RequiredChecks,
+    /// What GitHub takes a status on
+    pub status_rules: statuses::StatusRules,
     /// Every call fails as GitHub being unreachable while set
     pub unavailable: AtomicBool,
     /// Marks a PR merged once its head is on its base, as GitHub does;
@@ -79,6 +82,7 @@ impl FakeForge {
             checks: Mutex::default(),
             check_reads: Mutex::default(),
             required: required::RequiredChecks::default(),
+            status_rules: statuses::StatusRules::default(),
             unavailable: AtomicBool::new(false),
             auto_merges: AtomicBool::new(true),
             before_merge: Mutex::default(),
@@ -441,6 +445,7 @@ impl Forge for FakeForge {
 
     async fn set_status(&self, sha: &str, state: CheckState, text: &str) -> Result<(), ForgeError> {
         self.up()?;
+        self.status_rules.allow(&self.origin, sha)?;
         self.statuses
             .lock()
             .unwrap()

@@ -12,7 +12,10 @@
 //! 4. Passed: read every PR once (it must be open at the head it was
 //!    tested at), check the target didn't move, and push the tip to the
 //!    target, once. Nothing is pushed to the PRs' branches: GitHub marks
-//!    each PR merged as its head is now on the target.
+//!    each PR merged as its head is now on the target. A target that
+//!    requires the queue's status gets the tip staged on
+//!    `aura-merge-queue/<target>` first, and the tip's status must be set
+//!    ([`super::stage`]).
 //!
 //! ## Invariants
 //!
@@ -316,20 +319,30 @@ impl GitIntegrator {
                     .as_ref()
                     .map(|pr| (pr.pr.number, link.entry.head.as_str()))
             });
-            match self.wait_for_checks(forge, target, heads).await {
+            let own = match self.wait_for_checks(forge, target, heads).await {
                 // Isolate the failed member and report on its own PR.
                 Err(Stop::Fail(_)) => return Ok(BatchOutcome::Single),
                 result => result?,
-            }
+            };
             if !prs_ready(forge, chain).await? {
                 return Ok(BatchOutcome::Single);
             }
             self.target_unchanged(&last.entry, target).await?;
             let said = format!("{checked}; tested in a batch as {}", short_sha(tip));
-            for link in chain {
-                status(forge, &link.entry.head, CheckState::Success, &said).await;
-                status(forge, &link.merged, CheckState::Success, &said).await;
-            }
+            // Every PR's head and link; the tip, staged first when the
+            // target requires the queue's status, last (`stage.rs`).
+            let passed: Vec<&str> = chain
+                .iter()
+                .flat_map(|link| [link.entry.head.as_str(), link.merged.as_str()])
+                .filter(|sha| *sha != tip)
+                .collect();
+            let approval = super::stage::Approval {
+                entry: &last.entry,
+                own,
+                tip,
+                text: &said,
+            };
+            self.approve(forge, &approval, &passed).await?;
         }
         self.land(&last.entry, tip, target).await?;
         *self

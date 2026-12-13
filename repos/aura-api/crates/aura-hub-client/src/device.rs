@@ -190,7 +190,7 @@ impl DeviceApi {
             .map(|_| ())
     }
 
-    async fn call(
+    pub(crate) async fn call(
         &self,
         zid: &str,
         method: Method,

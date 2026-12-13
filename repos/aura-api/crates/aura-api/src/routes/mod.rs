@@ -19,6 +19,14 @@
 //! | `DELETE /v1/uploads/{upload_id}/{name}` | bearer | Delete one of the caller's uploads (204, there or not). |
 //! | `/v1/media/{media_id}/{name}...` | bearer | The caller's generated media, as parts and a manifest (`media`). |
 //! | `/v1/notes/...` | bearer | The caller's synced Notes ([`notes`]). |
+//! | `GET /v1/github/app` | none | Aura's GitHub App ([`github`]). |
+//! | `POST /v1/github/connect` | bearer | Links to connect the caller's GitHub account. |
+//! | `GET /v1/github/callback` | browser, signed state | GitHub's redirect: the confirm page. |
+//! | `POST /v1/github/confirm` | browser, signed form | Keeps the GitHub link. |
+//! | `GET /v1/github/connections` | bearer or hub token (`hub:github`) | The caller's GitHub link. |
+//! | `DELETE /v1/github/connections` | bearer | Forget it. |
+//! | `POST /v1/github/token` | bearer or hub token (`hub:github`) | A one-repository GitHub token, checked live. |
+//! | `POST /v1/github/protect` | bearer | The merge queue's ruleset on a branch. |
 //!
 //! "bearer" is a zID access token ([`crate::auth::Caller`]); a hub token
 //! (`Authorization: DPoP` and a proof, [`crate::hub_auth::HubCaller`]) is
@@ -32,6 +40,7 @@
 mod account;
 pub mod cloud_hub;
 pub mod devices;
+pub mod github;
 mod health;
 pub mod hub;
 pub mod hub_gateway;
@@ -73,6 +82,7 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
         .route("/v1/me", get(account::me))
         .merge(hub_routes())
         .merge(device_routes())
+        .merge(github_routes())
         .route(
             "/v1/notes/libraries",
             get(notes::libraries).post(notes::create_library),
@@ -140,6 +150,21 @@ fn device_routes() -> Router<AppState> {
             "/v1/devices/{device_id}/commands/{command_id}",
             put(devices::put_command).delete(devices::take_command),
         )
+}
+
+/// Aura's GitHub App ([`github`]).
+fn github_routes() -> Router<AppState> {
+    Router::new()
+        .route("/v1/github/app", get(github::app))
+        .route("/v1/github/connect", post(github::connect))
+        .route("/v1/github/callback", get(github::browser::callback))
+        .route("/v1/github/confirm", post(github::browser::confirm))
+        .route(
+            "/v1/github/connections",
+            get(github::connections).delete(github::disconnect),
+        )
+        .route("/v1/github/token", post(github::token))
+        .route("/v1/github/protect", post(github::protect))
 }
 
 /// Where the caller's hub is ([`hub`]).

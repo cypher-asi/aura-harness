@@ -63,6 +63,7 @@ mod field_pointer;
 mod files_tree;
 mod folding;
 mod form_modal;
+mod github_command;
 mod image_tokens;
 mod input_pointer;
 mod input_selection;

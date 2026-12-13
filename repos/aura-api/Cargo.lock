@@ -67,6 +67,7 @@ dependencies = [
  "prost",
  "protox",
  "reqwest",
+ "ring",
  "serde",
  "serde_json",
  "sha2",

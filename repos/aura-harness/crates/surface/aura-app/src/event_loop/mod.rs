@@ -31,6 +31,7 @@ pub(crate) mod flow;
 mod flow_builder;
 pub(crate) mod gate;
 mod gather;
+mod github;
 pub(crate) mod handlers;
 pub(crate) mod host;
 pub(crate) mod hud;
@@ -226,6 +227,9 @@ pub(super) struct LoopState<'a> {
     /// The billing action running, with its watch; a new one aborts it
     /// (see [`billing`])
     billing_watch: Option<tokio::task::AbortHandle>,
+    /// The `/github connect` waiting for the link; a new one aborts it
+    /// (see [`github`])
+    github_poll: Option<tokio::task::AbortHandle>,
 }
 
 impl LoopState<'_> {
@@ -404,6 +408,7 @@ impl<'a> LoopState<'a> {
             terminals: Arc::new(terminals),
             side_panels: None,
             billing_watch: None,
+            github_poll: None,
             idle_order: std::collections::VecDeque::new(),
         };
         (state, process_completions, quit)
