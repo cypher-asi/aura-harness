@@ -27,6 +27,12 @@ tokio = { workspace = true }
 uuid = { workspace = true }
 workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 
+# Used by the stub files shared from aura-mobile's tests through `#[path]`
+# (`crates/surface/aura-mobile/tests/it/zauth.rs` and `api.rs`), which
+# cargo-machete doesn't follow out of this crate's folder.
+[package.metadata.cargo-machete]
+ignored = ["axum", "base64", "chrono", "opaque-ke", "rand_core"]
+
 # The workspace's lints but `unsafe_code`: `#[no_mangle]` counts as unsafe
 # code, so this crate denies it and allows it on its one C function.
 [lints.rust]
