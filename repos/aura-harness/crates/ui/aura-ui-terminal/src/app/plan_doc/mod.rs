@@ -171,8 +171,10 @@ impl PlanDoc {
     pub(super) fn load(file: &Path, root: Option<&Path>) -> Result<Self, Box<FileView>> {
         let view = FileView::load(file, root);
         match &view.body {
-            FileBody::Text(text) => Ok(Self::parse(text, file, &view.title)),
-            FileBody::Note(_) => Err(Box::new(view)),
+            FileBody::Text(text) if view.cut_from.is_none() => {
+                Ok(Self::parse(text, file, &view.title))
+            }
+            _ => Err(Box::new(view)),
         }
     }
 

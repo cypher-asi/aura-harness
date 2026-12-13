@@ -169,6 +169,9 @@ impl App {
     /// rest scroll it.
     fn handle_detail_key(&mut self, key: KeyEvent) {
         let screen = self.detail_screen();
+        if super::file_view::is_play_key(key) && self.play_open_media() {
+            return;
+        }
         if let Some((file, scroll)) = self.file_view_mut() {
             if file.handle_key(key, scroll, screen) == super::vim::Outcome::Close
                 && !self.return_to_graph()
