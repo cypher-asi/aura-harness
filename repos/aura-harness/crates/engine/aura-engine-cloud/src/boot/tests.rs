@@ -33,6 +33,32 @@ fn escapes_and_redraws_are_cleaned() {
     assert!(cut.ends_with('…'));
 }
 
+#[test]
+fn the_drawn_segment_of_an_unfinished_line_is_read() {
+    let mut splitter = LineSplitter::default();
+    let compiled = splitter.push(
+        b"   Compiling rocksdb v0.24.0\n    Building [=>  ] 9/12: librocksdb-sys(build)   \r",
+    );
+    assert_eq!(compiled, vec!["   Compiling rocksdb v0.24.0"]);
+    assert_eq!(
+        splitter.drawn().as_deref(),
+        Some("    Building [=>  ] 9/12: librocksdb-sys(build)")
+    );
+    // A redraw cut mid-way leaves the last whole one shown.
+    assert!(splitter.push(b"    Building [==> ] 10/1").is_empty());
+    assert_eq!(
+        splitter.drawn().as_deref(),
+        Some("    Building [=>  ] 9/12: librocksdb-sys(build)")
+    );
+    // The line it ends in is reported as last drawn, and nothing is
+    // drawn after it.
+    let done = splitter.push(b"2: aura   \r    Finished `test` profile\n");
+    assert_eq!(done, vec!["    Finished `test` profile"]);
+    assert_eq!(splitter.drawn(), None);
+    assert!(splitter.push(b"no carriage return yet").is_empty());
+    assert_eq!(splitter.drawn(), None);
+}
+
 #[tokio::test]
 async fn stages_report_start_then_done_or_failure() {
     let (boot, mut rx) = BootReporter::channel();

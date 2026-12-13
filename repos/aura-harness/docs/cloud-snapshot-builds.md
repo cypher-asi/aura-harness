@@ -64,6 +64,10 @@ flowchart TD
   (of about how many), `elapsed_s` and `quiet_s` (time since cargo last
   printed), at most every 30 s while cargo compiles, at every
   workspace's `Finished`, and at least every 60 s when cargo is silent.
+  Builds run with cargo's progress bar on (`build/bar.rs`), so each line
+  also has `units` (`1180/1210`) and `running`, what cargo is still
+  building: a long silence reads as `librocksdb-sys(build)` or
+  `aura(bin)`, not just a growing `quiet_s`.
 
 ## Decisions
 
@@ -106,6 +110,39 @@ AURA_LIVE_REPO=/path/to/clone cargo test -p aura-engine-cloud --test it \
   -- live_snapshot_builds --ignored --nocapture
 ```
 
-The "after" numbers of a real run have not been recorded yet: the change
-was built on a cloud machine, which can't reach boxd's API. Add them to
-the table above from the test's `MEASURE` lines.
+## Measured after, on 2026-12-13
+
+Read from a member machine (aura-rus901) restored from the snapshot of
+main at `a248f721d`: its journal keeps every builder of the snapshot
+chain (fork, `machine.env`, `snapshot.json`), its git packs show what
+each upload carried and `target/` mtimes show what each compiled.
+
+| Builder | Kind | Whole build | History | Compile |
+|---|---|---|---|---|
+| build-220447, 19:50 (before this change) | cold, on the base | 19.5 min | 58 MB, 64 s | 18m10s, 1449 units |
+| build-8cde68, 00:00 | warm, on the last | 8m51s | 58 MB, 3m19s | 5m00s, 114 units |
+| build-b91665, 01:05 | warm, on the last | 4m03s | 392 KB thin, 2 s | 3m53s, 93 units, 12 commits |
+
+The member made from b91665's snapshot was forked at 01:10:28, its node
+answered at 01:10:35 and its first turn ran at 01:10:43: no build in
+its way. The 00:00 build still uploaded the whole history; the hub that
+ran it predates the thin upload or fell back to it.
+
+A cold build of `a248f721d`, replayed on the same 4 vCPU / 16 GiB shape
+in a fresh clone with an empty `CARGO_HOME` and target directory:
+
+| Step | Time |
+|---|---|
+| Clone | 1 s |
+| `cargo fetch` in the 5 workspaces (the light build's work) | 10.7 s |
+| Full build, 1210 crates | 1092 s: aura-api 49 s, aura-db 14 s, aura-gateway 89 s, aura-harness 939 s, zui 2 s |
+
+A light build's wait is therefore the builder, the history upload
+(1 to 3 minutes for 58 MB, set by the hub's uplink), the 11 s fetch and
+the save. The full cold build stays about 18 minutes in the background:
+its critical path is librocksdb-sys building RocksDB's C++ at opt-level
+2 (`[profile.dev.package."*"]`), about 9 minutes, which every aura
+crate after `rocksdb` waits on. Replayed through `progress.rs`, the
+build logs 30 progress lines, never more than 69 s apart; cargo is
+silent for 233 s during that C++ build and 126 s on the `aura` binary,
+which `running` now names.
