@@ -30,13 +30,17 @@ async fn fresh_enrollment_is_required_before_any_boxd_call() {
 }
 
 #[tokio::test]
-async fn all_roles_are_enrolled_before_hub_activation_and_recreated_on_same_account() {
+async fn managed_slots_respect_the_queue_handoff_hold_before_hub_activation() {
     let world = World::new().await;
     for slot in ["build-slot", "queue-slot", "coord-slot", "agent-slot"] {
         for action in ["ensure", "ensure", "hibernate", "wake", "destroy", "ensure"] {
             let (status, body) = world
                 .post_to(USER, &json!({"action":action,"name":slot}), PATH, 0)
                 .await;
+            if slot == "queue-slot" && matches!(action, "hibernate" | "destroy") {
+                assert_eq!(status, StatusCode::FORBIDDEN);
+                continue;
+            }
             assert_eq!(status, StatusCode::OK, "{action}: {body}");
             if action == "ensure" {
                 assert_eq!(body["machines"][0]["name"], slot);
@@ -44,7 +48,11 @@ async fn all_roles_are_enrolled_before_hub_activation_and_recreated_on_same_acco
             }
         }
     }
-    assert_eq!(world.count("CreateVm"), 8);
+    assert_eq!(world.count("CreateVm"), 7);
+    assert!(!world.boxd.calls().iter().any(|call| matches!(
+        call.as_str(),
+        "DestroyVm queue-slot" | "HibernateVm queue-slot"
+    )));
     let (_, body) = world
         .post_to(USER, &json!({"action":"list","name":""}), PATH, 0)
         .await;

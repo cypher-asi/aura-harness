@@ -400,3 +400,17 @@ async fn an_explicit_choice_is_saved_and_the_local_marker_wins() {
     reopened.stop().await;
     assert_eq!(switch::saved_cloud(&repo).await, Some(false));
 }
+
+#[test]
+fn recovery_is_held_without_consuming_a_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hook, _) = hook_in(dir.path());
+    let now = chrono::Utc::now();
+    let mut facts = supervisor::Facts::of(&[], now);
+    facts.queued = true;
+    facts.reach = supervisor::Reach::Answers;
+    facts.waiting_since = Some(now - chrono::Duration::minutes(30));
+    let ladder = Ladder::default();
+    assert!(hook.turnover_held(&facts, &ladder));
+    assert!(!hook.ladder_path.exists());
+}

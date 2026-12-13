@@ -49,12 +49,20 @@ impl RunnerHook {
             let facts = self
                 .facts(state, &job.queue, &mut lease, on_probation)
                 .await;
-            let (action, added) = self
-                .climb_mirrored(&facts, &mut ladder, link.as_deref())
-                .await;
-            scan_added(&added, job).await;
-            let healthy = state == Some(LinkState::Runner);
-            self.take(action, healthy, job, (&mut tried, opened)).await;
+            // Wait can also cause a reconnect. Never run start/resize on an
+            // incumbent simply because one status poll failed.
+            if state != Some(LinkState::Runner)
+                && (link.is_some() || lock(&self.status).machine().is_some())
+            {
+                self.handoff_held();
+            } else if !self.turnover_held(&facts, &ladder) {
+                let (action, added) = self
+                    .climb_mirrored(&facts, &mut ladder, link.as_deref())
+                    .await;
+                scan_added(&added, job).await;
+                let healthy = state == Some(LinkState::Runner);
+                self.take(action, healthy, job, (&mut tried, opened)).await;
+            }
             let pause = self.pause(&job.queue).await;
             drop(operation);
             tokio::select! {
@@ -63,6 +71,20 @@ impl RunnerHook {
                 () = tokio::time::sleep(pause) => {}
             }
         }
+    }
+
+    pub(super) fn handoff_held(&self) {
+        self.show(|shown| shown.troubled(Some("Runner turnover held: retain the current runner until a successor is ready and its lease handoff is verified.".into())));
+    }
+
+    /// Preview on a copy: a deferred action must not consume a retry, persist
+    /// an upgrade or drop the link. Ordinary healthy polling still proceeds.
+    pub(super) fn turnover_held(&self, facts: &supervisor::Facts, ladder: &Ladder) -> bool {
+        if supervisor::decide(facts, &mut ladder.clone()) == Action::Wait {
+            return false;
+        }
+        self.handoff_held();
+        true
     }
 
     /// Poll the runner on `link`, or settle the mirrored queue without

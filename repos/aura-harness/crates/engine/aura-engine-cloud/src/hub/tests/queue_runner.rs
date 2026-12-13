@@ -207,44 +207,39 @@ async fn a_runner_node_is_made_a_service_that_starts_at_boot_before_its_resize()
 }
 
 #[tokio::test]
-async fn a_replaced_runner_gets_a_fresh_machine_under_the_same_name() {
+async fn failed_replacement_preserves_the_original_runner_without_provider_calls() {
     let (hub, fake, _starts, _dir) = hub_with_base().await;
     let (machine, _) = hub
         .runner_machine(&plan(MachineSize::S4x16), &BootReporter::none())
         .await
-        .expect("runner machine");
-    let made = fake.calls_matching("Create(").len();
-
-    hub.destroy_runner_machine(&machine.name)
+        .expect("runner");
+    let repo = crate::github::RepoRef::from_full_name("o/r").expect("repo");
+    let before = fake
+        .get(&machine.name)
         .await
-        .expect("destroyed");
-    assert_eq!(fake.calls_matching("Destroy(").len(), 1);
-    assert!(fake.get(&machine.name).await.expect("boxd").is_none());
-    hub.destroy_runner_machine(&machine.name)
-        .await
-        .expect("gone already");
+        .expect("provider")
+        .expect("existing");
+    let calls = fake.calls();
+    for _ in 0..2 {
+        let result = hub
+            .replace_queue_runner(
+                &machine.name,
+                (&repo, "main"),
+                &QueueRunnerConfig::default(),
+                &BootReporter::none(),
+            )
+            .await;
+        assert!(matches!(
+            result,
+            Err(crate::error::CloudError::InvalidResponse {
+                op: "queue runner replace",
+                ..
+            })
+        ));
+        assert_eq!(fake.calls(), calls);
+    }
     assert_eq!(
-        fake.calls_matching("Destroy(").len(),
-        1,
-        "a machine gone already is left as it is"
+        fake.get(&machine.name).await.expect("provider"),
+        Some(before)
     );
-
-    let (fresh, quiet) = hub
-        .runner_machine(&plan(MachineSize::S4x16), &BootReporter::none())
-        .await
-        .expect("made again");
-    assert!(
-        quiet,
-        "made just now: it gets the hub's build before its claim"
-    );
-    assert_eq!(
-        fresh.name, machine.name,
-        "the same name, so the same lease owner"
-    );
-    assert_eq!(
-        fake.calls_matching("Create(").len(),
-        made + 1,
-        "a new machine"
-    );
-    assert!(fake.calls_matching("Wake(").is_empty(), "not a woken one");
 }
