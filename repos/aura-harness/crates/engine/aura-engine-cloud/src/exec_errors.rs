@@ -39,7 +39,7 @@ impl ExecOutput {
         let text = String::from_utf8_lossy(&self.stderr);
         let mut errors = String::new();
         let mut in_error = false;
-        for line in text.lines() {
+        for line in text.lines().map(last_drawn) {
             let head = line.trim_start();
             if head.starts_with("error") {
                 in_error = true;
@@ -126,6 +126,7 @@ fn is_status_line(line: &str) -> bool {
         "Finished ",
         "Fresh ",
         "Executable ",
+        "Building [",
     ]
     .iter()
     .any(|status| line.starts_with(status))
@@ -151,6 +152,19 @@ pub fn is_transient(err: &CloudError) -> bool {
         return false;
     }
     *exit_code == 137 || TRANSIENT_SIGNS.iter().any(|sign| said.contains(sign))
+}
+
+/// `text` as a terminal shows it: each line as last drawn, what a
+/// carriage return drew over (cargo's progress bar) left out.
+#[must_use]
+pub fn as_drawn(text: &str) -> String {
+    text.split('\n').map(last_drawn).collect::<Vec<_>>().join("\n")
+}
+
+/// `line` as last drawn: the text after its last carriage return.
+fn last_drawn(line: &str) -> &str {
+    let line = line.trim_end_matches('\r');
+    line.rsplit('\r').next().unwrap_or(line)
 }
 
 #[cfg(test)]
@@ -199,6 +213,24 @@ mod tests {
             warned.stderr_errors(8),
             "ne badly",
             "no error line: the tail"
+        );
+    }
+
+    #[test]
+    fn errors_drawn_over_cargos_progress_bar_are_found_without_it() {
+        let out = failed(
+            "   Compiling a v0.1.0\n    Building [=> ] 3/9: a, b(build)   \r\
+             error[E0425]: cannot find value `x`\n  --> src/lib.rs:3:5\n\
+                 Building [==> ] 4/9: b(build)   \r",
+        );
+        assert_eq!(
+            out.stderr_errors(800),
+            "error[E0425]: cannot find value `x`\n  --> src/lib.rs:3:5"
+        );
+        assert_eq!(
+            out.stderr_tail(300),
+            "Compiling a v0.1.0\nerror[E0425]: cannot find value `x`\n  --> src/lib.rs:3:5\n\
+                 Building [==> ] 4/9: b(build)"
         );
     }
 
