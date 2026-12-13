@@ -240,3 +240,52 @@ fn the_front_ends_open_link_on_a_path_opens_its_file() {
     assert!(app.chat_action(ChatAction::OpenLink { block, link }));
     assert!(matches!(app.detail_view(), Some(DetailView::Plan(_))));
 }
+
+#[test]
+fn desktop_chat_opens_each_video_once_without_a_detail_even_during_fetch() {
+    let (dir, mut app) = workspace();
+    let path = dir.path().join("ws/src/clip.mp4");
+    std::fs::write(&path, b"\0\0\0\x18ftypisom\0\0\x02\0isomiso2").unwrap();
+    let stored = "aura-media:1764590000000-a1b2c3/my%20clip.mp4";
+    let (tx, mut rx) = mpsc::channel(16);
+    app.link.event_tx = Some(tx);
+    app.set_host_chat(true);
+    app.add_message(Message::new(
+        MessageRole::Assistant,
+        &format!("Watch `src/clip.mp4` or [stored]({stored})"),
+    ));
+    for (index, url) in ["aura-file:src/clip.mp4", stored].into_iter().enumerate() {
+        draw(&mut app);
+        let view = app.chat_view().unwrap();
+        let (block, link) = view
+            .doc
+            .blocks
+            .iter()
+            .find_map(|block| {
+                let link = block
+                    .links
+                    .iter()
+                    .position(|target| target.as_ref() == url)?;
+                Some((block.id, link))
+            })
+            .expect("rendered video link");
+        assert!(app.chat_action(ChatAction::OpenLink { block, link }));
+        assert!(app.detail_view().is_none());
+        if url == stored {
+            assert_eq!(app.opened_links().len(), 1);
+            assert!(matches!(rx.try_recv(), Ok(UiEvent::FetchMedia(link)) if link == stored));
+            for _ in 0..2 {
+                app.process_command(UiCommand::MediaFetched(crate::events::MediaFetched {
+                    link: stored.into(),
+                    result: Ok(path.clone()),
+                }));
+            }
+        }
+        assert!(app.detail_view().is_none());
+        assert_eq!(app.opened_links().len(), index + 1);
+        assert_eq!(
+            app.opened_links()[index],
+            path.canonicalize().unwrap().display().to_string()
+        );
+    }
+}

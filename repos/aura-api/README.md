@@ -805,3 +805,24 @@ user's personal org in Postgres with aura-db, and routes their requests.
 
 - **Email:** a Resend client on `config::ResendConfig` when a route needs
   to send mail.
+
+## Operator check: private build holder
+
+Do not test visibility by making a hub: success can change infrastructure.
+`check_holder` is a standalone operator executable, not a deployed HTTP route.
+It uses the API's Boxd configuration parser, `GetVm` client and private holder
+policy. It cannot retrieve secrets from Vercel. Access is controlled by the
+production execution environment, not by an Aura user token.
+
+Build from `repos/aura-api` without secrets using `cargo build --locked -p aura-api
+--example check_holder`. In an authorized, private job with the active aura-api
+Production `BOXD_API_KEY` and matching `BOXD_BASE_URL` override if configured,
+run `target/debug/examples/check_holder` with the current build's holder name
+as one line on private stdin. Do not copy credentials, enable tracing, echo
+input or use a desktop key. If production injection isn't authorized, stop.
+
+Report only the verdict. `visible-eligible` (exit 0) confirms visibility and
+private holder role, not build availability. `visible-ineligible` confirms
+visibility but fails policy. `permission-denied` means GetVm was refused;
+`absent-or-hidden` cannot distinguish absence from concealment. Other failures
+(including `missing-key`) are inconclusive. A local run is not production proof.
