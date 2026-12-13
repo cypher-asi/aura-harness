@@ -37,7 +37,7 @@ async fn check(tokens: &ZauthTokens, token: &str) -> Result<String, String> {
 fn the_defaults_are_zauths_production_values() {
     let config = ZauthConfig::default();
     assert_eq!(config.url, "https://zauth.zero.tech");
-    assert_eq!(config.issuer, "https://zid.zero.tech");
+    assert_eq!(config.issuer, "https://zauth.zero.tech");
     assert_eq!(config.audience, "zero-vault");
 }
 

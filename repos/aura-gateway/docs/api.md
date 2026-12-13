@@ -29,7 +29,7 @@ gateway holds no auth secret and has no service-to-service sign-in
 An EdDSA token whose `iss` is zauth's issuer is checked as a zauth
 token, any other as an aura-api token; each check verifies the issuer
 itself. A zauth token is taken only with `iss` `ZAUTH_ISSUER`
-(`https://zid.zero.tech`), an `aud` naming `ZAUTH_AUDIENCE`
+(`https://zauth.zero.tech`), an `aud` naming `ZAUTH_AUDIENCE`
 (`zero-vault`), an unexpired `exp`, an `nbf` (when present) that has
 passed and a non-empty `sub`, the zID identity billed. The gateway does
 not introspect it. The user's token is not what bills: credit checks
@@ -642,7 +642,7 @@ ignored with a warning.
 | `PORT` | No | `3000` | Server listen port (the server only; not on Vercel) |
 | `AURA_API_ORIGIN` | No | `https://api.aura.ai` | aura-api, whose key set signs gateway tokens |
 | `ZAUTH_URL` | No | `https://zauth.zero.tech` | zauth, whose key set signs zID access tokens and where the gateway signs in for zpay |
-| `ZAUTH_ISSUER` | No | `https://zid.zero.tech` | The `iss` a zauth token must carry |
+| `ZAUTH_ISSUER` | No | `https://zauth.zero.tech` | The `iss` a zauth token must carry |
 | `ZAUTH_AUDIENCE` | No | `zero-vault` | An audience a user's zauth token's `aud` must name. Not zpay's audience: never `zpay` |
 | `ZAUTH_IDENTITY_ID` | For billing | — | The gateway's zauth service identity (production `c6f4fde9-84f5-43c0-8080-d3ea50806d9c`) |
 | `ZAUTH_MACHINE_ID` | For billing | — | Its enrolled machine |
