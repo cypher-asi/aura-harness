@@ -70,6 +70,8 @@ pub(crate) enum RowAction {
     DesktopNotify,
     /// How long a turn runs before it alerts when it finishes
     NotifyAfter,
+    /// Share this app with the user's phone (the phone link)
+    PhoneLink,
 }
 
 /// What kind of row it is.

@@ -64,6 +64,7 @@ impl Tabs {
             | UiCommand::SetModels { .. }
             | UiCommand::SetApiStatus { .. }
             | UiCommand::SetDbSync(_)
+            | UiCommand::SetPhoneLink(_)
             | UiCommand::PowerProgress(_) => self.deliver_to_all(command),
             // Every tab's CHANNELS lists the repos being set up.
             UiCommand::Channel(ChannelCommand::RepoSetups(_)) => self.broadcast(command),
@@ -132,6 +133,7 @@ impl Tabs {
             UiCommand::SetChannels(_) => Some(4),
             UiCommand::SetDbSync(_) => Some(5),
             UiCommand::SetProgrammedInstances(_) => Some(6),
+            UiCommand::SetPhoneLink(_) => Some(7),
             _ => None,
         };
         if let Some(slot) = slot {

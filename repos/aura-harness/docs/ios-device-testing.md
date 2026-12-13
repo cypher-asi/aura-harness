@@ -37,12 +37,19 @@ sign in until it has an email and password. A wrong email or password shows
 
 After you sign in, the app lists the desktops signed in to the **same zID
 identity** that share their channels. With none, it says "No desktop is
-sharing yet". To have one, run this on your computer:
+sharing yet". To have one, on your computer:
 
-```sh
-aura login                 # the same zID email and password
-AURA_PHONE_LINK=1 aura
-```
+1. Open the AURA desktop app and sign in with the same zID email and
+   password (Settings › Account › Sign in).
+2. In Settings › Account, under **Phone link**, turn on **Share with my
+   phone**.
+
+The switch takes effect at once, with no restart, and the app remembers
+it. It's off until you turn it on, because it sends your channels' recent
+chat to aura-api. Turning it off takes the desktop off the phone's list.
+In the terminal it's the same: `/settings account`. For dev and CI,
+`AURA_PHONE_LINK=1` (or `0`) decides how each start begins instead of
+the saved choice.
 
 ## What only you can provide
 
@@ -168,7 +175,7 @@ it yet. TestFlight needs no UDID, so it's simpler.
 | "The bundle version must be higher" | Run the workflow again: each run has a new build number. |
 | "Missing Compliance" in TestFlight | Answer it (step 8). |
 | On the phone: "That email and password were not accepted." | Wrong email or password, or an identity with no email and password. |
-| On the phone: "No desktop is sharing yet" | Start the desktop with `AURA_PHONE_LINK=1`, signed in to the same zID. |
+| On the phone: "No desktop is sharing yet" | In the desktop app, signed in to the same zID, open Settings › Account and turn on Share with my phone. |
 
 The workflow's first run is also the first Release build of the iPhone app.
 CI builds only Debug, so a Release-only build failure shows up here first,
@@ -203,3 +210,9 @@ convert -background '#181818' icon.svg -resize 1024x1024 -alpha remove -alpha of
   decided, add the key to `Aura/Info.plist` and the question goes away.
 - **The workflow runs only by hand.** An upload on every push to main would
   use up build numbers and TestFlight processing for builds nobody installs.
+- **The desktop's phone link is off by default.** It shares your channels'
+  recent chat with aura-api, in the clear until the per-org data key
+  exists, so the user turns it on (Settings › Account › Share with my
+  phone). The choice is kept in the data directory (`phone-link`).
+  `AURA_PHONE_LINK` stays as an override of how a start begins, for dev
+  and CI.

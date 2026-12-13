@@ -24,6 +24,11 @@ pub(super) async fn handle(
         UiEvent::Unlink(provider) => auth::handle_unlink(state, &provider).await,
         UiEvent::UnlockKeyring => super::keyring::unlock(state).await,
         UiEvent::Billing(request) => crate::event_loop::billing::handle(state, request),
+        // The phone link takes it before the session does; it gets here
+        // only where none is attached (a hub driven from elsewhere).
+        UiEvent::SetPhoneLink(on) => {
+            tracing::debug!(on, "No phone link here to turn on or off");
+        }
         // `domain_of` routes no other event here.
         _ => {}
     }

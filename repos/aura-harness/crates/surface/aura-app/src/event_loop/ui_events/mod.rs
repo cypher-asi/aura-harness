@@ -110,7 +110,7 @@ fn domain_of(event: &UiEvent) -> Domain {
         E::ReleaseFeed(_) | E::Notes(_) | E::Github(_) => Domain::Places,
         E::LoginCredentials { .. } | E::Logout | E::Whoami | E::ShowLogPath => Domain::Account,
         E::LinkSubscription { .. } | E::LinkCode(_) | E::Unlink(_) => Domain::Account,
-        E::UnlockKeyring | E::Billing(_) => Domain::Account,
+        E::UnlockKeyring | E::Billing(_) | E::SetPhoneLink(_) => Domain::Account,
     }
 }
 

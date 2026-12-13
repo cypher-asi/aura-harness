@@ -260,6 +260,41 @@ fn clicking_an_area_then_a_row_works_it() {
     assert_eq!(app.alert_settings().bell, !before);
 }
 
+/// The phone link events `rx` holds now, in order.
+fn phone_link_events(rx: &mut tokio::sync::mpsc::Receiver<UiEvent>) -> Vec<bool> {
+    std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|event| match event {
+            UiEvent::SetPhoneLink(on) => Some(on),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_phone_link_row_shows_once_the_session_has_one_and_asks_to_flip_it() {
+    let (mut app, mut rx) = settings_on(SettingsArea::Account);
+    assert!(
+        !screen(&mut app).contains(phone::SHARE_LABEL),
+        "no phone link here"
+    );
+    app.process_command(crate::events::UiCommand::SetPhoneLink(false));
+    let drawn = screen(&mut app);
+    let (x, y) = text_of(&drawn, phone::SHARE_LABEL).expect("the row is drawn");
+    click(&mut app, x, y);
+    assert_eq!(phone_link_events(&mut rx), [true]);
+    assert_eq!(
+        app.account.phone_link,
+        Some(false),
+        "the session says when it changed"
+    );
+    app.process_command(crate::events::UiCommand::SetPhoneLink(true));
+    let rows = app.shell_page_rows();
+    let row = rows.iter().find(|row| row.label == phone::SHARE_LABEL);
+    assert_eq!(row.map(|row| row.value.as_str()), Some("on"));
+    click(&mut app, x, y);
+    assert_eq!(phone_link_events(&mut rx), [false]);
+}
+
 #[test]
 fn an_unknown_area_says_which_there_are() {
     let (mut app, _rx) = app_with_agents();
