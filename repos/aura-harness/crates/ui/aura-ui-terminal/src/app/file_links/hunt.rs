@@ -23,6 +23,7 @@ use crate::app::file_view::FileBody;
 use crate::app::plan_doc::{is_plan_file, PlanDoc};
 use crate::app::{App, DetailView, FileView, NotificationType};
 use crate::events::{AgentFileRequest, AgentFileText, UiEvent};
+use aura_core_types::media::MediaKind;
 use ratatui::layout::Position;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -199,7 +200,14 @@ impl App {
             view.jump_to(line.saturating_sub(1));
         }
         whose(&mut view, checkout);
-        self.open_detail(DetailView::File(Box::new(view)));
+        if view
+            .media()
+            .is_some_and(|media| media.kind() == MediaKind::Video)
+        {
+            self.play_media(&view.path, &view.title, MediaKind::Video);
+        } else {
+            self.open_detail(DetailView::File(Box::new(view)));
+        }
         true
     }
 

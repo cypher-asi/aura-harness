@@ -12,6 +12,7 @@ mod frames;
 pub(super) mod notes;
 mod notes_sidekick;
 mod pacing;
+mod scroll_motion;
 mod stream;
 
 impl Shell {

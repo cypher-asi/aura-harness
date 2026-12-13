@@ -4,7 +4,7 @@
 //! The chat makes a link of a path an agent wrote in prose that names a
 //! file (`renderer::markdown::identifiers::file_path`), going to
 //! `aura-file:<path>`, or `aura-file:<path>:<line>` when a line followed
-//! it. Such a link never reaches the system's opener: a click opens the
+//! it. A click plays a checked video directly or opens the
 //! file over the chat ([`App::open_file_link`]), as a `read_file` step
 //! does, and a plan as a plan document.
 //!

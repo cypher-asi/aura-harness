@@ -1,7 +1,7 @@
 //! When the shell wakes and what it catches up: the terminal UIs' ticks,
 //! the loading animation's steps between them, and the cursor's blink.
 
-use super::{editor, Shell, ANIMATION, BLINK, IDLE_REDRAW_TICKS, MAX_OWED, TICK};
+use super::{editor, Shell, ANIMATION, BLINK, IDLE_REDRAW_TICKS, MAX_OWED, MAX_SHOWN_STEPS, TICK};
 use crate::tab::Tab;
 use std::time::Instant;
 
@@ -20,7 +20,6 @@ impl Shell {
             let started = Instant::now();
             let marks = self.bar_marks();
             self.pace_animation(now);
-            let animating = self.animating();
             let ticks = u32::try_from(owed.min(MAX_OWED)).unwrap_or(1);
             self.ticked = if owed > MAX_OWED {
                 now
@@ -37,13 +36,6 @@ impl Shell {
                 }
                 editor::poll_watch(tab, now);
             }
-            // Each tick stepped the animation once. The steps that fell
-            // between ticks are still owed, unless the gap was a sleep.
-            if animating && owed <= MAX_OWED {
-                self.catch_up_animation(now, u128::from(ticks));
-            } else {
-                self.animated = self.ticked;
-            }
             self.raise_alerts();
             // A tab in front that doesn't animate is still drawn now and
             // then, for what changes with time alone.
@@ -54,8 +46,10 @@ impl Shell {
             self.stats.report(now);
             // A desktop behind the overview changed: its thumbnail.
             self.overview.moving |= self.thumbnail_due(now);
-        } else if self.animating() {
-            self.step_animation_if_due(now);
+        }
+        if self.animating() && now >= self.animated + ANIMATION {
+            self.sample_motion(now);
+            self.motion = true;
         }
         if self.blinking() && self.cursor_on(now) != self.cursor_shown {
             self.dirty = true;
@@ -77,44 +71,30 @@ impl Shell {
         }
     }
 
-    /// Step the loading animation in front through the intervals owed
-    /// since `already` steps were just taken by ticks. A long gap snaps to
-    /// `now`.
-    fn catch_up_animation(&mut self, now: Instant, already: u128) {
-        let wanted =
-            now.saturating_duration_since(self.animated).as_millis() / ANIMATION.as_millis();
-        if wanted > MAX_OWED * 2 {
-            self.animated = now;
+    /// Keep the fractional interval so late wakes do not slow the clock.
+    /// Drop missed steps beyond the visible limit instead of repaying them
+    /// on a burst of closely spaced wheel frames.
+    fn sample_motion(&mut self, now: Instant) {
+        let elapsed = now.saturating_duration_since(self.animated);
+        let steps = elapsed.as_nanos() / ANIMATION.as_nanos();
+        if steps == 0 {
             return;
         }
-        let extra = u32::try_from(wanted.saturating_sub(already)).unwrap_or(0);
-        let front = &mut self.tabs.front_mut().tui;
-        for _ in 0..extra {
-            front.step_animation();
-        }
-        if wanted > already {
-            self.animated += ANIMATION * u32::try_from(wanted).unwrap_or(1);
-        } else if self.ticked > self.animated {
-            self.animated = self.ticked;
-        }
+        let remainder = elapsed.as_nanos() % ANIMATION.as_nanos();
+        self.animated =
+            now - std::time::Duration::from_nanos(u64::try_from(remainder).unwrap_or(0));
+        let due = usize::try_from(steps).unwrap_or(MAX_SHOWN_STEPS);
+        self.pending_steps = self.pending_steps.saturating_add(due).min(MAX_SHOWN_STEPS);
     }
 
-    /// Step the loading animation in front when a halfway step is due and
-    /// a tick is not. One step; the next wake takes the rest.
-    fn step_animation_if_due(&mut self, now: Instant) {
-        let owed = now.saturating_duration_since(self.animated).as_millis() / ANIMATION.as_millis();
-        if owed == 0 {
-            return;
-        }
-        let started = Instant::now();
-        let marks = self.bar_marks();
-        if owed > MAX_OWED * 2 {
-            self.animated = now;
-        } else {
-            self.animated += ANIMATION;
-        }
-        self.tabs.front_mut().tui.step_animation();
-        self.handled(started, &marks);
+    /// Sample at paint too: a wheel frame may arrive between wakes, or
+    /// while load throttles animation-only redraws.
+    pub(super) fn shown_animation(&mut self, now: Instant) -> usize {
+        self.sample_motion(now);
+        self.animation_shown = self
+            .animation_shown
+            .wrapping_add(std::mem::take(&mut self.pending_steps));
+        self.animation_shown
     }
 
     /// When to wake the shell ([`Self::advance`]) if nothing happens

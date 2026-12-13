@@ -111,3 +111,11 @@ fn is_other_users_hub(vm: &Vm, user: &str) -> bool {
         .get(LABEL_USER)
         .is_some_and(|owner| owner.as_str() != user)
 }
+
+impl Vm {
+    /// Whether this visible machine meets the private build holder policy.
+    #[must_use]
+    pub fn is_build_holder(&self) -> bool {
+        holder_refusal(self).is_ok()
+    }
+}
