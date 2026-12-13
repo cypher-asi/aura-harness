@@ -35,6 +35,7 @@ use tower::util::ServiceExt;
 const PROTECTED_ROUTES: &[(&str, &str)] = &[
     ("GET", "/api/files"),
     ("GET", "/api/read-file"),
+    ("GET", "/api/read-file-part"),
     ("PUT", "/api/write-file"),
     ("GET", "/workspace/resolve"),
     ("POST", "/workspace/import"),

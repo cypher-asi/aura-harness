@@ -161,6 +161,8 @@ pub(crate) struct Inbox {
     /// their durable copy, once the app connected it
     /// ([`crate::event_loop::uploads::connect_api`])
     pub(crate) uploads_api: std::sync::OnceLock<aura_exec_tools::uploads::UploadApi>,
+    /// aura-gateway's media generation, signed in as the same user
+    pub(crate) generation_api: std::sync::OnceLock<aura_exec_tools::generation::GenerationApi>,
     state: Mutex<State>,
     /// The "not delivered" notices told lately ([`refusals`])
     refusals: refusals::Refusals,

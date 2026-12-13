@@ -163,6 +163,27 @@ impl MediaFormat {
         }
     }
 
+    /// The extension a file of this format is given, without its dot.
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Mp4 => "mp4",
+            Self::QuickTime => "mov",
+            Self::WebM => "webm",
+            Self::Matroska => "mkv",
+            Self::M4a => "m4a",
+            Self::Mp3 => "mp3",
+            Self::Wav => "wav",
+            Self::Ogg => "ogg",
+            Self::Flac => "flac",
+            Self::Png => "png",
+            Self::Jpeg => "jpg",
+            Self::Gif => "gif",
+            Self::WebP => "webp",
+            Self::Glb => "glb",
+        }
+    }
+
     /// Whether `head`, the first bytes of a file, is this format's
     /// signature.
     #[must_use]

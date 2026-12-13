@@ -5,6 +5,7 @@
 use super::AgentHub;
 use aura_auth::AuthManager;
 use aura_core_types::attachments::AttachmentRef;
+use aura_exec_tools::generation::GenerationApi;
 use aura_exec_tools::uploads::{SignIn, UploadApi, UploadStore};
 use aura_ui::events::Attachment;
 use std::sync::Arc;
@@ -37,6 +38,7 @@ impl SignIn for ZidSignIn {
 /// `AURA_API_URL` that isn't an origin, that is logged and uploads stay
 /// on this computer.
 pub(crate) fn connect(hub: &AgentHub, auth: Arc<AuthManager>) {
+    connect_generation(hub, Arc::clone(&auth));
     let origin = aura_config::aura_api_env::aura_api_origin();
     match UploadApi::new(&origin, Arc::new(ZidSignIn(auth))) {
         Ok(api) => {
@@ -48,6 +50,19 @@ pub(crate) fn connect(hub: &AgentHub, auth: Arc<AuthManager>) {
             let _ = hub.inbox.uploads_api.set(api);
         }
         Err(error) => warn!(%error, "Attachments are kept on this computer only"),
+    }
+}
+
+/// Point `hub`'s generate tools at aura-gateway, signed in as `auth`'s
+/// zID session, whose token the gateway takes as it does for models.
+fn connect_generation(hub: &AgentHub, auth: Arc<AuthManager>) {
+    let origin = aura_config::gateway_env::gateway_url();
+    match GenerationApi::new(&origin, Arc::new(ZidSignIn(auth))) {
+        Ok(api) => {
+            // Set once per app; a second connect keeps the first.
+            let _ = hub.inbox.generation_api.set(api);
+        }
+        Err(error) => warn!(%error, "Media generation is not available"),
     }
 }
 

@@ -61,3 +61,14 @@ fn a_link_that_could_leave_its_folder_is_none() {
         assert_eq!(MediaLink::parse(url), None, "{url}");
     }
 }
+
+#[test]
+fn every_format_reads_back_from_its_extension() {
+    for extension in [
+        "mp4", "mov", "webm", "mkv", "m4a", "mp3", "wav", "ogg", "flac", "png", "jpg", "gif",
+        "webp", "glb",
+    ] {
+        let format = MediaFormat::from_extension(extension).unwrap();
+        assert_eq!(format.extension(), extension);
+    }
+}

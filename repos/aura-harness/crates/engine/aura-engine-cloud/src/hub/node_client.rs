@@ -18,6 +18,8 @@ use aura_core_protocol::cloud::{
 use aura_core_types::{AgentId, ErrorChain, RecordEntry};
 use serde::Deserialize;
 
+pub use file_part::{FilePart, MAX_FILE_PART};
+
 /// Limit on ordinary node calls.
 pub const NODE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Largest record page asked for.
@@ -477,6 +479,7 @@ pub enum RunStart {
     Busy(String),
 }
 
+mod file_part;
 mod health;
 mod over_exec;
 mod queue;

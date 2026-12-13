@@ -3,11 +3,13 @@
 //!
 //! Split into:
 //! - [`read`] — `/api/files` listing and `/api/read-file`.
+//! - [`part`] — `/api/read-file-part`, raw bytes one range at a time.
 //! - [`write`] — revision-checked file saves.
 //! - [`import`] — hosted workspace import.
 //! - [`workspace`] — hosted workspace resolve/delete and key validation.
 
 mod import;
+mod part;
 mod read;
 mod workspace;
 mod write;
@@ -20,6 +22,7 @@ use serde::Serialize;
 use std::path::PathBuf;
 
 pub(in crate::gateway) use import::import_workspace_handler;
+pub(in crate::gateway) use part::read_file_part_handler;
 pub(in crate::gateway) use read::{list_files_handler, read_file_handler};
 pub(in crate::gateway) use workspace::{delete_workspace_handler, resolve_workspace_handler};
 pub(in crate::gateway) use write::write_file_handler;
