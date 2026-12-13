@@ -4,7 +4,8 @@
 //! database, Resend, Blob, zauth; [`config`]), checks a caller's ZID
 //! sign-in, a zauth access token ([`auth`]), serves their database
 //! requests through aura-db ([`accounts`], [`devices`], [`routes`]), keeps
-//! their uploads in the private Vercel Blob store ([`uploads`], [`blob`])
+//! their uploads and generated media in the private Vercel Blob store
+//! ([`uploads`], [`media`], [`blob`])
 //! and syncs their Notes ([`notes`]: records in aura-db, contents in Blob).
 //! Devices hold no database or Blob credential: this service does
 //! (repos/aura-harness/docs/postgres-migration.md, section 2.5, D12).
@@ -26,6 +27,7 @@ pub mod github;
 pub mod hub_auth;
 pub mod hub_records;
 pub mod hubs;
+pub mod media;
 pub mod notes;
 pub mod routes;
 pub mod schema;

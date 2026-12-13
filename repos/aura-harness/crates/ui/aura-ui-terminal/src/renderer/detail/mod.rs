@@ -18,11 +18,12 @@ use super::header::{HeaderInfo, Title};
 use super::inbox::thread_lines;
 use super::overlays::{record_detail_lines, record_status};
 use super::processes::{process_detail_lines, status_glyph};
-use crate::app::file_view::{FileBody, FileView};
+use crate::app::file_view::{FileBody, FileView, MAX_PREVIEW_BYTES};
 use crate::app::scrollbar::ScrollTarget;
 use crate::app::{least_runway, DetailView};
 use crate::components::truncate_record_info;
 use crate::{App, Theme};
+use aura_core_types::attachments::format_size;
 use aura_ui_widgets::zui_look::{cell_lines, frame as zui_frame};
 use file::draw_file;
 use ratatui::{
@@ -118,15 +119,31 @@ fn process_header(
     )
 }
 
-/// A file's header: its title, and its line count unless it is empty.
+/// A file's header: its title, and its line count unless it is empty
+/// (with how much of the file that is when only its first part shows);
+/// for media, its kind and size.
 fn file_header(file: &FileView, theme: &Theme) -> (String, Option<HeaderInfo>) {
     let info = match &file.body {
+        FileBody::Text(_) if file.cut_from.is_some() => {
+            let whole = format_size(file.cut_from.unwrap_or_default());
+            let shown = format_size(MAX_PREVIEW_BYTES);
+            Some(HeaderInfo::fact(
+                format!("FIRST {shown} OF {whole}"),
+                whole,
+                theme,
+            ))
+        }
         FileBody::Text(text) => {
             let lines = file.body.lines().len();
             let unit = if lines == 1 { "LINE" } else { "LINES" };
             (!text.is_empty()).then(|| HeaderInfo::count(lines, unit, theme))
         }
         FileBody::Note(_) => None,
+        FileBody::Media(media) => Some(HeaderInfo::count(
+            format_size(media.bytes),
+            &media.kind().label().to_uppercase(),
+            theme,
+        )),
     };
     (file.title.clone(), info)
 }

@@ -228,6 +228,12 @@ impl App {
         let Some(path) = machine_path(path) else {
             return refuse("outside its workspace", rest);
         };
+        // Media is not read as text: the view says where it plays from.
+        if let Some(mut view) = FileView::remote_media(Path::new(&path), None) {
+            whose(&mut view, checkout);
+            self.open_detail(DetailView::File(Box::new(view)));
+            return Ok(());
+        }
         let request = AgentFileRequest {
             agent_id: agent_id.to_string(),
             path: path.clone(),

@@ -57,6 +57,11 @@ cargo test                  # needs no Postgres and no zauth
 | `PUT /v1/uploads/{upload_id}/{name}` | bearer | Keep the body as the caller's upload in the private Blob store (Uploads, below). |
 | `GET /v1/uploads/{upload_id}/{name}` | bearer | One of the caller's uploads, as bytes. |
 | `DELETE /v1/uploads/{upload_id}/{name}` | bearer | Delete one of the caller's uploads. |
+| `PUT /v1/media/{media_id}/{name}/parts/{part}` | bearer | Keep one part (at most 4 MiB) of the caller's generated media (Media, below). |
+| `PUT /v1/media/{media_id}/{name}` | bearer | Complete it with its manifest. |
+| `GET /v1/media/{media_id}/{name}` | bearer | Its manifest, once complete. |
+| `GET /v1/media/{media_id}/{name}/parts/{part}` | bearer | One part, as bytes. |
+| `DELETE /v1/media/{media_id}/{name}` | bearer | Delete it, manifest and parts. |
 | `GET /v1/notes/libraries` | bearer | The caller's synced Notes folders (Notes, below). |
 | `POST /v1/notes/libraries` | bearer | The library called `name`, made when there is none. |
 | `GET /v1/notes/libraries/{library_id}/changes` | bearer | Files written after a commit number. |
@@ -140,6 +145,47 @@ send the token as a bearer header marked sensitive, follow no redirect,
 and read every body with a bound. Logs carry the upload id, the size and,
 for a refusal, Vercel's status and error code: never the token, a body
 or the bytes.
+
+## Media
+
+Generated media (video, sound, images and glTF models from the agents'
+media tools) is kept per user in the same private Blob store, for any of
+the user's devices and cloud agents to play. A clip is usually tens of
+MB, and a Vercel Function takes and returns at most 4.5 MB a request
+(Blob's own multipart upload wants parts of 5 MB or more), so media goes
+through as **parts of 4 MiB** (4,194,304 bytes), each its own Blob object,
+plus a **manifest** written last. Same `Authorization: Bearer <zauth
+token>` as uploads; `media_id` and `name` follow the uploads' rules.
+
+1. **`PUT .../parts/{part}`**, the raw bytes, `part` from `0` to `63`
+   with no leading zero: every part but the last exactly 4 MiB. 201
+   `{"part","bytes","sha256"}`. A part may be sent again until the
+   media is complete, so a retry after a lost answer is safe; after, 409
+   `MEDIA_COMPLETE`.
+2. **`PUT /v1/media/{media_id}/{name}`**, JSON `{"bytes","content_type",
+   "sha256"}` (the whole file's size, type and lowercase hex SHA-256):
+   201 with the manifest, `{"bytes","content_type","sha256",
+   "part_bytes","parts"}`, `parts` being `bytes` over 4 MiB rounded up.
+   Once stored the media never changes: a second `PUT` is 409
+   `MEDIA_COMPLETE`. The type is one of `video/mp4`, `video/webm`,
+   `video/quicktime`, `audio/mpeg`, `audio/mp4`, `audio/wav`, `audio/ogg`,
+   `audio/flac`, `image/png`, `image/jpeg`, `image/gif`, `image/webp`,
+   `model/gltf-binary` (else 415 `UNSUPPORTED_MEDIA_TYPE`); at most 256
+   MiB (else 413 `TOO_LARGE`).
+3. **`GET /v1/media/{media_id}/{name}`** gives the manifest (404 until
+   complete), and **`GET .../parts/{part}`** each part, as
+   `application/octet-stream` with the uploads' headers. aura-api can't
+   read 256 MiB back inside one request, so it doesn't check the parts
+   against the manifest: the reader checks each part's size and the
+   whole file's SHA-256.
+
+**`DELETE /v1/media/{media_id}/{name}`** deletes the manifest and every
+part: 204, there or not. Keys are
+`media/<owner>/<media_id>/<name>/manifest.json` and `.../<part>`, the owner
+as for uploads. Errors of their own: 400 `INVALID_MEDIA` (a bad part
+number, an empty part, a manifest that isn't one), 409 `MEDIA_COMPLETE`;
+a bad id or name is the uploads' 400 `INVALID_UPLOAD`; no
+`BLOB_READ_WRITE_TOKEN` is 503 `UPLOADS_UNAVAILABLE`.
 
 ## Notes
 
