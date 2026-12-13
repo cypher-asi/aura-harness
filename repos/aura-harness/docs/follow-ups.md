@@ -191,3 +191,15 @@ cloud alike. The tests assert under a second:
     effects; `run_command` is cut short by the app (decision 11), and the
     rest end as before. A turn that no longer takes input, or a message
     with attachments, still stops the turn and runs next (decision 4).
+
+## Coordinator questions
+
+A coordinator's text question (`?` or `？`) to a channel member defaults to
+`inject` even on a new subject. Use `inject` explicitly for a status request
+without a question mark, `queue` for separate work. Files still queue. The
+receipt describes filing, not reading: a running command is never cut short
+and a cloud tool may be invisible here. The member can send a text answer
+using the `inbox-answer:<id>` subject supplied in its prompt. The hub checks
+both ends and consumes only that open request before sending a reply, not
+another request. A mode that forbids messaging still relies on the normal
+turn-end report. Archived members are not brought back by a question.

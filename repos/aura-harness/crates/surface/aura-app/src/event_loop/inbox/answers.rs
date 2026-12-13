@@ -5,7 +5,7 @@
 use super::*;
 
 /// Longest reply, in characters.
-const REPLY_CHARS: usize = 6000;
+pub(super) const REPLY_CHARS: usize = 6000;
 
 /// Longest last report `list_agents` and `get_agent_state` show, in
 /// characters.
@@ -341,15 +341,13 @@ pub(super) fn reply(
         return;
     };
     let id = new_id();
-    let header = inbox::header(
-        InboxKind::Reply,
-        &id,
-        from.short(),
-        &from.name,
-        &owed.subject,
-    );
+    let kind = InboxKind::Reply;
+    let header = inbox::header(kind, &id, from.short(), &from.name, &owed.subject);
     let posted = posted.map(|posted| posted_line(from.short(), posted));
     let mut prompt = format!("{header}\n\n{}", reply_body(posted, said));
+    if owed.kind == InboxKind::Request && !to.answers() {
+        prompt.push_str(&format!("\nAnswer to request {}", owed.id));
+    }
     if let Some(todo) = &owed.todo {
         prompt.push('\n');
         let line = match outcome {

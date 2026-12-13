@@ -89,6 +89,7 @@ async fn a_member_whose_task_is_done_moves_to_the_channels_archive() {
         "then it was archived: its task is done"
     );
     assert!(!state.hub.is_running(member), "nothing started after");
+    archived_before_report(&fixture, coordinator).await;
     let summaries = crate::event_loop::channels::channel_summaries(&state.hub)
         .await
         .unwrap();
@@ -420,4 +421,20 @@ async fn older_desktop_recovers_only_a_finished_assignment_with_no_newer_work() 
         );
         saved.as_object_mut().unwrap().remove(key);
     }
+}
+
+/// The member is gone but the coordinator has not drained the report yet.
+async fn archived_before_report(fixture: &Fixture, coordinator: AgentId) {
+    use aura_exec_tools::{AgentControlHook, AgentMessage};
+    let link = owed::HubLink::default();
+    link.set(&fixture.hub);
+    let hooks = owed::PeerHooks::new(link, coordinator, None);
+    let started = std::time::Instant::now();
+    let worker = code(fixture, fixture.second);
+    let reason = hooks
+        .deliver_message(AgentMessage::new(&worker, "Did it ship?"))
+        .await
+        .unwrap_err();
+    eprintln!("archive receipt {:?}: {reason}", started.elapsed());
+    assert!(reason.contains("archived") && reason.contains("Done."));
 }

@@ -145,7 +145,13 @@ impl GatedProvider {
             return Err(error);
         }
         let slow = !auxiliary && last.is_some_and(|text| text.contains("slow"));
-        if slow {
+        let answered = request.messages.last().is_some_and(|message| {
+            serde_json::to_string(message).is_ok_and(|text| {
+                text.contains("Answer to ")
+                    && text.contains("Continue your work; no further reply needed.")
+            })
+        });
+        if slow || answered {
             self.gate.acquire().await.unwrap().forget();
         }
         let asked = last.unwrap_or_default();
@@ -318,6 +324,9 @@ fn scripted(last: &str, request: &ModelRequest) -> Option<MockResponse> {
     let call = |name: &str, input: serde_json::Value| {
         Some(MockResponse::tool_use(format!("toolu_{name}"), name, input))
     };
+    if let Some(response) = super::user_interrupts::question_tool(last) {
+        return Some(response);
+    }
     if let Some((name, input)) = planning(last) {
         return call(name, input);
     }

@@ -71,6 +71,7 @@ pub(super) fn fixture_with_gate(gate: GateLive) -> (Fixture, mpsc::Receiver<UiCo
         captured = Some(dispatcher);
         kernels.factory(&env, files.clone(), commands_tx.clone())
     });
+    kernels.link.set(&hub);
     let Env {
         config,
         data,
@@ -189,6 +190,7 @@ impl Env {
 /// What the fixture's kernel builder shares between the kernels it builds.
 #[derive(Clone)]
 struct KernelParts {
+    link: crate::event_loop::HubLink,
     provider_gate: Arc<Semaphore>,
     judges: Arc<Barrier>,
     sent: SentLog,
@@ -213,6 +215,7 @@ impl KernelParts {
                 Arc::clone(&env.gate) as Arc<dyn aura_agent_kernel::RecordObserver>,
             ]));
         Self {
+            link: crate::event_loop::HubLink::default(),
             provider_gate: Arc::new(Semaphore::new(0)),
             judges: Arc::new(Barrier::new(2)),
             sent: SentLog::default(),
@@ -283,6 +286,12 @@ impl KernelParts {
         let chain = std::iter::once(agent_id).chain(parent_chain).collect();
         let mut executor =
             aura_exec_tools::ToolExecutor::new(ToolConfig::for_autonomous_dev_loop())
+                .with_caller_permissions(aura_core_types::AgentPermissions::full_access())
+                .with_agent_control_hook(Arc::new(crate::event_loop::PeerHooks::new(
+                    self.link.clone(),
+                    agent_id,
+                    None,
+                )))
                 .with_file_change_hook(hook_files.hook(chain, None));
         let keeper: Arc<dyn aura_exec_tools::memory::MemoryKeeper> = Arc::new(
             aura_engine::memory::KernelMemory::new(aura_engine::memory::MemoryWriter::new(

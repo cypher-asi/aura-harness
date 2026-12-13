@@ -249,3 +249,43 @@ async fn a_spawned_member_gets_its_channel_block() {
         "{lead}"
     );
 }
+
+#[tokio::test]
+async fn only_the_asked_machine_can_close_a_question_and_only_once() {
+    let mut site = site().await;
+    let hub = &site.fixture.hub;
+    let hooks = PeerHooks::new(link(&site.fixture), site.coordinator, None);
+    let worker = code_of(&site.fixture, site.assigned);
+    let message = AgentMessage {
+        delivery: Some(DeliveryMode::Queue),
+        ..AgentMessage::new(&worker, "Which drawer?")
+    };
+    let before = hub.inbox.owed_by(site.assigned);
+    hooks
+        .deliver_with_receipt(message, Some("Drawer"))
+        .await
+        .unwrap();
+    let [asked] = take_all(&mut site.notices).try_into().unwrap();
+    assert_eq!(
+        follow_up::take_mode(hub, &asked.prompt),
+        DeliveryMode::Queue
+    );
+    let id = inbox::id_of(&asked.prompt).unwrap();
+    let desk = MachineMail(Arc::downgrade(hub));
+    let response = |member| RemoteMail {
+        subject: format!("inbox-answer:{id}"),
+        ..mail(member, site.coordinator, "The tasks drawer.")
+    };
+    assert!(desk.file(response(site.spawned)).await.is_err());
+    desk.file(response(site.assigned)).await.unwrap();
+    assert!(desk.file(response(site.assigned)).await.is_err());
+    let [reply] = take_all(&mut site.notices).try_into().unwrap();
+    assert_eq!(reply.to, site.coordinator);
+    assert_eq!(reply.inbox, Some(InboxKind::Reply));
+    assert_eq!(
+        follow_up::take_mode(hub, &reply.prompt),
+        DeliveryMode::Inject
+    );
+    assert!(reply.prompt.contains(id));
+    assert_eq!(hub.inbox.owed_by(site.assigned), before);
+}
