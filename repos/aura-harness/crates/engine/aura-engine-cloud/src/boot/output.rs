@@ -30,6 +30,17 @@ impl OutputLines {
         }
     }
 
+    /// What the unfinished line of a stream shows now
+    /// ([`LineSplitter::drawn`]).
+    #[must_use]
+    pub fn drawn(&self, stderr: bool) -> Option<String> {
+        if stderr {
+            self.stderr.drawn()
+        } else {
+            self.stdout.drawn()
+        }
+    }
+
     /// Report what is left after the command ended.
     pub fn finish(&mut self) {
         for (stderr, splitter) in [(false, &mut self.stdout), (true, &mut self.stderr)] {
@@ -60,6 +71,15 @@ impl LineSplitter {
             }
         }
         lines
+    }
+
+    /// What the unfinished line shows now: its last drawn segment, one a
+    /// carriage return ended (cargo's progress bar, say), cleaned as
+    /// [`clean_line`]; `None` when it has none.
+    #[must_use]
+    pub fn drawn(&self) -> Option<String> {
+        let end = self.pending.iter().rposition(|b| *b == b'\r')?;
+        clean_line(&self.pending[..end])
     }
 
     /// The unfinished last line, if any.

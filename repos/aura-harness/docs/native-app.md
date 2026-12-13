@@ -125,8 +125,10 @@ The Xcode project's "Build Rust" phase (`platforms/ios/build-rust.sh`)
 builds `aura-ios` for the platform and links it; the UI-test target's
 "Build Rust stubs" phase builds `aura-ios-stubs` the same way. On iOS,
 `aura-ios` adds Mozilla's TLS roots (`webpki-roots`) to reqwest, since
-`rustls-native-certs` has no iOS store. A real iPhone needs your
-team and bundle id under Signing & Capabilities. Launching with `--demo`
+`rustls-native-certs` has no iOS store. To put it on a real iPhone
+without a Mac, through TestFlight from GitHub's macOS runners, see
+[ios-device-testing.md](ios-device-testing.md); with a Mac, set your
+team under Signing & Capabilities. Launching with `--demo`
 shows the fixture with no network. `.github/workflows/native-ios.yml`
 builds the unsigned device app and runs the UI tests on macOS. To run
 the UI tests yourself:
@@ -147,7 +149,8 @@ surface, the Keychain and the UI tests are checked only by the macOS
 workflow. It signs in through the real app against the stubs, so it
 proves OPAQUE and the Keychain's `zid-session` item on iOS; signing in
 at the real zauth (`https://zauth.zero.tech`) and api.aura.ai over TLS,
-a signed build and a real phone's Keychain and Metal take a device run.
+a signed build and a real phone's Keychain and Metal take a device run
+([ios-device-testing.md](ios-device-testing.md)).
 
 ## The phone view in the desktop window
 
