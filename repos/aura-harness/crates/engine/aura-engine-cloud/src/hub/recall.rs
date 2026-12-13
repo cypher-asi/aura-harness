@@ -30,14 +30,30 @@ impl CloudHub {
         reason: &str,
         boot: &BootReporter,
     ) -> CloudResult<PullOutcome> {
-        let _transfer = self.begin_transfer(agent)?;
+        let transfer = self.begin_transfer(agent)?;
         let hex = agent.to_hex();
         let Some(placed) = self.placements.lock().agents.get(&hex).cloned() else {
             return Ok(PullOutcome::patch_only(PatchOutcome::Empty));
         };
         boot.fact("machine", placed.machine.clone());
         boot.fact("project folder", placed.project_dir.display().to_string());
-        if self.existing_machine(&hex, boot).await?.is_none() {
+        let adopted = match self.existing_machine(&hex, boot).await {
+            Ok(adopted) => adopted,
+            // Nothing on the machine can be copied, ever: the copy here is
+            // all there is. The placement is retained for recovery.
+            Err(err) if super::adoption::refused_for_good(&err) => {
+                boot.log(
+                    BootStage::Connect,
+                    true,
+                    format!("{} is refused ({err}); using the copy on this computer", placed.machine),
+                );
+                drop(transfer);
+                self.use_local_copy(agent).await?;
+                return Ok(PullOutcome::patch_only(PatchOutcome::Empty));
+            }
+            Err(err) => return Err(err),
+        };
+        if adopted.is_none() {
             return Err(self.unreachable(agent, &placed, "machine could not be adopted"));
         }
         boot.plan(&[

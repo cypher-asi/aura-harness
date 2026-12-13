@@ -24,7 +24,7 @@ pub struct BroughtHome {
 
 /// Whether the provider will never serve this machine to this hub, so
 /// retrying can't take it back.
-fn refused_for_good(err: &CloudError) -> bool {
+pub(super) fn refused_for_good(err: &CloudError) -> bool {
     err.is_permission_denied()
         || matches!(err, CloudError::Rpc { code, .. } if code == "Unimplemented")
 }

@@ -246,6 +246,27 @@ async fn a_refused_machine_does_not_hold_up_the_agents_after_it() {
     hub.shutdown();
 }
 
+#[tokio::test]
+async fn recalling_from_a_refused_machine_uses_the_copy_here_and_destroys_nothing() {
+    let (hub, fake, _dir) = hub();
+    let agent = AgentId::generate();
+    insert_machine(&hub, &fake, agent);
+    fake.deny_machine(MACHINE);
+    hub.placements
+        .lock()
+        .agents
+        .insert(agent.to_hex(), placed());
+
+    hub.recall(agent, "test", &BootReporter::none())
+        .await
+        .expect("a refused machine is recalled from the copy here");
+
+    assert!(!hub.is_placed(agent));
+    assert!(fake.machine(MACHINE).is_some(), "the machine was destroyed");
+    assert!(fake.calls_matching("Destroy").is_empty());
+    hub.shutdown();
+}
+
 /// A hub over `fake` keeping its files in `dir`, whose cloud settings
 /// name boxd's `region` for new machines, as `fake`'s client then asks.
 fn hub_in_region(dir: &Path, db: &str, fake: &FakeProvider, region: &str) -> Arc<CloudHub> {
