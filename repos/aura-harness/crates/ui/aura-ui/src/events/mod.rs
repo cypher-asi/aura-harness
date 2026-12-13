@@ -12,6 +12,7 @@ mod channel_repo;
 mod command;
 mod condense;
 mod event;
+mod media;
 mod notice;
 mod power;
 mod rewind;
@@ -42,6 +43,7 @@ pub use channel_repo::{parse_repo_url, ChannelRepoSetup, ChannelSetupView, RepoU
 pub use command::UiCommand;
 pub use condense::CondenseRequest;
 pub use event::UiEvent;
+pub use media::MediaFetched;
 pub use notice::{ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX};
 pub use power::{BuildCheck, PowerProgress, PowerStop, StopStage};
 pub use rewind::RewindScope;
