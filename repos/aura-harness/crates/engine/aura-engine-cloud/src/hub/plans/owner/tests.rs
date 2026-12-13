@@ -161,13 +161,7 @@ async fn owner_boundary_covers_metadata_account_ids_and_bearers() {
     put(&auth, alice(), "a", &tokens("valid", 3600));
     let plans = VaultPlans::for_owner(auth.clone(), alice());
     assert!(!plans.owner_headers(&alice(), KIND).is_empty());
-    for other in [
-        bob,
-        Owner::Local,
-        Owner::Zid {
-            user_id: String::new(),
-        },
-    ] {
+    for other in [bob, Owner::Local] {
         put(&auth, other.clone(), "b", &tokens("foreign", 3600));
         assert!(plans.linked(&other).is_empty());
         assert!(plans.accounts(&other, KIND).is_empty());

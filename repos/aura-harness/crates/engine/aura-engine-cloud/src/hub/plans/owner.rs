@@ -21,7 +21,7 @@ struct OwnerPlans {
 impl VaultPlans {
     /// A cloud hub's plan source for `set_plan_credentials`. Supply the
     /// verified hub grant's owner and the hub's own provisioned vault.
-    /// A local or empty identity authorizes nothing, even on a local vault.
+    /// A local identity authorizes nothing, even on a local vault.
     #[must_use]
     pub fn for_owner(auth: Arc<AuthManager>, owner: Owner) -> Arc<dyn PlanCredentials> {
         Arc::new(OwnerPlans { auth, owner })
@@ -30,8 +30,7 @@ impl VaultPlans {
 
 impl OwnerPlans {
     fn allows(&self, owner: &Owner) -> bool {
-        owner == &self.owner
-            && matches!(owner, Owner::Zid { user_id } if !user_id.trim().is_empty())
+        owner == &self.owner && matches!(owner, Owner::Zid { .. })
     }
 
     fn link(
