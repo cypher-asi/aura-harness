@@ -12,7 +12,7 @@ use aura_core_types::time::now_ms;
 
 use super::build::{Build, Step};
 use super::build_watch::BuildWatch;
-use super::thin::{Shipped, Thin};
+use super::thin::{Full, Shipped, Thin};
 use super::why::KeyParts;
 use super::{SnapshotBuilder, SnapshotRecord, SHORT_STEP_TIMEOUT, STEP_TIMEOUT};
 use crate::boot::{human_bytes, BootReporter, BootStage};
@@ -61,8 +61,9 @@ pub(super) struct ProjectSource {
     /// Whether `command` only fetches: a light snapshot (`light.rs`).
     light: bool,
     /// The commits a build on the last snapshot needs, when bundled
-    /// (`thin.rs`); a build on it uploads `history` without.
-    thin: Option<Thin>,
+    /// (`thin.rs`); a build on it uploads `history` without, for the
+    /// reason given.
+    thin: Result<Thin, Full>,
 }
 
 impl ProjectSource {
@@ -77,7 +78,7 @@ impl ProjectSource {
     }
 
     /// This source with `thin`, for a build on the last snapshot.
-    pub(super) fn with_thin(self, thin: Option<Thin>) -> Self {
+    pub(super) fn with_thin(self, thin: Result<Thin, Full>) -> Self {
         Self { thin, ..self }
     }
 }
@@ -98,41 +99,59 @@ impl BuildOn<'_> {
     /// The builder's origin, the script that puts `history` in its
     /// workspace and what it uploads for it, `base` being the base
     /// snapshot. A build on the last snapshot ships only `thin`'s
-    /// commits when it has them.
+    /// commits when it has them; every other build ships the whole
+    /// history, saying why.
     fn start(
         self,
         base: String,
         history: &HistoryBundle,
-        thin: Option<&Thin>,
+        thin: &Result<Thin, Full>,
     ) -> CloudResult<(MachineOrigin, String, Shipped)> {
         let (commit, upstream) = (history.commit.as_str(), history.upstream.as_deref());
         Ok(match self {
             Self::Base => (
                 MachineOrigin::Snapshot(base),
                 crate::workspace::clone_snapshot(commit, upstream)?,
-                Shipped::Full,
+                Shipped::Full(Full::OnBase),
             ),
             Self::Last(last) => {
                 let origin = MachineOrigin::Snapshot(last.name.clone());
                 let thin = match thin {
-                    Some(thin) => thin.update(last.commit.as_deref(), history)?,
-                    None => None,
+                    Ok(thin) => thin.update(last.commit.as_deref(), history)?,
+                    Err(reason) => Err(*reason),
                 };
                 match thin {
-                    Some((script, shipped)) => (origin, script, shipped),
-                    None => (
+                    Ok((script, shipped)) => (origin, script, shipped),
+                    Err(reason) => (
                         origin,
                         crate::workspace::update_snapshot(commit, upstream)?,
-                        Shipped::Full,
+                        Shipped::Full(reason),
                     ),
                 }
             }
             Self::Left(_) => (
                 MachineOrigin::Snapshot(base),
                 crate::workspace::update_snapshot(commit, upstream)?,
-                Shipped::Full,
+                Shipped::Full(Full::Resumed),
             ),
         })
+    }
+
+    /// [`Self::start`] for `project_id`'s build, with the bundle uploaded
+    /// (`None` for none). A whole-history upload is logged with its
+    /// reason and size, so a large upload can be traced afterwards.
+    fn ship(
+        self,
+        project_id: &str,
+        base: String,
+        history: HistoryBundle,
+        thin: &Result<Thin, Full>,
+    ) -> CloudResult<(MachineOrigin, String, Option<Vec<u8>>)> {
+        let (origin, script, shipped) = self.start(base, &history, thin)?;
+        if let Shipped::Full(reason) = &shipped {
+            log_full_upload(project_id, *reason, &history);
+        }
+        Ok((origin, script, shipped.bytes(history.bytes)))
     }
 
     /// `watch` of a build on a builder from this, expecting `crates` when
@@ -194,7 +213,7 @@ impl SnapshotBuilder {
             watch: BuildWatch::new(&wanted.project_dir, &wanted.command, wanted.default),
             crates,
             light: false,
-            thin: None,
+            thin: Err(Full::NotBundled),
         })
     }
 
@@ -298,9 +317,9 @@ impl SnapshotBuilder {
             light,
             thin,
         } = source;
-        let (origin, script, shipped) = on.start(base.name, &history, thin.as_ref())?;
-        let (watch, resume) = on.watched(watch, crates);
         let commit = history.commit.clone();
+        let (origin, script, bundle) = on.ship(project_id, base.name, history, &thin)?;
+        let (watch, resume) = on.watched(watch, crates);
         let name = names::project_snapshot(project_id);
         let manifest = SnapshotOrigin {
             name: name.clone(),
@@ -314,7 +333,7 @@ impl SnapshotBuilder {
             origin,
             resume,
             packages: Vec::new(),
-            steps: project_steps(shipped.bytes(history.bytes), script, &command, watch),
+            steps: project_steps(bundle, script, &command, watch),
             manifest: &manifest,
             project: Some(project_id),
             ledger: &ledger,
@@ -337,6 +356,21 @@ impl SnapshotBuilder {
             light,
         })
     }
+}
+
+/// Say in the log that `project_id`'s builder gets the whole `history`,
+/// and why.
+fn log_full_upload(project_id: &str, reason: Full, history: &HistoryBundle) {
+    let bytes = history.bytes.len() as u64;
+    let commit: String = history.commit.chars().take(12).collect();
+    tracing::info!(
+        project = project_id,
+        reason = reason.as_str(),
+        bytes,
+        size = %human_bytes(bytes),
+        %commit,
+        "uploading the project's whole history to the snapshot builder"
+    );
 }
 
 /// The project's history at `from` as a git bundle, made off the async
