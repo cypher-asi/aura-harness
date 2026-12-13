@@ -408,19 +408,7 @@ fn published_head(dir: &Path, from: Option<&str>) -> Option<String> {
     if let Some(target) = from {
         return delta::resolve_commit(dir, target);
     }
-    let refs = std::process::Command::new("git")
-        .current_dir(dir)
-        .args(delta::NO_REPO_PROGRAMS)
-        .args([
-            "for-each-ref",
-            "--contains",
-            &tree.head,
-            "--count=1",
-            "refs/remotes/origin/",
-        ])
-        .output()
-        .ok()?;
-    (refs.status.success() && !refs.stdout.is_empty()).then_some(tree.head)
+    delta::on_origin(dir, &tree.head).then_some(tree.head)
 }
 
 /// The project in `dir` packed for a machine whose snapshot is at `base`:
