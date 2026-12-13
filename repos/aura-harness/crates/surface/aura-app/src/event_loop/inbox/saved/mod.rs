@@ -72,6 +72,17 @@ pub(crate) struct Keeper {
     in_turn: Mutex<Vec<(AgentId, String)>>,
 }
 
+impl Inbox {
+    /// Before delivery or restart pacing, this work isn't in the queue yet.
+    pub(crate) fn awaits_delivery(&self, agent: AgentId) -> bool {
+        let hex = agent.to_hex();
+        lock(&self.saved.outbox).iter().any(|mail| mail.to == hex)
+            || lock(&self.saved.pending_resume)
+                .iter()
+                .any(|run| run.agent == hex)
+    }
+}
+
 impl Keeper {
     /// The next write's number.
     fn next_write(&self) -> u64 {
@@ -151,7 +162,7 @@ pub(in crate::event_loop) async fn restore_saved(state: &mut LoopState<'_>) -> R
     let keeper = &state.hub.inbox.saved;
     let path = keeper.path.get_or_init(|| path).clone();
     let read = tokio::task::spawn_blocking(move || file::load(&path)).await;
-    let snapshot = read.unwrap_or_else(|e| {
+    let mut snapshot = read.unwrap_or_else(|e| {
         warn!(error = %e, "Reading the saved inbox failed; starting with an empty one");
         Snapshot::default()
     });
@@ -160,8 +171,11 @@ pub(in crate::event_loop) async fn restore_saved(state: &mut LoopState<'_>) -> R
         queued: snapshot.queued.clone(),
         running: snapshot.running.clone(),
         flows: snapshot.flows.clone(),
+        archives: snapshot.archives.clone(),
     };
+    let archives = snapshot.archives.take();
     let restored = snapshot::live_entries(&state.hub, snapshot);
+    snapshot::restore_archives(&state.hub, archives, &restored);
     *lock(&keeper.pending_resume) = restored
         .running
         .iter()
@@ -306,6 +320,7 @@ fn loop_part(state: &LoopState<'_>) -> LoopPart {
         queued: queue_items::saved_items(&items),
         running,
         flows: crate::event_loop::factory::saved::saved_flows(state),
+        archives: Some(state.hub.factory_flows.archive_intents()),
     }
 }
 
