@@ -5,8 +5,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-// `api` is aura-api's origin; empty is https://api.aura.ai.
-void *aura_create(const char *api, bool demo);
+// `api` is aura-api's origin, `zauth` zauth's; each empty (or NULL) is the
+// production one: https://api.aura.ai, https://zauth.zero.tech.
+void *aura_create(const char *api, const char *zauth, bool demo);
 bool aura_attach_layer(void *handle, void *metal_layer, uint32_t width, uint32_t height);
 void aura_destroy(void *handle);
 bool aura_frame(void *handle, float width, float height, float scale,

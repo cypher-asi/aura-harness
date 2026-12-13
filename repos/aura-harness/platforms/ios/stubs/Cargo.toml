@@ -1,0 +1,55 @@
+[package]
+name = "aura-ios-stubs"
+description = "What the iPhone app's UI tests sign in against: aura-mobile's stub zauth (real OPAQUE) and stub aura-api, started in the XCUITest runner"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+# A static library the UI-test target links (`platforms/ios/build-rust.sh
+# aura-ios-stubs`), never the app; and a Rust library so its test runs on
+# any computer.
+[lib]
+crate-type = ["staticlib", "rlib"]
+doctest = false
+
+[dependencies]
+aura-auth-zid = { path = "../../../crates/auth/aura-auth-zid" }
+aura-ui-relay = { path = "../../../crates/ui/aura-ui-relay" }
+axum = { workspace = true }
+base64 = { workspace = true }
+chrono = { workspace = true }
+opaque-ke = { workspace = true }
+rand_core = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+uuid = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+# The workspace's lints but `unsafe_code`: `#[no_mangle]` counts as unsafe
+# code, so this crate denies it and allows it on its one C function.
+[lints.rust]
+unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "allow", priority = -1 }
+nursery = { level = "allow", priority = -1 }
+needless_pass_by_value = "warn"
+ref_option = "warn"
+manual_let_else = "warn"
+semicolon_if_nothing_returned = "warn"
+map_unwrap_or = "warn"
+unnecessary_wraps = "warn"
+if_not_else = "warn"
+cast_lossless = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_precision_loss = "warn"
+cast_sign_loss = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+too_many_lines = "warn"
+undocumented_unsafe_blocks = "warn"

@@ -24,6 +24,11 @@ workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
 wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "wgsl", "metal"] }
 # The sign-in, kept in the iOS Keychain.
 keyring = { workspace = true }
+# Mozilla's roots for HTTPS to zauth and aura-api: the workspace's
+# reqwest trusts the system's roots through `rustls-native-certs`, which
+# has no iOS store (it probes OpenSSL paths a phone doesn't have), so a
+# phone would trust nothing. Here only, so desktops keep the system's.
+reqwest = { workspace = true, features = ["rustls-tls-webpki-roots"] }
 
 # The workspace's lints but `unsafe_code`: the C ABI takes raw pointers
 # from Swift, so this crate denies unsafe code and allows it only on each
