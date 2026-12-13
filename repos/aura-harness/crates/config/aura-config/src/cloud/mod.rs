@@ -27,9 +27,8 @@ use crate::env::{
     ConfigError, AURA_CLOUD_BINARY, AURA_CLOUD_FORK_ON_SPAWN, AURA_CLOUD_IDLE_HIBERNATE_SECS,
     AURA_CLOUD_IDLE_STANDBY_SECS, AURA_CLOUD_ISOLATED, AURA_CLOUD_PRICE_DISK_GIB_HOUR,
     AURA_CLOUD_PRICE_MEM_GIB_HOUR, AURA_CLOUD_PRICE_VCPU_HOUR, AURA_CLOUD_REQUIRE_ZID,
-    AURA_CLOUD_SIZE, AURA_GITHUB_APP_ID, AURA_GITHUB_APP_PRIVATE_KEY_PATH,
-    AURA_GITHUB_RUNNER_APP_ID, AURA_GITHUB_RUNNER_APP_PRIVATE_KEY_PATH, BOXD_API_KEY, BOXD_API_URL,
-    BOXD_BASE_URL, BOXD_ORG, BOXD_REGION, BOXD_TOKEN,
+    AURA_CLOUD_SIZE, AURA_GITHUB_APP_ID, AURA_GITHUB_APP_PRIVATE_KEY_PATH, BOXD_API_KEY,
+    BOXD_API_URL, BOXD_BASE_URL, BOXD_ORG, BOXD_REGION, BOXD_TOKEN,
 };
 
 /// Shown when cloud mode is asked for without a credential.
@@ -107,15 +106,10 @@ pub struct CloudConfig {
     /// Linux aura build for the base snapshot (`AURA_CLOUD_BINARY`);
     /// `None` lets the hub pick one.
     pub binary: Option<PathBuf>,
-    /// The GitHub App cloud machines push as; `None` (either variable
-    /// unset) keeps cloud agents' commits on their machines until a
-    /// pull brings them back.
+    /// The GitHub App cloud machines push as, when this hub holds its key
+    /// itself (self-hosting). `None` (either variable unset): the hub
+    /// asks aura-api for tokens of Aura's App instead, when it can.
     pub github_app: Option<GithubAppConfig>,
-    /// The merge queue runner's own GitHub App
-    /// (`AURA_GITHUB_RUNNER_APP_ID`, `AURA_GITHUB_RUNNER_APP_PRIVATE_KEY_PATH`):
-    /// the only identity a target branch's ruleset lets through. `None`
-    /// (either unset) has the runner push as [`Self::github_app`].
-    pub runner_app: Option<GithubAppConfig>,
     /// Whether new cloud work needs a zID sign-in
     /// (`AURA_CLOUD_REQUIRE_ZID`, default on; `0` only for development)
     pub require_zid: bool,
@@ -144,7 +138,6 @@ impl CloudConfig {
             price_disk_gib_hour: None,
             binary: None,
             github_app: None,
-            runner_app: None,
             require_zid: true,
             shared_machines: false,
         }
@@ -196,8 +189,6 @@ impl CloudConfig {
         let credential = parse_credential(&get);
         let size = parse_size(&get, defaults.size)?;
         let github_app = parse_app(&get, MEMBERS_APP);
-        let runner_app = parse_app(&get, RUNNER_APP);
-        warn_if_one_app(github_app.as_ref(), runner_app.as_ref());
         Ok(Self {
             credential,
             base_url: get(BOXD_BASE_URL).or_else(|| get(BOXD_API_URL)),
@@ -215,7 +206,6 @@ impl CloudConfig {
             price_disk_gib_hour: parse_price(&get, AURA_CLOUD_PRICE_DISK_GIB_HOUR)?,
             binary: get(AURA_CLOUD_BINARY).map(PathBuf::from),
             github_app,
-            runner_app,
             require_zid: parse_switch(&get, AURA_CLOUD_REQUIRE_ZID, defaults.require_zid)?,
             shared_machines: defaults.shared_machines,
         })
@@ -289,13 +279,6 @@ const MEMBERS_APP: AppVars = AppVars {
     without: "cloud agents won't push",
 };
 
-/// The merge queue runner's App.
-const RUNNER_APP: AppVars = AppVars {
-    id: AURA_GITHUB_RUNNER_APP_ID,
-    key: AURA_GITHUB_RUNNER_APP_PRIVATE_KEY_PATH,
-    without: "the merge queue runner pushes as the members' App",
-};
-
 /// The App `vars` name when both its variables are set; a warning and
 /// `None` when only one is.
 fn parse_app(get: &impl Fn(&str) -> Option<String>, vars: AppVars) -> Option<GithubAppConfig> {
@@ -309,19 +292,6 @@ fn parse_app(get: &impl Fn(&str) -> Option<String>, vars: AppVars) -> Option<Git
             let (id, key, without) = (vars.id, vars.key, vars.without);
             tracing::warn!("a GitHub App needs both {id} and {key}; {without}");
             None
-        }
-    }
-}
-
-/// Warn when the runner's App is the members' own: GitHub then sees one
-/// bot, and a ruleset that lets the runner update the target lets every
-/// member through too.
-fn warn_if_one_app(members: Option<&GithubAppConfig>, runner: Option<&GithubAppConfig>) {
-    if let (Some(members), Some(runner)) = (members, runner) {
-        if members.app_id == runner.app_id {
-            tracing::warn!(
-                "{AURA_GITHUB_RUNNER_APP_ID} names the members' App ({AURA_GITHUB_APP_ID}); make the merge queue runner an App of its own, or a ruleset on the target can't tell it from the members"
-            );
         }
     }
 }
