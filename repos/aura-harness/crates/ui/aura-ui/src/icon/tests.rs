@@ -342,7 +342,26 @@ fn the_code_icon_is_appended_after_the_back_arrow_one_column_wide() {
     // The two chevrons and the slash between them.
     assert_eq!(code.data().len(), 3);
     assert!(!code.segments().is_empty());
-    assert_eq!(Icon::ALL.last(), Some(&code));
+    assert_eq!(Icon::ALL.get(0x30), Some(&code));
+}
+
+#[test]
+fn the_chip_is_appended_after_code_and_takes_the_same_space_as_cloud() {
+    let chip = Icon::Chip;
+    assert_eq!(Icon::ALL.get(0x31), Some(&chip));
+    assert_eq!(chip.glyph(true), "\u{10F031}");
+    assert_eq!(chip.glyph(false), "▣");
+    for hosted in [false, true] {
+        assert_eq!(
+            chip.glyph(hosted).chars().count(),
+            Icon::Cloud.glyph(hosted).chars().count()
+        );
+    }
+    assert_eq!(chip.carbon_name(), "chip");
+    // The inner die and the package with its pins.
+    assert_eq!(chip.data().len(), 2);
+    assert!(!chip.segments().is_empty());
+    assert_ne!(chip.segments(), Icon::Cloud.segments());
 }
 
 #[test]

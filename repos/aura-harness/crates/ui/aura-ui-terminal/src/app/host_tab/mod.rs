@@ -12,6 +12,7 @@
 mod menu;
 #[cfg(test)]
 mod menu_tests;
+mod runpod;
 mod switch;
 #[cfg(test)]
 mod tests;
@@ -30,6 +31,7 @@ use ratatui::layout::Rect;
 /// Cloud state the app keeps.
 #[derive(Debug, Default)]
 pub(crate) struct CloudUi {
+    runpod: runpod::RunPod,
     /// Placement of every agent the app was told about, by hex id.
     placements: HashMap<String, PlacementState>,
     /// The HOST tab of the agent on screen.
