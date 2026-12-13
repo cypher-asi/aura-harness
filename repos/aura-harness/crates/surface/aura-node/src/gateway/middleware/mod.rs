@@ -32,10 +32,7 @@ use std::time::Duration;
 use axum::{extract::DefaultBodyLimit, http::StatusCode, Router};
 use tower::limit::GlobalConcurrencyLimitLayer;
 use tower_governor::GovernorLayer;
-use tower_http::{
-    timeout::TimeoutLayer,
-    trace::{DefaultMakeSpan, DefaultOnRequest, DefaultOnResponse, TraceLayer},
-};
+use tower_http::trace::{DefaultMakeSpan, DefaultOnRequest, DefaultOnResponse, TraceLayer};
 use tracing::Level;
 
 use super::auth_mw;
@@ -104,6 +101,23 @@ fn protected_routes(state: &RouterState) -> Router<RouterState> {
     }
 }
 
+/// Asset identity checks hash whole files; keep the usual deadline elsewhere.
+async fn request_timeout(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Result<axum::response::Response, StatusCode> {
+    use aura_engine_cloud::hub::node_client::{ASSET_PATH, ASSET_TIMEOUT};
+    let limit =
+        if request.method() == axum::http::Method::POST && request.uri().path() == ASSET_PATH {
+            ASSET_TIMEOUT
+        } else {
+            Duration::from_secs(30)
+        };
+    tokio::time::timeout(limit, next.run(request))
+        .await
+        .map_err(|_| StatusCode::REQUEST_TIMEOUT)
+}
+
 /// Wrap the stateful router in the router-wide observability, security and
 /// limit layers.
 fn apply_global_layers(router: Router) -> Router {
@@ -157,10 +171,7 @@ fn apply_global_layers(router: Router) -> Router {
         .layer(axum::middleware::from_fn(ensure_connect_info))
         .layer(DefaultBodyLimit::max(1024 * 1024)) // 1 MiB
         .layer(build_cors_layer())
-        .layer(TimeoutLayer::with_status_code(
-            StatusCode::REQUEST_TIMEOUT,
-            Duration::from_secs(30),
-        ))
+        .layer(axum::middleware::from_fn(request_timeout))
         // Phase 4 (security audit): explicit TraceLayer levels instead
         // of `TraceLayer::new_for_http()`. `tower_http`'s default span
         // already omits request headers — it only records method / uri

@@ -18,6 +18,7 @@ use aura_core_protocol::cloud::{
 use aura_core_types::{AgentId, ErrorChain, RecordEntry};
 use serde::Deserialize;
 
+pub use asset::{ASSET_JSON_LIMIT, ASSET_PATH, ASSET_TIMEOUT};
 pub use file_part::{FilePart, MAX_FILE_PART};
 
 /// Limit on ordinary node calls.
@@ -479,6 +480,7 @@ pub enum RunStart {
     Busy(String),
 }
 
+mod asset;
 mod file_part;
 mod health;
 mod over_exec;

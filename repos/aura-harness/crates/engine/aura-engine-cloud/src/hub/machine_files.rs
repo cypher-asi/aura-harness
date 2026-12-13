@@ -101,7 +101,7 @@ impl CloudHub {
     }
 
     /// A client for `agent`'s node, while its machine is awake.
-    fn reading_node(&self, agent: AgentId) -> CloudResult<NodeClient> {
+    pub(super) fn reading_node(&self, agent: AgentId) -> CloudResult<NodeClient> {
         let hex = agent.to_hex();
         let view = self.fleet.view(&hex).ok_or_else(|| CloudError::NotFound {
             what: "machine",

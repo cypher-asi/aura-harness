@@ -365,6 +365,12 @@ pub(super) fn cloud_routes() -> Router<RouterState> {
         )
         .route("/v1/sync/traces", get(cloud::sync_traces_handler))
         .route("/v1/workspace/patch", get(cloud::workspace_patch_handler))
+        .route(
+            aura_engine_cloud::hub::node_client::ASSET_PATH,
+            post(cloud::asset_handler).route_layer(DefaultBodyLimit::max(
+                aura_engine_cloud::hub::node_client::ASSET_JSON_LIMIT,
+            )),
+        )
         .route("/v1/mesh/mail", post(cloud::mesh_mail_handler))
         .route("/v1/mesh", get(cloud::mesh_ws_handler))
         .merge(queue_routes())

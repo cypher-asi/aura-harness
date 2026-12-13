@@ -1,5 +1,6 @@
 //! Tests of the routes a cloud node serves its hub and its peers.
 
+mod asset;
 mod builds;
 mod busy;
 mod keepalive;
