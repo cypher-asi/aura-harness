@@ -12,7 +12,7 @@ pub(super) use run::{output_line_rows, RunBody, RunSource};
 use super::super::text::display_width;
 use super::highlight::{highlight_view_line, mark};
 use super::wrap::{hard_wrap, sanitize};
-use crate::app::file_view::FileBody;
+use crate::app::file_view::{FileBody, MediaFile};
 use crate::app::vim::{Align, Vim};
 use crate::Theme;
 use ratatui::{
@@ -141,7 +141,23 @@ pub(super) fn file_source<'a>(
             note.clone(),
             Style::default().fg(theme.colors.muted),
         ))]),
+        FileBody::Media(media) => Source::Styled(media_card(media, theme)),
     }
+}
+
+/// What a media file shows: what it is, and the key that plays it.
+fn media_card(media: &MediaFile, theme: &Theme) -> Vec<Line<'static>> {
+    vec![
+        Line::from(Span::styled(
+            media.summary(),
+            Style::default().fg(theme.colors.text),
+        )),
+        Line::default(),
+        Line::from(Span::styled(
+            format!("Enter, o or a click: {}", media.kind().action()),
+            Style::default().fg(theme.colors.muted),
+        )),
+    ]
 }
 
 impl<'a> Source<'a> {

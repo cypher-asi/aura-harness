@@ -359,6 +359,9 @@ impl App {
             self.clear_selection();
         } else if self.detail.view == Some(DetailView::Graph) {
             self.click_graph(column, row);
+        } else if self.play_open_media() {
+            // A media file's card is all the view shows: a click on it plays.
+            self.clear_selection();
         } else if self.click_over_chat(column, row)
             || (self.detail.view.is_none()
                 && ((self.log.is_open() && self.click_log(column, row))

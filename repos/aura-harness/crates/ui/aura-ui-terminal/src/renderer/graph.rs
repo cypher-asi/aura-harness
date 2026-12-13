@@ -231,7 +231,7 @@ mod tests {
                     assert_eq!(file.extension(), "json");
                     text.clone()
                 }
-                FileBody::Note(note) => panic!("note: {note}"),
+                other => panic!("not text: {other:?}"),
             },
             other => panic!("not a file view: {other:?}"),
         }
