@@ -104,6 +104,9 @@ impl KernelParts {
         executor.register(Box::new(event_loop::PostToChannelTool::new(
             self.hub.clone(),
         )));
+        executor.register(Box::new(event_loop::PublishMediaTool::new(
+            self.hub.clone(),
+        )));
         for kind in event_loop::ModelToolKind::ALL {
             executor.register(Box::new(event_loop::ModelPickerTool::new(
                 self.hub.clone(),

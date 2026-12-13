@@ -112,6 +112,7 @@ pub use record_ui::{FanoutObserver, RecordPanelAgent, UiRecordObserver};
 pub use subagents::DefinitionSkills;
 pub use subagents::{AgentHub, AgentHubParts, TurnBase};
 pub use trace::Traces;
+pub use uploads::media::PublishMediaTool;
 
 use crate::model_selection::ModelSelection;
 use aura_agent::AgentLoop;

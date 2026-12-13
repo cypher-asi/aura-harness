@@ -20,6 +20,7 @@ pub(super) async fn handle(state: &mut LoopState<'_>, event: UiEvent) {
         UiEvent::ListSandbox(dir) => cloud::list_sandbox(state, dir),
         UiEvent::ReadSandboxFile(path) => cloud::read_sandbox_file(state, path),
         UiEvent::ReadAgentFile(request) => cloud::read_agent_file(state, request),
+        UiEvent::FetchMedia(link) => crate::event_loop::uploads::media::fetch_for_ui(state, link),
         UiEvent::Integration { id, action } => {
             crate::integrations::act(state.commands.clone(), id, action);
         }
