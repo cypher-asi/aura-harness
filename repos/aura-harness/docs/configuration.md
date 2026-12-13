@@ -214,7 +214,7 @@ Without the App, or when it isn't installed on the repository, the secret holds 
 
 ### The merge queue runner's own App
 
-The cloud merge queue runner lands entries by pushing the target branch. Minted from the agents' App it is the same bot to GitHub, and a ruleset that lets it update `main` lets every agent through too. With an App of its own, the runner's token (`AURA_GHQ_<install>_<repo>`, with Workflows) comes only from that App, and agents' machines never get it:
+The cloud merge queue runner lands entries by pushing the target branch. Minted from the agents' App it is the same bot to GitHub, and a ruleset that lets it update `main` lets every agent through too. That's why the runner can't reuse the App Aura already has: a ruleset's bypass list names an App, not an installation, a repository or a token's permissions, and every cloud agent machine pushes with a token from the agents' App. The git tool's own-branch-only check runs inside the tool, so a plain `git push origin HEAD:main` or a pull request merge through `gh api` from an agent's shell would pass as the bypass actor. With an App of its own, the runner's token (`AURA_GHQ_<install>_<repo>`, with Workflows) comes only from that App, and agents' machines never get it:
 
 1. Create a second GitHub App (Settings → Developer settings → GitHub Apps → New GitHub App), for example `aura-merge-queue`, with no webhook, installable only on this account, and these repository permissions: **Contents** read and write, **Pull requests** read and write, **Workflows** read and write.
 2. Generate its private key and save the `.pem` on the hub's machine, for example `~/.aura/github-runner-app.pem`, mode `600`.
