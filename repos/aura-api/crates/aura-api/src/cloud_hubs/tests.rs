@@ -25,16 +25,16 @@ fn hubs(boxd: &FakeBoxd, makings: Arc<MemoryMakings>) -> CloudHubs {
     }
 }
 
-struct Rows {
+pub(super) struct Rows {
     hubs: MemoryHubs,
     grants: MemoryHubGrants,
     auth: HubAuth,
     caller: Caller,
-    tenant: Tenant,
+    pub(super) tenant: Tenant,
 }
 
 impl Rows {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             hubs: MemoryHubs::default(),
             grants: MemoryHubGrants::default(),
@@ -51,7 +51,7 @@ impl Rows {
         }
     }
 
-    fn owner(&self) -> Owner<'_> {
+    pub(super) fn owner(&self) -> Owner<'_> {
         Owner {
             tenant: self.tenant,
             caller: &self.caller,

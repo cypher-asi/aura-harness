@@ -6,7 +6,8 @@
 //! - **A flip to the cloud.** Signed out, it is refused as any move to
 //!   the cloud is. Else aura-api is asked whether the user's cloud hub
 //!   runs (at most [`LOOKUP_WITHIN`]). When it does, the coordinator moves
-//!   as any agent does. When it doesn't, the coordinator moves all the
+//!   as any agent does, and aura-api is asked once, quietly, to refresh
+//!   the hub (a key rotation or a newer build, when one is due). When it doesn't, the coordinator moves all the
 //!   same, and once the move ended, moved or not, a console in its chat
 //!   makes the hub through aura-api, a line per step, then says how it
 //!   went.
@@ -74,7 +75,7 @@ pub(super) async fn to_cloud(state: &mut LoopState<'_>, agent: AgentId) -> Go {
         Err(note) => return stay(state, agent, note).await,
     };
     match tokio::time::timeout(LOOKUP_WITHIN, switch.running()).await {
-        Ok(Ok(Some(_))) => Go::Move,
+        Ok(Ok(Some(_))) => Go::MoveThenMake(refresh_after_move(switch)),
         Ok(Ok(None)) => Go::MoveThenMake(after_move(state, agent, switch)),
         Ok(Err(err)) => {
             let note = format!(
@@ -91,6 +92,22 @@ pub(super) async fn to_cloud(state: &mut LoopState<'_>, agent: AgentId) -> Go {
             );
             stay(state, agent, note).await
         }
+    }
+}
+
+/// What runs once a coordinator moved while the user's hub runs: one
+/// quiet `POST /v1/hub/cloud`, which rotates the hub's key or installs a
+/// newer build when one is due (aura-api decides) and otherwise changes
+/// nothing. Nothing is shown in the chat: a refresh that stops leaves the
+/// hub running as it was, and is logged.
+fn refresh_after_move(switch: HubSwitch) -> AfterMove {
+    Box::new(move |_moved| Box::pin(async move { refresh(&switch).await }))
+}
+
+async fn refresh(switch: &HubSwitch) {
+    let on_line = |line: String| info!(%line, "refreshing your cloud hub");
+    if let Err(why) = switch.make(&on_line).await {
+        warn!(%why, "refreshing your cloud hub stopped; it runs as before");
     }
 }
 

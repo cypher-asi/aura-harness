@@ -77,16 +77,20 @@ async fn lists_plan_models_with_the_plan_credential() {
 
 #[tokio::test]
 async fn lists_the_chatgpt_models_codex_offers_in_its_order() {
+    // Shaped like Codex 0.177's catalog, which first lists GPT-6.3 Astra.
     let body = r#"{"models":[
         {"slug":"gpt-6-luna","display_name":"GPT-6 Luna","visibility":"list","priority":9,
          "context_window":272000,"shell_type":"shell_command"},
         {"slug":"codex-auto-review","display_name":"Auto review","visibility":"hide","priority":1},
-        {"slug":"gpt-6.2-astra","display_name":"GPT-6.2 Astra","visibility":"list","priority":0,
+        {"slug":"gpt-6.2-astra","display_name":"GPT-6.2 Astra","visibility":"list","priority":3,
          "context_window":272000,"max_context_window":1050000,
          "supported_reasoning_levels":[{"effort":"high","description":"Deeper"}]},
-        {"slug":"gpt-6.2-sol","display_name":"","visibility":"list","priority":2,
+        {"slug":"gpt-6.3-astra","display_name":"GPT-6.3-Astra","visibility":"list","priority":0,
+         "context_window":272000,"max_context_window":872000,
+         "minimal_client_version":"0.177.0","input_modalities":["text","image","audio"]},
+        {"slug":"gpt-6.2-sol","display_name":"","visibility":"list","priority":4,
          "context_window":null,"max_context_window":400000},
-        {"slug":"gpt-5.4","display_name":"GPT-5.4","visibility":"none","priority":3}
+        {"slug":"gpt-5.4","display_name":"GPT-5.4","visibility":"none","priority":5}
     ]}"#;
     let (addr, server) = serve_json_once(body).await;
 
@@ -96,28 +100,44 @@ async fn lists_the_chatgpt_models_codex_offers_in_its_order() {
     assert_eq!(
         ids,
         [
+            "chatgpt/gpt-6.3-astra",
             "chatgpt/gpt-6.2-astra",
             "chatgpt/gpt-6.2-sol",
             "chatgpt/gpt-6-luna"
         ]
     );
-    let (astra, astra_info) = &models[0];
+    let (newest, newest_info) = &models[0];
+    assert_eq!(newest.label, "GPT-6.3-Astra");
+    assert_eq!(newest.tier, ModelTier::Frontier);
+    assert_eq!(newest_info.context_window, Some(272_000));
+    let (astra, astra_info) = &models[1];
     assert_eq!(astra.label, "GPT-6.2 Astra");
     assert_eq!(astra.backend, ModelBackend::Chatgpt);
     assert_eq!(astra.tier, ModelTier::Frontier);
     assert!(astra.installed);
     assert_eq!(astra_info.context_window, Some(272_000));
     assert_eq!((astra_info.max_output, astra_info.price), (None, None));
-    let (sol, sol_info) = &models[1];
+    let (sol, sol_info) = &models[2];
     assert_eq!(sol.label, "gpt-6.2-sol");
     assert_eq!(sol_info.context_window, Some(400_000));
 
     let raw = server.await.unwrap();
-    let request_line =
-        format!("get /backend-api/codex/models?client_version={CODEX_CLIENT_VERSION} ");
+    let request_line = format!(
+        "get /backend-api/codex/models?client_version={} ",
+        aura_core_auth::codex_client_version()
+    );
     assert!(raw.starts_with(&request_line), "{raw}");
     assert!(raw.contains("authorization: bearer plan-token"));
     assert!(raw.contains("chatgpt-account-id: acct-1"));
+}
+
+/// The backend leaves out models that need a newer Codex than the client
+/// names, so the list must ask as a Codex that GPT-6.3 Astra accepts.
+#[test]
+fn the_chatgpt_list_asks_as_a_codex_that_lists_gpt_6_3_astra() {
+    let numbers =
+        |version: &str| -> Vec<u32> { version.split('.').map(|n| n.parse().unwrap()).collect() };
+    assert!(numbers(CODEX_CLIENT_VERSION) >= numbers("0.177.0"));
 }
 
 #[tokio::test]

@@ -8,7 +8,9 @@
 //! | `DELETE /v1/hub/cloud` | Destroy it: machine, keys, grant and `hubs` row (204). Needs a fresh sign-in. |
 //!
 //! Errors: 503 `CLOUD_HUBS_UNAVAILABLE` without `BOXD_API_KEY`, 401
-//! `FRESH_SIGN_IN_REQUIRED`, 429 `TOO_MANY_HUBS`, 502
+//! `FRESH_SIGN_IN_REQUIRED`, 429 `TOO_MANY_HUBS`, 503
+//! `HUB_BUILD_UNAVAILABLE` when the hub build isn't published (nothing is
+//! made or counted), 502
 //! `CLOUD_HUB_CLEANUP` when a destroy left something behind. Every
 //! answer is `Cache-Control: no-store`.
 
@@ -43,6 +45,9 @@ pub enum CloudHubError {
     /// A destroy left something behind.
     #[error("{0}")]
     Cleanup(String),
+    /// The hub build isn't published; nothing was made.
+    #[error("{0}")]
+    NoBuild(String),
 }
 
 impl From<aura_db::DbError> for CloudHubError {
@@ -56,6 +61,9 @@ impl From<MakeError> for CloudHubError {
         match error {
             MakeError::Db(error) => error.into(),
             MakeError::TooMany => Self::TooMany(error.to_string()),
+            MakeError::NoBuild(_) => {
+                Self::NoBuild(format!("{error}; nothing was made, try again later"))
+            }
             MakeError::Cleanup(left) => Self::Cleanup(format!(
                 "the cloud hub was only partly destroyed; try again: {left}"
             )),
@@ -72,6 +80,7 @@ impl IntoResponse for CloudHubError {
             Self::NotFresh => (StatusCode::UNAUTHORIZED, "FRESH_SIGN_IN_REQUIRED"),
             Self::TooMany(_) => (StatusCode::TOO_MANY_REQUESTS, "TOO_MANY_HUBS"),
             Self::Cleanup(_) => (StatusCode::BAD_GATEWAY, "CLOUD_HUB_CLEANUP"),
+            Self::NoBuild(_) => (StatusCode::SERVICE_UNAVAILABLE, "HUB_BUILD_UNAVAILABLE"),
         };
         let body = json!({ "error": { "code": code, "message": message } });
         (status, [(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()

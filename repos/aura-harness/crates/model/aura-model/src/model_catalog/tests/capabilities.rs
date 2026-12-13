@@ -16,6 +16,7 @@ fn tiers_are_inferred_from_the_model_name() {
 
 #[test]
 fn gpt_6_lines_rank_astra_over_sol_over_terra_and_luna() {
+    assert_eq!(infer_tier("chatgpt/gpt-6.3-astra"), ModelTier::Frontier);
     assert_eq!(infer_tier("chatgpt/gpt-6.2-astra"), ModelTier::Frontier);
     assert_eq!(infer_tier("aura-gpt-6-astra"), ModelTier::Frontier);
     assert_eq!(infer_tier("chatgpt/gpt-6.2-sol"), ModelTier::Standard);

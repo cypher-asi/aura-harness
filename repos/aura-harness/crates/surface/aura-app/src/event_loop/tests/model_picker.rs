@@ -15,7 +15,7 @@ use std::future::Future;
 
 const CLAUDE: &str = "claude/claude-sonnet-4-6";
 const OPUS: &str = "claude/claude-opus-4-7";
-const ASTRA: &str = "chatgpt/gpt-6.2-astra";
+const ASTRA: &str = "chatgpt/gpt-6.3-astra";
 
 fn sign_in(state: &mut LoopState<'_>) {
     state.models = ModelSelection::signed_in(

@@ -41,11 +41,12 @@ const CLAUDE_MODELS: &[(&str, &str, ModelTier)] = &[
     ),
 ];
 
-/// Curated models offered with a linked ChatGPT plan.
+/// Curated models offered with a linked ChatGPT plan, until its live list
+/// first loads.
 const CHATGPT_MODELS: &[(&str, &str, ModelTier)] = &[
     (
-        "chatgpt/gpt-6.2-astra",
-        "GPT-6.2 Astra",
+        "chatgpt/gpt-6.3-astra",
+        "GPT-6.3 Astra",
         ModelTier::Frontier,
     ),
     ("chatgpt/gpt-6.2-sol", "GPT-6.2 Sol", ModelTier::Standard),

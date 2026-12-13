@@ -26,6 +26,7 @@
 
 #![forbid(unsafe_code)]
 
+mod codex_version;
 mod named;
 mod oauth;
 mod provider;
@@ -35,15 +36,14 @@ mod traits;
 use serde::{Deserialize, Serialize};
 
 pub use aura_core_types::UserId;
+pub use codex_version::{codex_client_version, CODEX_CLIENT_VERSION, CODEX_CLIENT_VERSION_ENV};
 pub use named::{accounts_named, name_accounts};
 pub use oauth::{
     token_tail, AuthorizationRequest, CallbackParams, DeviceLogin, InferenceCredential, LinkGrant,
     LinkStatus, LinkedAccount, LoopbackRedirect, OAuthTokens, PlanAccount, RedirectStrategy,
     TOKEN_TAIL_CHARS,
 };
-pub use provider::{
-    Owner, ProviderKind, UnknownProvider, CHATGPT_ACCOUNT_HEADER, CODEX_CLIENT_VERSION,
-};
+pub use provider::{Owner, ProviderKind, UnknownProvider, CHATGPT_ACCOUNT_HEADER};
 pub use session::ZidSession;
 pub use traits::{CredentialResolver, IdentityProvider, SubscriptionProvider};
 
