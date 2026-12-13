@@ -60,3 +60,13 @@ pub fn is_sha256(value: &str) -> bool {
             .bytes()
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
+
+impl CloudHubConfig {
+    /// Read just the deployed Boxd settings for offline operator tools.
+    ///
+    /// # Errors
+    /// Returns a configuration error for malformed settings.
+    pub fn from_env() -> Result<Option<Self>, ConfigError> {
+        cloud_hubs(&Env::new(|key| std::env::var(key).ok()))
+    }
+}
