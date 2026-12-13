@@ -172,7 +172,10 @@ impl State {
             vcpu: size.vcpu(),
             memory_bytes: size.memory_bytes(),
             disk_bytes: MACHINE_DISK_BYTES,
-            domain: format!("{}.boxd.sh", spec.name),
+            domain: self
+                .node_domain
+                .clone()
+                .unwrap_or_else(|| format!("{}.boxd.sh", spec.name)),
             public_ip: "203.0.113.7".into(),
             ssh_port: 22_000,
             isolated: spec.isolated,

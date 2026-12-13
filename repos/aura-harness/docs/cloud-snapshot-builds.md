@@ -101,6 +101,44 @@ in the one boxd account.
 | First build, new base, snapshot lost | ~20 min (full build) | light build: clone + fetch, a few minutes |
 | Next snapshot after a change (background) | 3 to 6 min warm, ~19 min on the base | warm without the ~1 min history upload; on the base after a toolchain change, no one waiting |
 
+## Binary refresh and first-turn timing
+
+A different snapshot digest calls for checking the available build, not waiting
+for a newer one. EXP215 waited 300,001 ms before VM creation and then used the
+existing build anyway. The hub now refreshes in the background and offers the
+checked bytes for installation before claim. A later idle update may require a
+second install. A required base build still needs a usable binary; a cached
+snapshot does not bypass the claim protocol. Only local builds have a script log.
+
+Measure from the initial placement request (`CloudHub::place`, before snapshot
+selection or VM creation) through the first `RemoteEvent::Done` from `run_turn`.
+Starting at fork misses the entire regression. Run `cargo test -p aura-app --lib
+request_through_first_turn_during_refresh -- --nocapture` for the disposable
+fixture: an older cached snapshot, compatible simulated build, held remote
+refresh, fake provider and in-process node with a mock model. Its wall time
+includes placement, claim, record import and the first turn, not fixture setup.
+It is **not** live boxd latency. For a live comparison use the same boundaries
+and record separately when the refresh finishes.
+
+### Live baseline before the fix (2026-12-13, `77707b665a2c`)
+
+Seconds from `swarm.jsonl` assignment and first `turn_start`, joined by agent
+with `boots.jsonl` start records. Pre-VM starts at boot begin and ends at the
+start of `create`; the rebuild wait is **inside** that interval. All four
+stalled before creation and then booted successfully. Recorded wait spans
+are not necessarily the timer duration. The last column ends at turn start,
+not model response or turn completion.
+
+| Agent | Assignment to boot | Pre-VM | Of which rebuild | Create through boot end | Boot end to turn | Assignment to turn |
+|---|---:|---:|---:|---:|---:|---:|
+| RUS926 | 8.115 | 301.951 | 293.700 | 15.754 | 2.089 | 327.910 |
+| RUS927 | 7.078 | 302.164 | 300.001 | 12.996 | 0.346 | 322.585 |
+| ENG233 | 7.615 | 308.008 | 294.179 | 7.573 | 0.290 | 323.487 |
+| EXP219 | 7.200 | 307.410 | 298.026 | 18.032 | 0.858 | 333.501 |
+
+The patched disposable fixture measured 185 ms through first **completion**
+with refresh still pending. This checks control flow, not a live speedup.
+
 ## Measuring on real boxd
 
 The ignored test `tests/it/live_snapshot_builds.rs` replays the

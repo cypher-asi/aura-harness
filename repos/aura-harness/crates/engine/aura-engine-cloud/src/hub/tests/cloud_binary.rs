@@ -34,6 +34,7 @@ async fn a_refused_cloud_build_changes_only_with_its_bytes() {
     let err = hub.snapshots.ensure_base().await.expect_err("too old");
     assert!(err.is_cloud_binary(), "{err:?}");
     assert!(!hub.cloud_binary_changed().await);
+    assert_eq!(hub.build_to_install(None).await, None, "refused bytes");
     std::fs::write(&binary, b"old aura build").expect("the same bytes again");
     assert!(!hub.cloud_binary_changed().await, "the same build");
     assert_eq!(hub.cloud_binary_rebuild_log(), None, "no script in tests");
