@@ -1,8 +1,9 @@
 use super::*;
 
-/// What Codex lists for a ChatGPT Pro plan, with its labels and in its
-/// order.
-const CODEX_LIST: [(&str, &str); 10] = [
+/// What Codex 0.177 lists for a ChatGPT Pro plan, with its labels and in
+/// its order.
+const CODEX_LIST: [(&str, &str); 11] = [
+    ("chatgpt/gpt-6.3-astra", "GPT-6.3-Astra"),
     ("chatgpt/gpt-6.2-sol", "GPT-6.2-Sol"),
     ("chatgpt/gpt-6.2-astra", "GPT-6.2-Astra"),
     ("chatgpt/gpt-6.1-terra", "GPT-6.1 Terra"),
@@ -56,9 +57,9 @@ fn the_picker_shows_every_model_the_chatgpt_plan_lists_in_its_order() {
     let astra = selection
         .options()
         .into_iter()
-        .find(|o| o.id == "chatgpt/gpt-6.2-astra")
+        .find(|o| o.id == "chatgpt/gpt-6.3-astra")
         .unwrap();
-    assert_eq!(astra.label, "GPT-6.2-Astra");
+    assert_eq!(astra.label, "GPT-6.3-Astra");
     assert_eq!(astra.group, "ChatGPT plan (direct)");
     assert!(astra.available);
 }
@@ -66,10 +67,12 @@ fn the_picker_shows_every_model_the_chatgpt_plan_lists_in_its_order() {
 #[test]
 fn chatgpt_and_astra_name_the_plans_strongest_model() {
     for (typed, expected) in [
-        ("chatgpt", "chatgpt/gpt-6.2-astra"),
-        ("astra", "chatgpt/gpt-6.2-astra"),
-        ("gpt", "chatgpt/gpt-6.2-astra"),
+        ("chatgpt", "chatgpt/gpt-6.3-astra"),
+        ("astra", "chatgpt/gpt-6.3-astra"),
+        ("gpt", "chatgpt/gpt-6.3-astra"),
+        ("astra 6.3", "chatgpt/gpt-6.3-astra"),
         ("astra 6.2", "chatgpt/gpt-6.2-astra"),
+        ("GPT-6.2-Astra", "chatgpt/gpt-6.2-astra"),
         ("GPT-6-Astra", "chatgpt/gpt-6-astra"),
         ("sol", "chatgpt/gpt-6.2-sol"),
         ("chatgpt sol 6.1", "chatgpt/gpt-6.1-sol"),
@@ -90,7 +93,7 @@ fn the_built_in_list_also_names_astra_first() {
     for typed in ["chatgpt", "astra"] {
         let (mut selection, mut config) = selection_on(chatgpt(), GATE_MODEL_ID);
         selection.select(&mut config, typed).expect(typed);
-        assert_eq!(selection.current(), "chatgpt/gpt-6.2-astra", "{typed}");
+        assert_eq!(selection.current(), "chatgpt/gpt-6.3-astra", "{typed}");
     }
 }
 
@@ -104,10 +107,10 @@ fn the_plans_astra_wins_over_other_routes_listing_it() {
     let mut selection = with_codex_list(selection);
     selection.set_backend_models(
         ModelBackend::OpenRouter,
-        listed(&[("openrouter/openai/gpt-6.2-astra", "OpenAI: GPT-6.2 Astra")]),
+        listed(&[("openrouter/openai/gpt-6.3-astra", "OpenAI: GPT-6.3 Astra")]),
     );
     selection.select(&mut config, "astra").expect("astra");
-    assert_eq!(selection.current(), "chatgpt/gpt-6.2-astra");
+    assert_eq!(selection.current(), "chatgpt/gpt-6.3-astra");
 }
 
 #[test]
@@ -115,7 +118,7 @@ fn chatgpt_without_the_plan_names_the_sign_in_it_needs() {
     let (mut selection, mut config) = selection(Some("alice"));
     let err = selection.select(&mut config, "chatgpt").unwrap_err();
     assert!(
-        err.starts_with("\"chatgpt\" matches chatgpt/gpt-6.2-astra: "),
+        err.starts_with("\"chatgpt\" matches chatgpt/gpt-6.3-astra: "),
         "{err}"
     );
     assert!(err.contains("/login chatgpt"), "{err}");
@@ -151,7 +154,7 @@ fn a_chatgpt_list_is_saved_checked_against_the_pick_and_stands_in_when_one_fails
         "{note}"
     );
     assert!(note.contains("/model chatgpt/<model-id>"), "{note}");
-    assert!(chatgpt_ids(&stale).contains(&"chatgpt/gpt-6.2-astra".to_string()));
+    assert!(chatgpt_ids(&stale).contains(&"chatgpt/gpt-6.3-astra".to_string()));
 
     stale.prefs_path = Some(home.path().join("tui.json"));
     let note = stale.chatgpt_listed(Ok(entries.clone())).unwrap();
