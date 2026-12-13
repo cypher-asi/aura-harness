@@ -266,8 +266,10 @@ cargo hakari manage-deps`. Only the docs and `.cursor/rules.md` change.
   today the gateway uses the root one too. Moved into the harness, the
   gateway would fall back to clippy's defaults: the gateway gets a copy.
 - `deny.toml`, `.cargo/audit.toml`, `.config/`: read from the workspace
-  root, so they move with the harness. The gateway has its own
-  `.cargo/config.toml` already.
+  root, so they move with the harness. The gateway has no
+  `.cargo/config.toml`: Vercel's Rust builder crashes on one without a
+  `[build]` table, so its rust-version-aware resolution is `resolver = "3"`
+  in its `Cargo.toml` instead.
 - `.dockerignore` goes with the Dockerfiles; `.env.example` with the
   harness.
 
