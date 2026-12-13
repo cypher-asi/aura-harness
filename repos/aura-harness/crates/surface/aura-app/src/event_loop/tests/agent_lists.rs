@@ -125,11 +125,11 @@ async fn an_archived_agent_opens_and_stays_archived() {
     handle_ui_event(&mut state, UiEvent::RefreshAgents, &links).await;
     let sent = drain(&mut commands);
     let hex = second.to_hex();
-    let last_active = sent.iter().rev().find_map(|(_, c)| match c {
-        UiCommand::SetActiveAgent(id) => Some(id.clone()),
-        _ => None,
-    });
-    assert_eq!(last_active.as_deref(), Some(hex.as_str()), "{sent:?}");
+    assert!(
+        sent.iter()
+            .all(|(_, command)| !matches!(command, UiCommand::SetActiveAgent(_))),
+        "a refresh must not navigate: {sent:?}"
+    );
     let archived_row = sent.iter().rev().find_map(|(_, c)| match c {
         UiCommand::SetArchivedAgents(rows) => rows.iter().find(|row| row.id == hex).cloned(),
         _ => None,

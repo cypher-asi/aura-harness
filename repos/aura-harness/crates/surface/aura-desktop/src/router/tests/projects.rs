@@ -120,6 +120,7 @@ fn an_open_channel_keeps_a_coordinator_whose_project_is_on_another_tab() {
         "the front tab's own agent is not asked for as well: {asked}"
     );
 
+    assert_eq!(tabs.front_index(), 1, "opening a channel is not a tab switch");
     // The session followed. Later frames, and a list that names the
     // coordinator again, must not ask for `a3`.
     switch(&mut tabs, TWO, "a1");

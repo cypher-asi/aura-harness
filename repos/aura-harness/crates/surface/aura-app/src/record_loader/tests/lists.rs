@@ -78,7 +78,6 @@ fn list_rows_match_the_registry_for_compares_and_the_archive() {
     let active = registry.active().agent_id();
     let mut rows = ListRows::build(&registry, &running, active);
     rows.read_activity(&store, &mut LastActive::default());
-    assert_eq!(rows.active, active);
     check_rows(&registry, &store, &rows.listed, registry.tree(), active);
     check_rows(
         &registry,
@@ -140,7 +139,6 @@ fn hiding_every_listed_row_of_a_project_keeps_it_on_the_projects_list() {
         ],
         archived: Vec::new(),
         members: Vec::new(),
-        active: visible,
     };
     rows.split_members(
         &HashSet::from([only_hidden, member]),
@@ -183,7 +181,6 @@ fn archived_members_are_copied_for_the_channels_and_stay_in_the_archive() {
         listed: vec![row(listed, None)],
         archived: vec![row(archived, Some(1)), row(other, Some(2))],
         members: Vec::new(),
-        active: listed,
     };
     rows.split_members(&HashSet::from([listed, archived]), &HashSet::new());
 
