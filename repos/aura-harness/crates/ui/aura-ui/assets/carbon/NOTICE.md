@@ -22,8 +22,8 @@ strings in `src/icon/carbon.rs`:
 `chevron--right`, `chevron--down`, `laptop`, `pause`, `play`,
 `trash-can`, `checkmark`, `activity`, `arrow--up-right`, `branch`,
 `flash`, `in-progress`, `checkmark--outline`, `misuse--outline`,
-`pending`, `circle-dash`, `dot-mark`, `caret--right`, `arrow--left` and
-`code`.
+`pending`, `circle-dash`, `dot-mark`, `caret--right`, `arrow--left`,
+`code` and `chip`.
 
 ## Changes (Apache-2.0 section 4(b))
 

@@ -55,6 +55,8 @@ pub(crate) enum HoverTarget {
     BenchRow(usize),
     /// A member row of an open channel's MEMBERS side tab.
     ChannelMemberRow(usize),
+    /// A hosted member's RunPod chip, showing its GPU on hover.
+    ChannelMemberChip(usize),
     /// A row of an open channel's SWARM tab, by its index in its rows
     SwarmRow(usize),
     /// A chip of SWARM's strip: the view it shows
