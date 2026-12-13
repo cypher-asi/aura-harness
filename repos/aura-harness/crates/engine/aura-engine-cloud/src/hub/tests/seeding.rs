@@ -89,3 +89,49 @@ async fn a_new_machine_starts_from_commits_only_and_has_nothing_to_ship() {
         "{said}"
     );
 }
+
+#[tokio::test]
+async fn clean_placement_only_bundles_after_an_inaccessible_origin() {
+    for unavailable in [false, true] {
+        let (hub, fake, dir) = hub();
+        let project = dir.path().join("project");
+        project_repo(&project, None);
+        let base = test_git(&project, &["rev-parse", "HEAD"]);
+        test_commit(&project, "next", "published");
+        test_git(
+            &project,
+            &["update-ref", "refs/remotes/origin/main", "HEAD"],
+        );
+        let request = request_in(&project);
+        adopt_machine(&hub, &fake, request.agent, &project, None).await;
+        let view = hub.fleet.view(&request.agent.to_hex()).expect("view");
+        fake.on_exec(Arc::new(move |_, command, _| crate::ExecOutput {
+            exit_code: i32::from(unavailable && command.contains("git cat-file -t")),
+            ..Default::default()
+        }));
+        let (boot, mut events) = BootReporter::channel();
+        let target = super::super::seed::Target {
+            branch: "aura/scout-sc01",
+            target: "main",
+            remote_url: Some("https://github.com/example/demo.git"),
+        };
+        hub.sync_files(&request, &view, &base, target, &boot)
+            .await
+            .expect("sync");
+        let mut prepared = false;
+        while let Ok(event) = events.try_recv() {
+            if let crate::boot::BootEvent::Waiting {
+                what: Some(what), ..
+            } = event
+            {
+                prepared |= what.starts_with("bundling ");
+            }
+        }
+        assert_eq!(prepared, unavailable);
+        let uploaded = fake
+            .calls_matching("Upload(")
+            .iter()
+            .any(|call| call.contains(workspace::HEAD_BUNDLE));
+        assert_eq!(uploaded, unavailable);
+    }
+}

@@ -9,10 +9,10 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 
 use super::tests::{git, project};
-use super::thin::{thin_from, thin_history, Full, Shipped};
+use super::thin::{thin_from, thin_history, Full};
 use super::{AuraBinary, SnapshotBuilder, SnapshotSettings};
 use crate::boot::BootReporter;
-use crate::delta::{BuildSource, HistoryBundle};
+use crate::delta::BuildSource;
 use crate::fake::FakeProvider;
 use crate::fleet::MemoryLedger;
 use crate::workspace::SNAPSHOT_BUNDLE;
@@ -161,6 +161,78 @@ fn head(dir: &Path) -> String {
 
 const UPSTREAM: &str = "refs/remotes/origin/main";
 
+/// The URL only reaches the fake builder. Both revisions and the tracking
+/// ref live in the disposable project; no network access is needed.
+async fn direct_builds(fail_fetch: bool) {
+    use super::project::Wanted;
+
+    let hub = project();
+    let dir = hub.path();
+    git(
+        dir,
+        &["remote", "add", "origin", "git@github.com:example/demo.git"],
+    );
+    let home = tempfile::tempdir().expect("home");
+    let fake = FakeProvider::new();
+    fake.on_exec(Arc::new(move |_, command, _| ExecOutput {
+        exit_code: i32::from(fail_fetch && command.contains("git cat-file -t")),
+        ..ExecOutput::default()
+    }));
+    let builder = builder(&fake, home.path(), false);
+    let base = builder.ensure_base().await.expect("base");
+    let mut last = None;
+    for cold in [true, false] {
+        if !cold {
+            git(dir, &["commit", "-q", "--allow-empty", "-m", "next"]);
+        }
+        git(dir, &["update-ref", UPSTREAM, "HEAD"]);
+        let commit = head(dir);
+        let wanted = Wanted {
+            project_id: "p1".into(),
+            project_dir: dir.to_path_buf(),
+            base: base.clone(),
+            command: "true".into(),
+            default: false,
+            fingerprint: commit.clone(),
+            parts: Default::default(),
+            from: source(&commit, Some(UPSTREAM), false),
+        };
+        let (boot, mut rx) = BootReporter::channel();
+        let source = builder.project_source(&wanted, None).await.expect("source");
+        let built = match &last {
+            None => builder.build_project_retried("p1", source, &boot).await,
+            Some(record) => builder.build_project_on("p1", source, record, &boot).await,
+        }
+        .expect("snapshot");
+        assert_eq!(built.commit.as_ref(), Some(&commit));
+        assert_eq!(built.warm, u32::from(!cold));
+        last = Some(built);
+
+        let shown = super::tests::Shown::drain(&mut rx);
+        check_transfer(&shown, &commit, cold, fail_fetch);
+    }
+    check_uploads(&fake, fail_fetch);
+}
+
+fn check_uploads(fake: &FakeProvider, fail_fetch: bool) {
+    let uploads = fake
+        .calls_matching("Upload(")
+        .into_iter()
+        .filter(|call| call.contains(SNAPSHOT_BUNDLE))
+        .count();
+    assert_eq!(uploads, if fail_fetch { 2 } else { 0 });
+}
+
+#[tokio::test]
+async fn direct_success_skips_full_and_thin_preparation_and_upload() {
+    direct_builds(false).await;
+}
+
+#[tokio::test]
+async fn direct_failure_falls_back_to_full_then_thin() {
+    direct_builds(true).await;
+}
+
 #[test]
 fn the_reason_the_whole_history_goes_is_chosen_before_bundling() {
     let cases = [
@@ -190,7 +262,6 @@ fn every_reason_logs_its_own_word() {
         Full::StartCommit,
         Full::BundleFailed,
         Full::OtherCommit,
-        Full::NotBundled,
     ];
     let words: HashSet<&str> = reasons.iter().map(|reason| reason.as_str()).collect();
     assert_eq!(words.len(), reasons.len());
@@ -202,19 +273,12 @@ async fn a_thin_bundle_that_cant_be_used_says_why() {
     let since = head(hub.path());
     let boot = BootReporter::none();
     let from = source(&since, Some(UPSTREAM), false);
-    let history = HistoryBundle {
-        commit: since.clone(),
-        upstream: Some(UPSTREAM.to_string()),
-        bytes: Vec::new(),
-    };
-
     let thin = thin_history(hub.path(), &from, Some(&since), &boot)
         .await
         .unwrap_or_else(|reason| panic!("thin bundle: {reason:?}"));
-    let other = thin.update(Some("0000"), &history).expect("script");
+    let other = thin.clone().into_bundle(Some("0000"));
     assert!(matches!(other, Err(Full::OtherCommit)));
-    let same = thin.update(Some(&since), &history).expect("script");
-    assert!(matches!(same, Ok((_, Shipped::Nothing))));
+    assert_eq!(thin.into_bundle(Some(&since)), Ok(None));
 
     let unknown = "f".repeat(40);
     let failed = thin_history(hub.path(), &from, Some(&unknown), &boot).await;
@@ -222,4 +286,35 @@ async fn a_thin_bundle_that_cant_be_used_says_why() {
     let from_head = source(&since, None, false);
     let headless = thin_history(hub.path(), &from_head, Some(&since), &boot).await;
     assert!(matches!(headless, Err(Full::NoUpstream)));
+}
+
+fn check_transfer(shown: &super::tests::Shown, commit: &str, cold: bool, fail_fetch: bool) {
+    let fetch = shown
+        .lines
+        .iter()
+        .position(|line| line.contains("git cat-file -t"))
+        .expect("direct fetch");
+    assert!(shown.lines[fetch].contains(commit));
+    assert_eq!(shown.lines[fetch].contains("git init"), cold);
+    let checkout = shown
+        .lines
+        .iter()
+        .position(|line| line.contains("refs/aura/hub-head"))
+        .expect("checkout");
+    assert!(checkout > fetch);
+    assert!(shown.lines[checkout].contains(&format!("--detach {commit}")));
+    let bundled: Vec<_> = shown
+        .waits
+        .iter()
+        .flatten()
+        .filter(|what| what.starts_with("bundling "))
+        .collect();
+    if fail_fetch {
+        assert_eq!(bundled.len(), 1);
+        assert_eq!(bundled[0].contains("since"), !cold);
+        assert!(shown.lines[checkout].contains(SNAPSHOT_BUNDLE));
+    } else {
+        assert!(bundled.is_empty(), "prepared history: {bundled:?}");
+        assert!(shown.lines[checkout].contains(&format!("git update-ref {UPSTREAM} {commit}")));
+    }
 }

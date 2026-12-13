@@ -78,6 +78,48 @@ impl CloudHub {
             remote_url,
         } = to;
         boot.fact("snapshot commit", short_commit(snapshot_commit));
+        let (head, has_bundle, is_pinned) = self
+            .transfer(request, view, snapshot_commit, &to, boot)
+            .await?;
+        let start = BranchStart {
+            branch,
+            head: &head,
+            target,
+            remote_url,
+            bundle: has_bundle,
+            // Never the hub's uncommitted work: a ship on the machine
+            // commits every change it finds, and would push that too.
+            delta: false,
+            clean: request.clean,
+        };
+        let (script, what) = if is_pinned {
+            (
+                workspace::start_pinned_branch(&start)?,
+                "start the agent's branch at the pinned commit".to_string(),
+            )
+        } else {
+            (
+                workspace::start_branch(&start)?,
+                format!("start the agent's branch and pull the latest {target}"),
+            )
+        };
+        let stdout = self
+            .run_script(view, BootStage::SyncFiles, &what, &script, boot)
+            .await?;
+        report_pull(&stdout, boot);
+        Ok(())
+    }
+
+    async fn transfer(
+        &self,
+        request: &PlaceRequest,
+        view: &MachineView,
+        snapshot_commit: &str,
+        to: &Target<'_>,
+        boot: &BootReporter,
+    ) -> CloudResult<(String, bool, bool)> {
+        let target = to.target;
+        let remote_url = to.remote_url;
         let dir = request.project_dir.clone();
         let base = snapshot_commit.to_string();
         // A channel member starts from what is shipped, even when the
@@ -86,45 +128,73 @@ impl CloudHub {
         let from = request
             .clean
             .then(|| format!("refs/remotes/origin/{target}"));
-        let packed = boot
-            .wait(
-                BootStage::SyncFiles,
-                format!(
-                    "bundling the project's commits since {} and packing its changes",
-                    short_commit(snapshot_commit)
-                ),
-                None,
-                tokio::task::spawn_blocking(move || pack_project(&dir, &base, from.as_deref())),
-            )
+        // Probe before preparing any bundle. Only object retrieval is
+        // optional: checkout errors must not retry against a moving ref.
+        let pinned = self
+            .fetch_published(view, &dir, from.as_deref(), remote_url, boot)
+            .await;
+        let is_pinned = pinned.is_some();
+        let (head, has_bundle) = if let Some(head) = pinned {
+            boot.fact("commits", "exact published commit available on the machine");
+            report_uncommitted(0, boot);
+            (head, false)
+        } else {
+            let packed = boot
+                .wait(
+                    BootStage::SyncFiles,
+                    format!(
+                        "bundling the project's commits since {} and packing its changes",
+                        short_commit(snapshot_commit)
+                    ),
+                    None,
+                    tokio::task::spawn_blocking(move || pack_project(&dir, &base, from.as_deref())),
+                )
+                .await
+                .map_err(|err| {
+                    CloudError::io("pack changes", std::io::Error::other(err.to_string()))
+                })??;
+            let has_bundle = self.upload_commits(view, packed.bundle, boot).await?;
+            report_uncommitted(packed.changed, boot);
+            (packed.head, has_bundle)
+        };
+        boot.fact("head", short_commit(&head));
+        Ok((head, has_bundle, is_pinned))
+    }
+
+    async fn fetch_published(
+        &self,
+        view: &MachineView,
+        dir: &Path,
+        from: Option<&str>,
+        remote_url: Option<&str>,
+        boot: &BootReporter,
+    ) -> Option<String> {
+        let origin = remote_url?;
+        let dir = dir.to_path_buf();
+        let from = from.map(str::to_owned);
+        let head = tokio::task::spawn_blocking(move || published_head(&dir, from.as_deref()))
             .await
-            .map_err(|err| {
-                CloudError::io("pack changes", std::io::Error::other(err.to_string()))
-            })??;
-        boot.fact("head", short_commit(&packed.head));
-        let has_bundle = self.upload_commits(view, packed.bundle, boot).await?;
-        report_uncommitted(packed.changed, boot);
-        let script = workspace::start_branch(&BranchStart {
-            branch,
-            head: &packed.head,
-            target,
-            remote_url,
-            bundle: has_bundle,
-            // Never the hub's uncommitted work: a ship on the machine
-            // commits every change it finds, and would push that too.
-            delta: false,
-            clean: request.clean,
-        })?;
-        let stdout = self
+            .ok()??;
+        let script = workspace::pinned::fetch(origin, &head, false)?;
+        if self
             .run_script(
                 view,
                 BootStage::SyncFiles,
-                &format!("start the agent's branch and pull the latest {target}"),
+                "fetch the published commit",
                 &script,
                 boot,
             )
-            .await?;
-        report_pull(&stdout, boot);
-        Ok(())
+            .await
+            .is_err()
+        {
+            boot.log(
+                BootStage::SyncFiles,
+                false,
+                "commit unavailable; using the hub's copy".to_string(),
+            );
+            return None;
+        }
+        Some(head)
     }
 
     /// Upload the bundle of commits made since the snapshot, if any.
@@ -328,6 +398,29 @@ fn report_pull(stdout: &str, boot: &BootReporter) {
     if let Some(pulled) = workspace::parse_pulled(stdout) {
         boot.fact("github", pulled.to_string());
     }
+}
+
+/// Match pack_project's source selection, without making a bundle. For
+/// ordinary placements HEAD itself must be known to origin; a channel
+/// placement uses only the hub's already resolved origin target.
+fn published_head(dir: &Path, from: Option<&str>) -> Option<String> {
+    let tree = delta::clean_tree(dir).ok()??;
+    if let Some(target) = from {
+        return delta::resolve_commit(dir, target);
+    }
+    let refs = std::process::Command::new("git")
+        .current_dir(dir)
+        .args(delta::NO_REPO_PROGRAMS)
+        .args([
+            "for-each-ref",
+            "--contains",
+            &tree.head,
+            "--count=1",
+            "refs/remotes/origin/",
+        ])
+        .output()
+        .ok()?;
+    (refs.status.success() && !refs.stdout.is_empty()).then_some(tree.head)
 }
 
 /// The project in `dir` packed for a machine whose snapshot is at `base`:
