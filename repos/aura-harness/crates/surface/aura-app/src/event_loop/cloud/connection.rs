@@ -227,8 +227,24 @@ fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
 /// start as its first stage with each machine taken back.
 pub(super) async fn connect(
     state: &mut LoopState<'_>,
+    agent: AgentId,
     console: Option<&BootConsoleUi>,
 ) -> Result<Arc<CloudHub>, String> {
+    // A keyless cloud hub authenticates coordinator starts with its grant,
+    // not a desktop sign-in. Only a new placement has a boot console.
+    if let Some(console) = console {
+        if state.hub.is_cloud_hub()
+            && crate::event_loop::channels::is_coordinator_agent(&state.hub, agent)
+            && boxd_key::read_hub_key(std::path::Path::new(boxd_key::HUB_BOXD_KEY_FILE))
+                .await?
+                .is_none()
+        {
+            console.begin().await;
+            return console
+                .within(keyless_coordinator(crate::hub_access::client(), agent))
+                .await;
+        }
+    }
     if let Some(why) = zid_refusal(state) {
         return Err(why.to_string());
     }
@@ -247,6 +263,25 @@ pub(super) async fn connect(
     drop(boot);
     let _ = shown.await;
     hub
+}
+
+/// A reservation alone cannot serve work. Keep both moves and first starts
+/// on their failure paths until the reserved machine can be bootstrapped.
+async fn keyless_coordinator(
+    api: Option<Arc<aura_hub_client::HubApi>>,
+    agent: AgentId,
+) -> Result<Arc<CloudHub>, String> {
+    let api = api.ok_or_else(|| {
+        "This cloud hub needs a grant to reserve a coordinator machine.".to_string()
+    })?;
+    // Let normal startup activate the hub; a reservation must not change its state.
+    let machine = api
+        .reserve_coordinator(&agent.to_hex())
+        .await
+        .map_err(|err| err.to_string())?;
+    Err(format!(
+        "Coordinator machine {machine} was reserved but not bootstrapped; the coordinator has not started."
+    ))
 }
 
 /// Why new cloud work can't start: no zID sign-in while the rule is on
@@ -278,5 +313,59 @@ impl CloudState {
             task,
             installed: false,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use aura_hub_client::{HubApi, HubIdentity, HubKey};
+    use axum::{routing::post, Json, Router};
+    use serde_json::{json, Value};
+
+    #[tokio::test]
+    async fn a_keyless_coordinator_needs_a_grant_and_a_reservation_is_not_a_placement() {
+        let agent = AgentId::new([0xab; 32]);
+        let missing = keyless_coordinator(None, agent).await.err().unwrap();
+        assert!(missing.contains("grant"));
+
+        let app = Router::new()
+            .route(
+                "/v1/hub/token",
+                post(|| async { Json(json!({"access_token": "test", "expires_in": 900})) }),
+            )
+            .route(
+                "/v1/hub/cloud/coordinator",
+                post(
+                    move |headers: axum::http::HeaderMap, Json(body): Json<Value>| async move {
+                        assert_eq!(headers["authorization"], "DPoP test");
+                        assert!(headers.contains_key("dpop"));
+                        assert_eq!(body, json!({"agent_id": "ab".repeat(32)}));
+                        Json(json!({"machine": "reserved-1"}))
+                    },
+                ),
+            );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let identity = HubIdentity {
+            origin: format!("http://{}", listener.local_addr().unwrap()),
+            hub_id: "hub".into(),
+            user: "user".into(),
+        };
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let api = HubApi::new(
+            identity,
+            HubKey::from_seed(&[1; 32]),
+            Duration::from_secs(5),
+        )
+        .unwrap();
+        let why = keyless_coordinator(Some(Arc::new(api)), agent)
+            .await
+            .err()
+            .unwrap();
+        server.abort();
+        assert!(
+            why.contains("reserved-1") && why.contains("not bootstrapped"),
+            "{why}"
+        );
     }
 }

@@ -15,6 +15,8 @@ use std::time::Duration;
 /// What the fake holds, shared by every key's view of it.
 #[derive(Default)]
 pub struct FakeState {
+    /// Optional public JWK of the disposable test hub.
+    pub public_key: Option<String>,
     pub machines: BTreeMap<String, Vm>,
     /// Machines private to another boxd account: boxd refuses them to
     /// this key.
@@ -154,6 +156,9 @@ impl FakeBoxd {
             };
         }
         if command.ends_with(" hub key") {
+            if let Some(key) = &state.public_key {
+                return ok(&format!(r#"{{"jwk":{key}}}"#));
+            }
             let key = SigningKey::from_bytes(&[9; 32]).verifying_key();
             let jwk = serde_json::json!({ "jwk": Jwk::of(&key), "jkt": "x" });
             return ok(&jwk.to_string());

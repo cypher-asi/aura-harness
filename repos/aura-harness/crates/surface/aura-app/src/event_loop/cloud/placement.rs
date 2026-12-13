@@ -77,7 +77,7 @@ async fn move_agent(
             .about(&state.hub)
             .cause("user")
     });
-    let hub = match connect(state, console.as_ref()).await {
+    let hub = match connect(state, agent, console.as_ref()).await {
         Ok(hub) => hub,
         Err(err) => {
             refuse(state, console.as_ref(), agent, err).await;

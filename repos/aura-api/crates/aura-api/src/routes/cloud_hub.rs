@@ -34,6 +34,9 @@ use std::sync::Arc;
 /// A cloud hub request that could not be served.
 #[derive(Debug, thiserror::Error)]
 pub enum CloudHubError {
+    /// Invalid or conflicting coordinator slot request.
+    #[error("coordinator slot refused")]
+    SlotRefused,
     /// Sign-in or the database: as everywhere else.
     #[error(transparent)]
     Api(#[from] ApiError),
@@ -90,6 +93,7 @@ impl IntoResponse for CloudHubError {
     fn into_response(self) -> Response {
         let message = self.to_string();
         let (status, code) = match self {
+            Self::SlotRefused => (StatusCode::CONFLICT, "COORDINATOR_REFUSED"),
             Self::Api(error) => return error.into_response(),
             Self::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "CLOUD_HUBS_UNAVAILABLE"),
             Self::NotFresh => (StatusCode::UNAUTHORIZED, "FRESH_SIGN_IN_REQUIRED"),
@@ -189,7 +193,7 @@ pub(super) async fn destroy(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn configured(state: &AppState) -> Result<&Arc<CloudHubs>, CloudHubError> {
+pub(super) fn configured(state: &AppState) -> Result<&Arc<CloudHubs>, CloudHubError> {
     state.cloud_hubs.as_ref().ok_or(CloudHubError::Unavailable)
 }
 
@@ -203,6 +207,6 @@ fn owner<'a>(state: &'a AppState, caller: &'a Caller, tenant: aura_db::Tenant) -
     }
 }
 
-fn private(body: &Value) -> Response {
+pub(super) fn private(body: &Value) -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Json(body.clone())).into_response()
 }

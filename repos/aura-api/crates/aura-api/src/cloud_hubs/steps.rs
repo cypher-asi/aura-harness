@@ -178,6 +178,10 @@ impl CloudHubs {
             jkt,
             scopes: crate::hub_auth::scopes::GRANTED
                 .iter()
+                .chain(
+                    self.coordinator_slots
+                        .then_some(&crate::hub_auth::scopes::COORDINATOR),
+                )
                 .map(ToString::to_string)
                 .collect(),
             session_id: owner.caller.session_id.clone(),
