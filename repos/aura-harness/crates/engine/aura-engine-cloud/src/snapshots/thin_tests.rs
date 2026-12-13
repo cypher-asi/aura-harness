@@ -1,13 +1,18 @@
 //! A build on the project's last snapshot uploads only the commits that
-//! snapshot lacks, or nothing when it has them all.
+//! snapshot lacks, or nothing when it has them all, and says why when the
+//! whole history goes instead.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
 
 use super::tests::{git, project};
+use super::thin::{thin_from, thin_history, Full, Shipped};
 use super::{AuraBinary, SnapshotBuilder, SnapshotSettings};
+use crate::boot::BootReporter;
+use crate::delta::{BuildSource, HistoryBundle};
 use crate::fake::FakeProvider;
 use crate::fleet::MemoryLedger;
 use crate::workspace::SNAPSHOT_BUNDLE;
@@ -131,4 +136,90 @@ async fn a_full_build_on_a_light_snapshot_uploads_nothing() {
         .filter(|call| call.contains(SNAPSHOT_BUNDLE))
         .count();
     assert_eq!(uploads, 1);
+}
+
+/// A build source at `commit`, from `upstream` when given.
+fn source(commit: &str, upstream: Option<&str>, start: bool) -> BuildSource {
+    BuildSource {
+        commit: commit.to_string(),
+        upstream: upstream.map(str::to_string),
+        note: None,
+        start,
+    }
+}
+
+/// `dir`'s HEAD commit.
+fn head(dir: &Path) -> String {
+    let out = crate::test_git::command()
+        .arg("-C")
+        .arg(dir)
+        .args(["rev-parse", "HEAD"])
+        .output()
+        .expect("rev-parse");
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
+const UPSTREAM: &str = "refs/remotes/origin/main";
+
+#[test]
+fn the_reason_the_whole_history_goes_is_chosen_before_bundling() {
+    let cases = [
+        (Some(UPSTREAM), false, None, Err(Full::NoSnapshotCommit)),
+        (Some(UPSTREAM), true, Some("c0"), Err(Full::StartCommit)),
+        (None, true, Some("c0"), Err(Full::StartCommit)),
+        (None, false, Some("c0"), Err(Full::NoUpstream)),
+        (Some(UPSTREAM), false, Some("c0"), Ok((UPSTREAM, "c0"))),
+    ];
+    for (upstream, start, since, wanted) in cases {
+        let from = source("c1", upstream, start);
+        assert_eq!(
+            thin_from(&from, since),
+            wanted,
+            "upstream {upstream:?}, start {start}, since {since:?}"
+        );
+    }
+}
+
+#[test]
+fn every_reason_logs_its_own_word() {
+    let reasons = [
+        Full::OnBase,
+        Full::Resumed,
+        Full::NoSnapshotCommit,
+        Full::NoUpstream,
+        Full::StartCommit,
+        Full::BundleFailed,
+        Full::OtherCommit,
+        Full::NotBundled,
+    ];
+    let words: HashSet<&str> = reasons.iter().map(|reason| reason.as_str()).collect();
+    assert_eq!(words.len(), reasons.len());
+}
+
+#[tokio::test]
+async fn a_thin_bundle_that_cant_be_used_says_why() {
+    let (hub, _origin) = project_with_origin();
+    let since = head(hub.path());
+    let boot = BootReporter::none();
+    let from = source(&since, Some(UPSTREAM), false);
+    let history = HistoryBundle {
+        commit: since.clone(),
+        upstream: Some(UPSTREAM.to_string()),
+        bytes: Vec::new(),
+    };
+
+    let thin = thin_history(hub.path(), &from, Some(&since), &boot)
+        .await
+        .unwrap_or_else(|reason| panic!("thin bundle: {reason:?}"));
+    let other = thin.update(Some("0000"), &history).expect("script");
+    assert!(matches!(other, Err(Full::OtherCommit)));
+    let same = thin.update(Some(&since), &history).expect("script");
+    assert!(matches!(same, Ok((_, Shipped::Nothing))));
+
+    let unknown = "f".repeat(40);
+    let failed = thin_history(hub.path(), &from, Some(&unknown), &boot).await;
+    assert!(matches!(failed, Err(Full::BundleFailed)));
+    let from_head = source(&since, None, false);
+    let headless = thin_history(hub.path(), &from_head, Some(&since), &boot).await;
+    assert!(matches!(headless, Err(Full::NoUpstream)));
 }
