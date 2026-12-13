@@ -70,7 +70,7 @@ pub(in crate::event_loop) async fn start_in_cloud(
     let console = BootConsoleUi::new(ui, BootKind::Start)
         .tracking_start(Arc::clone(&state.hub), agent)
         .cause(&cause_of(state, agent, cause));
-    let why = match connect(state, Some(&console)).await {
+    let why = match connect(state, agent, Some(&console)).await {
         Ok(hub) => match place_request(state, &hub, agent, true) {
             Some(request) => {
                 let mark = MoveMark::take(&state.cloud.shared, agent);

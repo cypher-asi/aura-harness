@@ -362,6 +362,14 @@ build: there is no hub build of its own to publish.
   on stdin and nowhere else), the build's capability, any zID session
   for the hub, a service key or `DATABASE_URL`.
 
+### Coordinator reservation (fixtures only)
+
+`POST /v1/hub/cloud/coordinator` takes only `{"agent_id":"<64 lowercase hex>"}`. `HubApi::reserve_coordinator` exchanges the owner's grant and signs the request with DPoP. A device bearer, a gateway token and the default hub scopes cannot authorize it. `CloudHubs::live` keeps `coordinator_slots` false; only the disposable fixture issues `hub:coordinator` on make. There is no deployment switch.
+
+Every request, retries included, checks the current grant and key, active cloud registration, ready awake make and running private isolated hub in the owner's tenant. A visible hub with missing or different owner label blocks the operation (`409 CLOUD_ORG_SHARED`). Only aura-api uses boxd. It fixes the size and name, binds one isolated private slot per owner to the hub and agent, refuses mismatched reuse and returns just `{"machine":"..."}`. Retry the same request after a lost response. A receipt is not a running node or permission to move a writer.
+
+Run `cargo test -p aura-api --test it cloud_hub::coordinator` against loopback and in-memory boxd. Before enabling production, require explicit owner enrollment and verify the agent's coordinator assignment server-side, serialize admission with hub lifecycle changes, implement quota, cleanup and authenticated node bootstrap, then prove writer handoff and recovery on disposable infrastructure. The agent ID today binds a new empty slot; it grants no access to agent data.
+
 ## GitHub
 
 Aura has **one GitHub App**, the one members' agents push as

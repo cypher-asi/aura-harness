@@ -122,6 +122,32 @@ impl HubApi {
             .map(|_| ())
     }
 
+    /// Reserve a coordinator's machine. The reservation does not bootstrap it.
+    ///
+    /// # Errors
+    /// As [`Self::call`]; [`HubApiError::Malformed`] for an invalid agent id
+    /// or machine name.
+    pub async fn reserve_coordinator(&self, agent_id: &str) -> Result<String, HubApiError> {
+        if agent_id.len() != 64
+            || !agent_id
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return Err(HubApiError::Malformed(
+                "agent_id must be 64 lowercase hex characters".to_string(),
+            ));
+        }
+        let body = json!({ "agent_id": agent_id });
+        let answer = self
+            .call(Method::POST, "/v1/hub/cloud/coordinator", Some(&body))
+            .await?;
+        answer["machine"]
+            .as_str()
+            .filter(|name| crate::is_machine_name(name))
+            .map(str::to_string)
+            .ok_or_else(|| HubApiError::Malformed("missing or invalid machine name".to_string()))
+    }
+
     /// A token `agent_id`'s machine calls the model gateway with for one
     /// turn, instead of the user's zID token (`docs/cloud-isolation.md`
     /// I7): it names the gateway as its only audience, the user and the
