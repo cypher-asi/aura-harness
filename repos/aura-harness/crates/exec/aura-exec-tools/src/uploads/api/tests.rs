@@ -155,6 +155,115 @@ async fn a_refused_sign_in_says_to_sign_in_again() {
 }
 
 #[tokio::test]
+async fn session_probe_classifies_the_status_without_exposing_the_account() {
+    const ID: &str = "aa5b87be-beda-471f-b3ab-d950fddf0c42";
+    for (status, expected) in [
+        (401, "shared_session_rejection"),
+        (200, "upload_specific"),
+        (299, "upload_specific"),
+        (403, "inconclusive"),
+        (503, "inconclusive"),
+    ] {
+        let server = TestServer::respond(move |_: &Seen| {
+            let mut reply = Reply::status(status, "private-account@example.test");
+            reply.headers.push(("X-Request-Id".into(), ID.into()));
+            reply
+        })
+        .await;
+        let api = UploadApi::new(&server.url("/"), Arc::new(Fixed(Some(TOKEN)))).unwrap();
+        let auth = api.authorization().await.unwrap().unwrap();
+        let probe = api.session_probe(auth).await;
+
+        assert_eq!(probe.status, Some(status));
+        assert_eq!(probe.classification(), expected);
+        assert_eq!(probe.request_id, Some(uuid::Uuid::parse_str(ID).unwrap()));
+        let shown = format!("{probe:?}");
+        assert!(!shown.contains("private-account"));
+        assert!(!shown.contains(TOKEN));
+    }
+}
+
+#[tokio::test]
+async fn session_probe_drops_untrusted_ids_including_an_echoed_uuid_bearer() {
+    const ID: &str = "aa5b87be-beda-471f-b3ab-d950fddf0c42";
+    for (token, id, duplicate) in [
+        (TOKEN, "private-account@example.test", false),
+        (TOKEN, ID, true),
+        (ID, ID, false),
+        ("AA5B87BE-BEDA-471F-B3AB-D950FDDF0C42", ID, false),
+        (
+            "prefix.aa5b87be-beda-471f-b3ab-d950fddf0c42.suffix",
+            ID,
+            false,
+        ),
+    ] {
+        let server = TestServer::respond(move |_: &Seen| {
+            let mut reply = Reply::status(401, token);
+            reply.headers.push(("X-Request-Id".into(), id.into()));
+            if duplicate {
+                reply.headers.push(("X-Request-Id".into(), id.into()));
+            }
+            reply
+        })
+        .await;
+        let api = UploadApi::new(&server.url("/"), Arc::new(Fixed(Some(token)))).unwrap();
+        let auth = api.authorization().await.unwrap().unwrap();
+        let probe = api.session_probe(auth).await;
+
+        assert_eq!(probe.status, Some(401));
+        assert_eq!(probe.request_id, None);
+        assert!(!format!("{probe:?}").contains(token));
+    }
+}
+
+#[tokio::test]
+async fn session_probe_reuses_the_upload_bearer_without_retry_and_keeps_the_local_copy() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct Counting(AtomicUsize);
+
+    #[async_trait::async_trait]
+    impl SignIn for Counting {
+        async fn bearer(&self) -> Option<Zeroizing<String>> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            Some(Zeroizing::new(TOKEN.to_string()))
+        }
+    }
+
+    let server = TestServer::respond(|seen: &Seen| match seen.method.as_str() {
+        "PUT" => Reply::status(401, TOKEN),
+        _ => Reply::status(200, "private-account@example.test"),
+    })
+    .await;
+    let sign_in = Arc::new(Counting(AtomicUsize::new(0)));
+    let api = UploadApi::new(&server.url("/"), sign_in.clone()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let store = UploadStore::new(dir.path()).with_api(Some(api));
+    let reference = staged(&store, png()).await;
+
+    let result = store
+        .copy_to_api(std::slice::from_ref(&reference), &[png().data])
+        .await;
+
+    assert!(matches!(result, Err(UploadError::ApiUnauthorized)));
+    assert_eq!(store.read(&reference).await.unwrap(), png().data);
+    assert_eq!(sign_in.0.load(Ordering::Relaxed), 1);
+    let requests = server.requests();
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].method, "PUT");
+    assert_eq!(requests[0].path_and_query, path_of(&reference));
+    assert_eq!(requests[1].method, "GET");
+    assert_eq!(requests[1].path_and_query, "/v1/me");
+    assert!(requests[1].raw_body.is_empty());
+    for request in requests {
+        assert_eq!(
+            request.header("authorization"),
+            Some("Bearer zid-access-token")
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_refusal_names_the_status_code_and_message_but_never_the_token() {
     let server =
         TestServer::respond(|_: &Seen| json_error(413, "TOO_LARGE", "an image may be 3.75 MiB"))
