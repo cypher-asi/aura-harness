@@ -227,6 +227,7 @@ fn todo_progress_skips_cancelled_items() {
         state,
         assignee: None,
         task: None,
+        blocked_by: None,
         ready: false,
         proof: None,
     };

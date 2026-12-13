@@ -47,6 +47,7 @@ pub(super) fn with_notes(todos: bool) -> Stage {
             state: TodoState::Pending,
             assignee: None,
             task: None,
+            blocked_by: None,
             ready: false,
             proof: None,
         });

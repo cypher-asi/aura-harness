@@ -21,6 +21,7 @@ fn sample_plan() -> crate::events::PlanView {
             state: TodoState::Pending,
             assignee: None,
             task: None,
+            blocked_by: None,
             ready: false,
             proof: None,
         }],

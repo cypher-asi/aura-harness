@@ -9,6 +9,7 @@ fn todo(content: &str, state: TodoState) -> TodoView {
         state,
         assignee: None,
         task: None,
+        blocked_by: None,
         ready: false,
         // A completed item here is a proved one; a test of a closed one clears it.
         proof: (state == TodoState::Completed).then(|| crate::events::TodoProof::Reported {
@@ -116,15 +117,15 @@ fn the_drawer_lists_only_open_items_and_folds_the_rest_into_history() {
     let rows = rows(&mut app);
     let (at, header_row) = header(&rows).expect("header");
     assert!(
-        header_row.contains("▾") && header_row.contains("2 active · 1 done"),
+        header_row.contains("▾") && header_row.contains("1 active · 1 ready · 1 done"),
         "{header_row:?}"
     );
     assert!(rows[at - 1].contains('├'), "{:?}", rows[at - 1]);
     let expected = [
         "│ ◐  Write the lexer",
-        "│    In progress",
+        "│    Active (1)",
         "│ ●  Run the tests",
-        "│    Pending",
+        "│    Ready (1)",
         "│      ",
         "│ ▸  Finished to-dos  1",
     ];
@@ -186,7 +187,7 @@ fn the_header_says_working_during_a_turn() {
     let rows = rows(&mut app);
     let (_, header_row) = header(&rows).expect("header");
     assert!(
-        header_row.contains('▾') && header_row.contains("Working on 2 active · 1 done"),
+        header_row.contains('▾') && header_row.contains("Working on 1 active · 1 ready · 1 done"),
         "{header_row:?}"
     );
 }
@@ -307,9 +308,12 @@ fn a_long_list_keeps_the_item_in_progress_and_the_history_in_view() {
     app.process_command(long_list());
     let rows = rows(&mut app);
     let (at, header_row) = header(&rows).expect("header");
-    assert!(header_row.contains("12 active · 3 done"), "{header_row:?}");
+    assert!(
+        header_row.contains("1 active · 11 ready · 3 done"),
+        "{header_row:?}"
+    );
     assert!(rows[at + 1].contains("◐  Step 3 "), "{:?}", rows[at + 1]);
-    assert!(rows[at + 2].contains("In progress"), "{:?}", rows[at + 2]);
+    assert!(rows[at + 2].contains("Active (1)"), "{:?}", rows[at + 2]);
     assert!(rows[at + 7].contains("●  Step 6 "), "{:?}", rows[at + 7]);
     assert!(
         rows[at + 10].contains("▸  Finished to-dos  3"),

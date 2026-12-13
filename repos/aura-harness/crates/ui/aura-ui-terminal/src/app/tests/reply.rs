@@ -227,6 +227,7 @@ fn golden_the_card_over_an_open_todo_drawer() {
         assignee: None,
         task: None,
         proof: None,
+        blocked_by: None,
         ready: false,
     };
     app.process_command(UiCommand::SetTodos(vec![

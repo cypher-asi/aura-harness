@@ -27,11 +27,11 @@
  │ 🗁  AGENT 10                 + │ │ ●  Auth                                                        0/0 │ │  Reading the repo…            │ 
  │    Agent 10                   │ │    plan                                                            │ │                               │ 
  │ 🗁  AGENT 11                 + │ ├────────────────────────────────────────────────────────────────────┤ │                               │ 
- │    Agent 11                   │ │ ▾  TO-DO  2 active                                          ⤢   —  │ │                               │ 
+ │    Agent 11                   │ │ ▾  TO-DO  1 active · 1 ready                                ⤢   —  │ │                               │ 
  │ 🗁  AGENT 12                 + │ │ ◐  Write the lexer                                                 │ │                               │ 
- │    Agent 12                   │ │    In progress                                                     │ │                               │ 
+ │    Agent 12                   │ │    Active (1)                                                      │ │                               │ 
  │ 🗁  AGENT 13                 + │ │ ●  Run the tests                                                   │ │                               │ 
- │    Agent 13                   │ │    Pending                                                         │ │                               │ 
+ │    Agent 13                   │ │    Ready (1)                                                       │ │                               │ 
  │ 🗁  AGENT 14                 + │ ├────────────────────────────────────────────────────────────────────┤ │                               │ 
  │    Agent 14                   │ │ ▾  QUEUE  2 queued                                              —  │ │                               │ 
  │ 🗁  AGENT 15                 + │ │ ●  first                                                           │ │                               │ 
@@ -301,7 +301,7 @@
 29 35..36 Rgb(90, 90, 90) Reset NONE Reset
 29 37..38 Rgb(128, 128, 128) Reset NONE Reset
 29 40..45 Rgb(128, 128, 128) Reset NONE Reset
-29 47..55 Rgb(179, 179, 179) Reset NONE Reset
+29 47..65 Rgb(179, 179, 179) Reset NONE Reset
 29 96..99 Rgb(128, 128, 128) Reset NONE Reset
 29 100..103 Rgb(128, 128, 128) Reset NONE Reset
 29 104..105 Rgb(90, 90, 90) Reset NONE Reset
@@ -322,7 +322,7 @@
 31 6..14 Rgb(179, 179, 179) Reset NONE Reset
 31 33..34 Rgb(90, 90, 90) Reset NONE Reset
 31 35..40 Rgb(90, 90, 90) Reset NONE Reset
-31 40..51 Rgb(128, 128, 128) Reset NONE Reset
+31 40..50 Rgb(128, 128, 128) Reset NONE Reset
 31 104..105 Rgb(90, 90, 90) Reset NONE Reset
 31 106..107 Rgb(90, 90, 90) Reset NONE Reset
 31 138..139 Rgb(90, 90, 90) Reset NONE Reset
@@ -341,7 +341,7 @@
 33 6..14 Rgb(179, 179, 179) Reset NONE Reset
 33 33..34 Rgb(90, 90, 90) Reset NONE Reset
 33 35..40 Rgb(90, 90, 90) Reset NONE Reset
-33 40..47 Rgb(128, 128, 128) Reset NONE Reset
+33 40..49 Rgb(128, 128, 128) Reset NONE Reset
 33 104..105 Rgb(90, 90, 90) Reset NONE Reset
 33 106..107 Rgb(90, 90, 90) Reset NONE Reset
 33 138..139 Rgb(90, 90, 90) Reset NONE Reset

@@ -18,6 +18,7 @@ fn todo(content: &str, state: TodoState) -> TodoView {
         state,
         assignee: None,
         task: None,
+        blocked_by: None,
         ready: false,
         proof: None,
     }
@@ -113,7 +114,7 @@ fn the_stack_shares_one_text_column() {
     for needle in [
         "plan · building",
         "Write the lexer",
-        "In progress",
+        "Active (1)",
         "Finished to-dos",
         "Fix the header too",
         "your message",
@@ -190,7 +191,7 @@ fn the_plan_heads_the_drawer_on_two_rows_with_its_stage() {
         "its own border: {}",
         rows[at + 2]
     );
-    let drawer = row_with(&rows, "2 active").expect("the drawer's header");
+    let drawer = row_with(&rows, "1 active").expect("the drawer's header");
     assert_eq!(drawer, at + 3, "the drawer follows the bar");
     let lexer = row_with(&rows, "Write the lexer").expect("its items follow");
     assert!(lexer > drawer);
@@ -208,7 +209,7 @@ fn a_plan_the_user_builds_says_plan_and_no_plan_shows_no_row() {
     app.process_command(UiCommand::SetPlan(None));
     let rows = self::rows(&mut app);
     assert!(plan_rows(&rows).is_empty(), "no plan, no row");
-    assert!(row_with(&rows, "2 active").is_some(), "the drawer stays");
+    assert!(row_with(&rows, "1 active").is_some(), "the drawer stays");
 }
 
 #[test]
@@ -253,7 +254,7 @@ fn one_plan_row_heads_to_dos_and_queued_messages_alike() {
         panic!("one plan row, not two:\n{}", rows.join("\n"));
     };
     assert!(rows[at].contains('●'), "a dot, not a chevron: {}", rows[at]);
-    let drawer = row_with(&rows, "2 active").expect("the drawer");
+    let drawer = row_with(&rows, "1 active").expect("the drawer");
     let queue = row_with(&rows, "1 queued").expect("the queue");
     assert!(at < drawer && drawer < queue, "{at} {drawer} {queue}");
 }

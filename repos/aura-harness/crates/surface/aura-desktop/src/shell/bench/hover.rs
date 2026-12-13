@@ -36,6 +36,7 @@ fn channel_with_todos() -> Stage {
             assignee: Some(if i % 2 == 0 { "RE37" } else { "RE38" }.into()),
             task: None,
             proof: None,
+            blocked_by: None,
             ready: false,
         })
         .collect();

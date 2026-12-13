@@ -30,6 +30,7 @@ pub(super) fn channel_with_todos() -> Stage {
             },
             assignee: (i == 0).then(|| "RE37".to_string()),
             task: None,
+            blocked_by: None,
             ready: false,
             proof: None,
         })

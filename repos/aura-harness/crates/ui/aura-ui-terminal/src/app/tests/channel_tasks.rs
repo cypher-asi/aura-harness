@@ -18,6 +18,7 @@ fn plan(path: &str, todos: &[&str]) -> PlanView {
                 state: TodoState::Pending,
                 assignee: None,
                 task: None,
+                blocked_by: None,
                 ready: false,
                 proof: None,
             })

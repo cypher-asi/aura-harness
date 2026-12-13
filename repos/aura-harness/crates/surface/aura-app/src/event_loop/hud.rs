@@ -9,7 +9,7 @@ use super::LoopState;
 use crate::session_checkpoint::SessionUsage;
 use aura_agent::AgentLoopResult;
 use aura_core_types::AgentId;
-use aura_exec_tools::todo::{startable, TodoItem, TodoStatus};
+use aura_exec_tools::todo::{sharing_paths, startable, waits_for, TodoItem, TodoStatus};
 use aura_gate::compare::ModelCall;
 use aura_ui::events::{CallStats, ContextView, SessionTotals, TodoView};
 use aura_ui::UiCommand;
@@ -29,9 +29,21 @@ pub(super) fn todo_views(todos: &[TodoItem]) -> Vec<TodoView> {
             assignee: todo.assignee.clone(),
             task: None,
             proof: todo.proof.clone(),
+            blocked_by: blocker(todos, todo),
             ready: ready.contains(todo.id.as_str()),
         })
         .collect()
+}
+
+fn blocker(todos: &[TodoItem], todo: &TodoItem) -> Option<String> {
+    if !todo.status.is_open() || todo.waits_on_user() {
+        return None;
+    }
+    if let Some(first) = waits_for(todos, todo) {
+        return Some(format!("{}: {}", first.id, first.content));
+    }
+    sharing_paths(todos, todo)
+        .map(|other| format!("shared files with {}: {}", other.id, other.content))
 }
 
 /// Ids of the pending items of `todos` that nothing holds back
@@ -341,6 +353,12 @@ mod tests {
             item("wire", TodoStatus::Pending, &[], Some("server")),
             item("docs", TodoStatus::Completed, &["docs/**"], None),
         ];
+        let views = todo_views(&todos);
+        assert_eq!(
+            views[2].blocked_by.as_deref(),
+            Some("shared files with types: types")
+        );
+        assert_eq!(views[3].blocked_by.as_deref(), Some("server: server"));
         let ready: Vec<bool> = todo_views(&todos).iter().map(|view| view.ready).collect();
         assert_eq!(ready, [false, true, false, false, false]);
 

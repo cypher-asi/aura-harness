@@ -62,6 +62,9 @@ pub struct TodoView {
     /// paths), where such an item could start beside the work under way.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ready: bool,
+    /// Open prerequisite or conflicting work holding this item back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocked_by: Option<String>,
 }
 
 /// What follows an open item's text while only the user can move it,
@@ -207,6 +210,7 @@ mod tests {
             state,
             assignee: None,
             task: None,
+            blocked_by: None,
             ready: false,
             proof: None,
         }

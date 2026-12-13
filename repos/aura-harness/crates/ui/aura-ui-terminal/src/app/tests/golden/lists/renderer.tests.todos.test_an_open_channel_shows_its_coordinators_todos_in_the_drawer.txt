@@ -21,7 +21,7 @@
  │                                   │ ├────────────────────────────────────────────────────────────────────────────────┤ │                                   │ 
  │                                   │ │ ▾  TO-DO  1 active · 1 done                                             ⤢   —  │ │                                   │ 
  │                                   │ │ ◐  Review the worker's patch                                                   │ │                                   │ 
- │                                   │ │    In progress                                                                 │ │                                   │ 
+ │                                   │ │    Active (1)                                                                  │ │                                   │ 
  │                                   │ │                                                                                │ │                                   │ 
  │                                   │ │ ▸  Finished to-dos  1                                                          │ │                                   │ 
  │                                   │ ├────────────────────────────────────────────────────────────────────────────────┤ │                                   │ 
@@ -235,7 +235,7 @@
 23 1..2 Rgb(90, 90, 90) Reset NONE Reset
 23 37..38 Rgb(90, 90, 90) Reset NONE Reset
 23 39..44 Rgb(90, 90, 90) Reset NONE Reset
-23 44..55 Rgb(128, 128, 128) Reset NONE Reset
+23 44..54 Rgb(128, 128, 128) Reset NONE Reset
 23 120..121 Rgb(90, 90, 90) Reset NONE Reset
 23 122..123 Rgb(90, 90, 90) Reset NONE Reset
 23 158..159 Rgb(90, 90, 90) Reset NONE Reset

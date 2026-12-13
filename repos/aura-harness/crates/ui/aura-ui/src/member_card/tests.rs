@@ -9,6 +9,7 @@ fn todo(content: &str, state: TodoState) -> TodoView {
         assignee: None,
         task: None,
         proof: None,
+        blocked_by: None,
         ready: false,
     }
 }

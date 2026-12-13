@@ -18,21 +18,40 @@ use std::time::Duration;
 /// Where the front end draws icons (`icons`), the dot is centred across
 /// the icon column, under the chevrons of the header and "Finished
 /// to-dos".
+#[cfg(test)]
 pub(super) fn item_lines(
+    todo: &TodoView,
+    agent: Option<&TodoAgent>,
+    at: (usize, bool),
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    grouped_lines(todo, agent, at, theme, None)
+}
+
+pub(super) fn grouped_lines(
     todo: &TodoView,
     agent: Option<&TodoAgent>,
     (room, icons): (usize, bool),
     theme: &Theme,
+    heading: Option<String>,
 ) -> Vec<Line<'static>> {
     let dot = item_dot(todo);
     let icon = StatusIcon::new(dot.glyph(), dot.color(theme)).hosted(icons);
     let names = item_text(todo, room);
     let cell = cell_style(theme, CellState::Normal, content_text(theme));
     let mut lines = wrapped_list_row(room, 0, icon, &names, cell, None);
+    let mut status = detail(todo, agent);
+    if let Some(title) = heading {
+        status = if agent.is_none() && todo.blocked_by.is_none() {
+            title
+        } else {
+            format!("{title} · {status}")
+        };
+    }
     lines.push(detail_row(
         room,
         "",
-        &detail(todo, agent),
+        &status,
         (None, list_secondary(theme)),
         theme,
     ));
@@ -49,7 +68,9 @@ pub(super) fn item_text(todo: &TodoView, room: usize) -> Vec<String> {
 /// under way, filled when proved done, filled and muted while it waits,
 /// hollow when it was closed or dropped.
 fn item_dot(todo: &TodoView) -> StatusDot {
-    if todo.is_done() {
+    if todo.waits_on_user() || todo.blocked_by.is_some() {
+        StatusDot::Waiting
+    } else if todo.is_done() {
         StatusDot::Ok
     } else {
         match todo.state {
@@ -69,6 +90,12 @@ fn detail(todo: &TodoView, agent: Option<&TodoAgent>) -> String {
         return match agent {
             Some(agent) => format!("{} · {wait}", agent.label),
             None => wait.to_string(),
+        };
+    }
+    if let Some(reason) = &todo.blocked_by {
+        return match agent {
+            Some(agent) => format!("{} · Blocked by {reason}", agent.label),
+            None => format!("Blocked by {reason}"),
         };
     }
     let Some(agent) = agent else {

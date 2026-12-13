@@ -197,6 +197,7 @@ async fn a_task_left_running_with_its_list_marked_done_is_closed_not_open() {
         state,
         assignee: None,
         task: None,
+        blocked_by: None,
         ready: false,
         proof: None,
     };

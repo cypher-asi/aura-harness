@@ -22,6 +22,7 @@ fn todos(count: usize) -> UiCommand {
                 state: TodoState::Pending,
                 assignee: None,
                 task: None,
+                blocked_by: None,
                 ready: false,
                 proof: None,
             })

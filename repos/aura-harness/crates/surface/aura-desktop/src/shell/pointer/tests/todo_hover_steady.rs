@@ -46,6 +46,7 @@ fn item(content: &str, state: TodoState) -> TodoView {
         state,
         assignee: Some("RE37".into()),
         task: None,
+        blocked_by: None,
         ready: false,
         proof: (state == TodoState::Completed).then(|| TodoProof::Reported {
             pushed: Some(Vec::new()),
