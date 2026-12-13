@@ -4,6 +4,7 @@
 //! hub runs the cloud build the caller's machines run, named on each make
 //! and fetched from that account's private build provider.
 
+mod coordinator;
 mod failures;
 mod sleep;
 
@@ -47,6 +48,10 @@ pub struct World {
 
 impl World {
     pub async fn new() -> Self {
+        Self::configured(crate::support::HUB_ORIGIN, false).await
+    }
+
+    async fn configured(origin: &str, coordinator_slots: bool) -> Self {
         let zauth = StubZauth::start().await;
         let boxd = FakeBoxd::new();
         boxd.put_machine(FakeBoxd::holder(HOLDER));
@@ -56,14 +61,15 @@ impl World {
         let hubs = CloudHubs {
             boxd: Arc::new(boxd.clone()),
             makings: Arc::new(MemoryMakings::default()),
-            api_origin: "https://api.aura.test".to_string(),
+            api_origin: origin.to_string(),
+            coordinator_slots,
             clock,
             budget: Duration::from_secs(5),
         };
         let parts = HubParts {
             grants: Arc::default(),
             signs: true,
-            origin: None,
+            origin: Some(origin.to_string()),
             cloud: Some(Arc::new(hubs)),
             github: None,
         };
