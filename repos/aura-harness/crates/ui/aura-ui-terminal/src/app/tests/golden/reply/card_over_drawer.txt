@@ -19,11 +19,11 @@
  │                     │ │ │ The merge queue is green; shipping the fi… │ │ ┌─────────────────────┐ 
  │                     │ │ ╰────────────────────────────────────────────╯ │ │                     │ 
  │                     │ ├────────────────────────────────────────────────┤ │                     │ 
- │                     │ │ ▾  TO-DO  2 active                      ⤢   —  │ │                     │ 
+ │                     │ │ ▾  TO-DO  1 active · 1 ready            ⤢   —  │ │                     │ 
  │                     │ │ ◐  Write the lexer                             │ │                     │ 
- │                     │ │    In progress                                 │ │                     │ 
+ │                     │ │    Active (1)                                  │ │                     │ 
  │                     │ │ ●  Run the tests                               │ │                     │ 
- │                     │ │    Pending                                     │ │                     │ 
+ │                     │ │    Ready (1)                                   │ │                     │ 
  │                     │ ├────────────────────────────────────────────────┤ │                     │ 
  │                     │ │ +  Add a follow-up                             │ │                     │ 
  └─────────────────────┘ └────────────────────────────────────────────────┘ └─────────────────────┘ 
@@ -225,7 +225,7 @@
 21 25..26 Rgb(90, 90, 90) Reset NONE Reset
 21 27..28 Rgb(128, 128, 128) Reset NONE Reset
 21 30..35 Rgb(128, 128, 128) Reset NONE Reset
-21 37..45 Rgb(179, 179, 179) Reset NONE Reset
+21 37..55 Rgb(179, 179, 179) Reset NONE Reset
 21 66..69 Rgb(128, 128, 128) Reset NONE Reset
 21 70..73 Rgb(128, 128, 128) Reset NONE Reset
 21 74..75 Rgb(90, 90, 90) Reset NONE Reset
@@ -242,7 +242,7 @@
 23 1..2 Rgb(90, 90, 90) Reset NONE Reset
 23 23..24 Rgb(90, 90, 90) Reset NONE Reset
 23 25..30 Rgb(90, 90, 90) Reset NONE Reset
-23 30..41 Rgb(128, 128, 128) Reset NONE Reset
+23 30..40 Rgb(128, 128, 128) Reset NONE Reset
 23 74..75 Rgb(90, 90, 90) Reset NONE Reset
 23 76..77 Rgb(90, 90, 90) Reset NONE Reset
 23 98..99 Rgb(90, 90, 90) Reset NONE Reset
@@ -257,7 +257,7 @@
 25 1..2 Rgb(90, 90, 90) Reset NONE Reset
 25 23..24 Rgb(90, 90, 90) Reset NONE Reset
 25 25..30 Rgb(90, 90, 90) Reset NONE Reset
-25 30..37 Rgb(128, 128, 128) Reset NONE Reset
+25 30..39 Rgb(128, 128, 128) Reset NONE Reset
 25 74..75 Rgb(90, 90, 90) Reset NONE Reset
 25 76..77 Rgb(90, 90, 90) Reset NONE Reset
 25 98..99 Rgb(90, 90, 90) Reset NONE Reset

@@ -18,6 +18,7 @@ pub(super) fn item(content: &str, state: TodoState, task: Option<&str>) -> TodoV
         state,
         assignee: None,
         task: task.map(str::to_string),
+        blocked_by: None,
         ready: false,
         proof: None,
     }

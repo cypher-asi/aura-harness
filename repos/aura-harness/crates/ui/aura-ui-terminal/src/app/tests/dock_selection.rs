@@ -18,6 +18,7 @@ fn item(content: &str, assignee: Option<&str>) -> TodoView {
         assignee: assignee.map(str::to_string),
         task: None,
         proof: None,
+        blocked_by: None,
         ready: false,
     }
 }

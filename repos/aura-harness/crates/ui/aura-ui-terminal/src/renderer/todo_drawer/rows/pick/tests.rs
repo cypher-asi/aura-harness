@@ -1,5 +1,5 @@
 //! The default view's pick: the item in progress, the history row, the
-//! items waiting on the user, then the rest, and every active entry left
+//! items waiting on the user, then the rest, and every open entry left
 //! out counted.
 
 use super::super::fit::{fit, left_out, Measure};
@@ -13,6 +13,7 @@ fn item(content: &str, state: TodoState) -> TodoView {
         state,
         assignee: Some("RUS403".to_owned()),
         task: None,
+        blocked_by: None,
         ready: false,
         proof: None,
     }
@@ -44,9 +45,9 @@ const fn history() -> Entry<'static> {
 /// Each entry two rows (the history row one, after its blank row).
 const MEASURE: Measure = Measure::rows(60);
 
-/// The active entries among `shown`.
+/// The open entries among `shown`.
 fn active_in(entries: &[Entry<'_>], shown: &[usize]) -> usize {
-    shown.iter().filter(|&&at| entries[at].is_active()).count()
+    shown.iter().filter(|&&at| entries[at].is_open()).count()
 }
 
 /// The screenshot's list: two items waiting on the user before the one
@@ -92,7 +93,7 @@ fn items_waiting_on_the_user_take_the_room_before_a_merge_or_pending_item() {
 #[test]
 fn shown_and_left_out_always_add_up_to_the_active_entries() {
     screenshot_entries!(entries);
-    let active = entries.iter().filter(|e| e.is_active()).count();
+    let active = entries.iter().filter(|e| e.is_open()).count();
     assert_eq!(active, 6, "five items and the merge landing");
     for room in 0..=16 {
         let (shown, more) = fit(&entries, room, None, MEASURE);

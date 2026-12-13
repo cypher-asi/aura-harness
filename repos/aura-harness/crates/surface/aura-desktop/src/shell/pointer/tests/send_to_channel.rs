@@ -24,6 +24,7 @@ fn sendable() -> Stage {
         assignee: None,
         task: None,
         proof: None,
+        blocked_by: None,
         ready: false,
     };
     stage.shell.commands([

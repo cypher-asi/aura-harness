@@ -11,6 +11,7 @@ fn item(content: &str, state: TodoState) -> TodoView {
         state,
         assignee: None,
         task: None,
+        blocked_by: None,
         ready: false,
         proof: None,
     }

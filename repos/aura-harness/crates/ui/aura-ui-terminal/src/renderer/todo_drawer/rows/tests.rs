@@ -14,6 +14,7 @@ fn todo(state: TodoState) -> TodoView {
         state,
         assignee: Some("FEN6".to_string()),
         task: None,
+        blocked_by: None,
         ready: false,
         // A completed item here is a proved one; a test of a closed one clears it.
         proof: (state == TodoState::Completed).then(|| crate::events::TodoProof::Reported {
@@ -86,6 +87,7 @@ fn an_item_given_to_no_agent_says_its_state() {
     let waiting = item_lines(&todo(TodoState::Pending), None, (60, false), &theme);
     assert_eq!(texts(&waiting)[1], "    Pending");
     let ready = TodoView {
+        blocked_by: None,
         ready: true,
         ..todo(TodoState::Pending)
     };

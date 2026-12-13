@@ -19,13 +19,13 @@
 
 use super::fit::Measure;
 use super::Entry;
+use super::Group;
 use crate::app::merge_is_open;
-use crate::events::TodoState;
 
 impl Entry<'_> {
-    /// Whether the header's `N active` counts the entry: an item still
+    /// Whether paging counts the entry: an item still
     /// open, or a merge that waits or runs.
-    pub(in crate::renderer::todo_drawer) fn is_active(self) -> bool {
+    pub(in crate::renderer::todo_drawer) fn is_open(self) -> bool {
         match self {
             Self::Open(_) => true,
             Self::Merge(entry) => merge_is_open(entry),
@@ -65,7 +65,7 @@ pub(super) fn pick(entries: &[Entry<'_>], (room, measure): (usize, Measure)) -> 
 fn anchor(entries: &[Entry<'_>]) -> usize {
     entries
         .iter()
-        .position(|e| matches!(e, Entry::Open(t) if t.state == TodoState::InProgress))
+        .position(|e| matches!(e, Entry::Open(t) if Group::of(t) == Group::Active))
         .or_else(|| entries.iter().position(|e| e.waits_on_user()))
         .unwrap_or(0)
 }
