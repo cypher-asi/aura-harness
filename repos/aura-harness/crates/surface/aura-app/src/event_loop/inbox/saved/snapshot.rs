@@ -15,6 +15,7 @@ pub(super) struct LoopPart {
     pub(super) running: Vec<SavedRunning>,
     /// The software factory's stages
     pub(super) flows: Vec<SavedFlow>,
+    pub(super) archives: Option<Vec<String>>,
 }
 
 /// What the file keeps of `inbox`, its outbox and `part`, in a stable
@@ -42,6 +43,7 @@ pub(super) fn build(inbox: &Inbox, part: &LoopPart) -> Snapshot {
         parked,
         stopped,
         flows: part.flows.clone(),
+        archives: part.archives.clone(),
         ..Snapshot::default()
     }
     .capped()
@@ -150,6 +152,43 @@ pub(super) fn live_entries(hub: &AgentHub, snapshot: Snapshot) -> Restored {
     };
     live_threads(&mut restored, snapshot.threads, &live);
     restored
+}
+
+pub(super) fn restore_archives(hub: &AgentHub, ids: Option<Vec<String>>, saved: &Restored) {
+    let candidates = match ids {
+        Some(ids) => ids.iter().filter_map(|hex| live_agent(hub, hex)).collect(),
+        None => legacy_archives(saved),
+    };
+    for agent in candidates {
+        let hex = agent.to_hex();
+        if lock(&hub.channel_members).contains(&agent)
+            && !saved.flows.iter().any(|flow| flow.agent == hex)
+        {
+            hub.factory_flows.restore_finished(agent);
+        }
+    }
+}
+
+/// Older desktops saved successful assignment reports but no archive intent.
+/// The card can outlive a reassignment: never infer completion over newer work.
+fn legacy_archives(saved: &Restored) -> Vec<AgentId> {
+    saved
+        .finished
+        .iter()
+        .map(|(id, _)| *id)
+        .filter(|id| {
+            saved
+                .reports
+                .iter()
+                .any(|(agent, (ok, _))| agent == id && *ok)
+                && !saved.owed.iter().any(|(agent, _)| agent == id)
+                && !saved.queued.iter().any(|(agent, _)| agent == id)
+                && !saved.running.iter().any(|(agent, _)| agent == id)
+                && !saved.outbox.iter().any(|(notice, _)| notice.to == *id)
+                && !saved.parked.contains(id)
+                && !saved.stopped.contains(id)
+        })
+        .collect()
 }
 
 /// Put the threads of `saved` whose agents `live` accepts in `restored`.

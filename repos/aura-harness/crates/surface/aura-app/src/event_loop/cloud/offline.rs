@@ -13,6 +13,13 @@ use super::submit::refused;
 use super::*;
 
 impl CloudState {
+    /// A disconnected cloud member would otherwise look local, bypassing
+    /// both ownership and remote workspace verification during recovery.
+    pub(in crate::event_loop) fn placement_pending(&self, agent: AgentId) -> bool {
+        self.awaiting_connection(agent)
+            || (self.hub().is_none() && self.shared.saved.lock().contains_key(&agent))
+    }
+
     /// Whether `agent` runs on this computer: it is not being moved, no
     /// cloud machine runs it, and while the hub is down the saved
     /// placements don't put it on one either.

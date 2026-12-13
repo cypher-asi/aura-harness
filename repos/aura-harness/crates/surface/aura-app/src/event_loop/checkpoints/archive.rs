@@ -151,10 +151,13 @@ impl Job {
             {
                 Finished::Archive => continue,
                 Finished::Retain(reason) => {
+                    // A skipped or unreadable workspace is not an unsaved
+                    // change. Retry verification, never the archive itself.
+                    let retry = retry_unread(result.as_ref());
                     if self
                         .hub
                         .factory_flows
-                        .end_check(self.agent, ticket, false)
+                        .end_check(self.agent, ticket, retry)
                         .is_some()
                     {
                         if let Some(reason) = reason {
@@ -236,6 +239,14 @@ impl super::Checkpoints {
                 Finished::Retain(Some(text))
             }
         }
+    }
+}
+
+fn retry_unread(result: Option<&CheckpointResult>) -> bool {
+    match result {
+        None => true,
+        Some(Err(failed)) => failed.branch.is_none() && !failed.has_work(),
+        Some(Ok(_)) => false,
     }
 }
 
@@ -379,6 +390,9 @@ mod tests {
             skipped: vec!["large.bin".into()],
             ..Saved::default()
         });
+        assert!(super::retry_unread(None));
+        assert!(super::retry_unread(Some(&unread)));
+        assert!(!super::retry_unread(Some(&skipped)));
         for result in [None, Some(&unread), Some(&skipped)] {
             assert!(matches!(
                 checks.finished(member, result),
