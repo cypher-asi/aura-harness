@@ -154,7 +154,11 @@ impl CloudHubs {
     /// rotation that stops leaves the hub with a working key.
     async fn give_key(&self, making: &mut Making) -> StepResult {
         let name = key_name(&making.machine);
-        let minted = self.boxd.mint_key(&name, HUB_KEY_LIFETIME).await?;
+        let minted = self
+            .boxd
+            .mint_key(&name, HUB_KEY_LIFETIME)
+            .await
+            .map_err(mint_refusal)?;
         let handed = self.fence_and_hand_over(making, &minted.secret).await;
         if handed.is_err() {
             if let Err(error) = self.boxd.delete_key(&minted.id).await {
@@ -383,3 +387,20 @@ fn parse_jwk(raw: &str) -> Result<Jwk, StepError> {
     let jwk = value.get("jwk").cloned().unwrap_or(value);
     serde_json::from_value(jwk).map_err(|_| bad())
 }
+
+/// A failed `CreateApiKey` as a step error. boxd refuses it to every API
+/// key ("requires an interactive session"), and aura-api holds only its
+/// `BOXD_API_KEY`, so that refusal is named rather than passed on as a
+/// bare "permission denied".
+fn mint_refusal(error: BoxdError) -> StepError {
+    match error {
+        BoxdError::PermissionDenied { .. } => StepError::Fatal(MINT_REFUSED.to_string()),
+        other => other.into(),
+    }
+}
+
+/// Why the hub got no key of its own when boxd won't let aura-api mint one.
+pub(super) const MINT_REFUSED: &str =
+    "boxd refused to mint the hub's own key: boxd lets no API key create keys (CreateApiKey \
+     needs an interactive `boxd login`), so aura-api's BOXD_API_KEY can't give the hub a key \
+     of its own";
