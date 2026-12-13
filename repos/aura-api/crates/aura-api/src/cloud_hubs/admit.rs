@@ -49,7 +49,14 @@ impl CloudHubs {
 
     /// The build holder called `name`, checked to be one.
     pub(super) async fn holder_vm(&self, name: &str) -> Result<Vm, StepError> {
-        let vm = self.boxd.get(name).await?.ok_or_else(|| {
+        let vm = match self.boxd.get(name).await {
+            Ok(vm) => vm,
+            Err(error) if error.is_out_of_reach() => {
+                return Err(StepError::Fatal(out_of_reach(name)));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let vm = vm.ok_or_else(|| {
             StepError::Fatal(format!(
                 "boxd has no machine {name} in Aura's org to fetch the build from"
             ))
@@ -57,6 +64,17 @@ impl CloudHubs {
         holder_refusal(&vm).map_err(|why| StepError::Fatal(why.to_string()))?;
         Ok(vm)
     }
+}
+
+/// Why a holder boxd keeps from aura-api's key can't serve a hub: a
+/// machine private to the desktop's boxd user, as a desktop makes its
+/// build provider and runners, is out of the central key's reach.
+fn out_of_reach(name: &str) -> String {
+    format!(
+        "aura-api's boxd key can't see {name}: the build's holder must be a build provider or \
+         merge queue runner shared with Aura's boxd org, and {name} is private to its maker or \
+         in another org"
+    )
 }
 
 /// Why `vm` can't serve a hub its build, if it can't.

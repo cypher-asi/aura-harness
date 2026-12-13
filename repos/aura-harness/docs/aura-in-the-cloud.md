@@ -1892,6 +1892,36 @@ Each taken as the safe, conventional option; each can be changed.
   a desktop signed in with zID (or run `aura cloud activate`). It shows
   whether boxd lets the central key mint an `org`-kind key and whether
   an isolated `HUB1` can fetch the members' build from the provider.
+  **Run 2026-12-13 (RUS912), on main at `9e739be61`**, from a desktop
+  hub signed in with a throwaway wallet zID. The flip itself works: the
+  coordinator moved to its own machine in 27 s (build source `runner
+  cache`) and came back home in 2 s. The "Making your cloud hub" console
+  named the build (`aura cbcf49a2bc37de80, the build your members run`)
+  and then stopped at aura-api's first check: 422 `HUB_BUILD_REFUSED`,
+  because aura-api's key gets "permission denied" on `GetVm` of the
+  desktop's runner. Nothing was made. Flipping home then asked aura-api
+  to sleep a hub that doesn't exist (404). Two things block every hub
+  until they are decided:
+  1. **The build holder is out of aura-api's reach.** A desktop makes
+     its build provider and runners private (`shared=false`, as every
+     machine of the user's install is today), and aura-api takes a build
+     only from a holder it finds shared in the org (C32). Either the
+     desktop shares its build provider with the org (boxd `ShareVm`,
+     which also puts it in reach of every `org`-kind key there), or
+     aura-api's `BOXD_API_KEY` becomes a member key of the user whose
+     desktop holds the builds and aura-api accepts that user's private
+     holders.
+  2. **boxd refuses `CreateApiKey` from any API key** ("this operation
+     requires an interactive session (`boxd login`) — API keys are
+     fenced to one org and cannot manage the account"; checked live with
+     a `member` key). aura-api holds only an API key, so it can't mint
+     the hub's `org`-kind key (C28). The `give_key` step now names this
+     instead of a bare "permission denied". Either boxd allows it, or
+     the hub is made without a key of its own, which costs nothing while
+     P6a's hub places no machine.
+  Point 2 of the live check (an `org`-kind key can't reach `HUB1`) needs
+  such a key, and boxd mints one only from an interactive session, which
+  no agent has.
 - ~~Open Aura on a desktop now and then to renew the hub's key and apply
   updates.~~ aura-api rotates the key and installs newer builds when a
   desktop moves a coordinator to the cloud or `aura cloud activate`

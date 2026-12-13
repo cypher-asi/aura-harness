@@ -76,11 +76,12 @@ pub trait CloudHubs: Send + Sync {
     async fn make_step(&self, build: &CloudBuildSource) -> Result<CloudHubView, StepError>;
 
     /// Put the user's made cloud hub to sleep
-    /// (`POST /v1/hub/cloud/sleep`), and say where it stands.
+    /// (`POST /v1/hub/cloud/sleep`), and say where it stands; `None` when
+    /// no cloud hub was ever asked for (aura-api's 404).
     ///
     /// # Errors
-    /// [`StepError`]: refused (404 when none was made), or unreachable.
-    async fn sleep(&self) -> Result<CloudHubView, StepError>;
+    /// [`StepError`]: refused, or unreachable.
+    async fn sleep(&self) -> Result<Option<CloudHubView>, StepError>;
 }
 
 /// The cloud build `cached` names, as aura-api takes it: what a member
@@ -154,16 +155,17 @@ impl HubSwitch {
         make_hub(self.hubs.as_ref(), build, self.poll, on_line).await
     }
 
-    /// Put the user's made cloud hub to sleep; whether it sleeps now (a
-    /// hub being made or refreshed is left awake).
+    /// Put the user's made cloud hub to sleep: whether it sleeps now (a
+    /// hub being made or refreshed is left awake), `None` when the user
+    /// has no cloud hub to put to sleep.
     ///
     /// # Errors
     /// aura-api's answer, as a sentence.
-    pub async fn sleep(&self) -> Result<bool, String> {
+    pub async fn sleep(&self) -> Result<Option<bool>, String> {
         self.hubs
             .sleep()
             .await
-            .map(|view| view.asleep)
+            .map(|view| view.map(|view| view.asleep))
             .map_err(|err| err.to_string())
     }
 }

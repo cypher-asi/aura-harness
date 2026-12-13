@@ -73,12 +73,17 @@ impl CloudHubs for AuraApiHubs {
             .map_err(|err| step_error(&err))
     }
 
-    async fn sleep(&self) -> Result<CloudHubView, StepError> {
+    async fn sleep(&self) -> Result<Option<CloudHubView>, StepError> {
         let token = self.token().await?;
-        self.api(aura_hub_client::TIMEOUT)?
+        match self
+            .api(aura_hub_client::TIMEOUT)?
             .sleep_cloud_hub(&token)
             .await
-            .map_err(|err| step_error(&err))
+        {
+            Ok(view) => Ok(Some(view)),
+            Err(HubApiError::Refused { status: 404, .. }) => Ok(None),
+            Err(err) => Err(step_error(&err)),
+        }
     }
 }
 
@@ -109,8 +114,9 @@ pub(crate) fn explain(err: &HubApiError) -> String {
             format!("{err}. Update aura-api or this Aura so both know the cloud hub runs the members' build")
         }
         "HUB_BUILD_REFUSED" => format!(
-            "{err}. Start Aura with cloud on so it adopts a cloud build from the build provider, \
-             then flip the switch again"
+            "{err}. Your cloud hub fetches the build your members run from your build provider \
+             or merge queue runner, and aura-api takes it only from one it finds shared in \
+             Aura's boxd org"
         ),
         "CLOUD_ORG_SHARED" => format!(
             "{err}. Another user's hub runs in Aura's boxd org; a second user's hub waits until \
