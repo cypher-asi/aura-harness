@@ -826,3 +826,18 @@ private holder role, not build availability. `visible-ineligible` confirms
 visibility but fails policy. `permission-denied` means GetVm was refused;
 `absent-or-hidden` cannot distinguish absence from concealment. Other failures
 (including `missing-key`) are inconclusive. A local run is not production proof.
+
+### What GitHub deployment status proves
+
+A successful Vercel status on `main` does **not** run `check_holder`.
+The GitHub workflow tests with offline settings; Vercel builds the
+`aura-api-vercel` binary, not Cargo examples. Neither deployment success
+nor readiness says anything about `GetVm`. Do not add a build-time check:
+it would couple unrelated releases to Boxd and has no trusted current target.
+
+The desktop supplies the current holder in the build request. Admission can
+fail before that holder is recorded, so the last stored make or a machine
+found by listing is not a substitute. To verify, an authorized operator needs
+both the current target from that desktop and private production execution
+as described above. Return only the fixed verdict over a private channel.
+Repository access alone is not authorization to query machines.
