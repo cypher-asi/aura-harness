@@ -30,6 +30,7 @@ mod db_shadow;
 pub mod db_verify;
 pub mod event_loop;
 pub mod file_checkpoints;
+mod github_broker;
 mod harness;
 pub mod headless;
 pub mod hub_access;

@@ -4,7 +4,7 @@
 //! |---|---|---|
 //! | `POST /v1/hub/grants` | user, fresh sign-in | Grant the caller's hub's key: `{"hub_id","public_key":{JWK}}`. |
 //! | `GET /v1/hub/grants/{hub_id}` | user | The grant, live or not, or 404. |
-//! | `POST /v1/hub/grants/{hub_id}/extend` | user | Extend a live grant within 30 days of its end to 90 days from now. |
+//! | `POST /v1/hub/grants/{hub_id}/extend` | user | Extend a live grant within 30 days of its end to 90 days from now, and add any scope a new grant gets that it lacks (`hub:github`). |
 //! | `DELETE /v1/hub/grants/{hub_id}` | user | Revoke it (204, there or not). |
 //! | `POST /v1/hub/token` | the hub's assertion | `{"assertion"}` for `{"access_token","token_type":"DPoP","expires_in","scope"}`. |
 //! | `GET /.well-known/jwks.json` | none | aura-api's hub-token key. |
@@ -102,12 +102,34 @@ pub(super) async fn extend(
             "the grant is revoked or expired; grant the hub again".to_string(),
         ));
     }
-    if grant.may_extend(now) {
+    let widened = widen_scopes(&mut grant.scopes);
+    let extended = grant.may_extend(now);
+    if extended {
         grant.expires_at_ms = now + GRANT_MS;
+    }
+    if extended || widened {
         state.grants.put(tenant, &grant).await?;
-        audit(&state, tenant, "grant.extended", &grant, &caller).await?;
+        let event = if extended {
+            "grant.extended"
+        } else {
+            "grant.scopes_added"
+        };
+        audit(&state, tenant, event, &grant, &caller).await?;
     }
     Ok(private(json!({ "grant": grant })))
+}
+
+/// Add to `scopes` every scope a new grant gets that it lacks, so a hub
+/// granted before a scope existed (`hub:github`) gets it when its user
+/// next extends the grant; whether any was added.
+fn widen_scopes(scopes: &mut Vec<String>) -> bool {
+    let before = scopes.len();
+    for scope in scopes::GRANTED {
+        if !scopes.iter().any(|held| held == scope) {
+            scopes.push((*scope).to_string());
+        }
+    }
+    scopes.len() != before
 }
 
 /// Revoke a grant; revoking none is fine. Any sign-in of the user may.
@@ -277,4 +299,18 @@ fn parse<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<T, HubError> {
 
 fn private(body: Value) -> Response {
     ([(header::CACHE_CONTROL, "no-store")], Json(body)).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_older_grant_gains_the_scopes_a_new_one_gets_once() {
+        let mut held = vec![scopes::SELF.to_string(), scopes::RECORDS.to_string()];
+        assert!(widen_scopes(&mut held));
+        assert!(held.iter().any(|scope| scope == scopes::GITHUB));
+        assert_eq!(held.len(), scopes::GRANTED.len());
+        assert!(!widen_scopes(&mut held), "nothing more to add");
+    }
 }

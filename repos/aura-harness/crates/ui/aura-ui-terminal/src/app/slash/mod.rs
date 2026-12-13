@@ -4,6 +4,7 @@ mod account;
 pub(in crate::app) use account::THINKING_LEVELS;
 mod agents;
 mod appearance;
+mod github;
 mod modes;
 mod panels;
 mod session;

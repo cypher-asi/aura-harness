@@ -34,9 +34,12 @@ pub mod scopes {
     pub const RECORDS: &str = "hub:records";
     /// Model-gateway tokens for its agents.
     pub const GATEWAY: &str = "hub:gateway";
+    /// One-repository GitHub installation tokens and the user's GitHub
+    /// link (`/v1/github/token`, `/v1/github/connections`).
+    pub const GITHUB: &str = "hub:github";
 
     /// The scopes a new grant gets.
-    pub const GRANTED: &[&str] = &[SELF, RECORDS, GATEWAY];
+    pub const GRANTED: &[&str] = &[SELF, RECORDS, GATEWAY, GITHUB];
 }
 
 /// The key a hub token is bound to (RFC 7800 `cnf`).

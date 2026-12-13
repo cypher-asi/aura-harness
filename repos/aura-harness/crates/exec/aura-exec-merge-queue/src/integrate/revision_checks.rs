@@ -27,6 +27,15 @@
 //! told to fix what it didn't break. A tip that passed it, hasn't
 //! finished it, has none so named or can't be read fails the entry, as
 //! does any check failing under [`CheckGate::All`].
+//!
+//! The same read tells whether the target requires the queue's own
+//! status ([`STATUS_CONTEXT`], [`OwnStatus`]): GitHub then refuses a push
+//! to the target unless its commit carries that status, so the landing
+//! stages the tested merge first and its status must be set
+//! (`integrate/stage.rs`). After a failed read the merge is staged too,
+//! but its status is set as well as it can be ([`OwnStatus::Unknown`]): a
+//! token without Commit statuses doesn't hold the queue over a read that
+//! failed, and a target that does require it refuses the push instead.
 
 use super::diagnose::BROKEN_RETRY;
 use super::pull_request::forge_stop;
@@ -130,6 +139,36 @@ fn pending_too_long(check: &str, waited: Duration) -> Stop {
     )
 }
 
+/// Whether the target requires the queue's own status
+/// ([`STATUS_CONTEXT`]), as the one read of its required checks says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OwnStatus {
+    /// It requires it: the tested merge is staged on GitHub and its
+    /// status set before the target is pushed, or nothing lands
+    Required,
+    /// Its required checks couldn't be read: the tested merge is staged
+    /// and its status set as well as it can be
+    Unknown,
+    /// It doesn't: the status is set as well as it can be
+    BestEffort,
+}
+
+/// What the read `required` of the target's required checks says of the
+/// queue's own status; a failed read is [`OwnStatus::Unknown`].
+fn own_status(required: &Result<BTreeSet<String>, ForgeError>) -> OwnStatus {
+    match required {
+        Ok(names)
+            if !names
+                .iter()
+                .any(|name| name.eq_ignore_ascii_case(STATUS_CONTEXT)) =>
+        {
+            OwnStatus::BestEffort
+        }
+        Ok(_) => OwnStatus::Required,
+        Err(_) => OwnStatus::Unknown,
+    }
+}
+
 /// Which checks a landing on `target` waits for, from what the forge read
 /// of its required checks, said in `feed`. The queue's own status never
 /// counts: it sets it itself, after this wait.
@@ -161,25 +200,46 @@ fn landing_gate(
 }
 
 impl GitIntegrator {
+    /// Wait for the GitHub checks the target requires on every PR head of
+    /// `heads`, the target's tip being `base`; whether the target requires
+    /// the queue's own status, told by that same read.
     pub(super) async fn wait_for_checks<'a>(
         &self,
         forge: &dyn Forge,
         base: &str,
         heads: impl IntoIterator<Item = (u64, &'a str)> + Send,
-    ) -> Step<()> {
+    ) -> Step<OwnStatus> {
         let heads: Vec<_> = heads.into_iter().collect();
         if heads.is_empty() {
-            return Ok(());
+            // No PR to wait on (a landing through a forge always has
+            // one): nothing was read.
+            return Ok(OwnStatus::Unknown);
         }
         let target = &self.config.target;
         self.feed
             .wait_on(format!("a read of the GitHub checks {target} requires"));
         let required = forge.required_checks(target).await;
+        let own = own_status(&required);
         let (gate, fallback) = landing_gate(target, required, &self.feed);
         if matches!(&gate, CheckGate::Required(names) if names.is_empty()) {
-            return Ok(());
+            return Ok(own);
         }
-        let gate = &gate;
+        self.wait_on_revisions(forge, base, &gate, fallback, heads)
+            .await?;
+        Ok(own)
+    }
+
+    /// Read the checks `gate` counts on every PR head of `heads` until
+    /// they all passed, or one fails, stays pending too long, or the
+    /// whole wait runs past the check timeout.
+    async fn wait_on_revisions(
+        &self,
+        forge: &dyn Forge,
+        base: &str,
+        gate: &CheckGate,
+        fallback: Option<String>,
+        heads: Vec<(u64, &str)>,
+    ) -> Step<()> {
         let mut revisions: Vec<_> = heads
             .into_iter()
             .map(|(number, head)| Revision {
@@ -396,5 +456,16 @@ mod tests {
         let note = "every check: main's required checks could not be read";
         assert_eq!(fallback.as_deref(), Some(note));
         assert_eq!(feed.waiting().map(|w| w.what).as_deref(), Some(note));
+    }
+
+    #[test]
+    fn the_queues_own_status_is_required_when_named_and_unknown_when_unreadable() {
+        let named = Ok(names(&["cargo test", "Aura/Merge-Queue"]));
+        assert_eq!(own_status(&named), OwnStatus::Required, "any case");
+        let unread = Err(ForgeError::Unavailable("gh api timed out".into()));
+        assert_eq!(own_status(&unread), OwnStatus::Unknown);
+        let others = Ok(names(&["cargo test"]));
+        assert_eq!(own_status(&others), OwnStatus::BestEffort);
+        assert_eq!(own_status(&Ok(BTreeSet::new())), OwnStatus::BestEffort);
     }
 }

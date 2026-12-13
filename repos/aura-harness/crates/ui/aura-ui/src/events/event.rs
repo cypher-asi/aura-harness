@@ -381,7 +381,6 @@ pub enum UiEvent {
         agent_id: String,
         placement: crate::host::PlacementView,
     },
-
     /// A HOST tab button or `/cloud pull|sleep|wake`
     HostAction {
         /// Agent the chat showed (hex id)
@@ -421,7 +420,8 @@ pub enum UiEvent {
     },
     /// The user asked something of the vault on the VAULT screen
     Vault(crate::events::VaultAction),
-
+    /// `/github`; see [`crate::events::GithubAction`]
+    Github(crate::events::GithubAction),
     /// The QUEUE tab of a channel reached its end with older merges not
     /// shown: send it another page of them
     LoadOlderMerges { channel_id: String },

@@ -12,6 +12,7 @@ mod channel_repo;
 mod command;
 mod condense;
 mod event;
+mod github;
 mod media;
 mod notice;
 mod power;
@@ -43,6 +44,7 @@ pub use channel_repo::{parse_repo_url, ChannelRepoSetup, ChannelSetupView, RepoU
 pub use command::UiCommand;
 pub use condense::CondenseRequest;
 pub use event::UiEvent;
+pub use github::GithubAction;
 pub use media::MediaFetched;
 pub use notice::{ERROR_PREFIX, SUCCESS_PREFIX, WARNING_PREFIX};
 pub use power::{BuildCheck, PowerProgress, PowerStop, StopStage};

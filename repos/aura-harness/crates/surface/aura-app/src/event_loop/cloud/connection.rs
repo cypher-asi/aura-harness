@@ -219,6 +219,8 @@ fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
         crate::event_loop::channels::surface::ChannelHubTools::new(&state.hub, Arc::downgrade(hub)),
     ));
     plan_push::attach(&state.auth, hub);
+    // Aura's GitHub App's tokens, from aura-api unless the hub holds a key.
+    crate::github_broker::install(hub, state.hub.is_cloud_hub(), &state.auth);
 }
 
 /// The hub, started if need be. With a `console`, it shows at once, the

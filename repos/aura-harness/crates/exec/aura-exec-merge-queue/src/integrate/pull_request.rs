@@ -16,7 +16,10 @@
 //!    PR's head and on the tested merge, reads the PR once (open, at the
 //!    tested head), and moves the target to the tested merge in one
 //!    fenced push. GitHub marks the PR merged, as its head is now on the
-//!    target. Nothing is pushed to the PR's branch.
+//!    target. Nothing is pushed to the PR's branch. A target that
+//!    requires the queue's status gets the tested merge staged on
+//!    `aura-merge-queue/<target>` first, and its status must be set
+//!    ([`super::stage`]).
 //! 5. After the landing it deletes the branch on the remote, unless
 //!    something was pushed to it since.
 //!
@@ -128,14 +131,22 @@ impl GitIntegrator {
         let checked = self.check(target).await?;
         let landing_on = format!("landing on {name} through PR #{}", pr.pr.number);
         self.feed.stage(crate::live::Stage::Land, landing_on);
-        self.wait_for_checks(forge, target, [(pr.pr.number, heads.tip.as_str())])
+        let own = self
+            .wait_for_checks(forge, target, [(pr.pr.number, heads.tip.as_str())])
             .await?;
         self.feed.wait_on(format!("a read of {name} on the remote"));
         self.target_unchanged(entry, target).await?;
         // The PR shows its own head as passed; the target's commit is the
-        // tested merge.
-        status(forge, &heads.tip, CheckState::Success, &checked).await;
-        status(forge, &landing, CheckState::Success, &checked).await;
+        // tested merge, staged on GitHub first when the target requires
+        // the queue's status (`integrate/stage.rs`).
+        let approval = super::stage::Approval {
+            entry,
+            own,
+            tip: &landing,
+            text: &checked,
+        };
+        self.approve(forge, &approval, &[heads.tip.as_str()])
+            .await?;
         if checked.contains("flaky") {
             let said = format!("The merge queue merged this with flaky tests: {checked}.");
             if let Err(error) = forge.comment(pr.pr.number, &said).await {

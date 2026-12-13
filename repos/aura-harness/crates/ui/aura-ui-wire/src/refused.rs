@@ -109,6 +109,7 @@ pub fn refused_on_hub(event: &UiEvent) -> Option<&'static str> {
         | UiEvent::CloseChannel
         | UiEvent::Integration { .. }
         | UiEvent::Vault { .. }
+        | UiEvent::Github { .. }
         | UiEvent::LoadOlderMerges { .. }
         | UiEvent::WatchMergeRunner { .. }
         | UiEvent::ResolveQueuePage { .. }

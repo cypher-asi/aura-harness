@@ -58,6 +58,8 @@ pub(super) async fn fixture_with(file_limit: usize, with_blob: bool) -> Fixture 
         uploads,
         file_limit,
         cloud_hubs: None,
+        github_links: Arc::new(aura_api::github::MemoryGithubLinks::default()),
+        github: None,
     };
     let options = RouterOptions {
         request_timeout: Duration::from_secs(10),
