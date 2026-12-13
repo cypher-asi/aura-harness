@@ -36,6 +36,8 @@ impl World {
         let now = Arc::clone(&self.now);
         let clock: Clock = Arc::new(move || now.load(Ordering::SeqCst));
         CloudHubs {
+            releases: None,
+            slots: None,
             coordinator_slots: false,
             boxd: Arc::new(self.boxd.clone()),
             makings: Arc::clone(&self.makings) as Arc<dyn Makings>,

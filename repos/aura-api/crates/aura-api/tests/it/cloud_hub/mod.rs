@@ -1,11 +1,12 @@
 //! `/v1/hub/cloud`: aura-api makes the caller's cloud hub in the boxd
 //! account its key belongs to (a fake boxd here), one per user, without
 //! a boxd key of its own, and cleans up what a failed attempt made. The
-//! hub runs the cloud build the caller's machines run, named on each make
+//! hub runs the cloud build the caller's machines run, selected by the server
 //! and fetched from that account's private build provider.
 
 mod coordinator;
 mod failures;
+mod fleet;
 mod sleep;
 
 use crate::support::{
@@ -59,6 +60,13 @@ impl World {
         let clock_now = Arc::clone(&now);
         let clock: Clock = Arc::new(move || clock_now.load(Ordering::SeqCst));
         let hubs = CloudHubs {
+            slots: Some(aura_api::config::Secret::new(json!({(USER): {
+                "agent-slot":{"aura.role":"agent"}, "coord-slot":{"aura.role":"coordinator"},
+                "build-slot":{"aura.role":"build-provider"}, "queue-slot":{"aura.role":"queue-runner"}
+            }}).to_string())),
+            releases: Some(aura_api::config::Secret::new(
+                json!({(USER): build(), (OTHER_USER): build()}).to_string(),
+            )),
             boxd: Arc::new(boxd.clone()),
             makings: Arc::new(MemoryMakings::default()),
             api_origin: origin.to_string(),
@@ -93,15 +101,19 @@ impl World {
         self.now.fetch_add(ms, Ordering::SeqCst);
     }
 
-    /// `POST /v1/hub/cloud` naming [`build`].
+    /// `POST /v1/hub/cloud` requesting the server release.
     pub async fn post(&self, user: &str) -> (StatusCode, Value) {
-        self.post_body(user, &json!({ "build": build() })).await
+        self.post_body(user, &json!({})).await
     }
 
     /// `POST /v1/hub/cloud` with `body`.
     pub async fn post_body(&self, user: &str, body: &Value) -> (StatusCode, Value) {
-        let token = token_for(user, "session-1", 0);
-        let request = Request::post("/v1/hub/cloud")
+        self.post_to(user, body, "/v1/hub/cloud", 0).await
+    }
+
+    async fn post_to(&self, user: &str, body: &Value, path: &str, age: u64) -> (StatusCode, Value) {
+        let token = token_for(user, "session-1", age);
+        let request = Request::post(path)
             .header(header::AUTHORIZATION, format!("Bearer {token}"))
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_string()))
@@ -260,14 +272,14 @@ async fn a_second_users_hub_waits_for_an_org_of_its_own() {
 }
 
 #[tokio::test]
-async fn a_make_without_a_build_or_with_one_that_isnt_plain_is_refused() {
+async fn a_make_rejects_non_object_and_local_build_overrides() {
     let world = World::new().await;
     let token = token_for(USER, "session-1", 0);
     let (status, _, body) = call(&world.app, "POST", "/v1/hub/cloud", Some(&token)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["error"]["code"], "HUB_BUILD_REQUIRED");
     let mut bad = build();
-    bad["holder"] = json!("x; rm -rf /");
+    bad["holder"] = json!("local-cache");
     let (status, body) = world.post_body(USER, &json!({ "build": bad })).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert!(world.boxd.calls().is_empty(), "{:?}", world.boxd.calls());
@@ -276,14 +288,13 @@ async fn a_make_without_a_build_or_with_one_that_isnt_plain_is_refused() {
 #[tokio::test]
 async fn a_build_held_by_a_machine_that_isnt_a_build_holder_is_refused() {
     let world = World::new().await;
-    let mut not_holder = FakeBoxd::holder("aura-member-x");
+    let mut not_holder = FakeBoxd::holder(HOLDER);
     not_holder
         .labels
         .insert("aura.role".to_string(), "agent".to_string());
     world.boxd.put_machine(not_holder);
-    let mut named = build();
-    named["holder"] = json!("aura-member-x");
-    let (status, body) = world.post_body(USER, &json!({ "build": named })).await;
+    let (status, body) = world.post(USER).await;
+    assert!(!body.to_string().contains(HOLDER));
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["error"]["code"], "HUB_BUILD_REFUSED");
     assert_eq!(world.count("CreateVm"), 0);
@@ -330,4 +341,25 @@ async fn destroying_takes_the_machine_its_grant_and_its_row() {
     assert!(grant["grant"]["revoked_at_ms"].is_i64(), "{grant}");
     let (_, read) = world.send(USER, "GET", "/v1/hub/cloud").await;
     assert_eq!(read["cloud_hub"]["state"], "failed");
+}
+
+#[tokio::test]
+async fn a_denial_discloses_neither_holder_nor_inferred_ownership() {
+    let world = World::new().await;
+    world.boxd.put_foreign_machine(FakeBoxd::holder(HOLDER));
+    let (status, body) = world.post(USER).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    for private in [HOLDER, "another account", &"d".repeat(64)] {
+        assert!(!body.to_string().contains(private));
+    }
+    assert_eq!(world.count("CreateVm"), 0);
+}
+
+#[tokio::test]
+async fn an_unenrolled_identity_never_uses_another_users_release() {
+    let world = World::new().await;
+    let (status, body) = world.post("6f1c0d5e-0000-4000-8000-000000000003").await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["error"]["code"], "HUB_RELEASE_UNAVAILABLE");
+    assert!(world.boxd.calls().is_empty());
 }

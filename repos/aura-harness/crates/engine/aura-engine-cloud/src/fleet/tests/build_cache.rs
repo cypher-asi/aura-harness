@@ -282,16 +282,19 @@ async fn the_cloud_hub_is_named_the_adopted_build_members_fetch() {
 }
 
 #[tokio::test]
-async fn a_build_no_provider_or_runner_holds_names_none_and_says_why() {
-    let (fleet, _fake, _) = fleet(Duration::from_secs(300));
-    let _sidecar = sidecar(&fleet, b"another build", &sha256_hex(b"another build"));
+async fn hub_activation_requires_both_the_adopted_id_and_hash() {
+    let (fleet, fake, _) = fleet(Duration::from_secs(300));
     let digest = crate::fleet::build_digest(BUILD);
-    let why = fleet
-        .build_source((BUILD, &digest))
-        .await
-        .expect_err("nothing holds it");
-    assert!(
-        why.contains("isn't held by a build provider or runner"),
-        "{why}"
-    );
+    for (bytes, hash) in [
+        (b"another build".as_slice(), sha256_hex(BUILD)),
+        (BUILD, sha256_hex(b"another build")),
+    ] {
+        let _sidecar = sidecar(&fleet, bytes, &hash);
+        let why = fleet
+            .build_source((BUILD, &digest))
+            .await
+            .expect_err("mismatched adoption record");
+        assert!(why.contains("no matching adopted cloud build"), "{why}");
+    }
+    assert!(fake.calls().is_empty());
 }

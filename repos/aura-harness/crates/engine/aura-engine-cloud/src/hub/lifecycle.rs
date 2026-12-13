@@ -108,18 +108,19 @@ impl CloudHub {
         })
     }
 
-    /// A hub over boxd itself, from the cloud settings.
+    /// Desktop hub using only the signed-in Aura API fleet, even before activation.
+    /// No local Boxd token, org, network or snapshot is a launch authority.
     ///
     /// # Errors
-    ///
-    /// [`CloudError::NotConfigured`] without a key; otherwise as
-    /// [`Self::new`].
-    pub fn from_config(
-        config: CloudConfig,
+    /// Client configuration or local hub state could not be initialized.
+    pub fn managed(
+        auth: Arc<aura_auth::AuthManager>,
         store: Arc<dyn Store>,
         home: PathBuf,
     ) -> CloudResult<Arc<Self>> {
-        let provider = Arc::new(crate::BoxdProvider::from_config(&config)?);
+        let provider = Arc::new(crate::managed::ManagedProvider::new(auth)?);
+        let mut config = CloudConfig::defaults();
+        config.fork_on_spawn = false;
         let binary = if cfg!(target_os = "linux") {
             choose_binary(
                 config.binary.as_deref(),
