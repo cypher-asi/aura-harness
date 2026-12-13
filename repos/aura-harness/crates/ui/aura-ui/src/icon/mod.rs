@@ -82,6 +82,7 @@ const HOSTED: [&str; Icon::ALL.len()] = [
     "\u{10F02E}",  // WireEnd
     "\u{10F02F}",  // Back
     "\u{10F030}",  // Code
+    "\u{10F031}",  // Chip
 ];
 
 /// An icon, by what it means.
@@ -188,11 +189,67 @@ pub enum Icon {
     Back,
     /// Code: the Dev app, in the dock (Carbon `code`)
     Code,
+    /// A CPU or processor (`chip`)
+    Chip,
 }
+
+// Terminal fallback, Carbon name and paths in codepoint order, like HOSTED.
+const DETAILS: [(&str, &str, &[&str]); Icon::ALL.len()] = [
+    ("+", "add", carbon::ADD),                                     // Add
+    ("✕", "close", carbon::CLOSE),                                 // Close
+    ("→", "send", carbon::SEND),                                   // Send
+    ("■", "stop", carbon::STOP),                                   // Stop
+    ("✎", "edit", carbon::EDIT),                                   // Edit
+    ("⧉", "copy", carbon::COPY),                                   // Copy
+    ("🗀", "folder", carbon::FOLDER),                               // Folder
+    ("🗁", "folder--open", carbon::FOLDER_OPEN),                    // FolderOpen
+    ("✉", "email", carbon::INBOX),                                 // Inbox
+    ("📦", "archive", carbon::ARCHIVE),                            // Archive
+    ("🔧", "tools", carbon::TOOLS),                                // Tools
+    ("🔌", "plug", carbon::PLUG),                                  // Plug
+    ("🖥", "screen", carbon::COMPUTER),                             // Computer
+    ("☰", "menu", carbon::MENU),                                   // Menu
+    ("⤢", "maximize", carbon::MAXIMIZE),                           // Maximize
+    ("⤡", "minimize", carbon::RESTORE),                            // Restore
+    ("☁", "cloud", carbon::CLOUD),                                 // Cloud
+    ("⌂", "home", carbon::HOME),                                   // Home
+    ("+", "attachment", carbon::ATTACH),                           // Attach
+    ("🗎", "document", carbon::FILE),                               // File
+    ("🖼", "image", carbon::IMAGE),                                 // Image
+    ("⚙", "settings", carbon::SETTINGS),                           // Settings
+    ("⌕", "search", carbon::SEARCH),                               // Search
+    ("@", "bot", carbon::AGENT),                                   // Agent
+    ("⚿", "password", carbon::KEY),                                // Key
+    ("⏻", "power", carbon::POWER),                                 // Power
+    ("☺", "user", carbon::USER),                                   // User
+    ("—", "subtract", carbon::SUBTRACT),                           // Subtract
+    ("▸", "chevron--right", carbon::CHEVRON_RIGHT),                // FoldClosed
+    ("▾", "chevron--down", carbon::CHEVRON_DOWN),                  // FoldOpen
+    ("›", "chevron--right", carbon::CHEVRON_RIGHT),                // Submenu
+    ("💻", "laptop", carbon::LAPTOP),                              // Laptop
+    ("⏸", "pause", carbon::PAUSE),                                 // Pause
+    ("▶", "play", carbon::PLAY),                                   // Play
+    ("⌫", "trash-can", carbon::TRASH_CAN),                         // TrashCan
+    ("✓", "checkmark", carbon::CHECKMARK),                         // Checkmark
+    ("∿", "activity", carbon::ACTIVITY),                           // Activity
+    ("↗", "arrow--up-right", carbon::ARROW_UP_RIGHT),              // Launch
+    ("⎇", "branch", carbon::BRANCH),                               // Branch
+    ("\u{26a1}", "flash", carbon::FLASH),                          // Ignition
+    ("\u{25d0}", "in-progress", carbon::IN_PROGRESS),              // InProgress
+    ("\u{2714}", "checkmark--outline", carbon::CHECKMARK_OUTLINE), // Succeeded
+    ("\u{2717}", "misuse--outline", carbon::MISUSE_OUTLINE),       // Failed
+    ("\u{22ef}", "pending", carbon::PENDING),                      // Pending
+    ("\u{25cb}", "circle-dash", carbon::CIRCLE_DASH),              // Idle
+    ("\u{25cf}", "dot-mark", carbon::DOT_MARK),                    // Pin
+    ("\u{25b8}", "caret--right", carbon::CARET_RIGHT),             // WireEnd
+    ("\u{2190}", "arrow--left", carbon::ARROW_LEFT),               // Back
+    ("\u{3bb}", "code", carbon::CODE),                             // Code
+    ("▣", "chip", carbon::CHIP),                                   // Chip
+];
 
 impl Icon {
     /// Every icon, in the order of their codepoints.
-    pub const ALL: [Self; 49] = [
+    pub const ALL: [Self; 50] = [
         Self::Add,
         Self::Close,
         Self::Send,
@@ -242,61 +299,13 @@ impl Icon {
         Self::WireEnd,
         Self::Back,
         Self::Code,
+        Self::Chip,
     ];
 
     /// The plain Unicode glyph a terminal draws for the icon.
     #[must_use]
     pub const fn fallback(self) -> &'static str {
-        match self {
-            Self::Add | Self::Attach => "+",
-            Self::Close => "✕",
-            Self::Send => "→",
-            Self::Stop => "■",
-            Self::Edit => "✎",
-            Self::Copy => "⧉",
-            Self::Folder => "🗀",
-            Self::FolderOpen => "🗁",
-            Self::Inbox => "✉",
-            Self::Archive => "📦",
-            Self::Tools => "🔧",
-            Self::Plug => "🔌",
-            Self::Computer => "🖥",
-            Self::Menu => "☰",
-            Self::Maximize => "⤢",
-            Self::Restore => "⤡",
-            Self::Cloud => "☁",
-            Self::Home => "⌂",
-            Self::File => "🗎",
-            Self::Image => "🖼",
-            Self::Settings => "⚙",
-            Self::Search => "⌕",
-            Self::Agent => "@",
-            Self::Key => "⚿",
-            Self::Power => "⏻",
-            Self::User => "☺",
-            Self::Subtract => "—",
-            Self::FoldClosed => "▸",
-            Self::FoldOpen => "▾",
-            Self::Submenu => "›",
-            Self::Laptop => "💻",
-            Self::Pause => "⏸",
-            Self::Play => "▶",
-            Self::TrashCan => "⌫",
-            Self::Checkmark => "✓",
-            Self::Activity => "∿",
-            Self::Launch => "↗",
-            Self::Branch => "⎇",
-            Self::Ignition => "\u{26a1}",
-            Self::InProgress => "\u{25d0}",
-            Self::Succeeded => "\u{2714}",
-            Self::Failed => "\u{2717}",
-            Self::Pending => "\u{22ef}",
-            Self::Idle => "\u{25cb}",
-            Self::Pin => "\u{25cf}",
-            Self::WireEnd => "\u{25b8}",
-            Self::Back => "\u{2190}",
-            Self::Code => "\u{3bb}",
-        }
+        DETAILS[self as usize].0
     }
 
     /// What a front end that draws icons itself writes for the icon:
@@ -340,110 +349,12 @@ impl Icon {
     /// The name of the Carbon icon drawn.
     #[must_use]
     pub const fn carbon_name(self) -> &'static str {
-        match self {
-            Self::Add => "add",
-            Self::Close => "close",
-            Self::Send => "send",
-            Self::Stop => "stop",
-            Self::Edit => "edit",
-            Self::Copy => "copy",
-            Self::Folder => "folder",
-            Self::FolderOpen => "folder--open",
-            Self::Inbox => "email",
-            Self::Archive => "archive",
-            Self::Tools => "tools",
-            Self::Plug => "plug",
-            Self::Computer => "screen",
-            Self::Menu => "menu",
-            Self::Maximize => "maximize",
-            Self::Restore => "minimize",
-            Self::Cloud => "cloud",
-            Self::Home => "home",
-            Self::Attach => "attachment",
-            Self::File => "document",
-            Self::Image => "image",
-            Self::Settings => "settings",
-            Self::Search => "search",
-            Self::Agent => "bot",
-            Self::Key => "password",
-            Self::Power => "power",
-            Self::User => "user",
-            Self::Subtract => "subtract",
-            Self::FoldClosed | Self::Submenu => "chevron--right",
-            Self::FoldOpen => "chevron--down",
-            Self::Laptop => "laptop",
-            Self::Pause => "pause",
-            Self::Play => "play",
-            Self::TrashCan => "trash-can",
-            Self::Checkmark => "checkmark",
-            Self::Activity => "activity",
-            Self::Launch => "arrow--up-right",
-            Self::Branch => "branch",
-            Self::Ignition => "flash",
-            Self::InProgress => "in-progress",
-            Self::Succeeded => "checkmark--outline",
-            Self::Failed => "misuse--outline",
-            Self::Pending => "pending",
-            Self::Idle => "circle-dash",
-            Self::Pin => "dot-mark",
-            Self::WireEnd => "caret--right",
-            Self::Back => "arrow--left",
-            Self::Code => "code",
-        }
+        DETAILS[self as usize].1
     }
 
     /// Carbon's path data for the icon, one string per `<path>`.
     const fn data(self) -> &'static [&'static str] {
-        match self {
-            Self::Add => carbon::ADD,
-            Self::Close => carbon::CLOSE,
-            Self::Send => carbon::SEND,
-            Self::Stop => carbon::STOP,
-            Self::Edit => carbon::EDIT,
-            Self::Copy => carbon::COPY,
-            Self::Folder => carbon::FOLDER,
-            Self::FolderOpen => carbon::FOLDER_OPEN,
-            Self::Inbox => carbon::INBOX,
-            Self::Archive => carbon::ARCHIVE,
-            Self::Tools => carbon::TOOLS,
-            Self::Plug => carbon::PLUG,
-            Self::Computer => carbon::COMPUTER,
-            Self::Menu => carbon::MENU,
-            Self::Maximize => carbon::MAXIMIZE,
-            Self::Restore => carbon::RESTORE,
-            Self::Cloud => carbon::CLOUD,
-            Self::Home => carbon::HOME,
-            Self::Attach => carbon::ATTACH,
-            Self::File => carbon::FILE,
-            Self::Image => carbon::IMAGE,
-            Self::Settings => carbon::SETTINGS,
-            Self::Search => carbon::SEARCH,
-            Self::Agent => carbon::AGENT,
-            Self::Key => carbon::KEY,
-            Self::Power => carbon::POWER,
-            Self::User => carbon::USER,
-            Self::Subtract => carbon::SUBTRACT,
-            Self::FoldClosed | Self::Submenu => carbon::CHEVRON_RIGHT,
-            Self::FoldOpen => carbon::CHEVRON_DOWN,
-            Self::Laptop => carbon::LAPTOP,
-            Self::Pause => carbon::PAUSE,
-            Self::Play => carbon::PLAY,
-            Self::TrashCan => carbon::TRASH_CAN,
-            Self::Checkmark => carbon::CHECKMARK,
-            Self::Activity => carbon::ACTIVITY,
-            Self::Launch => carbon::ARROW_UP_RIGHT,
-            Self::Branch => carbon::BRANCH,
-            Self::Ignition => carbon::FLASH,
-            Self::InProgress => carbon::IN_PROGRESS,
-            Self::Succeeded => carbon::CHECKMARK_OUTLINE,
-            Self::Failed => carbon::MISUSE_OUTLINE,
-            Self::Pending => carbon::PENDING,
-            Self::Idle => carbon::CIRCLE_DASH,
-            Self::Pin => carbon::DOT_MARK,
-            Self::WireEnd => carbon::CARET_RIGHT,
-            Self::Back => carbon::ARROW_LEFT,
-            Self::Code => carbon::CODE,
-        }
+        DETAILS[self as usize].2
     }
 
     /// The icon's outline on a [`GRID`]-unit square, y down, to be
