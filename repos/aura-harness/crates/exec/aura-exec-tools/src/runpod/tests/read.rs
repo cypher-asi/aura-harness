@@ -18,7 +18,12 @@ async fn list_gpu_types_sends_the_filters_and_keeps_the_useful_fields() {
     let seen = server.requests();
     assert_bearer(&seen);
     let query = &seen[0].path_and_query;
-    for part in ["cloud=SECURE", "count=2", "minCudaVersion=12.4"] {
+    for part in [
+        "include=AVAILABILITY",
+        "cloud=SECURE",
+        "count=2",
+        "minCudaVersion=12.4",
+    ] {
         assert!(query.contains(part), "{query}");
     }
     let first = &out["gpus"][0];
@@ -27,6 +32,21 @@ async fn list_gpu_types_sends_the_filters_and_keeps_the_useful_fields() {
     assert_eq!(first["max_count_community"], 4);
     assert!(first.get("pool").is_none(), "unneeded fields are dropped");
     assert_eq!(out["gpus"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn either_gpu_filter_requires_availability() {
+    for (args, filter) in [
+        (json!({"cloud": "COMMUNITY"}), "cloud=COMMUNITY"),
+        (json!({"gpu_count": 2}), "count=2"),
+    ] {
+        let server = TestServer::start(vec![("GET /v2/catalog/gpus", ok(&catalog()))]).await;
+        call_ok(&client(&server), RunpodOp::ListGpuTypes, args).await;
+        let seen = server.requests();
+        let query = &seen[0].path_and_query;
+        assert!(query.contains(filter), "{query}");
+        assert!(query.contains("include=AVAILABILITY"), "{query}");
+    }
 }
 
 #[tokio::test]
