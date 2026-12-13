@@ -4,7 +4,7 @@
 //! (`**still typ`) show their raw text until the closer arrives.
 //!
 //! Links are drawn in the link color, and the ones a click may open (see
-//! [`is_openable_url`]) are kept with their URL, so the chat can find
+//! [`address_target`]) are kept with their URL, so the chat can find
 //! them under the pointer. A web address written out in prose is a link
 //! too, without the sentence's punctuation after it (see [`bare_url`]).
 //!
@@ -22,11 +22,10 @@
 
 use super::identifiers::{file_path, identifier_ranges, owned_file_path};
 use super::repo_refs::repo_link;
-use super::urls::bare_url;
+use super::urls::{address_target, bare_url};
 use crate::app::file_links::{
     file_link_target, file_link_url, owned_file_link_url, repo_link_target,
 };
-use crate::app::is_openable_url;
 use crate::design::{is_terminal_text, terminal_text};
 use crate::Theme;
 use aura_ui::channel_mention;
@@ -173,15 +172,18 @@ impl Inline<'_> {
     /// channel mention's `aura-channel:` or stored media's `aura-media:`)
     /// and it is not inside another link.
     fn new_link(&mut self, url: &str) -> Option<usize> {
-        let openable = is_openable_url(url)
-            || file_link_target(url).is_some()
+        let internal = file_link_target(url).is_some()
             || repo_link_target(url).is_some()
             || channel_mention::channel_id(url).is_some()
             || aura_core_types::media::MediaLink::parse(url).is_some();
-        if self.link.is_some() || !openable {
+        if self.link.is_some() {
             return None;
         }
-        self.urls.push(Arc::from(url));
+        self.urls.push(if internal {
+            Arc::from(url)
+        } else {
+            address_target(url)?
+        });
         Some(self.urls.len() - 1)
     }
 
@@ -250,7 +252,7 @@ impl Inline<'_> {
                 .map(|(inner, modifier, end)| (end, Element::Emphasis(inner, modifier)))?,
             b'[' | b'!' => link(text, i).map(|link| (link.end, Element::Link(link)))?,
             b'<' => autolink(text, i).map(|(url, end)| (end, Element::Url(url)))?,
-            b'h' | b'H' if self.link.is_none() => {
+            b'h' | b'H' | b'f' | b'F' if self.link.is_none() => {
                 bare_url(text, i).map(|(url, end)| (end, Element::Url(url)))?
             }
             _ => return None,
@@ -429,7 +431,17 @@ fn link(text: &str, i: usize) -> Option<Link<'_>> {
     }
     let url_end = matching(bytes, label_end + 1, b'(', b')')?;
     let target = text[label_end + 2..url_end].trim();
-    let url = target.split_whitespace().next().unwrap_or("");
+    let url = if target
+        .trim_start_matches('<')
+        .get(..7)
+        .is_some_and(|s| s.eq_ignore_ascii_case("file://"))
+    {
+        target
+            .split_once(" \"")
+            .map_or(target, |(url, _)| url.trim_end())
+    } else {
+        target.split_whitespace().next().unwrap_or("")
+    };
     let url = url
         .strip_prefix('<')
         .and_then(|u| u.strip_suffix('>'))
@@ -469,7 +481,7 @@ fn autolink(text: &str, i: usize) -> Option<(&str, usize)> {
     let rest = &text[i + 1..];
     let close = rest.find('>')?;
     let url = &rest[..close];
-    let is_url = ["http://", "https://", "mailto:"]
+    let is_url = ["http://", "https://", "mailto:", "file://"]
         .iter()
         .any(|scheme| url.starts_with(scheme))
         && !url.contains(char::is_whitespace);
