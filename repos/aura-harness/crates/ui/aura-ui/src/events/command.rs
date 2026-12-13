@@ -316,6 +316,8 @@ pub enum UiCommand {
     },
     /// A file of an agent's machine, asked for with [`UiEvent::ReadAgentFile`]
     AgentFile(AgentFileText),
+    /// Media fetched for [`UiEvent::FetchMedia`]
+    MediaFetched(MediaFetched),
 
     /// Replace the Processes tab: everything running, plus recently finished work
     SetProcesses(Vec<ProcessSummary>),

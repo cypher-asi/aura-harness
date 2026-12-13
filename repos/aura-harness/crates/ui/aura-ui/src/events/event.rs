@@ -281,6 +281,10 @@ pub enum UiEvent {
     ReadSandboxFile(PathBuf),
     /// A chat link names a file of an agent's machine ([`AgentFileRequest`])
     ReadAgentFile(AgentFileRequest),
+    /// A chat link names media in Aura's media store (`aura-media:<id>/
+    /// <name>`): fetch it to this computer and answer with
+    /// [`UiCommand::MediaFetched`]
+    FetchMedia(String),
 
     /// User labeled a recorded step (`seq`) or the whole run (`None`); positive is good
     LabelStep {

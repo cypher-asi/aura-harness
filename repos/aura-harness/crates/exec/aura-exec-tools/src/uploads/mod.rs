@@ -40,7 +40,9 @@ mod error;
 mod tests;
 mod write;
 
-pub use api::{SignIn, UploadApi, API_TIMEOUT, CONNECT_TIMEOUT};
+pub use api::{
+    PublishedMedia, SignIn, UploadApi, API_TIMEOUT, CONNECT_TIMEOUT, MAX_MEDIA_BYTES, PART_BYTES,
+};
 pub use durable::ApiCopy;
 pub use error::UploadError;
 
