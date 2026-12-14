@@ -80,8 +80,8 @@ impl ZidClient {
         debug!("Signing in to zID");
         let password = Zeroizing::new(password.as_bytes().to_vec());
         let started = opaque::start(&password)?;
-        let init: wire::LoginInitAnswer = self
-            .post(
+        let (init, request_id): (wire::LoginInitAnswer, _) = self
+            .post_traced(
                 "/v1/auth/login/email/init",
                 &wire::LoginInit {
                     email: email.trim(),
@@ -95,7 +95,8 @@ impl ZidClient {
             .map_err(|_| {
                 AuthError::Malformed("zID returned an unexpected sign-in answer".into())
             })?;
-        let finalization = opaque::finish(started.state, &password, &response)?;
+        let finalization =
+            opaque::finish(started.state, &password, &response, request_id.as_deref())?;
         let answer: wire::LoginAnswer = self
             .post(
                 "/v1/auth/login/email/finish",
@@ -168,6 +169,16 @@ impl ZidClient {
         body: &impl Serialize,
         call: Call,
     ) -> Result<T, AuthError> {
+        Ok(self.post_traced(path, body, call).await?.0)
+    }
+
+    /// [`Self::post`], with zauth's id of the request that answered.
+    async fn post_traced<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &impl Serialize,
+        call: Call,
+    ) -> Result<(T, Option<String>), AuthError> {
         let response = self
             .http
             .post(format!("{}{path}", self.origin))
@@ -178,14 +189,56 @@ impl ZidClient {
         if !response.status().is_success() {
             return Err(refusal(call, response).await);
         }
-        aura_auth_kit::http::json(PROVIDER, response).await
+        let request_id = request_id(&response);
+        let answer = aura_auth_kit::http::json(PROVIDER, response).await?;
+        Ok((answer, request_id))
     }
 }
 
 async fn refusal(call: Call, response: reqwest::Response) -> AuthError {
     let status = response.status().as_u16();
+    let retry_after = response
+        .headers()
+        .get(reqwest::header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse().ok());
+    let request_id = request_id(&response);
     let body = response.bytes().await.unwrap_or_default();
-    wire::failure(call, status, &body)
+    wire::failure(
+        call,
+        wire::Refusal {
+            status,
+            retry_after,
+            request_id: request_id.as_deref(),
+        },
+        &body,
+    )
+}
+
+/// zauth's `x-request-id` of `response`.
+fn request_id(response: &reqwest::Response) -> Option<String> {
+    response
+        .headers()
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+        .filter(|id| valid_request_id(id))
+        .map(str::to_string)
+}
+
+// Only display a bounded identifier, never arbitrary response header text.
+fn valid_request_id(id: &str) -> bool {
+    (1..=128).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+}
+
+#[test]
+fn request_ids_are_bounded_tokens() {
+    assert!(valid_request_id("req_4dcd-372f"));
+    for invalid in ["", "Bearer secret", "a@b", &"x".repeat(129)] {
+        assert!(!valid_request_id(invalid));
+    }
 }
 
 fn session_from_login(answer: wire::LoginAnswer, email: &str) -> Result<ZidSession, AuthError> {

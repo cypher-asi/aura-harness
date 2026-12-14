@@ -43,17 +43,19 @@ pub(crate) fn start(password: &[u8]) -> Result<Started, AuthError> {
 }
 
 /// Finish `state` with zauth's `response` (its `serde_json` bytes):
-/// the finalization zauth is sent.
+/// the finalization zauth is sent. `request_id` is zauth's id of the
+/// request that answered `response`.
 ///
 /// # Errors
 ///
 /// [`AuthError::Malformed`] for a response that isn't one, and
-/// [`AuthError::Rejected`] (401) when the password doesn't match: OPAQUE
-/// tells that here, before zauth is asked again.
+/// [`AuthError::Rejected`] (401, [`NOT_VERIFIED`]) when the password
+/// doesn't match: OPAQUE tells that here, before zauth is asked again.
 pub(crate) fn finish(
     state: ClientLogin<ZauthOpaque>,
     password: &[u8],
     response: &[u8],
+    request_id: Option<&str>,
 ) -> Result<Vec<u8>, AuthError> {
     let response: CredentialResponse<ZauthOpaque> = serde_json::from_slice(response)
         .map_err(|_| AuthError::Malformed("zID returned an unexpected sign-in answer".into()))?;
@@ -64,15 +66,34 @@ pub(crate) fn finish(
             response,
             ClientLoginFinishParameters::default(),
         )
-        .map_err(|_| refused())?;
+        .map_err(|_| not_verified(request_id))?;
     Ok(finished.message.serialize().to_vec())
 }
 
-/// Wrong email or password, as the sign-in screen says it.
-pub(crate) fn refused() -> AuthError {
+/// The code of a password that did not verify on this device.
+pub(crate) const NOT_VERIFIED: &str = "PASSWORD_NOT_VERIFIED";
+
+/// zauth refused the password itself (its 401 at the second step).
+pub(crate) fn refused(request_id: Option<&str>) -> AuthError {
     AuthError::Rejected {
         status: 401,
         code: "INVALID_CREDENTIALS".into(),
-        message: "That email and password were not accepted".into(),
+        message: crate::wire::traced("That email and password were not accepted", request_id),
+    }
+}
+
+/// The password did not verify against zauth's answer to the first step.
+/// zauth answers an unknown email and a locked account with a stand-in
+/// for the password file, so this is all a client can know.
+fn not_verified(request_id: Option<&str>) -> AuthError {
+    AuthError::Rejected {
+        status: 401,
+        code: NOT_VERIFIED.into(),
+        message: crate::wire::traced(
+            "That email and password were not accepted. zauth answers a wrong password, \
+             an email with no zID account and an account locked after repeated attempts \
+             (for up to 15 minutes) the same way, so this device can't tell which",
+            request_id,
+        ),
     }
 }
