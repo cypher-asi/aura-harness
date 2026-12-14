@@ -6,6 +6,7 @@
 //! lease. Incarnations are never reused (not hostnames, PIDs or bearer claims).
 //! A lost fence cannot become valid again. Refusal never repairs or takes over.
 use super::{Authority, Binding, Command, Evidence, Lease, Queue, Transaction};
+pub mod local;
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
@@ -43,6 +44,8 @@ pub struct Git {
 
 /// All candidates for the slot, before filtering for a requested identity.
 pub struct Records {
+    /// Advance on every authority transition, even if the values return to A.
+    pub revision: u64,
     pub assignments: Vec<Assignment>,
     pub processes: Vec<Process>,
     pub git: Vec<Git>,
@@ -72,6 +75,7 @@ impl Records {
             return None;
         }
         let evidence = Evidence {
+            revision: self.revision,
             binding: binding.clone(),
             instance_id: process.peer.instance_id.clone(),
             process_id: process.peer.process_id.clone(),
@@ -152,7 +156,13 @@ impl Transaction for Read<'_> {
         if !self.valid() || self.guard.now()? >= deadline {
             return None;
         }
-        let page = self.guard.page(finished, deadline).await?;
+        let remaining = (deadline - self.guard.now()?).to_std().ok()?;
+        if remaining.is_zero() {
+            return None;
+        }
+        let page = tokio::time::timeout(remaining, self.guard.page(finished, deadline))
+            .await
+            .ok()??;
         if page.get("owner")?.as_str()? != self.evidence.git_lease.owner
             || page.get("repository_id")?.as_u64()? != self.evidence.binding.queue.repository_id
             || page.get("drained")?.as_bool()?

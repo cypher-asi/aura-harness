@@ -909,3 +909,19 @@ found by listing is not a substitute. To verify, an authorized operator needs
 both the current target from that desktop and private production execution
 as described above. Return only the fixed verdict over a private channel.
 Repository access alone is not authorization to query machines.
+
+### Decision: refuse unfenced runner reads
+
+A page requires an independently registered, authenticated channel to the exact
+running start and one exclusion interval from admission through result validation.
+Every lifecycle, drain, session, enrollment, peer and canonical Git lease writer
+(including same-epoch renewal) must participate. A transition retires earlier
+grants even if every visible value is restored. Reject missing or ambiguous
+proof, lost exclusion, timeout or expiry. Never retry against a replacement.
+
+`runner::page::local` and the harness `runner::local` model this with disposable
+in-process endpoints in separate workspaces. Allocation identity authenticates
+only that local endpoint. Neither a stable owner, a PID, an HTTP bearer nor Git
+observations bracketing a request establish continuity. There is no remote
+start attestation or shared writer fence here; keep production disabled until
+both exist, including cancellation-safe deadline enforcement at the peer.
