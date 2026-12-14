@@ -21,8 +21,16 @@
 # check's shell exits; one a killed check left is removed by the next
 # check on the same host, once the shell that started it is gone.
 #
-# Without a container engine, or when Postgres doesn't come up, the live
-# tests skip: both URLs and DATABASE_URL are unset, so they never reach
+# On Linux Postgres has no network: the tests reach it through a Unix
+# socket in a private directory mounted into its container. Elsewhere,
+# or when the engine rejects the mount, it publishes a loopback port.
+#
+# Without a container engine, when Postgres doesn't come up, or when its
+# published port doesn't answer from this host (where the tests connect
+# from: a VPN or firewall that drops the host's traffic to the engine's
+# network lets the proxy take the connection and never answer, so each
+# test would wait out its pool's 30 seconds and fail), the live tests
+# skip: both URLs and DATABASE_URL are unset, so they never reach
 # another database. Either way a `queue-check: note:` line says which
 # (ran, or skipped and why); the queue adds it to the entry's result and
 # its PR's status. A check never fails for a missing database.
@@ -31,6 +39,8 @@ PG_LABEL=aura.queue-check
 PG_IMAGE=${AURA_QUEUE_PG_IMAGE:-postgres:17}
 # Seconds Postgres may take to come up (the first run pulls the image).
 PG_UP_SECS=${AURA_QUEUE_PG_UP_SECS:-180}
+# Seconds a published port may take, once up, to answer from this host.
+PG_HOST_SECS=${AURA_QUEUE_PG_HOST_SECS:-15}
 pg_engine=''
 pg_name=''
 pg_dir=''
@@ -127,6 +137,10 @@ queue_postgres_start() {
             pg_skip "its test role couldn't be set up"
             return 0
         fi
+        if ! pg_wait_host "$port"; then
+            pg_skip "$PG_IMAGE is up, but 127.0.0.1:$port doesn't answer from this host (a VPN or firewall dropping its traffic to $pg_engine's network?)"
+            return 0
+        fi
         endpoint="127.0.0.1:${port}/aura_test"
     fi
     if ! pg_create_role "$app_pw" "$admin_pw"; then
@@ -152,6 +166,28 @@ pg_wait_up() {
         sleep 1
     done
     return 1
+}
+
+# Wait for Postgres to answer on 127.0.0.1:`$1` from this host, as the
+# tests reach it; `pg_wait_up` asked from inside the container.
+pg_wait_host() {
+    local end=$((SECONDS + PG_HOST_SECS))
+    until pg_host_answers "$1"; do
+        ((SECONDS < end)) || return 1
+        sleep 1
+    done
+}
+
+# Whether Postgres answers on 127.0.0.1:`$1`: an SSLRequest gets its one
+# byte back (`S` or `N`). A connect alone tells nothing, as Docker's proxy
+# takes it even when it can't reach the container. Bash's own /dev/tcp,
+# so no client need be installed on the host.
+pg_host_answers() {
+    pg_limited 5 bash -c '
+        exec 3<>"/dev/tcp/127.0.0.1/$1" || exit 1
+        printf "\0\0\0\010\004\322\026\057" >&3
+        IFS= read -r -t 2 -n 1 reply <&3 || exit 1
+        [[ "$reply" == [SN] ]]' pg-host-probe "$1" 2>/dev/null
 }
 
 # Make the non-superuser role and its database, `$1` its password and `$2` the admin password.
