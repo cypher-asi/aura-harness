@@ -122,7 +122,10 @@ async fn unlinked_recovery_requires_a_readable_journal_without_an_active_run() {
     journal.claim_next(now).unwrap();
     store.save(&journal).unwrap();
     assert!(hook.to_local(&queue, Some(&expired)).await.is_err());
-    let file = queue.repo().queue_dir().join(aura_exec_merge_queue::QUEUE_FILE);
+    let file = queue
+        .repo()
+        .queue_dir()
+        .join(aura_exec_merge_queue::QUEUE_FILE);
     std::fs::write(&file, b"invalid").unwrap();
     assert!(hook.to_local(&queue, Some(&expired)).await.is_err());
     assert_eq!(std::fs::read(file).unwrap(), b"invalid");
