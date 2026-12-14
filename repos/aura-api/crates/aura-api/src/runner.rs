@@ -13,6 +13,7 @@ use serde_json::Value;
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::Mutex;
 
+pub mod page;
 mod wire;
 pub use wire::*;
 
@@ -98,6 +99,10 @@ pub trait Authority: Send + Sync {
 #[async_trait::async_trait]
 pub trait Transaction: Send {
     fn current(&self) -> &Evidence;
+    /// Recheck after waiting for the registry. Infallible local guards need no refresh.
+    fn valid(&self) -> bool {
+        true
+    }
     async fn execute(self: Box<Self>, command: Command, deadline: DateTime<Utc>) -> Option<Value>;
 }
 
@@ -140,7 +145,8 @@ impl Relay {
         let mut sessions = self.sessions.lock().await;
         let now = self.now()?;
         sessions.retain(|_, grant| grant.expires_at > now);
-        if sessions.len() >= 1024
+        if !tx.valid()
+            || sessions.len() >= 1024
             || sessions.contains_key(&key)
             || evidence.git_lease.expires_at <= now
         {
