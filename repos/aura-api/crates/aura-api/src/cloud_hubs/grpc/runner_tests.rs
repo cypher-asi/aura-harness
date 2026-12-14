@@ -43,6 +43,132 @@ fn runner_uses_only_the_reviewed_base_and_one_named_secret() {
     );
 }
 
+fn capture_pin() -> Capture {
+    Capture {
+        id: "snapshot-id-123".into(),
+        name: SNAPSHOT.into(),
+        version: 1,
+    }
+}
+
+#[test]
+fn build_snapshot_requests_use_the_exact_id_and_no_runner_secret() {
+    let pin = capture_pin();
+    assert_eq!(
+        snapshot_request(&pin, "org".into()),
+        proto::GetSnapshotRequest {
+            name: pin.id.clone(),
+            org: "org".into()
+        }
+    );
+    for snapshot in [None, Some(&pin)] {
+        let vm = runner();
+        let request = build_machine_request(&vm, "org", snapshot);
+        assert_eq!(
+            request,
+            proto::CreateVmRequest {
+                name: vm.name,
+                org: "org".into(),
+                delete_after_secs: if snapshot.is_none() { Some(600) } else { None },
+                spec: Some(proto::MachineSpec {
+                    version: 1,
+                    isolated: true,
+                    size: vm.size,
+                    labels: vm.labels.into_iter().collect(),
+                    base: snapshot.map(|_| proto::MachineSpecBase {
+                        kind: Some(proto::machine_spec_base::Kind::Snapshot(pin.id.clone()))
+                    }),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }
+        );
+    }
+}
+
+#[test]
+fn build_snapshot_restore_refuses_each_form_of_inherited_access() {
+    let mut clean = reply();
+    clean.machine.as_mut().unwrap().spec =
+        build_machine_request(&runner(), "org", Some(&capture_pin())).spec;
+    assert!(wire::created_private(clean.clone(), NAME, &[]).is_ok());
+    for field in [
+        "machine network",
+        "network",
+        "env",
+        "connection",
+        "agent",
+        "secret",
+    ] {
+        let mut inherited = clean.clone();
+        let machine = inherited.machine.as_mut().unwrap();
+        let spec = machine.spec.as_mut().unwrap();
+        match field {
+            "machine network" => machine.networks.push("private".into()),
+            "network" => spec.networks.push("private".into()),
+            "env" => {
+                spec.env.insert("KEY".into(), "value".into());
+            }
+            "connection" => {
+                spec.connections.insert("key".into(), "connection".into());
+            }
+            "agent" => spec.agents.push("agent".into()),
+            "secret" => spec.secrets.push(SECRET.into()),
+            _ => unreachable!(),
+        }
+        assert!(
+            wire::created_private(inherited, NAME, &[]).is_err(),
+            "accepted inherited {field}"
+        );
+    }
+}
+
+#[test]
+fn build_snapshot_readiness_waits_only_for_the_pinned_pending_capture() -> Result<(), BoxdError> {
+    let pin = capture_pin();
+    for (status, version, ready) in [("pending", 0, false), ("ready", 1, true)] {
+        let info = proto::SnapshotInfo {
+            name: pin.name.clone(),
+            snapshot_id: pin.id.clone(),
+            status: status.into(),
+            version,
+            ..Default::default()
+        };
+        assert_eq!(snapshot_ready(&pin, &info)?, ready);
+        for invalid in [
+            proto::SnapshotInfo {
+                snapshot_id: "replacement-id".into(),
+                ..info.clone()
+            },
+            proto::SnapshotInfo {
+                name: "different-name".into(),
+                ..info.clone()
+            },
+            proto::SnapshotInfo {
+                archived: true,
+                ..info.clone()
+            },
+            proto::SnapshotInfo {
+                failed_version: 1,
+                ..info.clone()
+            },
+            proto::SnapshotInfo { version: 2, ..info },
+        ] {
+            assert!(
+                matches!(
+                    snapshot_ready(&pin, &invalid),
+                    Err(BoxdError::Failed {
+                        op: "GetSnapshot",
+                        ..
+                    })
+                ),
+                "accepted {invalid:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn github_header_secret_is_redacted_even_if_the_server_echoes_it() {
     let request = wire::runner_secret_request("org", SECRET, VALUE);
