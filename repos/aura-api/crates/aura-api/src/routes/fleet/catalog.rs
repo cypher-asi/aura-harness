@@ -1,7 +1,8 @@
-//! Operator registration is a pair of private, immutable deployment inputs.
-//! Reject the whole snapshot on ambiguity, even outside the requesting tenant.
-use super::{binding, Error, Slots};
-use crate::cloud_hubs::{CloudBuildSource, CloudHubs};
+//! Static deployment catalogs are authoritative when configured. Otherwise
+//! use the authenticated tenant's database grants and private build receipt.
+use super::{binding, channel::Catalog, AppState, Error, Slots};
+use crate::cloud_hubs::{release, CloudBuildSource, CloudHubs};
+use aura_db::{Tenant, TenantTx};
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
 use std::collections::{BTreeMap, BTreeSet};
 use std::marker::PhantomData;
@@ -53,6 +54,55 @@ pub(in crate::routes) fn approved(
     releases(hubs.releases.as_ref().ok_or(Error::NoRelease)?.expose())?
         .remove(subject)
         .ok_or(Error::NoRelease)
+}
+
+/// Fleet only: an agent or runner grant must never authorize a hub.
+pub(super) async fn for_pool(
+    state: &AppState,
+    hubs: &CloudHubs,
+    subject: &str,
+    account: Tenant,
+    github_id: Option<u64>,
+) -> Result<Catalog, Error> {
+    if hubs.slots.is_some() {
+        return Err(Error::Fleet);
+    }
+    if hubs.releases.is_some() {
+        return approved(hubs, subject)
+            .map(Catalog::Fixed)
+            .map_err(|_| Error::Fleet);
+    }
+    let github_id = github_id
+        .map(i64::try_from)
+        .transpose()
+        .map_err(|_| Error::Fleet)?;
+    let pin = {
+        let db = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
+        let mut tx = TenantTx::begin(db, account).await?;
+        let pin = aura_db::fleet_pin(&mut tx, github_id)
+            .await?
+            .ok_or(Error::Fleet)?;
+        if let Some(channel) = aura_db::FleetChannel::find(&mut tx, &pin).await? {
+            return channel
+                .enabled
+                .then_some(Catalog::Main(channel))
+                .ok_or(Error::Fleet);
+        }
+        pin
+    };
+    let store = state.uploads.as_ref().ok_or(Error::Fleet)?;
+    let key = release::key(&pin).ok_or(Error::Fleet)?;
+    let bytes = tokio::time::timeout(
+        std::time::Duration::from_secs(3),
+        store.get(&key, release::MAX_RECEIPT),
+    )
+    .await
+    .map_err(|_| Error::NoRelease)?
+    .map_err(|_| Error::NoRelease)?
+    .ok_or(Error::Fleet)?;
+    release::checked(&bytes, &pin)
+        .map(Catalog::Fixed)
+        .ok_or(Error::Fleet)
 }
 
 pub(super) fn enrollment(

@@ -1,5 +1,6 @@
 //! A grant is capacity, not a machine. Only a fresh explicit prepare may
 //! bind one, after live GitHub checks and before the first provider write.
+use super::super::channel::{Catalog, Version};
 use super::{
     catalog, AppState, CloudBuildSource, CloudHubs, Error, GithubLink, NewHubVm, Request, Slots,
     LABEL_ROLE, ROLE_QUEUE_RUNNER, ROLLOUT,
@@ -10,6 +11,7 @@ pub(super) struct Reservation<'a> {
     database: &'a PgPool,
     account: Tenant,
     grant: RunnerSlot,
+    catalog: Catalog,
 }
 
 impl Reservation<'_> {
@@ -17,7 +19,12 @@ impl Reservation<'_> {
         self.grant.repository.is_some()
     }
 
-    pub(super) async fn bind(&self, request: &Request) -> Result<(), Error> {
+    pub(super) async fn bind(
+        &self,
+        request: &Request,
+        machine: &str,
+        source: &CloudBuildSource,
+    ) -> Result<(), Error> {
         if request.action != "prepare" {
             return Err(Error::Fleet);
         }
@@ -30,6 +37,7 @@ impl Reservation<'_> {
         {
             return Err(Error::Fleet);
         }
+        self.catalog.record(&mut tx, machine, source).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -39,48 +47,44 @@ async fn capacity(
     database: &PgPool,
     account: Tenant,
     link: &GithubLink,
-    release: &CloudBuildSource,
+    catalog: &Catalog,
 ) -> Result<Vec<RunnerSlot>, Error> {
     let github_id = i64::try_from(link.github_user_id).map_err(|_| Error::Fleet)?;
     let mut tx = TenantTx::begin(database, account).await?;
-    Ok(aura_db::runner_slots(&mut tx, github_id, &release.sha256).await?)
+    Ok(aura_db::runner_slots(&mut tx, github_id, catalog.pin()).await?)
+}
+
+fn machine(repository: &str, grant: &RunnerSlot) -> String {
+    let hash = blake3::hash(format!("aura-repo:{repository}").as_bytes()).to_hex();
+    format!("aura-queue-{}-{}", &hash[..8], grant.nonce)
 }
 
 fn add(
     slots: &mut Slots,
     grant: &RunnerSlot,
     id: i64,
-    repository: &str,
+    name: String,
     github_id: u64,
-    release: &CloudBuildSource,
+    release: &Version,
 ) -> Result<(), Error> {
-    let hash = blake3::hash(format!("aura-repo:{repository}").as_bytes()).to_hex();
-    let name = format!("aura-queue-{}-{}", &hash[..8], grant.nonce);
     let labels = [
         (LABEL_ROLE.into(), ROLE_QUEUE_RUNNER.into()),
         (ROLLOUT.into(), format!("{id}:{github_id}:{}", grant.target)),
         ("aura.snapshot".into(), grant.snapshot.clone()),
         ("aura.release".into(), release.sha256.clone()),
     ];
-    if name == release.holder || slots.insert(name, labels.into()).is_some() {
+    if slots.insert(name, labels.into()).is_some() {
         return Err(Error::Fleet);
     }
     Ok(())
 }
 
-pub(super) async fn candidate<'a>(
-    state: &'a AppState,
-    hubs: &CloudHubs,
-    identity: &str,
-    account: Tenant,
-    link: &GithubLink,
+fn pick(
+    rows: Vec<RunnerSlot>,
     request: &Request,
-) -> Result<(NewHubVm, CloudBuildSource, Option<Reservation<'a>>), Error> {
-    let database = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
-    let release = catalog::approved(hubs, identity).map_err(|_| Error::Fleet)?;
-    let rows = capacity(database, account, link, &release).await?;
-    let id = i64::try_from(request.repository_id).map_err(|_| Error::Fleet)?;
-    let repo = request.repository.to_ascii_lowercase();
+    id: i64,
+    repo: &str,
+) -> Result<RunnerSlot, Error> {
     let owner = repo.split_once('/').ok_or(Error::Fleet)?.0;
     let mut free = None;
     let mut bound = None;
@@ -98,9 +102,35 @@ pub(super) async fn candidate<'a>(
             _ => {}
         }
     }
-    let grant = bound.or(free).ok_or(Error::Fleet)?;
+    bound.or(free).ok_or(Error::Fleet)
+}
+
+pub(super) async fn candidate<'a>(
+    state: &'a AppState,
+    hubs: &CloudHubs,
+    identity: &str,
+    account: Tenant,
+    link: &GithubLink,
+    request: &Request,
+) -> Result<(NewHubVm, Version, Option<Reservation<'a>>), Error> {
+    let database = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
+    let catalog =
+        catalog::for_pool(state, hubs, identity, account, Some(link.github_user_id)).await?;
+    let rows = capacity(database, account, link, &catalog).await?;
+    let id = i64::try_from(request.repository_id).map_err(|_| Error::Fleet)?;
+    let repo = request.repository.to_ascii_lowercase();
+    let grant = pick(rows, request, id, &repo)?;
+    let name = machine(&repo, &grant);
+    if name == catalog.holder() {
+        return Err(Error::Fleet);
+    }
+    let release = if grant.repository.is_some() {
+        catalog.installed(&name)?
+    } else {
+        catalog.latest(hubs).await?.into()
+    };
     let mut slots = Slots::new();
-    add(&mut slots, &grant, id, &repo, link.github_user_id, &release)?;
+    add(&mut slots, &grant, id, name, link.github_user_id, &release)?;
     let slot = request.slot(&slots, &account.user_id.to_string(), link.github_user_id)?;
     Ok((
         slot,
@@ -109,25 +139,28 @@ pub(super) async fn candidate<'a>(
             database,
             account,
             grant,
+            catalog,
         }),
     ))
 }
 
 pub(in crate::routes::fleet) async fn append_inventory(
-    state: &AppState,
+    database: &PgPool,
     account: Tenant,
-    release: &CloudBuildSource,
+    link: &GithubLink,
+    catalog: &Catalog,
     slots: &mut Slots,
 ) -> Result<bool, Error> {
-    let database = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
-    let Some(link) = state.github_links.get(account).await? else {
-        return Ok(false);
-    };
-    let rows = capacity(database, account, &link, release).await?;
+    let rows = capacity(database, account, link, catalog).await?;
     let enrolled = !rows.is_empty();
     for row in rows {
         if let Some((id, repo)) = &row.repository {
-            add(slots, &row, *id, repo, link.github_user_id, release)?;
+            let name = machine(repo, &row);
+            if name == catalog.holder() {
+                return Err(Error::Fleet);
+            }
+            let release = catalog.installed(&name)?;
+            add(slots, &row, *id, name, link.github_user_id, &release)?;
         }
     }
     Ok(enrolled)

@@ -59,7 +59,7 @@ pub(super) async fn start(
         .ok_or(Error::Fleet)?;
     let url = scripts::packed_url(domain(&holder)?, &release.build);
     if let Some(reservation) = reservation {
-        reservation.commit(agent, &slot.name).await?;
+        reservation.commit(agent, &slot.name, release).await?;
     }
     let vm = allocate(hubs, slot).await?;
     let public_url = format!("https://{}", domain(&vm)?);

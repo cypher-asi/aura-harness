@@ -71,13 +71,14 @@ pub struct World {
 
 impl World {
     pub async fn new(configured: bool) -> Self {
-        Self::with_cloud(configured, None, None).await
+        Self::with_cloud(configured, None, None, None).await
     }
 
     async fn with_cloud(
         configured: bool,
         cloud: Option<Arc<aura_api::cloud_hubs::CloudHubs>>,
         pool: Option<aura_db::PgPool>,
+        uploads: Option<Arc<aura_api::blob::BlobStore>>,
     ) -> Self {
         let zauth = StubZauth::start().await;
         let fake = FakeGithub::default();
@@ -96,7 +97,7 @@ impl World {
         let app = app_with_pool(
             zauth.identity(),
             accounts,
-            None,
+            uploads,
             aura_api::uploads::FILE_LIMIT,
             &parts,
             None,

@@ -38,6 +38,9 @@ use super::jail::{Jail, Lane};
 use super::store::{Provenance, Published};
 use super::{cache_dir, BuildRecord, CacheStore};
 
+#[path = "publish_main.rs"]
+mod main_channel;
+
 /// How often the runner's node ticks the publisher.
 pub const PUBLISH_EVERY: Duration = Duration::from_secs(30);
 /// Longest one build may take.
@@ -69,6 +72,7 @@ pub struct Publisher {
     timeout: Duration,
     /// The tip tried last
     tried: Mutex<Option<String>>,
+    channel: main_channel::Channel,
     /// Whether it is a build provider's: it fetches its clone from origin
     /// each tick and builds requests (`provider.rs`, `request.rs`)
     mirror: bool,
@@ -92,6 +96,7 @@ impl Publisher {
             jail,
             timeout: BUILD_TIMEOUT,
             tried: Mutex::new(None),
+            channel: main_channel::Channel::default(),
             mirror: false,
         })
     }
@@ -105,6 +110,7 @@ impl Publisher {
     pub fn provider(spec: RunnerSpec, jail: Jail) -> std::io::Result<Self> {
         let mut publisher = Self::open(spec, jail)?;
         publisher.mirror = true;
+        publisher.channel = main_channel::Channel::for_provider(&publisher);
         Ok(publisher)
     }
 
@@ -144,8 +150,13 @@ impl Publisher {
     /// request, if any, as this tick's work.
     pub async fn tick(&self) -> Tick {
         if self.mirror {
-            if let Err(why) = self.refresh().await {
-                tracing::warn!(%why, "the build provider could not fetch origin");
+            match self.refresh().await {
+                Ok(()) if self.channel.enabled => return self.channel.tick(self).await,
+                Ok(()) => {}
+                Err(why) => tracing::warn!(%why, "the build provider could not fetch origin"),
+            }
+            if self.channel.enabled {
+                return Tick::Idle;
             }
             if let Some(tick) = self.serve_request().await {
                 return tick;

@@ -45,6 +45,8 @@ pub struct FakeState {
     pub claim_reply: Option<String>,
     /// Managed loopback response for disposable queue tests.
     pub queue_reply: Option<String>,
+    /// Private publisher's current build in disposable tests.
+    pub main_release: Option<String>,
     /// A new machine starts in this status (else running).
     pub boots: Option<VmStatus>,
 }
@@ -181,7 +183,7 @@ impl FakeBoxd {
             .map(|(_, input)| String::from_utf8_lossy(input).into_owned())
     }
 
-    fn answer(&self, machine: &str, command: &str, stdin: Option<Vec<u8>>) -> ExecOut {
+    fn answer(&self, _machine: &str, command: &str, stdin: Option<Vec<u8>>) -> ExecOut {
         let mut state = self.state();
         if let Some(stdin) = stdin {
             state.stdins.push((command.to_string(), stdin));
@@ -193,6 +195,9 @@ impl FakeBoxd {
         };
         if command.ends_with("node claim --stdin") {
             return ok(state.claim_reply.as_deref().unwrap_or_default());
+        }
+        if command == "cat /home/boxd/aura-builds/main-v1.json" {
+            return ok(state.main_release.as_deref().unwrap_or_default());
         }
         if command.ends_with("/v1/queue/managed") {
             return ok(state.queue_reply.as_deref().unwrap_or_default());
@@ -228,7 +233,6 @@ impl FakeBoxd {
             let jwk = serde_json::json!({ "jwk": Jwk::of(&key), "jkt": "x" });
             return ok(&jwk.to_string());
         }
-        let _ = machine;
         ok("")
     }
 }

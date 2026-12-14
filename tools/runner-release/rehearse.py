@@ -51,6 +51,7 @@ def rehearse():
             test(env, "aura-db", "aura-db", "runner_slots::", "agent_slots::")
             test(env, "aura-api", "aura-api", "github::managed_runner::postgres::",
                  "github::managed_runner::agents::",
+                 "github::managed_runner::automatic::",
                  "github::managed_runner::neither_listing", "github::managed_runner::repo_access",
                  "github::managed_runner::enrolled_candidate")
         finally:

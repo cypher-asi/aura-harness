@@ -2,7 +2,9 @@
 //! selection. Only the identity issuer, GitHub, Boxd and guest are fixtures.
 use super::{World, ALL};
 use crate::cloud_hub::{build, HOLDER};
+use crate::fake_blob::{FakeBlob, Mode};
 use crate::support::USER;
+use aura_api::cloud_hubs::release;
 use aura_api::cloud_hubs::{fake::FakeBoxd, CloudHubs, MemoryMakings};
 use aura_api::config::Secret;
 use axum::http::{header, StatusCode};
@@ -10,10 +12,26 @@ use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 
 mod agents;
+mod automatic;
 mod postgres;
 
 const MANAGED: &str = "/v1/cloud/fleet/runner/managed";
 const FLEET: &str = "/v1/cloud/fleet";
+
+async fn register(store: &aura_api::blob::BlobStore) {
+    let boxd = FakeBoxd::new();
+    boxd.put_machine(FakeBoxd::holder(HOLDER));
+    release::stage(
+        store,
+        &boxd,
+        &serde_json::to_vec(&build()).unwrap(),
+        &"c".repeat(40),
+        crate::cloud_hub::SHA,
+    )
+    .await
+    .unwrap();
+    assert_eq!(boxd.calls(), [format!("GetVm {HOLDER}")]);
+}
 
 fn name() -> String {
     slot_name("acme/app", "c0ffee00")
@@ -37,6 +55,15 @@ async fn configured(
     releases: bool,
     pool: Option<aura_db::PgPool>,
 ) -> (World, FakeBoxd) {
+    with_store(slots, releases, pool, None).await
+}
+
+async fn with_store(
+    slots: bool,
+    releases: bool,
+    pool: Option<aura_db::PgPool>,
+    store: Option<Arc<aura_api::blob::BlobStore>>,
+) -> (World, FakeBoxd) {
     let boxd = FakeBoxd::new();
     boxd.put_machine(FakeBoxd::holder(HOLDER));
     let roster = json!({(USER): {(name()): {
@@ -53,7 +80,7 @@ async fn configured(
         budget: Duration::from_secs(5),
     };
     (
-        World::with_cloud(true, Some(Arc::new(hubs)), pool).await,
+        World::with_cloud(true, Some(Arc::new(hubs)), pool, store).await,
         boxd,
     )
 }

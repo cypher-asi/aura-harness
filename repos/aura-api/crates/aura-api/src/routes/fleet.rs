@@ -11,6 +11,7 @@
 mod agents;
 mod bootstrap;
 pub(super) mod catalog;
+mod channel;
 mod managed;
 use super::cloud_hub::{configured, private, CloudHubError as Error};
 use crate::auth::Caller;
@@ -94,7 +95,7 @@ pub(super) async fn handle(
         let start = bootstrap::start(
             hubs,
             &slot,
-            &release,
+            release.as_ref().ok_or(Error::Fleet)?,
             agent.as_deref().ok_or(Error::Fleet)?,
             owner.as_deref().ok_or(Error::Fleet)?,
             reservation,

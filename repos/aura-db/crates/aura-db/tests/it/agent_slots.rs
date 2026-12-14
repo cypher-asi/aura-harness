@@ -1,6 +1,75 @@
 use crate::support::TestDb;
 use aura_db::{agent_slots, ensure_personal_org, AgentSlot, PgPool, Tenant, TenantTx};
 
+async fn channel(db: &TestDb, tenant: Tenant, enabled: bool) -> String {
+    let mut tx = TenantTx::begin(&db.admin, tenant).await.unwrap();
+    sqlx::query("CREATE POLICY fixture_seed ON fleet_channels FOR INSERT WITH CHECK (true)")
+        .execute(tx.raw())
+        .await
+        .unwrap();
+    let pin = sqlx::query_scalar(
+        "INSERT INTO fleet_channels (org_id,user_id,holder,instance_id,enabled)
+         VALUES ($1,$2,'provider','private:1',$3) RETURNING pin",
+    )
+    .bind(tenant.org_id)
+    .bind(tenant.user_id)
+    .bind(enabled)
+    .fetch_one(tx.raw())
+    .await
+    .unwrap();
+    sqlx::query("DROP POLICY fixture_seed ON fleet_channels")
+        .execute(tx.raw())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    pin
+}
+
+#[tokio::test]
+async fn installed_versions_are_permanent_and_tenant_scoped() {
+    use aura_db::FleetChannel;
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let one = ensure_personal_org(&db.app, "one").await.unwrap();
+    let other = ensure_personal_org(&db.app, "other").await.unwrap();
+    let pin = channel(&db, one, true).await;
+    let off = channel(&db, one, false).await;
+    let machine = "aura-queue-aabbccdd-01234567";
+    let build = "a".repeat(16);
+    let sha = "b".repeat(64);
+    let mut tx = TenantTx::begin(&db.app, one).await.unwrap();
+    let active = FleetChannel::find(&mut tx, &pin).await.unwrap().unwrap();
+    let disabled = FleetChannel::find(&mut tx, &off).await.unwrap().unwrap();
+    assert!(!disabled
+        .record(&mut tx, machine, &build, &sha)
+        .await
+        .unwrap());
+    assert!(active.record(&mut tx, machine, &build, &sha).await.unwrap());
+    drop(tx);
+    let mut tx = TenantTx::begin(&db.app, one).await.unwrap();
+    assert!(active.record(&mut tx, machine, &build, &sha).await.unwrap());
+    assert!(!active
+        .record(&mut tx, machine, &build, &"e".repeat(64))
+        .await
+        .unwrap());
+    let stored = FleetChannel::find(&mut tx, &pin).await.unwrap().unwrap();
+    assert_eq!(stored.versions[machine], (build.clone(), sha.clone()));
+    tx.commit().await.unwrap();
+    let mut tx = TenantTx::begin(&db.app, other).await.unwrap();
+    assert!(FleetChannel::find(&mut tx, &pin).await.unwrap().is_none());
+    assert!(!active.record(&mut tx, machine, &build, &sha).await.unwrap());
+    for table in ["fleet_channels", "fleet_versions"] {
+        let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+            .fetch_one(tx.raw())
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+    tx.commit().await.unwrap();
+    db.close().await;
+}
+
 async fn approve(db: &TestDb, tenant: Tenant, sha: &str) {
     let mut tx = TenantTx::begin(&db.admin, tenant).await.unwrap();
     sqlx::query("CREATE POLICY fixture_seed ON agent_grants FOR INSERT WITH CHECK (true)")
@@ -9,7 +78,7 @@ async fn approve(db: &TestDb, tenant: Tenant, sha: &str) {
         .unwrap();
     sqlx::query(
         "INSERT INTO agent_grants (org_id,user_id,install,release_sha,enabled)
-        VALUES ($1,$2,'0123456789ab',$3,true), ($1,$2,'0123456789ab',$3,false)",
+        VALUES ($1,$2,'0123456789ab',$3,true), ($1,$2,'0123456789ab',repeat('e',64),false)",
     )
     .bind(tenant.org_id)
     .bind(tenant.user_id)
@@ -22,6 +91,28 @@ async fn approve(db: &TestDb, tenant: Tenant, sha: &str) {
         .await
         .unwrap();
     tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn only_one_distinct_enabled_release_for_this_account_can_be_selected() {
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let one = ensure_personal_org(&db.app, "one").await.unwrap();
+    let other = ensure_personal_org(&db.app, "other").await.unwrap();
+    let sha = "a".repeat(64);
+    approve(&db, one, &sha).await;
+    approve(&db, one, &sha).await;
+    for (tenant, expected) in [(one, Some(sha.clone())), (other, None)] {
+        let mut tx = TenantTx::begin(&db.app, tenant).await.unwrap();
+        assert_eq!(aura_db::fleet_pin(&mut tx, None).await.unwrap(), expected);
+        tx.commit().await.unwrap();
+    }
+    approve(&db, one, &"b".repeat(64)).await;
+    let mut tx = TenantTx::begin(&db.app, one).await.unwrap();
+    assert!(aura_db::fleet_pin(&mut tx, None).await.unwrap().is_none());
+    tx.commit().await.unwrap();
+    db.close().await;
 }
 
 async fn claim(pool: &PgPool, tenant: Tenant, slot: &AgentSlot, digit: &str) -> bool {

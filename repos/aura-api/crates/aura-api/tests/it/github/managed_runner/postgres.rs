@@ -4,7 +4,7 @@ use crate::cloud_hub::SHA;
 use crate::schema::Scratch;
 use aura_db::{PgPool, TenantTx};
 
-async fn approve_two(pool: &PgPool) {
+pub(super) async fn approve_two(pool: &PgPool, pin: &str) {
     let tenant = aura_db::ensure_personal_org(pool, USER).await.unwrap();
     let mut tx = TenantTx::begin(pool, tenant).await.unwrap();
     // The test schema owner may not bypass RLS. Allow seeding only in this
@@ -21,7 +21,7 @@ async fn approve_two(pool: &PgPool) {
     )
     .bind(tenant.org_id)
     .bind(tenant.user_id)
-    .bind(SHA)
+    .bind(pin)
     .execute(tx.raw())
     .await
     .unwrap();
@@ -34,19 +34,29 @@ async fn approve_two(pool: &PgPool) {
 
 #[tokio::test]
 async fn two_repositories_share_one_approval_without_redeploying() {
+    two_repositories(false).await;
+    two_repositories(true).await;
+}
+
+async fn two_repositories(static_release: bool) {
     let Some(scratch) = Scratch::open().await else {
         return;
     };
     let pool = aura_db::connect(&scratch.config).await.unwrap();
     aura_db::migrate(&pool).await.unwrap();
-    let (world, boxd) = configured(false, true, Some(pool.clone())).await;
+    let blob = FakeBlob::start(Mode::Works).await;
+    let store = blob.store(Duration::from_secs(2));
+    if !static_release {
+        register(&store).await;
+    }
+    let (world, boxd) = with_store(false, static_release, Some(pool.clone()), Some(store)).await;
     world.linked(ALL, "read").await;
     let list = json!({"action":"list","name":""});
     assert_eq!(
         world.post_json(FLEET, &list).await.status,
         StatusCode::FORBIDDEN
     );
-    approve_two(&pool).await;
+    approve_two(&pool, SHA).await;
     assert_eq!(world.post_json(FLEET, &list).await.status, StatusCode::OK);
     // A read-only user cannot consume the first grant.
     assert_eq!(
@@ -54,6 +64,12 @@ async fn two_repositories_share_one_approval_without_redeploying() {
         StatusCode::FORBIDDEN
     );
     world.fake.set_role("acme/app", "octo", 7, "write");
+    exercise_runner(world, boxd, list).await;
+    pool.close().await;
+    scratch.close().await;
+}
+
+async fn exercise_runner(world: World, boxd: FakeBoxd, list: Value) {
     check_scope(&world, &boxd).await;
     guest(&boxd, &name(), "fake:2", &prepare());
     for _ in 0..2 {
@@ -81,8 +97,6 @@ async fn two_repositories_share_one_approval_without_redeploying() {
             .count(),
         2
     );
-    pool.close().await;
-    scratch.close().await;
 }
 
 async fn check_scope(world: &World, boxd: &FakeBoxd) {
