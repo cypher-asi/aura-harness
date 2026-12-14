@@ -12,7 +12,10 @@ struct FleetWarnings(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
 
 impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for FleetWarnings {
     fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
-        if event.metadata().target() != "aura_api::routes::fleet" {
+        if !matches!(
+            event.metadata().target(),
+            "aura_api::routes::fleet" | "aura_api::routes::fleet::denial"
+        ) {
             return;
         }
         assert_eq!(*event.metadata().level(), tracing::Level::WARN);
@@ -27,6 +30,16 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for FleetWarnings {
     }
 }
 
+fn fleet_refused() -> (StatusCode, serde_json::Value) {
+    (
+        StatusCode::FORBIDDEN,
+        json!({"error": {
+            "code":"FLEET_REFUSED",
+            "message":"Managed fleet slot unavailable; check server enrollment and permissions."
+        }}),
+    )
+}
+
 #[tokio::test]
 async fn list_refusal_stages_are_private_and_constant() {
     use aura_api::cloud_hubs::BoxdError;
@@ -38,13 +51,7 @@ async fn list_refusal_stages_are_private_and_constant() {
     let _guard = tracing::subscriber::set_default(subscriber);
     let request = json!({"action":"list","name":""});
     let ensure = json!({"action":"ensure","name":"agent-slot"});
-    let refused = (
-        StatusCode::FORBIDDEN,
-        json!({"error": {
-            "code":"FLEET_REFUSED",
-            "message":"Managed fleet slot unavailable; check server enrollment and permissions."
-        }}),
-    );
+    let refused = fleet_refused();
     assert_eq!(world.post_to(OTHER_USER, &ensure, PATH, 0).await, refused);
     assert_eq!(world.post_to(OTHER_USER, &request, PATH, 0).await, refused);
     assert!(world.boxd.calls().is_empty());
@@ -76,8 +83,13 @@ async fn list_refusal_stages_are_private_and_constant() {
     assert_eq!(world.post_to(USER, &request, PATH, 0).await, refused);
     assert_eq!(
         *warnings.0.lock().unwrap(),
-        ["enrollment", "upstream_list", "vm_binding"]
-            .map(|stage| format!("message=managed fleet list refused stage={stage:?}"))
+        [
+            "message=managed fleet enrollment refused reason=StaticSlotsMissing",
+            "message=managed fleet enrollment refused reason=StaticSlotsMissing",
+            r#"message=managed fleet list refused stage="enrollment""#,
+            r#"message=managed fleet list refused stage="upstream_list""#,
+            r#"message=managed fleet list refused stage="vm_binding""#
+        ]
     );
 }
 

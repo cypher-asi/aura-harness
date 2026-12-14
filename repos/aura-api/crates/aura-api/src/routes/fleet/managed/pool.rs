@@ -1,6 +1,7 @@
 //! A grant is capacity, not a machine. Only a fresh explicit prepare may
 //! bind one, after live GitHub checks and before the first provider write.
 use super::super::channel::{Catalog, Version};
+use super::super::denial::Denial;
 use super::{
     catalog, AppState, CloudBuildSource, CloudHubs, Error, GithubLink, NewHubVm, Request, Slots,
     LABEL_ROLE, ROLE_QUEUE_RUNNER, ROLLOUT,
@@ -49,7 +50,8 @@ async fn capacity(
     link: &GithubLink,
     catalog: &Catalog,
 ) -> Result<Vec<RunnerSlot>, Error> {
-    let github_id = i64::try_from(link.github_user_id).map_err(|_| Error::Fleet)?;
+    let github_id =
+        i64::try_from(link.github_user_id).map_err(|_| Denial::InvalidGithubLink.refuse())?;
     let mut tx = TenantTx::begin(database, account).await?;
     Ok(aura_db::runner_slots(&mut tx, github_id, catalog.pin()).await?)
 }
@@ -74,7 +76,7 @@ fn add(
         ("aura.release".into(), release.sha256.clone()),
     ];
     if slots.insert(name, labels.into()).is_some() {
-        return Err(Error::Fleet);
+        return Err(Denial::DuplicateRunnerBinding.refuse());
     }
     Ok(())
 }
@@ -157,7 +159,7 @@ pub(in crate::routes::fleet) async fn append_inventory(
         if let Some((id, repo)) = &row.repository {
             let name = machine(repo, &row);
             if name == catalog.holder() {
-                return Err(Error::Fleet);
+                return Err(Denial::HolderCollision.refuse());
             }
             let release = catalog.installed(&name)?;
             add(slots, &row, *id, name, link.github_user_id, &release)?;
