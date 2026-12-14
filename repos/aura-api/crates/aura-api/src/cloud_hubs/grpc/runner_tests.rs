@@ -279,3 +279,17 @@ async fn fake_never_records_values_or_reuses_an_id() -> Result<(), BoxdError> {
     assert!(fake.state().stdins.is_empty());
     Ok(())
 }
+
+#[test]
+fn incomplete_build_create_requires_its_own_provider_id() {
+    let mut answer = reply();
+    answer.machine = None;
+    assert_eq!(super::allocation_id(&answer, NAME).unwrap(), "provider-id");
+    for id in ["", NAME, " provider-id"] {
+        answer.vm_id = id.into();
+        assert!(super::allocation_id(&answer, NAME).is_err());
+    }
+    answer.vm_id = "provider-id".into();
+    answer.name = "someone-else".into();
+    assert!(super::allocation_id(&answer, NAME).is_err());
+}
