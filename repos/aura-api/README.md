@@ -431,7 +431,33 @@ and rollout decision in `repos/aura-harness/docs/runner-handoff-hold.md`.
 No client can choose a VM, snapshot, release, command or secret. A deployment
 and a working GitHub App alone enable no runner.
 
-In a disposable environment, register a verified release as for an agent
+**Database-backed runner pool.** Leave `AURA_API_CLOUD_SLOTS` unset.
+Keep the private `AURA_API_CLOUD_RELEASES` entry for the approved identity
+and build. Repositories are not part of that setting. In a disposable
+environment the release operator approves capacity in `runner_grants`:
+one row per allowed machine with a globally fresh eight-hex nonce, existing
+org and user IDs, linked GitHub user ID, lower-case GitHub owner login,
+target branch, approved release SHA-256 and reviewed clean snapshot (below).
+Grants default to disabled. Use a separate trusted administrative role;
+never give the runtime role permission to issue grants or bypass RLS.
+
+For a new repository under that owner, give the GitHub App access and
+explicitly choose the cloud runner. `prepare` checks live GitHub permissions
+before permanently binding an enabled slot to the repository ID, name and
+target. No environment edit or redeploy is needed. Listing shows only bound
+machines. A concurrent loser can retry selection; a missing bound machine,
+rename, transfer or uncertain allocation requires operator reconciliation.
+Never recycle a binding. Additional capacity or a new owner requires new
+approved rows, not a deployment. The pool does not authorize agent launches.
+
+Run `python3 tools/runner-release/rehearse.py` from the repository root
+as a non-root user with PostgreSQL tools on PATH. It uses a temporary
+socket-only database, fixture services and local Git remotes. It does not
+verify a live provider, publish a release or lift the handoff hold.
+
+**Legacy static roster.** If `AURA_API_CLOUD_SLOTS` is set, it takes
+precedence for the entire deployment, including on malformed or missing
+entries. In a disposable environment, register a verified release as for an agent
 and a **new** permanent slot `aura-queue-<repo8>-<nonce8>` for the same
 subject. `repo8` is the first eight hex digits of BLAKE3 of `aura-repo:`
 followed by lowercase `owner/repo`; `nonce8` is eight fresh lowercase hex

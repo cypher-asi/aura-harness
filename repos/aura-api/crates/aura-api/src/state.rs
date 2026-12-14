@@ -45,6 +45,8 @@ pub struct AppState {
     /// Making users' cloud hubs in Aura's boxd account; `None` without
     /// `BOXD_API_KEY`, and `/v1/hub/cloud` answers 503.
     pub cloud_hubs: Option<Arc<CloudHubs>>,
+    /// Operator-approved capacity for managed queue candidates, never the incumbent.
+    pub runner_pool: Option<aura_db::PgPool>,
     /// Absent until an atomic incumbent authority is available.
     pub runner: Option<Arc<crate::runner::Relay>>,
     /// Each user's linked GitHub account (`crate::github::links`).

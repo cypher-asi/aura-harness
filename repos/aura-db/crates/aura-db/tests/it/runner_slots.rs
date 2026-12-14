@@ -1,0 +1,84 @@
+//! A normal runtime role may use but not issue or recycle runner capacity.
+use crate::support::TestDb;
+use aura_db::{ensure_personal_org, runner_slots, PgPool, RunnerSlot, Tenant, TenantTx};
+
+async fn claim(db: &PgPool, tenant: Tenant, grant: &RunnerSlot, id: i64) -> bool {
+    let mut tx = TenantTx::begin(db, tenant).await.unwrap();
+    let won = grant
+        .bind(&mut tx, id, &format!("acme/repo{id}"))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    won
+}
+
+#[tokio::test]
+async fn grants_are_scoped_and_only_one_racing_repository_can_win() {
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let tenant = ensure_personal_org(&db.app, "one").await.unwrap();
+    let other = ensure_personal_org(&db.app, "two").await.unwrap();
+    let sha = "a".repeat(64);
+    let mut admin = TenantTx::begin(&db.admin, tenant).await.unwrap();
+    sqlx::query("CREATE POLICY fixture_seed ON runner_grants FOR INSERT WITH CHECK (true)")
+        .execute(admin.raw())
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO runner_grants
+        (nonce,org_id,user_id,github_id,owner_login,target,release_sha,snapshot,enabled)
+        VALUES ('abcdef00',$1,$2,7,'acme','main',$3,'clean',true)",
+    )
+    .bind(tenant.org_id)
+    .bind(tenant.user_id)
+    .bind(&sha)
+    .execute(admin.raw())
+    .await
+    .unwrap();
+    sqlx::query("DROP POLICY fixture_seed ON runner_grants")
+        .execute(admin.raw())
+        .await
+        .unwrap();
+    admin.commit().await.unwrap();
+
+    let mut tx = TenantTx::begin(&db.app, tenant).await.unwrap();
+    let grant = runner_slots(&mut tx, 7, &sha).await.unwrap().pop().unwrap();
+    assert!(runner_slots(&mut tx, 8, &sha).await.unwrap().is_empty());
+    assert!(runner_slots(&mut tx, 7, &"b".repeat(64))
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(!grant.bind(&mut tx, 1, "elsewhere/repo").await.unwrap());
+    tx.commit().await.unwrap();
+    let mut tx = TenantTx::begin(&db.app, other).await.unwrap();
+    assert!(runner_slots(&mut tx, 7, &sha).await.unwrap().is_empty());
+    assert!(!grant.bind(&mut tx, 1, "acme/repo").await.unwrap());
+    tx.commit().await.unwrap();
+    let (a, b) = tokio::join!(
+        claim(&db.app, tenant, &grant, 1),
+        claim(&db.app, tenant, &grant, 2)
+    );
+    assert_ne!(a, b);
+    assert!(!claim(&db.app, tenant, &grant, 3).await);
+    verify_immutable(&db, tenant).await;
+    db.close().await;
+}
+
+async fn verify_immutable(db: &TestDb, tenant: Tenant) {
+    let mut tx = TenantTx::begin(&db.app, tenant).await.unwrap();
+    for statement in [
+        "UPDATE runner_grants SET enabled=false",
+        "UPDATE runner_bindings SET repo_id=5",
+        "DELETE FROM runner_bindings",
+    ] {
+        let result = sqlx::query(statement).execute(tx.raw()).await.unwrap();
+        assert_eq!(result.rows_affected(), 0);
+    }
+    let grant = runner_slots(&mut tx, 7, &"a".repeat(64))
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    assert!(grant.repository.is_some());
+}

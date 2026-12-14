@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 mod install;
+pub(super) mod pool;
 #[cfg(test)]
 mod tests;
 
@@ -112,6 +113,7 @@ struct Selection<'a> {
     identity: &'a str,
     tenant: String,
     slot: NewHubVm,
+    reservation: Option<pool::Reservation<'a>>,
     release: CloudBuildSource,
     request: Request,
 }
@@ -205,12 +207,21 @@ async fn select<'a>(
 ) -> Result<Selection<'a>, Error> {
     let identity = user.as_str();
     let hubs = configured(state)?;
-    let (slots, release) = catalog::enrollment(hubs, identity)?;
     let github = state.github.as_deref().ok_or(Error::Fleet)?;
     let account = state.accounts.find(user).await?.ok_or(Error::Fleet)?;
     let tenant = account.user_id.to_string();
     let link = state.github_links.get(account).await?.ok_or(Error::Fleet)?;
-    let slot = request.slot(&slots, &tenant, link.github_user_id)?;
+    let (slot, release, reservation) = if hubs.slots.is_some() {
+        // Never broaden a static roster after an invalid or missing entry.
+        let (slots, release) = catalog::enrollment(hubs, identity)?;
+        (
+            request.slot(&slots, &tenant, link.github_user_id)?,
+            release,
+            None,
+        )
+    } else {
+        pool::candidate(state, hubs, identity, account, &link, &request).await?
+    };
     Ok(Selection {
         hubs,
         github,
@@ -218,6 +229,7 @@ async fn select<'a>(
         identity,
         tenant,
         slot,
+        reservation,
         release,
         request,
     })
@@ -245,8 +257,19 @@ impl Selection<'_> {
         let req = &self.request;
         let name = &self.slot.name;
         let boxd = &self.hubs.boxd;
-        if req.action == "prepare" && boxd.get(name).await.map_err(|_| Error::Fleet)?.is_none() {
-            self.install().await?;
+        if req.action == "prepare" {
+            let exists = boxd.get(name).await.map_err(|_| Error::Fleet)?.is_some();
+            if self
+                .reservation
+                .as_ref()
+                .is_some_and(|r| r.bound() != exists)
+            {
+                // Never adopt an existing VM or retry an ambiguous creation.
+                return Err(Error::Fleet);
+            }
+            if !exists {
+                self.install().await?;
+            }
         }
         let (vm, id) = boxd.runner_instance(name).await.map_err(|_| Error::Fleet)?;
         verify(&vm, &self.slot)?;

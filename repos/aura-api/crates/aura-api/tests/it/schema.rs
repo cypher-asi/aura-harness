@@ -16,14 +16,14 @@ use std::sync::Arc;
 
 /// A fresh schema in the test database, and the config of a connection
 /// whose `search_path` is it.
-struct Scratch {
+pub(crate) struct Scratch {
     root: PgPool,
     name: String,
-    config: DbConfig,
+    pub(crate) config: DbConfig,
 }
 
 impl Scratch {
-    async fn open() -> Option<Self> {
+    pub(crate) async fn open() -> Option<Self> {
         let Some(raw) = std::env::var("AURA_DB_TEST_URL")
             .ok()
             .filter(|v| !v.trim().is_empty())
@@ -60,7 +60,7 @@ impl Scratch {
             .unwrap()
     }
 
-    async fn close(self) {
+    pub(crate) async fn close(self) {
         let drop = format!("DROP SCHEMA {} CASCADE", self.name);
         self.root.execute(drop.as_str()).await.unwrap();
         self.root.close().await;

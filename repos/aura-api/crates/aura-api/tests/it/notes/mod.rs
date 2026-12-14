@@ -58,6 +58,7 @@ pub(super) async fn fixture_with(file_limit: usize, with_blob: bool) -> Fixture 
         uploads,
         file_limit,
         cloud_hubs: None,
+        runner_pool: None,
         runner: None,
         github_links: Arc::new(aura_api::github::MemoryGithubLinks::default()),
         github: None,

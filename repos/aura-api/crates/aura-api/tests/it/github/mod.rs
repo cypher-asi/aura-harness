@@ -3,11 +3,12 @@
 //! against a fake GitHub and in-memory stores.
 
 mod hub;
+mod managed_runner;
 mod protect;
 mod token;
 
 use crate::support::{
-    app_with_hubs, token_for, FakeAccounts, HubParts, StubZauth, HUB_ORIGIN, USER,
+    app_with_pool, token_for, FakeAccounts, HubParts, StubZauth, HUB_ORIGIN, USER,
 };
 use aura_api::github::fake::FakeGithub;
 use aura_api::github::GithubService;
@@ -70,21 +71,36 @@ pub struct World {
 
 impl World {
     pub async fn new(configured: bool) -> Self {
+        Self::with_cloud(configured, None, None).await
+    }
+
+    async fn with_cloud(
+        configured: bool,
+        cloud: Option<Arc<aura_api::cloud_hubs::CloudHubs>>,
+        pool: Option<aura_db::PgPool>,
+    ) -> Self {
         let zauth = StubZauth::start().await;
         let fake = FakeGithub::default();
         let parts = HubParts {
             grants: Arc::default(),
             signs: true,
             origin: None,
-            cloud: None,
+            cloud,
             github: configured.then(|| service(&fake)),
         };
-        let app = app_with_hubs(
+        let accounts = Arc::new(FakeAccounts::default());
+        if let Some(db) = &pool {
+            let tenant = aura_db::ensure_personal_org(db, USER).await.unwrap();
+            accounts.tenants.lock().unwrap().insert(USER.into(), tenant);
+        }
+        let app = app_with_pool(
             zauth.identity(),
-            Arc::new(FakeAccounts::default()),
+            accounts,
             None,
             aura_api::uploads::FILE_LIMIT,
             &parts,
+            None,
+            pool,
         );
         Self {
             app,

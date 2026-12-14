@@ -17,6 +17,8 @@ pub(crate) const TENANT_TABLES: &[&str] = &[
     "note_libraries",
     "note_files",
     "note_objects",
+    "runner_grants",
+    "runner_bindings",
 ];
 
 /// Set the transaction's tenant; lasts until it commits or rolls back.
@@ -235,6 +237,22 @@ pub(crate) const DELETE_NOTE_OBJECTS: &str = "DELETE FROM note_objects \
 pub(crate) const UNSTORE_NOTE_OBJECTS: &str = "UPDATE note_objects SET stored = false \
      WHERE org_id = $1 AND user_id = $2 AND sha256 = ANY($3::text[])";
 
+/// Approved capacity and any permanent assignments for this account and build.
+pub(crate) const RUNNER_SLOTS: &str =
+    "SELECT g.nonce, g.owner_login, g.target, g.snapshot, b.repo_id, b.repo_name \
+     FROM runner_grants g LEFT JOIN runner_bindings b USING (org_id, user_id, nonce) \
+     WHERE g.org_id = $1 AND g.user_id = $2 AND g.github_id = $3 AND g.release_sha = $4 \
+       AND g.enabled ORDER BY g.nonce";
+
+/// Recheck every approval pin and let the unique constraints choose one winner.
+pub(crate) const BIND_RUNNER: &str = "INSERT INTO runner_bindings \
+     (org_id, user_id, nonce, github_id, owner_login, target, release_sha, snapshot, repo_id, repo_name) \
+     SELECT org_id, user_id, nonce, github_id, owner_login, target, release_sha, snapshot, $9, $10 \
+     FROM runner_grants \
+     WHERE org_id = $1 AND user_id = $2 AND nonce = $3 AND github_id = $4 AND owner_login = $5 \
+       AND target = $6 AND release_sha = $7 AND snapshot = $8 AND enabled \
+     ON CONFLICT DO NOTHING";
+
 /// The server's version.
 pub(crate) const VERSION: &str = "SELECT version()";
 
@@ -293,6 +311,8 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("SWEEP_NOTE_OBJECTS", SWEEP_NOTE_OBJECTS),
     ("DELETE_NOTE_OBJECTS", DELETE_NOTE_OBJECTS),
     ("UNSTORE_NOTE_OBJECTS", UNSTORE_NOTE_OBJECTS),
+    ("RUNNER_SLOTS", RUNNER_SLOTS),
+    ("BIND_RUNNER", BIND_RUNNER),
     ("VERSION", VERSION),
     ("STATEMENT_TIMEOUT", STATEMENT_TIMEOUT),
 ];
