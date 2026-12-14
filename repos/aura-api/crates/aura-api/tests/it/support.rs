@@ -318,6 +318,17 @@ pub fn app_with_hubs(
     file_limit: usize,
     hubs: &HubParts,
 ) -> Router {
+    app_with_runner(identity, accounts, uploads, file_limit, hubs, None)
+}
+
+pub fn app_with_runner(
+    identity: ZauthIdentity,
+    accounts: Arc<FakeAccounts>,
+    uploads: Option<Arc<BlobStore>>,
+    file_limit: usize,
+    hubs: &HubParts,
+    runner: Option<Arc<aura_api::runner::Relay>>,
+) -> Router {
     let signer = hubs.signs.then(|| HubSigner::from_seed(&HUB_SIGNING_SEED));
     let state = AppState {
         authenticator: Arc::new(Authenticator::new(
@@ -337,6 +348,7 @@ pub fn app_with_hubs(
         uploads,
         file_limit,
         cloud_hubs: hubs.cloud.clone(),
+        runner,
         github_links: Arc::new(aura_api::github::MemoryGithubLinks::default()),
         github: hubs.github.clone(),
     };

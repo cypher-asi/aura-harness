@@ -369,6 +369,36 @@ snapshot provisioning or secret attachment. Legacy local launches fail closed.
 A slot receipt does not prove a running agent. Test on disposable fixtures
 before any migration. No infrastructure or credential change is part of this patch.
 
+### Incumbent runner reconnect (fixtures only)
+
+`POST /v1/cloud/fleet/runner/reconnect` accepts a fresh zID session and exactly
+`name`, `repository`, `repository_id` and `target` as in q1669 (`5c3d46ffc`).
+The BLAKE3 name tag is only a lookup check, not proof of ownership. A verified
+existing tenant, enrolled isolated running slot and independent authority must
+agree. The `queue-incumbent-v1` response is not cacheable. Its opaque bearer
+expires at the earlier of 60 seconds and Git lease expiry. A renewal, even
+within the epoch, requires fresh evidence.
+
+Under `/v1/cloud/fleet/runner/v1/queue/` only `GET page?finished=N` and
+`POST entries`, `act` and `log` are routed. No streaming, preship, arbitrary
+remote, lifecycle or handoff. Each call repeats enrollment and tenant lookup,
+then checks the exact grant under the authority transaction before dispatch.
+The bounded registry stores token digests locally. `Relay::revoke` serializes
+with execution; a restart or another replica cannot use a grant. There is no
+public revocation endpoint or distributed session service.
+
+**Production is disabled.** Boxd inventory has no immutable instance/process
+proof. `AppState.runner` stays `None`; no deployment switch enables it. A real
+adapter must authenticate the active account/session and enrollment, isolate
+one controller, bind the running non-drained process to the immutable VM and
+repository/target, and compare its lease against authoritative Git state. It
+must fence reads and writes through commit, including deadlines, revocation,
+stop and cancellation. A check followed by HTTP to a mutable domain is not
+sufficient. Do not enable recovery, start a replacement or change the lease
+on refusal. `cargo test -p aura-api --test it cloud_hub::reconnect` uses only
+loopback authentication, fake inventory and a locked in-memory journal; it
+does not prove real infrastructure or end-to-end runner interoperability.
+
 ### Coordinator reservation (fixtures only)
 
 `POST /v1/hub/cloud/coordinator` takes only `{"agent_id":"<64 lowercase hex>"}`. `HubApi::reserve_coordinator` exchanges the owner's grant and signs the request with DPoP. A device bearer, a gateway token and the default hub scopes cannot authorize it. `CloudHubs::live` keeps `coordinator_slots` false; only the disposable fixture issues `hub:coordinator` on make. There is no deployment switch.

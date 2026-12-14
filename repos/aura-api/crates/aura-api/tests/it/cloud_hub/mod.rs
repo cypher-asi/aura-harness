@@ -7,6 +7,7 @@
 mod coordinator;
 mod failures;
 mod fleet;
+mod reconnect;
 mod sleep;
 
 use crate::support::{
