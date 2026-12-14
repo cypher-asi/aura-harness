@@ -32,6 +32,10 @@ fn terminal(reader: crate::shell::paste::Reader) -> Stage {
     let mut stage = stage();
     stage.seed(false);
     stage.shell.paste_reader = reader;
+    // The menu peeks before it calls the reader. An empty desktop clipboard
+    // must not disable Paste when the fake reader has text or an image.
+    let tui = &mut stage.shell.tabs.front_mut().tui;
+    tui.set_clipboard_peek(|| aura_ui_terminal::ClipboardPeek::Filled);
     stage.type_text("$echo hi");
     stage.key(ModifiersState::empty(), Press::of(NamedKey::Enter));
     let finished = [
