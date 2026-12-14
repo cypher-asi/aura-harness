@@ -3,10 +3,10 @@
 //! gets a throwaway database named by `AURA_DB_TEST_URL`, as a
 //! non-superuser role; any other check, and every build, starts none;
 //! without a container engine the live tests skip with a note, the check
-//! passing; and so they do when the database is up but doesn't answer
-//! from this host. A stub `docker` on `PATH` records how it was called
-//! and names as its port a listener on this host that answers as
-//! Postgres does, or never answers.
+//! passing; and so they do when its published port doesn't answer from
+//! this host. A stub `docker` on `PATH` records how it was called and
+//! names as its port a listener on this host that answers as Postgres
+//! does, or never answers.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -16,6 +16,9 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 
 const STUB_DOCKER: &str = r#"#!/bin/sh
+case " $* " in
+  *" --mount "*) [ -z "$REJECT_MOUNT" ] || exit 1 ;;
+esac
 echo "$@" >> "$DOCKER_CALLS"
 case "$1" in
   info) [ -z "$DOCKER_DOWN" ] || exit 1 ;;
@@ -177,7 +180,8 @@ fn a_test_of_aura_db_or_its_users_gets_its_own_postgres_as_a_non_superuser() {
         let repo = harness_with_db();
         repo.merge_entry_changing(&[changed]);
 
-        let ran = run(&repo, "test", &[]);
+        // Engines without shared host paths still use the published port.
+        let ran = run(&repo, "test", &[("REJECT_MOUNT", "1")]);
 
         assert!(ran.ok, "{changed}: {}", ran.out);
         assert!(
@@ -218,6 +222,31 @@ fn a_test_of_aura_db_or_its_users_gets_its_own_postgres_as_a_non_superuser() {
             ran.docker
         );
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn local_checks_connect_over_the_private_socket_without_port_forwarding() {
+    let repo = harness_with_db();
+    repo.merge_entry_changing(&["crates/store/aura-db/src/lib.rs"]);
+    let ran = run(&repo, "test", &[]);
+    assert!(ran.ok, "{}", ran.out);
+    let start = ran.docker.iter().find(|c| c.starts_with("run ")).unwrap();
+    assert!(start.contains("--network none"));
+    assert!(start.contains("--auth-local=scram-sha-256"));
+    assert!(!ran.docker.iter().any(|c| c.starts_with("port ")));
+    let (socket, _) = start
+        .split_once("type=bind,src=")
+        .unwrap()
+        .1
+        .split_once(",dst=/queue-socket")
+        .unwrap();
+    assert!(!ran.urls.is_empty());
+    for seen in ran.urls {
+        assert!(seen.starts_with("postgres://aura_test:"));
+        assert!(seen.ends_with(&format!("@localhost/aura_test?host={socket} unset")));
+    }
+    assert!(!std::path::Path::new(socket).exists());
 }
 
 #[test]
@@ -272,11 +301,17 @@ fn a_postgres_this_host_cannot_reach_skips_the_live_tests_with_a_note() {
     let repo = harness_with_db();
     repo.merge_entry_changing(&["crates/store/aura-db/src/lib.rs"]);
     // Docker's proxy with a VPN's firewall between it and the container:
-    // it takes the connection and never answers.
+    // it takes the connection and never answers. Only a published port
+    // has it; the engine rejecting the socket's mount gets one on Linux.
     let silent = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = silent.local_addr().unwrap().port();
 
-    let ran = run_on(&repo, "test", port, &[("AURA_QUEUE_PG_HOST_SECS", "1")]);
+    let ran = run_on(
+        &repo,
+        "test",
+        port,
+        &[("AURA_QUEUE_PG_HOST_SECS", "1"), ("REJECT_MOUNT", "1")],
+    );
 
     assert!(ran.ok, "{}", ran.out);
     assert!(!ran.cargo.is_empty(), "the tests still run");
