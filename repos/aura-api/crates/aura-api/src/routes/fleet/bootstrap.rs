@@ -29,6 +29,7 @@ pub(super) async fn start(
     release: &CloudBuildSource,
     agent: &str,
     owner: &str,
+    reservation: Option<super::agents::Reservation<'_>>,
 ) -> Result<Value, Error> {
     for (key, expected) in [
         (LABEL_ROLE, "agent"),
@@ -57,6 +58,9 @@ pub(super) async fn start(
         })
         .ok_or(Error::Fleet)?;
     let url = scripts::packed_url(domain(&holder)?, &release.build);
+    if let Some(reservation) = reservation {
+        reservation.commit(agent, &slot.name).await?;
+    }
     let vm = allocate(hubs, slot).await?;
     let public_url = format!("https://{}", domain(&vm)?);
     let install = install_command(&url, &release.sha256);

@@ -19,6 +19,8 @@ pub(crate) const TENANT_TABLES: &[&str] = &[
     "note_objects",
     "runner_grants",
     "runner_bindings",
+    "agent_grants",
+    "agent_bindings",
 ];
 
 /// Set the transaction's tenant; lasts until it commits or rolls back.
@@ -253,6 +255,17 @@ pub(crate) const BIND_RUNNER: &str = "INSERT INTO runner_bindings \
        AND target = $6 AND release_sha = $7 AND snapshot = $8 AND enabled \
      ON CONFLICT DO NOTHING";
 
+/// Agent enrollment is independent of GitHub and runner enrollment.
+pub(crate) const AGENT_SLOTS: &str = "SELECT g.slot, g.install, b.agent, b.machine \
+     FROM agent_grants g LEFT JOIN agent_bindings b USING (org_id, user_id, slot) \
+     WHERE g.org_id = $1 AND g.user_id = $2 AND g.release_sha = $3 AND g.enabled ORDER BY g.slot";
+
+pub(crate) const BIND_AGENT: &str = "INSERT INTO agent_bindings \
+    (org_id, user_id, slot, install, release_sha, agent, machine) \
+    SELECT org_id, user_id, slot, install, release_sha, $6, $7 FROM agent_grants \
+    WHERE org_id = $1 AND user_id = $2 AND slot = $3 AND install = $4 AND release_sha = $5 \
+      AND enabled ON CONFLICT DO NOTHING";
+
 /// The server's version.
 pub(crate) const VERSION: &str = "SELECT version()";
 
@@ -313,6 +326,8 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("UNSTORE_NOTE_OBJECTS", UNSTORE_NOTE_OBJECTS),
     ("RUNNER_SLOTS", RUNNER_SLOTS),
     ("BIND_RUNNER", BIND_RUNNER),
+    ("AGENT_SLOTS", AGENT_SLOTS),
+    ("BIND_AGENT", BIND_AGENT),
     ("VERSION", VERSION),
     ("STATEMENT_TIMEOUT", STATEMENT_TIMEOUT),
 ];

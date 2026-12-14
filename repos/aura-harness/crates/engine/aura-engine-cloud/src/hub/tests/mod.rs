@@ -41,7 +41,7 @@ fn place_cloud(hub: &CloudHub, agent: AgentId, node: &str, owner: &Owner) {
     );
 }
 
-fn test_git(dir: &Path, args: &[&str]) -> String {
+pub(super) fn test_git(dir: &Path, args: &[&str]) -> String {
     let out = std::process::Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -58,7 +58,7 @@ fn test_git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-fn test_commit(dir: &Path, file: &str, message: &str) -> String {
+pub(super) fn test_commit(dir: &Path, file: &str, message: &str) -> String {
     std::fs::write(dir.join(file), message).expect("write");
     test_git(dir, &["add", "-A"]);
     test_git(
@@ -78,7 +78,7 @@ fn test_commit(dir: &Path, file: &str, message: &str) -> String {
 }
 
 /// A project with one commit and `origin`, if any.
-fn project_repo(dir: &Path, origin: Option<&str>) {
+pub(super) fn project_repo(dir: &Path, origin: Option<&str>) {
     std::fs::create_dir_all(dir).expect("mkdir");
     test_git(dir, &["init", "-q", "-b", "main"]);
     if let Some(url) = origin {
@@ -87,7 +87,7 @@ fn project_repo(dir: &Path, origin: Option<&str>) {
     test_commit(dir, "a.txt", "first");
 }
 
-fn request_in(project: &Path) -> PlaceRequest {
+pub(super) fn request_in(project: &Path) -> PlaceRequest {
     PlaceRequest {
         agent: AgentId::new([1; 32]),
         agent_zns: "0://scout".into(),

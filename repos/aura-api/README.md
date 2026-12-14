@@ -364,10 +364,25 @@ entries deny the corresponding operation without attempting a local fallback.
 
 ### Registering a disposable managed agent
 
-Registration is an operator-reviewed **pair of private catalogs**, not a
-client write endpoint. In a disposable environment, pin the verified publisher's
+In a disposable environment, pin the verified publisher's
 full commit (40 or 64 lowercase hex), build ID, SHA-256, private holder and
-capability in the releases map above. Bind the same subject in the slots map
+capability in the releases map above. The release is the Linux node executable,
+not the Vercel API deployment. It must include the managed workspace seed route.
+
+**Database-backed enrollment.** With `AURA_API_CLOUD_SLOTS` absent, a separate
+trusted operator approves one `agent_grants` row per private launch. Pin the
+existing org/user pair, `install` (the desktop's 12 lowercase hex installation
+ID in `cloud/placements.json`) and `release_sha` (the approved executable's
+SHA-256). Grants default to disabled. Do not give the runtime role permission
+to issue grants. An agent grant does not require GitHub or a queue grant.
+The server derives the owner tag from the signed-in identity, checks the
+installation and full agent ID, and binds the name permanently before create.
+No per-agent environment variable or redeployment is needed. `ensure` cannot
+allocate a database slot. Destroying a failed probe does not free the grant;
+reconcile any uncertain attempt before a new trial.
+
+**Legacy static enrollment.** If a slots map is present it remains authoritative.
+Bind the same subject in the slots map
 to a fresh permanent name with `aura.role=agent`, `aura.agent` and `aura.owner`
 matching the intended provisioning request. Keep an append-only operator record
 of names across deployments: validation enforces uniqueness within the snapshot,
@@ -386,6 +401,15 @@ advertising readiness. This runs one model turn: without provisioned model
 access the probe fails closed. Fixture success is not proof of model access.
 Timeout or lost response is not permission to reclaim or replace a VM: reconcile
 the allocation privately before any retry. No background renewal is provided.
+
+After readiness, the updated desktop sends committed history directly to
+`POST /v1/workspace/seed` on the authenticated node. This one-shot operation
+requires an empty workspace and confirms the exact commit before importing
+the record. Channel members take the published target; no desktop working
+tree changes, personal plan credentials or provider keys are copied. Workspace
+import does not provision model access or a GitHub push credential.
+`python3 tools/runner-release/rehearse.py` covers enrollment on a temporary
+Postgres and simulated provider; it does not publish or approve a build.
 
 **Rollout limit:** Keep production enrollment disabled. This path requires a
 fresh empty 2x8 agent, a standard Boxd domain, a compatible base image and a

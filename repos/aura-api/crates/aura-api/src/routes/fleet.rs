@@ -8,6 +8,7 @@
 //! that cannot be bound or verified (`vm_binding`). Log only fixed stages without
 //! request spans: labels, identities and provider errors may contain secrets.
 
+mod agents;
 mod bootstrap;
 pub(super) mod catalog;
 mod managed;
@@ -73,18 +74,15 @@ pub(super) async fn handle(
         return Err(Error::NotFresh);
     }
     let hubs = configured(&state)?;
+    let request: Request = serde_json::from_slice(&body).map_err(|_| Error::Fleet)?;
+    let enrollment = agents::enrollment(&state, hubs, &caller, &request).await;
     let Request {
         action,
         name,
         agent,
         owner,
-    } = serde_json::from_slice(&body).map_err(|_| Error::Fleet)?;
-    let enrollment = if action == Action::List && hubs.slots.is_none() {
-        managed::pool::inventory_slots(&state, hubs, &caller).await
-    } else {
-        catalog::enrollment(hubs, caller.user.as_str())
-    };
-    let (slots, release) = enrollment.inspect_err(|_| {
+    } = request;
+    let (slots, release, reservation) = enrollment.inspect_err(|_| {
         if action == Action::List {
             ListStage::Enrollment.warn();
         }
@@ -99,6 +97,7 @@ pub(super) async fn handle(
             &release,
             agent.as_deref().ok_or(Error::Fleet)?,
             owner.as_deref().ok_or(Error::Fleet)?,
+            reservation,
         );
         return Ok(private(
             &tokio::time::timeout(std::time::Duration::from_secs(52), start)
