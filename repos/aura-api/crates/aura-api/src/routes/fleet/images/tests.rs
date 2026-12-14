@@ -18,7 +18,7 @@ async fn stage_installs_verified_artifact_then_captures_same_instance() {
     let job = image.stage(&boxd).await.unwrap();
     let pin = &job.receipt.snapshot;
     assert!(image.matches(&job.receipt));
-    assert!(pin.name.starts_with("aura-image-"));
+    assert_eq!(pin.name, "aura-image-12-3");
     assert_eq!(pin.version, 1);
     let calls = boxd.calls();
     assert_eq!(calls.len(), 4);
@@ -52,4 +52,13 @@ fn image_input_cannot_supply_source_or_shell_fragments() {
     req.sha256 = "'".repeat(64);
     assert!(req.head().is_err());
     assert!(serde_json::from_value::<Image>(json!({"commit":"b".repeat(40),"build":"a".repeat(16),"sha256":"c".repeat(64),"run_id":"12","attempt":"3","url":"https://other.invalid"})).is_err());
+}
+
+#[tokio::test]
+async fn retry_cannot_allocate_another_machine_before_capture_is_recorded() {
+    let boxd = FakeBoxd::new();
+    let image = image();
+    image.stage(&boxd).await.unwrap();
+    assert!(image.stage(&boxd).await.is_err());
+    assert_eq!(boxd.state().captures.len(), 1);
 }
