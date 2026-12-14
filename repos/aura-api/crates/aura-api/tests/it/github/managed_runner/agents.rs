@@ -38,18 +38,46 @@ fn request(agent: &str) -> Value {
 
 #[tokio::test]
 async fn fresh_agent_can_list_bootstrap_and_clean_up_without_a_runner() {
+    launch(false).await;
+    launch(true).await;
+}
+
+async fn launch(static_release: bool) {
     let Some(scratch) = Scratch::open().await else {
         return;
     };
     let pool = aura_db::connect(&scratch.config).await.unwrap();
     aura_db::migrate(&pool).await.unwrap();
-    let (world, boxd) = configured(false, true, Some(pool.clone())).await;
+    let blob = FakeBlob::start(Mode::Works).await;
+    let store = blob.store(Duration::from_secs(2));
+    let (world, boxd) = with_store(
+        false,
+        static_release,
+        Some(pool.clone()),
+        Some(store.clone()),
+    )
+    .await;
     let list = json!({"action":"list","name":""});
     assert_eq!(
         world.post_json(FLEET, &list).await.status,
         StatusCode::FORBIDDEN
     );
+    assert_eq!(blob.kept.lock().unwrap().requests, 0);
     approve(&pool).await;
+    if !static_release {
+        assert_eq!(
+            world.post_json(FLEET, &list).await.status,
+            StatusCode::FORBIDDEN
+        );
+        assert!(boxd.calls().is_empty());
+        register(&store).await;
+    }
+    exercise_agent(world, boxd, list).await;
+    pool.close().await;
+    scratch.close().await;
+}
+
+async fn exercise_agent(world: World, boxd: FakeBoxd, list: Value) {
     let req = request(&"a".repeat(64));
     check_bad_scope(&world, &req).await;
     assert_eq!(
@@ -68,6 +96,7 @@ async fn fresh_agent_can_list_bootstrap_and_clean_up_without_a_runner() {
     );
     let answer = world.post_json(FLEET, &req).await;
     assert_eq!(answer.status, StatusCode::OK);
+    assert!(!answer.text.contains(&"d".repeat(64)));
     assert_eq!(answer.headers[header::CACHE_CONTROL], "no-store");
     let machines = world.post_json(FLEET, &list).await.json();
     assert_eq!(machines["machines"][0]["labels"]["aura.install"], INSTALL);
@@ -83,8 +112,6 @@ async fn fresh_agent_can_list_bootstrap_and_clean_up_without_a_runner() {
             .count(),
         1
     );
-    pool.close().await;
-    scratch.close().await;
 }
 
 async fn check_bad_scope(world: &World, req: &Value) {
@@ -96,6 +123,82 @@ async fn check_bad_scope(world: &World, req: &Value) {
             StatusCode::FORBIDDEN
         );
     }
+}
+
+#[tokio::test]
+async fn malformed_or_unapproved_receipts_never_reach_boxd() {
+    let Some(scratch) = Scratch::open().await else {
+        return;
+    };
+    let pool = aura_db::connect(&scratch.config).await.unwrap();
+    aura_db::migrate(&pool).await.unwrap();
+    let blob = FakeBlob::start(Mode::Works).await;
+    let store = blob.store(Duration::from_secs(2));
+    let (world, boxd) = with_store(false, false, Some(pool.clone()), Some(store.clone())).await;
+    approve(&pool).await;
+    let list = json!({"action":"list","name":""});
+    let path = format!("/{}", release::key(SHA).unwrap());
+    let mut mismatch = build();
+    mismatch["sha256"] = json!("b".repeat(64));
+    let mut short = build();
+    short["commit"] = json!("abcdef0");
+    for bad in [mismatch, short, json!({})] {
+        blob.kept
+            .lock()
+            .unwrap()
+            .objects
+            .insert(path.clone(), serde_json::to_vec(&bad).unwrap());
+        assert_eq!(
+            world.post_json(FLEET, &list).await.status,
+            StatusCode::FORBIDDEN
+        );
+    }
+    assert!(boxd.calls().is_empty());
+    blob.kept.lock().unwrap().objects.clear();
+    register(&store).await;
+    // Static slots without their paired release map may not fall through.
+    let (legacy, provider) = with_store(true, false, Some(pool.clone()), Some(store)).await;
+    assert_eq!(
+        legacy.post_json(FLEET, &list).await.status,
+        StatusCode::FORBIDDEN
+    );
+    assert!(provider.calls().is_empty());
+    pool.close().await;
+    scratch.close().await;
+}
+
+#[tokio::test]
+async fn registration_is_single_use_and_requires_an_eligible_holder_and_both_pins() {
+    let blob = FakeBlob::start(Mode::Works).await;
+    let store = blob.store(Duration::from_secs(2));
+    let provider = FakeBoxd::new();
+    let bytes = serde_json::to_vec(&build()).unwrap();
+    let commit = "c".repeat(40);
+    for (revision, sha) in [
+        ("a".repeat(40), SHA.to_owned()),
+        (commit.clone(), "b".repeat(64)),
+    ] {
+        assert!(release::stage(&store, &provider, &bytes, &revision, &sha)
+            .await
+            .is_err());
+    }
+    assert!(provider.calls().is_empty());
+    let mut shared = FakeBoxd::holder(HOLDER);
+    shared.shared = true;
+    provider.put_machine(shared);
+    assert!(release::stage(&store, &provider, &bytes, &commit, SHA)
+        .await
+        .is_err());
+    assert_eq!(blob.kept.lock().unwrap().requests, 0);
+    register(&store).await;
+    provider.put_machine(FakeBoxd::holder(HOLDER));
+    assert!(release::stage(&store, &provider, &bytes, &commit, SHA)
+        .await
+        .is_err());
+    assert_eq!(
+        blob.kept.lock().unwrap().pathnames,
+        [release::key(SHA).unwrap()]
+    );
 }
 
 async fn check_quota(world: &World, req: &Value) {

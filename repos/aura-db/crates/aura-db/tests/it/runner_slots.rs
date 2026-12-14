@@ -12,6 +12,15 @@ async fn claim(db: &PgPool, tenant: Tenant, grant: &RunnerSlot, id: i64) -> bool
     won
 }
 
+async fn check_release(tx: &mut TenantTx, sha: &str) {
+    assert_eq!(
+        aura_db::fleet_pin(tx, Some(7)).await.unwrap().as_deref(),
+        Some(sha)
+    );
+    assert!(aura_db::fleet_pin(tx, Some(8)).await.unwrap().is_none());
+    assert!(aura_db::fleet_pin(tx, None).await.unwrap().is_none());
+}
+
 #[tokio::test]
 async fn grants_are_scoped_and_only_one_racing_repository_can_win() {
     let Some(db) = TestDb::open().await else {
@@ -43,6 +52,7 @@ async fn grants_are_scoped_and_only_one_racing_repository_can_win() {
     admin.commit().await.unwrap();
 
     let mut tx = TenantTx::begin(&db.app, tenant).await.unwrap();
+    check_release(&mut tx, &sha).await;
     let grant = runner_slots(&mut tx, 7, &sha).await.unwrap().pop().unwrap();
     assert!(runner_slots(&mut tx, 8, &sha).await.unwrap().is_empty());
     assert!(runner_slots(&mut tx, 7, &"b".repeat(64))

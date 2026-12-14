@@ -9,7 +9,7 @@ async fn approve(db: &TestDb, tenant: Tenant, sha: &str) {
         .unwrap();
     sqlx::query(
         "INSERT INTO agent_grants (org_id,user_id,install,release_sha,enabled)
-        VALUES ($1,$2,'0123456789ab',$3,true), ($1,$2,'0123456789ab',$3,false)",
+        VALUES ($1,$2,'0123456789ab',$3,true), ($1,$2,'0123456789ab',repeat('e',64),false)",
     )
     .bind(tenant.org_id)
     .bind(tenant.user_id)
@@ -22,6 +22,28 @@ async fn approve(db: &TestDb, tenant: Tenant, sha: &str) {
         .await
         .unwrap();
     tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn only_one_distinct_enabled_release_for_this_account_can_be_selected() {
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let one = ensure_personal_org(&db.app, "one").await.unwrap();
+    let other = ensure_personal_org(&db.app, "other").await.unwrap();
+    let sha = "a".repeat(64);
+    approve(&db, one, &sha).await;
+    approve(&db, one, &sha).await;
+    for (tenant, expected) in [(one, Some(sha.clone())), (other, None)] {
+        let mut tx = TenantTx::begin(&db.app, tenant).await.unwrap();
+        assert_eq!(aura_db::fleet_pin(&mut tx, None).await.unwrap(), expected);
+        tx.commit().await.unwrap();
+    }
+    approve(&db, one, &"b".repeat(64)).await;
+    let mut tx = TenantTx::begin(&db.app, one).await.unwrap();
+    assert!(aura_db::fleet_pin(&mut tx, None).await.unwrap().is_none());
+    tx.commit().await.unwrap();
+    db.close().await;
 }
 
 async fn claim(pool: &PgPool, tenant: Tenant, slot: &AgentSlot, digit: &str) -> bool {

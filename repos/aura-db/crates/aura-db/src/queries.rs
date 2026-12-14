@@ -255,6 +255,13 @@ pub(crate) const BIND_RUNNER: &str = "INSERT INTO runner_bindings \
        AND target = $6 AND release_sha = $7 AND snapshot = $8 AND enabled \
      ON CONFLICT DO NOTHING";
 
+/// There is no implicit "latest". Two distinct pins are ambiguous even
+/// when they belong to different roles. Each role still checks its grants.
+pub(crate) const FLEET_PINS: &str = "SELECT release_sha FROM agent_grants \
+    WHERE org_id = $1 AND user_id = $2 AND enabled \
+    UNION SELECT release_sha FROM runner_grants \
+    WHERE org_id = $1 AND user_id = $2 AND enabled AND github_id = $3 LIMIT 2";
+
 /// Agent enrollment is independent of GitHub and runner enrollment.
 pub(crate) const AGENT_SLOTS: &str = "SELECT g.slot, g.install, b.agent, b.machine \
      FROM agent_grants g LEFT JOIN agent_bindings b USING (org_id, user_id, slot) \
@@ -326,6 +333,7 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("UNSTORE_NOTE_OBJECTS", UNSTORE_NOTE_OBJECTS),
     ("RUNNER_SLOTS", RUNNER_SLOTS),
     ("BIND_RUNNER", BIND_RUNNER),
+    ("FLEET_PINS", FLEET_PINS),
     ("AGENT_SLOTS", AGENT_SLOTS),
     ("BIND_AGENT", BIND_AGENT),
     ("VERSION", VERSION),
