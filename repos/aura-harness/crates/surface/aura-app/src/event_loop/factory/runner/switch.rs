@@ -41,10 +41,41 @@ pub(super) struct Placement {
 }
 
 impl Placement {
+    async fn finish(
+        &mut self,
+        repo: &RepoPaths,
+        result: Result<(), String>,
+    ) -> Result<String, String> {
+        if let Err(why) = result {
+            self.handoff = why;
+            return Err(self.line());
+        }
+        // Persistence is not a second commit point. An error here must not
+        // turn a verified cloud switch into a request to transfer again.
+        self.handoff = if self.cloud {
+            "runner verified at switch".into()
+        } else {
+            String::new()
+        };
+        if let Err(why) = save_preference(repo, self.cloud).await {
+            if self.cloud {
+                self.handoff.push_str(&format!(
+                    "; restart preference not saved: {why}; do not repeat transfer"
+                ));
+            } else {
+                self.handoff = format!("local requested; restart preference not saved: {why}");
+                return Err(self.line());
+            }
+        }
+        Ok(self.line())
+    }
+
     pub(super) fn line(&self) -> String {
         let requested = if self.cloud { "cloud" } else { "local" };
         let handoff = if self.handoff.is_empty() {
-            if self.effective == requested {
+            if self.cloud {
+                "readiness not verified"
+            } else if self.effective == requested {
                 "confirmed"
             } else {
                 "awaiting requested lease"
@@ -69,6 +100,12 @@ impl RunnerHook {
 
     fn owner_label(&self, seen: &LeaseSeen) -> String {
         match seen {
+            LeaseSeen::Live { until, .. } if *until <= chrono::Utc::now() => {
+                "expired (skew hold)".into()
+            }
+            LeaseSeen::Live { owner, .. } if super::managed::candidate_owner(owner) => {
+                format!("cloud ({owner})")
+            }
             LeaseSeen::Live { owner, .. } if owner == self.lease.owner() => "local".into(),
             LeaseSeen::Live { owner, .. }
                 if lock(&self.status)
@@ -123,21 +160,26 @@ impl RunnerHook {
                 let user_lease = if user_requested { lease.ok() } else { None };
                 self.to_local(&job.queue, user_lease.as_ref()).await
             };
-            let result = match result {
-                Ok(()) => save_preference(job.queue.repo(), to_cloud).await,
-                Err(error) => Err(error),
-            };
-            view.effective = self.effective(&self.lease.seen().await);
-            view.handoff = result
-                .as_ref()
-                .err()
-                .map_or_else(String::new, |why| format!("not completed: {why}"));
+            let observed = self.lease.seen().await;
+            view.effective = self.effective(&observed);
+            let result = result.and_then(|()| {
+                if to_cloud && !self.linked_owner(&observed) {
+                    return Err("runner answered but ownership is now unconfirmed; inspect Git before proceeding; do not repeat transfer".into());
+                }
+                Ok(())
+            });
+            let result = view.finish(job.queue.repo(), result).await;
             self.publish_placement(&view);
             self.wake.notify_one();
-            return result.map(|()| view.line()).map_err(|_| view.line());
+            return result;
         }
         self.publish_placement(&view);
         Ok(view.line())
+    }
+
+    fn linked_owner(&self, observed: &Result<LeaseSeen, QueueError>) -> bool {
+        matches!(observed, Ok(LeaseSeen::Live {owner, until}) if *until > chrono::Utc::now()
+            && lock(&self.status).machine().is_some_and(|name| *owner == format!("runner:{name}")))
     }
 
     fn publish_placement(&self, view: &Placement) {
@@ -153,6 +195,10 @@ impl RunnerHook {
         let mut slot = self.link.write().await;
         if let Some(link) = slot.as_ref() {
             link.switch_local().await?;
+        } else if self.unresolved_transfer().await {
+            return Err(
+                "local admission closed; verify ownership and reconcile the runner first".into(),
+            );
         } else if !lock(&self.status).is_stopped() {
             // A turnover hold can prevent the first link after a restart.
             // Like the instance's Stop, a user's local request can resume the
@@ -188,15 +234,9 @@ impl RunnerHook {
 
     async fn to_cloud(&self, job: &PollJob, user_requested: bool) -> Result<(), String> {
         let cloud = cloud().ok_or("cloud hub unavailable")?;
-        if !lock(&self.status).is_stopped()
-            && self.link.read().await.is_some()
-            && !self.lease.holds().await
-        {
-            return if self.effective(&self.lease.seen().await) == "cloud" {
-                Ok(())
-            } else {
-                Err("cloud lease not confirmed; retry after next poll".into())
-            };
+        if let Some(link) = self.link.read().await.as_ref() {
+            return self.verify_link(job, link).await
+                .map_err(|why| format!("linked runner readiness unconfirmed: {why}; inspect ownership before proceeding"));
         }
         if cloud.managed_fleet() {
             if !user_requested {
@@ -285,5 +325,67 @@ async fn remove(path: &std::path::Path) -> std::io::Result<()> {
     match tokio::fs::remove_file(path).await {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn git_alone_never_confirms_or_persists_a_switch() {
+        let dir = tempfile::tempdir().unwrap();
+        let (hook, repo) = super::super::tests::hook_in(dir.path());
+        let owner = "runner:aura-queue-1234abcd-4321aaaa";
+        let seen = Ok(LeaseSeen::Live {
+            owner: owner.into(),
+            until: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+        });
+        let mut view = Placement {
+            cloud: true,
+            effective: hook.effective(&seen),
+            handoff: String::new(),
+        };
+        assert!(!hook.linked_owner(&seen));
+        assert!(view.line().contains(owner));
+        assert!(view.line().contains("readiness not verified"));
+        save_preference(&repo, false).await.unwrap();
+        let line = view
+            .finish(
+                &repo,
+                Err("Git lease transferred; readiness unconfirmed".into()),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(view.line(), line);
+        assert!(line.contains("readiness unconfirmed"));
+        assert_eq!(saved_cloud(&repo).await, Some(false));
+    }
+
+    #[tokio::test]
+    async fn failed_restart_preference_does_not_reclassify_a_verified_transfer() {
+        let dir = tempfile::tempdir().unwrap();
+        let (_, repo) = super::super::tests::hook_in(dir.path());
+        let mut view = Placement {
+            cloud: true,
+            effective: "cloud (runner:verified)".into(),
+            handoff: String::new(),
+        };
+        save_preference(&repo, false).await.unwrap();
+        let blocked = repo
+            .queue_dir()
+            .join(PREFERENCE)
+            .with_extension("placement.tmp");
+        tokio::fs::create_dir(&blocked).await.unwrap();
+        let warning = view.finish(&repo, Ok(())).await.unwrap();
+        assert!(warning.contains("runner verified at switch"));
+        assert!(warning.contains("restart preference not saved"));
+        assert!(warning.contains("do not repeat transfer"));
+        assert_eq!(view.line(), warning);
+        assert_eq!(saved_cloud(&repo).await, Some(false));
+        tokio::fs::remove_dir(blocked).await.unwrap();
+        let success = view.finish(&repo, Ok(())).await.unwrap();
+        assert!(success.ends_with("runner verified at switch"));
+        assert_eq!(saved_cloud(&repo).await, Some(true));
     }
 }

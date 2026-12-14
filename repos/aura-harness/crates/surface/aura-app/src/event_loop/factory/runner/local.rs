@@ -67,6 +67,12 @@ impl RunnerHook {
         self.stop_generation.fetch_add(1, Ordering::SeqCst);
         let _operation = self.operation.lock().await;
         let _submissions = self.submissions.write().await;
+        // A transfer with no verified link leaves the former local runner
+        // stopped with its gate shut. Stop cannot reconcile that journal.
+        if self.unresolved_transfer().await {
+            return "Local admission closed; verify ownership and reconcile the runner first."
+                .into();
+        }
         let managed = lock(&self.status)
             .machine()
             .is_some_and(|name| super::managed::candidate_owner(&format!("runner:{name}")));

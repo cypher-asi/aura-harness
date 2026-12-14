@@ -3,7 +3,7 @@ use super::*;
 mod relink;
 mod upgrade;
 
-fn hook_in(dir: &std::path::Path) -> (RunnerHook, RepoPaths) {
+pub(super) fn hook_in(dir: &std::path::Path) -> (RunnerHook, RepoPaths) {
     let repo = RepoPaths::new(dir.to_path_buf(), dir.join(".git"), &dir.join("w"));
     let config = QueueRunnerConfig {
         enabled: true,
