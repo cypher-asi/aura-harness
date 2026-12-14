@@ -171,6 +171,17 @@ pub(in crate::event_loop) fn mark_running(state: &LoopState<'_>, agent: AgentId,
     }
 }
 
+/// [`mark_running`] on, with its turn started from here on `prompt`.
+#[cfg(test)]
+pub(in crate::event_loop) fn mark_running_on(
+    state: &LoopState<'_>,
+    agent: AgentId,
+    prompt: crate::event_loop::turns::Prompt,
+) {
+    mark_running(state, agent, true);
+    state.cloud.shared.turn_prompts.lock().insert(agent, prompt);
+}
+
 /// A live cloud turn of `agent`, as one asked from here streams: its
 /// events come from `rx` instead of its machine (the load harness).
 #[cfg(test)]

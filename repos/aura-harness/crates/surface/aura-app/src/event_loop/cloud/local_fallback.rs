@@ -95,6 +95,57 @@ async fn move_one(
     Ok(())
 }
 
+/// The agents `hub` let go of ([`CloudHub::take_brought_home`]) run here
+/// again, as `/local force` leaves them, and their chats say why.
+/// Returns those agents.
+pub(super) async fn brought_home(state: &mut LoopState<'_>, hub: &CloudHub) -> HashSet<AgentId> {
+    let homes = hub.take_brought_home();
+    let mut home_now = HashSet::new();
+    if homes.is_empty() {
+        return home_now;
+    }
+    for home in homes {
+        let members: Vec<AgentId> = std::iter::once(home.agent)
+            .chain(home.children)
+            .filter(|member| lock(&state.hub.registry).find(*member).is_some())
+            .collect();
+        if members.is_empty() {
+            info!(agent = %home.agent, why = %home.why, "Let go of a placement no agent here has");
+            continue;
+        }
+        info!(agent = %home.agent, why = %home.why, "A cloud agent runs here again");
+        let agents = Arc::clone(&state.hub);
+        let preparing = members.clone();
+        let prepared = tokio::task::spawn_blocking(move || {
+            for member in preparing {
+                crate::event_loop::channels::local::prepare(&agents, member)?;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await;
+        if let Err(error) = prepared.map_err(anyhow::Error::from).and_then(|done| done) {
+            warn!(agent = %home.agent, %error, "Could not record a brought-home agent as local");
+        }
+        for member in members {
+            make_local(state, member).await;
+            home_now.insert(member);
+        }
+        system(state, home.agent, home_note(&home.why)).await;
+    }
+    state.cloud.shared.publish_now();
+    home_now
+}
+
+/// What an agent's chat says when it came home at start, for `why`.
+fn home_note(why: &str) -> String {
+    format!(
+        "Runs on this computer again: {}. It continues from its last local record and work \
+         checkpoint; newer unsynced work on the old machine isn't carried over. `/cloud` places \
+         it again.",
+        why.trim().trim_end_matches('.')
+    )
+}
+
 async fn make_local(state: &mut LoopState<'_>, member: AgentId) {
     state.cloud.shared.saved.lock().remove(&member);
     state.cloud.shared.stale.lock().insert(member);

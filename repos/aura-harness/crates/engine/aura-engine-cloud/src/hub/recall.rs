@@ -30,15 +30,16 @@ impl CloudHub {
         reason: &str,
         boot: &BootReporter,
     ) -> CloudResult<PullOutcome> {
-        let _transfer = self.begin_transfer(agent)?;
+        let transfer = self.begin_transfer(agent)?;
         let hex = agent.to_hex();
         let Some(placed) = self.placements.lock().agents.get(&hex).cloned() else {
             return Ok(PullOutcome::patch_only(PatchOutcome::Empty));
         };
         boot.fact("machine", placed.machine.clone());
         boot.fact("project folder", placed.project_dir.display().to_string());
-        if self.existing_machine(&hex, boot).await?.is_none() {
-            return Err(self.unreachable(agent, &placed, "machine could not be adopted"));
+        if let Some(refused) = self.machine_to_recall(agent, &placed, boot).await? {
+            drop(transfer);
+            return self.recall_refused(agent, &placed, &refused, boot).await;
         }
         boot.plan(&[
             BootStage::Seal,
@@ -77,6 +78,48 @@ impl CloudHub {
             .await?;
         self.forget_placement(&hex, &placed.project)?;
         Ok(outcome)
+    }
+
+    /// Take back `agent`'s machine to recall it from. Returns the
+    /// provider's refusal when it refuses the machine for good.
+    ///
+    /// # Errors
+    /// When the machine can't be taken back otherwise.
+    async fn machine_to_recall(
+        &self,
+        agent: AgentId,
+        placed: &PlacedAgent,
+        boot: &BootReporter,
+    ) -> CloudResult<Option<CloudError>> {
+        match self.existing_machine(&agent.to_hex(), boot).await {
+            Ok(Some(_)) => Ok(None),
+            Ok(None) => Err(self.unreachable(agent, placed, "machine could not be adopted")),
+            Err(err) if super::adoption::refused_for_good(&err) => Ok(Some(err)),
+            Err(err) => Err(err),
+        }
+    }
+
+    /// [`Self::recall`] of `agent` from `placed`'s machine, which the
+    /// provider refuses for good (`err`): nothing on it can ever be copied,
+    /// so the copy here is all there is. The placement is retained for
+    /// recovery ([`Self::use_local_copy`]).
+    async fn recall_refused(
+        &self,
+        agent: AgentId,
+        placed: &PlacedAgent,
+        err: &CloudError,
+        boot: &BootReporter,
+    ) -> CloudResult<PullOutcome> {
+        boot.log(
+            BootStage::Connect,
+            true,
+            format!(
+                "{} is refused ({err}); using the copy on this computer",
+                placed.machine
+            ),
+        );
+        self.use_local_copy(agent).await?;
+        Ok(PullOutcome::patch_only(PatchOutcome::Empty))
     }
 
     /// The changes saved at `hex`'s last sleep, applied to the project;
