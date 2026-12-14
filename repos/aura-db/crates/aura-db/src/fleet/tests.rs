@@ -1,4 +1,4 @@
-use super::select_pin;
+use super::{select_pin, FleetSelection};
 use std::sync::{Arc, Mutex};
 use tracing::{field::Field, span, Event, Level, Metadata, Subscriber};
 
@@ -31,11 +31,16 @@ impl Subscriber for Warnings {
 fn only_missing_and_conflicting_pins_emit_warnings() {
     let warnings = Arc::new(Warnings::default());
     tracing::subscriber::with_default(Arc::clone(&warnings), || {
-        assert_eq!(select_pin(vec!["a".into()]).as_deref(), Some("a"));
+        assert!(
+            matches!(select_pin(vec!["a".into()]), FleetSelection::Selected(pin) if pin == "a")
+        );
         assert!(warnings.0.lock().unwrap().is_empty());
-        assert_eq!(select_pin(vec![]), None);
+        assert!(matches!(select_pin(vec![]), FleetSelection::Missing));
         assert_eq!(*warnings.0.lock().unwrap(), ["no fleet release pin"]);
-        assert_eq!(select_pin(vec!["a".into(), "b".into()]), None);
+        assert!(matches!(
+            select_pin(vec!["a".into(), "b".into()]),
+            FleetSelection::Conflict
+        ));
         assert_eq!(
             *warnings.0.lock().unwrap(),
             ["no fleet release pin", "conflicting fleet release pins"]
