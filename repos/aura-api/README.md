@@ -1085,3 +1085,35 @@ only that local endpoint. Neither a stable owner, a PID, an HTTP bearer nor Git
 observations bracketing a request establish continuity. There is no remote
 start attestation or shared writer fence here; keep production disabled until
 both exist, including cancellation-safe deadline enforcement at the peer.
+
+### Ordinary managed VMs: verified main images
+
+`POST /v1/cloud/images` accepts only a GitHub Actions OIDC token for the
+canonical main push workflow, run, attempt, commit and binary checksums.
+The unprivileged build job hands its executable to an isolated publication
+job. A short-lived public prerelease transports the compressed binary, not a
+credential. Aura API checks the uncompressed SHA-256 on a clean private
+machine **before** installing it. No user workspace, node state, GitHub
+credential, runner secret or publisher disk is captured. A 10-minute Boxd
+timer covers interrupted staging. The job polls with the same identity until
+version 1 is ready. Private Blob `cloud-images/v1/builds/{sha256}.json` binds
+commit and executable build ID to the exact capture ID, name and version.
+Only serialized CI promotes `main.json`; a stale run cannot rewind it.
+Rerun the main workflow after a failed capture. Never refresh a published
+snapshot in place. A missing, archived or superseded image fails closed.
+
+`POST /v1/cloud/vms` uses fresh Aura authentication, not the runner fleet
+roster. For this repository's shared compute, start and wake require the
+account's linked GitHub identity to retain write access to the pinned project.
+The API checks this with a short-lived server-only probe. A deterministic
+account name reserves **one** private 2x8 slot atomically at Boxd, subject to
+org limits. List, stop and deletion stay available to the owner after access
+revocation. The client selects the verified main receipt, then passes its
+SHA-256 back at bootstrap. The API rejects selection drift, restores by ID,
+checks the snapshot again, and checks the executable on that very instance
+before starting and claiming the node. The client verifies the claim's build
+and machine labels before it sends project history. No start request can
+supply a snapshot, executable URL, script or secret. A failed claim triggers
+instance-specific cleanup. After a lost response inspect the account slot;
+do not adopt or automatically delete a preexisting machine. Runner workflows
+and legacy enrolled machines remain separate.

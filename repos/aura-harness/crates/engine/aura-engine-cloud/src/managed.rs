@@ -1,4 +1,4 @@
-//! Managed slots. The API authorizes each slot against the current ZID and
+//! Ordinary account VMs and legacy managed slots. The API authorizes each slot against the current ZID and
 //! owns its spec and labels. Bootstrap also binds an agent and owner.
 
 mod bootstrap;
@@ -106,6 +106,12 @@ impl ManagedProvider {
     }
 
     async fn call(&self, action: &'static str, name: &str) -> CloudResult<Vec<Slot>> {
+        let endpoint_action = if action == "vm-list" || name.starts_with("aura-vm-") {
+            "vm"
+        } else {
+            action
+        };
+        let action = if action == "vm-list" { "list" } else { action };
         if action != "list" && name.trim().is_empty() {
             return Err(CloudError::Rpc {
                 op: action,
@@ -114,7 +120,10 @@ impl ManagedProvider {
             });
         }
         let fleet: Fleet = self
-            .request(action, &serde_json::json!({"action": action, "name": name}))
+            .request(
+                endpoint_action,
+                &serde_json::json!({"action":action,"name":name}),
+            )
             .await?;
         if fleet
             .machines
@@ -132,9 +141,14 @@ impl ManagedProvider {
         body: &(impl Serialize + Sync),
     ) -> CloudResult<T> {
         let token = self.zid_token().await?;
+        let endpoint = if matches!(action, "bootstrap" | "select") || action == "vm" {
+            self.endpoint.replace("/v1/cloud/fleet", "/v1/cloud/vms")
+        } else {
+            self.endpoint.clone()
+        };
         let response = self
             .client
-            .post(&self.endpoint)
+            .post(endpoint)
             .bearer_auth(token.as_str())
             .json(body)
             .send()
@@ -284,8 +298,18 @@ impl VmProvider for ManagedProvider {
     }
 
     async fn list(&self, label_selector: &[String]) -> CloudResult<Vec<MachineInfo>> {
+        let runner = format!(
+            "{}={}",
+            crate::names::LABEL_ROLE,
+            crate::queue_runner::ROLE_QUEUE_RUNNER
+        );
+        let action = if label_selector.contains(&runner) {
+            "list"
+        } else {
+            "vm-list"
+        };
         Ok(self
-            .call("list", "")
+            .call(action, "")
             .await?
             .into_iter()
             .filter(|slot| {

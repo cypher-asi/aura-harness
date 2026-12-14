@@ -303,6 +303,26 @@ impl GithubService {
         }
     }
 
+    /// Shared project compute is for current writers only. The metadata
+    /// probe is never attached to an agent or returned to the device.
+    pub(crate) async fn project_writer(&self, link: &GithubLink) -> Result<bool, Refusal> {
+        let repo = repo_name("cypher-asi/aura-harness")?;
+        let installation = self.installation(&repo).await?;
+        let id = 1_127_937_869;
+        let minted = self
+            .mint_dropping(
+                &installation,
+                RepoTarget::Id(id),
+                permissions_for(TokenAccess::Read),
+            )
+            .await?;
+        let role = self.live_role(&minted.token, &repo, link).await;
+        self.revoke_quietly(&minted.token).await;
+        Ok(minted.repository_id == id
+            && minted.full_name == repo.full()
+            && role?.is_some_and(|r| role_allows(&r, TokenAccess::Member)))
+    }
+
     /// The linked user's role on `repo` as `token` reads it; `None` when
     /// GitHub knows them there under another user id, or not at all.
     async fn live_role(
