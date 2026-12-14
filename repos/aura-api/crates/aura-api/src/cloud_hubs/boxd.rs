@@ -184,6 +184,24 @@ pub(super) fn validate_runner_secret(secret: &str, value: &str) -> Result<(), Bo
     Ok(())
 }
 
+/// Immutable first capture. Boxd resolves an ID to its latest version,
+/// so check the version both before and after restoration.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize, PartialEq, Eq)]
+pub struct Capture {
+    pub id: String,
+    pub name: String,
+    pub version: u64,
+}
+
+/// Private, capability-free association stored by the trusted publisher.
+#[derive(serde::Deserialize, serde::Serialize)]
+pub struct BuildSnapshot {
+    pub build: String,
+    pub commit: String,
+    pub sha256: String,
+    pub snapshot: Capture,
+}
+
 /// boxd as making a hub uses it, with one key, in one org.
 #[async_trait]
 pub trait Boxd: Send + Sync {
@@ -196,6 +214,34 @@ pub trait Boxd: Send + Sync {
 
     /// Create `vm`, isolated and private, and say what boxd made.
     async fn create(&self, vm: &NewHubVm) -> Result<Vm, BoxdError>;
+
+    /// Allocate a clean, timed publisher scratch machine or restore a build.
+    async fn build_machine(
+        &self,
+        _vm: &NewHubVm,
+        _snapshot: Option<&Capture>,
+    ) -> Result<(Vm, String), BoxdError> {
+        Err(BoxdError::PermissionDenied { op: "CreateVm" })
+    }
+
+    /// Disarm the cancellation timer only after a verified claim.
+    async fn retain_claimed(&self, _id: &str) -> Result<(), BoxdError> {
+        Err(BoxdError::PermissionDenied {
+            op: "SetDeleteAfter",
+        })
+    }
+
+    /// Capture only an unclaimed publisher scratch instance by ID.
+    async fn capture(&self, _id: &str, _name: &str) -> Result<Capture, BoxdError> {
+        Err(BoxdError::PermissionDenied {
+            op: "CreateSnapshot",
+        })
+    }
+
+    /// False only while this exact first version is pending.
+    async fn ready(&self, _capture: &Capture) -> Result<bool, BoxdError> {
+        Err(BoxdError::PermissionDenied { op: "GetSnapshot" })
+    }
 
     /// Allocate a private, isolated runner with one named host-bound secret.
     /// `snapshot` must be a server-reviewed, clean toolchain snapshot: boxd

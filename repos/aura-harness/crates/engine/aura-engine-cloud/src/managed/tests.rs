@@ -47,9 +47,12 @@ async fn stub(provider: &mut ManagedProvider) -> (String, Requests, tokio::task:
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
     let app = Router::new()
         .route(
-            "/v1/cloud/fleet",
+            "/v1/cloud/{service}",
             post(
                 move |headers: HeaderMap, Json(body): Json<Value>| async move {
+                    if body["action"] == "select" {
+                        return Json(selection());
+                    }
                     tx.send((headers["authorization"].clone(), body.clone()))
                         .unwrap();
                     if body["action"] == "bootstrap" {
@@ -218,10 +221,14 @@ async fn refuses_unsupported_operations_before_authentication() {
         .is_err());
 }
 
+pub(super) fn selection() -> Value {
+    json!({"name":"one","build":"0123456789abcdef","commit":"b".repeat(40),"sha256":"a".repeat(64)})
+}
+
 pub(super) fn receipt() -> Value {
     let mut machine = slot("one", "running");
     machine["domain"] = json!("one.fleet.example.invalid");
-    machine["labels"] = json!({"aura.role":"agent", "aura.owner":"owner", "aura.agent":"agent-id", "aura.release":"a".repeat(64)});
+    machine["labels"] = json!({"aura.install":"test","aura.commit":"b".repeat(40),"aura.role":"agent", "aura.owner":"owner", "aura.agent":"agent-id", "aura.release":"a".repeat(64)});
     let build = "0123456789abcdef";
     json!({"machines": [machine], "build":build, "node_token":"a".repeat(64),
            "claimed":{"node_id":"one","port":8080,"protocol":2,"sealed":0,"build":build,"tools":["git_ship"]}})
@@ -236,14 +243,14 @@ async fn bootstrap_sends_only_the_slot_binding_and_returns_the_validated_claim()
     let ready = provider
         .managed_bootstrap()
         .unwrap()
-        .bootstrap("one", "agent-id", "owner")
+        .bootstrap("one", "agent-id", "owner", "test")
         .await
         .unwrap();
     let (auth, body) = rx.try_recv().unwrap();
     assert_eq!(auth, "Bearer fresh");
     assert_eq!(
         body,
-        json!({"action":"bootstrap", "name":"one", "agent":"agent-id", "owner":"owner"})
+        json!({"action":"bootstrap","install":"test","sha256":"a".repeat(64), "name":"one", "agent":"agent-id", "owner":"owner"})
     );
     assert_eq!(ready.machine.url(), "https://one.fleet.example.invalid");
     assert_eq!(ready.node_token.expose(), "a".repeat(64));
@@ -264,12 +271,21 @@ async fn bootstrap_rejects_inconsistent_receipts_without_echoing_response_data()
     for (i, (pointer, value)) in cases.iter().enumerate() {
         let mut body = receipt();
         *body.pointer_mut(pointer).unwrap() = value.clone();
-        app = app.route(&format!("/{i}"), post(move || async { Json(body) }));
+        app = app.route(
+            &format!("/{i}"),
+            post(move |Json(req): Json<Value>| async move {
+                Json(if req["action"] == "select" {
+                    selection()
+                } else {
+                    body
+                })
+            }),
+        );
     }
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     for (i, (pointer, _)) in cases.iter().enumerate() {
         provider.endpoint = format!("{origin}/{i}");
-        let result = provider.bootstrap("one", "agent-id", "owner").await;
+        let result = provider.bootstrap("one", "agent-id", "owner", "test").await;
         assert!(
             matches!(result, Err(CloudError::InvalidResponse { op: "bootstrap", message }) if message == "invalid managed fleet response"),
             "{pointer}"
@@ -291,6 +307,8 @@ fn invalid_receipts() -> Vec<(&'static str, Value)> {
         ("/machines/0/labels/aura.owner", json!("other")),
         ("/machines/0/labels/aura.agent", json!("other")),
         ("/machines/0/labels/aura.release", Value::Null),
+        ("/machines/0/labels/aura.release", json!("b".repeat(64))),
+        ("/machines/0/labels/aura.commit", json!("c".repeat(40))),
         ("/machines/0/labels/aura.release", json!("not-a-sha256")),
         ("/machines/0/domain", json!("one..invalid")),
         ("/machines/0/domain", json!("one.")),
