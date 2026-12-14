@@ -1,5 +1,6 @@
 //! Static deployment catalogs are authoritative when configured. Otherwise
 //! use the authenticated tenant's database grants and private build receipt.
+use super::denial::Denial;
 use super::{binding, channel::Catalog, AppState, Error, Slots};
 use crate::cloud_hubs::{release, CloudBuildSource, CloudHubs};
 use aura_db::{Tenant, TenantTx};
@@ -65,33 +66,41 @@ pub(super) async fn for_pool(
     github_id: Option<u64>,
 ) -> Result<Catalog, Error> {
     if hubs.slots.is_some() {
-        return Err(Error::Fleet);
+        return Err(Denial::StaticCatalogConfigured.refuse());
     }
     if hubs.releases.is_some() {
         return approved(hubs, subject)
             .map(Catalog::Fixed)
-            .map_err(|_| Error::Fleet);
+            .map_err(|_| Denial::FixedReleaseUnavailable.refuse());
     }
     let github_id = github_id
         .map(i64::try_from)
         .transpose()
-        .map_err(|_| Error::Fleet)?;
+        .map_err(|_| Denial::InvalidGithubLink.refuse())?;
     let pin = {
-        let db = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
+        let db = state
+            .runner_pool
+            .as_ref()
+            .ok_or_else(|| Denial::PoolMissing.refuse())?;
         let mut tx = TenantTx::begin(db, account).await?;
-        let pin = aura_db::fleet_pin(&mut tx, github_id)
-            .await?
-            .ok_or(Error::Fleet)?;
+        let pin = match aura_db::fleet_pin_selection(&mut tx, github_id).await? {
+            aura_db::FleetPin::Selected(pin) => pin,
+            aura_db::FleetPin::NoEligibleGrant => return Err(Denial::NoEligibleGrant.refuse()),
+            aura_db::FleetPin::Conflict => return Err(Denial::ConflictingPins.refuse()),
+        };
         if let Some(channel) = aura_db::FleetChannel::find(&mut tx, &pin).await? {
             return channel
                 .enabled
                 .then_some(Catalog::Main(channel))
-                .ok_or(Error::Fleet);
+                .ok_or_else(|| Denial::ChannelDisabled.refuse());
         }
         pin
     };
-    let store = state.uploads.as_ref().ok_or(Error::Fleet)?;
-    let key = release::key(&pin).ok_or(Error::Fleet)?;
+    let store = state
+        .uploads
+        .as_ref()
+        .ok_or_else(|| Denial::ReceiptStoreMissing.refuse())?;
+    let key = release::key(&pin).ok_or_else(|| Denial::InvalidPin.refuse())?;
     let bytes = tokio::time::timeout(
         std::time::Duration::from_secs(3),
         store.get(&key, release::MAX_RECEIPT),
@@ -99,10 +108,10 @@ pub(super) async fn for_pool(
     .await
     .map_err(|_| Error::NoRelease)?
     .map_err(|_| Error::NoRelease)?
-    .ok_or(Error::Fleet)?;
+    .ok_or_else(|| Denial::ReceiptMissing.refuse())?;
     release::checked(&bytes, &pin)
         .map(Catalog::Fixed)
-        .ok_or(Error::Fleet)
+        .ok_or_else(|| Denial::ReceiptInvalid.refuse())
 }
 
 pub(super) fn enrollment(
@@ -116,20 +125,21 @@ pub(super) fn enrollment(
             releases_configured = hubs.releases.is_some(),
             "Managed fleet enrollment inputs missing"
         );
-        return Err(Error::Fleet);
+        return Err(Denial::StaticInputsMissing.refuse());
     };
     register(slots.expose(), builds.expose(), subject)
 }
 
 fn register(slots: &str, builds: &str, subject: &str) -> Result<(Slots, CloudBuildSource), Error> {
-    let (slots, release) = validate(slots, builds, subject).inspect_err(
-        |_| tracing::warn!(parent: None, "Invalid managed fleet slot or release catalog"),
-    )?;
+    let (slots, release) =
+        validate(slots, builds, subject).map_err(|_| Denial::StaticCatalogInvalid.refuse())?;
     if slots.is_empty() {
-        tracing::warn!(parent: None, "No managed fleet slots enrolled for the caller");
-        return Err(Error::Fleet);
+        return Err(Denial::StaticSlotsMissing.refuse());
     }
-    Ok((slots, release.ok_or(Error::Fleet)?))
+    Ok((
+        slots,
+        release.ok_or_else(|| Denial::StaticReleaseMissing.refuse())?,
+    ))
 }
 
 fn validate(

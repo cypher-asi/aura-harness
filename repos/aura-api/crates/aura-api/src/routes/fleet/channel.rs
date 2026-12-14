@@ -1,5 +1,6 @@
 //! A channel authorizes a specific private publisher, not a machine name.
 //! Consult it only for new launches. A bound machine never follows a new tip.
+use super::denial::Denial;
 use super::{CloudHubs, Error, VmStatus, LABEL_ROLE, ROLE_BUILD_PROVIDER};
 use crate::cloud_hubs::{release, CloudBuildSource};
 use aura_db::{FleetChannel, TenantTx};
@@ -47,7 +48,10 @@ impl Catalog {
         let (build, sha256) = match self {
             Self::Fixed(r) => (&r.build, &r.sha256),
             Self::Main(c) => {
-                let pair = c.versions.get(name).ok_or(Error::Fleet)?;
+                let pair = c
+                    .versions
+                    .get(name)
+                    .ok_or_else(|| Denial::BoundVersionMissing.refuse())?;
                 (&pair.0, &pair.1)
             }
         };
@@ -95,8 +99,10 @@ async fn read_published(hubs: &CloudHubs, c: &FleetChannel) -> Result<CloudBuild
         .runner_instance(&c.holder)
         .await
         .map_err(|_| Error::NoRelease)?;
-    if !c.enabled
-        || id != c.instance_id
+    if !c.enabled {
+        return Err(Denial::ChannelDisabled.refuse());
+    }
+    if id != c.instance_id
         || id == vm.name
         || id.trim().is_empty()
         || vm.name != c.holder
@@ -105,9 +111,9 @@ async fn read_published(hubs: &CloudHubs, c: &FleetChannel) -> Result<CloudBuild
         || vm.status != VmStatus::Running
         || !vm.has_label(LABEL_ROLE, ROLE_BUILD_PROVIDER)
     {
-        return Err(Error::Fleet);
+        return Err(Denial::PublisherMismatch.refuse());
     }
-    super::bootstrap::domain(&vm)?;
+    super::bootstrap::domain(&vm).map_err(|_| Denial::PublisherDomainInvalid.refuse())?;
     // A fixed private receipt from the provider, by immutable ID. Never
     // request its cache index, signing key or a device-selected path.
     let out = hubs

@@ -12,15 +12,44 @@ pub async fn fleet_pin(
     tx: &mut TenantTx,
     github_id: Option<i64>,
 ) -> Result<Option<String>, DbError> {
+    Ok(match fleet_pin_selection(tx, github_id).await? {
+        FleetPin::Selected(pin) => Some(pin),
+        FleetPin::NoEligibleGrant | FleetPin::Conflict => None,
+    })
+}
+
+/// Result of selecting a distinct release from eligible grants.
+pub enum FleetPin {
+    NoEligibleGrant,
+    Selected(String),
+    Conflict,
+}
+
+fn classify(mut pins: Vec<String>) -> FleetPin {
+    match pins.pop() {
+        None => FleetPin::NoEligibleGrant,
+        Some(pin) if pins.is_empty() => FleetPin::Selected(pin),
+        Some(_) => FleetPin::Conflict,
+    }
+}
+
+/// Like [`fleet_pin`], retaining why no unique pin was selected.
+///
+/// # Errors
+/// Returns the database error if grants cannot be read.
+pub async fn fleet_pin_selection(
+    tx: &mut TenantTx,
+    github_id: Option<i64>,
+) -> Result<FleetPin, DbError> {
     let tenant = tx.tenant();
-    let mut pins = sqlx::query_scalar::<_, String>(queries::FLEET_PINS)
+    let pins = sqlx::query_scalar::<_, String>(queries::FLEET_PINS)
         .bind(tenant.org_id)
         .bind(tenant.user_id)
         .bind(github_id)
         .fetch_all(tx.conn())
         .await
         .map_err(|e| failed("select fleet release", &e))?;
-    Ok(if pins.len() == 1 { pins.pop() } else { None })
+    Ok(classify(pins))
 }
 
 /// A dedicated publisher, pinned by provider ID, not just a reusable name.
@@ -99,4 +128,14 @@ impl FleetChannel {
             .map_err(|e| failed("pin fleet version", &e))?;
         Ok(result.rows_affected() == 1)
     }
+}
+
+#[test]
+fn distinct_pin_cardinality_preserves_denial_reason() {
+    assert!(matches!(classify(vec![]), FleetPin::NoEligibleGrant));
+    assert!(matches!(classify(vec!["a".into()]), FleetPin::Selected(pin) if pin == "a"));
+    assert!(matches!(
+        classify(vec!["a".into(), "b".into()]),
+        FleetPin::Conflict
+    ));
 }
