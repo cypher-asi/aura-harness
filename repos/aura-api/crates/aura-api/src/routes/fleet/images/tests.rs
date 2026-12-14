@@ -62,3 +62,18 @@ async fn retry_cannot_allocate_another_machine_before_capture_is_recorded() {
     assert!(image.stage(&boxd).await.is_err());
     assert_eq!(boxd.state().captures.len(), 1);
 }
+
+#[tokio::test]
+async fn rerun_checks_for_orphans_without_deleting_them() {
+    let boxd = FakeBoxd::new();
+    check_prior_staging(&boxd).await.unwrap();
+    let job = image().stage(&boxd).await.unwrap();
+    assert!(check_prior_staging(&boxd).await.is_err());
+    assert!(boxd
+        .get(&job.receipt.snapshot.name)
+        .await
+        .unwrap()
+        .is_some());
+    boxd.destroy(&job.instance).await.unwrap();
+    check_prior_staging(&boxd).await.unwrap();
+}

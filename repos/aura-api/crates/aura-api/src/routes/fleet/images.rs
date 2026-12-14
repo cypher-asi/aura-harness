@@ -154,7 +154,27 @@ fn stage_error(error: crate::cloud_hubs::BoxdError) -> Error {
         }
     };
     tracing::warn!(op, reason, "image staging provider refused");
-    Error::NoRelease
+    // Retrying an unsafe receipt just creates and destroys another machine.
+    if reason == "receipt" {
+        Error::Fleet
+    } else {
+        Error::NoRelease
+    }
+}
+
+// CI serializes publication. On rerun, check the previous attempt's
+// bounded lifetime instead of spending another slot or adopting an orphan.
+async fn check_prior_staging(boxd: &dyn Boxd) -> Result<(), Error> {
+    let machines = boxd.list(&[]).await.map_err(stage_error)?;
+    let remaining = machines
+        .iter()
+        .filter(|vm| vm.name.starts_with("aura-image-"))
+        .count();
+    tracing::info!(remaining, "image staging inventory before rerun");
+    if remaining != 0 {
+        return Err(Error::Fleet);
+    }
+    Ok(())
 }
 
 impl Image {
@@ -189,6 +209,9 @@ impl Image {
             self.run_id, self.attempt
         );
         let Some(job) = read::<Pending>(store, &pending).await? else {
+            if self.attempt != "1" {
+                check_prior_staging(boxd).await?;
+            }
             let job = self
                 .stage(boxd)
                 .await

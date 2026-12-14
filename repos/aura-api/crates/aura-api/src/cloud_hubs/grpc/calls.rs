@@ -250,7 +250,27 @@ impl Boxd for GrpcBoxd {
         if answer.machine.as_ref().is_none_or(|m| m.spec.is_none()) {
             answer.machine = self.get_raw(id, CALL_TIMEOUT).await?;
         }
-        let made = wire::created_private(answer, &vm.name, &[])?;
+        // Never put code or a claim on an org-visible allocation. Only
+        // clean up a fresh create with matching immutable ID and name.
+        let cleanup = answer
+            .machine
+            .as_ref()
+            .filter(|made| made.vm_id == answer.vm_id && made.name == vm.name)
+            .map(|made| {
+                self.remember(&made.vm_id, &made.region);
+                made.vm_id.clone()
+            });
+        let made = match wire::created_private(answer, &vm.name, &[]) {
+            Ok(made) => made,
+            Err(error) => {
+                if let Some(id) = cleanup {
+                    let absent =
+                        self.destroy(&id).await.is_ok() && matches!(self.get(&id).await, Ok(None));
+                    tracing::warn!(absent, "rejected image allocation cleanup");
+                }
+                return Err(error);
+            }
+        };
         self.remember_runner("CreateVm", made)
     }
 
