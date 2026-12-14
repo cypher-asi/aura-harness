@@ -75,9 +75,9 @@ pub fn sign_in_notice(provider: ProviderKind) -> Option<&'static str> {
 /// Snapshot of what the active identity can use, for UI gating.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AuthSummary {
-    /// zID display name (the email) when signed in.
+    /// ZID display name (the email) when signed in.
     pub zid_user: Option<String>,
-    /// The zID session's email, identity id and sign-in time. `None`
+    /// The ZID session's email, identity id and sign-in time. `None`
     /// when signed out, and when a sign-in has no stored session (a
     /// token from the environment).
     pub zid_account: Option<ZidAccount>,
@@ -136,12 +136,12 @@ fn badge_name(links: &[&LinkedAccount]) -> String {
 pub struct AuthManager {
     vault: Vault,
     zid: Arc<dyn IdentityProvider>,
-    /// Held by this process's zID refresh, inside the cross-process lock.
+    /// Held by this process's ZID refresh, inside the cross-process lock.
     zid_refresh: tokio::sync::Mutex<zid::RefreshTrace>,
     subscriptions: BTreeMap<ProviderKind, Arc<dyn SubscriptionProvider>>,
     refresh_locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// When each link's last early refresh failed.
-    early_failed: Mutex<HashMap<String, Instant>>,
+    early_failed: Arc<Mutex<HashMap<String, Instant>>>,
     /// The access token a provider refused (as revoked) for each link, by
     /// hash: refreshed on its next use rather than sent again.
     rejected: Mutex<HashMap<String, u64>>,
@@ -150,11 +150,11 @@ pub struct AuthManager {
     renewals: tokio::sync::watch::Sender<u64>,
     /// The last recheck of the plan tokens and when it ran; held while
     /// one runs, so a burst of refusals costs one.
-    last_recheck: tokio::sync::Mutex<Option<(Instant, Recheck)>>,
+    last_recheck: tokio::sync::Mutex<Option<recheck::Cached>>,
 }
 
 impl AuthManager {
-    /// Production manager: `~/.aura` vault, zID, ChatGPT, Claude and
+    /// Production manager: `~/.aura` vault, ZID, ChatGPT, Claude and
     /// OpenRouter.
     ///
     /// # Errors
@@ -170,7 +170,7 @@ impl AuthManager {
         )
     }
 
-    /// Manager with an explicit vault and zID provider and no
+    /// Manager with an explicit vault and ZID provider and no
     /// subscriptions; add them with [`Self::with_subscription`].
     #[must_use]
     pub fn with_identity(vault: Vault, zid: Arc<dyn IdentityProvider>) -> Self {
@@ -180,7 +180,7 @@ impl AuthManager {
             zid_refresh: tokio::sync::Mutex::default(),
             subscriptions: BTreeMap::new(),
             refresh_locks: Mutex::new(HashMap::new()),
-            early_failed: Mutex::new(HashMap::new()),
+            early_failed: Arc::default(),
             rejected: Mutex::new(HashMap::new()),
             renewals: tokio::sync::watch::Sender::new(0),
             last_recheck: tokio::sync::Mutex::new(None),

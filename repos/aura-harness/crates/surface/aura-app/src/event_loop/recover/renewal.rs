@@ -14,51 +14,64 @@
 //! [`AuthManager::credential_epoch`]: aura_auth::AuthManager::credential_epoch
 
 use super::LoopState;
+use aura_auth::Owner;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tracing::info;
 
 /// What the sign-in pauses wait on.
 #[derive(Debug, Default)]
 pub(crate) struct Renewal {
-    inner: Mutex<Noted>,
+    inner: Mutex<Option<Noted>>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Noted {
+    owner: Owner,
     /// The plan links' epoch when the first of the pauses began
-    epoch: Option<u64>,
+    epoch: u64,
     /// A recheck since found every token working
     confirmed: bool,
 }
 
 impl Renewal {
-    fn noted(&self) -> MutexGuard<'_, Noted> {
+    fn noted(&self) -> MutexGuard<'_, Option<Noted>> {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// A sign-in pause began while the plan links' epoch was `epoch`;
     /// pauses already waiting keep the epoch they noted.
-    pub(crate) fn note(&self, epoch: u64) {
-        self.noted().epoch.get_or_insert(epoch);
+    fn note(&self, owner: &Owner, epoch: u64) {
+        let mut noted = self.noted();
+        if noted.as_ref().is_none_or(|n| &n.owner != owner) {
+            *noted = Some(Noted {
+                owner: owner.clone(),
+                epoch,
+                confirmed: false,
+            });
+        }
     }
 
     /// A recheck found every plan token working.
-    pub(crate) fn confirm(&self) {
-        self.noted().confirmed = true;
+    fn confirm(&self, owner: &Owner) {
+        if let Some(n) = self.noted().as_mut().filter(|n| &n.owner == owner) {
+            n.confirmed = true;
+        }
     }
 
     /// No pause waits any more.
     pub(crate) fn forget(&self) {
-        *self.noted() = Noted::default();
+        *self.noted() = None;
     }
 
     /// Whether the tokens the pauses wait on were renewed, the epoch
     /// being `epoch` now. When so, what was noted is forgotten.
-    pub(crate) fn take_renewed(&self, epoch: u64) -> bool {
+    fn take_renewed(&self, owner: &Owner, epoch: u64) -> bool {
         let mut noted = self.noted();
-        let renewed = noted.confirmed || noted.epoch.is_some_and(|then| then != epoch);
+        let renewed = noted
+            .as_ref()
+            .is_some_and(|n| &n.owner == owner && (n.confirmed || n.epoch != epoch));
         if renewed {
-            *noted = Noted::default();
+            *noted = None;
         }
         renewed
     }
@@ -71,7 +84,7 @@ impl Renewal {
 pub(super) fn refused(state: &LoopState<'_>, token_refused: bool) {
     let owner = state.auth.owner();
     let renewal = &state.hub.recovery.renewal;
-    renewal.note(state.auth.credential_epoch(&owner));
+    renewal.note(&owner, state.auth.credential_epoch(&owner));
     if !token_refused {
         return;
     }
@@ -80,12 +93,15 @@ pub(super) fn refused(state: &LoopState<'_>, token_refused: bool) {
     let hub = Arc::downgrade(&state.hub);
     tokio::spawn(async move {
         let found = auth.recheck_access_tokens().await;
+        if auth.owner() != owner {
+            return;
+        }
         if let Some(cloud) = cloud {
             cloud.sync_plans(&owner).await;
         }
         if found.all_working() {
             if let Some(hub) = hub.upgrade() {
-                hub.recovery.renewal.confirm();
+                hub.recovery.renewal.confirm(&owner);
             }
         }
     });
@@ -102,7 +118,7 @@ pub(super) async fn check(state: &LoopState<'_>) {
     let owner = state.auth.owner();
     if !recovery
         .renewal
-        .take_renewed(state.auth.credential_epoch(&owner))
+        .take_renewed(&owner, state.auth.credential_epoch(&owner))
     {
         return;
     }
@@ -115,25 +131,48 @@ pub(super) async fn check(state: &LoopState<'_>) {
 
 #[cfg(test)]
 mod tests {
-    use super::Renewal;
+    use super::{Owner, Renewal};
+
+    #[test]
+    fn switching_profiles_is_not_a_renewal() {
+        let renewal = Renewal::default();
+        let zid = Owner::Zid {
+            user_id: "a".into(),
+        };
+        renewal.note(&zid, 1);
+        assert!(!renewal.take_renewed(&Owner::Local, 2));
+        renewal.note(&Owner::Local, 2);
+        renewal.confirm(&zid);
+        assert!(!renewal.take_renewed(&Owner::Local, 2));
+    }
 
     #[test]
     fn pauses_wait_until_the_epoch_moves_or_a_recheck_confirms() {
         let renewal = Renewal::default();
-        assert!(!renewal.take_renewed(1), "nothing noted");
-        renewal.note(1);
-        renewal.note(2);
-        assert!(!renewal.take_renewed(1), "the first pause's epoch stands");
-        assert!(renewal.take_renewed(2));
-        assert!(!renewal.take_renewed(3), "taken once");
+        let owner = Owner::Local;
+        assert!(!renewal.take_renewed(&owner, 1), "nothing noted");
+        renewal.note(&owner, 1);
+        renewal.note(&owner, 2);
+        assert!(
+            !renewal.take_renewed(&owner, 1),
+            "the first pause's epoch stands"
+        );
+        assert!(renewal.take_renewed(&owner, 2));
+        assert!(!renewal.take_renewed(&owner, 3), "taken once");
 
-        renewal.note(3);
-        renewal.confirm();
-        assert!(renewal.take_renewed(3), "a recheck found them working");
+        renewal.note(&owner, 3);
+        renewal.confirm(&owner);
+        assert!(
+            renewal.take_renewed(&owner, 3),
+            "a recheck found them working"
+        );
 
-        renewal.note(4);
+        renewal.note(&owner, 4);
         renewal.forget();
-        renewal.note(5);
-        assert!(!renewal.take_renewed(5), "a forgotten note starts over");
+        renewal.note(&owner, 5);
+        assert!(
+            !renewal.take_renewed(&owner, 5),
+            "a forgotten note starts over"
+        );
     }
 }

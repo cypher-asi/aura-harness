@@ -17,7 +17,7 @@
 //!   the provider refuses it now, or (when the provider can't be asked) it
 //!   is older than [`FRESH_FOR_SECS`].
 //! - Rechecks run one at a time, and one within [`RECHECK_EVERY`] of the
-//!   last returns what that one found, so a burst of refusals costs one.
+//!   last reuses it only for the same owner and plan links.
 
 use super::{AuthManager, REFRESH_MARGIN_SECS};
 use aura_core_auth::{LinkedAccount, OAuthTokens, Owner};
@@ -32,6 +32,13 @@ const RECHECK_EVERY: Duration = Duration::from_secs(60);
 /// the provider can't be asked: the machine most likely sent the token it
 /// replaced, and has the new one by its next call.
 const FRESH_FOR_SECS: i64 = 10 * 60;
+
+pub(super) struct Cached {
+    owner: Owner,
+    epoch: u64,
+    at: Instant,
+    found: Recheck,
+}
 
 /// What a recheck found of the user's plan tokens.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -81,12 +88,15 @@ impl AuthManager {
     /// and those already refused. Returns what it found.
     pub async fn recheck_access_tokens(&self) -> Recheck {
         let mut last = self.last_recheck.lock().await;
-        if let Some((at, found)) = *last {
-            if at.elapsed() < RECHECK_EVERY {
-                return found;
+        let owner = self.owner();
+        if let Some(previous) = last.as_ref() {
+            if previous.owner == owner
+                && previous.at.elapsed() < RECHECK_EVERY
+                && previous.epoch == self.credential_epoch(&owner)
+            {
+                return previous.found;
             }
         }
-        let owner = self.owner();
         let mut found = Recheck::default();
         for link in self.plan_links(&owner) {
             if link.provider.allows_several() {
@@ -99,7 +109,13 @@ impl AuthManager {
             failed = found.failed,
             "Rechecked the plan tokens after a refused sign-in"
         );
-        *last = Some((Instant::now(), found));
+        // A successful refresh changes the epoch itself.
+        *last = Some(Cached {
+            epoch: self.credential_epoch(&owner),
+            owner,
+            at: Instant::now(),
+            found,
+        });
         found
     }
 

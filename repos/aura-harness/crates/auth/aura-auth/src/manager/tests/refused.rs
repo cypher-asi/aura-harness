@@ -23,6 +23,38 @@ async fn bearer(manager: &AuthManager) -> String {
 }
 
 #[tokio::test]
+async fn cancelling_a_model_call_cannot_lose_a_rotated_grant() {
+    let dir = tempfile::tempdir().unwrap();
+    let (auth, sub) = manager(
+        dir.path(),
+        FakeSub {
+            expires_in: -1,
+            refresh_pause: Some(Default::default()),
+            ..FakeSub::default()
+        },
+    );
+    link_by_paste(&auth).await;
+    let mut renewals = auth.renewals();
+    let auth = Arc::new(auth);
+    let caller = Arc::clone(&auth);
+    let task = tokio::spawn(async move { bearer(&caller).await });
+    let (started, resume) = sub.refresh_pause.as_ref().unwrap();
+    started.notified().await;
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    resume.notify_one();
+    tokio::time::timeout(std::time::Duration::from_secs(3), renewals.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    let reopened =
+        AuthManager::with_identity(Vault::files_at(dir.path()), Arc::new(FakeZid::default()))
+            .with_subscription(sub.clone());
+    assert_eq!(bearer(&reopened).await, "access-1");
+    assert_eq!(sub.reuses.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn a_token_refused_after_another_process_replaced_it_is_not_refreshed_again() {
     let dir = tempfile::tempdir().unwrap();
     let (first, sub) = linked_for_an_hour(dir.path(), 0);
@@ -99,6 +131,20 @@ async fn a_burst_of_refusals_costs_one_recheck() {
     assert_eq!(b, c);
     assert_eq!(sub.checks.load(Ordering::SeqCst), 1);
     assert_eq!(sub.refreshes.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn a_recheck_does_not_carry_over_after_sign_in_or_linking() {
+    let dir = tempfile::tempdir().unwrap();
+    let (manager, sub) = linked_for_an_hour(dir.path(), 0);
+    *sub.works.lock().unwrap() = Some(true);
+    link_by_paste(&manager).await;
+    assert!(manager.recheck_access_tokens().await.all_working());
+    manager.login_zid("alice", "pw").await.unwrap();
+    assert!(!manager.recheck_access_tokens().await.all_working());
+    link_by_paste(&manager).await;
+    assert!(manager.recheck_access_tokens().await.all_working());
+    assert_eq!(sub.checks.load(Ordering::SeqCst), 2);
 }
 
 #[tokio::test]
