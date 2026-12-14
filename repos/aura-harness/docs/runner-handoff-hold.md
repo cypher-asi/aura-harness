@@ -55,6 +55,25 @@ then one checked landing, renewal with the desktop off and a drained switch
 back to local. Use a new slot for another trial. A lost reply is not proof
 that the lease did not change; read it back before proceeding.
 
+**Ownership, readiness and restart preference are separate.** Git commits
+ownership at the successor epoch. The effective owner can therefore be a
+cloud runner even if there is no desktop link. A staged journal, matching
+owner name or live Git lease alone does not prove readiness. Before publishing
+the link, the desktop needs a non-drained page from the pinned process and
+repository at that epoch, then a fresh matching live Git lease. A linked
+switch probes again. Verification at switch time is not ongoing health.
+
+- If the transfer reply is lost, only a readback of the same live local
+  owner and epoch permits local admission again. Unknown ownership or a
+  transferred lease without readiness leaves local admission closed. Do not
+  replay the transfer, force local placement or resubmit the journal. Inspect
+  Git and reconcile the existing owner; recovery probes that incumbent rather
+  than staging a replacement.
+- If verification succeeds but saving the restart preference fails, the
+  verified link stays active. The warning concerns the next startup, not a
+  rollback. Check the saved placement and local marker before any restart;
+  do not repeat the transfer to repair a filesystem error.
+
 `cargo test -p aura-exec-merge-queue --test it runner_standby` checks the
 Git transition on a disposable origin. It does not prove the deployed node,
 provider, publisher or desktop. The production hold above still applies.

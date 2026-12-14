@@ -111,6 +111,14 @@ pub struct RunnerLink {
 }
 
 impl RunnerLink {
+    /// Probe the linked client without mirroring, forwarding or changing gates.
+    ///
+    /// # Errors
+    /// Returns the client error if the runner cannot supply a page.
+    pub async fn probe(&self) -> Result<RunnerPage, super::RunnerError> {
+        self.api.page(0).await
+    }
+
     /// A link to `api` for the hub's queue `local`, whose processor lands
     /// with `lease`, gated by `gate`; the gate starts shut.
     #[must_use]
