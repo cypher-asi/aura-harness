@@ -55,10 +55,10 @@ impl VmFleet {
                 op: "bootstrap",
             });
         }
-        // No fabricated machine_limit: this action itself checks the roster.
+        // No fabricated machine_limit: this action itself reserves capacity.
         boot.skip(
             BootStage::Quota,
-            "the fleet API enforces the enrolled slot limit at bootstrap",
+            "Aura API reserves the account slot at bootstrap",
         );
         let (result, mut unkept) = boot
             .run(BootStage::Create, self.bootstrap_slot(&request))
@@ -93,6 +93,7 @@ impl VmFleet {
             request.agent.clone(),
             request.owner.clone(),
         );
+        let install = self.settings.install.clone();
         // Even if the waiter goes away during the POST, receive its answer
         // before deciding whether there is a validated slot to destroy.
         tokio::spawn(async move {
@@ -102,7 +103,7 @@ impl VmFleet {
                     op: "bootstrap",
                     message: "managed startup unavailable".into(),
                 })?;
-            let result = managed.bootstrap(&name, &agent, &owner).await?;
+            let result = managed.bootstrap(&name, &agent, &owner, &install).await?;
             let unkept = Unkept::bootstrapped(provider, name);
             Ok((result, unkept))
         })

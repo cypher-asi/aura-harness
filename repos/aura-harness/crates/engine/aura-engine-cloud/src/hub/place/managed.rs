@@ -7,7 +7,7 @@ pub(super) async fn prepare(
     request: &PlaceRequest,
     hex: &str,
     owner: &str,
-    install: &str,
+    _install: &str,
     boot: &BootReporter,
 ) -> CloudResult<Prepared> {
     if !matches!(request.owner, aura_core_auth::Owner::Zid { .. }) {
@@ -23,10 +23,10 @@ pub(super) async fn prepare(
     );
     boot.skip(
         BootStage::Snapshot,
-        "fresh private agent; no snapshot or fork",
+        "Aura API restores the verified main build; no project image",
     );
     let bundle = boot.run(BootStage::Repo, history(request)).await?;
-    let hash = blake3::hash(hex.as_bytes()).to_hex();
+    let hash = blake3::hash(format!("aura-owner:{}", request.owner).as_bytes()).to_hex();
     Ok(Prepared {
         branch,
         github: RepoShare::default(),
@@ -38,7 +38,7 @@ pub(super) async fn prepare(
             agent_zns: request.agent_zns.clone(),
             code: request.code.clone(),
             project: request.project_id.clone(),
-            name: format!("aura-agent-{install}-{}", &hash[..32]),
+            name: format!("aura-vm-{}", &hash[..32]),
             owner: owner.into(),
             origin: MachineOrigin::Fresh,
             seal: vec![],
@@ -154,7 +154,7 @@ mod tests {
         assert_eq!(prepared.bundle.unwrap().commit, published);
         let p = prepared.provision;
         assert_eq!(p.origin, MachineOrigin::Fresh);
-        assert!(p.name.starts_with("aura-agent-0123456789ab-"));
+        assert!(p.name.starts_with("aura-vm-"));
         assert!(p.secrets.is_empty() && p.plans.is_empty() && p.vault_env.is_empty());
         assert!(p.git.is_none() && p.repo_secret.is_none() && p.update_to.is_none());
     }
