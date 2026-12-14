@@ -61,6 +61,7 @@ pub(super) fn enrollment(
 ) -> Result<(Slots, CloudBuildSource), Error> {
     let (Some(slots), Some(builds)) = (&hubs.slots, &hubs.releases) else {
         tracing::warn!(
+            parent: None,
             slots_configured = hubs.slots.is_some(),
             releases_configured = hubs.releases.is_some(),
             "Managed fleet enrollment inputs missing"
@@ -71,10 +72,11 @@ pub(super) fn enrollment(
 }
 
 fn register(slots: &str, builds: &str, subject: &str) -> Result<(Slots, CloudBuildSource), Error> {
-    let (slots, release) = validate(slots, builds, subject)
-        .inspect_err(|_| tracing::warn!("Invalid managed fleet slot or release catalog"))?;
+    let (slots, release) = validate(slots, builds, subject).inspect_err(
+        |_| tracing::warn!(parent: None, "Invalid managed fleet slot or release catalog"),
+    )?;
     if slots.is_empty() {
-        tracing::warn!("No managed fleet slots enrolled for the caller");
+        tracing::warn!(parent: None, "No managed fleet slots enrolled for the caller");
         return Err(Error::Fleet);
     }
     Ok((slots, release.ok_or(Error::Fleet)?))

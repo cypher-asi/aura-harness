@@ -7,6 +7,80 @@ use serde_json::json;
 
 const PATH: &str = "/v1/cloud/fleet";
 
+#[derive(Clone, Default)]
+struct FleetWarnings(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for FleetWarnings {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        if event.metadata().target() != "aura_api::routes::fleet" {
+            return;
+        }
+        assert_eq!(*event.metadata().level(), tracing::Level::WARN);
+        assert!(event.is_root());
+        let mut fields = Vec::new();
+        event.record(
+            &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
+                fields.push(format!("{}={value:?}", field.name()));
+            },
+        );
+        self.0.lock().unwrap().push(fields.join(" "));
+    }
+}
+
+#[tokio::test]
+async fn list_refusal_stages_are_private_and_constant() {
+    use aura_api::cloud_hubs::BoxdError;
+    use tracing_subscriber::prelude::*;
+
+    let world = World::new().await;
+    let warnings = FleetWarnings::default();
+    let subscriber = tracing_subscriber::registry().with(warnings.clone());
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let request = json!({"action":"list","name":""});
+    let ensure = json!({"action":"ensure","name":"agent-slot"});
+    let refused = (
+        StatusCode::FORBIDDEN,
+        json!({"error": {
+            "code":"FLEET_REFUSED",
+            "message":"Managed fleet slot unavailable; check server enrollment and permissions."
+        }}),
+    );
+    assert_eq!(world.post_to(OTHER_USER, &ensure, PATH, 0).await, refused);
+    assert_eq!(world.post_to(OTHER_USER, &request, PATH, 0).await, refused);
+    assert!(world.boxd.calls().is_empty());
+    world.boxd.fail_next(
+        "ListVms",
+        BoxdError::Unavailable {
+            op: "ListVms",
+            why: "private upstream detail".into(),
+        },
+    );
+    let (status, body) = world.post_to(USER, &request, PATH, 0).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["error"]["code"], "CLOUD_HUB_BOXD");
+    assert_eq!(
+        body["error"]["message"],
+        "Fleet inventory temporarily unavailable"
+    );
+    assert_eq!(
+        world.post_to(USER, &ensure, PATH, 0).await.0,
+        StatusCode::OK
+    );
+    world
+        .boxd
+        .state()
+        .machines
+        .get_mut("agent-slot")
+        .unwrap()
+        .shared = true;
+    assert_eq!(world.post_to(USER, &request, PATH, 0).await, refused);
+    assert_eq!(
+        *warnings.0.lock().unwrap(),
+        ["enrollment", "upstream_list", "vm_binding"]
+            .map(|stage| format!("message=managed fleet list refused stage={stage:?}"))
+    );
+}
+
 #[tokio::test]
 async fn fresh_enrollment_is_required_before_any_boxd_call() {
     let world = World::new().await;
