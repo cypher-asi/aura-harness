@@ -15,8 +15,9 @@
 //!   writer of their ledger rows ([`VmLedger`]).
 //! - A machine with work in flight ([`VmFleet::begin_work`]) is never
 //!   put to sleep.
-//! - Node tokens are minted here, held in memory only, and sent to the
+//! - Direct-provider node tokens are minted here, held in memory only, and sent to the
 //!   node over boxd's authenticated `Exec` (`aura node claim --stdin`).
+//!   Managed startup receives its token from the authenticated fleet API instead.
 //!   After a hub restart the machine is claimed again with fresh tokens.
 //! - Claims of one agent's node go one at a time, through its claim gate:
 //!   two at once would leave the node holding a token other than the one
@@ -45,6 +46,8 @@ mod configure;
 mod domain;
 mod keep;
 mod machine_claim;
+mod managed_probe;
+mod managed_start;
 mod node_token;
 mod provision;
 mod revive;
@@ -311,6 +314,9 @@ pub const RECLAIM_AFTER: Duration = Duration::from_secs(20 * 60 * 60);
 
 /// Every cloud agent's machine.
 pub struct VmFleet {
+    /// Test transport for the validated slot; never load a node URL from config.
+    #[cfg(test)]
+    pub(crate) managed_probe_base: Option<String>,
     provider: Arc<dyn VmProvider>,
     ledger: Arc<dyn VmLedger>,
     settings: FleetSettings,
@@ -351,6 +357,8 @@ impl VmFleet {
             provider,
             ledger,
             settings,
+            #[cfg(test)]
+            managed_probe_base: None,
             machines: Mutex::new(HashMap::new()),
             usage_denied: Mutex::new(false),
             wakes: Mutex::new(HashMap::new()),

@@ -51,3 +51,17 @@ successful migration or a live hold on older processes.
    the old VM once the successor is proven ready and authoritative.
 5. Require explicit rollout approval after those tests. Do not remove the
    guard merely because the deployment or unit tests passed.
+
+## Disposable evidence, not a rollout switch
+
+`cargo test -p aura-exec-merge-queue --test it lease::` uses a temporary bare
+Git origin. The staged successor test injects readiness observations, rejects
+wrong identity, build, origin, target and health, then exercises actual lease
+release, takeover, rejected writes, rollback and a single landing. The
+observations are not attestation from a running candidate. No live transfer
+entry point was added. A managed agent claim cannot authorize queue writes.
+
+Recheck `failed_replacement_preserves_the_original_runner_without_provider_calls`
+in `aura-engine-cloud`, `recovery_is_held_without_consuming_a_retry` in
+`aura-app`, and `cloud_hub::fleet` in the API integration suite. None identifies
+the production supervisor. Keep the hold until the evidence above is available.

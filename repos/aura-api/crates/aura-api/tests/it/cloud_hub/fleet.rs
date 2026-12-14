@@ -72,3 +72,74 @@ async fn an_existing_unbound_vm_cannot_be_adopted_woken_or_destroyed() {
     }
     assert!(world.boxd.calls().iter().all(|c| c.starts_with("GetVm")));
 }
+
+fn bootstrap() -> serde_json::Value {
+    json!({"action":"bootstrap","name":"agent-slot","agent":"alice","owner":"sample"})
+}
+
+#[tokio::test]
+async fn agent_only_boots_once_and_stdin_secrets_never_enter_commands() {
+    let world = World::new().await;
+    world.boxd.state().claim_reply=Some(json!({"node_id":"agent-slot","port":8080,"sealed":0,"protocol":2,"tools":[],"build":super::build()["build"],"extra":"never return"}).to_string());
+    let (status, body) = world.post_to(USER, &bootstrap(), PATH, 0).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["claimed"]["build"], super::build()["build"]);
+    assert!(!body.to_string().contains("never return"));
+    let cap = "d".repeat(64);
+    assert!(!body.to_string().contains(&cap));
+    let (retry, _) = world.post_to(USER, &bootstrap(), PATH, 0).await;
+    assert_eq!(retry, StatusCode::FORBIDDEN);
+    let state = world.boxd.state();
+    assert_eq!(state.stdins.len(), 2);
+    let (script, header) = &state.stdins[0];
+    assert!(script.find("sha256sum").unwrap() < script.find("sudo -n install").unwrap());
+    assert!(String::from_utf8_lossy(header).contains(&cap));
+    let claim: serde_json::Value = serde_json::from_slice(&state.stdins[1].1).unwrap();
+    assert_eq!(claim["role"], "agent");
+    assert_eq!(claim["node_token"], body["node_token"]);
+    assert_ne!(claim["mesh_token"], body["node_token"]);
+    for secret in [
+        cap.as_str(),
+        claim["node_token"].as_str().unwrap(),
+        claim["mesh_token"].as_str().unwrap(),
+    ] {
+        assert!(!state.calls.iter().any(|call| call.contains(secret)));
+    }
+}
+
+#[tokio::test]
+async fn bootstrap_denies_wrong_scope_hidden_holder_and_unverified_claim() {
+    let world = World::new().await;
+    for (key, value) in [
+        ("agent", "bob"),
+        ("owner", "other"),
+        ("name", "queue-slot"),
+        ("command", "true"),
+    ] {
+        let mut input = bootstrap();
+        input[key] = json!(value);
+        assert_eq!(
+            world.post_to(USER, &input, PATH, 0).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    assert_eq!(
+        world.post_to(USER, &bootstrap(), PATH, 900).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert!(world.boxd.calls().is_empty());
+    let mut holder = FakeBoxd::holder(HOLDER);
+    holder.shared = true;
+    world.boxd.put_machine(holder);
+    assert_eq!(
+        world.post_to(USER, &bootstrap(), PATH, 0).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(world.count("CreateVm"), 0);
+    world.boxd.put_machine(FakeBoxd::holder(HOLDER));
+    world.boxd.state().claim_reply=Some(json!({"node_id":"agent-slot","build":"wrong","protocol":2,"tools":[],"port":8080,"sealed":0}).to_string());
+    let (status, body) = world.post_to(USER, &bootstrap(), PATH, 0).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(body.get("node_token").is_none());
+    assert_eq!(world.count("DestroyVm"), 0);
+}

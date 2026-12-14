@@ -1,8 +1,10 @@
 //! Pre-activation fleet slots. A fresh device sign-in selects a finite server
 //! roster; it grants no access to the rest of the Boxd account. A slot never
 //! changes owners. Treat name/label mismatches as conflicts, not as permission
-//! to adopt or delete an existing machine. No host commands or secrets on wire.
+//! to adopt or delete an existing machine. Only bootstrap returns a scoped node bearer.
 
+mod bootstrap;
+pub(super) mod catalog;
 use super::cloud_hub::{configured, private, CloudHubError as Error};
 use crate::auth::Caller;
 use crate::cloud_hubs::boxd::{LABEL_ROLE, LABEL_USER, ROLE_BUILD_PROVIDER, ROLE_QUEUE_RUNNER};
@@ -22,11 +24,14 @@ type Slots = BTreeMap<String, Labels>;
 struct Request {
     action: Action,
     name: String,
+    agent: Option<String>,
+    owner: Option<String>,
 }
 
 #[derive(Deserialize, PartialEq, Eq, Clone, Copy)]
 #[serde(rename_all = "lowercase")]
 enum Action {
+    Bootstrap,
     List,
     Get,
     Ensure,
@@ -44,13 +49,33 @@ pub(super) async fn handle(
         return Err(Error::NotFresh);
     }
     let hubs = configured(&state)?;
-    let Request { action, name } = serde_json::from_slice(&body).map_err(|_| Error::Fleet)?;
-    let catalog = hubs.slots.as_ref().ok_or(Error::Fleet)?;
-    let mut roster: BTreeMap<String, Slots> =
-        serde_json::from_str(catalog.expose()).map_err(|_| Error::Fleet)?;
-    let slots = roster.remove(caller.user.as_str()).ok_or(Error::Fleet)?;
+    let Request {
+        action,
+        name,
+        agent,
+        owner,
+    } = serde_json::from_slice(&body).map_err(|_| Error::Fleet)?;
+    let (slots, release) = catalog::enrollment(hubs, caller.user.as_str())?;
     let tenant = state.accounts.sign_in(&caller.user).await?;
     let user = tenant.user_id.to_string();
+    if action == Action::Bootstrap {
+        let slot = binding(&name, slots.get(&name).ok_or(Error::Fleet)?, &user)?;
+        let start = bootstrap::start(
+            hubs,
+            &slot,
+            &release,
+            agent.as_deref().ok_or(Error::Fleet)?,
+            owner.as_deref().ok_or(Error::Fleet)?,
+        );
+        return Ok(private(
+            &tokio::time::timeout(std::time::Duration::from_secs(52), start)
+                .await
+                .map_err(|_| Error::Fleet)??,
+        ));
+    }
+    if agent.is_some() || owner.is_some() {
+        return Err(Error::Fleet);
+    }
     let machines = if action == Action::List && name.is_empty() {
         inventory(hubs, &slots, &user).await?
     } else {
@@ -135,7 +160,7 @@ async fn apply(hubs: &CloudHubs, action: Action, slot: &NewHubVm) -> Result<Opti
     };
     verify(&vm, slot)?;
     match action {
-        Action::List => Err(Error::Fleet),
+        Action::Bootstrap | Action::List => Err(Error::Fleet),
         Action::Get | Action::Ensure => Ok(Some(view(&vm))),
         Action::Wake | Action::Hibernate | Action::Destroy => {
             match action {

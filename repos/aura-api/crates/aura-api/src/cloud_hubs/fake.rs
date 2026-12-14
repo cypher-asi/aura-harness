@@ -33,6 +33,8 @@ pub struct FakeState {
     pub setup_exit: i32,
     /// The hub's checks fail with this reason.
     pub checks_fail: Option<String>,
+    /// Optional simulated node claim reply.
+    pub claim_reply: Option<String>,
     /// A new machine starts in this status (else running).
     pub boots: Option<VmStatus>,
 }
@@ -135,6 +137,9 @@ impl FakeBoxd {
             stdout: out.as_bytes().to_vec(),
             stderr: Vec::new(),
         };
+        if command.ends_with("node claim --stdin") {
+            return ok(state.claim_reply.as_deref().unwrap_or_default());
+        }
         if command.contains("systemd-run") {
             return ok("started\n");
         }

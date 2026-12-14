@@ -326,3 +326,109 @@ async fn an_unreadable_lease_is_held_until_its_commit_is_old_then_taken() {
     let record = lease_on_origin(&world);
     assert_eq!((record.owner.as_str(), record.epoch), ("runner:r1", 1));
 }
+
+/// Disposable readiness observations only: never accepted by a live controller.
+#[derive(Clone, Copy)]
+struct Candidate<'a> {
+    identity: &'a str,
+    build: &'a str,
+    origin: &'a Path,
+    target: &'a str,
+    healthy: bool,
+}
+
+impl Candidate<'_> {
+    fn ready(self, expected: &Self, incumbent: &RemoteLease) -> bool {
+        self.identity != incumbent.owner()
+            && self.identity == expected.identity
+            && self.build == expected.build
+            && self.origin == expected.origin
+            && self.target == expected.target
+            && self.healthy
+    }
+}
+
+#[tokio::test]
+async fn staged_successor_cannot_write_before_handoff_or_after_rollback() {
+    assert!(has_git());
+    let world = world();
+    git(
+        &world.origin,
+        &["config", "core.logAllRefUpdates", "always"],
+    );
+    let before = origin_main(&world);
+    let clone = second_clone(&world, "candidate");
+    let old = RemoteLease::new(world.hub.clone(), "origin", "runner:old", TIMES);
+    let next = RemoteLease::new(clone.clone(), "origin", "runner:next", TIMES);
+    let commit = landing(&world, &world.hub, "aura/disposable", "work.txt");
+    git(&clone, &["fetch", "-q", "origin", "aura/disposable"]);
+    let target = "refs/heads/main";
+    let expected = Candidate {
+        identity: next.owner(),
+        origin: &world.origin,
+        target,
+        build: "approved",
+        healthy: true,
+    };
+    assert_eq!(old.claim().await, Ownership::Owned);
+    check_rejections(expected, &old, &next, &clone, &commit).await;
+    assert!(expected.ready(&expected, &old));
+    old.release().await.unwrap();
+    assert_eq!(next.claim().await, Ownership::Owned);
+    assert_eq!(
+        old.push_fenced(&commit, target).await.unwrap(),
+        Fenced::NotOwner
+    );
+    assert_eq!(origin_main(&world), before);
+    next.release().await.unwrap();
+    assert_eq!(old.claim().await, Ownership::Owned);
+    assert_eq!(
+        next.push_fenced(&commit, target).await.unwrap(),
+        Fenced::NotOwner
+    );
+    assert_eq!(
+        old.push_fenced(&commit, target).await.unwrap(),
+        Fenced::Pushed
+    );
+    assert_eq!(origin_main(&world), commit);
+    assert_eq!(main_moves(&world, &before), 1);
+}
+
+async fn check_rejections(
+    expected: Candidate<'_>,
+    old: &RemoteLease,
+    next: &RemoteLease,
+    clone: &Path,
+    commit: &str,
+) {
+    for bad in [
+        Candidate {
+            identity: old.owner(),
+            ..expected
+        },
+        Candidate {
+            build: "other",
+            ..expected
+        },
+        Candidate {
+            target: "wrong",
+            ..expected
+        },
+        Candidate {
+            origin: clone,
+            ..expected
+        },
+        Candidate {
+            healthy: false,
+            ..expected
+        },
+    ] {
+        assert!(!bad.ready(&expected, old));
+        assert!(old.holds().await);
+        assert!(matches!(next.claim().await, Ownership::HeldBy { .. }));
+        assert_eq!(
+            next.push_fenced(commit, expected.target).await.unwrap(),
+            Fenced::NotOwner
+        );
+    }
+}
