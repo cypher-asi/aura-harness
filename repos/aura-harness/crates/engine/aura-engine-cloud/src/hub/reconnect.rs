@@ -53,6 +53,20 @@ pub(super) struct Reached {
     pub(super) reattaching: bool,
 }
 
+pub(super) struct ReconnectPolicy {
+    slots: Arc<tokio::sync::Semaphore>,
+    delays: parking_lot::Mutex<Vec<Duration>>,
+}
+
+impl Default for ReconnectPolicy {
+    fn default() -> Self {
+        Self {
+            slots: Arc::new(tokio::sync::Semaphore::new(RECONNECTS_AT_ONCE)),
+            delays: parking_lot::Mutex::new(RECONNECT_DELAYS.to_vec()),
+        }
+    }
+}
+
 impl CloudHub {
     /// Reach `hex`'s node to follow the turn running on it: reconnect to
     /// a machine that is up, retrying with backoff, and wake only one that
@@ -73,7 +87,7 @@ impl CloudHub {
         boot.plan(&[BootStage::Claim, BootStage::Reattach]);
         let reached = {
             // Closed only as the hub stops, which ends this turn anyway.
-            let Ok(_slot) = Arc::clone(&self.reconnects).acquire_owned().await else {
+            let Ok(_slot) = Arc::clone(&self.reconnects.slots).acquire_owned().await else {
                 return Err(stopping(hex));
             };
             self.reconnect_retrying(hex, &boot).await
@@ -113,7 +127,7 @@ impl CloudHub {
         hex: &str,
         boot: &BootReporter,
     ) -> CloudResult<Option<NodeClient>> {
-        let delays = self.reconnect_delays.lock().clone();
+        let delays = self.reconnects.delays.lock().clone();
         let tries = delays.len() + 1;
         let mut last = None;
         for (attempt, wait) in (1..).zip(std::iter::once(Duration::ZERO).chain(delays)) {
@@ -163,7 +177,7 @@ impl CloudHub {
     /// which can't wait the real ones.
     #[doc(hidden)]
     pub fn set_reconnect_delays(&self, delays: Vec<Duration>) {
-        *self.reconnect_delays.lock() = delays;
+        *self.reconnects.delays.lock() = delays;
     }
 }
 

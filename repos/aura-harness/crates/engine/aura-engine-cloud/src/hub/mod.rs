@@ -1,12 +1,9 @@
 //! The cloud hub: this app's side of every cloud agent.
 //!
-//! The hub owns the machine fleet, the snapshot builder, the record
-//! mirror and the mesh sockets. It moves an agent's single writer to a
-//! cloud machine ([`CloudHub::place`]) and back ([`CloudHub::recall`]),
-//! drives a cloud agent's turns over the node's wire API
-//! ([`CloudHub::run_turn`]) and carries mail between the local
-//! [`AgentHost`] and the nodes.
-//!
+//! The hub owns the fleet, snapshot builder, mirror and mesh sockets.
+//! [`CloudHub::place`] and [`CloudHub::recall`] move the single writer.
+//! [`CloudHub::run_turn`] runs cloud turns over the node API. The hub
+//! carries mail between the local [`AgentHost`] and the nodes.
 //! ## Invariants
 //!
 //! - **One writer per agent.** An agent is placed only while the event
@@ -356,6 +353,7 @@ struct Link {
 
 /// This app's side of every cloud agent.
 pub struct CloudHub {
+    managed: Option<Arc<crate::managed::ManagedProvider>>,
     config: CloudConfig,
     store: Arc<dyn Store>,
     ledger: Arc<StoreLedger>,
@@ -422,11 +420,8 @@ pub struct CloudHub {
     streaming: Mutex<HashMap<String, turn_input::StreamedRun>>,
     /// Each machine's preview links, by agent hex ([`previews`]).
     previews: Mutex<HashMap<String, previews::MachinePreviews>>,
-    /// Reconnects to running machines under way, at most
-    /// [`RECONNECTS_AT_ONCE`].
-    reconnects: Arc<tokio::sync::Semaphore>,
-    /// How long to wait between tries to reach a node.
-    reconnect_delays: Mutex<Vec<std::time::Duration>>,
+    /// Concurrency and retry limits for agent turn recovery.
+    reconnects: reconnect::ReconnectPolicy,
     /// One update of a node at a time, by agent hex.
     updates: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// The digest of the hub's cloud build, with the size and time of the

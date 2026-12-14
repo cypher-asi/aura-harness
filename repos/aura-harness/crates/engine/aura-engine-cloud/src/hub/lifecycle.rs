@@ -58,6 +58,7 @@ impl CloudHub {
         placements: PlacementFile,
     ) -> Arc<Self> {
         Arc::new(Self {
+            managed: None,
             costs: CostModel::from_config(&config),
             config,
             store,
@@ -99,8 +100,7 @@ impl CloudHub {
             update_outcomes: super::update_outcome::UpdateOutcomes::default(),
             sleep_checkpoints: super::checkpoint::SleepCheckpoints::default(),
             brought_home: Mutex::new(Vec::new()),
-            reconnects: Arc::new(tokio::sync::Semaphore::new(super::RECONNECTS_AT_ONCE)),
-            reconnect_delays: Mutex::new(super::RECONNECT_DELAYS.to_vec()),
+            reconnects: super::reconnect::ReconnectPolicy::default(),
             updates: Mutex::new(HashMap::new()),
             hub_build: Mutex::new(None),
             quiet: Mutex::new(HashMap::new()),
@@ -132,7 +132,11 @@ impl CloudHub {
         } else {
             AuraBinary::Installed
         };
-        Self::new(config, store, home, provider, binary)
+        let mut hub = Self::new(config, store, home, provider.clone(), binary)?;
+        Arc::get_mut(&mut hub)
+            .ok_or_else(crate::managed::reconnect::refused)?
+            .managed = Some(provider);
+        Ok(hub)
     }
 
     /// Take back the machines placed agents had before this hub started,

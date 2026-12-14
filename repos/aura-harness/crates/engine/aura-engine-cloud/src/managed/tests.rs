@@ -30,6 +30,13 @@ pub(super) fn sign_in(provider: &ManagedProvider, token: &str) {
         .unwrap();
 }
 
+pub(crate) fn runner_fixture(dir: &tempfile::TempDir, origin: &str) -> ManagedProvider {
+    let mut fleet = provider(dir);
+    sign_in(&fleet, "fixture-zid");
+    fleet.endpoint = format!("{origin}/v1/cloud/fleet");
+    fleet
+}
+
 fn slot(name: &str, status: &str) -> Value {
     json!({"name": name, "status": status, "labels": {"slot": name, "team": "a=b"},
            "region": "test", "domain": "slot.example.invalid"})

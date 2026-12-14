@@ -58,6 +58,7 @@ mod build;
 mod disk;
 mod land;
 mod provider;
+mod reconnect;
 mod replace;
 mod target;
 mod tools;
@@ -83,6 +84,7 @@ pub const START_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 /// A runner the hub started.
 #[derive(Debug, Clone)]
 pub struct StartedRunner {
+    fence: Option<crate::managed::reconnect::Fence>,
     /// Its machine
     pub machine: MachineInfo,
     /// Its node, as the hub calls it
@@ -119,6 +121,9 @@ impl CloudHub {
         config: &QueueRunnerConfig,
         boot: &BootReporter,
     ) -> CloudResult<StartedRunner> {
+        if let Some(provider) = &self.managed {
+            return self.attach_runner(provider, repo, target).await;
+        }
         let start = self.start_runner(repo, target, config, boot);
         within(START_TIMEOUT, "queue runner start", start).await
     }
@@ -158,6 +163,7 @@ impl CloudHub {
         let bound = start_bound(&client, &spec, binding.id).await?;
         tracing::info!(machine = %machine.name, %size, outdated = build::outdated_said(claim.outdated.is_some(), &claim.hub), bound, "The merge queue runner is up");
         Ok(StartedRunner {
+            fence: None,
             machine,
             client,
             spec,
@@ -184,6 +190,9 @@ impl CloudHub {
         config: &QueueRunnerConfig,
         boot: &BootReporter,
     ) -> CloudResult<StartedRunner> {
+        if self.managed.is_some() {
+            return Err(crate::managed::reconnect::refused());
+        }
         tracing::warn!(%machine, "Recycling the merge queue runner: its machine sleeps, then starts again");
         self.put_to_sleep(machine).await?;
         self.start_queue_runner(repo, target, config, boot).await

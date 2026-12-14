@@ -337,7 +337,7 @@ impl aura_exec_merge_queue::runner::RunnerApi for Silent {
 }
 
 #[tokio::test]
-async fn a_recycle_that_never_put_the_machine_to_sleep_keeps_following_the_runner() {
+async fn a_late_reconnect_cannot_replace_an_existing_link_or_undo_a_stop() {
     let dir = tempfile::tempdir().unwrap();
     let (hook, repo) = hook_in(dir.path());
     let queue = MergeQueue::open(
@@ -353,22 +353,12 @@ async fn a_recycle_that_never_put_the_machine_to_sleep_keeps_following_the_runne
         hook.lease(),
         Arc::clone(&hook.gate),
     ));
-    let linked = |hook: &RunnerHook| {
-        let slot = hook.link.try_read().unwrap();
-        slot.as_ref().is_some_and(|link| Arc::ptr_eq(link, &old))
-    };
-
-    hook.relink_awake(Some(Arc::clone(&old)), false).await;
-    assert!(
-        !linked(&hook),
-        "asleep: nothing is sent to a sleeping machine"
-    );
-    hook.relink_awake(Some(Arc::clone(&old)), true).await;
-    assert!(linked(&hook), "it never slept: the hub reads it again");
-
+    assert!(hook.may_attach(None));
+    assert!(!hook.may_attach(Some(&old)));
+    hook.handoff_held();
+    assert!(hook.may_attach(None), "refusal must not open takeover");
     hook.stop().await;
-    hook.relink_awake(Some(Arc::clone(&old)), true).await;
-    assert!(!linked(&hook), "a stop wins");
+    assert!(!hook.may_attach(None), "a stop wins");
 }
 
 #[tokio::test]

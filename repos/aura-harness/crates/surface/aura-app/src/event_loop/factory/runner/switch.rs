@@ -198,6 +198,9 @@ impl RunnerHook {
                 Err("cloud lease not confirmed; retry after next poll".into())
             };
         }
+        if cloud.managed_fleet() {
+            return Err("managed reconnect cannot transfer local ownership".into());
+        }
         if !self.lease.holds().await {
             return Err("awaiting local landing lease before transferring the journal".into());
         }

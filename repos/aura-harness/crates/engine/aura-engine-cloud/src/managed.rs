@@ -81,6 +81,11 @@ impl From<Slot> for MachineInfo {
     }
 }
 
+#[cfg(test)]
+pub(crate) use tests::runner_fixture;
+
+pub(crate) mod reconnect;
+
 impl ManagedProvider {
     pub(crate) fn new(auth: Arc<AuthManager>) -> CloudResult<Self> {
         let endpoint = format!("{DEFAULT_AURA_API_URL}/v1/cloud/fleet");

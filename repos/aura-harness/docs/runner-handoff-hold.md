@@ -31,6 +31,87 @@ rejects queue-slot destroy and hibernate even for a fresh enrolled owner.
 There is no client-supplied readiness override. This is containment, not a
 successful migration or a live hold on older processes.
 
+## Decision: managed reconnect is not a start
+
+EXP229 found that the old start path requested an unsupported base snapshot
+before claim. Managed hubs now branch before that request. A missing pin,
+missing or ambiguous incumbent, expired grant, unavailable API, or failed
+lease read means wait. Do not claim, wake, resize, bootstrap, retarget,
+clone, recycle, replace, restart, change ownership or open the local gate.
+A stop or an existing link wins. This neither recovers an absent runner nor
+changes an already running controller. Explicit operator actions remain
+outside this recovery mechanism.
+
+### Required server contract (not provided by this change)
+
+The checked-in fleet API does **not** implement this contract. A 404 is a
+refusal. Do not infer support from a deployment, inventory or agent bootstrap.
+
+1. `POST https://api.aura.ai/v1/cloud/fleet/runner/reconnect` uses the fresh
+   zID bearer and `name`, `repository`, `repository_id` and `target`. The
+   server must independently verify enrollment, authenticated tenant, exact
+   labels, isolation, immutable VM and running process identity, repository
+   and target, and the current Git lease against that process. Never issue a
+   grant from a name match alone: lease owners are names, not VM IDs.
+2. Return HTTP 200 with the `Grant` in `managed/reconnect.rs`: scope
+   `queue-incumbent-v1`, `identity_id`, `tenant_user_id`, `instance_id`,
+   running `machine` (fleet slot), repository fields and target, `lease`
+   (`owner`, positive `epoch`, `expires_at`), grant `expires_at` and a
+   scoped opaque `token`. Use UTC timestamps, no caching or redirects.
+3. Relay only ordinary queue traffic under `/v1/cloud/fleet/runner/v1/queue/`
+   with that token. Revalidate the account, instance, process, repository,
+   target, live owner and epoch on **every** call, including writes. Deny
+   lifecycle, exec, drain and handoff. Never route to a replacement. The
+   client ignores the returned domain and reads `page?finished=0` to verify
+   owner, repository ID and non-drained state. Under the link lock it checks
+   the exact Git lease again without taking it. A concurrent renewal can
+   require a fresh attempt; no expiry grace is accepted.
+
+The disposable tests model the grant and relay, not real server enforcement.
+There is no automatic grant renewal or live stream on this link. When a
+session expires, server refusal leaves turnover held; prove revocation and
+safe session renewal separately before relying on sustained operation.
+
+### Bootstrap while the queue cannot land its own repair
+
+- Prefer waiting for the verified incumbent to resume ordinary processing.
+  Preserve the journal and reconcile pending entries by branch and SHA. The
+  pending work reported as q1666 (`4808324ab`, agent bootstrap and handoff
+  tests) is separate; do not duplicate or resubmit it. Historical Git also
+  uses q1666 for a different change, so the number alone is insufficient.
+- If waiting is impossible, request separate release-owner approval for an
+  independent protected CI build and signed release of the reviewed API and
+  controller revisions. First prove the relay and fencing on disposable
+  infrastructure, including expiry, stop races and unchanged pending work.
+  Require explicit authorization for any hold exception, a single controller
+  and a rollback that retains the same incumbent. Without those guarantees,
+  stay held. A queued PR is not a deployment. Never bypass branch protection,
+  edit a live lease, run a local Boxd workaround or install a developer build.
+
+### Independent release gates when the queue is unavailable
+
+This is a release decision, not permission to deploy. Stop at the first
+missing item. A client-only build cannot restore a missing server contract.
+
+1. Record the release owner's approval, reviewed controller and API commit
+   SHAs, locked dependencies, protected CI run IDs, artifact digests and
+   signatures. The independent builder must not need the stalled queue or
+   write to its journal. Reject moving branch tips and unverified artifacts.
+2. Checkpoint the journal read-only. Match entries in order by repository,
+   target, branch, head SHA and state against the authoritative history.
+   Preserve in-flight work, holds and pending q1666 exactly once. Stop on
+   missing, duplicate or unexplained entries; do not replay the journal.
+3. In isolation, show that the same instance and process remain authoritative,
+   that only one controller can write, and that stale grants cannot read or
+   write after account, instance, lease or process changes. Verify a missing
+   pin sends no request and a renewed expiry requires fresh evidence. Compare
+   the journal before and after refusal. Record the results without tokens.
+4. Require a separate rollout decision for those exact artifacts. If identity,
+   lease, relay enforcement or journal continuity cannot be proven, the
+   rollback state is **no controller link**: invalidate the scoped session,
+   keep the takeover gate closed, and leave the runner, lease and journal
+   untouched. Never switch back to a controller that can start a machine.
+
 ## Required evidence before releasing
 
 1. Verify the actual controller, runner and active API revisions, update
