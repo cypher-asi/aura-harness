@@ -3,7 +3,6 @@
 
 use aura_core_auth::AuthError;
 use serde::{Deserialize, Serialize};
-use tracing::warn;
 
 /// Longest zauth message passed on, in characters.
 const MESSAGE_MAX_CHARS: usize = 120;
@@ -84,29 +83,79 @@ pub(crate) enum Call {
     Revoke,
 }
 
-/// What zauth's failed answer of `status` with `body` means for `call`.
-/// Logs the status and code only, never the body.
-pub(crate) fn failure(call: Call, status: u16, body: &[u8]) -> AuthError {
+/// A failed answer from zauth, as read off the response.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Refusal<'a> {
+    pub(crate) status: u16,
+    /// `Retry-After`, in seconds
+    pub(crate) retry_after: Option<u64>,
+    /// zauth's `x-request-id`, which finds the request in zauth's logs
+    pub(crate) request_id: Option<&'a str>,
+}
+
+/// What zauth's failed answer `refusal` with `body` means for `call`.
+pub(crate) fn failure(call: Call, refusal: Refusal<'_>, body: &[u8]) -> AuthError {
+    let Refusal {
+        status,
+        retry_after,
+        request_id,
+    } = refusal;
     let detail = serde_json::from_slice::<ErrorBody>(body)
         .ok()
         .map(|b| b.error);
     let code = detail.as_ref().map(|d| d.code.clone()).unwrap_or_default();
-    warn!(?call, status, %code, "zID refused a request");
+    if call == Call::Login && status == 429 {
+        return AuthError::Rejected {
+            status,
+            code,
+            message: traced(
+                &format!(
+                    "Too many sign-in attempts for this email or from this network; \
+                     zauth refuses them for now, try again {}",
+                    retry_in(retry_after)
+                ),
+                request_id,
+            ),
+        };
+    }
     if status == 429 || status >= 500 {
-        return AuthError::Unavailable(format!(
-            "The zID sign-in service is unavailable (status {status}); retry later"
+        return AuthError::Unavailable(traced(
+            &format!("The zID sign-in service is unavailable (status {status}); retry later"),
+            request_id,
         ));
     }
     match (call, status) {
-        (Call::Login, 401) => crate::opaque::refused(),
-        (Call::Refresh, 400 | 401 | 403 | 404) => AuthError::ReauthRequired(
-            "Your zID sign-in ended; sign in again with `aura login` or /login".into(),
-        ),
+        (Call::Login, 401) => crate::opaque::refused(request_id),
+        (Call::Refresh, 400 | 401 | 403 | 404) => AuthError::ReauthRequired(traced(
+            "Your zID sign-in ended; sign in again with `aura login` or /login",
+            request_id,
+        )),
         _ => AuthError::Rejected {
             status,
             code,
-            message: detail.map(|d| shown(&d.message)).unwrap_or_default(),
+            message: traced(
+                &detail.map(|d| shown(&d.message)).unwrap_or_default(),
+                request_id,
+            ),
         },
+    }
+}
+
+/// `message`, naming zauth's request when there is one.
+pub(crate) fn traced(message: &str, request_id: Option<&str>) -> String {
+    match request_id {
+        Some(id) if message.is_empty() => format!("zauth request {id}"),
+        Some(id) => format!("{message} (zauth request {id})"),
+        None => message.to_string(),
+    }
+}
+
+/// When a refusal with `Retry-After` of `secs` ends, as the user reads it.
+fn retry_in(secs: Option<u64>) -> String {
+    match secs {
+        None => "later".to_string(),
+        Some(secs) if secs < 90 => format!("in {secs} seconds"),
+        Some(secs) => format!("in about {} minutes", secs.div_ceil(60)),
     }
 }
 
@@ -131,24 +180,83 @@ mod tests {
             .into_bytes()
     }
 
+    fn status(status: u16) -> Refusal<'static> {
+        Refusal {
+            status,
+            ..Refusal::default()
+        }
+    }
+
     #[test]
     fn refusals_read_by_call_and_status() {
-        let login = failure(Call::Login, 401, &body("UNAUTHORIZED", "x"));
+        let login = failure(Call::Login, status(401), &body("UNAUTHORIZED", "x"));
         assert!(matches!(login, AuthError::Rejected { status: 401, .. }));
         assert!(login.to_string().contains("not accepted"), "{login}");
-        for status in [400, 401, 403, 404] {
+        for code in [400, 401, 403, 404] {
             assert!(matches!(
-                failure(Call::Refresh, status, b""),
+                failure(Call::Refresh, status(code), b""),
                 AuthError::ReauthRequired(_)
             ));
         }
         for call in [Call::Login, Call::Refresh, Call::Revoke] {
-            for status in [429, 500, 503] {
+            for code in [500, 503] {
                 assert!(matches!(
-                    failure(call, status, b""),
+                    failure(call, status(code), b""),
                     AuthError::Unavailable(_)
                 ));
             }
+        }
+        for call in [Call::Refresh, Call::Revoke] {
+            assert!(matches!(
+                failure(call, status(429), b""),
+                AuthError::Unavailable(_)
+            ));
+        }
+    }
+
+    #[test]
+    fn a_locked_sign_in_says_so_and_when_it_ends() {
+        let refusal = Refusal {
+            status: 429,
+            retry_after: Some(840),
+            request_id: None,
+        };
+        let error = failure(Call::Login, refusal, &body("RATE_LIMITED", "x"));
+        assert!(
+            matches!(error, AuthError::Rejected { status: 429, .. }),
+            "{error}"
+        );
+        let text = error.to_string();
+        assert!(text.contains("Too many sign-in attempts"), "{text}");
+        assert!(text.contains("in about 14 minutes"), "{text}");
+        let soon = Refusal {
+            retry_after: Some(30),
+            ..refusal
+        };
+        let text = failure(Call::Login, soon, b"").to_string();
+        assert!(text.contains("in 30 seconds"), "{text}");
+    }
+
+    #[test]
+    fn refusals_name_zauths_request() {
+        let refusal = |code| Refusal {
+            status: code,
+            retry_after: None,
+            request_id: Some("4dcd372f"),
+        };
+        for (call, code) in [
+            (Call::Login, 401),
+            (Call::Login, 403),
+            (Call::Login, 429),
+            (Call::Login, 500),
+            (Call::Refresh, 401),
+            (Call::Revoke, 400),
+        ] {
+            let text = failure(call, refusal(code), b"").to_string();
+            assert!(
+                text.contains("zauth request 4dcd372f"),
+                "{call:?} {code}: {text}"
+            );
         }
     }
 
@@ -159,7 +267,11 @@ mod tests {
             status,
             code,
             message,
-        } = failure(Call::Login, 400, &body("INVALID_REQUEST", &long))
+        } = failure(
+            Call::Login,
+            self::status(400),
+            &body("INVALID_REQUEST", &long),
+        )
         else {
             panic!("not a rejection");
         };
@@ -172,7 +284,7 @@ mod tests {
 
     #[test]
     fn an_unreadable_body_is_a_bare_rejection() {
-        let error = failure(Call::Revoke, 400, b"<html>");
+        let error = failure(Call::Revoke, status(400), b"<html>");
         assert!(matches!(
             error,
             AuthError::Rejected { status: 400, ref code, ref message } if code.is_empty() && message.is_empty()

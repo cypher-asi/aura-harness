@@ -39,9 +39,10 @@ async fn a_wrong_password_or_unknown_email_is_refused() {
     for (email, password) in [(EMAIL, "wrong-password"), ("bob@example.com", PASSWORD)] {
         let error = client.login(email, password).await.unwrap_err();
         assert!(
-            matches!(error, AuthError::Rejected { status: 401, .. }),
+            matches!(error, AuthError::Rejected { status: 401, ref code, .. } if code == "PASSWORD_NOT_VERIFIED"),
             "{email}: {error}"
         );
+        assert!(error.to_string().contains("can't tell which"), "{error}");
     }
 }
 
