@@ -61,7 +61,7 @@ impl World {
         let clock: Clock = Arc::new(move || clock_now.load(Ordering::SeqCst));
         let hubs = CloudHubs {
             slots: Some(aura_api::config::Secret::new(json!({(USER): {
-                "agent-slot":{"aura.role":"agent"}, "coord-slot":{"aura.role":"coordinator"},
+                "agent-slot":{"aura.role":"agent","aura.agent":"alice","aura.owner":"sample"}, "coord-slot":{"aura.role":"coordinator"},
                 "build-slot":{"aura.role":"build-provider"}, "queue-slot":{"aura.role":"queue-runner"}
             }}).to_string())),
             releases: Some(aura_api::config::Secret::new(

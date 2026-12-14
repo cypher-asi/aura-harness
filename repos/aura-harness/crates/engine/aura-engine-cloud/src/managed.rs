@@ -1,5 +1,7 @@
-//! Managed slots. Only the slot name crosses the API boundary; aura-api
-//! authorizes it against the current zID and owns the spec and labels.
+//! Managed slots. The API authorizes each slot against the current zID and
+//! owns its spec and labels. Bootstrap also binds an agent and owner.
+
+mod bootstrap;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -9,17 +11,19 @@ use async_trait::async_trait;
 use aura_auth::AuthManager;
 use aura_config::{aura_api_env::DEFAULT_AURA_API_URL, MachineSize};
 use reqwest::{Client, StatusCode};
-use serde::Deserialize;
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 
 use crate::error::{CloudError, CloudResult};
 use crate::provider::{
     Balance, ExecOutput, HostSecret, MachineInfo, MachineLimit, MachineOrigin, MachineStatus,
-    NewMachine, OrgUsage, SnapshotInfo, UsageReading, VmProvider, MACHINE_DISK_BYTES,
+    ManagedBootstrap, NewMachine, OrgUsage, SnapshotInfo, UsageReading, VmProvider,
+    MACHINE_DISK_BYTES,
 };
 use crate::proxy_port::ProxyPort;
 use crate::sizes::SizeOffer;
 
 const TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
 
 pub(crate) struct ManagedProvider {
     auth: Arc<AuthManager>,
@@ -103,6 +107,24 @@ impl ManagedProvider {
                 message: "a managed slot name is required".into(),
             });
         }
+        let fleet: Fleet = self
+            .request(action, &serde_json::json!({"action": action, "name": name}))
+            .await?;
+        if fleet
+            .machines
+            .iter()
+            .any(|slot| slot.name.trim().is_empty())
+        {
+            return Err(invalid(action));
+        }
+        Ok(fleet.machines)
+    }
+
+    async fn request<T: DeserializeOwned>(
+        &self,
+        action: &'static str,
+        body: &(impl Serialize + Sync),
+    ) -> CloudResult<T> {
         let token = self
             .auth
             .zid_access_token(330)
@@ -114,18 +136,18 @@ impl ManagedProvider {
             .client
             .post(&self.endpoint)
             .bearer_auth(token.as_str())
-            .json(&serde_json::json!({"action": action, "name": name}))
+            .json(body)
             .send()
             .await
             .map_err(|err| self.request_error(action, &err))?;
         self.decode(action, response).await
     }
 
-    async fn decode(
+    async fn decode<T: DeserializeOwned>(
         &self,
         action: &'static str,
-        response: reqwest::Response,
-    ) -> CloudResult<Vec<Slot>> {
+        mut response: reqwest::Response,
+    ) -> CloudResult<T> {
         let status = response.status();
         // Never surface a response body or auth material in provider errors.
         if status == StatusCode::UNAUTHORIZED {
@@ -144,18 +166,18 @@ impl ManagedProvider {
                 message: format!("managed fleet request failed: HTTP {status}"),
             });
         }
-        let fleet = response
-            .json::<Fleet>()
+        let mut bytes = zeroize::Zeroizing::new(Vec::new());
+        while let Some(chunk) = response
+            .chunk()
             .await
-            .map_err(|err| self.request_error(action, &err))?;
-        if fleet
-            .machines
-            .iter()
-            .any(|slot| slot.name.trim().is_empty())
+            .map_err(|err| self.request_error(action, &err))?
         {
-            return Err(invalid(action));
+            if chunk.len() > MAX_RESPONSE_BYTES - bytes.len() {
+                return Err(invalid(action));
+            }
+            bytes.extend_from_slice(&chunk);
         }
-        Ok(fleet.machines)
+        serde_json::from_slice(&bytes).map_err(|_| invalid(action))
     }
 
     fn request_error(&self, op: &'static str, err: &reqwest::Error) -> CloudError {
@@ -198,6 +220,10 @@ fn unsupported(op: &'static str) -> CloudError {
 
 #[async_trait]
 impl VmProvider for ManagedProvider {
+    fn managed_bootstrap(&self) -> Option<&dyn ManagedBootstrap> {
+        Some(self)
+    }
+
     async fn create(&self, spec: &NewMachine, origin: &MachineOrigin) -> CloudResult<MachineInfo> {
         if *origin != MachineOrigin::Fresh {
             return Err(unsupported("create from snapshot or fork"));
@@ -345,5 +371,7 @@ impl VmProvider for ManagedProvider {
     }
 }
 
+#[cfg(test)]
+mod provision_tests;
 #[cfg(test)]
 mod tests;

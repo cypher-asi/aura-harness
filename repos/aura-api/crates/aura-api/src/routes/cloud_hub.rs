@@ -164,13 +164,7 @@ fn release_for(
             "Update Aura: only the server selects the cloud build. Send an empty object.".into(),
         ));
     }
-    let catalog = hubs.releases.as_ref().ok_or(CloudHubError::NoRelease)?;
-    let mut releases: std::collections::HashMap<String, CloudBuildSource> =
-        serde_json::from_str(catalog.expose()).map_err(|_| CloudHubError::NoRelease)?;
-    releases
-        .remove(caller.user.as_str())
-        .filter(|build| build.check().is_ok())
-        .ok_or(CloudHubError::NoRelease)
+    super::fleet::catalog::approved(hubs, caller.user.as_str())
 }
 
 /// Where making the caller's cloud hub stands.

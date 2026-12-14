@@ -40,6 +40,15 @@ impl Unkept {
         }
     }
 
+    /// Arm a guard for a slot the managed server just bootstrapped.
+    pub(super) fn bootstrapped(provider: Arc<dyn VmProvider>, name: String) -> Self {
+        Self {
+            provider,
+            pending: None,
+            name: Some(name),
+        }
+    }
+
     /// Ask boxd for `spec`'s machine from `origin`, on a task of its own,
     /// and keep it under this guard once made.
     ///

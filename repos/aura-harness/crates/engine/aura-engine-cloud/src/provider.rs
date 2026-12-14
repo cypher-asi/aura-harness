@@ -1,6 +1,4 @@
-//! The cloud provider seam: what the fleet needs from a machine host,
-//! in boxd's terms but without its wire types. [`crate::boxd`] is the
-//! real implementation, [`crate::fake`] the one tests drive.
+//! Fleet provider capabilities, independent of the Boxd and managed API wire types.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -13,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CloudError, CloudResult};
 use crate::proxy_port::ProxyPort;
 
+mod bootstrap;
 pub use crate::host_secret::HostSecret;
+pub use bootstrap::{BootstrappedAgent, ManagedBootstrap};
 
 /// A named HTTPS proxy of a machine: a preview link's route.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -332,6 +332,11 @@ pub struct Balance {
 /// implementation (rules.md §6.2).
 #[async_trait]
 pub trait VmProvider: Send + Sync {
+    /// Server-managed startup authority, if this provider uses one.
+    fn managed_bootstrap(&self) -> Option<&dyn ManagedBootstrap> {
+        None
+    }
+
     /// Create a machine from `origin`.
     async fn create(&self, spec: &NewMachine, origin: &MachineOrigin) -> CloudResult<MachineInfo>;
     /// A machine by name or id; `None` when it is gone. Asked where the

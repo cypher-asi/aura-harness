@@ -128,6 +128,9 @@ impl VmFleet {
         request: ProvisionRequest,
         boot: &BootReporter,
     ) -> CloudResult<MachineView> {
+        if self.provider.managed_bootstrap().is_some() {
+            return self.provision_managed(request, boot).await;
+        }
         self.check_quota(boot).await?;
         self.check_request(&request)?;
         let ledger = names::machine_ledger(&request.agent_zns);
@@ -371,7 +374,7 @@ impl VmFleet {
 
     /// The `created` (or `forked`) row of `machine`, made from `origin`,
     /// on `ledger`.
-    fn created_row(&self, origin: &MachineOrigin, machine: &MachineInfo, ledger: &str) {
+    pub(super) fn created_row(&self, origin: &MachineOrigin, machine: &MachineInfo, ledger: &str) {
         let event = match origin {
             MachineOrigin::Fork(_) => VmEvent::Forked,
             _ => VmEvent::Created,
@@ -398,33 +401,39 @@ impl VmFleet {
 
     /// Keep `machine` as `request`'s agent's, claiming.
     fn keep_claiming(&self, request: &ProvisionRequest, machine: &MachineInfo, ledger: &str) {
-        self.machines.lock().insert(
-            request.agent.clone(),
-            Entry {
-                owner: request.owner.clone(),
-                plans: request.plans.clone(),
-                vault_env: request.vault_env.clone(),
-                plans_sent: false,
-                attached: Vec::new(),
-                git: request.git.clone(),
-                project: request.project.clone(),
-                ledger: ledger.to_string(),
-                machine: machine.clone(),
-                state: VmState::Claiming,
-                busy: 0,
-                idle_since: Instant::now(),
-                node_token: None,
-                claimed_at: None,
-                node_protocol: 0,
-                node_tools: Vec::new(),
-                node_features: Vec::new(),
-                node_build: None,
-                installed_build: None,
-                usage: None,
-                seen_ms: now_ms(),
-                idle_set: false,
-                domain_pinned: false,
-            },
-        );
+        let entry = Self::claiming_entry(request, machine, ledger);
+        self.machines.lock().insert(request.agent.clone(), entry);
+    }
+
+    pub(super) fn claiming_entry(
+        request: &ProvisionRequest,
+        machine: &MachineInfo,
+        ledger: &str,
+    ) -> Entry {
+        Entry {
+            owner: request.owner.clone(),
+            plans: request.plans.clone(),
+            vault_env: request.vault_env.clone(),
+            plans_sent: false,
+            attached: Vec::new(),
+            git: request.git.clone(),
+            project: request.project.clone(),
+            ledger: ledger.to_string(),
+            machine: machine.clone(),
+            state: VmState::Claiming,
+            busy: 0,
+            idle_since: Instant::now(),
+            node_token: None,
+            claimed_at: None,
+            node_protocol: 0,
+            node_tools: Vec::new(),
+            node_features: Vec::new(),
+            node_build: None,
+            installed_build: None,
+            usage: None,
+            seen_ms: now_ms(),
+            idle_set: false,
+            domain_pinned: false,
+        }
     }
 }

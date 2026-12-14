@@ -121,6 +121,7 @@ impl CloudHub {
         let provider = Arc::new(crate::managed::ManagedProvider::new(auth)?);
         let mut config = CloudConfig::defaults();
         config.fork_on_spawn = false;
+        config.size = aura_config::MachineSize::S2x8;
         let binary = if cfg!(target_os = "linux") {
             choose_binary(
                 config.binary.as_deref(),

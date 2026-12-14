@@ -356,18 +356,42 @@ entries deny the corresponding operation without attempting a local fallback.
   cannot be hibernated or destroyed during the handoff hold. The API adds
   `aura.user` from its account DB and `aura.managed=fleet-v1`.
 - `POST /v1/cloud/fleet` requires fresh device authentication and only
-  accepts `action` and `name`. `list` takes the empty name. `get`, `ensure`,
+  accepts `action` and `name` for lifecycle requests. `list` takes the empty name. `get`, `ensure`,
   `wake`, `hibernate` and `destroy` require an exact enrolled name. Only
   private isolated 2x8 slots with exact labels are accepted. `ensure` is
   repeatable; an unbound VM is never adopted or replaced. No general Boxd
   RPC, command execution, environment, fork or snapshot input is accepted.
 
-**Rollout limit:** Keep the roster unset until server-managed node bootstrap,
-resource budgets, replacement serialization and scoped hub grants are ready.
-The managed client supports slot lifecycle, not legacy uploads, exec,
-snapshot provisioning or secret attachment. Legacy local launches fail closed.
-A slot receipt does not prove a running agent. Test on disposable fixtures
-before any migration. No infrastructure or credential change is part of this patch.
+### Registering a disposable managed agent
+
+Registration is an operator-reviewed **pair of private catalogs**, not a
+client write endpoint. In a disposable environment, pin the verified publisher's
+full commit (40 or 64 lowercase hex), build ID, SHA-256, private holder and
+capability in the releases map above. Bind the same subject in the slots map
+to a fresh permanent name with `aura.role=agent`, `aura.agent` and `aura.owner`
+matching the intended provisioning request. Keep an append-only operator record
+of names across deployments: validation enforces uniqueness within the snapshot,
+not history. Duplicate keys, conflicting pins, holder/slot collisions and
+operator overrides of `aura.user`, `aura.managed` or `aura.release` fail closed.
+The API binds the SHA-256 to the slot. Do not repin an existing slot.
+
+The fresh device posts `action=bootstrap`, `name`, `agent` and `owner` to the
+fleet route **instead of** `ensure`. Only a new private agent can bootstrap.
+The server checks a running private holder in its account, installs the packed
+artifact only after hashing the unpacked binary, starts an auth-required node
+and validates the agent claim, protocol and build. The no-store response includes
+a one-hour node bearer, never a Boxd key or release capability. Do not log it.
+The client must run and remove an authenticated disposable process before
+advertising readiness. This runs one model turn: without provisioned model
+access the probe fails closed. Fixture success is not proof of model access.
+Timeout or lost response is not permission to reclaim or replace a VM: reconcile
+the allocation privately before any retry. No background renewal is provided.
+
+**Rollout limit:** Keep production enrollment disabled. This path requires a
+fresh empty 2x8 agent, a standard Boxd domain, a compatible base image and a
+working proxy within the request deadline. It does not implement other roles,
+secret attachment, git setup, snapshots, arbitrary exec, budgets, scoped hub
+grants or runner turnover. A deployment alone proves none of those conditions.
 
 ### Coordinator reservation (fixtures only)
 

@@ -1,0 +1,94 @@
+//! A receipt authorizes sending a node bearer only to the requested slot's
+//! API-attested domain. Never retry a one-shot allocation on decode failure.
+
+use aura_config::BoxdToken;
+use aura_core_protocol::cloud::{NodeClaimed, NODE_PROTOCOL};
+
+use super::{invalid, CloudResult, ManagedBootstrap, ManagedProvider, Slot, Status};
+use crate::build_cache::{is_build_id, is_sha256};
+use crate::machine_env::NODE_PORT;
+use crate::names::{LABEL_AGENT, LABEL_OWNER, LABEL_ROLE, ROLE_AGENT};
+use crate::provider::BootstrappedAgent;
+
+#[derive(serde::Deserialize)]
+struct Receipt {
+    machines: [Slot; 1],
+    build: String,
+    claimed: NodeClaimed,
+    node_token: String,
+}
+
+impl Receipt {
+    fn validate(self, name: &str, agent: &str, owner: &str) -> CloudResult<BootstrappedAgent> {
+        let [slot] = self.machines;
+        let node_token = BoxdToken::new(self.node_token);
+        let labels = [
+            (LABEL_AGENT, agent),
+            (LABEL_OWNER, owner),
+            (LABEL_ROLE, ROLE_AGENT),
+        ];
+        if slot.name != name
+            || !matches!(slot.status, Status::Running)
+            || !is_slot_domain(&slot.domain, name)
+            || !slot
+                .labels
+                .get("aura.release")
+                .is_some_and(|sha| is_sha256(sha))
+            || !labels.iter().all(|&(key, value)| {
+                !value.is_empty() && slot.labels.get(key).map(String::as_str) == Some(value)
+            })
+            || !is_build_id(&self.build)
+            || self.claimed.build.as_deref() != Some(&self.build)
+            || self.claimed.node_id != name
+            || self.claimed.port != NODE_PORT
+            || self.claimed.protocol != NODE_PROTOCOL
+            || self.claimed.sealed != 0
+            || node_token.expose().len() != 64
+            || !node_token
+                .expose()
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return Err(invalid("bootstrap"));
+        }
+        Ok(BootstrappedAgent {
+            machine: slot.into(),
+            node_token,
+            claimed: self.claimed,
+        })
+    }
+}
+
+// Match the API's slot-qualified DNS name, and reject IP literals and hosts
+// the HTTP URL parser rewrites rather than connecting to the attested name.
+fn is_slot_domain(domain: &str, name: &str) -> bool {
+    domain.len() <= 253
+        && domain
+            .split_once('.')
+            .is_some_and(|(first, _)| first == name)
+        && domain.split('.').all(is_dns_label)
+        && reqwest::Url::parse(&format!("https://{domain}"))
+            .is_ok_and(|url| url.domain() == Some(domain))
+}
+
+fn is_dns_label(name: &str) -> bool {
+    (1..=63).contains(&name.len())
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+#[async_trait::async_trait]
+impl ManagedBootstrap for ManagedProvider {
+    async fn bootstrap(
+        &self,
+        name: &str,
+        agent: &str,
+        owner: &str,
+    ) -> CloudResult<BootstrappedAgent> {
+        let receipt: Receipt = self.request("bootstrap", &serde_json::json!({"action": "bootstrap", "name": name, "agent": agent, "owner": owner})).await?;
+        receipt.validate(name, agent, owner)
+    }
+}

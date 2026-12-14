@@ -5,7 +5,7 @@ use axum::{http::HeaderMap, response::Redirect, routing::post, Json, Router};
 use chrono::Utc;
 use serde_json::{json, Value};
 
-fn provider(dir: &tempfile::TempDir) -> ManagedProvider {
+pub(super) fn provider(dir: &tempfile::TempDir) -> ManagedProvider {
     let auth = AuthManager::with_identity(
         Vault::files_at(dir.path()),
         Arc::new(ZidIdentity::new().unwrap()),
@@ -13,7 +13,7 @@ fn provider(dir: &tempfile::TempDir) -> ManagedProvider {
     ManagedProvider::new(Arc::new(auth)).unwrap()
 }
 
-fn sign_in(provider: &ManagedProvider, token: &str) {
+pub(super) fn sign_in(provider: &ManagedProvider, token: &str) {
     provider
         .auth
         .vault()
@@ -45,6 +45,9 @@ async fn stub(provider: &mut ManagedProvider) -> (String, Requests, tokio::task:
                 move |headers: HeaderMap, Json(body): Json<Value>| async move {
                     tx.send((headers["authorization"].clone(), body.clone()))
                         .unwrap();
+                    if body["action"] == "bootstrap" {
+                        return Json(receipt());
+                    }
                     let machines = match body["action"].as_str().unwrap() {
                         "list" => vec![slot("other", "hibernated"), slot("one", "running")],
                         "ensure" => vec![slot("one", "starting")],
@@ -169,4 +172,96 @@ async fn refuses_unsupported_operations_before_authentication() {
         .exec("one", "command", None, TIMEOUT)
         .await
         .is_err());
+}
+
+pub(super) fn receipt() -> Value {
+    let mut machine = slot("one", "running");
+    machine["domain"] = json!("one.fleet.example.invalid");
+    machine["labels"] = json!({"aura.role":"agent", "aura.owner":"owner", "aura.agent":"agent-id", "aura.release":"a".repeat(64)});
+    let build = "0123456789abcdef";
+    json!({"machines": [machine], "build":build, "node_token":"a".repeat(64),
+           "claimed":{"node_id":"one","port":8080,"protocol":2,"sealed":0,"build":build,"tools":["git_ship"]}})
+}
+
+#[tokio::test]
+async fn bootstrap_sends_only_the_slot_binding_and_returns_the_validated_claim() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut provider = provider(&dir);
+    let (_, mut rx, server) = stub(&mut provider).await;
+    sign_in(&provider, "fresh");
+    let ready = provider
+        .managed_bootstrap()
+        .unwrap()
+        .bootstrap("one", "agent-id", "owner")
+        .await
+        .unwrap();
+    let (auth, body) = rx.try_recv().unwrap();
+    assert_eq!(auth, "Bearer fresh");
+    assert_eq!(
+        body,
+        json!({"action":"bootstrap", "name":"one", "agent":"agent-id", "owner":"owner"})
+    );
+    assert_eq!(ready.machine.url(), "https://one.fleet.example.invalid");
+    assert_eq!(ready.node_token.expose(), "a".repeat(64));
+    assert_eq!(ready.claimed.tools, ["git_ship"]);
+    assert!(rx.try_recv().is_err());
+    server.abort();
+}
+
+#[tokio::test]
+async fn bootstrap_rejects_inconsistent_receipts_without_echoing_response_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut provider = provider(&dir);
+    sign_in(&provider, "fresh");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let cases = invalid_receipts();
+    let mut app = Router::new();
+    for (i, (pointer, value)) in cases.iter().enumerate() {
+        let mut body = receipt();
+        *body.pointer_mut(pointer).unwrap() = value.clone();
+        app = app.route(&format!("/{i}"), post(move || async { Json(body) }));
+    }
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    for (i, (pointer, _)) in cases.iter().enumerate() {
+        provider.endpoint = format!("{origin}/{i}");
+        let result = provider.bootstrap("one", "agent-id", "owner").await;
+        assert!(
+            matches!(result, Err(CloudError::InvalidResponse { op: "bootstrap", message }) if message == "invalid managed fleet response"),
+            "{pointer}"
+        );
+    }
+    server.abort();
+}
+
+fn invalid_receipts() -> Vec<(&'static str, Value)> {
+    vec![
+        ("/machines", json!([])),
+        (
+            "/machines",
+            json!([receipt()["machines"][0], receipt()["machines"][0]]),
+        ),
+        ("/machines/0/status", json!("starting")),
+        ("/machines/0/name", json!("other")),
+        ("/machines/0/labels/aura.role", json!("hub")),
+        ("/machines/0/labels/aura.owner", json!("other")),
+        ("/machines/0/labels/aura.agent", json!("other")),
+        ("/machines/0/labels/aura.release", Value::Null),
+        ("/machines/0/labels/aura.release", json!("not-a-sha256")),
+        ("/machines/0/domain", json!("one..invalid")),
+        ("/machines/0/domain", json!("one.")),
+        ("/machines/0/domain", json!("one.example/path")),
+        ("/machines/0/domain", json!("one.example:80")),
+        ("/machines/0/domain", json!("http://one.example")),
+        ("/machines/0/domain", json!("one.boxd.sh@attacker.invalid")),
+        ("/machines/0/domain", json!("other.boxd.sh")),
+        ("/build", json!("fedcba9876543210")),
+        ("/claimed/build", Value::Null),
+        ("/claimed/node_id", json!("other")),
+        ("/claimed/port", json!(80)),
+        ("/claimed/protocol", json!(0)),
+        ("/claimed/sealed", json!(1)),
+        ("/node_token", json!("not-a-node-token")),
+        ("/node_token", json!("x".repeat(64))),
+    ]
 }

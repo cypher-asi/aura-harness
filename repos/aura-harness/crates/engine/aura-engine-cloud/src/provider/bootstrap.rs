@@ -1,0 +1,35 @@
+//! A managed server allocates from its own finite roster and owns the claim.
+
+use async_trait::async_trait;
+use aura_config::BoxdToken;
+use aura_core_protocol::cloud::NodeClaimed;
+
+use super::MachineInfo;
+use crate::error::CloudResult;
+
+/// One running agent slot with a verified claim for the requested identity.
+/// The token belongs only to this slot and is never persisted.
+pub struct BootstrappedAgent {
+    /// The slot whose domain serves the node.
+    pub machine: MachineInfo,
+    /// What the current-protocol node answered when claimed as an agent.
+    pub claimed: NodeClaimed,
+    /// Bearer for this node, not the user's fleet API credential.
+    pub node_token: BoxdToken,
+}
+
+/// Server-authorized startup, instead of client-side create/configure/exec.
+#[async_trait]
+pub trait ManagedBootstrap: Send + Sync {
+    /// Allocate only within the user's finite roster, start a fresh node on
+    /// the pinned artifact and return its validated identity and credentials.
+    ///
+    /// # Errors
+    /// Refuse unsupported or occupied slots, failed claims and invalid replies.
+    async fn bootstrap(
+        &self,
+        name: &str,
+        agent: &str,
+        owner: &str,
+    ) -> CloudResult<BootstrappedAgent>;
+}
