@@ -106,6 +106,27 @@ impl GrpcBoxd {
     }
 }
 
+// Some servers omit the readback in CreateVm. Only the provider ID
+// returned by that create is authoritative; never recover by name.
+fn allocation_id<'a>(
+    answer: &'a proto::CreateVmResponse,
+    name: &str,
+) -> Result<&'a str, BoxdError> {
+    let id = answer.vm_id.as_str();
+    if id.is_empty()
+        || id.trim() != id
+        || id == name
+        || (!answer.name.is_empty() && answer.name != name)
+        || answer.paused_automations != 0
+    {
+        return Err(BoxdError::Failed {
+            op: "CreateVm",
+            why: "invalid allocation identity".into(),
+        });
+    }
+    Ok(id)
+}
+
 fn build_machine_request(
     vm: &NewHubVm,
     org: &str,
@@ -224,7 +245,12 @@ impl Boxd for GrpcBoxd {
         snapshot: Option<&Capture>,
     ) -> Result<(Vm, String), BoxdError> {
         let request = build_machine_request(vm, &self.org().await?, snapshot);
-        let made = wire::created_private(self.create_raw(request).await?, &vm.name, &[])?;
+        let mut answer = self.create_raw(request).await?;
+        let id = allocation_id(&answer, &vm.name)?;
+        if answer.machine.as_ref().is_none_or(|m| m.spec.is_none()) {
+            answer.machine = self.get_raw(id, CALL_TIMEOUT).await?;
+        }
+        let made = wire::created_private(answer, &vm.name, &[])?;
         self.remember_runner("CreateVm", made)
     }
 

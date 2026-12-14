@@ -217,10 +217,16 @@ pub(super) fn created_private(
         op: "CreateVm",
         why: "boxd did not confirm a private machine with the requested access".into(),
     };
-    let made = answer.machine.ok_or_else(refused)?;
+    let made = answer.machine.ok_or_else(|| {
+        tracing::warn!("private allocation: missing readback");
+        refused()
+    })?;
     // Snapshot restores merge lists and maps. Refuse inherited access even
     // if our request named only the intended secret and no networks.
-    let spec = made.spec.as_ref().ok_or_else(refused)?;
+    let spec = made.spec.as_ref().ok_or_else(|| {
+        tracing::warn!("private allocation: missing spec");
+        refused()
+    })?;
     if made.name != name
         || (!answer.vm_id.is_empty() && answer.vm_id != made.vm_id)
         || (!answer.name.is_empty() && answer.name != made.name)
@@ -234,6 +240,18 @@ pub(super) fn created_private(
         || !spec.agents.is_empty()
         || spec.secrets.as_slice() != secrets
     {
+        tracing::warn!(
+            isolated = made.isolated,
+            shared = !made.org.is_empty(),
+            org_id = !made.org_id.is_empty(),
+            networks = made.networks.len(),
+            spec_networks = spec.networks.len(),
+            environment = spec.env.len(),
+            connections = spec.connections.len(),
+            agents = spec.agents.len(),
+            secrets = spec.secrets.len(),
+            "private allocation: inconsistent readback"
+        );
         return Err(refused());
     }
     Ok(made)
