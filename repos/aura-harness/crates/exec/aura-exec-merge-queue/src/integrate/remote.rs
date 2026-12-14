@@ -56,13 +56,23 @@ impl GitIntegrator {
     pub(super) async fn checked_push(
         &self,
         remote: &str,
-        args: &[&str],
+        spec: &str,
+        branch_guard: Option<&str>,
     ) -> Result<GitOutput, QueueError> {
         let _destination = match &self.lease {
+            Some(lease) if lease.transfer_epoch().is_some() => {
+                return lease
+                    .push_with_renewal(remote, spec, branch_guard)
+                    .await?
+                    .ok_or_else(|| QueueError::Lease("lost the transferred lease".into()));
+            }
             Some(lease) => lease.verify_push(remote).await?,
             None => None,
         };
-        self.remote_git(args).await
+        let mut args = vec!["push", "--porcelain"];
+        args.extend(branch_guard);
+        args.extend([remote, spec]);
+        self.remote_git(&args).await
     }
 
     /// [`Self::remote_git`], failing on a non-zero exit ([`git::ok`]).

@@ -20,6 +20,8 @@ use std::collections::BTreeMap;
 
 pub(in crate::routes) fn routes() -> Router<AppState> {
     Router::new()
+        .route("/managed", post(super::managed::handle))
+        .route("/renew", post(super::managed::renew))
         .route("/reconnect", post(reconnect))
         .route("/v1/queue/page", get(relay))
         .route("/v1/queue/entries", post(relay))

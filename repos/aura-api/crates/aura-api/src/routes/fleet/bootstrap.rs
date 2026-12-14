@@ -7,7 +7,7 @@ use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{json, Value};
 use std::time::Duration;
 
-fn token() -> Result<String, Error> {
+pub(super) fn token() -> Result<String, Error> {
     let mut key = [0; 32];
     SystemRandom::new()
         .fill(&mut key)
@@ -15,7 +15,7 @@ fn token() -> Result<String, Error> {
     Ok(hex::encode(key))
 }
 
-fn domain(vm: &Vm) -> Result<&str, Error> {
+pub(super) fn domain(vm: &Vm) -> Result<&str, Error> {
     if vm.domain == format!("{}.boxd.sh", vm.name) && aura_hub_client::is_machine_name(&vm.name) {
         Ok(&vm.domain)
     } else {
@@ -126,7 +126,7 @@ async fn claim(
     )
 }
 
-fn checked(bytes: &[u8], name: &str, build: &str) -> Result<Value, Error> {
+pub(super) fn checked(bytes: &[u8], name: &str, build: &str) -> Result<Value, Error> {
     #[derive(serde::Deserialize)]
     struct Answer {
         node_id: String,
@@ -149,6 +149,10 @@ fn checked(bytes: &[u8], name: &str, build: &str) -> Result<Value, Error> {
 }
 
 fn install_command(url: &str, sha: &str) -> String {
+    install_node(url, sha, "0.0.0.0")
+}
+
+pub(super) fn install_node(url: &str, sha: &str, bind: &str) -> String {
     format!(
         r#"set -eu
 umask 077
@@ -159,7 +163,7 @@ curl -q -fsS --max-time 20 --max-filesize 536870912 -H @- -o "$t/packed" '{url}'
 echo '{sha}  '"$t/aura" | sha256sum -c --status
 sudo -n install -m 0755 "$t/aura" /usr/local/bin/aura
 sudo -n install -d -o "$(id -u)" -m 0700 /workspace /var/lib/aura
-export AURA_LISTEN_ADDR=0.0.0.0:8080 AURA_NODE_REQUIRE_AUTH=1 AURA_CLOUD_NODE=1 AURA_DATA_DIR=/var/lib/aura AURA_WORKSPACE=/workspace
+export AURA_LISTEN_ADDR={bind}:8080 AURA_NODE_REQUIRE_AUTH=1 AURA_CLOUD_NODE=1 AURA_DATA_DIR=/var/lib/aura AURA_WORKSPACE=/workspace
 nohup /usr/local/bin/aura run --ui none </dev/null >/var/lib/aura/node.log 2>&1 &
 for i in $(seq 1 8); do test -S /var/lib/aura/node.sock && curl -q -fsS --max-time 1 http://127.0.0.1:8080/health >/dev/null && exit 0; sleep 1; done
 exit 1"#

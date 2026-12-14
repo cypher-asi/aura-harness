@@ -96,9 +96,7 @@ impl GitIntegrator {
         ));
         let what = format!("could not stage the tested merge on {staging} for its status");
         let spec = format!("+{landing}:refs/heads/{staging}");
-        let pushed = self
-            .checked_push(remote, &["push", "--porcelain", remote, &spec])
-            .await;
+        let pushed = self.checked_push(remote, &spec, None).await;
         match pushed {
             Ok(out) if out.ok => {
                 tracing::info!(entry = %entry.id, %staging, landing = %short_sha(landing), "Staged the tested merge for its status");

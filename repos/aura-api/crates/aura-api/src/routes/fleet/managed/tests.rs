@@ -1,0 +1,165 @@
+use super::*;
+use crate::cloud_hubs::{fake::FakeBoxd, MemoryMakings};
+use crate::github::fake::FakeGithub;
+use std::sync::Arc;
+
+fn request() -> Request {
+    serde_json::from_value(json!({"action":"prepare","repository":"acme/app",
+        "repository_id":11,"target":"main"}))
+    .unwrap()
+}
+
+fn name() -> String {
+    let tag = blake3::hash(b"aura-repo:acme/app").to_hex();
+    format!("aura-queue-{}-c0ffee00", &tag[..8])
+}
+
+fn roster() -> Slots {
+    serde_json::from_value(json!({(name()):{
+        "aura.role":"queue-runner","aura.queue-v1":"11:7:main","aura.snapshot":"clean",
+        "aura.release":"b".repeat(64)}}))
+    .unwrap()
+}
+
+#[test]
+fn selection_requires_one_distinct_enrolled_slot_and_pinned_requests() {
+    let mut req = request();
+    assert!(req.validate().is_ok());
+    assert!(req.slot(&roster(), "tenant", 7).is_ok());
+    assert!(req.slot(&roster(), "tenant", 8).is_err());
+    let mut slots = roster();
+    slots.insert("duplicate".into(), slots[&name()].clone());
+    assert!(req.slot(&slots, "tenant", 7).is_err());
+    req.target = "other".into();
+    assert!(req.slot(&roster(), "tenant", 7).is_err());
+    req.target = "main'".into();
+    assert!(req.validate().is_err());
+    req.target = "main".into();
+    for action in [
+        "stage",
+        "restart",
+        "exec",
+        "refresh",
+        "page",
+        "release-if-drained",
+    ] {
+        req.action = action.into();
+        assert!(req.validate().is_err());
+    }
+}
+
+fn github_service() -> GithubService {
+    let fake = FakeGithub::default();
+    fake.add_user("c1", 7, "octo", &[5]);
+    fake.install(
+        5,
+        "acme",
+        &[
+            ("contents", "write"),
+            ("pull_requests", "write"),
+            ("workflows", "write"),
+            ("statuses", "write"),
+        ],
+        &[(11, "acme/app")],
+    );
+    fake.set_role("acme/app", "octo", 7, "write");
+    GithubService::new(
+        Arc::new(fake),
+        42,
+        "test",
+        "fixture",
+        "https://test.invalid",
+    )
+}
+
+fn selection<'a>(hubs: &'a CloudHubs, github: &'a GithubService) -> Selection<'a> {
+    Selection {
+        hubs,
+        github,
+        identity: "user",
+        tenant: "tenant".into(),
+        link: GithubLink {
+            github_user_id: 7,
+            login: "octo".into(),
+            linked_at_ms: 123,
+            repos: vec![],
+        },
+        slot: request().slot(&roster(), "tenant", 7).unwrap(),
+        release: serde_json::from_value(json!({"build":"a".repeat(16),"sha256":"b".repeat(64),
+            "commit":"c".repeat(40),"holder":"holder","capability":"d".repeat(64)}))
+        .unwrap(),
+        request: request(),
+    }
+}
+
+#[tokio::test]
+async fn allocation_is_one_shot_and_dispatch_requires_the_installed_process_and_live_lease() {
+    let boxd = FakeBoxd::new();
+    boxd.put_machine(FakeBoxd::holder("holder"));
+    let hubs = CloudHubs {
+        slots: None,
+        releases: None,
+        coordinator_slots: false,
+        boxd: Arc::new(boxd.clone()),
+        api_origin: "https://test.invalid".into(),
+        makings: Arc::new(MemoryMakings::default()),
+        clock: Arc::new(|| 1_800_000_000_000),
+        budget: Duration::from_secs(5),
+    };
+    let github = github_service();
+    let mut selection = selection(&hubs, &github);
+    let answer = json!({"name":name(),"instance_id":"fake:2","repository":"acme/app",
+        "repository_id":11,"target":"main","build":"a".repeat(16),"process_id":"1".repeat(64),
+        "lease":null,"result":null,"node_token":"must never be forwarded"});
+    boxd.state().claim_reply = Some(
+        json!({"node_id":name(),"port":8080,"sealed":0,
+        "protocol":2,"build":"a".repeat(16)})
+        .to_string(),
+    );
+    boxd.state().queue_reply = Some(answer.to_string());
+    for _ in 0..2 {
+        let response = selection.run().await.unwrap();
+        assert!(response.get("node_token").is_none());
+        assert_eq!(response["identity_id"], "user");
+    }
+    assert_eq!(
+        boxd.calls()
+            .iter()
+            .filter(|c| c.starts_with("CreateVm"))
+            .count(),
+        1
+    );
+    assert!(!boxd.calls().join("").contains(&"d".repeat(64)));
+    check_dispatch(&boxd, &mut selection, answer).await;
+}
+
+async fn check_dispatch(boxd: &FakeBoxd, selection: &mut Selection<'_>, mut answer: Value) {
+    let req = &mut selection.request;
+    req.instance_id = Some("fake:2".into());
+    req.process_id = Some("1".repeat(64));
+    req.epoch = Some(25);
+    req.action = "stage".into();
+    req.body = json!({"owner":"hub:local","paused":null,"entries":[]});
+    answer["result"] = json!({"entries":[],"repository_id":11,"owner":format!("runner:{}",name())});
+    boxd.state().queue_reply = Some(answer.to_string());
+    assert!(selection.run().await.is_ok());
+    selection.request.action = "page".into();
+    selection.request.body = json!({"finished":0});
+    assert!(selection.run().await.is_err());
+    answer["lease"] =
+        json!({"owner":format!("runner:{}",name()),"epoch":26,"expires_at":"2028-01-01T00:00:00Z"});
+    boxd.state().queue_reply = Some(answer.to_string());
+    assert!(selection.run().await.is_err());
+    selection.request.epoch = Some(26);
+    assert!(selection.run().await.is_ok());
+    answer["process_id"] = json!("2".repeat(64));
+    boxd.state().queue_reply = Some(answer.to_string());
+    assert!(selection.run().await.is_err());
+    let same_name = boxd.state().machines[&name()].clone();
+    boxd.put_machine(same_name);
+    assert!(selection.run().await.is_err());
+    assert!(!boxd
+        .calls()
+        .iter()
+        .any(|c| c.starts_with("DestroyVm") || c.starts_with("HibernateVm")));
+}

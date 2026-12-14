@@ -104,8 +104,9 @@ pub struct RouterState {
     pub(crate) cloud: Arc<crate::cloud_node::CloudNode>,
     /// The cloud node's half of the mesh.
     pub(crate) mesh: Arc<super::handlers::cloud::MeshNode>,
-    /// The merge queue runner a cloud node hosts once its hub started it
-    /// (`POST /v1/queue/start`).
+    /// Fixed at boot, shared by every clone of the router.
+    pub(super) managed_runner: super::handlers::cloud::ManagedMode,
+    /// The runner started by a hub or staged by the managed API.
     pub(crate) queue:
         Arc<tokio::sync::Mutex<Option<Arc<aura_exec_merge_queue::runner::QueueRunner>>>>,
     /// The cloud build cache a runner's node serves once its publisher
@@ -185,6 +186,7 @@ impl RouterState {
             agent_host,
             cloud,
             mesh,
+            managed_runner: super::handlers::cloud::ManagedMode::from_env(),
             queue: Arc::default(),
             builds: Arc::default(),
         }
@@ -216,7 +218,9 @@ impl RouterState {
     /// the node when its lease renewal stalls: the machine's watchdog,
     /// on only under systemd (`handlers/cloud/queue_watchdog`).
     pub(crate) fn start_queue_watchdog(&self) {
-        tokio::spawn(super::handlers::cloud::watch_queue(self.clone()));
+        if self.managed_runner.is_ordinary() {
+            tokio::spawn(super::handlers::cloud::watch_queue(self.clone()));
+        }
     }
 
     /// Publish and serve the cloud build cache while this cloud node
@@ -250,6 +254,7 @@ impl Clone for RouterState {
             agent_host: self.agent_host.clone(),
             cloud: self.cloud.clone(),
             mesh: self.mesh.clone(),
+            managed_runner: self.managed_runner.clone(),
             queue: self.queue.clone(),
             builds: self.builds.clone(),
         }

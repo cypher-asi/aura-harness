@@ -57,7 +57,7 @@ use layers::{
 ///
 /// The auth layer is only attached when [`crate::config::NodeConfig::require_auth`]
 /// is `true` (`AURA_NODE_REQUIRE_AUTH`, and always off loopback) or on a
-/// cloud node. When auth is disabled
+/// cloud node or managed runner. When auth is disabled
 /// the protected sub-router is still structurally separate — matching
 /// the public / protected split for ordering and body-limit purposes —
 /// but every request is allowed through without a token check.
@@ -82,7 +82,7 @@ fn protected_routes(state: &RouterState) -> Router<RouterState> {
         .merge(routes::secret_routes())
         .merge(routes::process_routes())
         .merge(routes::strict_routes())
-        .merge(routes::cloud_routes());
+        .merge(routes::cloud_routes(&state.managed_runner));
     #[cfg(feature = "local-shell")]
     let protected = if state.config.listens_on_loopback() && !state.config.cloud_node {
         protected.merge(routes::local_shell_routes())
@@ -91,7 +91,7 @@ fn protected_routes(state: &RouterState) -> Router<RouterState> {
     };
 
     // A cloud node always checks tokens: the hub's claim decides them.
-    if state.config.require_auth || state.config.cloud_node {
+    if state.config.require_auth || state.config.cloud_node || !state.managed_runner.is_ordinary() {
         protected.route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             auth_mw::require_bearer_mw,
@@ -101,18 +101,18 @@ fn protected_routes(state: &RouterState) -> Router<RouterState> {
     }
 }
 
-/// Asset identity checks hash whole files; keep the usual deadline elsewhere.
+/// Asset identity checks hash whole files. Staging opens a runner
+/// (up to 60s) between two remote lease reads.
 async fn request_timeout(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Result<axum::response::Response, StatusCode> {
     use aura_engine_cloud::hub::node_client::{ASSET_PATH, ASSET_TIMEOUT};
-    let limit =
-        if request.method() == axum::http::Method::POST && request.uri().path() == ASSET_PATH {
-            ASSET_TIMEOUT
-        } else {
-            Duration::from_secs(30)
-        };
+    let limit = match (request.method(), request.uri().path()) {
+        (&axum::http::Method::POST, ASSET_PATH) => ASSET_TIMEOUT,
+        (&axum::http::Method::POST, "/v1/queue/managed") => Duration::from_secs(120),
+        _ => Duration::from_secs(30),
+    };
     tokio::time::timeout(limit, next.run(request))
         .await
         .map_err(|_| StatusCode::REQUEST_TIMEOUT)

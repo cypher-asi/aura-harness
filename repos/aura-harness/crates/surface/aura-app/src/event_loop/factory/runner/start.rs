@@ -75,6 +75,18 @@ impl RunnerHook {
             return;
         };
         let target = job.target.target();
+        if let Ok(Some(record)) = self.lease.peek().await {
+            if super::managed::candidate_owner(&record.owner) {
+                if let Err(error) = self
+                    .resume_managed(cloud, job, &repo, &target, &record)
+                    .await
+                {
+                    warn!(%error, "Managed runner could not be verified; leaving ownership unchanged");
+                    self.handoff_held();
+                }
+                return;
+            }
+        }
         let boot = BootReporter::none();
         match cloud
             .start_queue_runner(&repo, &target, &self.config, &boot)
@@ -121,31 +133,39 @@ impl RunnerHook {
             self.handoff_held();
             return;
         }
-        self.install_link(cloud, started, job, &mut slot);
+        *lock(&self.outdated) = started.outdated;
+        self.install_link(
+            cloud,
+            started.machine.name,
+            started.size,
+            Arc::new(started.client),
+            job,
+            &mut slot,
+        );
     }
 
-    fn install_link(
+    pub(super) fn install_link(
         &self,
         cloud: &CloudHub,
-        started: StartedRunner,
+        machine: String,
+        size: aura_config::MachineSize,
+        client: Arc<dyn aura_exec_merge_queue::runner::RunnerApi>,
         job: &PollJob,
         slot: &mut Option<Arc<RunnerLink>>,
     ) {
         let agents = Arc::clone(&job.agents);
         let fill = Arc::new(move |origin: &Origin| fill_origin(&agents, origin));
         let link = RunnerLink::new(
-            Arc::new(started.client),
+            client,
             job.queue.clone(),
             Arc::clone(&self.lease),
             Arc::clone(&self.gate),
         )
         .with_origins(fill);
         let link = Arc::new(link);
-        let machine = started.machine.name;
         let rates = aura_engine_cloud::cost::CostModel::from_config(cloud.config())
             .rates()
             .clone();
-        *super::lock(&self.outdated) = started.outdated;
         // No build comparison: that would trigger a snapshot sidecar rebuild.
         *lock(&self.linked_build) = None;
         *lock(&self.drain) = super::update::Drain::default();
@@ -154,7 +174,7 @@ impl RunnerHook {
                 git_sha: None,
                 outdated: false,
             });
-            shown.started(machine, started.size, &rates);
+            shown.started(machine, size, &rates);
         });
         *slot = Some(link);
         // Resume normal polling only after verification.
@@ -163,7 +183,7 @@ impl RunnerHook {
 }
 
 /// `job`'s repo on GitHub, when it is on GitHub.
-async fn repo_of(job: &PollJob) -> Option<RepoRef> {
+pub(super) async fn repo_of(job: &PollJob) -> Option<RepoRef> {
     repo_at(&job.top).await
 }
 

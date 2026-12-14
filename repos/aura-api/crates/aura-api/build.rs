@@ -17,6 +17,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     tonic_build::configure()
         .build_client(true)
         .build_server(false)
+        // The generated Debug would print the write-only secret value.
+        .skip_debug(".boxd.api.v1.SetVarRequest")
         .compile_fds(descriptors)?;
     Ok(())
 }

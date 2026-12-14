@@ -157,6 +157,33 @@ impl BoxdError {
     }
 }
 
+pub(super) fn validate_runner(
+    vm: &NewHubVm,
+    secret: &str,
+    snapshot: &str,
+) -> Result<(), BoxdError> {
+    if [vm.name.as_str(), secret, snapshot]
+        .iter()
+        .any(|s| s.trim().is_empty())
+    {
+        return Err(BoxdError::Failed {
+            op: "CreateVm",
+            why: "a runner requires a name, a named secret and a clean snapshot".into(),
+        });
+    }
+    Ok(())
+}
+
+pub(super) fn validate_runner_secret(secret: &str, value: &str) -> Result<(), BoxdError> {
+    if secret.trim().is_empty() || value.trim().is_empty() {
+        return Err(BoxdError::Failed {
+            op: "SetVar",
+            why: "a runner secret requires a name and value".into(),
+        });
+    }
+    Ok(())
+}
+
 /// boxd as making a hub uses it, with one key, in one org.
 #[async_trait]
 pub trait Boxd: Send + Sync {
@@ -170,6 +197,30 @@ pub trait Boxd: Send + Sync {
     /// Create `vm`, isolated and private, and say what boxd made.
     async fn create(&self, vm: &NewHubVm) -> Result<Vm, BoxdError>;
 
+    /// Allocate a private, isolated runner with one named host-bound secret.
+    /// `snapshot` must be a server-reviewed, clean toolchain snapshot: boxd
+    /// merges the snapshot's spec and restores its disk and memory. Only the
+    /// create reply can establish the new instance's immutable identity.
+    async fn create_runner(
+        &self,
+        _vm: &NewHubVm,
+        _secret: &str,
+        _snapshot: &str,
+    ) -> Result<(Vm, String), BoxdError> {
+        Err(BoxdError::PermissionDenied { op: "CreateVm" })
+    }
+
+    /// Read the current machine and its immutable provider ID together.
+    /// Compare that ID with the allocation before using it for [`Self::exec`].
+    async fn runner_instance(&self, _name: &str) -> Result<(Vm, String), BoxdError> {
+        Err(BoxdError::PermissionDenied { op: "GetVm" })
+    }
+
+    /// Set a private, unattached secret for GitHub request headers only.
+    async fn set_runner_secret(&self, _secret: &str, _value: &str) -> Result<(), BoxdError> {
+        Err(BoxdError::PermissionDenied { op: "SetVar" })
+    }
+
     /// Start (wake) the machine called `name`.
     async fn start(&self, name: &str) -> Result<(), BoxdError>;
 
@@ -180,8 +231,8 @@ pub trait Boxd: Send + Sync {
     /// Destroy the machine called `name`; one already gone is fine.
     async fn destroy(&self, name: &str) -> Result<(), BoxdError>;
 
-    /// Run `command` (`sh -c`) on `name` as its login user, with `stdin`
-    /// and at most `timeout`.
+    /// Run `command` (`sh -c`) on `name` (or immutable provider ID) as
+    /// its login user, with `stdin` and at most `timeout`.
     async fn exec(
         &self,
         name: &str,

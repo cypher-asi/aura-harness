@@ -5,6 +5,7 @@
 
 mod bootstrap;
 pub(super) mod catalog;
+mod managed;
 use super::cloud_hub::{configured, private, CloudHubError as Error};
 use crate::auth::Caller;
 use crate::cloud_hubs::boxd::{LABEL_ROLE, LABEL_USER, ROLE_BUILD_PROVIDER, ROLE_QUEUE_RUNNER};
@@ -140,6 +141,11 @@ async fn inventory(hubs: &CloudHubs, slots: &Slots, user: &str) -> Result<Vec<Va
 }
 
 async fn apply(hubs: &CloudHubs, action: Action, slot: &NewHubVm) -> Result<Option<Value>, Error> {
+    // Dedicated candidates are allocated only with an approved snapshot,
+    // a scoped repository grant and a process-bound installation receipt.
+    if slot.labels.contains_key(managed::ROLLOUT) && action != Action::Get {
+        return Err(Error::Fleet);
+    }
     // A name-based request cannot prove the queue has a healthy, fenced
     // successor. Never let a stale client implement replacement by deleting
     // or sleeping the incumbent, even if it is enrolled to this owner.

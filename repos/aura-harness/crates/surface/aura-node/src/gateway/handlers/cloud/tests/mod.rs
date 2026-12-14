@@ -8,6 +8,7 @@ mod mesh;
 mod patch;
 mod queue;
 mod queue_live;
+mod queue_managed;
 mod queue_watchdog;
 mod session;
 mod support;

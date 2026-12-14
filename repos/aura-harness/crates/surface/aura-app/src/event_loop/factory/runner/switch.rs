@@ -118,7 +118,7 @@ impl RunnerHook {
             self.publish_placement(&view);
             let _submissions = self.submissions.write().await;
             let result = if to_cloud {
-                self.to_cloud(job).await
+                self.to_cloud(job, user_requested).await
             } else {
                 let user_lease = if user_requested { lease.ok() } else { None };
                 self.to_local(&job.queue, user_lease.as_ref()).await
@@ -186,7 +186,7 @@ impl RunnerHook {
         Ok(())
     }
 
-    async fn to_cloud(&self, job: &PollJob) -> Result<(), String> {
+    async fn to_cloud(&self, job: &PollJob, user_requested: bool) -> Result<(), String> {
         let cloud = cloud().ok_or("cloud hub unavailable")?;
         if !lock(&self.status).is_stopped()
             && self.link.read().await.is_some()
@@ -199,8 +199,21 @@ impl RunnerHook {
             };
         }
         if cloud.managed_fleet() {
-            return Err("managed reconnect cannot transfer local ownership".into());
+            if !user_requested {
+                return Err("only a desktop user can request a managed queue transfer".into());
+            }
+            let result = self.move_managed(&cloud, job).await;
+            job.queue.drain_for(Duration::ZERO);
+            return result;
         }
+        self.legacy_handoff(job, &cloud).await
+    }
+
+    async fn legacy_handoff(
+        &self,
+        job: &PollJob,
+        cloud: &std::sync::Arc<super::CloudHub>,
+    ) -> Result<(), String> {
         if !self.lease.holds().await {
             return Err("awaiting local landing lease before transferring the journal".into());
         }
@@ -214,7 +227,7 @@ impl RunnerHook {
             .reserve_drained()
             .ok_or("local drain no longer holds")?;
         self.show(status::Shown::resumed);
-        self.connect(&cloud, job).await;
+        self.connect(cloud, job).await;
         let result = if let Some(link) = self.link.read().await.as_ref() {
             if job.queue.drained() && link.poll(super::POLL_PAGE).await.state == LinkState::Runner {
                 Ok(())

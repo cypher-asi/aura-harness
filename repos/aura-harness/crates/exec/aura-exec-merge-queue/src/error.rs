@@ -31,6 +31,9 @@ pub enum QueueError {
     /// the queue holds and tries again.
     #[error("could not verify the runner's push destination against its repository ID: {0}")]
     UnverifiedDestination(String),
+    /// An explicit lease transfer or standby would violate its fence.
+    #[error("landing lease: {0}")]
+    Lease(String),
     /// A `git` command failed or isn't allowed.
     #[error("git {command}: {reason}")]
     Git {

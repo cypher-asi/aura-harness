@@ -13,7 +13,7 @@ use std::path::PathBuf;
 const LEASE_RETRY: chrono::Duration = chrono::Duration::minutes(1);
 
 /// The hold of a queue that lost the landing lease to another.
-fn lease_lost() -> Hold {
+pub(super) fn lease_lost() -> Hold {
     let now = chrono::Utc::now();
     Hold {
         reason: "another merge queue of this repo holds the landing lease".to_string(),
@@ -32,6 +32,16 @@ impl GitIntegrator {
     pub(super) async fn land(&self, entry: &MergeEntry, landing: &str, target: &str) -> Step<()> {
         let branch = format!("refs/heads/{}", self.config.target);
         let Some(remote) = entry.remote.as_deref() else {
+            if self
+                .lease
+                .as_ref()
+                .is_some_and(|lease| lease.transfer_epoch().is_some())
+            {
+                return Err(Stop::fail(
+                    FailureKind::Refused,
+                    "a managed runner cannot fence a local landing",
+                ));
+            }
             return self.land_local(&branch, landing, target).await;
         };
         let name = &self.config.target;
@@ -49,10 +59,7 @@ impl GitIntegrator {
             return self.land_fenced(lease, remote, landing, branch).await;
         }
         let spec = format!("{landing}:{branch}");
-        let pushed = match self
-            .checked_push(remote, &["push", "--porcelain", remote, &spec])
-            .await
-        {
+        let pushed = match self.checked_push(remote, &spec, None).await {
             Ok(pushed) => pushed,
             // A push cut off by its timeout may have landed all the same.
             Err(error) => {

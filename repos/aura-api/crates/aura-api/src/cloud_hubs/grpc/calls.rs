@@ -8,10 +8,44 @@ use async_trait::async_trait;
 use super::wire::{self, StartCall};
 use super::{proto, GrpcBoxd};
 use crate::cloud_hubs::boxd::{
-    Boxd, BoxdError, ExecOut, NewHubVm, Vm, CALL_TIMEOUT, CREATE_TIMEOUT,
+    validate_runner, validate_runner_secret, Boxd, BoxdError, ExecOut, NewHubVm, Vm, CALL_TIMEOUT,
+    CREATE_TIMEOUT,
 };
 
 impl GrpcBoxd {
+    /// Exec addresses the ID directly, so cache its region independently
+    /// of where a later machine with the same name may be placed.
+    fn remember_runner(
+        &self,
+        op: &'static str,
+        mut machine: proto::GetVmResponse,
+    ) -> Result<(Vm, String), BoxdError> {
+        let id = std::mem::take(&mut machine.vm_id);
+        if id.is_empty() || id.trim() != id || id == machine.name {
+            return Err(BoxdError::Failed {
+                op,
+                why: "boxd did not identify the runner instance".into(),
+            });
+        }
+        self.remember(&machine.name, &machine.region);
+        self.remember(&id, &machine.region);
+        Ok((wire::vm_from(machine), id))
+    }
+
+    async fn create_raw(
+        &self,
+        request: proto::CreateVmRequest,
+    ) -> Result<proto::CreateVmResponse, BoxdError> {
+        self.unary(
+            "CreateVm",
+            &self.home(),
+            request,
+            CREATE_TIMEOUT,
+            |mut c, r| async move { c.create_vm(r).await },
+        )
+        .await
+    }
+
     /// `GetVm` within `timeout`: boxd's answer, `None` when it has no
     /// such machine (or won't say to this key).
     async fn get_raw(
@@ -102,15 +136,7 @@ impl Boxd for GrpcBoxd {
     async fn create(&self, vm: &NewHubVm) -> Result<Vm, BoxdError> {
         let started = Instant::now();
         let request = wire::create_vm_request(vm, &self.org().await?);
-        let answer = self
-            .unary(
-                "CreateVm",
-                &self.home(),
-                request,
-                CREATE_TIMEOUT,
-                |mut c, r| async move { c.create_vm(r).await },
-            )
-            .await?;
+        let answer = self.create_raw(request).await?;
         if let Some(made) = answer.machine {
             self.remember(&made.name, &made.region);
             return Ok(wire::vm_from(made));
@@ -127,6 +153,41 @@ impl Boxd for GrpcBoxd {
                 op: "CreateVm",
                 why: "boxd created no machine it can read back".into(),
             })
+    }
+
+    async fn create_runner(
+        &self,
+        vm: &NewHubVm,
+        secret: &str,
+        snapshot: &str,
+    ) -> Result<(Vm, String), BoxdError> {
+        validate_runner(vm, secret, snapshot)?;
+        let request = wire::create_runner_request(vm, &self.org().await?, secret, snapshot);
+        let answer = self.create_raw(request).await?;
+        let made = wire::created_runner(answer, &vm.name, secret)?;
+        self.remember_runner("CreateVm", made)
+    }
+
+    async fn runner_instance(&self, name: &str) -> Result<(Vm, String), BoxdError> {
+        let machine = self
+            .get_raw(name, CALL_TIMEOUT)
+            .await?
+            .ok_or(BoxdError::NotFound { op: "GetVm" })?;
+        self.remember_runner("GetVm", machine)
+    }
+
+    async fn set_runner_secret(&self, secret: &str, value: &str) -> Result<(), BoxdError> {
+        validate_runner_secret(secret, value)?;
+        let request = wire::runner_secret_request(&self.org().await?, secret, value);
+        self.unary(
+            "SetVar",
+            &self.home(),
+            request,
+            CALL_TIMEOUT,
+            |mut c, r| async move { c.set_var(r).await },
+        )
+        .await
+        .map(|_| ())
     }
 
     async fn start(&self, name: &str) -> Result<(), BoxdError> {
@@ -182,3 +243,7 @@ impl Boxd for GrpcBoxd {
             .await
     }
 }
+
+#[cfg(test)]
+#[path = "runner_tests.rs"]
+mod runner_tests;

@@ -34,32 +34,46 @@ impl RemoteLease {
     /// Git failed for another reason than a rejection (the push may have
     /// landed all the same when it timed out).
     pub async fn push_fenced(&self, landing: &str, branch: &str) -> Result<Fenced, QueueError> {
-        let _pushing = self.pushing.lock().await;
-        let Some((from, renewed)) = self.prepare_push().await? else {
+        let target_spec = format!("{landing}:{branch}");
+        let Some(pushed) = self
+            .push_with_renewal(&self.remote, &target_spec, None)
+            .await?
+        else {
             return Ok(Fenced::NotOwner);
         };
-        let lease = format!("--force-with-lease={LEASE_REF}:{from}");
-        let target_spec = format!("{landing}:{branch}");
-        let lease_spec = format!("{}:{LEASE_REF}", renewed.sha);
-        let args = [
-            "push",
-            "--atomic",
-            "--porcelain",
-            &lease,
-            &self.remote,
-            &target_spec,
-            &lease_spec,
-        ];
-        let pushed = self.remote_git(&args).await?;
-        let fenced = fenced_outcome(&pushed);
-        self.record_push(&from, fenced.as_ref(), renewed).await;
-        fenced.ok_or_else(|| QueueError::Git {
+        fenced_outcome(&pushed).ok_or_else(|| QueueError::Git {
             command: "push".to_string(),
             reason: format!(
                 "fenced push to {}: {}\n{}",
                 self.remote, pushed.stdout, pushed.stderr
             ),
         })
+    }
+
+    /// Add the same atomic fence to a managed runner's staging pushes
+    /// and PR branch deletions. `None` means we lost the landing lease.
+    pub(crate) async fn push_with_renewal(
+        &self,
+        remote: &str,
+        spec: &str,
+        branch_guard: Option<&str>,
+    ) -> Result<Option<git::GitOutput>, QueueError> {
+        if remote != self.remote {
+            return Err(QueueError::Lease("push is not on the leased remote".into()));
+        }
+        let _pushing = self.pushing.lock().await;
+        let Some((from, renewed)) = self.prepare_push().await? else {
+            return Ok(None);
+        };
+        let lease = format!("--force-with-lease={LEASE_REF}:{from}");
+        let lease_spec = format!("{}:{LEASE_REF}", renewed.sha);
+        let mut args = vec!["push", "--atomic", "--porcelain", &lease];
+        args.extend(branch_guard);
+        args.extend([remote, spec, &lease_spec]);
+        let pushed = self.remote_git(&args).await?;
+        let fenced = fenced_outcome(&pushed);
+        self.record_push(&from, fenced.as_ref(), renewed).await;
+        Ok((fenced != Some(Fenced::NotOwner)).then_some(pushed))
     }
 
     /// The lease the push is fenced on (its sha) and the renewal it
@@ -78,10 +92,14 @@ impl RemoteLease {
             return Ok(None);
         };
         let record = LeaseRecord {
-            expires_at: now + self.times.ttl,
+            expires_at: (self.clock)() + self.times.ttl,
             ..current.record
         };
         let sha = self.commit(&record).await?;
+        if self.transfer_epoch.is_some() && current.record.expires_at <= (self.clock)() {
+            *held = None;
+            return Ok(None);
+        }
         Ok(Some((current.sha, Held { sha, record })))
     }
 

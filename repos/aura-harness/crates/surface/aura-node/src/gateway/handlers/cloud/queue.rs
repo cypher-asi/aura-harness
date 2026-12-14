@@ -18,12 +18,12 @@ use aura_exec_merge_queue::runner::{
 use aura_exec_merge_queue::QueueError;
 
 /// Most finished entries one page shows.
-const MAX_FINISHED: usize = 500;
+pub(super) const MAX_FINISHED: usize = 500;
 /// The file in the node's data folder its runner's spec is kept in.
 const SAVED_SPEC: &str = "merge-queue-runner.json";
 /// Longest one drain ask holds the runner: a hub that asked and went
 /// away can't stop it for longer.
-const MAX_DRAIN_SECS: u64 = 30 * 60;
+pub(super) const MAX_DRAIN_SECS: u64 = 30 * 60;
 
 /// The runner, once started; `409` before.
 pub(super) async fn runner(state: &RouterState) -> ApiResult<Arc<QueueRunner>> {
@@ -204,7 +204,7 @@ pub(in crate::gateway) async fn queue_files_handler(
 #[derive(Deserialize)]
 pub(in crate::gateway) struct PageQuery {
     #[serde(default)]
-    finished: usize,
+    pub(super) finished: usize,
 }
 
 /// `GET /v1/queue/page?finished=N`: the queue with its newest `N`

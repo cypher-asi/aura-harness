@@ -21,9 +21,9 @@
 //! - Nothing holds the lease for good: a holder that stops renewing it
 //!   loses it at expiry plus the skew, to any queue that may take leases,
 //!   and a lease commit that says no record expires [`LeaseTimes::ttl`]
-//!   after its commit ([`UNREADABLE_OWNER`]). A queue that may not take
-//!   the lease lets go of its own owner's live one it doesn't hold, an
-//!   earlier run's, at once (`lease/stale.rs`).
+//!   after its commit ([`UNREADABLE_OWNER`]). A gated hub lets go of an
+//!   earlier run's lease (`lease/stale.rs`). A managed standby never
+//!   takes or releases another epoch, even of its own owner.
 //! - Taking and renewing the lease are serialized in this process (one
 //!   async lock, `held`), and the fenced push takes that lock only to
 //!   prepare and to record how it went, never while git talks to the
@@ -91,8 +91,7 @@ pub enum Ownership {
     },
     /// The remote couldn't be read or written, and why
     Unknown(String),
-    /// Nobody holds it, or its holder's expired, but this queue takes it
-    /// only when its gate is open ([`RemoteLease::with_takeover_gate`])
+    /// This queue waits for its takeover gate or an explicit transfer.
     Standby,
 }
 
@@ -135,6 +134,9 @@ pub struct RemoteLease {
     /// When set, the lease is taken from no one (or from an expired
     /// owner) only while this is `true`: a hub whose runner lands
     takeover: Option<Arc<AtomicBool>>,
+    /// A managed runner can only renew this exact live epoch, including
+    /// after a restart and when a fenced push needs to reclaim.
+    transfer_epoch: Option<u64>,
     /// The GitHub login its pushes and reads use ([`crate::credentials`])
     credentials: Option<Arc<dyn GitCredentials>>,
 }
@@ -164,6 +166,7 @@ impl RemoteLease {
             held: Mutex::new(None),
             pushing: Mutex::new(()),
             takeover: None,
+            transfer_epoch: None,
             credentials: None,
         }
     }
@@ -242,6 +245,9 @@ impl RemoteLease {
 
     /// Whether this queue holds the lease, as far as it knows.
     pub async fn holds(&self) -> bool {
+        if self.transfer_epoch.is_some() {
+            return matches!(self.confirmed().await, Ok(Some(_)));
+        }
         self.held.lock().await.is_some()
     }
 
@@ -290,6 +296,9 @@ impl RemoteLease {
         let Some(current) = held.take() else {
             return Ok(());
         };
+        if self.transfer_epoch.is_some() && !self.live_on_remote(&current).await? {
+            return Ok(());
+        }
         let record = LeaseRecord {
             expires_at: DateTime::<Utc>::UNIX_EPOCH,
             ..current.record
@@ -299,8 +308,8 @@ impl RemoteLease {
     }
 
     async fn try_claim(&self, held: &mut Option<Held>) -> Result<Ownership, QueueError> {
-        let now = (self.clock)();
         let current = self.read().await?;
+        let now = (self.clock)();
         let holding = matches!(
             (held.as_ref(), current.as_ref()),
             (Some(mine), Some(found)) if mine.sha == found.sha
@@ -309,7 +318,7 @@ impl RemoteLease {
             Ok(epoch) => epoch,
             Err(ownership) => {
                 *held = None;
-                if ownership == Ownership::Standby {
+                if ownership == Ownership::Standby && self.transfer_epoch.is_none() {
                     self.let_go_of_earlier_run(current.as_ref(), now).await;
                 }
                 return Ok(ownership);
@@ -321,6 +330,14 @@ impl RemoteLease {
             expires_at: now + self.times.ttl,
         };
         let sha = self.commit(&record).await?;
+        if self.transfer_epoch.is_some()
+            && current
+                .as_ref()
+                .is_none_or(|found| found.record.expires_at <= (self.clock)())
+        {
+            *held = None;
+            return Ok(Ownership::Standby);
+        }
         let expected = current.as_ref().map_or("", |found| found.sha.as_str());
         if self.swap(expected, &sha).await? {
             if current.is_some_and(|found| found.record.owner != self.owner) {
@@ -338,40 +355,6 @@ impl RemoteLease {
             },
             None => Ownership::Unknown("the lease changed while it was taken".to_string()),
         })
-    }
-
-    /// The epoch this queue would hold the lease `current` at, at `now`;
-    /// or why it may not take it. `holding`: this queue took `current`
-    /// itself, in this process.
-    fn next_epoch(
-        &self,
-        current: Option<&Held>,
-        holding: bool,
-        now: DateTime<Utc>,
-    ) -> Result<u64, Ownership> {
-        let live = |found: &Held| now < found.record.expires_at + self.times.skew;
-        let own = |found: &Held| found.record.owner == self.owner;
-        let held_by = |found: &Held| Ownership::HeldBy {
-            owner: found.record.owner.clone(),
-            until: found.record.expires_at,
-        };
-        match current {
-            // Its own lease: renewed while this queue holds it and it is
-            // live, or taken back while this queue may take leases (a
-            // runner after a restart). A hub whose gate is shut lets go of
-            // the lease an earlier run of it held (`stale.rs`): its runner
-            // lands.
-            Some(found)
-                if own(found)
-                    && (self.may_take() || (holding && now < found.record.expires_at)) =>
-            {
-                Ok(found.record.epoch)
-            }
-            Some(found) if !own(found) && live(found) => Err(held_by(found)),
-            _ if !self.may_take() => Err(Ownership::Standby),
-            None => Ok(1),
-            Some(found) => Ok(found.record.epoch + 1),
-        }
     }
 
     /// The lease on the remote now, if any.
@@ -428,7 +411,9 @@ impl RemoteLease {
         let args = ["push", "--porcelain", &lease, &self.remote, &spec];
         let pushed = self.remote_git(&args).await?;
         if pushed.ok {
-            return Ok(true);
+            // Git skips its lease check for an already up-to-date ref.
+            // A different expected SHA means we didn't win that swap.
+            return Ok(expected == sha || !pushed.stdout.lines().any(|s| s.starts_with("=\t")));
         }
         if rejected(&pushed) {
             return Ok(false);
@@ -482,5 +467,6 @@ mod peek;
 mod stale;
 #[cfg(test)]
 mod tests;
+mod transfer;
 
 pub use peek::LeaseSeen;

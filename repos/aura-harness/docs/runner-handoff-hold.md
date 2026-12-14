@@ -42,9 +42,26 @@ A stop or an existing link wins. This neither recovers an absent runner nor
 changes an already running controller. Explicit operator actions remain
 outside this recovery mechanism.
 
-### Required server contract (not provided by this change)
+### Explicit candidate transfer is separate from incumbent recovery
 
-The checked-in fleet API does **not** implement this contract. A 404 is a
+The managed desktop switch has a separate, operator-enrolled path described
+in `repos/aura-api/README.md` under “Managed queue candidates”. Only a user
+switch can prepare a distinct runner; reconnect and the supervisor never do.
+On disposable infrastructure, verify that a stopped, missing or mismatched
+candidate leaves the local queue unchanged. Check that manual pause and
+waiting heads survive staging and that the candidate cannot take a free or
+expired lease. Verify the transferred epoch with Git and a confirmed page,
+then one checked landing, renewal with the desktop off and a drained switch
+back to local. Use a new slot for another trial. A lost reply is not proof
+that the lease did not change; read it back before proceeding.
+
+`cargo test -p aura-exec-merge-queue --test it runner_standby` checks the
+Git transition on a disposable origin. It does not prove the deployed node,
+provider, publisher or desktop. The production hold above still applies.
+
+### Required server contract for the legacy incumbent
+
+The production relay does **not** implement this contract. A 404 is a
 refusal. Do not infer support from a deployment, inventory or agent bootstrap.
 
 1. `POST https://api.aura.ai/v1/cloud/fleet/runner/reconnect` uses the fresh
@@ -139,8 +156,9 @@ missing item. A client-only build cannot restore a missing server contract.
 Git origin. The staged successor test injects readiness observations, rejects
 wrong identity, build, origin, target and health, then exercises actual lease
 release, takeover, rejected writes, rollback and a single landing. The
-observations are not attestation from a running candidate. No live transfer
-entry point was added. A managed agent claim cannot authorize queue writes.
+observations are not attestation from a running candidate. Exercise the
+explicit switch separately on a disposable enrolled slot. A managed agent
+claim cannot authorize queue writes.
 
 Recheck `failed_replacement_preserves_the_original_runner_without_provider_calls`
 in `aura-engine-cloud`, `recovery_is_held_without_consuming_a_retry` in

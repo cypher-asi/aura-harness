@@ -34,7 +34,7 @@ type HeldSlot = OwnedMutexGuard<Option<Arc<QueueRunner>>>;
 pub(in crate::gateway) fn resume_saved_runner(
     state: &RouterState,
 ) -> Option<tokio::task::JoinHandle<()>> {
-    if !state.cloud.enabled() {
+    if !state.cloud.enabled() || !state.managed_runner.is_ordinary() {
         return None;
     }
     let slot: Slot = Arc::clone(&state.queue);
