@@ -31,5 +31,6 @@ pub trait ManagedBootstrap: Send + Sync {
         name: &str,
         agent: &str,
         owner: &str,
+        install: &str,
     ) -> CloudResult<BootstrappedAgent>;
 }
