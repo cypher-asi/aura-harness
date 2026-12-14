@@ -42,7 +42,10 @@ impl Selection<'_> {
         }
         if let Some(reservation) = &self.reservation {
             if !reservation.bound() {
-                reservation.bind(&self.request).await?;
+                let source = self.release.source.as_ref().ok_or(Error::Fleet)?;
+                reservation
+                    .bind(&self.request, &self.slot.name, source)
+                    .await?;
             }
         }
         self.hubs
@@ -62,16 +65,15 @@ impl Selection<'_> {
         }) {
             return Err(Error::Fleet);
         }
+        let source = self.release.source.as_ref().ok_or(Error::Fleet)?;
         let holder = self
             .hubs
             .boxd
-            .get(&self.release.holder)
+            .get(&source.holder)
             .await
             .map_err(|_| Error::Fleet)?
             .filter(|vm| {
-                vm.name == self.release.holder
-                    && vm.is_build_holder()
-                    && vm.status == VmStatus::Running
+                vm.name == source.holder && vm.is_build_holder() && vm.status == VmStatus::Running
             })
             .ok_or(Error::Fleet)?;
         let url = scripts::packed_url(bootstrap::domain(&holder)?, &self.release.build);
@@ -134,7 +136,8 @@ impl Selection<'_> {
             bootstrap::install_node(url, &self.release.sha256, "127.0.0.1")
         );
         let mut stdin = format!("{env}\n").into_bytes();
-        stdin.extend(scripts::capability_stdin(&self.release.capability));
+        let source = self.release.source.as_ref().ok_or(Error::Fleet)?;
+        stdin.extend(scripts::capability_stdin(&source.capability));
         self.exec(id, &start, Some(stdin), 34).await?;
         Ok(())
     }

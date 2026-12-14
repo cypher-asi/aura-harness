@@ -21,6 +21,8 @@ pub(crate) const TENANT_TABLES: &[&str] = &[
     "runner_bindings",
     "agent_grants",
     "agent_bindings",
+    "fleet_channels",
+    "fleet_versions",
 ];
 
 /// Set the transaction's tenant; lasts until it commits or rolls back.
@@ -262,6 +264,16 @@ pub(crate) const FLEET_PINS: &str = "SELECT release_sha FROM agent_grants \
     UNION SELECT release_sha FROM runner_grants \
     WHERE org_id = $1 AND user_id = $2 AND enabled AND github_id = $3 LIMIT 2";
 
+pub(crate) const FLEET_CHANNEL: &str = "SELECT holder, instance_id, enabled FROM fleet_channels \
+    WHERE org_id = $1 AND user_id = $2 AND pin = $3";
+pub(crate) const FLEET_VERSIONS: &str = "SELECT machine, build, digest FROM fleet_versions \
+    WHERE org_id = $1 AND user_id = $2 AND pin = $3";
+pub(crate) const RECORD_VERSION: &str = "INSERT INTO fleet_versions \
+    (org_id, user_id, pin, machine, build, digest) \
+    SELECT org_id, user_id, pin, $4, $5, $6 FROM fleet_channels \
+    WHERE org_id = $1 AND user_id = $2 AND pin = $3 AND holder = $7 AND instance_id = $8 \
+    AND enabled ON CONFLICT DO NOTHING";
+
 /// Agent enrollment is independent of GitHub and runner enrollment.
 pub(crate) const AGENT_SLOTS: &str = "SELECT g.slot, g.install, b.agent, b.machine \
      FROM agent_grants g LEFT JOIN agent_bindings b USING (org_id, user_id, slot) \
@@ -334,6 +346,9 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("RUNNER_SLOTS", RUNNER_SLOTS),
     ("BIND_RUNNER", BIND_RUNNER),
     ("FLEET_PINS", FLEET_PINS),
+    ("FLEET_CHANNEL", FLEET_CHANNEL),
+    ("FLEET_VERSIONS", FLEET_VERSIONS),
+    ("RECORD_VERSION", RECORD_VERSION),
     ("AGENT_SLOTS", AGENT_SLOTS),
     ("BIND_AGENT", BIND_AGENT),
     ("VERSION", VERSION),

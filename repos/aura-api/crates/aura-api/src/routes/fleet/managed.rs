@@ -114,7 +114,7 @@ struct Selection<'a> {
     tenant: String,
     slot: NewHubVm,
     reservation: Option<pool::Reservation<'a>>,
-    release: CloudBuildSource,
+    release: super::channel::Version,
     request: Request,
 }
 
@@ -216,7 +216,7 @@ async fn select<'a>(
         let (slots, release) = catalog::enrollment(hubs, identity)?;
         (
             request.slot(&slots, &tenant, link.github_user_id)?,
-            release,
+            release.into(),
             None,
         )
     } else {

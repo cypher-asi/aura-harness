@@ -139,7 +139,11 @@ g clean -fdq
 mkdir -p "$(dirname "$AURA_CLOUD_BINARY_OUT")"
 rm -f "$AURA_CLOUD_BINARY_OUT"
 cd "$src/$AURA_DIR"
-exec bash "$AURA_SCRIPT"
+bash "$AURA_SCRIPT"
+if [ -n "${AURA_EXPECT_NODE_PROTOCOL:-}" ]; then
+    # Test the produced executable only inside the existing offline build jail.
+    [ "$("$AURA_CLOUD_BINARY_OUT" node protocol)" = "$AURA_EXPECT_NODE_PROTOCOL" ]
+fi
 "#;
 
 /// How a step is started.

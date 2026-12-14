@@ -66,7 +66,7 @@ impl Publisher {
         std::fs::File::create(&log).map_err(|e| format!("creating {}: {e}", log.display()))?;
         let fetch = fetch_step(&src, &source, toolchain.as_ref(), &log);
         self.jail.run(&cache, &fetch).await?;
-        let build = Step {
+        let mut build = Step {
             kind: StepKind::Build,
             lane: source.lane,
             settings: build_settings(
@@ -78,6 +78,12 @@ impl Publisher {
             timeout: self.timeout,
             log: &log,
         };
+        if self.channel.enabled && source.lane == Lane::Tips {
+            build.settings.push((
+                "AURA_EXPECT_NODE_PROTOCOL",
+                aura_core_protocol::cloud::NODE_PROTOCOL.to_string(),
+            ));
+        }
         self.jail.run(&cache, &build).await?;
         let binary = self.take_output(source.lane).await?;
         Ok(Built {

@@ -4,7 +4,7 @@ use crate::cloud_hub::SHA;
 use crate::schema::Scratch;
 use aura_db::{PgPool, TenantTx};
 
-async fn approve_two(pool: &PgPool) {
+pub(super) async fn approve_two(pool: &PgPool, pin: &str) {
     let tenant = aura_db::ensure_personal_org(pool, USER).await.unwrap();
     let mut tx = TenantTx::begin(pool, tenant).await.unwrap();
     // The test schema owner may not bypass RLS. Allow seeding only in this
@@ -21,7 +21,7 @@ async fn approve_two(pool: &PgPool) {
     )
     .bind(tenant.org_id)
     .bind(tenant.user_id)
-    .bind(SHA)
+    .bind(pin)
     .execute(tx.raw())
     .await
     .unwrap();
@@ -56,7 +56,7 @@ async fn two_repositories(static_release: bool) {
         world.post_json(FLEET, &list).await.status,
         StatusCode::FORBIDDEN
     );
-    approve_two(&pool).await;
+    approve_two(&pool, SHA).await;
     assert_eq!(world.post_json(FLEET, &list).await.status, StatusCode::OK);
     // A read-only user cannot consume the first grant.
     assert_eq!(

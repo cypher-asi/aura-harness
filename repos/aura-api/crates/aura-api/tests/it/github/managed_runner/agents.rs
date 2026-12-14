@@ -5,6 +5,10 @@ use crate::{cloud_hub::SHA, schema::Scratch};
 const INSTALL: &str = "0123456789ab";
 
 async fn approve(db: &aura_db::PgPool) {
+    grant(db, SHA).await;
+}
+
+pub(super) async fn grant(db: &aura_db::PgPool, pin: &str) {
     let tenant = aura_db::ensure_personal_org(db, USER).await.unwrap();
     let mut tx = aura_db::TenantTx::begin(db, tenant).await.unwrap();
     sqlx::query("CREATE POLICY fixture_seed ON agent_grants FOR INSERT WITH CHECK (true)")
@@ -18,7 +22,7 @@ async fn approve(db: &aura_db::PgPool) {
     .bind(tenant.org_id)
     .bind(tenant.user_id)
     .bind(INSTALL)
-    .bind(SHA)
+    .bind(pin)
     .execute(tx.raw())
     .await
     .unwrap();
@@ -29,7 +33,7 @@ async fn approve(db: &aura_db::PgPool) {
     tx.commit().await.unwrap();
 }
 
-fn request(agent: &str) -> Value {
+pub(super) fn request(agent: &str) -> Value {
     let hash = blake3::hash(agent.as_bytes()).to_hex();
     let name = format!("aura-agent-{INSTALL}-{}", &hash[..32]);
     let owner = blake3::hash(format!("aura-owner:zid:{USER}").as_bytes()).to_hex();
