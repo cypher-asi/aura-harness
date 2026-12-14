@@ -1875,3 +1875,12 @@ A busy source finishes its current run. If a switch is refused, read the
 reason and retry after the run finishes or connectivity returns. A cloud
 node too old to acknowledge a drained release must be upgraded before a
 switch to local. Switching placement does not destroy the cloud machine.
+
+If a turnover hold prevents the first link after a restart, first compare
+the waiting branches and commit IDs with the remote. A desktop user's
+`/runner local` can resume the local journal when no machine is linked or
+known, the previous cloud runner's Git lease has expired past the clock
+margin, and the journal has waiting work and no unresolved run. This
+cannot import cloud-only work. A coordinator request cannot use this path.
+Check `/runner status` for `effective: local` before reporting recovery.
+Local placement persists until an explicit switch back to cloud.
