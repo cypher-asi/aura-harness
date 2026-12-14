@@ -160,6 +160,61 @@ impl CloudHub {
         }
     }
 
+    /// Let go of the placements in `unkept` (agents the app no longer keeps:
+    /// archived or removed) whose machine is gone or refused for good.
+    /// Start never takes them back, and without a list of this install's
+    /// machines (aura-api's managed fleet gives none) the sweep never ends
+    /// them, so they would stay placed for good. A machine still there,
+    /// or one a lookup fails on now, keeps its placement for the sweep.
+    pub(super) async fn release_unkept(&self, unkept: Vec<(String, PlacedAgent)>) {
+        let provider = self.fleet.provider();
+        let mut released = 0;
+        for (hex, agent) in unkept {
+            if self.stop.is_cancelled() {
+                return;
+            }
+            if let Some(region) = &agent.region {
+                provider.locate(&agent.machine, region);
+            }
+            let mut found = provider.get(&agent.machine).await;
+            if matches!(found, Ok(None)) && self.may_live_at_home(&agent) {
+                provider.locate(&agent.machine, "");
+                found = provider.get(&agent.machine).await;
+            }
+            match found {
+                Ok(None) => {}
+                Err(err) if refused_for_good(&err) => {}
+                Ok(Some(_)) | Err(_) => continue,
+            }
+            // Its saved patch stays: it may hold work no copy has.
+            {
+                let mut placements = self.placements.lock();
+                if placements
+                    .agents
+                    .get(&hex)
+                    .is_none_or(|placed| placed.machine != agent.machine)
+                {
+                    continue;
+                }
+                let mut next = placements.clone();
+                next.agents.remove(&hex);
+                if let Err(err) = self.write_placements(&next) {
+                    tracing::warn!(agent = %hex, error = %err, "could not let go of a placement");
+                    continue;
+                }
+                *placements = next;
+            }
+            self.clear_runtime_placement(&hex, &agent.project);
+            released += 1;
+        }
+        if released > 0 {
+            tracing::info!(
+                released,
+                "let go of archived agents' placements on machines gone or refused"
+            );
+        }
+    }
+
     /// Take back `hex`'s machine. Only a confirmed missing machine returns
     /// `None`; lookup failures keep the placement available for retry.
     async fn adopt_placed(

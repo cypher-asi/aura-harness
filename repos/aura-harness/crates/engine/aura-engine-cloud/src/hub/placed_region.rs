@@ -57,7 +57,7 @@ impl CloudHub {
     /// Whether `agent`'s machine may live in the home region though it
     /// was not found where machines are made now: its placement keeps no
     /// region, and the cloud settings name one other than the home one.
-    fn may_live_at_home(&self, agent: &PlacedAgent) -> bool {
+    pub(super) fn may_live_at_home(&self, agent: &PlacedAgent) -> bool {
         agent.region.is_none() && self.config.region.as_deref().is_some_and(|r| !r.is_empty())
     }
 

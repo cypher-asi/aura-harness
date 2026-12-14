@@ -178,13 +178,7 @@ impl CloudHub {
             }
         }
         self.save_placements();
-        let mut owned: HashSet<String> = placed
-            .iter()
-            .filter(|(hex, _)| keep.contains(hex))
-            .map(|(hex, _)| hex.clone())
-            .collect();
-        owned.extend(self.placements.lock().offline.keys().cloned());
-        self.sweep_unowned(&owned, boot).await;
+        self.sweep_and_release(placed, keep, boot).await;
         for (hex, _) in self.placed() {
             self.open_link(&hex);
         }
@@ -193,6 +187,26 @@ impl CloudHub {
         let hub = Arc::downgrade(self);
         let stop = self.stop.clone();
         tokio::spawn(async move { maintain(hub, stop).await });
+    }
+
+    /// Destroy the machines no agent in `keep` (or kept for recovery)
+    /// owns, then let go of the `placed` agents not kept in the background
+    /// ([`Self::release_unkept`]).
+    async fn sweep_and_release(
+        self: &Arc<Self>,
+        placed: Vec<(String, super::PlacedAgent)>,
+        keep: &HashSet<String>,
+        boot: &BootReporter,
+    ) {
+        let (kept, unkept): (Vec<_>, Vec<_>) =
+            placed.into_iter().partition(|(hex, _)| keep.contains(hex));
+        let mut owned: HashSet<String> = kept.into_iter().map(|(hex, _)| hex).collect();
+        owned.extend(self.placements.lock().offline.keys().cloned());
+        self.sweep_unowned(&owned, boot).await;
+        if !unkept.is_empty() {
+            let hub = Arc::clone(self);
+            tokio::spawn(async move { hub.release_unkept(unkept).await });
+        }
     }
 
     /// Destroy this install's machines that no agent in `owned` owns.

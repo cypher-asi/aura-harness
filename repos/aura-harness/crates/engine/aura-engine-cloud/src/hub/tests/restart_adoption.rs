@@ -295,6 +295,62 @@ async fn a_wake_on_a_refused_machine_brings_the_agent_back_here() {
     hub.shutdown();
 }
 
+#[tokio::test]
+async fn an_archived_agents_refused_machine_lets_its_placement_go_after_start() {
+    let (hub, fake, dir) = hub();
+    let agent = AgentId::generate();
+    insert_machine(&hub, &fake, agent);
+    fake.deny_machine(MACHINE);
+    hub.placements
+        .lock()
+        .agents
+        .insert(agent.to_hex(), placed());
+
+    hub.start(&HashSet::new()).await;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while hub.is_placed(agent) {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the placement was let go");
+
+    assert!(
+        hub.take_brought_home().is_empty(),
+        "an archived agent isn't told"
+    );
+    let saved = std::fs::read_to_string(dir.path().join("cloud/placements.json")).unwrap();
+    assert!(
+        !saved.contains(&agent.to_hex()),
+        "the placement file kept it"
+    );
+    hub.shutdown();
+}
+
+#[tokio::test]
+async fn an_archived_agents_placement_stays_while_its_lookup_fails() {
+    let (hub, fake, _dir) = hub();
+    let agent = AgentId::generate();
+    fake.refuse("GetVm");
+    hub.placements
+        .lock()
+        .agents
+        .insert(agent.to_hex(), placed());
+
+    hub.start(&HashSet::new()).await;
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while fake.calls_matching(&format!("Get({MACHINE}")).is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("its machine was looked up");
+    tokio::task::yield_now().await;
+
+    assert!(hub.is_placed(agent), "a failed lookup let it go");
+    hub.shutdown();
+}
+
 /// A hub over `fake` keeping its files in `dir`, whose cloud settings
 /// name boxd's `region` for new machines, as `fake`'s client then asks.
 fn hub_in_region(dir: &Path, db: &str, fake: &FakeProvider, region: &str) -> Arc<CloudHub> {

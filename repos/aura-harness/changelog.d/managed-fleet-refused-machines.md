@@ -13,3 +13,6 @@
 - Turning the footer switch to "Run on this machine" (or archiving) on
   such an agent uses the copy here, instead of failing with "Could not
   bring the agent back (it keeps running in the cloud)".
+- Archived agents whose machine is gone or refused no longer stay in
+  `placements.json` for good: after start the hub lets their placements
+  go, keeping any saved patch. A machine still there is left to the sweep.

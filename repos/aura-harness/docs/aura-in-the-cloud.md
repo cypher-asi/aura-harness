@@ -1850,7 +1850,9 @@ boxd list rates (`PriceRates::boxd_list`: €0.039 per active vCPU-hour,
   here again from its last local record, the turn it was asked runs here
   instead, and its chat says why. A recall from such a machine uses the
   copy here (`hub/recall.rs`). Only transient errors keep the placement
-  for a retry.
+  for a retry. The fleet lists no machines, so the orphan sweep ends
+  nothing; an archived agent's placement whose machine is gone or
+  refused is let go after start instead (`release_unkept`).
 
 ## 11. Rollback
 
