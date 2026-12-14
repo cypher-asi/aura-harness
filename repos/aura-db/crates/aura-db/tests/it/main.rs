@@ -10,5 +10,6 @@ mod live;
 mod notes;
 mod record;
 mod rows;
+mod runner_slots;
 mod support;
 mod tenancy;

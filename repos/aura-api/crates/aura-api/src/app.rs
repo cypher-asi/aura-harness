@@ -109,6 +109,7 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
         hub_auth: Arc::new(hub_auth(config)),
         records: Arc::new(crate::hub_records::PgHubRecords::new(pool.clone())),
         github_links: Arc::new(PgGithubLinks::new(pool.clone())),
+        runner_pool: Some(pool.clone()),
         notes: Arc::new(PgNotes::new(pool)),
         uploads,
         file_limit: host.file_limit(),

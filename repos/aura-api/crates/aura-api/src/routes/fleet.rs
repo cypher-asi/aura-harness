@@ -79,7 +79,12 @@ pub(super) async fn handle(
         agent,
         owner,
     } = serde_json::from_slice(&body).map_err(|_| Error::Fleet)?;
-    let (slots, release) = catalog::enrollment(hubs, caller.user.as_str()).inspect_err(|_| {
+    let enrollment = if action == Action::List && hubs.slots.is_none() {
+        managed::pool::inventory_slots(&state, hubs, &caller).await
+    } else {
+        catalog::enrollment(hubs, caller.user.as_str())
+    };
+    let (slots, release) = enrollment.inspect_err(|_| {
         if action == Action::List {
             ListStage::Enrollment.warn();
         }

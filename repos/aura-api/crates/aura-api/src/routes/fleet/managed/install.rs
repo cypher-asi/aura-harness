@@ -40,6 +40,11 @@ impl Selection<'_> {
         {
             return Err(Error::Fleet);
         }
+        if let Some(reservation) = &self.reservation {
+            if !reservation.bound() {
+                reservation.bind(&self.request).await?;
+            }
+        }
         self.hubs
             .boxd
             .set_runner_secret(&self.secret(), &token.token)
