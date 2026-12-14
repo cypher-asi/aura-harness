@@ -92,7 +92,7 @@ pub fn check_proof(proof: &str, target: ProofTarget<'_>, now: u64) -> Result<Str
 pub struct AssertionClaims {
     /// The hub's id.
     pub iss: Uuid,
-    /// The hub's user, a zID identity id.
+    /// The hub's user, a ZID identity id.
     pub sub: String,
     pub aud: String,
     pub jti: String,

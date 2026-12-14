@@ -17,7 +17,7 @@ sequenceDiagram
     participant G as aura-gateway /v1/billing/*
     participant Z as zpay (user endpoints)
     UI->>S: UiEvent::Billing(Load)
-    S->>G: GET account (zID token)
+    S->>G: GET account (ZID token)
     G->>Z: GET /v1/accounts/me (same token)
     par
         S->>G: GET subscription
@@ -31,7 +31,7 @@ sequenceDiagram
 - The app reads billing where it already sends authenticated calls: the
   gateway at `AURA_GATEWAY_URL` (`aura_config::gateway_env::gateway_url`,
   default `https://gateway.aura.ai`), signed in with the
-  session's zID token (the agent loop's `auth_token`, which also carries
+  session's ZID token (the agent loop's `auth_token`, which also carries
   an `AURA_GATEWAY_JWT`). It opens no connection to zpay.
 - The gateway's four routes (`repos/aura-gateway/docs/api.md`, Billing)
   check the token, forward the **caller's own** token to zpay's
@@ -75,7 +75,7 @@ down) is a muted line in Payments and the rest of the page shows.
   old or more (`RELOAD_AFTER`), or the last one failed or found nobody
   signed in.
 - `r` loads it again, from the list of areas or the page.
-- A change of who is signed in (the user or the zID identity id in
+- A change of who is signed in (the user or the ZID identity id in
   `SetModels`) forgets the page, and loads it again if it is in view.
 - While a load is under way the last page loaded stays on screen. An
   answer that arrives when no load is under way is dropped.
@@ -213,7 +213,7 @@ is signed in forgets the stage with the page.
 - **Only plain `https` links are opened** (no blank, quote, angle
   bracket or control character, at most 4,096 bytes); when no browser
   can be started the page shows the link.
-- **A missing token fails the action** (`Sign in with zID first`) rather
+- **A missing token fails the action** (`Sign in with ZID first`) rather
   than answering `SignedOut`, so the page keeps what it shows.
 - **The gateway builds checkout's body** from a plan it knows, so a plan
   zpay does not sell is `400` there and nothing else the app sends

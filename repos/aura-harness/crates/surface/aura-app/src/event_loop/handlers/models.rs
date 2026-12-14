@@ -227,7 +227,7 @@ pub(in crate::event_loop) async fn handle_set_plan_fallback(
 /// choice.
 const FOLLOW_DEFAULT: &str = "default";
 
-/// Whether zID is signed in, so a plan-limit fallback to aura-gateway's
+/// Whether ZID is signed in, so a plan-limit fallback to aura-gateway's
 /// credits can run.
 pub(in crate::event_loop) fn zid_signed_in(state: &LoopState<'_>) -> bool {
     state.auth.vault().zid_session().is_some() || state.agent_loop.config().auth_token.is_some()
@@ -259,7 +259,7 @@ fn plan_fallback_reply(state: &LoopState<'_>, value: Option<&str>) -> UiCommand 
     info!(agent = %agent, fallback = fallback.as_str(), "Plan-limit fallback set");
     match fallback {
         PlanLimitFallback::Zos if !zid_signed_in(state) => UiCommand::ShowWarning(
-            "Plan-limit fallback: zos, but zID is not signed in, so a Claude plan limit still \
+            "Plan-limit fallback: zos, but ZID is not signed in, so a Claude plan limit still \
              ends the turn. Sign in with /login."
                 .to_string(),
         ),

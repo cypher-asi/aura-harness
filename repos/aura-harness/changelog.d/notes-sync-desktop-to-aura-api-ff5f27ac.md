@@ -3,7 +3,7 @@
 ##### Changed
 
 - Notes sync calls aura-api's `/v1/notes` routes (`https://api.aura.ai`,
-  or `AURA_API_URL` when set) with the signed-in user's zID access token,
+  or `AURA_API_URL` when set) with the signed-in user's ZID access token,
   asked for before every pass through `notes::NotesSignIn`. A synced
   folder is a library of the user, found or made by name. The sync model
   (versions per path, the changes feed, conflict copies, tombstones to
@@ -16,7 +16,7 @@
 - `aura_config::aura_api_env::aura_api_origin`: `AURA_API_URL`, else
   `DEFAULT_AURA_API_URL` (`https://api.aura.ai`).
 - `NotesHandle::set_sign_in` takes an `Arc<dyn NotesSignIn>`. Until the
-  zID session is on main, the app's sign-in hands out no token and sync
+  ZID session is on main, the app's sign-in hands out no token and sync
   shows "sign in to sync".
 
 ##### Removed

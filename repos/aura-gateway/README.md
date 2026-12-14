@@ -47,7 +47,7 @@ curl http://localhost:3000/health
 
 ### Environment Variables
 
-No variable is required. Sign-in is zauth (zID) and aura-api tokens,
+No variable is required. Sign-in is zauth (ZID) and aura-api tokens,
 checked against their published keys, so the gateway holds no auth
 secret for them. zpay is called with the gateway's own zauth service
 token, from the `ZAUTH_IDENTITY_ID`, `ZAUTH_MACHINE_ID` and
@@ -61,7 +61,7 @@ no longer read: delete them from a deployment.
 |---|---|---|
 | `PORT` | No | Server port (default: 3000). The server only; Vercel ignores it |
 | `AURA_API_ORIGIN` | No | aura-api's origin, whose `/.well-known/jwks.json` signs gateway tokens (default: `https://api.aura.ai`) |
-| `ZAUTH_URL` | No | zauth's origin, whose `/.well-known/jwks.json` signs zID access tokens and where the gateway signs in for zpay (default: `https://zauth.zero.tech`) |
+| `ZAUTH_URL` | No | zauth's origin, whose `/.well-known/jwks.json` signs ZID access tokens and where the gateway signs in for zpay (default: `https://zauth.zero.tech`) |
 | `ZAUTH_ISSUER` | No | The `iss` a zauth token must carry (default: `https://zauth.zero.tech`, the `JWT_ISSUER` live zauth tokens carry) |
 | `ZAUTH_AUDIENCE` | No | An audience a user's zauth token's `aud` must name (default: `zero-vault`). Not zpay's audience: never set it to `zpay` |
 | `ZAUTH_IDENTITY_ID` | For billing | The gateway's zauth service identity, which zpay lets in (production: `c6f4fde9-84f5-43c0-8080-d3ea50806d9c`). From the credential file of `scripts/setup-aura-gateway-token.sh` |
@@ -190,9 +190,9 @@ VERCEL_DEV=1 VERCEL_DEV_PORT=3000 ANTHROPIC_API_KEY=... ./target/debug/aura-gate
 
 ## Authentication
 
-All proxy endpoints require a JWT in the `Authorization: Bearer <token>` header. The harness sends its zID access token: a sign-in through zauth (`https://zauth.zero.tech`), EdDSA, `iss` `https://zauth.zero.tech`, `aud` `zero-vault`, `sub` the zID identity billed.
+All proxy endpoints require a JWT in the `Authorization: Bearer <token>` header. The harness sends its ZID access token: a sign-in through zauth (`https://zauth.zero.tech`), EdDSA, `iss` `https://zauth.zero.tech`, `aud` `zero-vault`, `sub` the ZID identity billed.
 
-aura-api's EdDSA gateway tokens are accepted too (`aud` `aura-gateway`, `sub` the user billed), which a cloud hub's members use instead of a zID token; see [docs/api.md](docs/api.md#authentication). Nothing else is: Auth0 RS256 tokens and self-signed HS256 tokens (the old cookie secret) are refused, and there is no `X-Internal-Token` service sign-in.
+aura-api's EdDSA gateway tokens are accepted too (`aud` `aura-gateway`, `sub` the user billed), which a cloud hub's members use instead of a ZID token; see [docs/api.md](docs/api.md#authentication). Nothing else is: Auth0 RS256 tokens and self-signed HS256 tokens (the old cookie secret) are refused, and there is no `X-Internal-Token` service sign-in.
 
 ### Decisions: no auth secrets, nothing required (COO2, for the user)
 

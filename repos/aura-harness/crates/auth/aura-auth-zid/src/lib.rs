@@ -2,7 +2,7 @@
 //!
 //! Layer: auth
 //!
-//! zID identity provider: Aura's one sign-in. [`ZidClient`] signs in to
+//! ZID identity provider: Aura's one sign-in. [`ZidClient`] signs in to
 //! zauth (`https://zauth.zero.tech`) with an email and password through
 //! OPAQUE, so the password never leaves this computer, renews the
 //! session's tokens and revokes it at sign-out. [`ZidIdentity`] adapts it
@@ -100,7 +100,7 @@ impl IdentityProvider for ZidIdentity {
                 // A session that can't be renewed is over or unreachable;
                 // the local copy is cleared either way.
                 Err(error) => {
-                    debug!(%error, "zID session not renewed for sign-out");
+                    debug!(%error, "ZID session not renewed for sign-out");
                     return;
                 }
             }
@@ -108,7 +108,7 @@ impl IdentityProvider for ZidIdentity {
             session
         };
         if let Err(error) = self.client.revoke(live).await {
-            debug!(%error, "zID sign-out request failed (best-effort)");
+            debug!(%error, "ZID sign-out request failed (best-effort)");
         }
     }
 }

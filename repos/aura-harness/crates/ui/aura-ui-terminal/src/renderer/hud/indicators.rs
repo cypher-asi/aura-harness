@@ -116,15 +116,15 @@ pub(super) fn alert_parts<'a>(app: &'a App, theme: &Theme) -> Vec<Vec<Span<'a>>>
     parts
 }
 
-/// The label of the account that serves the chat's model: `zID` for the
-/// zID sign-in, a plan's label (`Claude Max 20x`), or `local` when signed
+/// The label of the account that serves the chat's model: `ZID` for the
+/// ZID sign-in, a plan's label (`Claude Max 20x`), or `local` when signed
 /// out. It follows the model as it changes; when no sign-in serves it (a
 /// local model, say) the first one stands.
 fn serving_account(app: &App) -> &str {
     // Each sign-in, tagged with the provider id it serves models for.
     let mut accounts: Vec<(&str, &str)> = Vec::new();
     if app.user().is_some() {
-        accounts.push(("zid", "zID"));
+        accounts.push(("zid", "ZID"));
     }
     for plan in app.plans() {
         accounts.push((plan.split_whitespace().next().unwrap_or_default(), plan));

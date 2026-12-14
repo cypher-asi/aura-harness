@@ -277,9 +277,10 @@ async fn managed_roster_denial_is_final() {
     let mut req = request();
     req.name = "unenrolled".into();
     let agent = req.agent.clone();
-    assert!(
-        matches!(f.fleet.provision(req).await, Err(CloudError::Rpc { op: "bootstrap", code, .. }) if code == "PermissionDenied")
-    );
+    assert!(matches!(
+        f.fleet.provision(req).await,
+        Err(CloudError::FleetDenied)
+    ));
     assert_eq!(f.calls.try_recv().unwrap()["action"], "bootstrap");
     assert!(f.calls.try_recv().is_err());
     assert!(f.fleet.view(&agent).is_none());

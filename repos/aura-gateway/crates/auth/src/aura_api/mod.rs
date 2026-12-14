@@ -1,7 +1,7 @@
 //! Tokens aura-api issues for the gateway (`POST /v1/hub/gateway-token`,
 //! step I7 of `repos/aura-harness/docs/cloud-isolation.md`).
 //!
-//! A cloud hub's member machines hold no zID token. For each agent turn
+//! A cloud hub's member machines hold no ZID token. For each agent turn
 //! the hub asks aura-api for a gateway-only token instead: an EdDSA JWT
 //! signed with aura-api's key, published at its `/.well-known/jwks.json`.
 //!

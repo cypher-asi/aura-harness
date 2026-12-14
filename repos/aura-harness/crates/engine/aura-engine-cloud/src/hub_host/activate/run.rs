@@ -103,7 +103,7 @@ pub struct Activation<'a> {
     pub key: HubKey<'a>,
     /// Makes a client acting with the hub's key, for the fence check.
     pub reach: &'a dyn KeyReach,
-    /// aura-api's hub routes, with the user's zID sign-in.
+    /// aura-api's hub routes, with the user's ZID sign-in.
     pub grants: &'a dyn HubGrants,
     /// Told each step as it starts.
     pub on_step: &'a (dyn Fn(ActivationStep) + Send + Sync),

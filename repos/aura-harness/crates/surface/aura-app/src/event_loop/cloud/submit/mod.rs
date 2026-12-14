@@ -454,14 +454,14 @@ async fn turn_titles(
     (title_model, titles)
 }
 
-/// How long the zID token a cloud turn carries has left at least, so
+/// How long the ZID token a cloud turn carries has left at least, so
 /// the turn's model calls start on one that holds.
 const CLOUD_TOKEN_MARGIN_SECS: i64 = 600;
 
 /// The token `agent`'s machine calls the model gateway with: on a cloud
-/// hub, a gateway-only token from aura-api, never a zID token
+/// hub, a gateway-only token from aura-api, never a ZID token
 /// (`docs/cloud-isolation.md` I7); elsewhere, until the gateway takes
-/// those, the zID session's ([`zid_token`]).
+/// those, the ZID session's ([`zid_token`]).
 async fn model_token(state: &LoopState<'_>, agent: AgentId) -> Option<String> {
     match crate::hub_access::model_token_for(&agent.to_hex()).await {
         Some(Ok(token)) => Some(token),
@@ -473,13 +473,13 @@ async fn model_token(state: &LoopState<'_>, agent: AgentId) -> Option<String> {
     }
 }
 
-/// The access token of the zID session signed in here, renewed when it
+/// The access token of the ZID session signed in here, renewed when it
 /// is close to expiry; `None` while signed out or when it can't be had.
 async fn zid_token(state: &LoopState<'_>) -> Option<String> {
     match state.auth.zid_access_token(CLOUD_TOKEN_MARGIN_SECS).await {
         Ok(token) => token.map(|token| token.to_string()),
         Err(error) => {
-            tracing::warn!(%error, "No zID token for the cloud turn");
+            tracing::warn!(%error, "No ZID token for the cloud turn");
             None
         }
     }

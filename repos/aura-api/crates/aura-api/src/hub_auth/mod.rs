@@ -1,5 +1,5 @@
 //! Hubs as callers of aura-api (`docs/cloud-isolation.md`, section 5.1,
-//! option B): a hub holds no zID session and no service key. It holds an
+//! option B): a hub holds no ZID session and no service key. It holds an
 //! Ed25519 key pair it made itself; its user's device grants that key
 //! ([`grants`]); the hub exchanges a signed assertion for a short-lived
 //! hub token ([`token`]) and sends it with a DPoP proof ([`dpop`]) on
@@ -14,7 +14,7 @@
 //!   retired hub is refused within a minute, not at the token's expiry.
 //! - Its tenant comes from the token aura-api signed, so row-level
 //!   security applies exactly as for a user.
-//! - Routes that extract [`crate::auth::Caller`] take only zID tokens:
+//! - Routes that extract [`crate::auth::Caller`] take only ZID tokens:
 //!   Notes, uploads, the device relay, sign-in, registering a hub and
 //!   grants all refuse a hub token by construction.
 //! - A proof's `jti` is refused when seen again within the proof window

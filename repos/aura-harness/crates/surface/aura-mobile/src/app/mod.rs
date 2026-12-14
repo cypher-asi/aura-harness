@@ -36,7 +36,7 @@ pub enum Screen {
 pub struct Options {
     /// aura-api's origin; hosts default it to [`DEFAULT_API`]
     pub api: String,
-    /// zauth's origin, where the app signs in with zID; empty is
+    /// zauth's origin, where the app signs in with ZID; empty is
     /// [`crate::ZAUTH_URL`]
     pub zauth: String,
     /// The fixture, with no network

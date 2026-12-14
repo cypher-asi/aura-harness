@@ -28,7 +28,7 @@
 //! | `POST /v1/github/token` | bearer or hub token (`hub:github`) | A one-repository GitHub token, checked live. |
 //! | `POST /v1/github/protect` | bearer | The merge queue's ruleset on a branch. |
 //!
-//! "bearer" is a zID access token ([`crate::auth::Caller`]); a hub token
+//! "bearer" is a ZID access token ([`crate::auth::Caller`]); a hub token
 //! (`Authorization: DPoP` and a proof, [`crate::hub_auth::HubCaller`]) is
 //! taken only where the table says so, and refused everywhere else.
 //!

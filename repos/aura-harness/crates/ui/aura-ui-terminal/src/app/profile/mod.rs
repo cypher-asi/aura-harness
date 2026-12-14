@@ -4,7 +4,7 @@
 //! from a service, zpay through the gateway (see [`billing`]).
 //!
 //! - **Overview:** the display name or Guest, whether they are signed in
-//!   to zID, the email, identity id and sign-in date of their session, and Sign
+//!   to ZID, the email, identity id and sign-in date of their session, and Sign
 //!   in, Sign out and Account details (what `/whoami` prints).
 //! - **Plans:** each linked subscription plan with its details (provider,
 //!   tier, email, masked token, link date, status), rows that link
@@ -50,7 +50,7 @@ impl App {
             PageRow::heading("Account"),
             PageRow::info("Name", user.unwrap_or("Guest")),
             PageRow::info(
-                "zID",
+                "ZID",
                 if user.is_some() {
                     "signed in"
                 } else {

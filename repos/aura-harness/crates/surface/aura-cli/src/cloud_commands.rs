@@ -45,8 +45,8 @@ async fn revoke_hub(yes: bool) -> anyhow::Result<()> {
     let zid = auth
         .zid_access_token(60)
         .await
-        .context("renewing the zID sign-in")?
-        .context("sign in with zID first (aura login)")?;
+        .context("renewing the ZID sign-in")?
+        .context("sign in with ZID first (aura login)")?;
     let (config, _) = resolved_config().await?;
     let revoked = aura_app::hub_revoke::revoke_with(&config, &zid).await?;
     println!("{}", aura_app::hub_revoke::describe(&revoked));
@@ -119,15 +119,15 @@ async fn cloud_status() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Who new cloud work runs as: the zID sign-in it needs, and the hub.
+/// Who new cloud work runs as: the ZID sign-in it needs, and the hub.
 fn print_identity(config: &aura_config::CloudConfig) {
     let session = aura_auth::AuthManager::new()
         .ok()
         .and_then(|auth| auth.vault().zid_session());
     match (session, config.require_zid) {
-        (Some(session), _) => println!("zID: {} ({})", session.email, session.identity_id),
-        (None, true) => println!("zID: not signed in ({})", aura_config::ZID_REQUIRED_NOTICE),
-        (None, false) => println!("zID: not signed in (AURA_CLOUD_REQUIRE_ZID=0: not required)"),
+        (Some(session), _) => println!("ZID: {} ({})", session.email, session.identity_id),
+        (None, true) => println!("ZID: not signed in ({})", aura_config::ZID_REQUIRED_NOTICE),
+        (None, false) => println!("ZID: not signed in (AURA_CLOUD_REQUIRE_ZID=0: not required)"),
     }
     println!("hub: this computer (a cloud hub comes with docs/aura-in-the-cloud.md P6a)");
 }
@@ -282,7 +282,7 @@ fn print_owners(placements: &str) {
                         .and_then(|o| o.get("kind"))
                         .and_then(|k| k.as_str())
                     {
-                        Some("zid") => "a zID user".to_string(),
+                        Some("zid") => "a ZID user".to_string(),
                         _ => "local profile".to_string(),
                     },
                     str::to_string,

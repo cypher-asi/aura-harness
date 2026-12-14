@@ -4,7 +4,7 @@
 
 - `aura hub serve --listen ADDR` opens a door desktops attach to over a
   WebSocket (`/v1/hub/wire`, the new `aura-ui-wire` frames), letting in
-  only the zID account the hub is signed in with, checked with
+  only the ZID account the hub is signed in with, checked with
   `aura-zauth` and again every minute. One desktop drives at a time; a
   new one takes over and the old one is told.
 - `aura desktop --hub URL` drives that hub instead of running one here:

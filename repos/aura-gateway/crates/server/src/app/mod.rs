@@ -2,7 +2,7 @@
 //! serves and what the Vercel function (`aura-gateway-vercel`) serves, so
 //! both answer every route the same way.
 //!
-//! No setting is required. Sign-in is zauth (zID) and aura-api tokens,
+//! No setting is required. Sign-in is zauth (ZID) and aura-api tokens,
 //! checked against their published keys, so the gateway holds no auth
 //! secret. zpay is called with the gateway's own zauth service token
 //! (`zpay` module); without its sign-in settings paid requests answer

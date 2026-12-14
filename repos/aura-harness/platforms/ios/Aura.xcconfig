@@ -18,7 +18,7 @@ CODE_SIGN_STYLE = Automatic
 ENABLE_USER_SCRIPT_SANDBOXING = NO
 // aura-api's origin (https://host), for another deployment. Empty is
 // https://api.aura.ai (the bridge's default); set it here or with
-// `xcodebuild AURA_API_URL=...`. The app signs in with zID at zauth
+// `xcodebuild AURA_API_URL=...`. The app signs in with ZID at zauth
 // (https://zauth.zero.tech).
 AURA_API_URL =
 OTHER_LDFLAGS = $(inherited) -L"$(BUILT_PRODUCTS_DIR)" -laura_ios -lc++ -lz -liconv -framework Metal -framework QuartzCore -framework Security -framework SystemConfiguration -framework CoreFoundation -framework Foundation -framework CoreGraphics -framework CoreText

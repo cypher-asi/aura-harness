@@ -28,14 +28,8 @@ pub(crate) enum Hold {
         cleared: bool,
         probe_at: Option<u64>,
     },
-    /// Its cloud start failed; retry `attempt` is due at `due`
-    Start {
-        why: String,
-        attempt: u32,
-        due: u64,
-        /// Its project failed the start, not its machine
-        blocked: bool,
-    },
+    /// Its cloud start failed. No deadline means only a manual retry.
+    Start { why: String, due: Option<u64> },
     /// The cloud build failed its start, as it fails every start: it
     /// starts again once that build `changed`
     CloudBinary { why: String, changed: bool },
@@ -53,7 +47,8 @@ impl Hold {
             Self::PlanLimit { until, cleared, .. } => {
                 *cleared || until.is_some_and(|until| now >= until)
             }
-            Self::Turn { due, .. } | Self::Start { due, .. } => now >= *due,
+            Self::Turn { due, .. } => now >= *due,
+            Self::Start { due, .. } => due.is_some_and(|due| now >= due),
             Self::CloudBinary { changed, .. } => *changed,
         }
     }
@@ -73,8 +68,8 @@ impl Hold {
     pub(super) fn due_at(&self) -> u64 {
         match self {
             Self::SignIn { not_before, .. } => *not_before,
-            Self::PlanLimit { until, .. } => until.unwrap_or(0),
-            Self::Turn { due, .. } | Self::Start { due, .. } => *due,
+            Self::PlanLimit { until, .. } | Self::Start { due: until, .. } => until.unwrap_or(0),
+            Self::Turn { due, .. } => *due,
             Self::CloudBinary { .. } => 0,
         }
     }

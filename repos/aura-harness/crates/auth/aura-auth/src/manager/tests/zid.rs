@@ -1,10 +1,10 @@
-//! The zID session: signing in and out, and a fresh access token.
+//! The ZID session: signing in and out, and a fresh access token.
 
 use super::*;
 use crate::identity::Identity;
 use aura_core_auth::ZidSession;
 
-/// A zID provider in memory: sign-ins always work, each refresh rotates
+/// A ZID provider in memory: sign-ins always work, each refresh rotates
 /// the tokens, and a planted outcome fails the next refresh.
 #[derive(Default)]
 pub(super) struct FakeZid {
@@ -12,6 +12,7 @@ pub(super) struct FakeZid {
     revokes: AtomicUsize,
     /// What the next refresh fails with
     refresh_outcome: Mutex<Option<ProviderError>>,
+    pause: Option<(tokio::sync::Notify, tokio::sync::Notify)>,
     /// How long a sign-in's access token lasts, in seconds; 0 is 900
     expires_in: i64,
 }
@@ -41,6 +42,10 @@ impl IdentityProvider for FakeZid {
     }
 
     async fn refresh(&self, session: &ZidSession) -> Result<ZidSession, ProviderError> {
+        if let Some((started, proceed)) = &self.pause {
+            started.notify_one();
+            proceed.notified().await;
+        }
         if let Some(error) = self.refresh_outcome.lock().unwrap().take() {
             return Err(error);
         }
@@ -115,6 +120,67 @@ async fn two_processes_due_at_once_spend_the_refresh_token_once() {
     assert_eq!(a.unwrap().unwrap().as_str(), "jwt-alice-1");
     assert_eq!(b.unwrap().unwrap().as_str(), "jwt-alice-1");
     assert_eq!(zid.refreshes.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn cancelling_a_request_does_not_lose_the_rotated_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let zid = Arc::new(FakeZid {
+        expires_in: 10,
+        pause: Some(Default::default()),
+        ..FakeZid::default()
+    });
+    let manager = Arc::new(zid_manager(dir.path(), &zid));
+    manager.login_zid("alice", "pw").await.unwrap();
+    let mut renewed = manager.renewals();
+    let caller = Arc::clone(&manager);
+    let task = tokio::spawn(async move { caller.zid_access_token(60).await });
+    let (started, proceed) = zid.pause.as_ref().unwrap();
+    started.notified().await;
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    proceed.notify_one();
+    tokio::time::timeout(std::time::Duration::from_secs(3), renewed.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    let stored = Vault::files_at(dir.path()).zid_session().unwrap();
+    assert_eq!(stored.refresh_token, "rt-1");
+}
+
+#[tokio::test]
+async fn inconclusive_renewal_keeps_the_owner_and_links_even_after_expiry() {
+    for expires_in in [10, -10] {
+        let dir = tempfile::tempdir().unwrap();
+        let zid = Arc::new(FakeZid {
+            expires_in,
+            ..FakeZid::default()
+        });
+        let manager = zid_manager(dir.path(), &zid).with_subscription(Arc::new(FakeSub::default()));
+        let session = manager.login_zid("alice", "pw").await.unwrap();
+        let link = link_by_paste(&manager).await;
+        *zid.refresh_outcome.lock().unwrap() = Some(ProviderError::Unavailable(
+            "ZID renewal failed (403)".into(),
+        ));
+        let result = manager.zid_access_token(60).await;
+        if expires_in > 0 {
+            assert_eq!(result.unwrap().unwrap().as_str(), session.access_token);
+        } else {
+            assert!(result.is_err());
+        }
+        let reopened = zid_manager(dir.path(), &zid);
+        assert_eq!(reopened.owner(), session.owner());
+        assert_eq!(reopened.links()[0].id, link.id);
+        assert_eq!(
+            reopened
+                .zid_access_token(60)
+                .await
+                .unwrap()
+                .unwrap()
+                .as_str(),
+            "jwt-alice-1"
+        );
+    }
 }
 
 #[tokio::test]

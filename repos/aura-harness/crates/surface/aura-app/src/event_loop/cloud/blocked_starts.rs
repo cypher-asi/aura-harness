@@ -11,11 +11,12 @@
 //!   tries again, which the hub refuses in seconds, without a builder,
 //!   while the merge target's commit is the one that failed to build.
 //!
-//! A start that fails for its machine (killed, out of disk, a timeout, no
-//! connection) doesn't block: the next work tries again.
+//! Access refusals are held for a manual retry, outside this timer. A
+//! machine failure (killed, out of disk, timeout) doesn't block.
 
 use super::*;
 use crate::event_loop::inbox;
+use aura_engine_cloud::CloudError;
 
 /// How long after a blocked start's last try work may try once more.
 pub(super) const RETRY_BLOCKED_AFTER: Duration = Duration::from_secs(10 * 60);
@@ -30,18 +31,39 @@ pub(in crate::event_loop) enum StartCause {
     /// The recovery trying once more after a failed start, its work kept
     /// meanwhile ([`crate::event_loop::recover`])
     Retry,
+    /// An explicit retry after a fleet access or sign-in refusal.
+    Manual,
 }
 
-/// Why a start failed, and whether that was its machine's doing.
+/// What can get a failed start going again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum StartRetry {
+    Machine,
+    Project,
+    CloudBinary,
+    Manual,
+}
+
+/// Why a start failed, and what it waits for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::event_loop) struct StartFailure {
-    /// What went wrong
-    pub(in crate::event_loop) why: String,
-    /// Whether a new try may well work ([`aura_engine_cloud::exec_errors::is_transient`])
-    pub(in crate::event_loop) transient: bool,
-    /// Whether the cloud build failed it, as it fails every start until
-    /// that file changes ([`aura_engine_cloud::CloudError::is_cloud_binary`])
-    pub(in crate::event_loop) cloud_binary: bool,
+pub(super) struct StartFailure {
+    pub(super) why: String,
+    pub(super) retry: StartRetry,
+}
+
+impl From<CloudError> for StartFailure {
+    fn from(err: CloudError) -> Self {
+        let retry = match &err {
+            CloudError::FleetDenied | CloudError::FreshSignInRequired => StartRetry::Manual,
+            _ if err.is_cloud_binary() => StartRetry::CloudBinary,
+            _ if aura_engine_cloud::exec_errors::is_transient(&err) => StartRetry::Machine,
+            _ => StartRetry::Project,
+        };
+        Self {
+            why: err.to_string(),
+            retry,
+        }
+    }
 }
 
 /// `work`, a placement, given up as failed after `limit`: its error, and
@@ -56,18 +78,13 @@ pub(super) async fn start_within<T>(
 ) -> Result<T, StartFailure> {
     match unpaused_within(limit, snapshot, work).await {
         Some(Ok(done)) => Ok(done),
-        Some(Err(err)) => Err(StartFailure {
-            transient: aura_engine_cloud::exec_errors::is_transient(&err),
-            cloud_binary: err.is_cloud_binary(),
-            why: err.to_string(),
-        }),
+        Some(Err(err)) => Err(err.into()),
         None => Err(StartFailure {
             why: format!(
                 "the machine did not start within {} minutes",
                 limit.as_secs() / 60
             ),
-            transient: true,
-            cloud_binary: false,
+            retry: StartRetry::Machine,
         }),
     }
 }
@@ -132,7 +149,7 @@ pub(super) async fn may_start(
     if state.hub.inbox.is_stopped(agent) {
         return false;
     }
-    if matches!(cause, StartCause::User | StartCause::Retry) {
+    if cause != StartCause::Work {
         state.hub.status.unblock_start(agent);
         return true;
     }
@@ -201,7 +218,7 @@ mod tests {
         assert!(matches!(
             failed,
             Err(StartFailure {
-                transient: true,
+                retry: StartRetry::Machine,
                 ..
             })
         ));
@@ -238,8 +255,7 @@ mod tests {
             failed,
             Err(StartFailure {
                 why: "the machine did not start within 0 minutes".to_string(),
-                transient: true,
-                cloud_binary: false,
+                retry: StartRetry::Machine,
             })
         );
         let compile = aura_engine_cloud::CloudError::ExecFailed {
@@ -255,7 +271,7 @@ mod tests {
         assert!(matches!(
             refused,
             Err(StartFailure {
-                transient: false,
+                retry: StartRetry::Project,
                 ..
             })
         ));
@@ -273,7 +289,7 @@ mod tests {
         assert!(matches!(
             pending,
             Err(StartFailure {
-                transient: true,
+                retry: StartRetry::Machine,
                 ..
             })
         ));
@@ -294,8 +310,7 @@ mod tests {
         assert!(matches!(
             refused,
             Err(StartFailure {
-                transient: false,
-                cloud_binary: true,
+                retry: StartRetry::CloudBinary,
                 ..
             })
         ));
@@ -312,7 +327,7 @@ mod tests {
         assert!(matches!(
             compile,
             Err(StartFailure {
-                cloud_binary: false,
+                retry: StartRetry::Project,
                 ..
             })
         ));

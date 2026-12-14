@@ -1,5 +1,5 @@
 //! Sync with aura-api (`repos/aura-api/README.md`, "Notes"): opt-in per
-//! root, each root a library of the signed-in zID user. A pass
+//! root, each root a library of the signed-in ZID user. A pass
 //! ([`sync_root`]) pulls the library's changes feed, scans the folder,
 //! decides each path against the last state both sides agreed on
 //! ([`decide::decide`] over a [`Base`]), receives what the other side

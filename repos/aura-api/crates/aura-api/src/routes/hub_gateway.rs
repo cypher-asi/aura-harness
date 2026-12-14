@@ -1,5 +1,5 @@
 //! `POST /v1/hub/gateway-token`: a token a hub's member machine calls the
-//! model gateway with, instead of the user's zID token
+//! model gateway with, instead of the user's ZID token
 //! (`docs/cloud-isolation.md` I7, decision D8).
 //!
 //! The hub asks for one per agent turn with its hub token (scope
@@ -35,7 +35,7 @@ const MAX_AGENT_LEN: usize = 128;
 pub struct GatewayClaims {
     pub iss: String,
     pub aud: String,
-    /// The user, a zID identity id: whom the gateway bills.
+    /// The user, a ZID identity id: whom the gateway bills.
     pub sub: String,
     /// The agent whose turn it is for.
     pub agent: String,

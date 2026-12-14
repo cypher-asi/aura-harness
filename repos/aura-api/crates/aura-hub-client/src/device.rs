@@ -1,5 +1,5 @@
 //! [`DeviceApi`]: a device of the user setting up and ending a hub's
-//! access, with the user's own zID token.
+//! access, with the user's own ZID token.
 
 use crate::{answer, http, transport, trimmed, HubApiError, Jwk};
 use reqwest::Method;
@@ -22,7 +22,7 @@ pub struct HubView {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct GrantView {
     pub hub_id: String,
-    /// Its user, a zID identity id.
+    /// Its user, a ZID identity id.
     pub user: String,
     pub jkt: String,
     pub scopes: Vec<String>,

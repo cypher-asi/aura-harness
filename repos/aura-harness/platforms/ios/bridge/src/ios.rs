@@ -5,7 +5,7 @@ use aura_mobile::{decode, encode, Session, SessionStore};
 use aura_ui_wgpu::Display;
 use std::ffi::c_void;
 
-/// The Keychain item the zID sign-in is kept in.
+/// The Keychain item the ZID sign-in is kept in.
 const SERVICE: &str = "ai.aura.mobile";
 const ACCOUNT: &str = "zid-session";
 /// The item earlier builds kept their zOS token in: deleted, never read.

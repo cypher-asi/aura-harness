@@ -5,7 +5,7 @@
 //! ## Invariants
 //!
 //! - Nothing is sent before a client's `Hello` passes: its wire version
-//!   first, then its zID token, which must be the hub owner's
+//!   first, then its ZID token, which must be the hub owner's
 //!   ([`Doorman`]). A client that says nothing within [`HELLO_WITHIN`] is
 //!   closed.
 //! - One client drives at a time: a new driver takes over, and the old
@@ -44,7 +44,7 @@ pub const MAX_CLIENTS: usize = 4;
 /// Frames a client may fall behind before it is closed.
 const BACKLOG: usize = 1024;
 
-/// Who may come in: the hub owner's zID token.
+/// Who may come in: the hub owner's ZID token.
 #[async_trait]
 pub trait Doorman: Send + Sync {
     /// Ok when `token` is the owner's live sign-in; why not otherwise.

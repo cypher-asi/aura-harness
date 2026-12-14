@@ -79,7 +79,7 @@ pub fn claims_for(sub: &str) -> Value {
     })
 }
 
-/// A token the stub zauth signs for `sub` in zID session `session`,
+/// A token the stub zauth signs for `sub` in ZID session `session`,
 /// issued `age_secs` ago.
 pub fn token_for(sub: &str, session: &str, age_secs: u64) -> String {
     let mut claims = claims_for(sub);

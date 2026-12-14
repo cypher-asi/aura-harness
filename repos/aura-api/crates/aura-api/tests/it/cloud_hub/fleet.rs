@@ -55,7 +55,13 @@ async fn list_refusal_stages_are_private_and_constant() {
             why: "private upstream detail".into(),
         },
     );
-    assert_eq!(world.post_to(USER, &request, PATH, 0).await, refused);
+    let (status, body) = world.post_to(USER, &request, PATH, 0).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["error"]["code"], "CLOUD_HUB_BOXD");
+    assert_eq!(
+        body["error"]["message"],
+        "Fleet inventory temporarily unavailable"
+    );
     assert_eq!(
         world.post_to(USER, &ensure, PATH, 0).await.0,
         StatusCode::OK

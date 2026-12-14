@@ -17,7 +17,7 @@ fn manager() -> anyhow::Result<AuthManager> {
 
 fn parse_provider(raw: &str) -> anyhow::Result<ProviderKind> {
     if raw.trim().eq_ignore_ascii_case("zos") {
-        anyhow::bail!("zOS sign-in was removed; `aura login` signs in with zID");
+        anyhow::bail!("zOS sign-in was removed; `aura login` signs in with ZID");
     }
     let kind: ProviderKind = raw.parse()?;
     if kind == ProviderKind::Local {
@@ -52,7 +52,7 @@ async fn login_zid(auth: &AuthManager) -> anyhow::Result<()> {
     println!("{} Authenticating...", "▶".blue().bold());
     let session = auth.login_zid(email, &password).await?;
     println!(
-        "{} Signed in with zID as {} (identity {})",
+        "{} Signed in with ZID as {} (identity {})",
         "✓".green().bold(),
         session.email.green(),
         session.identity_id,
@@ -209,7 +209,7 @@ async fn logout_zid(auth: &AuthManager) -> anyhow::Result<()> {
     auth.logout_zid().await?;
     println!("{} Logged out", "✓".green().bold());
     if had_links {
-        println!("  Linked plans stay with your zID account and return when you log in again.");
+        println!("  Linked plans stay with your ZID account and return when you log in again.");
     }
     Ok(())
 }
@@ -220,14 +220,14 @@ pub(crate) async fn cmd_whoami() -> anyhow::Result<()> {
     println!("{}", "Authentication".cyan().bold());
     match auth.vault().zid_session() {
         Some(session) => {
-            println!("  zID:      {}", session.email);
+            println!("  ZID:      {}", session.email);
             println!("  Identity: {}", session.identity_id);
             println!(
                 "  Since:    {}",
                 session.created_at.format("%Y-%m-%d %H:%M UTC")
             );
         }
-        None => println!("  Not signed in. Run `aura login` to sign in with zID."),
+        None => println!("  Not signed in. Run `aura login` to sign in with ZID."),
     }
     println!("{}", "Plans".cyan().bold());
     let book = plan_book();
@@ -291,10 +291,10 @@ pub(crate) fn cmd_auth(command: &AuthCommand) -> anyhow::Result<()> {
 
 fn owner_label(auth: &AuthManager) -> String {
     match auth.owner() {
-        Owner::Local => "this machine (not signed in to zID)".to_string(),
+        Owner::Local => "this machine (not signed in to ZID)".to_string(),
         Owner::Zid { .. } => auth.vault().zid_session().map_or_else(
-            || "your zID account".to_string(),
-            |s| format!("zID account {}", s.email),
+            || "your ZID account".to_string(),
+            |s| format!("ZID account {}", s.email),
         ),
     }
 }

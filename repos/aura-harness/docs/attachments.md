@@ -106,13 +106,13 @@ The app keeps every upload in its data dir, and a durable copy at
 **aura-api** (`repos/aura-api`, the backend Aura API), which keeps it in
 the private Vercel Blob store. The Blob token (`BLOB_READ_WRITE_TOKEN`)
 lives only on aura-api: the app holds no Blob token and calls aura-api
-with the signed-in user's zID access token, which aura-api checks against
+with the signed-in user's ZID access token, which aura-api checks against
 zauth itself (its keys, then its introspection).
 
 | What | How |
 |---|---|
 | Where | `AURA_API_URL`, else `https://api.aura.ai`, the hosted aura-api (`docs/configuration.md`) |
-| Upload | `PUT /v1/uploads/<upload id>/<name>`, `Authorization: Bearer <zID token>`, the raw bytes. An image goes as its type (`image/png`, `image/jpeg`, `image/gif` or `image/webp`), any other file as `application/octet-stream` |
+| Upload | `PUT /v1/uploads/<upload id>/<name>`, `Authorization: Bearer <ZID token>`, the raw bytes. An image goes as its type (`image/png`, `image/jpeg`, `image/gif` or `image/webp`), any other file as `application/octet-stream` |
 | Read back | `GET /v1/uploads/<upload id>/<name>`, same header |
 | Whose | aura-api keeps each user's uploads apart: one user can't read another's |
 | Limits | aura-api's: an image at most 3.75 MiB, as the app's own; a file at most 4 MiB on Vercel, whose functions take no bigger body (the app's own is 10 MiB: a bigger file stays on this computer, and the message still goes) |
@@ -127,7 +127,7 @@ when it has none.
 
 What happens:
 
-- **Not signed in with zID:** uploads stay on this computer, said once in
+- **Not signed in with ZID:** uploads stay on this computer, said once in
   the log. Attaching and sending work as before, for local and cloud
   agents.
 - **Signed in:** each staged upload is sent to aura-api before the
@@ -172,8 +172,8 @@ Media), kept per user in the same private Blob store.
   The tool answers with a Markdown link, `[clip.mp4](aura-media:<id>/
   <name>)`, for the agent to put in its reply or channel post. Only a
   file whose extension and first bytes agree is published
-  (`aura_core_types::media`). It needs the zID sign-in.
-- **Cloud members.** A cloud member's machine holds no zID token and no
+  (`aura_core_types::media`). It needs the ZID sign-in.
+- **Cloud members.** A cloud member's machine holds no ZID token and no
   service key, so its `publish_media` is a hub tool: the call goes over
   its link to the hub that placed it (the desktop app, or the user's
   cloud hub), which reads the file off the machine 4 MiB at a time
@@ -183,7 +183,7 @@ Media), kept per user in the same private Blob store.
 - **Generating.** `generate_image`, `generate_video` and
   `generate_3d_model` call aura-gateway's streaming routes
   (`/v1/generate-image/stream`, `/v1/generate-video/stream`,
-  `/v1/generate-3d/stream`) with the user's zID token, which the gateway
+  `/v1/generate-3d/stream`) with the user's ZID token, which the gateway
   takes as it does for models, download the result from the URL it gives
   and publish it, returning the link. A local member also gets the file in
   its workspace under `generated/`; a cloud member's call runs on the hub,
@@ -275,7 +275,7 @@ use isolated nodes or OS-enforced sandboxing when agents are not trusted.
 ### Live check, once aura-api is deployed
 
 `repos/aura-api/README.md` (Uploads) has the route-level check with
-`curl`. For the app: sign in with zID (`AURA_API_URL` only for a deployment other than `https://api.aura.ai`) (`aura login`), attach an image and send it. No warning
+`curl`. For the app: sign in with ZID (`AURA_API_URL` only for a deployment other than `https://api.aura.ai`) (`aura login`), attach an image and send it. No warning
 means aura-api stored it; then remove that upload's folder from
 `<data dir>/uploads/` and reload the chat or forward the file: it is read
 back from aura-api.

@@ -2,12 +2,12 @@
 
 ##### Added
 
-- Model calls from a cloud hub's members, which hold no zID token, are
+- Model calls from a cloud hub's members, which hold no ZID token, are
   authenticated with aura-api's gateway tokens: EdDSA JWTs checked
   against aura-api's `/.well-known/jwks.json`, with `iss` aura-api's
   origin, `aud` `aura-gateway` and the billed user in `sub`. Wrong
   audiences (aura-api's own hub tokens included), other issuers, expired
-  tokens and bad signatures are refused. zID tokens work as before.
+  tokens and bad signatures are refused. ZID tokens work as before.
 - `AURA_API_ORIGIN` names aura-api (default `https://api.aura.ai`).
 
 ##### Changed

@@ -24,7 +24,7 @@ ollama pull qwen3:4b        # one-time; the UI defaults to this local model
 cargo run                   # desktop window (no account needed)
 cargo run -- --terminal     # the same UI in this terminal
 cargo run -- --mode plan    # desktop window in plan mode
-cargo run -- login          # optional: sign in with zID (or /login in the UI); see Signing in
+cargo run -- login          # optional: sign in with ZID (or /login in the UI); see Signing in
 cargo run -- run --ui none  # headless server on 127.0.0.1:8080
 ```
 
@@ -38,18 +38,18 @@ docker build -t aura . && docker run -p 8080:8080 aura
 
 ## Signing in
 
-The app's only sign-in is **zID**, through zauth (`https://zauth.zero.tech`): `aura login` or `/login` asks for an email and password and signs in with OPAQUE, so the password never leaves this machine. zauth answers with a 15-minute access token and a 30-day refresh token. The app keeps both in the OS keyring (or `~/.aura/zid.json`, sealed), renews the access token before it expires (refresh tokens rotate, and only one aura process renews at a time), and revokes the session at zauth on `aura logout`.
+The app's only sign-in is **ZID**, through zauth (`https://zauth.zero.tech`): `aura login` or `/login` asks for an email and password and signs in with OPAQUE, so the password never leaves this machine. zauth answers with a 15-minute access token and a 30-day refresh token. The app keeps both in the OS keyring (or `~/.aura/zid.json`, sealed), renews the access token before it expires (refresh tokens rotate, and only one aura process renews at a time), and revokes the session at zauth on `aura logout`.
 
-**Why zID, and only zID.** aura-api, the backend Aura API, accepts only zauth's tokens, so attachment uploads and the phone link need a zID sign-in. Keeping a zOS sign-in beside it would have meant two accounts per user and two owners for every plan link and cloud machine. So the zOS sign-in (`zosapi.zero.tech`) is gone, with its stored token and `aura login zos`, and the zID access token is the one bearer the app sends everywhere. Linked plans and cloud machines are owned by the zID identity (`zid:<identity id>`), and aura-db personal organizations are keyed by it.
+**Why ZID, and only ZID.** aura-api, the backend Aura API, accepts only zauth's tokens, so attachment uploads and the phone link need a ZID sign-in. Keeping a zOS sign-in beside it would have meant two accounts per user and two owners for every plan link and cloud machine. So the zOS sign-in (`zosapi.zero.tech`) is gone, with its stored token and `aura login zos`, and the ZID access token is the one bearer the app sends everywhere. Linked plans and cloud machines are owned by the ZID identity (`zid:<identity id>`), and aura-db personal organizations are keyed by it.
 
-**Nothing made under zOS ids is migrated.** Plan links owned by a zOS user are dropped (sign in with zID and link the plans again; links made while signed out stay and move with `aura auth move --to-zid`). Cloud machines and names placed under a zOS user no longer belong to anyone signed in, and organizations made in aura-db under zOS ids aren't moved over. The old zOS session is deleted at the first zID sign-in or sign-out.
+**Nothing made under zOS ids is migrated.** Plan links owned by a zOS user are dropped (sign in with ZID and link the plans again; links made while signed out stay and move with `aura auth move --to-zid`). Cloud machines and names placed under a zOS user no longer belong to anyone signed in, and organizations made in aura-db under zOS ids aren't moved over. The old zOS session is deleted at the first ZID sign-in or sign-out.
 
-**What still refuses the zID token: zpay, until it accepts zauth tokens.** aura-gateway takes the zID token and sends that same token to zpay at `https://zpay.zero.tech` to check and debit credits (it holds no zpay key), but zpay's routes don't take a user's zauth token yet. Until they do:
+**What still refuses the ZID token: zpay, until it accepts zauth tokens.** aura-gateway takes the ZID token and sends that same token to zpay at `https://zpay.zero.tech` to check and debit credits (it holds no zpay key), but zpay's routes don't take a user's zauth token yet. Until they do:
 
 - aura-gateway's billed calls are refused (`403`): the `aura-*` cloud models, Aura credits, the plan-limit fallback to aura-gateway (`AURA_PLAN_LIMIT_FALLBACK=zos`), and cloud machines' calls to aura-gateway models. Models on a linked Claude, ChatGPT or OpenRouter plan and local models keep working.
 - Billing (Profile › Billing), which goes through aura-gateway to zpay's user routes, which still check RS256 or zOS tokens, not zauth's EdDSA ones.
 
-What works with zID now: attachment uploads to aura-api, Notes sync and the phone link, both sides: the phone app signs in with the same zID account through zauth (`docs/native-app.md`). All three reach aura-api at `https://api.aura.ai` unless `AURA_API_URL` names another deployment, so a zID sign-in is all they need.
+What works with ZID now: attachment uploads to aura-api, Notes sync and the phone link, both sides: the phone app signs in with the same ZID account through zauth (`docs/native-app.md`). All three reach aura-api at `https://api.aura.ai` unless `AURA_API_URL` names another deployment, so a ZID sign-in is all they need.
 
 ## Resources
 

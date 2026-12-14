@@ -1,11 +1,11 @@
-//! The zID session: a zauth sign-in as this machine keeps it.
+//! The ZID session: a zauth sign-in as this machine keeps it.
 
 use crate::Owner;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// A zauth (zID) sign-in: its tokens, the session they belong to and
+/// A zauth (ZID) sign-in: its tokens, the session they belong to and
 /// who signed in.
 ///
 /// The access token is a short-lived (15 minute) EdDSA JWT that aura-api
@@ -22,7 +22,7 @@ pub struct ZidSession {
     /// The machine the session is on (the identity's login machine for an
     /// email sign-in), which refreshes name.
     pub machine_id: String,
-    /// The zID identity id: the access token's `sub`, the user aura-api
+    /// The ZID identity id: the access token's `sub`, the user aura-api
     /// knows.
     pub identity_id: String,
     /// The email signed in with.

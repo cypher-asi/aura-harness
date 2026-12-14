@@ -6,7 +6,7 @@ use aura_core_auth::{
     AuthError as ProviderError, CredentialResolver, InferenceCredential, LinkGrant, LinkStatus,
     LinkedAccount, OAuthTokens, Owner, PlanAccount, ProviderKind, SubscriptionProvider,
 };
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing::warn;
@@ -201,9 +201,9 @@ impl AuthManager {
         // them since they were kept, spending the refresh token held
         // here: wait for its refresh, then read what it kept.
         let path = refresh_lock::lock_path(self.vault.root(), &link.id);
-        let _held = match refresh_lock::lock(path, refresh_lock::REFRESH_LOCK_WAIT).await {
+        let held = match refresh_lock::lock(path, refresh_lock::REFRESH_LOCK_WAIT).await {
             Ok(held) => held,
-            Err(why) if !tokens.expires_within(now, 0) => {
+            Err(why) if !tokens.expires_within(Utc::now(), 0) => {
                 warn!(provider = %provider, error = %why, "Could not take the refresh lock; using the unexpired token");
                 return Ok(adapter.credential(&tokens));
             }
@@ -215,12 +215,10 @@ impl AuthManager {
         if !due(&tokens) {
             return Ok(adapter.credential(&tokens));
         }
-        if tokens.expires_within(now, margin_secs) || self.is_rejected(&link.id, &tokens) {
-            return self
-                .refresh_credential(adapter.as_ref(), link, &tokens, now)
-                .await;
-        }
-        self.refresh_early(adapter.as_ref(), link, &tokens).await
+        let early =
+            !tokens.expires_within(Utc::now(), margin_secs) && !self.is_rejected(&link.id, &tokens);
+        self.refresh_credential(Arc::clone(adapter), link, tokens, early, held)
+            .await
     }
 
     fn may_refresh_early(&self, link_id: &str) -> bool {
@@ -229,27 +227,6 @@ impl AuthManager {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(link_id)
             .is_none_or(|at| at.elapsed() >= EARLY_RETRY)
-    }
-
-    /// Refresh `link`'s `tokens` before they need it. Any failure keeps
-    /// them: they work for a while yet.
-    async fn refresh_early(
-        &self,
-        adapter: &dyn SubscriptionProvider,
-        link: LinkedAccount,
-        tokens: &OAuthTokens,
-    ) -> Result<InferenceCredential, ProviderError> {
-        match adapter.refresh(&link, tokens).await {
-            Ok(grant) => self.keep_grant(adapter, link, &grant),
-            Err(e) => {
-                warn!(provider = %link.provider, error = %e, "Early refresh failed; keeping the current token");
-                self.early_failed
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .insert(link.id, Instant::now());
-                Ok(adapter.credential(tokens))
-            }
-        }
     }
 
     /// `owner`'s link `link_id` to `provider`, unless it needs a new
@@ -278,50 +255,68 @@ impl AuthManager {
         Ok(link)
     }
 
-    /// Refresh `link`'s expiring `tokens` and return the new credential;
-    /// on a transient failure, the unexpired old one.
+    /// Keep the lock through persistence even if the model call is cancelled
+    /// after the provider spends its single-use refresh token.
     async fn refresh_credential(
         &self,
-        adapter: &dyn SubscriptionProvider,
+        adapter: Arc<dyn SubscriptionProvider>,
         mut link: LinkedAccount,
-        tokens: &OAuthTokens,
-        now: DateTime<Utc>,
+        tokens: OAuthTokens,
+        early: bool,
+        held: aura_exec_merge_queue::FileLock,
     ) -> Result<InferenceCredential, ProviderError> {
-        let provider = link.provider;
-        match adapter.refresh(&link, tokens).await {
-            Ok(grant) => self.keep_grant(adapter, link, &grant),
-            Err(ProviderError::ReauthRequired(reason)) => {
-                link.status = LinkStatus::ReauthRequired {
-                    reason: reason.clone(),
-                };
-                let _ = self.vault.update_link(&link);
-                let _ = self.vault.clear_tokens(&link);
-                Err(ProviderError::ReauthRequired(reason))
+        let vault = self.vault.clone();
+        let renewals = self.renewals.clone();
+        let early_failed = Arc::clone(&self.early_failed);
+        tokio::spawn(async move {
+            let _lock = held;
+            let result = adapter.refresh(&link, &tokens).await;
+            // A sign-out or new link while we waited supersedes this grant.
+            if vault.link_by_id(&link.owner, &link.id).is_none_or(|current| {
+                current.created_at != link.created_at
+            }) {
+                return Err(ProviderError::Unavailable("Plan link changed during renewal".into()));
             }
-            Err(e) if !tokens.expires_within(now, 0) => {
-                warn!(provider = %provider, error = %e, "Refresh failed; using unexpired token");
-                Ok(adapter.credential(tokens))
+            match result {
+                Ok(grant) => Self::keep_grant(&vault, &renewals, adapter.as_ref(), link, &grant),
+                Err(ProviderError::ReauthRequired(reason)) if !early => {
+                    link.status = LinkStatus::ReauthRequired { reason: reason.clone() };
+                    let _ = vault.update_link(&link);
+                    let _ = vault.clear_tokens(&link);
+                    Err(ProviderError::ReauthRequired(reason))
+                }
+                Err(e) if !tokens.expires_within(Utc::now(), 0) => {
+                    warn!(provider = %link.provider, error = %e, early, "Refresh failed; using unexpired token");
+                    if early {
+                        early_failed.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .insert(link.id, Instant::now());
+                    }
+                    Ok(adapter.credential(&tokens))
+                }
+                Err(e) => Err(e),
             }
-            Err(e) => Err(e),
-        }
+        })
+        .await
+        .map_err(|_| ProviderError::Unavailable("Plan renewal interrupted".into()))?
     }
 
     /// Keep a refresh's `grant` for `link` and return its credential.
     fn keep_grant(
-        &self,
+        vault: &crate::vault::Vault,
+        renewals: &tokio::sync::watch::Sender<u64>,
         adapter: &dyn SubscriptionProvider,
         mut link: LinkedAccount,
         grant: &LinkGrant,
     ) -> Result<InferenceCredential, ProviderError> {
         // Persist the rotated refresh token before anything can use it.
-        self.vault
+        vault
             .save_tokens(&link, &grant.tokens)
             .map_err(ProviderError::from)?;
         link.expires_at = grant.tokens.expires_at;
         link.plan_enabled = grant.plan_enabled;
         link.token_tail = aura_core_auth::token_tail(&grant.tokens.access_token);
-        self.vault.update_link(&link).map_err(ProviderError::from)?;
-        self.note_renewal();
+        vault.update_link(&link).map_err(ProviderError::from)?;
+        renewals.send_modify(|n| *n = n.wrapping_add(1));
         if !grant.plan_enabled {
             return Err(ProviderError::ReauthRequired(format!(
                 "{} plan usage is no longer enabled",

@@ -18,7 +18,7 @@ pub(super) fn start(hub: &Arc<CloudHub>) {
     schedule(hub, false);
 }
 
-/// Retry only on a transition to a zID owner, never on a timer.
+/// Retry only on a transition to a ZID owner, never on a timer.
 pub(in crate::event_loop) fn retry_provider(hub: &Arc<CloudHub>) {
     schedule(hub, true);
 }

@@ -5,7 +5,7 @@ use clap::{Args, Subcommand};
 /// Arguments for `aura login`.
 #[derive(Args, Debug)]
 pub struct LoginArgs {
-    /// `zid` (default) to sign in with zID (email and password through
+    /// `zid` (default) to sign in with ZID (email and password through
     /// zauth), `claude` / `chatgpt` to use your own plan directly (again with another
     /// account to add it: calls go to the account with the most usage
     /// left), or `openrouter` for models billed to your OpenRouter
@@ -31,7 +31,7 @@ pub struct LogoutArgs {
     /// its number in `aura whoami`.
     #[arg(conflicts_with = "all")]
     pub account: Option<String>,
-    /// Unlink every plan and sign out of zID.
+    /// Unlink every plan and sign out of ZID.
     #[arg(long)]
     pub all: bool,
 }
@@ -46,9 +46,9 @@ pub struct AuthCommand {
 /// Subcommands under `aura auth`.
 #[derive(Subcommand, Debug)]
 pub enum AuthSubcommand {
-    /// Attach plans linked while signed out to the signed-in zID account.
+    /// Attach plans linked while signed out to the signed-in ZID account.
     Move {
-        /// Move to the signed-in zID account (required).
+        /// Move to the signed-in ZID account (required).
         #[arg(long, required = true)]
         to_zid: bool,
     },

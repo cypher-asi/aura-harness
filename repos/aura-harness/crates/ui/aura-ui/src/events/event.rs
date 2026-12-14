@@ -213,7 +213,7 @@ pub enum UiEvent {
     #[serde(skip)]
     LoginCredentials { email: String, password: String },
 
-    /// User requested zID sign-out
+    /// User requested ZID sign-out
     Logout,
 
     /// User asked to link a personal plan (`claude`, `chatgpt`). With `paste`, the provider

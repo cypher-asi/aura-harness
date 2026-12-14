@@ -44,7 +44,7 @@ pub(super) async fn unlock(state: &mut LoopState<'_>) {
     }
 }
 
-/// Drop what was kept while locked, take up the zID session when no
+/// Drop what was kept while locked, take up the ZID session when no
 /// token came from the environment, and tell the models and agents.
 async fn after_unlock(state: &mut LoopState<'_>) {
     let vault = state.auth.vault().clone();

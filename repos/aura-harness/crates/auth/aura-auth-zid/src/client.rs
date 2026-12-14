@@ -25,7 +25,7 @@ use zeroize::Zeroizing;
 pub const ZAUTH_URL: &str = "https://zauth.zero.tech";
 
 /// What a provider is called in transport errors.
-const PROVIDER: &str = "zID";
+const PROVIDER: &str = "ZID";
 
 /// Client for zauth's session endpoints.
 #[derive(Clone)]
@@ -77,7 +77,7 @@ impl ZidClient {
     /// [`AuthError::Rejected`] (401) for a wrong email or password, else
     /// as the module's failure modes say.
     pub async fn login(&self, email: &str, password: &str) -> Result<ZidSession, AuthError> {
-        debug!("Signing in to zID");
+        debug!("Signing in to ZID");
         let password = Zeroizing::new(password.as_bytes().to_vec());
         let started = opaque::start(&password)?;
         let (init, request_id): (wire::LoginInitAnswer, _) = self
@@ -93,7 +93,7 @@ impl ZidClient {
         let response = STANDARD
             .decode(init.credential_response.as_bytes())
             .map_err(|_| {
-                AuthError::Malformed("zID returned an unexpected sign-in answer".into())
+                AuthError::Malformed("ZID returned an unexpected sign-in answer".into())
             })?;
         let finalization =
             opaque::finish(started.state, &password, &response, request_id.as_deref())?;
@@ -117,7 +117,7 @@ impl ZidClient {
     /// [`AuthError::ReauthRequired`] when zauth no longer has the session
     /// (revoked, expired, or its refresh token spent already).
     pub async fn refresh(&self, session: &ZidSession) -> Result<ZidSession, AuthError> {
-        debug!(session = %session.session_id, "Renewing the zID session");
+        debug!(session = %session.session_id, "Renewing the ZID session");
         let answer: wire::RefreshAnswer = self
             .post(
                 "/v1/auth/refresh",
@@ -146,7 +146,7 @@ impl ZidClient {
     /// As the module's failure modes say; a refused token is
     /// [`AuthError::Rejected`].
     pub async fn revoke(&self, session: &ZidSession) -> Result<(), AuthError> {
-        debug!(session = %session.session_id, "Revoking the zID session");
+        debug!(session = %session.session_id, "Revoking the ZID session");
         let response = self
             .http
             .post(format!("{}/v1/session/revoke", self.origin))
@@ -261,7 +261,7 @@ fn expiry(stated: &str, in_token: Option<DateTime<Utc>>) -> Result<DateTime<Utc>
         .map(|at| at.with_timezone(&Utc))
         .ok()
         .or(in_token)
-        .ok_or_else(|| AuthError::Malformed("zID returned a session without an expiry".into()))
+        .ok_or_else(|| AuthError::Malformed("ZID returned a session without an expiry".into()))
 }
 
 #[cfg(test)]

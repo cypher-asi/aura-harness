@@ -2,7 +2,7 @@
 
 ##### Added
 
-- A hub can call aura-api without a zID session or any service key.
+- A hub can call aura-api without a ZID session or any service key.
   The user's device grants the hub's own Ed25519 key with a sign-in
   under 10 minutes old: `POST /v1/hub/grants`, kept 90 days. Any of the
   user's sign-ins can read, extend or revoke the grant through

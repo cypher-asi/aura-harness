@@ -422,7 +422,7 @@ pub enum UiCommand {
         route: Option<String>,
         /// Display name of the logged-in user, `None` when browsing as guest
         user: Option<String>,
-        /// The zID account's email, identity id and sign-in time; `None` when unknown
+        /// The ZID account's email, identity id and sign-in time; `None` when unknown
         account: Option<ZidAccountView>,
         /// Every linked plan of the identity, usable or not, in link order
         linked: Vec<LinkedPlanView>,

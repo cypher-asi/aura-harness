@@ -2,9 +2,9 @@
 //!
 //! Layout under the vault root (`~/.aura` by default):
 //!
-//! - zID session: keyring `aura/zid`, fallback `zid.json`. The zOS
+//! - ZID session: keyring `aura/zid`, fallback `zid.json`. The zOS
 //!   session that `aura/credentials` and `credentials.json` held before
-//!   is deleted at the next zID sign-in or sign-out, never read.
+//!   is deleted at the next ZID sign-in or sign-out, never read.
 //! - `auth/index.json`: non-secret [`LinkedAccount`] metadata and issued
 //!   client ids. Written atomically with mode 0600. A link that no longer
 //!   parses (one owned by a zOS user) is dropped when the index is read.
@@ -15,13 +15,13 @@
 //! Every operation re-reads the index so a CLI command and a running
 //! TUI observe each other's changes. Secrets are kept once read: a
 //! link's tokens until the index shows another expiry for it (every
-//! refresh or sign-in, by any process, changes it), the zID session for
+//! refresh or sign-in, by any process, changes it), the ZID session for
 //! [`ZID_SESSION_TTL`]. Reading the keyring
 //! for every model request opens a Secret Service session each time,
 //! and gnome-keyring-daemon aborts under that churn.
 //!
 //! Keyring calls go through [`os_keyring::Keyring`]: off the caller's
-//! thread and time-limited. A zID session older than its TTL is still
+//! thread and time-limited. A ZID session older than its TTL is still
 //! returned at once while one background read refreshes it, so
 //! [`Vault::zid_session`] (asked on every `owner()`) waits on the
 //! keyring only for the first read of the process.
@@ -50,7 +50,7 @@ pub(crate) use slot::{unlock, SecretSlot};
 /// Version 2 holds several links per provider for Claude and ChatGPT.
 const INDEX_VERSION: u32 = 2;
 
-/// How long a zID session read is used before it is read again, so a
+/// How long a ZID session read is used before it is read again, so a
 /// sign-in or sign-out by another process shows up.
 const ZID_SESSION_TTL: Duration = Duration::from_secs(30);
 
@@ -58,9 +58,9 @@ const ZID_SESSION_TTL: Duration = Duration::from_secs(30);
 #[derive(Default)]
 struct Kept {
     restore: zid::Restore,
-    /// The raw zID session, `None` when signed out, and when it was read
+    /// The raw ZID session, `None` when signed out, and when it was read
     zid: Option<(Instant, Option<String>)>,
-    /// A background read of the zID session is running
+    /// A background read of the ZID session is running
     zid_refreshing: bool,
     /// Bumped by every sign-in and sign-out, so a read that began before
     /// one does not put back what it replaced
@@ -164,7 +164,7 @@ impl Vault {
         self.slot("zid", self.root.join("zid.json"))
     }
 
-    /// Where the zOS session was kept, before zID: only ever cleared.
+    /// Where the zOS session was kept, before ZID: only ever cleared.
     fn zos_slot(&self) -> SecretSlot {
         self.slot("credentials", self.root.join("credentials.json"))
     }
@@ -262,7 +262,7 @@ impl Vault {
         self.kept().tokens.remove(&link.id);
     }
 
-    /// Drop every secret kept (the zID session and all tokens), so each
+    /// Drop every secret kept (the ZID session and all tokens), so each
     /// is read again: after the keyring was unlocked, what read as
     /// signed out may be there now. A read already running when this is
     /// called does not put back what it found.

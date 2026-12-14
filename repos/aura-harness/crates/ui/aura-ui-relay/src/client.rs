@@ -1,5 +1,5 @@
 //! [`Client`]: aura-api's device relay over HTTPS, signed in with the
-//! user's zID (zauth) access token.
+//! user's ZID (zauth) access token.
 
 use crate::{Command, DeviceState};
 use reqwest::{StatusCode, Url};

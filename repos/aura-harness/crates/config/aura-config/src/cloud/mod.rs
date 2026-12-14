@@ -35,9 +35,9 @@ use crate::env::{
 pub const MISSING_CREDENTIAL_NOTICE: &str =
     "Cloud needs BOXD_API_KEY: run aura cloud setup, or add it to .env or ~/.aura/.env";
 
-/// Shown when new cloud work is asked for without a zID sign-in.
+/// Shown when new cloud work is asked for without a ZID sign-in.
 pub const ZID_REQUIRED_NOTICE: &str =
-    "Sign in with zID to use cloud agents: aura login, or /login in the app";
+    "Sign in with ZID to use cloud agents: aura login, or /login in the app";
 
 /// boxd's public API endpoint (Frankfurt, the home region).
 pub const DEFAULT_BOXD_BASE_URL: &str = "https://boxd.sh:9443";
@@ -110,7 +110,7 @@ pub struct CloudConfig {
     /// itself (self-hosting). `None` (either variable unset): the hub
     /// asks aura-api for tokens of Aura's App instead, when it can.
     pub github_app: Option<GithubAppConfig>,
-    /// Whether new cloud work needs a zID sign-in
+    /// Whether new cloud work needs a ZID sign-in
     /// (`AURA_CLOUD_REQUIRE_ZID`, default on; `0` only for development)
     pub require_zid: bool,
     /// Whether new machines are shared with the org, so an `org`-kind

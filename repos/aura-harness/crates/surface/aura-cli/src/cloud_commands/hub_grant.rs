@@ -1,11 +1,11 @@
 //! `aura cloud grant-hub`: a device grants its user's cloud hub's own key
 //! (`docs/cloud-isolation.md` I3), so the hub calls aura-api with hub
-//! tokens and needs no zID session of its own.
+//! tokens and needs no ZID session of its own.
 
 use anyhow::Context;
 use aura_hub_client::DeviceApi;
 
-/// How far ahead the zID token is renewed before a grant: aura-api takes
+/// How far ahead the ZID token is renewed before a grant: aura-api takes
 /// a grant only from a sign-in under 10 minutes old, and a token renewed
 /// when it has under 5.5 of its 15 minutes left is at most 9.5 old.
 pub(super) const FRESH_MARGIN_SECS: i64 = 330;
@@ -21,8 +21,8 @@ pub(super) async fn grant_hub(key: &str) -> anyhow::Result<()> {
     let zid = auth
         .zid_access_token(FRESH_MARGIN_SECS)
         .await
-        .context("renewing the zID sign-in")?
-        .context("sign in with zID first (aura login)")?;
+        .context("renewing the ZID sign-in")?
+        .context("sign in with ZID first (aura login)")?;
     let origin = aura_config::aura_api_env::aura_api_origin();
     let api = DeviceApi::new(&origin, aura_hub_client::TIMEOUT)?;
     let hub = api

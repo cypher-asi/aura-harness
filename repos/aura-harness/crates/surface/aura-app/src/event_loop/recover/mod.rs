@@ -25,10 +25,11 @@
 //! - a cloud start the cloud build failed (too old, or not starting on
 //!   the machines), once that build changes, rebuilt by the hub or by
 //!   hand: started again.
+//! - A fleet access or ZID refusal has no deadline. Only Retry lets it go.
 //!
 //! Past a cap the agent fails as it did before. Trouble no pause or retry
 //! fixes ([`Trouble`] is `None`) fails at once. Work the user sends a
-//! held agent lets it go at once ([`release`]).
+//! held agent normally lets it go at once ([`release`]).
 //!
 //! Holds come due in waves of [`state::RELEASE_WAVE`],
 //! [`state::RELEASE_GAP`] apart, so a sign-in that works again doesn't
@@ -155,6 +156,14 @@ pub(crate) fn hold_start(
         "Retrying the start in {} (try {attempt} of {cap}); its work waits.",
         minutes(wait)
     ))
+}
+
+/// Keep the assignment parked without scheduling or spending a retry.
+pub(crate) fn hold_for_manual_start(state: &LoopState<'_>, agent: AgentId, why: &str) -> String {
+    state.hub.recovery.hold_for_manual_start(agent, why);
+    state.hub.inbox.park(agent);
+    warn!(%agent, %why, "Cloud start waiting for manual retry");
+    "Its work is queued. Choose Retry when cloud access is restored.".to_string()
 }
 
 /// `agent`'s cloud start failed because of the cloud build (`why`): hold
@@ -307,6 +316,9 @@ pub(crate) async fn retry_now_for(state: &mut LoopState<'_>, agent: AgentId, by:
     info!(%agent, ?hold, ?by, "Retrying a held agent now");
     state.hub.inbox.unpark(agent);
     match hold {
+        Hold::Start { due: None, .. } if !state.cloud.is_cloud(agent) => {
+            super::cloud::start_in_cloud(state, agent, super::cloud::StartCause::Manual).await;
+        }
         Hold::Start { .. } | Hold::CloudBinary { .. } => {
             super::cloud::retry_start(state, agent).await;
         }

@@ -19,7 +19,7 @@ const TICK: Duration = Duration::from_secs(2);
 /// desktop that is on from one that went away.
 const HEARTBEAT: Duration = Duration::from_secs(60);
 
-/// How close to its expiry the zID access token is renewed before it is
+/// How close to its expiry the ZID access token is renewed before it is
 /// sent.
 const TOKEN_MARGIN_SECS: i64 = 120;
 
@@ -78,11 +78,11 @@ enum Served {
 /// The relay as this device uses it.
 struct Relay {
     client: Client,
-    /// The zID sign-in, whose token every call carries
+    /// The ZID sign-in, whose token every call carries
     auth: aura_auth::AuthManager,
     device: Uuid,
     name: String,
-    /// The last zID access token sent, `None` while signed out
+    /// The last ZID access token sent, `None` while signed out
     token: Option<Zeroizing<String>>,
     /// Whether aura-api has this user's account
     signed_in: bool,
@@ -219,13 +219,13 @@ impl Relay {
         }
     }
 
-    /// The zID access token, renewed when it is close to expiry; `None`
+    /// The ZID access token, renewed when it is close to expiry; `None`
     /// while signed out, or while it can't be renewed.
     async fn token(&mut self) -> Option<Zeroizing<String>> {
         self.token = match self.auth.zid_access_token(TOKEN_MARGIN_SECS).await {
             Ok(token) => token,
             Err(error) => {
-                debug!(%error, "The phone link has no zID token");
+                debug!(%error, "The phone link has no ZID token");
                 None
             }
         };

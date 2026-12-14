@@ -17,7 +17,7 @@ pub const CHATGPT_ACCOUNT_HEADER: &str = "ChatGPT-Account-ID";
 pub enum ProviderKind {
     /// No account; local models only.
     Local,
-    /// zID account, signed in through zauth: the bearer for every Aura
+    /// ZID account, signed in through zauth: the bearer for every Aura
     /// service.
     Zid,
     /// Personal ChatGPT plan.
@@ -50,7 +50,7 @@ impl ProviderKind {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Local => "Local",
-            Self::Zid => "zID",
+            Self::Zid => "ZID",
             Self::Chatgpt => "ChatGPT",
             Self::Claude => "Claude",
             Self::OpenRouter => "OpenRouter",
@@ -105,7 +105,7 @@ impl FromStr for ProviderKind {
 pub enum Owner {
     /// Not signed in to any account.
     Local,
-    /// A zID user, keyed by its zauth identity id (the access token's
+    /// A ZID user, keyed by its zauth identity id (the access token's
     /// `sub`).
     Zid {
         /// zauth identity id.
@@ -128,9 +128,9 @@ impl Owner {
     /// it work.
     ///
     /// A machine placed by this computer's local profile stays manageable
-    /// after a zID sign-in. That profile is this computer before sign-in,
-    /// and the machine keeps the plan secrets it was given. Two zID users
-    /// cannot manage each other, and signing out does not manage a zID
+    /// after a ZID sign-in. That profile is this computer before sign-in,
+    /// and the machine keeps the plan secrets it was given. Two ZID users
+    /// cannot manage each other, and signing out does not manage a ZID
     /// user's machines.
     #[must_use]
     pub fn manages(&self, placed: &Self) -> bool {

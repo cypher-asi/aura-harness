@@ -1,11 +1,11 @@
 //! The hub's grant at activation (`docs/cloud-isolation.md` I3, D3, D4):
 //! the device registers the cloud hub with aura-api, has the hub make its
-//! own Ed25519 key on `HUB1`, grants that key with the user's fresh zID
+//! own Ed25519 key on `HUB1`, grants that key with the user's fresh ZID
 //! sign-in, and has the hub keep the grant.
 //!
 //! ## Invariants
 //!
-//! - No zID token, session or `DATABASE_URL` goes to `HUB1`: only the
+//! - No ZID token, session or `DATABASE_URL` goes to `HUB1`: only the
 //!   hub's id, its user's id and aura-api's origin, on the command line
 //!   of `aura hub granted`, each checked to be plain text first.
 //! - The hub's private key never leaves `HUB1`; the device reads only the
@@ -47,14 +47,14 @@ impl HubRegistration {
 pub struct HubGrant {
     /// The hub's id (the `hubs` row's `hub_id`).
     pub hub_id: String,
-    /// Its user, a zID identity id.
+    /// Its user, a ZID identity id.
     pub user: String,
     /// aura-api's origin.
     pub api: String,
 }
 
 /// aura-api's hub routes as the user's device calls them, with the
-/// user's own zID sign-in.
+/// user's own ZID sign-in.
 #[async_trait]
 pub trait HubGrants: Send + Sync {
     /// The id of the user's cloud hub `hub`: the row kept for that machine,

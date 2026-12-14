@@ -11,7 +11,7 @@
 //! - [`HubApi`]: the hub calling aura-api. It exchanges a signed
 //!   assertion for a 15-minute hub token, keeps it until shortly before
 //!   it expires, and sends it with a fresh DPoP proof on every request.
-//! - [`DeviceApi`]: a device of the user, with their zID token,
+//! - [`DeviceApi`]: a device of the user, with their ZID token,
 //!   registering the hub and granting, extending or revoking its key.
 //!
 //! # Invariants

@@ -61,7 +61,7 @@ struct Claims {
 pub(super) struct Verified {
     /// The user (`sub`).
     pub sub: String,
-    /// The zID session (`session_id`), when the token names one.
+    /// The ZID session (`session_id`), when the token names one.
     pub session_id: Option<String>,
     /// When the user last proved who they are: `auth_time` when the token
     /// carries it, else `iat`.

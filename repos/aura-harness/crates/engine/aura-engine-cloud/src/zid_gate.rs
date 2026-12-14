@@ -1,5 +1,5 @@
-//! zID turns cloud functions on (`docs/aura-in-the-cloud.md` section 4,
-//! P3): new cloud work needs a zID sign-in. The rule lives here, once,
+//! ZID turns cloud functions on (`docs/aura-in-the-cloud.md` section 4,
+//! P3): new cloud work needs a ZID sign-in. The rule lives here, once,
 //! for the app's placements and the hub's build provider.
 //!
 //! ## Invariants

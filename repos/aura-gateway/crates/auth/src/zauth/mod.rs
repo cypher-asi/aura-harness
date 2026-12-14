@@ -1,4 +1,4 @@
-//! zauth (zID) access tokens: what the harness signs in with and sends
+//! zauth (ZID) access tokens: what the harness signs in with and sends
 //! as its bearer. The gateway passes the same token on to zpay to bill
 //! the user, so it needs no key of its own there.
 //!
@@ -6,7 +6,7 @@
 //! keys at `<ZAUTH_URL>/.well-known/jwks.json`. A token is taken on the
 //! terms of [`crate::eddsa`]: a key id in that set, a good signature,
 //! `iss` [`ZauthConfig::issuer`], `aud` naming [`ZauthConfig::audience`],
-//! current, and a non-empty `sub` (the zID identity, the user billed).
+//! current, and a non-empty `sub` (the ZID identity, the user billed).
 //!
 //! The gateway does not introspect: an access token lives 15 minutes,
 //! and zpay asks zauth whether a session is still active when it bills.

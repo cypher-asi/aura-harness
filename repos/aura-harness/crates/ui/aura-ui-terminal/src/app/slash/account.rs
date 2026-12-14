@@ -40,7 +40,7 @@ impl App {
         }
     }
 
-    /// `/logout` (zID), `/logout zid`, or `/logout <plan> [account]`: the
+    /// `/logout` (ZID), `/logout zid`, or `/logout <plan> [account]`: the
     /// account by email or place, when the plan has several.
     fn logout_command(&mut self, arg: &str) {
         if self.refuse_zos(arg) {
@@ -62,7 +62,7 @@ impl App {
         self.send_command_event(event);
     }
 
-    /// `/login` (zID), `/login zid`, or `/login <plan> [paste]`.
+    /// `/login` (ZID), `/login zid`, or `/login <plan> [paste]`.
     fn handle_login_command(&mut self, arg: &str) {
         let mut words = arg.split_whitespace();
         let target = words.next().unwrap_or("");
@@ -92,7 +92,7 @@ impl App {
             .is_some_and(|word| word.eq_ignore_ascii_case("zos"));
         if named {
             self.notifications.show(Some((
-                "zOS sign-in was removed: /login signs in with zID (email and password)."
+                "zOS sign-in was removed: /login signs in with ZID (email and password)."
                     .to_string(),
                 NotificationType::Warning,
             )));

@@ -49,12 +49,12 @@ fn a_failed_fetch_says_why() {
     app.follow_link(LINK);
     app.process_command(UiCommand::MediaFetched(MediaFetched {
         link: LINK.to_string(),
-        result: Err("sign in to zID".to_string()),
+        result: Err("sign in to ZID".to_string()),
     }));
     let Some(DetailView::File(view)) = app.detail_view() else {
         panic!("a file view");
     };
-    assert!(matches!(&view.body, FileBody::Note(note) if note.ends_with("sign in to zID")));
+    assert!(matches!(&view.body, FileBody::Note(note) if note.ends_with("sign in to ZID")));
 }
 
 #[test]
@@ -75,7 +75,7 @@ fn video_failures_notify_without_opening_a_view_or_player() {
     let (mut app, _rx) = app();
     let link = LINK.replace("mp3", "mp4");
     let dir = tempfile::tempdir().unwrap();
-    for result in [Err("sign in to zID".to_string()), Ok(clip(dir.path()))] {
+    for result in [Err("sign in to ZID".to_string()), Ok(clip(dir.path()))] {
         app.follow_link(&link);
         app.process_command(UiCommand::MediaFetched(MediaFetched {
             link: link.clone(),

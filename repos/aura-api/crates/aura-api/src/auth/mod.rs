@@ -27,7 +27,7 @@ pub const FRESH_SIGN_IN_SECS: u64 = 10 * 60;
 pub struct Caller {
     /// Who signed in.
     pub user: ZosUserId,
-    /// The zID session of the caller's token, when it names one.
+    /// The ZID session of the caller's token, when it names one.
     pub session_id: Option<String>,
     /// When the caller last proved who they are (seconds since the Unix
     /// epoch), when the token says.

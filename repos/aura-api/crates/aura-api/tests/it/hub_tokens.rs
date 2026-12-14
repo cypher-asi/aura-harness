@@ -243,7 +243,7 @@ async fn a_hub_token_is_useless_without_the_hubs_key_or_off_its_routes() {
     assert_eq!(
         beat(&world, &hub, &bearer(&token)).await.0,
         StatusCode::UNAUTHORIZED,
-        "as a bearer token it is no zID sign-in"
+        "as a bearer token it is no ZID sign-in"
     );
     for (method, path) in [
         ("GET", "/v1/notes/libraries"),

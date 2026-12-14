@@ -23,18 +23,18 @@ use std::sync::Arc;
 
 /// What verify says when the user has no org in Postgres.
 pub const NO_ORG: &str =
-    "Postgres has nothing of yours yet: your zID identity has no organization \
+    "Postgres has nothing of yours yet: your ZID identity has no organization \
      there. Run aura with AURA_DB_MODE=shadow first, which copies your records to it.";
 
-/// What verify says without a zID sign-in.
-pub const NO_SIGN_IN: &str = "aura db verify needs a zID sign-in: your personal organization is \
+/// What verify says without a ZID sign-in.
+pub const NO_SIGN_IN: &str = "aura db verify needs a ZID sign-in: your personal organization is \
      whose copy it checks. Sign in with `aura login`.";
 
 /// Compare the local store in `data_dir` with its copy in `config`'s
-/// database, for the signed-in zID identity.
+/// database, for the signed-in ZID identity.
 ///
 /// # Errors
-/// No zID sign-in, no org in Postgres, a local store that can't be opened
+/// No ZID sign-in, no org in Postgres, a local store that can't be opened
 /// (not encrypted, mid-migration, no key), or a database that can't be
 /// reached.
 pub async fn verify(data_dir: &Path, config: &DbConfig) -> anyhow::Result<VerifyReport> {
@@ -59,7 +59,7 @@ pub async fn verify(data_dir: &Path, config: &DbConfig) -> anyhow::Result<Verify
     report
 }
 
-/// [`verify`] on an open store (in `data_dir`) and pool, for zID identity
+/// [`verify`] on an open store (in `data_dir`) and pool, for ZID identity
 /// `zid_user`.
 async fn verify_with(
     store: Arc<RocksStore>,

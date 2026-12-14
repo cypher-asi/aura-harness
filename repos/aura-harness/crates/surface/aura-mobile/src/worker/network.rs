@@ -26,7 +26,7 @@ const POLL: Duration = Duration::from_secs(2);
 const RENEW_MARGIN_SECS: i64 = 60;
 
 /// What the app says when aura-api refuses even a renewed token.
-const REFUSED: &str = "aura-api refused your zID sign-in. Sign in again.";
+const REFUSED: &str = "aura-api refused your ZID sign-in. Sign in again.";
 
 /// Why a call with the session's token failed.
 enum Trouble {

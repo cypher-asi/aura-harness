@@ -2,7 +2,7 @@
 
 ##### Changed
 
-- `POST /v1/hub` keeps the `session_id` of the caller's zID token, never
+- `POST /v1/hub` keeps the `session_id` of the caller's ZID token, never
   the body's, so a token of another session that echoes it gets 409
   `HUB_TAKEN`. A live hub changes, and `DELETE /v1/hub` retires one, only
   with a sign-in under 10 minutes old (`auth_time`, else `iat`); an older

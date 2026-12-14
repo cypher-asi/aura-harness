@@ -4,7 +4,7 @@
 //!
 //! In order:
 //!
-//! 1. **aura-api.** The hub's grant is revoked with the user's own zID
+//! 1. **aura-api.** The hub's grant is revoked with the user's own ZID
 //!    sign-in. aura-api refuses the hub within a minute: no heartbeat, no
 //!    record copy, no gateway tokens.
 //! 2. **The hub's machine.** `HUB1`, as the `hubs` row names it, is
@@ -39,7 +39,7 @@ pub struct Revoked {
     pub machine: Option<(String, Result<(), String>)>,
 }
 
-/// Revoke the user's hub with their zID token `zid` at aura-api through
+/// Revoke the user's hub with their ZID token `zid` at aura-api through
 /// `device`, and stop its machine with `provider` when there is one.
 ///
 /// # Errors

@@ -9,7 +9,7 @@
 //!
 //! - At most one connect waits: a new one, or a disconnect, aborts it
 //!   (`LoopState::github_poll`).
-//! - Calls are the user's own, with their zID sign-in ([`api`]); a cloud
+//! - Calls are the user's own, with their ZID sign-in ([`api`]); a cloud
 //!   hub without one can only read the link, with its grant.
 //! - No token is logged or shown.
 
