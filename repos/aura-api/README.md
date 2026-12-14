@@ -501,6 +501,11 @@ now**.
    PEM text; one line with `\n` escapes works),
    `AURA_API_GITHUB_CLIENT_ID` and `AURA_API_GITHUB_CLIENT_SECRET`, all
    four or none.
+4. After changing the production variables, redeploy `aura-api`. Check
+   `/health` and `/health/ready`, then verify that `/v1/github/app` returns
+   the expected App ID and slug. Finish `/github connect` in Aura and
+   confirm the repository appears in `/github status`. The public App
+   endpoint alone does not verify the OAuth callback or repository access.
 
 ## The device relay
 
