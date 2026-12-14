@@ -63,8 +63,10 @@ impl Claims {
             && self.repository == "cypher-asi/aura-harness"
             && self.repository_id == "1127937869"
             && self.workflow_ref == WORKFLOW
-            && self.job_workflow_ref.is_none()
-            && self.job_workflow_sha.is_none()
+            // GitHub can report the calling workflow itself as the job
+            // workflow. Never accept a different workflow or revision.
+            && self.job_workflow_ref.as_deref().is_none_or(|job| job == WORKFLOW)
+            && self.job_workflow_sha.as_ref().is_none_or(|sha| sha == &image.commit)
             && self.sha == image.commit
             && self.run_id == image.run_id
             && self.run_attempt == image.attempt
@@ -151,6 +153,15 @@ mod tests {
         json!({"iss": ISSUER, "aud":"aura-image:build:digest", "exp":20, "nbf":10,
             "event_name":"push", "ref":"refs/heads/main", "repository":"cypher-asi/aura-harness",
             "repository_id":"1127937869", "workflow_ref":WORKFLOW, "sha":"commit", "run_id":"123", "run_attempt":"2"})
+    }
+
+    #[test]
+    fn job_can_name_only_the_same_workflow_at_the_same_commit() {
+        let mut token = claims();
+        token["job_workflow_ref"] = json!(WORKFLOW);
+        token["job_workflow_sha"] = json!("commit");
+        let signed: Claims = serde_json::from_value(token).unwrap();
+        assert!(signed.matches(&image(), 15));
     }
 
     #[test]

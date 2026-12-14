@@ -99,7 +99,9 @@ pub(in crate::routes) async fn publish(
     Json(image): Json<Image>,
 ) -> Result<Response, Error> {
     let head = image.head()?;
-    oidc::verify(&headers, &image).await?;
+    oidc::verify(&headers, &image)
+        .await
+        .inspect_err(|_| tracing::warn!("image publication: identity refused"))?;
     let store = state.uploads.as_deref().ok_or(Error::NoRelease)?;
     let boxd = configured(&state)?.boxd.as_ref();
     // CI serializes promotions; a late rerun cannot move main backwards.
@@ -157,7 +159,10 @@ impl Image {
             self.run_id, self.attempt
         );
         let Some(job) = read::<Pending>(store, &pending).await? else {
-            let job = self.stage(boxd).await?;
+            let job = self
+                .stage(boxd)
+                .await
+                .inspect_err(|_| tracing::warn!("image publication: staging failed"))?;
             write(store, &pending, &job, Overwrite::Never).await?;
             return Ok(None);
         };
