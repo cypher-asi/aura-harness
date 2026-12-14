@@ -3,7 +3,7 @@
 //! Pending captures are resumable across short-lived Vercel invocations.
 mod oidc;
 
-use super::{bootstrap, configured, private, verify, AppState, Error, NewHubVm, VmStatus};
+use super::{configured, private, verify, AppState, Error, NewHubVm, VmStatus};
 use crate::blob::{BlobStore, Overwrite};
 use crate::cloud_hubs::{boxd::BuildSnapshot, Boxd};
 use axum::{
@@ -127,6 +127,36 @@ pub(in crate::routes) async fn publish(
     ))
 }
 
+// Classify provider failures without logging provider output, which can
+// include sensitive configuration. Keep HTTP responses deliberately opaque.
+fn stage_error(error: crate::cloud_hubs::BoxdError) -> Error {
+    use crate::cloud_hubs::BoxdError;
+    let (op, reason) = match error {
+        BoxdError::PermissionDenied { op } => (op, "permission"),
+        BoxdError::AlreadyExists { op } => (op, "occupied"),
+        BoxdError::NotFound { op } => (op, "missing"),
+        BoxdError::Unavailable { op, .. } => (op, "unavailable"),
+        BoxdError::Failed { op, why } => {
+            let reason = if why.contains("did not confirm a private machine") {
+                "receipt"
+            } else if why.contains("quota") || why.contains("ResourceExhausted") {
+                "capacity"
+            } else if why.contains("InvalidArgument") {
+                "invalid"
+            } else if why.contains("Unauthenticated") {
+                "authentication"
+            } else if why.contains("FailedPrecondition") {
+                "precondition"
+            } else {
+                "failed"
+            };
+            (op, reason)
+        }
+    };
+    tracing::warn!(op, reason, "image staging provider refused");
+    Error::NoRelease
+}
+
 impl Image {
     fn head(&self) -> Result<Head, Error> {
         if !hex_id(&self.commit, 40) || !hex_id(&self.build, 16) || !hex_id(&self.sha256, 64) {
@@ -185,22 +215,18 @@ impl Image {
     }
 
     async fn stage(&self, boxd: &dyn Boxd) -> Result<Pending, Error> {
-        let name = format!("aura-image-{}", &bootstrap::token()?[..24]);
+        // A retry before the pending record is durable must not allocate a
+        // second machine. Never adopt an existing allocation, even on a retry.
+        let name = format!("aura-image-{}-{}", self.run_id, self.attempt);
         let slot = NewHubVm {
             name: name.clone(),
             size: "2x8".into(),
             labels: Default::default(),
         };
-        let (vm, instance) = boxd
-            .build_machine(&slot, None)
-            .await
-            .map_err(|_| Error::NoRelease)?;
+        let (vm, instance) = boxd.build_machine(&slot, None).await.map_err(stage_error)?;
         verify(&vm, &slot)?;
         for _ in 0..10 {
-            let (current, id) = boxd
-                .runner_instance(&name)
-                .await
-                .map_err(|_| Error::NoRelease)?;
+            let (current, id) = boxd.runner_instance(&name).await.map_err(stage_error)?;
             verify(&current, &slot)?;
             if id != instance {
                 return Err(Error::Fleet);
@@ -209,14 +235,12 @@ impl Image {
                 let out = boxd
                     .exec(&id, &self.install(), None, Duration::from_secs(28))
                     .await
-                    .map_err(|_| Error::NoRelease)?;
+                    .map_err(stage_error)?;
                 if !out.success() {
+                    tracing::warn!(exit = out.exit_code, "image install refused");
                     return Err(Error::NoRelease);
                 }
-                let snapshot = boxd
-                    .capture(&id, &name)
-                    .await
-                    .map_err(|_| Error::NoRelease)?;
+                let snapshot = boxd.capture(&id, &name).await.map_err(stage_error)?;
                 let receipt = BuildSnapshot {
                     build: self.build.clone(),
                     commit: self.commit.clone(),
@@ -227,6 +251,7 @@ impl Image {
             }
             tokio::time::sleep(Duration::from_millis(400)).await;
         }
+        tracing::warn!("image staging instance did not start");
         Err(Error::NoRelease)
     }
 
