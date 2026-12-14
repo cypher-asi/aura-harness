@@ -170,6 +170,9 @@ pub(crate) fn state_word(hub: &AgentHub, agent: AgentId) -> Option<&'static str>
         LiveState::Failed { .. } if hub.recovery.cloud_binary_wait(agent) => {
             Some("held: cloud binary")
         }
+        LiveState::Failed { .. } if hub.recovery.manual_start_wait(agent) => {
+            Some("held: manual retry")
+        }
         LiveState::Failed { .. } if hub.recovery.is_held(agent) => Some("held: retrying"),
         LiveState::Failed { stalled: true, .. } => Some("stalled"),
         LiveState::Failed { .. } => Some("failed"),

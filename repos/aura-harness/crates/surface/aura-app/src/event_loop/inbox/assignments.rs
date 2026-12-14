@@ -347,6 +347,8 @@ fn status_of(hub: &AgentHub, peer: &Peer, new: bool, mode: DeliveryMode) -> Stri
         format!("held for a sign-in ({on}): this waits until one works again")
     } else if hub.recovery.cloud_binary_wait(agent) {
         "held for the cloud binary: this waits until it is rebuilt".into()
+    } else if hub.recovery.manual_start_wait(agent) {
+        "held for cloud access: this waits for a manual retry".into()
     } else if hub.recovery.is_held(agent) {
         "held for a retry: this waits until it carries on".into()
     } else {

@@ -199,9 +199,9 @@ pub(super) async fn submit(state: &mut LoopState<'_>, agent_id: AgentId, work: W
     state.hub.factory_flows.work_came(agent_id);
     super::agents::bring_back_for_work(state, agent_id).await;
     // A held agent keeps its work queued until the recovery lets it go;
-    // work the user sends it lets it go now.
+    // user work lets it go now unless cloud access needs an explicit Retry.
     if state.hub.recovery.is_held(agent_id) {
-        if is_the_users(&work) {
+        if is_the_users(&work) && !state.hub.recovery.manual_start_wait(agent_id) {
             super::recover::release(state, agent_id);
         } else {
             info!(%agent_id, "Agent is held for recovery; queueing work");

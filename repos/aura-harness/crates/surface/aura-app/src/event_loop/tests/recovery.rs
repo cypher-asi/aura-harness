@@ -6,6 +6,7 @@
 use super::inbox::{assign_footer_asking, channel_with_member, code};
 use super::*;
 use crate::event_loop::recover::{self, tick_at};
+use aura_engine_cloud::CloudError;
 use aura_exec_tools::todo::task_report_line;
 
 const MINUTE_MS: u64 = 60_000;
@@ -348,6 +349,74 @@ async fn a_failed_cloud_start_keeps_its_work_and_tries_again() {
     // The fixture has no cloud to start on: that start fails as before.
     let why = state.hub.status.failure(member).unwrap();
     assert!(!why.contains("Retrying"), "{why}");
+}
+
+#[tokio::test]
+async fn cloud_access_refusals_keep_the_assignment_until_a_manual_retry() {
+    for error in [CloudError::FleetDenied, CloudError::FreshSignInRequired] {
+        let (fixture, _commands) = fixture();
+        let coordinator = channel_with_member(&fixture).await;
+        let member = fixture.second;
+        let worker = code(&fixture, member);
+        let mut notices = fixture.hub.take_notices();
+        let mut b = borrowed(&fixture);
+        let links = b.links.clone();
+        let mut state = loop_state(&fixture, &mut b);
+        subagents::lock(&fixture.hub.cloud_members).insert(member);
+        // A real placement has already passed the project-folder check.
+        subagents::lock(&fixture.hub.hidden_members).remove(&member);
+        state.cloud.begin_test_start(&state.hub, member);
+        assign_footer_asking(&fixture, coordinator, &worker, "fix it").await;
+        notices::handle_notice(&mut state, notices.try_recv().unwrap()).await;
+
+        let why = error.to_string();
+        state.cloud.fail_test_placement(member, error);
+        cloud::handle_ended(&mut state, cloud::Ended::Move(member)).await;
+        let held = row(&state, member);
+        assert!(held.held);
+        let note = held.error.unwrap();
+        assert!(
+            note.contains(&why) && note.contains("Choose Retry"),
+            "{note}"
+        );
+        assert!(!note.contains("Retrying the start in"), "{note}");
+        assert_eq!(
+            channels::state_word(&state.hub, member),
+            Some("held: manual retry")
+        );
+        assert_eq!(state.hub.recovery.start_retries_used(member), 0);
+        assert_eq!(state.hub.status.blocked_start(member, now(), 600_000), None);
+
+        let said = assign_footer_asking(&fixture, coordinator, &worker, "and this").await;
+        assert!(said.contains("manual retry"), "{said}");
+        notices::handle_notice(&mut state, notices.try_recv().unwrap()).await;
+        state.hub.recovery.signed_in();
+        tick_at(&mut state, u64::MAX).await;
+        assert_eq!(state.hub.status.failure(member), Some(note.clone()));
+        assert_access_hold(&state, member);
+
+        // The fixture has no cloud connection. A real retry reaches that
+        // refusal, but doesn't lose the work or run it here.
+        handle_ui_event(&mut state, UiEvent::RetryAgent(member.to_hex()), &links).await;
+        let retried = state.hub.status.failure(member).unwrap();
+        assert!(
+            retried.contains("cloud agents need the main store"),
+            "{retried}"
+        );
+        assert!(!state.hub.status.is_starting(member));
+        assert_access_hold(&state, member);
+        assert!(notices.try_recv().is_err(), "no failure sent");
+    }
+}
+
+fn assert_access_hold(state: &LoopState<'_>, member: AgentId) {
+    assert!(state.hub.recovery.start_wait(member));
+    assert!(state.hub.recovery.manual_start_wait(member));
+    assert!(state.hub.inbox.is_parked(member));
+    assert_eq!(state.queued.len(member), 2);
+    assert_eq!(state.hub.inbox.owed_by(member), 2);
+    assert!(subagents::lock(&state.hub.cloud_members).contains(&member));
+    assert!(!state.hub.is_running(member));
 }
 
 #[tokio::test]

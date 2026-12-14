@@ -111,6 +111,7 @@ fn verify(vm: &Vm, slot: &NewHubVm) -> Result<(), Error> {
     if vm.name == slot.name && vm.isolated && !vm.shared && vm.labels == slot.labels {
         Ok(())
     } else {
+        tracing::warn!("Managed fleet machine does not match its registered slot");
         Err(Error::Fleet)
     }
 }
@@ -129,7 +130,7 @@ async fn inventory(hubs: &CloudHubs, slots: &Slots, user: &str) -> Result<Vec<Va
         .boxd
         .list(&[(LABEL_USER, user), ("aura.managed", "fleet-v1")])
         .await
-        .map_err(|_| Error::Fleet)?;
+        .map_err(|error| inventory_error(&error))?;
     let mut visible = Vec::new();
     for vm in machines {
         if let Some(labels) = slots.get(&vm.name) {
@@ -138,6 +139,18 @@ async fn inventory(hubs: &CloudHubs, slots: &Slots, user: &str) -> Result<Vec<Va
         }
     }
     Ok(visible)
+}
+
+// A failed read is safe to retry when Boxd is down. Do not return Boxd
+// details or apply this rule to one-shot allocations with unknown outcomes.
+fn inventory_error(error: &crate::cloud_hubs::BoxdError) -> Error {
+    let transient = error.is_transient();
+    tracing::warn!(transient, "Boxd could not list the managed fleet");
+    if transient {
+        Error::Boxd("Fleet inventory temporarily unavailable".into(), true)
+    } else {
+        Error::Fleet
+    }
 }
 
 async fn apply(hubs: &CloudHubs, action: Action, slot: &NewHubVm) -> Result<Option<Value>, Error> {
@@ -178,5 +191,26 @@ async fn apply(hubs: &CloudHubs, action: Action, slot: &NewHubVm) -> Result<Opti
             .map_err(|_| Error::Fleet)?;
             Ok(None)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cloud_hubs::BoxdError;
+
+    #[test]
+    fn list_outage_is_retryable_but_denial_stays_closed() {
+        let op = "ListVms";
+        let error = inventory_error(&BoxdError::Unavailable {
+            op,
+            why: "private".into(),
+        });
+        assert!(matches!(error, Error::Boxd(_, true)));
+        assert!(!error.to_string().contains("private"));
+        assert!(matches!(
+            inventory_error(&BoxdError::PermissionDenied { op }),
+            Error::Fleet
+        ));
     }
 }

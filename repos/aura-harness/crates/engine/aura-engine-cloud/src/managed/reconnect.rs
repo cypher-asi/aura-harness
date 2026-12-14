@@ -84,7 +84,7 @@ impl ManagedProvider {
             .await
             .map_err(|err| self.request_error(OP, &err))?;
         if response.status() != reqwest::StatusCode::OK {
-            return Err(refused());
+            return Err(self.refusal(response, refused()).await);
         }
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|_| refused())? {
