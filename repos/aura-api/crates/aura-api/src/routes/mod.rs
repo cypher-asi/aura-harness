@@ -112,11 +112,12 @@ pub fn router(state: AppState, options: &RouterOptions) -> Router {
         .route("/v1/hub/records/{op}", post(hub_records::op));
     let routes = small
         .merge(upload_routes)
-        .with_state(state)
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,
             options.request_timeout,
         ))
+        .merge(image_routes())
+        .with_state(state)
         .layer(TraceLayer::new_for_http());
     match cors(&options.cors_origins) {
         Some(cors) => routes.layer(cors),
@@ -213,4 +214,16 @@ fn cors(origins: &[String]) -> Option<CorsLayer> {
             .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
             .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]),
     )
+}
+
+fn image_routes() -> Router<AppState> {
+    // Capture and first boot span several bounded provider operations.
+    Router::new()
+        .route("/v1/cloud/images", post(fleet::images::publish))
+        .route("/v1/cloud/vms", post(fleet::vms::handle))
+        .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            std::time::Duration::from_secs(55),
+        ))
 }
