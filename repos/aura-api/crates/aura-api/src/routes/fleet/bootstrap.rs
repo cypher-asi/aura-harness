@@ -76,7 +76,7 @@ pub(super) async fn start(
     if result.exit_code != 0 {
         return Err(Error::Fleet);
     }
-    claim(hubs, &vm, release, owner, &public_url).await
+    claim(hubs, &vm, &vm.name, &release.build, owner, &public_url).await
 }
 
 // Creation can return before the domain or the running status. Revalidate
@@ -102,10 +102,11 @@ async fn allocate(hubs: &CloudHubs, slot: &NewHubVm) -> Result<Vm, Error> {
     Err(Error::Fleet)
 }
 
-async fn claim(
+pub(super) async fn claim(
     hubs: &CloudHubs,
     vm: &Vm,
-    release: &CloudBuildSource,
+    instance: &str,
+    build: &str,
     owner: &str,
     public_url: &str,
 ) -> Result<Value, Error> {
@@ -114,7 +115,7 @@ async fn claim(
     let input = json!({"node_id":vm.name,"node_token":node_token,"mesh_token":token()?,"owner":owner,"public_url":public_url,"role":"agent","expires_in_secs":3600});
     let out = boxd
         .exec(
-            &vm.name,
+            instance,
             "AURA_DATA_DIR=/var/lib/aura /usr/local/bin/aura node claim --stdin",
             Some(input.to_string().into_bytes()),
             Duration::from_secs(5),
@@ -124,10 +125,8 @@ async fn claim(
     if out.exit_code != 0 || out.stdout.len() > 16384 {
         return Err(Error::Fleet);
     }
-    let claimed = checked(&out.stdout, &vm.name, &release.build)?;
-    Ok(
-        json!({"machines":[view(vm)],"claimed":claimed,"node_token":node_token,"build":release.build}),
-    )
+    let claimed = checked(&out.stdout, &vm.name, build)?;
+    Ok(json!({"machines":[view(vm)],"claimed":claimed,"node_token":node_token,"build":build}))
 }
 
 pub(super) fn checked(bytes: &[u8], name: &str, build: &str) -> Result<Value, Error> {
@@ -167,7 +166,14 @@ curl -q -fsS --max-time 20 --max-filesize 536870912 -H @- -o "$t/packed" '{url}'
 echo '{sha}  '"$t/aura" | sha256sum -c --status
 sudo -n install -m 0755 "$t/aura" /usr/local/bin/aura
 sudo -n install -d -o "$(id -u)" -m 0700 /workspace /var/lib/aura
-export AURA_LISTEN_ADDR={bind}:8080 AURA_NODE_REQUIRE_AUTH=1 AURA_CLOUD_NODE=1 AURA_DATA_DIR=/var/lib/aura AURA_WORKSPACE=/workspace
+{start}"#,
+        start = run_node(bind)
+    )
+}
+
+pub(super) fn run_node(bind: &str) -> String {
+    format!(
+        r#"export AURA_LISTEN_ADDR={bind}:8080 AURA_NODE_REQUIRE_AUTH=1 AURA_CLOUD_NODE=1 AURA_DATA_DIR=/var/lib/aura AURA_WORKSPACE=/workspace
 nohup /usr/local/bin/aura run --ui none </dev/null >/var/lib/aura/node.log 2>&1 &
 for i in $(seq 1 8); do test -S /var/lib/aura/node.sock && curl -q -fsS --max-time 1 http://127.0.0.1:8080/health >/dev/null && exit 0; sleep 1; done
 exit 1"#
