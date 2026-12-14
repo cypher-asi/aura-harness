@@ -95,12 +95,14 @@ async fn move_one(
     Ok(())
 }
 
-/// The agents `hub` let go of at start ([`CloudHub::take_brought_home`])
-/// run here again, as `/local force` leaves them, and their chats say why.
-pub(super) async fn brought_home(state: &mut LoopState<'_>, hub: &CloudHub) {
+/// The agents `hub` let go of ([`CloudHub::take_brought_home`]) run here
+/// again, as `/local force` leaves them, and their chats say why.
+/// Returns those agents.
+pub(super) async fn brought_home(state: &mut LoopState<'_>, hub: &CloudHub) -> HashSet<AgentId> {
     let homes = hub.take_brought_home();
+    let mut home_now = HashSet::new();
     if homes.is_empty() {
-        return;
+        return home_now;
     }
     for home in homes {
         let members: Vec<AgentId> = std::iter::once(home.agent)
@@ -126,10 +128,12 @@ pub(super) async fn brought_home(state: &mut LoopState<'_>, hub: &CloudHub) {
         }
         for member in members {
             make_local(state, member).await;
+            home_now.insert(member);
         }
         system(state, home.agent, home_note(&home.why)).await;
     }
     state.cloud.shared.publish_now();
+    home_now
 }
 
 /// What an agent's chat says when it came home at start, for `why`.

@@ -267,6 +267,34 @@ async fn recalling_from_a_refused_machine_uses_the_copy_here_and_destroys_nothin
     hub.shutdown();
 }
 
+#[tokio::test]
+async fn a_wake_on_a_refused_machine_brings_the_agent_back_here() {
+    let (hub, fake, dir) = hub();
+    let agent = AgentId::generate();
+    insert_machine(&hub, &fake, agent);
+    fake.deny_machine(MACHINE);
+    hub.placements
+        .lock()
+        .agents
+        .insert(agent.to_hex(), placed());
+
+    let woken = hub.wake(agent, &BootReporter::none()).await;
+
+    assert!(woken.unwrap_err().is_permission_denied());
+    assert!(!hub.is_placed(agent), "kept a placement no one serves");
+    assert!(fake.machine(MACHINE).is_some(), "the machine was destroyed");
+    assert!(fake.calls_matching("Destroy").is_empty());
+    let home = hub.take_brought_home();
+    assert_eq!(home.len(), 1);
+    assert_eq!(home[0].agent, agent);
+    let saved = std::fs::read_to_string(dir.path().join("cloud/placements.json")).unwrap();
+    assert!(
+        !saved.contains(&agent.to_hex()),
+        "the placement file kept it"
+    );
+    hub.shutdown();
+}
+
 /// A hub over `fake` keeping its files in `dir`, whose cloud settings
 /// name boxd's `region` for new machines, as `fake`'s client then asks.
 fn hub_in_region(dir: &Path, db: &str, fake: &FakeProvider, region: &str) -> Arc<CloudHub> {

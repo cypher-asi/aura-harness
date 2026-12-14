@@ -156,7 +156,7 @@ pub(super) async fn prepare_hub(
 /// live agent, and every placed one the registry doesn't say is archived
 /// or removed. A registry that doesn't list a placed agent yet must not
 /// cost it its machine.
-fn kept_agents(state: &LoopState<'_>, hub: &CloudHub) -> HashSet<String> {
+pub(in crate::event_loop) fn kept_agents(state: &LoopState<'_>, hub: &CloudHub) -> HashSet<String> {
     let mut keep = HashSet::new();
     let mut dropped = HashSet::new();
     for agent in lock(&state.hub.registry).agents() {

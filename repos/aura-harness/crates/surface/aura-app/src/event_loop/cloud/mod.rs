@@ -120,6 +120,8 @@ pub(in crate::event_loop) use cancel_start::{cancel_start, is_letting_go, start_
 use cancel_start::{settled_cancelled, until_cancelled, Starts, CANCELLED_NOTE};
 use connection::connect;
 pub(super) use connection::finish_connection;
+#[cfg(test)]
+pub(super) use connection::kept_agents;
 pub(super) use ended::handle_ended;
 pub(super) use host_action::handle_host_action;
 #[cfg(test)]
@@ -198,6 +200,9 @@ struct Shared {
     steered: steer::Steered,
     /// Old cloud completions that must resume locally, not settle their tasks.
     fallback_turns: Mutex<HashSet<AgentId>>,
+    /// The prompt each running cloud turn started on, run here instead
+    /// when its machine was refused before the turn began.
+    turn_prompts: Mutex<std::collections::HashMap<AgentId, crate::event_loop::turns::Prompt>>,
     /// Agents whose local session is older than their record.
     stale: Mutex<HashSet<AgentId>>,
     /// Where an ended turn or move is said, once the loop listens

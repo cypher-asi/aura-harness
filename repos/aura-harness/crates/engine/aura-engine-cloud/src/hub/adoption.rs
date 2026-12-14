@@ -4,7 +4,9 @@
 //! the provider refuses it for good (`PermissionDenied`, `Unimplemented`:
 //! aura-api's managed fleet serves no machine outside the user's roster).
 //! Neither destroys anything; the agent runs here again and the app hears
-//! why ([`CloudHub::take_brought_home`]). Anything else is retried.
+//! why ([`CloudHub::take_brought_home`]). Anything else is retried. A
+//! placement start skipped (its agent not kept) meets the same refusal
+//! on its first turn, wake or reconnect, and is let go then.
 
 use aura_core_types::AgentId;
 
@@ -13,8 +15,8 @@ use crate::github::BotIdentity;
 use crate::repos::RepoSync;
 use crate::{boxd, BootReporter, BootStage, CloudError, CloudResult};
 
-/// A placed agent the hub let go of at start, with the agents spawned on
-/// its machine: it runs on this computer again, for `why`.
+/// A placed agent the hub let go of, with the agents spawned on its
+/// machine: it runs on this computer again, for `why`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BroughtHome {
     pub agent: AgentId,
@@ -30,7 +32,8 @@ pub(super) fn refused_for_good(err: &CloudError) -> bool {
 }
 
 impl CloudHub {
-    /// The agents let go of at start since the last call.
+    /// The agents let go of since the last call, at start or when a
+    /// turn, wake or reconnect found their machine refused.
     pub fn take_brought_home(&self) -> Vec<BroughtHome> {
         std::mem::take(&mut *self.brought_home.lock())
     }
@@ -76,7 +79,10 @@ impl CloudHub {
                 boot.log(
                     BootStage::Connect,
                     true,
-                    format!("{} is refused ({err}); {} runs here again", agent.machine, agent.name),
+                    format!(
+                        "{} is refused ({err}); {} runs here again",
+                        agent.machine, agent.name
+                    ),
                 );
                 self.let_go(
                     hex,
@@ -217,17 +223,42 @@ impl CloudHub {
 
     /// The machine `hex` runs on, taken back from boxd first when this
     /// hub has not yet: a wake, a turn reconnect or a repeated placement
-    /// needs it.
+    /// needs it. A machine the provider refuses for good lets the agent
+    /// go, as at start ([`Self::take_brought_home`]); the error still
+    /// ends what asked.
     pub(super) async fn ensure_adopted(
         &self,
         hex: &str,
         boot: &BootReporter,
     ) -> CloudResult<crate::fleet::MachineView> {
-        self.existing_machine(hex, boot)
-            .await?
-            .ok_or_else(|| crate::CloudError::NotFound {
+        match self.existing_machine(hex, boot).await {
+            Ok(Some(view)) => Ok(view),
+            Ok(None) => Err(crate::CloudError::NotFound {
                 what: "machine",
                 name: hex.to_string(),
-            })
+            }),
+            Err(err) if refused_for_good(&err) => {
+                self.let_go_refused(hex, &err);
+                Err(err)
+            }
+            Err(err) => Err(err),
+        }
+    }
+
+    /// [`Self::let_go`] of `hex` after start, its machine refused with
+    /// `err`: what this hub holds for it goes, and the placement file is
+    /// saved without it.
+    fn let_go_refused(&self, hex: &str, err: &CloudError) {
+        let placed = self.placements.lock().agents.get(hex).cloned();
+        let Some(agent) = placed else { return };
+        tracing::warn!(agent = %hex, machine = %agent.machine, error = %err, "the provider refuses this machine; the agent runs here again");
+        self.let_go(
+            hex,
+            &agent,
+            format!("its machine {} can't be reached: {err}", agent.machine),
+        );
+        self.save_placements();
+        self.clear_runtime_placement(hex, &agent.project);
+        self.fleet.detach(hex);
     }
 }

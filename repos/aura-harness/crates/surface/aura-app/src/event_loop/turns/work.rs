@@ -4,6 +4,7 @@ use aura_core_types::attachments::AttachmentRef;
 use aura_core_types::PromptOrigin;
 
 /// A message for the model, with what the user attached to it.
+#[derive(Clone)]
 pub(in crate::event_loop) struct Prompt {
     /// The message as typed; the chat and the record keep this
     pub text: String,

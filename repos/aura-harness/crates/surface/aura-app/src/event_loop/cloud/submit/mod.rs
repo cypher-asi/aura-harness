@@ -232,6 +232,12 @@ async fn run_prompt(
     super::board::begin(&state.hub, agent, &prompt).await;
     crate::event_loop::swarm_log::turn_started(&state.hub, agent, &prompt, true);
     let resume_existing = prompt.resumes_existing();
+    state
+        .cloud
+        .shared
+        .turn_prompts
+        .lock()
+        .insert(agent, prompt.clone());
     let text = with_restore_note(agent, prompt.text);
     let ask = TurnAsk {
         resume_existing,

@@ -77,9 +77,12 @@ impl Trouble {
             return Some(Self::PlanLimit(message.to_string()));
         }
         let cloudflare = lower.contains("cloudflare");
-        let refused = has(&["401", "unauthorized", "authentication_error", "revoked"])
-            || (lower.contains("403") && !cloudflare)
-            || (lower.contains("forbidden") && !cloudflare);
+        // The machine's provider refusing it is no model sign-in.
+        let fleet = has(&["boxd ", "managed fleet"]);
+        let refused = !fleet
+            && (has(&["401", "unauthorized", "authentication_error", "revoked"])
+                || (lower.contains("403") && !cloudflare)
+                || (lower.contains("forbidden") && !cloudflare));
         if refused {
             return Some(Self::SignIn(message.to_string()));
         }
@@ -169,6 +172,13 @@ mod tests {
         for (message, expected) in cases {
             assert_eq!(Trouble::of_message(message), expected, "{message}");
         }
+    }
+
+    #[test]
+    fn a_machine_its_provider_refuses_is_no_sign_in() {
+        let refused =
+            "boxd get failed (PermissionDenied): managed fleet request failed: HTTP 403 Forbidden";
+        assert_eq!(Trouble::of_message(refused), None);
     }
 
     #[test]

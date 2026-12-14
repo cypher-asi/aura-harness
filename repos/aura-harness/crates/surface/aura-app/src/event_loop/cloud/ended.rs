@@ -14,12 +14,30 @@ pub(in crate::event_loop) async fn handle_ended(state: &mut LoopState<'_>, ended
     // A start that failed ends here too: its machine never loads.
     state.hub.restart_pace.loaded(*agent);
     inbox::always_on::release_after_turn(&state.hub, *agent);
+    // A turn, wake or reconnect may have found a machine refused for good.
+    let home = match state.cloud.hub() {
+        Some(hub) => Box::pin(super::local_fallback::brought_home(state, &hub)).await,
+        None => HashSet::new(),
+    };
     if let Ended::Turn(agent, _) = &ended {
         let agent = *agent;
+        let prompt = state.cloud.shared.turn_prompts.lock().remove(&agent);
         if state.cloud.shared.fallback_turns.lock().remove(&agent) {
             state.cloud.free(ended);
             lock(&state.hub.cloud_turns).remove(&agent);
             requeue_unseen(state, agent, None);
+            if let Some(prompt) = prompt.filter(|_| home.contains(&agent)) {
+                // Its machine was refused before the turn began.
+                state.queued.push_front(
+                    agent,
+                    Work::Prompt {
+                        prompt,
+                        shown: true,
+                    },
+                );
+                crate::event_loop::start_next(state, agent).await;
+                return;
+            }
             let prompt = inbox::resume_prompt_for(state, agent, true);
             crate::event_loop::delivery::deliver(
                 state,

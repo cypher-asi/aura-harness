@@ -1841,6 +1841,16 @@ boxd list rates (`PriceRates::boxd_list`: €0.039 per active vCPU-hour,
   device's refresher skips it; a test pins that.
 - **zID outages.** A client can't attach while zauth is down; the hub keeps
   working (it checks tokens against cached JWKS keys).
+- **Machines the managed fleet won't serve.** aura-api's fleet answers
+  403 for any machine outside the user's roster, which includes every
+  machine made with an older boxd key. A placement whose machine is
+  refused for good (`PermissionDenied`, `Unimplemented`) is let go,
+  never retried or destroyed: at start, or on the first turn, wake or
+  reconnect when start skipped it (`hub/adoption.rs`). The agent runs
+  here again from its last local record, the turn it was asked runs here
+  instead, and its chat says why. A recall from such a machine uses the
+  copy here (`hub/recall.rs`). Only transient errors keep the placement
+  for a retry.
 
 ## 11. Rollback
 
