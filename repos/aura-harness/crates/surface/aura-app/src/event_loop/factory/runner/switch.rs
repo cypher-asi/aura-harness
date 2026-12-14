@@ -2,8 +2,9 @@
 //! of the landing lease names an effective runner. Failed calls retain
 //! their diagnosis, including when the release reply was lost.
 use super::local::FILE as LOCAL_FILE;
-use super::{cloud, lock, status, LinkState, PollJob, RepoPaths, RunnerHook};
+use super::{cloud, lock, status, LinkState, MergeQueue, PollJob, RepoPaths, RunnerHook};
 use aura_exec_merge_queue::lease::LeaseSeen;
+use aura_exec_merge_queue::{QueueError, QueueState, QUEUE_FILE};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -59,10 +60,10 @@ impl Placement {
 }
 
 impl RunnerHook {
-    async fn effective(&self) -> String {
-        self.lease.seen().await.map_or_else(
+    fn effective(&self, lease: &Result<LeaseSeen, QueueError>) -> String {
+        lease.as_ref().map_or_else(
             |error| format!("unknown ({error})"),
-            |seen| self.owner_label(&seen),
+            |seen| self.owner_label(seen),
         )
     }
 
@@ -101,15 +102,16 @@ impl RunnerHook {
         &self,
         job: &PollJob,
         requested: Option<bool>,
+        user_requested: bool,
     ) -> Result<String, String> {
         let _operation = self.operation.lock().await;
-        let effective = self.effective().await;
+        let lease = self.lease.seen().await;
         let mut view = lock(&self.placement).clone().unwrap_or_else(|| Placement {
             cloud: !lock(&self.status).is_stopped(),
             effective: String::new(),
             handoff: String::new(),
         });
-        view.effective = effective;
+        view.effective = self.effective(&lease);
         if let Some(to_cloud) = requested {
             view.cloud = to_cloud;
             view.handoff = "in progress".into();
@@ -118,13 +120,14 @@ impl RunnerHook {
             let result = if to_cloud {
                 self.to_cloud(job).await
             } else {
-                self.to_local().await
+                let user_lease = if user_requested { lease.ok() } else { None };
+                self.to_local(&job.queue, user_lease.as_ref()).await
             };
             let result = match result {
                 Ok(()) => save_preference(job.queue.repo(), to_cloud).await,
                 Err(error) => Err(error),
             };
-            view.effective = self.effective().await;
+            view.effective = self.effective(&self.lease.seen().await);
             view.handoff = result
                 .as_ref()
                 .err()
@@ -142,16 +145,39 @@ impl RunnerHook {
         self.changed.notify_one();
     }
 
-    async fn to_local(&self) -> Result<(), String> {
+    pub(super) async fn to_local(
+        &self,
+        queue: &MergeQueue,
+        user_lease: Option<&LeaseSeen>,
+    ) -> Result<(), String> {
         let mut slot = self.link.write().await;
         if let Some(link) = slot.as_ref() {
             link.switch_local().await?;
         } else if !lock(&self.status).is_stopped() {
-            // Silence does not prove a runner absent: its queue can
-            // contain work the hub has not seen yet.
-            return Err(
-                "no linked cloud runner to drain and reconcile; retry once connected".into(),
+            // A turnover hold can prevent the first link after a restart.
+            // Like the instance's Stop, a user's local request can resume the
+            // journal, but only after the old runner's lease (including skew)
+            // expired. Opening the gate still requires a fenced claim to land.
+            let expired_runner = matches!(
+                user_lease,
+                Some(LeaseSeen::Expired { owner, .. }) if owner.starts_with("runner:")
             );
+            if !expired_runner || lock(&self.status).machine().is_some() {
+                return Err(
+                    "no linked cloud runner to drain and reconcile; retry once connected".into(),
+                );
+            }
+            // entries() may fall back to a stale display cache. Require the
+            // actual journal, without repairing or replacing it on read.
+            let bytes = tokio::fs::read(queue.repo().queue_dir().join(QUEUE_FILE))
+                .await
+                .map_err(|e| format!("cannot read the local queue: {e}"))?;
+            let journal: QueueState = serde_json::from_slice(&bytes)
+                .map_err(|e| format!("cannot verify the local queue: {e}"))?;
+            if journal.running().is_some() || !journal.has_queued() {
+                return Err("local recovery requires waiting work and no unresolved run".into());
+            }
+            queue.own_claims();
         }
         slot.take();
         self.local_token().cancel();
@@ -166,7 +192,7 @@ impl RunnerHook {
             && self.link.read().await.is_some()
             && !self.lease.holds().await
         {
-            return if self.effective().await == "cloud" {
+            return if self.effective(&self.lease.seen().await) == "cloud" {
                 Ok(())
             } else {
                 Err("cloud lease not confirmed; retry after next poll".into())

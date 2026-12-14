@@ -44,6 +44,9 @@ pub(crate) async fn switch_runner(
             Ok("Requested local; effective local (local-only repository); no handoff".into())
         };
     };
+    // Only a desktop user can opt into recovering an unlinked queue.
+    // Coordinator requests have no Handover and still require a clean drain.
+    let user_requested = handover.is_some();
     let held = match handover.filter(|_| requested == Some(true)) {
         Some(handover) => {
             service.hand_over(&queue.queue, &handover).await?;
@@ -51,7 +54,9 @@ pub(crate) async fn switch_runner(
         }
         None => false,
     };
-    let result = hook.switch(&service.poll_job(&queue), requested).await;
+    let result = hook
+        .switch(&service.poll_job(&queue), requested, user_requested)
+        .await;
     if held && result.is_err() {
         queue.queue.drain_for(Duration::ZERO);
     }

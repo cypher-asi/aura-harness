@@ -2,6 +2,7 @@
 //! the queue busy across a recycle.
 
 use super::*;
+use aura_exec_merge_queue::lease::LeaseSeen;
 use aura_exec_merge_queue::runner::{
     EnqueueAnswer, EnqueueRequest, RunnerApi, RunnerError, RunnerPage, RunnerSpec,
 };
@@ -62,6 +63,71 @@ async fn busy_queue(repo: RepoPaths) -> MergeQueue {
     };
     queue.enqueue(request).await.unwrap();
     queue
+}
+
+#[tokio::test]
+async fn a_user_can_resume_a_held_unlinked_queue_after_runner_expiry() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hook, repo) = hook_in(dir.path());
+    let queue = busy_queue(repo).await;
+    let (starts, start) = counted();
+    hook.start_processor_when_local(start);
+    hook.handoff_held();
+    let now = chrono::Utc::now();
+    let owner = "runner:aura-queue-test".to_string();
+    for refused in [
+        None, // no user request or no successful lease read
+        Some(LeaseSeen::None),
+        Some(LeaseSeen::Live {
+            owner: owner.clone(),
+            until: now,
+        }),
+        Some(LeaseSeen::Expired {
+            owner: "hub:other".into(),
+            at: now,
+        }),
+    ] {
+        assert!(hook.to_local(&queue, refused.as_ref()).await.is_err());
+        assert!(!hook.gate.load(Ordering::SeqCst));
+        assert!(!hook.local_token().is_cancelled());
+    }
+    let expired = LeaseSeen::Expired { owner, at: now };
+    let known = started_hook(dir.path());
+    assert!(known.to_local(&queue, Some(&expired)).await.is_err());
+    assert!(!known.gate.load(Ordering::SeqCst));
+
+    hook.to_local(&queue, Some(&expired)).await.unwrap();
+    assert!(hook.gate.load(Ordering::SeqCst));
+    assert!(hook.local_token().is_cancelled());
+    assert!(!hook.lease.holds().await, "eligibility is not ownership");
+    assert_eq!(starts.load(Ordering::SeqCst), 1);
+    let entries = queue.entries().await;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].head, "h-a");
+    assert_eq!(entries[0].status, MergeStatus::Queued);
+}
+
+#[tokio::test]
+async fn unlinked_recovery_requires_a_readable_journal_without_an_active_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let (hook, repo) = hook_in(dir.path());
+    let store = aura_exec_merge_queue::QueueStore::new(repo.queue_dir());
+    let queue = busy_queue(repo).await;
+    let now = chrono::Utc::now();
+    let expired = LeaseSeen::Expired {
+        owner: "runner:aura-queue-test".into(),
+        at: now,
+    };
+    let (mut journal, _) = store.load().unwrap();
+    journal.claim_next(now).unwrap();
+    store.save(&journal).unwrap();
+    assert!(hook.to_local(&queue, Some(&expired)).await.is_err());
+    let file = queue.repo().queue_dir().join(aura_exec_merge_queue::QUEUE_FILE);
+    std::fs::write(&file, b"invalid").unwrap();
+    assert!(hook.to_local(&queue, Some(&expired)).await.is_err());
+    assert_eq!(std::fs::read(file).unwrap(), b"invalid");
+    assert!(!hook.gate.load(Ordering::SeqCst));
+    assert!(!hook.local_token().is_cancelled());
 }
 
 /// A feed line of `aura/a`'s run saying `text`.
