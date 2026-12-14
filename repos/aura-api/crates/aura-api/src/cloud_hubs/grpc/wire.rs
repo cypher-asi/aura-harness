@@ -162,7 +162,7 @@ pub(super) fn create_runner_request(
     private_machine(vm, org, Some(base), vec![secret.to_string()])
 }
 
-fn private_machine(
+pub(super) fn private_machine(
     vm: &NewHubVm,
     org: &str,
     base: Option<proto::MachineSpecBase>,
@@ -205,9 +205,17 @@ pub(super) fn created_runner(
     name: &str,
     secret: &str,
 ) -> Result<proto::GetVmResponse, BoxdError> {
+    created_private(answer, name, &[secret])
+}
+
+pub(super) fn created_private(
+    answer: proto::CreateVmResponse,
+    name: &str,
+    secrets: &[&str],
+) -> Result<proto::GetVmResponse, BoxdError> {
     let refused = || BoxdError::Failed {
         op: "CreateVm",
-        why: "boxd did not confirm a private runner with the requested secret".into(),
+        why: "boxd did not confirm a private machine with the requested access".into(),
     };
     let made = answer.machine.ok_or_else(refused)?;
     // Snapshot restores merge lists and maps. Refuse inherited access even
@@ -224,7 +232,7 @@ pub(super) fn created_runner(
         || !spec.env.is_empty()
         || !spec.connections.is_empty()
         || !spec.agents.is_empty()
-        || spec.secrets.as_slice() != [secret]
+        || spec.secrets.as_slice() != secrets
     {
         return Err(refused());
     }
