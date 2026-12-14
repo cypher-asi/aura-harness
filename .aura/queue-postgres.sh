@@ -16,7 +16,7 @@
 #                           BYPASSRLS), whom row-level security applies to
 #   AURA_DB_TEST_ADMIN_URL  the same database as the superuser, for setup
 #
-# Each check gets its own container, port and database, so checks running
+# Each check gets its own container, endpoint and database, so checks running
 # at once (a batch, another queue) never share one. It is removed when the
 # check's shell exits; one a killed check left is removed by the next
 # check on the same host, once the shell that started it is gone.
@@ -33,6 +33,7 @@ PG_IMAGE=${AURA_QUEUE_PG_IMAGE:-postgres:17}
 PG_UP_SECS=${AURA_QUEUE_PG_UP_SECS:-180}
 pg_engine=''
 pg_name=''
+pg_dir=''
 
 # `$@` under a limit of `$1` seconds, where `timeout` exists.
 pg_limited() {
@@ -95,28 +96,47 @@ queue_postgres_start() {
     admin_pw=$(pg_secret)
     app_pw=$(pg_secret)
     trap queue_postgres_stop EXIT
-    if ! pg_limited "$PG_UP_SECS" "$pg_engine" run -d --rm --name "$pg_name" \
-        --label "$PG_LABEL=1" --label "$PG_LABEL.pid=$$" --label "$PG_LABEL.host=$(hostname)" \
-        -e POSTGRES_USER=aura_admin -e POSTGRES_PASSWORD="$admin_pw" \
-        -p 127.0.0.1::5432 "$PG_IMAGE" >/dev/null; then
-        pg_skip "$PG_IMAGE didn't start with $pg_engine"
-        return 0
+    local -a run=(pg_limited "$PG_UP_SECS" "$pg_engine" run -d --rm --name "$pg_name"
+        --label "$PG_LABEL=1" --label "$PG_LABEL.pid=$$" --label "$PG_LABEL.host=$(hostname)"
+        -e POSTGRES_USER=aura_admin -e POSTGRES_PASSWORD="$admin_pw")
+    local endpoint port
+    # The private parent restricts host access; the container's postgres UID
+    # needs write access only to the mounted child.
+    if [[ $(uname -s) == Linux ]] && pg_dir=$(mktemp -d /tmp/aura-pg.XXXXXXXX) &&
+        mkdir -m 777 "$pg_dir/socket" &&
+        "${run[@]}" --network none --mount "type=bind,src=$pg_dir/socket,dst=/queue-socket" \
+            -e POSTGRES_INITDB_ARGS=--auth-local=scram-sha-256 "$PG_IMAGE" \
+            -c unix_socket_directories=/var/run/postgresql,/queue-socket >/dev/null && pg_wait_up; then
+        endpoint="localhost/aura_test?host=$pg_dir/socket"
+    else
+        if [[ -n "$pg_dir" ]]; then
+            # A rejected mount can leave the container name in use.
+            "$pg_engine" rm -fv "$pg_name" >/dev/null 2>&1 || true
+        fi
+        if ! "${run[@]}" -p 127.0.0.1::5432 "$PG_IMAGE" >/dev/null; then
+            pg_skip "$PG_IMAGE didn't start with $pg_engine"
+            return 0
+        fi
+        if ! pg_wait_up; then
+            pg_skip "$PG_IMAGE didn't come up in ${PG_UP_SECS}s"
+            return 0
+        fi
+        port=$("$pg_engine" port "$pg_name" 5432/tcp 2>/dev/null | head -n 1)
+        port=${port##*:}
+        if [[ ! "$port" =~ ^[0-9]+$ ]]; then
+            pg_skip "its test role couldn't be set up"
+            return 0
+        fi
+        endpoint="127.0.0.1:${port}/aura_test"
     fi
-    if ! pg_wait_up; then
-        pg_skip "$PG_IMAGE didn't come up in ${PG_UP_SECS}s"
-        return 0
-    fi
-    local port
-    port=$("$pg_engine" port "$pg_name" 5432/tcp 2>/dev/null | head -n 1)
-    port=${port##*:}
-    if [[ ! "$port" =~ ^[0-9]+$ ]] || ! pg_create_role "$app_pw"; then
+    if ! pg_create_role "$app_pw" "$admin_pw"; then
         pg_skip "its test role couldn't be set up"
         return 0
     fi
     unset DATABASE_URL
-    export AURA_DB_TEST_URL="postgres://aura_test:${app_pw}@127.0.0.1:${port}/aura_test"
-    export AURA_DB_TEST_ADMIN_URL="postgres://aura_admin:${admin_pw}@127.0.0.1:${port}/aura_test"
-    echo "queue-check: postgres: $PG_IMAGE with $pg_engine on 127.0.0.1:$port, database aura_test as aura_test"
+    export AURA_DB_TEST_URL="postgres://aura_test:${app_pw}@${endpoint}"
+    export AURA_DB_TEST_ADMIN_URL="postgres://aura_admin:${admin_pw}@${endpoint}"
+    echo "queue-check: postgres: $PG_IMAGE with $pg_engine on $endpoint as aura_test"
     # Said in the entry's result, and so in its PR's status: the live
     # tests ran, not skipped.
     echo "queue-check: note: postgres: the live database tests ran on $PG_IMAGE"
@@ -134,9 +154,9 @@ pg_wait_up() {
     return 1
 }
 
-# Make the non-superuser role and its database, `$1` its password.
+# Make the non-superuser role and its database, `$1` its password and `$2` the admin password.
 pg_create_role() {
-    "$pg_engine" exec -i "$pg_name" psql -q -v ON_ERROR_STOP=1 -U aura_admin -d postgres >/dev/null <<SQL
+    "$pg_engine" exec -i -e PGPASSWORD="$2" "$pg_name" psql -q -v ON_ERROR_STOP=1 -U aura_admin -d postgres >/dev/null <<SQL
 CREATE ROLE aura_test LOGIN PASSWORD '$1' CREATEROLE NOSUPERUSER NOCREATEDB NOBYPASSRLS;
 CREATE DATABASE aura_test OWNER aura_test;
 SQL
@@ -148,5 +168,9 @@ queue_postgres_stop() {
     if [[ -n "$pg_name" && -n "$pg_engine" ]]; then
         "$pg_engine" rm -fv "$pg_name" >/dev/null 2>&1 || true
         pg_name=''
+    fi
+    if [[ -n "$pg_dir" ]]; then
+        rm -rf -- "$pg_dir"
+        pg_dir=''
     fi
 }

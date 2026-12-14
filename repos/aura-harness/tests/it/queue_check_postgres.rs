@@ -11,6 +11,9 @@ use crate::queue_check::{make_executable, Repo};
 use std::fs;
 
 const STUB_DOCKER: &str = r#"#!/bin/sh
+case " $* " in
+  *" --mount "*) [ -z "$REJECT_MOUNT" ] || exit 1 ;;
+esac
 echo "$@" >> "$DOCKER_CALLS"
 case "$1" in
   info) [ -z "$DOCKER_DOWN" ] || exit 1 ;;
@@ -141,7 +144,8 @@ fn a_test_of_aura_db_or_its_users_gets_its_own_postgres_as_a_non_superuser() {
         let repo = harness_with_db();
         repo.merge_entry_changing(&[changed]);
 
-        let ran = run(&repo, "test", &[]);
+        // Engines without shared host paths still use the published port.
+        let ran = run(&repo, "test", &[("REJECT_MOUNT", "1")]);
 
         assert!(ran.ok, "{changed}: {}", ran.out);
         assert!(
@@ -182,6 +186,31 @@ fn a_test_of_aura_db_or_its_users_gets_its_own_postgres_as_a_non_superuser() {
             ran.docker
         );
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn local_checks_connect_over_the_private_socket_without_port_forwarding() {
+    let repo = harness_with_db();
+    repo.merge_entry_changing(&["crates/store/aura-db/src/lib.rs"]);
+    let ran = run(&repo, "test", &[]);
+    assert!(ran.ok, "{}", ran.out);
+    let start = ran.docker.iter().find(|c| c.starts_with("run ")).unwrap();
+    assert!(start.contains("--network none"));
+    assert!(start.contains("--auth-local=scram-sha-256"));
+    assert!(!ran.docker.iter().any(|c| c.starts_with("port ")));
+    let (socket, _) = start
+        .split_once("type=bind,src=")
+        .unwrap()
+        .1
+        .split_once(",dst=/queue-socket")
+        .unwrap();
+    assert!(!ran.urls.is_empty());
+    for seen in ran.urls {
+        assert!(seen.starts_with("postgres://aura_test:"));
+        assert!(seen.ends_with(&format!("@localhost/aura_test?host={socket} unset")));
+    }
+    assert!(!std::path::Path::new(socket).exists());
 }
 
 #[test]
