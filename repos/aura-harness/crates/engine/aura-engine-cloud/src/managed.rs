@@ -19,8 +19,6 @@ use crate::provider::{
 use crate::proxy_port::ProxyPort;
 use crate::sizes::SizeOffer;
 
-pub(crate) mod reconnect;
-
 const TIMEOUT: Duration = Duration::from_secs(120);
 
 pub(crate) struct ManagedProvider {
@@ -78,6 +76,11 @@ impl From<Slot> for MachineInfo {
         }
     }
 }
+
+#[cfg(test)]
+pub(crate) use tests::runner_fixture;
+
+pub(crate) mod reconnect;
 
 impl ManagedProvider {
     pub(crate) fn new(auth: Arc<AuthManager>) -> CloudResult<Self> {
@@ -348,4 +351,4 @@ impl VmProvider for ManagedProvider {
 }
 
 #[cfg(test)]
-pub(crate) mod tests;
+mod tests;

@@ -2,7 +2,7 @@
 //! API double. No snapshot, VM, queue mutation or direct node request.
 use super::{hub, BootReporter, CloudHub};
 use crate::github::RepoRef;
-use crate::managed::tests::runner_fixture;
+use crate::managed::runner_fixture;
 use crate::queue_runner::runner_name;
 use aura_config::QueueRunnerConfig;
 use aura_exec_merge_queue::lease::LeaseRecord;
@@ -83,6 +83,24 @@ fn pin(hub: &CloudHub) -> RepoRef {
 }
 
 #[tokio::test]
+async fn missing_pin_refuses_before_contacting_the_fleet() {
+    let (mut hub, fake, dir) = hub();
+    let repo = RepoRef {
+        owner: "o".into(),
+        name: "r".into(),
+    };
+    let calls = fixture(&mut hub, &dir, grant(), page()).await;
+    let config = QueueRunnerConfig::default();
+    let boot = BootReporter::none();
+    assert!(hub
+        .start_queue_runner(&repo, "main", &config, &boot)
+        .await
+        .is_err());
+    assert!(calls.is_empty());
+    assert!(fake.calls().is_empty());
+}
+
+#[tokio::test]
 async fn only_an_exact_live_record_permits_linking() {
     let (mut hub, fake, dir) = hub();
     let repo = pin(&hub);
@@ -98,6 +116,10 @@ async fn only_an_exact_live_record_permits_linking() {
     assert_eq!(started.machine.id, "vm-42");
     assert!(hub.verify_incumbent(&started, None).is_err());
     hub.verify_incumbent(&started, Some(&lease)).unwrap();
+    // Renewal under the same owner and epoch still requires fresh evidence.
+    lease.expires_at += Duration::seconds(30);
+    assert!(hub.verify_incumbent(&started, Some(&lease)).is_err());
+    lease.expires_at -= Duration::seconds(30);
     lease.epoch += 1;
     assert!(hub.verify_incumbent(&started, Some(&lease)).is_err());
     lease.epoch -= 1;

@@ -88,6 +88,30 @@ safe session renewal separately before relying on sustained operation.
   stay held. A queued PR is not a deployment. Never bypass branch protection,
   edit a live lease, run a local Boxd workaround or install a developer build.
 
+### Independent release gates when the queue is unavailable
+
+This is a release decision, not permission to deploy. Stop at the first
+missing item. A client-only build cannot restore a missing server contract.
+
+1. Record the release owner's approval, reviewed controller and API commit
+   SHAs, locked dependencies, protected CI run IDs, artifact digests and
+   signatures. The independent builder must not need the stalled queue or
+   write to its journal. Reject moving branch tips and unverified artifacts.
+2. Checkpoint the journal read-only. Match entries in order by repository,
+   target, branch, head SHA and state against the authoritative history.
+   Preserve in-flight work, holds and pending q1666 exactly once. Stop on
+   missing, duplicate or unexplained entries; do not replay the journal.
+3. In isolation, show that the same instance and process remain authoritative,
+   that only one controller can write, and that stale grants cannot read or
+   write after account, instance, lease or process changes. Verify a missing
+   pin sends no request and a renewed expiry requires fresh evidence. Compare
+   the journal before and after refusal. Record the results without tokens.
+4. Require a separate rollout decision for those exact artifacts. If identity,
+   lease, relay enforcement or journal continuity cannot be proven, the
+   rollback state is **no controller link**: invalidate the scoped session,
+   keep the takeover gate closed, and leave the runner, lease and journal
+   untouched. Never switch back to a controller that can start a machine.
+
 ## Required evidence before releasing
 
 1. Verify the actual controller, runner and active API revisions, update
