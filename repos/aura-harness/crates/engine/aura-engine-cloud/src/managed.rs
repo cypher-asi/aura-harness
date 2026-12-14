@@ -19,6 +19,8 @@ use crate::provider::{
 use crate::proxy_port::ProxyPort;
 use crate::sizes::SizeOffer;
 
+pub(crate) mod reconnect;
+
 const TIMEOUT: Duration = Duration::from_secs(120);
 
 pub(crate) struct ManagedProvider {
@@ -346,4 +348,4 @@ impl VmProvider for ManagedProvider {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

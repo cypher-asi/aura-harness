@@ -165,6 +165,9 @@ impl CloudHub {
     /// The machine keeps no build before, or it is the one installed, or
     /// it doesn't start there, or the node didn't restart on it.
     pub async fn roll_back_queue_runner(&self, machine: &str, rejected: &str) -> CloudResult<()> {
+        if self.managed_fleet() {
+            return Err(crate::managed::reconnect::refused());
+        }
         self.reject_runner_build(rejected);
         let script = format!("{ROLL_BACK_BINARY}; {STOP_NODE}; {RESTORE_PREVIOUS}; {START_NODE}");
         let out = self

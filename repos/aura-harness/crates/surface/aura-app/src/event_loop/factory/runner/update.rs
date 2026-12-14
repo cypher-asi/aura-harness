@@ -5,11 +5,7 @@
 //!
 //! # Invariants
 //!
-//! - A busy runner is recycled onto the hub's build only once it said it
-//!   is drained (`RunnerLink::drain`): no run is under way, so nothing is
-//!   cut off mid-push. Its drain is held for [`UPGRADE_HOLD`] while its
-//!   machine goes to sleep; should it run out anyway, a cut-off run is
-//!   recovered as after any recycle, and lands once.
+//! - Turnover is held. The controller cannot recycle or upgrade a machine.
 //! - Each ask holds the runner for [`DRAIN_HOLD`] only, renewed by the
 //!   next poll: the app asks only while the supervisor calls for it
 //!   ([`Action::Drain`]), so a hub that goes away, or trouble the ladder
@@ -45,8 +41,6 @@ use tracing::{info, warn};
 
 /// How long one drain ask holds the runner: renewed by every poll.
 const DRAIN_HOLD: Duration = Duration::from_secs(2 * 60);
-/// How long the drain holds while the runner's machine goes to sleep.
-const UPGRADE_HOLD: Duration = Duration::from_secs(10 * 60);
 /// How long the poll waits at most while the hub's own build isn't known.
 pub(super) const UNKNOWN_BUILD_POLL: Duration = Duration::from_secs(60);
 
@@ -142,15 +136,8 @@ impl RunnerHook {
     ) {
         match action {
             // Never drop the link or reconnect under the incumbent's name.
-            Action::Replace { .. } => self.handoff_held(),
-            Action::Recycle { .. } => {
-                self.recycle(job).await;
-                *tried = Some(Instant::now());
-            }
-            Action::Upgrade => {
-                self.hold_drain().await;
-                self.recycle(job).await;
-                *tried = Some(Instant::now());
+            Action::Replace { .. } | Action::Recycle { .. } | Action::Upgrade => {
+                self.handoff_held();
             }
             Action::Drain => self.ask_drain().await,
             Action::RollBack {
@@ -187,19 +174,6 @@ impl RunnerHook {
             }
         }
         lock(&self.drain).answered(&answer);
-    }
-
-    /// Hold a drained runner's drain while its machine goes to sleep.
-    async fn hold_drain(&self) {
-        if !lock(&self.drain).drained {
-            return;
-        }
-        let Some(link) = self.link.read().await.clone() else {
-            return;
-        };
-        if let Err(error) = link.drain(UPGRADE_HOLD).await {
-            warn!(%error, "Could not hold the merge queue runner's drain; recycling it all the same");
-        }
     }
 
     /// [`RunnerHook::climb`], with the runner's queue on `link` mirrored

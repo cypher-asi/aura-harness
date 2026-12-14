@@ -355,6 +355,7 @@ struct Link {
 
 /// This app's side of every cloud agent.
 pub struct CloudHub {
+    managed: Option<Arc<crate::managed::ManagedProvider>>,
     config: CloudConfig,
     store: Arc<dyn Store>,
     ledger: Arc<StoreLedger>,

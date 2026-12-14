@@ -26,6 +26,9 @@ impl CloudHub {
         repo: &RepoRef,
         target: &str,
     ) -> CloudResult<()> {
+        if self.managed.is_some() {
+            return Err(crate::managed::reconnect::refused());
+        }
         let spec = runner_spec(machine, &repo.full_name());
         let dir = spec.repo.display().to_string();
         let command = format!(

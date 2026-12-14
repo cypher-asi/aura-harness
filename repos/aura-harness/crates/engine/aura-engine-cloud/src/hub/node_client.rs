@@ -33,6 +33,7 @@ pub struct NodeClient {
     base: String,
     token: NodeToken,
     http: reqwest::Client,
+    incumbent_only: bool,
     /// Set when calls go over boxd's exec API ([`Self::over_exec`])
     exec: Option<over_exec::ExecRoute>,
 }
@@ -89,6 +90,7 @@ impl NodeClient {
                 .timeout(NODE_TIMEOUT)
                 .build()
                 .unwrap_or_default(),
+            incumbent_only: false,
             exec: None,
         }
     }
@@ -486,6 +488,7 @@ mod health;
 mod over_exec;
 mod queue;
 mod read;
+mod relay;
 mod unreachable;
 pub use health::NodeHealth;
 pub(crate) use unreachable::failure_text;

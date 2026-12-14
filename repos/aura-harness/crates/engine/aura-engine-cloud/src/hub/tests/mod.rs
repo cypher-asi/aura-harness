@@ -270,6 +270,7 @@ mod kept_origin;
 mod local_fallback;
 pub(super) mod mail;
 mod mail_acks;
+mod managed_reconnect;
 mod node_log;
 mod plan_routes;
 mod previews;

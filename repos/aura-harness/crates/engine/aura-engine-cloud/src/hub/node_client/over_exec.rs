@@ -79,6 +79,9 @@ impl NodeClient {
     /// to the node's loopback port instead of through its domain.
     #[must_use]
     pub fn over_exec(mut self, provider: Arc<dyn VmProvider>, machine: impl Into<String>) -> Self {
+        if self.incumbent_only {
+            return self;
+        }
         self.exec = Some(ExecRoute {
             provider,
             machine: machine.into(),

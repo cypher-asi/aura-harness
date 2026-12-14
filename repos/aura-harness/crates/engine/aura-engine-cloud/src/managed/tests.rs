@@ -170,3 +170,10 @@ async fn refuses_unsupported_operations_before_authentication() {
         .await
         .is_err());
 }
+
+pub(crate) fn runner_fixture(dir: &tempfile::TempDir, origin: &str) -> ManagedProvider {
+    let mut fleet = provider(dir);
+    sign_in(&fleet, "fixture-zid");
+    fleet.endpoint = format!("{origin}/v1/cloud/fleet");
+    fleet
+}

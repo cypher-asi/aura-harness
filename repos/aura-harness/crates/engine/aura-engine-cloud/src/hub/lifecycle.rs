@@ -58,6 +58,7 @@ impl CloudHub {
         placements: PlacementFile,
     ) -> Arc<Self> {
         Arc::new(Self {
+            managed: None,
             costs: CostModel::from_config(&config),
             config,
             store,
@@ -130,7 +131,11 @@ impl CloudHub {
         } else {
             AuraBinary::Installed
         };
-        Self::new(config, store, home, provider, binary)
+        let mut hub = Self::new(config, store, home, provider.clone(), binary)?;
+        Arc::get_mut(&mut hub)
+            .ok_or_else(crate::managed::reconnect::refused)?
+            .managed = Some(provider);
+        Ok(hub)
     }
 
     /// Take back the machines placed agents had before this hub started,

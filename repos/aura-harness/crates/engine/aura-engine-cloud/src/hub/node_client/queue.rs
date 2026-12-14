@@ -32,6 +32,7 @@ fn runner_error(error: &crate::CloudError) -> RunnerError {
 #[async_trait::async_trait]
 impl RunnerApi for NodeClient {
     async fn start(&self, spec: &RunnerSpec) -> Result<RunnerPage, RunnerError> {
+        self.require_unrestricted()?;
         let url = format!("{}/v1/queue/start", self.base);
         let request = self.http.post(url).json(spec).timeout(START_TIMEOUT);
         self.read("queue start", request)
@@ -58,6 +59,7 @@ impl RunnerApi for NodeClient {
     }
 
     async fn handoff(&self, entries: Vec<MergeEntry>) -> Result<usize, RunnerError> {
+        self.require_unrestricted()?;
         let url = format!("{}/v1/queue/handoff", self.base);
         let body = Handoff { entries };
         self.read("queue handoff", self.http.post(url).json(&body))
@@ -73,6 +75,7 @@ impl RunnerApi for NodeClient {
     }
 
     async fn live(&self) -> Result<mpsc::Receiver<LiveEvent>, RunnerError> {
+        self.require_unrestricted()?;
         if self.exec.is_some() {
             return Err(RunnerError(
                 "the runner is reached over exec; no live feed".to_string(),
@@ -105,6 +108,7 @@ impl RunnerApi for NodeClient {
     }
 
     async fn release_if_drained(&self) -> Result<RunnerPage, RunnerError> {
+        self.require_unrestricted()?;
         let url = format!("{}/v1/queue/release-if-drained", self.base);
         self.read("queue release if drained", self.http.post(url))
             .await
@@ -112,6 +116,7 @@ impl RunnerApi for NodeClient {
     }
 
     async fn release(&self) -> Result<RunnerPage, RunnerError> {
+        self.require_unrestricted()?;
         let url = format!("{}/v1/queue/release", self.base);
         self.read("queue release", self.http.post(url))
             .await
@@ -121,6 +126,7 @@ impl RunnerApi for NodeClient {
     /// A node from before `/v1/queue/drain` answers `404`: an error, and
     /// the hub leaves the runner's build until it next sleeps.
     async fn drain(&self, hold: Duration) -> Result<bool, RunnerError> {
+        self.require_unrestricted()?;
         let url = format!("{}/v1/queue/drain", self.base);
         let body = DrainRequest {
             hold_secs: hold.as_secs(),
@@ -153,6 +159,7 @@ impl RunnerApi for NodeClient {
     /// A node from before `/v1/queue/restart` answers `404`: an error, and
     /// the hub starts the runner instead.
     async fn restart(&self) -> Result<RunnerPage, RunnerError> {
+        self.require_unrestricted()?;
         let url = format!("{}/v1/queue/restart", self.base);
         let request = self.http.post(url).timeout(RESTART_TIMEOUT);
         self.read("queue restart", request)
