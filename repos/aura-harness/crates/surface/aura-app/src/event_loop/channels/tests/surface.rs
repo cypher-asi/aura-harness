@@ -203,32 +203,6 @@ async fn refresh_uses_the_link_member_and_accepts_only_a_repository_name() {
         .contains("GitHub App"));
 }
 
-#[tokio::test]
-async fn private_assets_requires_a_placed_member_at_registration_and_dispatch() {
-    let fixture = fixture("unused");
-    let channel = create_channel(&fixture.hub, new_channel("site"))
-        .await
-        .unwrap();
-    let placed = add_member(&fixture, channel.coordinator, "reviewer").to_hex();
-    let local = add_member(&fixture, channel.coordinator, "reviewer").to_hex();
-    let dir = tempfile::tempdir().unwrap();
-    let (cloud, _) = placed_cloud(&fixture, &placed, dir.path());
-    let tools = ChannelHubTools::new(&fixture.hub, std::sync::Arc::downgrade(&cloud));
-    let name = "private_assets";
-    let offered = |agent: &str| tools.tools_for(agent).iter().any(|tool| tool.name == name);
-    assert!(offered(&placed));
-    assert!(!offered(&local));
-    let stage = serde_json::json!({"action":"stage", "target":local, "paths":["clip"]});
-    assert_eq!(
-        tools.call(&local, name, stage.clone()).await.unwrap_err(),
-        "only an active cloud channel member may use private_assets"
-    );
-    assert_eq!(
-        tools.call(&placed, name, stage).await.unwrap_err(),
-        "target must be a cloud member"
-    );
-}
-
 type Ran = std::sync::Arc<std::sync::Mutex<Vec<(String, String)>>>;
 
 /// A member placed on `acme/old`, which GitHub renamed to `acme/new` (id

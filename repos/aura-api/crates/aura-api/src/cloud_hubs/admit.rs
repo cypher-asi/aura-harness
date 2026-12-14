@@ -58,47 +58,29 @@ impl CloudHubs {
         let vm = match self.boxd.get(name).await {
             Ok(vm) => vm,
             Err(error) if error.is_out_of_reach() => {
-                return Err(StepError::Fatal(out_of_reach(name)));
+                return Err(StepError::Fatal("The server could not access the release holder. Check the release and server permissions.".into()));
             }
             Err(error) => return Err(error.into()),
         };
         let vm = vm.ok_or_else(|| {
-            StepError::Fatal(format!(
-                "boxd has no machine {name} that aura-api's boxd account can see to fetch the \
-                 build from"
-            ))
+            StepError::Fatal("The release holder is missing or not visible to the server.".into())
         })?;
         holder_refusal(&vm).map_err(StepError::Fatal)?;
         Ok(vm)
     }
 }
 
-/// Why a holder boxd keeps from aura-api's key can't serve a hub: a
-/// machine private to another boxd account is out of its reach.
-fn out_of_reach(name: &str) -> String {
-    format!(
-        "aura-api's boxd key can't see {name}: the build's holder must be a build provider or \
-         merge queue runner of the boxd account aura-api's BOXD_API_KEY belongs to (the account \
-         whose desktop holds the builds), and {name} belongs to another account"
-    )
-}
-
-/// Why `vm` can't serve a hub its build, if it can't.
 fn holder_refusal(vm: &Vm) -> Result<(), String> {
     if vm.shared {
-        return Err(format!(
-            "the build's holder {} is shared with the org, so it may be another member's \
-             machine; aura-api takes a build only from a private holder of its own boxd account",
-            vm.name
-        ));
+        return Err(
+            "A shared holder may be another member's machine. A private server holder is required."
+                .into(),
+        );
     }
     let holds_builds = vm.has_label(LABEL_ROLE, ROLE_BUILD_PROVIDER)
         || vm.has_label(LABEL_ROLE, ROLE_QUEUE_RUNNER);
     if !holds_builds {
-        return Err(format!(
-            "the build's holder {} isn't a build provider or merge queue runner",
-            vm.name
-        ));
+        return Err("The release holder is not a build provider or merge queue runner.".into());
     }
     Ok(())
 }

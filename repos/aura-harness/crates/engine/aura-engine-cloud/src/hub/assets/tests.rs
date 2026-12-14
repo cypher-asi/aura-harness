@@ -68,7 +68,7 @@ impl Workspace for Node {
             _ => None,
         };
         let finish = matches!(request, Request::Finish { .. });
-        let mut reply = execute(self.root.path(), &request)?;
+        let mut reply = execute(self.root.path(), request)?;
         if let Some(offset) = part {
             calls.parts.push(offset);
             if calls.drop_next && calls.parts.len() == 2 {

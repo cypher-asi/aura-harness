@@ -141,10 +141,8 @@ impl RunnerHook {
         (tried, opened): (&mut Option<Instant>, Instant),
     ) {
         match action {
-            Action::Replace { .. } => {
-                self.replace(job).await;
-                *tried = Some(Instant::now());
-            }
+            // Never drop the link or reconnect under the incumbent's name.
+            Action::Replace { .. } => self.handoff_held(),
             Action::Recycle { .. } => {
                 self.recycle(job).await;
                 *tried = Some(Instant::now());

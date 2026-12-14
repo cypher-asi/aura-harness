@@ -134,6 +134,28 @@ fn digest() -> String {
 }
 
 #[tokio::test]
+async fn hub_activation_neither_pushes_a_local_build_nor_reuses_a_member_push() {
+    let (fleet, fake, _) = fleet_with(WORKING);
+    runner(&fake);
+    let digest = digest();
+    let before = fake.calls();
+    fleet
+        .build_source((BUILD, &digest))
+        .await
+        .expect_err("local build");
+    assert_eq!(fake.calls(), before);
+
+    boot(&fleet, "aa").await;
+    assert_eq!(pushes(&fake), 1);
+    let after = fake.calls();
+    fleet
+        .build_source((BUILD, &digest))
+        .await
+        .expect_err("member push");
+    assert_eq!(fake.calls(), after);
+}
+
+#[tokio::test]
 async fn three_machines_cost_one_push_and_fetch_it_from_the_runner() {
     let (fleet, fake, fetches) = fleet_with(WORKING);
     runner(&fake);

@@ -146,7 +146,7 @@ pub(in crate::gateway) async fn asset_handler(
         .to_path_buf();
     let request = serde_json::from_slice(&body).map_err(|_| bad("invalid asset request"))?;
     let reply =
-        tokio::task::spawn_blocking(move || aura_exec_tools::assets::execute(&root, &request))
+        tokio::task::spawn_blocking(move || aura_exec_tools::assets::execute(&root, request))
             .await
             .map_err(|_| {
                 (

@@ -4,12 +4,10 @@
 //!
 //! - [`HubSwitch::running`] reads only: the user's running cloud hub as
 //!   aura-api's `hubs` row has it.
-//! - [`HubSwitch::make`] asks aura-api to make the hub run the given
-//!   cloud build (the one this computer's hub gives its machines), or
-//!   carry on making it, every [`Poll::every`] until it is ready or
+//! - [`HubSwitch::make`] asks aura-api to make or refresh the hub
+//!   every [`Poll::every`] until it is ready or
 //!   failed, at most [`Poll::limit`] in all, saying each new step and
-//!   each new transient reason as a line. A hub on another build is
-//!   refreshed onto it, and an asleep one is woken.
+//!   each new transient reason as a line. A sleeping hub is woken.
 //! - [`HubSwitch::sleep`] puts the made hub to sleep.
 //!
 //! ## Invariants
@@ -17,14 +15,12 @@
 //! - No boxd key on this computer is used or needed: aura-api makes the
 //!   hub with its own key, and the desktop never runs anything on the
 //!   hub's machine.
-//! - The hub runs the same build as the members: the record they fetch
-//!   it by ([`build_source_of`]), never a build of its own.
+//! - aura-api selects the hub release independently of local builds.
 //! - Every call to aura-api carries a zID token renewed for it, so a
 //!   make that runs for minutes still has a sign-in under 10 minutes old.
 //! - A refusal, a failed make or the overall limit ends the make; only a
 //!   call that didn't reach aura-api is tried again, a few times at most.
 
-mod adopted;
 mod fresh;
 mod poll;
 #[cfg(test)]
@@ -36,8 +32,7 @@ use std::time::Duration;
 use async_trait::async_trait;
 
 pub use crate::hub_activate::HubRow;
-pub use adopted::adopted_build;
-pub use aura_hub_client::{CloudBuildSource, CloudHubView};
+pub use aura_hub_client::CloudHubView;
 pub use fresh::AuraApiHubs;
 pub use poll::{make_hub, Made, MAX_UNREACHABLE};
 
@@ -68,12 +63,11 @@ pub trait CloudHubs: Send + Sync {
     /// aura-api's answer, as a sentence.
     async fn running(&self) -> Result<Option<HubRow>, String>;
 
-    /// Run aura-api's next steps of making the user's cloud hub run
-    /// `build` (`POST /v1/hub/cloud`), and say where it stands.
+    /// Advance the user's cloud hub activation (`POST /v1/hub/cloud`).
     ///
     /// # Errors
     /// [`StepError`]: refused, or unreachable.
-    async fn make_step(&self, build: &CloudBuildSource) -> Result<CloudHubView, StepError>;
+    async fn make_step(&self) -> Result<CloudHubView, StepError>;
 
     /// Put the user's made cloud hub to sleep
     /// (`POST /v1/hub/cloud/sleep`), and say where it stands; `None` when
@@ -82,19 +76,6 @@ pub trait CloudHubs: Send + Sync {
     /// # Errors
     /// [`StepError`]: refused, or unreachable.
     async fn sleep(&self) -> Result<Option<CloudHubView>, StepError>;
-}
-
-/// The cloud build `cached` names, as aura-api takes it: what a member
-/// fetches its build by, so the hub runs the same build.
-#[must_use]
-pub fn build_source_of(cached: &aura_engine_cloud::build_cache::CachedBuild) -> CloudBuildSource {
-    CloudBuildSource {
-        build: cached.build.clone(),
-        sha256: cached.sha256.clone(),
-        commit: cached.commit.clone(),
-        holder: cached.runner.clone(),
-        capability: cached.capability.clone(),
-    }
 }
 
 /// How often and how long [`HubSwitch::make`] asks aura-api.
@@ -142,17 +123,13 @@ impl HubSwitch {
         Ok(row.filter(HubRow::is_running_cloud_hub))
     }
 
-    /// Make the user's cloud hub run `build` through aura-api, or carry on
+    /// Make the user's cloud hub through aura-api, or carry on
     /// making it, telling `on_line` each new step and transient reason.
     ///
     /// # Errors
     /// Why it wasn't made, as a sentence.
-    pub async fn make(
-        &self,
-        build: &CloudBuildSource,
-        on_line: &(dyn Fn(String) + Send + Sync),
-    ) -> Result<Made, String> {
-        make_hub(self.hubs.as_ref(), build, self.poll, on_line).await
+    pub async fn make(&self, on_line: &(dyn Fn(String) + Send + Sync)) -> Result<Made, String> {
+        make_hub(self.hubs.as_ref(), self.poll, on_line).await
     }
 
     /// Put the user's made cloud hub to sleep: whether it sleeps now (a

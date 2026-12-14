@@ -35,7 +35,7 @@ fn asset(path: &str, bytes: &[u8]) -> Asset {
 }
 
 fn begin(root: &Path, file: &Asset) -> io::Result<u64> {
-    let Reply::Offset { offset } = execute(root, &Request::Begin { file: file.clone() })? else {
+    let Reply::Offset { offset } = execute(root, Request::Begin { file: file.clone() })? else {
         panic!("expected offset");
     };
     Ok(offset)
@@ -47,7 +47,7 @@ fn append(root: &Path, file: &Asset, offset: u64, bytes: &[u8]) -> io::Result<u6
         offset,
         data: encode(bytes),
     };
-    let Reply::Offset { offset } = execute(root, &request)? else {
+    let Reply::Offset { offset } = execute(root, request)? else {
         panic!("expected offset")
     };
     Ok(offset)
@@ -62,7 +62,7 @@ fn bounded_read_resume_and_retry() -> io::Result<()> {
     let path = "data/dir/a.bin";
     fs::create_dir_all(src.path().join("data/dir"))?;
     fs::write(src.path().join(path), &bytes)?;
-    let Reply::Identity { file } = execute(src.path(), &Request::Inspect { path: path.into() })?
+    let Reply::Identity { file } = execute(src.path(), Request::Inspect { path: path.into() })?
     else {
         panic!("expected identity")
     };
@@ -71,7 +71,7 @@ fn bounded_read_resume_and_retry() -> io::Result<()> {
     let read = |offset| {
         execute(
             src.path(),
-            &Request::Read {
+            Request::Read {
                 path: path.into(),
                 offset,
             },
@@ -91,7 +91,7 @@ fn bounded_read_resume_and_retry() -> io::Result<()> {
         assert_eq!(begin(root, &file)?, end);
     }
     for _ in 0..2 {
-        let reply = execute(root, &Request::Finish { file: file.clone() })?;
+        let reply = execute(root, Request::Finish { file: file.clone() })?;
         assert!(matches!(reply, Reply::Identity { file: actual } if actual == file));
         assert_eq!(begin(root, &file)?, file.size);
     }
@@ -104,7 +104,7 @@ fn corruption_recovers_and_conflicts_never_clobber() -> io::Result<()> {
     let tmp = workspace()?;
     let root = tmp.path();
     let file = asset("payload.bin", b"abc");
-    let finish = || execute(root, &Request::Finish { file: file.clone() });
+    let finish = || execute(root, Request::Finish { file: file.clone() });
     assert_eq!(begin(root, &file)?, 0);
     assert!(append(root, &file, 0, b"long").is_err());
     assert!(append(root, &file, 0, b"").is_err());
@@ -122,7 +122,7 @@ fn corruption_recovers_and_conflicts_never_clobber() -> io::Result<()> {
     assert_eq!(fs::read(root.join(&file.path))?, b"old");
     let empty = asset("zero.bin", b"");
     assert_eq!(begin(root, &empty)?, 0);
-    execute(root, &Request::Finish { file: empty })?;
+    execute(root, Request::Finish { file: empty })?;
     assert_eq!(fs::metadata(root.join("zero.bin"))?.len(), 0);
     Ok(())
 }
@@ -171,12 +171,32 @@ fn both_ends_enforce_git_and_file_policy() -> io::Result<()> {
         "data",
     ] {
         assert!(
-            execute(root, &Request::Inspect { path: path.into() }).is_err(),
+            execute(root, Request::Inspect { path: path.into() }).is_err(),
             "{path}"
         );
         assert!(begin(root, &asset(path, b"abc")).is_err(), "{path}");
     }
     fs::remove_file(root.join("data/tracked"))?;
     assert!(begin(root, &asset("data/tracked", b"abc")).is_err());
+    Ok(())
+}
+
+#[test]
+fn a_partial_transfer_never_enters_a_git_checkpoint() -> io::Result<()> {
+    let tmp = workspace()?;
+    let root = tmp.path();
+    fs::write(root.join(".gitignore"), "*.bin\nonly-this.dat\n")?;
+    // Exact filename alone would leave the partial visible to git add -A.
+    assert!(begin(root, &asset("only-this.dat", b"bytes")).is_err());
+    let file = asset("scene.bin", b"bytes");
+    begin(root, &file)?;
+    append(root, &file, 0, b"by")?;
+    git(root, &["add", "-A"])?;
+    let names = Command::new("/usr/bin/git")
+        .current_dir(root)
+        .arg("ls-files")
+        .output()?;
+    assert!(names.status.success());
+    assert_eq!(names.stdout, b".gitignore\n");
     Ok(())
 }

@@ -295,10 +295,9 @@ with aura-api's own `BOXD_API_KEY` (`src/cloud_hubs/`;
 `repos/aura-harness/docs/aura-in-the-cloud.md` section 4,
 "Activation"). The desktop's coordinator switch and
 `aura cloud activate` call `POST /v1/hub/cloud` with the user's own
-zauth token and the cloud build their members run (`{"build": {build,
-sha256, commit, holder, capability}}`); neither holds a boxd key, and
-the central key never leaves this service. The hub runs that same
-build: there is no hub build of its own to publish.
+zauth token and `{}`. Only production aura-api selects the release. A
+nonempty payload is rejected, including a cached build from an old client.
+The Boxd credential is never sent to any hub, desktop or machine.
 
 - **Polled.** A Vercel Function does no work after it answers, so each
   `POST` runs steps for about 18 s (under the 30 s request limit) and
@@ -315,37 +314,19 @@ build: there is no hub build of its own to publish.
   sha256, installs it (or keeps an installed aura of that sha256) and
   runs `aura hub cloud-setup unit`; the
   hub's own checks (`aura hub cloud-setup check`: `--cloud`, user
-  `aura-hub`, no sudo, no `local-shell`); in one request, an `org`-kind
-  key named after the machine (90 days), the fence check with it
-  (`GetVm`, `ListVms` and `Exec` on the machine must all be refused) and
-  the hand-over on `Exec` stdin with the machine's name; the `hubs` row
+  `aura-hub`, no sudo, no `local-shell`); the machine name (no Boxd key); the `hubs` row
   (`cloud`, `activating`) and a grant for the key the hub made
   (`aura hub key`), written for the caller; `aura hub granted`; a
   restart.
 - **One hub per user**: one row per user, one machine name per user, and
   a machine of that name not labelled as the user's hub is refused. A
   live cloud hub already in the user's `hubs` row is returned as it is.
-- **Refresh.** A `POST` for a made hub refreshes it when due, as no
-  desktop's key reaches it: a key over 60 days old is rotated (the new
-  one minted, fenced and handed over before the old one is deleted), and
-  a named build other than the one it runs is installed, then checked,
-  re-keyed, granted and restarted. A refresh counts as no attempt, and
-  one that stops leaves the hub running as it was (`reason` says why),
-  never destroyed.
-- **Sleep and wake.** `POST /v1/hub/cloud/sleep` (fresh sign-in)
-  hibernates a made hub nothing is being done to, keeping its machine,
-  key, grant and row (`asleep: true`); the desktop asks once its last
-  coordinator comes home. The next `POST /v1/hub/cloud` wakes it
-  (`running`), then does only what is due (a new build, an old key).
-- **Which builds a hub may run**, checked before anything is made or
-  counted: a body without a build, or with a value that isn't plain, is
-  400 `HUB_BUILD_REQUIRED`; a holder that isn't a shared
-  `build-provider` or `queue-runner` machine of the org is 422
-  `HUB_BUILD_REFUSED` (its domain is read from boxd, never the caller);
-  another user's hub in the org (`aura.role=hub` with another
-  `aura.user`) is 409 `CLOUD_ORG_SHARED`, because a hub's `org`-kind key
-  reaches every shared machine of the org (`docs/cloud-isolation.md`,
-  the single-org limit).
+- **Refresh and wake.** A POST wakes an asleep hub and refreshes a
+  changed release. A failed refresh leaves the previous hub running.
+- **Eligibility.** Missing or invalid server selection is 503
+  `HUB_RELEASE_UNAVAILABLE`. A missing, invisible, shared or wrong-role
+  holder gives 422 `HUB_BUILD_REFUSED`; denial does not prove ownership.
+  The existing 409 `CLOUD_ORG_SHARED` second-user guard still applies.
 - **Limits.** At most 3 new attempts per user a day (429
   `TOO_MANY_HUBS`); an attempt is given up after 20 minutes; a transient
   boxd error is retried on the next poll, ten times in a row at most.
@@ -354,13 +335,39 @@ build: there is no hub build of its own to publish.
   deletes every key of its name, revokes its grant and retires its row.
   What can't be cleaned up is said in `reason` and retried by the next
   request. `DELETE /v1/hub/cloud` does the same for a made hub.
-- **The build** is the one the caller's members run, the same record a
-  member fetches its build by (`aura-in-the-cloud.md` C32). The hub was
-  a separate build before only because aura-api, on Vercel, could name
-  nothing but a GitHub release, and that release was never published.
-- **Never held or returned:** the minted key's secret (it goes to the hub
-  on stdin and nowhere else), the build's capability, any zID session
-  for the hub, a service key or `DATABASE_URL`.
+### Fleet authorization and migration
+
+Every launch, even before activation, with a desktop hub, or during a
+replacement, must use production aura-api’s existing `BOXD_API_KEY`. Never
+swap it for a desktop key, share machines or export credentials. The
+following private server settings are optional for other routes; missing
+entries deny the corresponding operation without attempting a local fallback.
+
+- `AURA_API_CLOUD_RELEASES` is a private JSON map from authenticated zID
+  subject to `{build,sha256,commit,holder,capability}`. The trusted release
+  publisher must pin the verified artifact in the production account and
+  keep its existing per-build bearer private. No client can register a build.
+  Authorize only private providers or queue runners. Never publish this map.
+- `AURA_API_CLOUD_SLOTS` maps zID subject to a map of approved VM names to
+  string labels. `aura.role` must be `build-provider`, `queue-runner`,
+  `coordinator` or `agent`. Use globally distinct, permanent slot names;
+  never recycle them across tenants or include secrets in labels. Enrollment
+  authorizes the listed lifecycle actions except that queue-runner slots
+  cannot be hibernated or destroyed during the handoff hold. The API adds
+  `aura.user` from its account DB and `aura.managed=fleet-v1`.
+- `POST /v1/cloud/fleet` requires fresh device authentication and only
+  accepts `action` and `name`. `list` takes the empty name. `get`, `ensure`,
+  `wake`, `hibernate` and `destroy` require an exact enrolled name. Only
+  private isolated 2x8 slots with exact labels are accepted. `ensure` is
+  repeatable; an unbound VM is never adopted or replaced. No general Boxd
+  RPC, command execution, environment, fork or snapshot input is accepted.
+
+**Rollout limit:** Keep the roster unset until server-managed node bootstrap,
+resource budgets, replacement serialization and scoped hub grants are ready.
+The managed client supports slot lifecycle, not legacy uploads, exec,
+snapshot provisioning or secret attachment. Legacy local launches fail closed.
+A slot receipt does not prove a running agent. Test on disposable fixtures
+before any migration. No infrastructure or credential change is part of this patch.
 
 ### Coordinator reservation (fixtures only)
 

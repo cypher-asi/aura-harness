@@ -10,7 +10,7 @@ use async_trait::async_trait;
 use aura_auth::AuthManager;
 use aura_hub_client::{DeviceApi, HubApiError};
 
-use super::{CloudBuildSource, CloudHubView, CloudHubs, HubRow, HubSwitch, Poll, StepError};
+use super::{CloudHubView, CloudHubs, HubRow, HubSwitch, Poll, StepError};
 
 /// How far ahead the token is renewed: a token renewed with under 5.5 of
 /// its 15 minutes left is at most 9.5 minutes old.
@@ -65,10 +65,10 @@ impl CloudHubs for AuraApiHubs {
         }))
     }
 
-    async fn make_step(&self, build: &CloudBuildSource) -> Result<CloudHubView, StepError> {
+    async fn make_step(&self) -> Result<CloudHubView, StepError> {
         let token = self.token().await?;
         self.api(MAKE_TIMEOUT)?
-            .make_cloud_hub(&token, build)
+            .make_cloud_hub(&token)
             .await
             .map_err(|err| step_error(&err))
     }
@@ -110,14 +110,9 @@ pub(crate) fn explain(err: &HubApiError) -> String {
         "TOO_MANY_HUBS" => {
             format!("{err}. Too many cloud hubs were made today; try again tomorrow")
         }
-        "HUB_BUILD_REQUIRED" => {
-            format!("{err}. Update aura-api or this Aura so both know the cloud hub runs the members' build")
+        "HUB_RELEASE_UNAVAILABLE" => {
+            format!("{err}. No cloud hub release is available right now; try again later")
         }
-        "HUB_BUILD_REFUSED" => format!(
-            "{err}. Your cloud hub fetches the build your members run from your build provider \
-             or merge queue runner, and aura-api takes it only from one it finds shared in \
-             Aura's boxd org"
-        ),
         "CLOUD_ORG_SHARED" => format!(
             "{err}. Another user's hub runs in Aura's boxd org; a second user's hub waits until \
              each user has an org of their own"
@@ -134,9 +129,9 @@ impl HubSwitch {
     /// origin. Needs no boxd key on this computer.
     #[must_use]
     pub fn for_user(auth: Arc<AuthManager>) -> Self {
-        let origin = aura_config::aura_api_env::aura_api_origin();
+        let origin = aura_config::aura_api_env::DEFAULT_AURA_API_URL;
         Self {
-            hubs: Arc::new(AuraApiHubs::new(auth, &origin)),
+            hubs: Arc::new(AuraApiHubs::new(auth, origin)),
             poll: Poll::default(),
         }
     }

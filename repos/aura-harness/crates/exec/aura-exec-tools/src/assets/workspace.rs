@@ -6,7 +6,7 @@ use std::path::Path;
 /// # Errors
 /// Rejects unsupported systems, unsafe paths, Git policy failures, invalid
 /// transfer state and I/O errors. Only a successful Finish confirms delivery.
-pub fn execute(root: &Path, request: &Request) -> io::Result<Reply> {
+pub fn execute(root: &Path, request: Request) -> io::Result<Reply> {
     #[cfg(target_os = "linux")]
     {
         linux::execute(root, request)
@@ -132,13 +132,18 @@ mod linux {
         if !tracked.status.success() || !tracked.stdout.is_empty() {
             return Err(denied());
         }
-        let ignored = git()
-            .args(["check-ignore", "--", path])
-            .args(stage)
-            .output()?;
-        let expected =
-            stage.map_or_else(|| format!("{path}\n"), |part| format!("{path}\n{part}\n"));
-        if !ignored.status.success() || ignored.stdout != expected.as_bytes() {
+        if let Some(part) = stage {
+            if !git()
+                .args(["check-ignore", "-q", "--", part])
+                .output()?
+                .status
+                .success()
+            {
+                return Err(denied());
+            }
+        }
+        let ignored = git().args(["check-ignore", "--", path]).output()?;
+        if !ignored.status.success() || ignored.stdout != format!("{path}\n").as_bytes() {
             return Err(denied());
         }
         Ok(())
@@ -281,87 +286,75 @@ mod linux {
         Ok(Reply::Identity { file })
     }
 
-    pub(super) fn execute(root: &Path, request: &Request) -> io::Result<Reply> {
-        let (path, target) = match request {
-            Request::Inspect { path } | Request::Read { path, .. } => (path, None),
-            Request::Begin { file } | Request::Append { file, .. } | Request::Finish { file } => {
-                if file.size > MAX_BYTES
-                    || file.sha256.len() != 64
-                    || !file
-                        .sha256
-                        .bytes()
-                        .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-                {
-                    return Err(io::ErrorKind::InvalidInput.into());
-                }
-                (&file.path, Some(file))
-            }
-        };
-        validate(path)?;
+    pub(super) fn execute(root: &Path, request: Request) -> io::Result<Reply> {
         let root = openat2(CWD, root, DIR, Mode::empty(), ResolveFlags::NO_SYMLINKS)?;
         proc_fds()?;
-        let (prefix, name) = path.split_at(path.rfind('/').map_or(0, |i| i + 1));
-        let Some(expected) = target else {
-            let dir = parent(&root, path, false)?;
-            policy(&root, path, None)?;
-            let mut file = regular(&dir, name, false)?.ok_or(io::ErrorKind::NotFound)?;
-            if let Request::Read { offset, .. } = request {
-                let size = file.metadata()?.len();
-                if *offset > size || size > MAX_BYTES {
-                    return Err(io::ErrorKind::InvalidInput.into());
-                }
-                file.seek(SeekFrom::Start(*offset))?;
-                let mut bytes = Vec::new();
-                file.take(PART as u64).read_to_end(&mut bytes)?;
-                return Ok(Reply::Part {
-                    data: encode(&bytes),
-                });
-            }
-            return Ok(Reply::Identity {
-                file: measure(path, &file, io::sink())?,
-            });
-        };
-
-        receive(&root, prefix, name, expected, request)
-    }
-
-    fn receive(
-        root: &OwnedFd,
-        prefix: &str,
-        name: &str,
-        expected: &Asset,
-        request: &Request,
-    ) -> io::Result<Reply> {
-        let path = &expected.path;
-        // Serialize offset checks and publication across cooperating processes.
-        flock(root, FlockOperation::LockExclusive)?;
-        let id = Sha256::digest(format!("{path}\0{}\0{}", expected.size, expected.sha256));
-        // Scratch bytes must be ignored too, even with extension-only rules.
-        let suffix = name.rfind('.').map_or("", |dot| &name[dot..]);
-        let part = format!(".aura-{id:x}.part{suffix}");
-        policy(root, path, Some(&format!("{prefix}{part}")))?;
-        let begin = matches!(request, Request::Begin { .. });
-        let dir = parent(root, path, begin)?;
-        if let Some(file) = confirm(&dir, name, expected)? {
-            return match request {
-                Request::Begin { .. } => Ok(Reply::Offset { offset: file.size }),
-                Request::Finish { .. } => Ok(Reply::Identity { file }),
-                _ => Err(io::ErrorKind::AlreadyExists.into()),
-            };
+        match request {
+            Request::Inspect { path } => read(&root, &path, None),
+            Request::Read { path, offset } => read(&root, &path, Some(offset)),
+            Request::Begin { file } => receive(&root, &file, Operation::Begin),
+            Request::Append { file, offset, data } => receive(
+                &root,
+                &file,
+                Operation::Append {
+                    offset,
+                    data: &data,
+                },
+            ),
+            Request::Finish { file } => receive(&root, &file, Operation::Finish),
         }
-        write_part(&dir, name, &part, expected, request, begin)
     }
 
-    fn write_part(
-        dir: &OwnedFd,
-        name: &str,
-        part: &str,
-        expected: &Asset,
-        request: &Request,
-        begin: bool,
-    ) -> io::Result<Reply> {
+    fn read(root: &OwnedFd, path: &str, offset: Option<u64>) -> io::Result<Reply> {
+        validate(path)?;
+        let name = path.rsplit('/').next().ok_or_else(denied)?;
+        let dir = parent(root, path, false)?;
+        policy(root, path, None)?;
+        let mut file = regular(&dir, name, false)?.ok_or(io::ErrorKind::NotFound)?;
+        if let Some(offset) = offset {
+            let size = file.metadata()?.len();
+            if offset > size || size > MAX_BYTES {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
+            file.seek(SeekFrom::Start(offset))?;
+            let mut bytes = Vec::new();
+            file.take(PART as u64).read_to_end(&mut bytes)?;
+            return Ok(Reply::Part {
+                data: encode(&bytes),
+            });
+        }
+        Ok(Reply::Identity {
+            file: measure(path, &file, io::sink())?,
+        })
+    }
+
+    #[derive(Copy, Clone)]
+    enum Operation<'a> {
+        Begin,
+        Append { offset: u64, data: &'a str },
+        Finish,
+    }
+
+    fn staging_name(expected: &Asset, name: &str) -> io::Result<String> {
+        if expected.size > MAX_BYTES
+            || expected.sha256.len() != 64
+            || !expected
+                .sha256
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let path = &expected.path;
-        let mut stage = match regular(dir, part, true)? {
+        let id = Sha256::digest(format!("{path}\0{}\0{}", expected.size, expected.sha256));
+        // Retain the suffix for patterns like *.bin. Require an ignored
+        // sibling too: an interrupted pull must never enter a checkpoint.
+        let ext = name.rsplit_once('.').map_or("part", |(_, suffix)| suffix);
+        Ok(format!(".aura-{id:x}.part.{ext}"))
+    }
+
+    fn open_stage(dir: &OwnedFd, part: &str, begin: bool) -> io::Result<File> {
+        Ok(match regular(dir, part, true)? {
             Some(file) => file,
             None if begin => File::from(openat2(
                 dir,
@@ -371,10 +364,30 @@ mod linux {
                 BELOW,
             )?),
             None => return Err(io::ErrorKind::NotFound.into()),
-        };
+        })
+    }
+
+    fn receive(root: &OwnedFd, expected: &Asset, request: Operation<'_>) -> io::Result<Reply> {
+        validate(&expected.path)?;
+        let path = &expected.path;
+        let (prefix, name) = path.split_at(path.rfind('/').map_or(0, |i| i + 1));
+        // Serialize offset checks and publication across cooperating processes.
+        flock(root, FlockOperation::LockExclusive)?;
+        let part = staging_name(expected, name)?;
+        policy(root, path, Some(&format!("{prefix}{part}")))?;
+        let begin = matches!(request, Operation::Begin);
+        let dir = parent(root, path, begin)?;
+        if let Some(file) = confirm(&dir, name, expected)? {
+            return match request {
+                Operation::Begin => Ok(Reply::Offset { offset: file.size }),
+                Operation::Finish => Ok(Reply::Identity { file }),
+                _ => Err(io::ErrorKind::AlreadyExists.into()),
+            };
+        }
+        let mut stage = open_stage(&dir, &part, begin)?;
         let len = stage.metadata()?.len();
         match request {
-            Request::Begin { .. } => {
+            Operation::Begin => {
                 if len > expected.size
                     || (len == expected.size && measure(path, &stage, io::sink())? != *expected)
                 {
@@ -383,7 +396,7 @@ mod linux {
                 }
                 Ok(Reply::Offset { offset: len })
             }
-            Request::Append { offset, data, .. } if *offset == len => {
+            Operation::Append { offset, data } if offset == len => {
                 let bytes = decode(data)?;
                 if len > expected.size || bytes.len() as u64 > expected.size - len {
                     return Err(io::ErrorKind::InvalidInput.into());
@@ -394,8 +407,8 @@ mod linux {
                     offset: len + bytes.len() as u64,
                 })
             }
-            Request::Finish { .. } if len == expected.size => {
-                install(dir, name, part, &stage, expected)
+            Operation::Finish if len == expected.size => {
+                install(&dir, name, &part, &stage, expected)
             }
             _ => Err(io::ErrorKind::InvalidInput.into()),
         }

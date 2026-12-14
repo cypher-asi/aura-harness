@@ -6,7 +6,7 @@ use aura_store_db::NewChannel;
 
 #[test]
 fn no_caller_or_destination_override() {
-    let tool = definition();
+    let tool = private_assets_tool();
     assert!(!tool.read_only);
     assert_eq!(tool.input_schema["additionalProperties"], false);
     for args in [

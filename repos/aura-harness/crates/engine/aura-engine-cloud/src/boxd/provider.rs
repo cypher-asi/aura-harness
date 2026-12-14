@@ -1,5 +1,5 @@
-//! [`VmProvider`] for [`BoxdProvider`]: one boxd call per method, on the
-//! home endpoint or where the machine lives.
+//! [`VmProvider`] for [`BoxdProvider`]. Reject machine starts locally,
+//! before resolving an endpoint or requesting a token.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -16,27 +16,23 @@ use crate::provider::{
 };
 use crate::proxy_port::ProxyPort;
 
+fn managed_provider_required(machine: &str, op: &'static str) -> CloudError {
+    CloudError::BadState {
+        machine: machine.to_string(),
+        state: "using the local BoxdProvider; switch to the managed cloud provider".into(),
+        op,
+    }
+}
+
 #[async_trait]
 impl VmProvider for BoxdProvider {
     async fn create(&self, spec: &NewMachine, origin: &MachineOrigin) -> CloudResult<MachineInfo> {
-        let mut size = spec.size;
-        loop {
-            match self.create_once(spec, origin, size).await {
-                Err(err) if *origin == MachineOrigin::Fresh && err.is_size_refused() => {
-                    let Some(smaller) = size.smaller() else {
-                        return Err(err);
-                    };
-                    tracing::warn!(
-                        machine = %spec.name,
-                        refused = %size,
-                        fallback = %smaller,
-                        "boxd refused the machine size; trying one size down"
-                    );
-                    size = smaller;
-                }
-                other => return other,
-            }
-        }
+        let op = match origin {
+            MachineOrigin::Fresh => "create",
+            MachineOrigin::Fork(_) => "fork",
+            MachineOrigin::Snapshot(_) => "restore",
+        };
+        Err(managed_provider_required(&spec.name, op))
     }
 
     async fn get(&self, machine: &str) -> CloudResult<Option<MachineInfo>> {
@@ -119,18 +115,7 @@ impl VmProvider for BoxdProvider {
     }
 
     async fn wake(&self, machine: &str) -> CloudResult<()> {
-        let request = proto::WakeVmRequest {
-            vm_id: machine.to_string(),
-        };
-        self.unary(
-            "WakeVm",
-            &self.endpoint_of(machine),
-            request,
-            CALL_TIMEOUT,
-            |mut c, r| async move { c.wake_vm(r).await },
-        )
-        .await
-        .map(|_| ())
+        Err(managed_provider_required(machine, "wake"))
     }
 
     async fn standby(&self, machine: &str) -> CloudResult<()> {

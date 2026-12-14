@@ -67,3 +67,46 @@ async fn asset_client_reads_ignored_file_in_pinned_workspace() {
         .expect("read");
     assert!(matches!(reply, Reply::Part { data } if data == "Y2xpcA=="));
 }
+
+#[tokio::test]
+async fn asset_client_retries_throttling_but_never_follows_redirects() {
+    use aura_config::BoxdToken;
+    use aura_engine_cloud::hub::node_client::NodeClient;
+    use aura_exec_tools::assets::{Reply, Request};
+    use axum::{response::Redirect, routing::post, Router};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let count = attempts.clone();
+    let app = Router::new()
+        .route(
+            ASSET_PATH,
+            post(move || async move {
+                use axum::response::IntoResponse;
+                match count.fetch_add(1, Ordering::Relaxed) {
+                    0 => StatusCode::TOO_MANY_REQUESTS.into_response(),
+                    1 => axum::Json(Reply::Offset { offset: 4 }).into_response(),
+                    _ => Redirect::temporary("/other").into_response(),
+                }
+            }),
+        )
+        .route(
+            "/other",
+            post(|| async { axum::Json(Reply::Offset { offset: 5 }) }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let client = NodeClient::new("n1", base, BoxdToken::new(NODE_TOKEN));
+    let request = || Request::Read {
+        path: "clip.mp4".into(),
+        offset: 0,
+    };
+    assert!(matches!(
+        client.asset(request()).await,
+        Ok(Reply::Offset { offset: 4 })
+    ));
+    assert!(client.asset(request()).await.is_err());
+    assert_eq!(attempts.load(Ordering::Relaxed), 3);
+}
