@@ -64,6 +64,21 @@ pub(super) fn requested(queue: &Path) -> CancellationToken {
 
 impl RunnerHook {
     pub(super) async fn stop(&self) -> String {
+        self.stop_generation.fetch_add(1, Ordering::SeqCst);
+        let _operation = self.operation.lock().await;
+        let _submissions = self.submissions.write().await;
+        let managed = lock(&self.status)
+            .machine()
+            .is_some_and(|name| super::managed::candidate_owner(&format!("runner:{name}")));
+        if managed {
+            let mut slot = self.link.write().await;
+            if let Some(link) = slot.as_ref() {
+                if let Err(why) = link.switch_local().await {
+                    return format!("The cloud queue remains linked: {why}");
+                }
+                slot.take();
+            }
+        }
         let dir = self.ladder_path.parent().unwrap_or_else(|| Path::new("."));
         let saved =
             std::fs::create_dir_all(dir).and_then(|()| std::fs::write(dir.join(FILE), b"local\n"));

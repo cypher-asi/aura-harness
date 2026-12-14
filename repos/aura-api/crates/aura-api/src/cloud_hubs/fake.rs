@@ -4,7 +4,9 @@
 //! ([`FakeBoxd::put_foreign_machine`]). It answers the hub's commands as
 //! a healthy hub's build would and records every call.
 
-use super::boxd::{Boxd, BoxdError, ExecOut, NewHubVm, Vm, VmStatus};
+use super::boxd::{
+    validate_runner, validate_runner_secret, Boxd, BoxdError, ExecOut, NewHubVm, Vm, VmStatus,
+};
 use crate::hub_auth::Jwk;
 use async_trait::async_trait;
 use ed25519_dalek::SigningKey;
@@ -18,6 +20,12 @@ pub struct FakeState {
     /// Optional public JWK of the disposable test hub.
     pub public_key: Option<String>,
     pub machines: BTreeMap<String, Vm>,
+    /// Secret names only; the fake never retains their values.
+    pub runner_secrets: BTreeSet<String>,
+    /// Snapshot and attached secret name by runner name.
+    pub runner_specs: BTreeMap<String, (String, String)>,
+    instance_ids: BTreeMap<String, String>,
+    next_id: u64,
     /// Machines private to another boxd account: boxd refuses them to
     /// this key.
     pub foreign: BTreeSet<String>,
@@ -35,8 +43,45 @@ pub struct FakeState {
     pub checks_fail: Option<String>,
     /// Optional simulated node claim reply.
     pub claim_reply: Option<String>,
+    /// Managed loopback response for disposable queue tests.
+    pub queue_reply: Option<String>,
     /// A new machine starts in this status (else running).
     pub boots: Option<VmStatus>,
+}
+
+impl FakeState {
+    fn insert(&mut self, vm: Vm) -> String {
+        self.next_id += 1;
+        let id = format!("fake:{}", self.next_id);
+        self.instance_ids.insert(vm.name.clone(), id.clone());
+        self.runner_specs.remove(&vm.name);
+        self.machines.insert(vm.name.clone(), vm);
+        id
+    }
+
+    fn resolve<'a>(&'a self, target: &'a str) -> &'a str {
+        self.instance_ids
+            .iter()
+            .find_map(|(name, id)| (id == target).then_some(name.as_str()))
+            .unwrap_or(target)
+    }
+
+    fn create(&mut self, vm: &NewHubVm) -> Result<(Vm, String), BoxdError> {
+        if self.machines.contains_key(&vm.name) {
+            return Err(BoxdError::AlreadyExists { op: "CreateVm" });
+        }
+        let made = Vm {
+            name: vm.name.clone(),
+            status: self.boots.clone().unwrap_or(VmStatus::Running),
+            isolated: true,
+            shared: false,
+            labels: vm.labels.clone(),
+            region: "nyc".to_string(),
+            domain: format!("{}.boxd.sh", vm.name),
+        };
+        let id = self.insert(made.clone());
+        Ok((made, id))
+    }
 }
 
 /// boxd in memory, as aura-api's key.
@@ -68,7 +113,7 @@ impl FakeBoxd {
     /// Put `vm` in boxd as it is (a build holder, another user's hub),
     /// as a machine of aura-api's account or a shared one of the org.
     pub fn put_machine(&self, vm: Vm) {
-        self.state().machines.insert(vm.name.clone(), vm);
+        self.state().insert(vm);
     }
 
     /// Put `vm` in boxd as a machine private to another boxd account,
@@ -76,7 +121,7 @@ impl FakeBoxd {
     pub fn put_foreign_machine(&self, vm: Vm) {
         let mut state = self.state();
         state.foreign.insert(vm.name.clone());
-        state.machines.insert(vm.name.clone(), vm);
+        state.insert(vm);
     }
 
     /// A build provider of aura-api's account, private (as a desktop
@@ -127,6 +172,15 @@ impl FakeBoxd {
         vm.shared || !state.foreign.contains(&vm.name)
     }
 
+    fn receipt(state: &FakeState) -> Option<String> {
+        state
+            .stdins
+            .iter()
+            .rev()
+            .find(|(cmd, _)| cmd.contains("cat > /var/lib/aura/runner.receipt"))
+            .map(|(_, input)| String::from_utf8_lossy(input).into_owned())
+    }
+
     fn answer(&self, machine: &str, command: &str, stdin: Option<Vec<u8>>) -> ExecOut {
         let mut state = self.state();
         if let Some(stdin) = stdin {
@@ -139,6 +193,12 @@ impl FakeBoxd {
         };
         if command.ends_with("node claim --stdin") {
             return ok(state.claim_reply.as_deref().unwrap_or_default());
+        }
+        if command.ends_with("/v1/queue/managed") {
+            return ok(state.queue_reply.as_deref().unwrap_or_default());
+        }
+        if command == "cat /var/lib/aura/runner.receipt" {
+            return ok(&Self::receipt(&state).unwrap_or_default());
         }
         if command.contains("systemd-run") {
             return ok("started\n");
@@ -178,7 +238,7 @@ impl Boxd for FakeBoxd {
     async fn get(&self, name: &str) -> Result<Option<Vm>, BoxdError> {
         self.call("GetVm", name)?;
         let state = self.state();
-        match state.machines.get(name) {
+        match state.machines.get(state.resolve(name)) {
             Some(vm) if Self::reaches(&state, vm) => Ok(Some(vm.clone())),
             Some(_) => Err(BoxdError::PermissionDenied { op: "GetVm" }),
             None => Ok(None),
@@ -199,21 +259,52 @@ impl Boxd for FakeBoxd {
 
     async fn create(&self, vm: &NewHubVm) -> Result<Vm, BoxdError> {
         self.call("CreateVm", &vm.name)?;
+        self.state().create(vm).map(|(made, _)| made)
+    }
+
+    async fn create_runner(
+        &self,
+        vm: &NewHubVm,
+        secret: &str,
+        snapshot: &str,
+    ) -> Result<(Vm, String), BoxdError> {
+        validate_runner(vm, secret, snapshot)?;
+        self.call("CreateVm", &vm.name)?;
         let mut state = self.state();
-        if state.machines.contains_key(&vm.name) {
-            return Err(BoxdError::AlreadyExists { op: "CreateVm" });
+        if !state.runner_secrets.contains(secret) {
+            return Err(BoxdError::NotFound { op: "CreateVm" });
         }
-        let made = Vm {
-            name: vm.name.clone(),
-            status: state.boots.clone().unwrap_or(VmStatus::Running),
-            isolated: true,
-            shared: false,
-            labels: vm.labels.clone(),
-            region: "nyc".to_string(),
-            domain: format!("{}.boxd.sh", vm.name),
-        };
-        state.machines.insert(vm.name.clone(), made.clone());
+        let made = state.create(vm)?;
+        state
+            .runner_specs
+            .insert(vm.name.clone(), (snapshot.into(), secret.into()));
         Ok(made)
+    }
+
+    async fn runner_instance(&self, name: &str) -> Result<(Vm, String), BoxdError> {
+        self.call("GetVm", name)?;
+        let state = self.state();
+        let name = state.resolve(name);
+        let missing = BoxdError::NotFound { op: "GetVm" };
+        let vm = state.machines.get(name).ok_or_else(|| missing.clone())?;
+        if !Self::reaches(&state, vm) {
+            return Err(BoxdError::PermissionDenied { op: "GetVm" });
+        }
+        let id = state.instance_ids.get(name).ok_or(missing)?;
+        Ok((vm.clone(), id.clone()))
+    }
+
+    async fn set_runner_secret(&self, secret: &str, value: &str) -> Result<(), BoxdError> {
+        validate_runner_secret(secret, value)?;
+        // Drop simulated server messages just like the gRPC client.
+        self.call("SetVar", secret).map_err(|mut error| {
+            if let BoxdError::Failed { why, .. } | BoxdError::Unavailable { why, .. } = &mut error {
+                *why = "secret write failed".into();
+            }
+            error
+        })?;
+        self.state().runner_secrets.insert(secret.to_string());
+        Ok(())
     }
 
     async fn start(&self, name: &str) -> Result<(), BoxdError> {
@@ -237,7 +328,12 @@ impl Boxd for FakeBoxd {
 
     async fn destroy(&self, name: &str) -> Result<(), BoxdError> {
         self.call("DestroyVm", name)?;
-        self.state().machines.remove(name);
+        let mut state = self.state();
+        let name = state.resolve(name).to_string();
+        state.machines.remove(&name);
+        state.instance_ids.remove(&name);
+        state.runner_specs.remove(&name);
+        state.foreign.remove(&name);
         Ok(())
     }
 
@@ -251,7 +347,7 @@ impl Boxd for FakeBoxd {
         self.call("Exec", &format!("{name} {command}"))?;
         {
             let state = self.state();
-            match state.machines.get(name) {
+            match state.machines.get(state.resolve(name)) {
                 Some(vm) if Self::reaches(&state, vm) => {}
                 Some(_) => return Err(BoxdError::PermissionDenied { op: "Exec" }),
                 None => return Err(BoxdError::NotFound { op: "Exec" }),

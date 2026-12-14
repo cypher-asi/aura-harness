@@ -55,6 +55,7 @@ use crate::queue_runner::{
 
 mod bound;
 mod build;
+mod candidate;
 mod disk;
 mod land;
 mod provider;
@@ -65,6 +66,7 @@ mod tools;
 
 use bound::{required_binding, start_bound};
 
+pub use crate::managed::candidate::ManagedCandidate;
 use build::RunnerClaim;
 pub use build::{other_build, BuildNow, HubBuild};
 pub use provider::StartedProvider;

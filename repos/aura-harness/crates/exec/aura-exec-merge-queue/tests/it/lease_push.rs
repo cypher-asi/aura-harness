@@ -106,6 +106,33 @@ async fn a_renewal_never_waits_for_a_landing_push() {
 }
 
 #[tokio::test]
+async fn a_transfer_waits_for_an_in_flight_push_and_swaps_its_renewal() {
+    assert!(has_git());
+    let world = world();
+    let old = Arc::new(RemoteLease::new(
+        world.hub.clone(),
+        "origin",
+        "hub:old",
+        TIMES,
+    ));
+    assert_eq!(old.claim().await, Ownership::Owned);
+    let commit = landing(&world, &world.hub, "aura/a", "a.txt");
+    let held = HeldPushes::install(&world);
+    let pushing = push_in_background(&old, &commit);
+    held.started().await;
+    let transfer = old.transfer_to(1, "runner:next");
+    tokio::pin!(transfer);
+    let pending = tokio::time::timeout(Duration::from_millis(100), &mut transfer).await;
+    held.release();
+    assert!(pending.is_err(), "the transfer overtook the landing push");
+    assert_eq!(pushing.await.unwrap().unwrap(), Fenced::Pushed);
+    let sent = transfer.await.unwrap();
+    assert_eq!(sent, lease_on_origin(&world));
+    assert_eq!(sent.epoch, 2);
+    assert_eq!(origin_main(&world), commit);
+}
+
+#[tokio::test]
 async fn a_queue_whose_lease_was_taken_during_its_push_moves_nothing() {
     if !has_git() {
         return;

@@ -137,7 +137,8 @@ impl Node {
         // path that accidentally compares against it fails closed.
         // A cloud node never accepts its own token, only its hub's claim.
         let loopback = self.config.listens_on_loopback();
-        self.config.require_auth |= !loopback;
+        // The managed runner API must authenticate even over loopback.
+        self.config.require_auth |= !loopback || std::env::var_os("AURA_MANAGED_RUNNER").is_some();
         if self.config.require_auth && !self.config.cloud_node {
             self.config.auth_token =
                 crate::config::resolve_auth_token(&self.config.data_dir, loopback)

@@ -14,6 +14,7 @@
 //! | `PUT /v1/cloud/skills/:agent_id` | hub | the agent's skill folders, for `load_skill` |
 //! | `POST /v1/mesh/mail` | hub, peers | one message for an agent here |
 //! | `WS /v1/mesh` | hub | mail both ways, directory, host stats, keep-alive |
+//! | `POST /v1/queue/managed` | API over loopback | the only queue route on a managed runner |
 //! | `POST /v1/queue/start` | hub | host the repo's merge queue runner, its spec kept for the node's next start |
 //! | `POST /v1/queue/entries` | hub | queue a push in it |
 //! | `POST /v1/queue/files` | hub | an entry's changed files |
@@ -26,7 +27,8 @@
 //! | `POST /v1/queue/restart` | hub | replace a stuck runner with a fresh one, keeping its lease |
 //! | `GET /v1/builds/:build/packed` | hub, a machine with the build's capability | a cached cloud build, gzipped ([`builds`]) |
 //!
-//! Every route sits behind the cloud-node token check
+//! Except for managed runners (which also support local node auth),
+//! every route sits behind the cloud-node token check
 //! ([`crate::cloud_node::CloudNode::authorize`]) and answers `404` on a
 //! node that is not a cloud node. A packed build also opens with its own
 //! capability ([`builds::opens_build`]).
@@ -67,6 +69,7 @@ mod patch;
 mod queue;
 mod queue_boot;
 mod queue_live;
+mod queue_managed;
 mod queue_watchdog;
 mod skills;
 mod sync;
@@ -88,6 +91,7 @@ pub(in crate::gateway) use queue::{
 };
 pub(in crate::gateway) use queue_boot::resume_saved_runner;
 pub(in crate::gateway) use queue_live::queue_live_handler;
+pub(in crate::gateway) use queue_managed::{queue_managed_handler, ManagedMode};
 pub(in crate::gateway) use queue_watchdog::watch_queue;
 pub(in crate::gateway) use skills::skills_put_handler;
 pub use skills::HUB_SKILLS_DIR;

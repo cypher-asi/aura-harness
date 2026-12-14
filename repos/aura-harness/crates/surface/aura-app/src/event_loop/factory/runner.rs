@@ -57,6 +57,7 @@ mod host;
 mod ladder;
 mod live;
 mod local;
+mod managed;
 mod monitor;
 mod preship;
 mod probation;
@@ -109,6 +110,7 @@ pub(super) struct RunnerHook {
     link: RwLock<Option<Arc<RunnerLink>>>,
     wake: Notify,
     operation: tokio::sync::Mutex<()>,
+    stop_generation: std::sync::atomic::AtomicU64,
     submissions: RwLock<()>,
     placement: std::sync::Mutex<Option<switch::Placement>>,
     /// Cancelled while the user chose local; replaced by an explicit
@@ -208,6 +210,7 @@ impl RunnerHook {
             wake: Notify::new(),
             placement: Default::default(),
             operation: Default::default(),
+            stop_generation: Default::default(),
             submissions: Default::default(),
             local: std::sync::Mutex::new(local),
             resume: Notify::new(),

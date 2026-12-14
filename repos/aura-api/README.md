@@ -411,7 +411,7 @@ The bounded registry stores token digests locally. `Relay::revoke` serializes
 with execution; a restart or another replica cannot use a grant. There is no
 public revocation endpoint or distributed session service.
 
-**Production is disabled.** Boxd inventory has no immutable instance/process
+**The incumbent relay is disabled in production.** Ordinary fleet inventory has no immutable instance/process
 proof. `AppState.runner` stays `None`; no deployment switch enables it. A real
 adapter must authenticate the active account/session and enrollment, isolate
 one controller, bind the running non-drained process to the immutable VM and
@@ -422,6 +422,49 @@ sufficient. Do not enable recovery, start a replacement or change the lease
 on refusal. `cargo test -p aura-api --test it cloud_hub::reconnect` uses only
 loopback authentication, fake inventory and a locked in-memory journal; it
 does not prove real infrastructure or end-to-end runner interoperability.
+
+### Managed queue candidates (separate enrollment; rollout held)
+
+`POST /v1/cloud/fleet/runner/managed` is the explicit desktop switch path,
+not a fallback from reconnect. Keep production unenrolled until the evidence
+and rollout decision in `repos/aura-harness/docs/runner-handoff-hold.md`.
+No client can choose a VM, snapshot, release, command or secret. A deployment
+and a working GitHub App alone enable no runner.
+
+In a disposable environment, register a verified release as for an agent
+and a **new** permanent slot `aura-queue-<repo8>-<nonce8>` for the same
+subject. `repo8` is the first eight hex digits of BLAKE3 of `aura-repo:`
+followed by lowercase `owner/repo`; `nonce8` is eight fresh lowercase hex
+digits. The exact private slot labels include:
+
+- `aura.role`: `queue-runner`
+- `aura.queue-v1`: `<repository-id>:<linked-GitHub-user-id>:<target>`.
+  Exactly one slot may match. Do not repin or reuse one.
+- `aura.snapshot`: the reviewed clean toolchain snapshot ID. No running
+  node, saved claim, queue, secrets, networks or repository in the snapshot.
+  Require systemd, sudo, git, gh, curl, the jail prerequisites and warmed
+  dependencies for the repository. Verify idle policy separately.
+
+Use an API request deadline within the host limit that accommodates startup
+(`AURA_API_REQUEST_TIMEOUT_SECS`, e.g. 55 on a 60-second function).
+`prepare` needs a fresh device sign-in, a linked GitHub account with live
+push access and an App installation granting statuses write. Only the API
+sets the private, GitHub-header-only land secret. It installs the approved
+binary by hash and claims a loopback runner. A signed installation receipt
+binds the account, link, release, VM ID and process. A clone completes in a
+transient unit. If it is still running, retry the explicit switch; never
+reclaim a machine after an ambiguous installation or stage.
+
+`stage` requires a fresh sign-in and copies the drained journal under the
+desktop's live lease. The desktop changes owner and epoch in one Git CAS.
+Normal calls use device authentication, enrollment and the pinned process;
+the node verifies its held Git commit. `drain` and `release-if-drained`
+require fresh sign-in for handback. A guest timer can submit its receipt
+to `/v1/cloud/fleet/runner/renew` every 20 minutes to rotate only that
+slot's GitHub grant while it owns the lease; no credential is returned.
+The initial enrollment is bounded to seven days. Hand back before expiry,
+upgrading, disconnecting GitHub, rotating the signing key or changing the
+catalog. No automatic restart, adoption or replacement is supported.
 
 ### Coordinator reservation (fixtures only)
 

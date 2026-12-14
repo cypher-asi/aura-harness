@@ -324,9 +324,7 @@ impl GitIntegrator {
         let branch = format!("refs/heads/{}", entry.branch);
         let lease = format!("--force-with-lease={branch}:{expected}");
         let spec = format!(":{branch}");
-        let deleted = self
-            .checked_push(remote, &["push", "--porcelain", &lease, remote, &spec])
-            .await;
+        let deleted = self.checked_push(remote, &spec, Some(&lease)).await;
         match deleted {
             Ok(out) if out.ok => {
                 tracing::info!(branch = %entry.branch, "Deleted the merged branch");

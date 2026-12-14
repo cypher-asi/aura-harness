@@ -145,8 +145,33 @@ pub(super) fn vm_from(vm: proto::GetVmResponse) -> Vm {
 /// boxd credential), private to the creating account (not shared), with
 /// no env, secrets or networks.
 pub(super) fn create_vm_request(vm: &NewHubVm, org: &str) -> proto::CreateVmRequest {
+    private_machine(vm, org, None, Vec::new())
+}
+
+pub(super) fn create_runner_request(
+    vm: &NewHubVm,
+    org: &str,
+    secret: &str,
+    snapshot: &str,
+) -> proto::CreateVmRequest {
+    let base = proto::MachineSpecBase {
+        kind: Some(proto::machine_spec_base::Kind::Snapshot(
+            snapshot.to_string(),
+        )),
+    };
+    private_machine(vm, org, Some(base), vec![secret.to_string()])
+}
+
+fn private_machine(
+    vm: &NewHubVm,
+    org: &str,
+    base: Option<proto::MachineSpecBase>,
+    secrets: Vec<String>,
+) -> proto::CreateVmRequest {
     let spec = proto::MachineSpec {
         version: 1,
+        base,
+        secrets,
         size: vm.size.clone(),
         labels: vm.labels.clone().into_iter().collect(),
         isolated: true,
@@ -159,6 +184,51 @@ pub(super) fn create_vm_request(vm: &NewHubVm, org: &str) -> proto::CreateVmRequ
         spec: Some(spec),
         ..Default::default()
     }
+}
+
+pub(super) fn runner_secret_request(org: &str, secret: &str, value: &str) -> proto::SetVarRequest {
+    proto::SetVarRequest {
+        org: org.to_string(),
+        kind: "secret".into(),
+        name: secret.to_string(),
+        value: value.to_string(),
+        scope: "private-unattached".into(),
+        domains: vec!["github.com".into(), "api.github.com".into()],
+        replace_in: vec!["headers".into()],
+    }
+}
+
+/// A reply without `machine` is not an allocation receipt. A later lookup
+/// by name could identify an entirely different instance.
+pub(super) fn created_runner(
+    answer: proto::CreateVmResponse,
+    name: &str,
+    secret: &str,
+) -> Result<proto::GetVmResponse, BoxdError> {
+    let refused = || BoxdError::Failed {
+        op: "CreateVm",
+        why: "boxd did not confirm a private runner with the requested secret".into(),
+    };
+    let made = answer.machine.ok_or_else(refused)?;
+    // Snapshot restores merge lists and maps. Refuse inherited access even
+    // if our request named only the intended secret and no networks.
+    let spec = made.spec.as_ref().ok_or_else(refused)?;
+    if made.name != name
+        || (!answer.vm_id.is_empty() && answer.vm_id != made.vm_id)
+        || (!answer.name.is_empty() && answer.name != made.name)
+        || !made.isolated
+        || !made.org.is_empty()
+        || !made.org_id.is_empty()
+        || !made.networks.is_empty()
+        || !spec.networks.is_empty()
+        || !spec.env.is_empty()
+        || !spec.connections.is_empty()
+        || !spec.agents.is_empty()
+        || spec.secrets.as_slice() != [secret]
+    {
+        return Err(refused());
+    }
+    Ok(made)
 }
 
 /// `ListVms`' label selector: one `key=value` per label, ANDed.
@@ -193,11 +263,13 @@ pub(super) fn exec_chunks(
     chunks
 }
 
-/// boxd's gRPC status for `op` as a [`BoxdError`]. Only the server's
-/// message is kept (cut short), never request metadata.
+/// Never keep metadata, or a `SetVar` message that could echo its value.
 pub(super) fn status_error(op: &'static str, status: &tonic::Status) -> BoxdError {
     use tonic::Code;
     let why = || {
+        if op == "SetVar" {
+            return format!("{:?}", status.code());
+        }
         let message = status.message().trim();
         let cut: String = message.chars().take(MAX_WHY).collect();
         if cut.is_empty() {

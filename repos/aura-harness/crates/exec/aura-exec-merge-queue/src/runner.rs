@@ -20,7 +20,7 @@
 use crate::entry::MergeRequest;
 use crate::error::QueueError;
 use crate::forge::Forge;
-use crate::lease::{LeaseTimes, RemoteLease};
+use crate::lease::{LeaseRecord, LeaseTimes, RemoteLease};
 use crate::processor::MergeQueue;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -99,6 +99,15 @@ impl QueueRunner {
     #[must_use]
     pub fn queue(&self) -> &MergeQueue {
         &self.queue
+    }
+
+    /// This runner's live lease only if its exact held commit is still
+    /// current on the remote. Never claims or renews a lease.
+    ///
+    /// # Errors
+    /// The remote couldn't be read.
+    pub async fn confirmed_lease(&self) -> Result<Option<LeaseRecord>, QueueError> {
+        self.lease.confirmed().await
     }
 
     /// Where it lands through PRs, when it does.
@@ -234,7 +243,14 @@ impl QueueRunner {
             checks,
             ..self.spec.clone()
         };
-        Self::start(spec, self.forge.clone(), self.times).await
+        Self::start_scoped(
+            spec,
+            self.forge.clone(),
+            self.times,
+            START_LIMIT,
+            self.lease.transfer_epoch(),
+        )
+        .await
     }
 
     /// Stop landing and give the lease up, for a hand-off to the hub.

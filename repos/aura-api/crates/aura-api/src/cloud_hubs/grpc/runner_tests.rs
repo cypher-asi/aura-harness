@@ -1,0 +1,155 @@
+//! Offline checks of runner allocation, secret handling and ID routing.
+
+use super::*;
+use crate::cloud_hubs::fake::FakeBoxd;
+use crate::config::{CloudHubConfig, Secret, DEFAULT_BOXD_BASE_URL};
+
+const NAME: &str = "queue-one";
+const SNAPSHOT: &str = "clean-toolchain-7";
+const SECRET: &str = "RUNNER_GITHUB";
+const VALUE: &str = "sentinel-must-never-be-logged";
+
+fn runner() -> NewHubVm {
+    NewHubVm {
+        name: NAME.into(),
+        size: "4x16".into(),
+        labels: [("aura.role".into(), "queue-runner".into())].into(),
+    }
+}
+
+#[test]
+fn runner_uses_only_the_reviewed_base_and_one_named_secret() {
+    let vm = runner();
+    let request = wire::create_runner_request(&vm, "org", SECRET, SNAPSHOT);
+    assert_eq!(
+        request,
+        proto::CreateVmRequest {
+            name: NAME.into(),
+            org: "org".into(),
+            shared: false,
+            spec: Some(proto::MachineSpec {
+                version: 1,
+                base: Some(proto::MachineSpecBase {
+                    kind: Some(proto::machine_spec_base::Kind::Snapshot(SNAPSHOT.into())),
+                }),
+                isolated: true,
+                size: vm.size,
+                labels: vm.labels.into_iter().collect(),
+                secrets: vec![SECRET.into()],
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    );
+}
+
+#[test]
+fn github_header_secret_is_redacted_even_if_the_server_echoes_it() {
+    let request = wire::runner_secret_request("org", SECRET, VALUE);
+    assert_eq!(request.org, "org");
+    assert_eq!(request.kind, "secret");
+    assert_eq!(request.name, SECRET);
+    assert!(request.value == VALUE);
+    assert_eq!(request.scope, "private-unattached");
+    assert_eq!(request.domains, ["github.com", "api.github.com"]);
+    assert_eq!(request.replace_in, ["headers"]);
+    assert!(!format!("{:?}", tonic::Request::new(request)).contains(VALUE));
+    for status in [
+        tonic::Status::invalid_argument(VALUE),
+        tonic::Status::unavailable(VALUE),
+    ] {
+        let error = wire::status_error("SetVar", &status);
+        assert_eq!(
+            error.is_transient(),
+            status.code() == tonic::Code::Unavailable
+        );
+        assert!(!format!("{error} {error:?}").contains(VALUE));
+    }
+}
+
+fn reply() -> proto::CreateVmResponse {
+    proto::CreateVmResponse {
+        vm_id: "provider-id".into(),
+        name: NAME.into(),
+        machine: Some(proto::GetVmResponse {
+            name: NAME.into(),
+            vm_id: "provider-id".into(),
+            isolated: true,
+            region: "nyc".into(),
+            spec: wire::create_runner_request(&runner(), "org", SECRET, SNAPSHOT).spec,
+            ..Default::default()
+        }),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn no_runner_from_an_incomplete_or_conflicting_receipt_or_inherited_secrets() {
+    let mut missing = reply();
+    missing.machine = None;
+    assert!(wire::created_runner(missing, NAME, SECRET).is_err());
+    let mut conflict = reply();
+    conflict.vm_id = "different-instance".into();
+    assert!(wire::created_runner(conflict, NAME, SECRET).is_err());
+    let mut inherited = reply();
+    if let Some(spec) = inherited.machine.as_mut().and_then(|vm| vm.spec.as_mut()) {
+        spec.secrets.push("OTHER".into());
+    }
+    assert!(wire::created_runner(inherited, NAME, SECRET).is_err());
+}
+
+#[test]
+fn exec_keeps_the_instance_id_and_region_when_a_name_moves() -> Result<(), BoxdError> {
+    let client = GrpcBoxd::new(&CloudHubConfig {
+        releases: None,
+        slots: None,
+        boxd_api_key: Secret::new("unused"),
+        org: None,
+        base_url: DEFAULT_BOXD_BASE_URL.into(),
+    })?;
+    let made = wire::created_runner(reply(), NAME, SECRET)?;
+    for invalid in ["", " ", NAME] {
+        let mut vm = made.clone();
+        vm.vm_id = invalid.into();
+        assert!(client.remember_runner("GetVm", vm).is_err());
+    }
+    let (_, id) = client.remember_runner("CreateVm", made)?;
+    client.remember(NAME, "other");
+    assert_eq!(id, "provider-id");
+    assert_eq!(client.endpoint_of(&id), "https://nyc.boxd.sh:9443");
+    assert_eq!(wire::exec_chunks(&id, "true", None)[0].vm_id, id);
+    Ok(())
+}
+
+#[tokio::test]
+async fn fake_never_records_values_or_reuses_an_id() -> Result<(), BoxdError> {
+    let fake = FakeBoxd::new();
+    let vm = runner();
+    fake.set_runner_secret(SECRET, VALUE).await?;
+    assert!(fake.create_runner(&vm, SECRET, " ").await.is_err());
+    let (made, id) = fake.create_runner(&vm, SECRET, SNAPSHOT).await?;
+    assert_eq!(fake.calls(), ["SetVar RUNNER_GITHUB", "CreateVm queue-one"]);
+    assert_ne!(id, NAME);
+    assert_eq!(fake.runner_instance(NAME).await?, (made, id.clone()));
+    let timeout = Duration::from_secs(1);
+    fake.exec(&id, "true", None, timeout).await?;
+    fake.destroy(&id).await?;
+    let (_, replacement) = fake.create_runner(&vm, SECRET, SNAPSHOT).await?;
+    assert_ne!(replacement, id);
+    assert!(matches!(
+        fake.exec(&id, "true", None, timeout).await,
+        Err(BoxdError::NotFound { .. })
+    ));
+    fake.fail_next(
+        "SetVar",
+        BoxdError::Failed {
+            op: "SetVar",
+            why: VALUE.into(),
+        },
+    );
+    let failed = fake.set_runner_secret(SECRET, VALUE).await;
+    assert!(failed.is_err() && !format!("{failed:?}").contains(VALUE));
+    assert!(!fake.calls().join("\n").contains(VALUE));
+    assert!(fake.state().stdins.is_empty());
+    Ok(())
+}

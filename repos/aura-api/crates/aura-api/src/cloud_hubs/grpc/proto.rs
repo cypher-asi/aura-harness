@@ -10,3 +10,10 @@
 )]
 
 tonic::include_proto!("boxd.api.v1");
+
+// Keep even a debug print of a tonic request from exposing the value.
+impl std::fmt::Debug for SetVarRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SetVarRequest([redacted])")
+    }
+}

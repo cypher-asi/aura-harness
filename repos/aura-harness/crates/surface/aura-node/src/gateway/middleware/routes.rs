@@ -337,7 +337,7 @@ pub(super) fn process_routes() -> Router<RouterState> {
 
 /// Routes a cloud node serves its hub and peers; they answer `404` on
 /// other nodes. See [`cloud`].
-pub(super) fn cloud_routes() -> Router<RouterState> {
+pub(super) fn cloud_routes(mode: &cloud::ManagedMode) -> Router<RouterState> {
     // Record pages and session checkpoints for an agent's hand-off can be
     // large.
     let import_limit = DefaultBodyLimit::max(64 * 1024 * 1024);
@@ -373,14 +373,25 @@ pub(super) fn cloud_routes() -> Router<RouterState> {
         )
         .route("/v1/mesh/mail", post(cloud::mesh_mail_handler))
         .route("/v1/mesh", get(cloud::mesh_ws_handler))
-        .merge(queue_routes())
+        .merge(queue_routes(mode))
         .route(
             "/v1/builds/{build}/packed",
             get(cloud::builds_packed_handler),
         )
 }
 
-fn queue_routes() -> Router<RouterState> {
+fn queue_routes(mode: &cloud::ManagedMode) -> Router<RouterState> {
+    match mode {
+        cloud::ManagedMode::Managed(_) => {
+            return Router::new().route(
+                "/v1/queue/managed",
+                post(cloud::queue_managed_handler)
+                    .route_layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
+            );
+        }
+        cloud::ManagedMode::Invalid => return Router::new(),
+        cloud::ManagedMode::Ordinary => {}
+    }
     Router::new()
         .route("/v1/queue/start", post(cloud::queue_start_handler))
         .route("/v1/queue/entries", post(cloud::queue_enqueue_handler))

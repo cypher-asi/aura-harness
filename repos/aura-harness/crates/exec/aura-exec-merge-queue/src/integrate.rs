@@ -201,6 +201,7 @@ impl From<QueueError> for Stop {
             return Self::Hold(Box::new(access::login_hold(&said)));
         }
         let trouble = match &error {
+            QueueError::Lease(_) => return Self::Hold(Box::new(land::lease_lost())),
             QueueError::Git { command, reason } => trouble::git_trouble(command, reason),
             QueueError::UnverifiedDestination(_)
             | QueueError::Io { .. }

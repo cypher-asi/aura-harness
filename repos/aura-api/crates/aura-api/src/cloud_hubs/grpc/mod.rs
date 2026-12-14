@@ -56,7 +56,7 @@ struct Shared {
     /// The org in use, once known.
     org: OnceCell<String>,
     channels: Mutex<HashMap<String, Channel>>,
-    /// Region endpoint of each machine seen, by name.
+    /// Region endpoint by machine name and, for runners, immutable ID.
     endpoints: Mutex<HashMap<String, String>>,
 }
 

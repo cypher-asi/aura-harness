@@ -31,6 +31,21 @@ impl QueueRunner {
         Self::start_within(spec, forge, times, START_LIMIT).await
     }
 
+    /// Start a managed runner that may renew only a live lease transferred
+    /// to `spec.owner` at `epoch` (the successor's already-incremented epoch).
+    /// It waits without taking a free or expired lease, even on restart.
+    ///
+    /// # Errors
+    /// An invalid runner, epoch or lease lifetime, or as [`Self::start`].
+    pub async fn standby(
+        spec: RunnerSpec,
+        forge: Option<Arc<dyn Forge>>,
+        times: LeaseTimes,
+        epoch: u64,
+    ) -> Result<Self, QueueError> {
+        Self::start_scoped(spec, forge, times, START_LIMIT, Some(epoch)).await
+    }
+
     /// [`Self::start`], given up after `limit`. A node starts its runner
     /// under the lock every queue route takes, so a start that hung (a
     /// disk or git that stopped answering) would hang them all, the
@@ -44,8 +59,18 @@ impl QueueRunner {
         times: LeaseTimes,
         limit: std::time::Duration,
     ) -> Result<Self, QueueError> {
+        Self::start_scoped(spec, forge, times, limit, None).await
+    }
+
+    pub(super) async fn start_scoped(
+        spec: RunnerSpec,
+        forge: Option<Arc<dyn Forge>>,
+        times: LeaseTimes,
+        limit: std::time::Duration,
+        epoch: Option<u64>,
+    ) -> Result<Self, QueueError> {
         let what = format!("starting the merge queue runner of {}", spec.repo.display());
-        tokio::time::timeout(limit, Self::open(spec, forge, times))
+        tokio::time::timeout(limit, Self::open(spec, forge, times, epoch))
             .await
             .unwrap_or(Err(QueueError::TimedOut { what, after: limit }))
     }
@@ -54,6 +79,7 @@ impl QueueRunner {
         spec: RunnerSpec,
         forge: Option<Arc<dyn Forge>>,
         times: LeaseTimes,
+        epoch: Option<u64>,
     ) -> Result<Self, QueueError> {
         let repo = RepoPaths::of(&spec.repo).await?.with_work_root(&spec.work);
         let cache = repo.check_cache();
@@ -63,10 +89,12 @@ impl QueueRunner {
         if let Some(id) = spec.repository_id {
             drop(crate::forge::destination::verify_push(&repo.top, &spec.remote, id).await?);
         }
-        let lease = Arc::new(
-            RemoteLease::new(repo.top.clone(), &spec.remote, &spec.owner, times)
-                .with_repository_id(spec.repository_id),
-        );
+        let lease = RemoteLease::new(repo.top.clone(), &spec.remote, &spec.owner, times)
+            .with_repository_id(spec.repository_id);
+        let lease = Arc::new(match epoch {
+            Some(epoch) => lease.with_transfer_epoch(epoch)?,
+            None => lease,
+        });
         let passed = Arc::new(PassedChecks::default());
         let jail = spec.checks.jail();
         let build = integrators(&repo, &lease, (forge.clone(), jail.clone()), &passed);

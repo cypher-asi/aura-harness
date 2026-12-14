@@ -2,6 +2,7 @@
 //! owns its spec and labels. Bootstrap also binds an agent and owner.
 
 mod bootstrap;
+pub(crate) mod candidate;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -130,13 +131,7 @@ impl ManagedProvider {
         action: &'static str,
         body: &(impl Serialize + Sync),
     ) -> CloudResult<T> {
-        let token = self
-            .auth
-            .zid_access_token(330)
-            .await
-            .map_err(|_| CloudError::Auth("could not renew zID session".into()))?
-            .filter(|token| !token.trim().is_empty())
-            .ok_or_else(|| CloudError::Auth(aura_config::ZID_REQUIRED_NOTICE.into()))?;
+        let token = self.zid_token().await?;
         let response = self
             .client
             .post(&self.endpoint)
@@ -145,13 +140,23 @@ impl ManagedProvider {
             .send()
             .await
             .map_err(|err| self.request_error(action, &err))?;
-        self.decode(action, response).await
+        self.decode(action, response, MAX_RESPONSE_BYTES).await
+    }
+
+    async fn zid_token(&self) -> CloudResult<zeroize::Zeroizing<String>> {
+        self.auth
+            .zid_access_token(330)
+            .await
+            .map_err(|_| CloudError::Auth("could not renew zID session".into()))?
+            .filter(|token| !token.trim().is_empty())
+            .ok_or_else(|| CloudError::Auth(aura_config::ZID_REQUIRED_NOTICE.into()))
     }
 
     async fn decode<T: DeserializeOwned>(
         &self,
         action: &'static str,
         mut response: reqwest::Response,
+        max_bytes: usize,
     ) -> CloudResult<T> {
         let status = response.status();
         // Never surface a response body or auth material in provider errors.
@@ -177,7 +182,7 @@ impl ManagedProvider {
             .await
             .map_err(|err| self.request_error(action, &err))?
         {
-            if chunk.len() > MAX_RESPONSE_BYTES - bytes.len() {
+            if chunk.len() > max_bytes - bytes.len() {
                 return Err(invalid(action));
             }
             bytes.extend_from_slice(&chunk);
