@@ -95,6 +95,7 @@ async fn evidence(accounts: &FakeAccounts) -> Evidence {
         expires_at: DateTime::from_timestamp_millis(NOW + 90_000).unwrap(),
     };
     Evidence {
+        revision: 1,
         instance_id: "vm-1".into(),
         process_id: "boot-1".into(),
         git_lease: lease.clone(),

@@ -64,6 +64,8 @@ pub struct Lease {
 /// Authenticated running, non-drained process and independent Git observation.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Evidence {
+    /// Non-reused authority revision, including changes reverted before dispatch.
+    pub revision: u64,
     pub binding: Binding,
     pub instance_id: String,
     pub process_id: String,
@@ -75,6 +77,7 @@ impl Evidence {
     fn matches(&self, expected: &Binding) -> bool {
         let vm = &expected.machine;
         self.binding == *expected
+            && self.revision != 0
             && vm.status == VmStatus::Running
             && vm.isolated
             && !vm.shared

@@ -32,6 +32,7 @@ mod act;
 mod api;
 mod intake;
 mod link;
+pub mod local;
 mod preship;
 mod saved;
 mod scan;

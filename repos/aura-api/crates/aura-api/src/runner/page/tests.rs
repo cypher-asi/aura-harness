@@ -54,6 +54,7 @@ fn records() -> Records {
         expires_at: DateTime::from_timestamp_millis(90000).unwrap(),
     };
     Records {
+        revision: 1,
         assignments: vec![Assignment {
             binding,
             incumbent: incumbent.clone(),
@@ -257,3 +258,4 @@ async fn cancellation_deadline_or_fence_loss_during_read() {
         relay.revoke(&token).await;
     }
 }
+mod races;
