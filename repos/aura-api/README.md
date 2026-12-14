@@ -500,7 +500,9 @@ now**.
 3. Set `AURA_API_GITHUB_APP_ID`, `AURA_API_GITHUB_APP_PRIVATE_KEY` (the
    PEM text; one line with `\n` escapes works),
    `AURA_API_GITHUB_CLIENT_ID` and `AURA_API_GITHUB_CLIENT_SECRET`, all
-   four or none.
+   four or none. Paste the entire PEM, including the `BEGIN` and `END`
+   lines, without surrounding quotes. The SHA-256 fingerprint shown by
+   GitHub is not the key. A malformed PEM prevents the API from starting.
 4. After changing the production variables, redeploy `aura-api`. Check
    `/health` and `/health/ready`, then verify that `/v1/github/app` returns
    the expected App ID and slug. Finish `/github connect` in Aura and
