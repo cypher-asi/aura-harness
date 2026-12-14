@@ -12,6 +12,7 @@ mod agents;
 mod bootstrap;
 pub(super) mod catalog;
 mod channel;
+pub(super) mod images;
 mod managed;
 use super::cloud_hub::{configured, private, CloudHubError as Error};
 use crate::auth::Caller;

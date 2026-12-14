@@ -314,3 +314,97 @@ jobs:
           cargo hakari generate --diff
           cargo hakari manage-deps --dry-run
           cargo hakari verify
+
+  cloud-build:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [fmt, clippy, test-result, msrv, deny, machete, hakari]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build cloud binary
+        env:
+          AURA_CLOUD_BINARY_OUT: ${{ runner.temp }}/aura
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
+          scripts/build-cloud-binary.sh --release
+      - uses: actions/upload-artifact@v4
+        id: upload
+        with:
+          name: cloud-binary-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/aura
+          if-no-files-found: error
+          retention-days: 1
+
+  # Never check out the repository or execute the artifact on this runner.
+  cloud-publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: cloud-build
+    concurrency:
+      group: cloud-image-publication
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    env:
+      TAG: aura-image-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Install BLAKE3 checksum tool
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends b3sum
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          artifact-ids: ${{ needs.cloud-build.outputs.artifact }}
+          merge-multiple: true
+          path: image
+      - name: Identify and compress the binary
+        run: |
+          build=$(b3sum image/aura | cut -c1-16)
+          sha256=$(sha256sum image/aura | cut -c1-64)
+          printf 'BUILD=%s\nSHA256=%s\n' "$build" "$sha256" >> "$GITHUB_ENV"
+          gzip -nc image/aura > aura.gz
+      - name: Stage public prerelease
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" aura.gz --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false --title "$TAG" --notes ''
+      - name: Register cloud image
+        timeout-minutes: 5
+        run: |
+          payload=$(jq -nc --arg commit "$GITHUB_SHA" --arg build "$BUILD" \
+            --arg sha256 "$SHA256" --arg run_id "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '{ $commit, $build, $sha256, $run_id, $attempt }')
+          retries=0
+          while true; do
+            token=$(curl -fsS --max-time 20 --get "$ACTIONS_ID_TOKEN_REQUEST_URL" \
+              -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              --data-urlencode "audience=aura-image:$BUILD:$SHA256" | jq -er '.value')
+            echo "::add-mask::$token"
+            status=$(curl -sS --max-time 30 -o /dev/null -w '%{http_code}' \
+              -H "Authorization: Bearer $token" --json "$payload" https://api.aura.ai/v1/cloud/images)
+            echo "Image registration: HTTP $status"
+            case "$status" in
+              200) break ;;
+              202) ;;
+              5??) (( retries < 3 )) || exit 1; retries=$((retries + 1)) ;;
+              *) exit 1 ;;
+            esac
+            sleep 5
+          done
+      - name: Remove temporary prerelease and tag
+        if: always() && steps.release.outcome != 'skipped' && steps.release.outcome != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --cleanup-tag --yes
