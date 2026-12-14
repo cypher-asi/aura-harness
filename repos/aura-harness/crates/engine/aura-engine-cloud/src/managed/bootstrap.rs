@@ -80,6 +80,14 @@ fn is_dns_label(name: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
+#[derive(serde::Deserialize)]
+struct Selection {
+    name: String,
+    build: String,
+    commit: String,
+    sha256: String,
+}
+
 #[async_trait::async_trait]
 impl ManagedBootstrap for ManagedProvider {
     async fn bootstrap(
@@ -87,8 +95,30 @@ impl ManagedBootstrap for ManagedProvider {
         name: &str,
         agent: &str,
         owner: &str,
+        install: &str,
     ) -> CloudResult<BootstrappedAgent> {
-        let receipt: Receipt = self.request("bootstrap", &serde_json::json!({"action": "bootstrap", "name": name, "agent": agent, "owner": owner})).await?;
+        // Pin the answer across the two requests: a promotion in between
+        // must never silently substitute a different executable.
+        let pin: Selection = self
+            .request("select", &serde_json::json!({"action":"select"}))
+            .await?;
+        if pin.name != name
+            || !is_build_id(&pin.build)
+            || !is_sha256(&pin.sha256)
+            || pin.commit.len() != 40
+            || !pin.commit.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(invalid("bootstrap"));
+        }
+        let receipt: Receipt = self.request("bootstrap", &serde_json::json!({"action": "bootstrap", "name": name, "agent": agent, "owner": owner,"install":install,"sha256":pin.sha256})).await?;
+        let labels = &receipt.machines[0].labels;
+        if receipt.build != pin.build
+            || labels.get("aura.release") != Some(&pin.sha256)
+            || labels.get("aura.commit") != Some(&pin.commit)
+            || labels.get("aura.install").map(String::as_str) != Some(install)
+        {
+            return Err(invalid("bootstrap"));
+        }
         receipt.validate(name, agent, owner)
     }
 }
