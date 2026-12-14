@@ -8,8 +8,8 @@ use async_trait::async_trait;
 use super::wire::{self, StartCall};
 use super::{proto, GrpcBoxd};
 use crate::cloud_hubs::boxd::{
-    validate_runner, validate_runner_secret, Boxd, BoxdError, ExecOut, NewHubVm, Vm, CALL_TIMEOUT,
-    CREATE_TIMEOUT,
+    validate_runner, validate_runner_secret, Boxd, BoxdError, Capture, ExecOut, NewHubVm, Vm,
+    CALL_TIMEOUT, CREATE_TIMEOUT,
 };
 
 impl GrpcBoxd {
@@ -153,6 +153,89 @@ impl Boxd for GrpcBoxd {
                 op: "CreateVm",
                 why: "boxd created no machine it can read back".into(),
             })
+    }
+
+    async fn build_machine(
+        &self,
+        vm: &NewHubVm,
+        snapshot: Option<&Capture>,
+    ) -> Result<(Vm, String), BoxdError> {
+        let base = snapshot.map(|pin| proto::MachineSpecBase {
+            kind: Some(proto::machine_spec_base::Kind::Snapshot(pin.id.clone())),
+        });
+        let mut request = wire::private_machine(vm, &self.org().await?, base, Vec::new());
+        if snapshot.is_none() {
+            request.delete_after_secs = Some(600);
+        }
+        let made = wire::created_private(self.create_raw(request).await?, &vm.name, &[])?;
+        self.remember_runner("CreateVm", made)
+    }
+
+    async fn capture(&self, id: &str, name: &str) -> Result<Capture, BoxdError> {
+        let request = proto::CreateSnapshotRequest {
+            vm: id.into(),
+            name: name.into(),
+        };
+        let reply = self
+            .unary(
+                "CreateSnapshot",
+                &self.endpoint_of(id),
+                request,
+                CREATE_TIMEOUT,
+                |mut c, r| async move { c.create_snapshot(r).await },
+            )
+            .await?;
+        if reply.name != name
+            || reply.version != 1
+            || reply.snapshot_id.trim().is_empty()
+            || reply.paused_automations != 0
+        {
+            return Err(BoxdError::Failed {
+                op: "CreateSnapshot",
+                why: "unexpected capture identity or automations".into(),
+            });
+        }
+        Ok(Capture {
+            id: reply.snapshot_id,
+            name: reply.name,
+            version: reply.version,
+        })
+    }
+
+    async fn ready(&self, pin: &Capture) -> Result<bool, BoxdError> {
+        let request = proto::GetSnapshotRequest {
+            name: pin.id.clone(),
+            org: self.org().await?,
+        };
+        let reply = self
+            .unary(
+                "GetSnapshot",
+                &self.home(),
+                request,
+                CALL_TIMEOUT,
+                |mut c, r| async move { c.get_snapshot(r).await },
+            )
+            .await?;
+        let info = reply
+            .snapshot
+            .ok_or(BoxdError::NotFound { op: "GetSnapshot" })?;
+        if pin.version == 1
+            && !pin.id.trim().is_empty()
+            && info.snapshot_id == pin.id
+            && info.name == pin.name
+            && info.failed_version == 0
+            && !info.archived
+        {
+            match (info.status.as_str(), info.version) {
+                ("ready", 1) => return Ok(true),
+                ("pending", 0) => return Ok(false),
+                _ => (),
+            }
+        }
+        Err(BoxdError::Failed {
+            op: "GetSnapshot",
+            why: "capture unavailable or replaced".into(),
+        })
     }
 
     async fn create_runner(
