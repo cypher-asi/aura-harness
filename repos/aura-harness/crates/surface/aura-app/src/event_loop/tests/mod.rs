@@ -97,6 +97,7 @@ mod plan_limit_alerts;
 mod plan_review;
 mod plan_row;
 mod power_stop;
+mod private_preview;
 mod provider;
 mod provider_factory;
 mod queue_edits;
