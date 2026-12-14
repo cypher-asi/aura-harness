@@ -5,7 +5,8 @@
 //! a healthy hub's build would and records every call.
 
 use super::boxd::{
-    validate_runner, validate_runner_secret, Boxd, BoxdError, ExecOut, NewHubVm, Vm, VmStatus,
+    validate_runner, validate_runner_secret, Boxd, BoxdError, Capture, ExecOut, NewHubVm, Vm,
+    VmStatus,
 };
 use crate::hub_auth::Jwk;
 use async_trait::async_trait;
@@ -24,6 +25,10 @@ pub struct FakeState {
     pub runner_secrets: BTreeSet<String>,
     /// Snapshot and attached secret name by runner name.
     pub runner_specs: BTreeMap<String, (String, String)>,
+    /// Captures keyed by immutable snapshot ID.
+    pub captures: BTreeMap<String, Capture>,
+    /// Simulate a guest rejecting the binary digest.
+    pub digest_failure: bool,
     instance_ids: BTreeMap<String, String>,
     next_id: u64,
     /// Machines private to another boxd account: boxd refuses them to
@@ -193,6 +198,13 @@ impl FakeBoxd {
             stdout: out.as_bytes().to_vec(),
             stderr: Vec::new(),
         };
+        if state.digest_failure && command.contains("sha256sum -c") {
+            return ExecOut {
+                exit_code: 1,
+                stdout: vec![],
+                stderr: vec![],
+            };
+        }
         if command.ends_with("node claim --stdin") {
             return ok(state.claim_reply.as_deref().unwrap_or_default());
         }
@@ -264,6 +276,53 @@ impl Boxd for FakeBoxd {
     async fn create(&self, vm: &NewHubVm) -> Result<Vm, BoxdError> {
         self.call("CreateVm", &vm.name)?;
         self.state().create(vm).map(|(made, _)| made)
+    }
+
+    async fn build_machine(
+        &self,
+        vm: &NewHubVm,
+        snapshot: Option<&Capture>,
+    ) -> Result<(Vm, String), BoxdError> {
+        self.call(
+            "BuildMachine",
+            &format!("{} {}", vm.name, snapshot.map_or("blank", |pin| &pin.id)),
+        )?;
+        let mut state = self.state();
+        if let Some(pin) = snapshot {
+            if !state.captures.contains_key(&pin.id) {
+                return Err(BoxdError::NotFound { op: "CreateVm" });
+            }
+        }
+        state.create(vm)
+    }
+
+    async fn capture(&self, id: &str, name: &str) -> Result<Capture, BoxdError> {
+        self.call("CreateSnapshot", &format!("{id} {name}"))?;
+        let mut state = self.state();
+        if state.instance_ids.get(name).map(String::as_str) != Some(id) {
+            return Err(BoxdError::NotFound {
+                op: "CreateSnapshot",
+            });
+        }
+        let pin = Capture {
+            id: format!("snapshot:{}", state.captures.len() + 1),
+            name: name.into(),
+            version: 1,
+        };
+        state.captures.insert(pin.id.clone(), pin.clone());
+        Ok(pin)
+    }
+
+    async fn ready(&self, pin: &Capture) -> Result<bool, BoxdError> {
+        self.call("GetSnapshot", &pin.id)?;
+        if pin.version == 1 && self.state().captures.get(&pin.id) == Some(pin) {
+            Ok(true)
+        } else {
+            Err(BoxdError::Failed {
+                op: "GetSnapshot",
+                why: "capture unavailable or replaced".into(),
+            })
+        }
     }
 
     async fn create_runner(
