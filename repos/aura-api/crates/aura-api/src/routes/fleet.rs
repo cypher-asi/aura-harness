@@ -2,6 +2,11 @@
 //! roster; it grants no access to the rest of the Boxd account. A slot never
 //! changes owners. Treat name/label mismatches as conflicts, not as permission
 //! to adopt or delete an existing machine. Only bootstrap returns a scoped node bearer.
+//!
+//! List refusals stay generic for clients. Operators can distinguish roster/release
+//! selection (`enrollment`), filtered inventory fetch (`upstream_list`) and a slot
+//! that cannot be bound or verified (`vm_binding`). Log only fixed stages without
+//! request spans: labels, identities and provider errors may contain secrets.
 
 mod bootstrap;
 pub(super) mod catalog;
@@ -42,6 +47,23 @@ enum Action {
     Destroy,
 }
 
+enum ListStage {
+    Enrollment,
+    UpstreamList,
+    VmBinding,
+}
+
+impl ListStage {
+    fn warn(self) {
+        let stage = match self {
+            Self::Enrollment => "enrollment",
+            Self::UpstreamList => "upstream_list",
+            Self::VmBinding => "vm_binding",
+        };
+        tracing::warn!(parent: None, stage, "managed fleet list refused");
+    }
+}
+
 pub(super) async fn handle(
     State(state): State<AppState>,
     caller: Caller,
@@ -57,7 +79,11 @@ pub(super) async fn handle(
         agent,
         owner,
     } = serde_json::from_slice(&body).map_err(|_| Error::Fleet)?;
-    let (slots, release) = catalog::enrollment(hubs, caller.user.as_str())?;
+    let (slots, release) = catalog::enrollment(hubs, caller.user.as_str()).inspect_err(|_| {
+        if action == Action::List {
+            ListStage::Enrollment.warn();
+        }
+    })?;
     let tenant = state.accounts.sign_in(&caller.user).await?;
     let user = tenant.user_id.to_string();
     if action == Action::Bootstrap {
@@ -129,11 +155,16 @@ async fn inventory(hubs: &CloudHubs, slots: &Slots, user: &str) -> Result<Vec<Va
         .boxd
         .list(&[(LABEL_USER, user), ("aura.managed", "fleet-v1")])
         .await
-        .map_err(|_| Error::Fleet)?;
+        .map_err(|_| {
+            ListStage::UpstreamList.warn();
+            Error::Fleet
+        })?;
     let mut visible = Vec::new();
     for vm in machines {
         if let Some(labels) = slots.get(&vm.name) {
-            verify(&vm, &binding(&vm.name, labels, user)?)?;
+            binding(&vm.name, labels, user)
+                .and_then(|slot| verify(&vm, &slot))
+                .inspect_err(|_| ListStage::VmBinding.warn())?;
             visible.push(view(&vm));
         }
     }
