@@ -156,8 +156,9 @@ missing item. A client-only build cannot restore a missing server contract.
 Git origin. The staged successor test injects readiness observations, rejects
 wrong identity, build, origin, target and health, then exercises actual lease
 release, takeover, rejected writes, rollback and a single landing. The
-observations are not attestation from a running candidate. No live transfer
-entry point was added. A managed agent claim cannot authorize queue writes.
+observations are not attestation from a running candidate. Exercise the
+explicit switch separately on a disposable enrolled slot. A managed agent
+claim cannot authorize queue writes.
 
 Recheck `failed_replacement_preserves_the_original_runner_without_provider_calls`
 in `aura-engine-cloud`, `recovery_is_held_without_consuming_a_retry` in

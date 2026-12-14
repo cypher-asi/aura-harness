@@ -171,6 +171,38 @@ async fn transferred(dir: &std::path::Path) -> (RemoteLease, Arc<QueueRunner>) {
     (hub, runner)
 }
 
+async fn confirmed(state: &RouterState) -> Value {
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let (_, response) = managed(state, json!({"action":"probe"})).await;
+            if response["lease"]["epoch"] == 2 {
+                break response;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("runner confirmed the transferred lease")
+}
+
+async fn drain(state: &RouterState, request: &Value) {
+    // An idle processor can still be inside its first step. A false
+    // answer sets the drain but asks the caller to wait for that step.
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let (status, answer) = managed(state, request.clone()).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(answer["lease"]["owner"], "runner:test");
+            if answer["result"].as_bool().unwrap() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("runner drained after its first step");
+}
+
 #[tokio::test]
 async fn only_the_confirmed_epoch_may_drain_and_release() {
     let dir = tempfile::tempdir().unwrap();
@@ -179,17 +211,7 @@ async fn only_the_confirmed_epoch_may_drain_and_release() {
     claim(&state);
     let (hub, runner) = transferred(dir.path()).await;
     *state.queue.lock().await = Some(Arc::clone(&runner));
-    let boot = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        loop {
-            let (_, response) = managed(&state, json!({"action":"probe"})).await;
-            if response["lease"]["epoch"] == 2 {
-                break response;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .expect("runner confirmed the transferred lease");
+    let boot = confirmed(&state).await;
     let ask = |action: &str, epoch: u64| {
         json!({
             "action":action, "process_id":boot["process_id"], "epoch":epoch, "body":{"hold_secs":60}
@@ -204,9 +226,8 @@ async fn only_the_confirmed_epoch_may_drain_and_release() {
         managed(&state, ask("release-if-drained", 2)).await.0,
         StatusCode::CONFLICT
     );
-    let (_, answer) = managed(&state, ask("drain", 2)).await;
-    assert_eq!(answer["result"], true);
-    assert_eq!(answer["lease"]["owner"], "runner:test");
+    drain(&state, &ask("drain", 2)).await;
+    assert!(runner.queue().drained());
     assert_eq!(
         managed(&state, ask("release-if-drained", 1)).await.0,
         StatusCode::CONFLICT
