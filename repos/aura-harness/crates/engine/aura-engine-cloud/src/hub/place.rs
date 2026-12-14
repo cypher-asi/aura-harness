@@ -16,6 +16,8 @@ use super::store::record_placement;
 
 use super::{CloudHub, PlaceRequest, PlacedAgent, RepoShare};
 
+mod managed;
+
 impl CloudHub {
     /// Move `request.agent`'s single writer to a cloud machine, showing
     /// each step on `boot`. The caller must hold the agent idle until
@@ -40,8 +42,7 @@ impl CloudHub {
         boot.fact("agent", request.name.clone());
         boot.plan(&PLACE_STAGES);
         let prepared = self.prepare(&request, &hex, &owner_tag, boot).await?;
-        let (branch, github, base_commit) =
-            (prepared.branch, prepared.github, prepared.base_commit);
+        let (branch, github) = (prepared.branch, prepared.github);
         let view = self
             .fleet
             .provision_reported(prepared.provision, boot)
@@ -49,15 +50,21 @@ impl CloudHub {
         report_env(&view, boot);
         warn_if_not_chosen(&view, prepared.version);
         let remote_url = github.canonical.as_ref().map(RepoRef::https_url);
-        let seed = self.seed(
-            &request,
-            &view,
-            base_commit.as_deref(),
-            &branch,
-            remote_url.as_deref(),
-            boot,
-        );
-        if let Err(err) = seed.await {
+        let seed = if let Some(bundle) = prepared.bundle {
+            self.seed_managed(&request, &view, bundle, &branch, boot)
+                .await
+        } else {
+            self.seed(
+                &request,
+                &view,
+                prepared.base_commit.as_deref(),
+                &branch,
+                remote_url.as_deref(),
+                boot,
+            )
+            .await
+        };
+        if let Err(err) = seed {
             tracing::warn!(agent = %hex, error = %err, "could not move the agent to its machine; destroying it");
             let _ = self.fleet.destroy(&hex, "placement failed").await;
             return Err(err);
@@ -116,6 +123,9 @@ impl CloudHub {
         owner_tag: &str,
         boot: &BootReporter,
     ) -> CloudResult<Prepared> {
+        if self.managed.is_some() {
+            return managed::prepare(request, hex, owner_tag, self.fleet.install(), boot).await;
+        }
         let parent = self.fork_parent(request);
         let (mut secrets, plans) = self.share_plans(request, owner_tag, boot).await?;
         let vault_env = self.share_vault(request, hex).await;
@@ -151,6 +161,7 @@ impl CloudHub {
             provision,
             branch,
             github,
+            bundle: None,
             base_commit: start.base_commit,
             version: start.version,
         })
@@ -383,6 +394,8 @@ const PLACE_STAGES: [BootStage; 9] = [
 /// What [`CloudHub::prepare`] made ready for a new machine.
 struct Prepared {
     provision: ProvisionRequest,
+    /// A managed node receives committed history directly, never a VM snapshot.
+    bundle: Option<delta::HistoryBundle>,
     /// The agent's branch.
     branch: String,
     github: RepoShare,

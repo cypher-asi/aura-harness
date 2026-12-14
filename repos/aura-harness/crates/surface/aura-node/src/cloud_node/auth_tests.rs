@@ -6,6 +6,35 @@ use aura_core_protocol::cloud::NodeRole;
 use axum::http::StatusCode;
 
 #[test]
+fn managed_seed_needs_an_expiring_agent_claim() {
+    let node = node();
+    let token = bearer("node-token-0123456789");
+    let path = "/v1/workspace/seed";
+    for role in [
+        None,
+        Some(NodeRole::Runner),
+        Some(NodeRole::Provider),
+        Some(NodeRole::Agent),
+    ] {
+        let mut grant = claim(Vec::new());
+        grant.node_id = "aura-agent-install-member".into();
+        grant.role = role;
+        grant.expires_in_secs = Some(60);
+        node.apply_claim(grant, 8080);
+        assert_eq!(
+            node.authorize(&token, path).is_ok(),
+            role == Some(NodeRole::Agent)
+        );
+    }
+    let mut legacy = claim(Vec::new());
+    legacy.role = Some(NodeRole::Agent);
+    legacy.node_id = "aura-agent-install-member".into();
+    legacy.expires_in_secs = None;
+    node.apply_claim(legacy, 8080);
+    assert_eq!(node.authorize(&token, path), Err(StatusCode::FORBIDDEN));
+}
+
+#[test]
 fn a_role_opens_only_its_routes() {
     let node = node();
     let token = bearer("node-token-0123456789");
