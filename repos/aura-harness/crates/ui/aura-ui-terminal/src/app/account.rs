@@ -27,7 +27,7 @@ pub(crate) struct Account {
     pub(crate) thinking: Option<String>,
     /// Logged-in user's display name (`None` = guest)
     pub(crate) user: Option<String>,
-    /// The zID account's email, identity id and sign-in time; `None` when
+    /// The ZID account's email, identity id and sign-in time; `None` when
     /// signed out or when the sign-in has no session behind it
     pub(crate) zid: Option<ZidAccountView>,
     /// Labels of the usable linked plans

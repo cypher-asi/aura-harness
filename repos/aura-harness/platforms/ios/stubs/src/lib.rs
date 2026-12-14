@@ -4,7 +4,7 @@
 //! It runs aura-mobile's own test stubs (`crates/surface/aura-mobile/
 //! tests/it/`, shared by path so there is one of each): zauth with real
 //! OPAQUE over zauth's suite, rotating refresh tokens and revocation, and
-//! aura-api's device relay, keyed by zID identity. They listen on
+//! aura-api's device relay, keyed by ZID identity. They listen on
 //! `127.0.0.1` in the XCUITest runner's process, which shares the Mac's
 //! loopback with the app under test. One user is registered, and their
 //! desktop shares one channel.
@@ -50,7 +50,7 @@ pub struct Stubs {
 
 impl Stubs {
     /// Start zauth and aura-api, register [`EMAIL`] and publish their
-    /// desktop under their own zID sign-in, as the desktop app does.
+    /// desktop under their own ZID sign-in, as the desktop app does.
     /// Runs inside a Tokio runtime, which the stubs' servers stay on.
     pub async fn start() -> Self {
         let zauth = zauth::Zauth::start().await;

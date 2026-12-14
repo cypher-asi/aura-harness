@@ -101,7 +101,7 @@ impl Step {
                 "telling the hub its machine (it gets no boxd key of its own yet, so it places no \
                  machines)"
             }
-            Self::Grant => "granting the hub's own key with your zID sign-in",
+            Self::Grant => "granting the hub's own key with your ZID sign-in",
             Self::Start => "starting the hub",
             Self::Done => "your cloud hub runs",
         }

@@ -357,7 +357,7 @@ dbus-secret-service = { version = "4.1", features = ["crypto-rust"] }
 # Sealed state-at-rest (Swarm TEE upgrade phase 5)
 aes-gcm = "0.10"
 zeroize = "1"
-# zID sign-in: zauth's OPAQUE suite (Ristretto255, TripleDH over SHA-512,
+# ZID sign-in: zauth's OPAQUE suite (Ristretto255, TripleDH over SHA-512,
 # Argon2id), as its own `zid-client` uses it. The password never leaves
 # this computer.
 opaque-ke = { version = "4", features = ["argon2"] }

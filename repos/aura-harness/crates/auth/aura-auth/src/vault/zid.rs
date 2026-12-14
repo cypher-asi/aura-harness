@@ -1,4 +1,4 @@
-//! The zID session: kept for [`ZID_SESSION_TTL`], then served stale while
+//! The ZID session: kept for [`ZID_SESSION_TTL`], then served stale while
 //! one background read refreshes it.
 //!
 //! [`Vault::zid_session`] is asked on every `owner()`, from async tasks
@@ -59,7 +59,7 @@ impl Restore {
 }
 
 impl Vault {
-    /// The stored zID session, if any.
+    /// The stored ZID session, if any.
     #[must_use]
     pub fn zid_session(&self) -> Option<ZidSession> {
         let raw = self.zid_raw()?;
@@ -115,7 +115,7 @@ impl Vault {
             .name("aura-zid-session".into())
             .spawn(move || vault.finish_zid_refresh(generation));
         if started.is_err() {
-            warn!("Could not start reading the zID session; trying again later");
+            warn!("Could not start reading the ZID session; trying again later");
             self.kept().zid_refreshing = false;
         }
     }
@@ -141,7 +141,7 @@ impl Vault {
         }
     }
 
-    /// The stored zID session read now, past what is kept: for a refresh,
+    /// The stored ZID session read now, past what is kept: for a refresh,
     /// which must see what another process wrote.
     ///
     /// # Errors
@@ -163,7 +163,7 @@ impl Vault {
         Ok(raw.and_then(|raw| serde_json::from_str(&raw).ok()))
     }
 
-    /// Delete the zOS session kept before zID, if it is still there. It
+    /// Delete the zOS session kept before ZID, if it is still there. It
     /// is never read: zOS sign-ins aren't migrated.
     pub fn forget_zos_session(&self) {
         if let Err(e) = self.zos_slot().clear() {
@@ -171,7 +171,7 @@ impl Vault {
         }
     }
 
-    /// Persist the zID session.
+    /// Persist the ZID session.
     ///
     /// # Errors
     ///
@@ -185,7 +185,7 @@ impl Vault {
         Ok(())
     }
 
-    /// Remove the zID session. Linked subscriptions are kept.
+    /// Remove the ZID session. Linked subscriptions are kept.
     ///
     /// # Errors
     ///
@@ -198,7 +198,7 @@ impl Vault {
         Ok(())
     }
 
-    /// Make the kept zID session older than its TTL.
+    /// Make the kept ZID session older than its TTL.
     #[cfg(test)]
     pub(crate) fn age_zid_session(&self) {
         let mut kept = self.kept();

@@ -1,4 +1,4 @@
-//! The session's [`crate::notes::sign_in`]: the zID session's token,
+//! The session's [`crate::notes::sign_in`]: the ZID session's token,
 //! asked for on the sync worker's plain thread.
 
 use crate::notes::sign_in;

@@ -1,9 +1,9 @@
-### Design: Aura in the cloud, activated by zID
+### Design: Aura in the cloud, activated by ZID
 
 ##### Added
 
 - `docs/aura-in-the-cloud.md`: how Aura runs entirely in the cloud once
-  the user signs in with zID, so the laptop can close and everything
+  the user signs in with ZID, so the laptop can close and everything
   carries on: a build provider that makes every build in the cloud
   (`AURA_BUILD_SOURCE`, cloud by default), a cloud hub that owns channels,
   coordinators, todos, schedules and the merge queue view, devices that

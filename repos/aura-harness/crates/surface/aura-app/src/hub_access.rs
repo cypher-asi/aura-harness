@@ -1,5 +1,5 @@
 //! A cloud hub's access to aura-api (`docs/cloud-isolation.md`, I3): no
-//! zID session and no service key, but an Ed25519 key pair the hub made
+//! ZID session and no service key, but an Ed25519 key pair the hub made
 //! itself and a grant a device of its user made for that key.
 //!
 //! Activation, which a device drives over boxd `Exec`:
@@ -7,14 +7,14 @@
 //! 1. `aura hub key` makes the key in `AURA_HOME/hub/hub.key` (`0600`)
 //!    and prints its public half ([`ensure_key`], [`public_key`]).
 //! 2. The device registers the hub (`POST /v1/hub`) and grants that key
-//!    with the user's own zID sign-in (`aura cloud grant-hub`).
+//!    with the user's own ZID sign-in (`aura cloud grant-hub`).
 //! 3. `aura hub granted` writes what the hub needs to call as itself:
 //!    aura-api's origin, its `hub_id` and its user
 //!    (`AURA_HOME/hub/hub_grant.json`, [`write_grant`]).
 //!
 //! `aura hub serve --cloud` then loads both ([`load`]), lets in only the
 //! grant's user at its door, beats every [`HEARTBEAT_EVERY`] with its hub
-//! token ([`spawn_heartbeat`]), and refuses to start with a zID session
+//! token ([`spawn_heartbeat`]), and refuses to start with a ZID session
 //! on disk ([`refusal`]).
 //!
 //! # Invariants
@@ -46,7 +46,7 @@ pub struct GrantFile {
     pub api: String,
     /// The hub's id, as the `hubs` row has it.
     pub hub_id: String,
-    /// Its user, a zID identity id: the only account its door lets in.
+    /// Its user, a ZID identity id: the only account its door lets in.
     pub user: String,
 }
 
@@ -160,7 +160,7 @@ pub async fn model_token_for(agent: &str) -> Option<Result<String, HubApiError>>
 #[must_use]
 pub fn refusal(has_zid_session: bool) -> Option<&'static str> {
     has_zid_session.then_some(
-        "A cloud hub holds no zID session: it calls aura-api with its own grant. \
+        "A cloud hub holds no ZID session: it calls aura-api with its own grant. \
          Sign out on the hub (aura logout) and start it again",
     )
 }

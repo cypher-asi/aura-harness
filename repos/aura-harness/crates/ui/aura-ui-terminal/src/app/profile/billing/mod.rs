@@ -53,7 +53,7 @@ pub(crate) enum BillingState {
     Loading(Option<Loaded>),
     /// Loaded
     Loaded(Loaded),
-    /// Nobody is signed in to zID
+    /// Nobody is signed in to ZID
     SignedOut,
     /// The read failed: why
     Failed(String),

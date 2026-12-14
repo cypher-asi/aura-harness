@@ -1,7 +1,7 @@
 # The iPhone app on a real iPhone
 
 How to put AURA's phone app (`platforms/ios`, [the phone app](native-app.md))
-on your own iPhone and sign in with zID against the real zauth
+on your own iPhone and sign in with ZID against the real zauth
 (`https://zauth.zero.tech`) and aura-api (`https://api.aura.ai`), from
 Linux, with no Mac. In short: GitHub's macOS runners build, sign and upload
 the app to TestFlight, and you install it from the TestFlight app. Only you
@@ -28,18 +28,18 @@ account `zid-session`.
 
 ## Who can sign in
 
-zID **email and password** only. The app runs zauth's OPAQUE login
+ZID **email and password** only. The app runs zauth's OPAQUE login
 (`/v1/auth/login/email/init` and `/finish`), as `aura login` on the desktop
 does, so the password never leaves the phone. There is no wallet, passkey
-or social sign-in in the app. A zID identity made with a wallet alone can't
+or social sign-in in the app. A ZID identity made with a wallet alone can't
 sign in until it has an email and password. A wrong email or password shows
 "That email and password were not accepted."
 
-After you sign in, the app lists the desktops signed in to the **same zID
+After you sign in, the app lists the desktops signed in to the **same ZID
 identity** that share their channels. With none, it says "No desktop is
 sharing yet". To have one, on your computer:
 
-1. Open the AURA desktop app and sign in with the same zID email and
+1. Open the AURA desktop app and sign in with the same ZID email and
    password (Settings › Account › Sign in).
 2. In Settings › Account, under **Phone link**, turn on **Share with my
    phone**.
@@ -118,7 +118,7 @@ You need a certificate and profile only for the manual fallback below.
    with the Apple ID of your App Store Connect user. Open the invitation
    email, or find AURA in TestFlight, and tap Install. iOS 16 or newer is
    required. A TestFlight build lasts 90 days.
-10. **Sign in.** Open AURA and enter your zID email and password. You should
+10. **Sign in.** Open AURA and enter your ZID email and password. You should
     see your desktops, or "No desktop is sharing yet".
 11. **Check the Keychain.** Swipe AURA away and open it again. It should
     still be signed in, because it read the session back from `zid-session`.
@@ -175,7 +175,7 @@ it yet. TestFlight needs no UDID, so it's simpler.
 | "The bundle version must be higher" | Run the workflow again: each run has a new build number. |
 | "Missing Compliance" in TestFlight | Answer it (step 8). |
 | On the phone: "That email and password were not accepted." | Wrong email or password, or an identity with no email and password. |
-| On the phone: "No desktop is sharing yet" | In the desktop app, signed in to the same zID, open Settings › Account and turn on Share with my phone. |
+| On the phone: "No desktop is sharing yet" | In the desktop app, signed in to the same ZID, open Settings › Account and turn on Share with my phone. |
 
 The workflow's first run is also the first Release build of the iPhone app.
 CI builds only Debug, so a Release-only build failure shows up here first,

@@ -1,10 +1,10 @@
-//! The hub's doorman for zID (`docs/aura-in-the-cloud.md` section 4): a
+//! The hub's doorman for ZID (`docs/aura-in-the-cloud.md` section 4): a
 //! client's token is checked with `aura-zauth`, the code aura-api checks
 //! sign-ins with, and must belong to the hub's owner.
 //!
 //! ## Invariants
 //!
-//! - Only the owner's zID identity gets in: a valid token of anyone else
+//! - Only the owner's ZID identity gets in: a valid token of anyone else
 //!   is refused.
 //! - Tokens are never logged; a refusal names the reason only.
 //! - An accepted token is trusted for at most a minute
@@ -21,14 +21,14 @@ use super::door::Doorman;
 /// How long an accepted token is trusted before zauth is asked again.
 const TRUST_FOR: Duration = Duration::from_secs(60);
 
-/// Lets in the hub owner's live zID sign-ins.
+/// Lets in the hub owner's live ZID sign-ins.
 pub struct ZidDoorman {
     authenticator: Authenticator,
     owner: String,
 }
 
 impl ZidDoorman {
-    /// A doorman for `owner` (a zID identity id), checking tokens against
+    /// A doorman for `owner` (a ZID identity id), checking tokens against
     /// zauth as `config` says.
     ///
     /// # Errors
@@ -56,12 +56,12 @@ impl Doorman for ZidDoorman {
     async fn admit(&self, token: &str) -> Result<(), String> {
         match self.authenticator.check(token).await {
             Ok(user) if user.as_str() == self.owner => Ok(()),
-            Ok(_) => Err("this hub belongs to another zID account".to_string()),
+            Ok(_) => Err("this hub belongs to another ZID account".to_string()),
             Err(AuthError::Missing | AuthError::Refused) => {
-                Err("the zID sign-in was refused; sign in again".to_string())
+                Err("the ZID sign-in was refused; sign in again".to_string())
             }
             Err(AuthError::Unavailable(why)) => {
-                Err(format!("zID couldn't check the sign-in: {why}"))
+                Err(format!("ZID couldn't check the sign-in: {why}"))
             }
         }
     }
@@ -92,7 +92,7 @@ mod tests {
         let doorman = ZidDoorman::with_identity(Box::new(Fixed), "alice");
         assert_eq!(doorman.admit("alice-token").await, Ok(()));
         let other = doorman.admit("bob-token").await.expect_err("bob");
-        assert!(other.contains("another zID account"), "{other}");
+        assert!(other.contains("another ZID account"), "{other}");
         assert!(doorman.admit("forged").await.is_err());
         let down = doorman.admit("down").await.expect_err("down");
         assert!(down.contains("couldn't check"), "{down}");

@@ -360,7 +360,7 @@ async fn fallback(
     let zos = fallback == PlanLimitFallback::Zos;
     if zos && !zid_signed_in(state) {
         return Err(
-            "zID isn't signed in here, so a plan limit would still stop it: ask the user to \
+            "ZID isn't signed in here, so a plan limit would still stop it: ask the user to \
              sign in with /login"
                 .to_string(),
         );

@@ -279,7 +279,7 @@ async fn keyless_coordinator(
     ))
 }
 
-/// Why new cloud work can't start: no zID sign-in while the rule is on
+/// Why new cloud work can't start: no ZID sign-in while the rule is on
 /// (`aura_engine_cloud::zid_gate`, where it is tested). Taking machines
 /// back and bringing agents home don't come here. Unit tests run signed
 /// out with fake hubs, so the rule is off in them.

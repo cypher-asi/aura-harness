@@ -192,7 +192,7 @@ a bad id or name is the uploads' 400 `INVALID_UPLOAD`; no
 
 The desktop app's Notes sync (`repos/aura-harness/docs/notes.md`, Sync)
 goes through these routes and nowhere else: a note folder syncs as a
-**library** of the signed-in zID user, the same folder on every
+**library** of the signed-in ZID user, the same folder on every
 computer. Records are aura-db's notes tables
 (`repos/aura-db/crates/aura-db/migrations/0005_notes.sql`); contents are
 in the private Blob store the uploads use. Every route needs
@@ -262,7 +262,7 @@ sweep tries again.
 
 ## Hubs
 
-Where each user's hub is, so every device signed in with the same zID
+Where each user's hub is, so every device signed in with the same ZID
 finds the same one (`repos/aura-harness/docs/aura-in-the-cloud.md`
 section 4). A user has at most one per org: a `local` hub (the desktop
 app, named by its `device_id`) or a `cloud` one (a boxd `machine` with
@@ -272,7 +272,7 @@ keys or tokens.
 
 - **`POST /v1/hub`** takes the registration as JSON: `kind`, `state`
   (`activating`, `active`, `moving` or `retired`), and the fields above
-  plus `region`. Its `session_id` is the zID session of the caller's
+  plus `region`. Its `session_id` is the ZID session of the caller's
   token, never the body's. A cloud hub names its machine and domain, a
   local one its device; names are 1 to 253 of letters, digits and
   `-._:`.
@@ -343,12 +343,12 @@ swap it for a desktop key, share machines or export credentials. The
 following private server settings are optional for other routes; missing
 entries deny the corresponding operation without attempting a local fallback.
 
-- `AURA_API_CLOUD_RELEASES` is a private JSON map from authenticated zID
+- `AURA_API_CLOUD_RELEASES` is a private JSON map from authenticated ZID
   subject to `{build,sha256,commit,holder,capability}`. The trusted release
   publisher must pin the verified artifact in the production account and
   keep its existing per-build bearer private. No client can register a build.
   Authorize only private providers or queue runners. Never publish this map.
-- `AURA_API_CLOUD_SLOTS` maps zID subject to a map of approved VM names to
+- `AURA_API_CLOUD_SLOTS` maps ZID subject to a map of approved VM names to
   string labels. `aura.role` must be `build-provider`, `queue-runner`,
   `coordinator` or `agent`. Use globally distinct, permanent slot names;
   never recycle them across tenants or include secrets in labels. Enrollment
@@ -395,7 +395,7 @@ grants or runner turnover. A deployment alone proves none of those conditions.
 
 ### Incumbent runner reconnect (fixtures only)
 
-`POST /v1/cloud/fleet/runner/reconnect` accepts a fresh zID session and exactly
+`POST /v1/cloud/fleet/runner/reconnect` accepts a fresh ZID session and exactly
 `name`, `repository`, `repository_id` and `target` as in q1669 (`5c3d46ffc`).
 The BLAKE3 name tag is only a lookup check, not proof of ownership. A verified
 existing tenant, enrolled isolated running slot and independent authority must
@@ -480,7 +480,7 @@ Aura has **one GitHub App**, the one members' agents push as
 (`src/github/`, `src/routes/github/`; the wire is
 `aura-hub-client::github`). aura-api holds its private key and its
 OAuth client secret; a hub or a device never does. A hub (local, with
-the user's zID; cloud, with its hub token and `hub:github`) asks
+the user's ZID; cloud, with its hub token and `hub:github`) asks
 aura-api for a one-repository installation token, and aura-api mints it
 only for a linked GitHub account that can push to the repository **right
 now**.
@@ -858,7 +858,7 @@ Choices made when this was built; each can be changed.
   part.
 - **Notes sync is aura-api's only.** The desktop's Notes sync used
   textcat's cloud with the zOS token; it now goes only through the notes
-  routes with the zID token, and textcat's cloud client is gone. Notes
+  routes with the ZID token, and textcat's cloud client is gone. Notes
   kept in textcat's cloud are not moved over: a folder that synced there
   syncs here from its files on the computer.
 - **The sync model is the one the desktop already had.** Notes are plain

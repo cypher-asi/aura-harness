@@ -5,7 +5,7 @@
 //!
 //! The UI knows an account by the label it is given: a plan's display
 //! name (`Claude Max 20x`, `Claude ×2`, `ChatGPT Pro`, `OpenRouter`),
-//! `zID` for the zID sign-in, or `local` when signed out.
+//! `ZID` for the ZID sign-in, or `local` when signed out.
 
 /// The slug of a label with no letters or digits to make one from.
 pub const UNKNOWN_SLUG: &str = "??";
@@ -94,7 +94,7 @@ mod tests {
             ("ChatGPT Plus", "CG"),
             ("ChatGPT ×3", "CG"),
             ("OpenRouter", "OR"),
-            ("zID", "ZI"),
+            ("ZID", "ZI"),
             ("local", "LO"),
         ];
         for (label, slug) in cases {

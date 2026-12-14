@@ -1,4 +1,4 @@
-# Aura in the cloud, activated by zID
+# Aura in the cloud, activated by ZID
 
 **Current launch policy (supersedes earlier account and activation notes):**
 Production aura-api's existing Boxd key is authoritative for every VM launch,
@@ -18,7 +18,7 @@ The goal: **the user can close their laptop and everything carries on.**
 Coordinators, channels, todos, the merge queue, builds, schedules and every
 agent's turns keep running in the cloud. Any device (the desktop, the
 phone and later the web) attaches to the same cloud state after signing in
-with zID. Cloud functions are turned on by a zID sign-in: no zID session
+with ZID. Cloud functions are turned on by a ZID sign-in: no ZID session
 means no cloud functions, and signing in on a device attaches it to that
 user's cloud hub.
 
@@ -34,7 +34,7 @@ It builds on:
   and C2, through which cloud agents reach integrations via the hub;
 - [workflows.md](workflows.md), [app-supervisor.md](app-supervisor.md),
   [local-git.md](local-git.md), [native-app.md](native-app.md);
-- aura-api (`repos/aura-api/README.md`): zID sign-in checks, Notes sync,
+- aura-api (`repos/aura-api/README.md`): ZID sign-in checks, Notes sync,
   uploads and the device relay.
 
 ## 1. What ties Aura to the laptop today
@@ -43,7 +43,7 @@ It builds on:
 |---|---|---|
 | **Builds** | `~/.aura/cloud/bin/aura`, `fleet/build_upload.rs` | Every new cloud machine must run exactly the hub's cloud build. Unless the hub adopted the merge queue runner's cached build (clean tree, at a commit the runner built, runner awake: `snapshots/adopt.rs`), the hub uploads its own build to each machine: about 59 MiB gzipped, two at a time (`BUILD_UPLOADS_AT_ONCE`), limited to `CREATE_TIMEOUT` plus the bytes at 512 KiB/s (about 298 s). On a slow uplink, starts fail with `UploadFileStream failed (Cancelled): Timeout expired`. |
 | **The hub** | `aura-app` `session::start` (`session/mod.rs`) | The event loop and the `CloudHub` run only inside the desktop or terminal app. `aura run --ui none` starts a node, not a hub. Closing the app stops coordination: channels, mail between agents, todos, schedules, C2 integration calls ("no link to the app") and plan token refreshes. |
-| **Credentials** | OS keychain, `~/.aura/auth`, `~/.aura/.env`, `~/.aura/github-app.pem`, the hub's `vault` family | The zID session, Claude/ChatGPT/OpenRouter plan tokens (Claude's last about 4 h, ChatGPT's about 1 h), `BOXD_API_KEY`, the GitHub App key (installation tokens last 30 to 60 min), the `gh` login, integration secrets, the vault key and the store key. Only the laptop holds and refreshes them. |
+| **Credentials** | OS keychain, `~/.aura/auth`, `~/.aura/.env`, `~/.aura/github-app.pem`, the hub's `vault` family | The ZID session, Claude/ChatGPT/OpenRouter plan tokens (Claude's last about 4 h, ChatGPT's about 1 h), `BOXD_API_KEY`, the GitHub App key (installation tokens last 30 to 60 min), the `gh` login, integration secrets, the vault key and the store key. Only the laptop holds and refreshes them. |
 | **State** | `D/db` (RocksDB), `D/inbox-owed.json`, `D/sessions/`, `D/checkpoints/`, `AURA_HOME` | Channels, inboxes, todos, memories, placements. The Postgres copy goes one way and its bodies are sealed with this device's store key (`aura-store-shadow`), so no other machine can read it. The per-org data key isn't built. |
 | **Merge queue** | `aura-app` `event_loop/factory/runner/` | The cloud runner owns landing. Since P8a nothing automatic hands it back to the laptop: a broken runner is recycled, then replaced. The app still keeps a mirror (the view until P8b) and the supervisor ladder, and the agents' queue notices come from that mirror. |
 | **Workflows** | the hub's event loop, its local `api_server` | Schedules, webhooks (bound to `127.0.0.1`) and app events fire only while the app runs (workflows.md, "What can fire while the app is closed": nothing). |
@@ -65,7 +65,7 @@ flowchart LR
     W[web, P12]
   end
   subgraph aura-api["aura-api (Vercel)"]
-    Z[zID check]
+    Z[ZID check]
     H[(hubs table)]
   end
   subgraph boxd["boxd: the user's account, the org Aura uses today (one org)"]
@@ -78,12 +78,12 @@ flowchart LR
   end
   PG[(Postgres)]
   ZA[zauth]
-  D -- "zID sign-in" --> ZA
+  D -- "ZID sign-in" --> ZA
   D -- "GET /v1/hub" --> aura-api
-  D -- "WSS + zID token" --> HUB
+  D -- "WSS + ZID token" --> HUB
   D -. "boxd Exec: activation, updates (the desktop's own key)" .-> HUB
-  P -- "WSS + zID token" --> HUB
-  W -- "WSS + zID token" --> HUB
+  P -- "WSS + ZID token" --> HUB
+  W -- "WSS + ZID token" --> HUB
   HUB -- "mesh, turns" --> M1
   HUB -- "build requests" --> BLD
   M1 -- "GET /v1/builds/id/packed" --> BLD
@@ -117,7 +117,7 @@ flowchart LR
 - **The merge queue runner (`MRU1`).** Unchanged, except that it becomes
   the only owner of its queue (P8).
 - **Devices are clients.** The desktop, the phone and the web attach to
-  the hub over WSS with the user's zID token (§6). With none attached,
+  the hub over WSS with the user's ZID token (§6). With none attached,
   everything keeps running.
 - **Projects come from GitHub.** The hub keeps clones on its own disk and
   seeds machines from them (`pack_project` against its clone), not from
@@ -273,13 +273,13 @@ Unpublished local HEADs and dirty placements also use that path; uncommitted
 work stays on the hub. A snapshot rejects a fallback bundle advertising a
 different revision rather than labeling it with the original pin.
 
-## 4. zID turns the cloud on
+## 4. ZID turns the cloud on
 
 ### The rule
 
-- No zID session, no cloud functions: `/cloud`, placements, the merge
+- No ZID session, no cloud functions: `/cloud`, placements, the merge
   queue runner's start, the build provider and the cloud hub all refuse
-  with "Sign in with zID to use cloud" (`aura login`). Local agents keep
+  with "Sign in with ZID to use cloud" (`aura login`). Local agents keep
   working without a sign-in, as today.
 - Signing in on a device attaches it to that user's cloud hub, if they
   have one; signing out detaches it and stops nothing in the cloud.
@@ -301,13 +301,13 @@ relay. It gets one table and three routes:
   or `cloud`), `state` (`activating`, `active`, `moving`, `retired`),
   `device_id` for a local hub, the boxd `machine` and `region`, the node
   `domain`, `wire_version`, `public_key` (the hub's X25519 key for sealed
-  handoffs), `session_id` (the zID session that registered the row,
+  handoffs), `session_id` (the ZID session that registered the row,
   taken from the caller's token, never the body), `created_at` and
   `last_seen_at`. One active hub per user per org (one key per user).
-  A cloud hub holds no zID session (it refuses to start with one); it
+  A cloud hub holds no ZID session (it refuses to start with one); it
   signs in with its grant (`docs/cloud-isolation.md` I3).
 - **`GET /v1/hub`**: the caller's active hub, or 404.
-- **`POST /v1/hub`**: register or replace it, with a user's zID token
+- **`POST /v1/hub`**: register or replace it, with a user's ZID token
   only. The device that activates a cloud hub registers it, as a device
   registers its local hub. A live hub is replaced only by a token of
   the row's `session_id` (or a local hub's own device) with a sign-in
@@ -319,7 +319,7 @@ relay. It gets one table and three routes:
   is busy.
 - **`DELETE /v1/hub`**: retire it.
 
-Every route takes the zID bearer (the heartbeat a hub token too), makes
+Every route takes the ZID bearer (the heartbeat a hub token too), makes
 the caller's account on first use as `POST /v1/sign-in` does, and sees
 only the caller's own rows: another user's hub is a 404, another org's
 invisible.
@@ -359,7 +359,7 @@ reaches a desktop or a hub (`repos/aura-api/README.md`, "Cloud hubs").
    aura-api, serving the user's own fresh sign-in, registers the `hubs`
    row and writes a **hub grant** for that key. The hub exchanges it for
    15-minute hub tokens bound to its key with DPoP proofs, so it holds
-   **no zID session**, no service key and no `DATABASE_URL`
+   **no ZID session**, no service key and no `DATABASE_URL`
    (`docs/cloud-isolation.md` D1, D3, D4, I3).
 5. A failed attempt destroys what it made (machine, keys, grant, row).
    At most 3 attempts per user a day; an attempt is given up after
@@ -371,7 +371,7 @@ is gone: `aura cloud activate` now calls aura-api too.
 
 ### Securing it
 
-- **Clients** present their zID access token on the WSS upgrade and again
+- **Clients** present their ZID access token on the WSS upgrade and again
   whenever they refresh it. The hub checks it against zauth's JWKS
   itself, with the same code aura-api uses, moved into a small crate,
   **`aura-zauth`** (no aura dependencies; in aura-api's workspace, the
@@ -385,8 +385,8 @@ is gone: `aura cloud activate` now calls aura-api too.
 - **Sign-out and revocation.** Signing out on a device detaches it at
   once. Revoking the hub's grant (`/cloud revoke-hub`, I9) stops its
   tokens within 60 s, and every client shows "Re-activate your cloud hub
-  with zID".
-- **What answers without a zID token**: on the hub's domain, only
+  with ZID".
+- **What answers without a ZID token**: on the hub's domain, only
   webhooks (P10), each with its own per-hook secret. **Preview links are
   not served by the hub** (P6a). Each stays where it is today: a gate on
   the agent's own machine with its own per-link token, reached through a
@@ -394,9 +394,9 @@ is gone: `aura cloud activate` now calls aura-api too.
   proxies through the boxd API (`hub/previews.rs`). It never serves,
   forwards or tunnels preview traffic, and its own machine has no gate
   and no preview route.
-- **The hub holds no zID session.** It signs in to aura-api with its
+- **The hub holds no ZID session.** It signs in to aura-api with its
   grant and its own key (`docs/cloud-isolation.md` D3, D4, I3); the door's owner comes from the grant. A
-  cloud hub refuses to start with a zID session on disk (I3). This
+  cloud hub refuses to start with a ZID session on disk (I3). This
   replaces the earlier second OPAQUE sign-in and the question of a zauth
   machine key, both dropped.
 - **Transport.** WSS to the hub's boxd proxy domain (TLS by boxd). The
@@ -420,14 +420,14 @@ it replaces, so two refreshers would cut each other off.
 
 | Credential | Today | In the cloud |
 |---|---|---|
-| zID session | keychain, `~/.aura/auth` | Each device keeps its own; the hub holds none, only its grant and its own key (§4, `docs/cloud-isolation.md` D4) |
+| ZID session | keychain, `~/.aura/auth` | Each device keeps its own; the hub holds none, only its grant and its own key (§4, `docs/cloud-isolation.md` D4) |
 | Claude, ChatGPT, OpenRouter plans | keychain, `~/.aura/auth`, refreshed by the app | Handed over; the hub refreshes them (Claude about 4 h, ChatGPT about 1 h) and rotates the machines' host-bound secrets as the app does today. The device marks them "held by your cloud hub" and stops refreshing |
 | `BOXD_API_KEY` | `~/.aura/.env` | Stays on the device, only for what already uses it (placing agents from a desktop's own hub). Making the hub doesn't need it: aura-api makes `HUB1` with the central account's key, its own `BOXD_API_KEY`, which never leaves aura-api. Never handed over. The hub gets a key of its own instead, an `org`-kind key minted for it (below) |
 | GitHub App key | aura-api (Aura's one App; `~/.aura/github-app.pem` only for a self-hosted App) | Not on the hub: the hub asks aura-api for one-repository installation tokens (30 to 60 min) for machines and the runner with its hub token (`hub:github`), and aura-api mints only while the user's linked GitHub account can push (§5, "GitHub: one App") |
 | `gh` login | `gh auth` on the laptop | Not moved. The runner already has its own GitHub access; the REPO tab reads through the App's token |
 | Integration secrets | `vault` family, `integrations/secrets.sealed` | The hub's vault, unchanged format; C2 calls run there |
 | Vault key, store key | keychain or the `0600` key file (#93) | Handed over; on the hub, a `0600` key file on its persistent disk, wrapped in P13 |
-| `DATABASE_URL` | `.env` | **Never on the hub** (C31): the hub holds no internal or service key to aura-api or the database. How the hub reaches the Postgres copy with its owner's zID token instead is `docs/cloud-isolation.md` (RUS850) |
+| `DATABASE_URL` | `.env` | **Never on the hub** (C31): the hub holds no internal or service key to aura-api or the database. How the hub reaches the Postgres copy with its owner's ZID token instead is `docs/cloud-isolation.md` (RUS850) |
 
 The handoff:
 
@@ -625,7 +625,7 @@ holds its private key and client secret; no hub, device or machine does.
 A user connects a repository from inside Aura (`/github connect`):
 GitHub's install or authorize page sends them back to aura-api, which
 shows the GitHub account and repositories it will link and links them on
-**Connect**. From then on the user's hub, local with the zID session or
+**Connect**. From then on the user's hub, local with the ZID session or
 cloud with its hub token, asks aura-api for each installation token
 (`POST /v1/github/token`), and aura-api mints it only while that GitHub
 account can push to the repository, checked live. Members' tokens carry
@@ -860,9 +860,9 @@ Decisions, each changeable:
   time the provider holds its build; start a member: boot fact
   `provider`, nothing uploaded; after a local edit, `provider (delta)`.
 
-### P3. zID turns cloud on
+### P3. ZID turns cloud on
 
-The zID rule (section 4), `aura-zauth` moved out of aura-api, the hubs
+The ZID rule (section 4), `aura-zauth` moved out of aura-api, the hubs
 record and its `/v1/hub` routes. Built in three entries:
 
 - **P3a**: `repos/aura-api/crates/aura-zauth`, the token check (EdDSA
@@ -876,9 +876,9 @@ record and its `/v1/hub` routes. Built in three entries:
   activating, or 10 minutes past its last heartbeat.
 - **P3c**: `AURA_CLOUD_REQUIRE_ZID` (default on) and
   `aura_engine_cloud::zid_gate`: placing an agent or a member on a
-  machine, and starting the build provider, need a zID sign-in; signed
-  out, `/cloud` and `assign` say "Sign in with zID to use cloud agents".
-  `aura cloud status` shows the zID identity and the hub.
+  machine, and starting the build provider, need a ZID sign-in; signed
+  out, `/cloud` and `assign` say "Sign in with ZID to use cloud agents".
+  `aura cloud status` shows the ZID identity and the hub.
 
 Decisions, each changeable:
 
@@ -889,10 +889,10 @@ Decisions, each changeable:
   and no migration or offline query data is needed. The record's fields
   are the planned columns; a table can come when something queries
   across hubs.
-- *Only new cloud work needs zID.* Machines already placed are taken
+- *Only new cloud work needs ZID.* Machines already placed are taken
   back at a restart and brought home with `/local` without a sign-in, so
   signing out never strands work. The merge queue runner keeps starting
-  without zID, also after P8 made it the queue's only owner: landing must
+  without ZID, also after P8 made it the queue's only owner: landing must
   not stop over a sign-in.
 - *Replacing a live hub is guarded by its session, not by a check of the
   caller's token's `session_id`*: row-level security already keeps other
@@ -901,7 +901,7 @@ Decisions, each changeable:
   hub's own session in P6a.
 - *zauth machine keys exist*: aura-api's README lists "machine key" among
   zauth's sign-in methods. P6a uses one for the hub when a service can
-  register its own; how it registers one is the question left for the zID
+  register its own; how it registers one is the question left for the ZID
   team.
 - *The local hub doesn't register itself yet*: nothing reads its row until
   a phone attaches to a hub (P11), and it would be one more call at every
@@ -914,7 +914,7 @@ Decisions, each changeable:
   (made, replaced by itself, refused to another session, taken when
   stale, activating or retired, malformed ones refused) and the routes
   (found, heartbeat, retire, 409, another user's 404, a forged token
-  401); the zID rule with and without a sign-in and with it off.
+  401); the ZID rule with and without a sign-in and with it off.
 - **End to end** (user-run follow-up, once aura-api is deployed): sign
   out, `/cloud` refuses; sign in, it works; `curl /v1/hub` with the
   token answers 404 until P6a registers a hub.
@@ -994,7 +994,7 @@ URL, first a local `aura hub serve` over loopback. In two entries:
     ADDR` serves `GET /v1/hub/wire`. A client's `hello` must come within
     10 s; its wire version is checked first, then its token by the
     `Doorman`, which for a real hub is `ZidDoorman`: `aura-zauth` (the
-    check aura-api uses), and the token's subject must be the zID
+    check aura-api uses), and the token's subject must be the ZID
     identity the hub is signed in with (`aura hub serve --listen` refuses
     to start without one). Each attached client's token is checked again
     every minute and on each refresh. One client drives at a time; a new
@@ -1002,7 +1002,7 @@ URL, first a local `aura hub serve` over loopback. In two entries:
     most 4 clients; one that falls behind the stream is closed and
     reconnects from the ring.
   - The client (`aura-app` `hub_client`): `aura desktop --hub URL`
-    attaches as this device's zID sign-in and drives, with the same
+    attaches as this device's ZID sign-in and drives, with the same
     `UiSession` a local session has. The first attach fails loudly;
     later drops are retried with backoff from the last command seen, and
     the window shows a warning while the hub is out of reach. A fresh
@@ -1051,17 +1051,17 @@ less than tracking which groups are converted.
   local-only ones never serialize; frames round-trip, are refused over
   1 MiB, and versions refuse each other naming who updates; the ring
   replays what was missed, or everything when too far behind, and drops
-  local-only commands without a gap; the zID doorman lets in only the
+  local-only commands without a gap; the ZID doorman lets in only the
   owner's live sign-in; against a real `hub serve` on loopback, a desktop
   attaches, is replayed the opening, drives (an event gets its answer)
   and is told when another client takes over, while a refused sign-in or
   another wire version never gets in.
 - **End to end** (user-run follow-up): run `aura hub serve --listen
-  127.0.0.1:8740` signed in with zID, attach `aura desktop --hub
+  127.0.0.1:8740` signed in with ZID, attach `aura desktop --hub
   ws://127.0.0.1:8740`, start a turn, close the window mid-turn, reopen:
   the reply streamed meanwhile is there.
 
-### P6a. A cloud hub, activated with zID, that runs no agent
+### P6a. A cloud hub, activated with ZID, that runs no agent
 
 The `hub` programmed agent: `HUB1` on `S2x8`, always awake, provider build,
 systemd unit, its clones, `--activate` with its own key and grant (I3), its
@@ -1186,7 +1186,7 @@ its node has neither the `/ws/terminal` PTY nor the
   provider can't make one with `local-shell`.
 
 **Preview links stay off the hub** (§4). The hub's domain answers its
-door only: the WSS upgrade with a zID token (P5b) and, from P10,
+door only: the WSS upgrade with a ZID token (P5b) and, from P10,
 webhooks with their per-hook secrets. Preview links stay on agents'
 machines, as today, each a gate with its own per-link token behind a
 named boxd proxy. The hub opens and closes those proxies through the boxd
@@ -1272,8 +1272,8 @@ the run with its reason, and nothing after it runs:
    the `hubs` row (`kind: cloud`, `state: activating`, the machine, its
    region and domain), or keeps the row that already names `HUB1`. It
    runs `aura hub key` as `aura-hub` on `HUB1`, grants that public key
-   with the user's fresh zID token, and runs `aura hub granted` there.
-   `HUB1` gets no zID session and no `DATABASE_URL`, only its id, user
+   with the user's fresh ZID token, and runs `aura hub granted` there.
+   `HUB1` gets no ZID session and no `DATABASE_URL`, only its id, user
    and aura-api's origin.
 7. **A restart** of `aura-hub.service`, so the hub starts with its key
    and grant.
@@ -1287,7 +1287,7 @@ The user's steps by hand, for a script (the app's switch, below, needs
 none of them). *Since the hub moved to Aura's account (C17), this is all
 there is:*
 
-1. Sign in with zID (`aura login`).
+1. Sign in with ZID (`aura login`).
 2. Run `aura cloud activate` (`--yes` is accepted for scripts and asks
    nothing, as nothing is asked any more). It calls aura-api's
    `POST /v1/hub/cloud` until the hub is made, printing a line per step.
@@ -1371,7 +1371,7 @@ makes their cloud hub when they have none.
    once, as any agent does.
 2. **If none runs**, the coordinator moves all the same, and once its
    move ended (moved or not) a console "Making your cloud hub" in its
-   chat polls `POST /v1/hub/cloud` every few seconds, with a zID token
+   chat polls `POST /v1/hub/cloud` every few seconds, with a ZID token
    renewed before each call, a line per step aura-api reports, until the
    hub is made or the step that stopped says why. The hub doesn't wait
    on the move: it no longer needs anything the placement writes.
@@ -1392,7 +1392,7 @@ makes their cloud hub when they have none.
 What holds as before: the hub's machine is private and isolated, its
 own key is `org`-kind and fenced off it (checked by aura-api before the
 hand-over and by the hub at every start, `hub_fence`), and it gets no
-zID session, no service key and no `DATABASE_URL`
+ZID session, no service key and no `DATABASE_URL`
 (`docs/cloud-isolation.md` D1, D3, D4, I1 to I9). What changed: aura-api
 makes it in Aura's central account with its own key, so the desktop
 needs no boxd key and never `Exec`s on `HUB1`. Members' switches,
@@ -1656,7 +1656,7 @@ Decisions, each changeable:
 - *Nothing waiting is lost with the replaced disk.* The hub's queue keeps
   every push and sends it again, the new runner's branch intake finds
   every `aura/*` head, and it numbers entries past every id on main.
-- *The runner still starts without zID* (P3). It is now the queue's only
+- *The runner still starts without ZID* (P3). It is now the queue's only
   owner, so gating it on a sign-in would stop landing over a sign-in.
 - *The read-only view is the mirrored queue file for now.* The app's
   `MergeQueue` stays as the store that the QUEUE tab, the agents'
@@ -1728,7 +1728,7 @@ Decisions, each changeable:
 Webhooks are served on the hub's domain (`POST /v1/workflows/hooks/{id}`
 behind boxd's proxy, the existing per-hook secrets, size and rate limits),
 so they fire from the internet. They are the only route on the hub's
-domain that answers without a zID token. A run a webhook starts places
+domain that answers without a ZID token. A run a webhook starts places
 its agents as every run does (P6a), and no preview or shell route is
 added. Systemd is the hub's supervisor; the
 `supervisor` programmed agent (`SUP1`) reads the unit's state, restarts
@@ -1738,7 +1738,7 @@ and watchdog kills; the desktop's supervisor stays for a local hub.
   with the laptop off, and see in the panel when the hub was restarted.
 - **Tests**: webhook auth, limits and unknown hooks on the hub; a run a
   webhook fires places its agent and runs nothing in the hub; with no
-  zID token, every path other than a hook answers 401 or 404; SUP1
+  ZID token, every path other than a hook answers 401 or 404; SUP1
   parses the unit's states and restart counts.
 - **End to end**: a webhook from `curl` on another machine starts a run;
   `kill -9` the hub, systemd restarts it, SUP1 says so.
@@ -1839,7 +1839,7 @@ boxd list rates (`PriceRates::boxd_list`: €0.039 per active vCPU-hour,
 - **Two refreshers.** A device that keeps refreshing a handed token would
   revoke the hub's. The handoff marks the token as held by the hub and the
   device's refresher skips it; a test pins that.
-- **zID outages.** A client can't attach while zauth is down; the hub keeps
+- **ZID outages.** A client can't attach while zauth is down; the hub keeps
   working (it checks tokens against cached JWKS keys).
 - **Machines the managed fleet won't serve.** aura-api's fleet answers
   403 for any machine outside the user's roster, which includes every
@@ -1881,8 +1881,8 @@ Each taken as the safe, conventional option; each can be changed.
 | C3 | The cloud hub keeps its own RocksDB store; Postgres is the copy and the restore path, not the live truth, for now |
 | C4 | The hub runs no agent tools and no typed commands: in cloud-hub mode (P6a) it places every agent, coordinators included, on a machine of its own, runs no terminal and lands nothing itself. This lands before any key moves to the hub (P6b) |
 | C5 | One cloud hub per user, `S2x8`, always awake |
-| C6 | zID is required for every cloud function; `AURA_CLOUD_REQUIRE_ZID=0` only for development and tests |
-| C7 | The hub checks zID tokens itself with `aura-zauth` and admits only its owner; it holds no zID session of its own, only a hub grant and its own key (`docs/cloud-isolation.md` D4) |
+| C6 | ZID is required for every cloud function; `AURA_CLOUD_REQUIRE_ZID=0` only for development and tests |
+| C7 | The hub checks ZID tokens itself with `aura-zauth` and admits only its owner; it holds no ZID session of its own, only a hub grant and its own key (`docs/cloud-isolation.md` D4) |
 | C8 | aura-api holds where the hub is (`hubs`), never its keys or tokens |
 | C9 | Credentials move once in a sealed bundle; the hub becomes the only refresher |
 | C10 | The `gh` login isn't moved; the GitHub App covers the hub and the runner |
@@ -1901,7 +1901,7 @@ Each taken as the safe, conventional option; each can be changed.
 | C23 | Requests to the build provider, like pushes, are files written into its cache through boxd's file calls; its node is the only writer, so no route or credential exists for asking (P2a) |
 | C24 | The cloud hub runs as the system user `aura-hub`, with no sudo, no capabilities and systemd's sandboxing; the login user keeps sudo for boxd `Exec` only, which only the user's own `member` keys reach, the desktops' (P6a, C27) |
 | C25 | Cloud hub builds never have `local-shell`: `hub serve --cloud` refuses such a build, and activation and updates check for it (P6a) |
-| C26 | Preview links are dropped from the hub: they stay on agents' machines behind per-link tokens, and the hub only opens and closes their boxd proxies. Rejected: a preview route on the hub's domain with a per-link secret and a port allowlist, which would put an internet-facing proxy without zID next to the keys for no gain, since no app runs on the hub (P6a) |
+| C26 | Preview links are dropped from the hub: they stay on agents' machines behind per-link tokens, and the hub only opens and closes their boxd proxies. Rejected: a preview route on the hub's domain with a per-link secret and a port allowlist, which would put an internet-facing proxy without ZID next to the keys for no gain, since no app runs on the hub (P6a) |
 | C27 | (Under C17's change, "the org Aura already uses" is the central account's org and the desktop's key is aura-api's.) The user's decision: no boxd org of the hub's own. `HUB1` runs in the org Aura already uses, next to the fleet, private (not shared), isolated and labelled `aura.role=hub`, made with the desktop's own `BOXD_API_KEY`; there is no `BOXD_HUB_ORG` or `BOXD_HUB_API_KEY`. No key the hub holds reaches `HUB1`, through boxd's private/shared line (C28). Rejected: a hub org (the earlier design), one key for everything, a second boxd account (§5, P6a) |
 | C28 | *Suspended 2026-12-13 by C34: hubs are made without a boxd key of their own.* The hub's boxd key is an `org`-kind key minted for it, which reaches only the org's shared machines; every machine the hub places is shared. 90-day expiry, rotated at 30 days left (by aura-api since C17 changed; by a desktop before), deleted by `/cloud deactivate`; the device's own key never leaves it. P6a hands it over as a `0600` key file; P6b moves it into the vault. A `member` fleet key, which would reach `HUB1`, only by the user's explicit choice (P6a, P6b) |
 | C29 | The hub never updates or repairs itself: a desktop does, through boxd `Exec` with its own key. Rejected: a root updater on `HUB1` the hub triggers (§3, P6a) |
@@ -1916,7 +1916,7 @@ Each taken as the safe, conventional option; each can be changed.
 - Approve the spend: about €30 to €60 a month for the hub, about €20 to
   €35 for the build provider, and boxd quota for two more machines.
   (Approved for the hub, 2026-12.)
-- Sign in with zID on the desktop at activation (it makes the hub's
+- Sign in with ZID on the desktop at activation (it makes the hub's
   grant; no second password entry, `docs/cloud-isolation.md` D4), and
   agree to give the hub a
   boxd key of its own for the fleet and to move the GitHub App key, plan
@@ -1936,11 +1936,11 @@ Each taken as the safe, conventional option; each can be changed.
   (`docs/ios-device-testing.md`), until installing workflows needs no
   terminal.
 - For the live run, flip a channel coordinator's switch to the cloud from
-  a desktop signed in with zID (or run `aura cloud activate`). It shows
+  a desktop signed in with ZID (or run `aura cloud activate`). It shows
   whether boxd lets the central key mint an `org`-kind key and whether
   an isolated `HUB1` can fetch the members' build from the provider.
   **Run 2026-12-13 (RUS912), on main at `9e739be61`**, from a desktop
-  hub signed in with a throwaway wallet zID. The flip itself works: the
+  hub signed in with a throwaway wallet ZID. The flip itself works: the
   coordinator moved to its own machine in 27 s (build source `runner
   cache`) and came back home in 2 s. The "Making your cloud hub" console
   named the build (`aura cbcf49a2bc37de80, the build your members run`)
@@ -1961,7 +1961,7 @@ Each taken as the safe, conventional option; each can be changed.
 - ~~Deploy aura-api with the `hubs` routes.~~ Done: the live aura-api
   serves `/v1/hub` (hubs are `keyed_rows` table code 52, so there is no
   migration) and needs no new environment variable.
-- Ask the zID team whether zauth can issue machine keys for a service.
+- Ask the ZID team whether zauth can issue machine keys for a service.
 - Set up DNS for `app.aura.ai` before P12.
 - Ship the phone app through their Apple account (TestFlight) for P11.
 - Set the P13 key-wrapping secret in aura-api's Vercel project.

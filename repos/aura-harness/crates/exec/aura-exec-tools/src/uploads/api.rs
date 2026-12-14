@@ -1,7 +1,7 @@
 //! The durable copy of each upload, kept by aura-api (`repos/aura-api`,
 //! `PUT` and `GET /v1/uploads/{upload id}/{name}`). aura-api holds the
 //! Vercel Blob token and keeps each user's uploads apart; the app holds
-//! no Blob token and signs its calls with the signed-in user's zID token.
+//! no Blob token and signs its calls with the signed-in user's ZID token.
 //!
 //! ## Invariants
 //!
@@ -36,7 +36,7 @@ const IMAGE_TYPES: &[&str] = &["image/png", "image/jpeg", "image/gif", "image/we
 /// Who is signed in: the bearer token aura-api is called with.
 #[async_trait::async_trait]
 pub trait SignIn: Send + Sync + 'static {
-    /// The signed-in user's zID access token, renewed when it is about to
+    /// The signed-in user's ZID access token, renewed when it is about to
     /// expire, or `None` when nobody is signed in.
     async fn bearer(&self) -> Option<Zeroizing<String>>;
 }
@@ -199,7 +199,7 @@ impl UploadApi {
         };
         let value = Zeroizing::new(format!("Bearer {}", token.trim()));
         let mut header = header::HeaderValue::from_str(&value)
-            .map_err(|_| UploadError::Api("the zID token can't be sent as a header"))?;
+            .map_err(|_| UploadError::Api("the ZID token can't be sent as a header"))?;
         header.set_sensitive(true);
         Ok(Some(header))
     }

@@ -65,7 +65,7 @@ The production relay does **not** implement this contract. A 404 is a
 refusal. Do not infer support from a deployment, inventory or agent bootstrap.
 
 1. `POST https://api.aura.ai/v1/cloud/fleet/runner/reconnect` uses the fresh
-   zID bearer and `name`, `repository`, `repository_id` and `target`. The
+   ZID bearer and `name`, `repository`, `repository_id` and `target`. The
    server must independently verify enrollment, authenticated tenant, exact
    labels, isolation, immutable VM and running process identity, repository
    and target, and the current Git lease against that process. Never issue a

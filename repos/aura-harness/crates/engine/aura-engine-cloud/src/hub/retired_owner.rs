@@ -1,10 +1,10 @@
 //! Reading a placement's owner from `placements.json` files written
-//! before zID.
+//! before ZID.
 //!
 //! Machines placed under a zOS user id belong to this computer's local
 //! profile, as a machine placed while signed out does: the person signed
 //! in here manages them, and they spend that profile's plans. The old
-//! user id isn't kept. An earlier build rewrote those owners to the zID
+//! user id isn't kept. An earlier build rewrote those owners to the ZID
 //! sentinel [`retired_zos`], which no identity has, and a claim then
 //! named that sentinel's plan secrets on a machine still labelled for
 //! the old identity; the node refused it and every such agent stalled.
@@ -26,7 +26,7 @@ pub(super) fn deserialize<'de, D: Deserializer<'de>>(
     Ok(Some(owner_of(&raw)))
 }
 
-/// What an earlier build wrote in place of a zOS owner. No zID identity
+/// What an earlier build wrote in place of a zOS owner. No ZID identity
 /// id looks like it (they are UUIDs), and it is not an owner anyone can
 /// sign in as.
 fn retired_zos() -> Owner {
@@ -65,7 +65,7 @@ mod tests {
         };
         assert!(
             someone.manages(&owner),
-            "a zID sign-in manages this computer"
+            "a ZID sign-in manages this computer"
         );
         assert!(Owner::Local.manages(&owner));
         assert_eq!(

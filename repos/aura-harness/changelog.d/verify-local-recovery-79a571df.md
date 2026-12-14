@@ -1,4 +1,4 @@
-### zID sign-in diagnostics
+### ZID sign-in diagnostics
 
 ##### Changed
 

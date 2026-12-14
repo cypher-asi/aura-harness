@@ -8,7 +8,7 @@
 //! ```
 //!
 //! `--api` (else `AURA_API_URL`, else `https://api.aura.ai`) is the
-//! aura-api it links through, signed in with zID at zauth
+//! aura-api it links through, signed in with ZID at zauth
 //! (`https://zauth.zero.tech`); `--demo` shows a fixture with no network;
 //! `--screenshot` draws the demo's screens offscreen into PNG files and
 //! exits, with no window.

@@ -1,5 +1,5 @@
 //! The phone link's rows in the Account area: whether the AURA phone app,
-//! signed in to the same zID, sees and drives this app's channels. The
+//! signed in to the same ZID, sees and drives this app's channels. The
 //! session keeps the choice across restarts and says what it is
 //! (`UiCommand::SetPhoneLink`); this side only asks for a change.
 
@@ -19,7 +19,7 @@ impl App {
             return Vec::new();
         };
         let what = if on {
-            "The AURA phone app, signed in to this zID, sees and drives your channels"
+            "The AURA phone app, signed in to this ZID, sees and drives your channels"
         } else {
             "Turn on to see and drive your channels from the AURA phone app"
         };
@@ -29,7 +29,7 @@ impl App {
             PageRow::info("", what).tone(Value::Quiet),
         ];
         if on && self.account.user.is_none() {
-            rows.push(PageRow::info("", "Sign in to zID to share").tone(Value::Quiet));
+            rows.push(PageRow::info("", "Sign in to ZID to share").tone(Value::Quiet));
         }
         rows
     }

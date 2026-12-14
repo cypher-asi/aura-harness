@@ -54,13 +54,13 @@ const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Grant {
     pub hub_id: Uuid,
-    /// The user who made it, a zID identity id.
+    /// The user who made it, a ZID identity id.
     pub user: String,
     /// The hub's Ed25519 public key, and its RFC 7638 thumbprint.
     pub public_key: Jwk,
     pub jkt: String,
     pub scopes: Vec<String>,
-    /// The zID session that made it.
+    /// The ZID session that made it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
     pub created_at_ms: i64,
@@ -92,7 +92,7 @@ pub struct AuditEvent {
     /// `token.issued`.
     pub event: String,
     pub hub_id: Uuid,
-    /// The zID session that did it, for a device's request.
+    /// The ZID session that did it, for a device's request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
 }

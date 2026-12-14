@@ -1,12 +1,12 @@
-//! The signed-in zID account and the linked plans, for Profile.
+//! The signed-in ZID account and the linked plans, for Profile.
 
-/// Who is signed in to zID and since when. It never holds a token or any
+/// Who is signed in to ZID and since when. It never holds a token or any
 /// other secret: only what Profile shows.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ZidAccountView {
     /// The email signed in with
     pub email: String,
-    /// zID identity id
+    /// ZID identity id
     pub identity_id: String,
     /// When the session was made at sign-in, in Unix milliseconds
     pub signed_in_at_ms: i64,

@@ -2,7 +2,7 @@
 //! with.
 //!
 //! The sync worker asks before every pass, on its own thread, so it always
-//! sends a fresh token: zID access tokens last minutes and are renewed by
+//! sends a fresh token: ZID access tokens last minutes and are renewed by
 //! the session that holds them. The token is never logged or kept past
 //! the pass.
 
@@ -15,7 +15,7 @@ pub trait NotesSignIn: Send + Sync {
     fn access_token(&self) -> Option<String>;
 }
 
-/// The session's sign-in: the zID session the vault holds.
+/// The session's sign-in: the ZID session the vault holds.
 struct AuraSignIn {
     auth: Arc<aura_auth::AuthManager>,
     /// The session's runtime; `None` outside one, and then no token

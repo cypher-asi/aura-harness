@@ -1,4 +1,4 @@
-//! TUI sign-in: zID login and logout, linking and unlinking personal
+//! TUI sign-in: ZID login and logout, linking and unlinking personal
 //! plans (Claude, ChatGPT), and `/whoami`.
 //!
 //! Browser sign-ins wait for the provider's redirect in a background task
@@ -22,7 +22,7 @@ use super::LoopState;
 pub(crate) type LinkOutcome = (ProviderKind, Result<LinkedAccount, AuthError>);
 
 /// What the active identity can use. A token supplied through the
-/// environment counts as a zID sign-in.
+/// environment counts as a ZID sign-in.
 pub fn auth_summary(auth: &AuthManager, router_token: Option<&str>) -> AuthSummary {
     let mut summary = auth.summary();
     if summary.zid_user.is_none() && router_token.is_some() {
@@ -99,13 +99,13 @@ pub(super) async fn handle_whoami(state: &LoopState<'_>) {
     let mut lines = Vec::new();
     match state.auth.vault().zid_session() {
         Some(session) => lines.push(format!(
-            "Signed in with zID as {} (identity {}, since {})",
+            "Signed in with ZID as {} (identity {}, since {})",
             session.email,
             session.identity_id,
             session.created_at.format("%Y-%m-%d %H:%M UTC"),
         )),
         None => lines
-            .push("Not signed in — local models only. Use /login to sign in with zID.".to_string()),
+            .push("Not signed in — local models only. Use /login to sign in with ZID.".to_string()),
     }
     let book = crate::harness::plan_book();
     let now = aura_core_types::time::now_ms() / 1000;

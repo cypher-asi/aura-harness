@@ -1,6 +1,6 @@
 //! The media tools of a cloud member, run on the hub that placed it.
 //!
-//! The machine holds no zID token and no service key, so it can reach
+//! The machine holds no ZID token and no service key, so it can reach
 //! neither aura-api nor aura-gateway itself. Its `publish_media` and
 //! `generate_*` calls come here as hub tools, over its authenticated
 //! link, and go out signed in as the user who owns the hub:

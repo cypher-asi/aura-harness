@@ -7,7 +7,7 @@
 //!
 //! ## Invariants
 //!
-//! - The zID token goes to the gateway only, asked of [`SignIn`] for
+//! - The ZID token goes to the gateway only, asked of [`SignIn`] for
 //!   each call, sent as a sensitive header and never logged or put in an
 //!   error. The asset is downloaded without it.
 //! - Redirects to the gateway are never followed; an asset follows at
@@ -58,8 +58,8 @@ const MAX_ERROR_BODY: usize = 16 * 1024;
 /// Why media could not be generated. No variant carries the token.
 #[derive(Debug, thiserror::Error)]
 pub enum GenerationError {
-    /// Nobody is signed in with zID
-    #[error("sign in to zID to generate media")]
+    /// Nobody is signed in with ZID
+    #[error("sign in to ZID to generate media")]
     NotSignedIn,
     /// The gateway couldn't be reached or broke off
     #[error("aura-gateway at {origin} could not be reached or broke off")]

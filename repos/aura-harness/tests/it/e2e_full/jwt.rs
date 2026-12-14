@@ -1,10 +1,10 @@
-//! Suite 5: zID login and JWT authentication.
+//! Suite 5: ZID login and JWT authentication.
 
 use super::support::*;
 use crate::require_zid;
 
 // ============================================================================
-// Suite 5: zID Login + JWT Authentication
+// Suite 5: ZID Login + JWT Authentication
 //
 // Phase A note: the `jwt_via_session_init_token` test was deleted —
 // the `SessionInit.token` field no longer exists; the model JWT now
@@ -21,7 +21,7 @@ async fn zid_login_obtains_jwt() {
 
     let token = common::zid_login(&email, &password)
         .await
-        .expect("zID login should succeed");
+        .expect("ZID login should succeed");
     assert!(!token.is_empty(), "JWT should be non-empty");
     // JWTs typically start with "eyJ"
     assert!(

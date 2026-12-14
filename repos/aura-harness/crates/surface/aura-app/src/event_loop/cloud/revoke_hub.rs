@@ -3,7 +3,7 @@
 
 use super::*;
 
-/// How far ahead the zID token is renewed before the revoke.
+/// How far ahead the ZID token is renewed before the revoke.
 const TOKEN_MARGIN_SECS: i64 = 60;
 
 /// Revoke the user's cloud hub from this device, saying how it went on
@@ -17,7 +17,7 @@ pub(super) async fn handle(state: &mut LoopState<'_>, agent: AgentId) {
     let zid = match state.auth.zid_access_token(TOKEN_MARGIN_SECS).await {
         Ok(Some(token)) => token.to_string(),
         Ok(None) | Err(_) => {
-            let note = "Sign in with zID first: revoking the hub needs your own sign-in.";
+            let note = "Sign in with ZID first: revoking the hub needs your own sign-in.";
             system(state, agent, note).await;
             return;
         }

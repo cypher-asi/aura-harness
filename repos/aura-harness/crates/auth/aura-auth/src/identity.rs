@@ -1,20 +1,20 @@
-//! The active identity: local (no account) or a signed-in zID user.
+//! The active identity: local (no account) or a signed-in ZID user.
 //!
 //! The local identity has no network or storage of its own, so it lives
-//! here rather than in a provider crate. zID sign-in is implemented by
+//! here rather than in a provider crate. ZID sign-in is implemented by
 //! `aura-auth-zid`.
 
 use aura_core_auth::{Owner, ProviderKind, ZidSession};
 use chrono::{DateTime, Utc};
 
-/// The signed-in zID account as the UI may show it: who it is and when
+/// The signed-in ZID account as the UI may show it: who it is and when
 /// the session began. It has no token, so it is safe to hand to any
 /// front end.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ZidAccount {
     /// The email signed in with.
     pub email: String,
-    /// zID identity id.
+    /// ZID identity id.
     pub identity_id: String,
     /// When the session was made, at sign-in.
     pub signed_in_at: DateTime<Utc>,
@@ -35,7 +35,7 @@ impl From<&ZidSession> for ZidAccount {
 pub enum Identity {
     /// Signed out; links are owned by [`Owner::Local`].
     Local,
-    /// Signed in to zID; links are owned by the zID identity id.
+    /// Signed in to ZID; links are owned by the ZID identity id.
     Zid(ZidSession),
 }
 

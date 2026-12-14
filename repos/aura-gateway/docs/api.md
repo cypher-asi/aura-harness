@@ -18,7 +18,7 @@ These tokens are accepted:
 
 | Algorithm | Source |
 |-----------|--------|
-| EdDSA | zauth access tokens (a zID sign-in, what the harness sends), checked against `<ZAUTH_URL>/.well-known/jwks.json` |
+| EdDSA | zauth access tokens (a ZID sign-in, what the harness sends), checked against `<ZAUTH_URL>/.well-known/jwks.json` |
 | EdDSA | aura-api's gateway tokens, checked against `<AURA_API_ORIGIN>/.well-known/jwks.json` |
 
 No other token is: Auth0 RS256 tokens and self-signed HS256 tokens (the
@@ -31,13 +31,13 @@ token, any other as an aura-api token; each check verifies the issuer
 itself. A zauth token is taken only with `iss` `ZAUTH_ISSUER`
 (`https://zauth.zero.tech`), an `aud` naming `ZAUTH_AUDIENCE`
 (`zero-vault`), an unexpired `exp`, an `nbf` (when present) that has
-passed and a non-empty `sub`, the zID identity billed. The gateway does
+passed and a non-empty `sub`, the ZID identity billed. The gateway does
 not introspect it. The user's token is not what bills: credit checks
 and debits go to zpay with the gateway's own zauth service token, naming
 the user in the body (see [zpay](#zpay)).
 
 An aura-api gateway token is what a cloud hub's member machines call
-with instead of a zID token (`POST /v1/hub/gateway-token` on aura-api).
+with instead of a ZID token (`POST /v1/hub/gateway-token` on aura-api).
 It is taken only with `iss` aura-api's origin (`https://api.aura.ai`),
 `aud` `aura-gateway`, an unexpired `exp` and a non-empty `sub`, the user
 billed. aura-api's key set is cached for five minutes and fetched again
@@ -641,7 +641,7 @@ ignored with a warning.
 |----------|----------|---------|-------------|
 | `PORT` | No | `3000` | Server listen port (the server only; not on Vercel) |
 | `AURA_API_ORIGIN` | No | `https://api.aura.ai` | aura-api, whose key set signs gateway tokens |
-| `ZAUTH_URL` | No | `https://zauth.zero.tech` | zauth, whose key set signs zID access tokens and where the gateway signs in for zpay |
+| `ZAUTH_URL` | No | `https://zauth.zero.tech` | zauth, whose key set signs ZID access tokens and where the gateway signs in for zpay |
 | `ZAUTH_ISSUER` | No | `https://zauth.zero.tech` | The `iss` a zauth token must carry |
 | `ZAUTH_AUDIENCE` | No | `zero-vault` | An audience a user's zauth token's `aud` must name. Not zpay's audience: never `zpay` |
 | `ZAUTH_IDENTITY_ID` | For billing | — | The gateway's zauth service identity (production `c6f4fde9-84f5-43c0-8080-d3ea50806d9c`) |

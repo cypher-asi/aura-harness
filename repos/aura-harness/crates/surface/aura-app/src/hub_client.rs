@@ -8,7 +8,7 @@
 //! - The first attach fails loudly (wrong version, refused sign-in, hub
 //!   unreachable); after that a dropped link is retried with backoff,
 //!   from the last command seen, and the UI is told while it is down.
-//! - Tokens come from a [`TokenSource`] (the device's zID sign-in) and a
+//! - Tokens come from a [`TokenSource`] (the device's ZID sign-in) and a
 //!   fresh one is sent before the last expires ([`TOKEN_EVERY`]).
 //! - Local-only events (a typed password) fail to encode and are dropped,
 //!   never sent.
@@ -41,7 +41,7 @@ const MAX_BACKOFF: Duration = Duration::from_secs(30);
 type Socket =
     tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
-/// Where the client's zID access tokens come from.
+/// Where the client's ZID access tokens come from.
 #[async_trait]
 pub trait TokenSource: Send + Sync {
     /// A token with time left on it.
@@ -56,7 +56,7 @@ pub struct Attach {
     pub client: String,
     /// Whether it drives (sends events)
     pub drive: bool,
-    /// Its zID tokens
+    /// Its ZID tokens
     pub tokens: Arc<dyn TokenSource>,
 }
 
@@ -89,7 +89,7 @@ pub async fn attach(attach: Attach, data_dir: std::path::PathBuf) -> anyhow::Res
     })
 }
 
-/// The device's zID sign-in, as a [`TokenSource`].
+/// The device's ZID sign-in, as a [`TokenSource`].
 struct ZidTokens(Arc<aura_auth::AuthManager>);
 
 #[async_trait]
@@ -100,11 +100,11 @@ impl TokenSource for ZidTokens {
             .await
             .map_err(|error| error.to_string())?
             .map(|token| token.to_string())
-            .ok_or_else(|| "sign in with zID first (aura login)".to_string())
+            .ok_or_else(|| "sign in with ZID first (aura login)".to_string())
     }
 }
 
-/// [`attach`] to the hub at `url` as this device's zID sign-in, driving.
+/// [`attach`] to the hub at `url` as this device's ZID sign-in, driving.
 ///
 /// # Errors
 /// No sign-in here, or as [`attach`].

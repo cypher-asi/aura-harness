@@ -89,7 +89,7 @@ impl UploadApi {
     /// # Errors
     /// [`UploadError::NotMedia`] for a file that isn't media,
     /// [`UploadError::MediaTooLarge`] past [`MAX_MEDIA_BYTES`],
-    /// [`UploadError::SignInNeeded`] without a zID sign-in, and aura-api's
+    /// [`UploadError::SignInNeeded`] without a ZID sign-in, and aura-api's
     /// and the disk's errors as uploads have them.
     pub async fn publish_media(
         &self,
@@ -134,7 +134,7 @@ impl UploadApi {
     /// Returns its size.
     ///
     /// # Errors
-    /// [`UploadError::SignInNeeded`] without a zID sign-in,
+    /// [`UploadError::SignInNeeded`] without a ZID sign-in,
     /// [`UploadError::Api`] for a manifest or part that doesn't add up,
     /// and aura-api's and the disk's errors as uploads have them.
     pub async fn fetch_media(&self, link: &MediaLink, dest: &Path) -> Result<u64, UploadError> {

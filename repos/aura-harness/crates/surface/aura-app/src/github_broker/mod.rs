@@ -2,7 +2,7 @@
 //! hub ([`aura_engine_cloud::TokenBroker`]): aura-api holds the App's
 //! key, so no hub ever does.
 //!
-//! - [`ZidBroker`]: a hub on the user's own computer asks with their zID
+//! - [`ZidBroker`]: a hub on the user's own computer asks with their ZID
 //!   sign-in (`aura login`).
 //! - [`HubBroker`]: a cloud hub asks as itself, with its grant
 //!   ([`crate::hub_access`]), which needs the `hub:github` scope.
@@ -30,7 +30,7 @@ use std::sync::Arc;
 use tracing::{debug, info, warn};
 use zeroize::Zeroizing;
 
-/// How close to its expiry the zID access token is renewed before a mint.
+/// How close to its expiry the ZID access token is renewed before a mint.
 const TOKEN_MARGIN_SECS: i64 = 60;
 
 /// What a signed-out user is told when a push needs a token.
@@ -39,20 +39,20 @@ pub(crate) const SIGN_IN: &str = "sign in to Aura (aura login) to push to GitHub
 /// Who asks aura-api for tokens, for what a refusal tells the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Asker {
-    /// The user, with their zID sign-in
+    /// The user, with their ZID sign-in
     User,
     /// A cloud hub, with its grant
     CloudHub,
 }
 
-/// Tokens asked for with the user's zID sign-in.
+/// Tokens asked for with the user's ZID sign-in.
 pub(crate) struct ZidBroker {
     api: DeviceApi,
     auth: Arc<AuthManager>,
 }
 
 impl ZidBroker {
-    /// A broker at aura-api's `origin`, signed in as `auth`'s zID session.
+    /// A broker at aura-api's `origin`, signed in as `auth`'s ZID session.
     ///
     /// # Errors
     /// When the HTTP client can't be built.
@@ -63,7 +63,7 @@ impl ZidBroker {
         })
     }
 
-    /// The zID access token, or why there is none.
+    /// The ZID access token, or why there is none.
     async fn bearer(&self) -> Result<Zeroizing<String>, BrokerError> {
         let unavailable = || BrokerError::Unavailable {
             message: SIGN_IN.to_string(),
@@ -72,7 +72,7 @@ impl ZidBroker {
             Ok(Some(token)) => Ok(token),
             Ok(None) => Err(unavailable()),
             Err(error) => {
-                debug!(%error, "No zID token for GitHub tokens");
+                debug!(%error, "No ZID token for GitHub tokens");
                 Err(unavailable())
             }
         }
@@ -131,7 +131,7 @@ impl TokenBroker for HubBroker {
 
 /// Give `hub` repository tokens from aura-api, unless it holds an App's
 /// key itself: as the cloud hub (`cloud_hub`, with a grant) or else as
-/// the user's zID sign-in.
+/// the user's ZID sign-in.
 pub(crate) fn install(hub: &CloudHub, cloud_hub: bool, auth: &Arc<AuthManager>) {
     if hub.has_env_github_app() {
         info!("GitHub tokens come from this hub's own GitHub App (AURA_GITHUB_APP_*)");
@@ -146,7 +146,7 @@ pub(crate) fn install(hub: &CloudHub, cloud_hub: bool, auth: &Arc<AuthManager>) 
             let origin = aura_config::aura_api_env::aura_api_origin();
             match ZidBroker::new(&origin, Arc::clone(auth)) {
                 Ok(broker) => {
-                    info!(%origin, "GitHub tokens come from aura-api, asked for with the zID sign-in");
+                    info!(%origin, "GitHub tokens come from aura-api, asked for with the ZID sign-in");
                     Arc::new(broker)
                 }
                 Err(error) => {

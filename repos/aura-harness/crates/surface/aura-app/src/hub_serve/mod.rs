@@ -49,7 +49,7 @@ pub struct Served {
 pub struct Listen {
     /// The address to listen on; boxd's proxy puts TLS in front of it
     pub addr: SocketAddr,
-    /// Who it lets in: the hub owner's zID sign-in
+    /// Who it lets in: the hub owner's ZID sign-in
     pub doorman: Arc<dyn Doorman>,
 }
 

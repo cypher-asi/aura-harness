@@ -1,6 +1,6 @@
 ---
 name: Gateway bills zpay with the user's own zauth token
-overview: aura-gateway accepts the user's zauth (zID) access token and sends that same token to zpay for credit checks and usage debits, so it holds no zpay key; ZPAY_API_KEY and every z-billing trace leave the gateway's code, config and docs.
+overview: aura-gateway accepts the user's zauth (ZID) access token and sends that same token to zpay for credit checks and usage debits, so it holds no zpay key; ZPAY_API_KEY and every z-billing trace leave the gateway's code, config and docs.
 created_at: 2026-12-12T20:15:14Z
 author: d23b7c2a505c0ff4f85bddd79ecbce0b52cfd9294bd7fda65c09f3c88d2128d7
 model: claude/claude-opus-5-5
@@ -31,7 +31,7 @@ todos:
 
 # Gateway bills zpay with the user's own zauth token
 
-aura-gateway accepts the user's zauth (zID) access token and sends that same token to zpay for credit checks and usage debits, so it holds no zpay key; ZPAY_API_KEY and every z-billing trace leave the gateway's code, config and docs.
+aura-gateway accepts the user's zauth (ZID) access token and sends that same token to zpay for credit checks and usage debits, so it holds no zpay key; ZPAY_API_KEY and every z-billing trace leave the gateway's code, config and docs.
 
 ## Todos
 
@@ -48,7 +48,7 @@ aura-gateway accepts the user's zauth (zID) access token and sends that same tok
 ## Where things stand
 
 - The gateway already talks to zpay (`ZPAY_URL`, default `https://zpay.zero.tech`), but with a service key: `ZPAY_API_KEY` sent as `x-api-key` plus `x-service-name: aura-router`, and the gateway refuses to start without it. No z-billing code is left in the gateway; `repos/z-billing` is already gone from the repo (removed 2026-12-11), so nothing is left to leave alone.
-- The harness signs in with zID through zauth and sends that zauth access token (EdDSA, `iss` `https://zid.zero.tech`, `aud` `zero-vault`, keys at `https://zauth.zero.tech/.well-known/jwks.json`) to the gateway, which refuses it today: it takes Auth0 RS256, zOS HS256 and aura-api gateway tokens only.
+- The harness signs in with ZID through zauth and sends that zauth access token (EdDSA, `iss` `https://zid.zero.tech`, `aud` `zero-vault`, keys at `https://zauth.zero.tech/.well-known/jwks.json`) to the gateway, which refuses it today: it takes Auth0 RS256, zOS HS256 and aura-api gateway tokens only.
 - zpay (cypher-asi/zpay, live at commit ba4d8ff) lets only service callers (a zauth service identity, still a placeholder) reach `/v1/usage*`, and its user routes refuse `zero-vault` tokens. So live zpay refuses a user's token on the usage routes until zpay changes; that change is in zpay's repo, outside this workspace.
 - The live gateway answers `/health` with Vercel's `FUNCTION_INVOCATION_FAILED`, consistent with a required variable (such as `ZPAY_API_KEY`) missing.
 
@@ -63,7 +63,7 @@ aura-gateway accepts the user's zauth (zID) access token and sends that same tok
 
 - `repos/aura-gateway/README.md`, `docs/api.md` and `.env.example`: zauth tokens accepted, billing with the user's token, the env table without `ZPAY_API_KEY` and with the `ZAUTH_*` ones.
 - `docs/monorepo.md` 10.9 (Vercel env list and the "No database" bullet) and 10.7b (drop `ZPAY_API_KEY`).
-- `repos/aura-harness/README.md`, "What refuses the zID token": the gateway now takes it; billing still waits on zpay accepting user tokens.
+- `repos/aura-harness/README.md`, "What refuses the ZID token": the gateway now takes it; billing still waits on zpay accepting user tokens.
 - Changelog entries in `repos/aura-gateway/changelog.d/` (and `repos/aura-harness/changelog.d/` for the README line, if the queue's changelog check wants one).
 
 ## Tests
@@ -74,7 +74,7 @@ aura-gateway accepts the user's zauth (zID) access token and sends that same tok
 
 ## Live check
 
-- No user zauth token is reachable from this cloud machine (members hold no zID token). The check against live zpay: health, zauth's key set, and the shape of zpay's refusal on `/v1/usage/check` with no token and with a forged token. The report says exactly what blocks a real-token check: a real user zauth token, and zpay accepting user tokens on `/v1/usage*`.
+- No user zauth token is reachable from this cloud machine (members hold no ZID token). The check against live zpay: health, zauth's key set, and the shape of zpay's refusal on `/v1/usage/check` with no token and with a forged token. The report says exactly what blocks a real-token check: a real user zauth token, and zpay accepting user tokens on `/v1/usage*`.
 
 ## Decisions
 

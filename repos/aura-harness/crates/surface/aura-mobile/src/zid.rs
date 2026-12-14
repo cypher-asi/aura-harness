@@ -1,4 +1,4 @@
-//! Signing in with zID through zauth (`https://zauth.zero.tech`), with the
+//! Signing in with ZID through zauth (`https://zauth.zero.tech`), with the
 //! desktop's own client (`aura-auth-zid`): the email and password go
 //! through OPAQUE, so the password never leaves the phone. zauth answers
 //! with a 15-minute access token, the bearer aura-api checks against
@@ -9,7 +9,7 @@ use zeroize::Zeroize;
 
 pub use aura_auth_zid::ZAUTH_URL;
 
-/// A zID sign-in as the phone keeps it: the whole zauth session, so its
+/// A ZID sign-in as the phone keeps it: the whole zauth session, so its
 /// access token can be renewed.
 #[derive(Clone)]
 pub struct Session(ZidSession);
@@ -27,7 +27,7 @@ impl Session {
         self.0.display_name()
     }
 
-    /// The zID identity id: the user aura-api and the desktop know.
+    /// The ZID identity id: the user aura-api and the desktop know.
     #[must_use]
     pub fn identity(&self) -> &str {
         &self.0.identity_id
@@ -67,9 +67,9 @@ pub(crate) fn sign_in_failure(error: &AuthError) -> String {
             "That email and password were not accepted.".to_string()
         }
         AuthError::Rejected { message, .. } if !message.is_empty() => {
-            format!("zID refused the sign-in: {message}")
+            format!("ZID refused the sign-in: {message}")
         }
-        AuthError::Rejected { status, .. } => format!("zID refused the sign-in ({status})."),
+        AuthError::Rejected { status, .. } => format!("ZID refused the sign-in ({status})."),
         other => other.to_string(),
     }
 }
@@ -99,18 +99,18 @@ mod tests {
         };
         assert_eq!(
             sign_in_failure(&other),
-            "zID refused the sign-in: Email is malformed"
+            "ZID refused the sign-in: Email is malformed"
         );
         let bare = AuthError::Rejected {
             status: 403,
             code: String::new(),
             message: String::new(),
         };
-        assert_eq!(sign_in_failure(&bare), "zID refused the sign-in (403).");
-        let down = AuthError::Unavailable("zID sign-in service timed out; retry later".into());
+        assert_eq!(sign_in_failure(&bare), "ZID refused the sign-in (403).");
+        let down = AuthError::Unavailable("ZID sign-in service timed out; retry later".into());
         assert_eq!(
             sign_in_failure(&down),
-            "zID sign-in service timed out; retry later"
+            "ZID sign-in service timed out; retry later"
         );
     }
 }

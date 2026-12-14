@@ -1,6 +1,6 @@
 ### Notes sync through aura-api
 
-aura-api now keeps each user's synced Notes: the desktop app's Notes sync reads and writes them here with the user's zID sign-in, instead of through textcat's cloud. Note records are in aura-db and their contents in the private Vercel Blob store the uploads use.
+aura-api now keeps each user's synced Notes: the desktop app's Notes sync reads and writes them here with the user's ZID sign-in, instead of through textcat's cloud. Note records are in aura-db and their contents in the private Vercel Blob store the uploads use.
 
 ##### Added
 

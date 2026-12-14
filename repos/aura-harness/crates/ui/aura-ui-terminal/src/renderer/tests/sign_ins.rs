@@ -12,7 +12,7 @@ fn footer(app: &mut crate::App) -> String {
 
 /// Whether `line` names the account by its full label anywhere.
 fn shows_a_long_label(line: &str) -> bool {
-    ["Claude Max", "CLAUDE MAX", "OPENROUTER", "(zID)", "alice"]
+    ["Claude Max", "CLAUDE MAX", "OPENROUTER", "(ZID)", "alice"]
         .iter()
         .any(|label| line.contains(label))
 }

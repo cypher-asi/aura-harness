@@ -12,8 +12,8 @@ pub enum UploadError {
     /// that differs, an invalid `AURA_API_URL`)
     #[error("aura-api: {0}")]
     Api(&'static str),
-    /// aura-api refused the zID sign-in (HTTP 401)
-    #[error("aura-api refused your zID sign-in (HTTP 401); sign out and in again")]
+    /// aura-api refused the ZID sign-in (HTTP 401)
+    #[error("aura-api refused your ZID sign-in (HTTP 401); sign out and in again")]
     ApiUnauthorized,
     /// aura-api could not be reached
     #[error("aura-api at {origin} could not be reached; check your connection and AURA_API_URL")]
@@ -46,7 +46,7 @@ pub enum UploadError {
         message: Option<String>,
     },
     /// The local copy is gone and nobody is signed in to read aura-api's
-    #[error("the local copy is gone; sign in to zID to read it from aura-api")]
+    #[error("the local copy is gone; sign in to ZID to read it from aura-api")]
     NotSignedIn,
     /// The message's attachments break a limit
     #[error(transparent)]
@@ -90,7 +90,7 @@ pub enum UploadError {
         path: PathBuf,
     },
     /// Nobody is signed in, so the media store can't be reached
-    #[error("sign in to zID to keep or play media in Aura's media store")]
+    #[error("sign in to ZID to keep or play media in Aura's media store")]
     SignInNeeded,
     /// The file work took longer than [`super::IO_TIMEOUT`]
     #[error("{} took too long to write or read", path.display())]

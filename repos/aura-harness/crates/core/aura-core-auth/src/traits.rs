@@ -6,7 +6,7 @@ use crate::{
 };
 use async_trait::async_trait;
 
-/// An account system that owns credentials on this machine (zID).
+/// An account system that owns credentials on this machine (ZID).
 #[async_trait]
 pub trait IdentityProvider: Send + Sync {
     /// Which provider this is.

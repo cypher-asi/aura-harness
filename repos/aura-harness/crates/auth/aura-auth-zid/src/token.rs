@@ -11,7 +11,7 @@ use serde::Deserialize;
 /// The claims read from an access token.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Claims {
-    /// The zID identity id
+    /// The ZID identity id
     pub(crate) subject: String,
     /// When the token expires, when it says
     pub(crate) expires_at: Option<DateTime<Utc>>,
@@ -29,7 +29,7 @@ struct Payload {
 ///
 /// [`AuthError::Malformed`] when `token` isn't a JWT naming its subject.
 pub(crate) fn claims(token: &str) -> Result<Claims, AuthError> {
-    let malformed = || AuthError::Malformed("zID returned an unreadable access token".into());
+    let malformed = || AuthError::Malformed("ZID returned an unreadable access token".into());
     let mut parts = token.split('.');
     let (Some(_), Some(payload), Some(_), None) =
         (parts.next(), parts.next(), parts.next(), parts.next())

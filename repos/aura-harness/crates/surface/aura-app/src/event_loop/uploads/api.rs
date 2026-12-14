@@ -1,5 +1,5 @@
 //! Connecting the upload store to aura-api: the durable copy of each
-//! upload goes there, signed in with the zID session's access token. The
+//! upload goes there, signed in with the ZID session's access token. The
 //! app holds no Blob token; aura-api does.
 
 use super::AgentHub;
@@ -16,7 +16,7 @@ use zeroize::Zeroizing;
 /// which may take up to a minute.
 const TOKEN_MARGIN_SECS: i64 = 120;
 
-/// The signed-in zID session's access token, asked for at each call and
+/// The signed-in ZID session's access token, asked for at each call and
 /// renewed when it is close to expiry.
 struct ZidSignIn(Arc<AuthManager>);
 
@@ -26,7 +26,7 @@ impl SignIn for ZidSignIn {
         match self.0.zid_access_token(TOKEN_MARGIN_SECS).await {
             Ok(token) => token,
             Err(error) => {
-                debug!(%error, "No zID token for aura-api");
+                debug!(%error, "No ZID token for aura-api");
                 None
             }
         }
@@ -34,7 +34,7 @@ impl SignIn for ZidSignIn {
 }
 
 /// Point `hub`'s uploads at aura-api (`AURA_API_URL`, else
-/// `https://api.aura.ai`), signed in as `auth`'s zID session. With an
+/// `https://api.aura.ai`), signed in as `auth`'s ZID session. With an
 /// `AURA_API_URL` that isn't an origin, that is logged and uploads stay
 /// on this computer.
 pub(crate) fn connect(hub: &AgentHub, auth: Arc<AuthManager>) {
@@ -54,7 +54,7 @@ pub(crate) fn connect(hub: &AgentHub, auth: Arc<AuthManager>) {
 }
 
 /// Point `hub`'s generate tools at aura-gateway, signed in as `auth`'s
-/// zID session, whose token the gateway takes as it does for models.
+/// ZID session, whose token the gateway takes as it does for models.
 fn connect_generation(hub: &AgentHub, auth: Arc<AuthManager>) {
     let origin = aura_config::gateway_env::gateway_url();
     match GenerationApi::new(&origin, Arc::new(ZidSignIn(auth))) {

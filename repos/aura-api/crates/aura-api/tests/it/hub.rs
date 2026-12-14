@@ -1,5 +1,5 @@
 //! Where a user's hub is: registered by the hub, found by any device of
-//! the same zID, kept from another live hub, and invisible to everyone
+//! the same ZID, kept from another live hub, and invisible to everyone
 //! else.
 
 use crate::support::{app, token_for, FakeAccounts, StubZauth, GOOD_TOKEN, OTHER_TOKEN, USER};
@@ -53,12 +53,12 @@ fn cloud(session: &str) -> Value {
     })
 }
 
-/// A token of [`USER`] in zID session `session`, signed in just now.
+/// A token of [`USER`] in ZID session `session`, signed in just now.
 fn fresh(session: &str) -> String {
     token_for(USER, session, 0)
 }
 
-/// A token of [`USER`] in zID session `session`, signed in 11 minutes ago.
+/// A token of [`USER`] in ZID session `session`, signed in 11 minutes ago.
 fn old(session: &str) -> String {
     token_for(USER, session, 11 * 60)
 }

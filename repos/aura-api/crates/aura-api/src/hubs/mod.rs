@@ -3,7 +3,7 @@
 //!
 //! A user has at most one hub per org: the laptop's (`local`) or a cloud
 //! machine's (`cloud`). Devices find it with `GET /v1/hub`, a cloud hub
-//! registers itself with its own zID session and calls a heartbeat every
+//! registers itself with its own ZID session and calls a heartbeat every
 //! minute. aura-api keeps where the hub is and how to check it (its
 //! domain, wire version and X25519 public key), never its keys or tokens.
 //!
@@ -20,7 +20,7 @@
 //! # Invariants
 //!
 //! - A live hub (see [`is_live`]) is changed only by itself: a token of
-//!   the same zID `session_id` (taken from the token, never the body), or
+//!   the same ZID `session_id` (taken from the token, never the body), or
 //!   for a local hub its own device, and only with a sign-in under 10
 //!   minutes old. Any other registration of a live hub is refused
 //!   ([`decide`]), so a token that echoes the hub's `session_id` can't
@@ -94,7 +94,7 @@ pub struct Registration {
     /// Its X25519 public key, 64 lowercase hex, for sealed handoffs
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_key: Option<String>,
-    /// The zID session that registered it: the token's, never the body's
+    /// The ZID session that registered it: the token's, never the body's
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
 }
@@ -125,7 +125,7 @@ pub enum Refusal {
     NotFresh,
 }
 
-/// Who registers: the zID session of their token, and whether they signed
+/// Who registers: the ZID session of their token, and whether they signed
 /// in recently enough to change a live hub.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Registrant<'a> {
