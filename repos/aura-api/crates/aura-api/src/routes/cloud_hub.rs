@@ -37,6 +37,12 @@ pub enum CloudHubError {
     /// No matching authorized slot.
     #[error("Managed fleet slot unavailable; check server enrollment and permissions.")]
     Fleet,
+    /// Only for the caller's own inventory.
+    #[error("No enabled fleet grant applies to this account.")]
+    FleetGrantMissing,
+    /// Only for the caller's own inventory.
+    #[error("Applicable fleet grants select different releases.")]
+    FleetReleaseConflict,
     /// Invalid or conflicting coordinator slot request.
     #[error("coordinator slot refused")]
     SlotRefused,
@@ -99,6 +105,8 @@ impl IntoResponse for CloudHubError {
     fn into_response(self) -> Response {
         let message = self.to_string();
         let (status, code) = match self {
+            Self::FleetGrantMissing => (StatusCode::FORBIDDEN, "FLEET_GRANT_MISSING"),
+            Self::FleetReleaseConflict => (StatusCode::FORBIDDEN, "FLEET_RELEASE_CONFLICT"),
             Self::Fleet => (StatusCode::FORBIDDEN, "FLEET_REFUSED"),
             Self::SlotRefused => (StatusCode::CONFLICT, "COORDINATOR_REFUSED"),
             Self::Api(error) => return error.into_response(),

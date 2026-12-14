@@ -56,7 +56,7 @@ pub use blobs::{
 pub use codes::ASSIGNED;
 pub use config::{DbConfig, DATABASE_URL_ENV};
 pub use error::DbError;
-pub use fleet::{fleet_pin, FleetChannel};
+pub use fleet::{fleet_pin, fleet_selection, FleetChannel, FleetSelection};
 pub use mode::{DbMode, DB_MODE_ENV};
 pub use notes::{
     commit_notes, decide_commit, delete_note_objects, ensure_note_library, mark_note_object_stored,

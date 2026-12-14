@@ -56,6 +56,23 @@ pub(in crate::routes) fn approved(
         .ok_or(Error::NoRelease)
 }
 
+pub(super) enum Scope {
+    Inventory,
+    Operation,
+}
+
+impl Scope {
+    fn pin(self, selection: aura_db::FleetSelection) -> Result<String, Error> {
+        use aura_db::FleetSelection::{Conflict, Missing, Selected};
+        match (self, selection) {
+            (_, Selected(pin)) => Ok(pin),
+            (Self::Inventory, Missing) => Err(Error::FleetGrantMissing),
+            (Self::Inventory, Conflict) => Err(Error::FleetReleaseConflict),
+            (Self::Operation, _) => Err(Error::Fleet),
+        }
+    }
+}
+
 /// Fleet only: an agent or runner grant must never authorize a hub.
 pub(super) async fn for_pool(
     state: &AppState,
@@ -63,6 +80,7 @@ pub(super) async fn for_pool(
     subject: &str,
     account: Tenant,
     github_id: Option<u64>,
+    scope: Scope,
 ) -> Result<Catalog, Error> {
     if hubs.slots.is_some() {
         return Err(super::enrollment_refused("static_slots_configured"));
@@ -82,9 +100,7 @@ pub(super) async fn for_pool(
             .as_ref()
             .ok_or_else(|| super::enrollment_refused("pool_missing"))?;
         let mut tx = TenantTx::begin(db, account).await?;
-        let pin = aura_db::fleet_pin(&mut tx, github_id)
-            .await?
-            .ok_or(Error::Fleet)?;
+        let pin = scope.pin(aura_db::fleet_selection(&mut tx, github_id).await?)?;
         if let Some(channel) = aura_db::FleetChannel::find(&mut tx, &pin).await? {
             return channel
                 .enabled

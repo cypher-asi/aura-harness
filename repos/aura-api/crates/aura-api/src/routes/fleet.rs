@@ -3,7 +3,7 @@
 //! changes owners. Treat name/label mismatches as conflicts, not as permission
 //! to adopt or delete an existing machine. Only bootstrap returns a scoped node bearer.
 //!
-//! List refusals stay generic for clients. Operators can distinguish roster/release
+//! Only self-inventory can explain missing or conflicting grants. Operators can distinguish roster/release
 //! selection (`enrollment`), filtered inventory fetch (`upstream_list`) and a slot
 //! that cannot be bound or verified (`vm_binding`). Log only fixed stages without
 //! request spans: labels, identities and provider errors may contain secrets.

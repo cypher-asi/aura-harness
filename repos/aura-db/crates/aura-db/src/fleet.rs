@@ -15,6 +15,30 @@ pub async fn fleet_pin(
     tx: &mut TenantTx,
     github_id: Option<i64>,
 ) -> Result<Option<String>, DbError> {
+    Ok(match fleet_selection(tx, github_id).await? {
+        FleetSelection::Selected(pin) => Some(pin),
+        FleetSelection::Missing | FleetSelection::Conflict => None,
+    })
+}
+
+/// Inventory decision, not permission to launch. Never log the selected pin.
+pub enum FleetSelection {
+    /// No enabled grant applies to this account and link.
+    Missing,
+    /// Eligible grants disagree.
+    Conflict,
+    /// All eligible grants select the same release.
+    Selected(String),
+}
+
+/// Like [`fleet_pin`], retaining the reason for a refusal.
+///
+/// # Errors
+/// Returns the database error if grants cannot be read.
+pub async fn fleet_selection(
+    tx: &mut TenantTx,
+    github_id: Option<i64>,
+) -> Result<FleetSelection, DbError> {
     let tenant = tx.tenant();
     let pins = sqlx::query_scalar::<_, String>(queries::FLEET_PINS)
         .bind(tenant.org_id)
@@ -26,13 +50,17 @@ pub async fn fleet_pin(
     Ok(select_pin(pins))
 }
 
-fn select_pin(mut pins: Vec<String>) -> Option<String> {
-    match pins.len() {
-        0 => tracing::warn!(parent: None, "no fleet release pin"),
-        1 => return pins.pop(),
-        _ => tracing::warn!(parent: None, "conflicting fleet release pins"),
+fn select_pin(mut pins: Vec<String>) -> FleetSelection {
+    let Some(pin) = pins.pop() else {
+        tracing::warn!(parent: None, "no fleet release pin");
+        return FleetSelection::Missing;
+    };
+    if pins.is_empty() {
+        FleetSelection::Selected(pin)
+    } else {
+        tracing::warn!(parent: None, "conflicting fleet release pins");
+        FleetSelection::Conflict
     }
-    None
 }
 
 /// A dedicated publisher, pinned by provider ID, not just a reusable name.

@@ -221,3 +221,51 @@ async fn check_quota(world: &World, req: &Value) {
         );
     }
 }
+
+#[tokio::test]
+async fn only_self_inventory_explains_applicable_grants() {
+    let Some(scratch) = Scratch::open().await else {
+        return;
+    };
+    let pool = aura_db::connect(&scratch.config).await.unwrap();
+    aura_db::migrate(&pool).await.unwrap();
+    let (world, boxd) = configured(false, false, Some(pool.clone())).await;
+    super::postgres::approve_two(&pool, SHA).await;
+    let list = json!({"action":"list","name":""});
+    // Runner grants without a matching link are indistinguishable from none.
+    let missing = world.post_json(FLEET, &list).await;
+    assert_eq!(missing.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        missing.json(),
+        json!({"error": {
+            "code":"FLEET_GRANT_MISSING", "message":"No enabled fleet grant applies to this account."
+        }})
+    );
+    for invalid in [
+        request(&"a".repeat(64)),
+        json!({"action":"list","name":"other"}),
+        json!({"action":"list","name":"","owner":"other"}),
+    ] {
+        assert_eq!(
+            world.post_json(FLEET, &invalid).await.code(),
+            "FLEET_REFUSED"
+        );
+    }
+    world.linked(ALL, "write").await;
+    grant(&pool, &"b".repeat(64)).await;
+    let conflict = world.post_json(FLEET, &list).await;
+    assert_eq!(conflict.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        conflict.json(),
+        json!({"error": {
+            "code":"FLEET_RELEASE_CONFLICT", "message":"Applicable fleet grants select different releases."
+        }})
+    );
+    assert_eq!(
+        world.post_json(MANAGED, &prepare()).await.code(),
+        "FLEET_REFUSED"
+    );
+    assert!(boxd.calls().is_empty());
+    pool.close().await;
+    scratch.close().await;
+}

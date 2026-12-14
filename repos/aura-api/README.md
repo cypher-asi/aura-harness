@@ -362,6 +362,17 @@ invalid entries never fall through to another catalog or a desktop key.
   repeatable; an unbound VM is never adopted or replaced. No general Boxd
   RPC, command execution, environment, fork or snapshot input is accepted.
 
+### Diagnosing a blocked cloud start
+
+Only a fresh caller listing their own dynamic fleet (`action: list`, empty
+`name`, no agent or owner) receives these 403 codes from the existing grant
+selection. `FLEET_GRANT_MISSING` means no enabled grant applies. Confirm
+account enrollment and, for runners only, the matching GitHub link.
+`FLEET_RELEASE_CONFLICT` means applicable grants disagree. Have the operator
+align their pins before retrying manually. Neither code identifies excluded
+records or exposes pins. Publishing a build does not issue or reconcile grants;
+selection precedes the channel receipt read. Operations retain generic refusals.
+
 ### Follow verified main builds for new machines
 
 For disposable tests leave `AURA_API_CLOUD_SLOTS` and `AURA_API_CLOUD_RELEASES`
