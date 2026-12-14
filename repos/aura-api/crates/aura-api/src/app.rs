@@ -113,6 +113,7 @@ pub async fn build(config: &Config, host: Host) -> Result<Router, StartError> {
         uploads,
         file_limit: host.file_limit(),
         cloud_hubs,
+        runner: None,
         github: github(config)?,
     };
     let options = RouterOptions {

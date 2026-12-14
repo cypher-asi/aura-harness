@@ -19,6 +19,8 @@ aura-zauth = { path = "crates/aura-zauth" }
 anyhow = "1.0"
 async-trait = "0.1"
 axum = "0.8"
+blake3 = "1.8"
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
 dotenvy = "0.15.7"
 hex = "0.4"
 http-body-util = "0.1"

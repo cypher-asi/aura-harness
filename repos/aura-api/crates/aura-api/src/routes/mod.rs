@@ -185,6 +185,7 @@ fn hub_routes() -> Router<AppState> {
         )
         .route("/v1/hub/cloud/sleep", post(cloud_hub::sleep))
         .route("/v1/cloud/fleet", post(fleet::handle))
+        .nest("/v1/cloud/fleet/runner", fleet::runner::routes())
         .route("/v1/hub/cloud/coordinator", post(coordinator::reserve))
         .route("/v1/hub/grants", post(hub_grants::create))
         .route(

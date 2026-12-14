@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 
+pub(super) mod runner;
 type Labels = BTreeMap<String, String>;
 type Slots = BTreeMap<String, Labels>;
 

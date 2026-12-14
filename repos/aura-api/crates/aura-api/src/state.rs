@@ -45,6 +45,8 @@ pub struct AppState {
     /// Making users' cloud hubs in Aura's boxd account; `None` without
     /// `BOXD_API_KEY`, and `/v1/hub/cloud` answers 503.
     pub cloud_hubs: Option<Arc<CloudHubs>>,
+    /// Absent until an atomic incumbent authority is available.
+    pub runner: Option<Arc<crate::runner::Relay>>,
     /// Each user's linked GitHub account (`crate::github::links`).
     pub github_links: Arc<dyn GithubLinks>,
     /// Aura's GitHub App; `None` without the `AURA_API_GITHUB_*`
