@@ -53,9 +53,12 @@ async fn fixture(node: Router) -> Fixture {
     sign_in(&provider, "fleet-token");
     let (tx, calls) = mpsc::unbounded_channel();
     let app = node.route(
-        "/v1/cloud/fleet",
+        "/v1/cloud/{service}",
         post(
             move |headers: HeaderMap, Json(body): Json<Value>| async move {
+                if body["action"] == "select" {
+                    return (StatusCode::OK, Json(super::tests::selection()));
+                }
                 tx.send(body.clone()).unwrap();
                 assert_eq!(headers["authorization"], "Bearer fleet-token");
                 if body["name"] != SLOT {
@@ -141,7 +144,7 @@ async fn managed_request_guards_reject_each_unsupported_input_before_bootstrap()
 }
 
 fn bootstrap_call() -> Value {
-    json!({"action":"bootstrap", "name": SLOT, "agent":request().agent, "owner":OWNER})
+    json!({"action":"bootstrap","install":"test","sha256":"a".repeat(64), "name": SLOT, "agent":request().agent, "owner":OWNER})
 }
 
 #[tokio::test]

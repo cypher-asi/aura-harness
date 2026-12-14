@@ -1,4 +1,4 @@
-//! Managed slots. The API authorizes each slot against the current ZID and
+//! Ordinary account VMs and legacy managed slots. The API authorizes each slot against the current ZID and
 //! owns its spec and labels. Bootstrap also binds an agent and owner.
 
 mod bootstrap;
@@ -114,7 +114,14 @@ impl ManagedProvider {
             });
         }
         let fleet: Fleet = self
-            .request(action, &serde_json::json!({"action": action, "name": name}))
+            .request(
+                if name.starts_with("aura-vm-") {
+                    "vm"
+                } else {
+                    action
+                },
+                &serde_json::json!({"action": action, "name": name}),
+            )
             .await?;
         if fleet
             .machines
@@ -132,9 +139,14 @@ impl ManagedProvider {
         body: &(impl Serialize + Sync),
     ) -> CloudResult<T> {
         let token = self.zid_token().await?;
+        let endpoint = if matches!(action, "bootstrap" | "select" | "list") || action == "vm" {
+            self.endpoint.replace("/v1/cloud/fleet", "/v1/cloud/vms")
+        } else {
+            self.endpoint.clone()
+        };
         let response = self
             .client
-            .post(&self.endpoint)
+            .post(endpoint)
             .bearer_auth(token.as_str())
             .json(body)
             .send()
