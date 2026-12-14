@@ -6,6 +6,16 @@ use super::{BlobConfig, ConfigError, Secret};
 /// What a Vercel Blob read-write token starts with.
 const TOKEN_PREFIX: &str = "vercel_blob_rw_";
 
+impl BlobConfig {
+    /// Read only private storage settings for server-side operator tools.
+    ///
+    /// # Errors
+    /// Returns a configuration error for malformed settings.
+    pub fn from_env() -> Result<Option<Self>, ConfigError> {
+        blob(&Env::new(|name: &str| std::env::var(name).ok()))
+    }
+}
+
 /// The Blob settings, or `None` without `BLOB_READ_WRITE_TOKEN`. The
 /// timeout is checked even then, so a bad value is never silently kept.
 pub(super) fn blob<F: Fn(&str) -> Option<String>>(

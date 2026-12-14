@@ -99,13 +99,35 @@ pub(super) async fn enrollment<'a>(
     if request.action == Action::Ensure {
         return Err(Error::Fleet);
     }
+    from_grants(state, hubs, caller, request).await
+}
+
+async fn from_grants<'a>(
+    state: &'a AppState,
+    hubs: &CloudHubs,
+    caller: &Caller,
+    request: &Request,
+) -> Result<(Slots, CloudBuildSource, Option<Reservation<'a>>), Error> {
+    let subject = caller.user.as_str();
     let db = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
-    let release = catalog::approved(hubs, subject).map_err(|_| Error::Fleet)?;
     let account = state
         .accounts
         .find(&caller.user)
         .await?
         .ok_or(Error::Fleet)?;
+    let link = if request.action == Action::List {
+        state.github_links.get(account).await?
+    } else {
+        None
+    };
+    let release = catalog::for_pool(
+        state,
+        hubs,
+        subject,
+        account,
+        link.as_ref().map(|l| l.github_user_id),
+    )
+    .await?;
     let grants = {
         let mut tx = TenantTx::begin(db, account).await?;
         aura_db::agent_slots(&mut tx, &release.sha256).await?
@@ -114,7 +136,11 @@ pub(super) async fn enrollment<'a>(
     let owner = blake3::hash(format!("aura-owner:zid:{subject}").as_bytes()).to_hex();
     let (mut slots, grant) = select(grants, request, &owner[..8], &release)?;
     if request.action == Action::List {
-        let runners = managed::pool::append_inventory(state, account, &release, &mut slots).await?;
+        let runners = if let Some(link) = &link {
+            managed::pool::append_inventory(db, account, link, &release, &mut slots).await?
+        } else {
+            false
+        };
         if !enrolled && !runners {
             return Err(Error::Fleet);
         }

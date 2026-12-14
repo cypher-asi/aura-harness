@@ -340,8 +340,8 @@ The Boxd credential is never sent to any hub, desktop or machine.
 Every launch, even before activation, with a desktop hub, or during a
 replacement, must use production aura-api’s existing `BOXD_API_KEY`. Never
 swap it for a desktop key, share machines or export credentials. The
-following private server settings are optional for other routes; missing
-entries deny the corresponding operation without attempting a local fallback.
+following static settings, when configured, are authoritative. Missing or
+invalid entries never fall through to another catalog or a desktop key.
 
 - `AURA_API_CLOUD_RELEASES` is a private JSON map from authenticated ZID
   subject to `{build,sha256,commit,holder,capability}`. The trusted release
@@ -362,11 +362,39 @@ entries deny the corresponding operation without attempting a local fallback.
   repeatable; an unbound VM is never adopted or replaced. No general Boxd
   RPC, command execution, environment, fork or snapshot input is accepted.
 
+### Registering one private fleet build for database grants
+
+For a disposable agent or queue candidate, leave both `AURA_API_CLOUD_RELEASES`
+and `AURA_API_CLOUD_SLOTS` unset. Use the API's existing private Blob store.
+The binary stays on its private build provider or queue runner. Register
+its download receipt once per approved executable, not per user or repo.
+
+1. Obtain the reviewed Linux node executable, its independently approved
+   full Git commit and SHA-256, and the publisher's private JSON receipt
+   (`build`, `sha256`, `commit`, `holder`, `capability`). Do not use a
+   developer build, inspect cache keys or send this receipt to a desktop.
+2. Build `cargo build --locked -p aura-api --example stage_fleet_release`
+   without credentials. In an authorized isolated server environment with
+   the service's Boxd and private Blob integrations, run
+   `stage_fleet_release <commit> <sha256> <executable-path>` with the receipt
+   on private stdin. Never pass it as an argument or log it. The tool hashes
+   the unpacked binary (SHA-256 and BLAKE3 build ID), checks the holder,
+   and writes `fleet-releases/v1/<sha256>.json` without overwrite. It does
+   not establish provenance, build code, issue grants or start machines.
+   After an uncertain result reconcile the existing object before retrying.
+3. Independently approve disposable capacity below. The API selects the
+   single digest pinned by the tenant's enabled grants; runner grants also
+   require the linked GitHub ID. No grant, conflicting digests, or a
+   mismatched receipt cannot select a build. Disable grants to revoke
+   access; do not rely on deleting cached content. Neither fleet role
+   authorizes `/v1/hub/cloud`, which still requires explicit hub registration.
+
 ### Registering a disposable managed agent
 
 In a disposable environment, pin the verified publisher's
 full commit (40 or 64 lowercase hex), build ID, SHA-256, private holder and
-capability in the releases map above. The release is the Linux node executable,
+capability using the private receipt or static releases map above.
+The release is the Linux node executable,
 not the Vercel API deployment. It must include the managed workspace seed route.
 
 **Database-backed enrollment.** With `AURA_API_CLOUD_SLOTS` absent, a separate
@@ -456,8 +484,8 @@ No client can choose a VM, snapshot, release, command or secret. A deployment
 and a working GitHub App alone enable no runner.
 
 **Database-backed runner pool.** Leave `AURA_API_CLOUD_SLOTS` unset.
-Keep the private `AURA_API_CLOUD_RELEASES` entry for the approved identity
-and build. Repositories are not part of that setting. In a disposable
+Use the private receipt above or keep the `AURA_API_CLOUD_RELEASES` entry
+for the approved identity and build. Neither contains repositories. In a disposable
 environment the release operator approves capacity in `runner_grants`:
 one row per allowed machine with a globally fresh eight-hex nonce, existing
 org and user IDs, linked GitHub user ID, lower-case GitHub owner login,

@@ -39,6 +39,7 @@ mod build_step;
 pub mod fake;
 pub mod grpc;
 pub mod making;
+pub mod release;
 mod run;
 pub mod scripts;
 mod sleep;

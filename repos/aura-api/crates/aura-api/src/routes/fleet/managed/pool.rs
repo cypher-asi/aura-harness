@@ -77,7 +77,8 @@ pub(super) async fn candidate<'a>(
     request: &Request,
 ) -> Result<(NewHubVm, CloudBuildSource, Option<Reservation<'a>>), Error> {
     let database = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
-    let release = catalog::approved(hubs, identity).map_err(|_| Error::Fleet)?;
+    let release =
+        catalog::for_pool(state, hubs, identity, account, Some(link.github_user_id)).await?;
     let rows = capacity(database, account, link, &release).await?;
     let id = i64::try_from(request.repository_id).map_err(|_| Error::Fleet)?;
     let repo = request.repository.to_ascii_lowercase();
@@ -114,16 +115,13 @@ pub(super) async fn candidate<'a>(
 }
 
 pub(in crate::routes::fleet) async fn append_inventory(
-    state: &AppState,
+    database: &PgPool,
     account: Tenant,
+    link: &GithubLink,
     release: &CloudBuildSource,
     slots: &mut Slots,
 ) -> Result<bool, Error> {
-    let database = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
-    let Some(link) = state.github_links.get(account).await? else {
-        return Ok(false);
-    };
-    let rows = capacity(database, account, &link, release).await?;
+    let rows = capacity(database, account, link, release).await?;
     let enrolled = !rows.is_empty();
     for row in rows {
         if let Some((id, repo)) = &row.repository {
