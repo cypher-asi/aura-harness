@@ -1102,6 +1102,13 @@ Only serialized CI promotes `main.json`; a stale run cannot rewind it.
 Rerun the main workflow after a failed capture. Never refresh a published
 snapshot in place. A missing, archived or superseded image fails closed.
 
+Boxd `shared=false` is the protobuf default (absent on the wire). Both
+the creation receipt and a fresh lookup by immutable ID must be consistent
+with private use. Either `org` or `org_id` signals sharing; billing fields
+do not. After a rejected staging check, a unique key-prefix metadata match
+can suggest the configured key kind, never authorize it. Unknown or unavailable
+metadata is not evidence of a credential problem.
+
 `POST /v1/cloud/vms` uses fresh Aura authentication, not the runner fleet
 roster. For this repository's shared compute, start and wake require the
 account's linked GitHub identity to retain write access to the pinned project.

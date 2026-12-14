@@ -46,6 +46,24 @@ impl GrpcBoxd {
         .await
     }
 
+    // Only after a rejected CI-created scratch VM, never a user request.
+    async fn report_key_kind(&self) {
+        let metadata = self
+            .unary(
+                "ListApiKeys",
+                &self.home(),
+                proto::ListApiKeysRequest {},
+                CALL_TIMEOUT,
+                |mut client, request| async move { client.list_api_keys(request).await },
+            )
+            .await;
+        let kind = match metadata {
+            Ok(keys) => self.tokens.key_kind(&keys.keys),
+            Err(_) => "unavailable",
+        };
+        tracing::warn!(kind, "image staging credential metadata");
+    }
+
     /// `GetVm` within `timeout`: boxd's answer, `None` when it has no
     /// such machine (or won't say to this key).
     async fn get_raw(
@@ -245,33 +263,35 @@ impl Boxd for GrpcBoxd {
         snapshot: Option<&Capture>,
     ) -> Result<(Vm, String), BoxdError> {
         let request = build_machine_request(vm, &self.org().await?, snapshot);
-        let mut answer = self.create_raw(request).await?;
+        let answer = self.create_raw(request).await?;
         let id = allocation_id(&answer, &vm.name)?;
-        if answer.machine.as_ref().is_none_or(|m| m.spec.is_none()) {
-            answer.machine = self.get_raw(id, CALL_TIMEOUT).await?;
-        }
-        // Never put code or a claim on an org-visible allocation. Only
-        // clean up a fresh create with matching immutable ID and name.
-        let cleanup = answer
-            .machine
-            .as_ref()
-            .filter(|made| made.vm_id == answer.vm_id && made.name == vm.name)
-            .map(|made| {
-                self.remember(&made.vm_id, &made.region);
-                made.vm_id.clone()
-            });
-        let made = match wire::created_private(answer, &vm.name, &[]) {
-            Ok(made) => made,
-            Err(error) => {
-                if let Some(id) = cleanup {
-                    let absent =
-                        self.destroy(&id).await.is_ok() && matches!(self.get(&id).await, Ok(None));
-                    tracing::warn!(absent, "rejected image allocation cleanup");
-                }
-                return Err(error);
+        if let Some(machine) = &answer.machine {
+            if machine.vm_id != id || machine.name != vm.name {
+                return Err(BoxdError::Failed {
+                    op: "CreateVm",
+                    why: "conflicting allocation identity".into(),
+                });
             }
-        };
-        self.remember_runner("CreateVm", made)
+            self.remember(id, &machine.region);
+        }
+        let current = self
+            .get_raw(id, CALL_TIMEOUT)
+            .await?
+            .ok_or(BoxdError::NotFound { op: "GetVm" })?;
+        let result = wire::checked_image(&answer, current, &vm.name);
+        match result {
+            Ok(made) => self.remember_runner("CreateVm", made),
+            Err(error) => {
+                // Only this fresh create's ID, never a lookup by name.
+                let absent =
+                    self.destroy(id).await.is_ok() && matches!(self.get(id).await, Ok(None));
+                tracing::warn!(absent, "rejected image allocation cleanup");
+                if snapshot.is_none() {
+                    self.report_key_kind().await;
+                }
+                Err(error)
+            }
+        }
     }
 
     async fn capture(&self, id: &str, name: &str) -> Result<Capture, BoxdError> {

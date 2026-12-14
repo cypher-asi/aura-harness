@@ -293,3 +293,61 @@ fn incomplete_build_create_requires_its_own_provider_id() {
     answer.name = "someone-else".into();
     assert!(super::allocation_id(&answer, NAME).is_err());
 }
+
+#[test]
+fn encoded_create_omits_shared_and_defaults_to_private() {
+    use prost::Message;
+    #[derive(Message)]
+    struct Visibility {
+        #[prost(bool, optional, tag = "10")]
+        shared: Option<bool>,
+    }
+    for pin in [None, Some(&capture_pin())] {
+        let mut create = build_machine_request(&runner(), "billing", pin);
+        let encoded = create.encode_to_vec();
+        assert_eq!(Visibility::decode(&*encoded).unwrap().shared, None);
+        assert!(!proto::CreateVmRequest::decode(&*encoded).unwrap().shared);
+        create.shared = true;
+        assert_eq!(
+            Visibility::decode(&*create.encode_to_vec()).unwrap().shared,
+            Some(true)
+        );
+    }
+}
+
+#[test]
+fn visibility_is_independent_of_billing_on_the_wire() {
+    use prost::Message;
+    // Literal protobuf fields 11,23 (billing) versus 10,22 (sharing).
+    for (bytes, shared) in [
+        (b"\x5a\x01b\xba\x01\x01c".as_slice(), false),
+        (b"\x52\x01o", true),
+        (b"\xb2\x01\x01i", true),
+    ] {
+        let mut answer = reply();
+        let machine = answer.machine.as_mut().unwrap();
+        machine.merge(bytes).unwrap();
+        assert_eq!(wire::vm_from(machine.clone()).shared, shared);
+        assert_eq!(wire::created_runner(answer, NAME, SECRET).is_err(), shared);
+    }
+}
+
+#[test]
+fn image_needs_consistent_private_readbacks() {
+    let mut answer = reply();
+    let machine = answer.machine.as_mut().unwrap();
+    machine.spec.as_mut().unwrap().secrets.clear();
+    machine.billing_org_id = "payer".into();
+    let private = machine.clone();
+    assert!(wire::checked_image(&answer, private.clone(), NAME).is_ok());
+    let mut shared = private.clone();
+    shared.org_id = "shared".into();
+    assert!(wire::checked_image(&answer, shared.clone(), NAME).is_err());
+    answer.machine = Some(shared);
+    assert!(wire::checked_image(&answer, private.clone(), NAME).is_err());
+    answer.machine = None;
+    assert!(wire::checked_image(&answer, private.clone(), NAME).is_ok());
+    let mut other = private;
+    other.vm_id = "replacement".into();
+    assert!(wire::checked_image(&answer, other, NAME).is_err());
+}

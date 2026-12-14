@@ -77,6 +77,19 @@ impl TokenSource {
         }
     }
 
+    /// A hint for diagnostics only, never used for authorization. Do not
+    /// expose even the prefix outside the credential boundary.
+    pub(super) fn key_kind(&self, keys: &[super::proto::ApiKeyInfo]) -> &'static str {
+        let mut matches = keys
+            .iter()
+            .filter(|k| !k.key_prefix.is_empty() && self.key.expose().starts_with(&k.key_prefix));
+        match (matches.next().map(|key| key.kind.as_str()), matches.next()) {
+            (Some("org"), None) => "org",
+            (Some("member"), None) => "member",
+            _ => "unknown",
+        }
+    }
+
     /// A token valid for at least [`REFRESH_BEFORE`] more.
     pub(super) async fn bearer(&self) -> Result<Secret, BoxdError> {
         let mut cached = self.cached.lock().await;

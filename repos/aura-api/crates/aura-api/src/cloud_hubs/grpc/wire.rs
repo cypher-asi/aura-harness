@@ -133,7 +133,7 @@ pub(super) fn vm_from(vm: proto::GetVmResponse) -> Vm {
         status: vm_status(&vm.status),
         isolated: vm.isolated,
         // `org` names the org the machine is shared with; empty, private.
-        shared: !vm.org.is_empty(),
+        shared: !vm.org.is_empty() || !vm.org_id.is_empty(),
         labels: vm.labels.into_iter().collect::<BTreeMap<_, _>>(),
         region: vm.region,
         domain,
@@ -206,6 +206,51 @@ pub(super) fn created_runner(
     secret: &str,
 ) -> Result<proto::GetVmResponse, BoxdError> {
     created_private(answer, name, &[secret])
+}
+
+/// Compare the initial receipt and a fresh lookup by the provider ID.
+/// An omitted embedded readback is allowed; a contradictory one is not.
+pub(super) fn checked_image(
+    answer: &proto::CreateVmResponse,
+    current: proto::GetVmResponse,
+    name: &str,
+) -> Result<proto::GetVmResponse, BoxdError> {
+    let shared = |vm: &proto::GetVmResponse| !vm.org.is_empty() || !vm.org_id.is_empty();
+    let initial = answer.machine.as_ref();
+    tracing::warn!(
+        create_shared = ?initial.map(shared),
+        get_shared = shared(&current),
+        get_isolated = current.isolated,
+        same_instance = current.vm_id == answer.vm_id && current.name == name,
+        "image allocation visibility"
+    );
+    if let Some(created) = initial {
+        if shared(created)
+            || !created.isolated
+            || !created.networks.is_empty()
+            || created.vm_id != current.vm_id
+            || created.name != current.name
+            || created.labels != current.labels
+            || created
+                .spec
+                .as_ref()
+                .is_some_and(|spec| Some(spec) != current.spec.as_ref())
+        {
+            return Err(BoxdError::Failed {
+                op: "CreateVm",
+                why: "boxd did not confirm a private machine at creation".into(),
+            });
+        }
+    }
+    created_private(
+        proto::CreateVmResponse {
+            vm_id: answer.vm_id.clone(),
+            machine: Some(current),
+            ..Default::default()
+        },
+        name,
+        &[],
+    )
 }
 
 pub(super) fn created_private(
