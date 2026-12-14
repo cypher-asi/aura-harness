@@ -2,6 +2,9 @@
 use crate::{queries, tenant::failed, DbError, Tenant, TenantTx};
 use std::collections::BTreeMap;
 
+#[cfg(test)]
+mod tests;
+
 /// The single enabled artifact digest for inventory. A missing GitHub
 /// link excludes runner grants. No grants or conflicting pins give no
 /// release. This does not reserve capacity or authorize a launch.
@@ -13,14 +16,23 @@ pub async fn fleet_pin(
     github_id: Option<i64>,
 ) -> Result<Option<String>, DbError> {
     let tenant = tx.tenant();
-    let mut pins = sqlx::query_scalar::<_, String>(queries::FLEET_PINS)
+    let pins = sqlx::query_scalar::<_, String>(queries::FLEET_PINS)
         .bind(tenant.org_id)
         .bind(tenant.user_id)
         .bind(github_id)
         .fetch_all(tx.conn())
         .await
         .map_err(|e| failed("select fleet release", &e))?;
-    Ok(if pins.len() == 1 { pins.pop() } else { None })
+    Ok(select_pin(pins))
+}
+
+fn select_pin(mut pins: Vec<String>) -> Option<String> {
+    match pins.len() {
+        0 => tracing::warn!(parent: None, "no fleet release pin"),
+        1 => return pins.pop(),
+        _ => tracing::warn!(parent: None, "conflicting fleet release pins"),
+    }
+    None
 }
 
 /// A dedicated publisher, pinned by provider ID, not just a reusable name.

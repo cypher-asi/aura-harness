@@ -65,19 +65,22 @@ pub(super) async fn for_pool(
     github_id: Option<u64>,
 ) -> Result<Catalog, Error> {
     if hubs.slots.is_some() {
-        return Err(Error::Fleet);
+        return Err(super::enrollment_refused("static_slots_configured"));
     }
     if hubs.releases.is_some() {
         return approved(hubs, subject)
             .map(Catalog::Fixed)
-            .map_err(|_| Error::Fleet);
+            .map_err(|_| super::enrollment_refused("release_policy_unavailable"));
     }
     let github_id = github_id
         .map(i64::try_from)
         .transpose()
-        .map_err(|_| Error::Fleet)?;
+        .map_err(|_| super::enrollment_refused("github_id_out_of_range"))?;
     let pin = {
-        let db = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
+        let db = state
+            .runner_pool
+            .as_ref()
+            .ok_or_else(|| super::enrollment_refused("pool_missing"))?;
         let mut tx = TenantTx::begin(db, account).await?;
         let pin = aura_db::fleet_pin(&mut tx, github_id)
             .await?
@@ -86,12 +89,15 @@ pub(super) async fn for_pool(
             return channel
                 .enabled
                 .then_some(Catalog::Main(channel))
-                .ok_or(Error::Fleet);
+                .ok_or_else(|| super::enrollment_refused("channel_disabled"));
         }
         pin
     };
-    let store = state.uploads.as_ref().ok_or(Error::Fleet)?;
-    let key = release::key(&pin).ok_or(Error::Fleet)?;
+    let store = state
+        .uploads
+        .as_ref()
+        .ok_or_else(|| super::enrollment_refused("receipt_store_missing"))?;
+    let key = release::key(&pin).ok_or_else(|| super::enrollment_refused("receipt_key_invalid"))?;
     let bytes = tokio::time::timeout(
         std::time::Duration::from_secs(3),
         store.get(&key, release::MAX_RECEIPT),
@@ -99,10 +105,10 @@ pub(super) async fn for_pool(
     .await
     .map_err(|_| Error::NoRelease)?
     .map_err(|_| Error::NoRelease)?
-    .ok_or(Error::Fleet)?;
+    .ok_or_else(|| super::enrollment_refused("receipt_missing"))?;
     release::checked(&bytes, &pin)
         .map(Catalog::Fixed)
-        .ok_or(Error::Fleet)
+        .ok_or_else(|| super::enrollment_refused("receipt_invalid"))
 }
 
 pub(super) fn enrollment(

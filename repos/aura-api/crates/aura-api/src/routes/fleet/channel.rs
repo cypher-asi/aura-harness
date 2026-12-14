@@ -47,7 +47,10 @@ impl Catalog {
         let (build, sha256) = match self {
             Self::Fixed(r) => (&r.build, &r.sha256),
             Self::Main(c) => {
-                let pair = c.versions.get(name).ok_or(Error::Fleet)?;
+                let pair = c
+                    .versions
+                    .get(name)
+                    .ok_or_else(|| super::enrollment_refused("installed_version_missing"))?;
                 (&pair.0, &pair.1)
             }
         };

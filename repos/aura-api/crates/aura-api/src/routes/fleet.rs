@@ -49,6 +49,12 @@ enum Action {
     Destroy,
 }
 
+/// Keep enrollment evidence out of request spans and client responses.
+fn enrollment_refused(reason: &'static str) -> Error {
+    tracing::warn!(parent: None, reason, "managed fleet enrollment refused");
+    Error::Fleet
+}
+
 enum ListStage {
     Enrollment,
     UpstreamList,

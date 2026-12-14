@@ -54,13 +54,21 @@ impl World {
     }
 
     async fn configured(origin: &str, coordinator_slots: bool) -> Self {
+        Self::with_catalog(origin, coordinator_slots, |_| {}).await
+    }
+
+    async fn with_catalog(
+        origin: &str,
+        coordinator_slots: bool,
+        configure: impl FnOnce(&mut CloudHubs),
+    ) -> Self {
         let zauth = StubZauth::start().await;
         let boxd = FakeBoxd::new();
         boxd.put_machine(FakeBoxd::holder(HOLDER));
         let now = Arc::new(AtomicI64::new(1_800_000_000_000));
         let clock_now = Arc::clone(&now);
         let clock: Clock = Arc::new(move || clock_now.load(Ordering::SeqCst));
-        let hubs = CloudHubs {
+        let mut hubs = CloudHubs {
             slots: Some(aura_api::config::Secret::new(json!({(USER): {
                 "agent-slot":{"aura.role":"agent","aura.agent":"alice","aura.owner":"sample"}, "coord-slot":{"aura.role":"coordinator"},
                 "build-slot":{"aura.role":"build-provider"}, "queue-slot":{"aura.role":"queue-runner"}
@@ -75,6 +83,7 @@ impl World {
             clock,
             budget: Duration::from_secs(5),
         };
+        configure(&mut hubs);
         let parts = HubParts {
             grants: Arc::default(),
             signs: true,
