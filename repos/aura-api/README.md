@@ -362,7 +362,35 @@ invalid entries never fall through to another catalog or a desktop key.
   repeatable; an unbound VM is never adopted or replaced. No general Boxd
   RPC, command execution, environment, fork or snapshot input is accepted.
 
-### Registering one private fleet build for database grants
+### Follow verified main builds for new machines
+
+For disposable tests leave `AURA_API_CLOUD_SLOTS` and `AURA_API_CLOUD_RELEASES`
+unset. This option replaces per-build registration, not capacity approval.
+
+1. Start a dedicated, private, isolated Linux `build-provider` running the
+   updated Aura publisher with its system jail and the standard provider
+   spec for `cypher-asi/aura-harness`. Use the HTTPS GitHub origin with
+   `origin/main` history. Place the operator-owned `follow-main-v1` marker
+   in `/home/boxd/aura-builds/` before publisher startup. Do not share it
+   with on-demand build clients. The API does not provision this first VM.
+2. The publisher checks for merged PR commits with successful main push CI
+   every four minutes. It builds in the isolated tips lane, checks the
+   executable's node protocol, cache attestation and unpacked digests, then
+   atomically replaces the private `main-v1.json` in that directory.
+   Never log or distribute this file. A failed check leaves it unchanged.
+3. With a separate administrative role, create a `fleet_channels` row for
+   the org/user, `holder` name and immutable Boxd `instance_id`. Enable it
+   for the trial and use its generated `pin` as `release_sha` on **new**
+   agent or runner grants below. Never reuse an executable digest as a
+   channel ID, convert fixed grants, or mix pins for the same account.
+   Missing, disabled or conflicting grants cannot launch machines.
+4. Fresh allocations read the receipt from that provider by ID. The API
+   records each machine's actual build and digest in `fleet_versions` when
+   binding the slot. Existing machines do not need the provider to list or
+   renew. A new green build needs no grant change, environment update or
+   receipt upload. This does not lift the production runner handoff hold.
+
+### Registering one fixed private fleet build for database grants
 
 For a disposable agent or queue candidate, leave both `AURA_API_CLOUD_RELEASES`
 and `AURA_API_CLOUD_SLOTS` unset. Use the API's existing private Blob store.
@@ -391,7 +419,7 @@ its download receipt once per approved executable, not per user or repo.
 
 ### Registering a disposable managed agent
 
-In a disposable environment, pin the verified publisher's
+In a disposable environment, use the main channel above or pin the verified publisher's
 full commit (40 or 64 lowercase hex), build ID, SHA-256, private holder and
 capability using the private receipt or static releases map above.
 The release is the Linux node executable,
@@ -401,7 +429,7 @@ not the Vercel API deployment. It must include the managed workspace seed route.
 trusted operator approves one `agent_grants` row per private launch. Pin the
 existing org/user pair, `install` (the desktop's 12 lowercase hex installation
 ID in `cloud/placements.json`) and `release_sha` (the approved executable's
-SHA-256). Grants default to disabled. Do not give the runtime role permission
+SHA-256 or channel pin). Grants default to disabled. Do not give the runtime role permission
 to issue grants. An agent grant does not require GitHub or a queue grant.
 The server derives the owner tag from the signed-in identity, checks the
 installation and full agent ID, and binds the name permanently before create.
@@ -484,12 +512,12 @@ No client can choose a VM, snapshot, release, command or secret. A deployment
 and a working GitHub App alone enable no runner.
 
 **Database-backed runner pool.** Leave `AURA_API_CLOUD_SLOTS` unset.
-Use the private receipt above or keep the `AURA_API_CLOUD_RELEASES` entry
-for the approved identity and build. Neither contains repositories. In a disposable
+Use the main channel, fixed private receipt, or `AURA_API_CLOUD_RELEASES` entry
+for the approved identity and build. None contains repositories. In a disposable
 environment the release operator approves capacity in `runner_grants`:
 one row per allowed machine with a globally fresh eight-hex nonce, existing
 org and user IDs, linked GitHub user ID, lower-case GitHub owner login,
-target branch, approved release SHA-256 and reviewed clean snapshot (below).
+target branch, release SHA-256 or channel pin and reviewed clean snapshot (below).
 Grants default to disabled. Use a separate trusted administrative role;
 never give the runtime role permission to issue grants or bypass RLS.
 

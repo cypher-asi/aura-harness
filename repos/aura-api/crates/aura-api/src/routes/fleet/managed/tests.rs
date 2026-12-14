@@ -86,9 +86,12 @@ fn selection<'a>(hubs: &'a CloudHubs, github: &'a GithubService) -> Selection<'a
         },
         slot: request().slot(&roster(), "tenant", 7).unwrap(),
         reservation: None,
-        release: serde_json::from_value(json!({"build":"a".repeat(16),"sha256":"b".repeat(64),
-            "commit":"c".repeat(40),"holder":"holder","capability":"d".repeat(64)}))
-        .unwrap(),
+        release: serde_json::from_value::<CloudBuildSource>(
+            json!({"build":"a".repeat(16),"sha256":"b".repeat(64),
+            "commit":"c".repeat(40),"holder":"holder","capability":"d".repeat(64)}),
+        )
+        .unwrap()
+        .into(),
         request: request(),
     }
 }

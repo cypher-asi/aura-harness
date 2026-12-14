@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use std::{sync::Arc, time::Duration};
 
 mod agents;
+mod automatic;
 mod postgres;
 
 const MANAGED: &str = "/v1/cloud/fleet/runner/managed";

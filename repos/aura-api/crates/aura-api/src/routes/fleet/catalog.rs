@@ -1,6 +1,6 @@
 //! Static deployment catalogs are authoritative when configured. Otherwise
 //! use the authenticated tenant's database grants and private build receipt.
-use super::{binding, AppState, Error, Slots};
+use super::{binding, channel::Catalog, AppState, Error, Slots};
 use crate::cloud_hubs::{release, CloudBuildSource, CloudHubs};
 use aura_db::{Tenant, TenantTx};
 use serde::de::{Deserialize, Deserializer, MapAccess, Visitor};
@@ -63,14 +63,15 @@ pub(super) async fn for_pool(
     subject: &str,
     account: Tenant,
     github_id: Option<u64>,
-) -> Result<CloudBuildSource, Error> {
+) -> Result<Catalog, Error> {
     if hubs.slots.is_some() {
         return Err(Error::Fleet);
     }
     if hubs.releases.is_some() {
-        return approved(hubs, subject).map_err(|_| Error::Fleet);
+        return approved(hubs, subject)
+            .map(Catalog::Fixed)
+            .map_err(|_| Error::Fleet);
     }
-    let store = state.uploads.as_ref().ok_or(Error::Fleet)?;
     let github_id = github_id
         .map(i64::try_from)
         .transpose()
@@ -78,10 +79,18 @@ pub(super) async fn for_pool(
     let pin = {
         let db = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
         let mut tx = TenantTx::begin(db, account).await?;
-        aura_db::fleet_pin(&mut tx, github_id)
+        let pin = aura_db::fleet_pin(&mut tx, github_id)
             .await?
-            .ok_or(Error::Fleet)?
+            .ok_or(Error::Fleet)?;
+        if let Some(channel) = aura_db::FleetChannel::find(&mut tx, &pin).await? {
+            return channel
+                .enabled
+                .then_some(Catalog::Main(channel))
+                .ok_or(Error::Fleet);
+        }
+        pin
     };
+    let store = state.uploads.as_ref().ok_or(Error::Fleet)?;
     let key = release::key(&pin).ok_or(Error::Fleet)?;
     let bytes = tokio::time::timeout(
         std::time::Duration::from_secs(3),
@@ -91,7 +100,9 @@ pub(super) async fn for_pool(
     .map_err(|_| Error::NoRelease)?
     .map_err(|_| Error::NoRelease)?
     .ok_or(Error::Fleet)?;
-    release::checked(&bytes, &pin).ok_or(Error::Fleet)
+    release::checked(&bytes, &pin)
+        .map(Catalog::Fixed)
+        .ok_or(Error::Fleet)
 }
 
 pub(super) fn enrollment(
