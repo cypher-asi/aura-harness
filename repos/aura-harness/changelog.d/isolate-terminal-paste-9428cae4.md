@@ -1,0 +1,1 @@
+- Desktop terminal paste tests now use the fixture’s clipboard state to enable Paste, so an empty desktop clipboard no longer disables the menu item during tests.
