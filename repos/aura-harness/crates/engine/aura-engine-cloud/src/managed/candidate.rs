@@ -118,7 +118,7 @@ impl ManagedProvider {
             .await
             .map_err(|err| self.request_error(OP, &err))?;
         if response.status() != reqwest::StatusCode::OK {
-            return Err(refused());
+            return Err(self.refusal(response, refused()).await);
         }
         let reply: Reply = self.decode(OP, response, MAX_REPLY).await?;
         if self.queue_caller()? != caller || reply.pins.identity_id != caller {

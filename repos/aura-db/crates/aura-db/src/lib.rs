@@ -32,6 +32,7 @@
 //!   ([`DbConfig::acquire_timeout`]) and each statement
 //!   ([`DbConfig::statement_timeout`], set on every connection).
 
+mod agent_slots;
 mod blobs;
 mod codes;
 mod config;
@@ -47,6 +48,7 @@ mod signin;
 mod tenant;
 mod url;
 
+pub use agent_slots::{agent_slots, AgentSlot};
 pub use blobs::{
     blob_chunk_body, blob_chunk_ids, delete_blobs, put_blob_chunk, BlobChunk, BlobChunkId,
 };

@@ -20,8 +20,8 @@ owner hub is gone, and aura-api took its place.
 `aura_app::phone_link` sits between a session and its UI. It is the same
 for the desktop window and the terminal. It shares only while the user
 has it on, in **Settings › Account › Phone link › Share with my phone**,
-and only while the app is signed in with zID (Settings › Account › Sign
-in, or `aura login`; each call carries the zID access token, renewed
+and only while the app is signed in with ZID (Settings › Account › Sign
+in, or `aura login`; each call carries the ZID access token, renewed
 before it expires). It reaches aura-api at `https://api.aura.ai`, or at
 `AURA_API_URL` for another deployment.
 
@@ -63,12 +63,12 @@ depends on no aura crate so the phone app can build on it for iOS.
 
 ![The demo's channels](native-app/channels.png) ![A channel](native-app/channel.png)
 
-- **Sign in** with zID: an email and password, through zauth
+- **Sign in** with ZID: an email and password, through zauth
   (`https://zauth.zero.tech`) with OPAQUE, so the password never leaves
   the phone. It is the desktop's own client (`aura-auth-zid`), and the
-  same zID account the desktop signs in with: aura-api checks each
+  same ZID account the desktop signs in with: aura-api checks each
   zauth token itself and lists a phone only the desktops signed in as
-  the same zID identity. The phone keeps the whole zauth session (the
+  the same ZID identity. The phone keeps the whole zauth session (the
   iPhone in the Keychain, item `zid-session`; the preview only in
   memory), renews its 15-minute access token before each call that
   finds it under a minute from expiry, and once more when aura-api
@@ -98,12 +98,12 @@ depends on no aura crate so the phone app can build on it for iOS.
 
 | Piece | What it is |
 |---|---|
-| `crates/surface/aura-mobile` | The app: state, input, the network thread, the zui views (`zui::kit` buttons, list rows and text inputs over Aura's palette from `repos/zui/docs/styleguide.md`, in points for touch) and the demo fixture. Of the harness it depends only on the zID sign-in (`aura-auth-zid`, `aura-core-auth`). |
+| `crates/surface/aura-mobile` | The app: state, input, the network thread, the zui views (`zui::kit` buttons, list rows and text inputs over Aura's palette from `repos/zui/docs/styleguide.md`, in points for touch) and the demo fixture. Of the harness it depends only on the ZID sign-in (`aura-auth-zid`, `aura-core-auth`). |
 | `crates/ui/aura-ui-wgpu` | A small renderer of zui display lists with wgpu: rounded boxes and borders in one shader, text shaped with cosmic-text in the bundled Inter and Geist Mono and drawn from a glyph atlas, clips as scissor rectangles. Metal on the iPhone. It is not the desktop's renderer, which is built around its terminal cell grid. |
 | `crates/ui/aura-ui-relay` | The relay's wire types and its aura-api client, shared with the desktop's link. |
 | `platforms/ios/bridge` (`aura-ios`) | The C ABI Swift calls (`Aura/Bridge.h`): create, attach the Metal layer, frame, controls, tap, activate, set a field, focus, scroll, foreground. Unsafe code is allowed only on those functions and the Metal surface, each with its invariant; the rest is the safe `Host`. |
 | `platforms/ios/Aura` | The UIKit host: a `CAMetalLayer` view the app draws into each display-link tick when a frame is due, the safe area and keyboard as insets, and real controls over the drawn ones (clear buttons, and text fields with the native keyboard), so VoiceOver, typing and UI tests work as in any app. |
-| `platforms/ios/AuraUITests` | The UI tests: the sign-in screen; signing in with zID against a stub zauth and aura-api, kept in the Keychain across a relaunch and deleted on sign-out; and the demo's channel flow (open, Allow, send, Stop, Back). Queries are made in the app's window, so the keyboard's keys never match a control. |
+| `platforms/ios/AuraUITests` | The UI tests: the sign-in screen; signing in with ZID against a stub zauth and aura-api, kept in the Keychain across a relaunch and deleted on sign-out; and the demo's channel flow (open, Allow, send, Stop, Back). Queries are made in the app's window, so the keyboard's keys never match a control. |
 | `platforms/ios/stubs` (`aura-ios-stubs`) | What the UI tests sign in against: aura-mobile's stub zauth (real OPAQUE) and stub aura-api (`crates/surface/aura-mobile/tests/it/`, shared by path), started on `127.0.0.1` in the XCUITest runner's process and described to Swift as JSON (`AuraUITests/Stubs.h`). The UI-test target links it; the app never does. A Debug app takes the stubs' origins from its launch environment (`AURA_API_URL`, `AURA_ZAUTH_URL`); a Release app uses only Info.plist and the production origins. |
 
 ### Running it
@@ -151,7 +151,7 @@ xcodebuild -project platforms/ios/Aura.xcodeproj -scheme Aura \
 Linux builds and tests everything but the iPhone itself: the renderer
 runs its tests on Mesa's software Vulkan, the app's tests drive it
 through taps and keys against a stub zauth (real OPAQUE, rotating
-refresh tokens, revocation) and a stub aura-api keyed by zID identity,
+refresh tokens, revocation) and a stub aura-api keyed by ZID identity,
 and the bridge's tests call the C ABI as Swift does. The Swift host, the Xcode project, the Metal
 surface, the Keychain and the UI tests are checked only by the macOS
 workflow. It signs in through the real app against the stubs, so it

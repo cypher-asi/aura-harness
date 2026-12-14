@@ -18,7 +18,7 @@
 //! - The hub's machine is private and isolated. It gets no boxd key of
 //!   its own (C34): boxd lets no API key mint one, so it places no
 //!   machines and says so where it would need one.
-//! - The hub gets no zID session, no boxd key, no service key and no
+//! - The hub gets no ZID session, no boxd key, no service key and no
 //!   `DATABASE_URL`: only a grant for its own Ed25519 key, written for
 //!   the caller with their own fresh sign-in, so everything it sends
 //!   aura-api carries its owner's token (`docs/cloud-isolation.md` D1,

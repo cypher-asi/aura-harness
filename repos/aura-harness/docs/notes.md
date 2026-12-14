@@ -287,7 +287,7 @@ instance of the built-in `sidekick` agent (`aura-engine-registry`'s
 
 Notes syncs a folder through aura-api, the backend Aura API at
 `https://api.aura.ai` (`repos/aura-api/README.md`, "Notes"), as a
-library of the signed-in zID user: the same folder on each of the user's
+library of the signed-in ZID user: the same folder on each of the user's
 computers. Note records are in aura-db and contents in aura-api's private
 Vercel Blob store, reached only through aura-api. This is the only Notes
 sync: textcat's cloud is no longer used, and notes kept there aren't
@@ -302,11 +302,11 @@ moved. Sync is off for every root until it is switched on.
   its state (`NotesUpdate::Sync`): linking, synced, offline, sign in to
   sync, folder missing, library deleted or the failure. The config keeps
   each synced root's library.
-- **Sign-in.** Sync calls aura-api with the user's zID access token, the
+- **Sign-in.** Sync calls aura-api with the user's ZID access token, the
   same sign-in the rest of the app uses. The event loop hands Notes a
   `NotesSignIn` (`aura-app/src/notes/sign_in.rs`) when Notes opens, when a
   root is switched on, and on every sign-in and sign-out; the worker asks
-  it for a fresh token before each pass, since zID tokens last minutes.
+  it for a fresh token before each pass, since ZID tokens last minutes.
   Without one, nothing is sent and the row shows "sign in to sync". A
   401 pauses every root's sync until the sign-in changes. The token is
   never logged.
@@ -441,7 +441,7 @@ The plan's decisions D1 to D13 hold. Decided while building:
   no migration of what textcat's cloud holds. The engine and its model
   stayed: aura-api's routes were made for it (per-path versions, a
   changes feed, contents by hash), so only the transport changed.
-- **Sync asks for a token before each pass.** zID tokens last minutes,
+- **Sync asks for a token before each pass.** ZID tokens last minutes,
   so the worker pulls a fresh one from the session (`NotesSignIn`)
   rather than keeping one it was handed.
 - **The Notes trash stands in for the OS trash.** A file deleted on

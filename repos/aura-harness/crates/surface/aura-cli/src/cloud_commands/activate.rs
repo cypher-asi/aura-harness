@@ -12,13 +12,13 @@ use aura_app::hub_switch::HubSwitch;
 /// Make the hub through aura-api, a line per step.
 ///
 /// # Errors
-/// Without a zID sign-in, or why aura-api didn't make it.
+/// Without a ZID sign-in, or why aura-api didn't make it.
 pub(super) async fn activate() -> anyhow::Result<()> {
     let auth = Arc::new(aura_auth::AuthManager::new().context("loading sign-in state")?);
     auth.zid_access_token(super::hub_grant::FRESH_MARGIN_SECS)
         .await
-        .context("renewing the zID sign-in")?
-        .context("sign in with zID first (aura login)")?;
+        .context("renewing the ZID sign-in")?
+        .context("sign in with ZID first (aura login)")?;
     let switch = HubSwitch::for_user(auth);
     println!("Making or refreshing your cloud hub in Aura's boxd account; a new one takes a few minutes.");
     let on_line = |line: String| println!("- {line}");

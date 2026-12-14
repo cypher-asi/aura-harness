@@ -56,7 +56,7 @@ pub struct Confirmation {
 pub struct HubClaims {
     pub iss: String,
     pub aud: String,
-    /// The user, a zID identity id.
+    /// The user, a ZID identity id.
     pub sub: String,
     /// The user's org and aura-db user: the tenant its requests run as.
     pub org: Uuid,

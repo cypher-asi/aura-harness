@@ -198,7 +198,7 @@ fn refusal(state: &LoopState<'_>) -> Option<&'static str> {
     super::connection::zid_refusal(state)
 }
 
-/// The user's switch: refused without the zID sign-in cloud needs;
+/// The user's switch: refused without the ZID sign-in cloud needs;
 /// `None` signed out with that rule off (development), when the
 /// coordinator moves without a hub, as before.
 fn switch_for(state: &LoopState<'_>) -> Result<Option<HubSwitch>, String> {

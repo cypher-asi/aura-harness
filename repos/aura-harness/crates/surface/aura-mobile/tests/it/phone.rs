@@ -38,7 +38,7 @@ impl SessionStore for Kept {
 }
 
 /// zauth with Ada (and Bob) registered, aura-api, and each user's
-/// desktop published under their own zID sign-in.
+/// desktop published under their own ZID sign-in.
 pub struct World {
     pub zauth: Zauth,
     pub api: Api,
@@ -63,14 +63,14 @@ impl World {
         world
     }
 
-    /// A zID sign-in of `email`, as the desktop (or an earlier run of the
+    /// A ZID sign-in of `email`, as the desktop (or an earlier run of the
     /// phone) made it.
     pub async fn login(&self, email: &str, password: &str) -> ZidSession {
         let client = ZidClient::with_origin(&self.zauth.origin).unwrap();
         client.login(email, password).await.unwrap()
     }
 
-    /// The desktop of `email` shares its channels, signed in with zID.
+    /// The desktop of `email` shares its channels, signed in with ZID.
     async fn publish(&self, email: &str, password: &str, device: Uuid) {
         let session = self.login(email, password).await;
         let relay = Client::new(&self.api.origin).unwrap();

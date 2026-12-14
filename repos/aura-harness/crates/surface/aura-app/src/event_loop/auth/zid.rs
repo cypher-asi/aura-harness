@@ -1,4 +1,4 @@
-//! Signing in and out of zID, and keeping the agents' token renewed.
+//! Signing in and out of ZID, and keeping the agents' token renewed.
 
 use super::{publish_auth, record_auth_change, send};
 use crate::event_loop::handlers::show_system_message;
@@ -7,7 +7,7 @@ use aura_auth::{Owner, ProviderKind};
 use aura_core_types::SystemKind;
 use aura_ui::UiCommand;
 
-/// How close to its expiry the agents' zID token is renewed: more than
+/// How close to its expiry the agents' ZID token is renewed: more than
 /// a stall sweep (a minute) apart, so a turn never starts on one that
 /// runs out.
 const ROUTER_TOKEN_MARGIN_SECS: i64 = 300;
@@ -18,7 +18,7 @@ fn token_from_env() -> bool {
     aura_agent::session_bootstrap::load_auth_token().is_some()
 }
 
-/// Give the agents the zID access token, renewed when it is close to
+/// Give the agents the ZID access token, renewed when it is close to
 /// expiry, unless the environment gives them one. A session zauth ended
 /// is a sign-out, said once; one that can't be renewed yet keeps the
 /// token the agents have.
@@ -32,7 +32,7 @@ pub(in crate::event_loop) async fn sync_router_token(state: &mut LoopState<'_>) 
             state.agent_loop.set_auth_token(None);
             show_system_message(
                 state,
-                "Your zID sign-in ended; use /login to sign in again.".to_string(),
+                "Your ZID sign-in ended; use /login to sign in again.".to_string(),
             )
             .await;
             publish_auth(state).await;
@@ -71,10 +71,10 @@ pub(in crate::event_loop) async fn handle_login(
             .await;
             send(
                 state,
-                UiCommand::ShowSuccess(format!("Signed in with zID as {}", session.email)),
+                UiCommand::ShowSuccess(format!("Signed in with ZID as {}", session.email)),
             )
             .await;
-            let mut note = "Signed in with zID — use /model to switch to cloud models.".to_string();
+            let mut note = "Signed in with ZID — use /model to switch to cloud models.".to_string();
             if !state.auth.vault().links_for(&Owner::Local).is_empty() {
                 note.push_str(
                     " Plans you linked while signed out stay with this machine's local \

@@ -82,7 +82,7 @@ async fn zid_login_scopes_links_and_move_reassigns() {
     link_by_paste(&manager).await;
 
     manager.login_zid("alice", "pw").await.unwrap();
-    assert!(manager.links().is_empty(), "local links hidden under zID");
+    assert!(manager.links().is_empty(), "local links hidden under ZID");
     assert!(matches!(
         manager.inference_credential(ProviderKind::Claude).await,
         Err(ProviderError::NotLinked(ProviderKind::Claude))
@@ -96,7 +96,7 @@ async fn zid_login_scopes_links_and_move_reassigns() {
     );
 
     manager.logout_zid().await.unwrap();
-    assert!(manager.links().is_empty(), "zID links hidden after logout");
+    assert!(manager.links().is_empty(), "ZID links hidden after logout");
     manager.login_zid("alice", "pw").await.unwrap();
     assert_eq!(manager.links().len(), 1, "same user gets links back");
     manager.logout_zid().await.unwrap();

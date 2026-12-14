@@ -9,7 +9,7 @@
   Flipping back brings the coordinator home; a hub already made keeps
   running.
 - Cloud hubs are made by aura-api in Aura's own boxd account
-  (`POST /v1/hub/cloud`), with your zID sign-in. Your computer needs no
+  (`POST /v1/hub/cloud`), with your ZID sign-in. Your computer needs no
   boxd key for it and never reaches the hub's machine.
 - `aura cloud activate` calls the same route and prints each step;
   `--yes` is still accepted. `--admin-key-stdin` and `--hub-key-stdin`

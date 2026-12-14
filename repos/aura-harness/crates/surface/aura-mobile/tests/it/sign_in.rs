@@ -1,5 +1,5 @@
-//! Signing in with zID on the phone, reaching the desktop signed in with
-//! the same zID identity, and signing out.
+//! Signing in with ZID on the phone, reaching the desktop signed in with
+//! the same ZID identity, and signing out.
 
 use crate::api::Received;
 use crate::phone::{eventually, texts, until, Kept, World, DESKTOP, EMAIL, PASSWORD};

@@ -58,7 +58,7 @@ pub(crate) fn finish(
     request_id: Option<&str>,
 ) -> Result<Vec<u8>, AuthError> {
     let response: CredentialResponse<ZauthOpaque> = serde_json::from_slice(response)
-        .map_err(|_| AuthError::Malformed("zID returned an unexpected sign-in answer".into()))?;
+        .map_err(|_| AuthError::Malformed("ZID returned an unexpected sign-in answer".into()))?;
     let finished = state
         .finish(
             &mut OsRng,
@@ -91,7 +91,7 @@ fn not_verified(request_id: Option<&str>) -> AuthError {
         code: NOT_VERIFIED.into(),
         message: crate::wire::traced(
             "That email and password were not accepted. zauth answers a wrong password, \
-             an email with no zID account and an account locked after repeated attempts \
+             an email with no ZID account and an account locked after repeated attempts \
              (for up to 15 minutes) the same way, so this device can't tell which",
             request_id,
         ),

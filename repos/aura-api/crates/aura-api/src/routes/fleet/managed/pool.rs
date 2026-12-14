@@ -43,11 +43,7 @@ async fn capacity(
 ) -> Result<Vec<RunnerSlot>, Error> {
     let github_id = i64::try_from(link.github_user_id).map_err(|_| Error::Fleet)?;
     let mut tx = TenantTx::begin(database, account).await?;
-    let rows = aura_db::runner_slots(&mut tx, github_id, &release.sha256).await?;
-    if rows.is_empty() {
-        return Err(Error::Fleet);
-    }
-    Ok(rows)
+    Ok(aura_db::runner_slots(&mut tx, github_id, &release.sha256).await?)
 }
 
 fn add(
@@ -117,25 +113,22 @@ pub(super) async fn candidate<'a>(
     ))
 }
 
-pub(in crate::routes::fleet) async fn inventory_slots(
+pub(in crate::routes::fleet) async fn append_inventory(
     state: &AppState,
-    hubs: &CloudHubs,
-    caller: &crate::auth::Caller,
-) -> Result<(Slots, CloudBuildSource), Error> {
+    account: Tenant,
+    release: &CloudBuildSource,
+    slots: &mut Slots,
+) -> Result<bool, Error> {
     let database = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
-    let release = catalog::approved(hubs, caller.user.as_str()).map_err(|_| Error::Fleet)?;
-    let account = state
-        .accounts
-        .find(&caller.user)
-        .await?
-        .ok_or(Error::Fleet)?;
-    let link = state.github_links.get(account).await?.ok_or(Error::Fleet)?;
-    let rows = capacity(database, account, &link, &release).await?;
-    let mut slots = Slots::new();
+    let Some(link) = state.github_links.get(account).await? else {
+        return Ok(false);
+    };
+    let rows = capacity(database, account, &link, release).await?;
+    let enrolled = !rows.is_empty();
     for row in rows {
         if let Some((id, repo)) = &row.repository {
-            add(&mut slots, &row, *id, repo, link.github_user_id, &release)?;
+            add(slots, &row, *id, repo, link.github_user_id, release)?;
         }
     }
-    Ok((slots, release))
+    Ok(enrolled)
 }

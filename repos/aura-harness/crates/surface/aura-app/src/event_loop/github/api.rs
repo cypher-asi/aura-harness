@@ -1,5 +1,5 @@
 //! [`GithubUser`]: the user's own GitHub calls to aura-api, which
-//! `/github` makes, and [`UserApi`], which makes them with the zID
+//! `/github` makes, and [`UserApi`], which makes them with the ZID
 //! sign-in. A cloud hub without one reads the link as itself (its grant's
 //! `hub:github`) but can't connect, protect or disconnect.
 
@@ -11,15 +11,15 @@ use std::sync::Arc;
 use tracing::debug;
 use zeroize::Zeroizing;
 
-/// How close to its expiry the zID access token is renewed before a call.
+/// How close to its expiry the ZID access token is renewed before a call.
 const TOKEN_MARGIN_SECS: i64 = 60;
 
 /// Why a `/github` call wasn't answered.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum AskError {
-    /// No zID sign-in here, and no cloud hub grant to read with.
+    /// No ZID sign-in here, and no cloud hub grant to read with.
     SignedOut,
-    /// A cloud hub without a zID sign-in: only a signed-in device can.
+    /// A cloud hub without a ZID sign-in: only a signed-in device can.
     DeviceOnly,
     /// aura-api refused, or couldn't be reached.
     Api(HubApiError),
@@ -38,7 +38,7 @@ pub(super) trait GithubUser: Send + Sync {
     async fn protect(&self, ask: &ProtectAsk) -> Result<Protection, AskError>;
 }
 
-/// [`GithubUser`] over aura-api: the zID sign-in's, else the cloud hub's
+/// [`GithubUser`] over aura-api: the ZID sign-in's, else the cloud hub's
 /// grant's for reading the link.
 pub(super) struct UserApi {
     device: Result<DeviceApi, HubApiError>,
@@ -47,7 +47,7 @@ pub(super) struct UserApi {
 }
 
 impl UserApi {
-    /// Calls to aura-api at `origin` as `auth`'s zID session, falling back
+    /// Calls to aura-api at `origin` as `auth`'s ZID session, falling back
     /// to `hub` (a cloud hub's client) to read the link.
     pub(super) fn new(origin: &str, auth: Arc<AuthManager>, hub: Option<Arc<HubApi>>) -> Self {
         Self {
@@ -57,12 +57,12 @@ impl UserApi {
         }
     }
 
-    /// The device client and the zID token, when signed in.
+    /// The device client and the ZID token, when signed in.
     async fn signed_in(&self) -> Result<Option<(&DeviceApi, Zeroizing<String>)>, AskError> {
         let token = match self.auth.zid_access_token(TOKEN_MARGIN_SECS).await {
             Ok(token) => token,
             Err(error) => {
-                debug!(%error, "No zID token for /github");
+                debug!(%error, "No ZID token for /github");
                 None
             }
         };
@@ -73,7 +73,7 @@ impl UserApi {
         Ok(Some((device, token)))
     }
 
-    /// The device client and the zID token, or why a device must ask.
+    /// The device client and the ZID token, or why a device must ask.
     async fn device(&self) -> Result<(&DeviceApi, Zeroizing<String>), AskError> {
         match self.signed_in().await? {
             Some(signed_in) => Ok(signed_in),

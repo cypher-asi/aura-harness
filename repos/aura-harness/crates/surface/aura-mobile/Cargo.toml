@@ -15,7 +15,7 @@ name = "aura-mobile-preview"
 path = "src/bin/aura-mobile-preview/main.rs"
 test = false
 
-# Nothing of the harness but the zID sign-in: it runs on an iPhone,
+# Nothing of the harness but the ZID sign-in: it runs on an iPhone,
 # against zauth and aura-api.
 [dependencies]
 aura-auth-zid = { path = "../../auth/aura-auth-zid" }

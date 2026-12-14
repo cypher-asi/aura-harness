@@ -1,4 +1,4 @@
-//! Keeping the zID sign-in alive: zauth's access tokens last 15 minutes
+//! Keeping the ZID sign-in alive: zauth's access tokens last 15 minutes
 //! and its refresh tokens rotate, so each renewal is kept.
 
 use crate::phone::{eventually, texts, until, Kept, World, DESKTOP, EMAIL, PASSWORD};

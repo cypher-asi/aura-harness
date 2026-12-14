@@ -100,7 +100,7 @@ async fn an_image_reaches_the_model_through_the_hub_store_without_aura_api() {
     assert!(stored, "the chat is told the image is stored");
 }
 
-/// Signed in, as a zID session is.
+/// Signed in, as a ZID session is.
 struct SignedIn;
 
 #[async_trait::async_trait]

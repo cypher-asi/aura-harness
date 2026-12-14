@@ -1,6 +1,6 @@
 [package]
 name = "aura-zauth"
-description = "Checks zauth (zID) access tokens: EdDSA JWTs against zauth's JWKS, then introspection"
+description = "Checks zauth (ZID) access tokens: EdDSA JWTs against zauth's JWKS, then introspection"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

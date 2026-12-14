@@ -47,7 +47,7 @@ unsafe fn string(text: *const c_char) -> String {
 }
 
 /// Start the app against the aura-api at `api` (null or empty is
-/// `https://api.aura.ai`), signed in with zID at the zauth at `zauth`
+/// `https://api.aura.ai`), signed in with ZID at the zauth at `zauth`
 /// (null or empty is `https://zauth.zero.tech`), or the demo. Free it
 /// with [`aura_destroy`].
 ///

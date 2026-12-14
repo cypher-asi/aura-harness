@@ -40,7 +40,7 @@ fn zid(user: &str) -> Owner {
     }
 }
 
-/// A stored zID session for `identity`, as the vault writes it.
+/// A stored ZID session for `identity`, as the vault writes it.
 fn session_json(identity: &str) -> String {
     serde_json::to_string(&ZidSession {
         access_token: "jwt".into(),

@@ -9,7 +9,7 @@
 //!
 //! Started once per process, after the store and the sign-in state are
 //! known. It never blocks the app: every failure (no `DATABASE_URL`, no
-//! zID sign-in, Postgres down) logs once and leaves the app as in `off`.
+//! ZID sign-in, Postgres down) logs once and leaves the app as in `off`.
 //! The sync retries setup every [`RETRY`] until it connects; until then
 //! read and primary modes read locally, and primary doesn't gate writes.
 
@@ -51,7 +51,7 @@ fn refusal(mode: Result<DbMode, aura_db::DbError>, url_set: bool, owner: &Owner)
         return Some(format!("AURA_DB_MODE={mode}, but DATABASE_URL is not set"));
     }
     matches!(owner, Owner::Local)
-        .then(|| format!("AURA_DB_MODE={mode} needs a zID sign-in: its organization is the tenant"))
+        .then(|| format!("AURA_DB_MODE={mode} needs a ZID sign-in: its organization is the tenant"))
 }
 
 /// What [`start`] needs besides the store and the sign-in.
@@ -256,7 +256,7 @@ mod tests {
         let no_url = refusal(Ok(DbMode::Shadow), false, &zid()).unwrap();
         assert!(no_url.contains("DATABASE_URL"), "{no_url}");
         let local = refusal(Ok(DbMode::Shadow), true, &Owner::Local).unwrap();
-        assert!(local.contains("zID sign-in"), "{local}");
+        assert!(local.contains("ZID sign-in"), "{local}");
         assert_eq!(refusal(Ok(DbMode::Shadow), true, &zid()), None);
     }
 
@@ -269,7 +269,7 @@ mod tests {
                 "{no_url}"
             );
             let local = refusal(Ok(mode), true, &Owner::Local).unwrap();
-            assert!(local.contains("zID sign-in"), "{local}");
+            assert!(local.contains("ZID sign-in"), "{local}");
             assert_eq!(refusal(Ok(mode), true, &zid()), None);
         }
     }

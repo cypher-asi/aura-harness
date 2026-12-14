@@ -10,7 +10,7 @@
 //! Phase 9 surface-layer narrowing: credential storage lives in
 //! [`aura_auth::Vault`] (surface) only. The agent-layer
 //! `load_auth_token` returns the env-var only; surface-layer
-//! composition (here) falls back to the stored zID session's access
+//! composition (here) falls back to the stored ZID session's access
 //! token, so `aura login` feeds the agent loop. The event loop keeps it
 //! renewed from then on (`event_loop::auth::sync_router_token`).
 
@@ -33,7 +33,7 @@ pub fn default_agent_config(model: impl Into<String>) -> aura_agent::AgentLoopCo
     default_agent_config_with_auth(model, auth_token)
 }
 
-/// The stored zID session's access token, as it was last renewed.
+/// The stored ZID session's access token, as it was last renewed.
 fn stored_zid_token() -> Option<String> {
     aura_auth::Vault::default_location()
         .ok()?

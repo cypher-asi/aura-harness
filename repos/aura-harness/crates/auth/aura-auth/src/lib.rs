@@ -8,7 +8,7 @@
 //! | Method     | Where                  | Role                                                                    |
 //! |------------|------------------------|-------------------------------------------------------------------------|
 //! | local      | [`Identity::Local`]    | identity with no account                                                |
-//! | zID        | `aura-auth-zid`        | identity; zauth sign-in, the bearer for every Aura service              |
+//! | ZID        | `aura-auth-zid`        | identity; zauth sign-in, the bearer for every Aura service              |
 //! | ChatGPT    | `aura-auth-chatgpt`    | subscription; OpenAI Responses                                          |
 //! | Claude     | `aura-auth-claude`     | subscription; Anthropic Messages                                        |
 //! | OpenRouter | `aura-auth-openrouter` | subscription; OpenRouter Messages API, billed to the account's credits |
@@ -21,8 +21,8 @@
 //!
 //! Subscription links are owned by the identity active when they were
 //! created: [`aura_core_auth::Owner::Local`] while signed out, or the
-//! zID identity id. Signing out of zID hides that user's links; signing
-//! back in restores them. zID is the only sign-in: the zOS one was
+//! ZID identity id. Signing out of ZID hides that user's links; signing
+//! back in restores them. ZID is the only sign-in: the zOS one was
 //! removed, and nothing owned by a zOS user id is migrated.
 
 #![forbid(unsafe_code)]

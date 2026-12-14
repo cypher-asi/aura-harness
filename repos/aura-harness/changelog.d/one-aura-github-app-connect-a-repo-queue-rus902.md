@@ -12,7 +12,7 @@
   deletions, with no bypass actor. Without the App's Administration
   permission it names the one step to take by hand.
 - Hubs mint GitHub tokens through aura-api (`ApiRepoTokens`), with the
-  zID sign-in on this computer or the hub token on a cloud hub, so nobody
+  ZID sign-in on this computer or the hub token on a cloud hub, so nobody
   creates an App, a key or a variable. `AURA_GITHUB_APP_*` stays for a
   self-hosted App.
 

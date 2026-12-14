@@ -1,4 +1,4 @@
-//! Which bearer tokens the gateway takes: zauth (zID) access tokens and
+//! Which bearer tokens the gateway takes: zauth (ZID) access tokens and
 //! aura-api's gateway tokens, both EdDSA and checked against their
 //! issuer's published keys. The gateway holds no secret for either.
 //!
@@ -73,7 +73,7 @@ impl TokenValidator {
             jsonwebtoken::decode_header(token).map_err(|e| format!("Invalid token header: {e}"))?;
         if header.alg != Algorithm::EdDSA {
             return Err(format!(
-                "Unsupported token algorithm {:?}: sign in with zID (zauth)",
+                "Unsupported token algorithm {:?}: sign in with ZID (zauth)",
                 header.alg
             ));
         }

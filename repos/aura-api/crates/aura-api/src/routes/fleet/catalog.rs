@@ -59,12 +59,34 @@ pub(super) fn enrollment(
     hubs: &CloudHubs,
     subject: &str,
 ) -> Result<(Slots, CloudBuildSource), Error> {
-    let slots = hubs.slots.as_ref().ok_or(Error::Fleet)?.expose();
-    let builds = hubs.releases.as_ref().ok_or(Error::Fleet)?.expose();
-    register(slots, builds, subject)
+    let (Some(slots), Some(builds)) = (&hubs.slots, &hubs.releases) else {
+        tracing::warn!(
+            parent: None,
+            slots_configured = hubs.slots.is_some(),
+            releases_configured = hubs.releases.is_some(),
+            "Managed fleet enrollment inputs missing"
+        );
+        return Err(Error::Fleet);
+    };
+    register(slots.expose(), builds.expose(), subject)
 }
 
 fn register(slots: &str, builds: &str, subject: &str) -> Result<(Slots, CloudBuildSource), Error> {
+    let (slots, release) = validate(slots, builds, subject).inspect_err(
+        |_| tracing::warn!(parent: None, "Invalid managed fleet slot or release catalog"),
+    )?;
+    if slots.is_empty() {
+        tracing::warn!(parent: None, "No managed fleet slots enrolled for the caller");
+        return Err(Error::Fleet);
+    }
+    Ok((slots, release.ok_or(Error::Fleet)?))
+}
+
+fn validate(
+    slots: &str,
+    builds: &str,
+    subject: &str,
+) -> Result<(Slots, Option<CloudBuildSource>), Error> {
     let Unique(roster) =
         serde_json::from_str::<Unique<Unique<Unique<String>>>>(slots).map_err(|_| Error::Fleet)?;
     let mut releases = releases(builds).map_err(|_| Error::Fleet)?;
@@ -89,10 +111,7 @@ fn register(slots: &str, builds: &str, subject: &str) -> Result<(Slots, CloudBui
             }
         }
     }
-    if selected.is_empty() {
-        return Err(Error::Fleet);
-    }
-    Ok((selected, releases.remove(subject).ok_or(Error::Fleet)?))
+    Ok((selected, releases.remove(subject)))
 }
 
 #[cfg(test)]
@@ -106,6 +125,7 @@ mod tests {
         let valid = r#"{"one":{"slot":{"aura.role":"agent"}}}"#;
         let raw = catalog.to_string();
         assert!(register(valid, &raw, "one").is_ok());
+        assert!(register(valid, &raw, "two").is_err());
         for bad in [
             r#"{"one":{"slot":{"aura.role":"agent","aura.role":"queue-runner"}}}"#,
             r#"{"one":{"slot":{"aura.role":"agent"}},"two":{"slot":{"aura.role":"agent"}}}"#,

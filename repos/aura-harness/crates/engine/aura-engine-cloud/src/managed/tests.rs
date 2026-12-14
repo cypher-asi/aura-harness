@@ -148,6 +148,43 @@ async fn only_action_and_name_leave_the_client() {
 }
 
 #[tokio::test]
+async fn fleet_refusal_is_not_a_sign_in_prompt_and_response_text_stays_private() {
+    let dir = tempfile::tempdir().unwrap();
+    let provider = provider(&dir);
+    let refusal = |status: u16, code: &str, message: &str| {
+        let body = json!({"error": {"code": code, "message": message}});
+        axum::http::Response::builder()
+            .status(status)
+            .body(body.to_string())
+            .unwrap()
+            .into()
+    };
+    for (status, code, message) in [
+        (403, "FLEET_REFUSED", "PRIVATE"),
+        (403, "FRESH_SIGN_IN_REQUIRED", "PRIVATE"),
+        (401, "FRESH_SIGN_IN_REQUIRED", "PRIVATE"),
+        (401, "PRIVATE", "FRESH_SIGN_IN_REQUIRED"),
+        (401, "FRESH_SIGN_IN_REQUIRED", &"x".repeat(4096)),
+        (503, "CLOUD_HUB_BOXD", "PRIVATE"),
+    ] {
+        let response = refusal(status, code, message);
+        let error = provider
+            .decode::<Value>("list", response, MAX_RESPONSE_BYTES)
+            .await
+            .unwrap_err();
+        assert!(!error.to_string().contains("PRIVATE"));
+        match status {
+            403 => assert!(matches!(error, CloudError::FleetDenied)),
+            503 => assert!(crate::exec_errors::is_transient(&error)),
+            _ if code == "FRESH_SIGN_IN_REQUIRED" && message.len() < 4096 => {
+                assert!(matches!(error, CloudError::FreshSignInRequired));
+            }
+            _ => assert!(matches!(error, CloudError::Auth(_))),
+        }
+    }
+}
+
+#[tokio::test]
 async fn refuses_unsupported_operations_before_authentication() {
     let dir = tempfile::tempdir().unwrap();
     let provider = provider(&dir);

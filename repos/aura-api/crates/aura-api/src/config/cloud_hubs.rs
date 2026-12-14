@@ -9,9 +9,9 @@ pub const DEFAULT_BOXD_BASE_URL: &str = "https://boxd.sh:9443";
 /// Making users' cloud hubs in the central boxd account.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CloudHubConfig {
-    /// Server-published releases keyed by verified zID. Never sourced from a device.
+    /// Server-published releases keyed by verified ZID. Never sourced from a device.
     pub releases: Option<Secret>,
-    /// Exact preauthorized fleet slots by zID.
+    /// Exact preauthorized fleet slots by ZID.
     pub slots: Option<Secret>,
     /// Production account authority; never selected by a desktop.
     pub boxd_api_key: Secret,

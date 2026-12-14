@@ -1,4 +1,4 @@
-//! The zID sign-in: signing in and out, and a fresh access token.
+//! The ZID sign-in: signing in and out, and a fresh access token.
 //!
 //! zauth's access tokens last 15 minutes and its refresh tokens rotate:
 //! a refresh spends the one it sends, and a spent one sent again ends the
@@ -63,7 +63,7 @@ impl AuthManager {
         self.identity().owner()
     }
 
-    /// Sign in to zID with `email` and `password`, replacing any session
+    /// Sign in to ZID with `email` and `password`, replacing any session
     /// kept here and deleting the old zOS one. Links made while local
     /// stay local until moved with [`Self::move_local_links_to_zid`].
     ///
@@ -73,9 +73,14 @@ impl AuthManager {
     pub async fn login_zid(&self, email: &str, password: &str) -> Result<ZidSession, AuthError> {
         let session = self.zid.login(email, password).await?;
         let _guard = self.zid_refresh.lock().await;
+        let lock = self
+            .zid_file_lock()
+            .await
+            .map_err(ProviderError::Unavailable)?;
         let vault = self.vault.clone();
         let saved = session.clone();
         blocking(move || {
+            let _lock = lock;
             vault.save_zid_session(&saved)?;
             vault.forget_zos_session();
             Ok(())
@@ -85,7 +90,7 @@ impl AuthManager {
         Ok(session)
     }
 
-    /// Sign out of zID: end the session at zauth (best-effort) and clear
+    /// Sign out of ZID: end the session at zauth (best-effort) and clear
     /// it here. The user's links are kept but hidden until the same user
     /// signs in again. Returns the previous session.
     ///
@@ -94,7 +99,10 @@ impl AuthManager {
     /// Propagates storage failures.
     pub async fn logout_zid(&self) -> Result<Option<ZidSession>, AuthError> {
         let _guard = self.zid_refresh.lock().await;
-        let _lock = self.zid_file_lock().await;
+        let lock = self
+            .zid_file_lock()
+            .await
+            .map_err(ProviderError::Unavailable)?;
         let vault = self.vault.clone();
         let session = blocking(move || vault.read_zid_session_now())
             .await
@@ -104,6 +112,7 @@ impl AuthManager {
         }
         let vault = self.vault.clone();
         blocking(move || {
+            let _lock = lock;
             vault.clear_zid_session()?;
             vault.forget_zos_session();
             Ok(())
@@ -112,12 +121,11 @@ impl AuthManager {
         Ok(session)
     }
 
-    /// The signed-in user's zID access token, renewed first when it
+    /// The signed-in user's ZID access token, renewed first when it
     /// expires within `margin_secs`; `None` while signed out.
     ///
-    /// A renewal zauth refuses (the session was revoked or ended) signs
-    /// out here. One that can't reach zauth keeps the session and returns
-    /// the current token while it is still valid.
+    /// Only a confirmed end of session signs out here. An inconclusive
+    /// renewal keeps the session and can use the token until it expires.
     ///
     /// # Errors
     ///
@@ -162,44 +170,60 @@ impl AuthManager {
         };
         // Without the lock another process may be spending the same
         // refresh token: use the token while it lasts, never refresh.
-        if let Err(why) = held {
-            trace.record(phase, "lock_unavailable", session.expires_at > now);
-            if session.expires_at > now {
-                return Ok(Some(session));
+        let held = match held {
+            Ok(lock) => lock,
+            Err(why) => {
+                trace.record(phase, "lock_unavailable", session.expires_at > now);
+                if session.expires_at > now {
+                    return Ok(Some(session));
+                }
+                return Err(ProviderError::Unavailable(why).into());
             }
-            return Err(ProviderError::Unavailable(why).into());
-        }
+        };
         if !session.expires_within(now, margin_secs) {
             trace.record(phase, "already_fresh", false);
             return Ok(Some(session));
         }
-        self.refresh_stored(session, now, &mut trace).await
+        self.refresh_stored(session, held, phase, &mut trace).await
     }
 
     async fn refresh_stored(
         &self,
         session: ZidSession,
-        now: chrono::DateTime<Utc>,
+        held: aura_exec_merge_queue::FileLock,
+        phase: &'static str,
         trace: &mut RefreshTrace,
     ) -> Result<Option<ZidSession>, AuthError> {
-        let fallback = session.expires_at > now;
-        let phase = if fallback { "early" } else { "expired" };
-        match self.zid.refresh(&session).await {
+        // A cancelled request must not discard a rotated token. Finish the
+        // exchange and its vault write under the same lock even if it goes away.
+        let zid = self.zid.clone();
+        let vault = self.vault.clone();
+        let renewals = self.renewals.clone();
+        let old = session.clone();
+        let result = tokio::spawn(async move {
+            let result = zid.refresh(&old).await;
+            blocking(move || {
+                let _lock = held;
+                match &result {
+                    Ok(fresh) => vault.save_zid_session(fresh)?,
+                    Err(ProviderError::ReauthRequired(_)) => vault.clear_zid_session()?,
+                    Err(_) => return Ok(result),
+                }
+                renewals.send_modify(|n| *n = n.wrapping_add(1));
+                Ok(result)
+            })
+            .await
+        })
+        .await
+        .map_err(|_| ProviderError::Unavailable("ZID renewal interrupted".into()))?
+        .inspect_err(|_| trace.record(phase, "save_failed", false))?;
+        match result {
             Ok(fresh) => {
-                let vault = self.vault.clone();
-                let saved = fresh.clone();
-                blocking(move || vault.save_zid_session(&saved))
-                    .await
-                    .inspect_err(|_| trace.record(phase, "save_failed", false))?;
                 trace.record(phase, "renewed", false);
-                self.note_renewal();
                 Ok(Some(fresh))
             }
             Err(ProviderError::ReauthRequired(reason)) => {
                 trace.record(phase, "rejected", false);
-                let vault = self.vault.clone();
-                blocking(move || vault.clear_zid_session()).await?;
-                self.note_renewal();
                 Err(ProviderError::ReauthRequired(reason).into())
             }
             Err(error) => {
@@ -208,6 +232,7 @@ impl AuthManager {
                     ProviderError::Rejected { .. } => "provider_refused",
                     _ => "unknown_failure",
                 };
+                let fallback = session.expires_at > Utc::now();
                 trace.record(phase, outcome, fallback);
                 if fallback {
                     Ok(Some(session))
@@ -218,7 +243,7 @@ impl AuthManager {
         }
     }
 
-    /// The cross-process zID refresh lock, waited for as long as a
+    /// The cross-process ZID refresh lock, waited for as long as a
     /// refresh may take; why it couldn't be had.
     async fn zid_file_lock(&self) -> Result<aura_exec_merge_queue::FileLock, String> {
         let path = refresh_lock::lock_path(self.vault.root(), LOCK_NAME);

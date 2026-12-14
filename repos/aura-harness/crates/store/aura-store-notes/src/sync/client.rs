@@ -1,7 +1,7 @@
 //! [`ApiCloud`]: the [`SyncCloud`] that talks to aura-api's notes routes
 //! over HTTP.
 //!
-//! Every call carries the signed-in user's zID access token as a bearer,
+//! Every call carries the signed-in user's ZID access token as a bearer,
 //! set before each pass ([`ApiCloud::set_token`]): tokens last minutes,
 //! so the caller hands a fresh one. Calls time out after
 //! [`CONNECT_TIMEOUT`] to connect and [`REQUEST_TIMEOUT`] in all, and

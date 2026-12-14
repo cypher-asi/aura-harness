@@ -211,7 +211,7 @@ pub(super) async fn run_loop(
     }
 }
 
-/// The minute's sweep: the agents' zID token renewed well before it runs
+/// The minute's sweep: the agents' ZID token renewed well before it runs
 /// out, then stalls, retries and refreshes.
 async fn sweep(state: &mut LoopState<'_>) {
     super::auth::sync_router_token(state).await;

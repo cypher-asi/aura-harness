@@ -1,6 +1,6 @@
 import XCTest
 
-/// The phone app on a simulator: the sign-in screen; signing in with zID
+/// The phone app on a simulator: the sign-in screen; signing in with ZID
 /// against a stub zauth and aura-api (`aura-ios-stubs`, in this process),
 /// kept in the Keychain; and the demo's channel (`--demo`): open it,
 /// answer an approval, send a message, stop the coordinator, go back.
@@ -53,7 +53,7 @@ final class PhoneTests: XCTestCase {
         XCTAssertTrue(screen.buttons["Design"].waitForExistence(timeout: 10))
     }
 
-    /// Sign in with zID (OPAQUE through `aura-auth-zid`) and reach the
+    /// Sign in with ZID (OPAQUE through `aura-auth-zid`) and reach the
     /// desktop of the same identity; relaunch, and the sign-in is read back
     /// from the Keychain's `zid-session` item (nothing else outlives the
     /// app); sign out, relaunch, and it is gone.

@@ -1,4 +1,4 @@
-//! [`SessionStore`]: where the zID sign-in is kept between runs. The
+//! [`SessionStore`]: where the ZID sign-in is kept between runs. The
 //! iPhone keeps it in the Keychain (`platforms/ios/bridge`); the preview
 //! window only in memory.
 //!

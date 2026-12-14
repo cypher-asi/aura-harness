@@ -16,7 +16,7 @@
 //!   hub with its own key, and the desktop never runs anything on the
 //!   hub's machine.
 //! - aura-api selects the hub release independently of local builds.
-//! - Every call to aura-api carries a zID token renewed for it, so a
+//! - Every call to aura-api carries a ZID token renewed for it, so a
 //!   make that runs for minutes still has a sign-in under 10 minutes old.
 //! - A refusal, a failed make or the overall limit ends the make; only a
 //!   call that didn't reach aura-api is tried again, a few times at most.

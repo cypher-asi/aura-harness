@@ -10,7 +10,7 @@
 //! The `session_id` kept is the caller's token's, never the body's
 //! (`crate::hubs::decide`).
 //!
-//! Each takes a zID bearer token and makes the caller's account on first
+//! Each takes a ZID bearer token and makes the caller's account on first
 //! use, as `POST /v1/sign-in` does; every answer is `Cache-Control:
 //! no-store`.
 
@@ -133,7 +133,7 @@ struct Heartbeat {
 
 /// The hub says it is up; 404 when the caller has no hub, 400 when it
 /// isn't this one. A hub beats with its hub token (scope `hub:self`, its
-/// own `hub_id` only); a device with a zID token of the session that
+/// own `hub_id` only); a device with a ZID token of the session that
 /// registered the hub.
 pub(super) async fn heartbeat(
     State(state): State<AppState>,

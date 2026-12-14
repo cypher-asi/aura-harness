@@ -7,7 +7,7 @@
 //! other over one WebSocket, as JSON frames.
 //!
 //! - A client opens with [`ClientFrame::Hello`]: the wire version it
-//!   speaks, its zID access token, its name, whether it wants to drive and
+//!   speaks, its ZID access token, its name, whether it wants to drive and
 //!   the last command it saw. The hub answers [`HubFrame::Welcome`] or
 //!   [`HubFrame::Refused`], then streams [`HubFrame::Command`]s, each with
 //!   its sequence number, replaying what the client missed first.
@@ -56,7 +56,7 @@ pub enum ClientFrame {
     Hello {
         /// The wire version it speaks
         wire: u32,
-        /// Its zID access token
+        /// Its ZID access token
         token: String,
         /// Its name, as other clients see it (`AURA on laptop`)
         client: String,
@@ -67,7 +67,7 @@ pub enum ClientFrame {
         #[serde(default)]
         last_seq: Option<u64>,
     },
-    /// A refreshed zID access token.
+    /// A refreshed ZID access token.
     Token {
         /// The token
         token: String,

@@ -1,4 +1,4 @@
-### The iPhone app's macOS checks pass, with the zID sign-in tested on a simulator
+### The iPhone app's macOS checks pass, with the ZID sign-in tested on a simulator
 
 ##### Fixed
 
@@ -7,4 +7,4 @@
 
 ##### Added
 
-- A UI test signs in with zID through the real app on a simulator, against a stub zauth (real OPAQUE) and aura-api that run in the test's own process (`aura-ios-stubs`). It relaunches the app to check the sign-in is read back from the Keychain's `zid-session` item, then signs out and checks the item is gone. A Debug app takes zauth's and aura-api's origins from its launch environment for this; Release builds don't.
+- A UI test signs in with ZID through the real app on a simulator, against a stub zauth (real OPAQUE) and aura-api that run in the test's own process (`aura-ios-stubs`). It relaunches the app to check the sign-in is read back from the Keychain's `zid-session` item, then signs out and checks the item is gone. A Debug app takes zauth's and aura-api's origins from its launch environment for this; Release builds don't.

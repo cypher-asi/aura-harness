@@ -279,7 +279,7 @@ pub struct PlacedAgent {
     pub region: Option<String>,
     /// The user who placed it (kept on this machine only; boxd sees the
     /// owner tag). `None` in files from before owners: the local user.
-    /// A zOS owner from before zID reads as nobody's ([`retired_owner`]).
+    /// A zOS owner from before ZID reads as nobody's ([`retired_owner`]).
     #[serde(
         default,
         deserialize_with = "retired_owner::deserialize",

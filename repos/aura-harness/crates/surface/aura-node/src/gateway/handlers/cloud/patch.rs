@@ -6,12 +6,8 @@ async fn git(dir: &std::path::Path, args: &[&str]) -> ApiResult<String> {
     git_with_index(dir, args, None).await
 }
 
-/// `git args` in `dir`, with `index` as the index file when given.
-async fn git_with_index(
-    dir: &std::path::Path,
-    args: &[&str],
-    index: Option<&std::path::Path>,
-) -> ApiResult<String> {
+/// Git boundary shared by workspace initialization and patch collection.
+pub(super) fn workspace_git(dir: &std::path::Path) -> tokio::process::Command {
     // The workspace's `.git` is the agent's to write: none of its hooks
     // or fsmonitor run here.
     let mut command = tokio::process::Command::new("git");
@@ -19,8 +15,18 @@ async fn git_with_index(
         .arg("-C")
         .arg(dir)
         .args(["-c", "core.fsmonitor=false"])
-        .args(["-c", "core.hooksPath=/dev/null"])
-        .args(args);
+        .args(["-c", "core.hooksPath=/dev/null"]);
+    command
+}
+
+/// `git args` in `dir`, with `index` as the index file when given.
+async fn git_with_index(
+    dir: &std::path::Path,
+    args: &[&str],
+    index: Option<&std::path::Path>,
+) -> ApiResult<String> {
+    let mut command = workspace_git(dir);
+    command.args(args);
     if let Some(index) = index {
         command.env("GIT_INDEX_FILE", index);
     }

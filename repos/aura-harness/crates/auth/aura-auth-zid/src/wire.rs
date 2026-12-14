@@ -75,6 +75,29 @@ struct ErrorDetail {
     message: String,
 }
 
+// zauth also uses FORBIDDEN for policy decisions. Only its specific reuse
+// response means that the whole refresh-token family has been revoked.
+const REUSE: &str = "Refresh token reuse detected. All tokens in this family have been revoked.";
+
+fn session_ended(status: u16, detail: &ErrorDetail) -> bool {
+    match (status, detail.code.as_str()) {
+        (401, "UNAUTHORIZED") => true,
+        (404, "NOT_FOUND") => detail.message == "Session not found",
+        (
+            400 | 401 | 403 | 404,
+            "REFRESH_TOKEN_REUSE"
+            | "REFRESH_TOKEN_EXPIRED"
+            | "SESSION_REVOKED"
+            | "SESSION_EXPIRED"
+            | "TOKEN_FAMILY_REVOKED"
+            | "MACHINE_REVOKED"
+            | "IDENTITY_FROZEN",
+        ) => true,
+        (403, "FORBIDDEN") => detail.message == REUSE,
+        _ => false,
+    }
+}
+
 /// Which call failed, which decides what its refusal means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Call {
@@ -120,14 +143,20 @@ pub(crate) fn failure(call: Call, refusal: Refusal<'_>, body: &[u8]) -> AuthErro
     }
     if status == 429 || status >= 500 {
         return AuthError::Unavailable(traced(
-            &format!("The zID sign-in service is unavailable (status {status}); retry later"),
+            &format!("The ZID sign-in service is unavailable (status {status}); retry later"),
             request_id,
         ));
     }
     match (call, status) {
         (Call::Login, 401) => crate::opaque::refused(request_id),
-        (Call::Refresh, 400 | 401 | 403 | 404) => AuthError::ReauthRequired(traced(
-            "Your zID sign-in ended; sign in again with `aura login` or /login",
+        (Call::Refresh, _) if detail.as_ref().is_some_and(|d| session_ended(status, d)) => {
+            AuthError::ReauthRequired(traced(
+                "Your ZID sign-in ended; sign in again with `aura login` or /login",
+                request_id,
+            ))
+        }
+        (Call::Refresh, _) => AuthError::Unavailable(traced(
+            &format!("Could not renew ZID (status {status}); your saved sign-in was kept"),
             request_id,
         )),
         _ => AuthError::Rejected {
@@ -192,9 +221,15 @@ mod tests {
         let login = failure(Call::Login, status(401), &body("UNAUTHORIZED", "x"));
         assert!(matches!(login, AuthError::Rejected { status: 401, .. }));
         assert!(login.to_string().contains("not accepted"), "{login}");
-        for code in [400, 401, 403, 404] {
+        for (http, code, message) in [
+            (401, "UNAUTHORIZED", ""),
+            (403, "FORBIDDEN", REUSE),
+            (403, "MACHINE_REVOKED", ""),
+            (400, "REFRESH_TOKEN_EXPIRED", ""),
+            (404, "NOT_FOUND", "Session not found"),
+        ] {
             assert!(matches!(
-                failure(Call::Refresh, status(code), b""),
+                failure(Call::Refresh, status(http), &body(code, message)),
                 AuthError::ReauthRequired(_)
             ));
         }
@@ -211,6 +246,25 @@ mod tests {
                 failure(call, status(429), b""),
                 AuthError::Unavailable(_)
             ));
+        }
+    }
+
+    #[test]
+    fn an_ambiguous_refresh_refusal_does_not_end_the_session() {
+        assert!(matches!(
+            failure(
+                Call::Refresh,
+                status(404),
+                &body("NOT_FOUND", "Route not found")
+            ),
+            AuthError::Unavailable(_)
+        ));
+        for http in [400, 401, 403, 404, 502] {
+            for answer in [vec![], b"<html>".to_vec(), body("FORBIDDEN", "PRIVATE")] {
+                let error = failure(Call::Refresh, status(http), &answer);
+                assert!(matches!(error, AuthError::Unavailable(_)));
+                assert!(!error.to_string().contains("PRIVATE"));
+            }
         }
     }
 

@@ -128,7 +128,7 @@ async fn own_fence() -> anyhow::Result<()> {
     }
 }
 
-/// A cloud hub's access to aura-api: refused with a zID session on disk,
+/// A cloud hub's access to aura-api: refused with a ZID session on disk,
 /// else its grant loaded and its heartbeat started; the grant's user,
 /// who alone gets in at its door.
 fn cloud_access(auth: &aura_auth::AuthManager) -> anyhow::Result<String> {
@@ -164,8 +164,8 @@ fn hub_door(
 }
 
 /// Who alone gets in at the hub's door. A cloud hub's is its grant's user
-/// (`docs/cloud-isolation.md` I3), never a zID session; a desktop hub's
-/// is the zID account it is signed in with.
+/// (`docs/cloud-isolation.md` I3), never a ZID session; a desktop hub's
+/// is the ZID account it is signed in with.
 fn door_owner(
     mode: HubMode,
     grant_user: Option<String>,
@@ -175,7 +175,7 @@ fn door_owner(
         grant_user.context("a cloud hub's door lets in only its grant's user, and it has no grant")
     } else {
         zid_identity.context(
-            "the hub's door lets in only its owner: sign in with zID on the hub first (aura login)",
+            "the hub's door lets in only its owner: sign in with ZID on the hub first (aura login)",
         )
     }
 }

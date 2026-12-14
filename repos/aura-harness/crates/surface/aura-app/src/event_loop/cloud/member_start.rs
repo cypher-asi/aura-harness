@@ -5,15 +5,14 @@
 //!
 //! Such a member only ever works in the cloud. When its machine can't be
 //! had (no project folder to start from, no connection, a failed or
-//! too-slow start), it doesn't fall back to this computer: it fails. Its
-//! row shows the failure in red, its chat says why, the work queued for
-//! it is dropped, and whoever assigned it work is told at once, with
-//! `ok=false` and the reason.
+//! too-slow start), it doesn't fall back to this computer. A held start
+//! keeps its queue and inbox. Only a final failure gives up that work
+//! and tells whoever assigned it, with `ok=false` and the reason.
 
-use super::blocked_starts::may_start;
+use super::blocked_starts::{may_start, StartRetry};
 use super::placement::{place, place_request};
 use super::*;
-use crate::event_loop::inbox;
+use crate::event_loop::{inbox, recover};
 
 /// Longest a machine may take to start: past it the start fails instead
 /// of leaving the agent moving, its work waiting, forever. A fresh
@@ -79,6 +78,15 @@ pub(in crate::event_loop) async fn start_in_cloud(
             }
             None => NO_PROJECT_FOLDER.to_string(),
         },
+        // Retrying before access is restored must not discard the assignment.
+        Err(why) if cause == StartCause::Manual => {
+            let failure = StartFailure {
+                why,
+                retry: StartRetry::Manual,
+            };
+            hold_failed_start(state, agent, &failure, Some(&console)).await;
+            return false;
+        }
         Err(why) => why,
     };
     // No cloud to reach (no sign-in or key for it) is not a start a retry
@@ -88,11 +96,12 @@ pub(in crate::event_loop) async fn start_in_cloud(
 }
 
 /// What started `agent`'s start, as its boot's records say: `work`,
-/// `user`, or `retry <n>`.
+/// `user`, `manual retry`, or `retry <n>`.
 fn cause_of(state: &LoopState<'_>, agent: AgentId, cause: StartCause) -> String {
     match cause {
         StartCause::Work => "work".to_string(),
         StartCause::User => "user".to_string(),
+        StartCause::Manual => "manual retry".to_string(),
         StartCause::Retry => format!("retry {}", state.hub.recovery.start_retries_used(agent)),
     }
 }
@@ -114,7 +123,7 @@ pub(in crate::event_loop) async fn settle_start(state: &mut LoopState<'_>, agent
     };
     // A start its project failed (it doesn't build) fails again the same
     // way: work sent meanwhile doesn't start it again for nothing.
-    if !failure.transient {
+    if matches!(failure.retry, StartRetry::Project | StartRetry::CloudBinary) {
         let now = aura_core_types::time::now_ms();
         state.hub.status.block_start(agent, &failure.why, now);
     }
@@ -135,18 +144,22 @@ async fn hold_failed_start(
     console: Option<&BootConsoleUi>,
 ) -> bool {
     let why = &failure.why;
-    let retry = if failure.cloud_binary {
-        let rebuild_log = state
-            .cloud
-            .hub()
-            .and_then(|hub| hub.cloud_binary_rebuild_log());
-        crate::event_loop::recover::hold_for_cloud_binary(state, agent, why, rebuild_log.as_deref())
-    } else {
-        let blocked = !failure.transient;
-        let Some(retry) = crate::event_loop::recover::hold_start(state, agent, why, blocked) else {
-            return false;
-        };
-        retry
+    let retry = match failure.retry {
+        StartRetry::Manual => recover::hold_for_manual_start(state, agent, why),
+        StartRetry::CloudBinary => {
+            let rebuild_log = state
+                .cloud
+                .hub()
+                .and_then(|hub| hub.cloud_binary_rebuild_log());
+            recover::hold_for_cloud_binary(state, agent, why, rebuild_log.as_deref())
+        }
+        StartRetry::Machine | StartRetry::Project => {
+            let blocked = failure.retry == StartRetry::Project;
+            let Some(retry) = recover::hold_start(state, agent, why, blocked) else {
+                return false;
+            };
+            retry
+        }
     };
     let note = format!("{} {retry}", failed_start_note(why));
     state.hub.status.fail(agent, &note);
@@ -234,8 +247,11 @@ impl CloudState {
     ) {
         let failure = StartFailure {
             why: why.to_string(),
-            transient,
-            cloud_binary: false,
+            retry: if transient {
+                StartRetry::Machine
+            } else {
+                StartRetry::Project
+            },
         };
         self.shared.failed_starts.lock().insert(agent, failure);
     }
@@ -244,10 +260,18 @@ impl CloudState {
     pub(in crate::event_loop) fn fail_test_start_for_binary(&self, agent: AgentId, why: &str) {
         let failure = StartFailure {
             why: why.to_string(),
-            transient: false,
-            cloud_binary: true,
+            retry: StartRetry::CloudBinary,
         };
         self.shared.failed_starts.lock().insert(agent, failure);
+    }
+
+    /// Record a typed placement error through the same conversion as `start_within`.
+    pub(in crate::event_loop) fn fail_test_placement(
+        &self,
+        agent: AgentId,
+        error: aura_engine_cloud::CloudError,
+    ) {
+        self.shared.failed_starts.lock().insert(agent, error.into());
     }
 }
 

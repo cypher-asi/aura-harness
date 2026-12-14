@@ -1,4 +1,4 @@
-//! [`AuraApiHubs`]: aura-api's cloud hub routes with a zID token renewed
+//! [`AuraApiHubs`]: aura-api's cloud hub routes with a ZID token renewed
 //! for each call. Making the hub takes minutes and aura-api takes it only
 //! from a sign-in under 10 minutes old, so a token read once at the start
 //! could be too old by the end.
@@ -20,14 +20,14 @@ const FRESH_MARGIN_SECS: i64 = 330;
 /// per call.
 const MAKE_TIMEOUT: Duration = Duration::from_secs(75);
 
-/// The user calling aura-api's cloud hub routes with their zID sign-in.
+/// The user calling aura-api's cloud hub routes with their ZID sign-in.
 pub struct AuraApiHubs {
     auth: Arc<AuthManager>,
     origin: String,
 }
 
 impl AuraApiHubs {
-    /// Calls to aura-api at `origin` as `auth`'s zID user.
+    /// Calls to aura-api at `origin` as `auth`'s ZID user.
     #[must_use]
     pub fn new(auth: Arc<AuthManager>, origin: &str) -> Self {
         Self {
@@ -36,12 +36,12 @@ impl AuraApiHubs {
         }
     }
 
-    /// A zID token fresh enough for a make.
+    /// A ZID token fresh enough for a make.
     async fn token(&self) -> Result<zeroize::Zeroizing<String>, StepError> {
         self.auth
             .zid_access_token(FRESH_MARGIN_SECS)
             .await
-            .map_err(|err| StepError::Unreachable(format!("renewing your zID sign-in: {err}")))?
+            .map_err(|err| StepError::Unreachable(format!("renewing your ZID sign-in: {err}")))?
             .ok_or_else(|| StepError::Refused(aura_config::ZID_REQUIRED_NOTICE.to_string()))
     }
 

@@ -1,5 +1,5 @@
 //! The upload store against a fake aura-api: the durable copy of each
-//! upload goes to aura-api signed in with the user's zID token, comes
+//! upload goes to aura-api signed in with the user's ZID token, comes
 //! back on another computer, and stays the user's own. The fake keeps
 //! aura-api's contract (`repos/aura-api/README.md`, Uploads): bearer
 //! checked, image types or `application/octet-stream`, each user's

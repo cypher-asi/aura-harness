@@ -1,4 +1,4 @@
-//! A stub of aura-api's device relay on `127.0.0.1:0`, keyed by zID
+//! A stub of aura-api's device relay on `127.0.0.1:0`, keyed by ZID
 //! identity as aura-api is: each bearer is checked against the stub zauth
 //! (`Zauth::identity_of`), desktops are listed only to their own identity,
 //! and a command reaches only a desktop of the caller's.

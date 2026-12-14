@@ -82,6 +82,11 @@ pub fn oauth_error_code(body: &Value) -> String {
 /// 429 become [`AuthError::Unavailable`] so stored tokens are kept.
 pub async fn refresh_failure(provider: &str, response: reqwest::Response) -> AuthError {
     let status = response.status();
+    if status.is_server_error() || status.as_u16() == 429 {
+        return AuthError::Unavailable(format!(
+            "{provider} renewal is temporarily unavailable; retry later"
+        ));
+    }
     let body: Value = response.json().await.unwrap_or_default();
     let code = oauth_error_code(&body);
     tracing::warn!(provider, status = status.as_u16(), %code, "token refresh rejected");
@@ -91,11 +96,6 @@ pub async fn refresh_failure(provider: &str, response: reqwest::Response) -> Aut
             provider.to_ascii_lowercase()
         ));
     }
-    if status.is_server_error() || status.as_u16() == 429 {
-        return AuthError::Unavailable(format!(
-            "{provider} renewal is temporarily unavailable; retry later"
-        ));
-    }
     AuthError::Unavailable(format!("{provider} renewal failed (status {status})"))
 }
 
@@ -103,6 +103,22 @@ pub async fn refresh_failure(provider: &str, response: reqwest::Response) -> Aut
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[tokio::test]
+    async fn provider_outages_do_not_invalidate_a_plan_link() {
+        for status in [429, 502, 400] {
+            let response = http::Response::builder()
+                .status(status)
+                .body(r#"{"error":"invalid_grant"}"#)
+                .unwrap();
+            let error = refresh_failure("ChatGPT", response.into()).await;
+            if status == 400 {
+                assert!(matches!(error, AuthError::ReauthRequired(_)));
+            } else {
+                assert!(matches!(error, AuthError::Unavailable(_)));
+            }
+        }
+    }
 
     #[test]
     fn error_code_shapes() {

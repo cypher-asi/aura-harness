@@ -236,7 +236,7 @@ fn a_hosted_chat_is_not_handed_over_under_profile_or_settings() {
     }
 }
 
-/// The session's model list for `user`, with `account` as its zID
+/// The session's model list for `user`, with `account` as its ZID
 /// session.
 fn signed_in(user: &str, account: Option<crate::events::ZidAccountView>) -> UiCommand {
     UiCommand::SetModels {
@@ -286,7 +286,7 @@ fn profile_says_not_available_for_a_sign_in_without_a_session() {
     app.switch_shell_app(ShellApp::Profile);
     let drawn = screen(&mut app);
     assert!(
-        drawn.contains("zID") && drawn.contains("not available"),
+        drawn.contains("ZID") && drawn.contains("not available"),
         "{drawn}"
     );
 }

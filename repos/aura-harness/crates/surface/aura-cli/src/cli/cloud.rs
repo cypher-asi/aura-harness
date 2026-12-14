@@ -30,7 +30,7 @@ pub enum CloudSubcommand {
     },
     /// Make your cloud hub, or finish making it: aura-api makes it in
     /// Aura's boxd account (`docs/aura-in-the-cloud.md` section 4,
-    /// "Activation") with your zID sign-in, and this prints each step. No
+    /// "Activation") with your ZID sign-in, and this prints each step. No
     /// boxd key of yours is used. Safe to run again.
     Activate {
         /// Accepted for scripts; nothing is asked any more.
@@ -38,7 +38,7 @@ pub enum CloudSubcommand {
         yes: bool,
     },
     /// Grant your cloud hub's key, so it calls aura-api as itself with no
-    /// zID session (`docs/cloud-isolation.md` I3). Prints the grant.
+    /// ZID session (`docs/cloud-isolation.md` I3). Prints the grant.
     GrantHub {
         /// The hub's public key, as `aura hub key` prints it (the whole
         /// JSON, or just its `jwk`).
@@ -115,7 +115,7 @@ pub enum HubSubcommand {
         #[arg(long, default_value = "anthropic")]
         provider: String,
         /// Open the door clients attach to (`aura desktop --hub`) on this
-        /// address, such as `127.0.0.1:8740`; only the zID account this
+        /// address, such as `127.0.0.1:8740`; only the ZID account this
         /// hub is signed in with gets in.
         #[arg(long)]
         listen: Option<std::net::SocketAddr>,
@@ -138,7 +138,7 @@ pub enum HubSubcommand {
         /// The hub's id (the `hubs` row's `hub_id`).
         #[arg(long)]
         hub_id: String,
-        /// Its user, a zID identity id: the only account its door lets in.
+        /// Its user, a ZID identity id: the only account its door lets in.
         #[arg(long)]
         user: String,
         /// aura-api's origin (default `AURA_API_URL`, else

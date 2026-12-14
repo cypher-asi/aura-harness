@@ -2,7 +2,7 @@
 
 ##### Fixed
 
-- The Hubs section of the README described `session_id` as "the zID
+- The Hubs section of the README described `session_id` as "the ZID
   session the hub signs in with", sent in the body. aura-api keeps the
-  zID session of the caller's token and ignores the body's; a cloud hub
-  signs in with its grant, not a zID session.
+  ZID session of the caller's token and ignores the body's; a cloud hub
+  signs in with its grant, not a ZID session.

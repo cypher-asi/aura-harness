@@ -5,12 +5,12 @@
 //!
 //! - An agent is held at most once: for a sign-in, a turn retry, or a
 //!   cloud start retry ([`Hold`]).
-//! - Every retry is capped ([`MAX_TURN_RETRIES`], [`MAX_START_RETRIES`],
+//! - Every timed retry is capped ([`MAX_TURN_RETRIES`], [`MAX_START_RETRIES`],
 //!   [`MAX_BLOCKED_START_RETRIES`] quick ones, then [`SLOW_RETRIES`] each
 //!   [`SLOW_RETRY_MS`] apart, so an outage of a night is waited out);
 //!   past the cap the caller fails the agent as before. A start the cloud
 //!   build failed isn't tried at all until that build changes, so it
-//!   waits without a cap.
+//!   waits without a cap. Access refusals wait for an explicit retry.
 //! - A sign-in pause ends once it is cleared (a model call worked, or the
 //!   user signed in) and its cooldown is over. The cooldown is 0 for an
 //!   agent's first pause, then 2 minutes doubling up to 30 for each pause
@@ -263,12 +263,29 @@ impl Recovery {
             agent,
             Hold::Start {
                 why: why.to_string(),
-                attempt,
-                due: now.saturating_add(wait),
-                blocked,
+                due: Some(now.saturating_add(wait)),
             },
         );
         Some((attempt, wait))
+    }
+
+    /// Fleet access and ZID refusals need action, not another timed attempt.
+    pub(crate) fn hold_for_manual_start(&self, agent: AgentId, why: &str) {
+        self.state().held.insert(
+            agent,
+            Hold::Start {
+                why: why.to_string(),
+                due: None,
+            },
+        );
+    }
+
+    /// Whether `agent` needs an explicit retry to start in the cloud.
+    pub(crate) fn manual_start_wait(&self, agent: AgentId) -> bool {
+        matches!(
+            self.state().held.get(&agent),
+            Some(Hold::Start { due: None, .. })
+        )
     }
 
     /// Hold `agent`, whose cloud start the cloud build failed (`why`),

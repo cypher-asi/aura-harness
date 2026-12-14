@@ -29,6 +29,7 @@ struct FakeSub {
     /// How long before sign-in its tokens were issued.
     issued_ago: i64,
     refresh_outcome: Mutex<Option<ProviderError>>,
+    refresh_pause: Option<(tokio::sync::Notify, tokio::sync::Notify)>,
     tier: Mutex<Option<String>>,
     /// Refresh tokens already spent: sent again, the refresh fails as a
     /// rotating provider's reuse detection does, revoking the grant.
@@ -147,7 +148,12 @@ impl SubscriptionProvider for FakeSub {
                 "invalid_grant: refresh token reused; the grant is revoked".into(),
             ));
         }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        if let Some((started, resume)) = &self.refresh_pause {
+            started.notify_one();
+            resume.notified().await;
+        } else {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
         if let Some(e) = self.refresh_outcome.lock().unwrap().take() {
             return Err(e);
         }

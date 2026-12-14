@@ -48,8 +48,9 @@ def rehearse():
                         f"-c listen_addresses='' -k {shlex.quote(tmp)}", "start"], env=env, check=True)
         try:
             env["AURA_DB_TEST_URL"] = f"postgres://fixture@localhost/postgres?host={quote(tmp, safe='')}"
-            test(env, "aura-db", "aura-db", "runner_slots::")
+            test(env, "aura-db", "aura-db", "runner_slots::", "agent_slots::")
             test(env, "aura-api", "aura-api", "github::managed_runner::postgres::",
+                 "github::managed_runner::agents::",
                  "github::managed_runner::neither_listing", "github::managed_runner::repo_access",
                  "github::managed_runner::enrolled_candidate")
         finally:

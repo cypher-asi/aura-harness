@@ -187,7 +187,7 @@ impl CloudHub {
 impl CloudHub {
     /// Start the build provider of the source tree this hub was built
     /// from (`scripts/build-cloud-binary.sh`'s repository). `None` when
-    /// the hub has no source tree on GitHub (an installed hub), or no zID
+    /// the hub has no source tree on GitHub (an installed hub), or no ZID
     /// sign-in: machines then get the pushed build.
     ///
     /// # Errors

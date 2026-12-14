@@ -94,7 +94,7 @@ pub struct DesktopArgs {
     pub demo: bool,
 
     /// Drive the hub at this URL (`ws://host:port`, `wss://host`) instead
-    /// of running one here; signed in with zID as the hub's owner
+    /// of running one here; signed in with ZID as the hub's owner
     #[arg(long, conflicts_with = "demo")]
     pub hub: Option<String>,
 }

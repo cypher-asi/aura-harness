@@ -1,6 +1,6 @@
 [package]
 name = "aura-auth-zid"
-description = "zID identity provider for Aura: email and password sign-in through zauth (OPAQUE), refresh and sign-out"
+description = "ZID identity provider for Aura: email and password sign-in through zauth (OPAQUE), refresh and sign-out"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

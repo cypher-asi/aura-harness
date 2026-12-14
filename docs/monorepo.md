@@ -587,7 +587,7 @@ Suspended" on 2026-12-12.
   secret and no workflow.
 - **No database.** The gateway keeps no data of its own. Credits and
   usage are zpay's (`https://zpay.zero.tech`), over HTTP, and the gateway
-  holds no key for it: it takes the user's zID access token (a zauth
+  holds no key for it: it takes the user's ZID access token (a zauth
   sign-in, checked against zauth's published keys) and sends that same
   token to zpay for each credit check and debit, so zpay bills whoever
   the token names. Stats and stored messages go to

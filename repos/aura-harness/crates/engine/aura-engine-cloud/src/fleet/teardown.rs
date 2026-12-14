@@ -48,7 +48,6 @@ impl VmFleet {
     }
 
     /// The install this fleet's machines are labeled with.
-    #[cfg(test)]
     pub(crate) fn install(&self) -> &str {
         &self.settings.install
     }

@@ -26,7 +26,7 @@ pub struct HubIdentity {
     pub origin: String,
     /// The hub's id (the `hubs` row's `hub_id`).
     pub hub_id: String,
-    /// Its user, a zID identity id (the grant's `user`).
+    /// Its user, a ZID identity id (the grant's `user`).
     pub user: String,
 }
 
@@ -149,7 +149,7 @@ impl HubApi {
     }
 
     /// A token `agent_id`'s machine calls the model gateway with for one
-    /// turn, instead of the user's zID token (`docs/cloud-isolation.md`
+    /// turn, instead of the user's ZID token (`docs/cloud-isolation.md`
     /// I7): it names the gateway as its only audience, the user and the
     /// agent, and lasts 15 minutes.
     ///

@@ -30,7 +30,7 @@ pub struct Host {
 }
 
 impl Host {
-    /// The app against `origins`, signed in with zID, or the demo,
+    /// The app against `origins`, signed in with ZID, or the demo,
     /// keeping its sign-in in `store`.
     #[must_use]
     pub fn new(origins: &Origins<'_>, demo: bool, store: Box<dyn SessionStore>) -> Self {

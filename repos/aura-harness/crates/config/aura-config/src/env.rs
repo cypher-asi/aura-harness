@@ -136,7 +136,7 @@ pub const AURA_CLOUD_ISOLATED: &str = "AURA_CLOUD_ISOLATED";
 /// Whether a spawned child of a cloud agent gets a fork of its parent's
 /// machine. Consumed by [`crate::CloudConfig::fork_on_spawn`].
 pub const AURA_CLOUD_FORK_ON_SPAWN: &str = "AURA_CLOUD_FORK_ON_SPAWN";
-/// Whether new cloud work needs a zID sign-in (default on; `0` only for
+/// Whether new cloud work needs a ZID sign-in (default on; `0` only for
 /// development). Consumed by [`crate::CloudConfig::require_zid`].
 pub const AURA_CLOUD_REQUIRE_ZID: &str = "AURA_CLOUD_REQUIRE_ZID";
 /// Price of one vCPU-hour, for the live cost estimate. Consumed by

@@ -50,13 +50,13 @@ pub fn optional_zid_credentials() -> Option<(String, String)> {
     Some((email, password))
 }
 
-/// Perform a real zID login through zauth and return the access token.
+/// Perform a real ZID login through zauth and return the access token.
 pub async fn zid_login(email: &str, password: &str) -> Result<String, String> {
     let client = aura_auth::ZidClient::new().map_err(|e| format!("ZidClient::new failed: {e}"))?;
     let session = client
         .login(email, password)
         .await
-        .map_err(|e| format!("zID login failed: {e}"))?;
+        .map_err(|e| format!("ZID login failed: {e}"))?;
     Ok(session.access_token)
 }
 

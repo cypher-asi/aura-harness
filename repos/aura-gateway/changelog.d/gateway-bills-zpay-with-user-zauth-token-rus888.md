@@ -1,10 +1,10 @@
-### zID sign-ins accepted; zpay billed with the user's own token
+### ZID sign-ins accepted; zpay billed with the user's own token
 
 ##### Added
 
-- zauth access tokens, the zID sign-in the harness sends, are accepted:
+- zauth access tokens, the ZID sign-in the harness sends, are accepted:
   EdDSA, checked against `<ZAUTH_URL>/.well-known/jwks.json`, with `iss`
-  `ZAUTH_ISSUER`, an `aud` naming `ZAUTH_AUDIENCE` and the billed zID
+  `ZAUTH_ISSUER`, an `aud` naming `ZAUTH_AUDIENCE` and the billed ZID
   identity in `sub`. The three default to zauth's production values
   (`https://zauth.zero.tech`, `https://zid.zero.tech`, `zero-vault`), so
   nothing needs setting. aura-api gateway tokens, Auth0 and zOS tokens

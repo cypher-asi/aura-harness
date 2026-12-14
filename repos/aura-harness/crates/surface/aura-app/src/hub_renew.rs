@@ -3,7 +3,7 @@
 //! `/cloud renew-hub`), and quietly when the user connects GitHub or
 //! flips a coordinator to the cloud.
 //!
-//! The device extends the hub's grant with the user's own zID sign-in
+//! The device extends the hub's grant with the user's own ZID sign-in
 //! (`POST /v1/hub/grants/{hub_id}/extend`). aura-api then gives the grant
 //! every scope a new grant gets that it lacks (`hub:github`, which a hub
 //! granted before Aura's GitHub App moved to aura-api doesn't have) and
@@ -39,7 +39,7 @@ pub struct Renewed {
 /// Why the hub's access wasn't renewed.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RenewError {
-    /// No zID sign-in on this device.
+    /// No ZID sign-in on this device.
     #[error("sign in to Aura first: renewing needs your own sign-in")]
     SignedOut,
     /// The user has no cloud hub that runs.
@@ -75,7 +75,7 @@ impl HubGrants for DeviceApi {
     }
 }
 
-/// Renew the user's cloud hub's grant through `api` with their zID token
+/// Renew the user's cloud hub's grant through `api` with their ZID token
 /// `zid`.
 ///
 /// # Errors
@@ -103,10 +103,10 @@ pub async fn renew(api: &dyn HubGrants, zid: &str) -> Result<Renewed, RenewError
     })
 }
 
-/// How close to its expiry the zID access token is renewed first.
+/// How close to its expiry the ZID access token is renewed first.
 const TOKEN_MARGIN_SECS: i64 = 60;
 
-/// [`renew`] at aura-api's configured origin, signed in as `auth`'s zID
+/// [`renew`] at aura-api's configured origin, signed in as `auth`'s ZID
 /// session.
 ///
 /// # Errors

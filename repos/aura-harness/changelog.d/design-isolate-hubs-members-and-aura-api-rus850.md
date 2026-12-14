@@ -9,5 +9,5 @@
   file references, and ten ordered steps (I1 to I10) to close them. The
   decisions: one hub per user per org; no hub holds a key to aura-api or
   the database; hubs use short hub tokens, bound to their own key, that
-  aura-api exchanges for a revocable grant, so a hub needs no zID
+  aura-api exchanges for a revocable grant, so a hub needs no ZID
   session; members talk only to their hub.

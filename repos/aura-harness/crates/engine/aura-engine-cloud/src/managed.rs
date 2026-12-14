@@ -1,4 +1,4 @@
-//! Managed slots. The API authorizes each slot against the current zID and
+//! Managed slots. The API authorizes each slot against the current ZID and
 //! owns its spec and labels. Bootstrap also binds an agent and owner.
 
 mod bootstrap;
@@ -147,7 +147,7 @@ impl ManagedProvider {
         self.auth
             .zid_access_token(330)
             .await
-            .map_err(|_| CloudError::Auth("could not renew zID session".into()))?
+            .map_err(|_| CloudError::Auth("could not renew ZID session".into()))?
             .filter(|token| !token.trim().is_empty())
             .ok_or_else(|| CloudError::Auth(aura_config::ZID_REQUIRED_NOTICE.into()))
     }
@@ -155,27 +155,53 @@ impl ManagedProvider {
     async fn decode<T: DeserializeOwned>(
         &self,
         action: &'static str,
-        mut response: reqwest::Response,
+        response: reqwest::Response,
         max_bytes: usize,
     ) -> CloudResult<T> {
         let status = response.status();
-        // Never surface a response body or auth material in provider errors.
-        if status == StatusCode::UNAUTHORIZED {
-            return Err(CloudError::Auth(
-                "managed fleet rejected zID session".into(),
-            ));
-        }
         if !status.is_success() {
-            let code = match status {
-                StatusCode::FORBIDDEN => "PermissionDenied".into(),
-                _ => status.as_u16().to_string(),
-            };
-            return Err(CloudError::Rpc {
-                op: action,
-                code,
-                message: format!("managed fleet request failed: HTTP {status}"),
-            });
+            return Err(self
+                .refusal(
+                    response,
+                    CloudError::Rpc {
+                        op: action,
+                        code: if status == StatusCode::SERVICE_UNAVAILABLE {
+                            "Unavailable".into()
+                        } else {
+                            status.as_u16().to_string()
+                        },
+                        message: format!("managed fleet request failed: HTTP {status}"),
+                    },
+                )
+                .await);
         }
+        self.read_json(action, response, max_bytes).await
+    }
+
+    // Only trust the explicit step-up code, never display response text.
+    async fn refusal(&self, response: reqwest::Response, other: CloudError) -> CloudError {
+        match response.status() {
+            StatusCode::FORBIDDEN => CloudError::FleetDenied,
+            StatusCode::UNAUTHORIZED => {
+                let body = self
+                    .read_json::<serde_json::Value>("refusal", response, 4096)
+                    .await;
+                if matches!(body, Ok(v) if v["error"]["code"] == "FRESH_SIGN_IN_REQUIRED") {
+                    CloudError::FreshSignInRequired
+                } else {
+                    CloudError::Auth("managed fleet rejected the ZID session".into())
+                }
+            }
+            _ => other,
+        }
+    }
+
+    async fn read_json<T: DeserializeOwned>(
+        &self,
+        action: &'static str,
+        mut response: reqwest::Response,
+        max_bytes: usize,
+    ) -> CloudResult<T> {
         let mut bytes = zeroize::Zeroizing::new(Vec::new());
         while let Some(chunk) = response
             .chunk()

@@ -2,7 +2,7 @@
 
 ##### Changed
 
-- The zauth (zID) token check (EdDSA JWTs against zauth's JWKS, then
+- The zauth (ZID) token check (EdDSA JWTs against zauth's JWKS, then
   introspection, with accepted sign-ins cached by the token's
   fingerprint) moved from `aura-api`'s `auth` module into
   `crates/aura-zauth`, which depends on no Aura crate. aura-api behaves as

@@ -70,6 +70,15 @@ impl CloudNode {
         if claim.role.is_some_and(|role| !role.opens(path)) {
             return Err(StatusCode::FORBIDDEN);
         }
+        // The generic legacy, runner and build-provider grants may open
+        // existing workspace routes, but never initialize a new checkout.
+        if path == "/v1/workspace/seed"
+            && (claim.role != Some(NodeRole::Agent)
+                || claim.expires_at.is_none()
+                || !claim.node_id.starts_with("aura-agent-"))
+        {
+            return Err(StatusCode::FORBIDDEN);
+        }
         Ok(Caller::Hub)
     }
 }
