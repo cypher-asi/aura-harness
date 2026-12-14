@@ -1,0 +1,56 @@
+{
+  "enabled": false,
+  "decision": "deny",
+  "dispatch": "independent-manual-private",
+  "host": "fresh-github-hosted",
+  "source_access": "private-read-only",
+  "stages": {
+    "preflight": [],
+    "build": ["preflight"],
+    "authorize_manifest": ["build"],
+    "sign_api": ["authorize_manifest"],
+    "sign_controller": ["authorize_manifest"],
+    "verify_pair": ["sign_api", "sign_controller"]
+  },
+  "controls": {
+    "branch_protection_evidence": null,
+    "environment_protection_evidence": null,
+    "owner_authority_evidence": null,
+    "owner_build_authorization": null,
+    "reviewed_pins_and_checkouts": null,
+    "isolated_build_and_immutable_outputs": null,
+    "owner_manifest_authorization": null,
+    "api_approval": null,
+    "controller_approval": null,
+    "oidc_and_key_isolation": null,
+    "independent_trust_roots": null,
+    "freshness_and_revocation": null,
+    "pair_integrity": null
+  },
+  "custody": {"authentication": "OIDC", "algorithm": "Ed25519", "external": true, "exportable": false},
+  "roles": {
+    "api": {"stage": "sign_api", "scope": "recovery-api", "approval": "api_approval"},
+    "controller": {"stage": "sign_controller", "scope": "recovery-controller", "approval": "controller_approval"}
+  },
+  "signed_fields": ["release_id", "manifest_sha256", "role", "repository", "commit", "artifact_id", "sha256"],
+  "bundle": ["manifest.json", "api.bin", "api.sig", "controller.bin", "controller.sig"],
+  "external_policy": {
+    "manifest_sha256": null,
+    "expected": {
+      "release_id": null,
+      "workflow_commit": null,
+      "action_commits": null,
+      "tool_sha256": null,
+      "build_run": null,
+      "attempt": null,
+      "roles": {
+        "api": {"repository": null, "commit": null, "artifact_id": null, "sha256": null},
+        "controller": {"repository": null, "commit": null, "artifact_id": null, "sha256": null}
+      }
+    },
+    "signers": {
+      "api": {"identity": null, "public_key": null},
+      "controller": {"identity": null, "public_key": null}
+    }
+  }
+}
