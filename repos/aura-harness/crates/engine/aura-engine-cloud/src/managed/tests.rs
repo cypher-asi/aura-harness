@@ -160,6 +160,10 @@ async fn fleet_refusal_is_not_a_sign_in_prompt_and_response_text_stays_private()
             .into()
     };
     for (status, code, message) in [
+        (403, "FLEET_GRANT_MISSING", "PRIVATE"),
+        (403, "FLEET_RELEASE_CONFLICT", "PRIVATE"),
+        (403, "FLEET_GRANT_MISSING", &"x".repeat(4096)),
+        (401, "FLEET_RELEASE_CONFLICT", "PRIVATE"),
         (403, "FLEET_REFUSED", "PRIVATE"),
         (403, "FRESH_SIGN_IN_REQUIRED", "PRIVATE"),
         (401, "FRESH_SIGN_IN_REQUIRED", "PRIVATE"),
@@ -174,6 +178,12 @@ async fn fleet_refusal_is_not_a_sign_in_prompt_and_response_text_stays_private()
             .unwrap_err();
         assert!(!error.to_string().contains("PRIVATE"));
         match status {
+            403 if code == "FLEET_GRANT_MISSING" && message.len() < 4096 => {
+                assert!(matches!(error, CloudError::FleetGrantMissing));
+            }
+            403 if code == "FLEET_RELEASE_CONFLICT" => {
+                assert!(matches!(error, CloudError::FleetReleaseConflict));
+            }
             403 => assert!(matches!(error, CloudError::FleetDenied)),
             503 => assert!(crate::exec_errors::is_transient(&error)),
             _ if code == "FRESH_SIGN_IN_REQUIRED" && message.len() < 4096 => {

@@ -125,6 +125,18 @@ async fn enrollment_account<'a>(
     Ok((db, account))
 }
 
+fn scope(request: &Request) -> catalog::Scope {
+    if request.action == Action::List
+        && request.name.is_empty()
+        && request.agent.is_none()
+        && request.owner.is_none()
+    {
+        catalog::Scope::Inventory
+    } else {
+        catalog::Scope::Operation
+    }
+}
+
 async fn from_grants<'a>(
     state: &'a AppState,
     hubs: &CloudHubs,
@@ -144,6 +156,7 @@ async fn from_grants<'a>(
         subject,
         account,
         link.as_ref().map(|l| l.github_user_id),
+        scope(request),
     )
     .await?;
     let grants = {

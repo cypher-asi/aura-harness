@@ -351,9 +351,18 @@ async fn a_failed_cloud_start_keeps_its_work_and_tries_again() {
     assert!(!why.contains("Retrying"), "{why}");
 }
 
+fn access_refusals() -> [CloudError; 4] {
+    [
+        CloudError::FleetDenied,
+        CloudError::FleetGrantMissing,
+        CloudError::FleetReleaseConflict,
+        CloudError::FreshSignInRequired,
+    ]
+}
+
 #[tokio::test]
 async fn cloud_access_refusals_keep_the_assignment_until_a_manual_retry() {
-    for error in [CloudError::FleetDenied, CloudError::FreshSignInRequired] {
+    for error in access_refusals() {
         let (fixture, _commands) = fixture();
         let coordinator = channel_with_member(&fixture).await;
         let member = fixture.second;

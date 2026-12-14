@@ -23,6 +23,12 @@ pub enum CloudError {
     /// Managed fleet access was refused; renewing a plan cannot grant it.
     #[error("Managed fleet access denied (403). Ask the operator to check this ZID's server-side slots, approved release and Boxd access.")]
     FleetDenied,
+    /// No enabled grant applies to the current account and link.
+    #[error("No enabled fleet grant applies to this account. Ask the operator to confirm enrollment. Runner grants also require the matching GitHub link.")]
+    FleetGrantMissing,
+    /// The applicable grants must agree before inventory can load.
+    #[error("Applicable fleet grants select different releases. Ask the operator to align them on one release before retrying.")]
+    FleetReleaseConflict,
     /// The API explicitly requested a recent interactive sign-in.
     #[error("Cloud access requires a recent ZID sign-in. Use /login for ZID, then retry within 10 minutes.")]
     FreshSignInRequired,

@@ -117,8 +117,15 @@ pub(super) async fn candidate<'a>(
     request: &Request,
 ) -> Result<(NewHubVm, Version, Option<Reservation<'a>>), Error> {
     let database = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
-    let catalog =
-        catalog::for_pool(state, hubs, identity, account, Some(link.github_user_id)).await?;
+    let catalog = catalog::for_pool(
+        state,
+        hubs,
+        identity,
+        account,
+        Some(link.github_user_id),
+        catalog::Scope::Operation,
+    )
+    .await?;
     let rows = capacity(database, account, link, &catalog).await?;
     let id = i64::try_from(request.repository_id).map_err(|_| Error::Fleet)?;
     let repo = request.repository.to_ascii_lowercase();
