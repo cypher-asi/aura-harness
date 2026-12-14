@@ -28,6 +28,17 @@ pub(super) struct Bundle {
     pub manifest: Manifest,
 }
 
+/// Unlock explicitly: concurrent Git children can briefly inherit a lock
+/// descriptor before exec, even with close-on-exec set.
+pub(super) struct BundleLock(std::fs::File);
+
+impl Drop for BundleLock {
+    fn drop(&mut self) {
+        // Closing the descriptor still releases the lock if unlock fails.
+        let _ = self.0.unlock();
+    }
+}
+
 impl Bundle {
     pub async fn prepare(root: &Path, manifest: Manifest) -> Transfer<Self> {
         let id = digest(&serialize(&manifest)?);
@@ -67,7 +78,7 @@ impl Bundle {
 
     /// Process-scoped locks release on crash. Fail fast rather than queueing
     /// another transfer behind a large upload or racing a retry.
-    pub async fn lock(&self) -> Transfer<std::fs::File> {
+    pub async fn lock(&self) -> Transfer<BundleLock> {
         let lock = File::options()
             .create(true)
             .truncate(false)
@@ -78,7 +89,7 @@ impl Bundle {
             .await;
         lock.try_lock()
             .map_err(|_| Error::Rejected("private bundle busy or cannot lock; retry later"))?;
-        Ok(lock)
+        Ok(BundleLock(lock))
     }
 
     pub async fn publish(self) -> Transfer<String> {

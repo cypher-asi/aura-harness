@@ -7,3 +7,9 @@
   the same paths, including after moving to a fresh machine. Both legs
   resume after interruptions. Only a successful restore reports the file
   sizes and SHA-256 digests verified on the destination.
+
+##### Fixed
+
+- Private transfers back off briefly when a node rate-limits requests and
+  never forward file data to redirect targets. Retrying a bundle no longer
+  needs to wait for unrelated Git child processes to release its lock.

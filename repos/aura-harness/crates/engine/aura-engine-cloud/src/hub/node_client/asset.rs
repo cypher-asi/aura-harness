@@ -13,6 +13,17 @@ pub const ASSET_JSON_LIMIT: usize = 1024 * 1024;
 /// Inspect and finish can hash the entire multi-GiB file.
 pub const ASSET_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
+fn asset_client() -> Result<&'static reqwest::Client, &'static reqwest::Error> {
+    // Do not forward private bytes on a 307/308, even without credentials.
+    static CLIENT: std::sync::LazyLock<reqwest::Result<reqwest::Client>> =
+        std::sync::LazyLock::new(|| {
+            reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+        });
+    CLIENT.as_ref()
+}
+
 impl NodeClient {
     /// Execute one private asset operation on the node's pinned workspace.
     ///
@@ -30,25 +41,8 @@ impl NodeClient {
         if body.len() > ASSET_JSON_LIMIT {
             return Err(self.fail(OP, "asset request exceeds 1 MiB"));
         }
-        let body = bytes::Bytes::from(body);
-        // Unlike send_through, do not collect or log proxy error bodies.
-        let send = |token: aura_config::BoxdToken| {
-            self.http
-                .post(format!("{}{ASSET_PATH}", self.base))
-                .bearer_auth(token.expose())
-                .timeout(ASSET_TIMEOUT + Duration::from_secs(30))
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
-                .body(body.clone())
-                .send()
-        };
-        let sent = self.token.current();
-        let transport = |_| self.fail(OP, "asset call failed");
-        let mut response = send(sent.clone()).await.map_err(transport)?;
-        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
-            if let Some(renewed) = self.token.renewed_from(&sent).await {
-                response = send(renewed).await.map_err(transport)?;
-            }
-        }
+        let mut response = self.send_asset(bytes::Bytes::from(body)).await?;
+        let transport = |_| self.fail(OP, "asset reply interrupted");
         if !response.status().is_success() {
             return Err(self.fail(OP, response.status()));
         }
@@ -60,5 +54,38 @@ impl NodeClient {
             bytes.extend_from_slice(&chunk);
         }
         serde_json::from_slice(&bytes).map_err(|_| self.fail(OP, "invalid asset reply"))
+    }
+
+    async fn send_asset(&self, body: bytes::Bytes) -> CloudResult<reqwest::Response> {
+        const OP: &str = "asset";
+        let http = asset_client().map_err(|_| self.fail(OP, "asset client unavailable"))?;
+        // Unlike send_through, do not collect or log proxy error bodies.
+        let send = |token: aura_config::BoxdToken| {
+            http.post(format!("{}{ASSET_PATH}", self.base))
+                .bearer_auth(token.expose())
+                .timeout(ASSET_TIMEOUT + Duration::from_secs(30))
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .body(body.clone())
+                .send()
+        };
+        let transport = |_| self.fail(OP, "asset call failed");
+        let mut token = self.token.current();
+        let mut response = send(token.clone()).await.map_err(transport)?;
+        if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+            if let Some(renewed) = self.token.renewed_from(&token).await {
+                token = renewed;
+                response = send(token.clone()).await.map_err(transport)?;
+            }
+        }
+        // Fast links can hit the node's shared 30 requests/s governor.
+        // Only retry explicit throttling, never an ambiguous write failure.
+        for delay in [50, 100, 200, 400, 800] {
+            if response.status() != reqwest::StatusCode::TOO_MANY_REQUESTS {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(delay)).await;
+            response = send(token.clone()).await.map_err(transport)?;
+        }
+        Ok(response)
     }
 }
