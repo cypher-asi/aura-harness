@@ -78,7 +78,7 @@ fn select(
     for grant in grants {
         if let Some((agent, machine)) = grant.binding {
             if machine != name(&grant.install, &agent) || machine == catalog.holder() {
-                return Err(Error::Fleet);
+                return Err(super::enrollment_refused("agent_binding_invalid"));
             }
             let release = catalog.installed(&machine)?;
             slots.insert(
@@ -109,6 +109,22 @@ pub(super) async fn enrollment<'a>(
     from_grants(state, hubs, caller, request).await
 }
 
+async fn enrollment_account<'a>(
+    state: &'a AppState,
+    caller: &Caller,
+) -> Result<(&'a PgPool, Tenant), Error> {
+    let db = state
+        .runner_pool
+        .as_ref()
+        .ok_or_else(|| super::enrollment_refused("pool_missing"))?;
+    let account = state
+        .accounts
+        .find(&caller.user)
+        .await?
+        .ok_or_else(|| super::enrollment_refused("account_missing"))?;
+    Ok((db, account))
+}
+
 async fn from_grants<'a>(
     state: &'a AppState,
     hubs: &CloudHubs,
@@ -116,12 +132,7 @@ async fn from_grants<'a>(
     request: &Request,
 ) -> Result<Enrollment<'a>, Error> {
     let subject = caller.user.as_str();
-    let db = state.runner_pool.as_ref().ok_or(Error::Fleet)?;
-    let account = state
-        .accounts
-        .find(&caller.user)
-        .await?
-        .ok_or(Error::Fleet)?;
+    let (db, account) = enrollment_account(state, caller).await?;
     let link = if request.action == Action::List {
         state.github_links.get(account).await?
     } else {
@@ -158,7 +169,7 @@ async fn from_grants<'a>(
             false
         };
         if !enrolled && !runners {
-            return Err(Error::Fleet);
+            return Err(super::enrollment_refused("no_grants"));
         }
     }
     Ok((slots, None, None))

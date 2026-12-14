@@ -82,6 +82,34 @@ async fn list_refusal_stages_are_private_and_constant() {
 }
 
 #[tokio::test]
+async fn dynamic_list_failure_logs_only_fixed_reason_and_stage() {
+    use tracing_subscriber::prelude::*;
+    let world =
+        World::with_catalog(crate::support::HUB_ORIGIN, false, |hubs| hubs.slots = None).await;
+    let warnings = FleetWarnings::default();
+    let _guard =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(warnings.clone()));
+    let result = world
+        .post_to(USER, &json!({"action":"list","name":""}), PATH, 0)
+        .await;
+    assert_eq!(
+        result,
+        (
+            StatusCode::FORBIDDEN,
+            json!({"error": {"code":"FLEET_REFUSED", "message":"Managed fleet slot unavailable; check server enrollment and permissions."}})
+        )
+    );
+    assert!(world.boxd.calls().is_empty());
+    assert_eq!(
+        *warnings.0.lock().unwrap(),
+        [
+            r#"message=managed fleet enrollment refused reason="pool_missing""#,
+            r#"message=managed fleet list refused stage="enrollment""#
+        ]
+    );
+}
+
+#[tokio::test]
 async fn fresh_enrollment_is_required_before_any_boxd_call() {
     let world = World::new().await;
     let (status, _, _) = call(&world.app, "POST", PATH, None).await;

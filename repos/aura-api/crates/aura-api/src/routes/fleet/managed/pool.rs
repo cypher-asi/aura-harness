@@ -49,7 +49,8 @@ async fn capacity(
     link: &GithubLink,
     catalog: &Catalog,
 ) -> Result<Vec<RunnerSlot>, Error> {
-    let github_id = i64::try_from(link.github_user_id).map_err(|_| Error::Fleet)?;
+    let github_id = i64::try_from(link.github_user_id)
+        .map_err(|_| super::super::enrollment_refused("github_id_out_of_range"))?;
     let mut tx = TenantTx::begin(database, account).await?;
     Ok(aura_db::runner_slots(&mut tx, github_id, catalog.pin()).await?)
 }
@@ -74,7 +75,9 @@ fn add(
         ("aura.release".into(), release.sha256.clone()),
     ];
     if slots.insert(name, labels.into()).is_some() {
-        return Err(Error::Fleet);
+        return Err(super::super::enrollment_refused(
+            "runner_inventory_duplicate",
+        ));
     }
     Ok(())
 }
@@ -157,7 +160,7 @@ pub(in crate::routes::fleet) async fn append_inventory(
         if let Some((id, repo)) = &row.repository {
             let name = machine(repo, &row);
             if name == catalog.holder() {
-                return Err(Error::Fleet);
+                return Err(super::super::enrollment_refused("runner_binding_invalid"));
             }
             let release = catalog.installed(&name)?;
             add(slots, &row, *id, name, link.github_user_id, &release)?;
