@@ -4,6 +4,8 @@
 //! ([`PostToChannelTool`]); one on a cloud machine through its hub, as
 //! the app's own hub tool ([`ChannelHubTools`]).
 
+mod private_assets;
+
 use super::post::{may_post, post_now};
 use super::{screen, PostKind, Refusal, MAX_CHARS};
 use crate::event_loop::inbox::HubLink;
@@ -297,6 +299,9 @@ impl HubIntegrations for ChannelHubTools {
         tools.extend(note_hub_tools(&hub, agent));
         if may_post(&hub, agent) {
             tools.push(hub_tool());
+            if placed.is_some() && private_assets::active(&hub, agent) {
+                tools.push(private_assets::definition());
+            }
             if placed.and_then(|p| p.repo).is_some() {
                 tools.push(refresh_tool());
             }
@@ -317,6 +322,9 @@ impl HubIntegrations for ChannelHubTools {
         }
         if aura_exec_tools::notes::is_note_tool(tool) {
             return note_call(&hub, member, tool, args).await;
+        }
+        if tool == private_assets::NAME {
+            return self.private_assets(&hub, member, args).await;
         }
         if tool == REFRESH {
             return self.refresh(&hub, member, args).await;

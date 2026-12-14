@@ -18,6 +18,7 @@
 #![forbid(unsafe_code)]
 
 pub mod agents;
+pub mod assets;
 pub mod automaton_tools;
 pub mod build_env;
 pub mod catalog;

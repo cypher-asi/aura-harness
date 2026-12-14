@@ -126,6 +126,53 @@ fn not_cloud() -> (StatusCode, String) {
     (StatusCode::NOT_FOUND, "not a cloud node".to_string())
 }
 
+/// One private asset operation. Never echo paths, data or decoder errors.
+pub(in crate::gateway) async fn asset_handler(
+    State(state): State<RouterState>,
+    body: axum::body::Bytes,
+) -> ApiResult<impl IntoResponse> {
+    if !state.cloud.enabled() {
+        return Err(not_cloud());
+    }
+    let root = state
+        .cloud
+        .workspace()
+        .ok_or_else(|| {
+            (
+                StatusCode::CONFLICT,
+                "AURA_WORKSPACE is not set".to_string(),
+            )
+        })?
+        .to_path_buf();
+    let request = serde_json::from_slice(&body).map_err(|_| bad("invalid asset request"))?;
+    let reply =
+        tokio::task::spawn_blocking(move || aura_exec_tools::assets::execute(&root, &request))
+            .await
+            .map_err(|_| {
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "asset worker failed".into(),
+                )
+            })?
+            .map_err(|_| bad("asset operation refused"))?;
+    let bytes = serde_json::to_vec(&reply).map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "invalid asset reply".into(),
+        )
+    })?;
+    if bytes.len() > aura_engine_cloud::hub::node_client::ASSET_JSON_LIMIT {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "asset reply too large".into(),
+        ));
+    }
+    Ok((
+        [(axum::http::header::CONTENT_TYPE, "application/json")],
+        bytes,
+    ))
+}
+
 fn bad(message: impl Into<String>) -> (StatusCode, String) {
     (StatusCode::BAD_REQUEST, message.into())
 }
