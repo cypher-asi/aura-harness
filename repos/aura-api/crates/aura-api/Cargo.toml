@@ -48,6 +48,7 @@ protox = { workspace = true }
 tonic-build = { workspace = true }
 
 [dev-dependencies]
+tempfile = "3"
 tower = { workspace = true }
 # aura-db's own Postgres-only SQLx, for the live schema test's setup (a
 # schema to migrate into); no crate the lockfile doesn't already hold.
