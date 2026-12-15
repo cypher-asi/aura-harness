@@ -30,6 +30,7 @@ pub(in crate::routes) enum Request {
     Get {
         name: String,
     },
+    Cancel { name: String, generation: String },
     Destroy {
         name: String,
     },
