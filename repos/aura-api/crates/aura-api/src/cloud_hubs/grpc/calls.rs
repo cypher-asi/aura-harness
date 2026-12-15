@@ -12,6 +12,9 @@ use crate::cloud_hubs::boxd::{
     CALL_TIMEOUT, CREATE_TIMEOUT,
 };
 
+// Leave time for rollback if the proxy is unavailable late in bootstrap.
+const PROXY_TIMEOUT: Duration = Duration::from_secs(5);
+
 impl GrpcBoxd {
     /// Exec addresses the ID directly, so cache its region independently
     /// of where a later machine with the same name may be placed.
@@ -232,6 +235,38 @@ impl Boxd for GrpcBoxd {
                 op: "CreateVm",
                 why: "boxd created no machine it can read back".into(),
             })
+    }
+
+    async fn pin_node_port(&self, id: &str) -> Result<(), BoxdError> {
+        self.unary(
+            "SetProxyPort",
+            &self.endpoint_of(id),
+            proto::SetProxyPortRequest {
+                vm: id.into(),
+                port: "8080".into(),
+                ..Default::default()
+            },
+            PROXY_TIMEOUT,
+            |mut c, r| async move { c.set_proxy_port(r).await },
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn disable_node_challenge(&self, id: &str) -> Result<(), BoxdError> {
+        self.unary(
+            "SetBotProtection",
+            &self.endpoint_of(id),
+            proto::SetBotProtectionRequest {
+                vm_id: id.into(),
+                enabled: false,
+                mode: "off".into(),
+            },
+            PROXY_TIMEOUT,
+            |mut c, r| async move { c.set_bot_protection(r).await },
+        )
+        .await?;
+        Ok(())
     }
 
     async fn retain_claimed(&self, id: &str) -> Result<(), BoxdError> {

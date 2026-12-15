@@ -295,6 +295,14 @@ impl Boxd for FakeBoxd {
         self.state().create(vm).map(|(made, _)| made)
     }
 
+    async fn pin_node_port(&self, id: &str) -> Result<(), BoxdError> {
+        self.call("SetProxyPort", id)
+    }
+
+    async fn disable_node_challenge(&self, id: &str) -> Result<(), BoxdError> {
+        self.call("SetBotProtection", id)
+    }
+
     async fn retain_claimed(&self, id: &str) -> Result<(), BoxdError> {
         self.call("RetainClaimed", id)
     }

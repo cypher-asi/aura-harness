@@ -88,8 +88,14 @@ async fn restore_rechecks_exact_capture_then_verifies_and_claims_by_id() {
     let f = Fixture::new();
     let result = f.restore().await.unwrap();
     let calls = f.boxd.calls();
-    assert_eq!(calls.len(), 8);
-    assert_eq!(calls[7], "RetainClaimed fake:1");
+    assert_eq!(
+        &calls[7..],
+        &[
+            "SetProxyPort fake:1",
+            "SetBotProtection fake:1",
+            "RetainClaimed fake:1"
+        ]
+    );
     assert_eq!(calls[0], "GetSnapshot pin-123");
     assert_eq!(calls[1], format!("BuildMachine {} pin-123", f.slot.name));
     assert_eq!(calls[2], "GetSnapshot pin-123");
@@ -103,6 +109,37 @@ async fn restore_rechecks_exact_capture_then_verifies_and_claims_by_id() {
     assert_eq!(input["owner"], f.account.owner);
     assert_eq!(input["node_token"], result["node_token"]);
     assert!(result["claimed"].get("unexpected").is_none());
+}
+
+#[tokio::test]
+async fn proxy_failure_rolls_back_the_claimed_instance_before_retention() {
+    for (op, stage) in [
+        ("SetProxyPort", "proxy_port"),
+        ("SetBotProtection", "proxy_challenge"),
+    ] {
+        let f = Fixture::new();
+        f.boxd
+            .fail_next(op, crate::cloud_hubs::BoxdError::PermissionDenied { op });
+        let mut diagnostic = Diagnostic::default();
+        let result = launch(
+            &f.hubs,
+            tenant(),
+            &f.account,
+            f.slot,
+            &f.image,
+            &mut diagnostic,
+        )
+        .await;
+        assert!(matches!(result, Err(Error::Fleet)));
+        assert_eq!(diagnostic.stage, stage);
+        assert_eq!(diagnostic.cleanup, "destroy_confirmed");
+        let calls = f.boxd.calls();
+        assert_eq!(calls[calls.len() - 2], format!("{op} fake:1"));
+        assert_eq!(calls.last().unwrap(), "DestroyVm fake:1");
+        assert!(!calls.iter().any(|call| call.starts_with("RetainClaimed")));
+        assert!(f.boxd.state().machines.is_empty());
+        assert!(f.hubs.makings.account_vm(tenant()).await.unwrap().is_none());
+    }
 }
 
 #[tokio::test]

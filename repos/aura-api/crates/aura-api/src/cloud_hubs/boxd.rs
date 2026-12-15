@@ -224,6 +224,12 @@ pub trait Boxd: Send + Sync {
         Err(BoxdError::PermissionDenied { op: "CreateVm" })
     }
 
+    /// Pin the fresh instance's default HTTPS proxy to its claimed node.
+    async fn pin_node_port(&self, id: &str) -> Result<(), BoxdError>;
+
+    /// Allow non-browser API requests to the authenticated node on this instance.
+    async fn disable_node_challenge(&self, id: &str) -> Result<(), BoxdError>;
+
     /// Disarm the cancellation timer only after a verified claim.
     async fn retain_claimed(&self, _id: &str) -> Result<(), BoxdError> {
         Err(BoxdError::PermissionDenied {
