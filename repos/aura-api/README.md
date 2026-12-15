@@ -1086,3 +1086,26 @@ requests, an operator must verify the provider operation has finished and
 that the exact instance is absent before clearing only the matching tenant
 and generation. A confirmed destroy releases that generation automatically. Runner workflows
 and legacy enrolled machines remain separate.
+
+**Diagnosing VM refusals.** Search server logs for `cloud_vm` and `action`.
+Pair INFO `started` and INFO `success` or WARN `refused` by `request_id`.
+This random ID covers one HTTP request only, not a user or a select/bootstrap
+pair. It is omitted if randomness fails. Authentication extraction and
+malformed JSON can fail before these events. Interpret `stage` as follows:
+
+- `account_lookup` precedes selection. Successful `select` proves neither
+  writer access nor capacity. `github_link_missing` means no link;
+  `github_link_lookup`, `github_configuration` and `writer_lookup` indicate
+  check failures. `writer_denied` means the pinned project and role check
+  returned false, including insufficient write access.
+- `image_selection` means no usable verified receipt. `digest_mismatch`
+  means the submitted pin differs, possibly after promotion. `owner_mismatch`
+  and `name_mismatch` concern identity; `slot_validation` checks agent and
+  installation format.
+- `namesake_exists` and `reservation` concern existing machines or capacity.
+  From `restore` through `claim` and `retain`, creation may have happened.
+  Follow the reconciliation procedure above before retrying, especially on
+  `rollback_release` or a cleanup warning. `current_instance` and
+  `lifecycle_operation` concern an existing VM lookup or operation.
+
+Keep stages server-side. Do not collect credentials or request bodies for correlation.
