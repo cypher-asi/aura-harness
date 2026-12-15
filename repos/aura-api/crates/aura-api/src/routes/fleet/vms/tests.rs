@@ -62,6 +62,7 @@ impl Fixture {
             &self.image,
             &self.account.owner,
             tenant(),
+            &mut "test",
         )
         .await
     }
@@ -73,6 +74,7 @@ impl Fixture {
             Request::Destroy {
                 name: self.account.name.clone(),
             },
+            &mut "test",
         )
         .await
     }
@@ -124,11 +126,16 @@ async fn duplicate_install_cannot_adopt_or_delete_first_machine() {
     f.restore().await.unwrap();
     let second = f.account.slot(&"e".repeat(64), "laptop", &f.image).unwrap();
     let before = f.boxd.calls().len();
-    assert!(
-        restore(&f.hubs, &second, &f.image, &f.account.owner, tenant())
-            .await
-            .is_err()
-    );
+    assert!(restore(
+        &f.hubs,
+        &second,
+        &f.image,
+        &f.account.owner,
+        tenant(),
+        &mut "test"
+    )
+    .await
+    .is_err());
     assert_eq!(
         &f.boxd.calls()[before..],
         &[format!("BuildMachine {} pin-123", f.slot.name)]
