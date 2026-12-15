@@ -419,9 +419,11 @@ async fn restore(
             diagnostic.cleanup = "destroy_uncertain";
             tracing::warn!(parent: None, "unclaimed image instance needs reconciliation");
         } else if let Some(generation) = slot.labels.get(GENERATION) {
-            diagnostic.cleanup = "release_uncertain";
-            hubs.makings.release_vm(tenant, generation).await?;
-            diagnostic.cleanup = "destroy_confirmed";
+            // An ambiguous commit must not replace the launch error or trigger a retry.
+            diagnostic.cleanup = match hubs.makings.release_vm(tenant, generation).await {
+                Ok(()) => "destroy_confirmed",
+                Err(_) => "release_uncertain",
+            };
         } else {
             diagnostic.cleanup = "generation_missing";
         }

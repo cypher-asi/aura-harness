@@ -129,9 +129,19 @@ async fn vm_diagnostics_identify_refusals_without_disclosing_inputs() {
 }
 
 async fn linked() -> (FakeBlob, World, FakeBoxd, Value) {
+    linked_with(Arc::default()).await
+}
+
+async fn linked_with(memory: Arc<MemoryMakings>) -> (FakeBlob, World, FakeBoxd, Value) {
     let blob = FakeBlob::start(Mode::Works).await;
-    let (world, boxd) =
-        with_store(false, false, None, Some(blob.store(Duration::from_secs(2)))).await;
+    let (world, boxd) = with_makings(
+        false,
+        false,
+        None,
+        Some(blob.store(Duration::from_secs(2))),
+        memory,
+    )
+    .await;
     world.linked(ALL, "write").await;
     image(&blob, &boxd, SHA);
     let pin = world
@@ -197,9 +207,14 @@ async fn failed_launch_reports_primary_reason_and_cleanup_independently() {
     for (stage, cleanup) in [
         ("restore", "create_uncertain"),
         ("claim", "destroy_confirmed"),
+        ("claim", "release_uncertain"),
         ("retain", "destroy_uncertain"),
     ] {
-        let (_blob, world, boxd, req) = linked().await;
+        let memory = Arc::new(MemoryMakings::default());
+        if cleanup == "release_uncertain" {
+            memory.fail_next_release();
+        }
+        let (_blob, world, boxd, req) = linked_with(memory).await;
         authorize(&world);
         let mut log = CaptureLog::default();
         let _guard = tracing::subscriber::set_default(
