@@ -15,6 +15,7 @@
 //! orphan sweep at the next hub start covers machines of archived agents.
 
 use std::sync::Arc;
+use tracing::Instrument;
 
 use tokio::task::JoinHandle;
 
@@ -24,6 +25,8 @@ use crate::provider::{MachineInfo, MachineOrigin, NewMachine, VmProvider};
 /// Destroys the machine it was given when dropped while armed.
 pub(super) struct Unkept {
     provider: Arc<dyn VmProvider>,
+    // A detached bootstrap result can be dropped outside its instrumented future.
+    boot: tracing::Span,
     /// The create boxd is answering, while it is pending
     pending: Option<JoinHandle<CloudResult<MachineInfo>>>,
     /// The machine boxd made
@@ -35,6 +38,7 @@ impl Unkept {
     pub(super) fn new(provider: Arc<dyn VmProvider>) -> Self {
         Self {
             provider,
+            boot: tracing::Span::current(),
             pending: None,
             name: None,
         }
@@ -44,6 +48,7 @@ impl Unkept {
     pub(super) fn bootstrapped(provider: Arc<dyn VmProvider>, name: String) -> Self {
         Self {
             provider,
+            boot: tracing::Span::current(),
             pending: None,
             name: Some(name),
         }
@@ -97,7 +102,7 @@ impl Drop for Unkept {
             return;
         };
         let provider = Arc::clone(&self.provider);
-        runtime.spawn(destroy_unkept(provider, pending, name));
+        runtime.spawn(destroy_unkept(provider, pending, name).instrument(self.boot.clone()));
     }
 }
 
@@ -119,5 +124,7 @@ async fn destroy_unkept(
     tracing::warn!(machine = %name, "a machine's start was given up before the fleet kept it; destroying it");
     if let Err(err) = provider.destroy(&name).await {
         tracing::warn!(machine = %name, error = %err, "could not destroy a machine whose start was given up");
+    } else {
+        tracing::info!(machine = %name, "unkept machine removed");
     }
 }

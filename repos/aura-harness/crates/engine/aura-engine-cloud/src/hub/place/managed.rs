@@ -2,6 +2,8 @@
 //! node HTTP, not the desktop's provider, secrets, build or snapshot paths.
 use super::*;
 use crate::delta::HistoryBundle;
+use crate::hub::node_client::NodeClient;
+use std::time::Duration;
 
 pub(super) async fn prepare(
     request: &PlaceRequest,
@@ -84,33 +86,9 @@ impl CloudHub {
         branch: &str,
         boot: &BootReporter,
     ) -> CloudResult<()> {
-        let node = self.node(&view.agent)?;
         boot.run(BootStage::SyncFiles, async {
-            let op = "initialize managed workspace";
-            let client = reqwest::Client::builder()
-                .redirect(reqwest::redirect::Policy::none())
-                .timeout(std::time::Duration::from_secs(180))
-                .build()
-                .map_err(|_| node.fail(op, "HTTP client unavailable"))?;
-            let response = client
-                .post(format!("{}/v1/workspace/seed", node.base()))
-                .bearer_auth(node.token().expose())
-                .header("x-aura-commit", &bundle.commit)
-                .header("x-aura-branch", branch)
-                .body(bundle.bytes)
-                .send()
-                .await
-                .map_err(|_| node.fail(op, "workspace upload failed"))?;
-            if response.status() != reqwest::StatusCode::NO_CONTENT
-                || response
-                    .headers()
-                    .get("x-aura-commit")
-                    .and_then(|v| v.to_str().ok())
-                    != Some(&bundle.commit)
-            {
-                return Err(node.fail(op, "node did not confirm the requested commit"));
-            }
-            Ok(())
+            let node = self.node(&view.agent)?;
+            upload(&node, bundle, branch, Duration::from_secs(180)).await
         })
         .await?;
         boot.run(
@@ -120,6 +98,72 @@ impl CloudHub {
         .await
     }
 }
+
+const UPLOAD_OP: &str = "initialize managed workspace";
+
+// Never surface a reqwest error, response body, or echoed header: each can
+// contain credentials or project data. The seed endpoint is single-use.
+async fn upload(
+    node: &NodeClient,
+    bundle: HistoryBundle,
+    branch: &str,
+    timeout: Duration,
+) -> CloudResult<()> {
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(timeout)
+        .build()
+        .map_err(|_| node.fail(UPLOAD_OP, "HTTP client unavailable"))?;
+    let response = client
+        .post(format!("{}/v1/workspace/seed", node.base()))
+        .bearer_auth(node.token().expose())
+        .header("x-aura-commit", &bundle.commit)
+        .header("x-aura-branch", branch)
+        .body(bundle.bytes)
+        .send()
+        .await
+        .map_err(|err| {
+            let hint = if err.is_timeout() {
+            "workspace upload timed out; check node connectivity and retry placement on a fresh slot"
+        } else {
+            "workspace upload failed; check node connectivity before retrying placement"
+            };
+            node.fail(UPLOAD_OP, hint)
+        })?;
+    confirm(node, &response, &bundle.commit)
+}
+
+fn confirm(node: &NodeClient, response: &reqwest::Response, commit: &str) -> CloudResult<()> {
+    let status = response.status();
+    if status != reqwest::StatusCode::NO_CONTENT {
+        let hint = match status.as_u16() {
+            401 | 403 => "check the node claim and its credentials",
+            404 => "check that the node build supports managed workspace uploads",
+            408 | 504 => {
+                "upload timed out; check node connectivity and retry placement on a fresh slot"
+            }
+            409 => "check that the node workspace is empty and retry placement on a fresh slot",
+            413 => "reduce the size of the bundled repository history",
+            _ => "check node health and build compatibility before retrying placement",
+        };
+        return Err(node.fail(
+            UPLOAD_OP,
+            format!("workspace upload returned HTTP {}; {hint}", status.as_u16()),
+        ));
+    }
+    if response
+        .headers()
+        .get("x-aura-commit")
+        .and_then(|v| v.to_str().ok())
+        != Some(commit)
+    {
+        return Err(node.fail(UPLOAD_OP, "node did not confirm the requested commit; check the node build and retry placement on a fresh slot"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod upload_tests;
 
 #[cfg(test)]
 mod tests {
@@ -157,5 +201,40 @@ mod tests {
         assert!(p.name.starts_with("aura-vm-"));
         assert!(p.secrets.is_empty() && p.plans.is_empty() && p.vault_env.is_empty());
         assert!(p.git.is_none() && p.repo_secret.is_none() && p.update_to.is_none());
+    }
+    #[tokio::test]
+    async fn unpublished_clean_member_skips_plans_and_snapshot_then_fails_repo() {
+        use crate::{BootEvent, StageState};
+        let repo = tempfile::tempdir().unwrap();
+        project_repo(repo.path(), None);
+        let mut request = request_in(repo.path());
+        request.clean = true;
+        request.owner = aura_core_auth::Owner::Zid {
+            user_id: "fixture".into(),
+        };
+        let (boot, mut events) = BootReporter::channel();
+        let result = prepare(
+            &request,
+            &request.agent.to_hex(),
+            &names::owner_tag(&request.owner),
+            "0123456789ab",
+            &boot,
+        )
+        .await;
+        assert!(
+            matches!(result, Err(CloudError::Repo { message, .. }) if message.contains("publish the branch first"))
+        );
+        let stages: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
+            .filter_map(|event| match event {
+                BootEvent::Stage { stage, state } => Some((stage, state)),
+                _ => None,
+            })
+            .collect();
+        assert!(matches!(stages.as_slice(), [
+            (BootStage::Plans, StageState::Skipped(_)),
+            (BootStage::Snapshot, StageState::Skipped(_)),
+            (BootStage::Repo, StageState::Started),
+            (BootStage::Repo, StageState::Failed(message))
+        ] if message.contains("publish the branch first")));
     }
 }

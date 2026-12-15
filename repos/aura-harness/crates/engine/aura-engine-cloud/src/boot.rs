@@ -370,7 +370,13 @@ impl BootReporter {
         });
         tracing::info!(stage = stage.key(), "boot stage started");
         let started = Instant::now();
+        let mut guard = RunningStage {
+            reporter: Some(self),
+            stage,
+            started,
+        };
         let result = work.await;
+        guard.reporter = None;
         let ms = ms_of(started.elapsed());
         let state = match &result {
             Ok(_) => {
@@ -395,6 +401,30 @@ impl BootReporter {
             stage,
             stdout: LineSplitter::default(),
             stderr: LineSplitter::default(),
+        }
+    }
+}
+
+// A dropped future has no result to report. End the row without guessing
+// whether this was an explicit cancellation or the outer start deadline.
+struct RunningStage<'a> {
+    reporter: Option<&'a BootReporter>,
+    stage: BootStage,
+    started: Instant,
+}
+
+impl Drop for RunningStage<'_> {
+    fn drop(&mut self) {
+        if let Some(reporter) = self.reporter {
+            tracing::info!(
+                stage = self.stage.key(),
+                ms = ms_of(self.started.elapsed()),
+                "boot stage interrupted"
+            );
+            reporter.send(BootEvent::Stage {
+                stage: self.stage,
+                state: StageState::Failed("Interrupted before completion".into()),
+            });
         }
     }
 }

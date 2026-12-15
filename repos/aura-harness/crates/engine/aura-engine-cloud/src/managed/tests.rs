@@ -181,10 +181,10 @@ async fn fleet_refusal_is_not_a_sign_in_prompt_and_response_text_stays_private()
             .unwrap_err();
         assert!(!error.to_string().contains("PRIVATE"));
         match status {
-            403 => assert!(matches!(error, CloudError::FleetDenied)),
+            403 => assert!(matches!(error, CloudError::FleetDenied("list"))),
             503 => assert!(crate::exec_errors::is_transient(&error)),
             _ if code == "FRESH_SIGN_IN_REQUIRED" && message.len() < 4096 => {
-                assert!(matches!(error, CloudError::FreshSignInRequired));
+                assert!(matches!(error, CloudError::FreshSignInRequired("list")));
             }
             _ => assert!(matches!(error, CloudError::Auth(_))),
         }
@@ -291,7 +291,7 @@ async fn bootstrap_rejects_inconsistent_receipts_without_echoing_response_data()
         provider.endpoint = format!("{origin}/{i}");
         let result = provider.bootstrap("one", "agent-id", "owner", "test").await;
         assert!(
-            matches!(result, Err(CloudError::InvalidResponse { op: "bootstrap", message }) if message == "invalid managed fleet response"),
+            matches!(result, Err(CloudError::UnconfirmedBootstrap(message)) if message == "returned an invalid or mismatched slot receipt"),
             "{pointer}"
         );
     }

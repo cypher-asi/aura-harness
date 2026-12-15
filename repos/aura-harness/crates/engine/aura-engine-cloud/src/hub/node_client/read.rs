@@ -12,10 +12,55 @@ use reqwest::StatusCode;
 use serde::de::DeserializeOwned;
 
 use super::{failure_text, NodeClient};
-use crate::CloudResult;
+use crate::{CloudError, CloudResult};
 use aura_core_types::ErrorChain;
 
+/// Startup record calls may carry private project or session data. Never
+/// render their bodies or underlying transport/decoder errors, even for logs.
+fn transfers_record(op: &str) -> bool {
+    matches!(op, "head" | "import" | "session")
+}
+
 impl NodeClient {
+    pub(super) async fn response_failure(
+        &self,
+        op: &'static str,
+        response: reqwest::Response,
+    ) -> CloudError {
+        let status = response.status();
+        if transfers_record(op) {
+            if matches!(status.as_u16(), 502 | 503) {
+                return self.fail(
+                    op,
+                    format!("boxd proxy returned {status} (node not reachable)"),
+                );
+            }
+            let hint = match status.as_u16() {
+                401 | 403 => "check the node claim and credentials",
+                408 | 504 => "record transfer timed out; check node connectivity",
+                _ => "check node health and build compatibility",
+            };
+            // Keep the status first for proxy retry classification.
+            return self.fail(op, format!("{status}; {hint}"));
+        }
+        let body = response.text().await.unwrap_or_default();
+        self.fail(op, failure_text(self.node(), status, &body))
+    }
+
+    pub(super) fn request_failure(&self, op: &'static str, err: &reqwest::Error) -> CloudError {
+        if !transfers_record(op) {
+            return self.fail(op, ErrorChain(err));
+        }
+        let hint = if err.is_timeout() {
+            "record transfer timed out; check node connectivity"
+        } else if err.is_decode() {
+            "invalid record transfer response; check node build compatibility"
+        } else {
+            "record transfer failed; check node connectivity"
+        };
+        self.fail(op, hint)
+    }
+
     /// Send `request`, an `op` call, with the node token, and read its
     /// JSON answer; a refusal a renewal explains is sent again once.
     pub(super) async fn read<T: DeserializeOwned>(
@@ -45,15 +90,13 @@ impl NodeClient {
                 }
             }
         }
-        let status = response.status();
-        if !status.is_success() {
-            let body = response.text().await.unwrap_or_default();
-            return Err(self.fail(op, failure_text(&self.node, status, &body)));
+        if !response.status().is_success() {
+            return Err(self.response_failure(op, response).await);
         }
         response
             .json::<T>()
             .await
-            .map_err(|err| self.fail(op, ErrorChain(&err)))
+            .map_err(|err| self.request_failure(op, &err))
     }
 }
 
@@ -93,6 +136,47 @@ mod tests {
         let base = format!("http://{}", listener.local_addr().expect("addr"));
         tokio::spawn(async move { axum::serve(listener, app).await });
         (base, calls)
+    }
+
+    #[tokio::test]
+    async fn managed_record_errors_keep_status_and_action_without_private_details() {
+        use axum::routing::post;
+        let app = axum::Router::new()
+            .route(
+                "/refused",
+                post(|| async { (StatusCode::FORBIDDEN, "private-body") }),
+            )
+            .route(
+                "/proxy",
+                post(|| async { (StatusCode::GATEWAY_TIMEOUT, "<html>private-body") }),
+            )
+            .route("/invalid", post(|| async { r#""private-body""# }))
+            .route("/stall", post(std::future::pending::<&'static str>));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await });
+        let client = NodeClient::new("node", &base, BoxdToken::new("token"));
+        for (op, path, expected) in [
+            ("head", "refused", "403"),
+            ("import", "proxy", "504"),
+            ("session", "invalid", "build compatibility"),
+            ("import", "stall", "timed out"),
+        ] {
+            let mut request = client.http.post(format!("{base}/{path}?private-query"));
+            if path == "stall" {
+                request = request.timeout(std::time::Duration::from_millis(50));
+            }
+            let err = client
+                .read::<u64>(op, request)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(err.contains(expected) && err.contains(op), "{err}");
+            for private in ["private-body", "private-query", "127.0.0.1"] {
+                assert!(!err.contains(private), "{err}");
+            }
+        }
+        server.abort();
     }
 
     #[tokio::test]
