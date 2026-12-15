@@ -52,10 +52,7 @@ async fn two_repositories(static_release: bool) {
     let (world, boxd) = with_store(false, static_release, Some(pool.clone()), Some(store)).await;
     world.linked(ALL, "read").await;
     let list = json!({"action":"list","name":""});
-    assert_eq!(
-        world.post_json(FLEET, &list).await.status,
-        StatusCode::FORBIDDEN
-    );
+    assert_empty_inventory(&world).await;
     approve_two(&pool, SHA).await;
     assert_eq!(world.post_json(FLEET, &list).await.status, StatusCode::OK);
     // A read-only user cannot consume the first grant.
@@ -64,20 +61,28 @@ async fn two_repositories(static_release: bool) {
         StatusCode::FORBIDDEN
     );
     world.fake.set_role("acme/app", "octo", 7, "write");
-    exercise_runner(world, boxd, list).await;
+    exercise_runner(&world, &boxd, list).await;
+    if !static_release {
+        blob.kept.lock().unwrap().objects.clear();
+        assert_empty_inventory(&world).await;
+        assert_eq!(
+            world.post_json(MANAGED, &prepare()).await.status,
+            StatusCode::FORBIDDEN
+        );
+    }
     pool.close().await;
     scratch.close().await;
 }
 
-async fn exercise_runner(world: World, boxd: FakeBoxd, list: Value) {
-    check_scope(&world, &boxd).await;
-    guest(&boxd, &name(), "fake:2", &prepare());
+async fn exercise_runner(world: &World, boxd: &FakeBoxd, list: Value) {
+    check_scope(world, boxd).await;
+    guest(boxd, &name(), "fake:2", &prepare());
     for _ in 0..2 {
         let answer = world.post_json(MANAGED, &prepare()).await;
         assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
         assert_eq!(answer.json()["name"], name());
     }
-    add_second_and_check_limit(&world, &boxd).await;
+    add_second_and_check_limit(world, boxd).await;
     assert_eq!(
         world.post_json(FLEET, &list).await.json()["machines"]
             .as_array()

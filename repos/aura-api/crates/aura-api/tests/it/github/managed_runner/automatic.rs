@@ -47,7 +47,6 @@ async fn only_new_machines_follow_the_channel() {
     world.linked(ALL, "write").await;
     let pin = enroll(&pool, "fake:1").await;
     postgres::approve_two(&pool, &pin).await;
-    agents::grant(&pool, &pin).await;
     for invalid in [Value::Null, json!(3)] {
         let mut bad = receipt();
         bad["protocol"] = invalid;
@@ -68,24 +67,26 @@ async fn only_new_machines_follow_the_channel() {
 }
 
 async fn next_release(world: &World, boxd: &FakeBoxd) {
+    boxd.state().main_release = None;
+    let old = world.post_json(MANAGED, &prepare()).await;
+    assert_eq!(old.status, StatusCode::OK, "{}", old.text);
     let mut next = receipt();
     next["commit"] = json!("e".repeat(40));
     next["sha256"] = json!("f".repeat(64));
     next["build"] = json!("9".repeat(16));
     boxd.state().main_release = Some(next.to_string());
-    let req = agents::request(&"a".repeat(64));
-    boxd.state().claim_reply = Some(
-        json!({"node_id":req["name"],"port":8080,"sealed":0,
-            "protocol":2,"build":next["build"]})
-        .to_string(),
-    );
-    let agent = world.post_json(FLEET, &req).await;
-    assert_eq!(agent.status, StatusCode::OK, "{}", agent.text);
-    assert!(!agent.text.contains(&"d".repeat(64)));
+    world
+        .fake
+        .install(5, "acme", ALL, &[(11, "acme/app"), (12, "acme/second")]);
+    world.fake.set_role("acme/second", "octo", 7, "write");
+    let mut req = prepare();
+    req["repository"] = json!("acme/second");
+    req["repository_id"] = json!(12);
+    let second = slot_name("acme/second", "c0ffee01");
+    guest_build(boxd, &second, "fake:3", &req, &next["build"]);
+    let answer = world.post_json(MANAGED, &req).await;
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
     boxd.state().main_release = None;
-    guest(boxd, &name(), "fake:2", &prepare());
-    let old = world.post_json(MANAGED, &prepare()).await;
-    assert_eq!(old.status, StatusCode::OK, "{}", old.text);
     let list = world
         .post_json(FLEET, &json!({"action":"list","name":""}))
         .await
@@ -94,7 +95,7 @@ async fn next_release(world: &World, boxd: &FakeBoxd) {
     assert_eq!(rows.len(), 2);
     for (machine, digest) in [
         (json!(name()), &build()["sha256"]),
-        (req["name"].clone(), &next["sha256"]),
+        (json!(second), &next["sha256"]),
     ] {
         let row = rows.iter().find(|m| m["name"] == machine).unwrap();
         assert_eq!(&row["labels"]["aura.release"], digest);
@@ -110,11 +111,11 @@ async fn a_replacement_provider_cannot_publish_by_name() {
     aura_db::migrate(&pool).await.unwrap();
     let (world, boxd) = configured(false, false, Some(pool.clone())).await;
     let pin = enroll(&pool, "different-id").await;
-    agents::grant(&pool, &pin).await;
     boxd.state().main_release = Some(receipt().to_string());
-    let req = agents::request(&"a".repeat(64));
+    world.linked(ALL, "write").await;
+    postgres::approve_two(&pool, &pin).await;
     assert_eq!(
-        world.post_json(FLEET, &req).await.status,
+        world.post_json(MANAGED, &prepare()).await.status,
         StatusCode::FORBIDDEN
     );
     assert!(!boxd

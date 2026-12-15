@@ -271,7 +271,7 @@ async fn managed_publishes_the_ready_claim_only_after_probe_cleanup() {
 async fn managed_selection_mismatch_never_allocates() {
     let mut f = fixture(Router::new()).await;
     let mut req = request();
-    req.name = "unenrolled".into();
+    req.name = "another-slot".into();
     let agent = req.agent.clone();
     assert!(matches!(
         f.fleet.provision(req).await,

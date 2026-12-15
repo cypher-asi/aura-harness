@@ -257,11 +257,8 @@ pub(crate) const BIND_RUNNER: &str = "INSERT INTO runner_bindings \
        AND target = $6 AND release_sha = $7 AND snapshot = $8 AND enabled \
      ON CONFLICT DO NOTHING";
 
-/// There is no implicit "latest". Two distinct pins are ambiguous even
-/// when they belong to different roles. Each role still checks its grants.
-pub(crate) const FLEET_PINS: &str = "SELECT release_sha FROM agent_grants \
-    WHERE org_id = $1 AND user_id = $2 AND enabled \
-    UNION SELECT release_sha FROM runner_grants \
+/// Runner policy must not depend on obsolete agent grants.
+pub(crate) const FLEET_PINS: &str = "SELECT DISTINCT release_sha FROM runner_grants \
     WHERE org_id = $1 AND user_id = $2 AND enabled AND github_id = $3 LIMIT 2";
 
 pub(crate) const FLEET_CHANNEL: &str = "SELECT holder, instance_id, enabled FROM fleet_channels \
@@ -273,6 +270,14 @@ pub(crate) const RECORD_VERSION: &str = "INSERT INTO fleet_versions \
     SELECT org_id, user_id, pin, $4, $5, $6 FROM fleet_channels \
     WHERE org_id = $1 AND user_id = $2 AND pin = $3 AND holder = $7 AND instance_id = $8 \
     AND enabled ON CONFLICT DO NOTHING";
+
+// Historical channel launches stored a policy ID rather than the binary digest.
+pub(crate) const AGENT_BINDINGS: &str = "SELECT b.install, b.agent, b.machine, \
+    CASE WHEN c.pin IS NULL THEN b.release_sha ELSE v.digest END \
+    FROM agent_bindings b LEFT JOIN fleet_channels c ON c.org_id=b.org_id \
+    AND c.user_id=b.user_id AND c.pin=b.release_sha \
+    LEFT JOIN fleet_versions v ON v.org_id=b.org_id AND v.user_id=b.user_id \
+    AND v.machine=b.machine AND v.pin=c.pin WHERE b.org_id=$1 AND b.user_id=$2";
 
 /// Agent enrollment is independent of GitHub and runner enrollment.
 pub(crate) const AGENT_SLOTS: &str = "SELECT g.slot, g.install, b.agent, b.machine \

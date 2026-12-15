@@ -56,31 +56,13 @@ pub(in crate::routes) fn approved(
         .ok_or(Error::NoRelease)
 }
 
-pub(super) enum Scope {
-    Inventory,
-    Operation,
-}
-
-impl Scope {
-    fn pin(self, selection: aura_db::FleetSelection) -> Result<String, Error> {
-        use aura_db::FleetSelection::{Conflict, Missing, Selected};
-        match (self, selection) {
-            (_, Selected(pin)) => Ok(pin),
-            (Self::Inventory, Missing) => Err(Error::FleetGrantMissing),
-            (Self::Inventory, Conflict) => Err(Error::FleetReleaseConflict),
-            (Self::Operation, _) => Err(Error::Fleet),
-        }
-    }
-}
-
-/// Fleet only: an agent or runner grant must never authorize a hub.
+/// Only for privileged runners. Agent and hub launches do not use runner policy.
 pub(super) async fn for_pool(
     state: &AppState,
     hubs: &CloudHubs,
     subject: &str,
     account: Tenant,
-    github_id: Option<u64>,
-    scope: Scope,
+    github_id: u64,
 ) -> Result<Catalog, Error> {
     if hubs.slots.is_some() {
         return Err(super::enrollment_refused("static_slots_configured"));
@@ -90,9 +72,7 @@ pub(super) async fn for_pool(
             .map(Catalog::Fixed)
             .map_err(|_| super::enrollment_refused("release_policy_unavailable"));
     }
-    let github_id = github_id
-        .map(i64::try_from)
-        .transpose()
+    let github_id = i64::try_from(github_id)
         .map_err(|_| super::enrollment_refused("github_id_out_of_range"))?;
     let pin = {
         let db = state
@@ -100,7 +80,9 @@ pub(super) async fn for_pool(
             .as_ref()
             .ok_or_else(|| super::enrollment_refused("pool_missing"))?;
         let mut tx = TenantTx::begin(db, account).await?;
-        let pin = scope.pin(aura_db::fleet_selection(&mut tx, github_id).await?)?;
+        let pin = aura_db::fleet_pin(&mut tx, Some(github_id))
+            .await?
+            .ok_or(Error::Fleet)?;
         if let Some(channel) = aura_db::FleetChannel::find(&mut tx, &pin).await? {
             return channel
                 .enabled

@@ -37,16 +37,16 @@ async fn list_refusal_stages_are_private_and_constant() {
     let subscriber = tracing_subscriber::registry().with(warnings.clone());
     let _guard = tracing::subscriber::set_default(subscriber);
     let request = json!({"action":"list","name":""});
-    let ensure = json!({"action":"ensure","name":"agent-slot"});
+    let ensure = json!({"action":"ensure","name":"coord-slot"});
     let refused = (
         StatusCode::FORBIDDEN,
         json!({"error": {
             "code":"FLEET_REFUSED",
-            "message":"Managed fleet slot unavailable; check server enrollment and permissions."
+            "message":"Cloud machine unavailable or access denied."
         }}),
     );
     assert_eq!(world.post_to(OTHER_USER, &ensure, PATH, 0).await, refused);
-    assert_eq!(world.post_to(OTHER_USER, &request, PATH, 0).await, refused);
+
     assert!(world.boxd.calls().is_empty());
     world.boxd.fail_next(
         "ListVms",
@@ -70,47 +70,36 @@ async fn list_refusal_stages_are_private_and_constant() {
         .boxd
         .state()
         .machines
-        .get_mut("agent-slot")
+        .get_mut("coord-slot")
         .unwrap()
         .shared = true;
     assert_eq!(world.post_to(USER, &request, PATH, 0).await, refused);
     assert_eq!(
         *warnings.0.lock().unwrap(),
-        ["enrollment", "upstream_list", "vm_binding"]
+        ["upstream_list", "vm_binding"]
             .map(|stage| format!("message=managed fleet list refused stage={stage:?}"))
     );
 }
 
 #[tokio::test]
-async fn dynamic_list_failure_logs_only_fixed_reason_and_stage() {
-    use tracing_subscriber::prelude::*;
-    let world =
-        World::with_catalog(crate::support::HUB_ORIGIN, false, |hubs| hubs.slots = None).await;
-    let warnings = FleetWarnings::default();
-    let _guard =
-        tracing::subscriber::set_default(tracing_subscriber::registry().with(warnings.clone()));
-    let result = world
-        .post_to(USER, &json!({"action":"list","name":""}), PATH, 0)
-        .await;
-    assert_eq!(
-        result,
-        (
-            StatusCode::FORBIDDEN,
-            json!({"error": {"code":"FLEET_REFUSED", "message":"Managed fleet slot unavailable; check server enrollment and permissions."}})
-        )
-    );
-    assert!(world.boxd.calls().is_empty());
-    assert_eq!(
-        *warnings.0.lock().unwrap(),
-        [
-            r#"message=managed fleet enrollment refused reason="pool_missing""#,
-            r#"message=managed fleet list refused stage="enrollment""#
-        ]
-    );
+async fn authenticated_empty_inventory_needs_no_catalog_or_grant() {
+    let world = World::with_catalog(crate::support::HUB_ORIGIN, false, |hubs| {
+        hubs.slots = None;
+        hubs.releases = None;
+    })
+    .await;
+    let list = json!({"action":"list","name":""});
+    for user in [USER, OTHER_USER] {
+        assert_eq!(
+            world.post_to(user, &list, PATH, 0).await,
+            (StatusCode::OK, json!({"machines":[]}))
+        );
+    }
+    assert_eq!(world.count("CreateVm"), 0);
 }
 
 #[tokio::test]
-async fn fresh_enrollment_is_required_before_any_boxd_call() {
+async fn fresh_authentication_is_required_before_any_boxd_call() {
     let world = World::new().await;
     let (status, _, _) = call(&world.app, "POST", PATH, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -134,7 +123,7 @@ async fn fresh_enrollment_is_required_before_any_boxd_call() {
 #[tokio::test]
 async fn managed_slots_respect_the_queue_handoff_hold_before_hub_activation() {
     let world = World::new().await;
-    for slot in ["build-slot", "queue-slot", "coord-slot", "agent-slot"] {
+    for slot in ["build-slot", "queue-slot", "coord-slot"] {
         for action in ["ensure", "ensure", "hibernate", "wake", "destroy", "ensure"] {
             let (status, body) = world
                 .post_to(USER, &json!({"action":action,"name":slot}), PATH, 0)
@@ -150,7 +139,7 @@ async fn managed_slots_respect_the_queue_handoff_hold_before_hub_activation() {
             }
         }
     }
-    assert_eq!(world.count("CreateVm"), 7);
+    assert_eq!(world.count("CreateVm"), 5);
     assert!(!world.boxd.calls().iter().any(|call| matches!(
         call.as_str(),
         "DestroyVm queue-slot" | "HibernateVm queue-slot"
@@ -158,7 +147,7 @@ async fn managed_slots_respect_the_queue_handoff_hold_before_hub_activation() {
     let (_, body) = world
         .post_to(USER, &json!({"action":"list","name":""}), PATH, 0)
         .await;
-    assert_eq!(body["machines"].as_array().unwrap().len(), 4);
+    assert_eq!(body["machines"].as_array().unwrap().len(), 3);
     assert!(!body.to_string().contains(HOLDER));
 }
 
@@ -175,73 +164,49 @@ async fn an_existing_unbound_vm_cannot_be_adopted_woken_or_destroyed() {
     assert!(world.boxd.calls().iter().all(|c| c.starts_with("GetVm")));
 }
 
-fn bootstrap() -> serde_json::Value {
-    json!({"action":"bootstrap","name":"agent-slot","agent":"alice","owner":"sample"})
-}
-
 #[tokio::test]
-async fn agent_only_boots_once_and_stdin_secrets_never_enter_commands() {
+async fn static_agent_slot_cannot_create_or_claim_a_machine() {
     let world = World::new().await;
-    world.boxd.state().claim_reply=Some(json!({"node_id":"agent-slot","port":8080,"sealed":0,"protocol":2,"tools":[],"build":super::build()["build"],"extra":"never return"}).to_string());
-    let (status, body) = world.post_to(USER, &bootstrap(), PATH, 0).await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(body["claimed"]["build"], super::build()["build"]);
-    assert!(!body.to_string().contains("never return"));
-    let cap = "d".repeat(64);
-    assert!(!body.to_string().contains(&cap));
-    let (retry, _) = world.post_to(USER, &bootstrap(), PATH, 0).await;
-    assert_eq!(retry, StatusCode::FORBIDDEN);
-    let state = world.boxd.state();
-    assert_eq!(state.stdins.len(), 2);
-    let (script, header) = &state.stdins[0];
-    assert!(script.find("sha256sum").unwrap() < script.find("sudo -n install").unwrap());
-    assert!(String::from_utf8_lossy(header).contains(&cap));
-    let claim: serde_json::Value = serde_json::from_slice(&state.stdins[1].1).unwrap();
-    assert_eq!(claim["role"], "agent");
-    assert_eq!(claim["node_token"], body["node_token"]);
-    assert_ne!(claim["mesh_token"], body["node_token"]);
-    for secret in [
-        cap.as_str(),
-        claim["node_token"].as_str().unwrap(),
-        claim["mesh_token"].as_str().unwrap(),
+    for request in [
+        json!({"action":"ensure","name":"agent-slot"}),
+        json!({"action":"bootstrap","name":"agent-slot","agent":"alice","owner":"sample"}),
+        json!({"action":"bootstrap","name":"queue-slot","agent":"alice","owner":"sample"}),
     ] {
-        assert!(!state.calls.iter().any(|call| call.contains(secret)));
-    }
-}
-
-#[tokio::test]
-async fn bootstrap_denies_wrong_scope_hidden_holder_and_unverified_claim() {
-    let world = World::new().await;
-    for (key, value) in [
-        ("agent", "bob"),
-        ("owner", "other"),
-        ("name", "queue-slot"),
-        ("command", "true"),
-    ] {
-        let mut input = bootstrap();
-        input[key] = json!(value);
         assert_eq!(
-            world.post_to(USER, &input, PATH, 0).await.0,
+            world.post_to(USER, &request, PATH, 0).await.0,
             StatusCode::FORBIDDEN
         );
     }
-    assert_eq!(
-        world.post_to(USER, &bootstrap(), PATH, 900).await.0,
-        StatusCode::UNAUTHORIZED
-    );
     assert!(world.boxd.calls().is_empty());
-    let mut holder = FakeBoxd::holder(HOLDER);
-    holder.shared = true;
-    world.boxd.put_machine(holder);
-    assert_eq!(
-        world.post_to(USER, &bootstrap(), PATH, 0).await.0,
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(world.count("CreateVm"), 0);
-    world.boxd.put_machine(FakeBoxd::holder(HOLDER));
-    world.boxd.state().claim_reply=Some(json!({"node_id":"agent-slot","build":"wrong","protocol":2,"tools":[],"port":8080,"sealed":0}).to_string());
-    let (status, body) = world.post_to(USER, &bootstrap(), PATH, 0).await;
-    assert_eq!(status, StatusCode::FORBIDDEN);
-    assert!(body.get("node_token").is_none());
-    assert_eq!(world.count("DestroyVm"), 0);
+}
+
+#[tokio::test]
+async fn retired_static_machine_is_cleanup_only_and_tenant_scoped() {
+    let world = World::new().await;
+    world
+        .post_to(
+            USER,
+            &json!({"action":"ensure","name":"coord-slot"}),
+            PATH,
+            0,
+        )
+        .await;
+    let mut agent = world.boxd.state().machines["coord-slot"].clone();
+    agent.name = "retired-agent".into();
+    agent.labels.insert("aura.role".into(), "agent".into());
+    world.boxd.put_machine(agent);
+    let request = |action: &str| json!({"action":action,"name":"retired-agent"});
+    for (user, action) in [(OTHER_USER, "destroy"), (USER, "ensure"), (USER, "wake")] {
+        assert_eq!(
+            world.post_to(user, &request(action), PATH, 0).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    for action in ["get", "hibernate", "destroy"] {
+        assert_eq!(
+            world.post_to(USER, &request(action), PATH, 0).await.0,
+            StatusCode::OK
+        );
+    }
+    assert!(!world.boxd.state().machines.contains_key("retired-agent"));
 }

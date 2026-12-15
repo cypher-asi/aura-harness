@@ -37,8 +37,7 @@ impl CloudCheck {
     }
 }
 
-/// No local credential precondition. A fresh server-authorized identity
-/// and an enrolled slot are required at launch instead.
+/// No local credential precondition: the server authorizes the account at launch.
 fn configured_cloud_refusal() -> Option<String> {
     None
 }

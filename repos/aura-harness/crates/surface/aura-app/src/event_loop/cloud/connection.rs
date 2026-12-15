@@ -134,7 +134,10 @@ pub(super) async fn prepare_hub(
     _boot: &BootReporter,
 ) -> Result<Arc<CloudHub>, String> {
     if state.hub.is_cloud_hub() {
-        return Err("This operation needs a managed cloud-hub fleet grant; desktop credentials are not used.".into());
+        return Err(
+            "This operation is unavailable on a cloud hub; desktop credentials are not used."
+                .into(),
+        );
     }
     let store = state
         .cloud
