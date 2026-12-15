@@ -155,6 +155,45 @@ async fn node_refusal_is_not_fleet_denial_and_does_not_echo_response() {
     discarded(&mut f).await;
 }
 
+#[tokio::test]
+async fn create_503_reports_only_reply_shape_and_discards_slot() {
+    let store = r#"{"error":"process store unavailable","ok":false}"#;
+    for (body, hint) in [
+        (String::new(), "empty reply"),
+        (store.to_owned(), "matches unavailable process store"),
+        (format!("{store}{}", " ".repeat(4096)), "unknown reply"),
+        (
+            r#"{"error":"process store unavailable","ok":false,"extra":"PRIVATE"}"#.to_owned(),
+            "unknown reply",
+        ),
+        ("PRIVATE Bearer fleet-token".to_owned(), "unknown reply"),
+        (
+            r#"[false,"process store unavailable"]"#.to_owned(),
+            "unknown reply",
+        ),
+    ] {
+        let stub = Router::new().route(
+            "/v1/processes",
+            post(move |headers: HeaderMap| async move {
+                check_node_auth(&headers);
+                (StatusCode::SERVICE_UNAVAILABLE, body)
+            }),
+        );
+        let mut f = fixture(stub).await;
+        let (boot, mut events) = BootReporter::channel();
+        let err = f
+            .fleet
+            .provision_reported(request(), &boot)
+            .await
+            .unwrap_err();
+        safe(&format!("{err:?} {err}"));
+        assert!(matches!(stages(&mut events).last(),
+            Some((BootStage::Claim, StageState::Failed(note)))
+            if note.contains("create: HTTP 503") && note.contains(hint)));
+        discarded(&mut f).await;
+    }
+}
+
 async fn delayed_bootstrap(release: Arc<tokio::sync::Notify>) -> Fixture {
     let (tx, calls) = mpsc::unbounded_channel();
     let app = Router::new().route(

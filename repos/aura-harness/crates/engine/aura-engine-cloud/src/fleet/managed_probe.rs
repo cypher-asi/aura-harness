@@ -194,26 +194,66 @@ async fn reply<T: DeserializeOwned>(
             fail("node request failed; check connectivity")
         }
     };
-    let mut response = request
+    let response = request
         .bearer_auth(token.expose())
         .timeout(CALL_LIMIT)
         .send()
         .await
         .map_err(transport)?;
-    if !response.status().is_success() {
+    let status = response.status();
+    if operation == "create" && status == reqwest::StatusCode::SERVICE_UNAVAILABLE {
+        // Keep the HTTP failure even if the optional evidence is unreadable.
+        let body = bounded_body(response).await.ok().flatten();
+        let hint = unavailable_hint(body.as_deref());
+        return Err(fail(&format!("HTTP {status}; {hint}")));
+    }
+    if !status.is_success() {
         return Err(fail(&format!(
-            "node returned HTTP {}; check managed node access",
-            response.status()
+            "node returned HTTP {status}; check managed node access"
         )));
     }
+    let bytes = bounded_body(response)
+        .await
+        .map_err(transport)?
+        .ok_or_else(|| fail("reply too large"))?;
+    serde_json::from_slice(&bytes).map_err(|_| fail("invalid task reply"))
+}
+
+async fn bounded_body(mut response: reqwest::Response) -> reqwest::Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(transport)? {
+    while let Some(chunk) = response.chunk().await? {
         if chunk.len() > REPLY_LIMIT - bytes.len() {
-            return Err(fail("reply too large"));
+            return Ok(None);
         }
         bytes.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&bytes).map_err(|_| fail("invalid task reply"))
+    Ok(Some(bytes))
+}
+
+// A proxy can mimic either node response. Describe signatures, not provenance.
+fn unavailable_hint(body: Option<&[u8]>) -> &'static str {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct StoreError<'a> {
+        ok: bool,
+        error: &'a str,
+    }
+    match body {
+        Some([]) => "empty reply; check node claim and proxy routing",
+        Some(bytes)
+            if bytes.trim_ascii_start().starts_with(b"{")
+                && matches!(
+                    serde_json::from_slice(bytes),
+                    Ok(StoreError {
+                        ok: false,
+                        error: "process store unavailable"
+                    })
+                ) =>
+        {
+            "reply matches unavailable process store"
+        }
+        _ => "unknown reply; check managed node and proxy",
+    }
 }
 
 #[cfg(test)]
