@@ -1,0 +1,154 @@
+use std::collections::HashSet;
+use std::path::Path;
+
+use super::source_parser::{extract_pub_signatures, extract_struct_fields};
+use super::{validate_path, ErrorReferences, SKIP_DIRS};
+use aura_config::{MAX_TYPE_FILES, RESOLVE_BUDGET};
+
+/// Look up actual source files for types referenced in compiler errors and
+/// extract their public API signatures. Returns a formatted string suitable
+/// for insertion into a fix prompt, giving the model the real API surface.
+pub fn resolve_error_context(base_path: &Path, refs: &ErrorReferences) -> String {
+    if refs.types_referenced.is_empty() {
+        return String::new();
+    }
+
+    let mut output = String::from("## Actual API Reference (from source)\n\n");
+    let initial_len = output.len();
+    let mut remaining = RESOLVE_BUDGET;
+
+    for type_name in &refs.types_referenced {
+        if remaining == 0 {
+            break;
+        }
+
+        let sources = find_type_sources(base_path, type_name, &refs.source_locations);
+        if sources.is_empty() {
+            continue;
+        }
+
+        let mut section = String::new();
+        let mut header_written = false;
+
+        for (rel_path, content) in &sources {
+            if header_written {
+                section.push_str(&format!("  (also in {rel_path})\n"));
+            } else {
+                section.push_str(&format!("### {type_name} ({rel_path})\n"));
+                header_written = true;
+            }
+
+            if let Some(fields) = extract_struct_fields(content, type_name) {
+                section.push_str(&fields);
+                section.push('\n');
+            }
+
+            let sigs = extract_pub_signatures(content, type_name);
+            for sig in &sigs {
+                section.push_str(sig);
+                section.push('\n');
+            }
+        }
+
+        if header_written {
+            section.push('\n');
+            if section.len() <= remaining {
+                output.push_str(&section);
+                remaining = remaining.saturating_sub(section.len());
+            }
+        }
+    }
+
+    if output.len() <= initial_len {
+        return String::new();
+    }
+
+    output
+}
+
+pub fn find_type_sources(
+    base_path: &Path,
+    type_name: &str,
+    source_hints: &[(String, u32)],
+) -> Vec<(String, String)> {
+    let mut results: Vec<(String, String)> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let patterns: Vec<String> = ["struct", "impl", "trait", "enum"]
+        .iter()
+        .map(|kw| format!("{kw} {type_name}"))
+        .collect();
+
+    for (hint_file, _) in source_hints {
+        if seen.contains(hint_file) {
+            continue;
+        }
+        let full = base_path.join(hint_file);
+        if validate_path(base_path, &full).is_err() {
+            continue;
+        }
+        if let Ok(content) = std::fs::read_to_string(&full) {
+            if patterns.iter().any(|pat| content.contains(pat)) {
+                seen.insert(hint_file.clone());
+                results.push((hint_file.clone(), content));
+            }
+        }
+    }
+
+    walk_for_type_sources(base_path, base_path, type_name, &mut results, &mut seen);
+    results
+}
+
+fn walk_for_type_sources(
+    base: &Path,
+    dir: &Path,
+    type_name: &str,
+    results: &mut Vec<(String, String)>,
+    seen: &mut HashSet<String>,
+) {
+    if results.len() >= MAX_TYPE_FILES {
+        return;
+    }
+
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+
+    let patterns: Vec<String> = ["struct", "impl", "trait", "enum"]
+        .iter()
+        .map(|kw| format!("{kw} {type_name}"))
+        .collect();
+
+    let mut entries: Vec<_> = entries.filter_map(std::result::Result::ok).collect();
+    entries.sort_by_key(std::fs::DirEntry::file_name);
+
+    for entry in entries {
+        if results.len() >= MAX_TYPE_FILES {
+            return;
+        }
+
+        let path = entry.path();
+        let fname = entry.file_name().to_string_lossy().to_string();
+
+        if path.is_dir() {
+            if SKIP_DIRS.contains(&fname.as_str()) {
+                continue;
+            }
+            walk_for_type_sources(base, &path, type_name, results, seen);
+        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+            let rel = path
+                .strip_prefix(base)
+                .unwrap_or(&path)
+                .display()
+                .to_string();
+            if seen.contains(&rel) {
+                continue;
+            }
+            if let Ok(content) = std::fs::read_to_string(&path) {
+                if patterns.iter().any(|pat| content.contains(pat)) {
+                    seen.insert(rel.clone());
+                    results.push((rel, content));
+                }
+            }
+        }
+    }
+}

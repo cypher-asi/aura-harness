@@ -1,0 +1,20 @@
+[package]
+name = "aura-gate-evidence"
+description = "Gate: what an attempt left behind, and the signs of a failed attempt read out of it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+aura-core-types = { path = "../../core/aura-core-types" }
+aura-model = { path = "../../model/aura-model" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[lints]
+workspace = true

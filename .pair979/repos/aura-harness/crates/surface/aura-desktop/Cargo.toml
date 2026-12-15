@@ -1,0 +1,75 @@
+[package]
+name = "aura-desktop"
+description = "The AURA terminal UI in a native GPU window, drawn with wgpu"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[[bin]]
+name = "aura-desktop"
+path = "src/main.rs"
+test = false
+
+[dependencies]
+aura-ui = { path = "../../ui/aura-ui" }
+aura-app = { path = "../aura-app" }
+# The phone app, which the window shows in place of the desktop while it
+# is narrow (`shell::phone`).
+aura-mobile = { path = "../aura-mobile" }
+aura-core-modes = { path = "../../core/aura-core-modes" }
+aura-core-types = { path = "../../core/aura-core-types" }
+aura-ui-terminal = { path = "../../ui/aura-ui-terminal" }
+# The TERMINAL tab's shells wake the window themselves (`Waker`).
+aura-exec-pty = { path = "../../exec/aura-exec-pty" }
+# The UI component framework (repos/zui) and its standard components,
+# drawn as the window's quads (`zui_paint`).
+zui = { path = "../../../../zui" }
+
+ratatui = { workspace = true }
+crossterm = { workspace = true }
+unicode-width = { workspace = true }
+# Text, drawn shapes, the GPU, the window, and the window's pixels where
+# there is no GPU.
+cosmic-text = "0.15"
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
+wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles", "metal", "dx12"] }
+winit = "0.30"
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
+# `image-data` reads a pasted image where no clipboard tool is installed
+arboard = { version = "3", default-features = false, features = ["wayland-data-control", "image-data"] }
+# The system's file picker for the input's `+`, through the desktop
+# portal on Linux, opened on a thread of its own.
+rfd = { version = "=0.17.2", default-features = false, features = ["xdg-portal"] }
+# Hashes every row and run drawn each frame, faster than the default
+rustc-hash = { workspace = true }
+# Decodes and scales the thumbnails of images sent in the chat
+image = { workspace = true }
+
+anyhow = { workspace = true }
+chrono = { workspace = true }
+clap = { version = "4.5", features = ["derive"] }
+aura-config = { path = "../../config/aura-config" }
+futures = "0.3"
+tokio = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+serde_json = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+# The supervisor passes the signals it gets on to the app it started.
+rustix = { version = "1", features = ["process"] }
+
+[dev-dependencies]
+# Homes of their own for the supervisor's process tests.
+tempfile = { workspace = true }
+# Notes in the window's tests: the notes the session would send.
+aura-core-notes = { path = "../../core/aura-core-notes" }
+
+[lints]
+workspace = true

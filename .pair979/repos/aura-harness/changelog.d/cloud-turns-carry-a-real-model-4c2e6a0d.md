@@ -1,0 +1,3 @@
+### Cloud member turns always name a real model
+
+Cloud members whose model came out as Gate (the app default, or their own pick) failed every turn at once with "model name must not be empty": the app sent no model and a node has no default of its own. A cloud turn now runs on Gate's default pick among the models its machine can run. When no model fits (Gate with nothing linked or signed in, or a model on this computer), the chat says so in red, with what to do. A node given a run without a model now ends the turn with a `missing_model` error that says what is missing, before recording the prompt.

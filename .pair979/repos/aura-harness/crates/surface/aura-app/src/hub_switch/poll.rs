@@ -1,0 +1,122 @@
+//! The make loop: ask aura-api to carry on making the cloud hub until it
+//! is ready or failed, a line for each new step and transient reason.
+
+use std::collections::HashSet;
+
+use super::{CloudHubView, CloudHubs, Poll, StepError};
+
+/// Most calls in a row that may fail to reach aura-api before the make
+/// gives up.
+pub const MAX_UNREACHABLE: u32 = 3;
+
+/// The cloud hub aura-api made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Made {
+    /// Its boxd machine.
+    pub machine: Option<String>,
+    /// Its `hubs` row.
+    pub hub_id: Option<String>,
+}
+
+impl Made {
+    /// What to say once it is made.
+    #[must_use]
+    pub fn describe(&self) -> String {
+        match &self.machine {
+            Some(machine) => format!("Your cloud hub is ready on {machine}."),
+            None => "Your cloud hub is ready.".to_string(),
+        }
+    }
+}
+
+/// What the loop said already, so each line is said once.
+#[derive(Default)]
+struct Said {
+    step: Option<String>,
+    reasons: HashSet<String>,
+}
+
+impl Said {
+    /// The lines `view` brings that weren't said yet.
+    fn news(&mut self, view: &CloudHubView) -> Vec<String> {
+        let mut lines = Vec::new();
+        let step = if view.step_text.is_empty() {
+            view.step.clone()
+        } else {
+            view.step_text.clone()
+        };
+        if !step.is_empty() && self.step.as_deref() != Some(step.as_str()) {
+            lines.push(step.clone());
+            self.step = Some(step);
+        }
+        if !view.is_failed() {
+            if let Some(reason) = view.reason.as_deref().filter(|r| !r.is_empty()) {
+                if self.reasons.insert(reason.to_string()) {
+                    lines.push(format!("Retrying: {reason}"));
+                }
+            }
+        }
+        lines
+    }
+
+    /// The line for a call that didn't reach aura-api, if new.
+    fn unreachable(&mut self, why: &str) -> Option<String> {
+        self.reasons
+            .insert(why.to_string())
+            .then(|| format!("aura-api couldn't be reached ({why}); trying again."))
+    }
+}
+
+/// Ask `hubs` to make the user's cloud hub every `poll.every` until it is
+/// ready or failed, at most `poll.limit` in all, telling `on_line` each
+/// new step and transient reason.
+///
+/// # Errors
+/// Why it wasn't made: aura-api's refusal, its reason for the failure,
+/// aura-api unreachable [`MAX_UNREACHABLE`] times in a row, or the limit.
+pub async fn make_hub(
+    hubs: &dyn CloudHubs,
+    poll: Poll,
+    on_line: &(dyn Fn(String) + Send + Sync),
+) -> Result<Made, String> {
+    let started = tokio::time::Instant::now();
+    let mut said = Said::default();
+    let mut unreachable = 0;
+    loop {
+        match hubs.make_step().await {
+            Ok(view) => {
+                unreachable = 0;
+                said.news(&view).into_iter().for_each(on_line);
+                if view.is_ready() {
+                    return Ok(Made {
+                        machine: view.machine,
+                        hub_id: view.hub_id,
+                    });
+                }
+                if view.is_failed() {
+                    return Err(view
+                        .reason
+                        .unwrap_or_else(|| "aura-api gave no reason".to_string()));
+                }
+            }
+            Err(StepError::Refused(why)) => return Err(why),
+            Err(StepError::Unreachable(why)) => {
+                unreachable += 1;
+                if unreachable >= MAX_UNREACHABLE {
+                    return Err(format!("aura-api couldn't be reached: {why}"));
+                }
+                if let Some(line) = said.unreachable(&why) {
+                    on_line(line);
+                }
+            }
+        }
+        if started.elapsed() >= poll.limit {
+            return Err(format!(
+                "it wasn't ready within {} minutes; aura-api carries on where it stopped the \
+                 next time you ask",
+                poll.limit.as_secs() / 60
+            ));
+        }
+        tokio::time::sleep(poll.every).await;
+    }
+}

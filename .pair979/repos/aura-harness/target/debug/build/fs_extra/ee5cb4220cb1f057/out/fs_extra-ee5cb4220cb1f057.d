@@ -1,0 +1,10 @@
+/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/87ec664a11c72d87093082d5e71328792a8d458b6d8b084afa5650c5e3cb6487/.pair979/repos/aura-harness/target/debug/build/fs_extra/ee5cb4220cb1f057/out/fs_extra-ee5cb4220cb1f057.d: /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/lib.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/error.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/file.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/dir.rs
+
+/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/87ec664a11c72d87093082d5e71328792a8d458b6d8b084afa5650c5e3cb6487/.pair979/repos/aura-harness/target/debug/build/fs_extra/ee5cb4220cb1f057/out/libfs_extra-ee5cb4220cb1f057.rlib: /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/lib.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/error.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/file.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/dir.rs
+
+/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/87ec664a11c72d87093082d5e71328792a8d458b6d8b084afa5650c5e3cb6487/.pair979/repos/aura-harness/target/debug/build/fs_extra/ee5cb4220cb1f057/out/libfs_extra-ee5cb4220cb1f057.rmeta: /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/lib.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/error.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/file.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/dir.rs
+
+/home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/lib.rs:
+/home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/error.rs:
+/home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/file.rs:
+/home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/fs_extra-1.3.0/src/dir.rs:

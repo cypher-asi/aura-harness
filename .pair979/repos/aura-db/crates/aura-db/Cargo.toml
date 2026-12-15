@@ -1,0 +1,28 @@
+[package]
+name = "aura-db"
+description = "The canonical Postgres database: a sqlx pool from DATABASE_URL, with timeouts and limits"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+sqlx = { package = "aura-db-driver", path = "../aura-db-driver" }
+uuid = { workspace = true, features = ["v7"] }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[build-dependencies]
+# Use SQLx's own migration directory resolver, without its multi-driver macros.
+sqlx-core = { version = "0.8.6", default-features = false, features = ["migrate"] }
+
+[dev-dependencies]
+tokio = { workspace = true }
+uuid = { workspace = true, features = ["v7"] }
+
+[lints]
+workspace = true

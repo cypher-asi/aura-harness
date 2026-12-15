@@ -1,0 +1,374 @@
+mod days;
+
+use super::*;
+use crate::app::AgentsTab;
+use crate::events::UiCommand;
+use crossterm::event::KeyModifiers;
+use tokio::sync::mpsc;
+
+fn agent(id: &str, depth: usize) -> AgentSummary {
+    AgentSummary {
+        id: id.into(),
+        name: id.to_uppercase(),
+        depth,
+        ..AgentSummary::default()
+    }
+}
+
+fn app() -> (App, mpsc::Receiver<UiEvent>) {
+    let (tx, rx) = mpsc::channel(16);
+    let mut app = App::new();
+    app.link.event_tx = Some(tx);
+    app.process_command(UiCommand::SetAgents(vec![
+        agent("aa", 0),
+        agent("bb", 1),
+        agent("cc", 0),
+    ]));
+    app.process_command(UiCommand::SetActiveAgent("bb".into()));
+    (app, rx)
+}
+
+fn key(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::NONE)
+}
+
+/// The screen at `width` columns, a line per row.
+fn screen(app: &mut App, width: u16) -> Vec<String> {
+    use ratatui::{backend::TestBackend, Terminal};
+    let mut terminal = Terminal::new(TestBackend::new(width, 30)).unwrap();
+    let theme = crate::Theme::cyber();
+    terminal
+        .draw(|frame| crate::renderer::render(frame, app, &theme))
+        .unwrap();
+    let buffer = terminal.backend().buffer();
+    let width = usize::from(buffer.area.width);
+    buffer
+        .content
+        .chunks(width)
+        .map(|row| row.iter().map(ratatui::buffer::Cell::symbol).collect())
+        .collect()
+}
+
+#[test]
+fn the_empty_archive_says_so_inside_the_panels_padding() {
+    let (mut app, _rx) = app();
+    app.show_agents_tab(AgentsTab::Archive);
+    assert_eq!(app.agents_tab(), AgentsTab::Archive);
+    for width in [160, 200] {
+        let rows = screen(&mut app, width);
+        let first = rows.iter().position(|row| row.contains("No archived"));
+        let first = first.unwrap_or_else(|| panic!("no message:\n{}", rows.join("\n")));
+        // The panel's left border, then two columns of padding.
+        let border = rows[first].find('│').expect("the panel's border");
+        let lines: Vec<&str> = rows[first..]
+            .iter()
+            .map(|row| {
+                row[border + '│'.len_utf8()..]
+                    .split('│')
+                    .next()
+                    .unwrap_or("")
+            })
+            .take_while(|line| !line.trim().is_empty())
+            .collect();
+        assert_eq!(lines.len(), 1, "{width}: {lines:?}");
+        let line = lines[0];
+        assert!(line.starts_with("  "), "{width}: {line:?}");
+        assert!(!line.starts_with("   "), "{width}: {line:?}");
+        assert!(line.ends_with("  "), "{width}: {line:?}");
+        assert_eq!(line.trim(), "No archived agents.");
+    }
+}
+
+#[test]
+fn archived_agents_hang_on_tree_lines_from_the_one_they_ran_for() {
+    let (mut app, _rx) = nested_archive();
+    app.toggle_archived(0);
+    app.toggle_archived(1);
+    let rows = screen(&mut app, 100);
+    let column = |text: &str| cell_of(&rows, text).0;
+    assert_eq!(column("└▾  EE"), column("DD"), "{}", rows.join("\n"));
+    assert_eq!(column("└── FF"), column("EE"), "{}", rows.join("\n"));
+}
+
+#[test]
+fn remove_project_asks_first_and_names_the_project() {
+    let (mut app, mut rx) = app();
+    app.handle_command("/remove-project");
+    assert!(rx.try_recv().is_err());
+    assert!(app
+        .notification()
+        .is_some_and(|(text, _)| text.contains("AA")));
+    app.handle_key(key(KeyCode::Char('n')));
+    assert!(rx.try_recv().is_err());
+
+    // It names the project, by the key of the one `bb` is in.
+    app.handle_command("/remove-project");
+    app.handle_key(key(KeyCode::Char('y')));
+    assert!(matches!(rx.try_recv(), Ok(UiEvent::RemoveProject(id)) if id == "aa"));
+}
+
+#[test]
+fn each_agent_app_shows_what_it_was_left_on() {
+    let (mut app, mut rx) = app();
+    app.process_command(UiCommand::SetArchivedAgents(vec![
+        agent("dd", 0),
+        agent("ee", 0),
+    ]));
+    app.show_agents_tab(AgentsTab::Archive);
+    let rows = screen(&mut app, 100);
+    click(&mut app, cell_of(&rows, "EE"));
+    assert_eq!(app.active_agent_id(), "ee");
+
+    app.show_agents_tab(AgentsTab::Projects);
+    assert_eq!(app.active_agent_id(), "bb", "PROJECTS was left on bb");
+    app.show_agents_tab(AgentsTab::Archive);
+    assert_eq!(app.active_agent_id(), "ee", "ARCHIVE was left on ee");
+    app.show_agents_tab(AgentsTab::Projects);
+    assert_eq!(app.active_agent_id(), "bb");
+    let asked: Vec<String> = std::iter::from_fn(|| rx.try_recv().ok())
+        .filter_map(|event| match event {
+            UiEvent::SelectAgent(id) | UiEvent::FocusAgent(id) => Some(id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked, ["dd", "ee", "bb", "ee", "bb"]);
+}
+
+#[test]
+fn a_listed_agent_put_on_screen_brings_projects_to_the_front() {
+    let (mut app, _rx) = app();
+    app.process_command(UiCommand::SetArchivedAgents(vec![agent("dd", 0)]));
+    app.show_agents_tab(AgentsTab::Archive);
+    app.process_command(UiCommand::SetActiveAgent("dd".into()));
+    assert_eq!(app.agents_tab(), AgentsTab::Archive);
+
+    // The session going to a listed agent, as a notification does.
+    app.process_command(UiCommand::SetActiveAgent("cc".into()));
+    assert_eq!(app.active_agent_id(), "cc");
+    assert_eq!(app.agents_tab(), AgentsTab::Projects);
+}
+
+fn click(app: &mut App, (column, row): (u16, u16)) {
+    use crossterm::event::{MouseButton, MouseEvent, MouseEventKind};
+    app.handle_mouse(MouseEvent {
+        kind: MouseEventKind::Down(MouseButton::Left),
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    });
+}
+
+/// The cell of the first row whose text contains `name`.
+fn cell_of(rows: &[String], name: &str) -> (u16, u16) {
+    let row = rows
+        .iter()
+        .position(|row| row.contains(name))
+        .unwrap_or_else(|| panic!("no {name}:\n{}", rows.join("\n")));
+    let line = &rows[row];
+    let column = line[..line.find(name).unwrap_or(0)].chars().count();
+    (u16::try_from(column).unwrap(), u16::try_from(row).unwrap())
+}
+
+/// The cell of the ▸ on the first row whose text contains `name`.
+fn marker_of(rows: &[String], name: &str) -> (u16, u16) {
+    let (_, row) = cell_of(rows, name);
+    let line = &rows[usize::from(row)];
+    let at = line.find('▸').unwrap_or_else(|| panic!("no ▸ on {line:?}"));
+    (u16::try_from(line[..at].chars().count()).unwrap(), row)
+}
+
+#[test]
+fn clicking_an_archived_agent_opens_it_and_stays_on_the_archive() {
+    let (mut app, mut rx) = app();
+    app.process_command(UiCommand::SetArchivedAgents(vec![
+        agent("dd", 0),
+        agent("ee", 1),
+    ]));
+    app.show_agents_tab(AgentsTab::Archive);
+    assert!(
+        matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "dd"),
+        "the highlighted agent opens on coming to the Archive"
+    );
+    app.toggle_archived(0);
+    let rows = screen(&mut app, 100);
+    click(&mut app, cell_of(&rows, "EE"));
+    assert_eq!(app.selected_archived(), 1);
+    assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "ee"));
+    assert!(rx.try_recv().is_err(), "nothing is restored");
+    assert_eq!(app.agents_tab(), AgentsTab::Archive);
+    assert_eq!(app.active_agent_id(), "ee", "on screen at once");
+
+    // A day's heading opens no chat: it folds the day.
+    let rows = screen(&mut app, 100);
+    click(&mut app, cell_of(&rows, "EARLIER"));
+    assert!(rx.try_recv().is_err());
+    assert!(!app.archive_day_open(None));
+}
+
+#[test]
+fn unarchive_restores_only_an_archived_agent_on_screen() {
+    let (mut app, mut rx) = app();
+    app.handle_command("/unarchive");
+    assert!(rx.try_recv().is_err(), "bb is listed");
+    assert!(app
+        .notification()
+        .is_some_and(|(text, _)| text == "This agent is not archived"));
+
+    let mut ee = agent("ee", 0);
+    ee.is_active = true;
+    app.process_command(UiCommand::SetArchivedAgents(vec![ee]));
+    app.process_command(UiCommand::SetActiveAgent("ee".into()));
+    app.handle_command("/unarchive");
+    assert!(matches!(rx.try_recv(), Ok(UiEvent::RestoreAgent(id)) if id == "ee"));
+}
+
+#[test]
+fn the_highlight_follows_its_agent_when_a_newer_one_comes_in() {
+    let (mut app, _rx) = app();
+    app.process_command(UiCommand::SetArchivedAgents(vec![
+        agent("dd", 0),
+        agent("ee", 0),
+    ]));
+    app.show_agents_tab(AgentsTab::Archive);
+    app.select_archived_row(1);
+    assert_eq!(app.selected_archived(), 1);
+
+    app.process_command(UiCommand::SetArchivedAgents(vec![
+        agent("zz", 0),
+        agent("dd", 0),
+        agent("ee", 0),
+    ]));
+    assert_eq!(app.archived()[app.selected_archived()].id, "ee");
+}
+
+#[test]
+fn the_first_archive_highlights_the_agent_on_screen() {
+    let (mut app, _rx) = app();
+    let mut ee = agent("ee", 0);
+    ee.is_active = true;
+    app.process_command(UiCommand::SetArchivedAgents(vec![agent("dd", 0), ee]));
+    assert_eq!(app.selected_archived(), 1);
+}
+
+/// An Archive of `dd` over `ee` over `ff`, then `gg` alone, then `hh`
+/// over `ii`, shown in the Archive tab with `dd` on screen.
+fn nested_archive() -> (App, mpsc::Receiver<UiEvent>) {
+    let (mut app, mut rx) = app();
+    app.process_command(UiCommand::SetArchivedAgents(vec![
+        agent("dd", 0),
+        agent("ee", 1),
+        agent("ff", 2),
+        agent("gg", 0),
+        agent("hh", 0),
+        agent("ii", 1),
+    ]));
+    app.show_agents_tab(AgentsTab::Archive);
+    assert_eq!(app.agents_tab(), AgentsTab::Archive);
+    assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "dd"));
+    (app, rx)
+}
+
+/// The archived agents drawn, by id.
+fn shown_ids(app: &App) -> Vec<&str> {
+    app.archive_rows()
+        .into_iter()
+        .filter_map(|row| match row {
+            ArchiveRow::Agent { index } => Some(app.archived()[index].id.as_str()),
+            ArchiveRow::Day(_) => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_archive_keeps_what_was_opened_in_it() {
+    let (mut app, _rx) = nested_archive();
+    assert_eq!(shown_ids(&app), ["dd", "gg", "hh"]);
+    assert!(app.archived_folded(0) && app.archived_folded(4));
+    assert!(!app.archived_folded(3), "gg has nothing to fold");
+
+    // Folded at first; opened one level at a time.
+    app.toggle_archived(0);
+    assert_eq!(shown_ids(&app), ["dd", "ee", "gg", "hh"]);
+    app.toggle_archived(1);
+    assert_eq!(shown_ids(&app), ["dd", "ee", "ff", "gg", "hh"]);
+    app.select_archived_row(1);
+
+    // Coming back finds them as they were left, highlight included.
+    let selected = app.selected_archived();
+    app.show_agents_tab(AgentsTab::Projects);
+    app.show_agents_tab(AgentsTab::Archive);
+    assert_eq!(shown_ids(&app), ["dd", "ee", "ff", "gg", "hh"]);
+    assert_eq!(app.selected_archived(), selected);
+}
+
+#[test]
+fn a_highlight_folded_away_moves_onto_the_agent_over_it() {
+    let (mut app, _rx) = nested_archive();
+    app.select_archived_row(2);
+    assert_eq!(app.selected_archived(), 0, "ff is under folded dd");
+
+    app.toggle_archived(4);
+    app.select_archived_row(5);
+    assert_eq!(app.archived()[app.selected_archived()].id, "ii");
+    app.toggle_archived(4);
+    assert_eq!(app.archived()[app.selected_archived()].id, "hh");
+    assert!(app.archived_folded(4));
+    app.toggle_archived(3);
+    assert!(!app.archived_folded(3), "gg has nothing to fold");
+}
+
+#[test]
+fn a_hidden_agent_on_screen_lights_the_folded_agent_over_it() {
+    let (mut app, _rx) = app();
+    let mut ff = agent("ff", 2);
+    ff.is_active = true;
+    app.process_command(UiCommand::SetArchivedAgents(vec![
+        agent("dd", 0),
+        agent("ee", 1),
+        ff,
+    ]));
+    app.process_command(UiCommand::SetActiveAgent("ff".into()));
+    app.show_agents_tab(AgentsTab::Archive);
+    assert_eq!(
+        app.active_agent_id(),
+        "ff",
+        "the Archive keeps it on screen"
+    );
+    assert_eq!(app.shown_active_archived(), Some(0));
+    assert_eq!(app.selected_archived(), 0);
+    app.toggle_archived(0);
+    assert_eq!(app.shown_active_archived(), Some(1));
+}
+
+#[test]
+fn the_marker_folds_and_the_rest_of_the_row_opens_the_chat() {
+    let (mut app, mut rx) = nested_archive();
+    let rows = screen(&mut app, 100);
+    assert!(rows
+        .iter()
+        .any(|row| row.contains("▸") && row.contains("DD")));
+    assert!(!rows.iter().any(|row| row.contains("EE")));
+    // DD's own marker.
+    click(&mut app, marker_of(&rows, "DD"));
+    assert!(rx.try_recv().is_err(), "the marker opens no chat");
+    let rows = screen(&mut app, 100);
+    assert!(rows
+        .iter()
+        .any(|row| row.contains("▾") && row.contains("DD")));
+    assert!(rows.iter().any(|row| row.contains("EE")));
+
+    click(&mut app, cell_of(&rows, "EE"));
+    assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "ee"));
+}
+
+#[test]
+fn a_nested_marker_is_its_icon_column_past_the_tree_line() {
+    let (mut app, mut rx) = nested_archive();
+    app.toggle_archived(0);
+    let (marker, row) = cell_of(&screen(&mut app, 100), "└▸  EE");
+    click(&mut app, (marker + 2, row));
+    assert!(!app.archived_folded(1), "the blank beside ▸ opens EE");
+    assert!(rx.try_recv().is_err(), "and opens no chat");
+    click(&mut app, (marker, row));
+    assert!(matches!(rx.try_recv(), Ok(UiEvent::SelectAgent(id)) if id == "ee"));
+}

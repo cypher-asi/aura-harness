@@ -1,0 +1,123 @@
+[package]
+name = "aura-app"
+description = "Agent session host shared by the aura terminal, desktop app and `aura -p`"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+aura-core-modes = { path = "../../core/aura-core-modes" }
+aura-config = { path = "../../config/aura-config" }
+regex = { workspace = true }
+aura-core-types = { path = "../../core/aura-core-types" }
+aura-ui = { path = "../../ui/aura-ui" }
+# The phone link's wire and its aura-api client (`phone_link`).
+aura-ui-relay = { path = "../../ui/aura-ui-relay" }
+aura-core-workflows = { path = "../../core/aura-core-workflows" }
+aura-engine-workflows = { path = "../../engine/aura-engine-workflows" }
+aura-agent-kernel = { path = "../../agent/aura-agent-kernel" }
+aura-store-db = { path = "../../store/aura-store-db" }
+# The Notes app (`notes/`, docs/notes.md).
+aura-core-notes = { path = "../../core/aura-core-notes" }
+aura-store-notes = { path = "../../store/aura-store-notes" }
+aura-store-notes-import = { path = "../../store/aura-store-notes-import" }
+aura-store-vault = { path = "../../store/aura-store-vault" }
+aura-db = { path = "../../../../aura-db/crates/aura-db" }
+# The ZID token check aura-api uses, for the hub's door (docs/aura-in-the-cloud.md section 4).
+aura-zauth = { path = "../../../../aura-api/crates/aura-zauth" }
+aura-hub-client = { path = "../../../../aura-api/crates/aura-hub-client" }
+aura-ui-wire = { path = "../../ui/aura-ui-wire" }
+tokio-tungstenite = { workspace = true, features = ["rustls-tls-native-roots"] }
+aura-store-shadow = { path = "../../store/aura-store-shadow" }
+aura-store-record = { path = "../../store/aura-store-record" }
+aura-store-snapshot = { path = "../../store/aura-store-snapshot" }
+aura-model = { path = "../../model/aura-model" }
+aura-exec-tools = { path = "../../exec/aura-exec-tools" }
+# The TERMINAL tab's live shells (event_loop/user_terminal/live.rs).
+aura-exec-pty = { path = "../../exec/aura-exec-pty" }
+aura-exec-merge-queue = { path = "../../exec/aura-exec-merge-queue" }
+# The release feed each repo queue's landings are classified into.
+aura-exec-release-feed = { path = "../../exec/aura-exec-release-feed" }
+aura-agent = { path = "../../agent/aura-agent" }
+aura-agent-trace = { path = "../../agent/aura-agent-trace" }
+aura-gate = { path = "../../gate/aura-gate" }
+aura-context-memory = { path = "../../context/aura-context-memory" }
+aura-context-prompts = { path = "../../context/aura-context-prompts" }
+aura-context-skills = { path = "../../context/aura-context-skills" }
+aura-auth = { path = "../../auth/aura-auth" }
+aura-auth-kit = { path = "../../auth/aura-auth-kit" }
+aura-engine = { path = "../../engine/aura-engine" }
+aura-engine-cloud = { path = "../../engine/aura-engine-cloud" }
+aura-engine-integrations = { path = "../../engine/aura-engine-integrations" }
+aura-engine-registry = { path = "../../engine/aura-engine-registry" }
+aura-core-auth = { path = "../../core/aura-core-auth" }
+aura-core-protocol = { path = "../../core/aura-core-protocol" }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+tokio = { workspace = true }
+rayon = { workspace = true }
+tracing-subscriber = { workspace = true }
+tracing = { workspace = true }
+uuid = { workspace = true }
+rand_core = { workspace = true }
+chrono = { workspace = true }
+hex = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+axum = { workspace = true }
+tower-http = { workspace = true }
+tokio-util = { workspace = true }
+futures-util = { workspace = true }
+async-trait = { workspace = true }
+dirs = { workspace = true }
+blake3 = { workspace = true }
+dhat = { version = "0.3", optional = true }
+mimalloc = { workspace = true, optional = true }
+bytes = { workspace = true }
+base64 = { workspace = true }
+# Thumbnails of uploaded images, kept beside the originals
+# (`event_loop/uploads/thumbnail.rs`).
+image = { workspace = true }
+similar = "2"
+tempfile = { workspace = true }
+toml = { workspace = true }
+reqwest = { workspace = true }
+flate2 = { workspace = true }
+tar = { workspace = true }
+walkdir = { workspace = true }
+parking_lot = { workspace = true }
+which = { workspace = true }
+# Zeroizes the local store's key once its cipher is built.
+zeroize = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[build-dependencies]
+walkdir = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+# The freeze watchdog's SIGKILL to its own process when exiting hangs.
+rustix = { version = "1", features = ["process"] }
+
+[features]
+# Heap-profile the load harness (`event_loop/tests/load/heap.rs`); test
+# builds only, as it replaces the allocator.
+dhat-heap = ["dep:dhat"]
+# Run the load harness on mimalloc, the allocator the `aura` binary
+# ships with (`event_loop/tests/load/mimalloc.rs`); test builds only.
+load-mimalloc = ["dep:mimalloc"]
+
+[dev-dependencies]
+# Serves a claimed cloud node in-process for the hub's client tests.
+aura-node = { path = "../aura-node" }
+tower = { workspace = true }
+# The load harness runs the real terminal UI on a test screen.
+aura-ui-terminal = { path = "../../ui/aura-ui-terminal" }
+crossterm = { workspace = true }
+ratatui = { workspace = true }
+
+[lints]
+workspace = true

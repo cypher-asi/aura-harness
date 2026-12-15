@@ -1,0 +1,79 @@
+use super::*;
+use crate::cloud_hubs::fake::FakeBoxd;
+
+fn image() -> Image {
+    Image {
+        build: "a".repeat(16),
+        commit: "b".repeat(40),
+        sha256: "c".repeat(64),
+        run_id: "12".into(),
+        attempt: "3".into(),
+    }
+}
+
+#[tokio::test]
+async fn stage_installs_verified_artifact_then_captures_same_instance() {
+    let boxd = FakeBoxd::new();
+    let image = image();
+    let job = image.stage(&boxd).await.unwrap();
+    let pin = &job.receipt.snapshot;
+    assert!(image.matches(&job.receipt));
+    assert_eq!(pin.name, "aura-image-12-3");
+    assert_eq!(pin.version, 1);
+    let calls = boxd.calls();
+    assert_eq!(calls.len(), 4);
+    assert_eq!(calls[0], format!("BuildMachine {} blank", pin.name));
+    assert!(calls[2].starts_with(&format!("Exec {} ", job.instance)));
+    assert!(calls[2].contains("/aura-image-12-3/aura.gz"));
+    assert!(calls[2].find(&image.sha256).unwrap() < calls[2].find("sha256sum -c").unwrap());
+    assert!(calls[2].find("sha256sum -c").unwrap() < calls[2].find("install -m 0755").unwrap());
+    assert_eq!(
+        calls[3],
+        format!("CreateSnapshot {} {}", job.instance, pin.name)
+    );
+    assert!(boxd.ready(pin).await.unwrap());
+}
+
+#[tokio::test]
+async fn stage_never_captures_after_failed_digest() {
+    let boxd = FakeBoxd::new();
+    boxd.state().digest_failure = true;
+    assert!(matches!(image().stage(&boxd).await, Err(Error::NoRelease)));
+    assert!(boxd.calls().last().unwrap().contains("sha256sum -c"));
+    assert!(boxd.state().captures.is_empty());
+}
+
+#[test]
+fn image_input_cannot_supply_source_or_shell_fragments() {
+    let mut req = image();
+    req.run_id = "12/other".into();
+    assert!(req.head().is_err());
+    let mut req = image();
+    req.sha256 = "'".repeat(64);
+    assert!(req.head().is_err());
+    assert!(serde_json::from_value::<Image>(json!({"commit":"b".repeat(40),"build":"a".repeat(16),"sha256":"c".repeat(64),"run_id":"12","attempt":"3","url":"https://other.invalid"})).is_err());
+}
+
+#[tokio::test]
+async fn retry_cannot_allocate_another_machine_before_capture_is_recorded() {
+    let boxd = FakeBoxd::new();
+    let image = image();
+    image.stage(&boxd).await.unwrap();
+    assert!(image.stage(&boxd).await.is_err());
+    assert_eq!(boxd.state().captures.len(), 1);
+}
+
+#[tokio::test]
+async fn rerun_checks_for_orphans_without_deleting_them() {
+    let boxd = FakeBoxd::new();
+    check_prior_staging(&boxd).await.unwrap();
+    let job = image().stage(&boxd).await.unwrap();
+    assert!(check_prior_staging(&boxd).await.is_err());
+    assert!(boxd
+        .get(&job.receipt.snapshot.name)
+        .await
+        .unwrap()
+        .is_some());
+    boxd.destroy(&job.instance).await.unwrap();
+    check_prior_staging(&boxd).await.unwrap();
+}

@@ -1,0 +1,188 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Checking cfg-if v1.0.4
+    Checking libc v0.2.191
+    Checking serde_core v1.0.228
+    Checking pin-project-lite v0.2.19
+    Checking bytes v1.11.1
+    Checking futures-core v0.3.34
+    Checking once_cell v1.21.3
+    Checking scopeguard v1.2.0
+    Checking lock_api v0.4.14
+    Checking log v0.4.29
+    Checking serde v1.0.228
+    Checking itoa v1.0.17
+    Checking errno v0.3.14
+    Checking signal-hook-registry v1.4.8
+    Checking tracing-core v0.1.36
+    Checking smallvec v1.15.1
+    Checking parking_lot_core v0.9.12
+    Checking parking_lot v0.12.5
+    Checking socket2 v0.6.5
+    Checking mio v1.2.5
+    Checking zerofrom v0.1.6
+    Checking stable_deref_trait v1.2.1
+    Checking yoke v0.8.1
+    Checking tokio v1.53.3
+    Checking equivalent v1.0.2
+    Checking futures-sink v0.3.34
+    Checking tracing v0.1.44
+    Checking subtle v2.6.1
+    Checking zerovec v0.11.5
+    Checking hashbrown v0.16.1
+    Checking slab v0.4.11
+    Checking indexmap v2.13.0
+    Checking typenum v1.19.0
+    Checking getrandom v0.2.16
+    Checking zeroize v1.8.2
+    Checking memchr v2.7.6
+    Checking generic-array v0.14.7
+    Checking futures-task v0.3.34
+    Checking percent-encoding v2.3.2
+    Checking futures-io v0.3.34
+    Checking tinystr v0.8.2
+    Checking futures-util v0.3.34
+    Checking http v1.4.0
+    Checking writeable v0.6.2
+    Checking litemap v0.8.1
+    Checking icu_locale_core v2.1.1
+    Checking crypto-common v0.1.7
+    Checking block-buffer v0.10.4
+    Checking rustls-pki-types v1.16.0
+    Checking potential_utf v0.1.4
+    Checking zerotrie v0.2.3
+    Checking untrusted v0.9.0
+    Checking ring v0.17.14
+    Checking icu_provider v2.1.1
+    Checking icu_collections v2.1.1
+    Checking digest v0.10.7
+    Checking http-body v1.0.1
+    Checking tokio-util v0.7.20
+    Checking futures-channel v0.3.34
+    Checking rustls-webpki v0.103.17
+    Checking icu_properties_data v2.1.2
+    Checking icu_normalizer_data v2.1.1
+    Checking tower-service v0.3.3
+    Checking icu_normalizer v2.1.1
+    Checking rustls v0.23.46
+    Checking icu_properties v2.1.2
+    Checking form_urlencoded v1.2.3
+    Checking atomic-waker v1.1.2
+    Checking try-lock v0.2.5
+    Checking openssl-probe v0.2.2
+    Checking fnv v1.0.7
+    Checking h2 v0.4.21
+    Checking rustls-native-certs v0.8.5
+    Checking want v0.3.2
+    Checking idna_adapter v1.2.1
+    Checking httparse v1.10.1
+    Checking zmij v1.0.12
+    Checking cpufeatures v0.2.17
+    Checking utf8_iter v1.0.4
+    Checking httpdate v1.0.3
+    Checking idna v1.1.0
+    Checking serde_json v1.0.157
+    Checking sync_wrapper v1.0.2
+    Checking tower-layer v0.3.3
+    Checking base64 v0.22.1
+    Checking base64 v0.23.1
+    Checking hyper v1.13.1
+    Checking ipnet v2.11.0
+    Checking url v2.5.9
+    Checking sha2 v0.10.9
+    Checking http-body-util v0.1.3
+    Checking bitflags v2.13.2
+    Checking zerocopy v0.8.33
+    Checking hyper-util v0.1.21
+    Checking tower v0.5.2
+    Checking foldhash v0.1.5
+    Checking allocator-api2 v0.2.21
+    Checking ppv-lite86 v0.2.21
+    Checking num-traits v0.2.19
+    Checking hashbrown v0.15.5
+    Checking getrandom v0.3.4
+    Checking tokio-rustls v0.26.6
+    Checking crossbeam-utils v0.8.21
+    Checking tokio-stream v0.1.19
+    Checking rand_core v0.6.4
+    Checking mime v0.3.17
+    Checking parking v2.2.1
+    Checking ryu v1.0.22
+    Checking tinyvec v1.13.3
+    Checking crc-catalog v2.5.0
+    Checking crc v3.4.0
+    Checking unicode-normalization v0.1.26
+    Checking serde_urlencoded v0.7.1
+    Checking event-listener v5.4.2
+    Checking rand_chacha v0.3.1
+    Checking crossbeam-queue v0.3.14
+    Checking uuid v1.19.0
+    Checking hashlink v0.10.0
+    Checking thiserror v2.0.18
+    Checking hmac v0.12.1
+    Checking futures-intrusive v0.5.0
+    Checking signature v2.2.0
+    Checking either v1.15.0
+    Checking unicode-properties v0.1.5
+    Checking unicode-bidi v0.3.18
+    Checking iri-string v0.7.15
+    Checking stringprep v0.1.5
+    Checking sqlx-core v0.8.6
+    Checking tower-http v0.6.8
+    Checking ed25519 v2.2.3
+    Checking curve25519-dalek v4.1.3
+    Checking hkdf v0.12.4
+    Checking rand v0.8.6
+    Checking hyper-rustls v0.27.10
+    Checking atoi v2.0.0
+    Checking thiserror v1.0.69
+    Checking md-5 v0.10.6
+    Checking encoding_rs v0.8.35
+    Checking whoami v1.6.1
+    Checking regex-syntax v0.8.8
+    Checking byteorder v1.5.0
+    Checking home v0.5.12
+    Checking dotenvy v0.15.7
+    Checking hex v0.4.3
+    Checking regex-automata v0.4.18
+    Checking sqlx-postgres v0.8.6
+    Checking reqwest v0.12.28
+    Checking ed25519-dalek v2.2.0
+    Checking lazy_static v1.5.0
+    Checking sharded-slab v0.1.7
+    Checking pin-project v1.2.0
+   Compiling aura-api v0.1.0 (/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/87ec664a11c72d87093082d5e71328792a8d458b6d8b084afa5650c5e3cb6487/.pair979/repos/aura-api/crates/aura-api)
+    Checking aura-db-driver v0.1.0 (/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/87ec664a11c72d87093082d5e71328792a8d458b6d8b084afa5650c5e3cb6487/.pair979/repos/aura-db/crates/aura-db-driver)
+    Checking constant_time_eq v0.6.2
+    Checking matchers v0.2.0
+    Checking axum-core v0.5.6
+    Checking hyper-timeout v0.5.2
+    Checking prost v0.13.5
+    Checking tracing-log v0.2.0
+    Checking serde_path_to_error v0.1.20
+    Checking thread_local v1.1.9
+    Checking arrayvec v0.7.9
+    Checking cpufeatures v0.3.1
+    Checking nu-ansi-term v0.50.3
+    Checking matchit v0.8.4
+    Checking tracing-subscriber v0.3.22
+    Checking axum v0.8.9
+    Checking blake3 v1.8.9
+    Checking tonic v0.13.1
+    Checking aura-db v0.1.0 (/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/87ec664a11c72d87093082d5e71328792a8d458b6d8b084afa5650c5e3cb6487/.pair979/repos/aura-db/crates/aura-db)
+    Checking aura-zauth v0.1.0 (/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/87ec664a11c72d87093082d5e71328792a8d458b6d8b084afa5650c5e3cb6487/.pair979/repos/aura-api/crates/aura-zauth)
+    Checking aura-hub-client v0.1.0 (/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/87ec664a11c72d87093082d5e71328792a8d458b6d8b084afa5650c5e3cb6487/.pair979/repos/aura-api/crates/aura-hub-client)
+    Checking chrono v0.4.45
+    Checking anyhow v1.0.103
+error: this function has too many lines (77/50)
+   --> crates/aura-api/tests/it/github/managed_runner/agents/diagnostics.rs:238:7
+    |
+238 | async fn paired_server() {
+    |       ^^^^^^^^^^^^^^^^^^
+    |
+    = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.100.0/index.html#too_many_lines
+    = note: `-D clippy::too-many-lines` implied by `-D warnings`
+    = help: to override `-D warnings` add `#[allow(clippy::too_many_lines)]`
+
+error: could not compile `aura-api` (test "it") due to 1 previous error

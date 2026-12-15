@@ -1,0 +1,16 @@
+//! Tests of the routes a cloud node serves its hub and its peers.
+
+mod asset;
+mod builds;
+mod busy;
+mod keepalive;
+mod mesh;
+mod patch;
+mod queue;
+mod queue_live;
+mod queue_managed;
+mod queue_watchdog;
+mod session;
+mod support;
+mod sync;
+mod watch;

@@ -1,0 +1,12 @@
+    Blocking waiting for file lock on build directory
+    Finished `test` profile [unoptimized] target(s) in 3m 34s
+     Running tests/it/main.rs (target/debug/build/aura-api/e36e1048590b6dc2/out/it-e36e1048590b6dc2)
+
+running 4 tests
+test github::managed_runner::agents::diagnostics::writer_probe_failure_and_invalidated_selection_never_create ... ok
+test github::managed_runner::agents::diagnostics::vm_diagnostics_identify_refusals_without_disclosing_inputs ... ok
+test github::managed_runner::agents::diagnostics::failed_launch_reports_primary_reason_and_cleanup_independently ... ok
+test github::managed_runner::agents::diagnostics::readiness_timeout_rolls_back_before_a_delayed_success ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 149 filtered out; finished in 4.94s
+

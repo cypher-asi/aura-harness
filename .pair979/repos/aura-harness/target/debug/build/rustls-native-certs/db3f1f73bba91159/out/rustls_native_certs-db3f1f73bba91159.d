@@ -1,0 +1,8 @@
+/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/87ec664a11c72d87093082d5e71328792a8d458b6d8b084afa5650c5e3cb6487/.pair979/repos/aura-harness/target/debug/build/rustls-native-certs/db3f1f73bba91159/out/rustls_native_certs-db3f1f73bba91159.d: /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustls-native-certs-0.8.5/src/lib.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustls-native-certs-0.8.5/src/unix.rs
+
+/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/87ec664a11c72d87093082d5e71328792a8d458b6d8b084afa5650c5e3cb6487/.pair979/repos/aura-harness/target/debug/build/rustls-native-certs/db3f1f73bba91159/out/librustls_native_certs-db3f1f73bba91159.rlib: /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustls-native-certs-0.8.5/src/lib.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustls-native-certs-0.8.5/src/unix.rs
+
+/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/87ec664a11c72d87093082d5e71328792a8d458b6d8b084afa5650c5e3cb6487/.pair979/repos/aura-harness/target/debug/build/rustls-native-certs/db3f1f73bba91159/out/librustls_native_certs-db3f1f73bba91159.rmeta: /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustls-native-certs-0.8.5/src/lib.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustls-native-certs-0.8.5/src/unix.rs
+
+/home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustls-native-certs-0.8.5/src/lib.rs:
+/home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustls-native-certs-0.8.5/src/unix.rs:

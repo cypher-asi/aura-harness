@@ -1,0 +1,198 @@
+⧉ |⧉ |⧉ |⧉ |                                                            
+⧉ |⧉ |⧉ |⧉ |                                                            
+ ⧉ |     ⧉     | ⧉ |     ⧉     |                                        
+ ⧉ |     ⧉     | ⧉ |     ⧉     |                                        
+  ⧉  |      ⧉      |  ⧉  |      ⧉      |                                
+  ⧉  |      ⧉      |  ⧉  |      ⧉      |                                
+Send|  Send   |Send|  Send   |                                          
+Send|  Send   |Send|  Send   |                                          
+ Send |   Send    | Send |   Send    |                                  
+ Send |   Send    | Send |   Send    |                                  
+  Send  |    Send     |  Send  |    Send     |                          
+  Send  |    Send     |  Send  |    Send     |                          
+🔌  New| 🔌  New  |🔌  New| 🔌  New  |                                      
+🔌  New| 🔌  New  |🔌  New| 🔌  New  |                                      
+ 🔌  New |  🔌  New   | 🔌  New |  🔌  New   |                              
+ 🔌  New |  🔌  New   | 🔌  New |  🔌  New   |                              
+  🔌  New  |   🔌  New    |  🔌  New  |   🔌  New    |                      
+  🔌  New  |   🔌  New    |  🔌  New  |   🔌  New    |                      
+← |    ←    |← |    ←    |                                              
+← |    ←    |← |    ←    |                                              
+ ← |     ←     | ← |     ←     |                                        
+ ← |     ←     | ← |     ←     |                                        
+  ←  |      ←      |  ←  |      ←      |                                
+  ←  |      ←      |  ←  |      ←      |                                
+← Back| ← Back  |← Back| ← Back  |                                      
+← Back| ← Back  |← Back| ← Back  |                                      
+ ← Back |  ← Back   | ← Back |  ← Back   |                              
+ ← Back |  ← Back   | ← Back |  ← Back   |                              
+  ← Back  |   ← Back    |  ← Back  |   ← Back    |                      
+  ← Back  |   ← Back    |  ← Back  |   ← Back    |                      
+  ⧉  Copy   ✓  Copied   ⧉  Copy     ⧉  Copy     ✓  Copied     ⧉  Copy   
+ ⧉  ✓  ⧉   ⧉    ✓    ⧉                                                  
+●◐●●○                                                                   
+⧉ 🔌 ✓  ⧉   🔌   ✓  ▾ ▸                                                   
+--
+0 0..2 Rgb(110, 110, 110) Reset NONE Rgb(0, 2, 32)
+0 3..5 Rgb(110, 110, 110) Reset NONE Rgb(0, 2, 32)
+0 6..8 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 2, 32)
+0 9..11 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 2, 32)
+1 0..2 Rgb(0, 133, 115) Reset NONE Rgb(0, 2, 32)
+1 3..5 Rgb(0, 133, 115) Reset NONE Rgb(0, 2, 32)
+1 6..8 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 2, 32)
+1 9..11 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 2, 32)
+2 0..3 Rgb(110, 110, 110) Reset NONE Rgb(0, 2, 49)
+2 4..15 Rgb(110, 110, 110) Reset NONE Rgb(0, 2, 181)
+2 16..19 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 2, 49)
+2 20..31 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 2, 181)
+3 0..3 Rgb(0, 133, 115) Reset NONE Rgb(0, 2, 49)
+3 4..15 Rgb(0, 133, 115) Reset NONE Rgb(0, 2, 181)
+3 16..19 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 2, 49)
+3 20..31 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 2, 181)
+4 0..5 Rgb(110, 110, 110) Reset NONE Rgb(0, 2, 82)
+4 6..19 Rgb(110, 110, 110) Reset NONE Rgb(0, 2, 214)
+4 20..25 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 2, 82)
+4 26..39 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 2, 214)
+5 0..5 Rgb(0, 133, 115) Reset NONE Rgb(0, 2, 82)
+5 6..19 Rgb(0, 133, 115) Reset NONE Rgb(0, 2, 214)
+5 20..25 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 2, 82)
+5 26..39 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 2, 214)
+6 0..4 Rgb(110, 110, 110) Reset NONE Rgb(0, 3, 4)
+6 5..14 Rgb(110, 110, 110) Reset NONE Rgb(2, 3, 9)
+6 15..19 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 3, 4)
+6 20..29 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(2, 3, 9)
+7 0..4 Rgb(0, 133, 115) Reset NONE Rgb(0, 3, 4)
+7 5..14 Rgb(0, 133, 115) Reset NONE Rgb(2, 3, 9)
+7 15..19 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 3, 4)
+7 20..29 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(2, 3, 9)
+8 0..6 Rgb(110, 110, 110) Reset NONE Rgb(1, 3, 6)
+8 7..18 Rgb(110, 110, 110) Reset NONE Rgb(3, 3, 11)
+8 19..25 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(1, 3, 6)
+8 26..37 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(3, 3, 11)
+9 0..6 Rgb(0, 133, 115) Reset NONE Rgb(1, 3, 6)
+9 7..18 Rgb(0, 133, 115) Reset NONE Rgb(3, 3, 11)
+9 19..25 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(1, 3, 6)
+9 26..37 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(3, 3, 11)
+10 0..8 Rgb(110, 110, 110) Reset NONE Rgb(2, 3, 8)
+10 9..22 Rgb(110, 110, 110) Reset NONE Rgb(4, 3, 13)
+10 23..31 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(2, 3, 8)
+10 32..45 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(4, 3, 13)
+11 0..8 Rgb(0, 133, 115) Reset NONE Rgb(2, 3, 8)
+11 9..22 Rgb(0, 133, 115) Reset NONE Rgb(4, 3, 13)
+11 23..31 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(2, 3, 8)
+11 32..45 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(4, 3, 13)
+12 0..1 Rgb(110, 110, 110) Reset NONE Rgb(0, 3, 6)
+12 2..6 Rgb(110, 110, 110) Reset NONE Rgb(0, 3, 6)
+12 7..9 Rgb(110, 110, 110) Reset NONE Rgb(1, 3, 9)
+12 10..16 Rgb(110, 110, 110) Reset NONE Rgb(1, 3, 9)
+12 17..18 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 3, 6)
+12 19..23 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 3, 6)
+12 24..26 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(1, 3, 9)
+12 27..33 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(1, 3, 9)
+13 0..1 Rgb(0, 133, 115) Reset NONE Rgb(0, 3, 6)
+13 2..6 Rgb(0, 133, 115) Reset NONE Rgb(0, 3, 6)
+13 7..9 Rgb(0, 133, 115) Reset NONE Rgb(1, 3, 9)
+13 10..16 Rgb(0, 133, 115) Reset NONE Rgb(1, 3, 9)
+13 17..18 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 3, 6)
+13 19..23 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 3, 6)
+13 24..26 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(1, 3, 9)
+13 27..33 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(1, 3, 9)
+14 0..2 Rgb(110, 110, 110) Reset NONE Rgb(1, 3, 8)
+14 3..8 Rgb(110, 110, 110) Reset NONE Rgb(1, 3, 8)
+14 9..12 Rgb(110, 110, 110) Reset NONE Rgb(2, 3, 11)
+14 13..20 Rgb(110, 110, 110) Reset NONE Rgb(2, 3, 11)
+14 21..23 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(1, 3, 8)
+14 24..29 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(1, 3, 8)
+14 30..33 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(2, 3, 11)
+14 34..41 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(2, 3, 11)
+15 0..2 Rgb(0, 133, 115) Reset NONE Rgb(1, 3, 8)
+15 3..8 Rgb(0, 133, 115) Reset NONE Rgb(1, 3, 8)
+15 9..12 Rgb(0, 133, 115) Reset NONE Rgb(2, 3, 11)
+15 13..20 Rgb(0, 133, 115) Reset NONE Rgb(2, 3, 11)
+15 21..23 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(1, 3, 8)
+15 24..29 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(1, 3, 8)
+15 30..33 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(2, 3, 11)
+15 34..41 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(2, 3, 11)
+16 0..3 Rgb(110, 110, 110) Reset NONE Rgb(2, 3, 10)
+16 4..10 Rgb(110, 110, 110) Reset NONE Rgb(2, 3, 10)
+16 11..15 Rgb(110, 110, 110) Reset NONE Rgb(3, 3, 13)
+16 16..24 Rgb(110, 110, 110) Reset NONE Rgb(3, 3, 13)
+16 25..28 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(2, 3, 10)
+16 29..35 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(2, 3, 10)
+16 36..40 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(3, 3, 13)
+16 41..49 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(3, 3, 13)
+17 0..3 Rgb(0, 133, 115) Reset NONE Rgb(2, 3, 10)
+17 4..10 Rgb(0, 133, 115) Reset NONE Rgb(2, 3, 10)
+17 11..15 Rgb(0, 133, 115) Reset NONE Rgb(3, 3, 13)
+17 16..24 Rgb(0, 133, 115) Reset NONE Rgb(3, 3, 13)
+17 25..28 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(2, 3, 10)
+17 29..35 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(2, 3, 10)
+17 36..40 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(3, 3, 13)
+17 41..49 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(3, 3, 13)
+18 0..2 Rgb(110, 110, 110) Reset NONE Rgb(0, 2, 32)
+18 3..12 Rgb(110, 110, 110) Reset NONE Rgb(0, 2, 148)
+18 13..15 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 2, 32)
+18 16..25 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 2, 148)
+19 0..2 Rgb(0, 133, 115) Reset NONE Rgb(0, 2, 32)
+19 3..12 Rgb(0, 133, 115) Reset NONE Rgb(0, 2, 148)
+19 13..15 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 2, 32)
+19 16..25 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 2, 148)
+20 0..3 Rgb(110, 110, 110) Reset NONE Rgb(0, 2, 49)
+20 4..15 Rgb(110, 110, 110) Reset NONE Rgb(0, 2, 181)
+20 16..19 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 2, 49)
+20 20..31 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 2, 181)
+21 0..3 Rgb(0, 133, 115) Reset NONE Rgb(0, 2, 49)
+21 4..15 Rgb(0, 133, 115) Reset NONE Rgb(0, 2, 181)
+21 16..19 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 2, 49)
+21 20..31 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 2, 181)
+22 0..5 Rgb(110, 110, 110) Reset NONE Rgb(0, 2, 82)
+22 6..19 Rgb(110, 110, 110) Reset NONE Rgb(0, 2, 214)
+22 20..25 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 2, 82)
+22 26..39 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 2, 214)
+23 0..5 Rgb(0, 133, 115) Reset NONE Rgb(0, 2, 82)
+23 6..19 Rgb(0, 133, 115) Reset NONE Rgb(0, 2, 214)
+23 20..25 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 2, 82)
+23 26..39 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 2, 214)
+24 0..6 Rgb(110, 110, 110) Reset NONE Rgb(0, 3, 6)
+24 7..16 Rgb(110, 110, 110) Reset NONE Rgb(1, 3, 9)
+24 17..23 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 3, 6)
+24 24..33 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(1, 3, 9)
+25 0..6 Rgb(0, 133, 115) Reset NONE Rgb(0, 3, 6)
+25 7..16 Rgb(0, 133, 115) Reset NONE Rgb(1, 3, 9)
+25 17..23 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(0, 3, 6)
+25 24..33 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(1, 3, 9)
+26 0..8 Rgb(110, 110, 110) Reset NONE Rgb(1, 3, 8)
+26 9..20 Rgb(110, 110, 110) Reset NONE Rgb(2, 3, 11)
+26 21..29 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(1, 3, 8)
+26 30..41 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(2, 3, 11)
+27 0..8 Rgb(0, 133, 115) Reset NONE Rgb(1, 3, 8)
+27 9..20 Rgb(0, 133, 115) Reset NONE Rgb(2, 3, 11)
+27 21..29 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(1, 3, 8)
+27 30..41 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(2, 3, 11)
+28 0..10 Rgb(110, 110, 110) Reset NONE Rgb(2, 3, 10)
+28 11..24 Rgb(110, 110, 110) Reset NONE Rgb(3, 3, 13)
+28 25..35 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(2, 3, 10)
+28 36..49 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(3, 3, 13)
+29 0..10 Rgb(0, 133, 115) Reset NONE Rgb(2, 3, 10)
+29 11..24 Rgb(0, 133, 115) Reset NONE Rgb(3, 3, 13)
+29 25..35 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(2, 3, 10)
+29 36..49 Rgb(0, 133, 115) Rgb(228, 228, 228) NONE Rgb(3, 3, 13)
+30 0..11 Rgb(110, 110, 110) Reset NONE Rgb(2, 3, 11)
+30 11..22 Rgb(0, 133, 115) Reset NONE Rgb(1, 3, 11)
+30 22..33 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(2, 3, 11)
+30 33..46 Rgb(110, 110, 110) Reset NONE Rgb(3, 3, 13)
+30 46..59 Rgb(0, 133, 115) Reset NONE Rgb(2, 3, 13)
+30 59..72 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(3, 3, 13)
+31 0..3 Rgb(110, 110, 110) Reset NONE Rgb(0, 2, 49)
+31 3..6 Rgb(0, 133, 115) Reset NONE Rgb(0, 2, 49)
+31 6..9 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 2, 49)
+31 9..14 Rgb(110, 110, 110) Reset NONE Rgb(0, 2, 82)
+31 14..19 Rgb(0, 133, 115) Reset NONE Rgb(0, 2, 82)
+31 19..24 Rgb(68, 68, 68) Rgb(228, 228, 228) NONE Rgb(0, 2, 82)
+32 0..2 Rgb(0, 133, 115) Reset NONE Reset
+32 2..3 Rgb(110, 110, 110) Reset NONE Reset
+32 3..4 Rgb(192, 40, 52) Reset NONE Reset
+32 4..5 Rgb(110, 110, 110) Reset NONE Reset
+33 0..3 Rgb(110, 110, 110) Reset NONE Reset
+33 4..12 Rgb(110, 110, 110) Reset NONE Reset
+33 13..22 Rgb(110, 110, 110) Reset NONE Reset

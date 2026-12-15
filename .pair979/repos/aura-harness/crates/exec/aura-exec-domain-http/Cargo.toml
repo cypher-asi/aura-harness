@@ -1,0 +1,26 @@
+[package]
+name = "aura-exec-domain-http"
+description = "HTTP-backed `DomainApi` implementation + JWT-injecting wrapper for Aura"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+# `aura_exec_traits::domain::DomainApi` is the trait implemented by
+# `HttpDomainApi` + `JwtDomainApi`.
+aura-exec-traits = { path = "../aura-exec-traits" }
+async-trait = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[lints]
+workspace = true

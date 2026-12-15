@@ -1,0 +1,25 @@
+[package]
+name = "aura-ui-wire"
+description = "The UI protocol over a network: frames, versions and replay between a hub and its clients"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+aura-ui = { path = "../aura-ui" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+# Native only: the web client builds this crate for wasm32, where much
+# of what workspace-hack unifies (tokio's full runtime, rustls, zstd)
+# doesn't build (docs/development.md).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[lints]
+workspace = true

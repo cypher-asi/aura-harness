@@ -1,0 +1,31 @@
+[package]
+name = "aura-api-vercel"
+description = "aura-api as a Vercel Function, on Vercel's Rust runtime"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+# The function. Vercel's Rust runtime builds each `api/*.rs` that is a
+# `[[bin]]` with `cargo build --bin <its file stem>`, so the name and the
+# file must match, and the file must sit in the project's `api/` folder.
+[[bin]]
+name = "aura-api-vercel"
+path = "../../api/aura-api-vercel.rs"
+
+[dependencies]
+aura-api = { path = "../aura-api" }
+axum = { workspace = true }
+http-body-util = { workspace = true }
+tokio = { workspace = true }
+tower = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+vercel_runtime = { workspace = true }
+
+[lints]
+workspace = true

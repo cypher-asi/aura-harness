@@ -1,0 +1,49 @@
+//! What an open workflow shows in the main area: its canvas.
+//!
+//! This is the seam the workflow canvas plugs into: WORKFLOWS opens a
+//! workflow ([`App::open_workflow`]), and while it is open
+//! ([`App::workflow_draws_center`]) the chat panel hands its body to
+//! [`render_workflow`]. Until the canvas lands, it shows the workflow's
+//! name, what starts it and how many steps it has.
+
+use super::agents::{ignition_text, last_run_text, next_run_text, nodes_text};
+use super::chrome::{body_block, pad_sides};
+use crate::{App, Theme};
+use aura_ui_widgets::zui_look::cell_lines;
+use chrono::Local;
+use ratatui::{layout::Rect, style::Style, text::Line, Frame};
+
+/// Draw the open workflow into `area`, the chat panel below its header
+/// bar.
+pub(super) fn render_workflow(frame: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
+    let block = body_block(app.host_chrome(), theme);
+    let inner = block.inner(area);
+    block.draw(frame.buffer_mut(), area, theme);
+    // Nothing of the conversation is on screen to click or select.
+    app.set_chat_layout(Vec::new(), 0);
+    app.set_chat_images(Vec::new());
+    app.set_chat_code_copies(Vec::new());
+    app.clear_chat_links();
+    app.set_chat_width(inner.width);
+    app.set_chat_text_area(inner);
+    let padded = pad_sides(inner);
+    let Some(row) = app.open_workflow_id().and_then(|id| app.workflow(id)) else {
+        return;
+    };
+    let now = Local::now();
+    let muted = Style::default().fg(theme.colors.muted);
+    let lines = vec![
+        Line::styled(row.name.clone(), Style::default().fg(theme.colors.text)),
+        Line::styled(
+            format!("{} · {}", ignition_text(row), next_run_text(row, &now)),
+            muted,
+        ),
+        Line::styled(
+            format!("{} · {}", last_run_text(row, &now), nodes_text(row)),
+            muted,
+        ),
+        Line::default(),
+        Line::styled("Opening its canvas…", muted),
+    ];
+    cell_lines::paragraph(frame.buffer_mut(), padded, lines, (0, true));
+}

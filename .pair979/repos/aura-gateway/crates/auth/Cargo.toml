@@ -1,0 +1,20 @@
+[package]
+name = "aura-gateway-auth"
+version = "0.1.0"
+edition = "2021"
+# Service-only workspace crates are not published to a registry.
+publish = false
+# Required by the patched AWS SDK; the repo toolchain is newer.
+rust-version = "1.94.1"
+
+[dependencies]
+async-trait = "0.1"
+aura-gateway-core = { workspace = true }
+axum = { workspace = true }
+jsonwebtoken = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+tokio = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

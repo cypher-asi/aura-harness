@@ -1,0 +1,59 @@
+[package]
+name = "aura-ui-terminal"
+description = "Cyber-retro terminal UI library for AURA CLI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+aura-core-types = { path = "../../core/aura-core-types" }
+aura-core-workflows = { path = "../../core/aura-core-workflows" }
+aura-ui = { path = "../aura-ui" }
+aura-core-notes = { path = "../../core/aura-core-notes" }
+aura-ui-widgets = { path = "../aura-ui-widgets" }
+# The TERMINAL tab's shell: its screen, modes and input (app/pty).
+aura-exec-pty = { path = "../../exec/aura-exec-pty" }
+# The UI component framework (repos/zui): the standard modal of every
+# create and edit dialog.
+zui = { path = "../../../../zui" }
+
+# TUI Framework
+ratatui = { workspace = true }
+crossterm = { workspace = true }
+
+# Async runtime
+tokio = { workspace = true }
+
+# Laying a long chat out across cores
+rayon = { workspace = true }
+
+# Serialization (for themes)
+serde = { workspace = true }
+serde_json = { workspace = true }
+
+# Time handling
+chrono = { workspace = true }
+
+# Error handling
+thiserror = { workspace = true }
+
+# Tracing
+tracing = { workspace = true }
+
+# Unicode display width
+unicode-width = { workspace = true }
+
+# Syntax highlighting (pure-Rust regex engine)
+syntect = { workspace = true }
+dirs = { workspace = true }
+image = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+# Heap profiling for the memory budget tests (tests/ui_memory.rs); test-only.
+dhat = "0.3"
+
+[lints]
+workspace = true
