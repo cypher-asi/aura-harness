@@ -95,7 +95,7 @@ impl ManagedProvider {
             .timeout(TIMEOUT)
             .build()
             .map_err(|_| CloudError::Transport {
-                endpoint: endpoint.clone(),
+                endpoint: "managed fleet".into(),
                 message: "could not build managed fleet client".into(),
             })?;
         Ok(Self {
@@ -106,11 +106,7 @@ impl ManagedProvider {
     }
 
     async fn call(&self, action: &'static str, name: &str) -> CloudResult<Vec<Slot>> {
-        let endpoint_action = if action == "vm-list" || name.starts_with("aura-vm-") {
-            "vm"
-        } else {
-            action
-        };
+        let vm = action == "vm-list" || name.starts_with("aura-vm-");
         let action = if action == "vm-list" { "list" } else { action };
         if action != "list" && name.trim().is_empty() {
             return Err(CloudError::Rpc {
@@ -120,8 +116,9 @@ impl ManagedProvider {
             });
         }
         let fleet: Fleet = self
-            .request(
-                endpoint_action,
+            .request_to(
+                vm,
+                action,
                 &serde_json::json!({"action":action,"name":name}),
             )
             .await?;
@@ -140,8 +137,17 @@ impl ManagedProvider {
         action: &'static str,
         body: &(impl Serialize + Sync),
     ) -> CloudResult<T> {
+        self.request_to(true, action, body).await
+    }
+
+    async fn request_to<T: DeserializeOwned>(
+        &self,
+        vm: bool,
+        action: &'static str,
+        body: &(impl Serialize + Sync),
+    ) -> CloudResult<T> {
         let token = self.zid_token().await?;
-        let endpoint = if matches!(action, "bootstrap" | "select") || action == "vm" {
+        let endpoint = if vm {
             self.endpoint.replace("/v1/cloud/fleet", "/v1/cloud/vms")
         } else {
             self.endpoint.clone()
@@ -176,6 +182,7 @@ impl ManagedProvider {
         if !status.is_success() {
             return Err(self
                 .refusal(
+                    action,
                     response,
                     CloudError::Rpc {
                         op: action,
@@ -193,9 +200,14 @@ impl ManagedProvider {
     }
 
     // Only trust known status/code pairs, never display response text.
-    async fn refusal(&self, response: reqwest::Response, other: CloudError) -> CloudError {
+    async fn refusal(
+        &self,
+        action: &'static str,
+        response: reqwest::Response,
+        other: CloudError,
+    ) -> CloudError {
         match response.status() {
-            StatusCode::FORBIDDEN => CloudError::FleetDenied,
+            StatusCode::FORBIDDEN => CloudError::FleetDenied(action),
             StatusCode::UNAUTHORIZED => {
                 let body = self
                     .read_json::<serde_json::Value>("refusal", response, 4096)
@@ -203,8 +215,10 @@ impl ManagedProvider {
                     .ok();
                 let code = body.as_ref().and_then(|v| v["error"]["code"].as_str());
                 match code {
-                    Some("FRESH_SIGN_IN_REQUIRED") => CloudError::FreshSignInRequired,
-                    _ => CloudError::Auth("managed fleet rejected the ZID session".into()),
+                    Some("FRESH_SIGN_IN_REQUIRED") => CloudError::FreshSignInRequired(action),
+                    _ => CloudError::Auth(format!(
+                        "managed fleet {action} rejected the session; sign in to ZID again"
+                    )),
                 }
             }
             _ => other,
@@ -238,8 +252,8 @@ impl ManagedProvider {
             invalid(op)
         } else {
             CloudError::Transport {
-                endpoint: self.endpoint.clone(),
-                message: format!("managed fleet {op} failed"),
+                endpoint: "managed fleet".into(),
+                message: format!("{op} failed; check your connection and fleet availability"),
             }
         }
     }

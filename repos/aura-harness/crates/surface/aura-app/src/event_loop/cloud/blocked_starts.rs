@@ -54,7 +54,9 @@ pub(super) struct StartFailure {
 impl From<CloudError> for StartFailure {
     fn from(err: CloudError) -> Self {
         let retry = match &err {
-            CloudError::FleetDenied | CloudError::FreshSignInRequired => StartRetry::Manual,
+            CloudError::UnconfirmedBootstrap(_)
+            | CloudError::FleetDenied(_)
+            | CloudError::FreshSignInRequired(_) => StartRetry::Manual,
             _ if err.is_cloud_binary() => StartRetry::CloudBinary,
             _ if aura_engine_cloud::exec_errors::is_transient(&err) => StartRetry::Machine,
             _ => StartRetry::Project,
