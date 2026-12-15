@@ -1,5 +1,5 @@
-//! Ordinary account machines. Boxd's atomic name reservation gives each
-//! account one slot regardless of install, agent or concurrent requests.
+//! Account reservations commit before create across both name schemes.
+//! Unknown create outcomes stay reserved until operator reconciliation.
 //! Only a fresh create receipt authorizes claim; never adopt a namesake.
 use super::{
     bootstrap, configured, images, private, verify, view, AppState, Caller, CloudHubs, Error,
@@ -40,6 +40,7 @@ pub(in crate::routes) enum Request {
 }
 
 struct Account {
+    generation: Option<String>,
     user: String,
     name: String,
     owner: String,
@@ -49,6 +50,7 @@ impl Account {
     fn new(user: String, subject: &str) -> Self {
         let hash = blake3::hash(format!("aura-owner:zid:{subject}").as_bytes()).to_hex();
         Self {
+            generation: None,
             user,
             name: format!("aura-vm-{}", &hash[..32]),
             owner: hash[..8].into(),
@@ -82,8 +84,27 @@ impl Account {
         })
     }
 
+    async fn reserved(mut self, hubs: &CloudHubs, tenant: aura_db::Tenant) -> Result<Self, Error> {
+        if let Some((name, generation)) = hubs.makings.account_vm(tenant).await? {
+            if name != self.name && !name.starts_with("aura-agent-") {
+                return Err(Error::Fleet);
+            }
+            self.name = name;
+            self.generation = Some(generation);
+        }
+        Ok(self)
+    }
+
     fn verify(&self, vm: &Vm) -> Result<(), Error> {
+        if self.name.starts_with("aura-agent-") {
+            let agent = vm.labels.get("aura.agent").ok_or(Error::Fleet)?;
+            let install = super::agents::install(&self.name, agent)?;
+            if !vm.has_label("aura.install", &install) {
+                return Err(Error::Fleet);
+            }
+        }
         if vm.name != self.name
+            || vm.labels.get(GENERATION) != self.generation.as_ref()
             || vm.shared
             || !vm.isolated
             || !vm.has_label(LABEL_USER, &self.user)
@@ -132,9 +153,9 @@ pub(in crate::routes) async fn handle(
                 return Err(Error::Fleet);
             }
             let slot = account.slot(&agent, &install, &image)?;
-            restore(hubs, &slot, &image, &owner).await?
+            launch(hubs, tenant, &account, slot, &image).await?
         }
-        action => lifecycle(hubs, &account, action).await?,
+        action => lifecycle(hubs, tenant, &account.reserved(hubs, tenant).await?, action).await?,
     };
     Ok(private(&result))
 }
@@ -154,8 +175,7 @@ pub(super) async fn writer(state: &AppState, tenant: aura_db::Tenant) -> Result<
     Ok(())
 }
 
-/// Old clients send a deterministic installation name. Validate it but
-/// reserve the same provider name as a native /vms launch, never a second VM.
+/// The old client attests the requested name, DNS host and node ID together.
 pub(super) async fn legacy_start(
     state: &AppState,
     hubs: &CloudHubs,
@@ -171,13 +191,57 @@ pub(super) async fn legacy_start(
     }
     writer(state, tenant).await?;
     let image = images::selected(state.uploads.as_deref().ok_or(Error::NoRelease)?).await?;
-    let slot = account.slot(&agent, &install, &image)?;
+    let mut slot = account.slot(&agent, &install, &image)?;
+    slot.name = request.name;
     Ok(private(
-        &restore(hubs, &slot, &image, &account.owner).await?,
+        &launch(hubs, tenant, &account, slot, &image).await?,
     ))
 }
 
-async fn lifecycle(hubs: &CloudHubs, account: &Account, action: Request) -> Result<Value, Error> {
+const GENERATION: &str = "aura.generation";
+
+async fn launch(
+    hubs: &CloudHubs,
+    tenant: aura_db::Tenant,
+    account: &Account,
+    mut slot: NewHubVm,
+    image: &BuildSnapshot,
+) -> Result<Value, Error> {
+    ready(hubs, image).await?;
+    // Pre-migration native machines have no reservation. A historical
+    // namesake must also fail before we consume any capacity.
+    for name in [&account.name, &slot.name] {
+        if hubs
+            .boxd
+            .get(name)
+            .await
+            .map_err(|_| Error::Fleet)?
+            .is_some()
+        {
+            return Err(Error::Fleet);
+        }
+        if account.name == slot.name {
+            break;
+        }
+    }
+    let generation = bootstrap::token()?;
+    slot.labels.insert(GENERATION.into(), generation.clone());
+    if !hubs
+        .makings
+        .reserve_vm(tenant, &slot.name, &generation)
+        .await?
+    {
+        return Err(Error::Fleet);
+    }
+    restore(hubs, &slot, image, &account.owner, tenant).await
+}
+
+async fn lifecycle(
+    hubs: &CloudHubs,
+    tenant: aura_db::Tenant,
+    account: &Account,
+    action: Request,
+) -> Result<Value, Error> {
     match &action {
         Request::List { name } if name.is_empty() => (),
         Request::Get { name }
@@ -204,15 +268,22 @@ async fn lifecycle(hubs: &CloudHubs, account: &Account, action: Request) -> Resu
         _ => return Err(Error::Fleet),
     }
     .map_err(|_| Error::Fleet)?;
+    if matches!(action, Request::Destroy { .. }) {
+        if let Some(generation) = &account.generation {
+            hubs.makings.release_vm(tenant, generation).await?;
+        }
+    }
     Ok(empty)
 }
 
 pub(super) async fn account_machine(
     hubs: &CloudHubs,
-    user: String,
+    tenant: aura_db::Tenant,
     subject: &str,
 ) -> Result<Option<Vm>, Error> {
-    let account = Account::new(user, subject);
+    let account = Account::new(tenant.user_id.to_string(), subject)
+        .reserved(hubs, tenant)
+        .await?;
     Ok(current(hubs, &account).await?.map(|(vm, _)| vm))
 }
 
@@ -247,8 +318,8 @@ async fn restore(
     slot: &NewHubVm,
     image: &BuildSnapshot,
     owner: &str,
+    tenant: aura_db::Tenant,
 ) -> Result<Value, Error> {
-    ready(hubs, image).await?;
     let (vm, id) = hubs
         .boxd
         .build_machine(slot, Some(&image.snapshot))
@@ -281,8 +352,12 @@ async fn restore(
         Ok(receipt)
     }
     .await;
-    if result.is_err() && hubs.boxd.destroy(&id).await.is_err() {
-        tracing::warn!("unclaimed image instance needs reconciliation");
+    if result.is_err() {
+        if hubs.boxd.destroy(&id).await.is_err() {
+            tracing::warn!("unclaimed image instance needs reconciliation");
+        } else if let Some(generation) = slot.labels.get(GENERATION) {
+            hubs.makings.release_vm(tenant, generation).await?;
+        }
     }
     result
 }

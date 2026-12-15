@@ -95,7 +95,14 @@ pub(super) async fn handle(
     {
         return Err(Error::Fleet);
     }
-    if request.name.starts_with("aura-vm-") {
+    if request.name.starts_with("aura-vm-")
+        || (request.name.starts_with("aura-agent-")
+            && hubs
+                .makings
+                .account_vm(tenant)
+                .await?
+                .is_some_and(|(name, _)| name == request.name))
+    {
         let name = request.name;
         let operation = match action {
             Action::Get => vms::Request::Get { name },
@@ -113,28 +120,22 @@ pub(super) async fn handle(
                 ListStage::Enrollment.warn();
             }
         })?;
-    respond(
-        hubs,
-        request,
-        &slots,
-        tenant.user_id.to_string(),
-        caller.user.as_str(),
-    )
-    .await
+    respond(hubs, request, &slots, tenant, caller.user.as_str()).await
 }
 
 async fn respond(
     hubs: &CloudHubs,
     request: Request,
     slots: &Slots,
-    user: String,
+    tenant: aura_db::Tenant,
     subject: &str,
 ) -> Result<Response, Error> {
+    let user = tenant.user_id.to_string();
     let name = request.name;
     let action = request.action;
     let machines = if action == Action::List && name.is_empty() {
         let mut rows = inventory(hubs, slots, &user).await?;
-        if let Some(vm) = vms::account_machine(hubs, user, subject).await? {
+        if let Some(vm) = vms::account_machine(hubs, tenant, subject).await? {
             rows.push(view(&vm));
         }
         rows

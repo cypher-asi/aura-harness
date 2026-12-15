@@ -20,6 +20,7 @@ pub(crate) const TENANT_TABLES: &[&str] = &[
     "runner_grants",
     "runner_bindings",
     "agent_grants",
+    "account_vms",
     "agent_bindings",
     "fleet_channels",
     "fleet_versions",
@@ -272,12 +273,17 @@ pub(crate) const RECORD_VERSION: &str = "INSERT INTO fleet_versions \
     AND enabled ON CONFLICT DO NOTHING";
 
 // Historical channel launches stored a policy ID rather than the binary digest.
+pub(crate) const RESERVE_VM: &str = "INSERT INTO account_vms (org_id,user_id,machine,generation) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING";
+pub(crate) const RELEASE_VM: &str =
+    "DELETE FROM account_vms WHERE org_id = $1 AND user_id = $2 AND generation = $3";
+pub(crate) const ACCOUNT_VM: &str =
+    "SELECT machine,generation FROM account_vms WHERE org_id = $1 AND user_id = $2";
 pub(crate) const AGENT_BINDINGS: &str = "SELECT b.install, b.agent, b.machine, \
     CASE WHEN c.pin IS NULL THEN b.release_sha ELSE v.digest END \
     FROM agent_bindings b LEFT JOIN fleet_channels c ON c.org_id=b.org_id \
     AND c.user_id=b.user_id AND c.pin=b.release_sha \
     LEFT JOIN fleet_versions v ON v.org_id=b.org_id AND v.user_id=b.user_id \
-    AND v.machine=b.machine AND v.pin=c.pin WHERE b.org_id=$1 AND b.user_id=$2";
+    AND v.machine=b.machine AND v.pin=c.pin WHERE b.org_id = $1 AND b.user_id = $2";
 
 /// Agent enrollment is independent of GitHub and runner enrollment.
 pub(crate) const AGENT_SLOTS: &str = "SELECT g.slot, g.install, b.agent, b.machine \
@@ -354,6 +360,10 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("FLEET_CHANNEL", FLEET_CHANNEL),
     ("FLEET_VERSIONS", FLEET_VERSIONS),
     ("RECORD_VERSION", RECORD_VERSION),
+    ("RESERVE_VM", RESERVE_VM),
+    ("RELEASE_VM", RELEASE_VM),
+    ("ACCOUNT_VM", ACCOUNT_VM),
+    ("AGENT_BINDINGS", AGENT_BINDINGS),
     ("AGENT_SLOTS", AGENT_SLOTS),
     ("BIND_AGENT", BIND_AGENT),
     ("VERSION", VERSION),

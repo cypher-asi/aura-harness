@@ -358,7 +358,7 @@ invalid entries never fall through to another catalog or a desktop key.
 - `POST /v1/cloud/fleet` requires fresh device authentication and only
   accepts `action` and `name` for lifecycle requests. `list` takes an empty name.
   For a historical agent, use the exact name bound to the caller in the database
-  for `get`, `wake`, `hibernate` or `destroy`. For a privileged fleet role, use
+  for `get`, `hibernate` or `destroy`. For a privileged fleet role, use
   its exact enrolled name; enrollment determines which actions are allowed.
   Only private isolated 2x8 slots with exact labels are accepted. `ensure` is
   blocked for agents and repeatable for eligible enrolled roles; an unbound VM is never adopted or replaced. No general Boxd
@@ -367,19 +367,21 @@ invalid entries never fall through to another catalog or a desktop key.
 ### Legacy fleet requests for ordinary agents
 
 Older clients post `action=bootstrap`, `name`, `agent` and `owner` to
-`POST /v1/cloud/fleet`. The API validates the canonical legacy request, but
-its `name` is not the name to connect to. Bootstrap uses the same GitHub
-write-access check, atomic account slot and verified main snapshot restore
-as [`POST /v1/cloud/vms`](#ordinary-managed-vms-verified-main-images).
-Both routes address one VM per account. Use the actual `aura-vm-…` name
-returned by the API. Neither an `agent_grants` row nor a static agent slot
+`POST /v1/cloud/fleet`. The API validates the canonical installation and
+agent name and creates the real `aura-agent-…` machine. Its name, Boxd host
+and claimed node ID must agree before the desktop sends its bearer. Native
+launches still use `aura-vm-…`. Both routes require the same GitHub write
+access, verified main snapshot and single account reservation. Use the name
+from inventory for lifecycle operations. Neither an `agent_grants` row nor a static agent slot
 can provision another machine; `ensure` is blocked for agents.
 
 For inventory, send `action=list` with an empty `name` and no `agent` or
 `owner`. The response includes the account VM if present, the caller's
 historical database agent bindings (even without a current grant), and
 runner inventory the caller is authorized to see. A historical binding is
-not launch authority. Retired static agents with server-stamped tenant labels
+cleanup-only: allowing wake, even for a writer, would bypass account capacity.
+Only the current reserved image with matching ownership and generation can
+wake under an installation name. Retired static agents with server-stamped tenant labels
 can be inspected, hibernated or destroyed by their owner, not restarted.
 Runner release selection ignores old `agent_grants`
 rows, including their release pins.
@@ -1067,9 +1069,10 @@ metadata is not evidence of a credential problem.
 `POST /v1/cloud/vms` uses fresh Aura authentication, not the runner fleet
 roster. For this repository's shared compute, start and wake require the
 account's linked GitHub identity to retain write access to the pinned project.
-The API checks this with a short-lived server-only probe. A deterministic
-account name reserves **one** private 2x8 slot atomically at Boxd, subject to
-org limits. List, stop and deletion stay available to the owner after access
+The API checks this with a short-lived server-only probe. Before provider creation,
+the API commits a unique `account_vms` reservation for **one** private 2x8
+slot per user. Drain previous API versions before enabling legacy creates;
+existing native machines without reservations still block allocation. List, stop and deletion stay available to the owner after access
 revocation. The client selects the verified main receipt, then passes its
 SHA-256 back at bootstrap. The API rejects selection drift, restores by ID,
 checks the snapshot again, and checks the executable on that very instance
@@ -1077,5 +1080,9 @@ before starting and claiming the node. The client verifies the claim's build
 and machine labels before it sends project history. No start request can
 supply a snapshot, executable URL, script or secret. A failed claim triggers
 instance-specific cleanup. After a lost response inspect the account slot;
-do not adopt or automatically delete a preexisting machine. Runner workflows
+do not adopt or automatically delete a preexisting machine. An ambiguous
+create or failed cleanup keeps the reservation. After draining in-flight
+requests, an operator must verify the provider operation has finished and
+that the exact instance is absent before clearing only the matching tenant
+and generation. A confirmed destroy releases that generation automatically. Runner workflows
 and legacy enrolled machines remain separate.

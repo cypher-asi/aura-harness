@@ -18,6 +18,18 @@ pub const CLOUD_HUB_MAKES: Table = Table::new(56, "cloud_hub_makes");
 /// The [`Making`] rows of a signed-in caller's tenant.
 #[async_trait]
 pub trait Makings: Send + Sync {
+    /// Read the account image reservation, independent of hub creation.
+    async fn account_vm(&self, tenant: Tenant) -> Result<Option<(String, String)>, DbError>;
+    /// Commit exclusive capacity before dispatching a create.
+    async fn reserve_vm(
+        &self,
+        tenant: Tenant,
+        name: &str,
+        generation: &str,
+    ) -> Result<bool, DbError>;
+    /// Release only a confirmed destroyed generation.
+    async fn release_vm(&self, tenant: Tenant, generation: &str) -> Result<(), DbError>;
+
     /// The tenant's, if any.
     async fn get(&self, tenant: Tenant) -> Result<Option<Making>, DbError>;
 
@@ -40,6 +52,27 @@ impl PgMakings {
 
 #[async_trait]
 impl Makings for PgMakings {
+    async fn account_vm(&self, tenant: Tenant) -> Result<Option<(String, String)>, DbError> {
+        let mut tx = TenantTx::begin(&self.pool, tenant).await?;
+        aura_db::account_vm(&mut tx).await
+    }
+    async fn reserve_vm(
+        &self,
+        tenant: Tenant,
+        name: &str,
+        generation: &str,
+    ) -> Result<bool, DbError> {
+        let mut tx = TenantTx::begin(&self.pool, tenant).await?;
+        let reserved = aura_db::reserve_vm(&mut tx, name, generation).await?;
+        tx.commit().await?;
+        Ok(reserved)
+    }
+    async fn release_vm(&self, tenant: Tenant, generation: &str) -> Result<(), DbError> {
+        let mut tx = TenantTx::begin(&self.pool, tenant).await?;
+        aura_db::release_vm(&mut tx, generation).await?;
+        tx.commit().await
+    }
+
     async fn get(&self, tenant: Tenant) -> Result<Option<Making>, DbError> {
         let mut tx = TenantTx::begin(&self.pool, tenant).await?;
         let rows = aura_db::keyed_rows(&mut tx, HUB_WRITER, CLOUD_HUB_MAKES).await?;
@@ -74,6 +107,7 @@ impl Makings for PgMakings {
 #[doc(hidden)]
 #[derive(Default)]
 pub struct MemoryMakings {
+    reservations: Mutex<BTreeMap<Uuid, (String, String)>>,
     rows: Mutex<BTreeMap<(Uuid, Uuid), Making>>,
 }
 
@@ -86,6 +120,44 @@ impl MemoryMakings {
 
 #[async_trait]
 impl Makings for MemoryMakings {
+    async fn account_vm(&self, tenant: Tenant) -> Result<Option<(String, String)>, DbError> {
+        Ok(self
+            .reservations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&tenant.user_id)
+            .cloned())
+    }
+    async fn reserve_vm(
+        &self,
+        tenant: Tenant,
+        name: &str,
+        generation: &str,
+    ) -> Result<bool, DbError> {
+        let mut rows = self
+            .reservations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if rows.contains_key(&tenant.user_id) || rows.values().any(|(n, _)| n == name) {
+            return Ok(false);
+        }
+        rows.insert(tenant.user_id, (name.into(), generation.into()));
+        Ok(true)
+    }
+    async fn release_vm(&self, tenant: Tenant, generation: &str) -> Result<(), DbError> {
+        let mut rows = self
+            .reservations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if rows
+            .get(&tenant.user_id)
+            .is_some_and(|(_, g)| g == generation)
+        {
+            rows.remove(&tenant.user_id);
+        }
+        Ok(())
+    }
+
     async fn get(&self, tenant: Tenant) -> Result<Option<Making>, DbError> {
         Ok(self.locked().get(&(tenant.org_id, tenant.user_id)).cloned())
     }
