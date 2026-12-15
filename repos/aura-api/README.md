@@ -1125,7 +1125,10 @@ malformed JSON can fail before these events. Interpret `stage` as follows:
   and `name_mismatch` concern identity; `slot_validation` checks agent and
   installation format.
 - `namesake_exists` and `reservation` concern existing machines or capacity.
-  From `restore` through `claim` and `retain`, creation may have happened.
+  From `restore` through `retain`, creation may have happened. After local
+  `claim`, `proxy_port` pins the default proxy to the node on port 8080 and
+  `proxy_challenge` turns off the browser challenge for that instance only.
+  The node still requires its bearer token. Either failure triggers rollback.
   Follow the reconciliation procedure above before retrying, especially on
   an uncertain cleanup outcome. `current_instance` and
   `lifecycle_operation` concern an existing VM lookup or operation.

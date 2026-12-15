@@ -366,6 +366,7 @@ async fn restore(
         let vm = running(hubs, slot, &id, diagnostic).await?;
         diagnostic.stage = "claim";
         let receipt = bootstrap::claim(hubs, &vm, &id, &image.build, owner, &url).await?;
+        configure_node_proxy(hubs, &id, diagnostic).await?;
         diagnostic.stage = "retain";
         hubs.boxd
             .retain_claimed(&id)
@@ -389,6 +390,25 @@ async fn restore(
         }
     }
     result
+}
+
+// The claim is local. Pin the public route to the authenticated node
+// before removing any browser challenge inherited from the snapshot.
+async fn configure_node_proxy(
+    hubs: &CloudHubs,
+    id: &str,
+    diagnostic: &mut Diagnostic,
+) -> Result<(), Error> {
+    diagnostic.stage = "proxy_port";
+    hubs.boxd
+        .pin_node_port(id)
+        .await
+        .map_err(|_| Error::Fleet)?;
+    diagnostic.stage = "proxy_challenge";
+    hubs.boxd
+        .disable_node_challenge(id)
+        .await
+        .map_err(|_| Error::Fleet)
 }
 
 async fn start_node(
