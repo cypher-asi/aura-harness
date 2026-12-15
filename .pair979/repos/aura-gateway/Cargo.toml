@@ -1,0 +1,56 @@
+[workspace]
+# Resolver 3 picks dependency versions the crates' rust-version supports, so
+# `cargo update` never takes a release that needs a newer compiler. (Not a
+# `.cargo/config.toml`: Vercel's Rust builder reads that file and crashes
+# on one without a `[build]` table.)
+resolver = "3"
+members = [
+    "crates/core",
+    "crates/auth",
+    "crates/server",
+    "crates/domain/proxy",
+    "crates/vercel",
+]
+
+[workspace.dependencies]
+axum = { version = "0.7", features = ["ws"] }
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { package = "sad-chrono", version = "0.5.2", features = ["serde"] }
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tower = { version = "0.5", features = ["limit"] }
+tower-http = { version = "0.6", features = ["cors", "trace", "limit"] }
+dotenvy = "0.15"
+# Use the same native-root rustls TLS backend as the harness; no OpenSSL.
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "multipart", "rustls-tls-native-roots", "charset", "system-proxy", "http2"] }
+# The aws-lc backend avoids the unfixed RSA advisory in rust_crypto.
+jsonwebtoken = { version = "10.3", features = ["aws_lc_rs"] }
+bytes = "1"
+futures-util = "0.3"
+base64 = "0.22"
+aws-config = "1.13.4"
+# Keep the current HTTPS client; the legacy `rustls` feature enables
+# hyper 0.14 and rustls 0.21, which have no patched releases.
+aws-sdk-s3 = { version = "1.163.0", default-features = false, features = ["default-https-client", "http-1x", "rt-tokio", "sigv4a"] }
+image = "0.25"
+async-stream = "0.3"
+http-body = "1"
+http-body-util = "0.1"
+tokio-stream = "0.1"
+# Vercel's Rust runtime (beta): the bridge between a Vercel Function and
+# the gateway's router, as aura-api uses it (crates/vercel).
+vercel_runtime = "2.4"
+hex = "0.4"
+# zid machine keys (ML-DSA-87) sign the gateway's zauth sign-in challenge.
+# The rev zauth pins, so the signatures are what zauth verifies.
+zid = { git = "https://github.com/cypher-asi/zid", rev = "fb62b6e15b2b9c261845018cafe4b50914227a80", default-features = false }
+
+# Internal crates
+aura-gateway-core = { path = "crates/core" }
+aura-gateway-auth = { path = "crates/auth" }
+aura-gateway-proxy = { path = "crates/domain/proxy" }
+aura-gateway-server = { path = "crates/server" }

@@ -1,0 +1,93 @@
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                      ┌ CONTEXT ─────────────────────────────────────────────────────┐                                      
+                                      │                                                              │                                      
+                                      │  USED                                                        │                                      
+                                      │    Nothing yet: the context fills from the agent's first     │                                      
+                                      │    model call.                                               │                                      
+                                      │                                                              │                                      
+                                      └──────────────────────────────────────────────────────────────┘                                      
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+                                                                                                                                            
+--
+0 0..140 Reset Rgb(25, 25, 25) NONE Reset
+1 0..140 Reset Rgb(25, 25, 25) NONE Reset
+2 0..140 Reset Rgb(25, 25, 25) NONE Reset
+3 0..140 Reset Rgb(25, 25, 25) NONE Reset
+4 0..140 Reset Rgb(25, 25, 25) NONE Reset
+5 0..140 Reset Rgb(25, 25, 25) NONE Reset
+6 0..140 Reset Rgb(25, 25, 25) NONE Reset
+7 0..140 Reset Rgb(25, 25, 25) NONE Reset
+8 0..140 Reset Rgb(25, 25, 25) NONE Reset
+9 0..140 Reset Rgb(25, 25, 25) NONE Reset
+10 0..140 Reset Rgb(25, 25, 25) NONE Reset
+11 0..38 Reset Rgb(25, 25, 25) NONE Reset
+11 38..39 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+11 39..48 Rgb(242, 242, 242) Rgb(25, 25, 25) NONE Reset
+11 48..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+11 102..140 Reset Rgb(25, 25, 25) NONE Reset
+12 0..38 Reset Rgb(25, 25, 25) NONE Reset
+12 38..39 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+12 39..101 Reset Rgb(25, 25, 25) NONE Reset
+12 101..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+12 102..140 Reset Rgb(25, 25, 25) NONE Reset
+13 0..38 Reset Rgb(25, 25, 25) NONE Reset
+13 38..39 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+13 39..41 Reset Rgb(25, 25, 25) NONE Reset
+13 41..45 Rgb(242, 242, 242) Rgb(25, 25, 25) NONE Reset
+13 45..101 Reset Rgb(25, 25, 25) NONE Reset
+13 101..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+13 102..140 Reset Rgb(25, 25, 25) NONE Reset
+14 0..38 Reset Rgb(25, 25, 25) NONE Reset
+14 38..39 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+14 39..43 Reset Rgb(25, 25, 25) NONE Reset
+14 43..96 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+14 96..101 Reset Rgb(25, 25, 25) NONE Reset
+14 101..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+14 102..140 Reset Rgb(25, 25, 25) NONE Reset
+15 0..38 Reset Rgb(25, 25, 25) NONE Reset
+15 38..39 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+15 39..43 Reset Rgb(25, 25, 25) NONE Reset
+15 43..54 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+15 54..101 Reset Rgb(25, 25, 25) NONE Reset
+15 101..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+15 102..140 Reset Rgb(25, 25, 25) NONE Reset
+16 0..38 Reset Rgb(25, 25, 25) NONE Reset
+16 38..39 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+16 39..101 Reset Rgb(25, 25, 25) NONE Reset
+16 101..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+16 102..140 Reset Rgb(25, 25, 25) NONE Reset
+17 0..38 Reset Rgb(25, 25, 25) NONE Reset
+17 38..102 Rgb(128, 128, 128) Rgb(25, 25, 25) NONE Reset
+17 102..140 Reset Rgb(25, 25, 25) NONE Reset
+18 0..140 Reset Rgb(25, 25, 25) NONE Reset
+19 0..140 Reset Rgb(25, 25, 25) NONE Reset
+20 0..140 Reset Rgb(25, 25, 25) NONE Reset
+21 0..140 Reset Rgb(25, 25, 25) NONE Reset
+22 0..140 Reset Rgb(25, 25, 25) NONE Reset
+23 0..140 Reset Rgb(25, 25, 25) NONE Reset
+24 0..140 Reset Rgb(25, 25, 25) NONE Reset
+25 0..140 Reset Rgb(25, 25, 25) NONE Reset
+26 0..140 Reset Rgb(25, 25, 25) NONE Reset
+27 0..140 Reset Rgb(25, 25, 25) NONE Reset
+28 0..140 Reset Rgb(25, 25, 25) NONE Reset
+29 0..140 Reset Rgb(25, 25, 25) NONE Reset

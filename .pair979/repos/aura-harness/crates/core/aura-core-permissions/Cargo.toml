@@ -1,0 +1,29 @@
+[package]
+name = "aura-core-permissions"
+description = "Privilege types and pure resolution math for Aura (Capability/Permissions/narrow/intersect/allows)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+aura-core-modes = { path = "../aura-core-modes" }
+serde = { workspace = true }
+thiserror = { workspace = true }
+
+# Native only: the web client builds this crate for wasm32, where much
+# of what workspace-hack unifies (tokio's full runtime, rustls, zstd)
+# doesn't build (docs/development.md).
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+proptest = { workspace = true }
+
+[lints]
+workspace = true

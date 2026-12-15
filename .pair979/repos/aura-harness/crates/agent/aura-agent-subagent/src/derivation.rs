@@ -1,0 +1,450 @@
+//! [`SubagentDerivation`] trait + [`DefaultDerivation`] impl.
+
+use aura_core_modes::{AgentMode, KernelMode, ModeProfile, ReplayMode, SpawnMode};
+
+use crate::errors::DerivationError;
+use crate::manifest::{OverriddenField, OverrideManifest};
+use crate::overrides::{SubagentBudget, SubagentOverrides};
+use crate::parent::ParentContext;
+use crate::spec::{AuditAttribution, SubagentLineage, SubagentSpec};
+
+/// Configuration consumed by [`DefaultDerivation`]. Wired from
+/// `aura-config` in Phase 7a; Phase 6a hard-codes a sensible default
+/// through [`SubagentDerivationConfig::default_for_phase_6a`].
+#[derive(Clone, Debug)]
+pub struct SubagentDerivationConfig {
+    /// Hard cap on subagent depth (depth 0 = root agent).
+    pub max_depth: u32,
+    /// Default [`KernelMode`] for derived children when no override
+    /// is supplied. Per the architecture plan children default to
+    /// [`KernelMode::AuditedLite`].
+    pub default_kernel_mode_for_subagents: KernelMode,
+    /// Default budget seeded into derived children.
+    pub default_budget: SubagentBudget,
+}
+
+impl SubagentDerivationConfig {
+    /// Phase 6a defaults: depth cap 8, AuditedLite per child,
+    /// 64K-token / 50-iter / 5-min budget.
+    #[must_use]
+    pub fn default_for_phase_6a() -> Self {
+        Self {
+            max_depth: 8,
+            default_kernel_mode_for_subagents: KernelMode::AuditedLite,
+            default_budget: SubagentBudget::default_for_phase_6a(),
+        }
+    }
+}
+
+impl Default for SubagentDerivationConfig {
+    fn default() -> Self {
+        Self::default_for_phase_6a()
+    }
+}
+
+/// Trait every derivation impl satisfies. Trait surface kept narrow
+/// so test doubles can swap in a stub derivation without dragging
+/// the entire config surface.
+pub trait SubagentDerivation: Send + Sync {
+    /// Derive a [`SubagentSpec`] + [`OverrideManifest`] from the
+    /// captured [`ParentContext`] and caller-supplied
+    /// [`SubagentOverrides`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DerivationError`] for every taxonomy violation
+    /// documented at the crate root.
+    fn derive(
+        &self,
+        parent: &ParentContext,
+        overrides: SubagentOverrides,
+    ) -> Result<(SubagentSpec, OverrideManifest), DerivationError>;
+}
+
+/// Closed-enum derivation strategy used in production.
+#[derive(Clone, Debug)]
+pub struct DefaultDerivation {
+    /// Configuration applied to every derivation.
+    pub config: SubagentDerivationConfig,
+}
+
+impl DefaultDerivation {
+    /// Construct a [`DefaultDerivation`] with the given config.
+    #[must_use]
+    pub fn new(config: SubagentDerivationConfig) -> Self {
+        Self { config }
+    }
+}
+
+impl Default for DefaultDerivation {
+    fn default() -> Self {
+        Self::new(SubagentDerivationConfig::default())
+    }
+}
+
+/// Override-resolved fields of a [`SubagentSpec`], gathered before the
+/// spec is assembled.
+struct ResolvedFields {
+    mode: AgentMode,
+    permissions: aura_core_permissions::Permissions,
+    kernel_mode: KernelMode,
+    model_id: String,
+    kind: String,
+    spawn_mode: SpawnMode,
+    replay_mode: ReplayMode,
+    budget: SubagentBudget,
+}
+
+impl SubagentDerivation for DefaultDerivation {
+    fn derive(
+        &self,
+        parent: &ParentContext,
+        mut overrides: SubagentOverrides,
+    ) -> Result<(SubagentSpec, OverrideManifest), DerivationError> {
+        let new_depth = self.checked_child_depth(parent)?;
+        let mut manifest = OverrideManifest::default();
+        let resolved = self.resolve_fields(parent, &mut overrides, &mut manifest)?;
+        record_passthrough_overrides(&overrides, &mut manifest);
+        let spec = build_spec(parent, new_depth, resolved, overrides, &manifest);
+        Ok((spec, manifest))
+    }
+}
+
+impl DefaultDerivation {
+    /// 1. Depth cap — checked first so deep recursion never holds
+    ///    spawn resources.
+    fn checked_child_depth(&self, parent: &ParentContext) -> Result<u32, DerivationError> {
+        let new_depth = parent.depth.saturating_add(1);
+        if new_depth > self.config.max_depth {
+            return Err(DerivationError::DepthExceeded {
+                parent_depth: parent.depth,
+                max_depth: self.config.max_depth,
+            });
+        }
+        Ok(new_depth)
+    }
+
+    /// Steps 2–7: resolve every override that replaces a parent or
+    /// config default, recording each applied one in `manifest`.
+    /// Takes the consumed fields out of `overrides`.
+    fn resolve_fields(
+        &self,
+        parent: &ParentContext,
+        overrides: &mut SubagentOverrides,
+        manifest: &mut OverrideManifest,
+    ) -> Result<ResolvedFields, DerivationError> {
+        let mode = resolve_mode(parent, overrides.mode.take(), manifest)?;
+
+        // 3. Spawn-allowed mode gate. Per the mode table only
+        //    `AgentMode::Agent` currently permits spawning; the rule
+        //    lives in `aura_core_modes::AgentMode::allows_spawn` so
+        //    the table is the single source of truth.
+        if !parent.mode.allows_spawn() {
+            return Err(DerivationError::SpawnNotAllowed(parent.mode));
+        }
+
+        let permissions = resolve_permissions(parent, overrides.permissions.take(), manifest)?;
+        let kernel_mode =
+            self.resolve_kernel_mode(parent, overrides.kernel_mode.take(), manifest)?;
+        let model_id = resolve_model_id(parent, overrides.model_id.take(), manifest);
+
+        // 7. Remaining purely-additive overrides.
+        let kind = apply_override(
+            overrides.kind.take(),
+            manifest,
+            |kind| OverriddenField::Kind(kind.clone()),
+            || "task".to_string(),
+        );
+        let spawn_mode = apply_override(
+            overrides.spawn_mode.take(),
+            manifest,
+            |sm| OverriddenField::SpawnMode(*sm),
+            || SpawnMode::Wait,
+        );
+        let replay_mode = apply_override(
+            overrides.replay_mode.take(),
+            manifest,
+            |rm| OverriddenField::ReplayMode(*rm),
+            || ReplayMode::Live,
+        );
+        let budget = apply_override(
+            overrides.budget.take(),
+            manifest,
+            |_| OverriddenField::Budget,
+            || self.config.default_budget.clone(),
+        );
+
+        Ok(ResolvedFields {
+            mode,
+            permissions,
+            kernel_mode,
+            model_id,
+            kind,
+            spawn_mode,
+            replay_mode,
+            budget,
+        })
+    }
+
+    /// 5. Kernel-mode override — only legal direction is to
+    ///    upgrade audit (AuditedLite → Audited). Downgrading is
+    ///    forbidden so the kernel always sees at least
+    ///    AuditedLite per the rules.md §13 invariant.
+    fn resolve_kernel_mode(
+        &self,
+        parent: &ParentContext,
+        requested: Option<KernelMode>,
+        manifest: &mut OverrideManifest,
+    ) -> Result<KernelMode, DerivationError> {
+        let kernel_mode_default = self.config.default_kernel_mode_for_subagents;
+        let parent_kernel = parent.kernel_mode();
+        let Some(requested) = requested else {
+            return Ok(kernel_mode_default);
+        };
+        if downgrades_kernel(parent_kernel, requested) {
+            return Err(DerivationError::KernelModeDowngradeForbidden {
+                parent: parent_kernel,
+                requested,
+            });
+        }
+        if requested != kernel_mode_default {
+            manifest.applied.push(OverriddenField::KernelMode {
+                from: kernel_mode_default,
+                to: requested,
+            });
+        }
+        Ok(requested)
+    }
+}
+
+/// 2. Mode override (narrowing-only). Checked BEFORE
+///    `allows_spawn` so a malformed widening request gets a
+///    precise `ModeWidens` rejection rather than the broader
+///    `SpawnNotAllowed` mask when the parent's own mode also
+///    fails the spawn-allowed gate.
+fn resolve_mode(
+    parent: &ParentContext,
+    requested: Option<AgentMode>,
+    manifest: &mut OverrideManifest,
+) -> Result<AgentMode, DerivationError> {
+    let Some(requested) = requested else {
+        return Ok(parent.mode);
+    };
+    if !narrowing_allowed(parent.mode, requested) {
+        return Err(DerivationError::ModeWidens {
+            parent: parent.mode,
+            requested,
+        });
+    }
+    if requested != parent.mode {
+        manifest.applied.push(OverriddenField::Mode {
+            from: parent.mode,
+            to: requested,
+        });
+    }
+    Ok(requested)
+}
+
+/// 4. Permissions override (intersection-only — any
+///    capability present in the request but not in the parent
+///    is a widen).
+fn resolve_permissions(
+    parent: &ParentContext,
+    requested: Option<aura_core_permissions::Permissions>,
+    manifest: &mut OverrideManifest,
+) -> Result<aura_core_permissions::Permissions, DerivationError> {
+    let Some(requested) = requested else {
+        return Ok(parent.permissions.clone());
+    };
+    if let Some(cap) = first_widening_capability(&parent.permissions, &requested) {
+        return Err(DerivationError::PermissionsWiden {
+            capability: cap.clone(),
+        });
+    }
+    let narrowed = aura_core_permissions::narrow(&parent.permissions, &requested);
+    manifest.applied.push(OverriddenField::Permissions {
+        capability_count: narrowed.capabilities.len(),
+    });
+    Ok(narrowed)
+}
+
+/// 6. Model id (free-form string in Phase 6a; richer
+///    permission gating lands in Phase 7+).
+fn resolve_model_id(
+    parent: &ParentContext,
+    requested: Option<String>,
+    manifest: &mut OverrideManifest,
+) -> String {
+    let Some(requested) = requested else {
+        return parent.model_id.clone();
+    };
+    if requested != parent.model_id {
+        manifest.applied.push(OverriddenField::ModelId {
+            from: parent.model_id.clone(),
+            to: requested.clone(),
+        });
+    }
+    requested
+}
+
+/// Use `requested` when present (recording `field(&value)` in the
+/// manifest), otherwise `default()`.
+fn apply_override<T>(
+    requested: Option<T>,
+    manifest: &mut OverrideManifest,
+    field: impl FnOnce(&T) -> OverriddenField,
+    default: impl FnOnce() -> T,
+) -> T {
+    match requested {
+        Some(value) => {
+            manifest.applied.push(field(&value));
+            value
+        }
+        None => default(),
+    }
+}
+
+/// Record the overrides that pass straight through to the spec.
+fn record_passthrough_overrides(overrides: &SubagentOverrides, manifest: &mut OverrideManifest) {
+    if let Some(subset) = &overrides.tool_subset {
+        manifest.applied.push(OverriddenField::ToolSubset {
+            count: subset.len(),
+        });
+    }
+    if let Some(iso) = &overrides.isolation_id {
+        manifest
+            .applied
+            .push(OverriddenField::IsolationId(iso.clone()));
+    }
+    if let Some(ty) = &overrides.subagent_type {
+        manifest
+            .applied
+            .push(OverriddenField::SubagentType(ty.clone()));
+    }
+    if let Some(addendum) = &overrides.system_prompt_addendum {
+        manifest
+            .applied
+            .push(OverriddenField::SystemPromptAddendum {
+                chars: addendum.chars().count(),
+            });
+    }
+    if let Some(perms) = &overrides.parent_tool_permissions {
+        manifest
+            .applied
+            .push(OverriddenField::ParentToolPermissions {
+                entries: perms.per_tool.len(),
+            });
+    }
+    if overrides.user_tool_defaults.is_some() {
+        manifest.applied.push(OverriddenField::UserToolDefaults);
+    }
+}
+
+/// 9. Extend the lineage chain to include the parent agent.
+fn extend_lineage(parent: &ParentContext) -> SubagentLineage {
+    let mut chain = parent.lineage.chain.clone();
+    if chain.last().copied() != Some(parent.agent_id) {
+        chain.push(parent.agent_id);
+    }
+    SubagentLineage {
+        root_agent_id: parent.lineage.root_agent_id,
+        chain,
+    }
+}
+
+/// Assemble the child spec from the resolved fields and the
+/// remaining pass-through overrides.
+fn build_spec(
+    parent: &ParentContext,
+    depth: u32,
+    resolved: ResolvedFields,
+    overrides: SubagentOverrides,
+    manifest: &OverrideManifest,
+) -> SubagentSpec {
+    // 8. Compose the resolved ModeProfile from the parent's
+    //    profile, swapping in the (possibly overridden) kernel
+    //    mode and the (possibly overridden) AgentMode.
+    let mode_profile = ModeProfile {
+        agent: resolved.mode,
+        kernel: resolved.kernel_mode,
+        sandbox: parent.mode_profile.sandbox,
+        replay: parent.mode_profile.replay,
+    };
+
+    SubagentSpec {
+        parent: parent.agent_id,
+        depth,
+        mode: resolved.mode,
+        mode_profile,
+        permissions: resolved.permissions,
+        kernel_mode: resolved.kernel_mode,
+        model_id: resolved.model_id,
+        reasoning_effort: overrides.reasoning_effort,
+        kind: resolved.kind,
+        spawn_mode: resolved.spawn_mode,
+        replay_mode: resolved.replay_mode,
+        budget: resolved.budget,
+        tool_subset: overrides.tool_subset,
+        isolation_id: overrides.isolation_id,
+        lineage: extend_lineage(parent),
+        audit_attribution: AuditAttribution {
+            parent_agent_id: parent.agent_id,
+        },
+        overridden_fields: manifest.clone(),
+        subagent_type: overrides.subagent_type,
+        system_prompt_addendum: overrides.system_prompt_addendum,
+        parent_tool_permissions: overrides.parent_tool_permissions,
+        user_tool_defaults: overrides.user_tool_defaults,
+    }
+}
+
+/// Mode-narrowing table. Returns `true` iff `child` is a legal
+/// narrowing of `parent` under the rules.md §13 mode rule.
+///
+/// | parent → child | Agent | Plan | Ask | Debug |
+/// |----------------|-------|------|-----|-------|
+/// | Agent          | ✅    | ✅   | ✅  | ✅    |
+/// | Plan           | ❌    | ✅   | ✅  | ✅    |
+/// | Ask            | ❌    | ❌   | ✅  | ❌    |
+/// | Debug          | ❌    | ❌   | ❌  | ✅    |
+#[must_use]
+fn narrowing_allowed(parent: AgentMode, child: AgentMode) -> bool {
+    use AgentMode::{Agent, Ask, Debug, Plan};
+    matches!(
+        (parent, child),
+        (Agent, _) | (Plan, Plan | Ask | Debug) | (Ask, Ask) | (Debug, Debug)
+    )
+}
+
+/// Returns the first capability in `requested` that is not held by
+/// `parent`. Used to fail-fast on widening attempts.
+fn first_widening_capability<'a>(
+    parent: &aura_core_permissions::Permissions,
+    requested: &'a aura_core_permissions::Permissions,
+) -> Option<&'a aura_core_permissions::Capability> {
+    requested.capabilities.iter().find(|requested_cap| {
+        !parent
+            .capabilities
+            .iter()
+            .any(|held| held.satisfies(requested_cap))
+    })
+}
+
+/// True iff `requested` is strictly less audited than `parent`.
+///
+/// Audit ordering: `AuditedLite < Audited`. Downgrading `Audited →
+/// AuditedLite` IS forbidden by `KernelModeDowngradeForbidden`;
+/// every other transition is fine (same-mode, or AuditedLite →
+/// Audited upgrade).
+#[must_use]
+fn downgrades_kernel(parent: KernelMode, requested: KernelMode) -> bool {
+    matches!(
+        (parent, requested),
+        (KernelMode::Audited, KernelMode::AuditedLite)
+    )
+}
+
+/// Placeholder for the flow-derived spawn entrypoint promised in
+/// Section 4 of the architecture plan. Phase 7+ wires it; today it is
+/// a marker trait so call sites can target the future shape.
+pub trait FlowDerivation: Send + Sync {}

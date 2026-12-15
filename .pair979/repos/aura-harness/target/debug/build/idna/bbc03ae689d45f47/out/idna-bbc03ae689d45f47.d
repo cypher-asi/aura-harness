@@ -1,0 +1,10 @@
+/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/87ec664a11c72d87093082d5e71328792a8d458b6d8b084afa5650c5e3cb6487/.pair979/repos/aura-harness/target/debug/build/idna/bbc03ae689d45f47/out/idna-bbc03ae689d45f47.d: /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/lib.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/deprecated.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/punycode.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/uts46.rs
+
+/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/87ec664a11c72d87093082d5e71328792a8d458b6d8b084afa5650c5e3cb6487/.pair979/repos/aura-harness/target/debug/build/idna/bbc03ae689d45f47/out/libidna-bbc03ae689d45f47.rlib: /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/lib.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/deprecated.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/punycode.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/uts46.rs
+
+/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/87ec664a11c72d87093082d5e71328792a8d458b6d8b084afa5650c5e3cb6487/.pair979/repos/aura-harness/target/debug/build/idna/bbc03ae689d45f47/out/libidna-bbc03ae689d45f47.rmeta: /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/lib.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/deprecated.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/punycode.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/uts46.rs
+
+/home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/lib.rs:
+/home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/deprecated.rs:
+/home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/punycode.rs:
+/home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/idna-1.1.0/src/uts46.rs:

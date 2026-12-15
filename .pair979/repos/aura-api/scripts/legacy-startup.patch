@@ -1,0 +1,89 @@
+--- a/crates/engine/aura-engine-cloud/src/managed/provision_tests.rs
++++ b/crates/engine/aura-engine-cloud/src/managed/provision_tests.rs
+@@ -1,3 +1,3 @@
+-use super::tests::{provider, receipt, sign_in};
++use super::tests::{provider, sign_in};
+ use super::*;
+ use crate::fleet::{FleetSettings, MemoryLedger, ProvisionRequest, VmFleet, VmState};
+@@ -11,16 +11,20 @@
+ use tokio::sync::mpsc::{self, UnboundedReceiver};
+
+-const SLOT: &str = "one";
+-const OWNER: &str = "owner";
+-const BUILD: &str = "0123456789abcdef";
++static EXCHANGE: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
++    serde_json::from_str(include_str!(env!("AURA_TEST_LEGACY_EXCHANGE"))).unwrap()
++});
++
++fn input(field: &str) -> &'static str {
++    EXCHANGE["request"][field].as_str().unwrap()
++}
+
+ fn request() -> ProvisionRequest {
+     ProvisionRequest {
+-        agent: "agent-id".into(),
++        agent: input("agent").into(),
+         agent_zns: "0://terminal/test".into(),
+         code: None,
+         project: "project".into(),
+-        name: SLOT.into(),
+-        owner: OWNER.into(),
++        name: input("name").into(),
++        owner: input("owner").into(),
+         origin: MachineOrigin::Fresh,
+         seal: vec![],
+@@ -59,5 +63,5 @@
+                 tx.send(body.clone()).unwrap();
+                 assert_eq!(headers["authorization"], "Bearer fleet-token");
+-                if body["name"] != SLOT {
++                if body["name"] != input("name") {
+                     return (StatusCode::FORBIDDEN, Json(json!({})));
+                 }
+@@ -65,5 +69,5 @@
+                     StatusCode::OK,
+                     Json(match body["action"].as_str() {
+-                        Some("bootstrap") => receipt(),
++                        Some("bootstrap") => EXCHANGE["response"].clone(),
+                         Some("destroy") => json!({"machines": []}),
+                         other => panic!("unexpected fleet action: {other:?}"),
+@@ -142,5 +146,5 @@
+
+ fn bootstrap_call() -> Value {
+-    json!({"action":"bootstrap", "name": SLOT, "agent":request().agent, "owner":OWNER})
++    EXCHANGE["request"].clone()
+ }
+
+@@ -166,5 +170,5 @@
+         .unwrap()
+         .unwrap();
+-    assert_eq!(cleanup, json!({"action":"destroy", "name":SLOT}));
++    assert_eq!(cleanup, json!({"action":"destroy", "name":input("name")}));
+ }
+
+@@ -234,8 +238,6 @@
+
+ fn check_node_auth(headers: &HeaderMap) {
+-    assert_eq!(
+-        headers["authorization"].to_str().unwrap(),
+-        format!("Bearer {}", "a".repeat(64))
+-    );
++    let token = EXCHANGE["token"].as_str().unwrap();
++    assert!(headers["authorization"] == format!("Bearer {token}"));
+ }
+
+@@ -260,8 +262,11 @@
+     check_probe_calls(&mut calls);
+     assert_eq!(view.state, VmState::Ready);
+-    assert_eq!(view.machine.name, SLOT);
+-    assert_eq!(view.owner, OWNER);
+-    assert_eq!(f.fleet.node_token(&agent).unwrap().expose(), "a".repeat(64));
+-    assert_eq!(f.fleet.node_build(&agent).as_deref(), Some(BUILD));
++    assert_eq!(view.machine.name, input("name"));
++    assert_eq!(view.owner, input("owner"));
++    assert!(f.fleet.node_token(&agent).unwrap().expose() == EXCHANGE["token"].as_str().unwrap());
++    assert_eq!(
++        f.fleet.node_build(&agent).as_deref(),
++        EXCHANGE["build"].as_str()
++    );
+     assert_eq!(
+         f.ledger.events(&view.ledger),

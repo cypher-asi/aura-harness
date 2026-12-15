@@ -1,0 +1,44 @@
+[package]
+name = "aura-store-db"
+description = "RocksDB-backed durable storage for Aura and the sealed WriteStore"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+aura-core-types = { path = "../../core/aura-core-types" }
+aura-core-workflows = { path = "../../core/aura-core-workflows" }
+aura-core-notes = { path = "../../core/aura-core-notes" }
+aura-store-record = { path = "../aura-store-record" }
+rocksdb = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+bytes = { workspace = true }
+tracing = { workspace = true }
+# Sealed state-at-rest (Swarm TEE phase 5): AES-256-GCM value sealing
+# under the per-agent DEK released by the KBS after attestation.
+aes-gcm = { workspace = true }
+zeroize = { workspace = true }
+# Keyed digests of plain values, for the Postgres copy's change
+# detection (SealCipher::digest).
+blake3 = { workspace = true }
+# Secret metadata timestamps (Swarm TEE phase 6 vault).
+chrono = { workspace = true }
+serde = { workspace = true }
+# Process/run ids.
+uuid = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[dev-dependencies]
+static_assertions = "1.1"
+tempfile = { workspace = true }
+tokio = { workspace = true }
+proptest = { workspace = true }
+futures-util = { workspace = true }
+
+[lints]
+workspace = true

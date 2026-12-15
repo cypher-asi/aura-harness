@@ -1,0 +1,10 @@
+set -eu
+export CARGO_PROFILE_TEST_DEBUG=0 CARGO_NET_OFFLINE=true
+export DESK=$(find "$PWD/repos/aura-harness/target/debug" -type f -executable -name 'aura_engine_cloud-*' | head -1)
+test -x "$DESK"
+mkdir -p home
+export TMPDIR=$PWD/home
+root=$PWD
+(cd repos/aura-api; cargo test --offline -p aura-api --test it --no-run >../../ready 2>&1)
+API=$(find "$PWD/repos/aura-api/target/debug" -type f -executable -name 'it-*' | head -1)
+env -i PATH="$PATH" HOME="$TMPDIR" TMPDIR="$TMPDIR" DESK="$DESK" NO_PROXY=127.0.0.1,localhost ALL_PROXY=http://127.0.0.1:1 "$API" paired_server --nocapture

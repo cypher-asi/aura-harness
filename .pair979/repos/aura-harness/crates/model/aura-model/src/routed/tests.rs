@@ -1,0 +1,324 @@
+use super::*;
+use crate::{Message, MockProvider, ModelRequestKind};
+
+fn request(model: &str) -> ModelRequest {
+    ModelRequest::builder(model, "system")
+        .message(Message::user("hi"))
+        .request_kind(ModelRequestKind::Chat)
+        .auth_token(Some("jwt".to_string()))
+        .try_build()
+        .expect("valid request")
+}
+
+fn routed() -> RoutedProvider {
+    RoutedProvider::new(
+        Arc::new(MockProvider::simple_response("local")),
+        Arc::new(MockProvider::simple_response("router")),
+    )
+}
+
+/// Frame each JSON event as `event: <type>\ndata: <json>\n\n`.
+fn sse_body(events: &[&str]) -> String {
+    events
+        .iter()
+        .map(|data| {
+            let kind = serde_json::from_str::<serde_json::Value>(data).unwrap()["type"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            format!("event: {kind}\ndata: {data}\n\n")
+        })
+        .collect()
+}
+
+/// A start / delta / stop stream with no content blocks.
+fn minimal_sse_body(model: &str) -> String {
+    let start = format!(
+        r#"{{"type":"message_start","message":{{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"{model}","stop_reason":null,"usage":{{"input_tokens":3,"output_tokens":0}}}}}}"#
+    );
+    sse_body(&[
+        &start,
+        r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":1}}"#,
+        r#"{"type":"message_stop"}"#,
+    ])
+}
+
+/// Read one whole HTTP request: headers plus a `Content-Length` body.
+async fn read_request(socket: &mut tokio::net::TcpStream) -> Vec<u8> {
+    use tokio::io::AsyncReadExt;
+
+    let mut raw = Vec::new();
+    let mut buf = vec![0u8; 65536];
+    loop {
+        let n = socket.read(&mut buf).await.unwrap();
+        raw.extend_from_slice(&buf[..n]);
+        let text = String::from_utf8_lossy(&raw).to_ascii_lowercase();
+        if let Some(end) = text.find("\r\n\r\n") {
+            let length = text[..end]
+                .lines()
+                .find_map(|l| l.strip_prefix("content-length:"))
+                .map_or(0, |v| v.trim().parse::<usize>().unwrap());
+            if raw.len() >= end + 4 + length || n == 0 {
+                break;
+            }
+        }
+    }
+    raw
+}
+
+/// Answer one request with `body` as an SSE stream, adding
+/// `extra_headers` (each ending in `\r\n`); the handle yields the raw
+/// request.
+async fn serve_sse_once(
+    body: String,
+    extra_headers: &'static str,
+) -> (std::net::SocketAddr, tokio::task::JoinHandle<String>) {
+    use tokio::io::AsyncWriteExt;
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let raw = read_request(&mut socket).await;
+        socket
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n{extra_headers}Content-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+        String::from_utf8_lossy(&raw).to_string()
+    });
+    (addr, server)
+}
+
+#[test]
+fn local_requests_strip_prefix_and_jwt() {
+    let provider = routed();
+    let (target, rewritten) = provider.route(request("local/qwen3:4b")).unwrap();
+    assert!(std::ptr::eq(
+        std::ptr::from_ref(target).cast::<u8>(),
+        Arc::as_ptr(&provider.local).cast::<u8>()
+    ));
+    assert_eq!(rewritten.model.as_str(), "qwen3:4b");
+    assert_eq!(rewritten.auth_token, None);
+}
+
+#[test]
+fn unresolved_gate_is_refused() {
+    let err = routed().route(request(GATE_MODEL_ID)).err().unwrap();
+    assert!(matches!(err, ReasonerError::Internal(_)), "{err}");
+}
+
+#[tokio::test]
+async fn local_model_streams_sse_from_anthropic_compatible_server() {
+    use crate::{AnthropicConfig, AnthropicProvider, StreamEvent};
+    use futures_util::StreamExt;
+
+    let events = [
+        r#"{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"model":"qwen3:4b","stop_reason":null,"usage":{"input_tokens":3,"output_tokens":0}}}"#,
+        r#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+        r#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi from local"}}"#,
+        r#"{"type":"content_block_stop","index":0}"#,
+        r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":3}}"#,
+        r#"{"type":"message_stop"}"#,
+    ];
+    let (addr, server) = serve_sse_once(sse_body(&events), "").await;
+
+    let local_cfg = AnthropicConfig {
+        base_url: format!("http://{addr}"),
+        max_retries: 0,
+        ..AnthropicConfig::local_from_env()
+    };
+    let local = AnthropicProvider::new(local_cfg)
+        .unwrap()
+        .with_sse_for_all_models();
+    let provider = RoutedProvider::new(
+        Arc::new(local),
+        Arc::new(MockProvider::simple_response("router")),
+    );
+
+    let mut stream = provider
+        .complete_streaming(request("local/qwen3:4b"))
+        .await
+        .unwrap();
+    let mut text = String::new();
+    while let Some(event) = stream.next().await {
+        if let StreamEvent::TextDelta { text: delta } = event.unwrap() {
+            text.push_str(&delta);
+        }
+    }
+    assert_eq!(text, "hi from local");
+
+    let raw_request = server.await.unwrap().to_ascii_lowercase();
+    assert!(raw_request.starts_with("post /v1/messages"));
+    assert!(raw_request.contains(r#""model":"qwen3:4b""#));
+    assert!(raw_request.contains(r#""stream":true"#));
+    assert!(!raw_request.contains("authorization:"));
+    assert!(!raw_request.contains("cache_control"));
+}
+
+/// Plan-usage headers a Claude plan response carries.
+const RATE_LIMIT_HEADERS: &str = "anthropic-ratelimit-unified-5h-utilization: 0.07\r\n\
+                                  anthropic-ratelimit-unified-5h-reset: 1774933200\r\n\
+                                  anthropic-ratelimit-unified-7d-utilization: 0.53\r\n";
+
+#[tokio::test]
+async fn direct_claude_requests_omit_router_only_fields() {
+    use crate::{AnthropicConfig, AnthropicProvider, ThinkingEffort};
+    use futures_util::StreamExt;
+
+    let body = minimal_sse_body("claude-opus-4-7");
+    let (addr, server) = serve_sse_once(body, RATE_LIMIT_HEADERS).await;
+
+    let config = AnthropicConfig {
+        base_url: format!("http://{addr}"),
+        max_retries: 0,
+        ..AnthropicConfig::anthropic_direct()
+    };
+    let claude = AnthropicProvider::new(config)
+        .unwrap()
+        .without_router_body_extensions();
+    let mut req = request("claude-opus-4-7");
+    req.thinking_effort = Some(ThinkingEffort::Medium);
+    req.system_preamble = Some("You are Claude Code.".to_string());
+    let mut stream = claude.complete_streaming(req).await.unwrap();
+    let mut accumulator = crate::StreamAccumulator::new();
+    while let Some(event) = stream.next().await {
+        accumulator.process(&event.unwrap());
+    }
+    let windows: Vec<(crate::Plan, &str, f64, Option<u64>)> = accumulator
+        .plan_usage
+        .iter()
+        .map(|w| (w.plan, w.window.as_str(), w.used, w.resets_at))
+        .collect();
+    assert_eq!(
+        windows,
+        [
+            (crate::Plan::Claude, "5h", 0.07, Some(1_774_933_200)),
+            (crate::Plan::Claude, "7d", 0.53, None),
+        ]
+    );
+
+    let raw = server.await.unwrap();
+    assert!(raw.contains(r#""model":"claude-opus-4-7""#), "{raw}");
+    assert!(!raw.contains("reasoning_effort"), "{raw}");
+    let body: serde_json::Value =
+        serde_json::from_str(raw.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(body["system"][0]["text"], "You are Claude Code.", "{raw}");
+    assert_eq!(body["system"][1]["text"], "system", "{raw}");
+}
+
+#[test]
+fn router_requests_keep_model_and_jwt() {
+    let provider = routed();
+    let (target, rewritten) = provider.route(request("aura-claude-sonnet-4-6")).unwrap();
+    assert!(std::ptr::eq(
+        std::ptr::from_ref(target).cast::<u8>(),
+        Arc::as_ptr(&provider.router).cast::<u8>()
+    ));
+    assert_eq!(rewritten.model.as_str(), "aura-claude-sonnet-4-6");
+    assert_eq!(rewritten.auth_token.as_deref(), Some("jwt"));
+}
+#[test]
+fn subscription_routes_never_fall_back_to_router() {
+    let provider = routed();
+    let err = provider
+        .route(request("claude/claude-sonnet-4-6"))
+        .err()
+        .expect("no claude backend configured");
+    assert!(matches!(err, ReasonerError::Api { status: 401, .. }));
+
+    let provider = routed().with_chatgpt(Arc::new(MockProvider::simple_response("chatgpt")));
+    let (target, rewritten) = provider.route(request("chatgpt/gpt-5.4")).unwrap();
+    assert!(std::ptr::eq(
+        std::ptr::from_ref(target).cast::<u8>(),
+        Arc::as_ptr(provider.chatgpt.as_ref().unwrap()).cast::<u8>()
+    ));
+    assert_eq!(rewritten.model.as_str(), "chatgpt/gpt-5.4");
+}
+
+#[test]
+fn openrouter_models_route_to_openrouter_only() {
+    let model = "openrouter/anthropic/claude-sonnet-4.6";
+    let err = routed()
+        .route(request(model))
+        .err()
+        .expect("no openrouter backend configured");
+    assert!(matches!(err, ReasonerError::Api { status: 401, .. }));
+
+    let provider = routed().with_openrouter(Arc::new(MockProvider::simple_response("openrouter")));
+    let (target, rewritten) = provider.route(request(model)).unwrap();
+    assert!(std::ptr::eq(
+        std::ptr::from_ref(target).cast::<u8>(),
+        Arc::as_ptr(provider.openrouter.as_ref().unwrap()).cast::<u8>()
+    ));
+    assert_eq!(rewritten.model.as_str(), model);
+}
+
+struct OpenRouterKey;
+
+#[async_trait]
+impl aura_core_auth::CredentialResolver for OpenRouterKey {
+    async fn inference_credential(
+        &self,
+        provider: aura_core_auth::ProviderKind,
+    ) -> Result<aura_core_auth::InferenceCredential, aura_core_auth::AuthError> {
+        Ok(aura_core_auth::InferenceCredential {
+            provider,
+            bearer: "sk-or-test-key".into(),
+            headers: vec![("X-Title".into(), "Aura".into())],
+            system_preamble: None,
+        })
+    }
+}
+
+#[tokio::test]
+async fn openrouter_requests_use_openrouter_key_and_upstream_model() {
+    use crate::credentialed::CredentialedProvider;
+    use crate::{AnthropicConfig, AnthropicProvider};
+    use futures_util::StreamExt;
+
+    let body = minimal_sse_body("anthropic/claude-sonnet-4.6");
+    let (addr, server) = serve_sse_once(body, "").await;
+
+    let config = AnthropicConfig {
+        base_url: format!("http://{addr}"),
+        max_retries: 0,
+        ..AnthropicConfig::openrouter()
+    };
+    let openrouter = AnthropicProvider::new(config)
+        .unwrap()
+        .with_sse_for_all_models()
+        .without_router_body_extensions();
+    let openrouter = CredentialedProvider::new(
+        aura_core_auth::ProviderKind::OpenRouter,
+        Arc::new(openrouter),
+        Arc::new(OpenRouterKey),
+    );
+    let provider = routed().with_openrouter(Arc::new(openrouter));
+
+    let mut req = request("openrouter/anthropic/claude-sonnet-4.6");
+    req.aura_project_id = Some("project-1".to_string());
+    let mut stream = provider.complete_streaming(req).await.unwrap();
+    while let Some(event) = stream.next().await {
+        event.unwrap();
+    }
+
+    let raw = server.await.unwrap();
+    let lower = raw.to_ascii_lowercase();
+    assert!(lower.starts_with("post /v1/messages"), "{raw}");
+    let body: serde_json::Value =
+        serde_json::from_str(raw.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(body["model"], "anthropic/claude-sonnet-4.6", "{raw}");
+    assert!(
+        lower.contains("authorization: bearer sk-or-test-key"),
+        "{raw}"
+    );
+    assert!(lower.contains("x-title: aura"), "{raw}");
+    assert!(!lower.contains("x-aura-"), "{raw}");
+    assert!(!lower.contains("jwt"), "{raw}");
+}

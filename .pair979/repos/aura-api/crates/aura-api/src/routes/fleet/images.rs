@@ -1,0 +1,300 @@
+//! Only the main CI job can publish. Keep its token out of Boxd; the
+//! temporary public artifact is untrusted until its signed digest matches.
+//! Pending captures are resumable across short-lived Vercel invocations.
+mod oidc;
+
+use super::{configured, private, verify, AppState, Error, NewHubVm, VmStatus};
+use crate::blob::{BlobStore, Overwrite};
+use crate::cloud_hubs::{boxd::BuildSnapshot, Boxd};
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    Json,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::time::Duration;
+
+const MAIN: &str = "cloud-images/v1/main.json";
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::routes) struct Image {
+    commit: String,
+    build: String,
+    sha256: String,
+    run_id: String,
+    attempt: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Pending {
+    receipt: BuildSnapshot,
+    instance: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Head {
+    run: u64,
+    attempt: u64,
+    sha256: String,
+}
+
+fn key(sha: &str) -> String {
+    format!("cloud-images/v1/builds/{sha}.json")
+}
+
+async fn read<T: serde::de::DeserializeOwned>(
+    store: &BlobStore,
+    path: &str,
+) -> Result<Option<T>, Error> {
+    store
+        .get(path, 4096)
+        .await
+        .map_err(|_| Error::NoRelease)?
+        .map(|bytes| serde_json::from_slice(&bytes).map_err(|_| Error::NoRelease))
+        .transpose()
+}
+
+async fn write(
+    store: &BlobStore,
+    path: &str,
+    value: &impl Serialize,
+    overwrite: Overwrite,
+) -> Result<(), Error> {
+    let bytes = serde_json::to_vec(value).map_err(|_| Error::NoRelease)?;
+    store
+        .put(path, bytes, overwrite)
+        .await
+        .map_err(|_| Error::NoRelease)
+}
+
+pub(super) async fn selected(store: &BlobStore) -> Result<BuildSnapshot, Error> {
+    let head: Head = read(store, MAIN).await?.ok_or(Error::NoRelease)?;
+    if !crate::config::is_sha256(&head.sha256) {
+        return Err(Error::NoRelease);
+    }
+    let receipt: BuildSnapshot = read(store, &key(&head.sha256))
+        .await?
+        .ok_or(Error::NoRelease)?;
+    if receipt.sha256 != head.sha256
+        || !hex_id(&receipt.build, 16)
+        || !hex_id(&receipt.commit, 40)
+        || receipt.snapshot.version != 1
+        || receipt.snapshot.id.is_empty()
+    {
+        return Err(Error::NoRelease);
+    }
+    Ok(receipt)
+}
+
+fn hex_id(value: &str, len: usize) -> bool {
+    value.len() == len && value.bytes().all(|b| matches!(b,b'0'..=b'9'|b'a'..=b'f'))
+}
+
+pub(in crate::routes) async fn publish(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(image): Json<Image>,
+) -> Result<Response, Error> {
+    let head = image.head()?;
+    oidc::verify(&headers, &image)
+        .await
+        .inspect_err(|_| tracing::warn!("image publication: identity refused"))?;
+    let store = state.uploads.as_deref().ok_or(Error::NoRelease)?;
+    let boxd = configured(&state)?.boxd.as_ref();
+    // CI serializes promotions; a late rerun cannot move main backwards.
+    if let Some(old) = read::<Head>(store, MAIN).await? {
+        if (old.run, old.attempt) > (head.run, head.attempt) {
+            return Err(Error::Fleet);
+        }
+    }
+    let Some(receipt) = image.promote(store, boxd).await? else {
+        return Ok(StatusCode::ACCEPTED.into_response());
+    };
+    if !image.matches(&receipt)
+        || !boxd
+            .ready(&receipt.snapshot)
+            .await
+            .map_err(|_| Error::NoRelease)?
+    {
+        return Err(Error::NoRelease);
+    }
+    write(store, MAIN, &head, Overwrite::Allowed).await?;
+    Ok(private(
+        &json!({"build":receipt.build,"commit":receipt.commit,"sha256":receipt.sha256}),
+    ))
+}
+
+// Classify provider failures without logging provider output, which can
+// include sensitive configuration. Keep HTTP responses deliberately opaque.
+fn stage_error(error: crate::cloud_hubs::BoxdError) -> Error {
+    use crate::cloud_hubs::BoxdError;
+    let (op, reason) = match error {
+        BoxdError::PermissionDenied { op } => (op, "permission"),
+        BoxdError::AlreadyExists { op } => (op, "occupied"),
+        BoxdError::NotFound { op } => (op, "missing"),
+        BoxdError::Unavailable { op, .. } => (op, "unavailable"),
+        BoxdError::Failed { op, why } => {
+            let reason = if why.contains("did not confirm a private machine") {
+                "receipt"
+            } else if why.contains("quota") || why.contains("ResourceExhausted") {
+                "capacity"
+            } else if why.contains("InvalidArgument") {
+                "invalid"
+            } else if why.contains("Unauthenticated") {
+                "authentication"
+            } else if why.contains("FailedPrecondition") {
+                "precondition"
+            } else {
+                "failed"
+            };
+            (op, reason)
+        }
+    };
+    tracing::warn!(op, reason, "image staging provider refused");
+    // Retrying an unsafe receipt just creates and destroys another machine.
+    if reason == "receipt" {
+        Error::Fleet
+    } else {
+        Error::NoRelease
+    }
+}
+
+// CI serializes publication. On rerun, check the previous attempt's
+// bounded lifetime instead of spending another slot or adopting an orphan.
+async fn check_prior_staging(boxd: &dyn Boxd) -> Result<(), Error> {
+    let machines = boxd.list(&[]).await.map_err(stage_error)?;
+    let remaining = machines
+        .iter()
+        .filter(|vm| vm.name.starts_with("aura-image-"))
+        .count();
+    tracing::info!(remaining, "image staging inventory before rerun");
+    if remaining != 0 {
+        return Err(Error::Fleet);
+    }
+    Ok(())
+}
+
+impl Image {
+    fn head(&self) -> Result<Head, Error> {
+        if !hex_id(&self.commit, 40) || !hex_id(&self.build, 16) || !hex_id(&self.sha256, 64) {
+            return Err(Error::Fleet);
+        }
+        Ok(Head {
+            run: self.run_id.parse().map_err(|_| Error::Fleet)?,
+            attempt: self.attempt.parse().map_err(|_| Error::Fleet)?,
+            sha256: self.sha256.clone(),
+        })
+    }
+
+    fn matches(&self, receipt: &BuildSnapshot) -> bool {
+        self.commit == receipt.commit
+            && self.sha256 == receipt.sha256
+            && self.build == receipt.build
+    }
+
+    async fn promote(
+        &self,
+        store: &BlobStore,
+        boxd: &dyn Boxd,
+    ) -> Result<Option<BuildSnapshot>, Error> {
+        let path = key(&self.sha256);
+        if let Some(receipt) = read(store, &path).await? {
+            return Ok(Some(receipt));
+        }
+        let pending = format!(
+            "cloud-images/v1/pending/{}-{}.json",
+            self.run_id, self.attempt
+        );
+        let Some(job) = read::<Pending>(store, &pending).await? else {
+            if self.attempt != "1" {
+                check_prior_staging(boxd).await?;
+            }
+            let job = self
+                .stage(boxd)
+                .await
+                .inspect_err(|_| tracing::warn!("image publication: staging failed"))?;
+            write(store, &pending, &job, Overwrite::Never).await?;
+            return Ok(None);
+        };
+        if !self.matches(&job.receipt) {
+            return Err(Error::Fleet);
+        }
+        if !boxd
+            .ready(&job.receipt.snapshot)
+            .await
+            .map_err(|_| Error::NoRelease)?
+        {
+            return Ok(None);
+        }
+        write(store, &path, &job.receipt, Overwrite::Never).await?;
+        // A lost response or failed deletion is also covered by the provider timer.
+        if boxd.destroy(&job.instance).await.is_err() {
+            tracing::warn!("image staging cleanup deferred to timer");
+        }
+        Ok(Some(job.receipt))
+    }
+
+    async fn stage(&self, boxd: &dyn Boxd) -> Result<Pending, Error> {
+        // A retry before the pending record is durable must not allocate a
+        // second machine. Never adopt an existing allocation, even on a retry.
+        let name = format!("aura-image-{}-{}", self.run_id, self.attempt);
+        let slot = NewHubVm {
+            name: name.clone(),
+            size: "2x8".into(),
+            labels: Default::default(),
+        };
+        let (vm, instance) = boxd.build_machine(&slot, None).await.map_err(stage_error)?;
+        verify(&vm, &slot)?;
+        for _ in 0..10 {
+            let (current, id) = boxd.runner_instance(&name).await.map_err(stage_error)?;
+            verify(&current, &slot)?;
+            if id != instance {
+                return Err(Error::Fleet);
+            }
+            if current.status == VmStatus::Running {
+                let out = boxd
+                    .exec(&id, &self.install(), None, Duration::from_secs(28))
+                    .await
+                    .map_err(stage_error)?;
+                if !out.success() {
+                    tracing::warn!(exit = out.exit_code, "image install refused");
+                    return Err(Error::NoRelease);
+                }
+                let snapshot = boxd.capture(&id, &name).await.map_err(stage_error)?;
+                let receipt = BuildSnapshot {
+                    build: self.build.clone(),
+                    commit: self.commit.clone(),
+                    sha256: self.sha256.clone(),
+                    snapshot,
+                };
+                return Ok(Pending { receipt, instance });
+            }
+            tokio::time::sleep(Duration::from_millis(400)).await;
+        }
+        tracing::warn!("image staging instance did not start");
+        Err(Error::NoRelease)
+    }
+
+    fn install(&self) -> String {
+        let tag = format!("aura-image-{}-{}", self.run_id, self.attempt);
+        let sha = &self.sha256;
+        format!(
+            r#"set -eu
+umask 077
+t=$(mktemp -d)
+trap 'rm -rf "$t"' EXIT
+curl -q -fsSL --proto '=https' --max-time 20 --max-filesize 536870912 -o "$t/packed" 'https://github.com/cypher-asi/aura-harness/releases/download/{tag}/aura.gz'
+(ulimit -f 1048576; gzip -dc "$t/packed" > "$t/aura")
+echo '{sha}  '"$t/aura" | sha256sum -c --status
+sudo -n install -m 0755 "$t/aura" /usr/local/bin/aura
+sudo -n install -d -o "$(id -u)" -m 0700 /workspace /var/lib/aura
+sync"#
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests;

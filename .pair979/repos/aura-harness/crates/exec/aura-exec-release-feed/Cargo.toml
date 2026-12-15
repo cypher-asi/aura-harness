@@ -1,0 +1,34 @@
+[package]
+name = "aura-exec-release-feed"
+description = "The release feed: each landing on a repo's target classified by an LLM and stored, with a fallback, retries and a backfill"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+# The record types and their store.
+aura-core-types = { path = "../../core/aura-core-types" }
+aura-store-db = { path = "../../store/aura-store-db" }
+# The release note prompts.
+aura-context-prompts = { path = "../../context/aura-context-prompts" }
+# The landings: `QueueEvent::Finished` of a merged `MergeEntry`.
+aura-exec-merge-queue = { path = "../aura-exec-merge-queue" }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[dev-dependencies]
+chrono = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

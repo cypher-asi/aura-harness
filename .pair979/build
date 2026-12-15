@@ -1,0 +1,1 @@
+cd repos; export CARGO_PROFILE_TEST_DEBUG=0; (cd aura-api && cargo test --offline -j3 -p aura-api --test it --no-run >../../api.log 2>&1)& (cd aura-harness && cargo test --offline -j5 -p aura-engine-cloud --lib --no-run >../../desk.log 2>&1); wait

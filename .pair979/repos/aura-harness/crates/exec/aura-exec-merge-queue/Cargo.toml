@@ -1,0 +1,41 @@
+[package]
+name = "aura-exec-merge-queue"
+description = "Per-repo merge queue: every aura push lands on main one at a time, rebased and checked"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+# Commit credit on the queue's merge commits (`CommitCredit`).
+aura-core-types = { path = "../../core/aura-core-types" }
+# Checks start at the CPU priority of the commands agents run.
+aura-exec-traits = { path = "../aura-exec-traits" }
+async-trait = { workspace = true }
+chrono = { workspace = true }
+# The queue's work folder under the user's cache folder
+dirs = { workspace = true }
+# The union files' patterns (`union_files`), gitattributes-style.
+glob = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+toml = { workspace = true }
+tracing = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+# The OS file locks of the queue (`flock`), and killing a timed-out
+# check's whole process group. Already in the tree through aura-exec-traits.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

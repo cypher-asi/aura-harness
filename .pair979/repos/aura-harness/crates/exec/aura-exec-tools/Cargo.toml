@@ -1,0 +1,63 @@
+[package]
+name = "aura-exec-tools"
+description = "Tool executor and registry for filesystem and command operations"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+aura-core-types = { path = "../../core/aura-core-types" }
+aura-core-notes = { path = "../../core/aura-core-notes" }
+aura-exec-traits = { path = "../aura-exec-traits" }
+# Push results carry the merge queue's `QueuedPush` marker.
+aura-exec-merge-queue = { path = "../aura-exec-merge-queue" }
+# `permissions` reads `Identity` records off the per-agent log through
+# the backend-neutral `ReadStore`.
+aura-store-record = { path = "../../store/aura-store-record" }
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+base64 = { workspace = true }
+bytes = { workspace = true }
+tracing = { workspace = true }
+# The zOS token aura-api uploads are signed with, wiped on drop (`uploads::SignIn`)
+zeroize = { workspace = true }
+# The SHA-256 a media file is checked by in aura-api's media store (`uploads::api::media`)
+sha2 = { workspace = true }
+tokio = { workspace = true }
+async-trait = { workspace = true }
+glob = { workspace = true }
+ignore = { workspace = true }
+rayon = { workspace = true }
+regex = { workspace = true }
+reqwest = { workspace = true, features = ["stream"] }
+similar = "2"
+toml = { workspace = true }
+which = { workspace = true }
+futures-util = { workspace = true }
+uuid = { workspace = true }
+# Timestamps on plans (`plan_tools::origin`)
+chrono = { workspace = true }
+portable-pty = { workspace = true }
+# Free disk space before a Render Network download (`render_network::transfer`)
+sysinfo = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = { workspace = true }
+ring = "0.17"
+rustix = { version = "1", features = ["event", "fs", "process", "termios"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+# The `.env` loader, to show that no command inherits the database
+# connection strings it holds (`fs_tools::cmd::tests::database_url`).
+aura-config = { path = "../../config/aura-config" }
+
+[lints]
+workspace = true

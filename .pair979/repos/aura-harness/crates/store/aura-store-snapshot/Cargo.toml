@@ -1,0 +1,23 @@
+[package]
+name = "aura-store-snapshot"
+description = "Content-addressed snapshot store contract plus a filesystem implementation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+blake3 = { workspace = true }
+bytes = { workspace = true }
+thiserror = { workspace = true }
+zstd = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,31 @@
+[package]
+name = "aura-auth-chatgpt"
+description = "Codex OAuth for ChatGPT plans in Aura"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+aura-core-auth = { path = "../../core/aura-core-auth" }
+aura-auth-kit = { path = "../aura-auth-kit" }
+async-trait = { workspace = true }
+base64 = { workspace = true }
+chrono = { workspace = true }
+jsonwebtoken = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+url = "2.5"
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[dev-dependencies]
+axum = { workspace = true }
+
+[lints]
+workspace = true

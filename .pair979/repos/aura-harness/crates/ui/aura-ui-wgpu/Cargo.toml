@@ -1,0 +1,22 @@
+[package]
+name = "aura-ui-wgpu"
+description = "Draws a zui display list with wgpu: rounded boxes and text from a glyph atlas, for the phone app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+# No aura crate: the phone app builds on this for iOS (Metal).
+[dependencies]
+zui = { path = "../../../../zui" }
+cosmic-text = "0.15"
+wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles", "metal", "dx12"] }
+futures = "0.3"
+thiserror = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+[lints]
+workspace = true
