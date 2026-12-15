@@ -1,7 +1,7 @@
 //! Compatibility requests use the same account machine as /vms. Historical
 //! database bindings are read-only ownership records, not launch permissions.
 use super::{
-    catalog, managed, vms, Action, AppState, Caller, CloudHubs, Error, Labels, Request, Slots,
+    catalog, managed, Action, AppState, Caller, CloudHubs, Error, Labels, Request, Slots,
     LABEL_ROLE,
 };
 use aura_db::{Tenant, TenantTx};
@@ -56,7 +56,7 @@ pub(super) async fn slots(
     }
     if slots.contains_key(&request.name) {
         if request.action == Action::Wake {
-            vms::writer(state, tenant).await?;
+            return Err(Error::Fleet);
         }
         return Ok(slots);
     }

@@ -73,7 +73,10 @@ async fn with_store(
         slots: slots.then(|| Secret::new(roster.to_string())),
         releases: releases.then(|| Secret::new(json!({(USER): build()}).to_string())),
         boxd: Arc::new(boxd.clone()),
-        makings: Arc::new(MemoryMakings::default()),
+        makings: match &pool {
+            Some(db) => Arc::new(aura_api::cloud_hubs::PgMakings::new(db.clone())),
+            None => Arc::new(MemoryMakings::default()),
+        },
         api_origin: "https://api.test.invalid".into(),
         coordinator_slots: false,
         clock: Arc::new(|| 1_800_000_000_000),
