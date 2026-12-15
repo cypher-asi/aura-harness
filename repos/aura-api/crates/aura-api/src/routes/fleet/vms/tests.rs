@@ -2,6 +2,13 @@ use super::*;
 use crate::cloud_hubs::{boxd::Capture, fake::FakeBoxd, MemoryMakings};
 use std::sync::Arc;
 
+fn tenant() -> aura_db::Tenant {
+    aura_db::Tenant {
+        org_id: aura_db::Uuid::nil(),
+        user_id: aura_db::Uuid::nil(),
+    }
+}
+
 struct Fixture {
     boxd: FakeBoxd,
     hubs: CloudHubs,
@@ -48,11 +55,20 @@ impl Fixture {
         }
     }
     async fn restore(&self) -> Result<Value, Error> {
-        restore(&self.hubs, &self.slot, &self.image, &self.account.owner).await
+        ready(&self.hubs, &self.image).await?;
+        restore(
+            &self.hubs,
+            &self.slot,
+            &self.image,
+            &self.account.owner,
+            tenant(),
+        )
+        .await
     }
     async fn destroy(&self) -> Result<Value, Error> {
         lifecycle(
             &self.hubs,
+            tenant(),
             &self.account,
             Request::Destroy {
                 name: self.account.name.clone(),
@@ -108,15 +124,14 @@ async fn duplicate_install_cannot_adopt_or_delete_first_machine() {
     f.restore().await.unwrap();
     let second = f.account.slot(&"e".repeat(64), "laptop", &f.image).unwrap();
     let before = f.boxd.calls().len();
-    assert!(restore(&f.hubs, &second, &f.image, &f.account.owner)
-        .await
-        .is_err());
+    assert!(
+        restore(&f.hubs, &second, &f.image, &f.account.owner, tenant())
+            .await
+            .is_err()
+    );
     assert_eq!(
         &f.boxd.calls()[before..],
-        &[
-            "GetSnapshot pin-123".to_owned(),
-            format!("BuildMachine {} pin-123", f.slot.name)
-        ]
+        &[format!("BuildMachine {} pin-123", f.slot.name)]
     );
     assert_eq!(f.boxd.state().machines[&f.slot.name].labels, f.slot.labels);
 }

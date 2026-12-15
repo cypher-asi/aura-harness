@@ -188,7 +188,7 @@ impl FakeBoxd {
             .map(|(_, input)| String::from_utf8_lossy(input).into_owned())
     }
 
-    fn answer(&self, _machine: &str, command: &str, stdin: Option<Vec<u8>>) -> ExecOut {
+    fn answer(&self, machine: &str, command: &str, stdin: Option<Vec<u8>>) -> ExecOut {
         let mut state = self.state();
         if let Some(stdin) = stdin {
             state.stdins.push((command.to_string(), stdin));
@@ -201,10 +201,10 @@ impl FakeBoxd {
             };
         }
         drop(state);
-        self.reply(command)
+        self.reply(machine, command)
     }
 
-    fn reply(&self, command: &str) -> ExecOut {
+    fn reply(&self, machine: &str, command: &str) -> ExecOut {
         let mut state = self.state();
         let ok = |out: &str| ExecOut {
             exit_code: 0,
@@ -212,7 +212,8 @@ impl FakeBoxd {
             stderr: Vec::new(),
         };
         if command.ends_with("node claim --stdin") {
-            return ok(state.claim_reply.as_deref().unwrap_or_default());
+            let reply = state.claim_reply.as_deref().unwrap_or_default();
+            return ok(&reply.replace("{machine}", state.resolve(machine)));
         }
         if command == "cat /home/boxd/aura-builds/main-v1.json" {
             return ok(state.main_release.as_deref().unwrap_or_default());
