@@ -1,12 +1,14 @@
 //! Account reservations commit before create across both name schemes.
 //! Unknown create outcomes stay reserved until operator reconciliation.
 //! Only a fresh create receipt authorizes claim; never adopt a namesake.
+mod diagnostics;
 use super::{
     bootstrap, configured, images, private, verify, view, AppState, Caller, CloudHubs, Error,
     NewHubVm, Vm, VmStatus, LABEL_ROLE, LABEL_USER,
 };
 use crate::cloud_hubs::boxd::BuildSnapshot;
 use axum::{extract::State, response::Response, Json};
+use diagnostics::Diagnostic;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -63,17 +65,17 @@ impl Account {
         name: &str,
         sha256: &str,
         image: &BuildSnapshot,
-        stage: &mut &'static str,
+        diagnostic: &mut Diagnostic,
     ) -> Result<(), Error> {
-        *stage = "owner_mismatch";
+        diagnostic.stage = "owner_mismatch";
         if owner != self.owner {
             return Err(Error::Fleet);
         }
-        *stage = "name_mismatch";
+        diagnostic.stage = "name_mismatch";
         if name != self.name {
             return Err(Error::Fleet);
         }
-        *stage = "digest_mismatch";
+        diagnostic.stage = "digest_mismatch";
         if sha256 != image.sha256 {
             return Err(Error::Fleet);
         }
@@ -146,31 +148,10 @@ pub(in crate::routes) async fn handle(
     caller: Caller,
     Json(request): Json<Request>,
 ) -> Result<Response, Error> {
-    use ring::rand::{SecureRandom, SystemRandom};
-    let action = match &request {
-        Request::Select {} => "select",
-        Request::Bootstrap { .. } => "bootstrap",
-        Request::List { .. } => "list",
-        Request::Get { .. } => "get",
-        Request::Destroy { .. } => "destroy",
-        Request::Hibernate { .. } => "hibernate",
-        Request::Wake { .. } => "wake",
-    };
-    // Never inherit request fields or trust a client correlation header.
-    let mut bytes = [0; 16];
-    let request_id = SystemRandom::new()
-        .fill(&mut bytes)
-        .ok()
-        .map(|()| hex::encode(bytes));
-    let request_id = request_id.as_deref();
-    tracing::info!(parent: None, action, request_id, outcome="started", "cloud_vm");
-    let mut stage = "freshness";
-    let result = dispatch(&state, caller, request, &mut stage).await;
-    if result.is_err() {
-        tracing::warn!(parent: None, action, request_id, outcome="refused", stage, "cloud_vm");
-    } else {
-        tracing::info!(parent: None, action, request_id, outcome="success", "cloud_vm");
-    }
+    let log = diagnostics::RequestLog::start(&request);
+    let mut diagnostic = Diagnostic::default();
+    let result = dispatch(&state, caller, request, &mut diagnostic).await;
+    log.finish(&diagnostic, result.is_err());
     result
 }
 
@@ -178,14 +159,14 @@ async fn dispatch(
     state: &AppState,
     caller: Caller,
     request: Request,
-    stage: &mut &'static str,
+    diagnostic: &mut Diagnostic,
 ) -> Result<Response, Error> {
     if !caller.is_fresh() {
         return Err(Error::NotFresh);
     }
-    *stage = "configuration";
+    diagnostic.stage = "configuration";
     let hubs = configured(state)?;
-    *stage = "account_lookup";
+    diagnostic.stage = "account_lookup";
     let tenant = state
         .accounts
         .find(&caller.user)
@@ -193,9 +174,9 @@ async fn dispatch(
         .ok_or(Error::Fleet)?;
     let account = Account::new(tenant.user_id.to_string(), caller.user.as_str());
     if matches!(request, Request::Bootstrap { .. } | Request::Wake { .. }) {
-        writer(state, tenant, stage).await?;
+        writer(state, tenant, diagnostic).await?;
     }
-    *stage = "image_selection";
+    diagnostic.stage = "image_selection";
     let result = match request {
         Request::Select {} => {
             let image = images::selected(state.uploads.as_deref().ok_or(Error::NoRelease)?).await?;
@@ -209,15 +190,15 @@ async fn dispatch(
             sha256,
         } => {
             let image = images::selected(state.uploads.as_deref().ok_or(Error::NoRelease)?).await?;
-            account.validate_pin(&owner, &name, &sha256, &image, stage)?;
-            *stage = "slot_validation";
+            account.validate_pin(&owner, &name, &sha256, &image, diagnostic)?;
+            diagnostic.stage = "slot_validation";
             let slot = account.slot(&agent, &install, &image)?;
-            launch(hubs, tenant, &account, slot, &image, stage).await?
+            launch(hubs, tenant, &account, slot, &image, diagnostic).await?
         }
         action => {
-            *stage = "reservation_lookup";
+            diagnostic.stage = "reservation_lookup";
             let account = account.reserved(hubs, tenant).await?;
-            lifecycle(hubs, tenant, &account, action, stage).await?
+            lifecycle(hubs, tenant, &account, action, diagnostic).await?
         }
     };
     Ok(private(&result))
@@ -226,21 +207,21 @@ async fn dispatch(
 async fn writer(
     state: &AppState,
     tenant: aura_db::Tenant,
-    stage: &mut &'static str,
+    diagnostic: &mut Diagnostic,
 ) -> Result<(), Error> {
-    *stage = "github_link_lookup";
+    diagnostic.stage = "github_link_lookup";
     let link = state.github_links.get(tenant).await?;
-    *stage = "github_link_missing";
+    diagnostic.stage = "github_link_missing";
     let link = link.ok_or(Error::Fleet)?;
-    *stage = "github_configuration";
+    diagnostic.stage = "github_configuration";
     let github = state.github.as_ref().ok_or(Error::Fleet)?;
-    *stage = "writer_lookup";
+    diagnostic.stage = "writer_lookup";
     if !github
         .project_writer(&link)
         .await
         .map_err(|_| Error::Fleet)?
     {
-        *stage = "writer_denied";
+        diagnostic.stage = "writer_denied";
         return Err(Error::Fleet);
     }
     Ok(())
@@ -260,13 +241,13 @@ pub(super) async fn legacy_start(
     if request.owner.as_deref() != Some(&account.owner) {
         return Err(Error::Fleet);
     }
-    let mut stage = "legacy";
-    writer(state, tenant, &mut stage).await?;
+    let mut diagnostic = Diagnostic::default();
+    writer(state, tenant, &mut diagnostic).await?;
     let image = images::selected(state.uploads.as_deref().ok_or(Error::NoRelease)?).await?;
     let mut slot = account.slot(&agent, &install, &image)?;
     slot.name = request.name;
     Ok(private(
-        &launch(hubs, tenant, &account, slot, &image, &mut stage).await?,
+        &launch(hubs, tenant, &account, slot, &image, &mut diagnostic).await?,
     ))
 }
 
@@ -278,14 +259,14 @@ async fn launch(
     account: &Account,
     mut slot: NewHubVm,
     image: &BuildSnapshot,
-    stage: &mut &'static str,
+    diagnostic: &mut Diagnostic,
 ) -> Result<Value, Error> {
-    *stage = "snapshot_ready";
+    diagnostic.stage = "snapshot_ready";
     ready(hubs, image).await?;
     // Pre-migration native machines have no reservation. A historical
     // namesake must also fail before we consume any capacity.
     for name in [&account.name, &slot.name] {
-        *stage = "namesake_lookup";
+        diagnostic.stage = "namesake_lookup";
         if hubs
             .boxd
             .get(name)
@@ -293,17 +274,17 @@ async fn launch(
             .map_err(|_| Error::Fleet)?
             .is_some()
         {
-            *stage = "namesake_exists";
+            diagnostic.stage = "namesake_exists";
             return Err(Error::Fleet);
         }
         if account.name == slot.name {
             break;
         }
     }
-    *stage = "generation";
+    diagnostic.stage = "generation";
     let generation = bootstrap::token()?;
     slot.labels.insert(GENERATION.into(), generation.clone());
-    *stage = "reservation";
+    diagnostic.stage = "reservation";
     if !hubs
         .makings
         .reserve_vm(tenant, &slot.name, &generation)
@@ -311,7 +292,7 @@ async fn launch(
     {
         return Err(Error::Fleet);
     }
-    restore(hubs, &slot, image, &account.owner, tenant, stage).await
+    restore(hubs, &slot, image, &account.owner, tenant, diagnostic).await
 }
 
 async fn lifecycle(
@@ -319,9 +300,9 @@ async fn lifecycle(
     tenant: aura_db::Tenant,
     account: &Account,
     action: Request,
-    stage: &mut &'static str,
+    diagnostic: &mut Diagnostic,
 ) -> Result<Value, Error> {
-    *stage = "lifecycle_name";
+    diagnostic.stage = "lifecycle_name";
     match &action {
         Request::List { name } if name.is_empty() => (),
         Request::Get { name }
@@ -333,16 +314,16 @@ async fn lifecycle(
     }
     let boxd = &hubs.boxd;
     let empty = json!({"machines":[]});
-    *stage = "current_instance";
+    diagnostic.stage = "current_instance";
     let Some((vm, id)) = current(hubs, account).await? else {
-        *stage = "instance_missing";
+        diagnostic.stage = "instance_missing";
         return if matches!(action, Request::Wake { .. } | Request::Hibernate { .. }) {
             Err(Error::Fleet)
         } else {
             Ok(empty)
         };
     };
-    *stage = "lifecycle_operation";
+    diagnostic.stage = "lifecycle_operation";
     match action {
         Request::Get { .. } | Request::List { .. } => return Ok(json!({"machines":[view(&vm)]})),
         Request::Destroy { .. } => boxd.destroy(&id).await,
@@ -353,7 +334,7 @@ async fn lifecycle(
     .map_err(|_| Error::Fleet)?;
     if matches!(action, Request::Destroy { .. }) {
         if let Some(generation) = &account.generation {
-            *stage = "reservation_release";
+            diagnostic.stage = "reservation_release";
             hubs.makings.release_vm(tenant, generation).await?;
         }
     }
@@ -403,27 +384,29 @@ async fn restore(
     image: &BuildSnapshot,
     owner: &str,
     tenant: aura_db::Tenant,
-    stage: &mut &'static str,
+    diagnostic: &mut Diagnostic,
 ) -> Result<Value, Error> {
-    *stage = "restore";
+    diagnostic.stage = "restore";
+    diagnostic.cleanup = "create_uncertain";
     let (vm, id) = hubs
         .boxd
         .build_machine(slot, Some(&image.snapshot))
         .await
         .map_err(|_| Error::Fleet)?;
+    diagnostic.cleanup = "none";
     let result = async {
-        *stage = "restore_binding";
+        diagnostic.stage = "restore_binding";
         verify(&vm, slot)?;
-        *stage = "snapshot_recheck";
+        diagnostic.stage = "snapshot_recheck";
         ready(hubs, image).await?;
-        *stage = "running";
-        let vm = running(hubs, slot, &id).await?;
-        let url = start_node(hubs, &vm, &id, image, stage).await?;
-        *stage = "running_recheck";
-        let vm = running(hubs, slot, &id).await?;
-        *stage = "claim";
+        diagnostic.stage = "running";
+        let vm = running(hubs, slot, &id, diagnostic).await?;
+        let url = start_node(hubs, &vm, &id, image, diagnostic).await?;
+        diagnostic.stage = "running_recheck";
+        let vm = running(hubs, slot, &id, diagnostic).await?;
+        diagnostic.stage = "claim";
         let receipt = bootstrap::claim(hubs, &vm, &id, &image.build, owner, &url).await?;
-        *stage = "retain";
+        diagnostic.stage = "retain";
         hubs.boxd
             .retain_claimed(&id)
             .await
@@ -433,12 +416,14 @@ async fn restore(
     .await;
     if result.is_err() {
         if hubs.boxd.destroy(&id).await.is_err() {
-            tracing::warn!("unclaimed image instance needs reconciliation");
+            diagnostic.cleanup = "destroy_uncertain";
+            tracing::warn!(parent: None, "unclaimed image instance needs reconciliation");
         } else if let Some(generation) = slot.labels.get(GENERATION) {
-            hubs.makings
-                .release_vm(tenant, generation)
-                .await
-                .inspect_err(|_| *stage = "rollback_release")?;
+            diagnostic.cleanup = "release_uncertain";
+            hubs.makings.release_vm(tenant, generation).await?;
+            diagnostic.cleanup = "destroy_confirmed";
+        } else {
+            diagnostic.cleanup = "generation_missing";
         }
     }
     result
@@ -449,29 +434,34 @@ async fn start_node(
     vm: &Vm,
     id: &str,
     image: &BuildSnapshot,
-    stage: &mut &'static str,
+    diagnostic: &mut Diagnostic,
 ) -> Result<String, Error> {
-    *stage = "domain";
+    diagnostic.stage = "domain";
     let url = format!("https://{}", bootstrap::domain(vm)?);
     let command = format!(
         "set -eu\numask 077\necho '{}  /usr/local/bin/aura' | sha256sum -c --status\n{}",
         image.sha256,
         bootstrap::run_node("0.0.0.0")
     );
-    *stage = "node_exec";
+    diagnostic.stage = "node_exec";
     let out = hubs
         .boxd
         .exec(id, &command, None, Duration::from_secs(14))
         .await
         .map_err(|_| Error::Fleet)?;
-    *stage = "node_start";
+    diagnostic.stage = "node_start";
     if !out.success() {
         return Err(Error::Fleet);
     }
     Ok(url)
 }
 
-async fn running(hubs: &CloudHubs, slot: &NewHubVm, id: &str) -> Result<Vm, Error> {
+async fn running(
+    hubs: &CloudHubs,
+    slot: &NewHubVm,
+    id: &str,
+    diagnostic: &mut Diagnostic,
+) -> Result<Vm, Error> {
     for _ in 0..10 {
         let (vm, current) = hubs
             .boxd
@@ -487,6 +477,7 @@ async fn running(hubs: &CloudHubs, slot: &NewHubVm, id: &str) -> Result<Vm, Erro
         }
         tokio::time::sleep(Duration::from_millis(400)).await;
     }
+    diagnostic.stage = "running_timeout";
     Err(Error::Fleet)
 }
 

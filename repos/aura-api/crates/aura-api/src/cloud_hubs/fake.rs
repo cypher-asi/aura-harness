@@ -46,6 +46,10 @@ pub struct FakeState {
     pub setup_exit: i32,
     /// The hub's checks fail with this reason.
     pub checks_fail: Option<String>,
+    /// Number of instance reads to return without a routable domain.
+    pub pending_domain_reads: usize,
+    /// Drop the next receipt after committing the create.
+    pub lose_create_reply: bool,
     /// Optional simulated node claim reply.
     pub claim_reply: Option<String>,
     /// Managed loopback response for disposable queue tests.
@@ -285,8 +289,8 @@ impl Boxd for FakeBoxd {
         self.state().create(vm).map(|(made, _)| made)
     }
 
-    async fn retain_claimed(&self, _id: &str) -> Result<(), BoxdError> {
-        Ok(())
+    async fn retain_claimed(&self, id: &str) -> Result<(), BoxdError> {
+        self.call("RetainClaimed", id)
     }
 
     async fn build_machine(
@@ -304,7 +308,14 @@ impl Boxd for FakeBoxd {
                 return Err(BoxdError::NotFound { op: "CreateVm" });
             }
         }
-        state.create(vm)
+        let made = state.create(vm)?;
+        if std::mem::take(&mut state.lose_create_reply) {
+            return Err(BoxdError::Failed {
+                op: "BuildMachine",
+                why: "lost receipt".into(),
+            });
+        }
+        Ok(made)
     }
 
     async fn capture(&self, id: &str, name: &str) -> Result<Capture, BoxdError> {
@@ -357,7 +368,7 @@ impl Boxd for FakeBoxd {
 
     async fn runner_instance(&self, name: &str) -> Result<(Vm, String), BoxdError> {
         self.call("GetVm", name)?;
-        let state = self.state();
+        let mut state = self.state();
         let name = state.resolve(name);
         let missing = BoxdError::NotFound { op: "GetVm" };
         let vm = state.machines.get(name).ok_or_else(|| missing.clone())?;
@@ -365,7 +376,12 @@ impl Boxd for FakeBoxd {
             return Err(BoxdError::PermissionDenied { op: "GetVm" });
         }
         let id = state.instance_ids.get(name).ok_or(missing)?;
-        Ok((vm.clone(), id.clone()))
+        let (mut vm, id) = (vm.clone(), id.clone());
+        if state.pending_domain_reads > 0 {
+            state.pending_domain_reads -= 1;
+            vm.domain.clear();
+        }
+        Ok((vm, id))
     }
 
     async fn set_runner_secret(&self, secret: &str, value: &str) -> Result<(), BoxdError> {
