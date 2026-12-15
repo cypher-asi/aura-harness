@@ -2,36 +2,84 @@
 
 use super::super::tests::{bearer, claim, node};
 use super::Caller;
-use aura_core_protocol::cloud::NodeRole;
+use aura_core_protocol::cloud::{NodeClaim, NodeRole};
 use axum::http::StatusCode;
+use std::time::{Duration, Instant};
+
+const SEED: &str = "/v1/workspace/seed";
+
+fn managed_claim() -> NodeClaim {
+    let mut grant = claim(Vec::new());
+    grant.node_id = "aura-vm-0123abcd4567ef890123456789abcdef".into();
+    grant.owner = Some("0123abcd".into());
+    grant.role = Some(NodeRole::Agent);
+    grant.expires_in_secs = Some(60);
+    grant
+}
 
 #[test]
-fn managed_seed_needs_an_expiring_agent_claim() {
+fn seed_needs_a_live_agent_token_for_managed_and_legacy_nodes() {
     let node = node();
     let token = bearer("node-token-0123456789");
-    let path = "/v1/workspace/seed";
-    for role in [
-        None,
-        Some(NodeRole::Runner),
-        Some(NodeRole::Provider),
-        Some(NodeRole::Agent),
+    let mut legacy = managed_claim();
+    legacy.node_id = "aura-agent-install-member".into();
+    legacy.owner = None;
+    for mut grant in [managed_claim(), legacy] {
+        node.apply_claim(grant.clone(), 8080);
+        let now = Instant::now();
+        assert_eq!(node.authorize_at(&token, SEED, now), Ok(Caller::Hub));
+        assert_eq!(
+            node.authorize_at(&bearer("wrong-token-0123456789"), SEED, now),
+            Err(StatusCode::UNAUTHORIZED)
+        );
+        assert_eq!(
+            node.authorize_at(&token, SEED, now + Duration::from_secs(60)),
+            Err(StatusCode::UNAUTHORIZED)
+        );
+        for role in [None, Some(NodeRole::Runner), Some(NodeRole::Provider)] {
+            grant.role = role;
+            node.apply_claim(grant.clone(), 8080);
+            assert_eq!(node.authorize(&token, SEED), Err(StatusCode::FORBIDDEN));
+        }
+        grant.role = Some(NodeRole::Agent);
+        grant.expires_in_secs = None;
+        node.apply_claim(grant, 8080);
+        assert_eq!(node.authorize(&token, SEED), Err(StatusCode::FORBIDDEN));
+    }
+}
+
+#[test]
+fn managed_seed_requires_a_canonical_vm_id() {
+    let node = node();
+    let token = bearer("node-token-0123456789");
+    for id in [
+        "aura-re36-3f9c",
+        "aura-vm-0123abcd4567ef890123456789abcde",
+        "aura-vm-0123abcd4567ef890123456789abcdef0",
+        "aura-vm-0123abcd4567ef890123456789abcdeF",
+        "aura-vm-0123abcd4567ef890123456789abcdeg",
     ] {
-        let mut grant = claim(Vec::new());
-        grant.node_id = "aura-agent-install-member".into();
-        grant.role = role;
-        grant.expires_in_secs = Some(60);
+        let mut grant = managed_claim();
+        grant.node_id = id.into();
         node.apply_claim(grant, 8080);
         assert_eq!(
-            node.authorize(&token, path).is_ok(),
-            role == Some(NodeRole::Agent)
+            node.authorize(&token, SEED),
+            Err(StatusCode::FORBIDDEN),
+            "{id}"
         );
     }
-    let mut legacy = claim(Vec::new());
-    legacy.role = Some(NodeRole::Agent);
-    legacy.node_id = "aura-agent-install-member".into();
-    legacy.expires_in_secs = None;
-    node.apply_claim(legacy, 8080);
-    assert_eq!(node.authorize(&token, path), Err(StatusCode::FORBIDDEN));
+}
+
+#[test]
+fn managed_seed_requires_the_exact_owner_tag() {
+    let node = node();
+    let token = bearer("node-token-0123456789");
+    for owner in [None, Some("deadbeef"), Some("0123abc"), Some("0123abcd4")] {
+        let mut grant = managed_claim();
+        grant.owner = owner.map(str::to_owned);
+        node.apply_claim(grant, 8080);
+        assert_eq!(node.authorize(&token, SEED), Err(StatusCode::FORBIDDEN));
+    }
 }
 
 #[test]

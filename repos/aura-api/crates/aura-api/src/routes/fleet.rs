@@ -111,7 +111,7 @@ pub(super) async fn handle(
             Action::Destroy => vms::Request::Destroy { name },
             _ => return Err(Error::Fleet),
         };
-        return vms::handle(State(state), caller, axum::Json(operation)).await;
+        return vms::handle(State(state), caller, Ok(axum::Json(operation))).await;
     }
     let slots = agents::slots(&state, hubs, &caller, tenant, &request)
         .await

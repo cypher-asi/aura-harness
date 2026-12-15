@@ -3,6 +3,7 @@
 //! Only a fresh create receipt authorizes claim; never adopt a namesake.
 mod diagnostics;
 mod lifecycle;
+mod model;
 use super::{
     bootstrap, configured, images, private, verify, view, AppState, Caller, CloudHubs, Error,
     NewHubVm, Vm, VmStatus, LABEL_ROLE, LABEL_USER,
@@ -25,6 +26,13 @@ pub(in crate::routes) enum Request {
         owner: String,
         install: String,
         sha256: String,
+        plan: Option<model::Plan>,
+    },
+    Model {
+        name: String,
+        agent: String,
+        generation: String,
+        route: model::Route,
     },
     List {
         name: String,
@@ -48,6 +56,7 @@ pub(in crate::routes) enum Request {
 }
 
 struct Account {
+    plan: Option<model::Plan>,
     generation: Option<String>,
     user: String,
     name: String,
@@ -58,6 +67,7 @@ impl Account {
     fn new(user: String, subject: &str) -> Self {
         let hash = blake3::hash(format!("aura-owner:zid:{subject}").as_bytes()).to_hex();
         Self {
+            plan: None,
             generation: None,
             user,
             name: format!("aura-vm-{}", &hash[..32]),
@@ -152,13 +162,17 @@ impl Account {
 pub(in crate::routes) async fn handle(
     State(state): State<AppState>,
     caller: Caller,
-    Json(request): Json<Request>,
+    body: Result<Json<Request>, axum::extract::rejection::JsonRejection>,
 ) -> Result<Response, Error> {
+    // Never echo malformed credentials or account headers in extractor errors.
+    let Ok(Json(request)) = body else {
+        return Ok(diagnostics::invalid_request());
+    };
     let log = diagnostics::RequestLog::start(&request);
     let mut diagnostic = Diagnostic::default();
     let result = dispatch(&state, caller, request, &mut diagnostic).await;
     log.finish(&diagnostic, result.is_err());
-    result
+    result.or_else(|err| diagnostic.refusal(err))
 }
 
 async fn dispatch(
@@ -167,24 +181,11 @@ async fn dispatch(
     request: Request,
     diagnostic: &mut Diagnostic,
 ) -> Result<Response, Error> {
-    if !caller.is_fresh() {
-        return Err(Error::NotFresh);
-    }
-    diagnostic.stage = "configuration";
-    let hubs = configured(state)?;
-    diagnostic.stage = "account_lookup";
-    let tenant = state
-        .accounts
-        .find(&caller.user)
-        .await?
-        .ok_or(Error::Fleet)?;
-    let account = Account::new(tenant.user_id.to_string(), caller.user.as_str());
-    if matches!(request, Request::Bootstrap { .. } | Request::Wake { .. }) {
-        writer(state, tenant, diagnostic).await?;
-    }
-    diagnostic.stage = "image_selection";
+    let (hubs, tenant) = lifecycle::authorize(state, &caller, &request, diagnostic).await?;
+    let mut account = Account::new(tenant.user_id.to_string(), caller.user.as_str());
     let result = match request {
         Request::Select {} => {
+            diagnostic.stage = "image_selection";
             let image = images::selected(state.uploads.as_deref().ok_or(Error::NoRelease)?).await?;
             json!({"name":account.name,"build":image.build,"commit":image.commit,"sha256":image.sha256})
         }
@@ -194,12 +195,25 @@ async fn dispatch(
             owner,
             install,
             sha256,
+            plan,
         } => {
+            diagnostic.stage = "image_selection";
             let image = images::selected(state.uploads.as_deref().ok_or(Error::NoRelease)?).await?;
             account.validate_pin(&owner, &name, &sha256, &image, diagnostic)?;
             diagnostic.stage = "slot_validation";
+            account.plan = plan;
             let slot = account.slot(&agent, &install, &image)?;
             launch(hubs, tenant, &account, slot, &image, diagnostic).await?
+        }
+        Request::Model {
+            name,
+            agent,
+            generation,
+            route,
+        } => {
+            diagnostic.stage = "model_access";
+            let account = account.reserved(hubs, tenant).await?;
+            model::authorize(state, &caller, &account, &name, &agent, &generation, route).await?
         }
         action => {
             diagnostic.stage = "reservation_lookup";
@@ -290,6 +304,10 @@ async fn launch(
     diagnostic.stage = "generation";
     let generation = bootstrap::token()?;
     slot.labels.insert(GENERATION.into(), generation.clone());
+    if let Some(plan) = &account.plan {
+        diagnostic.stage = "plan_validation";
+        plan.bind(&mut slot)?;
+    }
     diagnostic.stage = "reservation";
     if !hubs
         .makings
@@ -298,7 +316,7 @@ async fn launch(
     {
         return Err(Error::Fleet);
     }
-    restore(hubs, &slot, image, &account.owner, tenant, diagnostic).await
+    restore(hubs, &slot, image, account, tenant, diagnostic).await
 }
 
 pub(super) async fn account_machine(
@@ -342,7 +360,7 @@ async fn restore(
     hubs: &CloudHubs,
     slot: &NewHubVm,
     image: &BuildSnapshot,
-    owner: &str,
+    account: &Account,
     tenant: aura_db::Tenant,
     diagnostic: &mut Diagnostic,
 ) -> Result<Value, Error> {
@@ -362,10 +380,16 @@ async fn restore(
         diagnostic.stage = "running";
         let vm = running(hubs, slot, &id, diagnostic).await?;
         let url = start_node(hubs, &vm, &id, image, diagnostic).await?;
+        let plans = model::attach(hubs, slot, account, &id, diagnostic).await?;
         diagnostic.stage = "running_recheck";
         let vm = running(hubs, slot, &id, diagnostic).await?;
-        diagnostic.stage = "claim";
-        let receipt = bootstrap::claim(hubs, &vm, &id, &image.build, owner, &url).await?;
+        diagnostic.stage = if plans.is_empty() {
+            "claim"
+        } else {
+            "plan_claim"
+        };
+        let receipt =
+            bootstrap::claim(hubs, &vm, &id, &image.build, &account.owner, &url, plans).await?;
         configure_node_proxy(hubs, &id, diagnostic).await?;
         diagnostic.stage = "retain";
         hubs.boxd
@@ -376,18 +400,7 @@ async fn restore(
     }
     .await;
     if result.is_err() {
-        if hubs.boxd.destroy(&id).await.is_err() {
-            diagnostic.cleanup = "destroy_uncertain";
-            tracing::warn!(parent: None, "unclaimed image instance needs reconciliation");
-        } else if let Some(generation) = slot.labels.get(GENERATION) {
-            // An ambiguous commit must not replace the launch error or trigger a retry.
-            diagnostic.cleanup = match hubs.makings.release_vm(tenant, generation).await {
-                Ok(()) => "destroy_confirmed",
-                Err(_) => "release_uncertain",
-            };
-        } else {
-            diagnostic.cleanup = "generation_missing";
-        }
+        diagnostic.cleanup = lifecycle::rollback(hubs, tenant, &id, slot, &account.owner).await;
     }
     result
 }

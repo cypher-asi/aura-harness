@@ -195,8 +195,7 @@ async fn install_hub(state: &mut LoopState<'_>, hub: &Arc<CloudHub>) {
 
 /// Give a new `hub` what it shares with the app: the agent host, the
 /// inbox members' requests from their machines are filed in, the session
-/// checkpoints, the record observer, the trace store, the current owner
-/// and the users' plan credentials.
+/// checkpoints, the record observer, the trace store and the current owner.
 fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
     plan_push::install_owner(&state.auth, hub);
     crate::event_loop::factory::runner::attach_cloud(hub);
@@ -219,7 +218,11 @@ fn attach_app(state: &LoopState<'_>, hub: &Arc<CloudHub>) {
     hub.set_app_tools(Arc::new(
         crate::event_loop::channels::surface::ChannelHubTools::new(&state.hub, Arc::downgrade(hub)),
     ));
-    plan_push::attach(&state.auth, hub);
+    // Managed VMs renew just the selected plan via Aura API on each turn.
+    // Only legacy fleets push credentials directly to boxd.
+    if !hub.managed_fleet() {
+        plan_push::attach(&state.auth, hub);
+    }
     // Aura's GitHub App's tokens, from aura-api unless the hub holds a key.
     crate::github_broker::install(hub, state.hub.is_cloud_hub(), &state.auth);
 }

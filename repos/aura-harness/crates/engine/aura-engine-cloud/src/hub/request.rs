@@ -9,7 +9,7 @@ use aura_core_protocol::{
 use aura_core_types::AgentId;
 
 /// What one turn of a cloud agent asks its node for.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct TurnAsk {
     /// Recover the existing turn after a restart, if the node still has
     /// one. The recovery prompt is sent only when no turn survived.
@@ -23,7 +23,7 @@ pub struct TurnAsk {
     /// The model that titles the chat from the prompt, when it wants a
     /// title.
     pub title_model: Option<String>,
-    /// The zOS session's token, for models behind its proxy.
+    /// For a managed VM, only a short-lived Gateway grant, never a ZID session.
     pub auth_jwt: Option<String>,
     /// Where the agent's `claude/*` calls go once the plan's limit is
     /// reached (`zos` or `off`); `None` leaves it to the node.
@@ -44,6 +44,16 @@ pub struct TurnAsk {
     /// Who the prompt is from, as the harness says: the node records it
     /// with this sender. `None` for a caller that doesn't say.
     pub origin: Option<aura_core_types::PromptOrigin>,
+}
+
+impl std::fmt::Debug for TurnAsk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TurnAsk")
+            .field("resume_existing", &self.resume_existing)
+            .field("model", &self.model)
+            .field("authenticated", &self.auth_jwt.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 /// An agent's skills for its cloud turn ([`CloudHub::run_turn`](super::CloudHub::run_turn)).

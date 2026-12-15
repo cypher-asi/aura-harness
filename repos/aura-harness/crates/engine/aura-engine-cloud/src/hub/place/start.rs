@@ -46,29 +46,18 @@ impl CloudHub {
         self.check_new_placement(&request, &hex).await?;
         let owner_tag = names::owner_tag(&request.owner);
         boot.fact("agent", request.name.clone());
-        boot.plan(&PLACE_STAGES);
+        let stages = PLACE_STAGES.map(|stage| match stage {
+            BootStage::Claim if self.managed_fleet() => BootStage::Readiness,
+            other => other,
+        });
+        boot.plan(&stages);
         let prepared = self.prepare(&request, &hex, &owner_tag, boot).await?;
         let view = self
-            .provision_start(prepared.provision, boot, claim)
+            .provision_start(prepared.provision.clone(), boot, claim)
             .await?;
-        let (branch, github) = (prepared.branch, prepared.github);
         report_env(&view, boot);
         warn_if_not_chosen(&view, prepared.version);
-        let remote_url = github.canonical.as_ref().map(RepoRef::https_url);
-        let seed = if let Some(bundle) = prepared.bundle {
-            self.seed_managed(&request, &view, bundle, &branch, boot)
-                .await
-        } else {
-            self.seed(
-                &request,
-                &view,
-                prepared.base_commit.as_deref(),
-                &branch,
-                remote_url.as_deref(),
-                boot,
-            )
-            .await
-        };
+        let seed = self.seed_start(&request, &view, &prepared, boot).await;
         if let Err(err) = seed {
             tracing::warn!(agent = %hex, error = %err, "could not move the agent to its machine; destroying it");
             self.rollback_start(&view, "placement failed").await;
@@ -78,16 +67,45 @@ impl CloudHub {
         // refresh only reaches placements it saw. Catch it up under the
         // refresh's lock, and register it there, so none is missed.
         let _refresh = self.repository_refresh.lock().await;
-        if let Err(err) = self.catch_up_rename(&view, &github).await {
+        if let Err(err) = self.catch_up_rename(&view, &prepared.github).await {
             self.rollback_start(&view, "placement failed").await;
             return Err(err);
         }
-        let placed = placed_agent(&request, &view, branch, github.repo);
+        let placed = placed_agent(
+            &request,
+            &view,
+            prepared.branch.clone(),
+            prepared.github.repo.clone(),
+        );
         if let Err(err) = self.commit_placement(&hex, &placed, &view, owner_tag) {
             self.rollback_start(&view, "placement commit failed").await;
             return Err(err);
         }
         Ok(self.fleet.view(&hex).unwrap_or(view))
+    }
+
+    async fn seed_start(
+        &self,
+        request: &PlaceRequest,
+        view: &MachineView,
+        prepared: &Prepared,
+        boot: &BootReporter,
+    ) -> CloudResult<()> {
+        let remote_url = prepared.github.canonical.as_ref().map(RepoRef::https_url);
+        if let Some(bundle) = prepared.bundle.clone() {
+            return self
+                .seed_managed(request, view, bundle, &prepared.branch, boot)
+                .await;
+        }
+        self.seed(
+            request,
+            view,
+            prepared.base_commit.as_deref(),
+            &prepared.branch,
+            remote_url.as_deref(),
+            boot,
+        )
+        .await
     }
 
     async fn provision_start(

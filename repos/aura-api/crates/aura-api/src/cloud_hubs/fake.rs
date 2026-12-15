@@ -5,8 +5,8 @@
 //! a healthy hub's build would and records every call.
 
 use super::boxd::{
-    validate_runner, validate_runner_secret, Boxd, BoxdError, Capture, ExecOut, NewHubVm, Vm,
-    VmStatus,
+    validate_runner, validate_runner_secret, Boxd, BoxdError, Capture, ExecOut, ManagedPlan,
+    NewHubVm, Vm, VmStatus,
 };
 use crate::hub_auth::Jwk;
 use async_trait::async_trait;
@@ -14,6 +14,8 @@ use ed25519_dalek::SigningKey;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+
+mod plan;
 
 #[cfg(test)]
 type GuestExec = dyn Fn(&str, &[u8], Duration) -> ExecOut + Send + Sync;
@@ -29,6 +31,7 @@ pub struct FakeState {
     pub machines: BTreeMap<String, Vm>,
     /// Secret names only; the fake never retains their values.
     pub runner_secrets: BTreeSet<String>,
+    plan: plan::State,
     /// Snapshot and attached secret name by runner name.
     pub runner_specs: BTreeMap<String, (String, String)>,
     /// Captures keyed by immutable snapshot ID.
@@ -304,6 +307,7 @@ impl Boxd for FakeBoxd {
     }
 
     async fn retain_claimed(&self, id: &str) -> Result<(), BoxdError> {
+        self.state().plan.fresh.remove(id);
         self.call("RetainClaimed", id)
     }
 
@@ -328,6 +332,9 @@ impl Boxd for FakeBoxd {
                 op: "BuildMachine",
                 why: "lost receipt".into(),
             });
+        }
+        if snapshot.is_some() {
+            state.plan.fresh.insert(made.1.clone());
         }
         Ok(made)
     }
@@ -400,15 +407,27 @@ impl Boxd for FakeBoxd {
 
     async fn set_runner_secret(&self, secret: &str, value: &str) -> Result<(), BoxdError> {
         validate_runner_secret(secret, value)?;
-        // Drop simulated server messages just like the gRPC client.
-        self.call("SetVar", secret).map_err(|mut error| {
-            if let BoxdError::Failed { why, .. } | BoxdError::Unavailable { why, .. } = &mut error {
-                *why = "secret write failed".into();
-            }
-            error
-        })?;
+        self.call("SetVar", secret)
+            .map_err(BoxdError::redact_secret)?;
         self.state().runner_secrets.insert(secret.to_string());
         Ok(())
+    }
+
+    async fn set_plan_secret(
+        &self,
+        _plan: ManagedPlan,
+        name: &str,
+        value: &str,
+    ) -> Result<(), BoxdError> {
+        self.write_plan(name, value)
+    }
+
+    async fn attach_plan_secret(&self, id: &str, name: &str) -> Result<(), BoxdError> {
+        self.attach_plan(id, name)
+    }
+
+    async fn remove_plan_secret(&self, name: &str) -> Result<(), BoxdError> {
+        self.remove_plan(name)
     }
 
     async fn start(&self, name: &str) -> Result<(), BoxdError> {
@@ -437,6 +456,7 @@ impl Boxd for FakeBoxd {
     async fn destroy(&self, name: &str) -> Result<(), BoxdError> {
         self.call("DestroyVm", name)?;
         let mut state = self.state();
+        state.plan.fresh.remove(name);
         let name = state.resolve(name).to_string();
         state.machines.remove(&name);
         state.instance_ids.remove(&name);

@@ -310,6 +310,12 @@ fn placeholders_are_filled_and_real_tokens_refused() {
     let mut unset = claim_with("a11ce000", env);
     assert_eq!(fill_placeholders(&mut unset, |_| None).expect("unset"), 0);
     assert!(unset.plans[0].placeholder.is_none());
+    unset.node_id = "aura-vm-a11ce0004567ef890123456789abcdef".into();
+    assert!(fill_placeholders(&mut unset, |_| None).is_err());
+    assert_eq!(
+        fill_placeholders(&mut unset, |_| Some("bxds_test".into())),
+        Ok(1)
+    );
 
     let mut leaked = claim_with("a11ce000", env);
     let err = fill_placeholders(&mut leaked, |_| Some("sk-ant-oat01-real".into()))

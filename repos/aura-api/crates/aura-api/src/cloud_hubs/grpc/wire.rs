@@ -253,6 +253,24 @@ pub(super) fn checked_image(
     )
 }
 
+/// Snapshot restores merge lists and maps. Require the exact intended
+/// access both at creation and around a live spec change.
+pub(super) fn private_access(
+    vm: &proto::GetVmResponse,
+    spec: &proto::MachineSpec,
+    secrets: &[&str],
+) -> bool {
+    vm.isolated
+        && vm.org.is_empty()
+        && vm.org_id.is_empty()
+        && vm.networks.is_empty()
+        && spec.networks.is_empty()
+        && spec.env.is_empty()
+        && spec.connections.is_empty()
+        && spec.agents.is_empty()
+        && spec.secrets.as_slice() == secrets
+}
+
 pub(super) fn created_private(
     answer: proto::CreateVmResponse,
     name: &str,
@@ -266,8 +284,6 @@ pub(super) fn created_private(
         tracing::warn!("private allocation: missing readback");
         refused()
     })?;
-    // Snapshot restores merge lists and maps. Refuse inherited access even
-    // if our request named only the intended secret and no networks.
     let spec = made.spec.as_ref().ok_or_else(|| {
         tracing::warn!("private allocation: missing spec");
         refused()
@@ -275,15 +291,7 @@ pub(super) fn created_private(
     if made.name != name
         || (!answer.vm_id.is_empty() && answer.vm_id != made.vm_id)
         || (!answer.name.is_empty() && answer.name != made.name)
-        || !made.isolated
-        || !made.org.is_empty()
-        || !made.org_id.is_empty()
-        || !made.networks.is_empty()
-        || !spec.networks.is_empty()
-        || !spec.env.is_empty()
-        || !spec.connections.is_empty()
-        || !spec.agents.is_empty()
-        || spec.secrets.as_slice() != secrets
+        || !private_access(&made, spec, secrets)
     {
         tracing::warn!(
             isolated = made.isolated,

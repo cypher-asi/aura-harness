@@ -39,21 +39,12 @@ pub(super) fn machine_facts(boot: &BootReporter, machine: &MachineInfo, networks
             human_bytes(machine.disk_bytes)
         ),
     );
-    if let Some(source) = &machine.source {
-        boot.fact(
-            "source",
-            match source {
-                VmSource::Snapshot { name, version } => match version {
-                    Some(version) => format!("snapshot {name} v{version}"),
-                    None => format!("snapshot {name}"),
-                },
-                VmSource::Fork { parent } => format!("fork of {parent}"),
-                VmSource::Image { image } if image.is_empty() => "boxd default image".into(),
-                VmSource::Image { image } => format!("image {image}"),
-            },
-        );
+    if let Some(source) = machine.source.as_ref().map(source_fact) {
+        boot.fact("source", source);
     }
-    boot.fact("boot time", format!("{} ms", machine.boot_ms));
+    if machine.boot_ms > 0 {
+        boot.fact("boot time", format!("{} ms", machine.boot_ms));
+    }
     boot.fact(
         "network",
         if machine.isolated {
@@ -69,6 +60,18 @@ pub(super) fn machine_facts(boot: &BootReporter, machine: &MachineInfo, networks
     }
     if !machine.public_ip.is_empty() {
         boot.fact("address", machine.public_ip.clone());
+    }
+}
+
+fn source_fact(source: &VmSource) -> String {
+    match source {
+        VmSource::Snapshot { name, version } => match version {
+            Some(version) => format!("snapshot {name} v{version}"),
+            None => format!("snapshot {name}"),
+        },
+        VmSource::Fork { parent } => format!("fork of {parent}"),
+        VmSource::Image { image } if image.is_empty() => "boxd default image".into(),
+        VmSource::Image { image } => format!("image {image}"),
     }
 }
 

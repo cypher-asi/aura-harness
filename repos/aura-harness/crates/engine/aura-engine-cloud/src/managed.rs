@@ -3,6 +3,7 @@
 
 mod bootstrap;
 pub(crate) mod candidate;
+pub(crate) mod model;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -30,6 +31,9 @@ pub(crate) struct ManagedProvider {
     auth: Arc<AuthManager>,
     client: Client,
     endpoint: String,
+    // Only one active managed agent per account. Avoid resending unchanged
+    // access on every turn. This fingerprint is never persisted or logged.
+    published_plan: parking_lot::Mutex<Option<blake3::Hash>>,
 }
 
 #[derive(Deserialize)]
@@ -102,6 +106,7 @@ impl ManagedProvider {
             auth,
             client,
             endpoint,
+            published_plan: parking_lot::Mutex::new(None),
         })
     }
 
@@ -207,6 +212,14 @@ impl ManagedProvider {
         other: CloudError,
     ) -> CloudError {
         match response.status() {
+            StatusCode::FORBIDDEN if matches!(action, "bootstrap" | "model") => {
+                let body = self
+                    .read_json::<serde_json::Value>("refusal", response, 4096)
+                    .await
+                    .ok();
+                let code = body.as_ref().and_then(|v| v["error"]["code"].as_str());
+                model::refusal(action, code)
+            }
             StatusCode::FORBIDDEN => CloudError::FleetDenied(action),
             StatusCode::UNAUTHORIZED => {
                 let body = self

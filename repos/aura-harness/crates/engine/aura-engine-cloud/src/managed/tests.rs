@@ -248,7 +248,7 @@ async fn bootstrap_sends_only_the_slot_binding_and_returns_the_validated_claim()
     let ready = provider
         .managed_bootstrap()
         .unwrap()
-        .bootstrap("one", "agent-id", "owner", "test")
+        .bootstrap("one", "agent-id", "owner", "test", None)
         .await
         .unwrap();
     let (auth, body) = rx.try_recv().unwrap();
@@ -328,7 +328,9 @@ async fn bootstrap_rejects_inconsistent_receipts_without_echoing_response_data()
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     for (i, (pointer, _)) in cases.iter().enumerate() {
         provider.endpoint = format!("{origin}/{i}");
-        let result = provider.bootstrap("one", "agent-id", "owner", "test").await;
+        let result = provider
+            .bootstrap("one", "agent-id", "owner", "test", None)
+            .await;
         assert!(
             matches!(result, Err(CloudError::UnconfirmedBootstrap(message)) if message == "returned an invalid or mismatched slot receipt"),
             "{pointer}"

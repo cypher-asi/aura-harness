@@ -159,6 +159,9 @@ pub fn fill_placeholders(
             ));
         }
         let Some(value) = lookup(&plan.env).filter(|v| !v.trim().is_empty()) else {
+            if claim.node_id.starts_with("aura-vm-") {
+                return Err("managed VM is missing its selected plan placeholder".into());
+            }
             plan.placeholder = None;
             continue;
         };

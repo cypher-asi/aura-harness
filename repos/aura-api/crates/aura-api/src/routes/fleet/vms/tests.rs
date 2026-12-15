@@ -1,5 +1,6 @@
 #[cfg(target_os = "linux")]
 mod local_node;
+mod plans;
 
 use super::*;
 use crate::cloud_hubs::{boxd::Capture, fake::FakeBoxd, MemoryMakings};
@@ -63,7 +64,7 @@ impl Fixture {
             &self.hubs,
             &self.slot,
             &self.image,
-            &self.account.owner,
+            &self.account,
             tenant(),
             &mut Diagnostic::default(),
         )
@@ -108,6 +109,7 @@ async fn restore_rechecks_exact_capture_then_verifies_and_claims_by_id() {
     let input: Value = serde_json::from_slice(&f.boxd.state().stdins[0].1).unwrap();
     assert_eq!(input["owner"], f.account.owner);
     assert_eq!(input["node_token"], result["node_token"]);
+    assert!(input.get("plans").is_none());
     assert!(result["claimed"].get("unexpected").is_none());
 }
 
@@ -171,7 +173,7 @@ async fn duplicate_install_cannot_adopt_or_delete_first_machine() {
         &f.hubs,
         &second,
         &f.image,
-        &f.account.owner,
+        &f.account,
         tenant(),
         &mut Diagnostic::default()
     )
@@ -327,17 +329,20 @@ async fn release_failure_preserves_launch_error_and_reservation() {
 }
 
 impl Fixture {
-    async fn publish(&self) -> String {
-        let receipt = launch(
+    async fn launch(&self, diagnostic: &mut Diagnostic) -> Result<Value, Error> {
+        launch(
             &self.hubs,
             tenant(),
             &self.account,
             self.slot.clone(),
             &self.image,
-            &mut Diagnostic::default(),
+            diagnostic,
         )
         .await
-        .unwrap();
+    }
+
+    async fn publish(&self) -> String {
+        let receipt = self.launch(&mut Diagnostic::default()).await.unwrap();
         receipt["machines"][0]["labels"][GENERATION]
             .as_str()
             .unwrap()

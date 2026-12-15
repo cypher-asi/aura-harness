@@ -35,6 +35,24 @@ pub const ROLE_QUEUE_RUNNER: &str = "queue-runner";
 /// for.
 pub const LABEL_USER: &str = "aura.user";
 
+/// Owner plans supported by the managed fleet.
+#[derive(Copy, Clone, Eq, PartialEq, Debug)]
+pub enum ManagedPlan {
+    Claude,
+    Chatgpt,
+}
+
+impl ManagedPlan {
+    /// Stable identifier used by the trusted API when naming a secret.
+    #[must_use]
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+            Self::Chatgpt => "chatgpt",
+        }
+    }
+}
+
 /// Where a machine stands, as far as making a hub cares.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VmStatus {
@@ -155,6 +173,24 @@ impl BoxdError {
     pub const fn is_transient(&self) -> bool {
         matches!(self, Self::Unavailable { .. })
     }
+
+    /// Keep the error category, never a provider message or endpoint.
+    pub(super) fn redact_secret(mut self) -> Self {
+        if let Self::Failed { why, .. } | Self::Unavailable { why, .. } = &mut self {
+            *why = "secret operation failed".into();
+        }
+        self
+    }
+}
+
+pub(super) fn validate_plan_field(op: &'static str, field: &str) -> Result<(), BoxdError> {
+    if field.is_empty() || field.trim() != field {
+        return Err(BoxdError::Failed {
+            op,
+            why: "invalid plan secret parameter".into(),
+        });
+    }
+    Ok(())
 }
 
 pub(super) fn validate_runner(
@@ -272,6 +308,21 @@ pub trait Boxd: Send + Sync {
     async fn set_runner_secret(&self, _secret: &str, _value: &str) -> Result<(), BoxdError> {
         Err(BoxdError::PermissionDenied { op: "SetVar" })
     }
+
+    /// Write short-lived owner access, never refresh credentials. The API
+    /// supplies the private name; the plan fixes the sole allowed host.
+    async fn set_plan_secret(
+        &self,
+        plan: ManagedPlan,
+        name: &str,
+        value: &str,
+    ) -> Result<(), BoxdError>;
+
+    /// After verifying the digest, attach to the fresh allocation's ID only.
+    async fn attach_plan_secret(&self, id: &str, name: &str) -> Result<(), BoxdError>;
+
+    /// Revoke the private secret. Already absent is success.
+    async fn remove_plan_secret(&self, name: &str) -> Result<(), BoxdError>;
 
     /// Start (wake) the machine called `name`.
     async fn start(&self, name: &str) -> Result<(), BoxdError>;

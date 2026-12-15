@@ -18,6 +18,7 @@ struct Process {
     name: String,
     prompt: String,
     enabled: bool,
+    config: Option<serde_json::Value>,
 }
 
 #[derive(serde::Deserialize)]
@@ -27,11 +28,18 @@ struct ProcessReply {
 }
 
 impl ProcessReply {
-    fn matches(&self, name: &str) -> bool {
+    fn matches(&self, name: &str, model: Option<&str>) -> bool {
         self.ok
             && !self.process.enabled
             && self.process.name == name
             && self.process.prompt == PROMPT
+            && model.is_none_or(|id| {
+                self.process
+                    .config
+                    .as_ref()
+                    .and_then(|c| c["model"].as_str())
+                    == Some(id)
+            })
     }
 }
 
@@ -48,6 +56,7 @@ struct Run {
     process_id: uuid::Uuid,
     run_id: uuid::Uuid,
     status: aura_store_db::ProcessRunStatus,
+    error: Option<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -69,6 +78,8 @@ pub(super) async fn verify(
     machine: &MachineInfo,
     base: &str,
     token: &BoxdToken,
+    model: Option<&str>,
+    gateway: Option<&BoxdToken>,
 ) -> CloudResult<()> {
     let client = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -76,24 +87,26 @@ pub(super) async fn verify(
         .map_err(|_| failure(machine, "could not build node client"))?;
     let url = format!("{}/v1/processes", base.trim_end_matches('/'));
     let name = format!("readiness-{}", uuid::Uuid::new_v4());
-    let create = client.post(&url).json(&serde_json::json!({
+    let mut task = serde_json::json!({
         "name": name, "prompt": PROMPT, "cron": "0 0 1 1 *", "enabled": false
-    }));
+    });
+    if let Some(id) = model {
+        task["config"] = serde_json::json!({"model":id});
+    }
+    let create = client.post(&url).json(&task);
     let created: ProcessReply = reply(machine, "create", create, token).await?;
-    if !created.matches(&name) {
+    if !created.matches(&name, model) {
         // Don't delete an unrelated record returned by a stale or broken node.
         return Err(failure(machine, "node did not create the disposable task"));
     }
     let id = created.process.id;
     let url = format!("{url}/{id}");
-    let execution = tokio::time::timeout(RUN_LIMIT, execute(machine, token, &client, &url, id))
-        .await
-        .unwrap_or_else(|_| {
-            Err(failure(
-                machine,
-                "disposable task timed out after 60s; check model access",
-            ))
-        });
+    let execution = tokio::time::timeout(
+        RUN_LIMIT,
+        execute(machine, token, &client, &url, id, gateway),
+    )
+    .await
+    .unwrap_or_else(|_| Err(failure(machine, "disposable task timed out after 60s")));
     let cleanup = remove(machine, token, &client, &url).await;
     if let (Err(_), Err(error)) = (&execution, &cleanup) {
         tracing::warn!(%error, "readiness task cleanup also failed; discarding slot");
@@ -120,10 +133,17 @@ async fn execute(
     client: &reqwest::Client,
     url: &str,
     id: uuid::Uuid,
+    gateway: Option<&BoxdToken>,
 ) -> CloudResult<()> {
     use aura_store_db::ProcessRunStatus;
 
-    let trigger = client.post(format!("{url}/trigger"));
+    let mut trigger = client.post(format!("{url}/trigger"));
+    if let Some(grant) = gateway {
+        let mut header = reqwest::header::HeaderValue::from_str(grant.expose())
+            .map_err(|_| failure(machine, "invalid Gateway authorization"))?;
+        header.set_sensitive(true);
+        trigger = trigger.header("x-aura-gateway-token", header);
+    }
     let started: Triggered = reply(machine, "trigger", trigger, token).await?;
     if !started.ok
         || started.run.process_id != id
@@ -134,16 +154,13 @@ async fn execute(
     let history = format!("{url}/runs");
     loop {
         let page: History = reply(machine, "poll", client.get(&history), token).await?;
-        let status = page
-            .status(id, started.run.run_id)
+        let run = page
+            .matching_run(id, started.run.run_id)
             .ok_or_else(|| failure(machine, "disposable task run not found"))?;
-        match status {
+        match run.status {
             ProcessRunStatus::Success => return Ok(()),
             ProcessRunStatus::Failure => {
-                return Err(failure(
-                    machine,
-                    "disposable task failed; check model access on the managed node",
-                ))
+                return Err(failure(machine, run_failure(run.error.as_deref())))
             }
             ProcessRunStatus::Running => tokio::time::sleep(Duration::from_secs(1)).await,
         }
@@ -151,18 +168,37 @@ async fn execute(
 }
 
 impl History {
-    fn status(
-        &self,
-        process: uuid::Uuid,
-        run: uuid::Uuid,
-    ) -> Option<aura_store_db::ProcessRunStatus> {
+    fn matching_run(&self, process: uuid::Uuid, run: uuid::Uuid) -> Option<&Run> {
         if !self.ok {
             return None;
         }
         self.runs
             .iter()
             .find(|record| record.process_id == process && record.run_id == run)
-            .map(|record| record.status)
+    }
+}
+
+// The node stores terminal error frames as "code: message". Neither the
+// provider's message nor an unrecognized code is safe to display or log.
+fn run_failure(error: Option<&str>) -> &'static str {
+    use aura_agent::{ERROR_INSUFFICIENT_CREDITS, ERROR_LIMIT_REACHED, ERROR_UNAUTHORIZED};
+
+    let code = error
+        .and_then(|text| text.split_once(": "))
+        .map(|(code, _)| code);
+    match code {
+        Some(ERROR_UNAUTHORIZED) => "disposable task failed: model access denied",
+        Some(ERROR_INSUFFICIENT_CREDITS) => "disposable task failed: insufficient model credits",
+        Some(ERROR_LIMIT_REACHED) => "disposable task failed: model usage limit reached",
+        Some("rate_limit") => "disposable task failed: model rate limit reached",
+        Some("missing_model") => "disposable task failed: no model selected",
+        Some("llm_error") => "disposable task failed: model call failed",
+        Some("output_limit") => "disposable task failed: model output limit reached",
+        Some("disk_full") => "disposable task failed: insufficient disk space on the node",
+        Some("kernel_error") => "disposable task failed: node kernel error",
+        Some("turn_error") => "disposable task failed: node could not process the turn",
+        Some("internal_error") => "disposable task failed: internal node error",
+        _ => "disposable task failed",
     }
 }
 
@@ -269,46 +305,89 @@ mod tests {
                 "enabled": false, "prompt": PROMPT
             }
         }))?;
-        assert!(response.matches("readiness-a"));
-        assert!(!response.matches("readiness-b"));
+        assert!(response.matches("readiness-a", None));
+        assert!(!response.matches("readiness-b", None));
+        assert!(!response.matches("readiness-a", Some("chatgpt/gpt-5")));
+        response.process.config = Some(json!({"model":"chatgpt/gpt-5"}));
+        assert!(response.matches("readiness-a", Some("chatgpt/gpt-5")));
+        assert!(!response.matches("readiness-a", Some("gpt-5")));
         response.process.enabled = true;
-        assert!(!response.matches("readiness-a"));
+        assert!(!response.matches("readiness-a", None));
         response.process.enabled = false;
         response.ok = false;
-        assert!(!response.matches("readiness-a"));
+        assert!(!response.matches("readiness-a", None));
         Ok(())
     }
 
     #[test]
-    fn a_success_from_a_different_run_or_process_does_not_prove_readiness() {
-        use aura_store_db::ProcessRunStatus::{Running, Success};
+    fn only_the_triggered_run_can_supply_status_or_error() -> Result<(), serde_json::Error> {
+        use aura_store_db::ProcessRunStatus::Running;
         let process = uuid::Uuid::new_v4();
         let run = uuid::Uuid::new_v4();
         let unrelated = uuid::Uuid::new_v4();
-        let mut page = History {
-            ok: true,
-            runs: vec![
-                Run {
-                    process_id: process,
-                    run_id: unrelated,
-                    status: Success,
-                },
-                Run {
-                    process_id: unrelated,
-                    run_id: run,
-                    status: Success,
-                },
-            ],
-        };
-        assert_eq!(page.status(process, run), None);
+        let mut page: History = serde_json::from_value(json!({
+            "ok": true,
+            "runs": [
+                {"process_id":process, "run_id":unrelated, "status":"success"},
+                {"process_id":unrelated, "run_id":run, "status":"success"},
+                {"process_id":process, "run_id":unrelated, "status":"failure",
+                 "error":"unauthorized: PRIVATE"},
+                {"process_id":unrelated, "run_id":run, "status":"failure",
+                 "error":"limit_reached: PRIVATE"}
+            ]
+        }))?;
+        assert!(page.matching_run(process, run).is_none());
         page.runs.push(Run {
             process_id: process,
             run_id: run,
             status: Running,
+            error: None,
         });
-        assert_eq!(page.status(process, run), Some(Running));
+        let matched = page.matching_run(process, run);
+        assert_eq!(matched.map(|record| record.status), Some(Running));
+        assert!(matched.is_some_and(|record| record.error.is_none()));
         page.ok = false;
-        assert_eq!(page.status(process, run), None);
+        assert!(page.matching_run(process, run).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn terminal_codes_only_report_fixed_messages() {
+        for (code, reason) in [
+            ("unauthorized", "model access denied"),
+            ("insufficient_credits", "insufficient model credits"),
+            ("limit_reached", "model usage limit reached"),
+            ("rate_limit", "model rate limit reached"),
+            ("missing_model", "no model selected"),
+            ("llm_error", "model call failed"),
+            ("output_limit", "model output limit reached"),
+            ("disk_full", "insufficient disk space on the node"),
+            ("kernel_error", "node kernel error"),
+            ("turn_error", "node could not process the turn"),
+            ("internal_error", "internal node error"),
+        ] {
+            let raw = format!("{code}: PRIVATE Bearer fleet-token\nunauthorized: other");
+            assert_eq!(
+                run_failure(Some(&raw)),
+                format!("disposable task failed: {reason}")
+            );
+        }
+    }
+
+    #[test]
+    fn absent_unknown_or_malformed_errors_do_not_suggest_a_cause() {
+        for error in [
+            None,
+            Some(""),
+            Some("PRIVATE Bearer fleet-token: unauthorized: details"),
+            Some("unauthorized_extra: PRIVATE"),
+            Some("unauthorized:PRIVATE"),
+            Some("unauthorized"),
+            Some("401: PRIVATE"),
+            Some("run ended before completing a turn"),
+        ] {
+            assert_eq!(run_failure(error), "disposable task failed");
+        }
     }
 
     #[test]

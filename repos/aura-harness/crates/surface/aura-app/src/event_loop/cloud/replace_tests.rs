@@ -228,6 +228,7 @@ impl World {
             project_dir: self._cloud_dir.path().join("project"),
             build_command: None,
             fork_from: None,
+            model: None,
             owner: aura_core_auth::Owner::Local,
             owner_name: None,
             clean: true,

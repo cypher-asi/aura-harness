@@ -1,4 +1,5 @@
 mod cancellation;
+mod model;
 mod stages;
 use super::tests::{provider, receipt, sign_in};
 use super::*;
@@ -24,6 +25,7 @@ fn request() -> ProvisionRequest {
         project: "project".into(),
         name: SLOT.into(),
         owner: OWNER.into(),
+        model: None,
         origin: MachineOrigin::Fresh,
         seal: vec![],
         secrets: vec![],
@@ -227,7 +229,11 @@ fn probe_stub(
 }
 
 fn run(status: &str) -> Value {
-    json!({"run_id":RUN,"process_id":PROCESS,"status":status})
+    let mut record = json!({"run_id":RUN,"process_id":PROCESS,"status":status});
+    if status == "failure" {
+        record["error"] = json!(format!("unauthorized: PRIVATE Bearer {}", "a".repeat(64)));
+    }
+    record
 }
 
 fn check_probe_calls(calls: &mut UnboundedReceiver<&'static str>) {

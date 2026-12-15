@@ -97,6 +97,7 @@ pub(super) fn request_in(project: &Path) -> PlaceRequest {
         project_dir: project.to_path_buf(),
         build_command: None,
         fork_from: None,
+        model: None,
         owner: Owner::Local,
         owner_name: None,
         clean: false,
