@@ -16,7 +16,6 @@ use std::time::Duration;
 
 use super::NodeClient;
 use crate::{CloudError, CloudResult};
-use aura_core_types::ErrorChain;
 use reqwest::{Method, StatusCode};
 
 /// Before what an unreachable node's error says.
@@ -147,12 +146,8 @@ impl NodeClient {
             let failed = match request.send().await {
                 Ok(response) if response.status().is_success() => return Ok(response),
                 Ok(response) if !is_unreachable_status(response.status()) => return Ok(response),
-                Ok(response) => {
-                    let status = response.status();
-                    let body = response.text().await.unwrap_or_default();
-                    self.fail(op, failure_text(self.node(), status, &body))
-                }
-                Err(err) => return Err(self.fail(op, ErrorChain(&err))),
+                Ok(response) => self.response_failure(op, response).await,
+                Err(err) => return Err(self.request_failure(op, &err)),
             };
             let (Some(again), true, Some(wait)) =
                 (again, may_retry(&failed, &method), tries.next())

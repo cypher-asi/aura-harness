@@ -21,11 +21,19 @@ pub enum CloudError {
     #[error("boxd sign-in failed: {0}")]
     Auth(String),
     /// Managed fleet access was refused; renewing a plan cannot grant it.
-    #[error("Managed fleet access denied (403) for this ZID.")]
-    FleetDenied,
+    #[error(
+        "Managed fleet {0} denied (403). Check fleet access for the signed-in ZID before retrying."
+    )]
+    FleetDenied(&'static str),
     /// The API explicitly requested a recent interactive sign-in.
-    #[error("Cloud access requires a recent ZID sign-in. Use /login for ZID, then retry within 10 minutes.")]
-    FreshSignInRequired,
+    #[error("Managed fleet {0} requires a recent ZID sign-in. Use /login for ZID, then retry within 10 minutes.")]
+    FreshSignInRequired(&'static str),
+    /// A managed allocation may already exist. Never automatically replay it.
+    #[error("Managed bootstrap {0}. Check the account's VM status before manually retrying.")]
+    UnconfirmedBootstrap(String),
+    /// The managed service failed before issuing an allocation request.
+    #[error("Managed select failed: {0}. Check fleet availability and connectivity.")]
+    SelectionUnavailable(String),
     /// A gRPC call returned an error status.
     #[error("boxd {op} failed ({code}): {message}")]
     Rpc {

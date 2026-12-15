@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 use std::time::Instant;
+use tracing::Instrument;
 
 use aura_config::MachineSize;
 use aura_core_types::VmEvent;
@@ -72,9 +73,18 @@ impl VmFleet {
         let base = self.managed_probe_base.as_deref().unwrap_or(base);
         boot.run(
             BootStage::Claim,
-            super::managed_probe::verify(machine, base, &result.node_token),
+            boot.wait(
+                BootStage::Claim,
+                "authenticated disposable task and cleanup",
+                None,
+                super::managed_probe::verify(machine, base, &result.node_token),
+            ),
         )
         .await?;
+        tracing::info!(
+            operation = "publish",
+            "verified disposable work and cleanup; publishing managed claim"
+        );
         self.publish_managed(&request, result);
         unkept.disarm();
         self.view(&request.agent).ok_or(CloudError::NotFound {
@@ -96,17 +106,20 @@ impl VmFleet {
         let install = self.settings.install.clone();
         // Even if the waiter goes away during the POST, receive its answer
         // before deciding whether there is a validated slot to destroy.
-        tokio::spawn(async move {
-            let managed = provider
-                .managed_bootstrap()
-                .ok_or(CloudError::InvalidResponse {
-                    op: "bootstrap",
-                    message: "managed startup unavailable".into(),
-                })?;
-            let result = managed.bootstrap(&name, &agent, &owner, &install).await?;
-            let unkept = Unkept::bootstrapped(provider, name);
-            Ok((result, unkept))
-        })
+        tokio::spawn(
+            async move {
+                let managed = provider
+                    .managed_bootstrap()
+                    .ok_or(CloudError::InvalidResponse {
+                        op: "bootstrap",
+                        message: "managed startup unavailable".into(),
+                    })?;
+                let result = managed.bootstrap(&name, &agent, &owner, &install).await?;
+                let unkept = Unkept::bootstrapped(provider, name);
+                Ok((result, unkept))
+            }
+            .in_current_span(),
+        )
         .await
         .map_err(|err| CloudError::io("bootstrap a managed agent", std::io::Error::other(err)))?
     }

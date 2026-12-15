@@ -79,20 +79,39 @@ pub(super) async fn verify(
     let create = client.post(&url).json(&serde_json::json!({
         "name": name, "prompt": PROMPT, "cron": "0 0 1 1 *", "enabled": false
     }));
-    let created: ProcessReply = reply(machine, create, token).await?;
+    let created: ProcessReply = reply(machine, "create", create, token).await?;
     if !created.matches(&name) {
         // Don't delete an unrelated record returned by a stale or broken node.
         return Err(failure(machine, "node did not create the disposable task"));
     }
     let id = created.process.id;
     let url = format!("{url}/{id}");
-    let execution =
-        tokio::time::timeout(RUN_LIMIT, execute(machine, token, &client, &url, id)).await;
-    let removed: Deleted = reply(machine, client.delete(&url), token).await?;
+    let execution = tokio::time::timeout(RUN_LIMIT, execute(machine, token, &client, &url, id))
+        .await
+        .unwrap_or_else(|_| {
+            Err(failure(
+                machine,
+                "disposable task timed out after 60s; check model access",
+            ))
+        });
+    let cleanup = remove(machine, token, &client, &url).await;
+    if let (Err(_), Err(error)) = (&execution, &cleanup) {
+        tracing::warn!(%error, "readiness task cleanup also failed; discarding slot");
+    }
+    execution.and(cleanup)
+}
+
+async fn remove(
+    machine: &MachineInfo,
+    token: &BoxdToken,
+    client: &reqwest::Client,
+    url: &str,
+) -> CloudResult<()> {
+    let removed: Deleted = reply(machine, "delete", client.delete(url), token).await?;
     if !removed.ok {
         return Err(failure(machine, "node did not remove the disposable task"));
     }
-    execution.map_err(|_| failure(machine, "disposable task timed out"))?
+    Ok(())
 }
 
 async fn execute(
@@ -105,7 +124,7 @@ async fn execute(
     use aura_store_db::ProcessRunStatus;
 
     let trigger = client.post(format!("{url}/trigger"));
-    let started: Triggered = reply(machine, trigger, token).await?;
+    let started: Triggered = reply(machine, "trigger", trigger, token).await?;
     if !started.ok
         || started.run.process_id != id
         || started.run.status != ProcessRunStatus::Running
@@ -114,13 +133,18 @@ async fn execute(
     }
     let history = format!("{url}/runs");
     loop {
-        let page: History = reply(machine, client.get(&history), token).await?;
+        let page: History = reply(machine, "poll", client.get(&history), token).await?;
         let status = page
             .status(id, started.run.run_id)
             .ok_or_else(|| failure(machine, "disposable task run not found"))?;
         match status {
             ProcessRunStatus::Success => return Ok(()),
-            ProcessRunStatus::Failure => return Err(failure(machine, "disposable task failed")),
+            ProcessRunStatus::Failure => {
+                return Err(failure(
+                    machine,
+                    "disposable task failed; check model access on the managed node",
+                ))
+            }
             ProcessRunStatus::Running => tokio::time::sleep(Duration::from_secs(1)).await,
         }
     }
@@ -153,33 +177,43 @@ fn failure(machine: &MachineInfo, message: impl Into<String>) -> CloudError {
 /// Never put a response body or a credential-bearing request into an error.
 async fn reply<T: DeserializeOwned>(
     machine: &MachineInfo,
+    operation: &'static str,
     request: reqwest::RequestBuilder,
     token: &BoxdToken,
 ) -> CloudResult<T> {
+    tracing::info!(
+        operation,
+        limit_s = CALL_LIMIT.as_secs(),
+        "managed readiness request"
+    );
+    let fail = |why: &str| failure(machine, format!("{operation}: {why}"));
+    let transport = |error: reqwest::Error| {
+        if error.is_timeout() {
+            fail("node request timed out after 10s; check connectivity")
+        } else {
+            fail("node request failed; check connectivity")
+        }
+    };
     let mut response = request
         .bearer_auth(token.expose())
         .timeout(CALL_LIMIT)
         .send()
         .await
-        .map_err(|_| failure(machine, "node request failed"))?;
+        .map_err(transport)?;
     if !response.status().is_success() {
-        return Err(failure(
-            machine,
-            format!("node returned {}", response.status()),
-        ));
+        return Err(fail(&format!(
+            "node returned HTTP {}; check managed node access",
+            response.status()
+        )));
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response
-        .chunk()
-        .await
-        .map_err(|_| failure(machine, "incomplete reply"))?
-    {
+    while let Some(chunk) = response.chunk().await.map_err(transport)? {
         if chunk.len() > REPLY_LIMIT - bytes.len() {
-            return Err(failure(machine, "reply too large"));
+            return Err(fail("reply too large"));
         }
         bytes.extend_from_slice(&chunk);
     }
-    serde_json::from_slice(&bytes).map_err(|_| failure(machine, "invalid task reply"))
+    serde_json::from_slice(&bytes).map_err(|_| fail("invalid task reply"))
 }
 
 #[cfg(test)]

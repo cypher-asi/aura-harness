@@ -1,3 +1,4 @@
+mod stages;
 use super::tests::{provider, receipt, sign_in};
 use super::*;
 use crate::fleet::{FleetSettings, MemoryLedger, ProvisionRequest, VmFleet, VmState};
@@ -48,9 +49,6 @@ impl Drop for Fixture {
 }
 
 async fn fixture(node: Router) -> Fixture {
-    let dir = tempfile::tempdir().unwrap();
-    let mut provider = provider(&dir);
-    sign_in(&provider, "fleet-token");
     let (tx, calls) = mpsc::unbounded_channel();
     let app = node.route(
         "/v1/cloud/{service}",
@@ -75,6 +73,13 @@ async fn fixture(node: Router) -> Fixture {
             },
         ),
     );
+    serve(app, calls).await
+}
+
+async fn serve(app: Router, calls: UnboundedReceiver<Value>) -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let mut provider = provider(&dir);
+    sign_in(&provider, "fleet-token");
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     provider.endpoint = format!("{base}/v1/cloud/fleet");
@@ -275,7 +280,7 @@ async fn managed_selection_mismatch_never_allocates() {
     let agent = req.agent.clone();
     assert!(matches!(
         f.fleet.provision(req).await,
-        Err(CloudError::InvalidResponse { .. })
+        Err(CloudError::InvalidResponse { op: "select", .. })
     ));
     assert!(f.calls.try_recv().is_err());
     assert!(f.fleet.view(&agent).is_none());
