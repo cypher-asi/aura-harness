@@ -3,7 +3,7 @@
 //! changes owners. Treat name/label mismatches as conflicts, not as permission
 //! to adopt or delete an existing machine. Only bootstrap returns a scoped node bearer.
 //!
-//! Only self-inventory can explain missing or conflicting grants. Operators can distinguish roster/release
+//! Operators can distinguish roster/release
 //! selection (`enrollment`), filtered inventory fetch (`upstream_list`) and a slot
 //! that cannot be bound or verified (`vm_binding`). Log only fixed stages without
 //! request spans: labels, identities and provider errors may contain secrets.
@@ -84,43 +84,68 @@ pub(super) async fn handle(
     }
     let hubs = configured(&state)?;
     let request: Request = serde_json::from_slice(&body).map_err(|_| Error::Fleet)?;
-    let enrollment = agents::enrollment(&state, hubs, &caller, &request).await;
-    let Request {
-        action,
-        name,
-        agent,
-        owner,
-    } = request;
-    let (slots, release, reservation) = enrollment.inspect_err(|_| {
-        if action == Action::List {
-            ListStage::Enrollment.warn();
-        }
-    })?;
     let tenant = state.accounts.sign_in(&caller.user).await?;
-    let user = tenant.user_id.to_string();
-    if action == Action::Bootstrap {
-        let slot = binding(&name, slots.get(&name).ok_or(Error::Fleet)?, &user)?;
-        let start = bootstrap::start(
-            hubs,
-            &slot,
-            release.as_ref().ok_or(Error::Fleet)?,
-            agent.as_deref().ok_or(Error::Fleet)?,
-            owner.as_deref().ok_or(Error::Fleet)?,
-            reservation,
-        );
-        return Ok(private(
-            &tokio::time::timeout(std::time::Duration::from_secs(52), start)
-                .await
-                .map_err(|_| Error::Fleet)??,
-        ));
+    if request.action == Action::Bootstrap {
+        return vms::legacy_start(&state, hubs, tenant, caller.user.as_str(), request).await;
     }
-    if agent.is_some() || owner.is_some() {
+    let action = request.action;
+    if request.agent.is_some()
+        || request.owner.is_some()
+        || (action == Action::List) != request.name.is_empty()
+    {
         return Err(Error::Fleet);
     }
+    if request.name.starts_with("aura-vm-") {
+        let name = request.name;
+        let operation = match action {
+            Action::Get => vms::Request::Get { name },
+            Action::Wake => vms::Request::Wake { name },
+            Action::Hibernate => vms::Request::Hibernate { name },
+            Action::Destroy => vms::Request::Destroy { name },
+            _ => return Err(Error::Fleet),
+        };
+        return vms::handle(State(state), caller, axum::Json(operation)).await;
+    }
+    let slots = agents::slots(&state, hubs, &caller, tenant, &request)
+        .await
+        .inspect_err(|_| {
+            if action == Action::List {
+                ListStage::Enrollment.warn();
+            }
+        })?;
+    respond(
+        hubs,
+        request,
+        &slots,
+        tenant.user_id.to_string(),
+        caller.user.as_str(),
+    )
+    .await
+}
+
+async fn respond(
+    hubs: &CloudHubs,
+    request: Request,
+    slots: &Slots,
+    user: String,
+    subject: &str,
+) -> Result<Response, Error> {
+    let name = request.name;
+    let action = request.action;
     let machines = if action == Action::List && name.is_empty() {
-        inventory(hubs, &slots, &user).await?
+        let mut rows = inventory(hubs, slots, &user).await?;
+        if let Some(vm) = vms::account_machine(hubs, user, subject).await? {
+            rows.push(view(&vm));
+        }
+        rows
     } else {
-        let labels = slots.get(&name).ok_or(Error::Fleet)?;
+        let fallback;
+        let labels = if let Some(labels) = slots.get(&name) {
+            labels
+        } else {
+            fallback = agents::cleanup(hubs, action, &name, &user).await?;
+            &fallback
+        };
         let slot = binding(&name, labels, &user)?;
         apply(hubs, action, &slot).await?.into_iter().collect()
     };
@@ -176,6 +201,8 @@ async fn inventory(hubs: &CloudHubs, slots: &Slots, user: &str) -> Result<Vec<Va
                 .and_then(|slot| verify(&vm, &slot))
                 .inspect_err(|_| ListStage::VmBinding.warn())?;
             visible.push(view(&vm));
+        } else if agents::retired(&vm, user) {
+            visible.push(view(&vm));
         }
     }
     Ok(visible)
@@ -195,6 +222,14 @@ fn inventory_error(error: &crate::cloud_hubs::BoxdError) -> Error {
 async fn apply(hubs: &CloudHubs, action: Action, slot: &NewHubVm) -> Result<Option<Value>, Error> {
     // Dedicated candidates are allocated only with an approved snapshot,
     // a scoped repository grant and a process-bound installation receipt.
+    if action == Action::Ensure
+        && slot
+            .labels
+            .get(LABEL_ROLE)
+            .is_some_and(|role| role == "agent")
+    {
+        return Err(Error::Fleet);
+    }
     if slot.labels.contains_key(managed::ROLLOUT) && action != Action::Get {
         return Err(Error::Fleet);
     }
@@ -222,15 +257,33 @@ async fn apply(hubs: &CloudHubs, action: Action, slot: &NewHubVm) -> Result<Opti
         Action::Bootstrap | Action::List => Err(Error::Fleet),
         Action::Get | Action::Ensure => Ok(Some(view(&vm))),
         Action::Wake | Action::Hibernate | Action::Destroy => {
+            let id = mutation_target(hubs, slot).await?;
             match action {
-                Action::Wake => boxd.start(&slot.name).await,
-                Action::Hibernate => boxd.hibernate(&slot.name).await,
-                _ => boxd.destroy(&slot.name).await,
+                Action::Wake => boxd.start(&id).await,
+                Action::Hibernate => boxd.hibernate(&id).await,
+                _ => boxd.destroy(&id).await,
             }
             .map_err(|_| Error::Fleet)?;
             Ok(None)
         }
     }
+}
+
+async fn mutation_target(hubs: &CloudHubs, slot: &NewHubVm) -> Result<String, Error> {
+    if slot
+        .labels
+        .get(LABEL_ROLE)
+        .is_none_or(|role| role != "agent")
+    {
+        return Ok(slot.name.clone());
+    }
+    let (current, id) = hubs
+        .boxd
+        .runner_instance(&slot.name)
+        .await
+        .map_err(|_| Error::Fleet)?;
+    verify(&current, slot)?;
+    Ok(id)
 }
 
 #[cfg(test)]

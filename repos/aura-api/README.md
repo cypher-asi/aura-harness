@@ -340,7 +340,7 @@ The Boxd credential is never sent to any hub, desktop or machine.
 Every launch, even before activation, with a desktop hub, or during a
 replacement, must use production aura-api’s existing `BOXD_API_KEY`. Never
 swap it for a desktop key, share machines or export credentials. The
-following static settings, when configured, are authoritative. Missing or
+following static settings apply to enrolled fleet roles, not account VM provisioning. Missing or
 invalid entries never fall through to another catalog or a desktop key.
 
 - `AURA_API_CLOUD_RELEASES` is a private JSON map from authenticated ZID
@@ -356,24 +356,35 @@ invalid entries never fall through to another catalog or a desktop key.
   cannot be hibernated or destroyed during the handoff hold. The API adds
   `aura.user` from its account DB and `aura.managed=fleet-v1`.
 - `POST /v1/cloud/fleet` requires fresh device authentication and only
-  accepts `action` and `name` for lifecycle requests. `list` takes the empty name. `get`, `ensure`,
-  `wake`, `hibernate` and `destroy` require an exact enrolled name. Only
-  private isolated 2x8 slots with exact labels are accepted. `ensure` is
-  repeatable; an unbound VM is never adopted or replaced. No general Boxd
+  accepts `action` and `name` for lifecycle requests. `list` takes an empty name.
+  For a historical agent, use the exact name bound to the caller in the database
+  for `get`, `wake`, `hibernate` or `destroy`. For a privileged fleet role, use
+  its exact enrolled name; enrollment determines which actions are allowed.
+  Only private isolated 2x8 slots with exact labels are accepted. `ensure` is
+  blocked for agents and repeatable for eligible enrolled roles; an unbound VM is never adopted or replaced. No general Boxd
   RPC, command execution, environment, fork or snapshot input is accepted.
 
-### Diagnosing a blocked cloud start
+### Legacy fleet requests for ordinary agents
 
-Only a fresh caller listing their own dynamic fleet (`action: list`, empty
-`name`, no agent or owner) receives these 403 codes from the existing grant
-selection. `FLEET_GRANT_MISSING` means no enabled grant applies. Confirm
-account enrollment and, for runners only, the matching GitHub link.
-`FLEET_RELEASE_CONFLICT` means applicable grants disagree. Have the operator
-align their pins before retrying manually. Neither code identifies excluded
-records or exposes pins. Publishing a build does not issue or reconcile grants;
-selection precedes the channel receipt read. Operations retain generic refusals.
+Older clients post `action=bootstrap`, `name`, `agent` and `owner` to
+`POST /v1/cloud/fleet`. The API validates the canonical legacy request, but
+its `name` is not the name to connect to. Bootstrap uses the same GitHub
+write-access check, atomic account slot and verified main snapshot restore
+as [`POST /v1/cloud/vms`](#ordinary-managed-vms-verified-main-images).
+Both routes address one VM per account. Use the actual `aura-vm-…` name
+returned by the API. Neither an `agent_grants` row nor a static agent slot
+can provision another machine; `ensure` is blocked for agents.
 
-### Follow verified main builds for new machines
+For inventory, send `action=list` with an empty `name` and no `agent` or
+`owner`. The response includes the account VM if present, the caller's
+historical database agent bindings (even without a current grant), and
+runner inventory the caller is authorized to see. A historical binding is
+not launch authority. Retired static agents with server-stamped tenant labels
+can be inspected, hibernated or destroyed by their owner, not restarted.
+Runner release selection ignores old `agent_grants`
+rows, including their release pins.
+
+### Follow verified main builds for new runners
 
 For disposable tests leave `AURA_API_CLOUD_SLOTS` and `AURA_API_CLOUD_RELEASES`
 unset. This option replaces per-build registration, not capacity approval.
@@ -392,7 +403,7 @@ unset. This option replaces per-build registration, not capacity approval.
 3. With a separate administrative role, create a `fleet_channels` row for
    the org/user, `holder` name and immutable Boxd `instance_id`. Enable it
    for the trial and use its generated `pin` as `release_sha` on **new**
-   agent or runner grants below. Never reuse an executable digest as a
+   runner grants below. Never reuse an executable digest as a
    channel ID, convert fixed grants, or mix pins for the same account.
    Missing, disabled or conflicting grants cannot launch machines.
 4. Fresh allocations read the receipt from that provider by ID. The API
@@ -403,7 +414,7 @@ unset. This option replaces per-build registration, not capacity approval.
 
 ### Registering one fixed private fleet build for database grants
 
-For a disposable agent or queue candidate, leave both `AURA_API_CLOUD_RELEASES`
+For a disposable queue candidate, leave both `AURA_API_CLOUD_RELEASES`
 and `AURA_API_CLOUD_SLOTS` unset. Use the API's existing private Blob store.
 The binary stays on its private build provider or queue runner. Register
 its download receipt once per approved executable, not per user or repo.
@@ -422,67 +433,11 @@ its download receipt once per approved executable, not per user or repo.
    not establish provenance, build code, issue grants or start machines.
    After an uncertain result reconcile the existing object before retrying.
 3. Independently approve disposable capacity below. The API selects the
-   single digest pinned by the tenant's enabled grants; runner grants also
-   require the linked GitHub ID. No grant, conflicting digests, or a
+   single digest pinned by the tenant's enabled runner grants for the linked
+   GitHub ID. No grant, conflicting digests, or a
    mismatched receipt cannot select a build. Disable grants to revoke
-   access; do not rely on deleting cached content. Neither fleet role
-   authorizes `/v1/hub/cloud`, which still requires explicit hub registration.
-
-### Registering a disposable managed agent
-
-In a disposable environment, use the main channel above or pin the verified publisher's
-full commit (40 or 64 lowercase hex), build ID, SHA-256, private holder and
-capability using the private receipt or static releases map above.
-The release is the Linux node executable,
-not the Vercel API deployment. It must include the managed workspace seed route.
-
-**Database-backed enrollment.** With `AURA_API_CLOUD_SLOTS` absent, a separate
-trusted operator approves one `agent_grants` row per private launch. Pin the
-existing org/user pair, `install` (the desktop's 12 lowercase hex installation
-ID in `cloud/placements.json`) and `release_sha` (the approved executable's
-SHA-256 or channel pin). Grants default to disabled. Do not give the runtime role permission
-to issue grants. An agent grant does not require GitHub or a queue grant.
-The server derives the owner tag from the signed-in identity, checks the
-installation and full agent ID, and binds the name permanently before create.
-No per-agent environment variable or redeployment is needed. `ensure` cannot
-allocate a database slot. Destroying a failed probe does not free the grant;
-reconcile any uncertain attempt before a new trial.
-
-**Legacy static enrollment.** If a slots map is present it remains authoritative.
-Bind the same subject in the slots map
-to a fresh permanent name with `aura.role=agent`, `aura.agent` and `aura.owner`
-matching the intended provisioning request. Keep an append-only operator record
-of names across deployments: validation enforces uniqueness within the snapshot,
-not history. Duplicate keys, conflicting pins, holder/slot collisions and
-operator overrides of `aura.user`, `aura.managed` or `aura.release` fail closed.
-The API binds the SHA-256 to the slot. Do not repin an existing slot.
-
-The fresh device posts `action=bootstrap`, `name`, `agent` and `owner` to the
-fleet route **instead of** `ensure`. Only a new private agent can bootstrap.
-The server checks a running private holder in its account, installs the packed
-artifact only after hashing the unpacked binary, starts an auth-required node
-and validates the agent claim, protocol and build. The no-store response includes
-a one-hour node bearer, never a Boxd key or release capability. Do not log it.
-The client must run and remove an authenticated disposable process before
-advertising readiness. This runs one model turn: without provisioned model
-access the probe fails closed. Fixture success is not proof of model access.
-Timeout or lost response is not permission to reclaim or replace a VM: reconcile
-the allocation privately before any retry. No background renewal is provided.
-
-After readiness, the updated desktop sends committed history directly to
-`POST /v1/workspace/seed` on the authenticated node. This one-shot operation
-requires an empty workspace and confirms the exact commit before importing
-the record. Channel members take the published target; no desktop working
-tree changes, personal plan credentials or provider keys are copied. Workspace
-import does not provision model access or a GitHub push credential.
-`python3 tools/runner-release/rehearse.py` covers enrollment on a temporary
-Postgres and simulated provider; it does not publish or approve a build.
-
-**Rollout limit:** Keep production enrollment disabled. This path requires a
-fresh empty 2x8 agent, a standard Boxd domain, a compatible base image and a
-working proxy within the request deadline. It does not implement other roles,
-secret attachment, git setup, snapshots, arbitrary exec, budgets, scoped hub
-grants or runner turnover. A deployment alone proves none of those conditions.
+   access; do not rely on deleting cached content. Runner enrollment does not
+   authorize `/v1/hub/cloud`, which still requires explicit hub registration.
 
 ### Incumbent runner reconnect (fixtures only)
 

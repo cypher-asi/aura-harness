@@ -33,6 +33,8 @@
 //!   ([`DbConfig::statement_timeout`], set on every connection).
 
 mod agent_slots;
+mod agents;
+pub use agents::{agent_bindings, AgentBinding};
 mod blobs;
 mod codes;
 mod config;

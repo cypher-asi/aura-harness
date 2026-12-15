@@ -94,7 +94,7 @@ async fn approve(db: &TestDb, tenant: Tenant, sha: &str) {
 }
 
 #[tokio::test]
-async fn only_one_distinct_enabled_release_for_this_account_can_be_selected() {
+async fn old_agent_grants_do_not_select_runner_releases() {
     let Some(db) = TestDb::open().await else {
         return;
     };
@@ -103,9 +103,9 @@ async fn only_one_distinct_enabled_release_for_this_account_can_be_selected() {
     let sha = "a".repeat(64);
     approve(&db, one, &sha).await;
     approve(&db, one, &sha).await;
-    for (tenant, expected) in [(one, Some(sha.clone())), (other, None)] {
+    for tenant in [one, other] {
         let mut tx = TenantTx::begin(&db.app, tenant).await.unwrap();
-        assert_eq!(aura_db::fleet_pin(&mut tx, None).await.unwrap(), expected);
+        assert!(aura_db::fleet_pin(&mut tx, None).await.unwrap().is_none());
         tx.commit().await.unwrap();
     }
     approve(&db, one, &"b".repeat(64)).await;
@@ -147,16 +147,11 @@ async fn only_one_agent_can_consume_the_enabled_grant() {
         claim(&db.app, one, &slot, "b")
     );
     assert_ne!(a, b);
-    let mut tx = TenantTx::begin(&db.app, other).await.unwrap();
-    for table in ["agent_grants", "agent_bindings"] {
-        let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
-            .fetch_one(tx.raw())
-            .await
-            .unwrap();
-        assert_eq!(count, 0);
-    }
-    tx.commit().await.unwrap();
+    assert_invisible(&db.app, other).await;
     let mut tx = TenantTx::begin(&db.app, one).await.unwrap();
+    let bindings = aura_db::agent_bindings(&mut tx).await.unwrap();
+    assert_eq!(bindings.len(), 1);
+    assert_eq!(bindings[0].digest, sha);
     for sql in [
         "DELETE FROM agent_bindings",
         "UPDATE agent_grants SET enabled=true",
@@ -172,4 +167,17 @@ async fn only_one_agent_can_consume_the_enabled_grant() {
     }
     tx.commit().await.unwrap();
     db.close().await;
+}
+
+async fn assert_invisible(pool: &PgPool, other: Tenant) {
+    let mut tx = TenantTx::begin(pool, other).await.unwrap();
+    assert!(aura_db::agent_bindings(&mut tx).await.unwrap().is_empty());
+    for table in ["agent_grants", "agent_bindings"] {
+        let count: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+            .fetch_one(tx.raw())
+            .await
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+    tx.commit().await.unwrap();
 }

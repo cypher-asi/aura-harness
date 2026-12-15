@@ -382,7 +382,9 @@ impl Boxd for FakeBoxd {
 
     async fn start(&self, name: &str) -> Result<(), BoxdError> {
         self.call("StartVm", name)?;
-        if let Some(vm) = self.state().machines.get_mut(name) {
+        let mut state = self.state();
+        let target = state.resolve(name).to_owned();
+        if let Some(vm) = state.machines.get_mut(&target) {
             vm.status = VmStatus::Running;
         }
         Ok(())
@@ -390,7 +392,9 @@ impl Boxd for FakeBoxd {
 
     async fn hibernate(&self, name: &str) -> Result<(), BoxdError> {
         self.call("HibernateVm", name)?;
-        match self.state().machines.get_mut(name) {
+        let mut state = self.state();
+        let target = state.resolve(name).to_owned();
+        match state.machines.get_mut(&target) {
             Some(vm) => {
                 vm.status = VmStatus::Stopped;
                 Ok(())

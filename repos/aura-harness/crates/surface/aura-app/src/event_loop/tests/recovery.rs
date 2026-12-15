@@ -351,13 +351,8 @@ async fn a_failed_cloud_start_keeps_its_work_and_tries_again() {
     assert!(!why.contains("Retrying"), "{why}");
 }
 
-fn access_refusals() -> [CloudError; 4] {
-    [
-        CloudError::FleetDenied,
-        CloudError::FleetGrantMissing,
-        CloudError::FleetReleaseConflict,
-        CloudError::FreshSignInRequired,
-    ]
+fn access_refusals() -> [CloudError; 2] {
+    [CloudError::FleetDenied, CloudError::FreshSignInRequired]
 }
 
 #[tokio::test]

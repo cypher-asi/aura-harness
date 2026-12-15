@@ -113,17 +113,7 @@ pub(in crate::routes) async fn handle(
         .ok_or(Error::Fleet)?;
     let account = Account::new(tenant.user_id.to_string(), caller.user.as_str());
     if matches!(request, Request::Bootstrap { .. } | Request::Wake { .. }) {
-        let link = state.github_links.get(tenant).await?.ok_or(Error::Fleet)?;
-        if !state
-            .github
-            .as_ref()
-            .ok_or(Error::Fleet)?
-            .project_writer(&link)
-            .await
-            .map_err(|_| Error::Fleet)?
-        {
-            return Err(Error::Fleet);
-        }
+        writer(&state, tenant).await?;
     }
     let result = match request {
         Request::Select {} => {
@@ -149,6 +139,44 @@ pub(in crate::routes) async fn handle(
     Ok(private(&result))
 }
 
+pub(super) async fn writer(state: &AppState, tenant: aura_db::Tenant) -> Result<(), Error> {
+    let link = state.github_links.get(tenant).await?.ok_or(Error::Fleet)?;
+    if !state
+        .github
+        .as_ref()
+        .ok_or(Error::Fleet)?
+        .project_writer(&link)
+        .await
+        .map_err(|_| Error::Fleet)?
+    {
+        return Err(Error::Fleet);
+    }
+    Ok(())
+}
+
+/// Old clients send a deterministic installation name. Validate it but
+/// reserve the same provider name as a native /vms launch, never a second VM.
+pub(super) async fn legacy_start(
+    state: &AppState,
+    hubs: &CloudHubs,
+    tenant: aura_db::Tenant,
+    subject: &str,
+    request: super::Request,
+) -> Result<Response, Error> {
+    let account = Account::new(tenant.user_id.to_string(), subject);
+    let agent = request.agent.ok_or(Error::Fleet)?;
+    let install = super::agents::install(&request.name, &agent)?;
+    if request.owner.as_deref() != Some(&account.owner) {
+        return Err(Error::Fleet);
+    }
+    writer(state, tenant).await?;
+    let image = images::selected(state.uploads.as_deref().ok_or(Error::NoRelease)?).await?;
+    let slot = account.slot(&agent, &install, &image)?;
+    Ok(private(
+        &restore(hubs, &slot, &image, &account.owner).await?,
+    ))
+}
+
 async fn lifecycle(hubs: &CloudHubs, account: &Account, action: Request) -> Result<Value, Error> {
     match &action {
         Request::List { name } if name.is_empty() => (),
@@ -161,19 +189,13 @@ async fn lifecycle(hubs: &CloudHubs, account: &Account, action: Request) -> Resu
     }
     let boxd = &hubs.boxd;
     let empty = json!({"machines":[]});
-    let Some(vm) = boxd.get(&account.name).await.map_err(|_| Error::Fleet)? else {
+    let Some((vm, id)) = current(hubs, account).await? else {
         return if matches!(action, Request::Wake { .. } | Request::Hibernate { .. }) {
             Err(Error::Fleet)
         } else {
             Ok(empty)
         };
     };
-    account.verify(&vm)?;
-    let (vm, id) = boxd
-        .runner_instance(&account.name)
-        .await
-        .map_err(|_| Error::Fleet)?;
-    account.verify(&vm)?;
     match action {
         Request::Get { .. } | Request::List { .. } => return Ok(json!({"machines":[view(&vm)]})),
         Request::Destroy { .. } => boxd.destroy(&id).await,
@@ -183,6 +205,29 @@ async fn lifecycle(hubs: &CloudHubs, account: &Account, action: Request) -> Resu
     }
     .map_err(|_| Error::Fleet)?;
     Ok(empty)
+}
+
+pub(super) async fn account_machine(
+    hubs: &CloudHubs,
+    user: String,
+    subject: &str,
+) -> Result<Option<Vm>, Error> {
+    let account = Account::new(user, subject);
+    Ok(current(hubs, &account).await?.map(|(vm, _)| vm))
+}
+
+async fn current(hubs: &CloudHubs, account: &Account) -> Result<Option<(Vm, String)>, Error> {
+    let boxd = &hubs.boxd;
+    let Some(vm) = boxd.get(&account.name).await.map_err(|_| Error::Fleet)? else {
+        return Ok(None);
+    };
+    account.verify(&vm)?;
+    let (vm, id) = boxd
+        .runner_instance(&account.name)
+        .await
+        .map_err(|_| Error::Fleet)?;
+    account.verify(&vm)?;
+    Ok(Some((vm, id)))
 }
 
 async fn ready(hubs: &CloudHubs, image: &BuildSnapshot) -> Result<(), Error> {

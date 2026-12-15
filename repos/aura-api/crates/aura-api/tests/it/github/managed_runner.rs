@@ -86,18 +86,25 @@ async fn with_store(
 }
 
 #[tokio::test]
-async fn neither_listing_nor_starting_can_skip_either_catalog() {
+async fn empty_inventory_needs_no_catalog_but_runners_need_both() {
     for inputs in [(false, false), (true, false), (false, true)] {
         let (world, boxd) = fixture(inputs.0, inputs.1).await;
         world.linked(ALL, "write").await;
-        let list = json!({"action":"list", "name":""});
-        for (path, request) in [(FLEET, list), (MANAGED, prepare())] {
-            let refused = world.post_json(path, &request).await;
-            assert_eq!(refused.status, StatusCode::FORBIDDEN);
-            assert_eq!(refused.code(), "FLEET_REFUSED");
-        }
-        assert!(boxd.calls().is_empty());
+        assert_empty_inventory(&world).await;
+        let before = boxd.calls();
+        let refused = world.post_json(MANAGED, &prepare()).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN);
+        assert_eq!(refused.code(), "FLEET_REFUSED");
+        assert_eq!(boxd.calls(), before);
     }
+}
+
+async fn assert_empty_inventory(world: &World) {
+    let list = world
+        .post_json(FLEET, &json!({"action":"list","name":""}))
+        .await;
+    assert_eq!(list.status, StatusCode::OK, "{}", list.text);
+    assert_eq!(list.json(), json!({"machines":[]}));
 }
 
 #[tokio::test]
@@ -149,15 +156,19 @@ async fn enrolled_candidate_is_prepared_once_and_has_no_initial_lease() {
 }
 
 fn guest(boxd: &FakeBoxd, slot: &str, instance: &str, request: &Value) {
+    guest_build(boxd, slot, instance, request, &build()["build"]);
+}
+
+fn guest_build(boxd: &FakeBoxd, slot: &str, instance: &str, request: &Value, build_id: &Value) {
     boxd.state().claim_reply = Some(
-        json!({"node_id":slot, "port":8080, "sealed":0, "protocol":2, "build":build()["build"]})
+        json!({"node_id":slot, "port":8080, "sealed":0, "protocol":2, "build":build_id})
             .to_string(),
     );
     boxd.state().queue_reply = Some(
         json!({
             "name":slot, "instance_id":instance, "process_id":"1".repeat(64),
             "repository":request["repository"], "repository_id":request["repository_id"],
-            "target":"main", "build":build()["build"], "lease":null, "result":null,
+            "target":"main", "build":build_id, "lease":null, "result":null,
             "node_token":"guest-only"
         })
         .to_string(),

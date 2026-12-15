@@ -1,8 +1,7 @@
 //! One-shot agent installation. Only on a fresh private allocation, never
 //! re-claim a possibly busy machine after timeout or a lost reply. The
 //! operator reconciles ambiguous allocations. No client-controlled script.
-use super::{verify, view, CloudHubs, Error, NewHubVm, Vm, VmStatus, LABEL_ROLE};
-use crate::cloud_hubs::{scripts, CloudBuildSource};
+use super::{view, CloudHubs, Error, Vm};
 use ring::rand::{SecureRandom, SystemRandom};
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -21,85 +20,6 @@ pub(super) fn domain(vm: &Vm) -> Result<&str, Error> {
     } else {
         Err(Error::Fleet)
     }
-}
-
-pub(super) async fn start(
-    hubs: &CloudHubs,
-    slot: &NewHubVm,
-    release: &CloudBuildSource,
-    agent: &str,
-    owner: &str,
-    reservation: Option<super::agents::Reservation<'_>>,
-) -> Result<Value, Error> {
-    for (key, expected) in [
-        (LABEL_ROLE, "agent"),
-        ("aura.agent", agent),
-        ("aura.owner", owner),
-    ] {
-        if expected.is_empty() || slot.labels.get(key).map(String::as_str) != Some(expected) {
-            return Err(Error::Fleet);
-        }
-    }
-    let boxd = &hubs.boxd;
-    if boxd
-        .get(&slot.name)
-        .await
-        .map_err(|_| Error::Fleet)?
-        .is_some()
-    {
-        return Err(Error::Fleet);
-    }
-    let holder = boxd
-        .get(&release.holder)
-        .await
-        .map_err(|_| Error::Fleet)?
-        .filter(|vm| {
-            vm.name == release.holder && vm.is_build_holder() && vm.status == VmStatus::Running
-        })
-        .ok_or(Error::Fleet)?;
-    let url = scripts::packed_url(domain(&holder)?, &release.build);
-    if let Some(reservation) = reservation {
-        reservation.commit(agent, &slot.name, release).await?;
-    }
-    let vm = allocate(hubs, slot).await?;
-    let public_url = format!("https://{}", domain(&vm)?);
-    let install = install_command(&url, &release.sha256);
-    let result = boxd
-        .exec(
-            &vm.name,
-            &install,
-            Some(scripts::capability_stdin(&release.capability)),
-            Duration::from_secs(34),
-        )
-        .await
-        .map_err(|_| Error::Fleet)?;
-    if result.exit_code != 0 {
-        return Err(Error::Fleet);
-    }
-    claim(hubs, &vm, &vm.name, &release.build, owner, &public_url).await
-}
-
-// Creation can return before the domain or the running status. Revalidate
-// the entire binding on each bounded read, never wake or adopt another VM.
-async fn allocate(hubs: &CloudHubs, slot: &NewHubVm) -> Result<Vm, Error> {
-    let mut vm = hubs.boxd.create(slot).await.map_err(|_| Error::Fleet)?;
-    for attempt in 0..=8 {
-        verify(&vm, slot)?;
-        if vm.status == VmStatus::Running && !vm.domain.is_empty() {
-            return Ok(vm);
-        }
-        if attempt == 8 || !matches!(vm.status, VmStatus::Starting | VmStatus::Running) {
-            break;
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-        vm = hubs
-            .boxd
-            .get(&slot.name)
-            .await
-            .map_err(|_| Error::Fleet)?
-            .ok_or(Error::Fleet)?;
-    }
-    Err(Error::Fleet)
 }
 
 pub(super) async fn claim(
@@ -149,10 +69,6 @@ pub(super) fn checked(bytes: &[u8], name: &str, build: &str) -> Result<Value, Er
     }
     // Allowlist fields. Never forward arbitrary provider output or stderr.
     Ok(json!({"node_id":name,"build":build,"port":8080,"protocol":2,"sealed":0,"tools":[]}))
-}
-
-fn install_command(url: &str, sha: &str) -> String {
-    install_node(url, sha, "0.0.0.0")
 }
 
 pub(super) fn install_node(url: &str, sha: &str, bind: &str) -> String {
