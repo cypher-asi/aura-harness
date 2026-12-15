@@ -1,3 +1,4 @@
+mod cancellation;
 mod stages;
 use super::tests::{provider, receipt, sign_in};
 use super::*;
@@ -66,7 +67,7 @@ async fn fixture(node: Router) -> Fixture {
                     StatusCode::OK,
                     Json(match body["action"].as_str() {
                         Some("bootstrap") => receipt(),
-                        Some("destroy") => json!({"machines": []}),
+                        Some("cancel") => json!({"machines": []}),
                         other => panic!("unexpected fleet action: {other:?}"),
                     }),
                 )
@@ -166,7 +167,10 @@ async fn managed_failed_probe_discards_the_slot_without_publishing_it() {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(cleanup, json!({"action":"destroy", "name":SLOT}));
+    assert_eq!(
+        cleanup,
+        json!({"action":"cancel", "name":SLOT, "generation":"c".repeat(64)})
+    );
 }
 
 const PROCESS: &str = "31a21f7c-8970-43da-b711-a68abf635946";

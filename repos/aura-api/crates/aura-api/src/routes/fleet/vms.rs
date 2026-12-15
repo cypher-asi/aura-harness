@@ -2,6 +2,7 @@
 //! Unknown create outcomes stay reserved until operator reconciliation.
 //! Only a fresh create receipt authorizes claim; never adopt a namesake.
 mod diagnostics;
+mod lifecycle;
 use super::{
     bootstrap, configured, images, private, verify, view, AppState, Caller, CloudHubs, Error,
     NewHubVm, Vm, VmStatus, LABEL_ROLE, LABEL_USER,
@@ -9,6 +10,7 @@ use super::{
 use crate::cloud_hubs::boxd::BuildSnapshot;
 use axum::{extract::State, response::Response, Json};
 use diagnostics::Diagnostic;
+use lifecycle::lifecycle;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
@@ -30,7 +32,10 @@ pub(in crate::routes) enum Request {
     Get {
         name: String,
     },
-    Cancel { name: String, generation: String },
+    Cancel {
+        name: String,
+        generation: String,
+    },
     Destroy {
         name: String,
     },
@@ -294,52 +299,6 @@ async fn launch(
         return Err(Error::Fleet);
     }
     restore(hubs, &slot, image, &account.owner, tenant, diagnostic).await
-}
-
-async fn lifecycle(
-    hubs: &CloudHubs,
-    tenant: aura_db::Tenant,
-    account: &Account,
-    action: Request,
-    diagnostic: &mut Diagnostic,
-) -> Result<Value, Error> {
-    diagnostic.stage = "lifecycle_name";
-    match &action {
-        Request::List { name } if name.is_empty() => (),
-        Request::Get { name }
-        | Request::Destroy { name }
-        | Request::Wake { name }
-        | Request::Hibernate { name }
-            if name == &account.name => {}
-        _ => return Err(Error::Fleet),
-    }
-    let boxd = &hubs.boxd;
-    let empty = json!({"machines":[]});
-    diagnostic.stage = "current_instance";
-    let Some((vm, id)) = current(hubs, account).await? else {
-        diagnostic.stage = "instance_missing";
-        return if matches!(action, Request::Wake { .. } | Request::Hibernate { .. }) {
-            Err(Error::Fleet)
-        } else {
-            Ok(empty)
-        };
-    };
-    diagnostic.stage = "lifecycle_operation";
-    match action {
-        Request::Get { .. } | Request::List { .. } => return Ok(json!({"machines":[view(&vm)]})),
-        Request::Destroy { .. } => boxd.destroy(&id).await,
-        Request::Hibernate { .. } => boxd.hibernate(&id).await,
-        Request::Wake { .. } => boxd.start(&id).await,
-        _ => return Err(Error::Fleet),
-    }
-    .map_err(|_| Error::Fleet)?;
-    if matches!(action, Request::Destroy { .. }) {
-        if let Some(generation) = &account.generation {
-            diagnostic.stage = "reservation_release";
-            hubs.makings.release_vm(tenant, generation).await?;
-        }
-    }
-    Ok(empty)
 }
 
 pub(super) async fn account_machine(

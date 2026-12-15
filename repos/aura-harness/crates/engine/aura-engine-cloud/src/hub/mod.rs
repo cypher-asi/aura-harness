@@ -84,6 +84,7 @@ mod outbound;
 mod outcomes;
 mod persist;
 mod place;
+pub use place::StartClaim;
 mod place_snapshot;
 mod placed_region;
 mod plan_push;
