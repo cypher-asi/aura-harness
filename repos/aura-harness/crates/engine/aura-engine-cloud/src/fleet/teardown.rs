@@ -1,7 +1,8 @@
 //! Destroying machines: one agent's, and those no agent owns.
 
-use crate::error::CloudResult;
+use crate::error::{CloudError, CloudResult};
 use crate::names::{self, LABEL_AGENT, LABEL_ROLE, ROLE_AGENT};
+use crate::provider::MachineInfo;
 use aura_core_types::{VmEvent, VmPayload};
 use std::collections::HashSet;
 
@@ -45,6 +46,65 @@ impl VmFleet {
             },
         );
         Ok(Some(machine.id))
+    }
+
+    /// Never infer the claim from the agent's current entry. Recheck under the
+    /// map lock after the RPC, including on error, so a replacement inherits
+    /// neither a stale failure nor a destroyed ledger row.
+    pub(crate) async fn cancel_claim(
+        &self,
+        agent: &str,
+        original: &MachineInfo,
+        reason: &str,
+    ) -> CloudResult<Option<String>> {
+        let managed = self
+            .provider
+            .managed_bootstrap()
+            .ok_or_else(|| CloudError::BadState {
+                machine: original.name.clone(),
+                state: "not a managed provider".into(),
+                op: "cancel",
+            })?;
+        let matches = |machine: &MachineInfo| {
+            machine.name == original.name
+                && original
+                    .labels
+                    .get("aura.generation")
+                    .is_some_and(|generation| {
+                        machine.labels.get("aura.generation") == Some(generation)
+                    })
+        };
+        if !self
+            .machines
+            .lock()
+            .get(agent)
+            .is_some_and(|entry| matches(&entry.machine))
+        {
+            return Ok(None);
+        }
+        let result = managed.cancel(original).await;
+        let mut machines = self.machines.lock();
+        let Some(entry) = machines
+            .get_mut(agent)
+            .filter(|entry| matches(&entry.machine))
+        else {
+            return result.map(|()| None);
+        };
+        if let Err(error) = result {
+            entry.state = VmState::Error(error.to_string());
+            return Err(error);
+        }
+        let ledger = entry.ledger.clone();
+        machines.remove(agent);
+        drop(machines);
+        self.row(
+            &ledger,
+            &VmPayload {
+                reason: Some(reason.into()),
+                ..Self::base_row(VmEvent::Destroyed, original)
+            },
+        );
+        Ok(Some(original.id.clone()))
     }
 
     /// The install this fleet's machines are labeled with.

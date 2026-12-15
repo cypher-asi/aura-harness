@@ -1087,6 +1087,28 @@ that the exact instance is absent before clearing only the matching tenant
 and generation. A confirmed destroy releases that generation automatically. Runner workflows
 and legacy enrolled machines remain separate.
 
+**Cancelling a managed start before its first turn.** Cancellation targets only
+an allocation claimed by that start. It does not guarantee capacity is free.
+Without a fresh claim, the harness does not look up, adopt, wake or recall a
+namesake to clean it up. With a claim, it sends `action: cancel` to
+`POST /v1/cloud/vms` with the claimed name and `aura.generation` label as
+`generation`. Before any provider lookup, the API requires the account name
+and a SHA-256 generation matching the current reservation. It checks the VM
+labels on both lookups, destroys by immutable instance ID and releases only
+the matching tenant and generation after the provider confirms deletion.
+A missing VM is a refusal, not proof of cleanup. The harness keeps an existing
+placement fenced until the API acknowledges cancellation.
+
+**Upgrade and recovery.** Deploy the API with `cancel` support first, then
+upgrade the harness. The guarantee requires both: an older harness can still
+request name-only `destroy`, and a newer harness cannot safely fall back to
+that action if an older API refuses `cancel`. If the claim or acknowledgement
+is lost, do not retry by name. Drain in-flight work and check the reservation
+and provider operation. Clear only the original tenant and generation, and
+only after proving the operation is finished and the exact instance is absent.
+If a successor holds the slot, leave it alone; if ownership or absence is
+uncertain, leave capacity reserved and escalate.
+
 **Diagnosing VM refusals.** Search server logs for `cloud_vm` and `action`.
 Pair INFO `started` and INFO `success` or WARN `refused` by `request_id`.
 This random ID covers one HTTP request only, not a user or a select/bootstrap

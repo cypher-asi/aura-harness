@@ -22,6 +22,20 @@ use tokio::task::JoinHandle;
 use crate::error::{CloudError, CloudResult};
 use crate::provider::{MachineInfo, MachineOrigin, NewMachine, VmProvider};
 
+enum Allocation {
+    Direct(String),
+    Managed(Box<MachineInfo>),
+}
+
+impl Allocation {
+    fn name(&self) -> &str {
+        match self {
+            Self::Direct(name) => name,
+            Self::Managed(machine) => &machine.name,
+        }
+    }
+}
+
 /// Destroys the machine it was given when dropped while armed.
 pub(super) struct Unkept {
     provider: Arc<dyn VmProvider>,
@@ -30,7 +44,7 @@ pub(super) struct Unkept {
     /// The create boxd is answering, while it is pending
     pending: Option<JoinHandle<CloudResult<MachineInfo>>>,
     /// The machine boxd made
-    name: Option<String>,
+    allocation: Option<Allocation>,
 }
 
 impl Unkept {
@@ -40,17 +54,17 @@ impl Unkept {
             provider,
             boot: tracing::Span::current(),
             pending: None,
-            name: None,
+            allocation: None,
         }
     }
 
     /// Arm a guard for a slot the managed server just bootstrapped.
-    pub(super) fn bootstrapped(provider: Arc<dyn VmProvider>, name: String) -> Self {
+    pub(super) fn bootstrapped(provider: Arc<dyn VmProvider>, machine: MachineInfo) -> Self {
         Self {
             provider,
             boot: tracing::Span::current(),
             pending: None,
-            name: Some(name),
+            allocation: Some(Allocation::Managed(Box::new(machine))),
         }
     }
 
@@ -74,55 +88,66 @@ impl Unkept {
         self.pending = None;
         let machine = created
             .map_err(|err| CloudError::io("create a machine", std::io::Error::other(err)))??;
-        self.name = Some(machine.name.clone());
+        self.allocation = Some(Allocation::Direct(machine.name.clone()));
         Ok(machine)
     }
 
     /// The machine is kept, or its failure handled as before: leave it.
     pub(super) fn disarm(&mut self) {
         self.pending = None;
-        self.name = None;
+        self.allocation = None;
     }
 
     /// Whether dropping it now would destroy a machine.
     #[cfg(test)]
     pub(super) fn is_armed(&self) -> bool {
-        self.pending.is_some() || self.name.is_some()
+        self.pending.is_some() || self.allocation.is_some()
     }
 }
 
 impl Drop for Unkept {
     fn drop(&mut self) {
-        let (pending, name) = (self.pending.take(), self.name.take());
-        if pending.is_none() && name.is_none() {
+        let (pending, allocation) = (self.pending.take(), self.allocation.take());
+        if pending.is_none() && allocation.is_none() {
             return;
         }
         let Ok(runtime) = tokio::runtime::Handle::try_current() else {
-            tracing::warn!(machine = ?name, "a machine's start was given up with no runtime to destroy it; the next orphan sweep may");
+            tracing::warn!(machine = ?allocation.as_ref().map(Allocation::name), "a machine's start was given up with no runtime to destroy it; the next orphan sweep may");
             return;
         };
         let provider = Arc::clone(&self.provider);
-        runtime.spawn(destroy_unkept(provider, pending, name).instrument(self.boot.clone()));
+        runtime.spawn(destroy_unkept(provider, pending, allocation).instrument(self.boot.clone()));
     }
 }
 
-/// Destroy the machine `name` names, or the one `pending` makes once boxd
+/// Remove the unkept allocation, or the one `pending` makes once boxd
 /// answers.
 async fn destroy_unkept(
     provider: Arc<dyn VmProvider>,
     pending: Option<JoinHandle<CloudResult<MachineInfo>>>,
-    name: Option<String>,
+    allocation: Option<Allocation>,
 ) {
-    let name = match (name, pending) {
-        (Some(name), _) => name,
+    let allocation = match (allocation, pending) {
+        (Some(allocation), _) => allocation,
         (None, Some(pending)) => match pending.await {
-            Ok(Ok(machine)) => machine.name,
+            Ok(Ok(machine)) => Allocation::Direct(machine.name),
             _ => return,
         },
         (None, None) => return,
     };
+    let name = allocation.name();
     tracing::warn!(machine = %name, "a machine's start was given up before the fleet kept it; destroying it");
-    if let Err(err) = provider.destroy(&name).await {
+    let result = match &allocation {
+        Allocation::Direct(name) => provider.destroy(name).await,
+        Allocation::Managed(machine) => match provider.managed_bootstrap() {
+            Some(managed) => managed.cancel(machine).await,
+            None => Err(CloudError::InvalidResponse {
+                op: "cancel",
+                message: "managed startup unavailable".into(),
+            }),
+        },
+    };
+    if let Err(err) = result {
         tracing::warn!(machine = %name, error = %err, "could not destroy a machine whose start was given up");
     } else {
         tracing::info!(machine = %name, "unkept machine removed");

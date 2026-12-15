@@ -17,74 +17,10 @@ use super::store::record_placement;
 use super::{CloudHub, PlaceRequest, PlacedAgent, RepoShare};
 
 mod managed;
+mod start;
+pub use start::StartClaim;
 
 impl CloudHub {
-    /// Move `request.agent`'s single writer to a cloud machine, showing
-    /// each step on `boot`. The caller must hold the agent idle until
-    /// this returns.
-    ///
-    /// # Errors
-    ///
-    /// When the snapshot, the machine or the record import fails; the
-    /// agent then stays here and any machine made for it is destroyed.
-    pub async fn place(
-        self: &Arc<Self>,
-        request: PlaceRequest,
-        boot: &BootReporter,
-    ) -> CloudResult<MachineView> {
-        let _transfer = self.begin_transfer(request.agent)?;
-        let hex = request.agent.to_hex();
-        if self.is_placed(request.agent) {
-            return self.ensure_adopted(&hex, boot).await;
-        }
-        self.check_new_placement(&request, &hex).await?;
-        let owner_tag = names::owner_tag(&request.owner);
-        boot.fact("agent", request.name.clone());
-        boot.plan(&PLACE_STAGES);
-        let prepared = self.prepare(&request, &hex, &owner_tag, boot).await?;
-        let (branch, github) = (prepared.branch, prepared.github);
-        let view = self
-            .fleet
-            .provision_reported(prepared.provision, boot)
-            .await?;
-        report_env(&view, boot);
-        warn_if_not_chosen(&view, prepared.version);
-        let remote_url = github.canonical.as_ref().map(RepoRef::https_url);
-        let seed = if let Some(bundle) = prepared.bundle {
-            self.seed_managed(&request, &view, bundle, &branch, boot)
-                .await
-        } else {
-            self.seed(
-                &request,
-                &view,
-                prepared.base_commit.as_deref(),
-                &branch,
-                remote_url.as_deref(),
-                boot,
-            )
-            .await
-        };
-        if let Err(err) = seed {
-            tracing::warn!(agent = %hex, error = %err, "could not move the agent to its machine; destroying it");
-            let _ = self.fleet.destroy(&hex, "placement failed").await;
-            return Err(err);
-        }
-        // A rename refreshed while this machine was made missed it: the
-        // refresh only reaches placements it saw. Catch it up under the
-        // refresh's lock, and register it there, so none is missed.
-        let _refresh = self.repository_refresh.lock().await;
-        if let Err(err) = self.catch_up_rename(&view, &github).await {
-            let _ = self.fleet.destroy(&hex, "placement failed").await;
-            return Err(err);
-        }
-        let placed = placed_agent(&request, &view, branch, github.repo);
-        if let Err(err) = self.commit_placement(&hex, &placed, &view, owner_tag) {
-            let _ = self.fleet.destroy(&hex, "placement commit failed").await;
-            return Err(err);
-        }
-        Ok(self.fleet.view(&hex).unwrap_or(view))
-    }
-
     /// An offline or untracked machine must not get a second writer.
     async fn check_new_placement(&self, request: &PlaceRequest, hex: &str) -> CloudResult<()> {
         self.check_offline(request)?;

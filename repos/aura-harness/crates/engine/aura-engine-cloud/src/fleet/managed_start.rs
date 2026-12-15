@@ -85,12 +85,9 @@ impl VmFleet {
             operation = "publish",
             "verified disposable work and cleanup; publishing managed claim"
         );
-        self.publish_managed(&request, result);
+        let view = self.publish_managed(&request, result);
         unkept.disarm();
-        self.view(&request.agent).ok_or(CloudError::NotFound {
-            what: "machine",
-            name: request.name,
-        })
+        Ok(view)
     }
 
     async fn bootstrap_slot(
@@ -115,7 +112,7 @@ impl VmFleet {
                         message: "managed startup unavailable".into(),
                     })?;
                 let result = managed.bootstrap(&name, &agent, &owner, &install).await?;
-                let unkept = Unkept::bootstrapped(provider, name);
+                let unkept = Unkept::bootstrapped(provider, result.machine.clone());
                 Ok((result, unkept))
             }
             .in_current_span(),
@@ -124,7 +121,11 @@ impl VmFleet {
         .map_err(|err| CloudError::io("bootstrap a managed agent", std::io::Error::other(err)))?
     }
 
-    fn publish_managed(&self, request: &ProvisionRequest, result: BootstrappedAgent) {
+    fn publish_managed(
+        &self,
+        request: &ProvisionRequest,
+        result: BootstrappedAgent,
+    ) -> MachineView {
         let ledger = names::machine_ledger(&request.agent_zns);
         let mut entry = Self::claiming_entry(request, &result.machine, &ledger);
         entry.plans_sent = true;
@@ -137,6 +138,8 @@ impl VmFleet {
         entry.state = VmState::Ready;
         self.created_row(&request.origin, &result.machine, &ledger);
         self.row(&ledger, &Self::base_row(VmEvent::Claimed, &result.machine));
+        let view = self.entry_view(&request.agent, &entry);
         self.machines.lock().insert(request.agent.clone(), entry);
+        view
     }
 }

@@ -21,6 +21,12 @@ pub struct BootstrappedAgent {
 /// Server-authorized startup, instead of client-side create/configure/exec.
 #[async_trait]
 pub trait ManagedBootstrap: Send + Sync {
+    /// Cancel only the allocation attested by this bootstrap receipt.
+    ///
+    /// # Errors
+    /// Refuse absent, stale or unverifiable generations. Never retry by name.
+    async fn cancel(&self, machine: &MachineInfo) -> CloudResult<()>;
+
     /// Allocate only within the user's finite roster, start a fresh node on
     /// the pinned artifact and return its validated identity and credentials.
     ///

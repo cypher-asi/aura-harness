@@ -60,6 +60,7 @@ async fn stub(provider: &mut ManagedProvider) -> (String, Requests, tokio::task:
                     }
                     let machines = match body["action"].as_str().unwrap() {
                         "list" => vec![slot("other", "hibernated"), slot("one", "running")],
+                        "cancel" => vec![slot("one", "running")],
                         "ensure" => vec![slot("one", "starting")],
                         "wake" | "hibernate" | "destroy" => vec![],
                         "get" if body["name"] == "missing" => vec![],
@@ -232,7 +233,7 @@ pub(super) fn selection() -> Value {
 pub(super) fn receipt() -> Value {
     let mut machine = slot("one", "running");
     machine["domain"] = json!("one.fleet.example.invalid");
-    machine["labels"] = json!({"aura.install":"test","aura.commit":"b".repeat(40),"aura.role":"agent", "aura.owner":"owner", "aura.agent":"agent-id", "aura.release":"a".repeat(64)});
+    machine["labels"] = json!({"aura.generation":"c".repeat(64),"aura.install":"test","aura.commit":"b".repeat(40),"aura.role":"agent", "aura.owner":"owner", "aura.agent":"agent-id", "aura.release":"a".repeat(64)});
     let build = "0123456789abcdef";
     json!({"machines": [machine], "build":build, "node_token":"a".repeat(64),
            "claimed":{"node_id":"one","port":8080,"protocol":2,"sealed":0,"build":build,"tools":["git_ship"]}})
@@ -260,6 +261,44 @@ async fn bootstrap_sends_only_the_slot_binding_and_returns_the_validated_claim()
     assert_eq!(ready.node_token.expose(), "a".repeat(64));
     assert_eq!(ready.claimed.tools, ["git_ship"]);
     assert!(rx.try_recv().is_err());
+    server.abort();
+}
+
+#[tokio::test]
+async fn cancel_rejects_invalid_generations_locally_and_nonempty_replies_without_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut provider = provider(&dir);
+    let (_, mut calls, server) = stub(&mut provider).await;
+    sign_in(&provider, "fresh");
+    let slot: Slot = serde_json::from_value(slot("one", "running")).unwrap();
+    let mut machine = MachineInfo::from(slot);
+    for generation in [
+        None,
+        Some("a".repeat(63)),
+        Some("A".repeat(64)),
+        Some("x".repeat(64)),
+    ] {
+        if let Some(value) = generation {
+            machine.labels.insert("aura.generation".into(), value);
+        }
+        assert!(matches!(
+            provider.cancel(&machine).await,
+            Err(CloudError::InvalidResponse { op: "cancel", .. })
+        ));
+        assert!(calls.try_recv().is_err());
+    }
+    machine
+        .labels
+        .insert("aura.generation".into(), "c".repeat(64));
+    assert!(matches!(
+        provider.cancel(&machine).await,
+        Err(CloudError::InvalidResponse { op: "cancel", .. })
+    ));
+    assert_eq!(
+        calls.try_recv().unwrap().1,
+        json!({"action":"cancel", "name":"one", "generation":"c".repeat(64)})
+    );
+    assert!(calls.try_recv().is_err());
     server.abort();
 }
 
@@ -299,7 +338,13 @@ async fn bootstrap_rejects_inconsistent_receipts_without_echoing_response_data()
 }
 
 fn invalid_receipts() -> Vec<(&'static str, Value)> {
+    let mut missing_generation = receipt()["machines"][0]["labels"].clone();
+    missing_generation
+        .as_object_mut()
+        .unwrap()
+        .remove("aura.generation");
     vec![
+        ("/machines/0/labels", missing_generation),
         ("/machines", json!([])),
         (
             "/machines",
@@ -310,6 +355,9 @@ fn invalid_receipts() -> Vec<(&'static str, Value)> {
         ("/machines/0/labels/aura.role", json!("hub")),
         ("/machines/0/labels/aura.owner", json!("other")),
         ("/machines/0/labels/aura.agent", json!("other")),
+        ("/machines/0/labels/aura.generation", json!("f".repeat(63))),
+        ("/machines/0/labels/aura.generation", json!("A".repeat(64))),
+        ("/machines/0/labels/aura.generation", json!("g".repeat(64))),
         ("/machines/0/labels/aura.release", Value::Null),
         ("/machines/0/labels/aura.release", json!("b".repeat(64))),
         ("/machines/0/labels/aura.commit", json!("c".repeat(40))),

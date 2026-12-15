@@ -30,6 +30,7 @@ impl RequestLog {
             Request::Bootstrap { .. } => "bootstrap",
             Request::List { .. } => "list",
             Request::Get { .. } => "get",
+            Request::Cancel { .. } => "cancel",
             Request::Destroy { .. } => "destroy",
             Request::Hibernate { .. } => "hibernate",
             Request::Wake { .. } => "wake",

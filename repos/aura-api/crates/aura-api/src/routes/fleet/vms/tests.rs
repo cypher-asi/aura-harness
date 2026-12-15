@@ -285,3 +285,100 @@ async fn release_failure_preserves_launch_error_and_reservation() {
         .await
         .unwrap());
 }
+
+impl Fixture {
+    async fn publish(&self) -> String {
+        let receipt = launch(
+            &self.hubs,
+            tenant(),
+            &self.account,
+            self.slot.clone(),
+            &self.image,
+            &mut Diagnostic::default(),
+        )
+        .await
+        .unwrap();
+        receipt["machines"][0]["labels"][GENERATION]
+            .as_str()
+            .unwrap()
+            .into()
+    }
+
+    async fn cancel(&self, generation: &str) -> Result<Value, Error> {
+        let account = Account::new("tenant".into(), "subject")
+            .reserved(&self.hubs, tenant())
+            .await?;
+        let action = serde_json::from_value(
+            json!({"action":"cancel","name":self.slot.name,"generation":generation}),
+        )
+        .unwrap();
+        lifecycle(
+            &self.hubs,
+            tenant(),
+            &account,
+            action,
+            &mut Diagnostic::default(),
+        )
+        .await
+    }
+}
+
+#[tokio::test]
+async fn delayed_cancel_never_destroys_a_replacement_or_releases_its_capacity() {
+    let f = Fixture::new();
+    let first = f.publish().await;
+    f.cancel(&first).await.unwrap();
+    assert_eq!(f.boxd.calls().last().unwrap(), "DestroyVm fake:1");
+    assert!(f.hubs.makings.account_vm(tenant()).await.unwrap().is_none());
+    let next = f.publish().await;
+    let calls = f.boxd.calls();
+    assert!(
+        serde_json::from_value::<Request>(json!({"action":"cancel","name":f.slot.name})).is_err()
+    );
+    for stale in [&first[..], "", "bad"] {
+        assert!(matches!(f.cancel(stale).await, Err(Error::Fleet)));
+    }
+    assert_eq!(calls, f.boxd.calls());
+    assert_eq!(
+        f.boxd.state().machines[&f.slot.name].labels[GENERATION],
+        next
+    );
+    assert_eq!(
+        f.hubs.makings.account_vm(tenant()).await.unwrap(),
+        Some((f.slot.name.clone(), next.clone()))
+    );
+    f.cancel(&next).await.unwrap();
+    assert!(f.boxd.state().machines.is_empty());
+}
+
+#[tokio::test]
+async fn cancellation_requires_provider_attestation_and_confirmed_destroy() {
+    let f = Fixture::new();
+    let original = f.publish().await;
+    let set_generation = |value: String| {
+        f.boxd
+            .state()
+            .machines
+            .get_mut(&f.slot.name)
+            .unwrap()
+            .labels
+            .insert(GENERATION.into(), value);
+    };
+    set_generation("replacement".into());
+    assert!(f.cancel(&original).await.is_err());
+    assert!(!f
+        .boxd
+        .calls()
+        .iter()
+        .any(|call| call.starts_with("DestroyVm")));
+    set_generation(original.clone());
+    f.boxd.fail_next(
+        "DestroyVm",
+        crate::cloud_hubs::BoxdError::PermissionDenied { op: "DestroyVm" },
+    );
+    assert!(f.cancel(&original).await.is_err());
+    assert_eq!(
+        f.hubs.makings.account_vm(tenant()).await.unwrap(),
+        Some((f.slot.name.clone(), original))
+    );
+}

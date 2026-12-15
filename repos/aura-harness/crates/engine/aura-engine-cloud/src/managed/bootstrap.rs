@@ -4,7 +4,9 @@
 use aura_config::BoxdToken;
 use aura_core_protocol::cloud::{NodeClaimed, NODE_PROTOCOL};
 
-use super::{invalid, CloudResult, ManagedBootstrap, ManagedProvider, Slot, Status};
+use super::{
+    invalid, CloudResult, Fleet, MachineInfo, ManagedBootstrap, ManagedProvider, Slot, Status,
+};
 use crate::build_cache::{is_build_id, is_sha256};
 use crate::machine_env::NODE_PORT;
 use crate::names::{LABEL_AGENT, LABEL_OWNER, LABEL_ROLE, ROLE_AGENT};
@@ -18,6 +20,8 @@ struct Receipt {
     claimed: NodeClaimed,
     node_token: String,
 }
+
+const GENERATION: &str = "aura.generation";
 
 impl Receipt {
     fn validate(self, name: &str, agent: &str, owner: &str) -> CloudResult<BootstrappedAgent> {
@@ -91,6 +95,21 @@ struct Selection {
 
 #[async_trait::async_trait]
 impl ManagedBootstrap for ManagedProvider {
+    async fn cancel(&self, machine: &MachineInfo) -> CloudResult<()> {
+        let generation = machine
+            .labels
+            .get(GENERATION)
+            .filter(|value| is_sha256(value))
+            .ok_or_else(|| invalid("cancel"))?;
+        let body =
+            serde_json::json!({"action": "cancel", "name": machine.name, "generation": generation});
+        let fleet: Fleet = self.request("cancel", &body).await?;
+        if !fleet.machines.is_empty() {
+            return Err(invalid("cancel"));
+        }
+        Ok(())
+    }
+
     async fn bootstrap(
         &self,
         name: &str,
@@ -128,6 +147,7 @@ impl ManagedBootstrap for ManagedProvider {
         tracing::info!(operation = "receipt", "validating managed slot");
         let labels = &receipt.machines[0].labels;
         if receipt.build != pin.build
+            || !labels.get(GENERATION).is_some_and(|value| is_sha256(value))
             || labels.get("aura.release") != Some(&pin.sha256)
             || labels.get("aura.commit") != Some(&pin.commit)
             || labels.get("aura.install").map(String::as_str) != Some(install)

@@ -10,15 +10,14 @@
 //!   placing ended (done, failed, cut off), a cancelled start is never
 //!   failed, held or reported, and never starts its first turn: its
 //!   queue was emptied at the cancel.
-//! - **Nothing it made is kept.** A machine placed as the cancel came is
-//!   brought back, and one the fleet tracks half-made is destroyed
-//!   ([`abandon`]); one boxd was still making is destroyed by the fleet
-//!   itself (`aura_engine_cloud`'s `Unkept`). The member is held as moving
-//!   meanwhile, so work sent to it waits and then starts it afresh.
+//! - Managed cleanup releases only the allocation bound to this start's
+//!   claim. An uncertain release needs reconciliation. Direct machines
+//!   are recalled or destroyed as before. Work waits during cleanup.
 
 use super::*;
 use crate::event_loop::inbox;
 use aura_engine_cloud::fleet::MachineEnd;
+use aura_engine_cloud::hub::StartClaim;
 use std::collections::HashMap;
 
 /// What a cancelled start's console and logs say.
@@ -30,60 +29,59 @@ const CANCELLED: &str = "start cancelled";
 /// still being let go of.
 #[derive(Default)]
 pub(super) struct Starts {
-    tokens: Mutex<HashMap<AgentId, CancellationToken>>,
+    active: Mutex<HashMap<AgentId, (CancellationToken, StartClaim)>>,
     abandoning: Mutex<HashSet<AgentId>>,
 }
 
 impl Starts {
-    /// The token of `agent`'s new start, in place of an earlier one.
-    pub(super) fn begin(&self, agent: AgentId) -> CancellationToken {
-        let token = CancellationToken::new();
-        self.tokens.lock().insert(agent, token.clone());
-        token
+    /// Placement and settlement share the claim for this start only.
+    pub(super) fn begin(&self, agent: AgentId) -> (CancellationToken, StartClaim) {
+        let start = (CancellationToken::new(), StartClaim::default());
+        self.active.lock().insert(agent, start.clone());
+        start
     }
 
     /// Whether `agent` has a start placing its machine, not cancelled.
     fn is_placing(&self, agent: AgentId) -> bool {
-        self.tokens
+        self.active
             .lock()
             .get(&agent)
-            .is_some_and(|token| !token.is_cancelled())
+            .is_some_and(|(token, _)| !token.is_cancelled())
     }
 
     /// Cancel `agent`'s start; with none known, note a cancelled one when
     /// `settles` (its move is under way, so the loop will settle it).
     /// Returns whether a start was cancelled now.
     fn cancel(&self, agent: AgentId, settles: bool) -> bool {
-        let mut tokens = self.tokens.lock();
-        match tokens.get(&agent) {
-            Some(token) if token.is_cancelled() => false,
-            Some(token) => {
+        let mut active = self.active.lock();
+        match active.get(&agent) {
+            Some((token, _)) if token.is_cancelled() => false,
+            Some((token, _)) => {
                 token.cancel();
                 true
             }
             None if settles => {
                 let token = CancellationToken::new();
                 token.cancel();
-                tokens.insert(agent, token);
+                active.insert(agent, (token, StartClaim::default()));
                 true
             }
             None => false,
         }
     }
 
-    /// Forget `agent`'s start, which ended. Returns whether it had been
-    /// cancelled.
-    fn settle(&self, agent: AgentId) -> bool {
-        self.tokens
+    /// Forget `agent`'s start, which ended. Return its claim only if cancelled.
+    fn settle(&self, agent: AgentId) -> Option<StartClaim> {
+        self.active
             .lock()
             .remove(&agent)
-            .is_some_and(|token| token.is_cancelled())
+            .and_then(|(token, claim)| token.is_cancelled().then_some(claim))
     }
 
     /// Whether `agent`'s start or its letting go is under way: archiving
     /// it leaves its machine to that.
     pub(super) fn holds(&self, agent: AgentId) -> bool {
-        self.tokens.lock().contains_key(&agent) || self.abandoning.lock().contains(&agent)
+        self.active.lock().contains_key(&agent) || self.abandoning.lock().contains(&agent)
     }
 
     fn is_abandoning(&self, agent: AgentId) -> bool {
@@ -166,18 +164,18 @@ pub(super) fn settled_cancelled(state: &LoopState<'_>, agent: AgentId) -> bool {
     if starts.abandoning.lock().remove(&agent) {
         return true;
     }
-    if !starts.settle(agent) {
+    let Some(claim) = starts.settle(agent) else {
         return false;
-    }
+    };
     state.cloud.shared.failed_starts.lock().remove(&agent);
     state.hub.status.set_starting(agent, false);
-    abandon(state, agent);
+    abandon(state, agent, claim);
     true
 }
 
 /// Let go of what `agent`'s cancelled start made, held as moving until
 /// that is done.
-fn abandon(state: &LoopState<'_>, agent: AgentId) {
+fn abandon(state: &LoopState<'_>, agent: AgentId, claim: StartClaim) {
     let Some(hub) = state.cloud.hub() else {
         return;
     };
@@ -193,7 +191,7 @@ fn abandon(state: &LoopState<'_>, agent: AgentId) {
             ui,
             workspace,
         };
-        if let Some(note) = letting_go.machine_of(agent).await {
+        if let Some(note) = letting_go.machine_of(agent, &claim).await {
             letting_go
                 .ui
                 .send(UiCommand::ShowMessage(MessageData::new(
@@ -215,10 +213,24 @@ struct LettingGo {
 }
 
 impl LettingGo {
-    /// Bring `agent` back when its start placed it as the cancel came,
-    /// else destroy the machine the fleet tracks for it, if any. Returns
-    /// what its chat says, when a machine was there.
-    async fn machine_of(&self, agent: AgentId) -> Option<String> {
+    /// Managed starts can release only their original claim, even if a
+    /// different machine is now tracked for this agent.
+    async fn machine_of(&self, agent: AgentId, claim: &StartClaim) -> Option<String> {
+        if self.hub.fleet().provider().managed_bootstrap().is_some() {
+            return match self.hub.cancel_managed_start(agent, claim, CANCELLED).await {
+                Ok(Some(machine)) => {
+                    self.show_local(agent).await;
+                    Some(format!(
+                        "Start cancelled; the managed machine {machine} was released."
+                    ))
+                }
+                Ok(None) => None,
+                Err(err) => {
+                    warn!(%agent, error = %err, "Managed start cancellation needs reconciliation");
+                    Some(format!("Start cancelled, but machine release was not confirmed: {err}. Reconcile the managed allocation before retrying."))
+                }
+            };
+        }
         if self.hub.is_placed(agent) {
             return Some(self.recall(agent).await);
         }
@@ -241,6 +253,14 @@ impl LettingGo {
         }
     }
 
+    async fn show_local(&self, agent: AgentId) {
+        self.shared.stale.lock().insert(agent);
+        self.shared.plans.lock().remove(&agent);
+        if let Some(workspace) = self.workspace.clone() {
+            self.ui.send(UiCommand::SetSandboxRoot(workspace)).await;
+        }
+    }
+
     /// Bring `agent`, placed just as its start was cancelled, back here.
     /// It never ran a turn, so moving it without a copy loses nothing.
     async fn recall(&self, agent: AgentId) -> String {
@@ -257,11 +277,7 @@ impl LettingGo {
         };
         match recalled {
             Ok(()) => {
-                self.shared.stale.lock().insert(agent);
-                self.shared.plans.lock().remove(&agent);
-                if let Some(workspace) = self.workspace.clone() {
-                    self.ui.send(UiCommand::SetSandboxRoot(workspace)).await;
-                }
+                self.show_local(agent).await;
                 info!(%agent, "Let go of the machine a cancelled start had placed");
                 "Its start was cancelled; the cloud machine it had just started on was let go."
                     .into()
@@ -288,7 +304,7 @@ impl CloudState {
     ) -> CancellationToken {
         self.shared.moving.lock().insert(agent);
         hub.status.begin_start(agent);
-        self.shared.starts.begin(agent)
+        self.shared.starts.begin(agent).0
     }
 
     /// Whether `agent`'s start or its letting go is under way.
@@ -338,25 +354,37 @@ mod tests {
     }
 
     #[test]
+    fn replacement_start_does_not_inherit_cancellation() {
+        let starts = Starts::default();
+        let agent = AgentId::new([4; 32]);
+        starts.begin(agent);
+        assert!(starts.cancel(agent, false));
+        let (replacement, _) = starts.begin(agent);
+        assert!(!replacement.is_cancelled());
+        assert!(starts.settle(agent).is_none());
+        assert!(!starts.holds(agent));
+    }
+
+    #[test]
     fn a_cancel_is_seen_by_the_settle_once() {
         let starts = Starts::default();
         let agent = AgentId::new([4; 32]);
         assert!(!starts.cancel(agent, false), "nothing to cancel");
         assert!(!starts.holds(agent));
-        let token = starts.begin(agent);
+        let (token, _) = starts.begin(agent);
         assert!(starts.is_placing(agent));
         assert!(starts.cancel(agent, false));
         assert!(token.is_cancelled());
         assert!(!starts.cancel(agent, false), "cancelled once");
         assert!(starts.holds(agent), "until it settles");
-        assert!(starts.settle(agent));
-        assert!(!starts.settle(agent), "settled once");
+        assert!(starts.settle(agent).is_some());
+        assert!(starts.settle(agent).is_none(), "settled once");
 
         assert!(starts.cancel(agent, true), "a move under way settles later");
-        assert!(starts.settle(agent));
+        assert!(starts.settle(agent).is_some());
         starts.begin(agent);
         assert!(
-            !starts.settle(agent),
+            starts.settle(agent).is_none(),
             "an uncancelled start settles as before"
         );
     }

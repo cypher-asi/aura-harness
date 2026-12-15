@@ -1,6 +1,7 @@
 use super::hub_switch::{self, AfterMove, Go};
 use super::recall_home::{recall, Recall};
 use super::*;
+use aura_engine_cloud::hub::StartClaim;
 
 /// The footer switch, `/cloud` and `/local`.
 pub(in crate::event_loop) async fn handle_set_placement(
@@ -314,7 +315,7 @@ pub(super) struct Placing {
     pub(super) shared: Arc<Shared>,
     pub(super) start: Start,
     /// Cancels a member's start, which then fails nothing
-    pub(super) cancel: Option<CancellationToken>,
+    pub(super) cancel: Option<(CancellationToken, StartClaim)>,
 }
 
 /// Place the agent `request` asks for, showing it on `boot`; whether it
@@ -335,7 +336,13 @@ pub(super) async fn place_reported(
     } = placing;
     let agent = request.agent;
     let (watched, snapshot) = watch_snapshot_stage(boot);
-    let placed = start_within(START_TIMEOUT, snapshot, hub.place(request, &watched));
+    let (cancel, claim) = cancel.unzip();
+    let claim = claim.unwrap_or_default();
+    let placed = start_within(
+        START_TIMEOUT,
+        snapshot,
+        hub.place_start(request, &watched, &claim),
+    );
     let placed = until_cancelled(cancel.as_ref(), placed).await;
     drop(watched);
     let result = match placed {

@@ -428,13 +428,16 @@ impl VmFleet {
     #[must_use]
     pub fn view(&self, agent: &str) -> Option<MachineView> {
         let machines = self.machines.lock();
-        let entry = machines.get(agent)?;
+        Some(self.entry_view(agent, machines.get(agent)?))
+    }
+
+    fn entry_view(&self, agent: &str, entry: &Entry) -> MachineView {
         let idle = Instant::now().saturating_duration_since(entry.idle_since);
         let sleeps_in = (entry.busy == 0
             && matches!(entry.state, VmState::Ready | VmState::Standby)
             && !self.settings.idle_hibernate.is_zero())
         .then(|| self.settings.idle_hibernate.saturating_sub(idle).as_secs());
-        Some(MachineView {
+        MachineView {
             agent: agent.to_string(),
             owner: entry.owner.clone(),
             project: entry.project.clone(),
@@ -447,7 +450,7 @@ impl VmFleet {
             usage: entry.usage.clone(),
             usage_denied: *self.usage_denied.lock(),
             seen_ms: entry.seen_ms,
-        })
+        }
     }
 
     /// Every machine, sorted by agent.

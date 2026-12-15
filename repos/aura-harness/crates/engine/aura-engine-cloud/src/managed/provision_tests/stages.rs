@@ -77,7 +77,10 @@ async fn discarded(f: &mut Fixture) {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(cleanup, json!({"action":"destroy", "name":SLOT}));
+    assert_eq!(
+        cleanup,
+        json!({"action":"cancel", "name":SLOT, "generation":"c".repeat(64)})
+    );
     assert!(f.calls.try_recv().is_err());
 }
 
@@ -192,7 +195,10 @@ async fn late_valid_receipt_after_cancellation_is_discarded_without_publishing()
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(cleanup, json!({"action":"destroy", "name":SLOT}));
+    assert_eq!(
+        cleanup,
+        json!({"action":"cancel", "name":SLOT, "generation":"c".repeat(64)})
+    );
     assert!(f.ledger.rows().is_empty());
     assert!(f.fleet.view(&request().agent).is_none());
 }
