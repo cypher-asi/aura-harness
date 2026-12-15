@@ -107,11 +107,18 @@ impl Makings for PgMakings {
 #[doc(hidden)]
 #[derive(Default)]
 pub struct MemoryMakings {
+    fail_release: std::sync::atomic::AtomicBool,
     reservations: Mutex<BTreeMap<Uuid, (String, String)>>,
     rows: Mutex<BTreeMap<(Uuid, Uuid), Making>>,
 }
 
 impl MemoryMakings {
+    /// Fail one release before changing the in-memory reservation.
+    pub fn fail_next_release(&self) {
+        self.fail_release
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
     fn locked(&self) -> MutexGuard<'_, BTreeMap<(Uuid, Uuid), Making>> {
         // Every write is one insert: a panic leaves whole rows.
         self.rows.lock().unwrap_or_else(PoisonError::into_inner)
@@ -149,6 +156,16 @@ impl Makings for MemoryMakings {
             .reservations
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
+        if self
+            .fail_release
+            .swap(false, std::sync::atomic::Ordering::Relaxed)
+        {
+            return Err(DbError::Query {
+                what: "release VM",
+                target: "private target".into(),
+                why: "private database detail".into(),
+            });
+        }
         if rows
             .get(&tenant.user_id)
             .is_some_and(|(_, g)| g == generation)

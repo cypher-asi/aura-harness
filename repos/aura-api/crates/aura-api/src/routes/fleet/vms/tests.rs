@@ -248,3 +248,40 @@ async fn confirmed_rollback_frees_capacity_but_late_release_cannot_delete_replac
         Some((f.account.name, "next".into()))
     );
 }
+
+#[tokio::test]
+async fn release_failure_preserves_launch_error_and_reservation() {
+    let mut f = Fixture::new();
+    let store = Arc::new(MemoryMakings::default());
+    store.fail_next_release();
+    f.hubs.makings = store;
+    f.boxd.state().claim_reply = None;
+    let mut diagnostic = Diagnostic::default();
+    let result = launch(
+        &f.hubs,
+        tenant(),
+        &f.account,
+        f.slot,
+        &f.image,
+        &mut diagnostic,
+    )
+    .await;
+    assert_eq!(diagnostic.stage, "claim");
+    assert_eq!(diagnostic.cleanup, "release_uncertain");
+    assert!(f.boxd.state().machines.is_empty());
+    let (name, generation) = f.hubs.makings.account_vm(tenant()).await.unwrap().unwrap();
+    assert_eq!(name, f.account.name);
+    assert!(!generation.is_empty());
+    assert!(matches!(result, Err(Error::Fleet)));
+    let calls = f.boxd.calls();
+    assert_eq!(calls.last().unwrap(), "DestroyVm fake:1");
+    for op in ["BuildMachine ", "DestroyVm "] {
+        assert_eq!(calls.iter().filter(|call| call.starts_with(op)).count(), 1);
+    }
+    assert!(!f
+        .hubs
+        .makings
+        .reserve_vm(tenant(), "other", "next")
+        .await
+        .unwrap());
+}

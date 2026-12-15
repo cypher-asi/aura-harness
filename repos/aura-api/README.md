@@ -1122,8 +1122,12 @@ even if cleanup fails.
   generation is not released.
 - `create_uncertain`: no trusted creation receipt. `destroy_uncertain`:
   deletion was not confirmed. Both leave the reservation in place.
-- `release_uncertain` or `generation_missing`: deletion succeeded but the
-  reservation could not be reliably cleared.
+- `release_uncertain`: deletion succeeded but the database release may or
+  may not have committed. The response and `stage` still identify the launch
+  failure. Read the reservation before intervening. If it is absent or a
+  successor generation holds it, take no release action.
+- `generation_missing`: deletion succeeded but no generation was available
+  for a safe release.
 
 For uncertain outcomes or a missing terminal event, do not blindly retry,
 adopt a namesake or delete by name. Drain in-flight work, reconcile provider
