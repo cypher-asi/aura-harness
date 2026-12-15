@@ -1,4 +1,5 @@
 //! Legacy bootstrap validates the desktop request but restores the account image.
+mod diagnostics;
 use super::*;
 use crate::cloud_hub::SHA;
 use aura_api::cloud_hubs::boxd::Capture;
