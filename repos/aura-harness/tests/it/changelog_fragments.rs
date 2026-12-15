@@ -12,7 +12,7 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use aura_exec_merge_queue::changelog::{check, Fragment, Project, PROJECTS};
+use aura_exec_merge_queue::changelog::{check, ChangelogError, Fragment, Project, PROJECTS};
 use std::path::Path;
 
 #[test]
@@ -28,8 +28,13 @@ fn no_changelog_entry_is_both_in_a_fragment_and_in_the_changelog() {
         let changelog = std::fs::read_to_string(top.join(project.changelog)).unwrap();
         let fragments = Fragment::read_dir(&dir).unwrap();
         if let Err(err) = check(&changelog, &fragments) {
+            let hint = if matches!(err, ChangelogError::NoTitle(_)) {
+                "\nStart the fragment with a heading like `### Describe the change`."
+            } else {
+                ""
+            };
             panic!(
-                "the {} changelog: {err}\n\nRun `aura changelog --check` after fixing it.",
+                "the {} changelog: {err}{hint}\n\nRun `aura changelog --check` after fixing it.",
                 project.name
             );
         }
