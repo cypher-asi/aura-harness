@@ -1105,7 +1105,28 @@ malformed JSON can fail before these events. Interpret `stage` as follows:
 - `namesake_exists` and `reservation` concern existing machines or capacity.
   From `restore` through `claim` and `retain`, creation may have happened.
   Follow the reconciliation procedure above before retrying, especially on
-  `rollback_release` or a cleanup warning. `current_instance` and
+  an uncertain cleanup outcome. `current_instance` and
   `lifecycle_operation` concern an existing VM lookup or operation.
 
 Keep stages server-side. Do not collect credentials or request bodies for correlation.
+
+Terminal events include `duration_ms` (monotonic handler time including
+rollback) and `cleanup` (bootstrap rollback only). `running_timeout` means
+readiness polling exhausted its budget; `running` or `running_recheck` means
+a lookup or binding check failed. The stage stays at the original failure
+even if cleanup fails.
+
+- `none`: no rollback attempted. This is also normal on success.
+- `destroy_confirmed`: the provider confirmed deletion by instance ID and
+  the generation-guarded release returned successfully. A replacement
+  generation is not released.
+- `create_uncertain`: no trusted creation receipt. `destroy_uncertain`:
+  deletion was not confirmed. Both leave the reservation in place.
+- `release_uncertain` or `generation_missing`: deletion succeeded but the
+  reservation could not be reliably cleared.
+
+For uncertain outcomes or a missing terminal event, do not blindly retry,
+adopt a namesake or delete by name. Drain in-flight work, reconcile provider
+operations and ownership, and verify exact instance absence before clearing
+only the original tenant and generation. If ownership or absence cannot be
+proved, leave capacity reserved and escalate.

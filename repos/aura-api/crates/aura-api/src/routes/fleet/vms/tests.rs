@@ -62,7 +62,7 @@ impl Fixture {
             &self.image,
             &self.account.owner,
             tenant(),
-            &mut "test",
+            &mut Diagnostic::default(),
         )
         .await
     }
@@ -74,7 +74,7 @@ impl Fixture {
             Request::Destroy {
                 name: self.account.name.clone(),
             },
-            &mut "test",
+            &mut Diagnostic::default(),
         )
         .await
     }
@@ -85,7 +85,8 @@ async fn restore_rechecks_exact_capture_then_verifies_and_claims_by_id() {
     let f = Fixture::new();
     let result = f.restore().await.unwrap();
     let calls = f.boxd.calls();
-    assert_eq!(calls.len(), 7);
+    assert_eq!(calls.len(), 8);
+    assert_eq!(calls[7], "RetainClaimed fake:1");
     assert_eq!(calls[0], "GetSnapshot pin-123");
     assert_eq!(calls[1], format!("BuildMachine {} pin-123", f.slot.name));
     assert_eq!(calls[2], "GetSnapshot pin-123");
@@ -132,7 +133,7 @@ async fn duplicate_install_cannot_adopt_or_delete_first_machine() {
         &f.image,
         &f.account.owner,
         tenant(),
-        &mut "test"
+        &mut Diagnostic::default()
     )
     .await
     .is_err());
@@ -174,4 +175,76 @@ fn bootstrap_rejects_untrusted_slot_and_snapshot_inputs() {
         .slot(&"d".repeat(64), "../other", &f.image)
         .is_err());
     assert!(serde_json::from_value::<Request>(json!({"action":"bootstrap","agent":"d".repeat(64),"install":"desktop","name":f.slot.name,"owner":f.account.owner,"sha256":f.image.sha256,"snapshot":"untrusted"})).is_err());
+}
+
+#[tokio::test]
+async fn uncertain_creation_or_destroy_keeps_the_exact_generation_reserved() {
+    for lose_receipt in [true, false] {
+        let f = Fixture::new();
+        f.boxd.state().lose_create_reply = lose_receipt;
+        if !lose_receipt {
+            f.boxd.state().claim_reply = None;
+            f.boxd.fail_next(
+                "DestroyVm",
+                crate::cloud_hubs::BoxdError::PermissionDenied { op: "DestroyVm" },
+            );
+        }
+        let mut diagnostic = Diagnostic::default();
+        let result = launch(
+            &f.hubs,
+            tenant(),
+            &f.account,
+            f.slot,
+            &f.image,
+            &mut diagnostic,
+        )
+        .await;
+        assert!(matches!(result, Err(Error::Fleet)));
+        let store = &f.hubs.makings;
+        let (name, generation) = store.account_vm(tenant()).await.unwrap().unwrap();
+        assert_eq!(name, f.account.name);
+        assert_eq!(
+            f.boxd.state().machines[&name].labels[GENERATION],
+            generation
+        );
+        assert!(!store.reserve_vm(tenant(), "other", "next").await.unwrap());
+        assert_eq!(
+            diagnostic.cleanup,
+            if lose_receipt {
+                "create_uncertain"
+            } else {
+                "destroy_uncertain"
+            }
+        );
+    }
+}
+
+#[tokio::test]
+async fn confirmed_rollback_frees_capacity_but_late_release_cannot_delete_replacement() {
+    let f = Fixture::new();
+    let store = &f.hubs.makings;
+    f.boxd.state().claim_reply = None;
+    let mut diagnostic = Diagnostic::default();
+    let result = launch(
+        &f.hubs,
+        tenant(),
+        &f.account,
+        f.slot,
+        &f.image,
+        &mut diagnostic,
+    )
+    .await;
+    assert!(matches!(result, Err(Error::Fleet)));
+    assert_eq!(diagnostic.cleanup, "destroy_confirmed");
+    assert!(store.account_vm(tenant()).await.unwrap().is_none());
+    assert!(!f.boxd.state().machines.contains_key(&f.account.name));
+    assert!(store
+        .reserve_vm(tenant(), &f.account.name, "next")
+        .await
+        .unwrap());
+    store.release_vm(tenant(), "stale").await.unwrap();
+    assert_eq!(
+        store.account_vm(tenant()).await.unwrap(),
+        Some((f.account.name, "next".into()))
+    );
 }
