@@ -15,9 +15,15 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+#[cfg(test)]
+type GuestExec = dyn Fn(&str, &[u8], Duration) -> ExecOut + Send + Sync;
+
 /// What the fake holds, shared by every key's view of it.
 #[derive(Default)]
 pub struct FakeState {
+    /// Substitute only guest execution, keeping the provider checks and call trace.
+    #[cfg(test)]
+    pub(crate) guest_exec: Option<Arc<GuestExec>>,
     /// Optional public JWK of the disposable test hub.
     pub public_key: Option<String>,
     pub machines: BTreeMap<String, Vm>,
@@ -445,6 +451,18 @@ impl Boxd for FakeBoxd {
                 Some(vm) if Self::reaches(&state, vm) => {}
                 Some(_) => return Err(BoxdError::PermissionDenied { op: "Exec" }),
                 None => return Err(BoxdError::NotFound { op: "Exec" }),
+            }
+        }
+        #[cfg(test)]
+        {
+            let guest = self.state().guest_exec.clone();
+            if let Some(exec) = guest {
+                let command = command.to_owned();
+                return Ok(tokio::task::spawn_blocking(move || {
+                    exec(&command, stdin.as_deref().unwrap_or_default(), _timeout)
+                })
+                .await
+                .expect("local guest execution"));
             }
         }
         Ok(self.answer(name, command, stdin))

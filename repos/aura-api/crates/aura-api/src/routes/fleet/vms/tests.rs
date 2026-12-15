@@ -1,3 +1,6 @@
+#[cfg(target_os = "linux")]
+mod local_node;
+
 use super::*;
 use crate::cloud_hubs::{boxd::Capture, fake::FakeBoxd, MemoryMakings};
 use std::sync::Arc;
