@@ -2,6 +2,57 @@
 //! `current` rechecks the labels with the immutable ID used for mutation.
 use super::*;
 
+pub(super) async fn authorize<'a>(
+    state: &'a AppState,
+    caller: &Caller,
+    request: &Request,
+    diagnostic: &mut Diagnostic,
+) -> Result<(&'a CloudHubs, aura_db::Tenant), Error> {
+    if !caller.is_fresh() {
+        return Err(Error::NotFresh);
+    }
+    diagnostic.stage = "configuration";
+    let hubs = configured(state)?;
+    diagnostic.stage = "account_lookup";
+    let tenant = state
+        .accounts
+        .find(&caller.user)
+        .await?
+        .ok_or(Error::Fleet)?;
+    if matches!(
+        request,
+        Request::Bootstrap { .. } | Request::Wake { .. } | Request::Model { .. }
+    ) {
+        writer(state, tenant, diagnostic).await?;
+    }
+    Ok((hubs, tenant))
+}
+
+pub(super) async fn rollback(
+    hubs: &CloudHubs,
+    tenant: aura_db::Tenant,
+    id: &str,
+    slot: &NewHubVm,
+    owner: &str,
+) -> &'static str {
+    let destroyed = hubs.boxd.destroy(id).await;
+    let removed = model::remove(hubs, owner, &slot.labels).await;
+    if destroyed.is_err() {
+        tracing::warn!(target: "aura_api::routes::fleet::vms", parent: None, "unclaimed image instance needs reconciliation");
+        "destroy_uncertain"
+    } else if removed.is_err() {
+        "plan_cleanup_uncertain"
+    } else if let Some(generation) = slot.labels.get(GENERATION) {
+        // An ambiguous commit must not replace the launch error or trigger a retry.
+        match hubs.makings.release_vm(tenant, generation).await {
+            Ok(()) => "destroy_confirmed",
+            Err(_) => "release_uncertain",
+        }
+    } else {
+        "generation_missing"
+    }
+}
+
 fn validate(action: &Request, account: &Account) -> Result<(), Error> {
     match action {
         Request::List { name } if name.is_empty() => (),
@@ -53,6 +104,8 @@ pub(super) async fn lifecycle(
     .map_err(|_| Error::Fleet)?;
     if matches!(action, Request::Destroy { .. } | Request::Cancel { .. }) {
         if let Some(generation) = &account.generation {
+            diagnostic.stage = "plan_cleanup";
+            model::remove(hubs, &account.owner, &vm.labels).await?;
             diagnostic.stage = "reservation_release";
             hubs.makings.release_vm(tenant, generation).await?;
         }

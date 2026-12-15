@@ -53,8 +53,20 @@ pub(super) fn boot_copy(console: &BootConsole, width: usize) -> Option<CodeCopyH
 }
 
 /// The outcome summary as drawn `width` columns wide.
-fn summary_rows(summary: &str, width: usize) -> Vec<String> {
-    wrap_words(summary, width.saturating_sub(BODY.len()).max(10))
+fn summary_rows(console: &BootConsole, summary: &str, width: usize) -> Vec<String> {
+    let width = width.saturating_sub(BODY.len()).max(10);
+    if let Some(machine) = console
+        .fact("machine")
+        .filter(|id| id.starts_with("aura-vm-"))
+    {
+        // The full ID is already in the expandable facts and copied log.
+        let summary = summary.replace(
+            &format!("node {machine} managed readiness task failed: "),
+            "VM readiness: ",
+        );
+        return wrap_words(&summary, width);
+    }
+    wrap_words(summary, width)
 }
 
 /// The lines of a finished `console`, drawn `width` columns wide, that
@@ -64,7 +76,7 @@ pub(super) fn boot_fold_rows(console: &BootConsole, width: usize) -> std::ops::R
     let Some(outcome) = &console.outcome else {
         return 0..0;
     };
-    0..1 + summary_rows(&outcome.summary, width).len()
+    0..1 + summary_rows(console, &outcome.summary, width).len()
 }
 
 /// The header, with the copy button at its right end when there is room,
@@ -159,7 +171,7 @@ pub(super) fn boot_lines(
         } else {
             theme.colors.error
         };
-        for row in summary_rows(&outcome.summary, width) {
+        for row in summary_rows(console, &outcome.summary, width) {
             lines.push(Line::from(vec![
                 Span::raw(BODY),
                 Span::styled(row, Style::default().fg(color)),
@@ -219,8 +231,8 @@ fn header(
         console.title.clone(),
         Style::default().fg(theme.colors.text),
     ));
-    if let Some(machine) = console.fact("machine") {
-        spans.push(Span::styled(format!("  ·  {machine}"), faint));
+    if let Some(detail) = step::header_detail(console) {
+        spans.push(Span::styled(format!("  ·  {detail}"), faint));
     }
     spans.push(Span::styled(
         format!("  ·  {}", duration(console.elapsed_ms())),
@@ -246,7 +258,9 @@ fn step_lines(console: &BootConsole, spinner: &str, theme: &Theme) -> Vec<Line<'
     let faint = Style::default().fg(theme.colors.faint);
     let mut lines = Vec::new();
     for step in &console.steps {
-        lines.push(step_line(step, spinner, theme));
+        let repeated = matches!(&step.state, BootStageState::Failed(reason)
+            if !reason.is_empty() && console.outcome.as_ref().is_some_and(|end| end.summary.contains(reason.as_str())));
+        lines.push(step_line(step, spinner, theme, repeated));
         if let Some(wait) = step
             .waiting
             .as_ref()
@@ -280,7 +294,7 @@ fn wait_line(wait: &BootWait, theme: &Theme, faint: Style) -> Line<'static> {
     ])
 }
 
-fn step_line(step: &BootStep, spinner: &str, theme: &Theme) -> Line<'static> {
+fn step_line(step: &BootStep, spinner: &str, theme: &Theme, repeated: bool) -> Line<'static> {
     let (mark, mark_style, note, note_style) = step_mark(step, spinner, theme);
     let red = crate::renderer::failure_color(theme);
     let label_style = match step.state {
@@ -300,7 +314,7 @@ fn step_line(step: &BootStep, spinner: &str, theme: &Theme) -> Line<'static> {
             Style::default().fg(theme.colors.muted),
         ));
     }
-    if let Some(note) = note {
+    if let Some(note) = note.filter(|_| !repeated) {
         spans.push(Span::styled(format!("  {note}"), note_style));
     }
     Line::from(spans)

@@ -98,6 +98,7 @@ fn request(agent: &str, origin: MachineOrigin) -> ProvisionRequest {
         origin,
         seal: Vec::new(),
         owner: ALICE.into(),
+        model: None,
         secrets: Vec::new(),
         plans: Vec::new(),
         repo_secret: None,

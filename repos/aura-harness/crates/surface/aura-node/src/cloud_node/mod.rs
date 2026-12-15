@@ -280,6 +280,7 @@ impl CloudNode {
             });
         *self.claim.write().unwrap_or_else(PoisonError::into_inner) = Some(Claim {
             node_id: claim.node_id,
+            owner: claim.owner,
             node_token: Zeroizing::new(claim.node_token),
             public_url: claim.public_url,
             role: claim.role,

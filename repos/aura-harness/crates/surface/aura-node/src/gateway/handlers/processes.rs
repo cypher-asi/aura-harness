@@ -33,19 +33,21 @@
 //! completes, then tears the one-shot run down.
 
 use crate::gateway::session::chat_run::ChatRunHandle;
-use crate::gateway::session::{prepare_chat_session, spawn_chat_run, WsContext};
+use crate::gateway::session::{prepare_chat_session, spawn_chat_run};
 use crate::gateway::RouterState;
 use crate::protocol::{InboundMessage, OutboundMessage, UserMessage};
-use aura_core_protocol::{RuntimeRequest, RuntimeRequestType};
+use aura_core_protocol::RuntimeRequest;
 use aura_store_db::{
     NewProcess, ProcessError, ProcessRecord, ProcessRunRecord, ProcessRunStatus, ProcessStore,
     ProcessUpdate,
 };
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::Json;
 use std::sync::Arc;
+
+mod trigger;
 
 /// Ceiling on how long the watcher waits for a triggered run to finish
 /// before recording a failure and tearing the run down.
@@ -230,7 +232,8 @@ pub(in crate::gateway) async fn list_process_runs_handler(
 /// the process prompt as the run's first user message. Runs are
 /// asynchronous, so this returns `202 Accepted` with the freshly
 /// created run record; poll `GET /v1/processes/:id/runs` (or attach to
-/// `WS /stream/:run_id`) for the outcome. `last_run_at` / `next_run_at`
+/// `WS /stream/:run_id` except for private readiness probes) for the outcome.
+/// `last_run_at` / `next_run_at`
 /// are updated by [`ProcessStore::start_run`] before the response.
 ///
 /// Manual triggers fire regardless of the `enabled` flag — the flag
@@ -238,6 +241,7 @@ pub(in crate::gateway) async fn list_process_runs_handler(
 pub(in crate::gateway) async fn trigger_process_handler(
     State(state): State<RouterState>,
     Path(id): Path<String>,
+    headers: HeaderMap,
 ) -> axum::response::Response {
     let Some(store) = state.process_store.clone() else {
         return store_unavailable();
@@ -247,6 +251,11 @@ pub(in crate::gateway) async fn trigger_process_handler(
         Ok(None) => return not_found(),
         Err(e) => return process_error_response(&e).into_response(),
     };
+    let request = match trigger::request(&state.cloud, &headers, &process) {
+        Ok(request) => request,
+        Err(status) => return status.into_response(),
+    };
+    let readiness = trigger::is_probe(&process);
     let run = match store.start_run(&id) {
         Ok(run) => run,
         Err(e) => return process_error_response(&e).into_response(),
@@ -255,7 +264,7 @@ pub(in crate::gateway) async fn trigger_process_handler(
     // updated schedule with the swarm gateway (best-effort).
     notify_trigger_registrar(&state);
 
-    let handle = match start_triggered_run(&state, &store, &process, &id, &run).await {
+    let handle = match start_triggered_run(&state, &store, &process, request, &run).await {
         Ok(handle) => handle,
         Err(response) => return *response,
     };
@@ -263,50 +272,16 @@ pub(in crate::gateway) async fn trigger_process_handler(
     tokio::spawn(watch_process_run(
         store,
         handle,
-        id.clone(),
+        id,
         run.run_id.clone(),
+        readiness,
     ));
 
-    let stream_url = format!("/stream/{}", run.run_id);
-    (
-        StatusCode::ACCEPTED,
-        Json(serde_json::json!({ "ok": true, "run": run, "event_stream_url": stream_url })),
-    )
-        .into_response()
-}
-
-/// Synthetic chat request — the same shape POST /v1/run (Chat)
-/// consumes. Identity / workspace use node defaults; the process
-/// prompt is delivered as the first user message. The model must be
-/// non-empty for turn dispatch, so resolve it from the process config
-/// (`"model"`), then the node's env default.
-fn trigger_chat_request(process: &ProcessRecord, id: &str) -> RuntimeRequest {
-    let model_id = process
-        .config
-        .as_ref()
-        .and_then(|c| c.get("model"))
-        .and_then(|v| v.as_str())
-        .map(str::to_string)
-        .filter(|m| !m.trim().is_empty())
-        .unwrap_or_else(default_model_id);
-    RuntimeRequest {
-        r#type: RuntimeRequestType::Chat {
-            conversation_messages: Vec::new(),
-        },
-        agent_identity: Default::default(),
-        model: aura_core_protocol::ModelSelection {
-            id: Some(model_id),
-            ..Default::default()
-        },
-        workspace: Default::default(),
-        project: None,
-        agent_permissions: Default::default(),
-        tool_permissions: None,
-        agent_capabilities: Default::default(),
-        auth_jwt: None,
-        user_id: format!("process:{id}"),
-        mode: None,
+    let mut body = serde_json::json!({ "ok": true, "run": run });
+    if !readiness {
+        body["event_stream_url"] = format!("/stream/{}", run.run_id).into();
     }
+    (StatusCode::ACCEPTED, Json(body)).into_response()
 }
 
 /// Prepare the chat session, spawn the run driver under the process-run
@@ -314,18 +289,21 @@ fn trigger_chat_request(process: &ProcessRecord, id: &str) -> RuntimeRequest {
 /// failed and the HTTP error response is returned.
 async fn start_triggered_run(
     state: &RouterState,
-    store: &Arc<ProcessStore>,
+    store: &ProcessStore,
     process: &ProcessRecord,
-    id: &str,
+    request: RuntimeRequest,
     run: &ProcessRunRecord,
 ) -> Result<Arc<ChatRunHandle>, Box<axum::response::Response>> {
-    let request = trigger_chat_request(process, id);
-    let ctx = WsContext::from_state(state, None);
-    let session = match prepare_chat_session(request, &ctx).await {
+    let readiness = trigger::is_probe(process);
+    let ctx = trigger::context(state, readiness);
+    let mut session = match prepare_chat_session(request, &ctx).await {
         Ok(session) => session,
-        Err(e) => {
+        Err(mut e) => {
+            if readiness {
+                e.message = "could not prepare readiness session".into();
+            }
             let _ = store.finish_run(
-                id,
+                &run.process_id,
                 &run.run_id,
                 ProcessRunStatus::Failure,
                 None,
@@ -337,23 +315,15 @@ async fn start_triggered_run(
         }
     };
 
-    let handle = spawn_chat_run(session, ctx, run.run_id.clone(), state.chat_runs.clone());
-
-    if handle
-        .commands
-        .send(InboundMessage::UserMessage(UserMessage {
-            content: process.prompt.clone(),
-            tool_hints: None,
-            attachments: None,
-            // A scheduled process's prompt: the harness sends it.
-            origin: Some(aura_core_protocol::MessageOrigin::Harness),
-        }))
-        .await
-        .is_err()
-    {
+    if readiness {
+        session.tool_definitions.clear();
+    }
+    let registry = ctx.chat_runs.clone();
+    let handle = spawn_chat_run(session, ctx, run.run_id.clone(), registry);
+    if handle.commands.send(prompt(process)).await.is_err() {
         handle.shutdown.cancel();
         let _ = store.finish_run(
-            id,
+            &run.process_id,
             &run.run_id,
             ProcessRunStatus::Failure,
             None,
@@ -366,20 +336,18 @@ async fn start_triggered_run(
     Ok(handle)
 }
 
+fn prompt(process: &ProcessRecord) -> InboundMessage {
+    InboundMessage::UserMessage(UserMessage {
+        content: process.prompt.clone(),
+        tool_hints: None,
+        attachments: None,
+        origin: Some(aura_core_protocol::MessageOrigin::Harness),
+    })
+}
+
 /// The `500` with `body` that [`start_triggered_run`] fails with.
 fn run_not_started(body: serde_json::Value) -> Box<axum::response::Response> {
     Box::new((StatusCode::INTERNAL_SERVER_ERROR, Json(body)).into_response())
-}
-
-/// Node-default model for triggered runs: same env resolution the
-/// provider factory uses (`AURA_DEFAULT_MODEL` / `AURA_ANTHROPIC_MODEL`,
-/// then the reasoner's fallback constant).
-fn default_model_id() -> String {
-    std::env::var("AURA_DEFAULT_MODEL")
-        .or_else(|_| std::env::var("AURA_ANTHROPIC_MODEL"))
-        .ok()
-        .filter(|m| !m.trim().is_empty())
-        .unwrap_or_else(|| aura_model::ENV_FALLBACK_MODEL.to_string())
 }
 
 /// Terminal outcome of a triggered run.
@@ -423,6 +391,7 @@ async fn watch_process_run(
     handle: Arc<ChatRunHandle>,
     process_id: String,
     run_id: String,
+    readiness: bool,
 ) {
     let outcome = tokio::time::timeout(TRIGGER_RUN_TIMEOUT, run_outcome(&handle))
         .await
@@ -438,7 +407,7 @@ async fn watch_process_run(
             &process_id,
             &run_id,
             ProcessRunStatus::Success,
-            summary,
+            if readiness { None } else { summary },
             None,
         ),
         RunOutcome::Failure(error) => store.finish_run(
@@ -446,7 +415,11 @@ async fn watch_process_run(
             &run_id,
             ProcessRunStatus::Failure,
             None,
-            Some(error),
+            Some(if readiness {
+                trigger::safe_error(&error)
+            } else {
+                error
+            }),
         ),
     };
     if let Err(e) = result {

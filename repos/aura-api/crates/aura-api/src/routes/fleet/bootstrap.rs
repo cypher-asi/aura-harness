@@ -29,10 +29,14 @@ pub(super) async fn claim(
     build: &str,
     owner: &str,
     public_url: &str,
+    plans: Vec<Value>,
 ) -> Result<Value, Error> {
     let boxd = &hubs.boxd;
     let node_token = token()?;
-    let input = json!({"node_id":vm.name,"node_token":node_token,"mesh_token":token()?,"owner":owner,"public_url":public_url,"role":"agent","expires_in_secs":3600});
+    let mut input = json!({"node_id":vm.name,"node_token":node_token,"mesh_token":token()?,"owner":owner,"public_url":public_url,"role":"agent","expires_in_secs":3600});
+    if !plans.is_empty() {
+        input["plans"] = Value::Array(plans);
+    }
     let out = boxd
         .exec(
             instance,

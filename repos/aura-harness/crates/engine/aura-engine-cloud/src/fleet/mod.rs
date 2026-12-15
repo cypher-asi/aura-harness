@@ -236,6 +236,8 @@ pub struct ProvisionRequest {
     pub seal: Vec<String>,
     /// Owner tag of the user placing the agent ([`names::owner_tag`]).
     pub owner: String,
+    /// Concrete model selected for managed placement, if specified.
+    pub model: Option<String>,
     /// The owner's plan secrets the machine lists (only theirs; forks
     /// inherit their parent's, which must have the same owner).
     pub secrets: Vec<String>,

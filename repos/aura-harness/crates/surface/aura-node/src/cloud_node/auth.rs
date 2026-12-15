@@ -26,6 +26,7 @@ pub enum Caller {
 
 pub(super) struct Claim {
     pub(super) node_id: String,
+    pub(super) owner: Option<String>,
     pub(super) node_token: Zeroizing<String>,
     pub(super) public_url: Option<String>,
     /// The routes the node token opens; every one from a hub before roles.
@@ -33,6 +34,25 @@ pub(super) struct Claim {
     /// When the node token stops opening anything; never from a hub
     /// before expiry.
     pub(super) expires_at: Option<Instant>,
+}
+
+impl Claim {
+    /// Managed VM names and owner tags use 32 and 8 hex digits of the
+    /// same owner hash. Legacy agent names don't encode that tag.
+    fn can_seed_workspace(&self) -> bool {
+        if self.role != Some(NodeRole::Agent) || self.expires_at.is_none() {
+            return false;
+        }
+        if self.node_id.starts_with("aura-agent-") {
+            return true;
+        }
+        let Some(hash) = self.node_id.strip_prefix("aura-vm-") else {
+            return false;
+        };
+        hash.len() == 32
+            && hash.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+            && self.owner.as_deref() == Some(&hash[..8])
+    }
 }
 
 impl CloudNode {
@@ -72,11 +92,7 @@ impl CloudNode {
         }
         // The generic legacy, runner and build-provider grants may open
         // existing workspace routes, but never initialize a new checkout.
-        if path == "/v1/workspace/seed"
-            && (claim.role != Some(NodeRole::Agent)
-                || claim.expires_at.is_none()
-                || !claim.node_id.starts_with("aura-agent-"))
-        {
+        if path == "/v1/workspace/seed" && !claim.can_seed_workspace() {
             return Err(StatusCode::FORBIDDEN);
         }
         Ok(Caller::Hub)

@@ -167,6 +167,7 @@ impl Placed {
             project_dir: self.hub_dir.path().join("project"),
             build_command: None,
             fork_from: None,
+            model: None,
             owner: Owner::Local,
             owner_name: None,
             clean: false,

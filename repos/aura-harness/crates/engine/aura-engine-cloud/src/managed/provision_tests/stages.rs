@@ -100,8 +100,8 @@ async fn cancellation_during_task_cleanup_closes_claim_and_tears_down_only_the_v
         (BootStage::Create, StageState::Started),
         (BootStage::Create, StageState::Done {..}),
         (BootStage::Configure, StageState::Skipped(_)),
-        (BootStage::Claim, StageState::Started),
-        (BootStage::Claim, StageState::Failed(note))
+        (BootStage::Readiness, StageState::Started),
+        (BootStage::Readiness, StageState::Failed(note))
     ] if note.contains("Interrupted")));
 }
 
@@ -109,11 +109,12 @@ async fn cancellation_during_task_cleanup_closes_claim_and_tears_down_only_the_v
 async fn delete_timeout_blocks_publication_but_does_not_mask_failed_work() {
     for (status, expected) in [
         ("success", "delete: node request timed out"),
-        ("failure", "disposable task failed"),
+        ("failure", "disposable task failed: model access denied"),
     ] {
         let deleting = Arc::new(tokio::sync::Notify::new());
         let (stub, mut calls) = probe_stub(status, deleting.clone(), Arc::default());
         let mut f = fixture(stub).await;
+        let (boot, mut events) = BootReporter::channel();
         let expire = async {
             timeout(Duration::from_secs(5), deleting.notified())
                 .await
@@ -122,10 +123,12 @@ async fn delete_timeout_blocks_publication_but_does_not_mask_failed_work() {
             advance(Duration::from_secs(11)).await;
             resume();
         };
-        let (result, ()) = tokio::join!(f.fleet.provision(request()), expire);
+        let (result, ()) = tokio::join!(f.fleet.provision_reported(request(), &boot), expire);
         let err = result.unwrap_err();
         assert!(err.to_string().contains(expected), "{err}");
         safe(&format!("{err:?} {err}"));
+        assert!(matches!(stages(&mut events).last(),
+            Some((BootStage::Readiness, StageState::Failed(note))) if note.contains(expected)));
         check_probe_calls(&mut calls);
         discarded(&mut f).await;
     }
@@ -150,7 +153,7 @@ async fn node_refusal_is_not_fleet_denial_and_does_not_echo_response() {
     assert!(matches!(err, CloudError::Node { .. }));
     safe(&format!("{err:?} {err}"));
     assert!(
-        matches!(stages(&mut events).last(), Some((BootStage::Claim, StageState::Failed(note))) if note.contains("create") && note.contains("403"))
+        matches!(stages(&mut events).last(), Some((BootStage::Readiness, StageState::Failed(note))) if note.contains("create") && note.contains("403"))
     );
     discarded(&mut f).await;
 }
@@ -188,7 +191,7 @@ async fn create_503_reports_only_reply_shape_and_discards_slot() {
             .unwrap_err();
         safe(&format!("{err:?} {err}"));
         assert!(matches!(stages(&mut events).last(),
-            Some((BootStage::Claim, StageState::Failed(note)))
+            Some((BootStage::Readiness, StageState::Failed(note)))
             if note.contains("create: HTTP 503") && note.contains(hint)));
         discarded(&mut f).await;
     }

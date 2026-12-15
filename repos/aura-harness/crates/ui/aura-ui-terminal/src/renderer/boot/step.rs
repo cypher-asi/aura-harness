@@ -23,6 +23,21 @@ const USUAL_BY_KEY: &[(&str, u64)] = &[
 /// How long most steps take at most, ms.
 const USUAL_MS: u64 = 90_000;
 
+/// A failed launch should identify the failed step before the machine ID.
+pub(super) fn header_detail(console: &BootConsole) -> Option<&str> {
+    if console.outcome.as_ref().is_some_and(|outcome| !outcome.ok) {
+        if let Some(step) = console
+            .steps
+            .iter()
+            .rev()
+            .find(|step| matches!(step.state, BootStageState::Failed(_)))
+        {
+            return Some(&step.label);
+        }
+    }
+    console.fact("machine")
+}
+
 /// The running step's elapsed milliseconds.
 fn running_ms(step: &BootStep) -> Option<u64> {
     (step.state == BootStageState::Running)

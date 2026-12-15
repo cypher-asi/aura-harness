@@ -1,5 +1,4 @@
-//! [`Boxd`] for [`GrpcBoxd`]: one boxd call per method (two for
-//! `start`), as the harness's boxd client makes them.
+//! [`Boxd`] for [`GrpcBoxd`], mirroring the harness's boxd client.
 
 use std::time::{Duration, Instant};
 
@@ -8,8 +7,8 @@ use async_trait::async_trait;
 use super::wire::{self, StartCall};
 use super::{proto, GrpcBoxd};
 use crate::cloud_hubs::boxd::{
-    validate_runner, validate_runner_secret, Boxd, BoxdError, Capture, ExecOut, NewHubVm, Vm,
-    CALL_TIMEOUT, CREATE_TIMEOUT,
+    validate_runner, validate_runner_secret, Boxd, BoxdError, Capture, ExecOut, ManagedPlan,
+    NewHubVm, Vm, CALL_TIMEOUT, CREATE_TIMEOUT,
 };
 
 // Leave time for rollback if the proxy is unavailable late in bootstrap.
@@ -69,7 +68,7 @@ impl GrpcBoxd {
 
     /// `GetVm` within `timeout`: boxd's answer, `None` when it has no
     /// such machine (or won't say to this key).
-    async fn get_raw(
+    pub(super) async fn get_raw(
         &self,
         name: &str,
         timeout: Duration,
@@ -157,7 +156,7 @@ fn build_machine_request(
         kind: Some(proto::machine_spec_base::Kind::Snapshot(pin.id.clone())),
     });
     let mut request = wire::private_machine(vm, org, base, Vec::new());
-    request.delete_after_secs = Some(600);
+    request.delete_after_secs = Some(super::plan::RESTORE_SECS);
     request
 }
 
@@ -270,6 +269,7 @@ impl Boxd for GrpcBoxd {
     }
 
     async fn retain_claimed(&self, id: &str) -> Result<(), BoxdError> {
+        self.take_fresh(id);
         let request = proto::SetDeleteAfterRequest {
             vm_id: id.into(),
             ..Default::default()
@@ -315,7 +315,13 @@ impl Boxd for GrpcBoxd {
             .ok_or(BoxdError::NotFound { op: "GetVm" })?;
         let result = wire::checked_image(&answer, current, &vm.name);
         match result {
-            Ok(made) => self.remember_runner("CreateVm", made),
+            Ok(made) => {
+                let instance = self.remember_runner("CreateVm", made)?;
+                if snapshot.is_some() {
+                    self.record_restore(id);
+                }
+                Ok(instance)
+            }
             Err(error) => {
                 // Only this fresh create's ID, never a lookup by name.
                 let absent =
@@ -401,15 +407,30 @@ impl Boxd for GrpcBoxd {
     async fn set_runner_secret(&self, secret: &str, value: &str) -> Result<(), BoxdError> {
         validate_runner_secret(secret, value)?;
         let request = wire::runner_secret_request(&self.org().await?, secret, value);
-        self.unary(
-            "SetVar",
-            &self.home(),
-            request,
-            CALL_TIMEOUT,
-            |mut c, r| async move { c.set_var(r).await },
-        )
-        .await
-        .map(|_| ())
+        self.write_secret(request).await
+    }
+
+    async fn set_plan_secret(
+        &self,
+        plan: ManagedPlan,
+        name: &str,
+        value: &str,
+    ) -> Result<(), BoxdError> {
+        self.write_plan(plan, name, value)
+            .await
+            .map_err(BoxdError::redact_secret)
+    }
+
+    async fn attach_plan_secret(&self, id: &str, name: &str) -> Result<(), BoxdError> {
+        self.attach_plan(id, name)
+            .await
+            .map_err(BoxdError::redact_secret)
+    }
+
+    async fn remove_plan_secret(&self, name: &str) -> Result<(), BoxdError> {
+        self.remove_plan(name)
+            .await
+            .map_err(BoxdError::redact_secret)
     }
 
     async fn start(&self, name: &str) -> Result<(), BoxdError> {
@@ -436,6 +457,7 @@ impl Boxd for GrpcBoxd {
     }
 
     async fn destroy(&self, name: &str) -> Result<(), BoxdError> {
+        self.take_fresh(name);
         let request = proto::DestroyVmRequest {
             vm_id: name.to_string(),
         };

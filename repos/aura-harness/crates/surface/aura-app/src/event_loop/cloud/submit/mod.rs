@@ -1,6 +1,6 @@
 //! Prompts, commands and `/new` for cloud agents.
 
-use super::forward::{chat_reload, forward, title_sink, Titles, TurnEnd, TurnExtras};
+use super::forward::{forward, title_sink, Titles, TurnEnd, TurnExtras};
 use super::*;
 use crate::cloud::hub::TurnAsk;
 use crate::event_loop::turns::Prompt;
@@ -8,6 +8,7 @@ use aura_agent::checkpoint::{Checkpoints, SessionCheckpoint};
 use tokio::sync::mpsc;
 
 pub(in crate::event_loop) mod model;
+mod prompt;
 mod queue;
 #[cfg(test)]
 pub(super) use model::plan_of_model;
@@ -208,7 +209,7 @@ async fn run_prompt(
     }
     show_prompt(&ui, &prompt, shown).await;
     let linked = state.auth.linked_plans(&state.auth.owner());
-    let ask = match model::request(state, agent, &linked) {
+    let mut ask = match model::request(state, agent, &linked) {
         Ok(ask) => ask,
         Err(note) => {
             refused(state, agent, note).await;
@@ -222,63 +223,28 @@ async fn run_prompt(
             return;
         }
     };
-    let (title_model, titles) = turn_titles(state, &hub, agent, &prompt, &linked).await;
-    if let Some(peers) = crate::event_loop::inbox::reach_of(&state.hub, agent).await {
-        hub.set_reach(agent, peers);
+    if let Err(reason) = model::authorize(state, &hub, agent, &mut ask).await {
+        refused(state, agent, reason).await;
+        return;
     }
-    let extras = prompt_extras(state, agent, &ui, titles, &ask);
-    crate::event_loop::factory::hooks::plan_first_in_cloud(state, agent, &prompt).await;
-    state.hub.factory_flows.note_prompt(agent, &prompt.text);
-    super::board::begin(&state.hub, agent, &prompt).await;
-    crate::event_loop::swarm_log::turn_started(&state.hub, agent, &prompt, true);
-    let resume_existing = prompt.resumes_existing();
-    state
-        .cloud
-        .shared
-        .turn_prompts
-        .lock()
-        .insert(agent, prompt.clone());
-    let text = with_restore_note(agent, prompt.text);
-    let ask = TurnAsk {
-        resume_existing,
-        attachments,
-        origin: Some(prompt.origin),
-        prompt: text,
-        title_model,
-        auth_jwt: model_token(state, agent).await,
-        ..ask
-    };
-    start_turn(state, &hub, agent, ui, ask, extras).await;
-}
-
-fn prompt_extras(
-    state: &LoopState<'_>,
-    agent: AgentId,
-    ui: &AgentUi,
-    titles: Option<Titles>,
-    ask: &TurnAsk,
-) -> TurnExtras {
-    TurnExtras {
-        said: String::new(),
-        copy_failed: None,
-        titles,
-        context_limit: ask
-            .model
-            .as_deref()
-            .map(aura_engine::context_window_for_model),
-        reload: Some(chat_reload(Arc::clone(&state.hub), ui.clone(), agent)),
-        from_record: false,
-        waiting: Some(super::forward::WaitingMark {
-            hub: Arc::clone(&state.hub),
-            agent,
-        }),
-        cut_short: None,
-    }
+    prompt::begin_turn(
+        state,
+        &hub,
+        agent,
+        ui,
+        prompt,
+        prompt::ReadyTurn {
+            ask,
+            attachments,
+            linked,
+        },
+    )
+    .await;
 }
 
 /// `text` for `agent`, after the note that its work was restored on this
 /// machine when it was: it hears so first (R3.2).
-fn with_restore_note(agent: AgentId, text: String) -> String {
+pub(super) fn with_restore_note(agent: AgentId, text: String) -> String {
     match crate::event_loop::checkpoints::restore::take_note(agent) {
         Some(note) => format!("{note}\n\n{text}"),
         None => text,
@@ -289,7 +255,7 @@ fn with_restore_note(agent: AgentId, text: String) -> String {
 /// chat, with `extras`. The agent counts as working until the hub has
 /// copied the turn's session here; the loop then settles what the turn
 /// was asked from that copy.
-async fn start_turn(
+pub(super) async fn start_turn(
     state: &LoopState<'_>,
     hub: &Arc<CloudHub>,
     agent: AgentId,
@@ -426,20 +392,27 @@ pub(super) async fn copied_session(
 
 /// The model `agent`'s machine titles its chat with on this turn, if any,
 /// and where the title goes.
-async fn turn_titles(
+pub(super) async fn turn_titles(
     state: &LoopState<'_>,
     hub: &Arc<CloudHub>,
     agent: AgentId,
     prompt: &Prompt,
     linked: &[aura_core_auth::ProviderKind],
+    turn_model: Option<&str>,
 ) -> (Option<String>, Option<Titles>) {
+    use aura_model::model_catalog::backend_for;
+
     // Titled like a local agent: on a typed prompt, while it still
     // has a placeholder name. Its machine makes the call, since only
     // the machine writes the agent's record while it is placed.
     let wants_title = state.hub.titles_turn(agent, prompt.mentions);
     let title_model = wants_title
         .then(|| crate::event_loop::titles::title_model(state.models.classifier_model()))
-        .filter(|model| runs_on_machine(model, linked));
+        .filter(|model| runs_on_machine(model, linked))
+        // A managed turn authorizes only the selected route, even for titles.
+        .filter(|model| {
+            !hub.managed_fleet() || turn_model.map(backend_for) == Some(backend_for(model))
+        });
     let mut titles = wants_title.then(|| {
         Titles::new(
             title_sink(Arc::clone(&state.hub), Arc::clone(hub), agent),
@@ -462,7 +435,7 @@ const CLOUD_TOKEN_MARGIN_SECS: i64 = 600;
 /// hub, a gateway-only token from aura-api, never a ZID token
 /// (`docs/cloud-isolation.md` I7); elsewhere, until the gateway takes
 /// those, the ZID session's ([`zid_token`]).
-async fn model_token(state: &LoopState<'_>, agent: AgentId) -> Option<String> {
+async fn legacy_model_token(state: &LoopState<'_>, agent: AgentId) -> Option<String> {
     match crate::hub_access::model_token_for(&agent.to_hex()).await {
         Some(Ok(token)) => Some(token),
         Some(Err(error)) => {

@@ -86,6 +86,7 @@ impl CloudHub {
             origin: start.origin,
             seal: start.seal,
             owner: owner_tag.to_string(),
+            model: None,
             secrets,
             plans,
             vault_env,

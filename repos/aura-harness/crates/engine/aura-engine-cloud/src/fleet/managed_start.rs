@@ -66,18 +66,13 @@ impl VmFleet {
             .await?;
         machine_facts(boot, &result.machine, &[]);
         boot.skip(BootStage::Configure, "the fleet API configured the node");
-        let machine = &result.machine;
-        let url = machine.url();
-        let base = url.as_str();
-        #[cfg(test)]
-        let base = self.managed_probe_base.as_deref().unwrap_or(base);
         boot.run(
-            BootStage::Claim,
+            BootStage::Readiness,
             boot.wait(
-                BootStage::Claim,
-                "authenticated disposable task and cleanup",
+                BootStage::Readiness,
+                "testing the selected model",
                 None,
-                super::managed_probe::verify(machine, base, &result.node_token),
+                self.verify_slot(&result, request.model.as_deref()),
             ),
         )
         .await?;
@@ -88,6 +83,32 @@ impl VmFleet {
         let view = self.publish_managed(&request, result);
         unkept.disarm();
         Ok(view)
+    }
+
+    async fn verify_slot(&self, slot: &BootstrappedAgent, model: Option<&str>) -> CloudResult<()> {
+        let machine = &slot.machine;
+        let url = machine.url();
+        let base = url.as_str();
+        #[cfg(test)]
+        let base = self.managed_probe_base.as_deref().unwrap_or(base);
+        let plan = model
+            .map(crate::managed::model::plan_for)
+            .transpose()?
+            .flatten();
+        if machine.labels.get("aura.plan").map(String::as_str) != plan.map(|p| p.id()) {
+            return Err(CloudError::Auth(
+                "Managed VM did not confirm the selected plan.".into(),
+            ));
+        }
+        let gateway = if model.is_some() && plan.is_none() {
+            let api = self.provider.managed_bootstrap().ok_or_else(|| {
+                CloudError::Auth("Managed Gateway authorization unavailable.".into())
+            })?;
+            Some(api.gateway_token(machine).await?)
+        } else {
+            None
+        };
+        super::managed_probe::verify(machine, base, &slot.node_token, model, gateway.as_ref()).await
     }
 
     async fn bootstrap_slot(
@@ -101,6 +122,7 @@ impl VmFleet {
             request.owner.clone(),
         );
         let install = self.settings.install.clone();
+        let model = request.model.clone();
         // Even if the waiter goes away during the POST, receive its answer
         // before deciding whether there is a validated slot to destroy.
         tokio::spawn(
@@ -111,7 +133,9 @@ impl VmFleet {
                         op: "bootstrap",
                         message: "managed startup unavailable".into(),
                     })?;
-                let result = managed.bootstrap(&name, &agent, &owner, &install).await?;
+                let result = managed
+                    .bootstrap(&name, &agent, &owner, &install, model.as_deref())
+                    .await?;
                 let unkept = Unkept::bootstrapped(provider, result.machine.clone());
                 Ok((result, unkept))
             }

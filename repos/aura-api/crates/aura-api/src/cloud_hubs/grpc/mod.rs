@@ -22,6 +22,7 @@
 mod call;
 mod calls;
 mod exec;
+mod plan;
 mod proto;
 mod token;
 mod wire;
@@ -58,6 +59,8 @@ struct Shared {
     channels: Mutex<HashMap<String, Channel>>,
     /// Region endpoint by machine name and, for runners, immutable ID.
     endpoints: Mutex<HashMap<String, String>>,
+    /// Unclaimed restores eligible for a single plan attachment, by ID.
+    fresh: Mutex<HashMap<String, std::time::Instant>>,
 }
 
 impl std::fmt::Debug for GrpcBoxd {
@@ -96,6 +99,7 @@ impl GrpcBoxd {
             org: OnceCell::new(),
             channels: Mutex::new(HashMap::new()),
             endpoints: Mutex::new(HashMap::new()),
+            fresh: Mutex::new(HashMap::new()),
         };
         Ok(Self {
             tokens,

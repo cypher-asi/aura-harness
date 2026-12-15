@@ -376,19 +376,19 @@ pub(super) async fn place_reported(
     (ok, note)
 }
 
-/// What placing `agent` asks of `hub`. A channel member's start is
-/// `clean` ([`PlaceRequest::clean`]): its machine starts from what is
-/// shipped, not from what is open on this computer.
+/// Channel members start from published work ([`PlaceRequest::clean`]).
 pub(super) fn place_request(
     state: &LoopState<'_>,
     hub: &CloudHub,
     agent: AgentId,
     clean: bool,
 ) -> Option<PlaceRequest> {
+    let owner = state.auth.owner();
+    // Model inheritance can lock the registry itself.
+    let model = submit::model::placement(state, hub, agent, &owner);
     let registry = lock(&state.hub.registry);
     let entry = registry.find(agent)?;
     let project = registry.project_of(agent)?;
-    let folder = registry.project_folder(agent)?;
     let fork_from = entry
         .parent
         .as_deref()
@@ -400,10 +400,11 @@ pub(super) fn place_request(
         name: entry.display_name().into_owned(),
         code: entry.code.clone(),
         project_id: project.id.clone(),
-        project_dir: folder,
+        project_dir: registry.project_folder(agent)?,
         build_command: None,
         fork_from,
-        owner: state.auth.owner(),
+        model,
+        owner,
         owner_name: state.auth.identity().display_name().map(str::to_string),
         clean,
     })

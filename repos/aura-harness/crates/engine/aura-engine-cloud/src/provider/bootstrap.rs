@@ -27,6 +27,12 @@ pub trait ManagedBootstrap: Send + Sync {
     /// Refuse absent, stale or unverifiable generations. Never retry by name.
     async fn cancel(&self, machine: &MachineInfo) -> CloudResult<()>;
 
+    /// Issue a short-lived gateway-only grant for a verified slot.
+    ///
+    /// # Errors
+    /// Refuse an unverified, stale or inaccessible slot.
+    async fn gateway_token(&self, machine: &MachineInfo) -> CloudResult<BoxdToken>;
+
     /// Allocate only within the user's finite roster, start a fresh node on
     /// the pinned artifact and return its validated identity and credentials.
     ///
@@ -38,5 +44,6 @@ pub trait ManagedBootstrap: Send + Sync {
         agent: &str,
         owner: &str,
         install: &str,
+        model: Option<&str>,
     ) -> CloudResult<BootstrappedAgent>;
 }

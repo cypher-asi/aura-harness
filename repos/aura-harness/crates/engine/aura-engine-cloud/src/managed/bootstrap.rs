@@ -110,13 +110,19 @@ impl ManagedBootstrap for ManagedProvider {
         Ok(())
     }
 
+    async fn gateway_token(&self, machine: &MachineInfo) -> CloudResult<BoxdToken> {
+        self.gateway(machine).await
+    }
+
     async fn bootstrap(
         &self,
         name: &str,
         agent: &str,
         owner: &str,
         install: &str,
+        model: Option<&str>,
     ) -> CloudResult<BootstrappedAgent> {
+        let plan = model.map(super::model::plan_for).transpose()?.flatten();
         // Pin the answer across the two requests: a promotion in between
         // must never silently substitute a different executable.
         tracing::info!(operation = "select", "selecting managed release");
@@ -136,10 +142,13 @@ impl ManagedBootstrap for ManagedProvider {
             operation = "bootstrap",
             "selected release; requesting managed slot"
         );
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "action": "bootstrap", "name": name, "agent": agent,
             "owner": owner, "install": install, "sha256": pin.sha256,
         });
+        if let Some(kind) = plan {
+            body["plan"] = self.plan(name, kind).await?;
+        }
         let receipt: Receipt = self
             .request("bootstrap", &body)
             .await
@@ -154,7 +163,12 @@ impl ManagedBootstrap for ManagedProvider {
         {
             return Err(unverified_receipt());
         }
-        receipt.validate(name, agent, owner)
+        let slot = receipt.validate(name, agent, owner)?;
+        if let Some(grant) = body.get("plan") {
+            let generation = &slot.machine.labels[GENERATION];
+            *self.published_plan.lock() = Some(super::model::fingerprint(generation, grant));
+        }
+        Ok(slot)
     }
 }
 

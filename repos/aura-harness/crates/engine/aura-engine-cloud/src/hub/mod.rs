@@ -216,9 +216,10 @@ pub struct PlaceRequest {
     pub project_dir: PathBuf,
     /// Build command for the project snapshot; detected when `None`.
     pub build_command: Option<String>,
-    /// A cloud parent whose machine to fork instead of restoring the
-    /// project snapshot. Only forked when the parent has the same owner.
+    /// A same-owner cloud parent to fork instead of restoring the project snapshot.
     pub fork_from: Option<AgentId>,
+    /// Managed model id; empty means resolution failed, `None` means unspecified.
+    pub model: Option<String>,
     /// The user placing it, who owns it from now on: its machine spends
     /// this user's plans, and only this user can manage it.
     pub owner: Owner,

@@ -104,6 +104,39 @@ fn put(auth: &AuthManager, owner: Owner, id: &str, tokens: &OAuthTokens) {
 }
 
 #[tokio::test]
+async fn managed_plan_uses_only_the_selected_owners_refreshed_access_and_account() {
+    use aura_core_auth::ZidSession;
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let auth = manager(&dir);
+    let provider = crate::managed::ManagedProvider::new(auth.clone()).unwrap();
+    let hash = blake3::hash(b"aura-owner:zid:alice").to_hex();
+    let name = format!("aura-vm-{}", &hash[..32]);
+    put(&auth, alice(), "a", &tokens("old", -60));
+    assert!(provider.plan(&name, KIND).await.is_err());
+    auth.vault()
+        .save_zid_session(&ZidSession {
+            access_token: "desktop-only".into(),
+            refresh_token: "never-send".into(),
+            session_id: "session".into(),
+            machine_id: "desktop".into(),
+            identity_id: "alice".into(),
+            email: "alice@example.invalid".into(),
+            expires_at: Utc::now() + Duration::hours(1),
+            created_at: Utc::now(),
+        })
+        .unwrap();
+    assert!(provider.plan("aura-vm-foreign", KIND).await.is_err());
+    assert!(provider.plan(&name, ProviderKind::Claude).await.is_err());
+    let grant = provider.plan(&name, KIND).await.unwrap();
+    assert_eq!(
+        grant,
+        json!({"provider":"chatgpt","access_token":"new","account_id":"account-a"})
+    );
+}
+
+#[tokio::test]
 async fn expired_plan_rotates_once_without_desktop_and_survives_restart() {
     let dir = tempfile::tempdir().unwrap();
     let auth = manager(&dir);

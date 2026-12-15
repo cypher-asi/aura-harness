@@ -1,0 +1,200 @@
+//! Model grants for one authenticated account allocation. The caller never
+//! supplies a Boxd name, host, header list or template. Only a private
+//! placeholder goes to the guest; the OAuth refresh grant stays on the hub.
+use super::*;
+use crate::cloud_hubs::boxd::ManagedPlan;
+use crate::routes::hub_gateway::{GATEWAY_AUDIENCE, GATEWAY_TOKEN_SECS};
+use std::collections::BTreeMap;
+
+const PLAN: &str = "aura.plan";
+const ACCOUNT: &str = "aura.plan_binding";
+
+#[derive(Deserialize)]
+#[serde(tag = "provider", rename_all = "lowercase", deny_unknown_fields)]
+pub(in crate::routes) enum Plan {
+    Claude {
+        access_token: String,
+    },
+    Chatgpt {
+        access_token: String,
+        account_id: String,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+pub(in crate::routes) enum Route {
+    Gateway {},
+    Plan { plan: Plan },
+}
+
+impl Plan {
+    fn kind(&self) -> ManagedPlan {
+        match self {
+            Self::Claude { .. } => ManagedPlan::Claude,
+            Self::Chatgpt { .. } => ManagedPlan::Chatgpt,
+        }
+    }
+
+    fn access(&self) -> Result<&str, Error> {
+        let token = match self {
+            Self::Claude { access_token } | Self::Chatgpt { access_token, .. } => access_token,
+        };
+        if !(1..=16384).contains(&token.len()) || !token.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(Error::Fleet);
+        }
+        Ok(token)
+    }
+
+    // A rotation must not change the ChatGPT account associated with the
+    // fixed account header in the original claim. Never label a VM with PII.
+    fn binding(&self, generation: &str) -> Result<String, Error> {
+        let account = match self {
+            Self::Chatgpt { account_id, .. } => {
+                if !(1..=128).contains(&account_id.len())
+                    || !account_id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                {
+                    return Err(Error::Fleet);
+                }
+                account_id.as_str()
+            }
+            Self::Claude { .. } => "claude",
+        };
+        Ok(blake3::hash(format!("{generation}:{account}").as_bytes())
+            .to_hex()
+            .to_string())
+    }
+
+    pub(super) fn bind(&self, slot: &mut NewHubVm) -> Result<(), Error> {
+        self.access()?;
+        let binding = self.binding(slot.labels.get(GENERATION).ok_or(Error::Fleet)?)?;
+        slot.labels.insert(PLAN.into(), self.kind().id().into());
+        slot.labels.insert(ACCOUNT.into(), binding);
+        Ok(())
+    }
+
+    fn template(&self, env: &str) -> Value {
+        match self {
+            Self::Claude { .. } => json!({
+                "provider":"claude", "env":env,
+                "headers":[["anthropic-beta","oauth-2025-04-20"]],
+                "system_preamble":"You are Claude Code, Anthropic's official CLI for Claude."
+            }),
+            Self::Chatgpt { account_id, .. } => json!({
+                "provider":"chatgpt", "env":env,
+                "headers":[["originator","codex_cli_rs"],["User-Agent","codex_cli_rs/0.177.4"],
+                           ["ChatGPT-Account-ID",account_id]]
+            }),
+        }
+    }
+}
+
+fn secret_name(owner: &str, generation: &str, plan: ManagedPlan) -> String {
+    // Do not reuse a grant across allocations, even for the same VM name.
+    let hash = blake3::hash(generation.as_bytes()).to_hex();
+    format!("AURA_{owner}_VM_{}_{}", &hash[..32], plan.id()).to_ascii_uppercase()
+}
+
+pub(super) async fn attach(
+    hubs: &CloudHubs,
+    slot: &NewHubVm,
+    account: &Account,
+    id: &str,
+    diagnostic: &mut Diagnostic,
+) -> Result<Vec<Value>, Error> {
+    let Some(plan) = &account.plan else {
+        return Ok(vec![]);
+    };
+    diagnostic.stage = "plan_setup";
+    let generation = slot.labels.get(GENERATION).ok_or(Error::Fleet)?;
+    let name = secret_name(&account.owner, generation, plan.kind());
+    hubs.boxd
+        .set_plan_secret(plan.kind(), &name, plan.access()?)
+        .await
+        .map_err(|_| Error::Fleet)?;
+    diagnostic.stage = "plan_attachment";
+    hubs.boxd
+        .attach_plan_secret(id, &name)
+        .await
+        .map_err(|_| Error::Fleet)?;
+    Ok(vec![plan.template(&name)])
+}
+
+pub(super) async fn remove(
+    hubs: &CloudHubs,
+    owner: &str,
+    labels: &BTreeMap<String, String>,
+) -> Result<(), Error> {
+    let kind = match labels.get(PLAN).map(String::as_str) {
+        None => return Ok(()),
+        Some("claude") => ManagedPlan::Claude,
+        Some("chatgpt") => ManagedPlan::Chatgpt,
+        _ => return Err(Error::Fleet),
+    };
+    let generation = labels.get(GENERATION).ok_or(Error::Fleet)?;
+    hubs.boxd
+        .remove_plan_secret(&secret_name(owner, generation, kind))
+        .await
+        .map_err(|_| Error::Fleet)
+}
+
+pub(super) async fn authorize(
+    state: &AppState,
+    caller: &Caller,
+    account: &Account,
+    name: &str,
+    agent: &str,
+    generation: &str,
+    route: Route,
+) -> Result<Value, Error> {
+    if name != account.name
+        || !name.starts_with("aura-vm-")
+        || !crate::config::is_sha256(agent)
+        || !crate::config::is_sha256(generation)
+        || account.generation.as_deref() != Some(generation)
+    {
+        return Err(Error::Fleet);
+    }
+    let hubs = configured(state)?;
+    let (vm, instance) = current(hubs, account).await?.ok_or(Error::Fleet)?;
+    if vm.status != VmStatus::Running || !vm.has_label("aura.agent", agent) {
+        return Err(Error::Fleet);
+    }
+    match route {
+        Route::Gateway {} => gateway(state, caller, agent),
+        Route::Plan { plan } => {
+            if !vm.has_label(PLAN, plan.kind().id())
+                || !vm.has_label(ACCOUNT, &plan.binding(generation)?)
+            {
+                return Err(Error::Fleet);
+            }
+            let env = secret_name(&account.owner, generation, plan.kind());
+            hubs.boxd
+                .set_plan_secret(plan.kind(), &env, plan.access()?)
+                .await
+                .map_err(|_| Error::Fleet)?;
+            // Destruction can race a renewal. Never leave behind a newly
+            // recreated secret for an allocation which is already gone.
+            if !matches!(current(hubs, account).await, Ok(Some((_, id))) if id == instance) {
+                remove(hubs, &account.owner, &vm.labels).await?;
+                return Err(Error::Fleet);
+            }
+            Ok(json!({"ok":true}))
+        }
+    }
+}
+
+fn gateway(state: &AppState, caller: &Caller, agent: &str) -> Result<Value, Error> {
+    let signer = state.hub_auth.signer.as_ref().ok_or(Error::Fleet)?;
+    let now = aura_zauth::unix_now();
+    let claims = json!({
+        "iss":state.hub_auth.origin, "aud":GATEWAY_AUDIENCE, "sub":caller.user.as_str(),
+        "agent":agent, "iat":now, "exp":now + GATEWAY_TOKEN_SECS, "jti":aura_db::Uuid::now_v7().to_string()
+    });
+    let token = signer
+        .sign_with_typ("JWT", &claims)
+        .map_err(|_| Error::Fleet)?;
+    Ok(json!({"token":token,"expires_in":GATEWAY_TOKEN_SECS}))
+}

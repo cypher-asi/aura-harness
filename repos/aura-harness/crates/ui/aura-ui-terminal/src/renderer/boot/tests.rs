@@ -146,6 +146,36 @@ fn a_finished_console_folds_to_its_outcome() {
 }
 
 #[test]
+fn failed_managed_boot_shows_the_reason_once_and_keeps_machine_in_details() {
+    let mut console = console();
+    let machine = "aura-vm-0123456789abcdef0123456789abcdef";
+    console.apply(BootUpdate::Fact {
+        key: "machine".into(),
+        value: machine.into(),
+    });
+    let reason = format!("node {machine} managed readiness task failed: model access denied");
+    console.apply(BootUpdate::Stage {
+        key: "create".into(),
+        label: "Checking readiness".into(),
+        state: BootStageState::Failed(reason.clone()),
+    });
+    console.apply(BootUpdate::End {
+        ok: false,
+        summary: reason,
+    });
+    let theme = Theme::cyber();
+    let folded = boot_lines(&console, false, "⠋", 64, &theme);
+    assert_eq!(boot_fold_rows(&console, 64), 0..folded.len());
+    let summary = text(&folded);
+    assert!(summary.contains("Checking readiness"));
+    assert!(summary.contains("VM readiness: model access denied"));
+    assert!(!summary.contains(machine));
+    let expanded = text(&boot_lines(&console, true, "⠋", 100, &theme));
+    assert_eq!(expanded.matches("model access denied").count(), 1);
+    assert_eq!(expanded.matches(machine).count(), 1);
+}
+
+#[test]
 fn a_running_console_shows_a_bar_of_its_steps_and_those_to_come() {
     let theme = Theme::cyber();
     let mut running = console();
