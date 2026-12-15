@@ -64,6 +64,16 @@ async fn with_store(
     pool: Option<aura_db::PgPool>,
     store: Option<Arc<aura_api::blob::BlobStore>>,
 ) -> (World, FakeBoxd) {
+    with_makings(slots, releases, pool, store, Arc::default()).await
+}
+
+async fn with_makings(
+    slots: bool,
+    releases: bool,
+    pool: Option<aura_db::PgPool>,
+    store: Option<Arc<aura_api::blob::BlobStore>>,
+    memory: Arc<MemoryMakings>,
+) -> (World, FakeBoxd) {
     let boxd = FakeBoxd::new();
     boxd.put_machine(FakeBoxd::holder(HOLDER));
     let roster = json!({(USER): {(name()): {
@@ -75,7 +85,7 @@ async fn with_store(
         boxd: Arc::new(boxd.clone()),
         makings: match &pool {
             Some(db) => Arc::new(aura_api::cloud_hubs::PgMakings::new(db.clone())),
-            None => Arc::new(MemoryMakings::default()),
+            None => memory,
         },
         api_origin: "https://api.test.invalid".into(),
         coordinator_slots: false,
