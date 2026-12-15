@@ -1,4 +1,5 @@
 //! Legacy bootstrap validates the desktop request but restores the account image.
+mod diagnostics;
 use super::*;
 use crate::cloud_hub::SHA;
 use aura_api::cloud_hubs::boxd::Capture;
@@ -33,6 +34,46 @@ fn image(blob: &FakeBlob, boxd: &FakeBoxd, digest: &str) {
         format!("/cloud-images/v1/builds/{SHA}.json"),
         receipt.to_string().into_bytes(),
     );
+}
+
+/// Export only synthetic data for scripts/legacy-startup.sh. Check probe auth
+/// against what the node received, independently of the client response.
+#[tokio::test]
+#[ignore = "requires the historical client runner"]
+async fn export_legacy_startup_exchange() {
+    let path = std::env::var_os("AURA_TEST_LEGACY_EXCHANGE").unwrap();
+    let blob = FakeBlob::start(Mode::Works).await;
+    let (world, boxd) =
+        with_store(false, false, None, Some(blob.store(Duration::from_secs(2)))).await;
+    world.linked(ALL, "write").await;
+    world
+        .fake
+        .install(6, "cypher-asi", ALL, &[(1_127_937_869, PROJECT)]);
+    world.fake.set_role(PROJECT, "octo", 7, "write");
+    image(&blob, &boxd, SHA);
+    let req = request(&"a".repeat(64));
+    boxd.state().claim_reply = Some(
+        json!({"node_id":req["name"],"port":8080,"protocol":2,"sealed":0,"build":build()["build"]})
+            .to_string(),
+    );
+    let answer = world.post_json(FLEET, &req).await;
+    assert_eq!(answer.status, StatusCode::OK);
+    let claim: Value = {
+        let state = boxd.state();
+        let (_, input) = state
+            .stdins
+            .iter()
+            .find(|(cmd, _)| cmd.ends_with("node claim --stdin"))
+            .unwrap();
+        serde_json::from_slice(input).unwrap()
+    };
+    let exchange = json!({"request":req, "response":answer.json(), "token":claim["node_token"], "build":build()["build"]});
+    tokio::task::spawn_blocking(move || {
+        let file = std::fs::File::create_new(path).unwrap();
+        serde_json::to_writer(file, &exchange).unwrap();
+    })
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
