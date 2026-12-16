@@ -1,0 +1,27 @@
+[Unit]
+Description=One managed recovery operation
+ConditionPathExists=/run/aura-recovery/assignment
+
+[Service]
+ExecStart=/usr/local/libexec/aura-recovery
+StandardInput=socket
+StandardOutput=null
+StandardError=null
+LoadCredential=assignment:/run/aura-recovery/assignment
+LoadCredential=peer:/run/aura-recovery/peer
+DynamicUser=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+InaccessiblePaths=-/workspace -/var/lib/aura -/run/aura-recovery
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077
+RuntimeMaxSec=135s
+TimeoutStopSec=2s
+LimitCORE=0
+LimitFSIZE=3G
+TasksMax=64
+MemoryMax=3G

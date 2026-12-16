@@ -45,6 +45,33 @@ fn installed(permissions: &[(&str, &str)], role: &str) -> FakeGithub {
     fake
 }
 
+#[tokio::test]
+async fn recovery_mints_only_the_enrolled_project_for_its_current_writer() {
+    let fake = FakeGithub::default();
+    fake.install(5, "cypher-asi", ALL, &[(PROJECT_ID, PROJECT)]);
+    fake.set_role(PROJECT, "octo", 7, "write");
+    let github = service(&fake);
+    for access in [TokenAccess::Read, TokenAccess::Member] {
+        let mint = github.recovery_token(&link(), access).await.unwrap();
+        assert_eq!(mint.repository_id, PROJECT_ID);
+        assert_eq!(mint.full_name, PROJECT);
+        assert_eq!(mint.permissions.len(), 1);
+        assert_eq!(
+            mint.permissions["contents"],
+            permissions_for(access)["contents"]
+        );
+    }
+    assert!(github
+        .recovery_token(&link(), TokenAccess::Land)
+        .await
+        .is_err());
+    fake.set_role(PROJECT, "octo", 7, "read");
+    assert!(github
+        .recovery_token(&link(), TokenAccess::Read)
+        .await
+        .is_err());
+}
+
 #[test]
 fn each_access_asks_for_its_permissions() {
     let names = |access| permissions_for(access).into_iter().collect::<Vec<_>>();

@@ -88,6 +88,7 @@ async fn with_makings(
             None => memory,
         },
         api_origin: "https://api.test.invalid".into(),
+        recovery: Default::default(),
         coordinator_slots: false,
         clock: Arc::new(|| 1_800_000_000_000),
         budget: Duration::from_secs(5),

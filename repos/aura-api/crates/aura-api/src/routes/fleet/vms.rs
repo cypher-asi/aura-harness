@@ -4,6 +4,7 @@
 mod diagnostics;
 mod lifecycle;
 mod model;
+pub(in crate::routes) mod recovery;
 use super::{
     bootstrap, configured, images, private, verify, view, AppState, Caller, CloudHubs, Error,
     NewHubVm, Vm, VmStatus, LABEL_ROLE, LABEL_USER,
@@ -57,6 +58,7 @@ pub(in crate::routes) enum Request {
 
 struct Account {
     plan: Option<model::Plan>,
+    recovery: Option<crate::config::Secret>,
     generation: Option<String>,
     user: String,
     name: String,
@@ -68,6 +70,7 @@ impl Account {
         let hash = blake3::hash(format!("aura-owner:zid:{subject}").as_bytes()).to_hex();
         Self {
             plan: None,
+            recovery: None,
             generation: None,
             user,
             name: format!("aura-vm-{}", &hash[..32]),
@@ -202,7 +205,8 @@ async fn dispatch(
             account.validate_pin(&owner, &name, &sha256, &image, diagnostic)?;
             diagnostic.stage = "slot_validation";
             account.plan = plan;
-            let slot = account.slot(&agent, &install, &image)?;
+            let mut slot = account.slot(&agent, &install, &image)?;
+            account.recovery = recovery::prepare(hubs, tenant, &mut slot)?;
             launch(hubs, tenant, &account, slot, &image, diagnostic).await?
         }
         Request::Model {
@@ -396,6 +400,7 @@ async fn restore(
             .retain_claimed(&id)
             .await
             .map_err(|_| Error::Fleet)?;
+        recovery::provision(hubs, tenant, slot, &id, account, &receipt).await?;
         Ok(receipt)
     }
     .await;

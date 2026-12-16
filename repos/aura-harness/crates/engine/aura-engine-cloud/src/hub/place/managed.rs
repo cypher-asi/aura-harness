@@ -143,6 +143,28 @@ impl CloudHub {
         boot: &BootReporter,
     ) -> CloudResult<()> {
         boot.run(BootStage::SyncFiles, async {
+            // The node receives a bundle, not a GitHub clone. Do not seed an
+            // enrolled slot from an unverified local project. The API separately
+            // checks the exact completed seed; this hub is not grant authority.
+            if view.machine.labels.contains_key("aura.recovery") {
+                let dir = request.project_dir.clone();
+                let repo = tokio::task::spawn_blocking(move || delta::origin_url(&dir))
+                    .await
+                    .ok()
+                    .flatten()
+                    .as_deref()
+                    .and_then(RepoRef::from_remote)
+                    .ok_or_else(|| {
+                        CloudError::Auth("Recovery requires a verified project".into())
+                    })?;
+                if !self.repo_sync().binding(&repo).await?.is_some_and(|b| {
+                    b.id == 1_127_937_869 && b.canonical.full_name() == "cypher-asi/aura-harness"
+                }) {
+                    return Err(CloudError::Auth(
+                        "Recovery project selection mismatch".into(),
+                    ));
+                }
+            }
             let node = self.node(&view.agent)?;
             upload(&node, bundle, branch).await
         })

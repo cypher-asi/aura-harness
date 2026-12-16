@@ -329,7 +329,9 @@ fn permission_map(permissions: &Value) -> BTreeMap<String, String> {
 
 /// The token in an access-token answer, restricted to one repository.
 fn minted(answer: &Value) -> Option<Minted> {
-    let repo = answer["repositories"].as_array()?.first()?;
+    let [repo] = answer["repositories"].as_array()?.as_slice() else {
+        return None;
+    };
     Some(Minted {
         token: GhToken::new(answer["token"].as_str()?),
         expires_at_ms: parse_timestamp_ms(answer["expires_at"].as_str()?)?,

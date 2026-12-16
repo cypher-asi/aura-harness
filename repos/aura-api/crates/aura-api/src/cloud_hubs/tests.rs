@@ -35,6 +35,7 @@ fn hubs(boxd: &FakeBoxd, makings: Arc<MemoryMakings>) -> CloudHubs {
     CloudHubs {
         releases: None,
         slots: None,
+        recovery: Default::default(),
         coordinator_slots: false,
         boxd: Arc::new(boxd.clone()),
         makings,
