@@ -25,6 +25,16 @@ One Unix stream per operation; the stream is the grant, not a transferable token
 3. For a save with a previous tip send its pack first. The node links it as second parent, preserving checkpoint history. For every save the node sends the final 40 ASCII SHA bytes then its pack. Verify objects, trailers, parentage, tree and branch against the authorized candidate; only the history link may change. Enforce repository protection rules and compare-and-swap the exact ref against the granted prior tip or absence. Independently read the ref back. For restore send the selected pack if present, no pack otherwise. Verify the selection before confirming.
 4. Return `{verified, published}` with the complete identical lease as `verified` and the confirmed final SHA for save, null for restore. Do not confirm a failed, expired or ambiguous transfer. The node checks exact equality, verifies received packs in disposable bare storage, and applies only the selected SHA after checking the checkout is clean. Cached WIP refs are not inputs. An absent broker, invalid lease or unverifiable receipt returns HTTP 412. A timeout or lost receipt is not proof of a save even if publication occurred.
 
+## Hub restart criteria
+
+Run `cargo test -p aura-node --lib managed_work_survives_hub_replacement` on Unix. Keep the same node listener, hosted member and workspace assignment throughout. Replace the `CloudHub` instance twice, reopening its saved placement each time.
+
+1. After the first replacement, the node must reject the previous bearer with HTTP 401. With the fresh claim, inspection must report the same unpushed commit, tracked edit and untracked file as before. Reachability alone does not count.
+2. Before replacing the hub again, match the checkpoint receipt to the exact member and branch ref in the bare repository. Read back the SHA independently and check that its first parent is the unpushed commit.
+3. The next hub must refuse to restore over the dirty source. Preserve that checkout and put a clean clone at the assigned path. Require the restored checkpoint SHA to match the receipt, then compare HEAD and file bytes in both checkouts with the original work.
+
+This tests the real HTTP route and Git transfers in one process. A fake fleet supplies the machine and passes fresh claims to the node; a temporary Unix broker uses a private bare repository. This does **not** verify service restart or automatic fleet rediscovery. Live acceptance still requires compatible deployed builds, control-plane confirmation of the same placement and ownership, valid credential issuance, and a trusted host broker with authorized access to the actual repository.
+
 ## Local verification
 
 From `repos/aura-harness`, run `cargo test -p aura-node --lib work_recovery`, `cargo test -p aura-engine-cloud --lib managed_work` and `cargo test -p aura-exec-tools --lib checkpoint`. The node fixtures use private temporary sockets and bare repositories. They check a cross-seed round trip, independent restore, repeat saves, misleading remotes, missing or mismatched access, partial snapshots, incorrect packs and dirty checkouts. No production deployment or live credentials are involved.

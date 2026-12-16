@@ -41,8 +41,8 @@ pub(super) async fn invoke(
     let listener = UnixListener::bind(&socket).unwrap();
     let (reply, ()) = tokio::time::timeout(Duration::from_secs(20), async {
         tokio::join!(
-            operate(root, request, "fixture", &socket),
-            serve(listener, &f.remote, fault)
+            operate(root, request, super::NODE, &socket),
+            serve(&listener, &f.remote, fault)
         )
     })
     .await
@@ -64,14 +64,14 @@ async fn write(socket: &mut UnixStream, data: &Value) {
     socket.write_all(&bytes).await.unwrap();
 }
 
-async fn serve(listener: UnixListener, remote: &Path, fault: Fault) {
+pub(super) async fn serve(listener: &UnixListener, remote: &Path, fault: Fault) {
     let (mut socket, _) = listener.accept().await.unwrap();
     let len = socket.read_u16().await.unwrap();
     let mut bytes = vec![0; usize::from(len)];
     socket.read_exact(&mut bytes).await.unwrap();
     let mut scope: Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(scope["node"], "fixture");
-    assert_eq!(scope["member"], "abcd");
+    assert_eq!(scope["node"], super::NODE);
+    assert_eq!(scope["member"], super::MEMBER);
     let save = scope["operation"] == "checkpoint";
     if save {
         assert_eq!(scope["target"]["reference"], REFERENCE);
