@@ -26,16 +26,17 @@
 //!   rewrote: git refuses, and the caller says so ([`BranchFetch`]).
 //! - All of it is blocking IO: call it from `spawn_blocking`.
 
+use crate::error::{CloudError, CloudResult};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 
-use crate::error::{CloudError, CloudResult};
-
 mod request;
 mod secrets;
+mod seed;
 mod source;
 pub use request::{request_source, RequestSource};
 pub use secrets::is_secret_name;
+pub use seed::{SEED_IDLE, SEED_LIMIT, SEED_PATH};
 pub use source::{
     build_source, bundle_source, bundle_start, dirs_at, fetch_commit, file_at, resolve_commit,
     start_commit, BuildSource,

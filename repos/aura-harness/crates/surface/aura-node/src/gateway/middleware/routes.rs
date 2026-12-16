@@ -365,7 +365,10 @@ pub(super) fn cloud_routes(mode: &cloud::ManagedMode) -> Router<RouterState> {
         )
         .route("/v1/sync/traces", get(cloud::sync_traces_handler))
         .route("/v1/workspace/patch", get(cloud::workspace_patch_handler))
-        .route("/v1/workspace/seed", post(cloud::workspace_seed_handler))
+        .route(
+            aura_engine_cloud::delta::SEED_PATH,
+            post(cloud::workspace_seed_handler).get(cloud::seed_status),
+        )
         .route(
             aura_engine_cloud::hub::node_client::ASSET_PATH,
             post(cloud::asset_handler).route_layer(DefaultBodyLimit::max(

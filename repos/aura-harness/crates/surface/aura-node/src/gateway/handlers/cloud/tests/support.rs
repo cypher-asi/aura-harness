@@ -59,22 +59,23 @@ pub(super) fn cloud_state_in(
 }
 
 pub(super) fn claim(state: &RouterState) {
-    state.cloud.apply_claim(
-        NodeClaim {
-            vault_env: Vec::new(),
-            node_id: "aura-re36-3f9c".into(),
-            node_token: NODE_TOKEN.into(),
-            mesh_token: "mesh-token-for-tests-0123".into(),
-            role: None,
-            expires_in_secs: None,
-            seal: Vec::new(),
-            owner: None,
-            plans: Vec::new(),
-            git: None,
-            public_url: None,
-        },
-        8080,
-    );
+    state.cloud.apply_claim(node_claim(), 8080);
+}
+
+pub(super) fn node_claim() -> NodeClaim {
+    NodeClaim {
+        vault_env: Vec::new(),
+        node_id: "aura-re36-3f9c".into(),
+        node_token: NODE_TOKEN.into(),
+        mesh_token: "mesh-token-for-tests-0123".into(),
+        role: None,
+        expires_in_secs: None,
+        seal: Vec::new(),
+        owner: None,
+        plans: Vec::new(),
+        git: None,
+        public_url: None,
+    }
 }
 
 pub(super) async fn call(

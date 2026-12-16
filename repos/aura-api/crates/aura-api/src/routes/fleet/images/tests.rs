@@ -34,6 +34,57 @@ async fn stage_installs_verified_artifact_then_captures_same_instance() {
     assert!(boxd.ready(pin).await.unwrap());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn workspace_layout_refuses_data_then_allows_replacing_empty_target() {
+    use std::{fs, os::unix::fs::MetadataExt, process::Command};
+
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path().join("workspace");
+    let parent = root.path().join("aura-workspaces");
+    let current = parent.join("current");
+    let script = WORKSPACE_LAYOUT
+        .replace("/workspace", "\"$PWD/workspace\"")
+        .replace("/var/lib/aura-workspaces", "\"$PWD/aura-workspaces\"")
+        .replace("sudo -n ", "");
+    let install = || {
+        Command::new("sh")
+            .args(["-ec", &script])
+            .current_dir(root.path())
+            .output()
+            .unwrap()
+    };
+
+    fs::create_dir(&workspace).unwrap();
+    let existing = workspace.join(".keep");
+    fs::write(&existing, "keep").unwrap();
+    assert!(!install().status.success());
+    assert_eq!(fs::read_to_string(&existing).unwrap(), "keep");
+    fs::remove_file(existing).unwrap();
+
+    let result = install();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(fs::read_link(&workspace).unwrap(), current);
+    for dir in [&parent, &current] {
+        let meta = fs::metadata(dir).unwrap();
+        assert_eq!(meta.mode() & 0o777, 0o700);
+        assert_eq!(meta.uid(), root.path().metadata().unwrap().uid());
+    }
+    let checkout = parent.join("checkout");
+    fs::create_dir(&checkout).unwrap();
+    fs::write(checkout.join("verified"), "ok").unwrap();
+    fs::rename(checkout, workspace.canonicalize().unwrap()).unwrap();
+    assert_eq!(fs::read_link(&workspace).unwrap(), current);
+    assert_eq!(
+        fs::read_to_string(workspace.join("verified")).unwrap(),
+        "ok"
+    );
+}
+
 #[tokio::test]
 async fn stage_never_captures_after_failed_digest() {
     let boxd = FakeBoxd::new();

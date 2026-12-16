@@ -107,8 +107,11 @@ async fn request_timeout(
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Result<axum::response::Response, StatusCode> {
+    use aura_engine_cloud::delta::{SEED_LIMIT, SEED_PATH};
     use aura_engine_cloud::hub::node_client::{ASSET_PATH, ASSET_TIMEOUT};
     let limit = match (request.method(), request.uri().path()) {
+        // The handler enforces progress and a shared deadline across retries.
+        (&axum::http::Method::POST, SEED_PATH) => SEED_LIMIT,
         (&axum::http::Method::POST, ASSET_PATH) => ASSET_TIMEOUT,
         (&axum::http::Method::POST, "/v1/queue/managed") => Duration::from_secs(120),
         _ => Duration::from_secs(30),
@@ -187,4 +190,30 @@ fn apply_global_layers(router: Router) -> Router {
                 .on_request(DefaultOnRequest::new().level(Level::INFO))
                 .on_response(DefaultOnResponse::new().level(Level::INFO)),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::{body::Body, http::Request, routing::any};
+    use tower::ServiceExt;
+
+    #[tokio::test(start_paused = true)]
+    async fn seed_deadline_does_not_extend_other_requests() {
+        for request in [
+            Request::get("/v1/workspace/seed"),
+            Request::post("/v1/workspace/seed/other"),
+        ] {
+            let router = apply_global_layers(
+                Router::new().route("/{*path}", any(std::future::pending::<StatusCode>)),
+            );
+            let start = tokio::time::Instant::now();
+            let response = router
+                .oneshot(request.body(Body::empty()).unwrap())
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
+            assert_eq!(start.elapsed().as_secs(), 30);
+        }
+    }
 }

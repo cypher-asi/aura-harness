@@ -102,6 +102,8 @@ pub struct RouterState {
     /// This node as a cloud machine's node (inert unless
     /// `AURA_CLOUD_NODE=1`): its claim, sealed agents, host sampler.
     pub(crate) cloud: Arc<crate::cloud_node::CloudNode>,
+    /// A single workspace seed session shared by every connection.
+    pub(super) seed: Arc<super::handlers::cloud::SeedSlot>,
     /// The cloud node's half of the mesh.
     pub(crate) mesh: Arc<super::handlers::cloud::MeshNode>,
     /// Fixed at boot, shared by every clone of the router.
@@ -184,6 +186,7 @@ impl RouterState {
             ws_slots: Arc::new(Semaphore::new(ws::MAX_WS_CONNS_PER_NODE)),
             chat_runs: Arc::new(DashMap::new()),
             agent_host,
+            seed: Arc::default(),
             cloud,
             mesh,
             managed_runner: super::handlers::cloud::ManagedMode::from_env(),
@@ -252,6 +255,7 @@ impl Clone for RouterState {
             ws_slots: self.ws_slots.clone(),
             chat_runs: self.chat_runs.clone(),
             agent_host: self.agent_host.clone(),
+            seed: self.seed.clone(),
             cloud: self.cloud.clone(),
             mesh: self.mesh.clone(),
             managed_runner: self.managed_runner.clone(),
