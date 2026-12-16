@@ -181,3 +181,45 @@ async fn assert_invisible(pool: &PgPool, other: Tenant) {
     }
     tx.commit().await.unwrap();
 }
+
+#[tokio::test]
+async fn recovery_is_once_per_reserved_generation() {
+    use aura_db::{attach_recovery, read_recovery, release_vm, reserve_vm};
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let owner = ensure_personal_org(&db.app, "one").await.unwrap();
+    let other = ensure_personal_org(&db.app, "other").await.unwrap();
+    let old = "a".repeat(64);
+    let new = "b".repeat(64);
+    let mut tx = TenantTx::begin(&db.app, owner).await.unwrap();
+    assert!(reserve_vm(&mut tx, "node", &old).await.unwrap());
+    assert!(!attach_recovery(&mut tx, "node", &new, "bad").await.unwrap());
+    assert!(attach_recovery(&mut tx, "node", &old, "receipt")
+        .await
+        .unwrap());
+    assert!(!attach_recovery(&mut tx, "node", &old, "replace")
+        .await
+        .unwrap());
+    tx.commit().await.unwrap();
+    let mut tx = TenantTx::begin(&db.app, other).await.unwrap();
+    assert_eq!(read_recovery(&mut tx, "node", &old).await.unwrap(), None);
+    tx.commit().await.unwrap();
+    let mut tx = TenantTx::begin(&db.app, owner).await.unwrap();
+    assert_eq!(
+        read_recovery(&mut tx, "node", &old)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("receipt")
+    );
+    release_vm(&mut tx, &old).await.unwrap();
+    assert!(reserve_vm(&mut tx, "node", &new).await.unwrap());
+    assert_eq!(read_recovery(&mut tx, "node", &old).await.unwrap(), None);
+    assert_eq!(read_recovery(&mut tx, "node", &new).await.unwrap(), None);
+    assert!(!attach_recovery(&mut tx, "node", &old, "late")
+        .await
+        .unwrap());
+    tx.commit().await.unwrap();
+    db.close().await;
+}

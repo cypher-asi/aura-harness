@@ -106,3 +106,30 @@ impl CloudNode {
 #[cfg(test)]
 #[path = "auth_tests.rs"]
 mod tests;
+
+#[cfg(target_os = "linux")]
+impl CloudNode {
+    // Only the root probe on the claim socket can read this. The current
+    // credential fingerprint fences rotation during mint; it is not a bearer.
+    pub(super) fn recovery_proof(&self) -> Option<Vec<u8>> {
+        let seed = self.recovery_seed.get()?;
+        let guard = self.claim.read().ok()?;
+        let claim = guard.as_ref()?;
+        if !claim.can_seed_workspace()
+            || !claim.node_id.starts_with("aura-vm-")
+            || claim.expires_at? <= Instant::now()
+            || claim.node_token.is_empty()
+        {
+            return None;
+        }
+        let members = self.hosted();
+        let [member] = members.as_slice() else {
+            return None;
+        };
+        serde_json::to_vec(&serde_json::json!({
+            "node":claim.node_id,"member":member.to_hex(),"seed":seed,
+            "claim":blake3::hash(claim.node_token.as_bytes()).to_string()
+        }))
+        .ok()
+    }
+}

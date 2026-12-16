@@ -159,7 +159,13 @@ pub(in crate::gateway) async fn seed_status(
 }
 
 impl SeedSlot {
-    fn submit(&self, id: Arc<Identity>, dir: PathBuf, attempt: Attempt) -> Result<()> {
+    fn submit(
+        &self,
+        cloud: Arc<crate::cloud_node::CloudNode>,
+        id: Arc<Identity>,
+        dir: PathBuf,
+        attempt: Attempt,
+    ) -> Result<()> {
         let mut slot = self.0.lock();
         if let Some(session) = slot.as_ref() {
             if *session.identity != *id || id.digest.is_none() {
@@ -191,6 +197,7 @@ impl SeedSlot {
             sender,
         });
         tokio::spawn(transfer::run(
+            cloud,
             id,
             dir,
             progress,
@@ -218,6 +225,7 @@ pub(in crate::gateway) async fn workspace_seed_handler(
     };
     let (reply, result) = oneshot::channel();
     state.seed.submit(
+        state.cloud.clone(),
         id.clone(),
         dir.to_owned(),
         Attempt {

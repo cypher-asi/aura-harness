@@ -18,6 +18,21 @@ pub const CLOUD_HUB_MAKES: Table = Table::new(56, "cloud_hub_makes");
 /// The [`Making`] rows of a signed-in caller's tenant.
 #[async_trait]
 pub trait Makings: Send + Sync {
+    /// Attach a non-secret assignment once to this exact reservation.
+    async fn attach_recovery(
+        &self,
+        tenant: Tenant,
+        name: &str,
+        generation: &str,
+        receipt: &str,
+    ) -> Result<bool, DbError>;
+    /// Never read a receipt outside its generation.
+    async fn read_recovery(
+        &self,
+        tenant: Tenant,
+        name: &str,
+        generation: &str,
+    ) -> Result<Option<String>, DbError>;
     /// Read the account image reservation, independent of hub creation.
     async fn account_vm(&self, tenant: Tenant) -> Result<Option<(String, String)>, DbError>;
     /// Commit exclusive capacity before dispatching a create.
@@ -52,6 +67,27 @@ impl PgMakings {
 
 #[async_trait]
 impl Makings for PgMakings {
+    async fn attach_recovery(
+        &self,
+        tenant: Tenant,
+        name: &str,
+        generation: &str,
+        receipt: &str,
+    ) -> Result<bool, DbError> {
+        let mut tx = TenantTx::begin(&self.pool, tenant).await?;
+        let attached = aura_db::attach_recovery(&mut tx, name, generation, receipt).await?;
+        tx.commit().await?;
+        Ok(attached)
+    }
+    async fn read_recovery(
+        &self,
+        tenant: Tenant,
+        name: &str,
+        generation: &str,
+    ) -> Result<Option<String>, DbError> {
+        let mut tx = TenantTx::begin(&self.pool, tenant).await?;
+        aura_db::read_recovery(&mut tx, name, generation).await
+    }
     async fn account_vm(&self, tenant: Tenant) -> Result<Option<(String, String)>, DbError> {
         let mut tx = TenantTx::begin(&self.pool, tenant).await?;
         aura_db::account_vm(&mut tx).await
@@ -108,10 +144,21 @@ impl Makings for PgMakings {
 #[derive(Default)]
 pub struct MemoryMakings {
     fail_release: std::sync::atomic::AtomicBool,
-    reservations: Mutex<BTreeMap<Uuid, (String, String)>>,
+    reservations: Mutex<BTreeMap<Uuid, Reservation>>,
     rows: Mutex<BTreeMap<(Uuid, Uuid), Making>>,
 }
 
+struct Reservation {
+    org: Uuid,
+    name: String,
+    generation: String,
+    receipt: Option<String>,
+}
+impl Reservation {
+    fn matches(&self, tenant: Tenant, name: &str, generation: &str) -> bool {
+        self.org == tenant.org_id && self.name == name && self.generation == generation
+    }
+}
 impl MemoryMakings {
     /// Fail one release before changing the in-memory reservation.
     pub fn fail_next_release(&self) {
@@ -127,13 +174,49 @@ impl MemoryMakings {
 
 #[async_trait]
 impl Makings for MemoryMakings {
+    async fn attach_recovery(
+        &self,
+        tenant: Tenant,
+        name: &str,
+        generation: &str,
+        receipt: &str,
+    ) -> Result<bool, DbError> {
+        let mut rows = self
+            .reservations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let Some(row) = rows
+            .get_mut(&tenant.user_id)
+            .filter(|r| r.matches(tenant, name, generation) && r.receipt.is_none())
+        else {
+            return Ok(false);
+        };
+        row.receipt = Some(receipt.into());
+        Ok(true)
+    }
+    async fn read_recovery(
+        &self,
+        tenant: Tenant,
+        name: &str,
+        generation: &str,
+    ) -> Result<Option<String>, DbError> {
+        let rows = self
+            .reservations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        Ok(rows
+            .get(&tenant.user_id)
+            .filter(|r| r.matches(tenant, name, generation))
+            .and_then(|r| r.receipt.clone()))
+    }
     async fn account_vm(&self, tenant: Tenant) -> Result<Option<(String, String)>, DbError> {
         Ok(self
             .reservations
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .get(&tenant.user_id)
-            .cloned())
+            .filter(|r| r.org == tenant.org_id)
+            .map(|r| (r.name.clone(), r.generation.clone())))
     }
     async fn reserve_vm(
         &self,
@@ -145,10 +228,18 @@ impl Makings for MemoryMakings {
             .reservations
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if rows.contains_key(&tenant.user_id) || rows.values().any(|(n, _)| n == name) {
+        if rows.contains_key(&tenant.user_id) || rows.values().any(|r| r.name == name) {
             return Ok(false);
         }
-        rows.insert(tenant.user_id, (name.into(), generation.into()));
+        rows.insert(
+            tenant.user_id,
+            Reservation {
+                org: tenant.org_id,
+                name: name.into(),
+                generation: generation.into(),
+                receipt: None,
+            },
+        );
         Ok(true)
     }
     async fn release_vm(&self, tenant: Tenant, generation: &str) -> Result<(), DbError> {
@@ -168,7 +259,7 @@ impl Makings for MemoryMakings {
         }
         if rows
             .get(&tenant.user_id)
-            .is_some_and(|(_, g)| g == generation)
+            .is_some_and(|r| r.org == tenant.org_id && r.generation == generation)
         {
             rows.remove(&tenant.user_id);
         }

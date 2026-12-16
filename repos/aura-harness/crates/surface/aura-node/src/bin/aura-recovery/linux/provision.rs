@@ -17,7 +17,7 @@ async fn trusted(path: &str) -> Result<std::fs::Metadata> {
     Ok(metadata)
 }
 
-async fn identify(uid: u32) -> Result<Peer> {
+async fn identify(uid: u32) -> Result<(Peer, UnixStream)> {
     let stream = UnixStream::connect("/var/lib/aura/node.sock").await?;
     let cred = stream.peer_cred()?;
     let pid = cred.pid().context("missing peer PID")?;
@@ -28,7 +28,7 @@ async fn identify(uid: u32) -> Result<Peer> {
     ensure!(expected.dev() == actual.dev() && expected.ino() == actual.ino());
     let peer = Peer { uid, pid, start };
     peer.authenticate(&stream).await?;
-    Ok(peer)
+    Ok((peer, stream))
 }
 
 pub(super) async fn install() -> Result<()> {
@@ -43,7 +43,7 @@ pub(super) async fn install() -> Result<()> {
     ensure!(assignment.len() <= 16384);
     let config: Config = serde_json::from_slice(&assignment)?;
     ensure!(config.endpoint == policy.endpoint && config.endpoint.starts_with("https://"));
-    let peer = identify(policy.isolated_node_uid).await?;
+    let (peer, _) = identify(policy.isolated_node_uid).await?;
     let dir = tokio::task::spawn_blocking(|| {
         tempfile::Builder::new()
             .permissions(std::os::unix::fs::PermissionsExt::from_mode(0o700))
@@ -55,5 +55,23 @@ pub(super) async fn install() -> Result<()> {
     // All valid installations are nonempty directories. Never replace one,
     // even on repeated provision or after a lost provider response.
     fs::rename(dir.path(), "/run/aura-recovery").await?;
+    Ok(())
+}
+
+/// Root-only provider command. Never forward a token or trust a replacement
+/// process, even one running the same binary and listening at the same path.
+pub(super) async fn probe() -> Result<()> {
+    let pinned: Peer = serde_json::from_slice(&fs::read("/run/aura-recovery/peer").await?)?;
+    let (_, mut stream) = identify(pinned.uid).await?;
+    pinned.authenticate(&stream).await?;
+    stream.write_all(b"recovery-proof-v1").await?;
+    stream.shutdown().await?;
+    let mut proof = Vec::new();
+    (&mut stream).take(4097).read_to_end(&mut proof).await?;
+    ensure!(!proof.is_empty() && proof.len() <= 4096);
+    pinned.authenticate(&stream).await?;
+    let mut stdout = tokio::io::stdout();
+    stdout.write_all(&proof).await?;
+    stdout.flush().await?;
     Ok(())
 }

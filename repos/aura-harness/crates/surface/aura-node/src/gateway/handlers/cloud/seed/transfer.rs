@@ -16,6 +16,7 @@ struct Writer<'a> {
 }
 
 pub(super) async fn run(
+    cloud: Arc<crate::cloud_node::CloudNode>,
     id: Arc<Identity>,
     dir: PathBuf,
     progress: Arc<Mutex<Progress>>,
@@ -32,6 +33,16 @@ pub(super) async fn run(
         offset: 0,
     };
     let result = writer.transfer(dir, &mut attempt, &mut retries).await;
+    // Preserve only the authenticated, fully published session. A reclaim
+    // must not authorize resumed writes with a different upload bearer.
+    if let (Ok(()), Some(digest)) = (result, id.digest) {
+        cloud.recovery_seed.get_or_init(|| {
+            serde_json::json!({
+                "commit":id.commit,"branch":id.branch,"size":id.size,
+                "digest":digest.to_string(),"grant":id.grant.to_string()
+            })
+        });
+    }
     progress.lock().result = Some(result);
     // A lost final response is recoverable via GET.
     let _ = attempt.reply.send(result);

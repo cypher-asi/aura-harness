@@ -276,6 +276,8 @@ pub(crate) const RECORD_VERSION: &str = "INSERT INTO fleet_versions \
 pub(crate) const RESERVE_VM: &str = "INSERT INTO account_vms (org_id,user_id,machine,generation) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING";
 pub(crate) const RELEASE_VM: &str =
     "DELETE FROM account_vms WHERE org_id = $1 AND user_id = $2 AND generation = $3";
+pub(crate) const ATTACH_RECOVERY: &str = "UPDATE account_vms SET recovery_assignment = $5 WHERE org_id = $1 AND user_id = $2 AND machine = $3 AND generation = $4 AND recovery_assignment IS NULL";
+pub(crate) const READ_RECOVERY: &str = "SELECT recovery_assignment FROM account_vms WHERE org_id = $1 AND user_id = $2 AND machine = $3 AND generation = $4 AND recovery_assignment IS NOT NULL";
 pub(crate) const ACCOUNT_VM: &str =
     "SELECT machine,generation FROM account_vms WHERE org_id = $1 AND user_id = $2";
 pub(crate) const AGENT_BINDINGS: &str = "SELECT b.install, b.agent, b.machine, \
@@ -363,6 +365,8 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("RESERVE_VM", RESERVE_VM),
     ("RELEASE_VM", RELEASE_VM),
     ("ACCOUNT_VM", ACCOUNT_VM),
+    ("ATTACH_RECOVERY", ATTACH_RECOVERY),
+    ("READ_RECOVERY", READ_RECOVERY),
     ("AGENT_BINDINGS", AGENT_BINDINGS),
     ("AGENT_SLOTS", AGENT_SLOTS),
     ("BIND_AGENT", BIND_AGENT),

@@ -78,3 +78,44 @@ pub async fn release_vm(tx: &mut TenantTx, generation: &str) -> Result<(), DbErr
         .map_err(|e| failed("release account VM", &e))?;
     Ok(())
 }
+
+/// Attach a non-secret receipt once, only to the reserved incarnation.
+/// # Errors
+/// Returns a query error on database failure, false on stale or duplicate writes.
+pub async fn attach_recovery(
+    tx: &mut TenantTx,
+    machine: &str,
+    generation: &str,
+    receipt: &str,
+) -> Result<bool, DbError> {
+    let tenant = tx.tenant();
+    let result = sqlx::query(queries::ATTACH_RECOVERY)
+        .bind(tenant.org_id)
+        .bind(tenant.user_id)
+        .bind(machine)
+        .bind(generation)
+        .bind(receipt)
+        .execute(tx.conn())
+        .await
+        .map_err(|e| failed("attach recovery", &e))?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// Read a receipt only while the matching reservation exists.
+/// # Errors
+/// Returns a query error if authority cannot be checked.
+pub async fn read_recovery(
+    tx: &mut TenantTx,
+    machine: &str,
+    generation: &str,
+) -> Result<Option<String>, DbError> {
+    let tenant = tx.tenant();
+    sqlx::query_scalar(queries::READ_RECOVERY)
+        .bind(tenant.org_id)
+        .bind(tenant.user_id)
+        .bind(machine)
+        .bind(generation)
+        .fetch_optional(tx.conn())
+        .await
+        .map_err(|e| failed("read recovery", &e))
+}

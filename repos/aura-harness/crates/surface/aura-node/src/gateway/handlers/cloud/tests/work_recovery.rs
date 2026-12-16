@@ -271,6 +271,20 @@ async fn only_claimed_hosted_member_can_inspect_and_missing_broker_refuses_recov
     }
 }
 
+#[tokio::test]
+async fn failed_inspection_never_reports_a_clean_checkout() {
+    let f = Fixture::new();
+    let data = tempdir().unwrap();
+    let state = cloud_state_in(data.path(), Some(f.ws.clone()));
+    let member = "01".repeat(32);
+    check_admission(&state, &member).await;
+    fs::write(f.ws.join(".git/index"), "broken index").unwrap();
+    let request = json!({"member":member,"operation":"inspect"});
+    let (status, reply) = call(&state, "POST", WORK_PATH, Some(NODE_TOKEN), Some(request)).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(reply.get("uncommitted").is_none());
+}
+
 async fn check_admission(state: &crate::gateway::RouterState, hex: &str) {
     let inspect = json!({"member":hex,"operation":"inspect"});
     let send = |token, body| call(state, "POST", WORK_PATH, token, Some(body));

@@ -161,3 +161,36 @@ fn a_renewed_claim_opens_with_its_new_token_only() {
         Err(StatusCode::UNAUTHORIZED)
     );
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn recovery_proof_rotates_with_live_claim_but_not_across_restart() {
+    let live = node();
+    let member = crate::cloud_node::AgentId::from_hex(&"d".repeat(64)).unwrap();
+    let mut grant = managed_claim();
+    live.apply_claim(grant.clone(), 8080);
+    live.host(member);
+    assert!(live.recovery_proof().is_none());
+    live.recovery_seed
+        .set(serde_json::json!({"commit":"verified"}))
+        .unwrap();
+    let first = live.recovery_proof().unwrap();
+    grant.node_token = "replacement-token-0123456789".into();
+    live.apply_claim(grant.clone(), 8080);
+    let renewed = live.recovery_proof().unwrap();
+    assert_ne!(first, renewed);
+    assert!(!String::from_utf8(renewed)
+        .unwrap()
+        .contains(&grant.node_token));
+    assert!(live
+        .authorize(&bearer("node-token-0123456789"), SEED)
+        .is_err());
+    assert!(live.authorize(&bearer(&grant.node_token), SEED).is_ok());
+    let restarted = node();
+    restarted.apply_claim(grant.clone(), 8080);
+    restarted.host(member);
+    assert!(restarted.recovery_proof().is_none());
+    grant.expires_in_secs = Some(0);
+    live.apply_claim(grant, 8080);
+    assert!(live.recovery_proof().is_none());
+}
