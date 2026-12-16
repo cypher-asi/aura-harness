@@ -26,7 +26,6 @@ pub enum Caller {
 
 pub(super) struct Claim {
     pub(super) node_id: String,
-    pub(super) recovery: Option<(String, blake3::Hash)>,
     pub(super) owner: Option<String>,
     pub(super) node_token: Zeroizing<String>,
     pub(super) public_url: Option<String>,

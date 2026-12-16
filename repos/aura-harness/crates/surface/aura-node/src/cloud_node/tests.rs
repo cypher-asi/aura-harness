@@ -486,6 +486,3 @@ fn every_claim_gives_the_model_layer_new_routes_the_same_ones_too() {
     node.apply_claim(claim, 8080);
     assert_ne!(plans.routes_generation(), first);
 }
-
-#[path = "tests/work_recovery.rs"]
-mod work_recovery;

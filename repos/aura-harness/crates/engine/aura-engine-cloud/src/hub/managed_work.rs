@@ -93,7 +93,7 @@ async fn read_reply(node: &NodeClient, mut response: reqwest::Response) -> Cloud
         412 => {
             return Err(node.fail(
                 OP,
-                "recovery requires the claimed origin and repository credentials",
+                "managed repository recovery access unavailable or unverified",
             ))
         }
         408 | 504 => return Err(node.fail(OP, "workspace operation timed out")),

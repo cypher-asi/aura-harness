@@ -279,7 +279,6 @@ impl CloudNode {
                 ..git
             });
         *self.claim.write().unwrap_or_else(PoisonError::into_inner) = Some(Claim {
-            recovery: git_files::recovery_proof(claim.git.as_ref()),
             node_id: claim.node_id,
             owner: claim.owner,
             node_token: Zeroizing::new(claim.node_token),

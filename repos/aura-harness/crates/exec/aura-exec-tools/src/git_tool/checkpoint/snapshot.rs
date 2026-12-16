@@ -109,6 +109,9 @@ pub(super) async fn build_tree(
     let mut args = vec!["-A", "--ignore-errors", "--", "."];
     args.extend(excludes.iter().map(String::as_str));
     if let Err(error) = git_env(root, "add", &args, &env, STEP).await {
+        if super::LOCAL_ONLY.try_with(|()| ()).is_ok() {
+            return Err(error);
+        }
         // Files that couldn't be read are left out; the rest is written.
         tracing::warn!(%error, "checkpoint: some files could not be added");
     }
