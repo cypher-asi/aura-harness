@@ -11,7 +11,7 @@
 //! | `POST /v1/sync/session/:agent_id/new` | hub | start a new session (`/new`) |
 //! | `GET /v1/sync/traces?agent=` | hub | the agent's newest trace runs, whole |
 //! | `GET /v1/workspace/patch` | hub | the agent's work as a patch |
-//! | `POST /v1/workspace/seed` | hub | initialize an empty managed workspace once |
+//! | `GET, POST /v1/workspace/seed` | hub | initialize an empty managed workspace once |
 //! | `PUT /v1/cloud/skills/:agent_id` | hub | the agent's skill folders, for `load_skill` |
 //! | `POST /v1/mesh/mail` | hub, peers | one message for an agent here |
 //! | `WS /v1/mesh` | hub | mail both ways, directory, host stats, keep-alive |
@@ -95,7 +95,7 @@ pub(in crate::gateway) use queue_boot::resume_saved_runner;
 pub(in crate::gateway) use queue_live::queue_live_handler;
 pub(in crate::gateway) use queue_managed::{queue_managed_handler, ManagedMode};
 pub(in crate::gateway) use queue_watchdog::watch_queue;
-pub(in crate::gateway) use seed::workspace_seed_handler;
+pub(in crate::gateway) use seed::{seed_status, workspace_seed_handler, SeedSlot};
 pub(in crate::gateway) use skills::skills_put_handler;
 pub use skills::HUB_SKILLS_DIR;
 pub(in crate::gateway) use sync::{
@@ -133,6 +133,20 @@ fn not_cloud() -> (StatusCode, String) {
     (StatusCode::NOT_FOUND, "not a cloud node".to_string())
 }
 
+// Managed images expose one fixed root-owned alias for atomic publication.
+// Never follow arbitrary links: private assets require a symlink-free root.
+async fn managed_root(root: std::path::PathBuf) -> std::path::PathBuf {
+    let target = std::path::Path::new("/var/lib/aura-workspaces/current");
+    if root == std::path::Path::new("/workspace")
+        && tokio::fs::read_link(&root)
+            .await
+            .is_ok_and(|link| link == target)
+    {
+        return target.to_owned();
+    }
+    root
+}
+
 /// One private asset operation. Never echo paths, data or decoder errors.
 pub(in crate::gateway) async fn asset_handler(
     State(state): State<RouterState>,
@@ -151,6 +165,7 @@ pub(in crate::gateway) async fn asset_handler(
             )
         })?
         .to_path_buf();
+    let root = managed_root(root).await;
     let request = serde_json::from_slice(&body).map_err(|_| bad("invalid asset request"))?;
     let reply =
         tokio::task::spawn_blocking(move || aura_exec_tools::assets::execute(&root, request))

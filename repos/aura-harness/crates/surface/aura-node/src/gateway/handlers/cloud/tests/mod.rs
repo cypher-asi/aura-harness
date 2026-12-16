@@ -10,6 +10,7 @@ mod queue;
 mod queue_live;
 mod queue_managed;
 mod queue_watchdog;
+mod seed_deadline;
 mod session;
 mod support;
 mod sync;

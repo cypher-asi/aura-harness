@@ -1053,9 +1053,25 @@ credential. Aura API checks the uncompressed SHA-256 on a clean private
 machine **before** installing it. No user workspace, node state, GitHub
 credential, runner secret or publisher disk is captured. A 10-minute Boxd
 timer covers interrupted staging. The job polls with the same identity until
-version 1 is ready. Private Blob `cloud-images/v1/builds/{sha256}.json` binds
+version 1 is ready. Private Blob `cloud-images/v2/builds/{sha256}.json` binds
 commit and executable build ID to the exact capture ID, name and version.
 Only serialized CI promotes `main.json`; a stale run cannot rewind it.
+
+For resumable workspace seeds, deploy this API first. Until v2 promotion it
+reads the v1 head with its own receipts. Publish a fresh v2 managed image
+with the updated node before upgrading placement hubs. The image links
+`/workspace` to `/var/lib/aura-workspaces/current` so a verified sibling
+checkout can replace the empty directory atomically. Do not reuse v1 captures.
+Old hubs can still POST once with Content-Length but retain their client
+deadline. New hubs require authenticated GET status on `/v1/workspace/seed`
+and reject older nodes without it. Roll hubs back first if necessary.
+
+Only flushed bytes advance the resume offset. Retries use the same claim,
+commit, branch, size and BLAKE3 digest. The 60-second idle and 30-minute
+overall limits include retries and checkout. Resume and completion receipts
+last only for the live node session. After a restart use a fresh placement;
+the next writer cleans abandoned managed stages under an exclusive lock.
+
 Rerun the main workflow after a failed capture. Never refresh a published
 snapshot in place. A missing, archived or superseded image fails closed.
 

@@ -16,7 +16,25 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::time::Duration;
 
-const MAIN: &str = "cloud-images/v1/main.json";
+// A layout generation owns its head, receipts and pending captures together.
+// Publishing the new head last keeps the legacy selection intact during staging.
+const CURRENT: Layout = Layout("cloud-images/v2");
+const LEGACY: Layout = Layout("cloud-images/v1");
+
+#[derive(Clone, Copy)]
+struct Layout(&'static str);
+
+impl Layout {
+    fn main(self) -> String {
+        format!("{}/main.json", self.0)
+    }
+    fn receipt(self, sha: &str) -> String {
+        format!("{}/builds/{sha}.json", self.0)
+    }
+    fn pending(self, image: &Image) -> String {
+        format!("{}/pending/{}-{}.json", self.0, image.run_id, image.attempt)
+    }
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -41,8 +59,13 @@ struct Head {
     sha256: String,
 }
 
-fn key(sha: &str) -> String {
-    format!("cloud-images/v1/builds/{sha}.json")
+async fn current_head(store: &BlobStore) -> Result<Option<(Layout, Head)>, Error> {
+    for layout in [CURRENT, LEGACY] {
+        if let Some(head) = read(store, &layout.main()).await? {
+            return Ok(Some((layout, head)));
+        }
+    }
+    Ok(None)
 }
 
 async fn read<T: serde::de::DeserializeOwned>(
@@ -71,11 +94,11 @@ async fn write(
 }
 
 pub(super) async fn selected(store: &BlobStore) -> Result<BuildSnapshot, Error> {
-    let head: Head = read(store, MAIN).await?.ok_or(Error::NoRelease)?;
+    let (layout, head) = current_head(store).await?.ok_or(Error::NoRelease)?;
     if !crate::config::is_sha256(&head.sha256) {
         return Err(Error::NoRelease);
     }
-    let receipt: BuildSnapshot = read(store, &key(&head.sha256))
+    let receipt: BuildSnapshot = read(store, &layout.receipt(&head.sha256))
         .await?
         .ok_or(Error::NoRelease)?;
     if receipt.sha256 != head.sha256
@@ -105,7 +128,7 @@ pub(in crate::routes) async fn publish(
     let store = state.uploads.as_deref().ok_or(Error::NoRelease)?;
     let boxd = configured(&state)?.boxd.as_ref();
     // CI serializes promotions; a late rerun cannot move main backwards.
-    if let Some(old) = read::<Head>(store, MAIN).await? {
+    if let Some((_, old)) = current_head(store).await? {
         if (old.run, old.attempt) > (head.run, head.attempt) {
             return Err(Error::Fleet);
         }
@@ -121,7 +144,7 @@ pub(in crate::routes) async fn publish(
     {
         return Err(Error::NoRelease);
     }
-    write(store, MAIN, &head, Overwrite::Allowed).await?;
+    write(store, &CURRENT.main(), &head, Overwrite::Allowed).await?;
     Ok(private(
         &json!({"build":receipt.build,"commit":receipt.commit,"sha256":receipt.sha256}),
     ))
@@ -200,14 +223,11 @@ impl Image {
         store: &BlobStore,
         boxd: &dyn Boxd,
     ) -> Result<Option<BuildSnapshot>, Error> {
-        let path = key(&self.sha256);
+        let path = CURRENT.receipt(&self.sha256);
         if let Some(receipt) = read(store, &path).await? {
             return Ok(Some(receipt));
         }
-        let pending = format!(
-            "cloud-images/v1/pending/{}-{}.json",
-            self.run_id, self.attempt
-        );
+        let pending = CURRENT.pending(self);
         let Some(job) = read::<Pending>(store, &pending).await? else {
             if self.attempt != "1" {
                 check_prior_staging(boxd).await?;
@@ -290,11 +310,23 @@ curl -q -fsSL --proto '=https' --max-time 20 --max-filesize 536870912 -o "$t/pac
 (ulimit -f 1048576; gzip -dc "$t/packed" > "$t/aura")
 echo '{sha}  '"$t/aura" | sha256sum -c --status
 sudo -n install -m 0755 "$t/aura" /usr/local/bin/aura
-sudo -n install -d -o "$(id -u)" -m 0700 /workspace /var/lib/aura
+sudo -n install -d -o "$(id -u)" -m 0700 /var/lib/aura
+{WORKSPACE_LAYOUT}
 sync"#
         )
     }
 }
+
+// Keep the public name fixed under /; only its resolved target is replaceable by the node.
+// On a fresh image, accept an absent or empty legacy directory, never adopt existing data.
+const WORKSPACE_LAYOUT: &str = r#"if test -e /workspace || test -L /workspace; then
+  sudo -n rmdir /workspace
+fi
+parent=/var/lib/aura-workspaces
+sudo -n mkdir -m 0700 "$parent"
+sudo -n chown "$(id -u)" "$parent"
+mkdir -m 0700 "$parent/current"
+sudo -n ln -sT "$parent/current" /workspace"#;
 
 #[cfg(test)]
 mod tests;

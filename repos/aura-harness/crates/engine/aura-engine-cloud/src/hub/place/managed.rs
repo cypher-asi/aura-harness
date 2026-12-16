@@ -2,11 +2,9 @@
 //! node HTTP, not the desktop's provider, secrets, build or snapshot paths.
 use super::*;
 use crate::delta::HistoryBundle;
-use crate::hub::node_client::NodeClient;
 use crate::managed::model::plan_for;
 use aura_config::BoxdToken;
 use aura_core_types::AgentId;
-use std::time::Duration;
 
 pub(super) async fn prepare(
     request: &PlaceRequest,
@@ -146,7 +144,7 @@ impl CloudHub {
     ) -> CloudResult<()> {
         boot.run(BootStage::SyncFiles, async {
             let node = self.node(&view.agent)?;
-            upload(&node, bundle, branch, Duration::from_secs(180)).await
+            upload(&node, bundle, branch).await
         })
         .await?;
         boot.run(
@@ -157,71 +155,8 @@ impl CloudHub {
     }
 }
 
-const UPLOAD_OP: &str = "initialize managed workspace";
-
-// Never surface a reqwest error, response body, or echoed header: each can
-// contain credentials or project data. The seed endpoint is single-use.
-async fn upload(
-    node: &NodeClient,
-    bundle: HistoryBundle,
-    branch: &str,
-    timeout: Duration,
-) -> CloudResult<()> {
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(timeout)
-        .build()
-        .map_err(|_| node.fail(UPLOAD_OP, "HTTP client unavailable"))?;
-    let response = client
-        .post(format!("{}/v1/workspace/seed", node.base()))
-        .bearer_auth(node.token().expose())
-        .header("x-aura-commit", &bundle.commit)
-        .header("x-aura-branch", branch)
-        .body(bundle.bytes)
-        .send()
-        .await
-        .map_err(|err| {
-            let hint = if err.is_timeout() {
-            "workspace upload timed out; check node connectivity and retry placement on a fresh slot"
-        } else {
-            "workspace upload failed; check node connectivity before retrying placement"
-            };
-            node.fail(UPLOAD_OP, hint)
-        })?;
-    confirm(node, &response, &bundle.commit)
-}
-
-fn confirm(node: &NodeClient, response: &reqwest::Response, commit: &str) -> CloudResult<()> {
-    let status = response.status();
-    if status != reqwest::StatusCode::NO_CONTENT {
-        let hint = match status.as_u16() {
-            401 | 403 => "check the node claim and its credentials",
-            404 => "check that the node build supports managed workspace uploads",
-            408 | 504 => {
-                "upload timed out; check node connectivity and retry placement on a fresh slot"
-            }
-            409 => "check that the node workspace is empty and retry placement on a fresh slot",
-            413 => "reduce the size of the bundled repository history",
-            _ => "check node health and build compatibility before retrying placement",
-        };
-        return Err(node.fail(
-            UPLOAD_OP,
-            format!("workspace upload returned HTTP {}; {hint}", status.as_u16()),
-        ));
-    }
-    if response
-        .headers()
-        .get("x-aura-commit")
-        .and_then(|v| v.to_str().ok())
-        != Some(commit)
-    {
-        return Err(node.fail(UPLOAD_OP, "node did not confirm the requested commit; check the node build and retry placement on a fresh slot"));
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod upload_tests;
+mod upload;
+use upload::upload;
 
 #[cfg(test)]
 mod tests {
