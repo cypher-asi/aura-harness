@@ -89,6 +89,7 @@ impl crate::CommandOutputHook for RecordOutput {
 }
 
 mod allowlists;
+mod hostname;
 // `env` and the pseudo-terminal's `sh` are POSIX.
 #[cfg(unix)]
 mod database_url;

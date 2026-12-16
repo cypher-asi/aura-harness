@@ -304,12 +304,7 @@ fn enforce_shell_script_policy(
         &ctx.config.command.command_allowlist,
     )?;
     if let Some(first) = script_program(script) {
-        check_binary_allowlist(
-            first,
-            ctx.config.command.enabled,
-            bypass_allowlists,
-            &ctx.config.command.binary_allowlist,
-        )?;
+        check_invocation(first, args, &ctx.config.command, bypass_allowlists)?;
     }
     Ok(())
 }
@@ -337,14 +332,33 @@ fn enforce_program_policy(
         bypass_allowlists,
         &ctx.config.command.command_allowlist,
     )?;
-    check_binary_allowlist(
-        program,
-        ctx.config.command.enabled,
-        bypass_allowlists,
-        &ctx.config.command.binary_allowlist,
-    )?;
+    check_invocation(program, args, &ctx.config.command, bypass_allowlists)
+}
 
-    Ok(())
+/// `hostname` with arguments can rename the host. Grant only complete, literal
+/// probes, never a first-token exemption that could authorize a shell tail.
+fn check_invocation(
+    program: &str,
+    args: &RunArgs,
+    policy: &crate::CommandPolicy,
+    bypass: bool,
+) -> Result<(), ToolError> {
+    const HEAD_PROBE: &str = "hostname && git rev-parse --verify HEAD";
+    if !bypass
+        && program == "hostname"
+        && args.cmd_args.is_empty()
+        && matches!(
+            args.shell_script.as_deref(),
+            None | Some("hostname" | HEAD_PROBE)
+        )
+        && policy == &crate::CommandPolicy::for_autonomous_dev_loop()
+    {
+        if args.shell_script.as_deref() == Some(HEAD_PROBE) {
+            check_binary_allowlist("git", policy.enabled, false, &policy.binary_allowlist)?;
+        }
+        return check_binary_allowlist(program, policy.enabled, false, &[program.to_owned()]);
+    }
+    check_binary_allowlist(program, policy.enabled, bypass, &policy.binary_allowlist)
 }
 
 /// Shell builtins and keywords a script may start with; they run inside

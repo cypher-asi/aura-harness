@@ -97,7 +97,7 @@ pub use tool::{
 /// This is an execution guardrail, not a catalog visibility or per-tool
 /// permission switch. The kernel decides whether `run_command` is enabled for
 /// an agent; this policy constrains how the tool may execute after that.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandPolicy {
     /// Enable process spawning inside `run_command`.
     pub enabled: bool,
