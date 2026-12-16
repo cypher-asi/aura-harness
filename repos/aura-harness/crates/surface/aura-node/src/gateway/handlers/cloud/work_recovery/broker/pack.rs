@@ -11,7 +11,7 @@ use tokio::{
 const MAX_PACK: u64 = 2 * 1024 * 1024 * 1024;
 
 fn git(root: &Path) -> Command {
-    let mut command = Command::new("git");
+    let mut command = super::super::workspace_git(root);
     command
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
@@ -19,14 +19,6 @@ fn git(root: &Path) -> Command {
         .env("GIT_NO_REPLACE_OBJECTS", "1")
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_NOSYSTEM", "1")
-        .arg("-C")
-        .arg(root)
-        .args([
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-        ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
