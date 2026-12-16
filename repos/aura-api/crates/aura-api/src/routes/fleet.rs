@@ -135,9 +135,7 @@ async fn respond(
     let action = request.action;
     let machines = if action == Action::List && name.is_empty() {
         let mut rows = inventory(hubs, slots, &user).await?;
-        if let Some(vm) = vms::account_machine(hubs, tenant, subject).await? {
-            rows.push(view(&vm));
-        }
+        rows.extend(vms::account_inventory(hubs, tenant, subject).await?);
         rows
     } else {
         let fallback;

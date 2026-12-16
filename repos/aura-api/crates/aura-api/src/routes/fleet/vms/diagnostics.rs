@@ -35,6 +35,7 @@ impl Diagnostic {
             ("github_configuration" | "writer_lookup", _) => "VM_ACCESS_UNAVAILABLE",
             ("owner_mismatch" | "name_mismatch" | "slot_validation", _) => "VM_REQUEST_INVALID",
             ("digest_mismatch", _) => "VM_RELEASE_CHANGED",
+            ("capacity", _) => "VM_CAPACITY_EXHAUSTED",
             ("namesake_exists" | "reservation_occupied", _) => "VM_SLOT_OCCUPIED",
             ("namesake_lookup", _) => "VM_STATUS_UNAVAILABLE",
             ("plan_validation", _) => "VM_PLAN_INVALID",
@@ -65,8 +66,8 @@ impl RequestLog {
         use ring::rand::{SecureRandom, SystemRandom};
         let action = match request {
             Request::Diagnose {} => "diagnose",
-            Request::Select {} => "select",
-            Request::Bootstrap { .. } => "bootstrap",
+            Request::Select { .. } => "select",
+            Request::Bootstrap(_) => "bootstrap",
             Request::Model { .. } => "model",
             Request::List { .. } => "list",
             Request::Get { .. } => "get",

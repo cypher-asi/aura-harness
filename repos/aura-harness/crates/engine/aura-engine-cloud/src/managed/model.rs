@@ -15,7 +15,8 @@ pub(super) fn refusal(action: &'static str, code: Option<&str>) -> CloudError {
         ("bootstrap" | "wake" | "model", Some("VM_ACCESS_UNAVAILABLE")) => "The service could not verify account authorization.",
         ("bootstrap", Some("VM_REQUEST_INVALID")) => "The launch details do not match this account or are invalid.",
         ("bootstrap", Some("VM_RELEASE_CHANGED")) => "The selected VM release changed before launch.",
-        ("bootstrap" | "list", Some("VM_SLOT_OCCUPIED")) => return CloudError::SlotOccupied("Contact support."),
+        ("select" | "bootstrap",Some("VM_CAPACITY_EXHAUSTED"))=>"No authorized cloud VM slot is available. Existing assignments are unchanged. Ask an administrator for capacity.",
+        ("select" | "bootstrap" | "list", Some("VM_SLOT_OCCUPIED")) => return CloudError::SlotOccupied("Contact support."),
         ("bootstrap", Some("VM_STATUS_UNAVAILABLE")) => "The service could not check for an existing VM.",
         ("bootstrap", Some("VM_CLAIM_FAILED")) => "Node claim failed. VM removed.",
         ("bootstrap", Some("VM_START_FAILED")) => "The VM failed to start and was removed.",
@@ -85,7 +86,9 @@ impl ManagedProvider {
     pub(crate) async fn plan(&self, name: &str, kind: ProviderKind) -> CloudResult<Value> {
         let owner = self.auth.owner();
         let hash = blake3::hash(format!("aura-owner:{owner}").as_bytes()).to_hex();
-        if !matches!(owner, Owner::Zid { .. }) || name != format!("aura-vm-{}", &hash[..32]) {
+        if !matches!(owner, Owner::Zid { .. })
+            || !super::bootstrap::account_slot(&format!("aura-vm-{}", &hash[..32]), name)
+        {
             return Err(CloudError::Auth(
                 "Managed VM owner changed. Restart placement.".into(),
             ));

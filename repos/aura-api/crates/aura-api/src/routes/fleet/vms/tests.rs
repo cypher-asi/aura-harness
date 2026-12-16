@@ -429,4 +429,5 @@ async fn cancellation_requires_provider_attestation_and_confirmed_destroy() {
         Some((f.slot.name.clone(), original))
     );
 }
+mod automatic;
 mod recovery_tests;

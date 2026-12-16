@@ -55,6 +55,7 @@ impl From<CloudError> for StartFailure {
     fn from(err: CloudError) -> Self {
         let retry = match &err {
             CloudError::UnconfirmedBootstrap(_)
+            | CloudError::SlotOccupied(_)
             | CloudError::VmRefused { .. }
             | CloudError::FleetDenied(_)
             | CloudError::FreshSignInRequired(_) => StartRetry::Manual,
@@ -252,6 +253,10 @@ mod tests {
 
     #[test]
     fn vm_refusal_never_schedules_another_launch() {
+        assert_eq!(
+            StartFailure::from(aura_engine_cloud::CloudError::SlotOccupied("occupied")).retry,
+            StartRetry::Manual
+        );
         let failed = StartFailure::from(aura_engine_cloud::CloudError::VmRefused {
             action: "bootstrap",
             reason: "VM slot occupied.",
