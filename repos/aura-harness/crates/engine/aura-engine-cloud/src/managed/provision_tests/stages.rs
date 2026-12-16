@@ -62,6 +62,9 @@ async fn vm_denials_identify_the_request_and_stop_without_retry_or_destroy() {
         if denied == "bootstrap" {
             assert_eq!(f.calls.try_recv().unwrap(), "bootstrap");
         }
+        if code == "VM_SLOT_OCCUPIED" {
+            assert_eq!(f.calls.try_recv().unwrap(), "diagnose");
+        }
         assert!(f.calls.try_recv().is_err());
         assert!(f.ledger.rows().is_empty());
         assert!(matches!(stages(&mut events).as_slice(), [
@@ -271,12 +274,62 @@ async fn ambiguous_bootstrap_timeout_never_reposts_or_destroys() {
     assert!(f.ledger.rows().is_empty());
 }
 
+#[tokio::test]
+async fn occupied_is_diagnosed_once_and_never_becomes_a_placement() {
+    for (comparison, expected) in [
+        ("match", "original hub"),
+        ("mismatch", "conflicts"),
+        ("unknown", "Contact support"),
+        ("PRIVATE", "Contact support"),
+    ] {
+        let (tx, calls) = mpsc::unbounded_channel();
+        let app = Router::new().route(
+            "/v1/cloud/vms",
+            post(
+                move |headers: HeaderMap, Json(body): Json<Value>| async move {
+                    assert_eq!(headers["authorization"], "Bearer fleet-token");
+                    tx.send(body["action"].clone()).unwrap();
+                    match body["action"].as_str() {
+                        Some("select") => (StatusCode::OK, Json(super::super::tests::selection())),
+                        Some("bootstrap") => (
+                            StatusCode::FORBIDDEN,
+                            Json(json!({"error":{"code":"VM_SLOT_OCCUPIED"}})),
+                        ),
+                        _ => {
+                            assert_eq!(body, json!({"action":"diagnose"}));
+                            (StatusCode::OK, Json(json!({"comparison":comparison})))
+                        }
+                    }
+                },
+            ),
+        );
+        let mut f = serve(app, calls).await;
+        let (boot, _) = BootReporter::channel();
+        let err = f
+            .fleet
+            .provision_reported(request(), &boot)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CloudError::SlotOccupied(_)));
+        safe(&err.to_string());
+        assert!(err.to_string().contains(expected));
+        for action in ["select", "bootstrap", "diagnose"] {
+            assert_eq!(f.calls.try_recv().unwrap(), action);
+        }
+        assert!(f.calls.try_recv().is_err());
+        assert!(f.ledger.rows().is_empty());
+    }
+}
+
 fn check_refusal(err: &CloudError, denied: &str, code: &str) {
     safe(&format!("{err:?} {err}"));
     assert!(!err.to_string().contains("fleet access"));
     match code {
         "VM_START_UNCONFIRMED" => assert!(matches!(err, CloudError::UnconfirmedBootstrap(_))),
-        "VM_SLOT_OCCUPIED" => assert!(err.to_string().contains("occupied or reserved")),
+        "VM_SLOT_OCCUPIED" => assert!(
+            matches!(err, CloudError::SlotOccupied(_))
+                && err.to_string().contains("Contact support")
+        ),
         _ => assert!(matches!(err, CloudError::FleetDenied(action) if *action == denied)),
     }
 }

@@ -141,9 +141,22 @@ pub(super) async fn load(hubs: &CloudHubs) -> Result<Allocation, Error> {
         user_id: seed.user,
     };
     let (name, generation) = hubs.makings.account_vm(tenant).await?.ok_or(Error::Fleet)?;
+    original(hubs, tenant, &name, &generation).await
+}
+
+pub(super) async fn original(
+    hubs: &CloudHubs,
+    tenant: aura_db::Tenant,
+    name: &str,
+    generation: &str,
+) -> Result<Allocation, Error> {
+    let seed = hubs.recovery.seed.as_ref().ok_or(Error::Fleet)?;
+    if seed.org != tenant.org_id || seed.user != tenant.user_id {
+        return Err(Error::Fleet);
+    }
     let data = hubs
         .makings
-        .read_recovery(tenant, &name, &generation)
+        .read_recovery(tenant, name, generation)
         .await?
         .ok_or(Error::Fleet)?;
     let r: Receipt = serde_json::from_str(&data).map_err(|_| Error::Fleet)?;
@@ -152,7 +165,7 @@ pub(super) async fn load(hubs: &CloudHubs) -> Result<Allocation, Error> {
         || r.instance.is_empty()
         || !is_sha256(&r.seed_grant)
         || r.slot.name != name
-        || r.slot.labels.get(GENERATION) != Some(&generation)
+        || r.slot.labels.get(GENERATION).map(String::as_str) != Some(generation)
         || r.slot.labels.get("aura.agent") != Some(&seed.member)
         || !r.slot.labels.get(HASH).is_some_and(|v| is_sha256(v))
     {

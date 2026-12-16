@@ -15,7 +15,7 @@ pub(super) fn refusal(action: &'static str, code: Option<&str>) -> CloudError {
         ("bootstrap" | "wake" | "model", Some("VM_ACCESS_UNAVAILABLE")) => "The service could not verify account authorization.",
         ("bootstrap", Some("VM_REQUEST_INVALID")) => "The launch details do not match this account or are invalid.",
         ("bootstrap", Some("VM_RELEASE_CHANGED")) => "The selected VM release changed before launch.",
-        ("bootstrap", Some("VM_SLOT_OCCUPIED")) => "The VM slot is occupied or reserved. Check the existing VM status.",
+        ("bootstrap" | "list", Some("VM_SLOT_OCCUPIED")) => return CloudError::SlotOccupied("Contact support."),
         ("bootstrap", Some("VM_STATUS_UNAVAILABLE")) => "The service could not check for an existing VM.",
         ("bootstrap", Some("VM_CLAIM_FAILED")) => "Node claim failed. VM removed.",
         ("bootstrap", Some("VM_START_FAILED")) => "The VM failed to start and was removed.",

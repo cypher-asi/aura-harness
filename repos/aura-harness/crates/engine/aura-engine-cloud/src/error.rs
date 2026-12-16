@@ -34,6 +34,9 @@ pub enum CloudError {
     /// The API explicitly requested a recent interactive sign-in.
     #[error("Managed fleet {0} requires a recent ZID sign-in. Use /login for ZID, then retry within 10 minutes.")]
     FreshSignInRequired(&'static str),
+    /// Occupancy is terminal. A diagnostic is not a placement receipt.
+    #[error("Managed VM slot occupied. {0} Do not retry placement.")]
+    SlotOccupied(&'static str),
     /// A managed allocation may already exist. Never automatically replay it.
     #[error("Managed bootstrap {0}. Check the account's VM status before manually retrying.")]
     UnconfirmedBootstrap(String),
