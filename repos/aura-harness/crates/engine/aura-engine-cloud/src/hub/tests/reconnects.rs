@@ -11,7 +11,7 @@ use std::time::Duration;
 
 /// Answer every claim as a current node does, or fail it when `fails`;
 /// counts the claims.
-pub(super) fn answer_claims(fake: &FakeProvider, fails: bool) -> Arc<AtomicUsize> {
+pub(in crate::hub) fn answer_claims(fake: &FakeProvider, fails: bool) -> Arc<AtomicUsize> {
     let claims = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&claims);
     fake.on_exec(Arc::new(move |_, command, stdin| {

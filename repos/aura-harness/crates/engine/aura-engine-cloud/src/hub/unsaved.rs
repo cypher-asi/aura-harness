@@ -1,11 +1,10 @@
 //! What destroying a placed agent's machine would lose, read from the
 //! machine itself: its uncommitted files and its commits on no remote.
 //!
-//! The read goes straight to boxd's exec API, without waking the machine
-//! or claiming its node: a machine whose node refuses connections still
-//! answers in its shell. A machine that sleeps, or whose shell doesn't
-//! answer in time, is not read; what the hub saved at its last sleep is
-//! all that is known of it then.
+//! Inspection never wakes the machine or claims its node. A managed machine
+//! needs an existing authenticated node claim; unmanaged machines use boxd
+//! exec and can still be inspected when their node is down. If inspection
+//! fails, only the changes saved at the last sleep are known.
 
 use std::time::Duration;
 
@@ -14,6 +13,7 @@ use aura_core_types::AgentId;
 use super::CloudHub;
 use crate::fleet::VmState;
 use crate::machine_env::WORKSPACE_DIR;
+use crate::work_recovery::{WorkReply, WorkRequest};
 
 /// Lines kept of each list.
 const MAX_LINES: usize = 50;
@@ -26,6 +26,9 @@ const SPLIT: &str = "@@aura-unpushed@@";
 pub struct UnsavedWork {
     /// The machine
     pub machine: String,
+    /// True after a report on the current mesh socket or a typed managed reply.
+    /// A shell read alone is not evidence of node contact.
+    pub reachable: Option<bool>,
     /// Whether the workspace was read
     pub checked: bool,
     /// Why it wasn't, when it wasn't
@@ -72,9 +75,24 @@ impl CloudHub {
             work.unchecked_why = Some(why);
             return Some(work);
         }
-        match self.probe(&machine, timeout).await {
-            Ok(output) => {
-                let (uncommitted, unpushed) = parse(&output);
+        let inspection = if self.managed_fleet() {
+            let inspection = self.managed_inspection(&hex, &machine, timeout).await;
+            if inspection.is_ok() {
+                work.reachable = Some(true);
+            }
+            inspection
+        } else {
+            self.probe(&machine, timeout)
+                .await
+                .map(|output| parse(&output))
+        };
+        // Check after inspection: a socket that disconnected while Git was being
+        // read no longer supplies evidence. An idle process report counts too.
+        if self.reported_running(&hex).is_some() {
+            work.reachable = Some(true);
+        }
+        match inspection {
+            Ok((uncommitted, unpushed)) => {
                 work.checked = true;
                 work.uncommitted = uncommitted;
                 work.unpushed = unpushed;
@@ -82,6 +100,34 @@ impl CloudHub {
             Err(why) => work.unchecked_why = Some(why),
         }
         Some(work)
+    }
+
+    async fn managed_inspection(
+        &self,
+        hex: &str,
+        machine: &str,
+        timeout: Duration,
+    ) -> Result<(Vec<String>, Vec<String>), String> {
+        let operation = WorkRequest::Inspect {
+            member: hex.to_string(),
+        };
+        match self
+            .managed_work_request(hex, machine, operation, timeout)
+            .await
+        {
+            Ok(WorkReply::Inspection {
+                mut uncommitted,
+                mut unpushed,
+            }) => {
+                uncommitted.truncate(MAX_LINES);
+                unpushed.truncate(MAX_LINES);
+                Ok((uncommitted, unpushed))
+            }
+            Ok(WorkReply::Recovery { .. }) => {
+                Err("the node answered with a recovery report".into())
+            }
+            Err(why) => Err(why.message.into()),
+        }
     }
 
     /// The probe's output from `machine`'s shell, or why it has none.

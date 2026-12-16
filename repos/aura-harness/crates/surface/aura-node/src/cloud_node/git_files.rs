@@ -110,13 +110,7 @@ fn write_token_files(files: &GitFiles, placeholder: &str, name: &str) -> std::io
             "{store} can't be named in a credential helper"
         )));
     }
-    write_private(
-        &files.credentials,
-        &format!(
-            "https://x-access-token:{}@github.com\n",
-            url_encoded(placeholder)
-        ),
-    )?;
+    write_private(&files.credentials, &credential_record(placeholder))?;
     write_private(
         &files.gh_hosts,
         &format!(
@@ -144,4 +138,55 @@ fn remove_token_files(files: &GitFiles) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+fn credential_record(placeholder: &str) -> String {
+    format!(
+        "https://x-access-token:{}@github.com\n",
+        url_encoded(placeholder)
+    )
+}
+
+/// Pin the destination and credential independently of the mutable checkout.
+pub(super) fn recovery_proof(git: Option<&GitClaim>) -> Option<(String, blake3::Hash)> {
+    let git = git?;
+    if !git
+        .env
+        .as_deref()
+        .is_some_and(aura_engine_cloud::names::is_repo_secret)
+    {
+        return None;
+    }
+    let url = git.remote_url.as_deref()?;
+    let repo = aura_engine_cloud::github::RepoRef::from_remote(url)?;
+    let canonical = repo.https_url();
+    if url != canonical && Some(url) != canonical.strip_suffix(".git") {
+        return None;
+    }
+    let placeholder = git
+        .placeholder
+        .as_deref()
+        .filter(|value| is_placeholder(value))?;
+    Some((
+        canonical,
+        blake3::hash(credential_record(placeholder).as_bytes()),
+    ))
+}
+
+impl CloudNode {
+    /// Never authorize remote operations with stale files left by a previous claim.
+    pub(crate) async fn recovery_origin(&self) -> Option<String> {
+        use tokio::io::AsyncReadExt;
+        let (url, digest) = self.claim.read().ok()?.as_ref()?.recovery.clone()?;
+        let path = GitFiles::under(self.home.as_deref()?).credentials;
+        let mut bytes = zeroize::Zeroizing::new(Vec::new());
+        tokio::fs::File::open(path)
+            .await
+            .ok()?
+            .take(16385)
+            .read_to_end(&mut bytes)
+            .await
+            .ok()?;
+        (bytes.len() <= 16384 && blake3::hash(&bytes) == digest).then_some(url)
+    }
 }

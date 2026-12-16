@@ -97,6 +97,7 @@ pub mod snapshots;
 mod test_git;
 pub mod token;
 pub mod vault_sync;
+pub mod work_recovery;
 pub mod workspace;
 pub mod zid_gate;
 

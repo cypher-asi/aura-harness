@@ -12,7 +12,7 @@ use aura_engine::{MessageKind, RemoteMail, RemoteRouter, ThreadId};
 
 use aura_store_db::RocksStore;
 
-fn hub() -> (Arc<CloudHub>, FakeProvider, tempfile::TempDir) {
+pub(super) fn hub() -> (Arc<CloudHub>, FakeProvider, tempfile::TempDir) {
     let dir = tempfile::tempdir().expect("tempdir");
     let store: Arc<dyn Store> =
         Arc::new(RocksStore::open(dir.path().join("db"), false).expect("open"));
@@ -149,7 +149,7 @@ fn local_owner_label() -> std::collections::BTreeMap<String, String> {
 }
 
 /// A running machine `name` of the local profile, its node at `domain`.
-fn local_machine(name: &str, domain: &str) -> crate::MachineInfo {
+pub(super) fn local_machine(name: &str, domain: &str) -> crate::MachineInfo {
     crate::MachineInfo {
         id: "vm-1".into(),
         name: name.into(),
@@ -179,14 +179,29 @@ async fn adopt_machine_at(
     (agent, project, branch): (AgentId, &Path, Option<&str>),
     domain: &str,
 ) -> PlacedAgent {
-    let name = "aura-sc01-0101";
-    fake.insert_machine(local_machine(name, domain));
+    adopt_machine_info(
+        hub,
+        fake,
+        (agent, project, branch),
+        local_machine("aura-sc01-0101", domain),
+    )
+    .await
+}
+
+pub(super) async fn adopt_machine_info(
+    hub: &CloudHub,
+    fake: &FakeProvider,
+    (agent, project, branch): (AgentId, &Path, Option<&str>),
+    machine: crate::MachineInfo,
+) -> PlacedAgent {
+    let name = machine.name.clone();
+    fake.insert_machine(machine);
     hub.fleet
         .adopt(
             &agent.to_hex(),
             "0://scout",
             "p1",
-            name,
+            &name,
             ("", Vec::new()),
             None,
         )
@@ -198,7 +213,7 @@ async fn adopt_machine_at(
         code: None,
         project: "p1".into(),
         project_dir: project.to_path_buf(),
-        machine: name.into(),
+        machine: name,
         region: None,
         owner: None,
         owner_name: None,
@@ -280,6 +295,7 @@ mod rebuilt_build;
 mod recall_unreachable;
 mod reconnect_stages;
 mod reconnects;
+pub(super) use reconnects::answer_claims;
 mod recover_busy;
 mod reopen;
 mod restart_adoption;

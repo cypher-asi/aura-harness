@@ -351,7 +351,7 @@ async fn swap(
 }
 
 /// Gather what the loop knows of `member`'s machine, then add what its
-/// shell says, on a task of its own.
+/// workspace inspection found, on a task of its own.
 fn begin_status(
     state: &LoopState<'_>,
     member: AgentId,
@@ -369,12 +369,19 @@ fn begin_status(
     }
     let mut status = known_status(state, &hub, member);
     tokio::spawn(async move {
-        if let Some(work) = hub.unsaved_work(member, PROBE).await {
-            status["reachable"] = serde_json::json!(work.checked);
-            status["unsaved"] = unsaved_json(&work);
-        }
+        let work = hub.unsaved_work(member, PROBE).await;
+        add_inspection(&mut status, work.as_ref());
         let _ = reply.send(Ok(status));
     });
+}
+
+/// The inspection may fail even though the node answered. Conversely, reading
+/// via a provider shell says nothing about contact with the node.
+fn add_inspection(status: &mut serde_json::Value, work: Option<&UnsavedWork>) {
+    status["reachable"] = serde_json::json!(work.and_then(|work| work.reachable));
+    if let Some(work) = work {
+        status["unsaved"] = unsaved_json(work);
+    }
 }
 
 /// What the loop knows of `member`'s machine without asking it.
@@ -410,4 +417,29 @@ fn known_status(state: &LoopState<'_>, hub: &CloudHub, member: AgentId) -> serde
         "low_disk": state.hub.status.low_disk(member),
         "replaced_minutes_ago": replaced.map(|ago| ago.as_secs() / 60),
     })
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn status_reachability_is_independent_of_inspection() {
+        for (reachable, checked) in [(Some(true), false), (Some(false), false), (None, true)] {
+            let work = UnsavedWork {
+                reachable,
+                checked,
+                ..UnsavedWork::default()
+            };
+            let mut status = json!({});
+            add_inspection(&mut status, Some(&work));
+            assert_eq!(status.get("reachable"), Some(&json!(reachable)));
+            assert_eq!(status["unsaved"]["checked"], checked);
+        }
+        let mut status = json!({});
+        add_inspection(&mut status, None);
+        assert_eq!(status.get("reachable"), Some(&json!(null)));
+        assert!(status.get("unsaved").is_none());
+    }
 }

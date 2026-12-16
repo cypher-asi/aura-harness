@@ -51,8 +51,8 @@ pub fn definitions() -> Vec<ToolDefinition> {
     vec![
         ToolDefinition::new(
             CLOUD_STATUS_TOOL_NAME,
-            "See a member's cloud machine: its state and any error, whether its shell can be \
-             reached, its free disk, whether the member is working or starting, when it was \
+            "See a member's cloud machine: its state and any error, whether its node can be \
+             reached (null if unknown), its free disk, whether the member is working or starting, when it was \
              last replaced, and the uncommitted or unpushed work on it. Changes nothing.",
             json!({"type": "object", "required": ["agent"], "properties": {"agent": agent}}),
         ),

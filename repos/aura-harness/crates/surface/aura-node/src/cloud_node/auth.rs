@@ -26,6 +26,7 @@ pub enum Caller {
 
 pub(super) struct Claim {
     pub(super) node_id: String,
+    pub(super) recovery: Option<(String, blake3::Hash)>,
     pub(super) owner: Option<String>,
     pub(super) node_token: Zeroizing<String>,
     pub(super) public_url: Option<String>,
@@ -92,7 +93,11 @@ impl CloudNode {
         }
         // The generic legacy, runner and build-provider grants may open
         // existing workspace routes, but never initialize a new checkout.
-        if path == "/v1/workspace/seed" && !claim.can_seed_workspace() {
+        if matches!(
+            path,
+            "/v1/workspace/seed" | aura_engine_cloud::work_recovery::WORK_PATH
+        ) && !claim.can_seed_workspace()
+        {
             return Err(StatusCode::FORBIDDEN);
         }
         Ok(Caller::Hub)

@@ -32,9 +32,10 @@ fn notes() -> &'static Mutex<HashMap<AgentId, String>> {
 
 /// Restore `member`'s newest checkpoint on its cloud machine, and keep
 /// the note for its next turn.
-pub(crate) async fn restore_cloud(cloud: &CloudHub, member: AgentId) {
+pub(crate) async fn restore_cloud(cloud: &CloudHub, member: AgentId) -> Restore {
     let restore = cloud.restore_work(member, CLOUD_LIMIT).await;
     settle(member, &restore, aura_core_types::time::now_ms());
+    restore
 }
 
 /// The worktree of `member` to restore before its turn: a member

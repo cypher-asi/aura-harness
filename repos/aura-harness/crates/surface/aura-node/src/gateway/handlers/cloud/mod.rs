@@ -10,6 +10,7 @@
 //! | `GET /v1/sync/session/:agent_id` | hub | the agent's current session checkpoint, to keep a copy |
 //! | `POST /v1/sync/session/:agent_id/new` | hub | start a new session (`/new`) |
 //! | `GET /v1/sync/traces?agent=` | hub | the agent's newest trace runs, whole |
+//! | `POST /v1/workspace/work` | hub | inspect, checkpoint or restore the assigned member's checkout |
 //! | `GET /v1/workspace/patch` | hub | the agent's work as a patch |
 //! | `GET, POST /v1/workspace/seed` | hub | initialize an empty managed workspace once |
 //! | `PUT /v1/cloud/skills/:agent_id` | hub | the agent's skill folders, for `load_skill` |
@@ -78,6 +79,9 @@ mod sync;
 #[cfg(test)]
 mod tests;
 mod watch;
+mod work_recovery;
+
+pub(in crate::gateway) use work_recovery::work_handler;
 
 pub(in crate::gateway) use builds::{
     builds_packed_handler, opens_build, publish_builds, BuildCacheSlot,
