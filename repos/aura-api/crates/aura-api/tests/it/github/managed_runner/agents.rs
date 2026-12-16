@@ -148,9 +148,12 @@ async fn launch_and_check_capacity(world: &World, boxd: &FakeBoxd, req: &Value) 
     assert!(boxd
         .calls()
         .contains(&format!("BuildMachine {name} snapshot:1")));
-    for (path, retry) in [(VMS, native.clone()), (FLEET, request(&"b".repeat(64)))] {
-        assert_eq!(world.post_json(path, &retry).await.code(), "FLEET_REFUSED");
-    }
+    assert_eq!(
+        world.post_json(VMS, &native).await.code(),
+        "VM_SLOT_OCCUPIED"
+    );
+    let retry = request(&"b".repeat(64));
+    assert_eq!(world.post_json(FLEET, &retry).await.code(), "FLEET_REFUSED");
     let list = world
         .post_json(FLEET, &json!({"action":"list","name":""}))
         .await
@@ -183,7 +186,14 @@ async fn race(world: &World, boxd: &FakeBoxd, legacy: &Value, native: &Value) {
         (b, a)
     };
     assert_eq!(winner.status, StatusCode::OK);
-    assert_eq!(loser.code(), "FLEET_REFUSED");
+    assert_eq!(
+        loser.code(),
+        if winner.json()["machines"][0]["name"] == legacy["name"] {
+            "VM_SLOT_OCCUPIED"
+        } else {
+            "FLEET_REFUSED"
+        }
+    );
     assert_eq!(
         boxd.calls()[before..]
             .iter()

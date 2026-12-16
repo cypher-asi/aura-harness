@@ -22,7 +22,10 @@ pub(super) async fn authorize<'a>(
     if matches!(
         request,
         Request::Bootstrap { .. } | Request::Wake { .. } | Request::Model { .. }
-    ) {
+    ) && !hubs.vm_accounts.contains(caller.user.as_str())
+    {
+        // A tenant row alone is not spend authority. Existing project writers
+        // retain access even when no independent VM policy is configured.
         writer(state, tenant, diagnostic).await?;
     }
     Ok((hubs, tenant))

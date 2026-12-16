@@ -81,6 +81,8 @@ pub fn system_clock() -> Clock {
 pub struct CloudHubs {
     /// Explicit, server-only managed workspace enrollment.
     pub recovery: recovery::Recovery,
+    /// Account VM spend only. Never authorizes fleet or repository operations.
+    pub vm_accounts: std::collections::HashSet<String>,
     /// Private server release catalog. No default release across identities.
     pub releases: Option<crate::config::Secret>,
     /// Operator-approved tenant fleet slots.
@@ -158,6 +160,15 @@ impl CloudHubs {
         api_origin: &str,
     ) -> Result<Self, BoxdError> {
         Ok(Self {
+            vm_accounts: config
+                .vm_accounts
+                .as_ref()
+                .map(|value| serde_json::from_str(value.expose()))
+                .transpose()
+                .map_err(|_| BoxdError::PermissionDenied {
+                    op: "VM account configuration",
+                })?
+                .unwrap_or_default(),
             releases: config.releases.clone(),
             slots: config.slots.clone(),
             recovery: recovery::Recovery::configured(config.recovery_seed.as_ref())?,

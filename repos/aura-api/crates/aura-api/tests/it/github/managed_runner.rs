@@ -64,7 +64,7 @@ async fn with_store(
     pool: Option<aura_db::PgPool>,
     store: Option<Arc<aura_api::blob::BlobStore>>,
 ) -> (World, FakeBoxd) {
-    with_makings(slots, releases, pool, store, Arc::default()).await
+    with_makings(slots, releases, pool, store, Arc::default(), &[]).await
 }
 
 async fn with_makings(
@@ -73,6 +73,7 @@ async fn with_makings(
     pool: Option<aura_db::PgPool>,
     store: Option<Arc<aura_api::blob::BlobStore>>,
     memory: Arc<MemoryMakings>,
+    accounts: &[&str],
 ) -> (World, FakeBoxd) {
     let boxd = FakeBoxd::new();
     boxd.put_machine(FakeBoxd::holder(HOLDER));
@@ -89,6 +90,7 @@ async fn with_makings(
         },
         api_origin: "https://api.test.invalid".into(),
         recovery: Default::default(),
+        vm_accounts: accounts.iter().map(|s| (*s).to_owned()).collect(),
         coordinator_slots: false,
         clock: Arc::new(|| 1_800_000_000_000),
         budget: Duration::from_secs(5),
