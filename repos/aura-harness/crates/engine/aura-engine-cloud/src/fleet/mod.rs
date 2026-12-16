@@ -417,6 +417,14 @@ impl VmFleet {
             .and_then(|e| e.node_token.clone())
     }
 
+    /// Snapshot the destination and credential together. A concurrent replacement
+    /// must never send the new node's bearer to the previous node.
+    pub(crate) fn claimed_machine(&self, agent: &str) -> Option<(MachineInfo, BoxdToken)> {
+        let machines = self.machines.lock();
+        let entry = machines.get(agent)?;
+        Some((entry.machine.clone(), entry.node_token.clone()?))
+    }
+
     /// Every machine of `owner`, sorted by agent.
     #[must_use]
     pub fn views_of(&self, owner: &str) -> Vec<MachineView> {

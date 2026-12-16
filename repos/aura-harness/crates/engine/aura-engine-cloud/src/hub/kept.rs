@@ -70,6 +70,12 @@ impl CloudHub {
     /// Save the work on the kept machine as the newest checkpoint of its
     /// recipient: woken for it, hibernated again after.
     pub async fn checkpoint_kept(&self, kept: &KeptCheckpoint<'_>) -> CheckpointResult {
+        if self.managed_fleet() {
+            return Err(Failed::new(
+                FailKind::Other,
+                "a kept machine has no active managed node claim; its work was not checkpointed",
+            ));
+        }
         let machine = kept.machine;
         self.wake_kept(machine).await?;
         let result = self.checkpoint_woken(kept).await;

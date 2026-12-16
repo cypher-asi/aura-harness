@@ -380,3 +380,20 @@ async fn the_users_replace_refuses_unsaved_work_and_lists_it() {
         "no tool talk for the user: {note}"
     );
 }
+
+#[tokio::test]
+async fn an_immediate_restore_reports_the_failure_on_the_machine() {
+    use crate::event_loop::{checkpoints, coordinator_view::work::restore_next};
+    use aura_exec_tools::git_tool::checkpoint::{Report, Restore, RestoreState};
+
+    let world = world(CLEAN).await;
+    let why = "the checkpoint could not be applied";
+    let report = Report::Restore(Restore::only(RestoreState::Failed, why)).line();
+    world.fake.on_exec(Arc::new(move |_, _, _| ExecOutput {
+        exit_code: 0,
+        stdout: report.as_bytes().to_vec(),
+        stderr: Vec::new(),
+    }));
+    checkpoints::attach_cloud(&world.fixture.hub, &world.cloud);
+    assert_eq!(restore_next(&world.fixture.hub, world.member).await, why);
+}

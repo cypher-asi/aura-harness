@@ -37,6 +37,10 @@ async fn a_clean_workspace_is_clean() {
     let work = hub.unsaved_work(agent, PROBE).await.expect("placed");
     assert!(work.checked, "{:?}", work.unchecked_why);
     assert!(work.is_clean(), "{work:?}");
+    assert_eq!(
+        work.reachable, None,
+        "shell access does not prove node contact"
+    );
     assert_eq!(work.machine, "aura-sc01-0101");
     assert!(work.loss.contains("uncommitted work"), "{}", work.loss);
 }
@@ -67,7 +71,17 @@ async fn a_shell_that_fails_is_not_checked_and_the_sleep_copy_is_named() {
     });
     std::fs::write(dir.join("at-sleep.json"), saved.to_string()).expect("write");
 
+    let hex = agent.to_hex();
+    hub.note_processes(&hex, Vec::new());
     let work = hub.unsaved_work(agent, PROBE).await.expect("placed");
+    assert_eq!(
+        work.reachable,
+        Some(true),
+        "the idle node reported over mesh"
+    );
+    hub.forget_processes(&hex);
+    let disconnected = hub.unsaved_work(agent, PROBE).await.expect("placed");
+    assert_eq!(disconnected.reachable, None);
     assert!(!work.checked);
     assert!(!work.is_clean(), "unread is never clean");
     let why = work.unchecked_why.unwrap_or_default();

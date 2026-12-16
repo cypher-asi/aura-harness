@@ -113,6 +113,10 @@ async fn request_timeout(
         // The handler enforces progress and a shared deadline across retries.
         (&axum::http::Method::POST, SEED_PATH) => SEED_LIMIT,
         (&axum::http::Method::POST, ASSET_PATH) => ASSET_TIMEOUT,
+        // Verified pushes include network checks and bounded retries.
+        (&axum::http::Method::POST, aura_engine_cloud::work_recovery::WORK_PATH) => {
+            Duration::from_secs(180)
+        }
         (&axum::http::Method::POST, "/v1/queue/managed") => Duration::from_secs(120),
         _ => Duration::from_secs(30),
     };

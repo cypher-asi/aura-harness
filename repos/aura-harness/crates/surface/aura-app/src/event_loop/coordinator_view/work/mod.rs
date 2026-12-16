@@ -354,11 +354,10 @@ pub(crate) fn audit_recover(from: AgentId, into: AgentId, pick: &str, result: &C
 
 /// Have `member` restore its newest checkpoint: on its idle cloud machine
 /// now, else before its next turn here. Says which.
-async fn restore_next(hub: &AgentHub, member: AgentId) -> String {
+pub(in crate::event_loop) async fn restore_next(hub: &AgentHub, member: AgentId) -> String {
     match checkpoints::place_of(hub, member) {
         Some(Place::Cloud(cloud)) if !hub.is_working(member) => {
-            restore::restore_cloud(&cloud, member).await;
-            "restored on its machine now; its next turn is told".to_string()
+            restore::restore_cloud(&cloud, member).await.message
         }
         Some(Place::Cloud(_)) => "it is working: it restores when next placed".to_string(),
         Some(Place::Local(_)) => {

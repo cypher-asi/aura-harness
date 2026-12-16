@@ -15,3 +15,5 @@ mod session;
 mod support;
 mod sync;
 mod watch;
+
+mod work_recovery;
