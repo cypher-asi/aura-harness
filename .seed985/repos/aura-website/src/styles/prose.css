@@ -1,0 +1,179 @@
+/* The middle panel's sections: Inter prose, hierarchy from the grays. */
+
+.prose {
+  max-width: 72ch;
+  font-family: var(--aura-font-sans);
+  font-size: var(--aura-text-prose);
+  line-height: var(--aura-leading-prose);
+}
+
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose p {
+  margin: 0 0 var(--aura-space-4);
+}
+
+/* Headings: mono capitals in muted, as the app's list headings are. */
+.prose h3 {
+  margin: var(--aura-space-6) 0 var(--aura-space-3);
+  font-family: var(--aura-font-mono);
+  font-size: var(--aura-text-label);
+  line-height: var(--aura-leading-label);
+  text-transform: uppercase;
+  color: var(--aura-text-muted);
+}
+
+/* Links keep their own colour; the pointer underlines them in the accent. */
+.prose a {
+  color: var(--aura-text-strong);
+  text-decoration: underline;
+  text-decoration-color: var(--aura-line);
+  text-underline-offset: 3px;
+  transition:
+    color var(--aura-duration) var(--aura-ease),
+    text-decoration-color var(--aura-duration) var(--aura-ease);
+}
+
+.prose a:hover {
+  color: var(--aura-accent);
+  text-decoration-color: var(--aura-accent);
+}
+
+.prose code {
+  padding: 0 var(--aura-space-1);
+  font-family: var(--aura-font-mono);
+  font-size: 0.85em;
+  color: var(--aura-text);
+  background: var(--aura-surface);
+  border-radius: var(--aura-radius);
+}
+
+.lead {
+  color: var(--aura-text-strong);
+}
+
+.code {
+  margin: 0 0 var(--aura-space-4);
+  padding: var(--aura-space-3) var(--aura-space-4);
+  overflow-x: auto;
+  font-family: var(--aura-font-mono);
+  font-size: var(--aura-text-label);
+  line-height: var(--aura-leading-ui);
+  background: var(--aura-surface);
+  border: var(--aura-border-width) solid var(--aura-line);
+  border-radius: var(--aura-radius);
+}
+
+.prose .code code {
+  padding: 0;
+  font-size: inherit;
+  background: none;
+}
+
+/* FAQ */
+
+.faq {
+  margin: 0;
+}
+
+.faq__item {
+  padding: var(--aura-space-3) 0;
+  border-bottom: var(--aura-border-width) solid var(--aura-hover);
+}
+
+.faq__item:last-child {
+  border-bottom: none;
+}
+
+.faq dt {
+  margin-bottom: var(--aura-space-1);
+  color: var(--aura-text-strong);
+}
+
+.faq dd {
+  margin: 0;
+  color: var(--aura-text-secondary);
+}
+
+/* FEATURES and PRICING: cards on a grid */
+
+.features,
+.plans {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: var(--aura-space-3);
+}
+
+.features__item,
+.plan {
+  padding: var(--aura-space-3) var(--aura-space-4);
+  background: var(--aura-surface);
+  border: var(--aura-border-width) solid var(--aura-line);
+  border-radius: var(--aura-radius);
+}
+
+.prose .features__item h3,
+.prose .plan h3 {
+  margin: 0 0 var(--aura-space-1);
+  font-family: var(--aura-font-sans);
+  font-size: var(--aura-text-ui);
+  line-height: var(--aura-leading-ui);
+  text-transform: none;
+  color: var(--aura-text-strong);
+}
+
+.features__item p,
+.plan p {
+  margin: 0;
+  font-size: var(--aura-text-ui);
+  line-height: var(--aura-leading-ui);
+  color: var(--aura-text-secondary);
+}
+
+.plan__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--aura-space-2);
+}
+
+.plan__price {
+  font-family: var(--aura-font-mono);
+  font-size: var(--aura-text-label);
+  color: var(--aura-accent);
+}
+
+/* PHILOSOPHY */
+
+.principles {
+  margin: 0;
+  padding-left: 1.5em;
+}
+
+.principles li {
+  margin-bottom: var(--aura-space-4);
+}
+
+.principles li::marker {
+  font-family: var(--aura-font-mono);
+  color: var(--aura-accent);
+}
+
+.prose .principles h3 {
+  margin: 0 0 var(--aura-space-1);
+  font-family: var(--aura-font-sans);
+  font-size: var(--aura-text-prose);
+  line-height: var(--aura-leading-prose);
+  text-transform: none;
+  color: var(--aura-text-strong);
+}
+
+.principles p {
+  margin: 0;
+  color: var(--aura-text-secondary);
+}

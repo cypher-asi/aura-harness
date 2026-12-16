@@ -1,0 +1,415 @@
+//! The task board: requests, spawns and notices moving tasks on.
+
+use super::*;
+
+/// What a spawned task is.
+pub(crate) struct Spawned<'a> {
+    pub parent: AgentId,
+    pub child: AgentId,
+    /// The child's workspace, for when its parent has no task
+    pub workspace: PathBuf,
+    pub name: &'a str,
+    pub assignee: &'a str,
+    pub prompt: &'a str,
+    pub tool_use_id: Option<String>,
+    pub todo_id: Option<String>,
+}
+
+/// A short starting approach, grounded in the assignment until a plan or checklist exists.
+fn initial_plan(prompt: &str) -> String {
+    let mut brief = prompt
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
+    let Some(goal) = brief.next() else {
+        return "Clarify the requested outcome before starting work.".to_owned();
+    };
+    // Multiline assignments commonly start with a subject, then the actual instructions.
+    if let Some(instruction) = brief.next() {
+        return cut(instruction, TITLE_CHARS);
+    }
+    let goal = cut(goal, TITLE_CHARS);
+    format!("{goal} — check the current state, carry out the request and verify the outcome.")
+}
+
+/// Only a live turn end or spawn report observes when this run finished.
+pub(super) fn record_finish(view: &mut TaskView, now: u64) {
+    view.completed_ms = (view.state == TaskState::Completed).then_some(now);
+    view.updated_ms = now;
+    if view.state != TaskState::Completed {
+        close_open_items(&mut view.items);
+    }
+}
+
+impl TaskBoard {
+    /// A task may still await its tool result after the child's turn ends.
+    pub(crate) fn has_current(&self, agent: AgentId) -> bool {
+        lock(&self.board).current.contains_key(&agent)
+    }
+
+    /// `agent`, named `name`, was asked `prompt` by the user in
+    /// `workspace`, working on the plan at `plan`; `builds` when the
+    /// request is the one that builds that plan. Nothing is kept until
+    /// the turn does something ([`Self::touch`]). An agent doing a task
+    /// it was handed keeps that one.
+    pub(crate) fn begin_request(
+        &self,
+        agent: AgentId,
+        workspace: PathBuf,
+        name: &str,
+        prompt: &str,
+        plan: Option<String>,
+        builds: bool,
+    ) {
+        let mut board = lock(&self.board);
+        if board
+            .current
+            .get(&agent)
+            .is_some_and(|current| current.record.view.parent.is_some())
+        {
+            return;
+        }
+        let now = now_ms();
+        let record = TaskRecord {
+            view: TaskView {
+                id: new_id(now),
+                title: first_line(prompt, TITLE_CHARS),
+                initial_plan: Some(initial_plan(prompt)),
+                state: TaskState::Running,
+                agent_id: agent.to_hex(),
+                agent_name: name.to_string(),
+                builds: builds && plan.is_some(),
+                plan,
+                updated_ms: now,
+                ..TaskView::default()
+            },
+            created_ms: now,
+            tool_use_id: None,
+        };
+        board
+            .current
+            .insert(agent, Current::new(workspace, record, false, true));
+    }
+
+    /// A harness notice (a background job or agent ending) woke `agent`
+    /// in `workspace`. The notice is about work the agent already has, so
+    /// it starts no task: the agent's latest task there runs again, a
+    /// request or a task it was handed, and its turn settles it as it
+    /// would a request's. A task the agent is still doing stays as it
+    /// is; an agent with no task gets none.
+    pub(crate) async fn resume_request(&self, agent: AgentId, workspace: &Path) {
+        let shown = {
+            let board = &mut *lock(&self.board);
+            if board.current.contains_key(&agent) {
+                return;
+            }
+            let hex = agent.to_hex();
+            let Some(mut record) = load_all(workspace)
+                .into_iter()
+                .find(|record| record.view.agent_id == hex)
+            else {
+                return;
+            };
+            record.view.state = TaskState::Running;
+            record.view.completed_ms = None;
+            record.view.updated_ms = now_ms();
+            keep(workspace, &record);
+            let shown = (workspace.to_path_buf(), record.view.clone());
+            board.current.insert(
+                agent,
+                Current::new(workspace.to_path_buf(), record, true, true),
+            );
+            shown
+        };
+        self.show(shown).await;
+    }
+
+    /// `agent`'s turn did something: keep and show its task.
+    pub(crate) async fn touch(&self, agent: AgentId) {
+        self.change(agent, |_| {}).await;
+    }
+
+    /// Change `agent`'s task with `change`, then keep and show it.
+    pub(crate) async fn change(&self, agent: AgentId, change: impl FnOnce(&mut TaskRecord)) {
+        self.change_current(agent, |current| change(&mut current.record))
+            .await;
+    }
+
+    /// Change `agent`'s current entry with `change`, then keep and show
+    /// its task if that changed or was not kept yet.
+    async fn change_current(&self, agent: AgentId, change: impl FnOnce(&mut Current)) {
+        let shown = {
+            let board = &mut *lock(&self.board);
+            let Some(current) = board.current.get_mut(&agent) else {
+                return;
+            };
+            let before = current.record.clone();
+            change(current);
+            if current.saved && current.record == before {
+                return;
+            }
+            current.record.view.updated_ms = now_ms();
+            current.saved = true;
+            keep(&current.workspace, &current.record);
+            (current.workspace.clone(), current.record.view.clone())
+        };
+        self.show(shown).await;
+    }
+
+    /// `agent`'s todo list is now `items`, each with its todo id, which
+    /// links an item to the task spawned to do it ([`Self::begin_spawn`]).
+    pub(crate) async fn set_items(&self, agent: AgentId, items: Vec<(String, TodoView)>) {
+        self.change_current(agent, |current| current.set_items(items))
+            .await;
+    }
+
+    /// `agent`'s request works on the plan at `plan` now.
+    pub(crate) async fn set_plan(&self, agent: AgentId, plan: &str) {
+        self.send_event(crate::event_loop::workflows::AppEvent::plan_written(
+            agent, plan,
+        ));
+        self.change(agent, |record| {
+            if record.view.parent.is_none() {
+                record.view.plan = Some(plan.to_string());
+            }
+        })
+        .await;
+    }
+
+    /// A `task` call handed work to a spawned agent: start its task,
+    /// under its parent's. A spawn for one of the parent's todos links
+    /// that item to it at once, so the link shows before the next todo
+    /// update. Returns the task's id.
+    pub(crate) async fn begin_spawn(&self, spawned: Spawned<'_>) -> String {
+        self.touch(spawned.parent).await;
+        let (shown, parent_shown) = {
+            let board = &mut *lock(&self.board);
+            let parent = board.current.get(&spawned.parent);
+            let workspace = parent.map_or(spawned.workspace, |p| p.workspace.clone());
+            let (parent_id, plan) = parent.map_or((None, None), |p| {
+                (Some(p.record.view.id.clone()), p.record.view.plan.clone())
+            });
+            let now = now_ms();
+            let record = TaskRecord {
+                view: TaskView {
+                    id: new_id(now),
+                    title: first_line(spawned.prompt, TITLE_CHARS),
+                    initial_plan: Some(initial_plan(spawned.prompt)),
+                    state: TaskState::Running,
+                    agent_id: spawned.child.to_hex(),
+                    agent_name: spawned.name.to_string(),
+                    assignee: Some(spawned.assignee.to_string()),
+                    parent: parent_id,
+                    plan_todo: plan.as_ref().and(spawned.todo_id.clone()),
+                    plan,
+                    updated_ms: now,
+                    ..TaskView::default()
+                },
+                created_ms: now,
+                tool_use_id: spawned.tool_use_id,
+            };
+            keep(&workspace, &record);
+            let parent_shown = spawned
+                .todo_id
+                .as_deref()
+                .and_then(|todo| link_parent(board, spawned.parent, todo, &record.view.id, now));
+            let shown = (workspace.clone(), record.view.clone());
+            board
+                .current
+                .insert(spawned.child, Current::new(workspace, record, true, false));
+            (shown, parent_shown)
+        };
+        let id = shown.1.id.clone();
+        // The spawned task first, so the item never names a task not shown.
+        self.show(shown).await;
+        if let Some(parent_shown) = parent_shown {
+            self.show(parent_shown).await;
+        }
+        id
+    }
+
+    /// The spawned `agent` reported back: `Ok` with what it said, or why
+    /// it failed.
+    pub(crate) async fn finish_spawn(&self, agent: AgentId, report: Result<String, String>) {
+        let (state, said) = match report {
+            Ok(text) => (TaskState::Completed, text),
+            Err(reason) => (TaskState::Failed, reason),
+        };
+        self.finish(agent, |record| {
+            record.view.state = state;
+            record.view.summary = summary_of(&said);
+        })
+        .await;
+    }
+
+    /// `agent`'s turn ended: close its request, or the task a harness
+    /// notice reopened, as `state`, with `summary` when the turn said
+    /// something. A task it was handed is left to [`Self::finish_spawn`].
+    pub(crate) async fn end_request(
+        &self,
+        agent: AgentId,
+        end: impl Fn(&[TodoView]) -> TaskState,
+        summary: Option<String>,
+    ) {
+        let settles = lock(&self.board)
+            .current
+            .get(&agent)
+            .is_some_and(|current| current.settles_with_turn);
+        if !settles {
+            return;
+        }
+        let (id, state) = {
+            let mut board = lock(&self.board);
+            let Some(current) = board.current.get_mut(&agent) else {
+                return;
+            };
+            let items = &mut current.record.view.items;
+            let mut state = end(items);
+            if ended_well(state) && prove_marked(items) {
+                state = end(items);
+            }
+            (current.record.view.id.clone(), state)
+        };
+        // A request that ended well supersedes the ones the agent's earlier
+        // messages left open (see `superseded`).
+        if state != TaskState::Failed {
+            self.close_superseded(agent, &id).await;
+        }
+        self.finish(agent, |record| {
+            record.view.state = state;
+            // A reopened task that only answered keeps what it said before.
+            if summary.is_some() {
+                record.view.summary = summary;
+            }
+        })
+        .await;
+    }
+
+    async fn finish(&self, agent: AgentId, finish: impl FnOnce(&mut TaskRecord)) {
+        let shown = {
+            let mut board = lock(&self.board);
+            let Some(mut current) = board.current.remove(&agent) else {
+                return;
+            };
+            if !current.saved {
+                return;
+            }
+            finish(&mut current.record);
+            record_finish(&mut current.record.view, now_ms());
+            keep(&current.workspace, &current.record);
+            (current.workspace, current.record.view)
+        };
+        self.send_event(crate::event_loop::workflows::AppEvent::task_finished(
+            &shown.1,
+        ));
+        self.show(shown).await;
+    }
+
+    /// [`Self::all_in`], shown in `agent`'s TASKS tab.
+    #[cfg(test)]
+    pub(crate) async fn send_all(&self, agent: AgentId, workspace: &Path) {
+        let views = self.all_in(agent, workspace, &Landed::default());
+        self.send_tasks(agent, views).await;
+    }
+
+    /// Every task in `workspace`, for the TASKS tab of `agent`, which
+    /// works there. The first call of a run for a workspace settles the
+    /// tasks an earlier run left stale, against what `landed` in its repo
+    /// ([`stale`](super::stale)). Reads every task file, so it is called
+    /// off the event loop.
+    pub(crate) fn all_in(
+        &self,
+        agent: AgentId,
+        workspace: &Path,
+        landed: &Landed,
+    ) -> Vec<TaskView> {
+        let mut board = lock(&self.board);
+        board.workspaces.insert(agent, workspace.to_path_buf());
+        let mut records = load_all(workspace);
+        if board.recovered.insert(workspace.to_path_buf()) {
+            let live: HashSet<&str> = board
+                .current
+                .values()
+                .map(|current| current.record.view.id.as_str())
+                .collect();
+            super::stale::clean_up(workspace, &mut records, &live, landed, now_ms());
+        }
+        records.into_iter().map(|record| record.view).collect()
+    }
+
+    /// Whether the next [`Self::all_in`] for `workspace` runs the startup
+    /// cleanup, so the caller reads what landed for it first.
+    pub(crate) fn cleans_up(&self, workspace: &Path) -> bool {
+        !lock(&self.board).recovered.contains(workspace)
+    }
+
+    /// Show `agent` the tasks `views` in its TASKS tab.
+    pub(crate) async fn send_tasks(&self, agent: AgentId, views: Vec<TaskView>) {
+        if let Some((commands, _)) = &self.ui {
+            let _ = commands
+                .send(UiCommand::ForAgent {
+                    agent_id: agent.to_hex(),
+                    command: Box::new(UiCommand::SetTasks(views)),
+                })
+                .await;
+        }
+    }
+
+    /// Show `view`, kept in `workspace`, in the TASKS tab of the agent on
+    /// screen when it works there, whichever agent's task it is: a member
+    /// working in the folder of the channel on screen shows in the
+    /// channel's TASKS.
+    pub(super) async fn show(&self, (workspace, view): (PathBuf, TaskView)) {
+        self.send_if_here(&workspace, UiCommand::UpsertTask(view))
+            .await;
+    }
+
+    /// Show `view`, a plan in `workspace` just written or moved on, in
+    /// the TASKS tab of the agent on screen when it works there, whichever
+    /// agent wrote it: a member planning in the folder of the channel on
+    /// screen shows in the channel's TASKS at once.
+    pub(crate) async fn show_plan(&self, workspace: &Path, view: PlanView) {
+        self.send_if_here(workspace, UiCommand::UpsertPlan(view))
+            .await;
+    }
+
+    /// Send `command` to the TASKS tab of the agent on screen when it
+    /// works in `workspace`.
+    async fn send_if_here(&self, workspace: &Path, command: UiCommand) {
+        let Some((commands, shown)) = &self.ui else {
+            return;
+        };
+        let Some(agent) = shown.get() else {
+            return;
+        };
+        let here = lock(&self.board)
+            .workspaces
+            .get(&agent)
+            .is_some_and(|at| at == workspace);
+        if here {
+            let _ = commands
+                .send(UiCommand::ForAgent {
+                    agent_id: agent.to_hex(),
+                    command: Box::new(command),
+                })
+                .await;
+        }
+    }
+}
+
+/// A task that stopped short leaves the item it was on in progress no
+/// longer; it is what is left to do.
+pub(super) fn close_open_items(items: &mut [TodoView]) {
+    for item in items {
+        if item.state == TodoState::InProgress {
+            item.state = TodoState::Pending;
+        }
+    }
+}
+
+/// Save `record` in the workspace's local overlay.
+pub(super) fn keep(workspace: &Path, record: &TaskRecord) {
+    if let Err(e) = save(workspace, record) {
+        warn!(task = %record.view.id, error = %e, "Could not save the task");
+    }
+}

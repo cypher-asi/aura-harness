@@ -1,0 +1,250 @@
+//! Capture the actual event fields, not a second implementation of the logger.
+use super::*;
+use std::{collections::HashSet, sync::Mutex};
+use tracing_subscriber::prelude::*;
+
+#[derive(Clone, Default)]
+struct Events(Arc<Mutex<Vec<Value>>>);
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Events {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        if event.metadata().target() != "aura_api::routes::fleet::vms" {
+            return;
+        }
+        assert!(event.is_root());
+        let mut fields = json!({});
+        event.record(
+            &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
+                let text = format!("{value:?}");
+                fields[field.name()] = json!(text.trim_matches('"'));
+            },
+        );
+        self.0.lock().unwrap().push(fields);
+    }
+}
+
+#[derive(Default)]
+struct CaptureLog {
+    events: Events,
+    ids: HashSet<String>,
+}
+
+impl CaptureLog {
+    fn check(&mut self, action: &str, stage: Option<&str>) {
+        self.terminal(action, stage, "none");
+    }
+    fn terminal(&mut self, action: &str, stage: Option<&str>, cleanup: &str) -> u64 {
+        let mut events = std::mem::take(&mut *self.events.0.lock().unwrap());
+        if cleanup == "destroy_uncertain" {
+            assert_eq!(
+                events.remove(1),
+                json!({"message":"unclaimed image instance needs reconciliation"})
+            );
+        }
+        assert_eq!(events.len(), 2);
+        let id = events[0]["request_id"].as_str().unwrap();
+        assert_eq!(id.len(), 32);
+        assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert!(self.ids.insert(id.into()));
+        // Exact allowlist: no request data, credentials or upstream text.
+        let mut expected =
+            json!({"message":"cloud_vm","action":action,"request_id":id,"outcome":"started"});
+        assert_eq!(events[0], expected);
+        expected["outcome"] = if let Some(stage) = stage {
+            expected["stage"] = json!(stage);
+            json!("refused")
+        } else {
+            json!("success")
+        };
+        let elapsed = events[1]["duration_ms"]
+            .as_str()
+            .unwrap()
+            .parse::<u64>()
+            .unwrap();
+        expected["cleanup"] = json!(cleanup);
+        expected["duration_ms"] = json!(elapsed.to_string());
+        assert_eq!(events[1], expected);
+        elapsed
+    }
+
+    async fn refused(&mut self, world: &World, req: &Value, stage: &str) {
+        self.rollback(world, req, stage, "none").await;
+    }
+    async fn rollback(&mut self, world: &World, req: &Value, stage: &str, cleanup: &str) -> u64 {
+        let response = world.post_json(VMS, req).await;
+        assert_eq!(response.status, StatusCode::FORBIDDEN);
+        assert_eq!(
+            response.json(),
+            json!({"error":{"code":"FLEET_REFUSED","message":"Cloud machine unavailable or access denied."}})
+        );
+        self.terminal("bootstrap", Some(stage), cleanup)
+    }
+}
+
+#[tokio::test]
+async fn vm_diagnostics_identify_refusals_without_disclosing_inputs() {
+    let blob = FakeBlob::start(Mode::Works).await;
+    let (world, boxd) =
+        with_store(false, false, None, Some(blob.store(Duration::from_secs(2)))).await;
+    let before = boxd.calls();
+    let mut log = CaptureLog::default();
+    let subscriber = tracing_subscriber::registry().with(log.events.clone());
+    let _guard = tracing::subscriber::set_default(subscriber);
+    let select = json!({"action":"select"});
+    assert_eq!(
+        world.post_json(VMS, &select).await.status,
+        StatusCode::FORBIDDEN
+    );
+    log.check("select", Some("account_lookup"));
+    world.state().await; // Sign in without finishing the GitHub link.
+    image(&blob, &boxd, &"b".repeat(64));
+    let unavailable = world.post_json(VMS, &select).await;
+    assert_eq!(unavailable.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(unavailable.code(), "HUB_RELEASE_UNAVAILABLE");
+    log.check("select", Some("image_selection"));
+    image(&blob, &boxd, SHA);
+    let pin = world.post_json(VMS, &select).await.json();
+    log.check("select", None);
+    let req = json!({"action":"bootstrap","name":pin["name"],"agent":"a".repeat(64),"owner":request("unused")["owner"],"install":INSTALL,"sha256":pin["sha256"]});
+    log.refused(&world, &req, "github_link_missing").await;
+    world.linked(ALL, "write").await;
+    world
+        .fake
+        .install(6, "cypher-asi", ALL, &[(1_127_937_869, PROJECT)]);
+    world.fake.set_role(PROJECT, "octo", 7, "read");
+    log.refused(&world, &req, "writer_denied").await;
+    world.fake.set_role(PROJECT, "octo", 7, "write");
+    for (field, stage) in [
+        ("owner", "owner_mismatch"),
+        ("name", "name_mismatch"),
+        ("sha256", "digest_mismatch"),
+        ("agent", "slot_validation"),
+        ("install", "slot_validation"),
+    ] {
+        let mut invalid = req.clone();
+        invalid[field] = json!("private\ninput");
+        log.refused(&world, &invalid, stage).await;
+    }
+    assert_eq!(before, boxd.calls());
+}
+
+async fn linked() -> (FakeBlob, World, FakeBoxd, Value) {
+    linked_with(Arc::default()).await
+}
+
+async fn linked_with(memory: Arc<MemoryMakings>) -> (FakeBlob, World, FakeBoxd, Value) {
+    let blob = FakeBlob::start(Mode::Works).await;
+    let (world, boxd) = with_makings(
+        false,
+        false,
+        None,
+        Some(blob.store(Duration::from_secs(2))),
+        memory,
+    )
+    .await;
+    world.linked(ALL, "write").await;
+    image(&blob, &boxd, SHA);
+    let pin = world
+        .post_json(VMS, &json!({"action":"select"}))
+        .await
+        .json();
+    boxd.state().claim_reply = Some(
+        json!({"node_id":"{machine}","build":pin["build"],"port":8080,"protocol":2,"sealed":0})
+            .to_string(),
+    );
+    let req = json!({"action":"bootstrap","name":pin["name"],"agent":"a".repeat(64),"owner":request("unused")["owner"],"install":INSTALL,"sha256":pin["sha256"]});
+    (blob, world, boxd, req)
+}
+
+fn authorize(world: &World) {
+    world
+        .fake
+        .install(6, "cypher-asi", ALL, &[(1_127_937_869, PROJECT)]);
+    world.fake.set_role(PROJECT, "octo", 7, "write");
+}
+
+#[tokio::test]
+async fn writer_probe_failure_and_invalidated_selection_never_create() {
+    let (blob, world, boxd, req) = linked().await;
+    let before = boxd.calls();
+    let mut log = CaptureLog::default();
+    let _guard =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(log.events.clone()));
+    log.refused(&world, &req, "writer_lookup").await;
+    authorize(&world);
+    image(&blob, &boxd, &"b".repeat(64));
+    let answer = world.post_json(VMS, &req).await;
+    assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(answer.code(), "HUB_RELEASE_UNAVAILABLE");
+    log.check("bootstrap", Some("image_selection"));
+    assert_eq!(before, boxd.calls());
+}
+
+#[tokio::test]
+async fn readiness_timeout_rolls_back_before_a_delayed_success() {
+    let (_blob, world, boxd, req) = linked().await;
+    authorize(&world);
+    let mut log = CaptureLog::default();
+    let _guard =
+        tracing::subscriber::set_default(tracing_subscriber::registry().with(log.events.clone()));
+    boxd.state().pending_domain_reads = 10;
+    let elapsed = log
+        .rollback(&world, &req, "running_timeout", "destroy_confirmed")
+        .await;
+    assert!(elapsed >= 3900);
+    assert_eq!(boxd.state().pending_domain_reads, 0);
+    assert!(!boxd.calls().iter().any(|c| c.starts_with("Exec ")));
+    assert_eq!(boxd.calls().last().unwrap(), "DestroyVm fake:2");
+    boxd.state().pending_domain_reads = 2;
+    assert_eq!(world.post_json(VMS, &req).await.status, StatusCode::OK);
+    assert!(log.terminal("bootstrap", None, "none") >= 750);
+    assert_eq!(boxd.calls().last().unwrap(), "RetainClaimed fake:3");
+}
+
+#[tokio::test]
+async fn failed_launch_reports_primary_reason_and_cleanup_independently() {
+    use aura_api::cloud_hubs::BoxdError;
+    for (stage, cleanup) in [
+        ("restore", "create_uncertain"),
+        ("claim", "destroy_confirmed"),
+        ("claim", "release_uncertain"),
+        ("retain", "destroy_uncertain"),
+    ] {
+        let memory = Arc::new(MemoryMakings::default());
+        if cleanup == "release_uncertain" {
+            memory.fail_next_release();
+        }
+        let (_blob, world, boxd, req) = linked_with(memory).await;
+        authorize(&world);
+        let mut log = CaptureLog::default();
+        let _guard = tracing::subscriber::set_default(
+            tracing_subscriber::registry().with(log.events.clone()),
+        );
+        match stage {
+            "restore" => boxd.state().lose_create_reply = true,
+            "claim" => boxd.state().claim_reply = Some("private guest output".into()),
+            _ => {
+                for op in ["RetainClaimed", "DestroyVm"] {
+                    boxd.fail_next(
+                        op,
+                        BoxdError::Failed {
+                            op,
+                            why: "private upstream text".into(),
+                        },
+                    );
+                }
+            }
+        }
+        log.rollback(&world, &req, stage, cleanup).await;
+        let calls = boxd.calls();
+        if stage == "restore" {
+            assert!(calls.last().unwrap().starts_with("BuildMachine "));
+        } else {
+            assert_eq!(calls.last().unwrap(), "DestroyVm fake:2");
+            assert_eq!(
+                calls.contains(&"RetainClaimed fake:2".to_owned()),
+                stage == "retain"
+            );
+        }
+    }
+}

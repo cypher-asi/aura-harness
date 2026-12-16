@@ -1,0 +1,157 @@
+# cargo-deny configuration for aura-harness — finalised in Phase 9.
+#
+# Locks down the workspace dependency policy now that the layered
+# architecture is in place:
+#
+#   * Licenses: an explicit MIT / Apache-2.0 / BSD / ISC / MPL / Unicode
+#     allow-list; GPL-family copyleft denied so we don't accidentally
+#     inherit a viral license through a transitive bump.
+#   * Bans: deny duplicate `tokio` and `serde` major versions (these are
+#     the workspace's two hottest cross-cutting deps; multiple majors
+#     mean we have a dep that hasn't caught up); deny `openssl-sys` in
+#     favour of `rustls` (no native OpenSSL linkage).
+#   * Advisories: fail on vulnerabilities and unmaintained dependencies,
+#     including transitive crates. Exceptions below are advisory-specific
+#     and document the blocking upstream dependency and revisit date.
+#   * Sources: crates.io only. Any other registry or arbitrary git
+#     source is a hard failure.
+
+[graph]
+# Restrict the check to the targets we actually ship. Keeps the report
+# small and avoids dragging in Windows-only dep trees when running on
+# Linux CI.
+targets = [
+  { triple = "x86_64-unknown-linux-gnu" },
+  { triple = "x86_64-pc-windows-msvc" },
+  { triple = "x86_64-apple-darwin" },
+  { triple = "aarch64-apple-darwin" },
+]
+all-features = true
+
+[output]
+feature-depth = 1
+
+# ---------------------------------------------------------------------------
+# Advisories — there is no implicit grace period for new vulnerabilities.
+# ---------------------------------------------------------------------------
+[advisories]
+version = 2
+yanked = "warn"
+# Do not inherit cargo-deny's changing default for transitive advisories.
+unmaintained = "all"
+unsound = "all"
+# Only maintenance notices without a compatible replacement are excepted.
+# Vulnerabilities in these packages still fail under their own advisory IDs.
+ignore = [
+  # syntect 5.3 uses bincode 1.3 for its embedded syntax/theme assets. No
+  # patched bincode exists. Revisit with the next syntect release or by 2027-03-01.
+  { id = "RUSTSEC-2025-0141", allow = ["syntect@5.3.0"], expiry = "2027-03-01", reason = "syntect's embedded asset format still requires bincode 1.3" },
+  # metal 0.32 (macOS wgpu) and rav1e 0.8 (gateway AVIF) use paste 1.0.
+  # No patched paste exists. Revisit their next releases or by 2027-03-01.
+  { id = "RUSTSEC-2024-0436", allow = ["metal@0.32.0", "rav1e@0.8.1"], expiry = "2027-03-01", reason = "upstream metal/rav1e macros still depend on paste" },
+  # fontdb 0.23 and owned_ttf_parser 0.25 use ttf-parser 0.25. Replacing
+  # the font stack is not a compatible crate update. Revisit by 2027-03-01.
+  { id = "RUSTSEC-2026-0192", allow = ["fontdb@0.23.0", "owned_ttf_parser@0.25.1"], expiry = "2027-03-01", reason = "the desktop font stack has no compatible ttf-parser replacement" },
+  # serde_yaml 0.9 and its compatible forks still use unsafe-libyaml 0.2.
+  # A safe parser migration needs stored-YAML compatibility tests. Revisit by 2027-03-01.
+  { id = "RUSTSEC-2024-0449", allow = ["serde_yaml@0.9.34+deprecated"], expiry = "2027-03-01", reason = "no compatible serde_yaml upgrade removes unsafe-libyaml" },
+
+]
+
+# ---------------------------------------------------------------------------
+# Licenses — Phase 9 finalised allow-list. Copyleft (GPL / AGPL / LGPL)
+# is intentionally absent so the workspace cannot inherit a viral
+# license through a transitive bump. New licenses require an explicit
+# addition + a justification in the PR description.
+# ---------------------------------------------------------------------------
+[licenses]
+version = 2
+confidence-threshold = 0.8
+# Internal workspace crates are unpublished private crates and are not
+# license-declared today. TODO(post-phase-9): add explicit SPDX
+# headers + license fields, then drop this clause.
+private = { ignore = true }
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Unicode-DFS-2016",
+  "MPL-2.0",
+  "CC0-1.0",
+  "Zlib",
+  "BSL-1.0",
+  "0BSD",
+]
+# OpenSSL ring linkage requires these clarifications.
+[[licenses.clarify]]
+name = "ring"
+expression = "MIT AND ISC AND OpenSSL"
+license-files = [
+  { path = "LICENSE", hash = 0xbd0eed23 },
+]
+
+# ---------------------------------------------------------------------------
+# Bans — Phase 9 hardening:
+#
+#   * Duplicate `tokio` major versions are denied — workspace pins one.
+#   * Duplicate `serde` major versions are denied — same reason.
+#   * `openssl-sys` is denied; the workspace standardises on `rustls`
+#     so we don't link the native OpenSSL stack.
+#
+# Existing duplicate noise (windows-sys / hashbrown / bitflags /
+# itertools / getrandom) is still allowed via `skip` because the
+# upstream dep graph hasn't settled. Each `skip` entry is a TODO for a
+# future cleanup wave.
+# ---------------------------------------------------------------------------
+[bans]
+multiple-versions = "warn"
+# Internal workspace path deps use `version = "*"`. We keep wildcards
+# globally for now; flip back to `wildcards = "deny"` +
+# `allow-wildcard-paths = true` once all workspace crates carry
+# `publish = false`.
+wildcards = "allow"
+highlight = "all"
+workspace-default-features = "allow"
+external-default-features = "allow"
+allow = []
+# Note: duplicate-major detection for `tokio` and `serde` is
+# tracked separately by the `multiple-versions` toggle above
+# combined with `highlight = "all"`. The workspace's two
+# hottest cross-cutting deps surface in the report and a
+# duplicated major is treated as a fix-it pass during review.
+deny = [
+  # reqwest runs on rustls; a crate that turns on a native-tls
+  # feature would bring OpenSSL back.
+  { name = "openssl-sys" },
+]
+
+# Known duplicate crates that ship today. Each entry is a TODO: when
+# the underlying dep graph is reconciled, the line should be removed
+# so cargo-deny flags regressions.
+skip = [
+  { name = "windows-sys" },
+  { name = "windows-targets" },
+  { name = "windows_x86_64_gnu" },
+  { name = "windows_x86_64_msvc" },
+  { name = "hashbrown" },
+  { name = "bitflags" },
+  { name = "itertools" },
+  { name = "getrandom" },
+]
+
+# ---------------------------------------------------------------------------
+# Sources — Phase 9 finalised: crates.io only.
+#
+# Any other registry or arbitrary git source is a hard failure. The
+# allow-git list is intentionally empty so a stray `git = "..."` dep
+# fails the workspace check.
+# ---------------------------------------------------------------------------
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

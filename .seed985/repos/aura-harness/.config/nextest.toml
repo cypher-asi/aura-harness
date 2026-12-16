@@ -1,0 +1,13 @@
+# Settings for `cargo nextest`, which the merge queue's checks
+# (.aura/queue-check.sh) and CI's `cargo test` job run the tests with.
+# Options: https://nexte.st/docs/configuration/
+#
+# Every test has a hard limit: nextest reports a test as slow after each
+# minute and kills it after ten, so a test that hangs fails within minutes
+# and names itself, instead of holding a CI job for GitHub's 6 hours or a
+# queue check until its silence cut-off. From 2026-12-06 to 2026-12-08
+# CI's `cargo test` hung on every PR this way (terminal tests whose forked
+# child spun on dhat's allocator lock), and the merge queue, which waits
+# for those checks before it lands, stopped landing.
+[profile.default]
+slow-timeout = { period = "60s", terminate-after = 10 }

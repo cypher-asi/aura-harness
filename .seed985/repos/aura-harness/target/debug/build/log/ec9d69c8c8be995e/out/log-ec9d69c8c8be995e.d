@@ -1,0 +1,10 @@
+/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/b9038e04c69e3138ffde61647227cbff6adc29d3539477093077fd17bc546d03/.seed985/repos/aura-harness/target/debug/build/log/ec9d69c8c8be995e/out/log-ec9d69c8c8be995e.d: /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/lib.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/macros.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/serde.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/__private_api.rs
+
+/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/b9038e04c69e3138ffde61647227cbff6adc29d3539477093077fd17bc546d03/.seed985/repos/aura-harness/target/debug/build/log/ec9d69c8c8be995e/out/liblog-ec9d69c8c8be995e.rlib: /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/lib.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/macros.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/serde.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/__private_api.rs
+
+/home/n3o/code/aura-harness/repos/aura-harness/aura_data/worktrees/b9038e04c69e3138ffde61647227cbff6adc29d3539477093077fd17bc546d03/.seed985/repos/aura-harness/target/debug/build/log/ec9d69c8c8be995e/out/liblog-ec9d69c8c8be995e.rmeta: /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/lib.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/macros.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/serde.rs /home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/__private_api.rs
+
+/home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/lib.rs:
+/home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/macros.rs:
+/home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/serde.rs:
+/home/n3o/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/log-0.4.29/src/__private_api.rs:

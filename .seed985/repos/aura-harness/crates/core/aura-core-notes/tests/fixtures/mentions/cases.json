@@ -1,0 +1,57 @@
+[
+  {
+    "name": "topic, person and file",
+    "text": "#plan with @ana about [[work/q1|Q1]]",
+    "mentions": [
+      { "sigil": "#", "label": "plan", "canonical": "plan", "raw": "#plan", "line": 0 },
+      { "sigil": "@", "label": "ana", "canonical": "ana", "raw": "@ana", "line": 0 },
+      { "sigil": "[[", "label": "work/q1", "canonical": "work/q1", "raw": "[[work/q1|Q1]]", "line": 0 }
+    ],
+    "directives": []
+  },
+  {
+    "name": "multi word labels fold",
+    "text": "#[Road   Map] and @[Ana Lopez]",
+    "mentions": [
+      { "sigil": "#", "label": "Road   Map", "canonical": "road map", "raw": "#[Road   Map]", "line": 0 },
+      { "sigil": "@", "label": "Ana Lopez", "canonical": "ana lopez", "raw": "@[Ana Lopez]", "line": 0 }
+    ],
+    "directives": []
+  },
+  {
+    "name": "unicode labels",
+    "text": "#été et @José",
+    "mentions": [
+      { "sigil": "#", "label": "été", "canonical": "été", "raw": "#été", "line": 0 },
+      { "sigil": "@", "label": "José", "canonical": "josé", "raw": "@José", "line": 0 }
+    ],
+    "directives": []
+  },
+  {
+    "name": "not mentions",
+    "text": "a@b.com C# issue#4 # heading &#123; `#code`\n```\n#fenced @fenced\n```",
+    "mentions": [],
+    "directives": []
+  },
+  {
+    "name": "directives are recorded and are mentions too",
+    "text": "intro\n@claude: tidy the list\n- @ana: not a directive",
+    "mentions": [
+      { "sigil": "@", "label": "claude", "canonical": "claude", "raw": "@claude", "line": 1 },
+      { "sigil": "@", "label": "ana", "canonical": "ana", "raw": "@ana", "line": 2 }
+    ],
+    "directives": [
+      { "target": "claude", "canonical": "claude", "text": "tidy the list", "line": 1 }
+    ]
+  },
+  {
+    "name": "links fold their extension",
+    "text": "[[Plan.md]] [[ plan ]] [[a|b|c]]",
+    "mentions": [
+      { "sigil": "[[", "label": "Plan.md", "canonical": "plan", "raw": "[[Plan.md]]", "line": 0 },
+      { "sigil": "[[", "label": "plan", "canonical": "plan", "raw": "[[ plan ]]", "line": 0 },
+      { "sigil": "[[", "label": "a", "canonical": "a", "raw": "[[a|b|c]]", "line": 0 }
+    ],
+    "directives": []
+  }
+]

@@ -1,0 +1,169 @@
+//! Publish a managed slot only after the server bound it to this request and
+//! its node completed an authenticated task. Never retry bootstrap as create
+//! or exec. The server owns quota admission and ambiguous allocations; only
+//! a validated, freshly allocated slot is safe for the client to clean up.
+
+use std::sync::Arc;
+use std::time::Instant;
+use tracing::Instrument;
+
+use aura_config::MachineSize;
+use aura_core_types::VmEvent;
+
+use super::provision::machine_facts;
+use super::unkept::Unkept;
+use super::{MachineView, ProvisionRequest, VmFleet, VmState};
+use crate::boot::{BootReporter, BootStage};
+use crate::error::{CloudError, CloudResult};
+use crate::names;
+use crate::provider::{BootstrappedAgent, MachineOrigin};
+
+impl VmFleet {
+    fn check_managed_request(&self, request: &ProvisionRequest) -> CloudResult<()> {
+        if request.origin != MachineOrigin::Fresh
+            || !request.seal.is_empty()
+            || !request.secrets.is_empty()
+            || !request.plans.is_empty()
+            || !request.vault_env.is_empty()
+            || request.git.is_some()
+            || request.repo_secret.is_some()
+            || request.update_to.is_some()
+            || self.settings.shared
+            || !self.settings.isolated
+            || self.settings.size != MachineSize::S2x8
+        {
+            return Err(CloudError::BadState {
+                machine: request.name.clone(),
+                state: "managed startup supports only fresh, empty, private agent slots at the roster size".into(),
+                op: "bootstrap",
+            });
+        }
+        Ok(())
+    }
+
+    pub(super) async fn provision_managed(
+        &self,
+        request: ProvisionRequest,
+        boot: &BootReporter,
+    ) -> CloudResult<MachineView> {
+        self.check_managed_request(&request)?;
+        let gate = self.claim_gate(&request.agent);
+        let _guard = gate.lock().await;
+        if self.has(&request.agent) {
+            return Err(CloudError::BadState {
+                machine: request.name,
+                state: "agent already has a machine".into(),
+                op: "bootstrap",
+            });
+        }
+        // No fabricated machine_limit: this action itself reserves capacity.
+        boot.skip(
+            BootStage::Quota,
+            "Aura API reserves the account slot at bootstrap",
+        );
+        let (result, mut unkept) = boot
+            .run(BootStage::Create, self.bootstrap_slot(&request))
+            .await?;
+        machine_facts(boot, &result.machine, &[]);
+        boot.skip(BootStage::Configure, "the fleet API configured the node");
+        boot.run(
+            BootStage::Readiness,
+            boot.wait(
+                BootStage::Readiness,
+                "testing the selected model",
+                None,
+                self.verify_slot(&result, request.model.as_deref()),
+            ),
+        )
+        .await?;
+        tracing::info!(
+            operation = "publish",
+            "verified disposable work and cleanup; publishing managed claim"
+        );
+        let view = self.publish_managed(&request, result);
+        unkept.disarm();
+        Ok(view)
+    }
+
+    async fn verify_slot(&self, slot: &BootstrappedAgent, model: Option<&str>) -> CloudResult<()> {
+        let machine = &slot.machine;
+        let url = machine.url();
+        let base = url.as_str();
+        #[cfg(test)]
+        let base = self.managed_probe_base.as_deref().unwrap_or(base);
+        let plan = model
+            .map(crate::managed::model::plan_for)
+            .transpose()?
+            .flatten();
+        if machine.labels.get("aura.plan").map(String::as_str) != plan.map(|p| p.id()) {
+            return Err(CloudError::Auth(
+                "Managed VM did not confirm the selected plan.".into(),
+            ));
+        }
+        let gateway = if model.is_some() && plan.is_none() {
+            let api = self.provider.managed_bootstrap().ok_or_else(|| {
+                CloudError::Auth("Managed Gateway authorization unavailable.".into())
+            })?;
+            Some(api.gateway_token(machine).await?)
+        } else {
+            None
+        };
+        super::managed_probe::verify(machine, base, &slot.node_token, model, gateway.as_ref()).await
+    }
+
+    async fn bootstrap_slot(
+        &self,
+        request: &ProvisionRequest,
+    ) -> CloudResult<(BootstrappedAgent, Unkept)> {
+        let provider = Arc::clone(&self.provider);
+        let (name, agent, owner) = (
+            request.name.clone(),
+            request.agent.clone(),
+            request.owner.clone(),
+        );
+        let install = self.settings.install.clone();
+        let model = request.model.clone();
+        // Even if the waiter goes away during the POST, receive its answer
+        // before deciding whether there is a validated slot to destroy.
+        tokio::spawn(
+            async move {
+                let managed = provider
+                    .managed_bootstrap()
+                    .ok_or(CloudError::InvalidResponse {
+                        op: "bootstrap",
+                        message: "managed startup unavailable".into(),
+                    })?;
+                let result = managed
+                    .bootstrap(&name, &agent, &owner, &install, model.as_deref())
+                    .await?;
+                let unkept = Unkept::bootstrapped(provider, result.machine.clone());
+                Ok((result, unkept))
+            }
+            .in_current_span(),
+        )
+        .await
+        .map_err(|err| CloudError::io("bootstrap a managed agent", std::io::Error::other(err)))?
+    }
+
+    fn publish_managed(
+        &self,
+        request: &ProvisionRequest,
+        result: BootstrappedAgent,
+    ) -> MachineView {
+        let ledger = names::machine_ledger(&request.agent_zns);
+        let mut entry = Self::claiming_entry(request, &result.machine, &ledger);
+        entry.plans_sent = true;
+        entry.node_token = Some(result.node_token);
+        entry.claimed_at = Some(Instant::now());
+        entry.node_protocol = result.claimed.protocol;
+        entry.node_tools = result.claimed.tools;
+        entry.node_features = result.claimed.features;
+        entry.node_build = result.claimed.build;
+        entry.state = VmState::Ready;
+        self.created_row(&request.origin, &result.machine, &ledger);
+        self.row(&ledger, &Self::base_row(VmEvent::Claimed, &result.machine));
+        let view = self.entry_view(&request.agent, &entry);
+        self.machines.lock().insert(request.agent.clone(), entry);
+        view
+    }
+}

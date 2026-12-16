@@ -1,0 +1,24 @@
+// Build settings of the Aura app target (platforms/ios).
+SDKROOT = iphoneos
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator
+IPHONEOS_DEPLOYMENT_TARGET = 16.0
+TARGETED_DEVICE_FAMILY = 1
+SWIFT_VERSION = 5.0
+SWIFT_OBJC_BRIDGING_HEADER = Aura/Bridge.h
+INFOPLIST_FILE = Aura/Info.plist
+PRODUCT_BUNDLE_IDENTIFIER = ai.aura.mobile
+PRODUCT_NAME = Aura
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+// Aura/Assets.xcassets: a placeholder icon drawn from icon.svg, the
+// website's favicon (docs/ios-device-testing.md). App Store Connect refuses
+// an upload without one.
+ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon
+CODE_SIGN_STYLE = Automatic
+ENABLE_USER_SCRIPT_SANDBOXING = NO
+// aura-api's origin (https://host), for another deployment. Empty is
+// https://api.aura.ai (the bridge's default); set it here or with
+// `xcodebuild AURA_API_URL=...`. The app signs in with ZID at zauth
+// (https://zauth.zero.tech).
+AURA_API_URL =
+OTHER_LDFLAGS = $(inherited) -L"$(BUILT_PRODUCTS_DIR)" -laura_ios -lc++ -lz -liconv -framework Metal -framework QuartzCore -framework Security -framework SystemConfiguration -framework CoreFoundation -framework Foundation -framework CoreGraphics -framework CoreText

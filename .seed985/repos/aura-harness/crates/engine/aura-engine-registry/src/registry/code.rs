@@ -1,0 +1,479 @@
+//! Code names of registered agents: short, unique and stable, such as
+//! `REN36` for the permanent-agent instance `rust-engineer #36`.
+//!
+//! A code is `<PREFIX><N>` with no separator: `PREFIX` is exactly three
+//! uppercase ASCII letters and `N` a positive integer without leading
+//! zeros, so the prefix always ends at the first digit.
+//!
+//! Invariants, over every agent in the registry, archived and removed
+//! ones included:
+//! - no two agents have the same code;
+//! - every agent with the same source key (its definition, or
+//!   [`GENERIC_SOURCE`] for agents without one) has the same prefix, and
+//!   no two source keys share a prefix.
+//!
+//! A code is given once, when the agent is registered or, for registries
+//! written before codes existed, when the registry is loaded; it is never
+//! changed after that, except by [`migrate`]. The same registry always
+//! backfills to the same codes, since agents are coded in registry order
+//! from what came before.
+//!
+//! Each source key's prefix is kept in a [`PrefixTable`], so a definition
+//! can have its abbreviation before its first instance exists. Once a key
+//! is in the table its prefix never changes, and no two keys in it share
+//! a prefix.
+//!
+//! # Numbers
+//!
+//! A number is never handed out twice for a prefix, even after the agent
+//! that had it is dropped from the registry (`forget`, `remove_project`).
+//! [`LastNumbers`] keeps, per prefix, the highest number ever given; it is
+//! saved with the registry, raised on every assignment and seeded from the
+//! codes a registry has when it is loaded, and never lowered. A new agent
+//! is numbered above it; see [`assign`] and [`backfill`].
+//!
+//! # Prefixes
+//!
+//! A key reserves the first of its [`candidates`] that no other key holds.
+//! The key is split into words on anything that is not an ASCII letter or
+//! digit; digits are then dropped, and words left without letters are
+//! skipped. A key with no letters at all is treated as [`GENERIC_SOURCE`].
+//! The candidates, all three letters, in order:
+//!
+//! 1. With two or more words: the initials of the first three words
+//!    (with three or more), the first word's initial and the second
+//!    word's first two letters, the first word's first two letters and
+//!    the second word's initial, then the first three letters of the key.
+//!    With one word: its first three letters, then its first two letters
+//!    followed by each later letter in turn.
+//! 2. When the key has fewer than three letters in all: its letters with
+//!    the last one repeated up to three (`re` gives `REE`, `x` `XXX`), so
+//!    every key has a candidate of its own.
+//! 3. The fallback: the initial of the key's first word followed by `AA`
+//!    to `ZZ`, then every three letters from `AAA` to `ZZZ`.
+//!
+//! Reserved in this order, `rust-engineer` gets `REN`, `reviewer` `REV`,
+//! `research-engineer` `REE` (`REN` is taken), `explorer` `EXP`,
+//! `frontend-engineer` `FEN` and `agent` `AGE`.
+//!
+//! # Migration
+//!
+//! Older registries wrote `<PREFIX>-<N>` codes with prefixes of any length
+//! and digits in them, and later ones two-letter prefixes such as `RE36`.
+//! On load, [`migrate`] joins up `REN-36` as `REN36` when its prefix is
+//! three letters, keeping the number and the key's claim on the prefix,
+//! and drops every other code (`RE36` and `RE-36` among them), which the
+//! backfill then replaces: an instance `<definition> #<n>` keeps `n`
+//! while that code is free, so `rust-engineer #36` becomes `REN36`.
+//! Reserved prefixes that are not three letters are dropped the same way,
+//! and so are the highest numbers given to them, which no code can have
+//! any more.
+
+use super::RegisteredAgent;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+/// Source key of the agents that are no permanent agent's instance, so
+/// `Agent`, `Agent 2`, … are `AGE1`, `AGE2`, ….
+const GENERIC_SOURCE: &str = "agent";
+
+/// What `agent`'s prefix is derived from: its definition, else
+/// [`GENERIC_SOURCE`].
+fn source_key(agent: &RegisteredAgent) -> &str {
+    agent.definition.as_deref().unwrap_or(GENERIC_SOURCE)
+}
+
+/// How many letters every prefix has.
+const PREFIX_LEN: usize = 3;
+
+/// Whether `prefix` is exactly three uppercase ASCII letters.
+fn is_prefix(prefix: &str) -> bool {
+    prefix.len() == PREFIX_LEN && prefix.bytes().all(|b| b.is_ascii_uppercase())
+}
+
+/// `code` split into its prefix and number, or `None` when it is not
+/// `<PREFIX><N>` (a hand-edited or older registry could hold anything).
+fn parse(code: &str) -> Option<(&str, u64)> {
+    let digits = code.find(|c: char| c.is_ascii_digit())?;
+    parse_parts(code.get(..digits)?, code.get(digits..)?)
+}
+
+/// `prefix` and `number` as a code's parts, when `prefix` is valid and
+/// `number` is a positive integer written without leading zeros.
+fn parse_parts<'a>(prefix: &'a str, number: &str) -> Option<(&'a str, u64)> {
+    let canonical = !number.starts_with('0') && number.bytes().all(|b| b.is_ascii_digit());
+    let number: u64 = number.parse().ok().filter(|_| canonical)?;
+    (is_prefix(prefix) && number > 0).then_some((prefix, number))
+}
+
+/// `code` in the current format: as it is when it is `<PREFIX><N>`,
+/// joined up when it is an older `<PREFIX>-<N>` with a valid prefix, else
+/// `None`.
+fn current_form(code: &str) -> Option<String> {
+    if parse(code).is_some() {
+        return Some(code.to_string());
+    }
+    let (prefix, number) = code.split_once('-')?;
+    let (prefix, number) = parse_parts(prefix, number)?;
+    Some(format!("{prefix}{number}"))
+}
+
+/// The `n` of an instance named `<definition> #<n>`.
+fn instance_number(agent: &RegisteredAgent) -> Option<u64> {
+    number_in_name(&agent.name, agent.definition.as_deref()?)
+}
+
+/// The `n` of `name` when it is `<definition> #<n>`, `n` positive.
+pub(super) fn number_in_name(name: &str, definition: &str) -> Option<u64> {
+    let number: u64 = name
+        .strip_prefix(definition)?
+        .strip_prefix(" #")?
+        .parse()
+        .ok()?;
+    (number > 0).then_some(number)
+}
+
+/// The words of `key` as uppercase letters: split on anything that is not
+/// an ASCII letter or digit, digits dropped, words left empty skipped.
+/// [`GENERIC_SOURCE`]'s words when `key` has no letters, so neither the
+/// list nor any word in it is empty.
+fn words(key: &str) -> Vec<Vec<char>> {
+    let split = |key: &str| -> Vec<Vec<char>> {
+        key.split(|c: char| !c.is_ascii_alphanumeric())
+            .map(|word| {
+                word.chars()
+                    .filter(char::is_ascii_alphabetic)
+                    .map(|c| c.to_ascii_uppercase())
+                    .collect::<Vec<char>>()
+            })
+            .filter(|word| !word.is_empty())
+            .collect()
+    };
+    let words = split(key);
+    if words.is_empty() {
+        split(GENERIC_SOURCE)
+    } else {
+        words
+    }
+}
+
+/// The first `n` letters of `word`, or `None` when it is shorter.
+fn start(word: &[char], n: usize) -> Option<String> {
+    word.get(..n).map(|letters| letters.iter().collect())
+}
+
+/// `head` then `tail`, when both exist.
+fn join(head: Option<String>, tail: Option<String>) -> Option<String> {
+    Some(head? + &tail?)
+}
+
+/// `letters` with its last letter repeated up to three, when it has at
+/// least one letter and fewer than three; `None` otherwise.
+fn padded(letters: &[char]) -> Option<String> {
+    if letters.len() >= PREFIX_LEN {
+        return None;
+    }
+    let last = *letters.last()?;
+    let mut prefix: String = letters.iter().collect();
+    while prefix.len() < PREFIX_LEN {
+        prefix.push(last);
+    }
+    Some(prefix)
+}
+
+/// The prefixes made from `key`'s own letters, best first and without
+/// repeats (steps 1 and 2 of the module docs). All three letters, and
+/// never empty, since a key with fewer than three letters is padded.
+fn derived(key: &str) -> Vec<String> {
+    let words = words(key);
+    let letters = words.concat();
+    let first = words.first().map_or(&[][..], Vec::as_slice);
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |prefix: Option<String>| {
+        if let Some(prefix) = prefix.filter(|prefix| !out.contains(prefix)) {
+            out.push(prefix);
+        }
+    };
+    match words.get(1) {
+        Some(second) => {
+            if words.len() >= 3 {
+                add(words.iter().take(3).map(|word| start(word, 1)).collect());
+            }
+            add(join(start(first, 1), start(second, 2)));
+            add(join(start(first, 2), start(second, 1)));
+            add(start(&letters, 3));
+        }
+        None => {
+            add(start(first, 3));
+            if let Some(head) = start(first, 2) {
+                for later in first.iter().skip(2) {
+                    add(Some(format!("{head}{later}")));
+                }
+            }
+        }
+    }
+    add(padded(&letters));
+    out
+}
+
+/// The fallback prefixes for a key whose first word starts with
+/// `initial`: `initial` followed by `AA` to `ZZ`, then `AAA` to `ZZZ`.
+fn fallback(initial: char) -> impl Iterator<Item = String> {
+    let alphabet = || 'A'..='Z';
+    let after_initial =
+        alphabet().flat_map(move |b| alphabet().map(move |c| format!("{initial}{b}{c}")));
+    let any = alphabet().flat_map(move |a| {
+        alphabet().flat_map(move |b| alphabet().map(move |c| format!("{a}{b}{c}")))
+    });
+    after_initial.chain(any)
+}
+
+/// Every prefix `key` may take, best first: its [`derived`] prefixes,
+/// then the [`fallback`] after the initial of its first word. Finite and
+/// never empty; the fallback may repeat a derived prefix, which is
+/// harmless when looking for the first free one.
+fn candidates(key: &str) -> impl Iterator<Item = String> {
+    // `words` never returns an empty list or word, so `A` is never used.
+    let initial = words(key)
+        .first()
+        .and_then(|word| word.first())
+        .copied()
+        .unwrap_or('A');
+    derived(key).into_iter().chain(fallback(initial))
+}
+
+/// Every coded agent of `agents` as its source key and code prefix, in
+/// registry order. Agents whose code is not `<PREFIX><N>` are left out.
+fn coded(agents: &[RegisteredAgent]) -> impl Iterator<Item = (&str, &str)> {
+    agents.iter().filter_map(|agent| {
+        let (prefix, _) = parse(agent.code.as_deref()?)?;
+        Some((source_key(agent), prefix))
+    })
+}
+
+/// The prefix reserved by each source key (definition name, or
+/// [`GENERIC_SOURCE`]), persisted with the registry.
+///
+/// Invariants: every prefix is three uppercase letters, an entry,
+/// once made, is never changed or removed (except by [`migrate`], for
+/// entries older registries wrote), and no two keys hold the same prefix.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub(super) struct PrefixTable(BTreeMap<String, String>);
+
+impl PrefixTable {
+    /// The table as stored: each source key's prefix.
+    pub(super) fn to_map(&self) -> BTreeMap<String, String> {
+        self.0.clone()
+    }
+
+    /// The table stored as `map`.
+    pub(super) fn from_map(map: BTreeMap<String, String>) -> Self {
+        Self(map)
+    }
+
+    /// Whether no key has reserved a prefix yet.
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The prefix `key` has reserved, without reserving one.
+    pub(super) fn get(&self, key: &str) -> Option<&str> {
+        self.0.get(key).map(String::as_str)
+    }
+
+    /// How many keys have reserved a prefix.
+    pub(super) fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether a key other than `key` holds `prefix`.
+    fn held_by_other(&self, key: &str, prefix: &str) -> bool {
+        self.0
+            .iter()
+            .any(|(holder, held)| holder != key && held == prefix)
+    }
+
+    /// Drop the entries whose prefix is not three uppercase letters, as
+    /// older registries allowed, and, in key order, any entry whose
+    /// prefix an earlier key holds (only a hand edit makes one). Returns
+    /// whether any entry was dropped.
+    fn retain_valid(&mut self) -> bool {
+        let before = self.len();
+        let mut held = BTreeSet::new();
+        self.0
+            .retain(|_, prefix| is_prefix(prefix) && held.insert(prefix.clone()));
+        self.len() != before
+    }
+
+    /// Reserve for every key of `agents` not in the table yet the prefix
+    /// of its first code in registry order, unless another key holds that
+    /// prefix already. This rebuilds the table of a registry written
+    /// before it existed, giving every key the prefix its codes have.
+    /// Returns whether any key was added.
+    pub(super) fn fill_from_codes(&mut self, agents: &[RegisteredAgent]) -> bool {
+        let before = self.len();
+        for (key, prefix) in coded(agents) {
+            if !self.0.contains_key(key) && !self.held_by_other(key, prefix) {
+                self.0.insert(key.to_string(), prefix.to_string());
+            }
+        }
+        self.len() != before
+    }
+
+    /// The prefix of the agents with source key `key`, reserving it when
+    /// `key` has none yet: the first of its [`candidates`] that no other
+    /// key holds and no agent of another key in `agents` uses.
+    pub(super) fn prefix_for(&mut self, key: &str, agents: &[RegisteredAgent]) -> String {
+        if let Some(prefix) = self.0.get(key) {
+            return prefix.clone();
+        }
+        let taken = |prefix: &str| {
+            self.held_by_other(key, prefix)
+                || coded(agents).any(|(source, used)| source != key && used == prefix)
+        };
+        // Some candidate is free unless other keys hold all 17,576
+        // three-letter prefixes; only then is the best one shared.
+        let chosen = candidates(key)
+            .find(|prefix| !taken(prefix))
+            .or_else(|| candidates(key).next())
+            .unwrap_or_default();
+        self.0.insert(key.to_string(), chosen.clone());
+        chosen
+    }
+}
+
+/// Bring the codes of `agents`, the entries of `prefixes` and those of
+/// `last_numbers`, as an older or hand-edited registry has them, to the
+/// current format and invariants. Returns whether anything changed.
+///
+/// Reserved prefixes that are not three letters are dropped (see
+/// [`PrefixTable::retain_valid`]), and so are the highest numbers of such
+/// prefixes (see [`LastNumbers::retain_valid`]). Then, in registry order,
+/// each code is joined up (`REN-36` becomes `REN36`) and kept when it is
+/// valid, no earlier agent has it, and its prefix is its key's: the one
+/// the key reserved, else the prefix of the key's first kept code, which
+/// no other key may have reserved or used before. Every other code, a
+/// two-letter one such as `RE36` included, is dropped, for the backfill
+/// to replace. Codes already in the current format and consistent are
+/// left as they are, so this changes nothing the second time.
+pub(super) fn migrate(
+    agents: &mut [RegisteredAgent],
+    prefixes: &mut PrefixTable,
+    last_numbers: &mut LastNumbers,
+) -> bool {
+    let mut changed = prefixes.retain_valid();
+    changed |= last_numbers.retain_valid();
+    // Claims as they stand while walking the agents. The table itself is
+    // left to `fill_from_codes`, so it only holds what was reserved.
+    let mut prefix_of_key = prefixes.0.clone();
+    let mut key_of_prefix: BTreeMap<String, String> = prefix_of_key
+        .iter()
+        .map(|(key, prefix)| (prefix.clone(), key.clone()))
+        .collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    for agent in agents.iter_mut() {
+        let Some(code) = agent.code.as_deref() else {
+            continue;
+        };
+        let key = source_key(agent).to_string();
+        let kept = current_form(code).filter(|code| {
+            let Some((prefix, _)) = parse(code) else {
+                return false;
+            };
+            let is_keys = match prefix_of_key.get(&key) {
+                Some(own) => own == prefix,
+                None => !key_of_prefix.contains_key(prefix),
+            };
+            is_keys && !seen.contains(code)
+        });
+        if let Some(code) = &kept {
+            if let Some((prefix, _)) = parse(code) {
+                prefix_of_key
+                    .entry(key.clone())
+                    .or_insert_with(|| prefix.to_string());
+                key_of_prefix.entry(prefix.to_string()).or_insert(key);
+            }
+            seen.insert(code.clone());
+        }
+        if kept.as_deref() != agent.code.as_deref() {
+            agent.code = kept;
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// The code `agent` gets when it joins `agents`, which it must not be in
+/// yet. Raises the prefix's entry in `last_numbers` to the number given.
+///
+/// The prefix comes from [`PrefixTable::prefix_for`], which reserves it in
+/// `prefixes` when the agent's key had none. The number is one more than
+/// the highest its prefix has ever had, so it was never anyone's; an
+/// instance named `<definition> #<n>` with `n` above that keeps `n`, so
+/// its name and code agree. When that code is taken already (only a hand
+/// edit makes one) the number goes up until it is free.
+pub(super) fn assign(
+    agent: &RegisteredAgent,
+    agents: &[RegisteredAgent],
+    prefixes: &mut PrefixTable,
+    last_numbers: &mut LastNumbers,
+) -> String {
+    let prefix = prefixes.prefix_for(source_key(agent), agents);
+    let next = last_numbers.last(&prefix).saturating_add(1);
+    let start = instance_number(agent).map_or(next, |own| own.max(next));
+    give(&prefix, start, agents, last_numbers)
+}
+
+/// The code `agent`, registered already but without a code (a registry
+/// written before codes existed), gets while the registry is loaded.
+/// Raises the prefix's entry in `last_numbers` to the number given.
+///
+/// As [`assign`], except that an instance named `<definition> #<n>` keeps
+/// `n` whenever no agent has that code yet, even at or below the highest
+/// number given: the agent has carried `n` in its name all along, so this
+/// hands out nothing new, and its name and code agree however the
+/// registry orders its instances.
+pub(super) fn backfill(
+    agent: &RegisteredAgent,
+    agents: &[RegisteredAgent],
+    prefixes: &mut PrefixTable,
+    last_numbers: &mut LastNumbers,
+) -> String {
+    let prefix = prefixes.prefix_for(source_key(agent), agents);
+    let own = instance_number(agent).filter(|own| {
+        let code = format!("{prefix}{own}");
+        !agents
+            .iter()
+            .any(|a| a.code.as_deref() == Some(code.as_str()))
+    });
+    match own {
+        Some(own) => give(&prefix, own, agents, last_numbers),
+        None => assign(agent, agents, prefixes, last_numbers),
+    }
+}
+
+/// `<prefix><n>` for the first `n` from `start` no agent of `agents` has,
+/// with `prefix`'s entry in `last_numbers` raised to `n`.
+fn give(
+    prefix: &str,
+    start: u64,
+    agents: &[RegisteredAgent],
+    last_numbers: &mut LastNumbers,
+) -> String {
+    let codes: HashSet<&str> = agents.iter().filter_map(|a| a.code.as_deref()).collect();
+    // Only finitely many codes are taken, so a free number is found long
+    // before the end of the range.
+    let number = (start..=u64::MAX)
+        .find(|number| !codes.contains(format!("{prefix}{number}").as_str()))
+        .unwrap_or(start);
+    last_numbers.raise(prefix, number);
+    format!("{prefix}{number}")
+}
+
+mod numbers;
+
+pub(super) use numbers::LastNumbers;
+
+#[cfg(test)]
+mod tests;

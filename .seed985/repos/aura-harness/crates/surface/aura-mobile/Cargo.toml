@@ -1,0 +1,47 @@
+[package]
+name = "aura-mobile"
+description = "The AURA phone app: channels a desktop shares through aura-api, drawn with zui; the iPhone host and a preview window drive it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+doctest = false
+
+[[bin]]
+name = "aura-mobile-preview"
+path = "src/bin/aura-mobile-preview/main.rs"
+test = false
+
+# Nothing of the harness but the ZID sign-in: it runs on an iPhone,
+# against zauth and aura-api.
+[dependencies]
+aura-auth-zid = { path = "../../auth/aura-auth-zid" }
+aura-core-auth = { path = "../../core/aura-core-auth" }
+aura-ui-relay = { path = "../../ui/aura-ui-relay" }
+aura-ui-wgpu = { path = "../../ui/aura-ui-wgpu" }
+chrono = { workspace = true }
+zui = { path = "../../../../zui" }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+uuid = { workspace = true }
+zeroize = { workspace = true }
+workspace-hack = { version = "0.1", path = "../../../workspace-hack" }
+
+# The preview window, on a computer.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+winit = "0.30"
+wgpu = { version = "27", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "gles", "metal", "dx12"] }
+
+[dev-dependencies]
+# A stub aura-api and a stub zauth (real OPAQUE) on 127.0.0.1:0 for the
+# network tests.
+axum = { workspace = true }
+base64 = { workspace = true }
+opaque-ke = { workspace = true }
+rand_core = { workspace = true }
+
+[lints]
+workspace = true

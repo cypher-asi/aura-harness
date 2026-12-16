@@ -1,0 +1,1 @@
+cargo:rerun-if-changed=proto/boxd/api/v1/api.proto

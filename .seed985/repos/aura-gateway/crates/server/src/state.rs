@@ -1,0 +1,59 @@
+use std::sync::Arc;
+
+use aura_gateway_auth::{PublicRateLimiter, TokenValidator, TrustedProxies};
+use aura_gateway_proxy::billing::Zpay;
+use aura_gateway_proxy::rate_limit::RateLimiter;
+
+/// Shared application state.
+#[derive(Clone)]
+pub struct AppState {
+    pub validator: TokenValidator,
+    pub public_rate_limiter: Arc<PublicRateLimiter>,
+    pub trusted_proxies: TrustedProxies,
+    pub http_client: reqwest::Client,
+    pub rate_limiter: Arc<RateLimiter>,
+
+    // Provider API keys, each optional: a provider without one answers
+    // "not configured" for its models.
+    pub anthropic_api_key: Option<String>,
+    pub openai_api_key: Option<String>,
+    pub xai_api_key: Option<String>,
+    pub moonshot_api_key: Option<String>,
+    pub fireworks_api_key: Option<String>,
+    pub deepseek_api_key: Option<String>,
+    pub google_api_key: Option<String>,
+    pub tripo_api_key: Option<String>,
+    pub ark_api_key: Option<String>,
+
+    // Service URLs
+    /// zpay, called with the gateway's own zauth service token for credit
+    /// checks and debits. The `/v1/billing/*` pass-through uses its URL
+    /// with the caller's own token.
+    pub zpay: Zpay,
+    pub aura_network_url: Option<String>,
+    pub aura_network_token: Option<String>,
+    pub aura_storage_url: Option<String>,
+    pub aura_storage_token: Option<String>,
+
+    // Image generation
+    pub s3_config: Option<aura_gateway_proxy::s3::S3Config>,
+    pub watermark_bytes: Option<Vec<u8>>,
+}
+
+impl AsRef<TokenValidator> for AppState {
+    fn as_ref(&self) -> &TokenValidator {
+        &self.validator
+    }
+}
+
+impl AsRef<PublicRateLimiter> for AppState {
+    fn as_ref(&self) -> &PublicRateLimiter {
+        &self.public_rate_limiter
+    }
+}
+
+impl AsRef<TrustedProxies> for AppState {
+    fn as_ref(&self) -> &TrustedProxies {
+        &self.trusted_proxies
+    }
+}
