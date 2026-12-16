@@ -220,6 +220,10 @@ fn image_routes() -> Router<AppState> {
     // Capture and first boot span several bounded provider operations.
     Router::new()
         .route("/v1/cloud/images", post(fleet::images::publish))
+        .route(
+            "/v1/cloud/recovery/grant",
+            post(fleet::vms::recovery::grant),
+        )
         .route("/v1/cloud/vms", post(fleet::vms::handle))
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
         .layer(TimeoutLayer::with_status_code(
