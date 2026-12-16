@@ -73,10 +73,16 @@ impl CaptureLog {
     async fn rollback(&mut self, world: &World, req: &Value, stage: &str, cleanup: &str) -> u64 {
         let response = world.post_json(VMS, req).await;
         assert_eq!(response.status, StatusCode::FORBIDDEN);
-        assert_eq!(
-            response.json(),
-            json!({"error":{"code":"FLEET_REFUSED","message":"Cloud machine unavailable or access denied."}})
-        );
+        let code = match (stage, cleanup) {
+            ("github_link_missing" | "writer_denied", _) => "VM_ACCESS_DENIED",
+            ("writer_lookup", _) => "VM_ACCESS_UNAVAILABLE",
+            ("digest_mismatch", _) => "VM_RELEASE_CHANGED",
+            ("claim", "destroy_confirmed") => "VM_CLAIM_FAILED",
+            (_, "destroy_confirmed") => "VM_START_FAILED",
+            (_, "none") => "VM_REQUEST_INVALID",
+            _ => "VM_START_UNCONFIRMED",
+        };
+        assert_eq!(response.json(), json!({"error":{"code":code}}));
         self.terminal("bootstrap", Some(stage), cleanup)
     }
 }
@@ -140,6 +146,7 @@ async fn linked_with(memory: Arc<MemoryMakings>) -> (FakeBlob, World, FakeBoxd, 
         None,
         Some(blob.store(Duration::from_secs(2))),
         memory,
+        &[],
     )
     .await;
     world.linked(ALL, "write").await;
@@ -246,5 +253,46 @@ async fn failed_launch_reports_primary_reason_and_cleanup_independently() {
                 stage == "retain"
             );
         }
+    }
+}
+
+#[tokio::test]
+async fn account_vm_grant_requires_exact_subject_and_never_grants_legacy_access() {
+    for subject in ["another-user", USER] {
+        let blob = FakeBlob::start(Mode::Works).await;
+        let (world, boxd) = with_makings(
+            false,
+            false,
+            None,
+            Some(blob.store(Duration::from_secs(2))),
+            Arc::default(),
+            &[subject],
+        )
+        .await;
+        world.state().await;
+        image(&blob, &boxd, SHA);
+        let pin = world
+            .post_json(VMS, &json!({"action":"select"}))
+            .await
+            .json();
+        let legacy = request(&"a".repeat(64));
+        assert_eq!(
+            world.post_json(FLEET, &legacy).await.code(),
+            "FLEET_REFUSED"
+        );
+        let req = json!({"action":"bootstrap","name":pin["name"],"agent":legacy["agent"],"owner":legacy["owner"],"install":INSTALL,"sha256":SHA});
+        boxd.state().claim_reply = Some(
+            json!({"node_id":"{machine}","build":pin["build"],"port":8080,"protocol":2,"sealed":0})
+                .to_string(),
+        );
+        let before = boxd.calls();
+        let result = world.post_json(VMS, &req).await;
+        if subject != USER {
+            assert_eq!(result.code(), "VM_ACCESS_DENIED");
+            assert_eq!(boxd.calls(), before);
+            continue;
+        }
+        assert_eq!(result.status, StatusCode::OK, "{}", result.text);
+        assert_eq!(world.post_json(VMS, &req).await.code(), "VM_SLOT_OCCUPIED");
     }
 }

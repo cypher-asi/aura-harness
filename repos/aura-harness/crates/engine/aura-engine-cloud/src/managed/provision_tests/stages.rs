@@ -27,7 +27,12 @@ fn stages(events: &mut UnboundedReceiver<BootEvent>) -> Vec<(BootStage, StageSta
 
 #[tokio::test]
 async fn vm_denials_identify_the_request_and_stop_without_retry_or_destroy() {
-    for denied in ["select", "bootstrap"] {
+    for (denied, code) in [
+        ("select", "PRIVATE"),
+        ("bootstrap", "PRIVATE"),
+        ("bootstrap", "VM_SLOT_OCCUPIED"),
+        ("bootstrap", "VM_START_UNCONFIRMED"),
+    ] {
         let (tx, calls) = mpsc::unbounded_channel();
         let app = Router::new().route(
             "/v1/cloud/vms",
@@ -38,7 +43,7 @@ async fn vm_denials_identify_the_request_and_stop_without_retry_or_destroy() {
                     if body["action"] == denied {
                         return (
                             StatusCode::FORBIDDEN,
-                            Json(json!({"message":"PRIVATE Bearer fleet-token"})),
+                            Json(json!({"error":{"code":code},"message":"PRIVATE Bearer fleet-token"})),
                         );
                     }
                     (StatusCode::OK, Json(super::super::tests::selection()))
@@ -52,9 +57,7 @@ async fn vm_denials_identify_the_request_and_stop_without_retry_or_destroy() {
             .provision_reported(request(), &boot)
             .await
             .unwrap_err();
-        assert!(matches!(err, CloudError::FleetDenied(action) if action == denied));
-        safe(&format!("{err:?} {err}"));
-        assert!(err.to_string().contains(denied) && err.to_string().contains("403"));
+        check_refusal(&err, denied, code);
         assert_eq!(f.calls.try_recv().unwrap(), "select");
         if denied == "bootstrap" {
             assert_eq!(f.calls.try_recv().unwrap(), "bootstrap");
@@ -266,4 +269,14 @@ async fn ambiguous_bootstrap_timeout_never_reposts_or_destroys() {
     assert!(err.to_string().contains("bootstrap") && err.to_string().contains("timed out"));
     assert!(f.calls.try_recv().is_err());
     assert!(f.ledger.rows().is_empty());
+}
+
+fn check_refusal(err: &CloudError, denied: &str, code: &str) {
+    safe(&format!("{err:?} {err}"));
+    assert!(!err.to_string().contains("fleet access"));
+    match code {
+        "VM_START_UNCONFIRMED" => assert!(matches!(err, CloudError::UnconfirmedBootstrap(_))),
+        "VM_SLOT_OCCUPIED" => assert!(err.to_string().contains("occupied or reserved")),
+        _ => assert!(matches!(err, CloudError::FleetDenied(action) if *action == denied)),
+    }
 }

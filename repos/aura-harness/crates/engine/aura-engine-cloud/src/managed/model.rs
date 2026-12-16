@@ -11,6 +11,15 @@ use std::sync::Arc;
 
 pub(super) fn refusal(action: &'static str, code: Option<&str>) -> CloudError {
     let reason = match (action, code) {
+        ("bootstrap" | "wake" | "model", Some("VM_ACCESS_DENIED")) => "This account is not authorized for cloud VMs.",
+        ("bootstrap" | "wake" | "model", Some("VM_ACCESS_UNAVAILABLE")) => "The service could not verify account authorization.",
+        ("bootstrap", Some("VM_REQUEST_INVALID")) => "The launch details do not match this account or are invalid.",
+        ("bootstrap", Some("VM_RELEASE_CHANGED")) => "The selected VM release changed before launch.",
+        ("bootstrap", Some("VM_SLOT_OCCUPIED")) => "The VM slot is occupied or reserved. Check the existing VM status.",
+        ("bootstrap", Some("VM_STATUS_UNAVAILABLE")) => "The service could not check for an existing VM.",
+        ("bootstrap", Some("VM_CLAIM_FAILED")) => "Node claim failed. VM removed.",
+        ("bootstrap", Some("VM_START_FAILED")) => "The VM failed to start and was removed.",
+        ("bootstrap", Some("VM_START_UNCONFIRMED")) => return CloudError::UnconfirmedBootstrap("could not confirm VM creation or cleanup".into()),
         ("bootstrap", Some("VM_PLAN_INVALID")) => "Invalid plan access. Reconnect the selected plan.",
         ("bootstrap", Some("VM_PLAN_SETUP")) => "Could not register plan access with Boxd. VM removed.",
         ("bootstrap", Some("VM_PLAN_ATTACHMENT")) => "Boxd did not confirm the VM's plan attachment. VM removed.",
@@ -21,7 +30,7 @@ pub(super) fn refusal(action: &'static str, code: Option<&str>) -> CloudError {
         ("model", Some("VM_MODEL_DENIED")) => "Model access denied. Check the VM is running and the selected plan or Gateway is available.",
         _ => return CloudError::FleetDenied(action),
     };
-    CloudError::Auth(reason.into())
+    CloudError::VmRefused { action, reason }
 }
 
 pub(crate) fn plan_for(model: &str) -> CloudResult<Option<ProviderKind>> {
