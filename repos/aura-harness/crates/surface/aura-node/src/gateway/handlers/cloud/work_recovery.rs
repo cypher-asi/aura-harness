@@ -18,6 +18,7 @@ const NO_ACCESS: (StatusCode, &str) = (
 
 pub(in crate::gateway) async fn work_handler(
     State(state): State<RouterState>,
+    #[cfg(test)] broker: Option<axum::Extension<std::path::PathBuf>>,
     Json(request): Json<WorkRequest>,
 ) -> Result<impl IntoResponse> {
     if !state.cloud.enabled() {
@@ -42,7 +43,11 @@ pub(in crate::gateway) async fn work_handler(
     let socket = Path::new("/run/aura/recovery.sock");
     // Admission tests must never reach a live broker on the test host.
     #[cfg(test)]
-    let socket = Path::new("/dev/null/recovery.sock");
+    let socket = broker
+        .as_ref()
+        .map_or(Path::new("/dev/null/recovery.sock"), |path| {
+            path.0.as_path()
+        });
     let reply = operate(&root, request, &node, socket).await?;
     let body = serde_json::to_vec(&reply).map_err(|_| UNREADABLE)?;
     if body.len() > MAX_REPLY {

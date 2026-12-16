@@ -1,6 +1,7 @@
 //! HTTP admission and real Git round trips over a disposable broker socket.
 #![cfg(unix)]
 mod fixture;
+mod restart;
 use super::super::work_recovery::operate;
 use super::support::{call, cloud_state_in, node_claim, NODE_TOKEN};
 use aura_core_protocol::cloud::NodeRole;
@@ -59,16 +60,19 @@ impl Fixture {
     }
 }
 
-const REFERENCE: &str = "refs/aura/wip/abcd/main";
+const MEMBER: &str = "0101010101010101010101010101010101010101010101010101010101010101";
+const NODE: &str = "aura-vm-0123abcd4567ef890123456789abcdef";
+const REFERENCE: &str =
+    "refs/aura/wip/0101010101010101010101010101010101010101010101010101010101010101/main";
 fn save() -> WorkRequest {
     WorkRequest::Checkpoint {
-        member: "abcd".into(),
+        member: MEMBER.into(),
         max_mb: 1,
     }
 }
 fn restore() -> WorkRequest {
     WorkRequest::Restore {
-        member: "abcd".into(),
+        member: MEMBER.into(),
     }
 }
 
@@ -218,7 +222,7 @@ async fn independently_authored_restore_needs_matching_trailers_and_verified_pac
     let parent = git(&f.ws, &["rev-parse", "HEAD"]);
     fs::write(f.ws.join("tracked"), "independent").unwrap();
     let msg = format!(
-        "snapshot\n\nAura-Time: 42\nAura-Branch: main\nAura-Member: abcd\nAura-Head: {parent}"
+        "snapshot\n\nAura-Time: 42\nAura-Branch: main\nAura-Member: {MEMBER}\nAura-Head: {parent}"
     );
     git(&f.ws, &["commit", "-am", &msg]);
     git(&f.ws, &["push", "origin", &format!("HEAD:{REFERENCE}")]);
@@ -289,7 +293,7 @@ async fn check_admission(state: &crate::gateway::RouterState, hex: &str) {
     let inspect = json!({"member":hex,"operation":"inspect"});
     let send = |token, body| call(state, "POST", WORK_PATH, token, Some(body));
     let mut grant = node_claim();
-    grant.node_id = "aura-vm-0123abcd4567ef890123456789abcdef".into();
+    grant.node_id = NODE.into();
     grant.owner = Some("0123abcd".into());
     grant.expires_in_secs = Some(600);
     grant.role = Some(NodeRole::Runner);

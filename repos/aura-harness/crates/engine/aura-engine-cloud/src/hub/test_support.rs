@@ -121,3 +121,30 @@ pub fn hold_refresh(hub: &CloudHub) {
 pub fn refreshing(hub: &CloudHub) -> bool {
     hub.snapshots.binary_refreshing()
 }
+
+/// Open a managed-work hub with a fake fleet and an empty, private vault.
+/// The caller supplies fixture claims; no fleet discovery or timers run.
+pub fn managed_work_hub(
+    home: &std::path::Path,
+    store: Arc<dyn Store>,
+    fake: crate::FakeProvider,
+) -> CloudResult<Arc<CloudHub>> {
+    use aura_auth::{AuthManager, Vault, ZidIdentity};
+    let auth = AuthManager::with_identity(
+        Vault::files_at(home),
+        Arc::new(ZidIdentity::new().map_err(|_| crate::managed::reconnect::refused())?),
+    );
+    let mut hub = CloudHub::new(
+        super::CloudConfig::defaults(),
+        store,
+        home.join("cloud"),
+        Arc::new(fake),
+        super::AuraBinary::Installed,
+    )?;
+    Arc::get_mut(&mut hub)
+        .ok_or_else(crate::managed::reconnect::refused)?
+        .managed = Some(Arc::new(crate::managed::ManagedProvider::new(Arc::new(
+        auth,
+    ))?));
+    Ok(hub)
+}
