@@ -22,9 +22,15 @@ pub enum CloudError {
     Auth(String),
     /// Managed fleet access was refused; renewing a plan cannot grant it.
     #[error(
-        "Managed fleet {0} denied (403). Check fleet access for the signed-in ZID before retrying."
+        "Cloud VM {0} refused (403). The service did not specify why. Check VM status before another launch."
     )]
     FleetDenied(&'static str),
+    /// Static, action-specific explanation of a managed VM refusal.
+    #[error("Cloud VM {action} refused (403). {reason}")]
+    VmRefused {
+        action: &'static str,
+        reason: &'static str,
+    },
     /// The API explicitly requested a recent interactive sign-in.
     #[error("Managed fleet {0} requires a recent ZID sign-in. Use /login for ZID, then retry within 10 minutes.")]
     FreshSignInRequired(&'static str),

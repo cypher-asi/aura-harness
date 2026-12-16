@@ -39,6 +39,7 @@ impl World {
             releases: None,
             slots: None,
             recovery: Default::default(),
+            vm_accounts: Default::default(),
             coordinator_slots: false,
             boxd: Arc::new(self.boxd.clone()),
             makings: Arc::clone(&self.makings) as Arc<dyn Makings>,

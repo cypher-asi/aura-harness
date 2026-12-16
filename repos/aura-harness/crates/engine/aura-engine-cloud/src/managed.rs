@@ -212,7 +212,7 @@ impl ManagedProvider {
         other: CloudError,
     ) -> CloudError {
         match response.status() {
-            StatusCode::FORBIDDEN if matches!(action, "bootstrap" | "model") => {
+            StatusCode::FORBIDDEN if matches!(action, "bootstrap" | "model" | "wake") => {
                 let body = self
                     .read_json::<serde_json::Value>("refusal", response, 4096)
                     .await

@@ -31,13 +31,22 @@ impl Diagnostic {
             return Err(error);
         }
         let code = match (self.stage, self.cleanup) {
+            ("github_link_missing" | "writer_denied", _) => "VM_ACCESS_DENIED",
+            ("github_configuration" | "writer_lookup", _) => "VM_ACCESS_UNAVAILABLE",
+            ("owner_mismatch" | "name_mismatch" | "slot_validation", _) => "VM_REQUEST_INVALID",
+            ("digest_mismatch", _) => "VM_RELEASE_CHANGED",
+            ("namesake_exists" | "reservation", _) => "VM_SLOT_OCCUPIED",
+            ("namesake_lookup", _) => "VM_STATUS_UNAVAILABLE",
             ("plan_validation", _) => "VM_PLAN_INVALID",
             ("plan_setup", "destroy_confirmed") => "VM_PLAN_SETUP",
             ("plan_attachment", "destroy_confirmed") => "VM_PLAN_ATTACHMENT",
             ("plan_claim", "destroy_confirmed") => "VM_PLAN_CLAIM",
             ("plan_setup" | "plan_attachment" | "plan_claim", _) => "VM_PLAN_UNCONFIRMED",
             ("model_access", _) => "VM_MODEL_DENIED",
-            _ => return Err(error),
+            ("claim", "destroy_confirmed") => "VM_CLAIM_FAILED",
+            (_, "destroy_confirmed") => "VM_START_FAILED",
+            (_, "none") => return Err(error),
+            _ => "VM_START_UNCONFIRMED",
         };
         let mut response = private(&json!({"error":{"code":code}}));
         *response.status_mut() = StatusCode::FORBIDDEN;

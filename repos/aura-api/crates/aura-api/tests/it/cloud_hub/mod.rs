@@ -80,6 +80,7 @@ impl World {
             makings: Arc::new(MemoryMakings::default()),
             api_origin: origin.to_string(),
             recovery: Default::default(),
+vm_accounts: Default::default(),
             coordinator_slots,
             clock,
             budget: Duration::from_secs(5),
