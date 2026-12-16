@@ -103,6 +103,7 @@ async fn allocation_is_one_shot_and_dispatch_requires_the_installed_process_and_
     let hubs = CloudHubs {
         slots: None,
         releases: None,
+        recovery: Default::default(),
         coordinator_slots: false,
         boxd: Arc::new(boxd.clone()),
         api_origin: "https://test.invalid".into(),

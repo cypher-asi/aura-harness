@@ -1,0 +1,16 @@
+[Unit]
+Description=Managed node recovery (isolated agent images only)
+ConditionPathExists=/etc/aura/recovery-policy.json
+
+[Socket]
+ListenStream=/run/aura/recovery.sock
+Accept=yes
+MaxConnections=1
+DirectoryMode=0755
+SocketUser=root
+SocketGroup=aura-node
+SocketMode=0660
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

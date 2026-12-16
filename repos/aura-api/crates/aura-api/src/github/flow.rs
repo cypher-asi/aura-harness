@@ -125,6 +125,9 @@ pub fn repo_name(repo: &str) -> Result<RepoName, Refusal> {
         .ok_or_else(|| Refusal::Invalid("repo must be a plain owner/name".to_string()))
 }
 
+pub(crate) const PROJECT: &str = "cypher-asi/aura-harness";
+pub(crate) const PROJECT_ID: u64 = 1_127_937_869;
+
 impl GithubService {
     /// A token for `ask` as the user `link` names.
     ///
@@ -306,9 +309,9 @@ impl GithubService {
     /// Shared project compute is for current writers only. The metadata
     /// probe is never attached to an agent or returned to the device.
     pub(crate) async fn project_writer(&self, link: &GithubLink) -> Result<bool, Refusal> {
-        let repo = repo_name("cypher-asi/aura-harness")?;
+        let repo = repo_name(PROJECT)?;
         let installation = self.installation(&repo).await?;
-        let id = 1_127_937_869;
+        let id = PROJECT_ID;
         let minted = self
             .mint_dropping(
                 &installation,
@@ -321,6 +324,41 @@ impl GithubService {
         Ok(minted.repository_id == id
             && minted.full_name == repo.full()
             && role?.is_some_and(|r| role_allows(&r, TokenAccess::Member)))
+    }
+
+    /// Mint only for the enrolled project. Check the returned permissions, not
+    /// only the requested permissions; GitHub may include implicit metadata read.
+    pub(crate) async fn recovery_token(
+        &self,
+        link: &GithubLink,
+        access: TokenAccess,
+    ) -> Result<Minted, Refusal> {
+        if access == TokenAccess::Land || !self.project_writer(link).await? {
+            return Err(Refusal::NoAccess("not a project writer".into()));
+        }
+        let repo = repo_name(PROJECT)?;
+        let install = self.installation(&repo).await?;
+        let mut expected = permissions_for(access);
+        expected.retain(|name, _| name == "contents");
+        let minted = self
+            .mint_dropping(&install, RepoTarget::Id(PROJECT_ID), expected.clone())
+            .await?;
+        let writer = self.live_role(&minted.token, &repo, link).await;
+        if !matches!(writer, Ok(Some(ref role)) if role_allows(role, TokenAccess::Member))
+            || minted.repository_id != PROJECT_ID
+            || minted.full_name != PROJECT
+            || !expected
+                .iter()
+                .all(|(k, v)| minted.permissions.get(k) == Some(v))
+            || !minted
+                .permissions
+                .iter()
+                .all(|(k, v)| expected.get(k) == Some(v) || (k == "metadata" && v == "read"))
+        {
+            self.revoke_quietly(&minted.token).await;
+            return Err(Refusal::NoAccess("unexpected recovery grant".into()));
+        }
+        Ok(minted)
     }
 
     /// The linked user's role on `repo` as `token` reads it; `None` when
@@ -338,7 +376,7 @@ impl GithubService {
     }
 
     /// Revoke `token`; a failure is logged, as the token expires anyway.
-    async fn revoke_quietly(&self, token: &GhToken) {
+    pub(crate) async fn revoke_quietly(&self, token: &GhToken) {
         if let Err(error) = self.api.revoke(token).await {
             tracing::warn!(%error, "a GitHub token could not be revoked; it expires within the hour");
         }

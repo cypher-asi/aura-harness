@@ -39,6 +39,7 @@ mod build_step;
 pub mod fake;
 pub mod grpc;
 pub mod making;
+pub mod recovery;
 pub mod release;
 mod run;
 pub mod scripts;
@@ -78,6 +79,8 @@ pub fn system_clock() -> Clock {
 
 /// Making cloud hubs: the central account's boxd and the rows.
 pub struct CloudHubs {
+    /// Explicit, server-only managed workspace enrollment.
+    pub recovery: recovery::Recovery,
     /// Private server release catalog. No default release across identities.
     pub releases: Option<crate::config::Secret>,
     /// Operator-approved tenant fleet slots.
@@ -157,6 +160,7 @@ impl CloudHubs {
         Ok(Self {
             releases: config.releases.clone(),
             slots: config.slots.clone(),
+            recovery: recovery::Recovery::configured(config.recovery_seed.as_ref())?,
             coordinator_slots: false,
             boxd: Arc::new(grpc::GrpcBoxd::new(config)?),
             makings: Arc::new(PgMakings::new(pool)),

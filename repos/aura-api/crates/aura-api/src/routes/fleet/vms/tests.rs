@@ -27,6 +27,7 @@ impl Fixture {
         let hubs = CloudHubs {
             slots: None,
             releases: None,
+            recovery: Default::default(),
             coordinator_slots: false,
             boxd: Arc::new(boxd.clone()),
             makings: Arc::new(MemoryMakings::default()),
@@ -427,3 +428,4 @@ async fn cancellation_requires_provider_attestation_and_confirmed_destroy() {
         Some((f.slot.name.clone(), original))
     );
 }
+mod recovery_tests;

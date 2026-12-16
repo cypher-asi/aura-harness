@@ -33,6 +33,10 @@ impl Receipt {
             (LABEL_ROLE, ROLE_AGENT),
         ];
         if slot.name != name
+            || slot
+                .labels
+                .get("aura.recovery")
+                .is_some_and(|digest| !is_sha256(digest) || !is_sha256(agent))
             || !matches!(slot.status, Status::Running)
             || !is_slot_domain(&slot.domain, name)
             || !slot

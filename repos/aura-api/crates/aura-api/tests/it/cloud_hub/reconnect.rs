@@ -124,6 +124,7 @@ fn parts(current: &Evidence, boxd: FakeBoxd, clock: Clock) -> HubParts {
         boxd: Arc::new(boxd),
         makings: Arc::new(MemoryMakings::default()),
         api_origin: crate::support::HUB_ORIGIN.into(),
+        recovery: Default::default(),
         coordinator_slots: false,
         clock,
         budget: Duration::from_secs(5),
