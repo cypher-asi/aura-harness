@@ -34,7 +34,10 @@
 
 mod agent_slots;
 mod agents;
-pub use agents::{account_vm, agent_bindings, release_vm, reserve_vm, AgentBinding};
+pub use agents::{
+    account_vm, agent_bindings, attach_recovery, read_recovery, release_vm, reserve_vm,
+    AgentBinding,
+};
 mod blobs;
 mod codes;
 mod config;

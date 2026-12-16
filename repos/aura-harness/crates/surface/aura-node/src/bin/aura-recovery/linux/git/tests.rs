@@ -10,6 +10,7 @@ struct Issuer {
     remote: Stage,
     calls: Cell<usize>,
     change_at: usize,
+    interrupt: Option<tokio::sync::Notify>,
     expired: bool,
 }
 impl Issuer {
@@ -26,6 +27,7 @@ impl Issuer {
             remote: Stage::new().await?,
             calls: Cell::new(0),
             change_at: 0,
+            interrupt: None,
             expired: false,
         })
     }
@@ -42,6 +44,12 @@ impl Authority for Issuer {
     async fn grant(&self, _: Operation) -> Result<Grant> {
         let mut binding = self.binding.clone();
         self.calls.set(self.calls.get() + 1);
+        if self.calls.get() == 3 {
+            if let Some(signal) = &self.interrupt {
+                signal.notify_one();
+                std::future::pending::<()>().await;
+            }
+        }
         if self.calls.get() == self.change_at {
             binding.repository_id += 1;
         }
@@ -269,5 +277,38 @@ async fn rejected_cas_does_not_replace_a_concurrent_tip() -> Result<()> {
         .await
         .is_err());
     assert_eq!(source.tip(&grant, &reference).await?, Some(first));
+    Ok(())
+}
+
+#[tokio::test]
+async fn interrupted_confirmation_leaves_one_ambiguous_publication_without_replay() -> Result<()> {
+    let issuer = Issuer {
+        interrupt: Some(tokio::sync::Notify::new()),
+        ..Issuer::new().await?
+    };
+    let source = Stage::new().await?;
+    let head = make(&source, &[], "base").await?;
+    // Drop both ends after the push and readback, before confirmation.
+    tokio::select! {
+        result=save(&issuer,&source,&head,100)=> panic!("unexpected receipt: {result:?}"),
+        ()=issuer.interrupt.as_ref().unwrap().notified()=>{}
+    }
+    assert_eq!(issuer.calls.get(), 3);
+    let reference = format!("{}aura/task", issuer.binding.prefix());
+    let tip = issuer.remote.run(&["rev-parse", &reference]).await?;
+    assert_eq!(
+        issuer
+            .remote
+            .run(&["rev-list", "--count", &reference])
+            .await?
+            .trim(),
+        "2"
+    );
+    // Independent read-only inspection, never a retry of the save.
+    let grant = issuer.grant(Operation::Restore).await?;
+    assert_eq!(
+        source.tip(&grant, &reference).await?.as_deref(),
+        Some(tip.trim())
+    );
     Ok(())
 }

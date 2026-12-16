@@ -69,6 +69,9 @@ async fn write(socket: &mut UnixStream, frame: &impl Serialize) -> Result<()> {
 }
 
 pub(super) async fn run() -> Result<()> {
+    if std::env::current_exe()?.ends_with("aura-recovery-probe") {
+        return timeout(Duration::from_secs(4), provision::probe()).await?;
+    }
     if std::env::current_exe()?.ends_with("aura-recovery-provision") {
         return timeout(Duration::from_secs(4), provision::install()).await?;
     }

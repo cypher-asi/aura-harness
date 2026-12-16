@@ -90,7 +90,8 @@ impl Vm {
 }
 
 /// A hub machine to create: always isolated and private.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct NewHubVm {
     pub name: String,
     /// boxd's size name, like `2x8`.

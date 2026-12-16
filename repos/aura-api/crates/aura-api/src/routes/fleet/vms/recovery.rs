@@ -56,35 +56,114 @@ impl Allocation {
         }
         Ok(())
     }
-    pub(super) async fn seeded(&self, hubs: &CloudHubs) -> Result<(), Error> {
+    pub(super) async fn seeded(&self, hubs: &CloudHubs) -> Result<String, Error> {
         let seed = hubs.recovery.seed.as_ref().ok_or(Error::Fleet)?;
-        let headers = format!(
-            "Authorization: Bearer {}\nx-aura-commit: {}\nx-aura-branch: {}\n\
-             x-aura-size: {}\nx-aura-digest: {}\n",
-            self.node_token.expose(),
-            seed.commit,
-            seed.branch,
-            seed.size,
-            seed.digest
-        );
-        // Only a completed matching session returns 204 and the selected commit.
-        let probe = "/usr/bin/curl -q --noproxy '*' -s --max-time 4 -H @- -o /dev/null \
-                     -w '%{http_code}:%header{x-aura-commit}' http://127.0.0.1:8080/v1/workspace/seed";
         let out = hubs
             .boxd
             .exec(
                 &self.instance,
-                probe,
-                Some(headers.into_bytes()),
+                "sudo -n /usr/local/libexec/aura-recovery-probe",
+                None,
                 Duration::from_secs(5),
             )
             .await
             .map_err(|_| Error::Fleet)?;
-        if !out.success() || out.stdout != format!("204:{}", seed.commit).as_bytes() {
+        if !out.success() || out.stdout.len() > 4096 {
+            return Err(Error::Fleet);
+        }
+        let proof: Proof = serde_json::from_slice(&out.stdout).map_err(|_| Error::Fleet)?;
+        let expected = json!({"commit":seed.commit,"branch":seed.branch,"size":seed.size,"digest":seed.digest,"grant":self.seed_grant});
+        if proof.node != self.slot.name
+            || proof.member != seed.member
+            || proof.seed != expected
+            || !is_sha256(&proof.claim)
+        {
+            return Err(Error::Fleet);
+        }
+        Ok(proof.claim)
+    }
+
+    async fn persist(&self, hubs: &CloudHubs) -> Result<(), Error> {
+        let receipt = Receipt {
+            version: 1,
+            instance: self.instance.clone(),
+            slot: self.slot.clone(),
+            seed_grant: self.seed_grant.clone(),
+            enrollment: enrollment(hubs)?,
+        };
+        let data = serde_json::to_string(&receipt).map_err(|_| Error::Fleet)?;
+        if !hubs
+            .makings
+            .attach_recovery(
+                self.tenant,
+                &self.slot.name,
+                &self.binding()?.generation,
+                &data,
+            )
+            .await?
+        {
             return Err(Error::Fleet);
         }
         Ok(())
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Proof {
+    node: String,
+    member: String,
+    claim: String,
+    seed: Value,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Receipt {
+    version: u8,
+    instance: String,
+    slot: NewHubVm,
+    seed_grant: String,
+    enrollment: String,
+}
+
+fn enrollment(hubs: &CloudHubs) -> Result<String, Error> {
+    let seed = hubs.recovery.seed.as_ref().ok_or(Error::Fleet)?;
+    let bytes = serde_json::to_vec(&(seed, PROJECT_ID, PROJECT, &hubs.api_origin))
+        .map_err(|_| Error::Fleet)?;
+    Ok(blake3::hash(&bytes).to_string())
+}
+
+pub(super) async fn load(hubs: &CloudHubs) -> Result<Allocation, Error> {
+    let seed = hubs.recovery.seed.as_ref().ok_or(Error::Fleet)?;
+    let tenant = aura_db::Tenant {
+        org_id: seed.org,
+        user_id: seed.user,
+    };
+    let (name, generation) = hubs.makings.account_vm(tenant).await?.ok_or(Error::Fleet)?;
+    let data = hubs
+        .makings
+        .read_recovery(tenant, &name, &generation)
+        .await?
+        .ok_or(Error::Fleet)?;
+    let r: Receipt = serde_json::from_str(&data).map_err(|_| Error::Fleet)?;
+    if r.version != 1
+        || r.enrollment != enrollment(hubs)?
+        || r.instance.is_empty()
+        || !is_sha256(&r.seed_grant)
+        || r.slot.name != name
+        || r.slot.labels.get(GENERATION) != Some(&generation)
+        || r.slot.labels.get("aura.agent") != Some(&seed.member)
+        || !r.slot.labels.get(HASH).is_some_and(|v| is_sha256(v))
+    {
+        return Err(Error::Fleet);
+    }
+    Ok(Allocation {
+        tenant,
+        slot: r.slot,
+        instance: r.instance,
+        seed_grant: r.seed_grant,
+    })
 }
 
 pub(super) fn prepare(
@@ -130,7 +209,14 @@ pub(super) async fn provision(
         tenant,
         slot: slot.clone(),
         instance: id.into(),
-        node_token: Secret::new(receipt["node_token"].as_str().ok_or(Error::Fleet)?),
+        seed_grant: blake3::hash(
+            format!(
+                "Bearer {}",
+                receipt["node_token"].as_str().ok_or(Error::Fleet)?
+            )
+            .as_bytes(),
+        )
+        .to_string(),
     };
     allocation.live(hubs).await?;
     let config = json!({"endpoint":format!("{}{PATH}",origin.origin().ascii_serialization()),"secret":secret.expose(),"binding":allocation.binding()?});
@@ -148,8 +234,7 @@ pub(super) async fn provision(
         return Err(Error::Fleet);
     }
     allocation.live(hubs).await?;
-    *hubs.recovery.allocation.lock().map_err(|_| Error::Fleet)? = Some(Arc::new(allocation));
-    Ok(())
+    allocation.persist(hubs).await
 }
 
 #[derive(Deserialize)]
@@ -171,16 +256,10 @@ pub(in crate::routes) async fn grant(
     body: Bytes,
 ) -> Result<Response, Error> {
     let hubs = configured(&state)?;
-    let a = hubs
-        .recovery
-        .allocation
-        .lock()
-        .map_err(|_| Error::Fleet)?
-        .clone()
-        .ok_or(Error::Fleet)?;
+    let a = load(hubs).await?;
     let (binding, access) = authenticate(&a, &headers, &body)?;
     a.live(hubs).await?;
-    a.seeded(hubs).await?;
+    let claim = a.seeded(hubs).await?;
     let github = state.github.as_ref().ok_or(Error::Fleet)?;
     let link = state
         .github_links
@@ -192,7 +271,8 @@ pub(in crate::routes) async fn grant(
         .await
         .map_err(|_| Error::Fleet)?;
     let now = (hubs.clock)();
-    if a.seeded(hubs).await.is_err()
+    if a.seeded(hubs).await.ok().as_ref() != Some(&claim)
+        || load(hubs).await.ok().as_ref() != Some(&a)
         || a.live(hubs).await.is_err()
         || state
             .github_links
@@ -262,7 +342,7 @@ mod tests {
         let secret = "a".repeat(64);
         Allocation {
             instance: "instance".into(),
-            node_token: Secret::new("b".repeat(64)),
+            seed_grant: "b".repeat(64),
             tenant: aura_db::Tenant {
                 user_id: aura_db::Uuid::nil(),
                 org_id: aura_db::Uuid::nil(),
@@ -289,7 +369,7 @@ mod tests {
         let body = ask(&binding, "checkpoint");
         for bad in [
             None,
-            Some(a.node_token.expose()),
+            Some(a.seed_grant.as_str()),
             Some(&a.slot.labels[HASH]),
         ] {
             if let Some(v) = bad {

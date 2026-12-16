@@ -75,6 +75,7 @@ pub struct CloudNode {
     /// filled at each claim.
     plans: RwLock<Option<Arc<PlanResolver>>>,
     claim: RwLock<Option<Claim>>,
+    pub(crate) recovery_seed: std::sync::OnceLock<serde_json::Value>,
     /// The claim's git settings, without the placeholder.
     git: RwLock<Option<GitClaim>>,
     sealed: RwLock<HashSet<AgentId>>,
@@ -120,6 +121,7 @@ impl CloudNode {
             enabled: config.cloud_node,
             plans: RwLock::new(None),
             claim: RwLock::new(None),
+            recovery_seed: std::sync::OnceLock::new(),
             git: RwLock::new(None),
             sealed: RwLock::new(HashSet::new()),
             hosted: RwLock::new(HashSet::new()),
@@ -369,16 +371,8 @@ impl CloudNode {
 /// When the socket can't be bound.
 #[cfg(unix)]
 pub async fn serve_claims(node: Arc<CloudNode>, path: PathBuf, port: u16) -> anyhow::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-
-    if let Some(dir) = path.parent() {
-        tokio::fs::create_dir_all(dir).await?;
-    }
-    // A stale socket from an earlier run (or a snapshot) blocks the bind.
-    let _ = tokio::fs::remove_file(&path).await;
-    let listener = tokio::net::UnixListener::bind(&path)?;
-    tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).await?;
+    let listener = bind_claims(&path).await?;
     tracing::info!(socket = %path.display(), "cloud node waiting for its claim");
     loop {
         let (mut stream, _) = listener.accept().await?;
@@ -393,6 +387,13 @@ pub async fn serve_claims(node: Arc<CloudNode>, path: PathBuf, port: u16) -> any
             )
             .await;
             let answer = match read {
+                #[cfg(target_os = "linux")]
+                Ok(Ok(_))
+                    if buf == b"recovery-proof-v1"
+                        && stream.peer_cred().is_ok_and(|p| p.uid() == 0) =>
+                {
+                    node.recovery_proof().unwrap_or_default()
+                }
                 Ok(Ok(_)) => match serde_json::from_slice::<NodeClaim>(&buf) {
                     Ok(claim) => {
                         if let (Some(git), Some(home)) = (claim.git.clone(), node.home.clone()) {
@@ -453,4 +454,18 @@ pub async fn send_claim(path: &Path, claim: &[u8]) -> anyhow::Result<Vec<u8>> {
 #[cfg(not(unix))]
 pub async fn send_claim(_path: &Path, _claim: &[u8]) -> anyhow::Result<Vec<u8>> {
     anyhow::bail!("aura node claim needs a Unix socket")
+}
+
+#[cfg(unix)]
+async fn bind_claims(path: &Path) -> anyhow::Result<tokio::net::UnixListener> {
+    use std::os::unix::fs::PermissionsExt;
+
+    if let Some(dir) = path.parent() {
+        tokio::fs::create_dir_all(dir).await?;
+    }
+    // A stale socket from an earlier run (or a snapshot) blocks the bind.
+    let _ = tokio::fs::remove_file(path).await;
+    let listener = tokio::net::UnixListener::bind(path)?;
+    tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).await?;
+    Ok(listener)
 }

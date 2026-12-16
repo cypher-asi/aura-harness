@@ -1,11 +1,9 @@
-//! One operator-enrolled workspace. The active create/claim receipt is volatile:
-//! a cold start denies grants rather than adopting a VM by name or labels.
+//! Operator enrollment is configuration; authority lives only on the reservation.
 use super::{BoxdError, NewHubVm};
 use crate::config::{is_sha256, Secret};
 use serde::Deserialize;
-use std::sync::{Arc, Mutex};
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Seed {
     pub org: aura_db::Uuid,
@@ -17,18 +15,18 @@ pub(crate) struct Seed {
     pub digest: String,
 }
 
+#[derive(PartialEq, Eq)]
 pub(crate) struct Allocation {
     pub tenant: aura_db::Tenant,
     pub slot: NewHubVm,
     pub instance: String,
-    pub node_token: Secret,
+    pub seed_grant: String,
 }
 
 /// Absent enrollment means no helper invocation and no grant authority.
 #[derive(Default)]
 pub struct Recovery {
     pub(crate) seed: Option<Seed>,
-    pub(crate) allocation: Mutex<Option<Arc<Allocation>>>,
 }
 
 impl Recovery {
@@ -50,9 +48,6 @@ impl Recovery {
         {
             return Err(invalid());
         }
-        Ok(Self {
-            seed: Some(seed),
-            ..Self::default()
-        })
+        Ok(Self { seed: Some(seed) })
     }
 }

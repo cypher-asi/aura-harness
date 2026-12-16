@@ -39,11 +39,31 @@ async fn recovery_provision_is_one_shot_stdin_on_claimed_id_not_hub_receipt() {
     .await
     .unwrap();
     verify_receipt(&f, &result);
+    verify_replicas(&f, &result).await;
     verify_liveness(&f).await;
+    verify_replacement(&f).await;
+}
+
+async fn verify_replacement(f: &Fixture) {
+    let t = tenant();
+    let allocation = recovery::load(&f.hubs).await.unwrap();
+    let name = &allocation.slot.name;
+    f.hubs
+        .makings
+        .release_vm(t, &allocation.slot.labels[GENERATION])
+        .await
+        .unwrap();
+    assert!(f
+        .hubs
+        .makings
+        .reserve_vm(t, name, &"f".repeat(64))
+        .await
+        .unwrap());
+    assert!(recovery::load(&f.hubs).await.is_err());
 }
 
 async fn verify_liveness(f: &Fixture) {
-    let allocation = f.hubs.recovery.allocation.lock().unwrap().clone().unwrap();
+    let allocation = recovery::load(&f.hubs).await.unwrap();
     allocation.live(&f.hubs).await.unwrap();
     // A successful exec without the exact completion receipt is insufficient.
     assert!(allocation.seeded(&f.hubs).await.is_err());
@@ -75,4 +95,47 @@ fn verify_receipt(f: &Fixture, result: &Value) {
         "https://test.invalid/v1/cloud/recovery/grant"
     );
     assert_eq!(config["binding"]["members"], json!(["d".repeat(64)]));
+}
+
+async fn verify_replicas(f: &Fixture, result: &Value) {
+    let original = recovery::load(&f.hubs).await.unwrap();
+    let receipt = f
+        .hubs
+        .makings
+        .read_recovery(
+            tenant(),
+            &original.slot.name,
+            &original.slot.labels[GENERATION],
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!receipt.contains(result["node_token"].as_str().unwrap()));
+    assert!(!receipt.contains(f.account.recovery.as_ref().unwrap().expose()));
+    for _ in 0..2 {
+        let mut replica = Fixture::new().hubs;
+        replica.makings = f.hubs.makings.clone();
+        replica.boxd = f.hubs.boxd.clone();
+        replica.recovery.seed = f.hubs.recovery.seed.clone();
+        let cold = recovery::load(&replica).await.unwrap();
+        assert!(original == cold);
+        cold.live(&replica).await.unwrap();
+        replica.recovery.seed.as_mut().unwrap().size += 1;
+        assert!(recovery::load(&replica).await.is_err());
+    }
+    let seed = f.hubs.recovery.seed.as_ref().unwrap();
+    for claim in ["a".repeat(64), "b".repeat(64)] {
+        let proof = json!({"node":original.slot.name,"member":seed.member,"claim":claim,"seed":{"commit":seed.commit,"branch":seed.branch,"size":seed.size,"digest":seed.digest,"grant":original.seed_grant}});
+        f.boxd.state().guest_exec = Some(Arc::new(move |cmd, stdin, _| {
+            assert_eq!(cmd, "sudo -n /usr/local/libexec/aura-recovery-probe");
+            assert!(stdin.is_empty());
+            crate::cloud_hubs::boxd::ExecOut {
+                exit_code: 0,
+                stdout: proof.to_string().into_bytes(),
+                stderr: vec![],
+            }
+        }));
+        assert_eq!(original.seeded(&f.hubs).await.unwrap(), claim);
+    }
+    f.boxd.state().guest_exec = None;
 }
