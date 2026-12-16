@@ -69,6 +69,36 @@ pub async fn restore(root: &Path, member: &str) -> Restore {
     }
 }
 
+/// Apply only the broker-selected commit, never a local WIP ref or replacement.
+/// Invalid object names, trailers and unreadable status fail closed.
+pub async fn restore_exact(root: &Path, member: &str, reference: &str, sha: &str) -> Restore {
+    super::LOCAL_ONLY
+        .scope((), async {
+            let failed = || Restore::only(RestoreState::Failed, "invalid managed checkpoint");
+            if !is_member_id(member)
+                || sha.len() != 40
+                || !sha.bytes().all(|c| c.is_ascii_hexdigit())
+            {
+                return failed();
+            }
+            let Some(found) = read(root, sha).await else {
+                return failed();
+            };
+            let Some(message) = git_ok(root, "log", &["-1", "--format=%B", sha]).await else {
+                return failed();
+            };
+            if trailer(&message, "Aura-Member") != Some(member)
+                || trailer(&message, "Aura-Head") != Some(found.head.as_str())
+                || super::wip_ref(member, &found.branch) != reference
+                || check_branch_name(&found.branch).is_err()
+            {
+                return failed();
+            }
+            apply(root, found).await
+        })
+        .await
+}
+
 /// The newest of `member`'s checkpoints here.
 async fn newest(root: &Path, member: &str) -> Option<Found> {
     let prefix = format!("{WIP_PREFIX}{member}/");
@@ -101,13 +131,28 @@ async fn read(root: &Path, sha: &str) -> Option<Found> {
     })
 }
 
+async fn dirty_files(root: &Path) -> Result<Vec<String>, super::GitToolError> {
+    git_env(
+        root,
+        "status",
+        &[
+            "--porcelain",
+            "--untracked-files=all",
+            "--ignore-submodules=none",
+        ],
+        &[],
+        STEP,
+    )
+    .await
+    .map(|out| lines(&out))
+}
+
 /// Bring `found` into `root`, or say why not.
 async fn apply(root: &Path, found: Found) -> Restore {
     let current = git_ok(root, "rev-parse", &["-q", "--verify", "HEAD^{commit}"]).await;
-    let dirty = git_env(root, "status", &["--porcelain"], &[], STEP)
-        .await
-        .map(|out| lines(&out))
-        .unwrap_or_default();
+    let Ok(dirty) = dirty_files(root).await else {
+        return Restore::only(RestoreState::Failed, "workspace status unavailable");
+    };
     let mut report = Restore {
         sha: Some(found.sha.clone()),
         at_ms: Some(found.at_ms),
@@ -173,19 +218,22 @@ async fn keep(
     let past = current != found.head && is_ancestor(root, &found.head, current).await;
     // Commits of its own past the checkpoint are newer work; merges of
     // the target a placement made are not, and give way to saved files.
-    let newer = past && (!saved_files || !own_commits(root, current, &found.head).await.is_empty());
+    let newer = past
+        && (!saved_files
+            || own_commits(root, current, &found.head)
+                .await
+                .is_none_or(|list| !list.is_empty()));
     newer.then_some(RestoreState::WorkspaceNewer)
 }
 
 /// Commits of `tip` past `base` that are no merge and on no remote.
-async fn own_commits(root: &Path, tip: &str, base: &str) -> String {
+async fn own_commits(root: &Path, tip: &str, base: &str) -> Option<String> {
     git_ok(
         root,
         "rev-list",
         &["-n", "1", "--no-merges", tip, "--not", base, "--remotes"],
     )
     .await
-    .unwrap_or_default()
 }
 
 /// Check the branch out at the checkpoint and its files out as saved.
@@ -204,7 +252,10 @@ async fn put(root: &Path, found: &Found, current: Option<&str>) -> Result<Option
         current.map(str::to_string)
     };
     if let Some(tip) = old_tip.filter(|tip| *tip != found.head) {
-        if !own_commits(root, &tip, &found.head).await.is_empty() {
+        let commits = own_commits(root, &tip, &found.head)
+            .await
+            .ok_or("cannot inspect prior commits")?;
+        if !commits.is_empty() {
             let name = format!("{DISPLACED_PREFIX}{}", found.branch);
             git(root, "update-ref", &[&name, &tip])
                 .await

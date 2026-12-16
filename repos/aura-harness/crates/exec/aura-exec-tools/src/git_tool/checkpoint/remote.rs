@@ -83,6 +83,71 @@ pub async fn checkpoint(root: &Path, request: &CheckpointRequest) -> Result<Save
     }
 }
 
+/// Prepare a local candidate without consulting remotes or cached WIP refs.
+/// This is **not** a save receipt. The caller must verify remote publication.
+///
+/// # Errors
+/// Invalid member, missing HEAD, failed inspection or snapshot.
+pub async fn prepare_local(root: &Path, request: &CheckpointRequest) -> Result<Saved, Failed> {
+    super::LOCAL_ONLY
+        .scope((), async {
+            if !is_member_id(&request.member) {
+                return Err(Failed::new(FailKind::Other, "invalid member"));
+            }
+            let head = head_of(root).await?;
+            let (ahead, dirty) = unsaved_lists(root)
+                .await
+                .map_err(|_| Failed::new(FailKind::Other, "workspace inspection failed"))?;
+            let run = Run {
+                root,
+                request,
+                head: &head,
+                refname: wip_ref(&request.member, &head.branch),
+                drop: Vec::new(),
+                attempts: 1,
+            };
+            let made = run
+                .make(None)
+                .await?
+                .map_err(|_| Failed::new(FailKind::Other, "unexpected cached snapshot"))?;
+            let mut candidate = run.saved(&made.sha, &made.tree, made.flagged, false, false);
+            candidate.ahead = ahead;
+            candidate.dirty = dirty;
+            Ok(candidate)
+        })
+        .await
+}
+
+/// Link the broker-supplied previous tip, not any cached workspace ref.
+///
+/// # Errors
+/// Invalid or unreadable parent, or failure to create the linked commit.
+pub async fn link_previous(
+    root: &Path,
+    candidate: &mut Saved,
+    previous: &str,
+) -> Result<(), Failed> {
+    if previous.len() != 40 || !previous.bytes().all(|c| c.is_ascii_hexdigit()) {
+        return Err(Failed::new(FailKind::Other, "invalid previous commit"));
+    }
+    super::LOCAL_ONLY
+        .scope((), async {
+            let failure = |_| Failed::new(FailKind::Other, "cannot link previous checkpoint");
+            let old_head = git(root, "rev-parse", &["--verify", &format!("{previous}^1")])
+                .await
+                .map_err(failure)?;
+            let text = git(root, "log", &["-1", "--format=%B", &candidate.sha])
+                .await
+                .map_err(failure)?;
+            candidate.regressed = !is_ancestor(root, &old_head, &candidate.head).await;
+            candidate.sha = commit(root, &candidate.tree, &[&candidate.head, previous], &text)
+                .await
+                .map_err(failure)?;
+            Ok(())
+        })
+        .await
+}
+
 /// One checkpoint's tries.
 struct Run<'a> {
     root: &'a Path,

@@ -1,20 +1,19 @@
-//! Managed work is local to one hosted member. Inspection needs no network;
-//! recovery additionally needs a credential-backed claim and matching origin.
-//! Current managed placement seeds committed history, not a trusted GitHub
-//! origin or a credential. Until provisioning supplies both, recovery is 412.
-//! Origin changes by the provisioner must honor the repository refresh lock.
+//! Managed inspection stays local. Only the trusted host broker may contact
+//! a remote; its single-operation socket is never passed to workspace Git.
+#[cfg(unix)]
+mod broker;
 use super::{managed_root, patch::workspace_git, AgentId, RouterState, GIT_TIMEOUT};
 use aura_engine_cloud::work_recovery::{WorkReply, WorkRequest, MAX_REPLY};
-use aura_exec_tools::git_tool::checkpoint::{self, CheckpointRequest, Report};
+use aura_exec_tools::git_tool::checkpoint;
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
 use std::{path::Path, process::Stdio};
 use tokio::io::AsyncReadExt;
 
 type Result<T> = std::result::Result<T, (StatusCode, &'static str)>;
 const UNREADABLE: (StatusCode, &str) = (StatusCode::CONFLICT, "workspace could not be inspected");
-const NO_ORIGIN: (StatusCode, &str) = (
+const NO_ACCESS: (StatusCode, &str) = (
     StatusCode::PRECONDITION_FAILED,
-    "recovery requires the claimed origin and repository credentials",
+    "managed repository recovery access unavailable or unverified",
 );
 
 pub(in crate::gateway) async fn work_handler(
@@ -38,12 +37,13 @@ pub(in crate::gateway) async fn work_handler(
         ));
     }
     let root = managed_root(state.cloud.workspace().ok_or(UNREADABLE)?.to_owned()).await;
-    let origin = if matches!(request, WorkRequest::Inspect { .. }) {
-        None
-    } else {
-        state.cloud.recovery_origin().await
-    };
-    let reply = operate(&root, request, origin.as_deref()).await?;
+    let node = state.cloud.node_id().ok_or(NO_ACCESS)?;
+    #[cfg(not(test))]
+    let socket = Path::new("/run/aura/recovery.sock");
+    // Admission tests must never reach a live broker on the test host.
+    #[cfg(test)]
+    let socket = Path::new("/dev/null/recovery.sock");
+    let reply = operate(&root, request, &node, socket).await?;
     let body = serde_json::to_vec(&reply).map_err(|_| UNREADABLE)?;
     if body.len() > MAX_REPLY {
         return Err(UNREADABLE);
@@ -56,6 +56,9 @@ pub(in crate::gateway) async fn work_handler(
 async fn git(root: &Path, args: &[&str]) -> Result<String> {
     let mut child = workspace_git(root)
         .kill_on_drop(true)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
         .env("GIT_ALLOW_PROTOCOL", "") // probes must never perform transport
         .args(args)
         .stdout(Stdio::piped())
@@ -89,51 +92,47 @@ async fn git(root: &Path, args: &[&str]) -> Result<String> {
 pub(super) async fn operate(
     root: &Path,
     request: WorkRequest,
-    origin: Option<&str>,
+    node: &str,
+    socket: &Path,
 ) -> Result<WorkReply> {
     verify_root(root).await?;
+    // Refuse local programs and conditional configuration before any operation
+    // that examines file contents. Never follow config includes on this probe.
+    let keys = git(
+        root,
+        &[
+            "config",
+            "--local",
+            "--no-includes",
+            "--name-only",
+            "--list",
+        ],
+    )
+    .await?;
+    if keys.lines().any(|key| {
+        matches!(
+            key.split('.').next(),
+            Some("filter" | "include" | "includeif" | "diff" | "extensions")
+        )
+    }) {
+        return Err(UNREADABLE);
+    }
     if matches!(request, WorkRequest::Inspect { .. }) {
         return inspect(root).await;
     }
-    let _lock = verified_origin(root, origin.ok_or(NO_ORIGIN)?).await?;
-    let report = match request {
-        WorkRequest::Checkpoint { member, max_mb } => {
-            if !(1..=1024).contains(&max_mb) {
-                return Err((StatusCode::BAD_REQUEST, "invalid checkpoint size"));
-            }
-            let mut save = CheckpointRequest::new(member);
-            save.max_bytes = max_mb * 1024 * 1024;
-            checkpoint::checkpoint(root, &save)
-                .await
-                .map_or_else(Report::Failed, Report::Saved)
-        }
-        WorkRequest::Restore { member } => {
-            // The shared restore tolerates a failed status probe. At this boundary
-            // positive evidence of a clean checkout is required before applying.
-            let restored = if git(
-                root,
-                &[
-                    "status",
-                    "--porcelain",
-                    "--untracked-files=all",
-                    "--ignore-submodules=none",
-                ],
-            )
-            .await?
-            .is_empty()
-            {
-                checkpoint::restore(root, &member).await
-            } else {
-                checkpoint::Restore::only(
-                    checkpoint::RestoreState::RefusedDirty,
-                    "workspace has uncommitted changes",
-                )
-            };
-            Report::Restore(restored)
-        }
-        WorkRequest::Inspect { .. } => unreachable!(),
-    };
-    Ok(WorkReply::Recovery { report })
+    let _lock = lock_repository(root).await?;
+    if matches!(request, WorkRequest::Checkpoint {max_mb, ..} if !(1..=1024).contains(&max_mb)) {
+        return Err((StatusCode::BAD_REQUEST, "invalid checkpoint size"));
+    }
+    #[cfg(unix)]
+    {
+        broker::recover(root, request, node, socket).await
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (node, socket);
+        Err(NO_ACCESS)
+    }
 }
 
 async fn verify_root(root: &Path) -> Result<()> {
@@ -205,7 +204,7 @@ async fn inspect(root: &Path) -> Result<WorkReply> {
     })
 }
 
-async fn verified_origin(root: &Path, expected: &str) -> Result<std::fs::File> {
+async fn lock_repository(root: &Path) -> Result<std::fs::File> {
     let lock = tokio::fs::OpenOptions::new()
         .write(true)
         .create(true)
@@ -217,18 +216,5 @@ async fn verified_origin(root: &Path, expected: &str) -> Result<std::fs::File> {
         .await;
     lock.try_lock()
         .map_err(|_| (StatusCode::CONFLICT, "repository busy"))?;
-    let fetch = git(root, &["remote", "get-url", "--all", "origin"])
-        .await
-        .map_err(|_| NO_ORIGIN)?;
-    let push = git(root, &["remote", "get-url", "--push", "--all", "origin"])
-        .await
-        .map_err(|_| NO_ORIGIN)?;
-    if fetch != push
-        || !fetch
-            .strip_suffix('\n')
-            .is_some_and(|url| url == expected || Some(url) == expected.strip_suffix(".git"))
-    {
-        return Err(NO_ORIGIN);
-    }
     Ok(lock)
 }

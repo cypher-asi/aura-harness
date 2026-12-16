@@ -1,5 +1,6 @@
-//! HTTP admission is tested independently of local Git transport. Fixtures pin
-//! their bare destination on the server side; production cannot grant a path.
+//! HTTP admission and real Git round trips over a disposable broker socket.
+#![cfg(unix)]
+mod fixture;
 use super::super::work_recovery::operate;
 use super::support::{call, cloud_state_in, node_claim, NODE_TOKEN};
 use aura_core_protocol::cloud::NodeRole;
@@ -7,6 +8,7 @@ use aura_core_types::AgentId;
 use aura_engine_cloud::work_recovery::{WorkReply, WorkRequest, WORK_PATH};
 use aura_exec_tools::git_tool::checkpoint::{Report, RestoreState};
 use axum::http::StatusCode;
+use fixture::{invoke, Fault};
 use serde_json::json;
 use std::{
     fs,
@@ -57,103 +59,189 @@ impl Fixture {
     }
 }
 
-#[tokio::test]
-async fn checkpoint_writes_the_expected_ref_parent_and_tree() {
-    let f = Fixture::new();
-    let base = git(&f.ws, &["rev-parse", "HEAD"]);
-    fs::write(f.ws.join("tracked"), "edited").unwrap();
-    fs::write(f.ws.join("new.txt"), "untracked").unwrap();
-    let save = || WorkRequest::Checkpoint {
+const REFERENCE: &str = "refs/aura/wip/abcd/main";
+fn save() -> WorkRequest {
+    WorkRequest::Checkpoint {
         member: "abcd".into(),
         max_mb: 1,
-    };
+    }
+}
+fn restore() -> WorkRequest {
+    WorkRequest::Restore {
+        member: "abcd".into(),
+    }
+}
+
+#[tokio::test]
+async fn broker_round_trip_across_seeds_ignores_workspace_destinations() {
+    let f = Fixture::new();
+    let base = git(&f.ws, &["rev-parse", "HEAD"]);
+    let parent = f.ws.parent().unwrap();
+    git(parent, &["clone", f.remote.to_str().unwrap(), "recipient"]);
+    let dest = parent.join("recipient");
+    git(&dest, &["remote", "remove", "origin"]);
     git(
         &f.ws,
         &["config", "remote.origin.pushurl", "/not-the-fixture"],
     );
-    assert_eq!(
-        operate(&f.ws, save(), f.remote.to_str())
-            .await
-            .unwrap_err()
-            .0,
-        StatusCode::PRECONDITION_FAILED
-    );
-    git(&f.ws, &["config", "--unset", "remote.origin.pushurl"]);
-    let reply = operate(&f.ws, save(), f.remote.to_str()).await.unwrap();
-    assert!(
-        matches!(
-            reply,
-            WorkReply::Recovery {
-                report: Report::Saved(_)
-            }
-        ),
-        "{reply:?}"
-    );
-    let reference = "refs/aura/wip/abcd/main";
-    assert_eq!(
-        git(&f.remote, &["rev-parse", &format!("{reference}^1")]),
-        base
-    );
-    assert_eq!(
-        git(&f.remote, &["show", &format!("{reference}:tracked")]),
-        "edited"
-    );
-    assert_eq!(
-        git(&f.remote, &["show", &format!("{reference}:new.txt")]),
-        "untracked"
-    );
-    assert_eq!(git(&f.remote, &["rev-parse", "main"]), base);
-}
-
-#[tokio::test]
-async fn restore_reads_independently_authored_fixture_and_refuses_dirty_checkout() {
-    let f = Fixture::new();
-    let parent = f.ws.parent().unwrap();
-    git(parent, &["clone", f.remote.to_str().unwrap(), "recipient"]);
-    let dest = parent.join("recipient");
-    fs::write(f.ws.join("tracked"), "known saved data").unwrap();
     git(
         &f.ws,
         &[
-            "commit",
-            "-am",
-            "snapshot\n\nAura-Time: 42\nAura-Branch: main\nAura-Member: abcd",
+            "config",
+            "url.file:///forbidden/.insteadOf",
+            f.remote.to_str().unwrap(),
         ],
     );
-    git(&f.ws, &["push", "origin", "HEAD:refs/aura/wip/abcd/main"]);
-    let restore = || async {
-        let WorkReply::Recovery {
-            report: Report::Restore(r),
-        } = operate(
-            &dest,
-            WorkRequest::Restore {
-                member: "abcd".into(),
-            },
-            f.remote.to_str(),
-        )
-        .await
-        .unwrap()
-        else {
-            panic!("not a restore")
-        };
-        r.state
+    let config = fs::read(f.ws.join(".git/config")).unwrap();
+    fs::write(f.ws.join("tracked"), "edited").unwrap();
+    fs::write(f.ws.join("new.txt"), "untracked").unwrap();
+    let Report::Saved(saved) = invoke(&f, &f.ws, save(), Fault::None).await.unwrap() else {
+        panic!("missing receipt")
     };
+    assert_eq!(fs::read(f.ws.join(".git/config")).unwrap(), config);
+    assert_eq!(git(&f.remote, &["rev-parse", REFERENCE]), saved.sha);
+    assert_eq!(
+        git(&f.remote, &["rev-parse", &format!("{REFERENCE}^1")]),
+        base
+    );
+    assert_eq!(
+        git(&f.remote, &["show", &format!("{REFERENCE}:tracked")]),
+        "edited"
+    );
+    assert_eq!(git(&f.remote, &["rev-parse", "main"]), base);
+    assert_dirty_refusal(&f, &dest).await;
+    let Report::Restore(restored) = invoke(&f, &dest, restore(), Fault::None).await.unwrap() else {
+        panic!("missing restore")
+    };
+    assert_eq!(restored.state, RestoreState::Restored);
+    assert_eq!(restored.sha, Some(saved.sha));
+    assert_eq!(
+        fs::read_to_string(dest.join("new.txt")).unwrap(),
+        "untracked"
+    );
+    assert_eq!(fs::read_to_string(dest.join("tracked")).unwrap(), "edited");
+    assert_eq!(git(&dest, &["remote"]), "");
+}
+
+#[tokio::test]
+async fn repeated_saves_link_the_authoritative_previous_tip() {
+    let f = Fixture::new();
+    git(&f.ws, &["remote", "remove", "origin"]);
+    let Report::Saved(first) = invoke(&f, &f.ws, save(), Fault::None).await.unwrap() else {
+        panic!("not saved")
+    };
+    git(&f.ws, &["update-ref", REFERENCE, "HEAD"]);
+    fs::write(f.ws.join("tracked"), "second").unwrap();
+    let Report::Saved(second) = invoke(&f, &f.ws, save(), Fault::None).await.unwrap() else {
+        panic!("not saved")
+    };
+    assert_ne!(first.sha, second.sha);
+    assert_eq!(
+        git(&f.remote, &["rev-parse", &format!("{REFERENCE}^2")]),
+        first.sha
+    );
+    assert_eq!(
+        git(&f.remote, &["show", &format!("{REFERENCE}:tracked")]),
+        "second"
+    );
+}
+
+#[tokio::test]
+async fn partial_snapshot_and_workspace_programs_are_refused_before_broker_access() {
+    let f = Fixture::new();
+    let socket = f.ws.join("missing");
+    fs::write(f.ws.join("large"), vec![0; 1024 * 1024 + 1]).unwrap();
+    assert_eq!(
+        operate(&f.ws, save(), "fixture", &socket)
+            .await
+            .unwrap_err()
+            .0,
+        StatusCode::PAYLOAD_TOO_LARGE
+    );
+    git(&f.ws, &["config", "filter.local.clean", "touch ran"]);
+    fs::write(f.ws.join(".gitattributes"), "* filter=local").unwrap();
+    assert_eq!(
+        operate(&f.ws, save(), "fixture", &socket)
+            .await
+            .unwrap_err()
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert!(!f.ws.join("ran").exists());
+}
+
+async fn assert_dirty_refusal(f: &Fixture, dest: &Path) {
     fs::write(dest.join("tracked"), "retain me").unwrap();
-    assert_eq!(restore().await, RestoreState::RefusedDirty);
+    let Report::Restore(r) = invoke(f, dest, restore(), Fault::None).await.unwrap() else {
+        panic!("missing restore")
+    };
+    assert_eq!(r.state, RestoreState::RefusedDirty);
     assert_eq!(
         fs::read_to_string(dest.join("tracked")).unwrap(),
         "retain me"
     );
-    git(&dest, &["restore", "tracked"]);
-    assert_eq!(restore().await, RestoreState::Restored);
+    git(dest, &["restore", "tracked"]);
+}
+
+#[tokio::test]
+async fn no_stale_ref_or_unconfirmed_lease_can_authorize_recovery() {
+    let f = Fixture::new();
+    git(&f.ws, &["remote", "remove", "origin"]);
+    git(&f.ws, &["update-ref", REFERENCE, "HEAD"]);
+    for fault in [
+        Fault::Expired,
+        Fault::Long,
+        Fault::MissingRepo,
+        Fault::WrongMember,
+        Fault::WrongNode,
+        Fault::WrongOperation,
+        Fault::WrongRef,
+        Fault::WrongSha,
+        Fault::NoReceipt,
+        Fault::ChangedRepo,
+    ] {
+        assert_eq!(
+            invoke(&f, &f.ws, save(), fault).await.unwrap_err(),
+            StatusCode::PRECONDITION_FAILED
+        );
+    }
+    assert_eq!(git(&f.remote, &["for-each-ref", "refs/aura/wip"]), "");
+    let Report::Restore(r) = invoke(&f, &f.ws, restore(), Fault::None).await.unwrap() else {
+        panic!("missing restore")
+    };
+    assert_eq!(r.state, RestoreState::NoCheckpoint);
+}
+
+#[tokio::test]
+async fn independently_authored_restore_needs_matching_trailers_and_verified_pack() {
+    let f = Fixture::new();
+    let parent = git(&f.ws, &["rev-parse", "HEAD"]);
+    fs::write(f.ws.join("tracked"), "independent").unwrap();
+    let msg = format!(
+        "snapshot\n\nAura-Time: 42\nAura-Branch: main\nAura-Member: abcd\nAura-Head: {parent}"
+    );
+    git(&f.ws, &["commit", "-am", &msg]);
+    git(&f.ws, &["push", "origin", &format!("HEAD:{REFERENCE}")]);
+    git(&f.ws, &["reset", "--hard", &parent]);
+    for fault in [Fault::NoReceipt, Fault::ChangedRepo, Fault::WrongPack] {
+        assert_eq!(
+            invoke(&f, &f.ws, restore(), fault).await.unwrap_err(),
+            StatusCode::PRECONDITION_FAILED
+        );
+        assert_eq!(fs::read_to_string(f.ws.join("tracked")).unwrap(), "base");
+    }
+    let Report::Restore(r) = invoke(&f, &f.ws, restore(), Fault::None).await.unwrap() else {
+        panic!("missing restore")
+    };
+    assert_eq!(r.state, RestoreState::Restored);
     assert_eq!(
-        fs::read_to_string(dest.join("tracked")).unwrap(),
-        "known saved data"
+        fs::read_to_string(f.ws.join("tracked")).unwrap(),
+        "independent"
     );
 }
 
 #[tokio::test]
-async fn only_claimed_hosted_member_can_inspect_and_no_claimed_git_means_no_recovery() {
+async fn only_claimed_hosted_member_can_inspect_and_missing_broker_refuses_recovery() {
     let f = Fixture::new();
     let data = tempdir().unwrap();
     let state = cloud_state_in(data.path(), Some(f.ws.clone()));

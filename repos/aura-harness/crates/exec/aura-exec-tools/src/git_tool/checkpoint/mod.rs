@@ -35,8 +35,8 @@ mod snapshot;
 mod tests;
 
 pub use history::{adopt, delete_refs, list_checkpoints, Listed, Which};
-pub use remote::checkpoint;
-pub use restore::restore;
+pub use remote::{checkpoint, link_previous, prepare_local};
+pub use restore::{restore, restore_exact};
 
 use std::path::Path;
 use std::time::Duration;
@@ -327,6 +327,10 @@ fn mask_credentials(text: &str) -> String {
     }
 }
 
+// Only managed snapshot/apply use this scope. No process-global changes
+// and no transport (including lazy fetches) during these local operations.
+tokio::task_local! { static LOCAL_ONLY: (); }
+
 /// `git <subcmd> <args>` in `root` with `env`; its stdout when it exits 0.
 async fn git_env(
     root: &Path,
@@ -335,6 +339,26 @@ async fn git_env(
     env: &[(&str, &str)],
     timeout: Duration,
 ) -> Result<String, GitToolError> {
+    let mut local;
+    let env = if LOCAL_ONLY.try_with(|()| ()).is_ok() {
+        local = env.to_vec();
+        local.extend([
+            ("GIT_ALLOW_PROTOCOL", ""),
+            ("GIT_NO_REPLACE_OBJECTS", "1"),
+            ("GIT_CONFIG_GLOBAL", "/dev/null"),
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+            ("GIT_CONFIG_COUNT", "3"),
+            ("GIT_CONFIG_KEY_0", "core.hooksPath"),
+            ("GIT_CONFIG_VALUE_0", "/dev/null"),
+            ("GIT_CONFIG_KEY_1", "core.fsmonitor"),
+            ("GIT_CONFIG_VALUE_1", "false"),
+            ("GIT_CONFIG_KEY_2", "submodule.recurse"),
+            ("GIT_CONFIG_VALUE_2", "false"),
+        ]);
+        &local[..]
+    } else {
+        env
+    };
     let out = spawn_git_env(root, subcmd, args, env, timeout, "checkpoint").await?;
     if !out.status.success() {
         let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
