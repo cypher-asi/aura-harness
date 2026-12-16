@@ -3,6 +3,14 @@ use crate::cloud_hubs::recovery::Seed;
 
 #[tokio::test]
 async fn recovery_provision_is_one_shot_stdin_on_claimed_id_not_hub_receipt() {
+    let (f, result) = enrolled().await;
+    verify_receipt(&f, &result);
+    verify_replicas(&f, &result).await;
+    verify_liveness(&f).await;
+    verify_replacement(&f).await;
+}
+
+async fn enrolled() -> (Fixture, Value) {
     let mut f = Fixture::new();
     let t = tenant();
     assert!(recovery::prepare(&f.hubs, t, &mut f.slot)
@@ -38,10 +46,7 @@ async fn recovery_provision_is_one_shot_stdin_on_claimed_id_not_hub_receipt() {
     )
     .await
     .unwrap();
-    verify_receipt(&f, &result);
-    verify_replicas(&f, &result).await;
-    verify_liveness(&f).await;
-    verify_replacement(&f).await;
+    (f, result)
 }
 
 async fn verify_replacement(f: &Fixture) {
@@ -138,4 +143,70 @@ async fn verify_replicas(f: &Fixture, result: &Value) {
         assert_eq!(original.seeded(&f.hubs).await.unwrap(), claim);
     }
     f.boxd.state().guest_exec = None;
+}
+
+fn owner() -> Account {
+    Account::new("tenant".into(), "subject")
+}
+
+#[tokio::test]
+async fn diagnosis_is_owner_only_and_never_returns_machine_data() {
+    let (mut f, _) = enrolled().await;
+    let t = tenant();
+    let before = f.boxd.calls().len();
+    let other = aura_db::Uuid::from_u128(1);
+    for foreign in [
+        aura_db::Tenant { org_id: other, ..t },
+        aura_db::Tenant {
+            user_id: other,
+            ..t
+        },
+    ] {
+        assert_eq!(
+            diagnostics::compare(&f.hubs, foreign, owner()).await,
+            json!({"comparison":"unknown"})
+        );
+    }
+    assert_eq!(f.boxd.calls().len(), before);
+    assert!(
+        serde_json::from_value::<Request>(json!({"action":"diagnose","name":f.slot.name})).is_err()
+    );
+    let reservation = f.hubs.makings.account_vm(t).await.unwrap();
+    assert_eq!(
+        diagnostics::compare(&f.hubs, t, owner()).await,
+        json!({"comparison":"match"})
+    );
+    f.hubs.recovery.seed = None;
+    assert_eq!(
+        diagnostics::compare(&f.hubs, t, owner()).await,
+        json!({"comparison":"unknown"})
+    );
+    let get = format!("GetVm {}", f.slot.name);
+    assert_eq!(&f.boxd.calls()[before..], &[get.clone(), get]);
+    assert_eq!(f.hubs.makings.account_vm(t).await.unwrap(), reservation);
+}
+
+#[tokio::test]
+async fn diagnosis_rejects_replaced_instances_and_racing_generations() {
+    let (f, _) = enrolled().await;
+    let t = tenant();
+    let snapshot = owner().reserved(&f.hubs, t).await.unwrap();
+    verify_replacement(&f).await;
+    assert_eq!(
+        diagnostics::check_snapshot(&f.hubs, t, &snapshot)
+            .await
+            .unwrap(),
+        diagnostics::Comparison::Mismatch
+    );
+    assert_eq!(
+        diagnostics::compare(&f.hubs, t, owner()).await,
+        json!({"comparison":"mismatch"})
+    );
+    let (f, _) = enrolled().await;
+    let (vm, _) = f.hubs.boxd.runner_instance(&f.slot.name).await.unwrap();
+    f.boxd.put_machine(vm);
+    assert_eq!(
+        diagnostics::compare(&f.hubs, t, owner()).await,
+        json!({"comparison":"mismatch"})
+    );
 }

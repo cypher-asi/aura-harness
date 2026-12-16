@@ -267,3 +267,50 @@ async fn ambiguous_bootstrap_timeout_never_reposts_or_destroys() {
     assert!(f.calls.try_recv().is_err());
     assert!(f.ledger.rows().is_empty());
 }
+
+#[tokio::test]
+async fn occupied_is_diagnosed_once_and_never_becomes_a_placement() {
+    for (comparison, expected) in [
+        ("match", "original hub"),
+        ("mismatch", "conflicts"),
+        ("unknown", "Contact support"),
+        ("PRIVATE", "Contact support"),
+    ] {
+        let (tx, calls) = mpsc::unbounded_channel();
+        let app = Router::new().route(
+            "/v1/cloud/vms",
+            post(
+                move |headers: HeaderMap, Json(body): Json<Value>| async move {
+                    assert_eq!(headers["authorization"], "Bearer fleet-token");
+                    tx.send(body["action"].clone()).unwrap();
+                    match body["action"].as_str() {
+                        Some("select") => (StatusCode::OK, Json(super::super::tests::selection())),
+                        Some("bootstrap") => (
+                            StatusCode::FORBIDDEN,
+                            Json(json!({"error":{"code":"VM_SLOT_OCCUPIED"}})),
+                        ),
+                        _ => {
+                            assert_eq!(body, json!({"action":"diagnose"}));
+                            (StatusCode::OK, Json(json!({"comparison":comparison})))
+                        }
+                    }
+                },
+            ),
+        );
+        let mut f = serve(app, calls).await;
+        let (boot, _) = BootReporter::channel();
+        let err = f
+            .fleet
+            .provision_reported(request(), &boot)
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CloudError::SlotOccupied(_)));
+        safe(&err.to_string());
+        assert!(err.to_string().contains(expected));
+        for action in ["select", "bootstrap", "diagnose"] {
+            assert_eq!(f.calls.try_recv().unwrap(), action);
+        }
+        assert!(f.calls.try_recv().is_err());
+        assert!(f.ledger.rows().is_empty());
+    }
+}

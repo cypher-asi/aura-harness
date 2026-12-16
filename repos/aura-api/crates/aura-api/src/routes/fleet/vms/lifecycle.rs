@@ -81,7 +81,12 @@ pub(super) async fn lifecycle(
     validate(&action, account)?;
     let boxd = &hubs.boxd;
     let empty = json!({"machines":[]});
-    diagnostic.stage = "current_instance";
+    diagnostic.stage = if matches!(action, Request::List { .. }) && account.generation.is_some() {
+        // Even when current refuses stale labels, a reservation blocks placement.
+        "reservation_occupied"
+    } else {
+        "current_instance"
+    };
     let Some((vm, id)) = current(hubs, account).await? else {
         diagnostic.stage = "instance_missing";
         return if matches!(

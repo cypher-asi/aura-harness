@@ -153,10 +153,7 @@ impl ManagedBootstrap for ManagedProvider {
         if let Some(kind) = plan {
             body["plan"] = self.plan(name, kind).await?;
         }
-        let receipt: Receipt = self
-            .request("bootstrap", &body)
-            .await
-            .map_err(bootstrap_error)?;
+        let receipt = self.request_slot(&body).await?;
         tracing::info!(operation = "receipt", "validating managed slot");
         let labels = &receipt.machines[0].labels;
         if receipt.build != pin.build
@@ -201,4 +198,39 @@ fn bootstrap_error(err: CloudError) -> CloudError {
         other => return other,
     };
     CloudError::UnconfirmedBootstrap(reason)
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Diagnosis {
+    comparison: Comparison,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Comparison {
+    Match,
+    Mismatch,
+    Unknown,
+}
+
+impl ManagedProvider {
+    async fn request_slot(&self, body: &serde_json::Value) -> CloudResult<Receipt> {
+        match self.request("bootstrap", body).await {
+            Err(CloudError::SlotOccupied(_)) => Err(self.occupied().await),
+            result => result.map_err(bootstrap_error),
+        }
+    }
+
+    // Always return an error, even when the original assignment is intact.
+    pub(crate) async fn occupied(&self) -> CloudError {
+        let result: CloudResult<Diagnosis> = self
+            .request("diagnose", &serde_json::json!({"action":"diagnose"}))
+            .await;
+        CloudError::SlotOccupied(match result.map(|d| d.comparison) {
+            Ok(Comparison::Match) => "The account VM matches its original assignment. Check that assignment in the original hub.",
+            Ok(Comparison::Mismatch) => "VM identity or assignment conflicts with the reservation. Contact support for reconciliation.",
+            _ => "The original assignment could not be verified. Contact support for reconciliation.",
+        })
+    }
 }

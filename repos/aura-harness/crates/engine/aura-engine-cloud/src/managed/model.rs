@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 pub(super) fn refusal(action: &'static str, code: Option<&str>) -> CloudError {
     let reason = match (action, code) {
+        ("bootstrap" | "list", Some("VM_SLOT_OCCUPIED")) => return CloudError::SlotOccupied("Contact support."),
         ("bootstrap", Some("VM_PLAN_INVALID")) => "Invalid plan access. Reconnect the selected plan.",
         ("bootstrap", Some("VM_PLAN_SETUP")) => "Could not register plan access with Boxd. VM removed.",
         ("bootstrap", Some("VM_PLAN_ATTACHMENT")) => "Boxd did not confirm the VM's plan attachment. VM removed.",

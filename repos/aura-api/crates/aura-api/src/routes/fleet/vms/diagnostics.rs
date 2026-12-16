@@ -31,6 +31,7 @@ impl Diagnostic {
             return Err(error);
         }
         let code = match (self.stage, self.cleanup) {
+            ("namesake_exists" | "reservation_occupied", _) => "VM_SLOT_OCCUPIED",
             ("plan_validation", _) => "VM_PLAN_INVALID",
             ("plan_setup", "destroy_confirmed") => "VM_PLAN_SETUP",
             ("plan_attachment", "destroy_confirmed") => "VM_PLAN_ATTACHMENT",
@@ -55,6 +56,7 @@ impl RequestLog {
     pub(super) fn start(request: &Request) -> Self {
         use ring::rand::{SecureRandom, SystemRandom};
         let action = match request {
+            Request::Diagnose {} => "diagnose",
             Request::Select {} => "select",
             Request::Bootstrap { .. } => "bootstrap",
             Request::Model { .. } => "model",
@@ -90,4 +92,75 @@ impl RequestLog {
             tracing::info!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="success", duration_ms, cleanup, "cloud_vm");
         }
     }
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Comparison {
+    Match,
+    Mismatch,
+    Unknown,
+}
+
+// A snapshot, never a claim. Do not query the configured recovery tenant on
+// behalf of another caller, or treat provider labels alone as an assignment.
+pub(super) async fn compare(
+    hubs: &super::CloudHubs,
+    tenant: aura_db::Tenant,
+    account: super::Account,
+) -> serde_json::Value {
+    // Storage and provider failures are indistinguishable from missing proof.
+    let state = comparison(hubs, tenant, account)
+        .await
+        .unwrap_or(Comparison::Unknown);
+    json!({"comparison":state})
+}
+
+async fn comparison(
+    hubs: &super::CloudHubs,
+    tenant: aura_db::Tenant,
+    account: super::Account,
+) -> Result<Comparison, Error> {
+    let account = account.reserved(hubs, tenant).await?;
+    check_snapshot(hubs, tenant, &account).await
+}
+
+pub(super) async fn check_snapshot(
+    hubs: &super::CloudHubs,
+    tenant: aura_db::Tenant,
+    account: &super::Account,
+) -> Result<Comparison, Error> {
+    let generation = account.generation.as_ref().ok_or(Error::Fleet)?;
+    if !crate::config::is_sha256(generation) {
+        return Err(Error::Fleet);
+    }
+    let (vm, instance) = hubs
+        .boxd
+        .runner_instance(&account.name)
+        .await
+        .map_err(|_| Error::Fleet)?;
+    let original = super::recovery::original(hubs, tenant, &account.name, generation).await;
+    if !hubs
+        .makings
+        .account_vm(tenant)
+        .await?
+        .is_some_and(|(name, current)| name == account.name && current == *generation)
+        || account.verify(&vm).is_err()
+    {
+        return Ok(Comparison::Mismatch);
+    }
+    let original = original?;
+    if original
+        .slot
+        .labels
+        .get("aura.install")
+        .is_none_or(String::is_empty)
+        || instance.trim().is_empty()
+    {
+        return Err(Error::Fleet);
+    }
+    if instance != original.instance || super::verify(&vm, &original.slot).is_err() {
+        return Ok(Comparison::Mismatch);
+    }
+    Ok(Comparison::Match)
 }

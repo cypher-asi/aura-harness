@@ -21,6 +21,7 @@ use std::time::Duration;
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub(in crate::routes) enum Request {
     Select {},
+    Diagnose {},
     Bootstrap {
         name: String,
         agent: String,
@@ -187,6 +188,10 @@ async fn dispatch(
     let (hubs, tenant) = lifecycle::authorize(state, &caller, &request, diagnostic).await?;
     let mut account = Account::new(tenant.user_id.to_string(), caller.user.as_str());
     let result = match request {
+        Request::Diagnose {} => {
+            diagnostic.stage = "slot_comparison";
+            diagnostics::compare(hubs, tenant, account).await
+        }
         Request::Select {} => {
             diagnostic.stage = "image_selection";
             let image = images::selected(state.uploads.as_deref().ok_or(Error::NoRelease)?).await?;
@@ -318,6 +323,7 @@ async fn launch(
         .reserve_vm(tenant, &slot.name, &generation)
         .await?
     {
+        diagnostic.stage = "reservation_occupied";
         return Err(Error::Fleet);
     }
     restore(hubs, &slot, image, account, tenant, diagnostic).await
