@@ -15,7 +15,7 @@ use axum::{
 use serde::Serialize;
 use std::sync::Arc;
 
-const HASH: &str = "aura.recovery";
+pub(super) const HASH: &str = "aura.recovery";
 const PATH: &str = "/v1/cloud/recovery/grant";
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]

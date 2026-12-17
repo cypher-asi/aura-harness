@@ -14,11 +14,14 @@ impl Bootstrap {
     ) -> Result<Value, Error> {
         diagnostic.stage = "image_selection";
         let image = images::selected(state.uploads.as_deref().ok_or(Error::NoRelease)?).await?;
-        if self.name != account.name {
-            account
-                .choose(hubs, tenant, &self.agent, diagnostic)
-                .await?;
+        // A stale primary pin is an occupied target, not a request for more quota.
+        diagnostic.stage = "reservation_occupied";
+        if self.name == account.name && hubs.makings.account_vm(tenant).await?.is_some() {
+            return Err(Error::Fleet);
         }
+        account
+            .choose(hubs, tenant, &self.agent, diagnostic)
+            .await?;
         account.validate_pin(&self.owner, &self.name, &self.sha256, &image, diagnostic)?;
         diagnostic.stage = "slot_validation";
         account.plan = self.plan;
@@ -95,8 +98,43 @@ impl Account {
         }
     }
 
-    // Rows from before migration have no member column. Only a complete
-    // retained recovery proof can disambiguate those, not provider labels.
+    // Occupancy only: never turn provider labels into a binding or recovery proof.
+    async fn unenrolled_member(
+        &self,
+        hubs: &CloudHubs,
+        t: Tenant,
+        row: &VmSlot,
+    ) -> Result<String, Error> {
+        let read = || hubs.boxd.runner_instance(&row.machine);
+        let (vm, id) = read().await.map_err(|_| Error::Fleet)?;
+        self.verify(&vm)?;
+        let agent = vm.labels.get("aura.agent").ok_or(Error::Fleet)?;
+        let install = vm.labels.get("aura.install").ok_or(Error::Fleet)?;
+        Self::validate_member(agent, install)?;
+        if id.trim().is_empty() || vm.labels.contains_key(recovery::HASH) {
+            return Err(Error::Fleet);
+        }
+        let (again, instance) = read().await.map_err(|_| Error::Fleet)?;
+        self.verify(&again)?;
+        if id != instance
+            || vm.labels != again.labels
+            || !hubs.makings.vm_slots(t).await?.iter().any(|r| {
+                r.ordinal == 0
+                    && r.machine == row.machine
+                    && r.generation == row.generation
+                    && r.binding.is_none()
+            })
+            || hubs
+                .makings
+                .read_recovery(t, &row.machine, &row.generation)
+                .await?
+                .is_some()
+        {
+            return Err(Error::Fleet);
+        }
+        Ok(agent.clone())
+    }
+
     async fn prior_member(
         &self,
         hubs: &CloudHubs,
@@ -106,7 +144,9 @@ impl Account {
         if let Some((agent, _)) = &row.binding {
             return Ok(agent.clone());
         }
-        let original = recovery::original(hubs, t, &row.machine, &row.generation).await?;
+        if row.ordinal != 0 || !crate::config::is_sha256(&row.generation) {
+            return Err(Error::Fleet);
+        }
         let account = Self {
             name: self.name.clone(),
             user: self.user.clone(),
@@ -118,6 +158,16 @@ impl Account {
             recovery: None,
         }
         .bind(row.clone())?;
+        // A present but unreadable or conflicting receipt must never fall back.
+        if hubs
+            .makings
+            .read_recovery(t, &row.machine, &row.generation)
+            .await?
+            .is_none()
+        {
+            return account.unenrolled_member(hubs, t, row).await;
+        }
+        let original = recovery::original(hubs, t, &row.machine, &row.generation).await?;
         if diagnostics::check_snapshot(hubs, t, &account).await? != diagnostics::Comparison::Match {
             return Err(Error::Fleet);
         }

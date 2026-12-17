@@ -116,7 +116,7 @@ impl Account {
         Ok(())
     }
 
-    fn slot(&self, agent: &str, install: &str, image: &BuildSnapshot) -> Result<NewHubVm, Error> {
+    fn validate_member(agent: &str, install: &str) -> Result<(), Error> {
         if !crate::config::is_sha256(agent)
             || !(1..=32).contains(&install.len())
             || !install
@@ -125,6 +125,11 @@ impl Account {
         {
             return Err(Error::Fleet);
         }
+        Ok(())
+    }
+
+    fn slot(&self, agent: &str, install: &str, image: &BuildSnapshot) -> Result<NewHubVm, Error> {
+        Self::validate_member(agent, install)?;
         Ok(NewHubVm {
             name: self.name.clone(),
             size: "2x8".into(),
