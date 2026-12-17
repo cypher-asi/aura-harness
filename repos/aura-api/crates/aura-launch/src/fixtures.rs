@@ -51,7 +51,7 @@ pub fn failures() -> Vec<LaunchFailure> {
     all.extend(client_failures());
     for failure in &mut all {
         failure.launch = Some(LAUNCH);
-        failure.request_id = Some(REQUEST_ID.to_owned());
+        failure.request_id = Some(REQUEST_ID.into());
     }
     all
 }
@@ -159,7 +159,10 @@ pub fn messages() -> Result<Vec<(&'static str, Value)>, serde_json::Error> {
         ("requests/ready.json", to_value(ready())?),
         (
             "requests/enroll.json",
-            to_value(EnrollRequest { protocol: 1 })?,
+            to_value(EnrollRequest {
+                protocol: 1,
+                node_token: node_token(),
+            })?,
         ),
         (
             "responses/capabilities.json",

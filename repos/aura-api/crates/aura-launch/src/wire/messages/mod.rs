@@ -143,6 +143,10 @@ pub fn capacity_exhausted(occupied: &[Occupant], extra_grants: bool) -> LaunchFa
                 message,
                 " Slot {ordinal} (`{vm}`) is taken by a launch for member {member} that has not finished."
             ),
+            Occupier::Unassigned { state } => write!(
+                message,
+                " Slot {ordinal} (`{vm}`) holds a machine with no member recorded, {state}."
+            ),
         };
     }
     message.push_str(if extra_grants {

@@ -6,6 +6,11 @@
 //! - [`wire`]: the request and response types of `/v1/cloud/launches`, the
 //!   one launch error value [`wire::LaunchFailure`], its codes and next
 //!   actions, and the message templates the server fills.
+//! - [`phases`]: the server phases of a launch, over two traits:
+//!   [`provider::Provider`] (boxd and the node) and
+//!   [`store::LaunchStore`] (the launch record, [`record::Launch`]).
+//! - `fake`: a provider with scripted faults, an in-memory store, a node
+//!   and a clock, for every test layer.
 //! - `fixtures`: golden JSON samples of every request, response and code.
 //!   Server and client tests both read them, so either side changing the
 //!   wire fails the other's tests.
@@ -16,7 +21,14 @@
 //! older than the API shows the server's message instead of a generic
 //! denial.
 
+pub mod env;
+pub mod phases;
+pub mod provider;
+pub mod record;
+pub mod store;
 pub mod wire;
 
+#[doc(hidden)]
+pub mod fake;
 #[doc(hidden)]
 pub mod fixtures;

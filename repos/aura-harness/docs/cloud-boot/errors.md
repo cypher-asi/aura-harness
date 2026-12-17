@@ -99,7 +99,7 @@ On the wire:
 | `NODE_START_FAILED` | node | retry or contact_support | Exit code and the last lines of the node log. |
 | `RELEASE_MISMATCH` | node | retry | The VM's binary is not the pinned release. |
 | `PLAN_SETUP_FAILED` | plans | sign_in or retry | Which plan could not be attached. |
-| `NODE_TOKEN_MISMATCH` | claim | none | The client sent a different node token (a bug; reported, not retried). |
+| `NODE_TOKEN_MISMATCH` | claim | none | The client sent a different node token (a bug; reported, not retried). The request is refused and the launch is unchanged. |
 | `CLAIM_REJECTED` | claim | contact_support | Which claim field differed (build, protocol, port, sealed). |
 | `NODE_UNREACHABLE` | claim, wake | retry | The node did not answer. |
 | `SECURE_FAILED` | secure | retry | The sub-step: port pin, challenge, retain, recovery enrollment. |
