@@ -512,6 +512,7 @@ dependencies = [
  "aura-exec-tools",
  "aura-gate",
  "aura-hub-client",
+ "aura-launch",
  "aura-model",
  "aura-node",
  "aura-store-db",
@@ -1030,6 +1031,7 @@ dependencies = [
  "aura-engine",
  "aura-exec-merge-queue",
  "aura-exec-tools",
+ "aura-launch",
  "aura-store-db",
  "axum",
  "blake3",
@@ -1424,6 +1426,22 @@ dependencies = [
  "tokio",
  "uuid",
  "workspace-hack",
+]
+
+[[package]]
+name = "aura-launch"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "blake3",
+ "hex",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

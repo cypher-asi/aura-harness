@@ -80,8 +80,15 @@ impl VmFleet {
             operation = "publish",
             "verified disposable work and cleanup; publishing managed claim"
         );
+        let machine = result.machine.clone();
         let view = self.publish_managed(&request, result);
         unkept.disarm();
+        if let Some(api) = self.provider.managed_bootstrap() {
+            // Recorded for the sweeper; the machine is usable either way.
+            if let Err(error) = api.ready(&machine).await {
+                tracing::warn!(%error, "the Aura API did not record the launch ready");
+            }
+        }
         Ok(view)
     }
 

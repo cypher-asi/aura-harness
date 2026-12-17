@@ -34,6 +34,10 @@ pub(crate) struct ManagedProvider {
     // Only one active managed agent per account. Avoid resending unchanged
     // access on every turn. This fingerprint is never persisted or logged.
     published_plan: parking_lot::Mutex<Option<blake3::Hash>>,
+    /// The launch protocol the API answered, once asked (`launch`).
+    launch_protocol: parking_lot::Mutex<Option<u32>>,
+    /// Machines this provider launched through `/v1/cloud/launches`.
+    launched: launch::LaunchedMachines,
 }
 
 #[derive(Deserialize)]
@@ -89,6 +93,7 @@ impl From<Slot> for MachineInfo {
 #[cfg(test)]
 pub(crate) use tests::runner_fixture;
 
+pub(crate) mod launch;
 pub(crate) mod reconnect;
 
 impl ManagedProvider {
@@ -107,6 +112,8 @@ impl ManagedProvider {
             client,
             endpoint,
             published_plan: parking_lot::Mutex::new(None),
+            launch_protocol: parking_lot::Mutex::new(None),
+            launched: launch::LaunchedMachines::default(),
         })
     }
 

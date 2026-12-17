@@ -25,6 +25,10 @@ aura-exec-tools = { path = "../../exec/aura-exec-tools" }
 # the tree through aura-exec-tools.
 aura-exec-merge-queue = { path = "../../exec/aura-exec-merge-queue" }
 aura-store-db = { path = "../../store/aura-store-db" }
+# The cloud launch wire and error model, shared with aura-api
+# (`docs/cloud-boot/`): `managed::launch` speaks `/v1/cloud/launches`, and
+# its tests serve aura-launch's router over its fakes.
+aura-launch = { path = "../../../../aura-api/crates/aura-launch" }
 async-trait = { workspace = true }
 blake3 = { workspace = true }
 bytes = { workspace = true }

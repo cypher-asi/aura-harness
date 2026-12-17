@@ -103,6 +103,8 @@ impl NodeHandler for ScriptedNode {
             port: 8080,
             protocol: 2,
             sealed: 0,
+            tools: vec!["git_ship".into(), "git_push".into()],
+            features: vec!["turn_input".into()],
         })
     }
 }
