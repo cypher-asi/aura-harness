@@ -2,7 +2,8 @@
 
 Status: being built. Written 2026-12 against `main` at `33abc69f`.
 Landed: B1 (`aura-launch` wire crate), B2 (old-path refusals explained),
-B3 (`vm_launches` table and store functions).
+B3 (`vm_launches` table and store functions), B4 (the phase machine,
+its fakes and per-phase tests, and the interrupt-anywhere test).
 Build phases B1 to B9 below land one at a time through the merge queue.
 
 This folder is the design for launching a managed member VM (a channel
@@ -130,7 +131,7 @@ path makes.
 until the launch is `ready` or `failed`. Each advance runs phases until one
 returns `pending` (with a `retry_after`) or about 20 s have passed. No phase
 starts unless its worst-case timeout fits the time left, so a request ends
-well inside Vercel's 60 s. A phase lease (30 s, compare-and-swap on the row)
+well inside Vercel's 60 s. A phase lease (60 s, renewed before each phase; compare-and-swap on the row)
 makes a concurrent or repeated advance return the current state instead of
 acting twice. An expired lease, from a function that was killed, lets the
 next advance re-run that phase, which is safe because every phase looks

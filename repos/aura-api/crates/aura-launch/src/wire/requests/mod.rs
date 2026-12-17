@@ -102,10 +102,12 @@ impl ReadyRequest {
     }
 }
 
-/// `POST /v1/cloud/launches/{id}/enroll`: run recovery enrollment again.
+/// `POST /v1/cloud/launches/{id}/enroll`: run recovery enrollment again,
+/// for a launch this API recorded. The node token binds the enrollment.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnrollRequest {
     pub protocol: u32,
+    pub node_token: NodeToken,
 }
 
 fn check_protocol(protocol: u32) -> Result<(), RequestField> {

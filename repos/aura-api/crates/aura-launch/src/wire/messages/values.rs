@@ -21,6 +21,8 @@ pub enum ProviderOp {
     AttachSecret,
     DeleteSecret,
     GetSnapshot,
+    /// Recovery enrollment of a launched machine (`secure`).
+    EnrollRecovery,
 }
 
 impl ProviderOp {
@@ -41,6 +43,7 @@ impl ProviderOp {
             Self::AttachSecret => "AttachSecret",
             Self::DeleteSecret => "DeleteSecret",
             Self::GetSnapshot => "GetSnapshot",
+            Self::EnrollRecovery => "EnrollRecovery",
         }
     }
 }
@@ -190,6 +193,8 @@ pub enum Occupier {
     ProviderOnly,
     /// Another launch that has not finished.
     Launching { member: Ident },
+    /// A machine reserved before members were recorded.
+    Unassigned { state: MachineState },
 }
 
 /// A node claim field that differed from what the launch expected.
