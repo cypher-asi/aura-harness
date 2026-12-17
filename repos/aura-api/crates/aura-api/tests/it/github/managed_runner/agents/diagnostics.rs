@@ -30,6 +30,19 @@ struct CaptureLog {
 }
 
 impl CaptureLog {
+    /// Capture this thread's events. Tests run in parallel, and one that
+    /// hits a `/vms` callsite with no subscriber can cache it as never
+    /// interesting while this subscriber is being set (tracing's interest
+    /// cache), dropping events here; rebuilding the cache after setting it
+    /// makes every callsite see this subscriber.
+    fn capture(&self) -> tracing::subscriber::DefaultGuard {
+        let guard = tracing::subscriber::set_default(
+            tracing_subscriber::registry().with(self.events.clone()),
+        );
+        tracing::callsite::rebuild_interest_cache();
+        guard
+    }
+
     fn check(&mut self, action: &str, stage: Option<&str>) {
         self.terminal(action, stage, "none");
     }
@@ -128,8 +141,7 @@ async fn vm_diagnostics_identify_refusals_without_disclosing_inputs() {
         with_store(false, false, None, Some(blob.store(Duration::from_secs(2)))).await;
     let before = boxd.calls();
     let mut log = CaptureLog::default();
-    let subscriber = tracing_subscriber::registry().with(log.events.clone());
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = log.capture();
     let select = json!({"action":"select"});
     assert_eq!(
         world.post_json(VMS, &select).await.status,
@@ -209,8 +221,7 @@ async fn writer_probe_failure_and_invalidated_selection_never_create() {
     let (blob, world, boxd, req) = linked().await;
     let before = boxd.calls();
     let mut log = CaptureLog::default();
-    let _guard =
-        tracing::subscriber::set_default(tracing_subscriber::registry().with(log.events.clone()));
+    let _guard = log.capture();
     log.refused(&world, &req, "writer_lookup").await;
     authorize(&world);
     image(&blob, &boxd, &"b".repeat(64));
@@ -226,8 +237,7 @@ async fn readiness_timeout_rolls_back_before_a_delayed_success() {
     let (_blob, world, boxd, req) = linked().await;
     authorize(&world);
     let mut log = CaptureLog::default();
-    let _guard =
-        tracing::subscriber::set_default(tracing_subscriber::registry().with(log.events.clone()));
+    let _guard = log.capture();
     boxd.state().pending_domain_reads = 10;
     let elapsed = log
         .rollback(&world, &req, "running_timeout", "destroy_confirmed")
@@ -258,9 +268,7 @@ async fn failed_launch_reports_primary_reason_and_cleanup_independently() {
         let (_blob, world, boxd, req) = linked_with(memory).await;
         authorize(&world);
         let mut log = CaptureLog::default();
-        let _guard = tracing::subscriber::set_default(
-            tracing_subscriber::registry().with(log.events.clone()),
-        );
+        let _guard = log.capture();
         match stage {
             "restore" => boxd.state().lose_create_reply = true,
             "claim" => boxd.state().claim_reply = Some("private guest output".into()),
