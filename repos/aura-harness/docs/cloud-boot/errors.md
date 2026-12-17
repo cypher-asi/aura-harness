@@ -124,7 +124,7 @@ the new model shows instead.
 | Fresh launch refused because the VM name already existed (`bootstrap → refused → namesake_exists`, `cleanup=none`), though another slot grant existed | `VM_SLOT_OCCUPIED`: "Managed VM slot occupied. Contact support. Do not retry placement." | `reserve` skips the occupied ordinal and takes the granted one. With no free ordinal: `CAPACITY_EXHAUSTED` naming the VM with no reservation and the grants. (RUS1001's fix already covers the legacy primary case.) |
 | Readiness 503s | Launch failed as unavailable with no reason | `preflight` returns `SERVICE_NOT_READY` naming the dependency; `/health/ready` reports launch prerequisites without changing its status. |
 | A failed VM destroy left machines behind | `VM_START_UNCONFIRMED` / "could not confirm VM creation or cleanup" and an orphan | `cleanup` stays `CLEANUP_PENDING` and retries until the instance is confirmed absent; the original cause stays the headline. |
-| GetVm permission denials | Generic `FLEET_REFUSED` 403 | `PROVIDER_REFUSED`: "boxd GetVm returned PermissionDenied for `<name>`: the API's boxd key may not read this account's VMs", caught in `preflight` before anything is made. |
+| GetVm permission denials | Generic `FLEET_REFUSED` 403 | `SERVICE_NOT_READY` in `preflight`: "boxd GetVm returned PermissionDenied for `<name>`: the API's boxd key may not read this account's VMs", before anything is made. A denial later in the launch is `PROVIDER_REFUSED`. |
 | Generic error messages that hid the cause | "Cloud VM bootstrap refused (403)" | Every failure has a phase, code, server-written message and next action. |
 | Client builds lagging the API | A new server code fell through to `FleetDenied` | The client shows `message` for codes it does not know; protocol negotiation picks the path; removed actions answer `UPDATE_APP`. |
 | Recovery enrollment only possible at fresh bootstrap | Enrollment silently absent after any retry | `secure` records enrollment as a sub-step that can re-run, or run later through `.../enroll`, for launches this API recorded. |
@@ -132,25 +132,33 @@ the new model shows instead.
 
 ## Old codes, mapped
 
-For B2 (old path, additive fields) and for reading old logs.
+For B2 (old path, additive fields) and for reading old logs. Since B2 an old
+`/vms` refusal keeps its `code` and status, and adds the failure's `phase`,
+`message`, `next`, `cleanup` and `request_id`, with its new code as
+`launch_code` (`routes/fleet/vms/explain.rs`). The old path knows less than
+the new phases do, so some rows are coarser there than on the new path:
 
 | Old stage or code | New phase and code |
 |-------------------|--------------------|
 | `github_link_missing`, `writer_denied` → `VM_ACCESS_DENIED` | authorize, `ACCESS_DENIED` |
-| `github_configuration`, `writer_lookup` → `VM_ACCESS_UNAVAILABLE` | authorize, `ACCESS_UNAVAILABLE` |
-| `owner_mismatch`, `name_mismatch`, `slot_validation` → `VM_REQUEST_INVALID` | reserve, `REQUEST_INVALID` |
-| `digest_mismatch` → `VM_RELEASE_CHANGED` | gone: the release is pinned at reserve |
-| `capacity` → `VM_CAPACITY_EXHAUSTED` | reserve, `CAPACITY_EXHAUSTED` |
-| `namesake_exists`, `reservation_occupied` → `VM_SLOT_OCCUPIED` | reserve, `CAPACITY_EXHAUSTED` or `MEMBER_ALREADY_PLACED` |
+| `github_configuration`, `github_link_lookup`, `writer_lookup` → `VM_ACCESS_UNAVAILABLE` | authorize, `ACCESS_UNAVAILABLE` |
+| `owner_mismatch`, `name_mismatch`, `slot_validation` → `VM_REQUEST_INVALID` | reserve, `REQUEST_INVALID` naming `owner`, `name` or `agent and install` |
+| `digest_mismatch` → `VM_RELEASE_CHANGED` | old path: preflight, `SERVICE_NOT_READY`, `next: retry`. Gone on the new path: the release is pinned at reserve |
+| `capacity` → `VM_CAPACITY_EXHAUSTED` | reserve, `CAPACITY_EXHAUSTED` (the old path lists no occupants) |
+| `member_placed` (new in B2, split from `reservation_occupied`) → `VM_SLOT_OCCUPIED` | reserve, `MEMBER_ALREADY_PLACED` |
+| `namesake_exists`, `reservation_occupied` → `VM_SLOT_OCCUPIED` | old path: reserve, `SLOT_CONFLICT` naming the VM. New path: `CAPACITY_EXHAUSTED` listing the occupants |
 | `namesake_lookup` → `VM_STATUS_UNAVAILABLE` | preflight or reserve, `PROVIDER_UNAVAILABLE` / `PROVIDER_REFUSED` |
 | `image_selection`, `snapshot_ready` → `HUB_RELEASE_UNAVAILABLE` | preflight, `SERVICE_NOT_READY` |
 | `plan_*` → `VM_PLAN_*` | plans, `PLAN_SETUP_FAILED` (claim with plans: `CLAIM_REJECTED`) |
 | `restore`, `running`, `running_timeout` | create, `PROVIDER_*`; boot, `BOOT_TIMEOUT` |
 | `node_exec`, `node_start`, `domain` | node, `NODE_START_FAILED`; boot, `SLOT_CONFLICT` for a wrong domain |
-| `claim` → `VM_CLAIM_FAILED` | claim, `CLAIM_REJECTED` / `NODE_UNREACHABLE` |
+| `claim` → `VM_CLAIM_FAILED` | claim, `CLAIM_REJECTED` (field `receipt` on the old path) / `NODE_UNREACHABLE` |
 | `proxy_port`, `proxy_challenge`, `retain` | secure, `SECURE_FAILED` |
-| any `*_uncertain` cleanup | `CLEANUP_PENDING` attached to the original failure |
+| any `*_uncertain` cleanup | `CLEANUP_PENDING` attached to the original failure; on the old path, which never retries a cleanup, `next` becomes `contact_support` |
 | `model_access` → `VM_MODEL_DENIED` | first turn, `MODEL_ACCESS` |
+
+Stages outside launching (`account_lookup`, `configuration`, `lifecycle_*`,
+`generation`, `reservation`) keep today's body with no added fields.
 
 ## Client side
 

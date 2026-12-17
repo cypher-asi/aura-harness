@@ -36,6 +36,9 @@ async fn list_refusal_stages_are_private_and_constant() {
     let warnings = FleetWarnings::default();
     let subscriber = tracing_subscriber::registry().with(warnings.clone());
     let _guard = tracing::subscriber::set_default(subscriber);
+    // As `CaptureLog::capture`: a parallel test may have cached a callsite
+    // as never interesting while this subscriber was being set.
+    tracing::callsite::rebuild_interest_cache();
     let request = json!({"action":"list","name":""});
     let ensure = json!({"action":"ensure","name":"coord-slot"});
     let refused = (

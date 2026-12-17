@@ -23,6 +23,33 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Events {
     }
 }
 
+thread_local! {
+    /// The capture the events of this thread go to, while one is active.
+    static SINK: std::cell::RefCell<Option<Events>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The process-wide layer: hands each event to its thread's capture.
+struct ToCapture;
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ToCapture {
+    fn on_event(&self, event: &tracing::Event<'_>, ctx: tracing_subscriber::layer::Context<'_, S>) {
+        SINK.with(|sink| {
+            if let Some(events) = sink.borrow().as_ref() {
+                tracing_subscriber::Layer::<S>::on_event(events, event, ctx);
+            }
+        });
+    }
+}
+
+/// Stops this thread's capture when dropped.
+struct Capturing;
+
+impl Drop for Capturing {
+    fn drop(&mut self) {
+        SINK.with(|sink| *sink.borrow_mut() = None);
+    }
+}
+
 #[derive(Default)]
 struct CaptureLog {
     events: Events,
@@ -30,6 +57,25 @@ struct CaptureLog {
 }
 
 impl CaptureLog {
+    /// Capture this thread's `/vms` events until the guard drops.
+    ///
+    /// One process-wide subscriber routes each event to the capture of the
+    /// thread it happened on. A scoped subscriber per test is not enough:
+    /// tracing caches each callsite's interest and the maximum level for
+    /// the whole process, and parallel tests setting and dropping their own
+    /// subscribers race on those caches, so a test could miss its events.
+    fn capture(&self) -> Capturing {
+        static GLOBAL: std::sync::Once = std::sync::Once::new();
+        GLOBAL.call_once(|| {
+            // Fails only if another test set one first; this binary sets no other.
+            let _ = tracing::subscriber::set_global_default(
+                tracing_subscriber::registry().with(ToCapture),
+            );
+        });
+        SINK.with(|sink| *sink.borrow_mut() = Some(self.events.clone()));
+        Capturing
+    }
+
     fn check(&mut self, action: &str, stage: Option<&str>) {
         self.terminal(action, stage, "none");
     }
@@ -41,15 +87,15 @@ impl CaptureLog {
                 json!({"message":"unclaimed image instance needs reconciliation"})
             );
         }
-        assert_eq!(events.len(), 2);
+        assert_eq!(events.len(), 2, "{events:?}");
         let id = events[0]["request_id"].as_str().unwrap();
         assert_eq!(id.len(), 32);
         assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
         assert!(self.ids.insert(id.into()));
         // Exact allowlist: no request data, credentials or upstream text.
-        let mut expected =
-            json!({"message":"cloud_vm","action":action,"request_id":id,"outcome":"started"});
+        let mut expected = json!({"message":"cloud_vm","action":action,"request_id":id,"protocol":"0","outcome":"started"});
         assert_eq!(events[0], expected);
+        expected.as_object_mut().unwrap().remove("protocol");
         expected["outcome"] = if let Some(stage) = stage {
             expected["stage"] = json!(stage);
             json!("refused")
@@ -82,8 +128,42 @@ impl CaptureLog {
             (_, "none") => "VM_REQUEST_INVALID",
             _ => "VM_START_UNCONFIRMED",
         };
-        assert_eq!(response.json(), json!({"error":{"code":code}}));
+        let body = response.json();
+        assert_eq!(body["error"]["code"], code);
+        explained(&body, cleanup);
         self.terminal("bootstrap", Some(stage), cleanup)
+    }
+}
+
+/// The launch failure beside the old code (B2): a phase, a next action and
+/// a server-written message, with nothing from the request or boxd in it.
+fn explained(body: &Value, cleanup: &str) {
+    let error = &body["error"];
+    assert!(error["phase"].is_string(), "{body}");
+    assert!(error["next"].is_string(), "{body}");
+    assert!(error["launch_code"].is_string(), "{body}");
+    assert!(
+        error["message"].as_str().is_some_and(|m| m.len() > 20),
+        "{body}"
+    );
+    assert_eq!(
+        error["request_id"].as_str().map(str::len),
+        Some(32),
+        "{body}"
+    );
+    let text = body.to_string().to_lowercase();
+    assert!(
+        !text.contains("private") && !text.contains("input"),
+        "{body}"
+    );
+    let state = match cleanup {
+        "none" => "nothing",
+        "destroy_confirmed" => "done",
+        _ => "pending",
+    };
+    assert_eq!(error["cleanup"]["state"], state, "{body}");
+    if state == "pending" {
+        assert_eq!(error["next"], "contact_support", "{body}");
     }
 }
 
@@ -94,8 +174,7 @@ async fn vm_diagnostics_identify_refusals_without_disclosing_inputs() {
         with_store(false, false, None, Some(blob.store(Duration::from_secs(2)))).await;
     let before = boxd.calls();
     let mut log = CaptureLog::default();
-    let subscriber = tracing_subscriber::registry().with(log.events.clone());
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let _guard = log.capture();
     let select = json!({"action":"select"});
     assert_eq!(
         world.post_json(VMS, &select).await.status,
@@ -175,8 +254,7 @@ async fn writer_probe_failure_and_invalidated_selection_never_create() {
     let (blob, world, boxd, req) = linked().await;
     let before = boxd.calls();
     let mut log = CaptureLog::default();
-    let _guard =
-        tracing::subscriber::set_default(tracing_subscriber::registry().with(log.events.clone()));
+    let _guard = log.capture();
     log.refused(&world, &req, "writer_lookup").await;
     authorize(&world);
     image(&blob, &boxd, &"b".repeat(64));
@@ -192,8 +270,7 @@ async fn readiness_timeout_rolls_back_before_a_delayed_success() {
     let (_blob, world, boxd, req) = linked().await;
     authorize(&world);
     let mut log = CaptureLog::default();
-    let _guard =
-        tracing::subscriber::set_default(tracing_subscriber::registry().with(log.events.clone()));
+    let _guard = log.capture();
     boxd.state().pending_domain_reads = 10;
     let elapsed = log
         .rollback(&world, &req, "running_timeout", "destroy_confirmed")
@@ -224,9 +301,7 @@ async fn failed_launch_reports_primary_reason_and_cleanup_independently() {
         let (_blob, world, boxd, req) = linked_with(memory).await;
         authorize(&world);
         let mut log = CaptureLog::default();
-        let _guard = tracing::subscriber::set_default(
-            tracing_subscriber::registry().with(log.events.clone()),
-        );
+        let _guard = log.capture();
         match stage {
             "restore" => boxd.state().lose_create_reply = true,
             "claim" => boxd.state().claim_reply = Some("private guest output".into()),

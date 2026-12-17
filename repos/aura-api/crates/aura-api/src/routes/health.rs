@@ -32,7 +32,9 @@ pub(super) async fn live() -> Json<Value> {
 /// database role obeys row-level security (`obeys_rls`, `bypasses_rls`,
 /// or `unknown` when it couldn't be read); a role that bypasses it fails
 /// `accounts` too once aura-api refuses it
-/// ([`crate::accounts::RlsPolicy`]). zauth is not probed: its
+/// ([`crate::accounts::RlsPolicy`]). `launch` lists what a cloud VM launch
+/// needs that the server can see without calling boxd (`docs/cloud-boot/`,
+/// preflight); like `uploads`, it never changes the status. zauth is not probed: its
 /// keys are cached, and an outage already answers 503 per request.
 pub(super) async fn ready(State(state): State<AppState>) -> (StatusCode, Json<Value>) {
     let database = probe("database", state.accounts.ping()).await;
@@ -64,8 +66,29 @@ pub(super) async fn ready(State(state): State<AppState>) -> (StatusCode, Json<Va
         "accounts": accounts.err().unwrap_or("ok"),
         "uploads": uploads,
         "role": role,
+        "launch": launch(&state),
     });
     (status, Json(body))
+}
+
+/// The launch prerequisites the server holds itself: boxd's configuration
+/// and the release store. Per-account ones (slot grants, the boxd key's
+/// reach) are checked by each launch.
+fn launch(state: &AppState) -> Value {
+    let word = |present: bool| {
+        if present {
+            "configured"
+        } else {
+            "not configured"
+        }
+    };
+    let cloud = state.cloud_hubs.is_some();
+    let releases = state.uploads.is_some();
+    json!({
+        "status": if cloud && releases { "ready" } else { "not ready" },
+        "cloud": word(cloud),
+        "releases": word(releases),
+    })
 }
 
 /// Whether the database role obeys row-level security, in a word.

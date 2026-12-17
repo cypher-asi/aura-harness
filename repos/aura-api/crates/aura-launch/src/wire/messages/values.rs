@@ -124,6 +124,12 @@ pub enum RequestField {
     NodeTokenHash,
     Plan,
     Commit,
+    /// The owner the old `/vms` select pinned (old path only).
+    Owner,
+    /// The VM name the old `/vms` select pinned (old path only).
+    Name,
+    /// The agent and install together, as the old path checks them.
+    Member,
 }
 
 impl RequestField {
@@ -138,6 +144,9 @@ impl RequestField {
             Self::NodeTokenHash => "node_token_hash",
             Self::Plan => "plan",
             Self::Commit => "commit",
+            Self::Owner => "owner",
+            Self::Name => "name",
+            Self::Member => "agent and install",
         }
     }
 }
@@ -191,6 +200,8 @@ pub enum ClaimField {
     Protocol,
     Port,
     Sealed,
+    /// The receipt as a whole, when the field is not known (old path).
+    Receipt,
 }
 
 impl ClaimField {
@@ -202,6 +213,7 @@ impl ClaimField {
             Self::Protocol => "protocol",
             Self::Port => "port",
             Self::Sealed => "sealed",
+            Self::Receipt => "receipt",
         }
     }
 }

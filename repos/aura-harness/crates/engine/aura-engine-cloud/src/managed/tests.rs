@@ -417,3 +417,5 @@ async fn extra_slot_pins_the_exact_name_across_bootstrap() {
         assert!(!super::bootstrap::account_slot("one", invalid));
     }
 }
+
+mod launch_refusals;

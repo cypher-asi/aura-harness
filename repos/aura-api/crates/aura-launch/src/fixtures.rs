@@ -68,7 +68,7 @@ fn server_failures() -> Vec<LaunchFailure> {
             needed: 12,
         }),
         messages::request_invalid(RequestField::Agent),
-        messages::member_already_placed(&member, &vm, MachineState::Sleeping),
+        messages::member_already_placed(Some(&member), &vm, MachineState::Sleeping),
         messages::capacity_exhausted(&occupants(&vm, &member), false),
         messages::slot_contended(),
         messages::slot_conflict(Phase::Create, &vm),
@@ -84,7 +84,7 @@ fn server_failures() -> Vec<LaunchFailure> {
             ProviderFault::Timeout { seconds: 30 },
             &vm,
         ),
-        messages::boot_timeout(&vm, MachineState::Starting, 5)
+        messages::boot_timeout(&vm, MachineState::Starting, 300)
             .with_cleanup(messages::pending_cleanup(&[Remaining::Vm(vm.clone())])),
         messages::node_start_failed(&vm, Some(1), &node_log()),
         messages::release_mismatch(&vm, &ident("a1b2c3d4e5f60718")),

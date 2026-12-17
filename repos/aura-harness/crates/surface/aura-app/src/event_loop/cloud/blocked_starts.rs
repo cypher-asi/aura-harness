@@ -254,12 +254,15 @@ mod tests {
     #[test]
     fn vm_refusal_never_schedules_another_launch() {
         assert_eq!(
-            StartFailure::from(aura_engine_cloud::CloudError::SlotOccupied("occupied")).retry,
+            StartFailure::from(aura_engine_cloud::CloudError::SlotOccupied(
+                "occupied".into()
+            ))
+            .retry,
             StartRetry::Manual
         );
         let failed = StartFailure::from(aura_engine_cloud::CloudError::VmRefused {
             action: "bootstrap",
-            reason: "VM slot occupied.",
+            reason: "VM slot occupied.".into(),
         });
         assert_eq!(failed.retry, StartRetry::Manual);
     }

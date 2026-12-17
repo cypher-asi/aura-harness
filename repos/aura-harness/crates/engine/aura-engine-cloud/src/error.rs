@@ -1,6 +1,7 @@
 //! Errors from the cloud layer. Every variant names the operation and,
 //! where there is one, the machine or snapshot it was about.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -25,18 +26,19 @@ pub enum CloudError {
         "Cloud VM {0} refused (403). The service did not specify why. Check VM status before another launch."
     )]
     FleetDenied(&'static str),
-    /// Static, action-specific explanation of a managed VM refusal.
+    /// Why a managed VM request was refused: the API's own message when it
+    /// sent one (`docs/cloud-boot/errors.md`), else a fixed one per code.
     #[error("Cloud VM {action} refused (403). {reason}")]
     VmRefused {
         action: &'static str,
-        reason: &'static str,
+        reason: Cow<'static, str>,
     },
     /// The API explicitly requested a recent interactive sign-in.
     #[error("Managed fleet {0} requires a recent ZID sign-in. Use /login for ZID, then retry within 10 minutes.")]
     FreshSignInRequired(&'static str),
     /// Occupancy is terminal. A diagnostic is not a placement receipt.
     #[error("Managed VM slot occupied. {0} Do not retry placement.")]
-    SlotOccupied(&'static str),
+    SlotOccupied(Cow<'static, str>),
     /// A managed allocation may already exist. Never automatically replay it.
     #[error("Managed bootstrap {0}. Check the account's VM status before manually retrying.")]
     UnconfirmedBootstrap(String),

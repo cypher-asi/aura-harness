@@ -1,6 +1,7 @@
 # Cloud VM launch, rebuilt
 
-Status: plan, not built. Written 2026-12 against `main` at `33abc69f`.
+Status: being built. Written 2026-12 against `main` at `33abc69f`.
+Landed: B1 (`aura-launch` wire crate), B2 (old-path refusals explained).
 Build phases B1 to B9 below land one at a time through the merge queue.
 
 This folder is the design for launching a managed member VM (a channel
@@ -210,7 +211,9 @@ The API deploys before any client that needs it, always.
 - Every failure carries a server-written `message`, so a client older than
   the server still shows the real cause even for a code it does not know.
 - B2 makes the old path's refusals carry `phase`, `message` and `next` too.
-  Old clients read only `error.code` and are unaffected.
+  Old clients read only `error.code` and are unaffected. The client shows
+  `message` only from a body that has `phase` and `next`, so no other
+  response text ever reaches the user.
 
 ## 6. Existing VMs, including EXP294's sleeping VM
 

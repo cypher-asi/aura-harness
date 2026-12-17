@@ -431,3 +431,4 @@ async fn cancellation_requires_provider_attestation_and_confirmed_destroy() {
 }
 mod automatic;
 mod recovery_tests;
+mod refusals;
