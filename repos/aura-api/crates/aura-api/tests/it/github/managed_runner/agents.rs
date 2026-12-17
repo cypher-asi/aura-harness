@@ -186,14 +186,20 @@ async fn race(world: &World, boxd: &FakeBoxd, legacy: &Value, native: &Value) {
         (b, a)
     };
     assert_eq!(winner.status, StatusCode::OK);
-    assert_eq!(
-        loser.code(),
-        if winner.json()["machines"][0]["name"] == legacy["name"] {
-            "VM_SLOT_OCCUPIED"
-        } else {
-            "FLEET_REFUSED"
-        }
-    );
+    let loser = loser.code();
+    let loser = loser.as_str().unwrap_or_default();
+    if winner.json()["machines"][0]["name"] == legacy["name"] {
+        // The native request meets the legacy reservation either at its
+        // stale-pin check (occupied) or, when the reservation lands just
+        // after that check, when it chooses a slot (no free slot). Both
+        // refuse before anything is made.
+        assert!(
+            ["VM_SLOT_OCCUPIED", "VM_CAPACITY_EXHAUSTED"].contains(&loser),
+            "{loser}"
+        );
+    } else {
+        assert_eq!(loser, "FLEET_REFUSED");
+    }
     assert_eq!(
         boxd.calls()[before..]
             .iter()
