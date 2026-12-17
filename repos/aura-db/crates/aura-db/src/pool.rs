@@ -92,19 +92,35 @@ pub fn connect_lazy(config: &DbConfig) -> PgPool {
 /// # Errors
 /// [`DbError::Query`] when a migration fails; the ones before it stay.
 pub async fn migrate(pool: &PgPool) -> Result<i64, DbError> {
+    migrate_through(pool, i64::MAX).await
+}
+
+/// Apply the migrations up to and including `version`: for tests that
+/// show a migration applies on top of rows written by the ones before it.
+///
+/// # Errors
+/// As [`migrate`].
+#[doc(hidden)]
+pub async fn migrate_through(pool: &PgPool, version: i64) -> Result<i64, DbError> {
     use sqlx::migrate::{Migration, MigrationType, Migrator};
     use std::borrow::Cow;
 
-    static MIGRATOR: Migrator = Migrator {
-        migrations: Cow::Borrowed(include!(concat!(env!("OUT_DIR"), "/migrations.rs"))),
+    static ALL: &[Migration] = include!(concat!(env!("OUT_DIR"), "/migrations.rs"));
+    let migrator = Migrator {
+        migrations: Cow::Owned(
+            ALL.iter()
+                .filter(|m| m.version <= version)
+                .cloned()
+                .collect(),
+        ),
         ..Migrator::DEFAULT
     };
-    MIGRATOR.run(pool).await.map_err(|err| DbError::Query {
+    migrator.run(pool).await.map_err(|err| DbError::Query {
         what: "migrate",
         target: "the database".to_string(),
         why: err.to_string(),
     })?;
-    Ok(MIGRATOR.iter().map(|m| m.version).max().unwrap_or(0))
+    Ok(migrator.iter().map(|m| m.version).max().unwrap_or(0))
 }
 
 /// `SELECT version()` on `pool`, under `config`'s statement timeout.

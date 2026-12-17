@@ -21,6 +21,8 @@ pub enum ProviderOp {
     AttachSecret,
     DeleteSecret,
     GetSnapshot,
+    /// Recovery enrollment of a launched machine (`secure`).
+    EnrollRecovery,
 }
 
 impl ProviderOp {
@@ -41,6 +43,7 @@ impl ProviderOp {
             Self::AttachSecret => "AttachSecret",
             Self::DeleteSecret => "DeleteSecret",
             Self::GetSnapshot => "GetSnapshot",
+            Self::EnrollRecovery => "EnrollRecovery",
         }
     }
 }
