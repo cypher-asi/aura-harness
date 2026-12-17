@@ -25,16 +25,20 @@ mod boot;
 mod claim;
 pub mod cleanup;
 mod create;
+pub mod lifecycle;
 mod node;
 mod plans;
 mod preflight;
 mod reserve;
 mod run;
 mod secure;
+pub mod sweep;
 
 pub use authorize::{Access, Caller};
+pub use lifecycle::{sleep, wake};
 pub use preflight::{Prerequisites, SCHEMA_NEEDED};
 pub use run::{advance, cancel, enroll, mark_ready, start, view, Failed};
+pub use sweep::sweep;
 
 use crate::env::{Clock, Entropy};
 use crate::provider::{Fault, Provider, ProviderError};
@@ -83,6 +87,15 @@ pub(crate) enum Step {
     Wait(Launch, u32),
     /// Failed; cleanup runs next.
     Fail(Launch, LaunchFailure),
+}
+
+impl Step {
+    /// The launch the step carries, however it ended.
+    pub(crate) fn into_launch(self) -> Launch {
+        match self {
+            Self::Done(launch) | Self::Wait(launch, _) | Self::Fail(launch, _) => launch,
+        }
+    }
 }
 
 /// The phase is done and `next` runs next.

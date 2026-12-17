@@ -5,7 +5,7 @@ Landed: B1 (`aura-launch` wire crate), B2 (old-path refusals explained),
 B3 (`vm_launches` table and store functions), B4 (the phase machine,
 its fakes and per-phase tests, and the interrupt-anywhere test), B5a (the
 router in `aura-launch`), B5b (the endpoint served, dark), B6 (the client
-uses it when the API offers it). B5 is built as B5a and B5b, each small enough to
+uses it when the API offers it), B7 (sleep, wake and the sweeper). B5 is built as B5a and B5b, each small enough to
 review alone.
 Build phases B1 to B9 below land one at a time through the merge queue.
 
@@ -249,7 +249,7 @@ work in `repos/aura-api`, client work in `repos/aura-harness`.
 | B5a | In `aura-launch`: the `/v1/cloud/launches` router generic over a `Backend` (start, advance, ready, enroll, get, delete, capabilities), its HTTP tests over the fakes, the `LaunchStore` contract cases, and RUS1001's rules ported to `reserve`. | None | `cargo test -p aura-launch` |
 | B5b | aura-api mounts the router under `routes/launch/`: callers from ZID, `Provider` over its boxd client, `LaunchStore` over aura-db, sharing `account_vms` with `/vms`; the store contract against Postgres; the legacy-row tests. | Dark: no client calls it | `cargo test -p aura-api --test it launch` |
 | B6 | Client driver `managed/launch/`: the server phases through `/v1/cloud/launches` in place of the old select and bootstrap, the receipt checks of the old path, `ready` after publish, cancel through `DELETE`, and `CloudError::Launch` shown as written. Used only when capabilities answer protocol 1. Register, sync and the probe stay in the managed placement they run in today. | New launches use the new path once B5 is deployed | `cargo test -p aura-engine-cloud --lib managed::launch managed::provision_tests::launch` |
-| B7 | Sleep and wake as phases on launch records; the cleanup sweeper; legacy-row tests. | Wake reports node health; leftovers get cleaned | `cargo test -p aura-launch`, `cargo test -p aura-api --test it launch::` |
+| B7 | Sleep and wake as phases on launch records, served and used by the client for machines it launched; the cleanup sweeper, run at each start; closing a launch whose reservation the old path released; legacy-row tests. | Wake reports node health; leftovers get cleaned | `cargo test -p aura-launch`, `cargo test -p aura-api --test it launches::`, `cargo test -p aura-engine-cloud --lib managed::launch` |
 | B8 | `repos/aura-harness/scripts/cloud-boot-smoke.sh`, run once by an operator on the disposable fixture; the end-to-end launch with a real in-process aura-node (`cloud::hub_e2e_tests::launch`), moved here from B6. | None in CI | Operator run, output kept in the PR; `cargo test -p aura-app --lib cloud::hub_e2e_tests::launch` |
 | B9 | Delete the old path (section 4). Removed actions answer 410 `UPDATE_APP`. | Smaller code; old clients told to update | Full CI |
 

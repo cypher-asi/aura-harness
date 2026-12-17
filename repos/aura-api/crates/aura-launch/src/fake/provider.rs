@@ -30,6 +30,8 @@ pub enum Call {
     Challenge,
     Retain,
     Enroll,
+    Hibernate,
+    Start,
     Destroy,
 }
 
@@ -46,6 +48,8 @@ impl Call {
             Self::Challenge => ProviderOp::SetBrowserChallenge,
             Self::Retain => ProviderOp::RetainVm,
             Self::Enroll => ProviderOp::EnrollRecovery,
+            Self::Hibernate => ProviderOp::HibernateVm,
+            Self::Start => ProviderOp::StartVm,
             Self::Destroy => ProviderOp::DestroyVm,
         }
     }
@@ -251,11 +255,17 @@ fn running(name: &str, instance: &str, labels: BTreeMap<String, String>) -> Vm {
     }
 }
 
+fn set_status(state: &mut State, instance: &str, status: VmStatus) {
+    for vm in state.vms.values_mut().filter(|vm| vm.instance == instance) {
+        vm.status = status;
+    }
+}
+
 /// One `get`: a new machine answers `Starting` for its scripted polls.
 fn poll(state: &mut State, name: &str) -> Option<Vm> {
     let mut vm = state.vms.get(name)?.clone();
     if let Some(left) = state.polls_left.get_mut(name) {
-        if *left > 0 {
+        if *left > 0 && vm.status == VmStatus::Running {
             *left -= 1;
             vm.status = VmStatus::Starting;
             vm.domain = String::new();
@@ -398,6 +408,29 @@ impl Provider for FakeProvider {
     async fn enroll_recovery(&self, enrollment: &Enrollment) -> Result<(), ProviderError> {
         self.act(Call::Enroll, &enrollment.instance, |s| {
             s.enrolled.insert(enrollment.instance.clone());
+        })
+        .await
+    }
+
+    async fn hibernate(&self, instance: &str) -> Result<(), ProviderError> {
+        self.act(Call::Hibernate, instance, |s| {
+            set_status(s, instance, VmStatus::Stopped);
+        })
+        .await
+    }
+
+    async fn start(&self, instance: &str) -> Result<(), ProviderError> {
+        self.act(Call::Start, instance, |s| {
+            let polls = s.boot_polls;
+            let name = s
+                .vms
+                .values()
+                .find(|vm| vm.instance == instance)
+                .map(|vm| vm.name.clone());
+            if let Some(name) = name {
+                s.polls_left.insert(name, polls);
+            }
+            set_status(s, instance, VmStatus::Running);
         })
         .await
     }

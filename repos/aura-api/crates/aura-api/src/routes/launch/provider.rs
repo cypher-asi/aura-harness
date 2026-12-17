@@ -262,6 +262,22 @@ impl Provider for BoxdProvider {
         })
     }
 
+    async fn hibernate(&self, instance: &str) -> Result<(), ProviderError> {
+        self.hubs
+            .boxd
+            .hibernate(instance)
+            .await
+            .map_err(failed(ProviderOp::HibernateVm))
+    }
+
+    async fn start(&self, instance: &str) -> Result<(), ProviderError> {
+        self.hubs
+            .boxd
+            .start(instance)
+            .await
+            .map_err(failed(ProviderOp::StartVm))
+    }
+
     async fn destroy(&self, instance: &str) -> Result<(), ProviderError> {
         self.hubs
             .boxd
