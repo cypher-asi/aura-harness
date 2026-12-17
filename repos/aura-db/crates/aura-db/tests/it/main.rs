@@ -7,6 +7,7 @@
 
 mod agent_slots;
 mod blobs;
+mod launches;
 mod live;
 mod notes;
 mod record;
