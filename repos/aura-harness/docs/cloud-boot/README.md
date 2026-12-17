@@ -5,7 +5,9 @@ Landed: B1 (`aura-launch` wire crate), B2 (old-path refusals explained),
 B3 (`vm_launches` table and store functions), B4 (the phase machine,
 its fakes and per-phase tests, and the interrupt-anywhere test), B5a (the
 router in `aura-launch`), B5b (the endpoint served, dark), B6 (the client
-uses it when the API offers it), B7 (sleep, wake and the sweeper). B5 is built as B5a and B5b, each small enough to
+uses it when the API offers it), B7 (sleep, wake and the sweeper), B8 (the smoke check, built and not yet
+run: its run is the operator's, on the fixture account only the user can
+create). B9 waits for the user's approval. B5 is built as B5a and B5b, each small enough to
 review alone.
 Build phases B1 to B9 below land one at a time through the merge queue.
 
