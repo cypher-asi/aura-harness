@@ -41,6 +41,11 @@ fn admin_url() -> Option<String> {
 impl TestDb {
     /// A fresh schema and role, or `None` when no test database is named.
     pub async fn open() -> Option<Self> {
+        Self::open_through(i64::MAX).await
+    }
+
+    /// As [`TestDb::open`], with the migrations up to `version` only.
+    pub async fn open_through(version: i64) -> Option<Self> {
         let Some(raw) = admin_url() else {
             eprintln!("skipped: set AURA_DB_TEST_URL to run it against a Postgres");
             return None;
@@ -70,12 +75,10 @@ impl TestDb {
             .connect_with(in_schema(base.clone()))
             .await
             .expect("admin in schema");
-        aura_db::migrate(&admin).await.expect("migrate");
-        let grant = format!(
-            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO {role}; \
-             GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA {schema} TO {role}"
-        );
-        admin.execute(grant.as_str()).await.expect("grant");
+        aura_db::migrate_through(&admin, version)
+            .await
+            .expect("migrate");
+        grant(&admin, &schema, &role).await;
         let app = PgPoolOptions::new()
             .max_connections(8)
             .connect_with(in_schema(base.username(&role).password("test")))
@@ -88,6 +91,16 @@ impl TestDb {
             role,
             root,
         })
+    }
+
+    /// Apply the remaining migrations, as a deploy does, and let the app
+    /// role use the tables they add.
+    #[allow(dead_code)]
+    pub async fn migrate_rest(&self) {
+        aura_db::migrate(&self.admin)
+            .await
+            .expect("migrate the rest");
+        grant(&self.admin, &self.schema, &self.role).await;
     }
 
     /// The config `aura_db::connect` would get for the app role.
@@ -109,4 +122,12 @@ impl TestDb {
         let _ = self.root.execute(drop.as_str()).await;
         self.root.close().await;
     }
+}
+
+async fn grant(admin: &PgPool, schema: &str, role: &str) {
+    let grant = format!(
+        "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA {schema} TO {role}; \
+         GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA {schema} TO {role}"
+    );
+    admin.execute(grant.as_str()).await.expect("grant");
 }
