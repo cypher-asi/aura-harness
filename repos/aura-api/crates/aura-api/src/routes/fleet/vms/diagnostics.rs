@@ -1,4 +1,5 @@
 //! Only static labels and server-generated values may cross this boundary.
+use super::explain::explain;
 use super::{json, private, Error, Request, Response};
 use axum::http::StatusCode;
 use std::time::Instant;
@@ -6,6 +7,9 @@ use std::time::Instant;
 pub(super) struct Diagnostic {
     pub(super) stage: &'static str,
     pub(super) cleanup: &'static str,
+    /// The machine the request was about, once known: a server-made name,
+    /// shown in the refusal's `message` (`explain`).
+    pub(super) vm: Option<String>,
 }
 
 impl Default for Diagnostic {
@@ -13,6 +17,7 @@ impl Default for Diagnostic {
         Self {
             stage: "freshness",
             cleanup: "none",
+            vm: None,
         }
     }
 }
@@ -26,7 +31,11 @@ pub(super) fn invalid_request() -> Response {
 impl Diagnostic {
     // Expose neither raw Boxd replies nor allocation details. Never imply
     // that it is safe to retry unless rollback was confirmed.
-    pub(super) fn refusal(&self, error: Error) -> Result<Response, Error> {
+    pub(super) fn refusal(
+        &self,
+        error: Error,
+        request_id: Option<&str>,
+    ) -> Result<Response, Error> {
         if !matches!(error, Error::Fleet) {
             return Err(error);
         }
@@ -36,7 +45,7 @@ impl Diagnostic {
             ("owner_mismatch" | "name_mismatch" | "slot_validation", _) => "VM_REQUEST_INVALID",
             ("digest_mismatch", _) => "VM_RELEASE_CHANGED",
             ("capacity", _) => "VM_CAPACITY_EXHAUSTED",
-            ("namesake_exists" | "reservation_occupied", _) => "VM_SLOT_OCCUPIED",
+            ("namesake_exists" | "reservation_occupied" | "member_placed", _) => "VM_SLOT_OCCUPIED",
             ("namesake_lookup", _) => "VM_STATUS_UNAVAILABLE",
             ("plan_validation", _) => "VM_PLAN_INVALID",
             ("plan_setup", "destroy_confirmed") => "VM_PLAN_SETUP",
@@ -46,13 +55,36 @@ impl Diagnostic {
             ("model_access", _) => "VM_MODEL_DENIED",
             ("claim", "destroy_confirmed") => "VM_CLAIM_FAILED",
             (_, "destroy_confirmed") => "VM_START_FAILED",
-            (_, "none") => return Err(error),
+            (_, "none") => "FLEET_REFUSED",
             _ => "VM_START_UNCONFIRMED",
         };
-        let mut response = private(&json!({"error":{"code":code}}));
+        let explained = explain(self.stage, self.cleanup, self.vm.as_deref());
+        if code == "FLEET_REFUSED" && explained.is_none() {
+            return Err(error);
+        }
+        let mut response = private(&refusal_body(code, explained, request_id));
         *response.status_mut() = StatusCode::FORBIDDEN;
         Ok(response)
     }
+}
+
+/// The old body, `{"error":{"code"}}`, with the launch failure's fields
+/// beside the old code when the stage has one. Old clients read only
+/// `code`; newer ones show `message`.
+fn refusal_body(
+    code: &str,
+    explained: Option<aura_launch::wire::LaunchFailure>,
+    request_id: Option<&str>,
+) -> serde_json::Value {
+    let Some(mut failure) = explained else {
+        return json!({"error":{"code":code}});
+    };
+    failure.request_id = request_id.map(str::to_owned);
+    let launch_code = failure.code.to_string();
+    let mut body = json!({ "error": failure });
+    body["error"]["code"] = json!(code);
+    body["error"]["launch_code"] = json!(launch_code);
+    body
 }
 
 pub(super) struct RequestLog {
@@ -83,18 +115,23 @@ impl RequestLog {
             .ok()
             .map(|()| hex::encode(bytes));
         let request_id = id.as_deref();
-        tracing::info!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="started", "cloud_vm");
+        // `protocol` 0: the old path. B9 waits until no launch arrives here.
+        tracing::info!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, protocol = 0, outcome="started", "cloud_vm");
         Self {
             action,
             id,
             started: Instant::now(),
         }
     }
+    pub(super) fn id(&self) -> Option<&str> {
+        self.id.as_deref()
+    }
+
     pub(super) fn finish(self, diagnostic: &Diagnostic, refused: bool) {
         let action = self.action;
         let request_id = self.id.as_deref();
         let duration_ms = self.started.elapsed().as_millis();
-        let Diagnostic { stage, cleanup } = diagnostic;
+        let Diagnostic { stage, cleanup, .. } = diagnostic;
         if refused {
             tracing::warn!(target: "aura_api::routes::fleet::vms", parent: None, action, request_id, outcome="refused", stage, duration_ms, cleanup, "cloud_vm");
         } else {

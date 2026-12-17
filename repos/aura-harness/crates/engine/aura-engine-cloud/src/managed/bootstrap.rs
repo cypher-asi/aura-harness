@@ -231,11 +231,11 @@ impl ManagedProvider {
         let result: CloudResult<Diagnosis> = self
             .request("diagnose", &serde_json::json!({"action":"diagnose"}))
             .await;
-        CloudError::SlotOccupied(match result.map(|d| d.comparison) {
+        CloudError::SlotOccupied(std::borrow::Cow::Borrowed(match result.map(|d| d.comparison) {
             Ok(Comparison::Match) => "The account VM matches its original assignment. Check that assignment in the original hub.",
             Ok(Comparison::Mismatch) => "VM identity or assignment conflicts with the reservation. Contact support for reconciliation.",
             _ => "The original assignment could not be verified. Contact support for reconciliation.",
-        })
+        }))
     }
 }
 

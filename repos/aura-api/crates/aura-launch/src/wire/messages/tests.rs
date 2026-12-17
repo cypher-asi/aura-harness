@@ -123,12 +123,21 @@ fn cleanup_pending_names_what_remains() {
 #[test]
 fn a_failed_phase_keeps_its_cause_as_the_headline() {
     let vm = ident("aura-vm-a");
-    let failure = boot_timeout(&vm, MachineState::Starting, 5)
+    let failure = boot_timeout(&vm, MachineState::Starting, 300)
         .with_cleanup(pending_cleanup(&[Remaining::Vm(vm)]));
     assert_eq!(failure.code, Code::BootTimeout);
     assert!(failure
         .to_string()
         .starts_with("VM `aura-vm-a` did not reach running in 5 minutes"));
+}
+
+#[test]
+fn boot_timeout_says_seconds_or_whole_minutes() {
+    let vm = ident("aura-vm-a");
+    let short = boot_timeout(&vm, MachineState::Starting, 4);
+    assert!(short.message.contains("did not reach running in 4 s;"));
+    let long = boot_timeout(&vm, MachineState::Stopped, 300);
+    assert!(long.message.contains("in 5 minutes; it was last stopped."));
 }
 
 #[test]

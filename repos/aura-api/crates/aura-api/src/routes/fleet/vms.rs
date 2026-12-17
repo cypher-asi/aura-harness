@@ -2,6 +2,7 @@
 //! Unknown create outcomes stay reserved until operator reconciliation.
 //! Only a fresh create receipt authorizes claim; never adopt a namesake.
 mod diagnostics;
+mod explain;
 mod slots;
 pub(super) use slots::inventory as account_inventory;
 mod lifecycle;
@@ -185,8 +186,9 @@ pub(in crate::routes) async fn handle(
     let log = diagnostics::RequestLog::start(&request);
     let mut diagnostic = Diagnostic::default();
     let result = dispatch(&state, caller, request, &mut diagnostic).await;
+    let request_id = log.id().map(str::to_owned);
     log.finish(&diagnostic, result.is_err());
-    result.or_else(|err| diagnostic.refusal(err))
+    result.or_else(|err| diagnostic.refusal(err, request_id.as_deref()))
 }
 
 async fn dispatch(
@@ -197,6 +199,7 @@ async fn dispatch(
 ) -> Result<Response, Error> {
     let (hubs, tenant) = lifecycle::authorize(state, &caller, &request, diagnostic).await?;
     let mut account = Account::new(tenant.user_id.to_string(), caller.user.as_str());
+    diagnostic.vm = Some(account.name.clone());
     let result = match request {
         Request::Diagnose {} => {
             diagnostic.stage = "slot_comparison";

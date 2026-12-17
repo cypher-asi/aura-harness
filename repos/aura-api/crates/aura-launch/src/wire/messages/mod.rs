@@ -82,6 +82,19 @@ pub fn service_not_ready(missing: &Prerequisite) -> LaunchFailure {
     failure
 }
 
+/// The old `/vms` path only (removed in B9): the approved release changed
+/// between its select and bootstrap requests. The new path pins the
+/// release at `reserve`.
+#[must_use]
+pub fn release_changed() -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Preflight,
+        Code::ServiceNotReady,
+        Next::Retry,
+        "The approved cloud release changed while the launch was being prepared.".into(),
+    )
+}
+
 #[must_use]
 pub fn request_invalid(field: RequestField) -> LaunchFailure {
     LaunchFailure::new(
@@ -95,13 +108,19 @@ pub fn request_invalid(field: RequestField) -> LaunchFailure {
     )
 }
 
+/// `member` is the member's code, when the server knows it.
 #[must_use]
-pub fn member_already_placed(member: &Ident, vm: &Ident, state: MachineState) -> LaunchFailure {
+pub fn member_already_placed(
+    member: Option<&Ident>,
+    vm: &Ident,
+    state: MachineState,
+) -> LaunchFailure {
+    let who = member.map_or_else(|| "This agent".to_owned(), |code| format!("Member {code}"));
     LaunchFailure::new(
         Phase::Reserve,
         Code::MemberAlreadyPlaced,
         Next::None,
-        format!("Member {member} already has cloud VM `{vm}`, which is {state}. Wake it instead of launching another."),
+        format!("{who} already has cloud VM `{vm}`, which is {state}. Wake it instead of launching another."),
     )
 }
 
@@ -206,13 +225,19 @@ pub fn provider_unavailable(
     )
 }
 
+/// `waited` is how long the launch waited, in seconds.
 #[must_use]
-pub fn boot_timeout(vm: &Ident, last: MachineState, minutes: u32) -> LaunchFailure {
+pub fn boot_timeout(vm: &Ident, last: MachineState, waited: u32) -> LaunchFailure {
+    let waited = if waited >= 120 && waited.is_multiple_of(60) {
+        format!("{} minutes", waited / 60)
+    } else {
+        format!("{waited} s")
+    };
     LaunchFailure::new(
         Phase::Boot,
         Code::BootTimeout,
         Next::Retry,
-        format!("VM `{vm}` did not reach running in {minutes} minutes; it was last {last}."),
+        format!("VM `{vm}` did not reach running in {waited}; it was last {last}."),
     )
 }
 

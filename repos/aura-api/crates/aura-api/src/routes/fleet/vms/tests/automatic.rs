@@ -34,7 +34,7 @@ async fn separate_slot_preserves_sleeping_assignment() {
         .choose(&f.hubs, tenant(), &"d".repeat(64), &mut d)
         .await
         .is_err());
-    assert_eq!(d.stage, "reservation_occupied");
+    assert_eq!(d.stage, "member_placed");
     let mut second = owner();
     second
         .choose(&f.hubs, tenant(), &member, &mut d)
@@ -142,7 +142,7 @@ async fn unenrolled_primary_allows_a_different_member() {
     };
     let (a, b) = tokio::join!(attempt(), attempt());
     assert_ne!(a.is_ok(), b.is_ok());
-    refused(&f, &member, "reservation_occupied").await;
+    refused(&f, &member, "member_placed").await;
     assert_eq!(f.boxd.state().machines[&first.name], first);
     for call in &f.boxd.calls()[before..] {
         assert!(!call.contains("fake:1"));
@@ -184,7 +184,7 @@ async fn unenrolled_primary_is_not_capacity_or_recovery_authority() {
     let member = "e".repeat(64);
     refused(&legacy(vec![]).await, &member, "capacity").await;
     let f = legacy(vec![2]).await;
-    refused(&f, &"d".repeat(64), "reservation_occupied").await;
+    refused(&f, &"d".repeat(64), "member_placed").await;
     f.boxd
         .fail_next("GetVm", BoxdError::PermissionDenied { op: "GetVm" });
     refused(&f, &member, "reservation_occupied").await;

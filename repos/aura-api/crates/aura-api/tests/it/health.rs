@@ -43,6 +43,19 @@ async fn ready_is_the_database() {
     assert_eq!(body["accounts"], "not checked");
 }
 
+/// Launch prerequisites are reported but never change readiness.
+#[tokio::test]
+async fn ready_reports_launch_prerequisites_without_changing_its_status() {
+    let app = app(identity_at("http://127.0.0.1:9"), Arc::default());
+    let (status, _, body) = call(&app, "GET", "/health/ready", None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["status"], "ok");
+    assert_eq!(
+        body["launch"],
+        serde_json::json!({"status":"not ready","cloud":"not configured","releases":"not configured"})
+    );
+}
+
 /// A database without aura-db's schema answers `SELECT version()` but
 /// fails every sign-in: readiness says which step, not the database's
 /// message.

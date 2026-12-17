@@ -204,7 +204,8 @@ impl ManagedProvider {
         self.read_json(action, response, max_bytes).await
     }
 
-    // Only trust known status/code pairs, never display response text.
+    // Only trust known status/code pairs. Response text is shown only as
+    // the message of a launch failure (`model::explanation`).
     async fn refusal(
         &self,
         action: &'static str,
@@ -220,7 +221,8 @@ impl ManagedProvider {
                     .await
                     .ok();
                 let code = body.as_ref().and_then(|v| v["error"]["code"].as_str());
-                model::refusal(action, code)
+                let explained = body.as_ref().and_then(model::explanation);
+                model::refusal(action, code, explained)
             }
             StatusCode::FORBIDDEN => CloudError::FleetDenied(action),
             StatusCode::UNAUTHORIZED => {
