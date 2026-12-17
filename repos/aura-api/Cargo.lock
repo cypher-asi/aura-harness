@@ -140,6 +140,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "aura-launch"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "hex",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "uuid",
+]
+
+[[package]]
 name = "aura-zauth"
 version = "0.1.0"
 dependencies = [

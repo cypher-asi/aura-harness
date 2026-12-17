@@ -1,0 +1,9 @@
+{
+  "node_token": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a",
+  "plan": {
+    "access_token": "fixture-access",
+    "account_id": "fixture-account",
+    "provider": "chatgpt"
+  },
+  "protocol": 1
+}

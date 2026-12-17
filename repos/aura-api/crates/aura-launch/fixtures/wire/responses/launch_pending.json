@@ -1,0 +1,11 @@
+{
+  "cleanup": {
+    "state": "nothing"
+  },
+  "failure": null,
+  "id": "0192f0c4-5a1e-7c3b-9d2e-4f60a1b2c3d4",
+  "machine": null,
+  "phase": "boot",
+  "retry_after": 2,
+  "state": "pending"
+}

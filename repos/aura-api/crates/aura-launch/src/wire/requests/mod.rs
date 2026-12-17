@@ -1,0 +1,230 @@
+//! The requests and responses of `/v1/cloud/launches` (README, section 3).
+
+use super::messages::RequestField;
+use super::{protocol_supported, CleanupState, LaunchFailure, LaunchState, Phase};
+use serde::{Deserialize, Serialize};
+use std::fmt;
+use uuid::Uuid;
+
+mod token;
+
+pub use token::{NodeToken, NodeTokenHash};
+
+/// `POST /v1/cloud/launches`: start (or find) the launch of one agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartRequest {
+    pub protocol: u32,
+    /// The agent's id: 64 lowercase hex characters.
+    pub agent: String,
+    /// The install it runs for: 1 to 32 letters, digits and `-`.
+    pub install: String,
+    /// Chosen by the client; a repeated start with it returns the same launch.
+    pub idempotency_key: String,
+    /// BLAKE3 of the node token the client sends with each advance.
+    pub node_token_hash: NodeTokenHash,
+    /// The plan to attach, if any. Its secret comes with each advance.
+    #[serde(default)]
+    pub plan: Option<PlanChoice>,
+}
+
+impl StartRequest {
+    /// Check every field, naming the first invalid one. The server answers
+    /// it with [`messages::request_invalid`].
+    ///
+    /// # Errors
+    /// The first invalid field.
+    pub fn validate(&self) -> Result<(), RequestField> {
+        check_protocol(self.protocol)?;
+        let agent_ok = self.agent.len() == 64
+            && self
+                .agent
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if !agent_ok {
+            return Err(RequestField::Agent);
+        }
+        let install_ok = (1..=32).contains(&self.install.len())
+            && self
+                .install
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-');
+        if !install_ok {
+            return Err(RequestField::Install);
+        }
+        if super::Ident::parse(&self.idempotency_key).is_err() {
+            return Err(RequestField::IdempotencyKey);
+        }
+        Ok(())
+    }
+}
+
+/// `POST /v1/cloud/launches/{id}/advance`: run the next server phases.
+/// Its `Debug` shows no secret: the token and plan redact themselves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdvanceRequest {
+    pub protocol: u32,
+    /// The token whose hash the launch was started with.
+    pub node_token: NodeToken,
+    /// The plan's access, when the launch was started with a plan.
+    #[serde(default)]
+    pub plan: Option<PlanAccess>,
+}
+
+impl AdvanceRequest {
+    /// # Errors
+    /// [`RequestField::Protocol`] for an unsupported protocol.
+    pub fn validate(&self) -> Result<(), RequestField> {
+        check_protocol(self.protocol)
+    }
+}
+
+/// `POST /v1/cloud/launches/{id}/ready`: the client phases are done.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadyRequest {
+    pub protocol: u32,
+    /// The commit the shell probe printed: 40 or 64 lowercase hex.
+    pub commit: String,
+}
+
+impl ReadyRequest {
+    /// # Errors
+    /// [`RequestField::Protocol`] or [`RequestField::Commit`].
+    pub fn validate(&self) -> Result<(), RequestField> {
+        check_protocol(self.protocol)?;
+        let hex = self
+            .commit
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+        if !(hex && matches!(self.commit.len(), 40 | 64)) {
+            return Err(RequestField::Commit);
+        }
+        Ok(())
+    }
+}
+
+/// `POST /v1/cloud/launches/{id}/enroll`: run recovery enrollment again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EnrollRequest {
+    pub protocol: u32,
+}
+
+fn check_protocol(protocol: u32) -> Result<(), RequestField> {
+    if protocol_supported(protocol) {
+        Ok(())
+    } else {
+        Err(RequestField::Protocol)
+    }
+}
+
+/// `GET /v1/cloud/launches/capabilities`. A 404 or an older protocol
+/// sends the client down the old `/v1/cloud/vms` path.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Capabilities {
+    pub launch_protocol: u32,
+}
+
+impl Capabilities {
+    /// What this build serves.
+    #[must_use]
+    pub const fn current() -> Self {
+        Self {
+            launch_protocol: super::LAUNCH_PROTOCOL,
+        }
+    }
+}
+
+/// Which plan a launch attaches. No secret.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PlanChoice {
+    Claude,
+    Chatgpt,
+}
+
+/// A plan's access, sent with each advance and never recorded.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "provider", rename_all = "lowercase")]
+pub enum PlanAccess {
+    Claude {
+        access_token: String,
+    },
+    Chatgpt {
+        access_token: String,
+        account_id: String,
+    },
+}
+
+impl PlanAccess {
+    #[must_use]
+    pub const fn choice(&self) -> PlanChoice {
+        match self {
+            Self::Claude { .. } => PlanChoice::Claude,
+            Self::Chatgpt { .. } => PlanChoice::Chatgpt,
+        }
+    }
+}
+
+/// Names the provider only: the token never reaches a log.
+impl fmt::Debug for PlanAccess {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "PlanAccess({:?}, ..)", self.choice())
+    }
+}
+
+/// A launch as the server reports it, after every request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LaunchView {
+    pub id: Uuid,
+    pub phase: Phase,
+    pub state: LaunchState,
+    /// Seconds before the next advance, while `pending`.
+    #[serde(default)]
+    pub retry_after: Option<u32>,
+    /// The failure the launch ended or is cleaning up with.
+    #[serde(default)]
+    pub failure: Option<LaunchFailure>,
+    /// What cleanup did or has left, also when no phase failed.
+    #[serde(default)]
+    pub cleanup: CleanupState,
+    /// The machine, once the server phases have made it.
+    #[serde(default)]
+    pub machine: Option<MachineView>,
+}
+
+/// The machine a launch made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MachineView {
+    pub name: String,
+    pub ordinal: u32,
+    pub status: MachineStatus,
+    #[serde(default)]
+    pub domain: Option<String>,
+    #[serde(default)]
+    pub region: Option<String>,
+    /// The claimed node, once `claim` has run.
+    #[serde(default)]
+    pub node: Option<NodeView>,
+}
+
+/// A machine's status, as the old `/vms` view names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MachineStatus {
+    Running,
+    Hibernated,
+    Starting,
+    #[serde(other)]
+    Unknown,
+}
+
+/// The node's answer to its claim, as validated by the server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NodeView {
+    pub node_id: String,
+    pub build: String,
+    pub port: u16,
+    pub protocol: u32,
+}
+
+#[cfg(test)]
+mod tests;

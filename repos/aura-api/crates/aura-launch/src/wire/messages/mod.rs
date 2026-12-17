@@ -1,0 +1,394 @@
+//! The message templates: one constructor per [`Code`], filled only with
+//! the safe values in [`values`] (`docs/cloud-boot/errors.md`, "Rules").
+//!
+//! A constructor sets the phase, code, next action and message. The caller
+//! attaches the launch, request id and cleanup state.
+
+mod values;
+
+pub use values::{
+    AccessRule, ClaimField, MachineState, Occupant, Occupier, Prerequisite, ProviderFault,
+    ProviderOp, ProviderStatus, Remaining, RequestField, SecureStep, SyncStep,
+};
+
+use super::{CleanupState, Code, Ident, LaunchFailure, MaskedTail, Next, Phase};
+use std::fmt::Write as _;
+
+/// How long a client waits before retrying while a snapshot builds.
+pub const SNAPSHOT_RETRY_SECS: u32 = 60;
+
+#[must_use]
+pub fn sign_in_required() -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Authorize,
+        Code::SignInRequired,
+        Next::SignIn,
+        "Launching a cloud VM needs a ZID sign-in less than 10 minutes old.".into(),
+    )
+}
+
+#[must_use]
+pub fn access_denied(rule: AccessRule) -> LaunchFailure {
+    let message = match rule {
+        AccessRule::NotAllowedOrWriter => "This account is not on the cloud VM allowlist and is not a writer of the linked GitHub project.",
+        AccessRule::NoGithubLink => "This account has no linked GitHub account, so its access to cloud VMs cannot be checked.",
+    };
+    LaunchFailure::new(
+        Phase::Authorize,
+        Code::AccessDenied,
+        Next::AskAdmin,
+        message.into(),
+    )
+}
+
+#[must_use]
+pub fn access_unavailable() -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Authorize,
+        Code::AccessUnavailable,
+        Next::Retry,
+        "GitHub could not be asked whether this account may launch cloud VMs.".into(),
+    )
+}
+
+#[must_use]
+pub fn service_not_ready(missing: &Prerequisite) -> LaunchFailure {
+    let (message, next) = match missing {
+        Prerequisite::Schema { found, needed } => (
+            format!("The cloud API is not ready: its database schema is at {found}, launch needs {needed}."),
+            Next::ContactSupport,
+        ),
+        Prerequisite::NoRelease => (
+            "The cloud API is not ready: no cloud release is approved for this account.".into(),
+            Next::ContactSupport,
+        ),
+        Prerequisite::SnapshotBuilding { snapshot } => (
+            format!("The cloud release snapshot `{snapshot}` is not ready yet."),
+            Next::RetryAfter,
+        ),
+        Prerequisite::ProviderReach { op, status, vm } => (
+            format!(
+                "boxd {} returned {} for `{vm}`: the API's boxd key may not read this account's VMs.",
+                op.as_str(),
+                status.as_str()
+            ),
+            Next::ContactSupport,
+        ),
+    };
+    let mut failure = LaunchFailure::new(Phase::Preflight, Code::ServiceNotReady, next, message);
+    if next == Next::RetryAfter {
+        failure.retry_after = Some(SNAPSHOT_RETRY_SECS);
+    }
+    failure
+}
+
+#[must_use]
+pub fn request_invalid(field: RequestField) -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Reserve,
+        Code::RequestInvalid,
+        Next::UpdateApp,
+        format!(
+            "The launch request's `{}` is not valid; this app and the cloud API are probably out of step.",
+            field.as_str()
+        ),
+    )
+}
+
+#[must_use]
+pub fn member_already_placed(member: &Ident, vm: &Ident, state: MachineState) -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Reserve,
+        Code::MemberAlreadyPlaced,
+        Next::None,
+        format!("Member {member} already has cloud VM `{vm}`, which is {state}. Wake it instead of launching another."),
+    )
+}
+
+/// No free slot. `extra_grants` is whether the account has slot grants
+/// beyond its first slot.
+#[must_use]
+pub fn capacity_exhausted(occupied: &[Occupant], extra_grants: bool) -> LaunchFailure {
+    let mut message = String::from("No free cloud VM slot.");
+    for occupant in occupied {
+        let Occupant { ordinal, vm, by } = occupant;
+        let _ = match by {
+            Occupier::Member { member, state } => {
+                write!(message, " Slot {ordinal} (`{vm}`) holds member {member}, {state}.")
+            }
+            Occupier::ProviderOnly => write!(
+                message,
+                " Slot {ordinal} (`{vm}`) exists at boxd with no reservation, left by an interrupted launch."
+            ),
+            Occupier::Launching { member } => write!(
+                message,
+                " Slot {ordinal} (`{vm}`) is taken by a launch for member {member} that has not finished."
+            ),
+        };
+    }
+    message.push_str(if extra_grants {
+        " Every slot this account is granted is in use."
+    } else {
+        " This account has no other slot grants."
+    });
+    let orphan = occupied
+        .iter()
+        .any(|occupant| occupant.by == Occupier::ProviderOnly);
+    let next = if orphan {
+        Next::ContactSupport
+    } else {
+        Next::AskAdmin
+    };
+    LaunchFailure::new(Phase::Reserve, Code::CapacityExhausted, next, message)
+}
+
+#[must_use]
+pub fn slot_contended() -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Reserve,
+        Code::SlotContended,
+        Next::Retry,
+        "Another launch took the same cloud VM slot at the same moment.".into(),
+    )
+}
+
+#[must_use]
+pub fn slot_conflict(phase: Phase, vm: &Ident) -> LaunchFailure {
+    LaunchFailure::new(
+        phase,
+        Code::SlotConflict,
+        Next::ContactSupport,
+        format!("VM `{vm}` exists at boxd but is not this launch's; it was not touched."),
+    )
+}
+
+#[must_use]
+pub fn provider_refused(
+    phase: Phase,
+    op: ProviderOp,
+    status: ProviderStatus,
+    vm: &Ident,
+) -> LaunchFailure {
+    let (hint, next) = match status {
+        ProviderStatus::ResourceExhausted => {
+            ("the account's boxd quota is used up", Next::AskAdmin)
+        }
+        ProviderStatus::PermissionDenied | ProviderStatus::Unauthenticated => (
+            "the API's boxd key is not allowed this operation",
+            Next::ContactSupport,
+        ),
+        _ => ("boxd refused the request", Next::ContactSupport),
+    };
+    let message = format!(
+        "boxd {} returned {} for `{vm}`: {hint}.",
+        op.as_str(),
+        status.as_str()
+    );
+    LaunchFailure::new(phase, Code::ProviderRefused, next, message)
+}
+
+#[must_use]
+pub fn provider_unavailable(
+    phase: Phase,
+    op: ProviderOp,
+    fault: ProviderFault,
+    vm: &Ident,
+) -> LaunchFailure {
+    let what = match fault {
+        ProviderFault::Timeout { seconds } => format!("did not answer within {seconds} s"),
+        ProviderFault::Unreachable => "could not be reached".to_owned(),
+    };
+    LaunchFailure::new(
+        phase,
+        Code::ProviderUnavailable,
+        Next::Retry,
+        format!("boxd {} for `{vm}` {what}.", op.as_str()),
+    )
+}
+
+#[must_use]
+pub fn boot_timeout(vm: &Ident, last: MachineState, minutes: u32) -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Boot,
+        Code::BootTimeout,
+        Next::Retry,
+        format!("VM `{vm}` did not reach running in {minutes} minutes; it was last {last}."),
+    )
+}
+
+#[must_use]
+pub fn node_start_failed(vm: &Ident, exit_code: Option<i32>, log: &MaskedTail) -> LaunchFailure {
+    let exit = exit_code.map_or_else(
+        || "with no exit code".to_owned(),
+        |code| format!("with exit code {code}"),
+    );
+    let mut message = format!("The Aura node on VM `{vm}` failed to start {exit}.");
+    if !log.is_empty() {
+        let _ = write!(message, " Last lines of its log:\n{log}");
+    }
+    LaunchFailure::new(Phase::Node, Code::NodeStartFailed, Next::Retry, message)
+}
+
+#[must_use]
+pub fn release_mismatch(vm: &Ident, build: &Ident) -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Node,
+        Code::ReleaseMismatch,
+        Next::Retry,
+        format!("The Aura binary on VM `{vm}` is not the pinned release {build}."),
+    )
+}
+
+/// `reconnect` is whether the user must reconnect the plan to fix it.
+#[must_use]
+pub fn plan_setup_failed(provider: &Ident, reconnect: bool) -> LaunchFailure {
+    let (cause, next) = if reconnect {
+        ("its access was refused", Next::SignIn)
+    } else {
+        ("boxd did not confirm it", Next::Retry)
+    };
+    LaunchFailure::new(
+        Phase::Plans,
+        Code::PlanSetupFailed,
+        next,
+        format!("The {provider} plan could not be attached to the VM: {cause}."),
+    )
+}
+
+#[must_use]
+pub fn node_token_mismatch() -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Claim,
+        Code::NodeTokenMismatch,
+        Next::None,
+        "The app sent a different node token than it started the launch with. This is a bug in Aura and was reported.".into(),
+    )
+}
+
+#[must_use]
+pub fn claim_rejected(vm: &Ident, field: ClaimField) -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Claim,
+        Code::ClaimRejected,
+        Next::ContactSupport,
+        format!(
+            "The node on VM `{vm}` answered its claim with a `{}` other than the launch expected.",
+            field.as_str()
+        ),
+    )
+}
+
+#[must_use]
+pub fn node_unreachable(phase: Phase, vm: &Ident) -> LaunchFailure {
+    LaunchFailure::new(
+        phase,
+        Code::NodeUnreachable,
+        Next::Retry,
+        format!("The Aura node on VM `{vm}` did not answer."),
+    )
+}
+
+#[must_use]
+pub fn secure_failed(vm: &Ident, step: SecureStep) -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Secure,
+        Code::SecureFailed,
+        Next::Retry,
+        format!("Securing VM `{vm}` failed while {}.", step.as_str()),
+    )
+}
+
+#[must_use]
+pub fn hub_state_conflict(member: &Ident, recorded: &Ident, launched: &Ident) -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Register,
+        Code::HubStateConflict,
+        Next::ContactSupport,
+        format!("This hub already records VM `{recorded}` for member {member}, not the launched VM `{launched}`."),
+    )
+}
+
+#[must_use]
+pub fn workspace_sync_failed(step: SyncStep, node_error: &MaskedTail) -> LaunchFailure {
+    let mut message = format!("Syncing the workspace failed while {}.", step.as_str());
+    if !node_error.is_empty() {
+        let _ = write!(message, " The node said:\n{node_error}");
+    }
+    LaunchFailure::new(Phase::Sync, Code::WorkspaceSyncFailed, Next::Retry, message)
+}
+
+/// `command` is the fixed probe command, never user input.
+#[must_use]
+pub fn shell_probe_failed(
+    command: &'static str,
+    exit_code: Option<i32>,
+    output: &MaskedTail,
+) -> LaunchFailure {
+    let exit = exit_code.map_or_else(
+        || "did not finish".to_owned(),
+        |code| format!("exited with {code}"),
+    );
+    let mut message = format!("The first shell command on the VM, `{command}`, {exit}.");
+    if !output.is_empty() {
+        let _ = write!(message, " Its output ended:\n{output}");
+    }
+    LaunchFailure::new(Phase::Probe, Code::ShellProbeFailed, Next::Retry, message)
+}
+
+/// Cleanup itself is the news (a destroy the user asked for), with what
+/// remains. A failed phase instead keeps its own failure and attaches
+/// [`pending_cleanup`] to it.
+#[must_use]
+pub fn cleanup_pending(remaining: &[Remaining]) -> LaunchFailure {
+    LaunchFailure::new(
+        Phase::Cleanup,
+        Code::CleanupPending,
+        Next::Wait,
+        "Aura has not finished removing this launch's machine.".into(),
+    )
+    .with_cleanup(pending_cleanup(remaining))
+}
+
+/// The cleanup state naming what remains.
+#[must_use]
+pub fn pending_cleanup(remaining: &[Remaining]) -> CleanupState {
+    CleanupState::Pending {
+        remaining: remaining.iter().map(ToString::to_string).collect(),
+    }
+}
+
+#[must_use]
+pub fn api_unreachable(phase: Phase) -> LaunchFailure {
+    LaunchFailure::new(
+        phase,
+        Code::ApiUnreachable,
+        Next::Retry,
+        format!("The Aura API did not answer while the launch was in phase {phase}. The launch is kept and is read again on the next try."),
+    )
+}
+
+/// `phase` is the one the app asked for, or [`Phase::Reserve`] for a start.
+#[must_use]
+pub fn update_app(phase: Phase) -> LaunchFailure {
+    LaunchFailure::new(
+        phase,
+        Code::UpdateApp,
+        Next::UpdateApp,
+        "This version of Aura is older than the cloud API supports.".into(),
+    )
+}
+
+/// `reconnect` is whether the plan must be reconnected.
+#[must_use]
+pub fn model_access(reconnect: bool) -> LaunchFailure {
+    let next = if reconnect { Next::SignIn } else { Next::Retry };
+    LaunchFailure::new(
+        Phase::FirstTurn,
+        Code::ModelAccess,
+        next,
+        "The model or plan this agent uses could not be reached; its VM is kept.".into(),
+    )
+}
+
+#[cfg(test)]
+mod tests;

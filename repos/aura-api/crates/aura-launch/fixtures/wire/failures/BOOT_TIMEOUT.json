@@ -1,0 +1,17 @@
+{
+  "error": {
+    "cleanup": {
+      "remaining": [
+        "VM `aura-vm-3f2a9b8c7d6e5f4a3b2c1d0e9f8a7b6c` still exists"
+      ],
+      "state": "pending"
+    },
+    "code": "BOOT_TIMEOUT",
+    "launch": "0192f0c4-5a1e-7c3b-9d2e-4f60a1b2c3d4",
+    "message": "VM `aura-vm-3f2a9b8c7d6e5f4a3b2c1d0e9f8a7b6c` did not reach running in 5 minutes; it was last starting.",
+    "next": "retry",
+    "phase": "boot",
+    "request_id": "9c1e5d2a7b3f4e60a1b2c3d4e5f60718",
+    "retry_after": null
+  }
+}
