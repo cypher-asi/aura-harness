@@ -184,6 +184,7 @@ async fn record(
             plan: start.plan,
             created_ms: None,
             unanswered: 0,
+            labels: std::collections::BTreeMap::new(),
             domain: None,
             plan_templates: Vec::new(),
             claimed: None,

@@ -97,6 +97,10 @@ pub(super) async fn claim(
         port: u16,
         protocol: u32,
         sealed: u64,
+        #[serde(default)]
+        tools: Vec<String>,
+        #[serde(default)]
+        features: Vec<String>,
     }
     let Ok(answer) = serde_json::from_slice::<Answer>(&out.stdout) else {
         return Ok(None);
@@ -107,5 +111,7 @@ pub(super) async fn claim(
         port: answer.port,
         protocol: answer.protocol,
         sealed: answer.sealed,
+        tools: answer.tools,
+        features: answer.features,
     }))
 }

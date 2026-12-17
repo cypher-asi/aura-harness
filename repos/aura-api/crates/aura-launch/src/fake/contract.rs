@@ -71,6 +71,7 @@ pub fn sample(key: &str, member: char, ordinal: u16, base: &str) -> Launch {
             plan: None,
             created_ms: None,
             unanswered: 0,
+            labels: std::collections::BTreeMap::new(),
             domain: None,
             plan_templates: Vec::new(),
             claimed: None,

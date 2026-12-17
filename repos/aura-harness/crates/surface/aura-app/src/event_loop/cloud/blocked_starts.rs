@@ -59,6 +59,8 @@ impl From<CloudError> for StartFailure {
             | CloudError::VmRefused { .. }
             | CloudError::FleetDenied(_)
             | CloudError::FreshSignInRequired(_) => StartRetry::Manual,
+            CloudError::Launch(_) if err.is_retryable_launch() => StartRetry::Machine,
+            CloudError::Launch(_) => StartRetry::Manual,
             _ if err.is_cloud_binary() => StartRetry::CloudBinary,
             _ if aura_engine_cloud::exec_errors::is_transient(&err) => StartRetry::Machine,
             _ => StartRetry::Project,

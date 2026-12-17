@@ -214,6 +214,10 @@ pub struct MachineView {
     /// The claimed node, once `claim` has run.
     #[serde(default)]
     pub node: Option<NodeView>,
+    /// The machine's labels as it was made: what the old path checks, and
+    /// the client too (`aura.agent`, `aura.generation`, `aura.plan`).
+    #[serde(default)]
+    pub labels: std::collections::BTreeMap<String, String>,
 }
 
 /// A machine's status, as the old `/vms` view names it.
@@ -234,6 +238,12 @@ pub struct NodeView {
     pub build: String,
     pub port: u16,
     pub protocol: u32,
+    /// The git tools its agents get, as the node named them.
+    #[serde(default)]
+    pub tools: Vec<String>,
+    /// What else the node serves, by name.
+    #[serde(default)]
+    pub features: Vec<String>,
 }
 
 #[cfg(test)]

@@ -74,11 +74,22 @@ fn checked(answer: &NodeAnswer, launch: &Launch) -> Result<NodeView, ClaimField>
     if let Some((_, field)) = checks.iter().find(|(ok, _)| !ok) {
         return Err(*field);
     }
+    let names = |list: &[String]| {
+        list.len() <= 32
+            && list
+                .iter()
+                .all(|name| crate::wire::Ident::parse(name).is_ok())
+    };
+    if !names(&answer.tools) || !names(&answer.features) {
+        return Err(ClaimField::Receipt);
+    }
     Ok(NodeView {
         node_id: launch.machine.clone(),
         build: launch.body.release.build.clone(),
         port: NODE_PORT,
         protocol: NODE_PROTOCOL,
+        tools: answer.tools.clone(),
+        features: answer.features.clone(),
     })
 }
 

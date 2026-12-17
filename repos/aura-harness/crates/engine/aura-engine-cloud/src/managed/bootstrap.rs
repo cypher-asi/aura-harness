@@ -70,7 +70,7 @@ impl Receipt {
 
 // Match the API's slot-qualified DNS name, and reject IP literals and hosts
 // the HTTP URL parser rewrites rather than connecting to the attested name.
-fn is_slot_domain(domain: &str, name: &str) -> bool {
+pub(super) fn is_slot_domain(domain: &str, name: &str) -> bool {
     domain.len() <= 253
         && domain
             .split_once('.')
@@ -100,6 +100,9 @@ struct Selection {
 #[async_trait::async_trait]
 impl ManagedBootstrap for ManagedProvider {
     async fn cancel(&self, machine: &MachineInfo) -> CloudResult<()> {
+        if let Some(cancelled) = self.cancel_launched(machine).await {
+            return cancelled;
+        }
         let generation = machine
             .labels
             .get(GENERATION)
@@ -112,6 +115,17 @@ impl ManagedBootstrap for ManagedProvider {
             return Err(invalid("cancel"));
         }
         Ok(())
+    }
+
+    async fn ready(&self, machine: &MachineInfo) -> CloudResult<()> {
+        // The machine runs the release commit; the workspace commit moves
+        // here when sync joins the launch driver (README, B9).
+        let commit = machine
+            .labels
+            .get("aura.commit")
+            .cloned()
+            .unwrap_or_default();
+        self.launch_ready(machine, &commit).await
     }
 
     async fn gateway_token(&self, machine: &MachineInfo) -> CloudResult<BoxdToken> {
@@ -127,6 +141,11 @@ impl ManagedBootstrap for ManagedProvider {
         model: Option<&str>,
     ) -> CloudResult<BootstrappedAgent> {
         let plan = model.map(super::model::plan_for).transpose()?.flatten();
+        if self.uses_launches().await {
+            return self
+                .bootstrap_launch(name, agent, owner, install, plan)
+                .await;
+        }
         // Pin the answer across the two requests: a promotion in between
         // must never silently substitute a different executable.
         tracing::info!(operation = "select", "selecting managed release");
@@ -172,6 +191,34 @@ impl ManagedBootstrap for ManagedProvider {
         if let Some(grant) = body.get("plan") {
             let generation = &slot.machine.labels[GENERATION];
             *self.published_plan.lock() = Some(super::model::fingerprint(generation, grant));
+        }
+        Ok(slot)
+    }
+}
+
+impl ManagedProvider {
+    /// The new path: the server phases through `/v1/cloud/launches`. The
+    /// plan's access is sent with each advance and never recorded.
+    async fn bootstrap_launch(
+        &self,
+        name: &str,
+        agent: &str,
+        owner: &str,
+        install: &str,
+        plan: Option<aura_core_auth::ProviderKind>,
+    ) -> CloudResult<BootstrappedAgent> {
+        let (access, grant) = match plan {
+            Some(kind) => {
+                let grant = self.plan(name, kind).await?;
+                let access = serde_json::from_value(grant.clone()).map_err(|_| invalid("plan"))?;
+                (Some(access), Some(grant))
+            }
+            None => (None, None),
+        };
+        let slot = self.launch(name, agent, owner, install, access).await?;
+        if let Some(grant) = grant {
+            let generation = &slot.machine.labels[GENERATION];
+            *self.published_plan.lock() = Some(super::model::fingerprint(generation, &grant));
         }
         Ok(slot)
     }
