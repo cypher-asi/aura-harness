@@ -14,8 +14,9 @@ pub use code::Code;
 pub use failure::{CleanupState, ErrorBody, LaunchFailure, Next};
 pub use phase::{LaunchState, Phase};
 pub use requests::{
-    AdvanceRequest, Capabilities, EnrollRequest, LaunchView, MachineStatus, MachineView, NodeToken,
-    NodeTokenHash, NodeView, PlanAccess, PlanChoice, ReadyRequest, StartRequest,
+    AdvanceRequest, Capabilities, EnrollRequest, LaunchView, LifecycleRequest, MachineStatus,
+    MachineView, NodeToken, NodeTokenHash, NodeView, PlanAccess, PlanChoice, ReadyRequest,
+    StartRequest,
 };
 pub use safe::{Ident, MaskedTail, WireError};
 

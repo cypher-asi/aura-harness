@@ -19,6 +19,8 @@ pub(super) enum Call {
     Start,
     Advance(Uuid),
     Ready(Uuid),
+    Sleep(Uuid),
+    Wake(Uuid),
     Cancel(Uuid),
 }
 
@@ -28,6 +30,8 @@ impl Call {
             Self::Start => "launch start",
             Self::Advance(_) => "launch advance",
             Self::Ready(_) => "launch ready",
+            Self::Sleep(_) => "launch sleep",
+            Self::Wake(_) => "launch wake",
             Self::Cancel(_) => "launch cancel",
         }
     }
@@ -64,6 +68,8 @@ impl ManagedProvider {
             Call::Start => (Method::POST, base),
             Call::Advance(id) => (Method::POST, format!("{base}/{id}/advance")),
             Call::Ready(id) => (Method::POST, format!("{base}/{id}/ready")),
+            Call::Sleep(id) => (Method::POST, format!("{base}/{id}/sleep")),
+            Call::Wake(id) => (Method::POST, format!("{base}/{id}/wake")),
             Call::Cancel(id) => (Method::DELETE, format!("{base}/{id}")),
         };
         let token = self.zid_token().await?;

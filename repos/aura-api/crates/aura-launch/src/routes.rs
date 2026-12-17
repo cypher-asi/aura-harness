@@ -12,8 +12,8 @@ use crate::provider::Provider;
 use crate::store::LaunchStore;
 use crate::wire::messages::{self, RequestField};
 use crate::wire::{
-    AdvanceRequest, Capabilities, EnrollRequest, ErrorBody, LaunchFailure, LaunchView, Phase,
-    ReadyRequest, StartRequest,
+    AdvanceRequest, Capabilities, EnrollRequest, ErrorBody, LaunchFailure, LaunchView,
+    LifecycleRequest, Phase, ReadyRequest, StartRequest,
 };
 use async_trait::async_trait;
 use axum::extract::{Path, Request, State};
@@ -62,6 +62,8 @@ pub fn router<B: Backend>(backend: Arc<B>) -> Router {
         .route("/v1/cloud/launches/{id}/advance", post(advance::<B>))
         .route("/v1/cloud/launches/{id}/ready", post(ready::<B>))
         .route("/v1/cloud/launches/{id}/enroll", post(enroll::<B>))
+        .route("/v1/cloud/launches/{id}/sleep", post(sleep::<B>))
+        .route("/v1/cloud/launches/{id}/wake", post(wake::<B>))
         .with_state(backend)
 }
 
@@ -76,6 +78,8 @@ enum Action {
     Advance,
     Ready,
     Enroll,
+    Sleep,
+    Wake,
     Cancel,
 }
 
@@ -87,6 +91,8 @@ impl Action {
             Self::Advance => "advance",
             Self::Ready => "ready",
             Self::Enroll => "enroll",
+            Self::Sleep => "sleep",
+            Self::Wake => "wake",
             Self::Cancel => "cancel",
         }
     }
@@ -126,6 +132,22 @@ async fn enroll<B: Backend>(
     request: Request,
 ) -> Response {
     serve(b, Action::Enroll, Some(id), request).await
+}
+
+async fn sleep<B: Backend>(
+    State(b): State<Arc<B>>,
+    Path(id): Path<Uuid>,
+    request: Request,
+) -> Response {
+    serve(b, Action::Sleep, Some(id), request).await
+}
+
+async fn wake<B: Backend>(
+    State(b): State<Arc<B>>,
+    Path(id): Path<Uuid>,
+    request: Request,
+) -> Response {
+    serve(b, Action::Wake, Some(id), request).await
 }
 
 async fn cancel<B: Backend>(
@@ -181,6 +203,8 @@ async fn run<B: Backend>(
         Action::Advance => phases::advance(env, id, &parse::<AdvanceRequest>(body)?, owner).await,
         Action::Ready => phases::mark_ready(env, id, &parse::<ReadyRequest>(body)?, owner).await,
         Action::Enroll => phases::enroll(env, id, &parse::<EnrollRequest>(body)?, owner).await,
+        Action::Sleep => phases::sleep(env, id, &parse::<LifecycleRequest>(body)?, owner).await,
+        Action::Wake => phases::wake(env, id, &parse::<LifecycleRequest>(body)?, owner).await,
         Action::Cancel => phases::cancel(env, id, owner).await,
     }
 }

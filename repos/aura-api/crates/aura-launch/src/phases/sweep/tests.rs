@@ -1,0 +1,107 @@
+use super::ABANDONED_MS;
+use crate::fake::Call;
+use crate::phases::tests::{Fixture, BASE};
+use crate::wire::{LaunchState, Phase};
+
+/// A launch started for `agent` that is left after `create`.
+async fn abandoned(f: &Fixture, key: &str, agent: char) -> uuid::Uuid {
+    let id = f.start_with(&f.request(key, agent)).await.unwrap().id;
+    f.provider.state().boot_polls = u32::MAX;
+    let view = f.advance(id).await.unwrap();
+    assert_eq!(
+        (view.phase, view.state),
+        (Phase::Boot, LaunchState::Pending)
+    );
+    id
+}
+
+#[tokio::test]
+async fn an_abandoned_launch_is_cleaned_by_another_members_start() {
+    let f = Fixture::new();
+    f.store.grant(1);
+    let left = abandoned(&f, "key-a", 'a').await;
+    f.clock.advance_ms(ABANDONED_MS - 1000);
+    let other = f.start_with(&f.request("key-b", 'b')).await.unwrap();
+    assert_eq!(
+        f.launch(left).state,
+        LaunchState::Pending,
+        "not idle long enough"
+    );
+    assert_eq!(f.launch(other.id).ordinal, 1);
+    f.clock.advance_ms(ABANDONED_MS);
+    f.start_with(&f.request("key-c", 'c')).await.ok();
+    assert_eq!(f.launch(left).state, LaunchState::Failed, "swept");
+    assert!(!f.provider.state().vms.contains_key(BASE));
+}
+
+#[tokio::test]
+async fn the_members_own_launch_is_resumed_not_swept() {
+    let f = Fixture::new();
+    let left = abandoned(&f, "key-a", 'a').await;
+    f.clock.advance_ms(2 * ABANDONED_MS);
+    let again = f.start_with(&f.request("key-a2", 'a')).await.unwrap();
+    assert_eq!(again.id, left);
+    assert_eq!(f.launch(left).state, LaunchState::Pending, "not swept");
+    // Idle past the boot deadline, it then fails by itself, and cleans.
+    let view = f.run(left).await;
+    assert_eq!(view.state, LaunchState::Failed);
+    assert_eq!(view.failure.unwrap().code, crate::wire::Code::BootTimeout);
+    assert_eq!(f.leftovers(), (0, 0));
+}
+
+#[tokio::test]
+async fn ready_sleeping_and_waking_launches_are_never_swept() {
+    let f = Fixture::new();
+    f.store.grant(1);
+    let (ready, _) = f.launched().await;
+    f.clock.advance_ms(2 * ABANDONED_MS);
+    for n in 0..3 {
+        f.start_with(&f.request(&format!("key-{n}"), 'b'))
+            .await
+            .ok();
+        f.clock.advance_ms(2 * ABANDONED_MS);
+    }
+    assert_eq!(f.launch(ready).state, LaunchState::ReadyServer);
+    assert!(f.provider.state().vms.contains_key(BASE));
+}
+
+/// EXP294's case: a sleeping legacy machine with a reservation and no
+/// launch, beside an abandoned launch. Ten sweeps clean the launch and
+/// never touch the legacy machine.
+#[tokio::test]
+async fn ten_sweeps_leave_a_sleeping_legacy_machine_as_it_was() {
+    let f = Fixture::new();
+    let generation = "e".repeat(64);
+    let legacy = format!("{BASE}-2");
+    f.store.grant(1);
+    f.store.grant(2);
+    f.store
+        .add_legacy(2, &legacy, &generation, Some(&"d".repeat(64)));
+    f.provider.add_foreign(&legacy, &generation);
+    f.provider.state().vms.get_mut(&legacy).unwrap().status = crate::provider::VmStatus::Stopped;
+    let before = f.provider.state().vms[&legacy].clone();
+    let left = abandoned(&f, "key-a", 'a').await;
+    for n in 0..10 {
+        f.clock.advance_ms(2 * ABANDONED_MS);
+        f.start_with(&f.request(&format!("key-{n}"), 'b'))
+            .await
+            .ok();
+    }
+    assert_eq!(f.launch(left).state, LaunchState::Failed);
+    assert_eq!(f.provider.state().vms[&legacy], before);
+    assert!(f
+        .store
+        .contents()
+        .rows
+        .iter()
+        .any(|row| row.generation == generation));
+    for (call, what) in &f.provider.state().calls {
+        if call.mutates() {
+            assert!(
+                what != &before.instance && what != &legacy,
+                "{call:?} {what}"
+            );
+        }
+    }
+    assert!(f.provider.calls_of(Call::Start).is_empty());
+}

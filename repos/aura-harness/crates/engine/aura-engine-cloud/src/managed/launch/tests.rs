@@ -180,3 +180,22 @@ async fn an_unknown_code_from_a_newer_server_shows_its_message() {
     );
     assert!(!error.is_retryable_launch());
 }
+
+#[tokio::test]
+async fn a_launched_machine_sleeps_wakes_and_is_destroyed_through_its_launch() {
+    use crate::provider::VmProvider;
+    let backend = Arc::new(FakeBackend::default());
+    let dir = tempfile::tempdir().unwrap();
+    let fleet = serve(&dir, backend.router()).await;
+    let slot = launch(&fleet).await.unwrap();
+    fleet.ready(&slot.machine).await.unwrap();
+    let state = |b: &FakeBackend| b.store.contents().launches.values().next().unwrap().state;
+    VmProvider::hibernate(&fleet, BASE).await.unwrap();
+    assert_eq!(state(&backend), LaunchState::Sleeping);
+    VmProvider::wake(&fleet, BASE).await.unwrap();
+    assert_eq!(state(&backend), LaunchState::Ready);
+    VmProvider::destroy(&fleet, BASE).await.unwrap();
+    assert_eq!(state(&backend), LaunchState::Failed);
+    assert!(backend.provider.state().vms.is_empty());
+    assert!(backend.store.contents().rows.is_empty());
+}

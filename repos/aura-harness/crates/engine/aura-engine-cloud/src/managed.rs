@@ -356,14 +356,23 @@ impl VmProvider for ManagedProvider {
     }
 
     async fn destroy(&self, machine: &str) -> CloudResult<()> {
+        if let Some(done) = self.destroy_launched(machine).await {
+            return done;
+        }
         self.named("destroy", machine).await.map(|_| ())
     }
 
     async fn wake(&self, machine: &str) -> CloudResult<()> {
+        if let Some(done) = self.wake_launched(machine).await {
+            return done;
+        }
         self.named("wake", machine).await.map(|_| ())
     }
 
     async fn hibernate(&self, machine: &str) -> CloudResult<()> {
+        if let Some(done) = self.sleep_launched(machine).await {
+            return done;
+        }
         self.named("hibernate", machine).await.map(|_| ())
     }
 
