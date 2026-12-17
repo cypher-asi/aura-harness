@@ -42,6 +42,10 @@ pub enum CloudError {
     /// A managed allocation may already exist. Never automatically replay it.
     #[error("Managed bootstrap {0}. Check the account's VM status before manually retrying.")]
     UnconfirmedBootstrap(String),
+    /// A cloud launch failed (`docs/cloud-boot/errors.md`): the server's
+    /// message, its next action and what cleanup left, shown as written.
+    #[error("{0}")]
+    Launch(Box<aura_launch::wire::LaunchFailure>),
     /// The managed service failed before issuing an allocation request.
     #[error("Managed select failed: {0}. Check fleet availability and connectivity.")]
     SelectionUnavailable(String),
@@ -247,6 +251,16 @@ pub enum CloudError {
 }
 
 impl CloudError {
+    /// Whether placement may be tried again by itself: a launch failure
+    /// that asks for a retry and left nothing behind.
+    #[must_use]
+    pub fn is_retryable_launch(&self) -> bool {
+        use aura_launch::wire::{CleanupState, Next};
+        matches!(self, Self::Launch(failure)
+            if matches!(failure.next, Next::Retry | Next::RetryAfter)
+                && matches!(failure.cleanup, CleanupState::Nothing | CleanupState::Done))
+    }
+
     /// Map a gRPC status for `op`.
     #[must_use]
     pub fn rpc(op: &'static str, status: &tonic::Status) -> Self {

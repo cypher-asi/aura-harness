@@ -83,6 +83,9 @@ pub struct Body {
     /// Provider calls in a row that did not answer, in this phase.
     #[serde(default)]
     pub unanswered: u32,
+    /// The machine's labels, as `create` made or adopted it.
+    #[serde(default)]
+    pub labels: std::collections::BTreeMap<String, String>,
     /// The attested `<machine>.boxd.sh`, once `boot` saw it.
     #[serde(default)]
     pub domain: Option<String>,
@@ -159,6 +162,7 @@ impl Launch {
             domain: self.body.domain.clone(),
             region: None,
             node: self.body.claimed.clone(),
+            labels: self.body.labels.clone(),
         })
     }
 }

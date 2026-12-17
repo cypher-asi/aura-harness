@@ -119,6 +119,10 @@ pub struct NodeAnswer {
     pub port: u16,
     pub protocol: u32,
     pub sealed: u64,
+    /// Passed to the client as named: short identifiers, checked by
+    /// `claim` before they are kept.
+    pub tools: Vec<String>,
+    pub features: Vec<String>,
 }
 
 /// A launch's machine, for recovery enrollment. `node_token` comes from

@@ -248,7 +248,13 @@ fn ready_server() -> LaunchView {
                 build: "a1b2c3d4e5f60718".into(),
                 port: 8080,
                 protocol: 2,
+                tools: vec!["git_ship".into(), "git_push".into()],
+                features: vec!["turn_input".into()],
             }),
+            labels: std::collections::BTreeMap::from([
+                ("aura.agent".to_owned(), "d4".repeat(32)),
+                ("aura.generation".to_owned(), "9".repeat(64)),
+            ]),
         }),
         ..view(Phase::Secure, LaunchState::ReadyServer)
     }

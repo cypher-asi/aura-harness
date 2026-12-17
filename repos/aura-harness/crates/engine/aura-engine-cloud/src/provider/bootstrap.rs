@@ -27,6 +27,15 @@ pub trait ManagedBootstrap: Send + Sync {
     /// Refuse absent, stale or unverifiable generations. Never retry by name.
     async fn cancel(&self, machine: &MachineInfo) -> CloudResult<()>;
 
+    /// The client's part of the start is done: the node is registered and
+    /// verified. Only a launched machine has anything to confirm.
+    ///
+    /// # Errors
+    /// When the API could not record it; the machine stays usable.
+    async fn ready(&self, _machine: &MachineInfo) -> CloudResult<()> {
+        Ok(())
+    }
+
     /// Issue a short-lived gateway-only grant for a verified slot.
     ///
     /// # Errors
