@@ -27,6 +27,7 @@ pub mod github;
 pub mod hub_auth;
 pub mod hub_records;
 pub mod hubs;
+pub mod launches;
 pub mod media;
 pub mod notes;
 pub mod routes;

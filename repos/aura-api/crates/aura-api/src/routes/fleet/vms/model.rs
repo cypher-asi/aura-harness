@@ -29,6 +29,44 @@ pub(in crate::routes) enum Route {
 }
 
 impl Plan {
+    /// The labels binding this plan to the machine of `generation`, as the
+    /// old path's `bind` sets them; `None` for access that is not well
+    /// formed.
+    pub(in crate::routes) fn launch_labels(
+        &self,
+        generation: &str,
+    ) -> Option<BTreeMap<String, String>> {
+        self.access().ok()?;
+        let binding = self.binding(generation).ok()?;
+        Some(BTreeMap::from([
+            (PLAN.to_owned(), self.kind().id().to_owned()),
+            (ACCOUNT.to_owned(), binding),
+        ]))
+    }
+
+    /// Register this plan's secret for `owner`'s machine of `generation`
+    /// and attach it to `instance`; its claim template.
+    pub(in crate::routes) async fn attach_launched(
+        &self,
+        hubs: &CloudHubs,
+        owner: &str,
+        generation: &str,
+        instance: &str,
+    ) -> Result<Value, crate::cloud_hubs::BoxdError> {
+        let name = secret_name(owner, generation, self.kind());
+        let access = self
+            .access()
+            .map_err(|_| crate::cloud_hubs::BoxdError::Failed {
+                op: "SetVar",
+                why: "invalid plan access".into(),
+            })?;
+        hubs.boxd
+            .set_plan_secret(self.kind(), &name, access)
+            .await?;
+        hubs.boxd.attach_plan_secret(instance, &name).await?;
+        Ok(self.template(&name))
+    }
+
     fn kind(&self) -> ManagedPlan {
         match self {
             Self::Claude { .. } => ManagedPlan::Claude,
@@ -120,6 +158,18 @@ pub(super) async fn attach(
         .await
         .map_err(|_| Error::Fleet)?;
     Ok(vec![plan.template(&name)])
+}
+
+/// Remove the `kind` plan secret of `owner`'s machine of `generation`.
+pub(in crate::routes) async fn remove_launched(
+    hubs: &CloudHubs,
+    owner: &str,
+    generation: &str,
+    kind: ManagedPlan,
+) -> Result<(), crate::cloud_hubs::BoxdError> {
+    hubs.boxd
+        .remove_plan_secret(&secret_name(owner, generation, kind))
+        .await
 }
 
 pub(super) async fn remove(

@@ -32,6 +32,9 @@ impl Fixture {
             coordinator_slots: false,
             boxd: Arc::new(boxd.clone()),
             makings: Arc::new(MemoryMakings::default()),
+            launches: Arc::new(crate::launches::MakingsLaunches::new(Arc::new(
+                MemoryMakings::default(),
+            ))),
             api_origin: "https://test.invalid".into(),
             clock: Arc::new(|| 0),
             budget: Duration::from_secs(5),

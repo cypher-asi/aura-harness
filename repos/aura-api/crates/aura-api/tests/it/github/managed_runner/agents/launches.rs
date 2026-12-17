@@ -1,0 +1,187 @@
+//! `/v1/cloud/launches` in aura-api, over the HTTP router with a fake
+//! boxd, GitHub and Blob: a launch runs to ready and the old `/vms` path
+//! sees its machine; a sleeping machine the old path made (EXP294's case)
+//! stays as it was beside a new launch; and the store keeps the contract.
+
+use super::diagnostics::{authorize, linked_with};
+use super::*;
+use aura_api::cloud_hubs::Makings;
+use aura_launch::wire::NodeToken;
+
+const LAUNCHES: &str = "/v1/cloud/launches";
+
+fn start_body(agent: char, key: &str, token: &NodeToken) -> Value {
+    json!({
+        "protocol": 1,
+        "agent": agent.to_string().repeat(64),
+        "install": INSTALL,
+        "idempotency_key": key,
+        "node_token_hash": token.hash().to_hex(),
+    })
+}
+
+/// Advance `id` until the server phases end; its last view.
+async fn run(world: &World, id: &str, token: &NodeToken) -> Value {
+    let body = json!({"protocol": 1, "node_token": token.reveal()});
+    for _ in 0..20 {
+        let answer = world
+            .post_json(&format!("{LAUNCHES}/{id}/advance"), &body)
+            .await;
+        assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+        let view = answer.json();
+        if !matches!(
+            view["state"].as_str(),
+            Some("running" | "pending" | "cleanup_pending")
+        ) {
+            return view;
+        }
+    }
+    panic!("launch {id} never settled");
+}
+
+fn old_list(machines: &Value) -> Vec<String> {
+    machines["machines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|vm| vm["name"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_launch_runs_to_ready_and_both_paths_see_its_machine() {
+    let memory = Arc::new(MemoryMakings::default());
+    let (_blob, world, boxd, req) = linked_with(Arc::clone(&memory)).await;
+    authorize(&world);
+    let capabilities = world
+        .send("GET", &format!("{LAUNCHES}/capabilities"), false, None)
+        .await;
+    assert_eq!(capabilities.json(), json!({"launch_protocol": 1}));
+    let token = NodeToken::from_bytes([9; 32]);
+    let started = world
+        .post_json(LAUNCHES, &start_body('a', "key-1", &token))
+        .await;
+    assert_eq!(started.status, StatusCode::OK, "{}", started.text);
+    let id = started.json()["id"].as_str().unwrap().to_owned();
+    let view = run(&world, &id, &token).await;
+    assert_eq!(view["state"], "ready_server", "{view}");
+    let name = view["machine"]["name"].as_str().unwrap().to_owned();
+    assert_eq!(
+        name,
+        req["name"].as_str().unwrap(),
+        "the account's primary name"
+    );
+    // The old path lists it, and refuses a second machine for its member.
+    let listed = world
+        .post_json(VMS, &json!({"action":"list","name":""}))
+        .await;
+    assert_eq!(old_list(&listed.json()), vec![name.clone()]);
+    assert_eq!(world.post_json(VMS, &req).await.code(), "VM_SLOT_OCCUPIED");
+    // The claim carried the client's token, not one the server made.
+    let claim = boxd
+        .state()
+        .stdins
+        .iter()
+        .rev()
+        .find(|(c, _)| c.ends_with("node claim --stdin"))
+        .cloned();
+    let claim: Value = serde_json::from_slice(&claim.unwrap().1).unwrap();
+    assert_eq!(claim["node_token"], token.reveal());
+    let gone = world
+        .send("DELETE", &format!("{LAUNCHES}/{id}"), true, None)
+        .await;
+    assert_eq!(gone.json()["state"], "failed", "{}", gone.text);
+    assert!(!boxd.state().machines.contains_key(&name));
+    let listed = world
+        .post_json(VMS, &json!({"action":"list","name":""}))
+        .await;
+    assert!(old_list(&listed.json()).is_empty());
+}
+
+/// A machine the old path made for member `a` and put to sleep: its
+/// name, how it is, its tenant, and the calls so far.
+async fn sleeping(
+    world: &World,
+    memory: &MemoryMakings,
+    boxd: &FakeBoxd,
+    req: &Value,
+) -> (String, aura_api::cloud_hubs::Vm, aura_db::Tenant, usize) {
+    assert_eq!(world.post_json(VMS, req).await.status, StatusCode::OK);
+    let name = req["name"].as_str().unwrap().to_owned();
+    let hibernate = json!({"action":"hibernate","name":name});
+    assert_eq!(
+        world.post_json(VMS, &hibernate).await.status,
+        StatusCode::OK
+    );
+    let before = boxd.state().machines[&name].clone();
+    (
+        name,
+        before,
+        memory.reserved_tenants()[0],
+        boxd.calls().len(),
+    )
+}
+
+/// Since call `from`, the machine `name` of `generation` was only read.
+fn only_read(boxd: &FakeBoxd, from: usize, name: &str, generation: &str) {
+    for call in &boxd.calls()[from..] {
+        if call.split_whitespace().any(|word| word == name) {
+            assert!(
+                call.starts_with("GetVm ") || call.starts_with("RunnerInstance "),
+                "{call}"
+            );
+        }
+        assert!(!call.contains(generation), "{call}");
+    }
+}
+
+/// EXP294's case: a sleeping machine the old path made has a reservation
+/// and no launch. A launch for another member, its own member's start, a
+/// list and the new machine's cleanup leave it and its row as they were,
+/// and nothing is run on it.
+#[tokio::test]
+async fn a_sleeping_machine_of_the_old_path_is_left_as_it_was() {
+    let memory = Arc::new(MemoryMakings::default());
+    let (_blob, world, boxd, req) = linked_with(Arc::clone(&memory)).await;
+    authorize(&world);
+    let (name, before, tenant, calls) = sleeping(&world, &memory, &boxd, &req).await;
+    let rows = format!("{:?}", memory.vm_slots(tenant).await.unwrap());
+    let token = NodeToken::from_bytes([9; 32]);
+    let other = world
+        .post_json(LAUNCHES, &start_body('b', "key-b", &token))
+        .await;
+    assert_eq!(other.code(), "CAPACITY_EXHAUSTED", "{}", other.text);
+    assert!(other.json()["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("sleeping"));
+    let own = world
+        .post_json(LAUNCHES, &start_body('a', "key-a", &token))
+        .await;
+    assert_eq!(own.code(), "MEMBER_ALREADY_PLACED", "{}", own.text);
+    memory.grant_slots(tenant, vec![1]);
+    let started = world
+        .post_json(LAUNCHES, &start_body('b', "key-b2", &token))
+        .await;
+    let id = started.json()["id"].as_str().unwrap().to_owned();
+    assert_eq!(run(&world, &id, &token).await["state"], "ready_server");
+    let listed = world
+        .post_json(VMS, &json!({"action":"list","name":""}))
+        .await;
+    assert_eq!(old_list(&listed.json()).len(), 2);
+    world
+        .send("DELETE", &format!("{LAUNCHES}/{id}"), true, None)
+        .await;
+    assert_eq!(
+        boxd.state().machines[&name],
+        before,
+        "the sleeping machine is as it was"
+    );
+    assert_eq!(
+        format!("{:?}", memory.vm_slots(tenant).await.unwrap()),
+        rows,
+        "and its row"
+    );
+    let generation = memory.vm_slots(tenant).await.unwrap()[0].generation.clone();
+    only_read(&boxd, calls, &name, &generation);
+}

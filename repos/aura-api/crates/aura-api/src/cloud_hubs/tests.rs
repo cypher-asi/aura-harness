@@ -39,6 +39,7 @@ fn hubs(boxd: &FakeBoxd, makings: Arc<MemoryMakings>) -> CloudHubs {
         vm_accounts: Default::default(),
         coordinator_slots: false,
         boxd: Arc::new(boxd.clone()),
+        launches: Arc::new(crate::launches::MakingsLaunches::new(makings.clone())),
         makings,
         api_origin: "https://api.aura.test".to_string(),
         clock: Arc::new(|| NOW),

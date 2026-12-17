@@ -16,6 +16,7 @@ mod hub;
 mod hub_client;
 mod hub_records;
 mod hub_tokens;
+mod launch_store;
 mod media;
 mod notes;
 mod schema;

@@ -265,6 +265,13 @@ stated. Timeouts are per call.
   the node token's hash, so the advance (and `.../enroll`) carries the
   token; it is passed through, never stored. The recovery label is set at
   `create` (`Provider::recovery_labels`) only for a configured member.
+- **The recovery bearer** (B5b): the old path draws a random bearer in its
+  one bootstrap request and can enroll only there. A launch's bearer is
+  derived per generation from aura-api's hub signing key (`HubSigner`, a
+  signature over a fixed purpose and the generation, hashed), so a re-run
+  finds the same bearer without storing it and it stays independent of
+  the client. Without a signing key no machine is labelled, so none is
+  enrolled. `routes/fleet/vms/recovery/launched.rs`.
 - **On failure:** `SECURE_FAILED` naming the sub-step. Then `cleanup`.
 
 ## Client phases

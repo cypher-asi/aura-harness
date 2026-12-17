@@ -108,6 +108,8 @@ pub enum Prerequisite {
     NoRelease,
     /// The release snapshot is still being built.
     SnapshotBuilding { snapshot: Ident },
+    /// This API has no cloud VM configuration (boxd key, origin).
+    CloudNotConfigured,
     /// The API's boxd key could not read the account's VMs.
     ProviderReach {
         op: ProviderOp,
