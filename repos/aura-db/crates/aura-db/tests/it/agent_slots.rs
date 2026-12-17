@@ -223,3 +223,59 @@ async fn recovery_is_once_per_reserved_generation() {
     tx.commit().await.unwrap();
     db.close().await;
 }
+
+async fn claim_vm(pool: &PgPool, owner: Tenant, ordinal: i16, member: &str, id: &str) -> bool {
+    let mut tx = TenantTx::begin(pool, owner).await.unwrap();
+    let slot = aura_db::VmSlot {
+        machine: format!("vm-{id}"),
+        generation: id.repeat(64),
+        ordinal,
+        binding: Some((member.repeat(64), "desktop".into())),
+    };
+    let won = aura_db::reserve_member(&mut tx, &slot).await.unwrap();
+    tx.commit().await.unwrap();
+    won
+}
+
+#[tokio::test]
+async fn concurrent_vm_slots_require_account_grants_and_unique_members() {
+    let Some(db) = TestDb::open().await else {
+        return;
+    };
+    let owner = ensure_personal_org(&db.app, "one").await.unwrap();
+    let other = ensure_personal_org(&db.app, "other").await.unwrap();
+    assert!(claim_vm(&db.app, owner, 0, "a", "1").await);
+    assert!(!claim_vm(&db.app, owner, 1, "b", "2").await);
+    sqlx::query("INSERT INTO vm_slot_grants(org_id,user_id,ordinal) VALUES ($1,$2,1),($1,$2,2)")
+        .bind(owner.org_id)
+        .bind(owner.user_id)
+        .execute(&db.admin)
+        .await
+        .unwrap();
+    assert!(!claim_vm(&db.app, other, 1, "b", "2").await);
+    assert!(!claim_vm(&db.app, owner, 1, "a", "2").await);
+    let (a, b) = tokio::join!(
+        claim_vm(&db.app, owner, 1, "b", "2"),
+        claim_vm(&db.app, owner, 1, "c", "3")
+    );
+    assert_ne!(a, b);
+    let mut tx = TenantTx::begin(&db.app, owner).await.unwrap();
+    assert_eq!(aura_db::vm_grants(&mut tx).await.unwrap(), [1, 2]);
+    let rows = aura_db::vm_slots(&mut tx).await.unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].machine, "vm-1");
+    aura_db::release_vm(&mut tx, &rows[1].generation)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let (a, b) = tokio::join!(
+        claim_vm(&db.app, owner, 1, "e", "4"),
+        claim_vm(&db.app, owner, 2, "e", "5")
+    );
+    assert_ne!(a, b);
+    let mut tx = TenantTx::begin(&db.app, other).await.unwrap();
+    assert!(aura_db::vm_slots(&mut tx).await.unwrap().is_empty());
+    assert!(aura_db::vm_grants(&mut tx).await.unwrap().is_empty());
+    tx.commit().await.unwrap();
+    db.close().await;
+}

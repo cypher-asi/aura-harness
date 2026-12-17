@@ -119,3 +119,71 @@ pub async fn read_recovery(
         .await
         .map_err(|e| failed("read recovery", &e))
 }
+
+/// Private allocation. Only pre-migration primary rows lack a binding.
+#[derive(Clone, Debug)]
+pub struct VmSlot {
+    pub ordinal: i16,
+    pub machine: String,
+    pub generation: String,
+    pub binding: Option<(String, String)>,
+}
+
+/// Visible reservations include slots whose grants have since been revoked.
+/// # Errors
+/// Returns a database error if the inventory cannot be read.
+pub async fn vm_slots(tx: &mut TenantTx) -> Result<Vec<VmSlot>, DbError> {
+    let t = tx.tenant();
+    let rows = sqlx::query_as::<_, (i16, String, String, Option<String>, Option<String>)>(
+        queries::VM_SLOTS,
+    )
+    .bind(t.org_id)
+    .bind(t.user_id)
+    .fetch_all(tx.conn())
+    .await
+    .map_err(|e| failed("read VM slots", &e))?;
+    Ok(rows
+        .into_iter()
+        .map(|(ordinal, machine, generation, agent, install)| VmSlot {
+            ordinal,
+            machine,
+            generation,
+            binding: agent.zip(install),
+        })
+        .collect())
+}
+
+/// Additional capacity only; rechecked at reservation.
+/// # Errors
+/// Returns a database error if grants cannot be read.
+pub async fn vm_grants(tx: &mut TenantTx) -> Result<Vec<i16>, DbError> {
+    let t = tx.tenant();
+    sqlx::query_scalar(queries::VM_GRANTS)
+        .bind(t.org_id)
+        .bind(t.user_id)
+        .fetch_all(tx.conn())
+        .await
+        .map_err(|e| failed("read VM grants", &e))
+}
+
+/// Commit before provider create. Contention or absent grant returns false.
+/// # Errors
+/// Returns a database error if insertion failed.
+pub async fn reserve_member(tx: &mut TenantTx, slot: &VmSlot) -> Result<bool, DbError> {
+    let Some((agent, install)) = &slot.binding else {
+        return Ok(false);
+    };
+    let t = tx.tenant();
+    let result = sqlx::query(queries::RESERVE_MEMBER)
+        .bind(t.org_id)
+        .bind(t.user_id)
+        .bind(slot.ordinal)
+        .bind(&slot.machine)
+        .bind(&slot.generation)
+        .bind(agent)
+        .bind(install)
+        .execute(tx.conn())
+        .await
+        .map_err(|e| failed("reserve member VM", &e))?;
+    Ok(result.rows_affected() == 1)
+}

@@ -29,6 +29,7 @@ fn stages(events: &mut UnboundedReceiver<BootEvent>) -> Vec<(BootStage, StageSta
 async fn vm_denials_identify_the_request_and_stop_without_retry_or_destroy() {
     for (denied, code) in [
         ("select", "PRIVATE"),
+        ("select", "VM_CAPACITY_EXHAUSTED"),
         ("bootstrap", "PRIVATE"),
         ("bootstrap", "VM_SLOT_OCCUPIED"),
         ("bootstrap", "VM_START_UNCONFIRMED"),
@@ -325,6 +326,10 @@ fn check_refusal(err: &CloudError, denied: &str, code: &str) {
     safe(&format!("{err:?} {err}"));
     assert!(!err.to_string().contains("fleet access"));
     match code {
+        "VM_CAPACITY_EXHAUSTED" => assert!(
+            matches!(err, CloudError::VmRefused { .. })
+                && err.to_string().contains("No authorized cloud VM slot")
+        ),
         "VM_START_UNCONFIRMED" => assert!(matches!(err, CloudError::UnconfirmedBootstrap(_))),
         "VM_SLOT_OCCUPIED" => assert!(
             matches!(err, CloudError::SlotOccupied(_))

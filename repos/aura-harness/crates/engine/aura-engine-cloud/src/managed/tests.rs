@@ -381,3 +381,39 @@ fn invalid_receipts() -> Vec<(&'static str, Value)> {
         ("/node_token", json!("x".repeat(64))),
     ]
 }
+
+#[tokio::test]
+async fn extra_slot_pins_the_exact_name_across_bootstrap() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut provider = provider(&dir);
+    sign_in(&provider, "fresh");
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    provider.endpoint = format!("http://{}/vm", listener.local_addr().unwrap());
+    let app = Router::new().route(
+        "/vm",
+        post(|Json(body): Json<Value>| async move {
+            assert_eq!(body["agent"], "agent-id");
+            if body["action"] == "select" {
+                let mut pin = selection();
+                pin["name"] = json!("one-2");
+                return Json(pin);
+            }
+            assert_eq!(body["name"], "one-2");
+            let mut r = receipt();
+            r["machines"][0]["name"] = json!("one-2");
+            r["machines"][0]["domain"] = json!("one-2.fleet.example.invalid");
+            r["claimed"]["node_id"] = json!("one-2");
+            Json(r)
+        }),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let slot = provider
+        .bootstrap("one", "agent-id", "owner", "test", None)
+        .await
+        .unwrap();
+    assert_eq!(slot.machine.name, "one-2");
+    server.abort();
+    for invalid in ["one-0", "one-02", "one-64", "two-1", "one-1-2"] {
+        assert!(!super::bootstrap::account_slot("one", invalid));
+    }
+}

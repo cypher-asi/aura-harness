@@ -131,10 +131,13 @@ impl ManagedBootstrap for ManagedProvider {
         // must never silently substitute a different executable.
         tracing::info!(operation = "select", "selecting managed release");
         let pin: Selection = self
-            .request("select", &serde_json::json!({"action":"select"}))
+            .request(
+                "select",
+                &serde_json::json!({"action":"select","agent":agent}),
+            )
             .await
             .map_err(selection_error)?;
-        if pin.name != name
+        if !account_slot(name, &pin.name)
             || !is_build_id(&pin.build)
             || !is_sha256(&pin.sha256)
             || pin.commit.len() != 40
@@ -142,6 +145,7 @@ impl ManagedBootstrap for ManagedProvider {
         {
             return Err(invalid("select"));
         }
+        let name = pin.name.as_str();
         tracing::info!(
             operation = "bootstrap",
             "selected release; requesting managed slot"
@@ -233,4 +237,17 @@ impl ManagedProvider {
             _ => "The original assignment could not be verified. Contact support for reconciliation.",
         })
     }
+}
+
+// The server selects capacity. It cannot redirect a plan, node token or
+// cancellation outside the authenticated owner's canonical slot namespace.
+pub(super) fn account_slot(base: &str, selected: &str) -> bool {
+    selected == base
+        || selected
+            .strip_prefix(base)
+            .and_then(|suffix| suffix.strip_prefix('-'))
+            .is_some_and(|n| {
+                n.parse::<u8>()
+                    .is_ok_and(|ordinal| (1..=63).contains(&ordinal) && ordinal.to_string() == n)
+            })
 }

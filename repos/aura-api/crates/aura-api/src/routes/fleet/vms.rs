@@ -2,6 +2,8 @@
 //! Unknown create outcomes stay reserved until operator reconciliation.
 //! Only a fresh create receipt authorizes claim; never adopt a namesake.
 mod diagnostics;
+mod slots;
+pub(super) use slots::inventory as account_inventory;
 mod lifecycle;
 mod model;
 pub(in crate::routes) mod recovery;
@@ -12,24 +14,21 @@ use super::{
 use crate::cloud_hubs::boxd::BuildSnapshot;
 use axum::{extract::State, response::Response, Json};
 use diagnostics::Diagnostic;
+#[cfg(test)]
 use lifecycle::lifecycle;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use slots::launch;
 use std::time::Duration;
 
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "lowercase", deny_unknown_fields)]
 pub(in crate::routes) enum Request {
-    Select {},
-    Diagnose {},
-    Bootstrap {
-        name: String,
-        agent: String,
-        owner: String,
-        install: String,
-        sha256: String,
-        plan: Option<model::Plan>,
+    Select {
+        agent: Option<String>,
     },
+    Diagnose {},
+    Bootstrap(Bootstrap),
     Model {
         name: String,
         agent: String,
@@ -57,7 +56,20 @@ pub(in crate::routes) enum Request {
     },
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::routes) struct Bootstrap {
+    name: String,
+    agent: String,
+    owner: String,
+    install: String,
+    sha256: String,
+    plan: Option<model::Plan>,
+}
+
 struct Account {
+    ordinal: i16,
+    binding: Option<(String, String)>,
     plan: Option<model::Plan>,
     recovery: Option<crate::config::Secret>,
     generation: Option<String>,
@@ -70,6 +82,8 @@ impl Account {
     fn new(user: String, subject: &str) -> Self {
         let hash = blake3::hash(format!("aura-owner:zid:{subject}").as_bytes()).to_hex();
         Self {
+            ordinal: 0,
+            binding: None,
             plan: None,
             recovery: None,
             generation: None,
@@ -129,17 +143,6 @@ impl Account {
         })
     }
 
-    async fn reserved(mut self, hubs: &CloudHubs, tenant: aura_db::Tenant) -> Result<Self, Error> {
-        if let Some((name, generation)) = hubs.makings.account_vm(tenant).await? {
-            if name != self.name && !name.starts_with("aura-agent-") {
-                return Err(Error::Fleet);
-            }
-            self.name = name;
-            self.generation = Some(generation);
-        }
-        Ok(self)
-    }
-
     fn verify(&self, vm: &Vm) -> Result<(), Error> {
         if self.name.starts_with("aura-agent-") {
             let agent = vm.labels.get("aura.agent").ok_or(Error::Fleet)?;
@@ -148,7 +151,9 @@ impl Account {
                 return Err(Error::Fleet);
             }
         }
-        if vm.name != self.name
+        if self.binding.as_ref().is_some_and(|(agent, install)| {
+            !vm.has_label("aura.agent", agent) || !vm.has_label("aura.install", install)
+        }) || vm.name != self.name
             || vm.labels.get(GENERATION) != self.generation.as_ref()
             || vm.shared
             || !vm.isolated
@@ -192,27 +197,15 @@ async fn dispatch(
             diagnostic.stage = "slot_comparison";
             diagnostics::compare(hubs, tenant, account).await
         }
-        Request::Select {} => {
-            diagnostic.stage = "image_selection";
-            let image = images::selected(state.uploads.as_deref().ok_or(Error::NoRelease)?).await?;
-            json!({"name":account.name,"build":image.build,"commit":image.commit,"sha256":image.sha256})
+        Request::Select { agent } => {
+            account
+                .selection(state, hubs, tenant, agent.as_deref(), diagnostic)
+                .await?
         }
-        Request::Bootstrap {
-            name,
-            agent,
-            owner,
-            install,
-            sha256,
-            plan,
-        } => {
-            diagnostic.stage = "image_selection";
-            let image = images::selected(state.uploads.as_deref().ok_or(Error::NoRelease)?).await?;
-            account.validate_pin(&owner, &name, &sha256, &image, diagnostic)?;
-            diagnostic.stage = "slot_validation";
-            account.plan = plan;
-            let mut slot = account.slot(&agent, &install, &image)?;
-            account.recovery = recovery::prepare(hubs, tenant, &mut slot)?;
-            launch(hubs, tenant, &account, slot, &image, diagnostic).await?
+        Request::Bootstrap(bootstrap) => {
+            bootstrap
+                .launch(state, hubs, tenant, account, diagnostic)
+                .await?
         }
         Request::Model {
             name,
@@ -221,14 +214,14 @@ async fn dispatch(
             route,
         } => {
             diagnostic.stage = "model_access";
-            let account = account.reserved(hubs, tenant).await?;
+            let account = account.target(hubs, tenant, &name).await?;
             model::authorize(state, &caller, &account, &name, &agent, &generation, route).await?
         }
-        action => {
-            diagnostic.stage = "reservation_lookup";
-            let account = account.reserved(hubs, tenant).await?;
-            lifecycle(hubs, tenant, &account, action, diagnostic).await?
+        Request::List { name } if name.is_empty() => {
+            diagnostic.stage = "reservation_occupied";
+            json!({"machines":account_inventory(hubs,tenant,caller.user.as_str()).await?})
         }
+        action => lifecycle::named(hubs, tenant, account, action, diagnostic).await?,
     };
     Ok(private(&result))
 }
@@ -281,64 +274,6 @@ pub(super) async fn legacy_start(
 }
 
 const GENERATION: &str = "aura.generation";
-
-async fn launch(
-    hubs: &CloudHubs,
-    tenant: aura_db::Tenant,
-    account: &Account,
-    mut slot: NewHubVm,
-    image: &BuildSnapshot,
-    diagnostic: &mut Diagnostic,
-) -> Result<Value, Error> {
-    diagnostic.stage = "snapshot_ready";
-    ready(hubs, image).await?;
-    // Pre-migration native machines have no reservation. A historical
-    // namesake must also fail before we consume any capacity.
-    for name in [&account.name, &slot.name] {
-        diagnostic.stage = "namesake_lookup";
-        if hubs
-            .boxd
-            .get(name)
-            .await
-            .map_err(|_| Error::Fleet)?
-            .is_some()
-        {
-            diagnostic.stage = "namesake_exists";
-            return Err(Error::Fleet);
-        }
-        if account.name == slot.name {
-            break;
-        }
-    }
-    diagnostic.stage = "generation";
-    let generation = bootstrap::token()?;
-    slot.labels.insert(GENERATION.into(), generation.clone());
-    if let Some(plan) = &account.plan {
-        diagnostic.stage = "plan_validation";
-        plan.bind(&mut slot)?;
-    }
-    diagnostic.stage = "reservation";
-    if !hubs
-        .makings
-        .reserve_vm(tenant, &slot.name, &generation)
-        .await?
-    {
-        diagnostic.stage = "reservation_occupied";
-        return Err(Error::Fleet);
-    }
-    restore(hubs, &slot, image, account, tenant, diagnostic).await
-}
-
-pub(super) async fn account_machine(
-    hubs: &CloudHubs,
-    tenant: aura_db::Tenant,
-    subject: &str,
-) -> Result<Option<Vm>, Error> {
-    let account = Account::new(tenant.user_id.to_string(), subject)
-        .reserved(hubs, tenant)
-        .await?;
-    Ok(current(hubs, &account).await?.map(|(vm, _)| vm))
-}
 
 async fn current(hubs: &CloudHubs, account: &Account) -> Result<Option<(Vm, String)>, Error> {
     let boxd = &hubs.boxd;

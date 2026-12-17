@@ -21,6 +21,7 @@ pub(crate) const TENANT_TABLES: &[&str] = &[
     "runner_bindings",
     "agent_grants",
     "account_vms",
+    "vm_slot_grants",
     "agent_bindings",
     "fleet_channels",
     "fleet_versions",
@@ -273,13 +274,22 @@ pub(crate) const RECORD_VERSION: &str = "INSERT INTO fleet_versions \
     AND enabled ON CONFLICT DO NOTHING";
 
 // Historical channel launches stored a policy ID rather than the binary digest.
+pub(crate) const VM_GRANTS: &str =
+    "SELECT ordinal FROM vm_slot_grants WHERE org_id = $1 AND user_id = $2 ORDER BY ordinal";
+pub(crate) const VM_SLOTS: &str = "SELECT ordinal,machine,generation,member,install FROM account_vms WHERE org_id = $1 AND user_id = $2 ORDER BY ordinal";
+pub(crate) const RESERVE_MEMBER: &str =
+    "INSERT INTO account_vms (org_id,user_id,ordinal,machine,generation,member,install)
+    SELECT $1,$2,$3,$4,$5,$6,$7 WHERE $3::smallint=0 OR EXISTS (
+        SELECT 1 FROM vm_slot_grants WHERE org_id = $1 AND user_id = $2 AND ordinal=$3
+    ) ON CONFLICT DO NOTHING";
+
 pub(crate) const RESERVE_VM: &str = "INSERT INTO account_vms (org_id,user_id,machine,generation) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING";
 pub(crate) const RELEASE_VM: &str =
     "DELETE FROM account_vms WHERE org_id = $1 AND user_id = $2 AND generation = $3";
 pub(crate) const ATTACH_RECOVERY: &str = "UPDATE account_vms SET recovery_assignment = $5 WHERE org_id = $1 AND user_id = $2 AND machine = $3 AND generation = $4 AND recovery_assignment IS NULL";
 pub(crate) const READ_RECOVERY: &str = "SELECT recovery_assignment FROM account_vms WHERE org_id = $1 AND user_id = $2 AND machine = $3 AND generation = $4 AND recovery_assignment IS NOT NULL";
 pub(crate) const ACCOUNT_VM: &str =
-    "SELECT machine,generation FROM account_vms WHERE org_id = $1 AND user_id = $2";
+    "SELECT machine,generation FROM account_vms WHERE org_id = $1 AND user_id = $2 AND ordinal=0";
 pub(crate) const AGENT_BINDINGS: &str = "SELECT b.install, b.agent, b.machine, \
     CASE WHEN c.pin IS NULL THEN b.release_sha ELSE v.digest END \
     FROM agent_bindings b LEFT JOIN fleet_channels c ON c.org_id=b.org_id \
@@ -363,6 +373,9 @@ pub(crate) const ALL: &[(&str, &str)] = &[
     ("FLEET_VERSIONS", FLEET_VERSIONS),
     ("RECORD_VERSION", RECORD_VERSION),
     ("RESERVE_VM", RESERVE_VM),
+    ("VM_SLOTS", VM_SLOTS),
+    ("VM_GRANTS", VM_GRANTS),
+    ("RESERVE_MEMBER", RESERVE_MEMBER),
     ("RELEASE_VM", RELEASE_VM),
     ("ACCOUNT_VM", ACCOUNT_VM),
     ("ATTACH_RECOVERY", ATTACH_RECOVERY),

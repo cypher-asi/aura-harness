@@ -21,7 +21,7 @@ pub(super) async fn authorize<'a>(
         .ok_or(Error::Fleet)?;
     if matches!(
         request,
-        Request::Bootstrap { .. } | Request::Wake { .. } | Request::Model { .. }
+        Request::Bootstrap(_) | Request::Wake { .. } | Request::Model { .. }
     ) && !hubs.vm_accounts.contains(caller.user.as_str())
     {
         // A tenant row alone is not spend authority. Existing project writers
@@ -119,4 +119,27 @@ pub(super) async fn lifecycle(
         }
     }
     Ok(empty)
+}
+
+pub(super) async fn named(
+    hubs: &CloudHubs,
+    tenant: aura_db::Tenant,
+    account: Account,
+    action: Request,
+    diagnostic: &mut Diagnostic,
+) -> Result<Value, Error> {
+    diagnostic.stage = "reservation_lookup";
+    let (Request::Get { name }
+    | Request::Destroy { name }
+    | Request::Wake { name }
+    | Request::Hibernate { name }
+    | Request::Cancel { name, .. }) = &action
+    else {
+        return Err(Error::Fleet);
+    };
+    let account = account.target(hubs, tenant, name).await?;
+    if account.generation.is_none() && !matches!(action, Request::Get { .. }) {
+        return Err(Error::Fleet);
+    }
+    lifecycle(hubs, tenant, &account, action, diagnostic).await
 }

@@ -137,6 +137,10 @@ impl VmFleet {
     ///
     /// When the machines can't be listed.
     pub async fn sweep_orphans(&self, keep: &HashSet<String>) -> CloudResult<Vec<String>> {
+        // Local placements are not an authoritative inventory of account slots.
+        if self.provider.managed_bootstrap().is_some() {
+            return Ok(Vec::new());
+        }
         let selector = names::install_selector(&self.settings.install);
         let machines = self.provider.list(&[selector]).await?;
         let mut destroyed = Vec::new();

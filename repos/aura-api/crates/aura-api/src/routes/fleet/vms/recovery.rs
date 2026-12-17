@@ -49,8 +49,12 @@ impl Allocation {
         verify(&vm, &self.slot)?;
         if id != self.instance
             || vm.status != VmStatus::Running
-            || hubs.makings.account_vm(self.tenant).await?
-                != Some((self.slot.name.clone(), self.binding()?.generation))
+            || !hubs
+                .makings
+                .vm_slots(self.tenant)
+                .await?
+                .iter()
+                .any(|r| matches_slot(r, &self.slot))
         {
             return Err(Error::Fleet);
         }
@@ -140,8 +144,30 @@ pub(super) async fn load(hubs: &CloudHubs) -> Result<Allocation, Error> {
         org_id: seed.org,
         user_id: seed.user,
     };
-    let (name, generation) = hubs.makings.account_vm(tenant).await?.ok_or(Error::Fleet)?;
-    original(hubs, tenant, &name, &generation).await
+    let slots = hubs.makings.vm_slots(tenant).await?;
+    let row = slots
+        .iter()
+        .find(|r| {
+            r.binding
+                .as_ref()
+                .is_some_and(|(member, _)| member == &seed.member)
+        })
+        .or_else(|| slots.iter().find(|r| r.binding.is_none()))
+        .ok_or(Error::Fleet)?;
+    let allocation = original(hubs, tenant, &row.machine, &row.generation).await?;
+    if !matches_slot(row, &allocation.slot) {
+        return Err(Error::Fleet);
+    }
+    Ok(allocation)
+}
+
+fn matches_slot(row: &aura_db::VmSlot, slot: &NewHubVm) -> bool {
+    row.machine == slot.name
+        && slot.labels.get(GENERATION) == Some(&row.generation)
+        && row.binding.as_ref().is_none_or(|(member, install)| {
+            slot.labels.get("aura.agent") == Some(member)
+                && slot.labels.get("aura.install") == Some(install)
+        })
 }
 
 pub(super) async fn original(

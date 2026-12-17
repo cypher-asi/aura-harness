@@ -7,7 +7,7 @@
 use super::making::Making;
 use crate::hubs::HUB_WRITER;
 use async_trait::async_trait;
-use aura_db::{DbError, KeyedRow, PgPool, Table, Tenant, TenantTx, Uuid};
+use aura_db::{DbError, KeyedRow, PgPool, Table, Tenant, TenantTx, Uuid, VmSlot};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -33,6 +33,12 @@ pub trait Makings: Send + Sync {
         name: &str,
         generation: &str,
     ) -> Result<Option<String>, DbError>;
+    /// All occupied slots, including revoked grants.
+    async fn vm_slots(&self, tenant: Tenant) -> Result<Vec<VmSlot>, DbError>;
+    /// Extra grants only.
+    async fn vm_grants(&self, tenant: Tenant) -> Result<Vec<i16>, DbError>;
+    /// Atomic member and ordinal fence.
+    async fn reserve_member(&self, tenant: Tenant, slot: &VmSlot) -> Result<bool, DbError>;
     /// Read the account image reservation, independent of hub creation.
     async fn account_vm(&self, tenant: Tenant) -> Result<Option<(String, String)>, DbError>;
     /// Commit exclusive capacity before dispatching a create.
@@ -67,6 +73,20 @@ impl PgMakings {
 
 #[async_trait]
 impl Makings for PgMakings {
+    async fn vm_slots(&self, tenant: Tenant) -> Result<Vec<VmSlot>, DbError> {
+        let mut tx = TenantTx::begin(&self.pool, tenant).await?;
+        aura_db::vm_slots(&mut tx).await
+    }
+    async fn vm_grants(&self, tenant: Tenant) -> Result<Vec<i16>, DbError> {
+        let mut tx = TenantTx::begin(&self.pool, tenant).await?;
+        aura_db::vm_grants(&mut tx).await
+    }
+    async fn reserve_member(&self, tenant: Tenant, slot: &VmSlot) -> Result<bool, DbError> {
+        let mut tx = TenantTx::begin(&self.pool, tenant).await?;
+        let won = aura_db::reserve_member(&mut tx, slot).await?;
+        tx.commit().await?;
+        Ok(won)
+    }
     async fn attach_recovery(
         &self,
         tenant: Tenant,
@@ -144,22 +164,57 @@ impl Makings for PgMakings {
 #[derive(Default)]
 pub struct MemoryMakings {
     fail_release: std::sync::atomic::AtomicBool,
-    reservations: Mutex<BTreeMap<Uuid, Reservation>>,
+    reservations: Mutex<BTreeMap<(Uuid, i16), Reservation>>,
+    grants: Mutex<BTreeMap<(Uuid, Uuid), Vec<i16>>>,
     rows: Mutex<BTreeMap<(Uuid, Uuid), Making>>,
 }
 
 struct Reservation {
     org: Uuid,
-    name: String,
-    generation: String,
+    slot: VmSlot,
     receipt: Option<String>,
 }
 impl Reservation {
     fn matches(&self, tenant: Tenant, name: &str, generation: &str) -> bool {
-        self.org == tenant.org_id && self.name == name && self.generation == generation
+        self.org == tenant.org_id && self.slot.machine == name && self.slot.generation == generation
     }
 }
 impl MemoryMakings {
+    /// Simulate operator grants in disposable fixtures.
+    pub fn grant_slots(&self, tenant: Tenant, slots: Vec<i16>) {
+        self.grants
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert((tenant.org_id, tenant.user_id), slots);
+    }
+    fn insert(&self, tenant: Tenant, slot: &VmSlot) -> bool {
+        let mut rows = self
+            .reservations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if rows.iter().any(|(&(user, n), r)| {
+            r.slot.machine == slot.machine
+                || user == tenant.user_id
+                    && (n == slot.ordinal
+                        || r.slot.generation == slot.generation
+                        || r.slot
+                            .binding
+                            .as_ref()
+                            .zip(slot.binding.as_ref())
+                            .is_some_and(|(old, new)| old.0 == new.0))
+        }) {
+            return false;
+        }
+        rows.insert(
+            (tenant.user_id, slot.ordinal),
+            Reservation {
+                org: tenant.org_id,
+                slot: slot.clone(),
+                receipt: None,
+            },
+        );
+        true
+    }
     /// Fail one release before changing the in-memory reservation.
     pub fn fail_next_release(&self) {
         self.fail_release
@@ -174,6 +229,30 @@ impl MemoryMakings {
 
 #[async_trait]
 impl Makings for MemoryMakings {
+    async fn vm_slots(&self, tenant: Tenant) -> Result<Vec<VmSlot>, DbError> {
+        Ok(self
+            .reservations
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .filter(|((user, _), r)| *user == tenant.user_id && r.org == tenant.org_id)
+            .map(|(_, r)| r.slot.clone())
+            .collect())
+    }
+    async fn vm_grants(&self, tenant: Tenant) -> Result<Vec<i16>, DbError> {
+        Ok(self
+            .grants
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&(tenant.org_id, tenant.user_id))
+            .cloned()
+            .unwrap_or_default())
+    }
+    async fn reserve_member(&self, tenant: Tenant, slot: &VmSlot) -> Result<bool, DbError> {
+        Ok(slot.binding.is_some()
+            && (slot.ordinal == 0 || self.vm_grants(tenant).await?.contains(&slot.ordinal))
+            && self.insert(tenant, slot))
+    }
     async fn attach_recovery(
         &self,
         tenant: Tenant,
@@ -186,7 +265,9 @@ impl Makings for MemoryMakings {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         let Some(row) = rows
-            .get_mut(&tenant.user_id)
+            .iter_mut()
+            .find(|((user, _), r)| *user == tenant.user_id && r.matches(tenant, name, generation))
+            .map(|(_, r)| r)
             .filter(|r| r.matches(tenant, name, generation) && r.receipt.is_none())
         else {
             return Ok(false);
@@ -205,8 +286,9 @@ impl Makings for MemoryMakings {
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         Ok(rows
-            .get(&tenant.user_id)
-            .filter(|r| r.matches(tenant, name, generation))
+            .iter()
+            .find(|((user, _), r)| *user == tenant.user_id && r.matches(tenant, name, generation))
+            .map(|(_, r)| r)
             .and_then(|r| r.receipt.clone()))
     }
     async fn account_vm(&self, tenant: Tenant) -> Result<Option<(String, String)>, DbError> {
@@ -214,9 +296,9 @@ impl Makings for MemoryMakings {
             .reservations
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(&tenant.user_id)
+            .get(&(tenant.user_id, 0))
             .filter(|r| r.org == tenant.org_id)
-            .map(|r| (r.name.clone(), r.generation.clone())))
+            .map(|r| (r.slot.machine.clone(), r.slot.generation.clone())))
     }
     async fn reserve_vm(
         &self,
@@ -224,23 +306,15 @@ impl Makings for MemoryMakings {
         name: &str,
         generation: &str,
     ) -> Result<bool, DbError> {
-        let mut rows = self
-            .reservations
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if rows.contains_key(&tenant.user_id) || rows.values().any(|r| r.name == name) {
-            return Ok(false);
-        }
-        rows.insert(
-            tenant.user_id,
-            Reservation {
-                org: tenant.org_id,
-                name: name.into(),
+        Ok(self.insert(
+            tenant,
+            &VmSlot {
+                ordinal: 0,
+                machine: name.into(),
                 generation: generation.into(),
-                receipt: None,
+                binding: None,
             },
-        );
-        Ok(true)
+        ))
     }
     async fn release_vm(&self, tenant: Tenant, generation: &str) -> Result<(), DbError> {
         let mut rows = self
@@ -257,12 +331,9 @@ impl Makings for MemoryMakings {
                 why: "private database detail".into(),
             });
         }
-        if rows
-            .get(&tenant.user_id)
-            .is_some_and(|r| r.org == tenant.org_id && r.generation == generation)
-        {
-            rows.remove(&tenant.user_id);
-        }
+        rows.retain(|(user, _), r| {
+            *user != tenant.user_id || r.org != tenant.org_id || r.slot.generation != generation
+        });
         Ok(())
     }
 
