@@ -73,6 +73,24 @@ impl Default for FakeBackend {
 }
 
 impl FakeBackend {
+    /// The fakes with `node` answering on every machine, and a release of
+    /// `build`: for tests that put a real node behind the router.
+    #[must_use]
+    pub fn with_node(node: Arc<dyn super::NodeHandler>, build: &str) -> Self {
+        let mut release = release();
+        build.clone_into(&mut release.build);
+        let (_, scripted) = FakeProvider::new(build);
+        Self {
+            provider: FakeProvider::with_node(node),
+            node: scripted,
+            prerequisites: Mutex::new(Prerequisites {
+                schema: crate::phases::SCHEMA_NEEDED,
+                release: Some(release),
+            }),
+            ..Self::default()
+        }
+    }
+
     /// The router over these fakes.
     pub fn router(self: &Arc<Self>) -> axum::Router {
         crate::routes::router(Arc::clone(self))
