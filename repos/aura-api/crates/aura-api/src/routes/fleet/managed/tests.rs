@@ -109,6 +109,9 @@ async fn allocation_is_one_shot_and_dispatch_requires_the_installed_process_and_
         boxd: Arc::new(boxd.clone()),
         api_origin: "https://test.invalid".into(),
         makings: Arc::new(MemoryMakings::default()),
+        launches: Arc::new(crate::launches::MakingsLaunches::new(Arc::new(
+            MemoryMakings::default(),
+        ))),
         clock: Arc::new(|| 1_800_000_000_000),
         budget: Duration::from_secs(5),
     };

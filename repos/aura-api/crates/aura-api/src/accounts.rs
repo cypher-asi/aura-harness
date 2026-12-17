@@ -47,6 +47,13 @@ pub trait Accounts: Send + Sync {
     async fn bypasses_rls(&self) -> Result<Option<bool>, DbError> {
         Ok(None)
     }
+
+    /// The schema version this process applied, once it has; `None` when
+    /// this store keeps no schema (launch preflight then assumes the
+    /// migrations embedded in this build).
+    async fn schema_version(&self) -> Option<i64> {
+        None
+    }
 }
 
 /// What aura-api does when its database role bypasses row-level security.
@@ -149,6 +156,11 @@ impl PgAccounts {
 
 #[async_trait]
 impl Accounts for PgAccounts {
+    async fn schema_version(&self) -> Option<i64> {
+        self.schema.ensure().await.ok()?;
+        self.schema.applied()
+    }
+
     async fn sign_in(&self, user: &ZosUserId) -> Result<Tenant, DbError> {
         self.ready().await?;
         aura_db::ensure_personal_org(&self.pool, user.as_str()).await

@@ -22,7 +22,8 @@ use uuid::Uuid;
 #[async_trait]
 pub trait Seed: Send + Sync {
     async fn grant(&self, ordinal: u16);
-    /// A reservation with no launch: a machine made before launches.
+    /// A reservation with no launch: a machine made before launches. Above
+    /// slot 0 it is granted first, as the old path requires.
     async fn add_legacy(&self, ordinal: u16, machine: &str, generation: &str, member: Option<&str>);
 }
 
@@ -204,8 +205,15 @@ async fn expired_lease(store: &dyn LaunchStore, id: Uuid, next: &Launch) {
 
 async fn stale_and_slots(store: &dyn LaunchStore, seed: &dyn Seed, base: &str) {
     let legacy_generation = "e".repeat(64);
-    seed.add_legacy(5, &numbered(base, 5), &legacy_generation, None)
-        .await;
+    // Above slot 0 a reservation always names its member (migration 0011).
+    let legacy_member = "f".repeat(64);
+    seed.add_legacy(
+        5,
+        &numbered(base, 5),
+        &legacy_generation,
+        Some(&legacy_member),
+    )
+    .await;
     let slots = store.slots().await.unwrap();
     let legacy = slots
         .iter()

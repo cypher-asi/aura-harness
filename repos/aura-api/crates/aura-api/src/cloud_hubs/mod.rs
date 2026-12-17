@@ -91,6 +91,9 @@ pub struct CloudHubs {
     pub coordinator_slots: bool,
     pub boxd: Arc<dyn Boxd>,
     pub makings: Arc<dyn Makings>,
+    /// Each tenant's launch record (`/v1/cloud/launches`), sharing
+    /// `account_vms` with [`Self::makings`].
+    pub launches: Arc<dyn crate::launches::LaunchStores>,
     /// aura-api's public origin, which the hub's grant names.
     pub api_origin: String,
     pub clock: Clock,
@@ -174,7 +177,8 @@ impl CloudHubs {
             recovery: recovery::Recovery::configured(config.recovery_seed.as_ref())?,
             coordinator_slots: false,
             boxd: Arc::new(grpc::GrpcBoxd::new(config)?),
-            makings: Arc::new(PgMakings::new(pool)),
+            makings: Arc::new(PgMakings::new(pool.clone())),
+            launches: Arc::new(crate::launches::PgLaunches::new(pool)),
             api_origin: api_origin.to_string(),
             clock: system_clock(),
             budget: BUDGET,

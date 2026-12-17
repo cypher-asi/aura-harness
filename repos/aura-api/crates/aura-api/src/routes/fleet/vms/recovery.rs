@@ -238,6 +238,20 @@ pub(super) async fn provision(
     let Some(secret) = &account.recovery else {
         return Ok(());
     };
+    let node_token = receipt["node_token"].as_str().ok_or(Error::Fleet)?;
+    provision_with(hubs, tenant, slot, id, secret, node_token).await
+}
+
+/// Hand `secret` to the machine `id` and record its assignment, bound to
+/// the hash of its node bearer.
+async fn provision_with(
+    hubs: &CloudHubs,
+    tenant: aura_db::Tenant,
+    slot: &NewHubVm,
+    id: &str,
+    secret: &Secret,
+    node_token: &str,
+) -> Result<(), Error> {
     let origin = reqwest::Url::parse(&hubs.api_origin).map_err(|_| Error::Fleet)?;
     if origin.scheme() != "https"
         || origin.origin().ascii_serialization() != hubs.api_origin.trim_end_matches('/')
@@ -248,14 +262,7 @@ pub(super) async fn provision(
         tenant,
         slot: slot.clone(),
         instance: id.into(),
-        seed_grant: blake3::hash(
-            format!(
-                "Bearer {}",
-                receipt["node_token"].as_str().ok_or(Error::Fleet)?
-            )
-            .as_bytes(),
-        )
-        .to_string(),
+        seed_grant: blake3::hash(format!("Bearer {node_token}").as_bytes()).to_string(),
     };
     allocation.live(hubs).await?;
     let config = json!({"endpoint":format!("{}{PATH}",origin.origin().ascii_serialization()),"secret":secret.expose(),"binding":allocation.binding()?});
@@ -275,6 +282,8 @@ pub(super) async fn provision(
     allocation.live(hubs).await?;
     allocation.persist(hubs).await
 }
+
+pub(in crate::routes) mod launched;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]

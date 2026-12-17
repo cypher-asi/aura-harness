@@ -1,5 +1,6 @@
 //! Legacy bootstrap validates the desktop request but restores the account image.
 mod diagnostics;
+mod launches;
 mod model;
 use super::*;
 use crate::cloud_hub::SHA;

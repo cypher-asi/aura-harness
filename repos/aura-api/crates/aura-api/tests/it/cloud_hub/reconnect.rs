@@ -123,6 +123,9 @@ fn parts(current: &Evidence, boxd: FakeBoxd, clock: Clock) -> HubParts {
         releases: None,
         boxd: Arc::new(boxd),
         makings: Arc::new(MemoryMakings::default()),
+        launches: Arc::new(aura_api::launches::MakingsLaunches::new(Arc::new(
+            MemoryMakings::default(),
+        ))),
         api_origin: crate::support::HUB_ORIGIN.into(),
         recovery: Default::default(),
         vm_accounts: Default::default(),
